@@ -2400,6 +2400,44 @@ class MaintenanceUnexpectedFailureDetailTest(unittest.TestCase):
         self.assertEqual(plain, {'code': 'string'})
 
 
+class RetiredConfigurationTest(unittest.TestCase):
+    def run_node(self, script):
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / 'check.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        return json.loads(child.stdout)
+
+    def test_I120_the_static_root_config_drops_run_policy_keys_the_new_runtime_no_longer_accepts(self):
+        source = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertIn('  const configuration = structuredClone(original);\n  withoutRetiredConfiguration(configuration);', source)
+        start = source.index('export function withoutRetiredConfiguration')
+        function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function')
+        removed, configuration, untouched = self.run_node(function + '\n'.join([
+            'const configuration = { http: {}, runPolicy: { version: "1", museIntake: { enabled: false }, homeUrgency: { enabled: true }, inbox: {}, proactive: { modelRef: "m", backoffThreshold: 3, demoInbox: "en" } } };',
+            'const removed = withoutRetiredConfiguration(configuration);',
+            'const plain = { runPolicy: { version: "1" } };',
+            'withoutRetiredConfiguration(plain);',
+            'console.log(JSON.stringify([removed, configuration, plain]));',
+        ]))
+        self.assertEqual(removed, ['runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'])
+        self.assertEqual(configuration, {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
+        self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
+
+    def test_I120_a_rejected_configuration_field_is_named_in_the_failure_detail(self):
+        source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        functions = []
+        for name in ('precheckFailureCode', 'unexpectedFailureDetail'):
+            start = source.index(f'export function {name}')
+            functions.append(source[start:source.index('\n}\n', start) + 3].replace('export function', 'function'))
+        detail = self.run_node('\n'.join(functions) + '\n'.join([
+            'const error = new Error("Configuration contains an unknown field"); error.code = "CONFIGURATION_UNKNOWN_FIELD"; error.details = { field: "configuration.runPolicy.museIntake" };',
+            'console.log(JSON.stringify(unexpectedFailureDetail(error)));',
+        ]))
+        self.assertEqual((detail['code'], detail['field']), ('CONFIGURATION_UNKNOWN_FIELD', 'configuration.runPolicy.museIntake'))
+
+
 class RestoreControlFirstToolsTest(unittest.TestCase):
     RELATIVE = 'maintenance/S9-control-files.py'
 
