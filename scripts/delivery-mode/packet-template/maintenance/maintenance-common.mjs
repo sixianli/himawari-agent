@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, linkSync, readFileSync, lstatSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync, statfsSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, lstatSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync, statfsSync } from "node:fs";
 import path from "node:path";
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -544,8 +544,15 @@ function prepareCommand(binding) {
   return ["/usr/bin/setpriv", "--no-new-privs", node, "--no-global-search-paths", binding.service.newPrepareHelper, "--prepare", fixed.configuration];
 }
 
+export function ensureDeploymentDirectory(directory, uid) {
+  if (!present(directory)) mkdirSync(directory, { mode: 0o700 });
+  const info = lstatSync(directory);
+  assert(info.isDirectory() && !info.isSymbolicLink() && info.uid === uid && (info.mode & 0o077) === 0, "__PKT_LABEL_UPPER___MAINTENANCE_DEPLOYMENT_DIRECTORY_UNSAFE");
+}
+
 export function runPrepare(binding) {
   requireStopped();
+  ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);
   for (const filename of [`${fixed.configuration}.next`, `${fixed.stateRoot}/deployment/capability-deployment.json.next`]) assert(!present(filename), "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_LEFTOVER_PRESENT");
   safeFile(binding.service.newPrepareHelper, [0]);
   safeFile(binding.service.newRuntimeProtectionFile, [0]);

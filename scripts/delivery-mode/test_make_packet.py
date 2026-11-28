@@ -2464,6 +2464,30 @@ class CommandFailureTailTest(unittest.TestCase):
         self.assertEqual(detail['outputTail']['lines'], ['b', 'c', 'd', 'e', 'f', 'g', 'h', 'CAPABILITY_PREPARE_REJECTED: tool bash missing ?'])
 
 
+class DeploymentDirectoryTest(unittest.TestCase):
+    def test_I120_the_catalog_prepare_creates_the_deployment_directory_a_first_tools_host_never_had(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertIn('  requireStopped();\n  ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);', common)
+        functions = []
+        for name in ('function present', 'export function ensureDeploymentDirectory'):
+            start = common.index(name)
+            functions.append(common[start:common.index('\n}\n', start) + 3].replace('export function', 'function'))
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'deployment'
+            script = 'import assert from "node:assert/strict";\nimport { lstatSync, mkdirSync } from "node:fs";\n' + '\n'.join(functions) + '\n'.join([
+                f'ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid());',
+                f'ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid());',
+                f'try {{ ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid() + 1); console.log("accepted"); }} catch {{ console.log("refused"); }}',
+            ])
+            module = Path(directory) / 'ensure.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            self.assertEqual(child.stdout.strip(), 'refused')
+            self.assertTrue(target.is_dir())
+            self.assertEqual(target.stat().st_mode & 0o777, 0o700)
+
+
 class RestoreControlFirstToolsTest(unittest.TestCase):
     RELATIVE = 'maintenance/S9-control-files.py'
 
