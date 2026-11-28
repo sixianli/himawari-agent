@@ -2438,6 +2438,32 @@ class RetiredConfigurationTest(unittest.TestCase):
         self.assertEqual((detail['code'], detail['field']), ('CONFIGURATION_UNKNOWN_FIELD', 'configuration.runPolicy.museIntake'))
 
 
+class CommandFailureTailTest(unittest.TestCase):
+    def test_I120_a_failed_prepare_or_cli_command_reports_the_last_lines_it_printed(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertEqual(common.count('{ outputTail: commandOutputTail(record) }'), 2)
+        self.assertNotIn('assert(output.status === 0 && output.signal === null && !output.error', common)
+        maintenance = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        functions = []
+        for source, name in ((common, 'commandOutputTail'), (maintenance, 'precheckFailureCode'), (maintenance, 'unexpectedFailureDetail')):
+            start = source.index(f'export function {name}')
+            functions.append(source[start:source.index('\n}\n', start) + 3].replace('export function', 'function'))
+        script = '\n'.join(functions) + '\n'.join([
+            'const record = { status: 1, signal: null, errorCode: null, stdout: "", stderr: "a\\nb\\nc\\nd\\ne\\nf\\ng\\nh\\nCAPABILITY_PREPARE_REJECTED: tool bash missing \\u2603\\n" };',
+            'const error = Object.assign(new Error("FIRST_MAINTENANCE_PREPARE_FAILED"), { outputTail: commandOutputTail(record) });',
+            'console.log(JSON.stringify(unexpectedFailureDetail(error)));',
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / 'tail.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        detail = json.loads(child.stdout)
+        self.assertEqual(detail['code'], 'FIRST_MAINTENANCE_PREPARE_FAILED')
+        self.assertEqual(detail['outputTail']['status'], 1)
+        self.assertEqual(detail['outputTail']['lines'], ['b', 'c', 'd', 'e', 'f', 'g', 'h', 'CAPABILITY_PREPARE_REJECTED: tool bash missing ?'])
+
+
 class RestoreControlFirstToolsTest(unittest.TestCase):
     RELATIVE = 'maintenance/S9-control-files.py'
 
