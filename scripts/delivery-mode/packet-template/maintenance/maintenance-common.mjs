@@ -398,6 +398,21 @@ function applyApprovedEmbedding(configuration) {
   if (configuration.runPolicy?.proactive && typeof configuration.runPolicy.proactive === "object") delete configuration.runPolicy.proactive.memoryMinimumSimilarity;
 }
 
+export function withoutRetiredConfiguration(configuration) {
+  const retired = { runPolicy: ["museIntake", "homeUrgency"], "runPolicy.proactive": ["demoInbox", "backoffThreshold"] };
+  const removed = [];
+  for (const [path, keys] of Object.entries(retired)) {
+    const section = path.split(".").reduce((value, key) => (value && typeof value === "object" ? value[key] : undefined), configuration);
+    if (!section || typeof section !== "object") continue;
+    for (const key of keys) {
+      if (!Object.hasOwn(section, key)) continue;
+      delete section[key];
+      removed.push(`${path}.${key}`);
+    }
+  }
+  return removed;
+}
+
 export function staticRootConfiguration(original) {
   assert(original.http && typeof original.http === "object" && original.http.staticRoot === oldStaticRoot, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED");
   const models = Array.isArray(original.modelDescriptors) ? original.modelDescriptors.filter((entry) => entry?.ref === approvedModelRef) : [];
@@ -405,6 +420,7 @@ export function staticRootConfiguration(original) {
   assert(!Object.hasOwn(original, "budgets"), "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_BUDGETS_PRESENT");
   assert.equal(original.runPolicy?.publicFetch?.maximumBytes, originalPublicFetchBytes, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_PUBLIC_FETCH_CHANGED");
   const configuration = structuredClone(original);
+  withoutRetiredConfiguration(configuration);
   configuration.http.staticRoot = newStaticRoot;
   Object.assign(configuration.modelDescriptors.find((entry) => entry?.ref === approvedModelRef), approvedModelLimits);
   configuration.runPolicy.publicFetch.maximumBytes = approvedPublicFetchBytes;
