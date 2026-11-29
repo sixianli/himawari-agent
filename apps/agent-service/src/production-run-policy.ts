@@ -31,6 +31,7 @@ import {
   CHAT_CAPABILITIES_WORKSPACE_COMMANDS,
   CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS,
   CHAT_IDENTITY,
+  CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW,
   CHAT_RUNTIME_ENVIRONMENT_DOCUMENT_SKILL,
   CHAT_RUNTIME_ENVIRONMENT_FETCH,
   CHAT_RUNTIME_ENVIRONMENT_FOOTER,
@@ -235,6 +236,7 @@ export function runtimeEnvironmentNotice(input: {
       );
   } else lines.push(CHAT_RUNTIME_ENVIRONMENT_NO_CODING.text);
   lines.push(
+    CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW.text,
     input.publicSearch
       ? renderPrompt(CHAT_RUNTIME_ENVIRONMENT_SEARCH, {
           providers: webProviderNames(input.publicSearch.providers),
