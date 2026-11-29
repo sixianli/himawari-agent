@@ -112,7 +112,7 @@ echo "CI_DEPLOY_LAST_FAILURE_REPORT ${previous_packet:-none}"
 remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/last-failure-report.py" || echo "CI_DEPLOY_LAST_FAILURE_REPORT_UNAVAILABLE" >&2
 
 if remote "test -f /etc/himawari-backup/settings.json"; then
-  remote "cat > /usr/local/sbin/himawari-backup.new && chmod 0755 /usr/local/sbin/himawari-backup.new && mv /usr/local/sbin/himawari-backup.new /usr/local/sbin/himawari-backup" < "$repo/scripts/operations/backup/himawari-backup.py" || refuse BACKUP_REFRESH_FAILED "could not update /usr/local/sbin/himawari-backup on $host" 6
+  remote "bash '$repo/scripts/operations/backup/install-backup.sh' refresh" || refuse BACKUP_REFRESH_FAILED "could not update /usr/local/sbin/himawari-backup and its timers on $host" 6
   echo "CI_DEPLOY_BACKUP_START"
   remote "/usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy" || refuse BACKUP_FAILED "the backup before deploying failed, so nothing was deployed; see journalctl -t himawari-backup or run himawari-backup run --reason pre-deploy on $host" 6
 else

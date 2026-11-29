@@ -3,9 +3,9 @@ import { lstat, open, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   assertWritableSchema,
-  bundledSchemaFingerprint,
   buildChatExport,
   buildPortableExport,
+  bundledSchemaFingerprint,
   CHAT_FORMAT_VERSION,
   CHAT_SEALED_FILE,
   DATA_EXPORT_ERROR_CODES,
@@ -14,8 +14,8 @@ import {
   LATEST_MIGRATION_SEQUENCE,
   openQualifiedDatabase,
   parsePortable,
-  SEALED_FILE,
   readPortableDirectory,
+  SEALED_FILE,
   verifyChatExport,
   verifyIntegrity,
   writePortableDirectory,

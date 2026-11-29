@@ -25,6 +25,9 @@ instance="${HIMAWARI_OPS_INSTANCE:-andy-production}"
 state_root="${HIMAWARI_OPS_STATE_ROOT:-/var/lib/himawari}"
 install_root="${HIMAWARI_OPS_INSTALL_ROOT:-/opt/himawari}"
 service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
+backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
+backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
+python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
 unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
 runuser_bin="${HIMAWARI_OPS_RUNUSER:-runuser}"
 
@@ -33,7 +36,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host or push-test"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run or push-test"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -398,6 +401,99 @@ fi
 
 if [[ "$action" == computers ]]; then
   computers_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+backup_code() {
+  local code
+  code="$(grep -oE '\b(BACKUP|DRILL)_[A-Z_]+\b' "$1" | grep -vE '^(BACKUP|DRILL)_FAILED$' | head -1)"
+  echo "${code:-UNKNOWN}"
+}
+
+backup_report() {
+  local timer service
+  for timer in himawari-backup.timer himawari-backup-drill.timer himawari-backup-check.timer; do
+    echo "OPS_BACKUP_TIMER $timer $("$systemctl_bin" show "$timer" --no-pager -p ActiveState -p LastTriggerUSec -p NextElapseUSecRealtime 2>&1 | tr '\n' ' ')"
+  done
+  for service in himawari-backup.service himawari-backup-drill.service himawari-backup-check.service; do
+    echo "OPS_BACKUP_SERVICE $service $("$systemctl_bin" show "$service" --no-pager -p ActiveState -p Result -p ExecMainStatus -p ExecMainExitTimestamp 2>&1 | tr '\n' ' ')"
+  done
+  local names
+  names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
+  echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  local work status
+  work="$(mktemp -d)"
+  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" status) > "$work/out" 2> "$work/err"
+  status=$?
+  if [[ "$status" -ne 0 ]]; then
+    echo "OPS_BACKUP_LATEST unavailable code=$(backup_code "$work/err") exit=$status"
+    rm -rf "$work"
+    return 1
+  fi
+  "$python_bin" -I - "$work/out" <<'PY'
+import json, re, sys
+line = next((row for row in open(sys.argv[1], encoding="utf-8") if row.startswith("BACKUP_STATUS ")), None)
+try:
+    report = json.loads(line[len("BACKUP_STATUS "):])
+    rows = report["snapshots"]
+    count = int(report["count"])
+except (TypeError, ValueError, KeyError):
+    print("OPS_BACKUP_LATEST unavailable code=STATUS_OUTPUT_INVALID")
+    sys.exit(1)
+kinds = ("daily", "pre-deploy", "manual", "drill")
+safe = lambda value: re.sub(r"[^A-Za-z0-9:._-]", "", str(value))[:64]
+latest = {}
+for row in rows:
+    for tag in row.get("tags") or []:
+        if tag in kinds and safe(row.get("time", "")) > latest.get(tag, ""):
+            latest[tag] = safe(row.get("time", ""))
+print("OPS_BACKUP_LATEST count=%d %s" % (count, " ".join("%s=%s" % (kind, latest.get(kind, "none")) for kind in kinds)))
+for row in rows[-8:]:
+    found = [tag for tag in row.get("tags") or [] if tag in kinds]
+    print("OPS_BACKUP_SNAPSHOT %s %s %s" % (safe(row.get("id")), safe(row.get("time")), ",".join(found) or "unknown"))
+PY
+  status=$?
+  rm -rf "$work"
+  return "$status"
+}
+
+if [[ "$action" == backup-status || "$action" == backup-run ]]; then
+  if [[ ! -f "$backup_settings" ]]; then
+    echo "OPS_BACKUP_NOT_INSTALLED $backup_settings"
+    refuse BACKUP_NOT_INSTALLED "no $backup_settings; install it with scripts/operations/backup/install-backup.sh" 70
+  fi
+fi
+
+if [[ "$action" == backup-status ]]; then
+  backup_report || refuse BACKUP_STATUS_FAILED "the snapshot list could not be read; see OPS_BACKUP_LATEST" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == backup-run ]]; then
+  take_lock
+  run_work="$(mktemp -d)"
+  trap 'rm -rf "$run_work"' EXIT
+  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
+  run_status=$?
+  if [[ "$run_status" -ne 0 ]]; then
+    echo "OPS_BACKUP_RUN failed code=$(backup_code "$run_work/err") exit=$run_status"
+    backup_report || true
+    refuse BACKUP_RUN_FAILED "the hand backup failed; see OPS_BACKUP_RUN and journalctl -t himawari-backup on the host" 70
+  fi
+  "$python_bin" -I - "$run_work/out" <<'PY'
+import json, re, sys
+line = next((row for row in open(sys.argv[1], encoding="utf-8") if row.startswith("BACKUP_PASSED ")), None)
+try:
+    summary = json.loads(line[len("BACKUP_PASSED "):])
+except (TypeError, ValueError):
+    print("OPS_BACKUP_RUN passed code=SUMMARY_UNREADABLE")
+    sys.exit(0)
+safe = lambda value: re.sub(r"[^A-Za-z0-9:._-]", "", str(value))[:64]
+print("OPS_BACKUP_RUN passed reason=%s snapshot=%s release=%s backupId=%s localRemoved=%d" % (safe(summary.get("reason")), safe(summary.get("snapshot")), safe(summary.get("release")), safe(summary.get("backupId")), len(summary.get("localRemoved") or [])))
+PY
+  backup_report || true
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

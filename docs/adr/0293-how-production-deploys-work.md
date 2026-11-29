@@ -66,7 +66,7 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 
 - 代码的数据库版本比生产高时，生成器从这个提交的 `migration-engine.ts` 取出要补的迁移写进维护脚本；`S7_CONFIG_APPLY` 换完配置后用新版本的 `himawari db migrate` 升库。出包时还要用这个提交装出来的 CLI 把一个真实的旧版本数据库升一遍。
 - 迁移改写要保留的历史表时拒绝出包（`PACKET_MIGRATION_TOUCHES_PRESERVED_TABLES`）。登记过摘要的例外（`make-packet.py` 的 `ROW_PRESERVING_REBUILDS`、`ADDED_COLUMN_BACKFILLS`）才放行，摘要对不上照样拒绝。
-- 历史数据只在服务停着时比较：S3、S7 按表摘要比，迁移前后比，S7 切换脚本在启动新版本前比较已保存的停服读回，S9 恢复后和 S3 读回比。S8 在新服务启动后运行，不再逐行比对生产库和 S3 副本，因为运行中的服务会合法地改旧行，分不清正常写入和损坏（[I-108](../incidents-and-gates.md#incidents)）。“新版本启动后代码写得对不对”归产品测试管。实例文件带 `historyComparison` 时以 `PACKET_HISTORY_COMPARISON_SWITCH_REMOVED` 拒绝出包。
+- 历史数据只在服务停着时比较：S3、S7 按表摘要比，迁移前后比，S7 切换脚本在启动新版本前比较已保存的停服读回，S9 恢复后和 S3 读回比。新服务启动后不再读数据库比对：运行中的服务会合法地改旧行，分不清正常写入和损坏（[I-108](../incidents-and-gates.md#incidents)）；原先启动后的读回步骤 S8 已在 2026-11-30 删掉。“新版本启动后代码写得对不对”归产品测试管。实例文件带 `historyComparison` 时以 `PACKET_HISTORY_COMPARISON_SWITCH_REMOVED` 拒绝出包。
 
 <a id="preflight"></a>
 
@@ -74,7 +74,8 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 
 - 根分区空间按实测算：预计安装占用 = 包大小 + 上一版 S1 实际占用 × 1.2（没有记录时按 3 倍包大小），要求装完还剩 10 GiB 加 1 GiB 余量，否则在任何上线步骤之前停下（`ROOT_FREE_FOR_ACCEPTANCE`），日志打印 `PREFLIGHT_SPACE`。`/opt` 和状态盘要有两倍包大小。
 - 清理之后 `/tmp` 里的验收现场目录（名字是 `h` 加 4 个字符）仍超过 1 个时，在停服前停下（`TMP_SCRATCH_WITHIN_LIMIT`），免得验收换了目录名或清理漏了而悄悄占满磁盘。
-- 生产机上的验收挪到停服之前：步骤顺序是 `S1_TRANSPORT S1_INSTALL S6_ACCEPTANCE S2_STOP …`，验收失败时旧版本照常服务。环境变量 `HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP=1` 只在新顺序本身出问题时临时恢复旧顺序。
+- 生产机上的验收和签名都在停服之前：步骤顺序是 `S1_TRANSPORT S1_INSTALL S6_ACCEPTANCE S6_PUBLISH_MATERIALS S6_FINALIZE_BINDINGS S6_SIGN S6_RUNTIME_PROTECTION S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_CATALOG_UPGRADE S7_SWITCH_START`，验收或签名失败时旧版本照常服务。
+- 停服后只留必要的四步：备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、能力升级（`S7_CATALOG_UPGRADE`）、切换启动并检查健康（`S7_SWITCH_START`）。依据是 Andy 2026-11-30 的原话：“因为现在只有我一个用户，所以不用搞那么麻烦，只留下必要的步骤就行了，其他全部删掉。”必要指数据有备份、迁移成功、新版本健康、不健康能退回。原先停服后的服务环境读一次（S6_READ）、数据库状态（S7_DB_STATUS）和启动后读回（S8）删掉，前两步的读取并进 `S7_CONFIG_APPLY` 开头，恢复点校验本来就在 `S7_CATALOG_UPGRADE` 里做；出包时逐字比对旧服务 systemd 属性的检查也删掉。环境变量 `HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP=1` 只在新顺序本身出问题时临时恢复旧顺序。
 
 <a id="transfer"></a>
 
