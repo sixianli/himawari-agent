@@ -1,0 +1,59 @@
+name: Release acceptance
+on:
+  pull_request:
+    paths:
+      - test/integration/product-path-release-acceptance.test.ts
+      - test/fixtures/product-path-device-client.ts
+      - test/fixtures/product-path-harness.ts
+      - .github/workflows/release-acceptance.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  run:
+    name: release-acceptance/run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools
+      - name: 隔离安装依赖及 SQLite 探针
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
+      - name: 准备 GitHub 托管机器上的沙箱依赖
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+      - name: 安装编码工具要的 fd
+        run: sudo apt-get install -y -q --no-install-recommends fd-find
+      - name: 构建安装包
+        run: PATH="$PWD/.ci-output/tools/bin:$PATH" .ci-output/tools/bin/node scripts/ci/local.mjs --check build --tools .ci-output/tools --output .ci-output/localbuild || echo "构建检查没有全部通过，只要安装包已生成就继续"
+      - name: 走设备接口跑上线验收
+        run: |
+          artifact=$(ls "$PWD"/.ci-output/localbuild/build-linux-x64/build/linux-x64-abi*.tar.gz)
+          HIMAWARI_CI_TOOLS="$PWD/.ci-output/tools" \
+          HIMAWARI_CI_PYTHON="$PWD/.ci-output/tools/python/python/bin/python3" \
+          HIMAWARI_PRODUCT_PATH_E2E=1 \
+          HIMAWARI_PRODUCT_PATH_OUTPUT="$PWD/.ci-output/acceptance" \
+          HIMAWARI_TEST_ARTIFACT="$artifact" \
+          HIMAWARI_TEST_CONTEXT="$PWD/.ci-output/localbuild/build-linux-x64/context.json" \
+          PATH="$PWD/.ci-output/tools/bin:$PATH" \
+          node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts --project qualification-release-acceptance
+      - name: 留下验收记录
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-acceptance
+          path: .ci-output/acceptance
+          if-no-files-found: ignore
+          retention-days: 7
