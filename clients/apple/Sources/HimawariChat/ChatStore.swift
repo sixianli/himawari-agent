@@ -65,6 +65,7 @@ public final class ChatStore {
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
     @ObservationIgnored private let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
+    @ObservationIgnored private var attachmentImages: [String: Data] = [:]
     @ObservationIgnored private var wantedThreadId: String?
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
@@ -365,7 +366,23 @@ public final class ChatStore {
             requestId: requestId,
             images: images
         )
+        let sentImages = attachments.compactMap { attachment -> Data? in
+            if case let .image(data, _) = attachment.content { data } else { nil }
+        }
+        let refs = MessageAttachments.shown(composed).attachments.filter { $0.kind == .image }.map(\.ref)
+        if refs.count == sentImages.count {
+            for (ref, data) in zip(refs, sentImages) { attachmentImages[ref] = data }
+        }
         await send(composed, in: threadId, spoken: spoken, messageId: messageId)
+    }
+
+    public func attachmentImage(_ ref: String) async -> Data? {
+        if let known = attachmentImages[ref] { return known }
+        guard let text = try? await api.texts(for: [ref])[ref], let comma = text.firstIndex(of: ","), text.hasPrefix("data:image/"),
+              let data = Data(base64Encoded: String(text[text.index(after: comma)...]))
+        else { return nil }
+        attachmentImages[ref] = data
+        return data
     }
 
     public func retry(_ messageId: String) async {

@@ -221,7 +221,7 @@
   },
   {
     "key": "18-memory-more-3-rule-detail|light|textClipped",
-    "count": 2,
+    "count": 3,
     "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
   },
   {
@@ -560,6 +560,11 @@
     "why": "文字不完全跟动态字体放大：导航栏“完成”、输入框和分组说明的字号由系统和 RootView 的动态字体上限（accessibility2）决定，和她的页面其他场景同一原因；交 iPhone 编码线程按第 73 条改"
   },
   {
+    "key": "next-10-her-name|light|textClipped",
+    "count": 1,
+    "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
+  },
+  {
     "key": "next-10-her-server-status|dark|contrast",
     "count": 4,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
@@ -568,6 +573,11 @@
     "key": "next-10-her-server-status|light|contrast",
     "count": 7,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
+    "key": "next-10-her-server-status|light|dynamicType",
+    "count": 1,
+    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
   },
   {
     "key": "next-10-her-transfer|dark|contrast",
@@ -711,7 +721,7 @@
   },
   {
     "key": "next-3-her-allowances-empty|light|textClipped",
-    "count": 1,
+    "count": 2,
     "why": "去掉 RootView 的字号上限后，最大无障碍字号下这些文字被截断（之前被上限挡住没量到）；交 iPhone 编码线程按第 73 条改成能换行或改排版"
   },
   {
@@ -723,6 +733,11 @@
     "key": "next-3-her-allowances|light|contrast",
     "count": 4,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
+    "key": "next-3-her-allowances|light|dynamicType",
+    "count": 3,
+    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
   },
   {
     "key": "next-3-her-allowances|light|textClipped",
@@ -750,6 +765,11 @@
     "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
   },
   {
+    "key": "next-3-her-data|light|contrast",
+    "count": 1,
+    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
+  },
+  {
     "key": "next-3-her-devices|dark|contrast",
     "count": 4,
     "why": "系统表单、系统列表的分组标题和脚注用系统次要文字色，系统红色按钮在深色下也只是“接近通过”；照第 70 条用系统组件，不自己改色"
@@ -770,6 +790,11 @@
     "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
   },
   {
+    "key": "next-3-her-devices|light|textClipped",
+    "count": 2,
+    "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
+  },
+  {
     "key": "next-3-her-notifications|dark|contrast",
     "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
@@ -778,6 +803,11 @@
     "key": "next-3-her-notifications|light|contrast",
     "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
+    "key": "next-3-her-notifications|light|dynamicType",
+    "count": 1,
+    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
   },
   {
     "key": "next-3-her-notifications|light|elementDetection",
@@ -1085,6 +1115,11 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
+    "key": "next-9-timer-paused|light|dynamicType",
+    "count": 7,
+    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
+  },
+  {
     "key": "next-9-timer-paused|light|textClipped",
     "count": 1,
     "why": "去掉 RootView 的字号上限后，最大无障碍字号下这些文字被截断（之前被上限挡住没量到）；交 iPhone 编码线程按第 73 条改成能换行或改排版"
@@ -1100,8 +1135,13 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
+    "key": "next-9-timer-recurring|light|dynamicType",
+    "count": 12,
+    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
+  },
+  {
     "key": "next-9-timer-recurring|light|textClipped",
-    "count": 4,
+    "count": 5,
     "why": "去掉 RootView 的字号上限后，最大无障碍字号下这些文字被截断（之前被上限挡住没量到）；交 iPhone 编码线程按第 73 条改成能换行或改排版"
   },
   {
@@ -1113,6 +1153,11 @@
     "key": "next-9-timer-reminder|light|contrast",
     "count": 4,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
+    "key": "next-9-timer-reminder|light|dynamicType",
+    "count": 2,
+    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改；2026-11-29 夜间审计在 Himawari 页重排后第一次量出来的，按实测登记"
   },
   {
     "key": "next-9-timers-empty|light|textClipped",

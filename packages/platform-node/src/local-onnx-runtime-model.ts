@@ -5,6 +5,7 @@ import type { EmbeddingProfile } from "@himawari-agent/application";
 export interface LocalOnnxModel {
   tokenize(text: string): readonly number[] | Promise<readonly number[]>;
   run(ids: readonly number[]): Promise<Float32Array>;
+  interrupt?(): Promise<void>;
   close(): Promise<void>;
 }
 
