@@ -67,7 +67,7 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
   });
 
   it("其余每条白名单都同时限定规则、文件路径和值的形状", () => {
-    expect(scoped).toHaveLength(18);
+    expect(scoped).toHaveLength(19);
     for (const block of scoped) {
       expect(block.condition).toBe("AND");
       expect(block.regexTarget).toBe("secret");
@@ -128,6 +128,20 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
       expect(matches(scoped[index].regexes, mutate(sample))).toBe(false);
       expect(matches(scoped[index].regexes, sameKindLast(sample))).toBe(false);
     }
+  });
+
+  it("虚拟通行密钥验证器里的类型名只在那个文件里按精确值放行", () => {
+    const block = scoped.at(-1);
+    expect(block.target).toBe('"generic-api-key"');
+    expect(matches(block.paths, "clients/apple/Sources/HimawariCore/VirtualPasskeys.swift")).toBe(
+      true,
+    );
+    expect(matches(block.paths, "clients/apple/Sources/HimawariCore/SoftwareKeys.swift")).toBe(
+      false,
+    );
+    expect(matches(block.regexes, "P256.Signing.PrivateKey")).toBe(true);
+    expect(matches(block.regexes, "P256.Signing.PrivateKeyX")).toBe(false);
+    expect(matches(block.regexes, "P256xSigningxPrivateKey")).toBe(false);
   });
 
   it("PR 273 复核记录里的合成令牌只在第 1、4 轮的 DeepSeek 记录里被放行", () => {

@@ -170,3 +170,11 @@ targetRules = ["private-key"]
 paths = ['''(?:^|/)ci/security-exceptions\.json$''']
 regexTarget = "secret"
 regexes = ['''^-{5}BEGIN RSA PRIVATE KEY-{5}\\" 与 \\"-{5}END EC PRIVATE KEY-{5}\\"、\\"-{5}BEGIN EC PRIVATE KEY-{5}\\" 与 \\"-{5}END PRIVATE KEY-{5}$''']
+
+[[allowlists]]
+description = "Debug 版虚拟通行密钥验证器里一个字段的类型名 P256.Signing.PrivateKey（CryptoKit 的类型，不是密钥值），默认规则把 key: 后面的字当成密钥；只限这一个文件里这一个精确值"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(?:^|/)clients/apple/Sources/HimawariCore/VirtualPasskeys\.swift$''']
+regexTarget = "secret"
+regexes = ['''^P256\.Signing\.PrivateKey$''']
