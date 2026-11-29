@@ -203,6 +203,7 @@ verified_at: ""
 | I-261130-g8p0 | 2026-11-30 | 提醒文字（该睡觉了）被当成记忆列在记忆页，来源标成“你说的” | 已确认（读代码）：对话里设提醒会写一条 `memory:reminder:` 开头的记忆（ADR 0150），记忆页概览把所有有效记忆都列出来，客户端又把不是推断、不是导入的记忆都标“你说的”；另外后台抽取提示没排除“关闭记忆功能”这类一次性操作 | 1 | `test/integration/production-memory-capture.test.ts`（“keeps a reminder set from the conversation out of the remembered list…”，去掉过滤会失败） | 已落门槛 |
 | I-261129-mni5 | 2026-11-29 | main 上 apple/iphone 的示例场景 UI 测试读界面超时：ChatComposerTests 跳到最新那条的测试 Failed to get matching snapshots: Timed out while evaluating UI query（运行 46140619808），之后 main 上同一作业一直通过 | 未确认：只出现过这一次，日志里只有 XCUITest 查界面元素超时（这个测试跑了 197 秒），没有 App 崩溃或断言失败；之后 main 上 `apple/iphone` 连续十几次通过，没有复现。推断和 I-132 同类（模拟器的无障碍服务一时没响应），没有在 Mac 机器上验证 | 1 | 还没有；测试本身会失败并拦下这次运行，再出现一次就要按规则上硬门槛（比如查询前先确认无障碍服务可用） | 缺门槛 |
 | I-261130-wsgj | 2026-11-30 | TestFlight 出包在上传前被后面的合并取消，连续合并时一直没有新包（运行 46298266821 端到端测试已过、上传在排队，被 46303994805 取消；85a599e00 之后没有新包） | 已确认（读运行记录）：`.github/workflows/testflight.yml` 的并发设置是 `cancel-in-progress: true`，main 上每合并一次改了客户端的 PR，就取消正在跑的出包；一次出包约 70 分钟，夜里合并间隔比这短，包就一直传不上去 | 1 | `test/tooling/hosted-ci-setup.test.mjs` 要求 TestFlight 的并发是 `cancel-in-progress: false`：正在出的包跑完，排队的只留最新一次 | 已落门槛 |
+| I-261130-usd3 | 2026-11-30 | iPhone 对话里的表格右边被气泡截断，看不出还能横向滑动 | 表格比气泡宽时放进横向滚动区，但滚动区右边缘停在气泡内边距处，最右一列在边缘被切断，没有任何“后面还有”的提示（Andy 截图里“最高、最低”“降水概率”两列看不到）；这次让滚动区伸到气泡右边缘，露出被切的半列作为可滑动的提示 | 1 | 暂无自动检查（需要在模拟器里量表格滚动区是否伸到气泡边缘的界面测试），这次没补 | 缺门槛 |
 
 [↑ 回到开头](#contents)
 

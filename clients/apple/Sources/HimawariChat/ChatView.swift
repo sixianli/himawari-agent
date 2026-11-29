@@ -225,6 +225,7 @@ public struct ChatView: View {
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .himawariScreenBackground()
             .task(id: threadId) {
+                MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
             }
@@ -486,6 +487,7 @@ public struct ChatView: View {
 
     private func transcriptScroll(jump: @escaping (String) -> Void) -> some View {
         let rows = chatRows
+        MainThreadWatch.setContext("rows=\(rows.count)")
         let placed = BubbleLayout.place(rows.map(\.entry))
         let actions = rowActions(jump: jump)
         return ScrollView {
