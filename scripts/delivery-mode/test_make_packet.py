@@ -482,7 +482,7 @@ class TemplateTest(RenderedPacket):
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': '84f78cbbb0081e6140ba1835d78117bbca45b019d04d41ddfda9f4a3b7c39d6b',
+    'systemd/S7-switch-start-readback.py': '8a226f64ce4f49442360db81cad36b35c231b0294fec4255e649165b77fc01fd',
     'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }
 
     def render_first_tools(self):
@@ -2448,17 +2448,43 @@ class RetiredConfigurationTest(unittest.TestCase):
         source = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
         self.assertIn('  const configuration = structuredClone(original);\n  withoutRetiredConfiguration(configuration);', source)
         start = source.index('export function withoutRetiredConfiguration')
-        function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function')
+        retired = packet_maker.RETIRED_CONFIGURATION
+        function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
+        self.assertNotIn('__PKT_', function)
+        aged = {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
+        for path, keys in retired.items():
+            section = aged
+            for part in path.split('.'):
+                section = section[part]
+            for key in keys:
+                section[key] = {'enabled': True}
         removed, configuration, untouched = self.run_node(function + '\n'.join([
-            'const configuration = { http: {}, runPolicy: { version: "1", museIntake: { enabled: false }, homeUrgency: { enabled: true }, inbox: {}, proactive: { modelRef: "m", backoffThreshold: 3, demoInbox: "en" } } };',
+            'const configuration = ' + json.dumps(aged) + ';',
             'const removed = withoutRetiredConfiguration(configuration);',
             'const plain = { runPolicy: { version: "1" } };',
             'withoutRetiredConfiguration(plain);',
             'console.log(JSON.stringify([removed, configuration, plain]));',
         ]))
-        self.assertEqual(removed, ['runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'])
+        self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
+        for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
+            self.assertIn(known, removed)
         self.assertEqual(configuration, {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
+
+    def test_I120_the_retired_field_list_is_written_once_and_rendered_into_both_scripts(self):
+        maintenance = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        switch = (PACKET_TEMPLATE / 'systemd/S7-switch-start-readback.py').read_text()
+        fixtures = (PACKET_TEMPLATE / 'systemd/verify-switch-config-fixtures.py').read_text()
+        for source in (maintenance, switch, fixtures):
+            self.assertEqual(source.count('__PKT_RETIRED_CONFIGURATION_JSON__'), 1)
+            for keys in packet_maker.RETIRED_CONFIGURATION.values():
+                for key in keys:
+                    self.assertNotIn(key, source)
+        with tempfile.TemporaryDirectory() as directory:
+            packet_maker.render(Path(directory), TWELFTH, only={'maintenance/maintenance-common.mjs', 'systemd/S7-switch-start-readback.py'})
+            rendered = json.dumps(packet_maker.RETIRED_CONFIGURATION, separators=(',', ':'))
+            self.assertIn('const retired = ' + rendered + ';', (Path(directory) / 'maintenance/maintenance-common.mjs').read_text())
+            self.assertIn("json.loads('" + rendered + "')", (Path(directory) / 'systemd/S7-switch-start-readback.py').read_text())
 
     def test_I120_a_rejected_configuration_field_is_named_in_the_failure_detail(self):
         source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()

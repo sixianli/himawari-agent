@@ -70,13 +70,23 @@ if maintenance.returncode != 0:
 elif maintenance.stdout != (json.dumps(accepted, indent=2, ensure_ascii=False) + '\n').encode():
     failures.append('SWITCH_AND_MAINTENANCE_EXPECTED_CONFIG_DIFFER')
 
-aged = copy.deepcopy(original)
-aged['runPolicy'].update(museIntake={'enabled': True}, homeUrgency={'enabled': False}, proactive={'enabled': True, 'demoInbox': True, 'backoffThreshold': 3})
+retired = json.loads('__PKT_RETIRED_CONFIGURATION_JSON__')
+if not retired or any(not keys for keys in retired.values()):
+    failures.append('SWITCH_RETIRED_FIELD_LIST_EMPTY')
+kept = copy.deepcopy(original)
+for path in retired:
+    section = kept
+    for part in path.split('.'):
+        section = section.setdefault(part, {'enabled': True})
+aged = copy.deepcopy(kept)
+for path, keys in retired.items():
+    section = aged
+    for part in path.split('.'):
+        section = section[part]
+    for key in keys:
+        section[key] = {'enabled': True}
 aged_accepted = static_root_configuration(copy.deepcopy(aged))
-aged_wanted = copy.deepcopy(wanted)
-aged_wanted['runPolicy'] = {key: value for key, value in {**aged['runPolicy'], **wanted['runPolicy']}.items() if key not in ('museIntake', 'homeUrgency')}
-aged_wanted['runPolicy']['proactive'] = {'enabled': True}
-if aged_accepted != aged_wanted:
+if aged_accepted != static_root_configuration(copy.deepcopy(kept)) or aged == kept:
     failures.append('SWITCH_EXPECTED_CONFIG_KEEPS_RETIRED_FIELDS')
 aged_maintenance = subprocess.run([sys.argv[1], '--input-type=module', '-e', script, json.dumps(aged, ensure_ascii=False)], capture_output=True, check=False)
 if aged_maintenance.returncode != 0:

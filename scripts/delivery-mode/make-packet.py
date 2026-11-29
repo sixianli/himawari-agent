@@ -31,6 +31,7 @@ TEENS = ['tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth'
 TENS = [('twenty', 'twentieth'), ('thirty', 'thirtieth'), ('forty', 'fortieth'), ('fifty', 'fiftieth'), ('sixty', 'sixtieth'), ('seventy', 'seventieth'), ('eighty', 'eightieth'), ('ninety', 'ninetieth')]
 FIRST_INSTALL_LABEL = 'firstinstall'
 FIRST_TOOLS_CAPABILITY_REFS = ('himawari.pi-coding', 'himawari.public-search', 'himawari.public-fetch')
+RETIRED_CONFIGURATION = {'runPolicy': ['museIntake', 'homeUrgency'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold']}
 ORDINALS = UNITS + TEENS + [word for base, ordinal in TENS for word in [ordinal] + [base + unit for unit in UNITS]]
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
@@ -706,6 +707,7 @@ def template_files(only=None):
 
 
 def render(target, parameters, only=None):
+    parameters = {**parameters, 'RETIRED_CONFIGURATION_JSON': json.dumps(RETIRED_CONFIGURATION, separators=(',', ':'))}
     written = []
     for source in template_files(only):
         relative = substitute(source.relative_to(TEMPLATE).as_posix(), parameters, 'file names')
