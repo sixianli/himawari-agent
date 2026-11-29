@@ -20,6 +20,7 @@
   },
   "schedule": {
     "backup": "*-*-* 03:30:00 Asia/Tokyo",
-    "drill": "Sun *-*-* 04:30:00 Asia/Tokyo"
+    "drill": "Sun *-*-* 04:30:00 Asia/Tokyo",
+    "check": "*-*-* 12:00:00 Asia/Tokyo"
   }
 }
