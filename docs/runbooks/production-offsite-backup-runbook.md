@@ -99,7 +99,7 @@ python3 -I /usr/local/sbin/himawari-backup drill
 <a id="update"></a>
 ### 更新
 
-每次上线时 `ci-deploy.sh` 会把新提交里的 `himawari-backup.py` 装到 `/usr/local/sbin/himawari-backup`。改了定时、保留规则或 rclone 版本时，重新运行上面的 `install` 命令（不会换密码）。
+每次上线时 `ci-deploy.sh` 运行新提交里的 `install-backup.sh refresh`：把 `himawari-backup.py` 装到 `/usr/local/sbin/himawari-backup`，并按 `pins.json` 的定时重写三个定时器（每日备份、每周演练、每天 12:00 的检查），不碰设置、密码和密钥。改了保留规则或 rclone 版本时，重新运行上面的 `install` 命令（不会换密码）。
 
 <a id="restore-to-production"></a>
 ### 从机外备份恢复到生产（要 Andy 同意）
@@ -133,11 +133,14 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - `himawari-backup run` 打印 `BACKUP_PASSED`，带快照号和记忆、消息等表的行数。
 - `himawari-backup drill` 打印 `DRILL_PASSED`，说明从对象存储下载回来的那份能用当前版本解密并通过完整性和行数核对。
 - `himawari-backup status` 里能看到 daily、pre-deploy、drill 三类快照。
+- 不登录服务器也能查：在 GitHub 上手动运行 `Production ops` 工作流（`.github/workflows/production-ops.yml`，对应服务器上的 `scripts/operations/production-ops.sh`），选 `backup-status` 只读查看两个定时器、上一次备份和演练的结果，以及每种备份最近一次成功的时间（`OPS_BACKUP_LATEST` 一行，例如 `daily=2026-11-29T18:39:40Z`）；选 `backup-run` 手动备份一次（上线进行中时拒绝），再给出同样的状态。运维入口每次都从 `main` 取最新的脚本，合并后马上能用，不用等上线。公开的运行日志里只有快照号、时间、版本目录名和错误码，没有桶名、表名、行数或报错原文。
 
 <a id="evidence"></a>
 ## Evidence
 
-结果在 systemd 日志（`journalctl -t himawari-backup -t himawari-backup-drill`）里，失败时也推到 Healthchecks.io（一个“定时没收到报平安就发邮件”的网站），前提是安装时给了它的地址。日志里只有快照号、恢复点号和行数，没有密码或数据内容。
+结果在 systemd 日志（`journalctl -t himawari-backup -t himawari-backup-drill -t himawari-backup-check`）里。日志里只有快照号、恢复点号和行数，没有密码或数据内容。
+
+出问题时推送到 Andy 的 iPhone，走和服务器宕机提醒同一条推送路（`apps/admin-cli/src/backup-push-command.ts`，命令 `himawari push backup`，用正在服务的版本以服务账号运行）：备份失败（`BACKUP_FAILED`）、恢复演练失败（`DRILL_FAILED`）、读不到快照列表，以及每天 12:00 JST 的检查（`himawari-backup check --max-age-hours 26`，定时器 `himawari-backup-check.timer`）发现超过 26 小时没有成功的每日备份。推送里只有错误码，例如 `BACKUP_REPOSITORY_UNREACHABLE`，不含报错原文。推送本身失败时日志打印 `BACKUP_ALERT_FAILED`，备份的退出码不变。服务器整个停了的情况由心跳的宕机推送负责，这里不管。每次上线前 `ci-deploy.sh` 运行 `install-backup.sh refresh`，把备份程序和三个定时器换成这次上线的版本。安装时给了 Healthchecks.io（一个“定时没收到报平安就发邮件”的网站）地址的，失败时也推到那里。
 
 <a id="rollback"></a>
 ## Rollback

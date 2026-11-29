@@ -71,6 +71,9 @@ export interface ProductionFileReadServices {
   readonly computer?: ProductionComputerTools;
   readonly workspaceLedger?: ProductionWorkspaceLedger;
   readonly threadArtifacts?: ProductionThreadArtifacts;
+  computerArtifacts?(
+    files: ConstructorParameters<typeof ProductionThreadArtifacts>[0]["files"],
+  ): ProductionThreadArtifacts;
   reconcileDeletedArtifacts?(): Promise<number>;
   readonly hostWeb?: ProductionHostWeb;
   readonly webMemory?: WebToolMemory;

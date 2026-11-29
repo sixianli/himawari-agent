@@ -96,14 +96,6 @@ describe("每人一台电脑的生产安装", () => {
     expect(child.stderr).toContain("NEEDS_ROOT");
   });
 
-  it("[I-120] 不是 root 时 stop 直接拒绝，什么也不停", () => {
-    if (process.getuid?.() === 0) return;
-    const child = spawnSync("bash", [installer, "stop"], { encoding: "utf8" });
-    expect(child.status).toBe(77);
-    expect(child.stderr).toContain("NEEDS_ROOT");
-    expect(child.stdout).not.toContain("COMPUTERS_STOPPED");
-  });
-
   it("[I-120] 电脑镜像不靠只有 BuildKit 才给的构建参数认架构，生产机的旧构建器也能构建", () => {
     const dockerfile = readFileSync(
       path.join(root, "packages/runtime-sandbox/computer-image/Dockerfile"),

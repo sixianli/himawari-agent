@@ -360,6 +360,7 @@ describe("thread control center interactions", () => {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ];
     await render();
@@ -386,6 +387,7 @@ describe("thread control center interactions", () => {
       options: null,
       chosenFrom: null,
       spoken: false,
+      files: [],
     });
     readText.mockImplementation(async (ref: string) => ({
       content: ref === "title-source" ? "原来的对话" : ref,
@@ -449,6 +451,7 @@ describe("thread control center interactions", () => {
       options: null,
       chosenFrom: null,
       spoken: false,
+      files: [],
     });
     readText.mockImplementation(async (ref: string) => ({ content: ref }));
     query.mockImplementation(async (request, signal) =>
@@ -1218,6 +1221,7 @@ describe("thread control center interactions", () => {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ];
     state = {
@@ -1285,6 +1289,7 @@ describe("thread control center interactions", () => {
           options: null,
           chosenFrom: null,
           spoken: false,
+          files: [],
         },
       ];
       options = { ...options, configuration: { ...configuration, executionStateAvailable: true } };
@@ -1345,6 +1350,7 @@ describe("thread control center interactions", () => {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ];
     options = {
@@ -1423,6 +1429,7 @@ describe("thread control center interactions", () => {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ];
     await render();
@@ -1509,6 +1516,7 @@ describe("thread control center interactions", () => {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ];
     options = {
@@ -1711,6 +1719,7 @@ describe("thread control center interactions", () => {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ];
     options = {
@@ -1799,6 +1808,7 @@ describe("thread control center interactions", () => {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ];
     options = {
@@ -2229,6 +2239,7 @@ describe("thread control center interactions", () => {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ];
     readText.mockClear();
@@ -2725,6 +2736,7 @@ it("[UI-50] shows each message as soon as its own text arrives, newest first, wi
     options: null,
     chosenFrom: null,
     spoken: false,
+    files: [],
   });
   threadMessages = [row(1, "owner"), row(2, "agent"), row(3, "owner"), row(4, "agent")];
   const asked: string[] = [];
@@ -2798,6 +2810,7 @@ describe("pushed conversation updates", () => {
     options: null,
     chosenFrom: null,
     spoken: false,
+    files: [],
   });
   const executionState = (runRevision: number, revision: string): ThreadExecutionState => ({
     runRevision,
@@ -3270,6 +3283,7 @@ describe("more panel", () => {
     options: null,
     chosenFrom: null,
     spoken: false,
+    files: [],
   });
   const panelText = () => container.querySelector(".more-panel")?.textContent ?? "";
 

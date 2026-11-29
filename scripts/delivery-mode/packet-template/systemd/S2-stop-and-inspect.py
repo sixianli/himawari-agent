@@ -19,6 +19,7 @@ CONFIG = pathlib.Path('/etc/himawari/config.json')
 OLD_PREFIX = pathlib.Path('__PKT_OLD_PREFIX__')
 OLD_QUALIFICATION = pathlib.Path('__PKT_OLD_QUALIFICATION__')
 OLD_PROTECTION = pathlib.Path('__PKT_OLD_OPERATIONS__/runtime-protection.json')
+HELD_ROOTS = (pathlib.Path('/var/lib/himawari/state'), pathlib.Path('/var/lib/himawari/jobs'))
 SERVICE_UID = __PKT_SERVICE_UID__
 SERVICE_GID = __PKT_SERVICE_GID__
 OLD_CONFIG_SHA = 'PENDING:s0.service.configurationSha256'
@@ -196,6 +197,28 @@ def process_survey():
     return {'checkedAt': utc(), 'enumeratedCount': len(entries), 'vanishedDuringRead': vanished, 'opaquePids': opaque, 'related': records, 'hostPidNamespace': os.readlink('/proc/self/ns/pid'), 'hostNetworkNamespace': os.readlink('/proc/self/ns/net'), 'originalNamedUnixSocketInodes': socket_inodes, 'completeVisibleEnumeration': not opaque}
 
 
+def open_file_survey(roots=HELD_ROOTS, proc=pathlib.Path('/proc')):
+    markers = [str(root) for root in roots]
+    entries = sorted(int(item.name) for item in proc.iterdir() if item.name.isdigit() and int(item.name) != os.getpid())
+    holders = []
+    vanished = []
+    opaque = []
+    for pid in entries:
+        try:
+            for descriptor in (proc / str(pid) / 'fd').iterdir():
+                try:
+                    value = os.readlink(descriptor).removesuffix(' (deleted)')
+                except FileNotFoundError:
+                    continue
+                if any(value == marker or value.startswith(marker + '/') for marker in markers):
+                    holders.append({'pid': pid, 'path': value})
+        except FileNotFoundError:
+            vanished.append(pid)
+        except (PermissionError, ProcessLookupError):
+            opaque.append(pid)
+    return {'checkedAt': utc(), 'roots': markers, 'enumeratedCount': len(entries), 'vanishedDuringRead': vanished, 'opaquePids': opaque, 'holders': holders, 'completeVisibleEnumeration': not opaque}
+
+
 def cgroup_survey(control_group):
     require(control_group == '/system.slice/himawari-prod.service', '__PKT_LABEL_UPPER___S2_ORIGINAL_CGROUP_UNEXPECTED')
     mounts = pathlib.Path('/proc/self/mountinfo').read_text().splitlines()
@@ -278,13 +301,13 @@ __PKT_END_WHEN__
             report['originalControlGroup'] = previous['originalControlGroup']
         stopped, report['stopEndedFailed'] = settle_failed_stop(service(), stop_result, reset_failed, service)
         require(stopped['ActiveState'] == 'inactive' and stopped['MainPID'] == '0', '__PKT_LABEL_UPPER___S2_SERVICE_NOT_STOPPED')
-        first = process_survey()
-        second = process_survey()
+        first = open_file_survey()
+        second = open_file_survey()
         group = cgroup_survey(report['originalControlGroup'])
-        report['processSurveys'] = [first, second]
+        report['openFileSurveys'] = [first, second]
         report['cgroupSurvey'] = group
-        processes_absent = first['completeVisibleEnumeration'] and second['completeVisibleEnumeration'] and not first['related'] and not second['related'] and not group['processes']
-        report['processesAbsent'] = {'confirmed': processes_absent, 'basis': 'Two complete host process surveys contain no UID999 process or original runtime/state/job consumer, original v2 service cgroup has no descendants; original service NNP/zero caps prevents UID elevation.', 'limitations': 'Original host PID/PGID/start token was not retained. Full service UID absence with unchanged NoNewPrivileges and zero capabilities is the explicit substitute. No tool outcome or external effect conclusion.'}
+        processes_absent = first['completeVisibleEnumeration'] and second['completeVisibleEnumeration'] and not first['holders'] and not second['holders'] and not group['processes']
+        report['processesAbsent'] = {'confirmed': processes_absent, 'basis': 'systemd reports the service inactive with no main process, the original v2 service cgroup has no descendants, and two complete surveys of every open file descriptor on the host find none under the state or private job directories.', 'limitations': 'Other services, including ones that still run files from the old release directory, are not stopped or inspected: the old release directory stays in place as the rollback target, so they keep working, and only open state or job files would make the database copy unsafe.'}
         report['journalAfter'] = retained_journal_metadata(initial_service['InvocationID'], suffix + '-after')
         report['serviceAfter'] = stopped
         report['spaceAfter'] = root_space()

@@ -3,7 +3,12 @@ import {
   type ClockPort,
   type GatewayV2QueryContext,
   PORT_ERROR_CODES,
+  THREAD_ARTIFACT_LIST_LIMIT,
+  type PayloadProtectorPort,
+  type PayloadStorePort,
   type ProductConfiguration,
+  type ThreadArtifact,
+  type ThreadArtifactKind,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
 import {
@@ -25,7 +30,21 @@ const displayText = (value: string, maximum = 256): string => {
   return text.length > 0 ? text : "\uFFFD";
 };
 
+export const CONTENT_SEARCH_SCAN_FILES = 400;
+export const CONTENT_SEARCH_SCAN_BYTES = 24 * 1024 * 1024;
+export const CONTENT_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
+const CONTENT_SEARCH_KINDS: ReadonlySet<ThreadArtifactKind> = new Set([
+  "document",
+  "code",
+  "web",
+  "data",
+]);
+
 export interface ProductionFilesControlOptions {
+  readonly contentSearch?: {
+    readonly payloads: () => Pick<PayloadStorePort, "get">;
+    readonly protector: PayloadProtectorPort;
+  };
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly store: ThreadArtifactStorePort;
   readonly threadTitle: (threadId: string) => Promise<string | null>;
@@ -39,6 +58,68 @@ export class ProductionFilesControl {
     this.#options = options;
   }
 
+  async #searchNamesAndContents(
+    listed: (
+      before: string | null,
+      limit: number,
+      text: string | null,
+    ) => Promise<{ readonly items: readonly ThreadArtifact[]; readonly nextCursor: string | null }>,
+    search: string,
+    limit: number,
+  ): Promise<{ readonly items: readonly ThreadArtifact[]; readonly nextCursor: string | null }> {
+    const contentSearch = this.#options.contentSearch;
+    const { ownerId, agentId } = this.#options.configuration;
+    const found = new Map<string, ThreadArtifact>();
+    for (const artifact of (await listed(null, THREAD_ARTIFACT_LIST_LIMIT, search)).items)
+      found.set(artifact.id, artifact);
+    if (contentSearch) {
+      const needle = search.toLocaleLowerCase();
+      let scannedFiles = 0;
+      let scannedBytes = 0;
+      let before: string | null = null;
+      scan: for (;;) {
+        const page = await listed(before, THREAD_ARTIFACT_LIST_LIMIT, null);
+        for (const artifact of page.items) {
+          if (
+            found.has(artifact.id) ||
+            artifact.deletedAt !== null ||
+            artifact.copyRef === null ||
+            !CONTENT_SEARCH_KINDS.has(artifact.kind) ||
+            artifact.sizeBytes > CONTENT_SEARCH_FILE_BYTES
+          )
+            continue;
+          if (
+            scannedFiles >= CONTENT_SEARCH_SCAN_FILES ||
+            scannedBytes + artifact.sizeBytes > CONTENT_SEARCH_SCAN_BYTES
+          )
+            break scan;
+          scannedFiles++;
+          scannedBytes += artifact.sizeBytes;
+          try {
+            const payload = await contentSearch.payloads().get(artifact.copyRef);
+            if (!payload) continue;
+            const bytes = await contentSearch.protector.unprotect({
+              ownerId,
+              agentId,
+              payload,
+            });
+            if (new TextDecoder().decode(bytes).toLocaleLowerCase().includes(needle))
+              found.set(artifact.id, artifact);
+          } catch {}
+        }
+        before = page.nextCursor;
+        if (before === null) break;
+      }
+    }
+    const items = [...found.values()]
+      .sort(
+        (left, right) =>
+          right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id),
+      )
+      .slice(0, limit);
+    return { items, nextCursor: null };
+  }
+
   async query(query: GatewayV2Query, context?: GatewayV2QueryContext): Promise<GatewayV2Snapshot> {
     if (query.type !== "files.list.read") throw new Error("FILES_OPERATION_NOT_INSTALLED");
     const { ownerId, agentId } = this.#options.configuration;
@@ -48,25 +129,29 @@ export class ProductionFilesControl {
       query.scope.agentId !== agentId
     )
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "FILES_SCOPE_MISMATCH");
-    const page = await this.#options.store
-      .list({
+    const search = query.payload.search?.trim() ?? "";
+    const listed = (before: string | null, limit: number, text: string | null) =>
+      this.#options.store.list({
         ownerId,
         agentId,
         threadId: null,
         kind: query.payload.kind,
         origin: query.payload.origin,
-        search: query.payload.search,
-        before: query.payload.before,
-        limit: query.payload.limit,
-      })
-      .catch((error: unknown) => {
-        if (
-          error instanceof ApplicationPortError &&
-          error.code === PORT_ERROR_CODES.INVALID_OPERATION
-        )
-          throw new ContractValidationError("payload", "file list page is invalid");
-        throw error;
+        search: text,
+        before,
+        limit,
       });
+    const page = await (search !== "" && this.#options.contentSearch
+      ? this.#searchNamesAndContents(listed, search, query.payload.limit)
+      : listed(query.payload.before, query.payload.limit, query.payload.search)
+    ).catch((error: unknown) => {
+      if (
+        error instanceof ApplicationPortError &&
+        error.code === PORT_ERROR_CODES.INVALID_OPERATION
+      )
+        throw new ContractValidationError("payload", "file list page is invalid");
+      throw error;
+    });
     const titles = new Map<string, string | null>();
     for (const threadId of new Set(page.items.map((artifact) => artifact.threadId))) {
       const title = await this.#options.threadTitle(threadId).catch(() => null);

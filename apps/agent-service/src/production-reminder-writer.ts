@@ -39,7 +39,8 @@ const REMINDER_IMPORTANCE = 500;
 const MAXIMUM_TEXT = 500;
 const LISTED = 20;
 const CEILING_SCAN_LIMIT = 200;
-const MEMORY_ID_PREFIX = "memory:reminder:";
+export const REMINDER_MEMORY_ID_PREFIX = "memory:reminder:";
+const MEMORY_ID_PREFIX = REMINDER_MEMORY_ID_PREFIX;
 const REMINDER_ID_PREFIX = `reminder:${MEMORY_ID_PREFIX}`;
 
 const SHORTENED_KEY = /\.[0-9a-f]{64}$/u;
@@ -56,7 +57,8 @@ function reminderKey(key: string): string {
 }
 
 const LIST_WINDOW_MS = 2 * 366 * 24 * 3_600_000;
-const SET_ARGUMENTS = ["text", "due", "repeat"];
+const SET_ARGUMENTS = ["text", "due", "repeat", "remindBefore"];
+const MAXIMUM_REMIND_BEFORE_MINUTES = 366 * 24 * 60;
 const CANCEL_ARGUMENTS = ["reminderId"];
 const DUE_FORMAT = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?$/u;
 
@@ -92,6 +94,7 @@ export function reminderToolDescriptors(): readonly RuntimeToolDescriptor[] {
           text: { type: "string", minLength: 1, maxLength: MAXIMUM_TEXT },
           due: { type: "string", minLength: 10, maxLength: 16 },
           repeat: { type: "string", enum: ["none", "yearly"] },
+          remindBefore: { type: "integer", minimum: 0, maximum: MAXIMUM_REMIND_BEFORE_MINUTES },
         },
         required: ["text", "due"],
         additionalProperties: false,
@@ -179,6 +182,7 @@ export class ProductionReminderWriter {
     readonly contentRef?: string;
     readonly due: string;
     readonly repeat: "none" | "yearly";
+    readonly remindBefore?: number;
     readonly sourceThreadId?: string | null;
     readonly externalOrigins?: readonly string[];
     readonly expectedDueAt?: string;
@@ -204,7 +208,13 @@ export class ProductionReminderWriter {
     const now = this.#options.clock.now();
     const due = input.due.trim();
     if (!DUE_FORMAT.test(due)) throw new ReminderInputError("REMINDER_TIME_INVALID");
-    const schedule = reminderSchedule(due, input.repeat, now, this.#options.timeZone);
+    const schedule = reminderSchedule(
+      due,
+      input.repeat,
+      now,
+      this.#options.timeZone,
+      input.remindBefore ?? 0,
+    );
     if (!schedule) throw new ReminderInputError("REMINDER_TIME_INVALID");
     if (input.expectedDueAt !== undefined && schedule.dueAt !== input.expectedDueAt)
       throw new ReminderInputError("REMINDER_TIME_INVALID");
@@ -486,10 +496,15 @@ export class ProductionReminderTools {
     const text = args["text"];
     const due = args["due"];
     const repeat = args["repeat"] ?? "none";
+    const remindBefore = args["remindBefore"] ?? 0;
     if (
       typeof text !== "string" ||
       typeof due !== "string" ||
       (repeat !== "none" && repeat !== "yearly") ||
+      typeof remindBefore !== "number" ||
+      !Number.isInteger(remindBefore) ||
+      remindBefore < 0 ||
+      remindBefore > MAXIMUM_REMIND_BEFORE_MINUTES ||
       names.some((name) => !SET_ARGUMENTS.includes(name))
     )
       throw new ReminderInputError("REMINDER_INPUT_INVALID");
@@ -498,6 +513,7 @@ export class ProductionReminderTools {
       text,
       due,
       repeat,
+      remindBefore,
       sourceThreadId: invocation.context?.threadId ?? null,
       ...(provenance.externalOrigins?.length
         ? { externalOrigins: provenance.externalOrigins }

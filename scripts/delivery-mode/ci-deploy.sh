@@ -112,7 +112,7 @@ echo "CI_DEPLOY_LAST_FAILURE_REPORT ${previous_packet:-none}"
 remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/last-failure-report.py" || echo "CI_DEPLOY_LAST_FAILURE_REPORT_UNAVAILABLE" >&2
 
 if remote "test -f /etc/himawari-backup/settings.json"; then
-  remote "cat > /usr/local/sbin/himawari-backup.new && chmod 0755 /usr/local/sbin/himawari-backup.new && mv /usr/local/sbin/himawari-backup.new /usr/local/sbin/himawari-backup" < "$repo/scripts/operations/backup/himawari-backup.py" || refuse BACKUP_REFRESH_FAILED "could not update /usr/local/sbin/himawari-backup on $host" 6
+  remote "bash '$repo/scripts/operations/backup/install-backup.sh' refresh" || refuse BACKUP_REFRESH_FAILED "could not update /usr/local/sbin/himawari-backup and its timers on $host" 6
   echo "CI_DEPLOY_BACKUP_START"
   remote "/usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy" || refuse BACKUP_FAILED "the backup before deploying failed, so nothing was deployed; see journalctl -t himawari-backup or run himawari-backup run --reason pre-deploy on $host" 6
 else
@@ -159,31 +159,12 @@ mkdir -p "$release_commits" && printf '%s\n' "$commit" > "$release_commits/$new_
 echo "CI_DEPLOY_RELEASE_RECORDED $new_release $commit"
 
 echo "CI_DEPLOY_START $packet"
-shadow=1
-rehearse_only=0
-if [[ "${HIMAWARI_DEPLOY_REHEARSE_ONLY:-0}" == 1 ]]; then
-  rehearse_only=1
-  echo "CI_DEPLOY_REHEARSE_ONLY: the packet is installed beside the running release and every step from the stop on runs on a copy of production in the shadow machine; production is not stopped or switched"
-elif [[ "${HIMAWARI_DEPLOY_SKIP_SHADOW:-0}" == 1 ]]; then
-  shadow=0
-  echo "CI_DEPLOY_SHADOW_SKIPPED: the owner asked to deploy without the shadow rehearsal; a failed step still rolls back to the running release"
-fi
-if [[ "$rehearse_only" == 0 ]]; then
-  echo "CI_DEPLOY_COMPUTERS_STOP: each user's computer service runs on the running release's files, so it stops before the old release is stopped and starts again on whichever release runs afterwards"
-  remote "bash '$repo/scripts/operations/computers/install-computers.sh' stop" || refuse COMPUTERS_STOP_FAILED "could not stop each user's computer service and its containers on $host before the deploy; see the COMPUTERS_ lines above" 7
-fi
-HIMAWARI_DEPLOY_SHADOW_REHEARSAL="$shadow" HIMAWARI_DEPLOY_REHEARSE_ONLY="$rehearse_only" HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
+HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
 deploy_code=$?
 if [[ "$deploy_code" -ne 0 ]]; then
   echo "CI_DEPLOY_FAILED exit=$deploy_code" >&2
-  [[ "$rehearse_only" == 1 ]] || ( ensure_computers ) || echo "CI_DEPLOY_COMPUTERS_NOT_RESTARTED: the deploy failed and each user's computer service did not start again on the release that runs now" >&2
+  ( ensure_computers ) || echo "CI_DEPLOY_COMPUTERS_NOT_RESTARTED: the deploy failed and each user's computer service did not start again on the release that runs now" >&2
   exit 4
-fi
-if [[ "$rehearse_only" == 1 ]]; then
-  echo "CI_DEPLOY_COMPUTERS_PREPARE"
-  remote "bash '$repo/scripts/operations/computers/install-computers.sh' prepare" || refuse COMPUTERS_PREPARE_FAILED "the steps on the copy of production passed, but the tools each user's computer needs (docker, gVisor, the computer image) could not be made ready on $host; a real deploy would fail at the same place after switching; see the COMPUTERS_ lines above" 7
-  echo "CI_DEPLOY_REHEARSED $commit"
-  exit 0
 fi
 
 echo "CI_DEPLOY_READBACK"
