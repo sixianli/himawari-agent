@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -137,6 +138,36 @@ describe("ci-deploy.sh", () => {
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("CI_DEPLOY_SKIPPED already-running");
+  });
+
+  it("[I-120] when this commit already runs, it still installs the computers, so a computers step that failed is retried by running the deploy again", () => {
+    const { repo, first, fakeSsh } = workspace();
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: first,
+    });
+    const release = `/opt/himawari/releases/2026-11-25-${first.slice(0, 8)}`;
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("CI_DEPLOY_SKIPPED already-running");
+    expect(child.stdout).toContain(`CI_DEPLOY_COMPUTERS ${release}`);
+    expect(readFileSync(`${repo}-remote.log`, "utf8")).toContain(
+      `install-computers.sh' ensure --release '${release}'`,
+    );
+  });
+
+  it("REVERSE: when the caller only says this commit already runs, nothing is installed on the host", () => {
+    const { repo, first, fakeSsh } = workspace();
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: first,
+      HIMAWARI_DEPLOY_SINCE: first,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("CI_DEPLOY_SKIPPED already-running");
+    expect(child.stdout).not.toContain("CI_DEPLOY_COMPUTERS");
+    expect(existsSync(`${repo}-remote.log`)).toBe(false);
   });
 
   it("[I-120] skips an older confirmed commit when production already runs a newer one", () => {

@@ -73,7 +73,16 @@ running_commit() {
   git -C "$repo" rev-parse --verify --quiet "$short^{commit}"
 }
 
+ensure_computers() {
+  local running_release
+  running_release="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
+  echo "CI_DEPLOY_COMPUTERS $running_release"
+  remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'" || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
+}
+
+since_read_from_host=0
 if [[ -z "$since" ]]; then
+  since_read_from_host=1
   running_dir="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse RUNNING_UNREADABLE "cannot read the running release from $unit_path on $host"
   since="$(running_commit "$running_dir")" || refuse RUNNING_COMMIT_UNKNOWN "running release $running_dir is neither named after a commit in this checkout nor recorded under $release_commits; pass HIMAWARI_DEPLOY_SINCE"
 fi
@@ -81,6 +90,7 @@ echo "CI_DEPLOY_RUNNING $since"
 
 if [[ "$since" == "$commit" ]]; then
   echo "CI_DEPLOY_SKIPPED already-running"
+  [[ "$since_read_from_host" != 1 ]] || ensure_computers
   exit 0
 fi
 if git -C "$repo" merge-base --is-ancestor "$commit" "$since"; then
@@ -165,9 +175,7 @@ echo "CI_DEPLOY_READBACK"
 for attempt in $(seq 1 24); do
   if [[ "$(remote "/usr/bin/systemctl is-active '$unit_name'" 2>/dev/null)" == active ]] && remote "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8400/health/ready" 2>/dev/null; then
     echo "CI_DEPLOY_READY $commit"
-    running_release="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
-    echo "CI_DEPLOY_COMPUTERS $running_release"
-    remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'" || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
+    ensure_computers
     exit 0
   fi
   sleep 5
