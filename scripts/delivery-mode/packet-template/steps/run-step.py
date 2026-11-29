@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location('packet_common', base / 'packet-co
 common = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(common)
 ENTRY = common.OPERATIONS / 'steps' / 'run-step.py'
-MAINTENANCE_ACTIONS = {'S3_COPY51', 'S7_DB_STATUS', 'S7_CONFIG_APPLY', 'S7_CATALOG_UPGRADE', 'S8_READBACK', 'S9_SIDECAR_TIDY', 'S9_RAW_RESTORE51'}
+MAINTENANCE_ACTIONS = {'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_CATALOG_UPGRADE', 'S9_SIDECAR_TIDY', 'S9_RAW_RESTORE51'}
 
 
 def command_for(action, stage=common.STAGE, operations=common.OPERATIONS):
@@ -33,11 +33,8 @@ def command_for(action, stage=common.STAGE, operations=common.OPERATIONS):
         'S6_FINALIZE_BINDINGS': ['/usr/bin/python3', '-I', str(stage / 'signing/finalize-binding-inputs.py'), '--approved-s6-binding-publication'],
         'S6_SIGN': ['/bin/bash', str(stage / 'signing/sign-__PKT_LABEL__.sh'), '--approved-s6-signing'],
         'S6_RUNTIME_PROTECTION': [node, '--no-global-search-paths', str(stage / 'signing/publish-runtime-protection.mjs')],
-        'S6_READ': ['/usr/bin/python3', '-I', str(operations / 'measurement/S6-service-read.py'), '--approved-s6-service-environment-read'],
         'S7_SWITCH_START': ['/usr/bin/python3', '-I', str(stage / 'systemd/S7-switch-start-readback.py'), '--approved-r2l13-__PKT_LABEL__-deployment-switch-start'],
         'S9_RAW_CONTROL51': ['/usr/bin/python3', '-I', str(operations / 'maintenance/S9-control-files.py'), 'S9_RAW_RESTORE51'],
-        'S9_TRANSPORT_PREFLIGHT': ['/usr/bin/python3', '-I', str(operations / 'install/S9-clean-transport.py'), '--preflight'],
-        'S9_TRANSPORT_APPLY': ['/usr/bin/python3', '-I', str(operations / 'install/S9-clean-transport.py'), '--apply'],
     }
     common.require(action in commands, '__PKT_LABEL_UPPER___STEP_ACTION_INVALID')
     return commands[action]
@@ -127,7 +124,7 @@ def main():
     result_bytes = common.read(common.EVIDENCE / 's1-result.json', __PKT_SERVICE_UID__)
     result = json.loads(result_bytes)
     common.require(result.get('passed') is True, '__PKT_LABEL_UPPER___STEP_SUCCESSFUL_S1_REQUIRED')
-    if action not in {'S1_COPY_CHECK', 'S2_STOP', 'S6_ACCEPTANCE', 'S8_READBACK', 'S9_TRANSPORT_PREFLIGHT', 'S9_TRANSPORT_APPLY'}:
+    if action not in {'S1_COPY_CHECK', 'S2_STOP', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION'}:
         common.service_state()
     started_ns = time.time_ns()
     suffix = str(started_ns)

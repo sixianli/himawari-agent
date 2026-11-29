@@ -610,7 +610,7 @@
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
   "memory.capture": {
-    "sha256": "af1c1195cfbd5228f439b824c5fcb28d24c6aeacf188024ba38740f04fffa474",
+    "sha256": "4c6f5072d66911986b59ce376122dd8d6fc2a4ab2b53ddbfafc6302ec48f0932",
     "changedIn": "I-261130-2ebc",
     "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore",
     "emphasis": {

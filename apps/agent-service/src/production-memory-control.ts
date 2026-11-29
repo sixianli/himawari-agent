@@ -74,7 +74,11 @@ import {
 } from "./production-memory-classification.js";
 import type { ProductionImportDuplicateChecker } from "./production-memory-import-duplicates.js";
 import { OwnerRuleError, type ProductionOwnerRuleWriter } from "./production-owner-rules.js";
-import { ProductionReminderWriter, ReminderInputError } from "./production-reminder-writer.js";
+import {
+  ProductionReminderWriter,
+  REMINDER_MEMORY_ID_PREFIX,
+  ReminderInputError,
+} from "./production-reminder-writer.js";
 
 type MemoryId = Parameters<ProductMemoryStatePort["read"]>[0];
 type GenerationId = Parameters<DurableMemoryService["delete"]>[1];
@@ -1353,7 +1357,9 @@ export class ProductionMemoryControl {
     const records = [
       ...(await this.options.state.listActive(ownerId, agentId)),
       ...(await this.#inactive()),
-    ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    ]
+      .filter(({ id }) => !id.startsWith(REMINDER_MEMORY_ID_PREFIX))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const memories = (await this.#memoryViews(records, false)).flatMap(({ item }) =>
       item ? [item] : [],
     );

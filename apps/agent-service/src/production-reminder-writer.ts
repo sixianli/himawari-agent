@@ -39,7 +39,8 @@ const REMINDER_IMPORTANCE = 500;
 const MAXIMUM_TEXT = 500;
 const LISTED = 20;
 const CEILING_SCAN_LIMIT = 200;
-const MEMORY_ID_PREFIX = "memory:reminder:";
+export const REMINDER_MEMORY_ID_PREFIX = "memory:reminder:";
+const MEMORY_ID_PREFIX = REMINDER_MEMORY_ID_PREFIX;
 const REMINDER_ID_PREFIX = `reminder:${MEMORY_ID_PREFIX}`;
 
 const SHORTENED_KEY = /\.[0-9a-f]{64}$/u;
