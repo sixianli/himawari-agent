@@ -34,6 +34,8 @@ lease_wait_max="${HIMAWARI_SHADOW_LEASE_WAIT_MAX:-180}"
 masked_units="${HIMAWARI_SHADOW_MASKED_UNITS:-oracle-keepalive.service cloudflared.service}"
 config="${HIMAWARI_SHADOW_CONFIG:-/etc/himawari/config.json}"
 workspace="${HIMAWARI_SHADOW_WORKSPACE:-/var/lib/himawari/workspace}"
+inside_root="${HIMAWARI_SHADOW_INSIDE_ROOT:-}"
+pinned_files="${HIMAWARI_SHADOW_PINNED_FILES:-$config /etc/systemd/system/himawari-prod.service $state_root/deployment/capability-deployment.json $state_root/deployment/startup-attestation.json}"
 system_tree="${HIMAWARI_SHADOW_SYSTEM_TREE:-/usr}"
 socat="$tools/socat"
 old_stop="${HIMAWARI_SHADOW_OLD_STOP:-forced}"
@@ -315,6 +317,35 @@ sandbox_probe() {
   fi
 }
 sandbox_probe || true
+state_written="$(find "$shadow/state" -newer "$shadow/copy.log" -type f -printf '%P\n' 2> /dev/null | awk -F/ '{print (NF > 1 ? $1 "/" $2 : $1)}' | sort | uniq -c | awk '{print $2 "=" $1}' | tr '\n' ' ')"
+echo "SHADOW_OLD_START_WROTE_STATE ${state_written:-nothing} (files the old release changed in the copied state while it started, counted by folder)"
+pinned_digest() {
+  if [[ "$1" == host ]]; then
+    [[ -e "$2" ]] || { echo absent; return 0; }
+    sha256sum < "$2" | cut -d' ' -f1
+  else
+    look /bin/sh -c 'if [ -e "$1" ]; then sha256sum < "$1" | cut -d" " -f1; else echo absent; fi' pinned "$inside_root$2" 2> /dev/null || echo unreadable
+  fi
+}
+restored=""
+for pinned in $pinned_files; do
+  host_digest="$(pinned_digest host "$pinned")"
+  inside_digest="$(pinned_digest inside "$pinned")"
+  [[ "$host_digest" != "$inside_digest" ]] || continue
+  if [[ "$host_digest" == absent ]]; then
+    look /bin/rm -f -- "$inside_root$pinned" > /dev/null 2>&1 || true
+  elif [[ "$inside_digest" != absent && "$inside_digest" != unreadable ]]; then
+    look /bin/sh -c 'cat > "$1"' pinned "$inside_root$pinned" < "$pinned" > /dev/null 2>&1 || true
+  fi
+  restored+="$pinned "
+done
+[[ -z "$restored" ]] || echo "SHADOW_PINNED_RESTORED_FROM_HOST $restored(the old release rewrote these when it started in the shadow, as its start step does on every start; production's files are the ones the packet froze, so the shadow gets production's bytes back before the deploy compares them)"
+for pinned in $pinned_files; do
+  host_digest="$(pinned_digest host "$pinned")"
+  inside_digest="$(pinned_digest inside "$pinned")"
+  [[ "$host_digest" == "$inside_digest" ]] || fail PINNED_FILE_DIFFERS "$pinned in the shadow is not byte for byte the host's file (host ${host_digest:0:12}, shadow ${inside_digest:0:12}), so the deploy's checks against the frozen packet would fail for a reason production does not have"
+done
+echo "SHADOW_PINNED_FILES_MATCH_HOST $pinned_files"
 if [[ "$boot_only" -eq 1 ]]; then
   service_report | sed 's/^/SHADOW_BOOT_ONLY_REPORT /'
   echo "SHADOW_BOOT_ONLY_PASSED $(date -u +%Y-%m-%dT%H:%M:%SZ)"
