@@ -134,6 +134,36 @@ extension M {
         let style = ByteCountFormatter.CountStyle.file
         return "\(ByteCountFormatter.string(fromByteCount: available, countStyle: style)) / \(ByteCountFormatter.string(fromByteCount: total, countStyle: style))"
     }
+    static func statusFailureTitle(_ failure: ServerStatusStore.Failure) -> String {
+        switch failure {
+        case .offline: text("这台设备没联网", ja: "この端末がネットにつながっていません", en: "This device is offline")
+        case .notResponding: text("服务器没有响应", ja: "サーバーが応答していません", en: "The server isn't responding")
+        case .refused: text("服务器拒绝了这次读取", ja: "サーバーが読み取りを拒否しました", en: "The server refused this request")
+        }
+    }
+    static func statusFailureDetail(_ failure: ServerStatusStore.Failure, since: Date?, retrySeconds: Int) -> String {
+        switch failure {
+        case .offline:
+            return text("连上网络后会自动再查", ja: "ネットにつながると自動でもう一度確認します", en: "It checks again on its own once you're back online")
+        case .refused:
+            return text("可能需要重新登录。每 \(retrySeconds) 秒自动再查一次", ja: "サインインし直す必要があるかもしれません。\(retrySeconds) 秒ごとに自動で確認します", en: "You may need to sign in again. Checking again every \(retrySeconds) seconds")
+        case .notResponding:
+            guard let since else {
+                return text("每 \(retrySeconds) 秒自动再查一次", ja: "\(retrySeconds) 秒ごとに自動で確認します", en: "Checking again every \(retrySeconds) seconds")
+            }
+            let time = since.formatted(date: .omitted, time: .shortened)
+            return text("从 \(time) 起连不上，每 \(retrySeconds) 秒自动再查一次", ja: "\(time) からつながりません。\(retrySeconds) 秒ごとに自動で確認します", en: "Unreachable since \(time). Checking again every \(retrySeconds) seconds")
+        }
+    }
+    static var statusLastHealthy: String { text("最后一次正常", ja: "最後に正常だった時刻", en: "Last normal") }
+    static var statusLastHealthyDefinition: String {
+        text("这台设备最后一次读到服务器自检正常的时间", ja: "この端末がサーバーの自己診断で最後に正常を確認した時刻", en: "The last time this device saw the server's self-check report normal")
+    }
+    static func statusMoment(_ date: Date, now: Date) -> String {
+        Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(date: .abbreviated, time: .shortened)
+    }
     static func statusCheckedAt(_ date: Date) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
         return text("\(time) 查的，下拉刷新", ja: "\(time) に確認。引っ張って更新", en: "Checked at \(time). Pull to refresh")
