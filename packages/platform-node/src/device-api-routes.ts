@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
@@ -107,6 +107,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "devices", signed: true },
   { method: "POST", path: "devices/rename", signed: true },
   { method: "POST", path: "devices/revoke", signed: true },
+  { method: "GET", path: "passkeys", signed: true },
+  { method: "POST", path: "passkeys/options", signed: true },
+  { method: "POST", path: "passkeys/finish", signed: true },
   { method: "GET", path: "config", signed: true },
   { method: "GET", path: "stream", signed: true },
   { method: "POST", path: "messages", signed: true },
@@ -357,6 +360,17 @@ export function isDeviceCallbackScheme(value: unknown): value is string {
     value.length <= CALLBACK_SCHEME_MAXIMUM_LENGTH &&
     CALLBACK_SCHEME_PATTERN.test(value)
   );
+}
+
+export function deviceCallbackState(callbackScheme: string): string {
+  return `${randomBytes(24).toString("base64url")}.${Buffer.from(callbackScheme, "utf8").toString("base64url")}`;
+}
+
+export function deviceCallbackSchemeOf(state: string | null): string | undefined {
+  const parts = state?.split(".") ?? [];
+  if (parts.length !== 2 || !parts[1]) return undefined;
+  const scheme = Buffer.from(parts[1], "base64url").toString("utf8");
+  return isDeviceCallbackScheme(scheme) ? scheme : undefined;
 }
 
 export interface DeviceApiRouteOptions {
@@ -946,6 +960,29 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           ...target,
         });
         return options.sendJson(reply, 200, { device: presentPairedDevice(revoked) });
+      });
+
+      device.get("/passkeys", async (request, reply) => {
+        await authenticate(request);
+        return options.sendJson(reply, 200, await signIn().passkeyStatus());
+      });
+
+      device.post("/passkeys/options", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        return options.sendJson(
+          reply,
+          200,
+          await signIn().addPasskeyOptions(authenticated.device.id, json(request)),
+        );
+      });
+
+      device.post("/passkeys/finish", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        return options.sendJson(
+          reply,
+          201,
+          await signIn().addPasskeyFinish(authenticated.device.id, json(request)),
+        );
       });
 
       device.get("/config", async (request, reply) => {

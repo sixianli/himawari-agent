@@ -7,6 +7,7 @@
 "chat.queued.discard" = "Discard";
 "common.ok" = "OK";
 "process.thinking" = "Thinking";
+"process.offline" = "Not connected. Will pick up once connected";
 "process.waiting" = "Needs your OK";
 "process.expand" = "Show each step";
 "process.didThings" = "Did %d things";

@@ -6,6 +6,7 @@ import { type DockerCommand, dockerCli } from "../execution-backend/docker-comma
 import type { UserComputerConfig } from "./config.ts";
 import { type ComputerDisk, prepareComputerDisk, removeComputerDisk } from "./disk.ts";
 import { type ComputerEgress, normalizeAllowedDomains, openComputerEgress } from "./egress.ts";
+import type { ComputerFirewall } from "./firewall.ts";
 import { computerMemoryBytes, decideAdmission, hostAvailableMemoryBytes } from "./memory.ts";
 import {
   COMPUTER_HOME,
@@ -88,12 +89,14 @@ interface Inspected {
 export interface UserComputerManagerOptions {
   readonly now?: () => number;
   readonly availableMemoryBytes?: () => Promise<number>;
+  readonly firewall?: ComputerFirewall;
 }
 
 export class UserComputerManager implements UserComputers, UserComputerWorkspaces {
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
   private readonly now: () => number;
+  private readonly firewall: ComputerFirewall | null;
   private readonly availableMemoryBytes: () => Promise<number>;
   private readonly entries = new Map<string, Entry>();
   private admission: Promise<unknown> = Promise.resolve();
@@ -108,6 +111,7 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
       config.docker.host ? ["--host", config.docker.host] : [],
     );
     this.now = options.now ?? Date.now;
+    this.firewall = options.firewall ?? null;
     this.availableMemoryBytes = options.availableMemoryBytes ?? (() => hostAvailableMemoryBytes());
   }
 
@@ -391,7 +395,7 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
   ) {
     const names = computerNames(ownerKey);
     const disk = await this.prepareDisk(ownerKey);
-    const gateway = await this.ensureNetwork(ownerKey, names.network);
+    const { gateway, subnet } = await this.ensureNetwork(ownerKey, names.network);
     let container = await this.inspect(names.container);
     const labels = container?.Config.Labels ?? {};
     const runtimeChanged = runtime !== null && labels[RUNTIME_LABEL] !== runtime;
@@ -434,12 +438,14 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
     }
     if (!entry.egress || entry.egressHost !== gateway) {
       await entry.egress?.close();
-      entry.egress = await openComputerEgress(gateway).catch((cause: unknown) => {
-        throw new UserComputerError(
-          "COMPUTER_START_FAILED",
-          `出口代理没开起来：${cause instanceof Error ? cause.message : String(cause)}`,
-        );
-      });
+      entry.egress = await openComputerEgress(gateway, subnet, this.firewall).catch(
+        (cause: unknown) => {
+          throw new UserComputerError(
+            "COMPUTER_START_FAILED",
+            `出口代理没开起来：${cause instanceof Error ? cause.message : String(cause)}`,
+          );
+        },
+      );
       entry.egressHost = gateway;
     }
     return { containerId: container.Id, gateway };
@@ -592,9 +598,12 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
       throw new UserComputerError("COMPUTER_START_FAILED", `拉镜像失败：${pulled.stderr.trim()}`);
   }
 
-  private async ensureNetwork(ownerKey: string, network: string): Promise<string> {
-    let gateway = await this.networkGateway(network);
-    if (gateway) return gateway;
+  private async ensureNetwork(
+    ownerKey: string,
+    network: string,
+  ): Promise<{ readonly gateway: string; readonly subnet: string }> {
+    let address = await this.networkAddress(network);
+    if (address) return address;
     const created = await this.command([
       "network",
       "create",
@@ -607,21 +616,24 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
     ]);
     if (created.exitCode !== 0 && !/already exists/i.test(created.stderr))
       throw new UserComputerError("COMPUTER_START_FAILED", created.stderr.trim().slice(0, 500));
-    gateway = await this.networkGateway(network);
-    if (!gateway) throw new UserComputerError("COMPUTER_START_FAILED", "网络没有网关地址");
-    return gateway;
+    address = await this.networkAddress(network);
+    if (!address) throw new UserComputerError("COMPUTER_START_FAILED", "网络没有网关地址");
+    return address;
   }
 
-  private async networkGateway(network: string): Promise<string | null> {
+  private async networkAddress(
+    network: string,
+  ): Promise<{ readonly gateway: string; readonly subnet: string } | null> {
     const result = await this.command(["network", "inspect", "--format", "{{json .}}", network]);
     if (result.exitCode !== 0) return null;
     const parsed = JSON.parse(result.stdout) as {
       Internal?: boolean;
-      IPAM?: { Config?: { Gateway?: string }[] };
+      IPAM?: { Config?: { Gateway?: string; Subnet?: string }[] };
     };
     if (parsed.Internal !== true)
       throw new UserComputerError("COMPUTER_START_FAILED", `${network} 不是内部网络`);
-    return parsed.IPAM?.Config?.find((entry) => entry.Gateway)?.Gateway ?? null;
+    const found = parsed.IPAM?.Config?.find((entry) => entry.Gateway && entry.Subnet);
+    return found?.Gateway && found.Subnet ? { gateway: found.Gateway, subnet: found.Subnet } : null;
   }
 
   private async inspect(name: string): Promise<Inspected | null> {

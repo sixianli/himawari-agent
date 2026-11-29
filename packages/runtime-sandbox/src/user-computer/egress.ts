@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { openNetworkEgress } from "../network-egress.ts";
+import type { ComputerFirewall } from "./firewall.ts";
 
 const HOST =
   /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -45,16 +46,33 @@ export interface ComputerEgress {
   close(): Promise<void>;
 }
 
-export async function openComputerEgress(host: string): Promise<ComputerEgress> {
+export async function openComputerEgress(
+  host: string,
+  subnet: string,
+  firewall: ComputerFirewall | null,
+): Promise<ComputerEgress> {
   const allowlist = new CallAllowlist();
   const egress = await openNetworkEgress(
     (target) => allowlist.allows(target),
     async () => {},
     { host, port: 0, token: randomBytes(32).toString("hex") },
   );
+  let release: (() => Promise<void>) | null = null;
+  if (firewall) {
+    try {
+      const port = Number(new URL(egress.parentProxy.http).port);
+      release = await firewall.allow({ subnet, gateway: host, port });
+    } catch (cause) {
+      await egress.close();
+      throw cause;
+    }
+  }
   return Object.freeze({
     proxyUrl: egress.parentProxy.http,
     allowlist,
-    close: () => egress.close(),
+    close: async () => {
+      await release?.();
+      await egress.close();
+    },
   });
 }

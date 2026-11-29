@@ -1,3 +1,4 @@
+import Foundation
 import HimawariCore
 import SwiftUI
 
@@ -37,6 +38,7 @@ extension EnvironmentValues {
     @Entry public var chatShowsCopied = false
     @Entry public var chatStartsReplyTo: String? = nil
     @Entry public var chatAttachLimits: AttachmentLimits? = nil
+    @Entry public var chatAttachmentImage: (@MainActor @Sendable (_ ref: String) async -> Data?)? = nil
     @Entry public var chatTalk: (any ChatTalk)? = nil
     @Entry public var chatOpensTalk = false
     @Entry public var chatOwnerAwaited = false

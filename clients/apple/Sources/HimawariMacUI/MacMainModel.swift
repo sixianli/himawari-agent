@@ -23,6 +23,7 @@ public final class MacMainModel {
     public var selection: MacDestination? = .chat
     private(set) var draft = ChatDraft()
     public private(set) var workspace: HerWorkspace?
+    public private(set) var passkeys: PasskeyStore?
     @ObservationIgnored let app: AppModel
     @ObservationIgnored private var workspaceOrigin: String?
 
@@ -76,6 +77,7 @@ public final class MacMainModel {
     func syncWithSignIn() async {
         guard isSignedIn else {
             workspace = nil
+            passkeys = nil
             workspaceOrigin = nil
             selection = .chat
             return
@@ -84,6 +86,7 @@ public final class MacMainModel {
         guard workspace == nil || origin != workspaceOrigin else { return }
         let workspace = HerWorkspace(api: app.api, confirmKey: app.confirmKey)
         self.workspace = workspace
+        passkeys = app.passkeyCeremony.map { PasskeyStore(api: app.api, ceremony: $0) }
         workspaceOrigin = origin
         await workspace.load()
         if let selection, !destinations.contains(selection) { self.selection = .chat }

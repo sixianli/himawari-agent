@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -226,6 +227,63 @@ def ping(settings, suffix, body=None, opener=urllib.request.urlopen):
         return False
 
 
+def iso_now(clock):
+    moment = clock().astimezone(datetime.timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (moment.microsecond // 1000)
+
+
+def iso_time(value):
+    moment = datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(datetime.timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (moment.microsecond // 1000)
+
+
+def error_code(error):
+    return error.code if isinstance(error, BackupError) else "BACKUP_UNEXPECTED_ERROR"
+
+
+def alert(settings, event, errors, runner=run):
+    folder = None
+    try:
+        _, cli = serving_release(settings)
+        folder = tempfile.mkdtemp(prefix="himawari-backup-alert-")
+        os.chmod(folder, 0o755)
+        event_file = os.path.join(folder, "event.json")
+        with open(event_file, "w", encoding="utf-8") as handle:
+            json.dump(dict(event, schemaVersion=1), handle, sort_keys=True)
+        os.chmod(event_file, 0o644)
+        result = runner(as_service(settings, [str(cli), "push", "backup", "--config", settings["config"], "--secret-dir", secret_directory(settings), "--event-file", event_file]), service_environment(settings), check=False)
+        if result.returncode != 0:
+            print("BACKUP_ALERT_FAILED exit=" + str(result.returncode), file=errors)
+            return False
+        print("BACKUP_ALERT_SENT " + event["state"], file=errors)
+        return True
+    except (BackupError, OSError) as error:
+        print("BACKUP_ALERT_FAILED " + error_code(error), file=errors)
+        return False
+    finally:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def check(settings, max_age_hours, clock, output, errors):
+    now = clock().astimezone(datetime.timezone.utc)
+    try:
+        result = restic(settings, ["snapshots", "--json", "--tag", "daily"])
+        times = [datetime.datetime.fromisoformat(item["time"].replace("Z", "+00:00")) for item in json.loads(result.stdout or "[]") if "daily" in (item.get("tags") or [])]
+    except (BackupError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print("BACKUP_CHECK_FAILED " + error_code(error), file=errors)
+        alert(settings, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock)}, errors)
+        return 1
+    latest = max(times) if times else None
+    if latest is not None and now - latest <= datetime.timedelta(hours=max_age_hours):
+        print("BACKUP_CHECK_OK " + json.dumps({"lastDaily": iso_time(latest.isoformat()), "maxAgeHours": max_age_hours}, sort_keys=True), file=output)
+        return 0
+    last = iso_time(latest.isoformat()) if latest is not None else None
+    print("BACKUP_CHECK_STALE " + json.dumps({"lastDaily": last, "maxAgeHours": max_age_hours}, sort_keys=True), file=output)
+    alert(settings, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock)}, errors)
+    return 1
+
+
 def largest_tables(row_counts, limit=8):
     ranked = sorted(row_counts.items(), key=lambda item: (-item[1], item[0]))
     return {"totalRows": sum(row_counts.values()), "tables": len(row_counts), "largest": dict(ranked[:limit])}
@@ -315,6 +373,8 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     run_parser.add_argument("--reason", choices=("daily", "pre-deploy", "manual"), default="daily")
     commands.add_parser("drill")
     commands.add_parser("status")
+    check_parser = commands.add_parser("check")
+    check_parser.add_argument("--max-age-hours", type=int, default=26)
     arguments = parser.parse_args(argv)
     try:
         settings = load_settings(arguments.settings)
@@ -336,6 +396,8 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
             except BackupError as error:
                 print(str(error), file=errors)
                 return 1
+        if arguments.command == "check":
+            return check(settings, arguments.max_age_hours, clock, output, errors)
         ping(settings, "/start", opener=opener)
         try:
             if arguments.command == "run":
@@ -346,6 +408,11 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
             message = ("DRILL_FAILED " if arguments.command == "drill" else "BACKUP_FAILED ") + str(error)
             print(message, file=errors)
             ping(settings, "/fail", message, opener=opener)
+            if arguments.command == "run":
+                event = {"state": "failed", "job": "backup", "reason": arguments.reason, "code": error_code(error), "at": iso_now(clock)}
+            else:
+                event = {"state": "failed", "job": "drill", "code": error_code(error), "at": iso_now(clock)}
+            alert(settings, event, errors)
             return 1
         ping(settings, "", json.dumps(summary, sort_keys=True), opener=opener)
         return 0

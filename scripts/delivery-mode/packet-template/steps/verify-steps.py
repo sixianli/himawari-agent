@@ -52,7 +52,7 @@ def rejects(code, function):
     raise AssertionError('accepted; expected ' + code)
 
 
-APPROVED = sorted(steps.MAINTENANCE_ACTIONS | {'S2_STOP', 'S2_INSPECT', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S6_READ', 'S7_SWITCH_START', 'S9_RAW_CONTROL51', 'S9_TRANSPORT_PREFLIGHT', 'S9_TRANSPORT_APPLY'})
+APPROVED = sorted(steps.MAINTENANCE_ACTIONS | {'S1_COPY_CHECK', 'S2_STOP', 'S2_INSPECT', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S7_SWITCH_START', 'S9_RAW_CONTROL51'})
 for action in APPROVED:
     def mapped(action=action):
         argv = steps.command_for(action)
@@ -67,7 +67,7 @@ for action in APPROVED:
             if value.startswith('/opt/himawari/operations/') or value.startswith('/var/tmp/'):
                 assert value.startswith(str(common.OPERATIONS) + '/') or value.startswith(str(common.STAGE) + '/'), value
     case('step runner maps ' + action, mapped)
-for action in ['S1', 'S2', 'S3_BACKUP49', 'S3_COPY49', 'S3_COPY50', 'S7_MIGRATE51', 'S9_RAW_RESTORE50', 'S9_RAW_CONTROL50', 'S4_MIGRATE50_COPY50', 'S5_ADMIN_CLEANUP', 'S5_RENEW_WORKSPACE_GRANT', 'S6_PREPARE_SNAPSHOT', 'S5_CREATE_WORKSPACE', 'S5_GRANT_WORKSPACE', 's7_catalog_upgrade', 'S7_CATALOG_UPGRADE --force', 'S7_MIGRATE50', 'S9_SIDECAR_TIDY50', 'S9_RAW_RESTORE49', 'S9_RAW_CONTROL49', 'S9_RESTORE50', 'PUBLISH_REVISION02', 'TRANSPORT_REVISION02', 'S10', 'S7_SWITCH_START;echo unsafe']:
+for action in ['S1', 'S2', 'S3_BACKUP49', 'S3_COPY49', 'S3_COPY50', 'S7_MIGRATE51', 'S9_RAW_RESTORE50', 'S9_RAW_CONTROL50', 'S4_MIGRATE50_COPY50', 'S5_ADMIN_CLEANUP', 'S5_RENEW_WORKSPACE_GRANT', 'S6_PREPARE_SNAPSHOT', 'S5_CREATE_WORKSPACE', 'S5_GRANT_WORKSPACE', 's7_catalog_upgrade', 'S7_CATALOG_UPGRADE --force', 'S7_MIGRATE50', 'S9_SIDECAR_TIDY50', 'S9_RAW_RESTORE49', 'S9_RAW_CONTROL49', 'S9_RESTORE50', 'PUBLISH_REVISION02', 'TRANSPORT_REVISION02', 'S10', 'S6_READ', 'S7_DB_STATUS', 'S8_READBACK', 'S9_TRANSPORT_PREFLIGHT', 'S9_TRANSPORT_APPLY', 'S7_SWITCH_START;echo unsafe']:
     case('step runner refuses unapproved action ' + action, lambda action=action: rejects('__PKT_LABEL_UPPER___STEP_ACTION_INVALID', lambda: steps.command_for(action)))
 
 

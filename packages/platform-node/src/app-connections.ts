@@ -14,10 +14,12 @@ import {
   type StoredOAuthTokens,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import type {
-  DeviceConnection,
-  DeviceConnectionAddOutcome,
-  DeviceConnectionAuthorizationStart,
+import {
+  type DeviceConnection,
+  type DeviceConnectionAddOutcome,
+  type DeviceConnectionAuthorizationStart,
+  deviceCallbackSchemeOf,
+  deviceCallbackState,
 } from "./device-api-routes.js";
 
 export const APP_CONNECTIONS_CALLBACK_PATH = "/api/connections/v1/callback";
@@ -285,10 +287,15 @@ export class ProductionAppConnections {
     readonly iss: string | null;
   }): string | undefined {
     const pending = input.state ? this.#states.get(input.state) : undefined;
-    if (!input.state || !pending) return undefined;
-    if (pending.reply === undefined && pending.expiresAt > Date.parse(this.#options.now()))
+    if (
+      pending &&
+      pending.reply === undefined &&
+      pending.expiresAt > Date.parse(this.#options.now())
+    )
       pending.reply = { code: input.code, error: input.error, iss: input.iss };
-    return `${pending.callbackScheme}://${APP_CONNECTION_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
+    const scheme = pending?.callbackScheme ?? deviceCallbackSchemeOf(input.state);
+    if (!input.state || scheme === undefined) return undefined;
+    return `${scheme}://${APP_CONNECTION_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
   }
 
   async complete(input: {
@@ -602,7 +609,7 @@ export class ProductionAppConnections {
       if (oldest === undefined) break;
       this.#states.delete(oldest);
     }
-    const state = randomBytes(24).toString("base64url");
+    const state = deviceCallbackState(pending.callbackScheme);
     this.#states.set(state, { ...pending, expiresAt: now + STATE_TTL_MS });
     return state;
   }

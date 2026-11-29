@@ -1,4 +1,5 @@
 import type {
+  AddPasskeyResult,
   NonceRecordResult,
   OwnerPasskey,
   PairedDevice,
@@ -76,6 +77,8 @@ export class SqlitePairedDeviceOperations {
         return this.readPasskey(payload as string);
       case "pairedDevices.signInDevice":
         return this.signInDevice(payload as Input<"signInDevice">);
+      case "pairedDevices.addPasskey":
+        return this.addPasskey(payload as Input<"addPasskey">);
       case "pairedDevices.readDevice":
         return this.readDevice(payload as string);
       case "pairedDevices.listDevices":
@@ -218,6 +221,51 @@ export class SqlitePairedDeviceOperations {
           now,
         );
       return { kind: "signed_in", device: this.requireDevice(device.id) };
+    })();
+  }
+
+  private addPasskey(input: Input<"addPasskey">): AddPasskeyResult {
+    this.assertDiskHeadroom();
+    const now = this.time(input.now);
+    const { passkey } = input;
+    if (
+      !BASE64URL.test(passkey.credentialId) ||
+      !BASE64URL.test(passkey.publicKey) ||
+      !Number.isSafeInteger(passkey.signCount) ||
+      passkey.signCount < 0
+    )
+      this.fail("PORT_INVALID_OPERATION", "Passkey input is invalid");
+    return this.database.transaction((): AddPasskeyResult => {
+      const device = this.readDevice(input.deviceId);
+      if (
+        !device ||
+        device.status !== "active" ||
+        device.ownerId !== input.ownerId ||
+        device.agentId !== input.agentId
+      )
+        return { kind: "device_inactive" };
+      if (this.readPasskey(passkey.credentialId)) return { kind: "passkey_exists" };
+      this.database
+        .prepare(
+          `INSERT INTO owner_passkeys
+             (credential_id, owner_id, agent_id, public_key, sign_count, transports, backed_up,
+              created_at, last_used_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          passkey.credentialId,
+          input.ownerId,
+          input.agentId,
+          passkey.publicKey,
+          passkey.signCount,
+          JSON.stringify(passkey.transports),
+          passkey.backedUp ? 1 : 0,
+          now,
+          now,
+        );
+      const added = this.readPasskey(passkey.credentialId);
+      if (!added) return this.fail("PORT_NOT_FOUND", "Passkey was not found");
+      return { kind: "added", passkey: added };
     })();
   }
 

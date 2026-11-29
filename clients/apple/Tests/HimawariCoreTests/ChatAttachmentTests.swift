@@ -159,7 +159,7 @@ import Testing
         let text = "这是哪\n\n<file name=\"照片\" ref=\"payload:img\" bytes=\"26\" kind=\"image\"/>\n\n<file name=\"我现在的位置\" ref=\"payload:loc\" bytes=\"30\" kind=\"text\" truncated=\"1\"/>"
         let shown = MessageAttachments.shown(text)
         #expect(shown.text == "这是哪")
-        #expect(shown.attachments == [ShownAttachment(name: "照片", kind: .image), ShownAttachment(name: "我现在的位置", kind: .text)])
+        #expect(shown.attachments == [ShownAttachment(name: "照片", kind: .image, ref: "payload:img"), ShownAttachment(name: "我现在的位置", kind: .text, ref: "payload:loc")])
         #expect(MessageAttachments.shown("写 <file 标签 /> 的教程").attachments.isEmpty)
         #expect(MessageAttachments.shown("写 <file 标签 /> 的教程").text == "写 <file 标签 /> 的教程")
     }

@@ -1334,6 +1334,7 @@ export class SqliteDurableAdapters {
       listPasskeys: (input) => this.context.read("pairedDevices.listPasskeys", input),
       readPasskey: (credentialId) => this.context.read("pairedDevices.readPasskey", credentialId),
       signInDevice: (input) => this.context.write("pairedDevices.signInDevice", input),
+      addPasskey: (input) => this.context.write("pairedDevices.addPasskey", input),
       readDevice: (deviceId) => this.context.read("pairedDevices.readDevice", deviceId),
       listDevices: (input) => this.context.read("pairedDevices.listDevices", input),
       renameDevice: (input) => this.context.write("pairedDevices.renameDevice", input),
