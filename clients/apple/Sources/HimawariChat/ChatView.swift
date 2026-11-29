@@ -40,7 +40,6 @@ public struct ChatView: View {
     @State private var shownSteps: ShownSteps?
     @State private var farFromLatest = false
     @State private var latestJumps = 0
-    @State private var shownLimit = TranscriptWindow.pageSize
     @State private var copiedCount = 0
     @State private var copiedShown = false
     @State private var replyingTo: ThreadMessage?
@@ -101,8 +100,11 @@ public struct ChatView: View {
 
     private var statusBarFade: some View {
         GeometryReader { proxy in
-            EdgeFade(.top, height: proxy.safeAreaInsets.top, solid: 0)
-                .offset(y: -proxy.safeAreaInsets.top)
+            let inset = proxy.safeAreaInsets.top
+            let bar = DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+            let height = inset + bar + DesignTokens.Chat.puckContentGap
+            EdgeFade(.top, height: height, solid: (inset + bar) / height)
+                .offset(y: -inset)
         }
         .allowsHitTesting(false)
     }
@@ -457,11 +459,6 @@ public struct ChatView: View {
     }
 
     private func jump(to messageId: String, with proxy: ScrollViewProxy) {
-        let items = store.transcript(in: threadId)
-        let target = TranscriptItem.id(ofMessage: messageId)
-        if let index = items.firstIndex(where: { $0.id == target }) {
-            shownLimit = TranscriptWindow.limit(reaching: index, of: items.count, current: shownLimit)
-        }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
             proxy.scrollTo(TranscriptItem.id(ofMessage: messageId), anchor: .center)
         }
@@ -481,11 +478,6 @@ public struct ChatView: View {
         return ScrollView {
             VStack(spacing: 0) {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if hiddenCount > 0 {
-                        EarlierMessagesButton(count: hiddenCount) {
-                            shownLimit += TranscriptWindow.pageSize
-                        }
-                    }
                     ForEach(rows) { row in
                         ChatRowView(model: model(of: row, placed: placed[row.id] ?? ChatRow.lone), actions: actions)
                             .equatable()
@@ -512,15 +504,9 @@ public struct ChatView: View {
         .scrollIndicators(.hidden)
     }
 
-    private var hiddenCount: Int {
-        let items = store.transcript(in: threadId)
-        let hidden = TranscriptWindow.newest(items, limit: shownLimit).hidden
-        return items.prefix(hidden).filter { if case .message = $0 { true } else { false } }.count
-    }
-
     private var chatRows: [ChatRow] {
         var rows: [ChatRow] = []
-        for item in TranscriptWindow.newest(store.transcript(in: threadId), limit: shownLimit).shown {
+        for item in store.transcript(in: threadId) {
             switch item {
             case let .message(message):
                 rows.append(.message(message))
@@ -552,9 +538,11 @@ public struct ChatView: View {
         var flashes = false
         var why = ChatRowWhy.none
         var usedConversations: [RecalledConversation] = []
+        var hasSteps = false
         switch row {
         case let .message(message):
             text = store.texts[message.contentRef]
+            hasSteps = finishedSteps(of: message) != nil
             if explains(message) {
                 why = explained.contains(message.messageId) ? .open : explainsSpoken(message) ? .closed : .none
             }
@@ -568,7 +556,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, hasSteps: hasSteps)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -763,6 +751,7 @@ struct ChatRowModel: Equatable {
     let online: Bool
     let why: ChatRowWhy
     let recalled: [RecalledConversation]
+    let hasSteps: Bool
 }
 
 enum ChatRowWhy: Equatable {
@@ -1066,25 +1055,5 @@ struct QueuedMessageRow: View {
             .padding(.trailing, 6)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-}
-
-
-struct EarlierMessagesButton: View {
-    let count: Int
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(L.format("chat.earlier", count))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, DesignTokens.Chat.bubbleSpeakerGap)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .tint(Color.hmSun)
     }
 }

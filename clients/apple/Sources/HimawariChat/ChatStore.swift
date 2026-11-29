@@ -242,7 +242,7 @@ public final class ChatStore {
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
         do {
             let fetched = try await api.fullThread(threadId)
-            let detail = TranscriptWindow.keeping(details[threadId], in: fetched)
+            let detail = HeldMessages.keeping(details[threadId], in: fetched)
             details[threadId] = detail
             accepted.removeAll { acceptedBefore.contains($0.messageId) }
             if let index = threads.firstIndex(where: { $0.threadId == threadId }) {

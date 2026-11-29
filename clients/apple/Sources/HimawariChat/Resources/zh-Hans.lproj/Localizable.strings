@@ -56,7 +56,6 @@
 "chat.dictate.stop" = "停止听写";
 "chat.talk" = "和 Himawari 说话";
 "chat.stop" = "停下";
-"chat.earlier" = "显示更早的 %d 条";
 "chat.stop.failed" = "没停下来，再试一次";
 "chat.talk.mute" = "静音";
 "chat.talk.unmute" = "打开麦克风";

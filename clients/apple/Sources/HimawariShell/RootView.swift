@@ -17,7 +17,9 @@ public struct HimawariRootView: View {
     public var body: some View {
         Group {
             #if DEBUG && os(iOS)
-            if let load = ScrollBench.requested {
+            if let turns = SendBench.requestedTurns {
+                SendBenchView(turns: turns)
+            } else if let load = ScrollBench.requested {
                 ScrollBenchView(load: load)
             } else if let scene = DemoScene.requested {
                 DemoSceneView(scene: scene)
