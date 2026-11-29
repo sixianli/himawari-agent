@@ -1696,9 +1696,9 @@
     "reason": "Always On 第 1 步：选项没挂上时给她的说明"
   },
   "tools.result.perception-read.empty": {
-    "sha256": "85095c0b10c1ca779cf3187a7dcc15f7713034ec0bbfc537452fceb587972cbf",
-    "changedIn": "I-133",
-    "reason": "读不到感知记录时给出服务器知道的事实，不许猜原因、不许叫主人去查"
+    "sha256": "96734890ea7accd15fcfeee0240b5ead870ca1df51260f94fcc04a8a12f16b89",
+    "changedIn": "PR 850 后续",
+    "reason": "感知读取没有记录时提示改用 device_action 现读位置和电量"
   },
   "tools.result.perception-read.hidden": {
     "sha256": "88dabd0971cc71994b5d4e76b92286044172b4f0bbacc1c21353979c7fed8243",

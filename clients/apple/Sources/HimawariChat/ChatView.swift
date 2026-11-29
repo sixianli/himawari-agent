@@ -9,6 +9,7 @@ public struct ChatView: View {
     private let threadId: String
     @State private var draft = ""
     @State private var uploading = false
+    @State private var uploadTask: Task<Void, Never>?
     @FocusState private var inputFocused: Bool
     @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
     @Environment(\.chatVoice) private var voice
@@ -575,6 +576,7 @@ public struct ChatView: View {
     }
 
     private var stopAction: (() -> Void)? {
+        if uploading { return { uploadTask?.cancel() } }
         guard let stopRun, !stopping, let run = store.workingRun(in: threadId) else { return nil }
         return {
             Haptics.shared.report(.stopPressed)
@@ -650,8 +652,16 @@ public struct ChatView: View {
             return
         }
         uploading = true
-        Task {
-            defer { uploading = false }
+        let watchdog = Task {
+            try? await Task.sleep(for: Self.uploadLimit)
+            uploadTask?.cancel()
+        }
+        uploadTask = Task {
+            defer {
+                watchdog.cancel()
+                uploading = false
+                uploadTask = nil
+            }
             do {
                 try await store.send(text, attachments: carried, requestId: sendRequestId, in: threadId, spoken: spoken, messageId: messageId)
                 attachments.removeAll { item in carried.contains { $0.id == item.id } }
@@ -667,6 +677,8 @@ public struct ChatView: View {
             }
         }
     }
+
+    static let uploadLimit: Duration = .seconds(90)
 
     static func describe(_ problem: ChatAttachmentProblem) -> String {
         switch problem {
