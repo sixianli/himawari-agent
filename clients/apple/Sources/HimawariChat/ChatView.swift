@@ -570,7 +570,8 @@ public struct ChatView: View {
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
-            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil }
+            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
+            openApprovals: openHerPage
         )
     }
 
@@ -771,6 +772,7 @@ struct ChatRowActions {
     let showExecution: (String) async -> Void
     let toggleWhy: (ThreadMessage) -> Void
     let explanation: (ThreadMessage) -> AnyView?
+    let openApprovals: (() -> Void)?
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -814,8 +816,7 @@ struct ChatRowView: View, @MainActor Equatable {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
         case let .process(runId, line, failed):
-            ProcessRowView(line: line, failed: failed)
-                .task(id: runId) { await actions.showExecution(runId) }
+            processRow(runId: runId, line: line, failed: failed)
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
@@ -831,6 +832,24 @@ struct ChatRowView: View, @MainActor Equatable {
         case let .hearing(text):
             OwnerBubble(text: text, maxWidth: model.ownerWidth)
                 .opacity(DesignTokens.Chat.hearingBubbleOpacity)
+        }
+    }
+
+    @ViewBuilder
+    private func processRow(runId: String, line: ProcessLine, failed: Bool) -> some View {
+        if case .waiting = line, let open = actions.openApprovals {
+            Button(action: open) {
+                ProcessRowView(line: line, failed: failed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(Color.hmSun)
+            .task(id: runId) { await actions.showExecution(runId) }
+        } else {
+            ProcessRowView(line: line, failed: failed)
+                .task(id: runId) { await actions.showExecution(runId) }
         }
     }
 
