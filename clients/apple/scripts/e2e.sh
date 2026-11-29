@@ -64,8 +64,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-ulimit -n 65536 2>/dev/null || ulimit -n 10240 2>/dev/null || true
-echo "IOS_E2E_FILE_LIMIT $(ulimit -n)"
 (
   cd "$repo"
   HIMAWARI_IOS_E2E_READY="$ready" HIMAWARI_IOS_E2E_STOP="$stop" \
