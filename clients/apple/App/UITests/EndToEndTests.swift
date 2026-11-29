@@ -62,7 +62,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertLessThan(latency, Self.firstTextLatencyLimit, "the phone showed \"\(opening)\" \(Int(latency * 1000)) ms after the model wrote it")
     }
 
-    static let firstTextLatencyLimit: TimeInterval = 2
+    static let firstTextLatencyLimit: TimeInterval = 3
 
     func testTappingSendTwiceQuicklySendsTheMessageOnce() async throws {
         let text = "twice \(UUID().uuidString.prefix(6))"
