@@ -616,7 +616,19 @@
   "memory.capture": {
     "sha256": "8ba2940fe39164e8d48b782437e61acac2eddab837717bddff53da1f8af2b00d",
     "changedIn": "PR 897",
-    "reason": "后台抽取不记一次性操作（打开关闭功能、设置取消提醒、查一件事），长期偏好照记"
+    "reason": "后台抽取不记一次性操作（打开关闭功能、设置取消提醒、查一件事），长期偏好照记",
+    "emphasis": {
+      "kind": "hard-condition",
+      "phrases": [
+        "必须填 existingMemoryId",
+        "每条都必须填"
+      ],
+      "evidence": [
+        "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
+        "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
+      ],
+      "reason": "解析函数的硬要求：非 create 的候选没有有效的 existingMemoryId 整条作废；非 unchanged、非 restricted 的候选 quote 对不上原话会被拒。“unchanged 也要填”是给模型的统一要求，代码对 unchanged 和 restricted 不拦"
+    }
   },
   "memory.classification": {
     "sha256": "bcf2bbf04bff7e23b8be62f6c6de299a909f1ae71b77170241a4996d078cc05f",
