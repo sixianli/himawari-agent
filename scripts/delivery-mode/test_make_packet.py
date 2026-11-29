@@ -25,7 +25,7 @@ TWELFTH = json.loads((FIXTURES / 'twelfth-parameters.json').read_text())
 TWELFTH_FROZEN = json.loads((FIXTURES / 'twelfth-frozen-sha256.json').read_text())
 TWELFTH_COMMIT = TWELFTH['COMMIT']
 MEMORY_PAGE_COMMIT = '4ca2d24c4af3dba5868a1d18ea882b371462845b'
-ADDED_FILES = {'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'measurement/verify-s6-report-contract.py', 'systemd/verify-startup-readiness-fixtures.mjs'}
+ADDED_FILES = {'maintenance/copy-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'measurement/verify-s6-report-contract.py', 'systemd/verify-startup-readiness-fixtures.mjs'}
 RENAMED_FILES = {'systemd/fixtures/verify-doctor-fixtures.mjs': 'systemd/fixtures/verify-doctor.test.mjs'}
 INTENDED_CHANGES = {
     'measurement/probe/read-driver.mjs', 'signing/verify-finalize-capability-check.py', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs',
@@ -306,6 +306,122 @@ class StartupPhaseTest(RenderedPacket):
         self.assertIn("'startupPhases': orchestration.get('startupPhases')", final)
 
 
+class StopCheckTest(RenderedPacket):
+    def stop_step(self):
+        packet = self.render()
+        spec = importlib.util.spec_from_file_location('rendered_stop_step', packet / 'systemd/S2-stop-and-inspect.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def started(self, *command, cwd=None):
+        child = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.assertEqual(child.stdout.readline().strip(), 'ready')
+        return child
+
+    def test_I120_a_process_that_only_runs_files_from_the_old_release_does_not_block_the_stop(self):
+        stop = self.stop_step()
+        state = self.root / 'state'
+        state.mkdir()
+        old_release = Path(TWELFTH['OLD_PREFIX'])
+        other = self.started(sys.executable, '-c', 'import sys, time; print("ready", flush=True); time.sleep(60)', str(old_release / 'lib/himawari-agent/host-main.js'), cwd=self.root)
+        survey = stop.open_file_survey(roots=(state,))
+        self.assertEqual(survey['holders'], [])
+        self.assertIn(str(old_release), ' '.join(Path('/proc/' + str(other.pid) + '/cmdline').read_text().split('\0')))
+
+    def test_I120_a_process_holding_the_database_open_blocks_the_stop(self):
+        stop = self.stop_step()
+        state = self.root / 'state'
+        (state / 'data').mkdir(parents=True)
+        database = state / 'data' / 'product.sqlite'
+        database.write_bytes(b'')
+        holder = self.started(sys.executable, '-c', 'import sys, time; handle = open(sys.argv[1], "rb"); print("ready", flush=True); time.sleep(60)', str(database))
+        survey = stop.open_file_survey(roots=(state,))
+        self.assertIn({'pid': holder.pid, 'path': str(database)}, survey['holders'])
+
+    def test_the_stop_decision_reads_open_files_and_the_service_cgroup_only(self):
+        source = (HERE / 'packet-template' / 'systemd' / 'S2-stop-and-inspect.py').read_text()
+        decision = source[source.index('first = open_file_survey()'):source.index("report['passed'] = bool(processes_absent)")]
+        self.assertNotIn('process_survey()', decision)
+        self.assertIn("not group['processes']", decision)
+
+
+COPY_CHECK_DRIVER = """
+import { copyCheck } from "%s";
+import { copyFileSync } from "node:fs";
+const settings = JSON.parse(process.argv[2]);
+class Database {
+  constructor(filename, options) { this.filename = filename; this.options = options; }
+  async backup(target) { copyFileSync(this.filename, target); }
+  close() {}
+}
+try {
+  console.log(JSON.stringify(await copyCheck({ ...settings, driver: () => Database })));
+} catch (error) {
+  console.log(JSON.stringify({ failed: error.code ?? String(error) }));
+}
+"""
+
+
+class CopyCheckTest(RenderedPacket):
+    def check(self, migrated_sequence=None, quick_check='ok'):
+        packet = self.render()
+        target = TWELFTH['TARGET_SCHEMA']
+        state = self.root / 'state'
+        (state / 'data').mkdir(parents=True)
+        (state / 'data' / 'product.sqlite').write_bytes(b'production rows')
+        configuration = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        configuration['modelDescriptors'][0]['ref'] = TWELFTH['MODEL_REF']
+        configuration.update({'stateRoot': str(state), 'runtimeDirectory': str(state / 'runtime'), 'cacheDirectory': str(state / 'cache'), 'memory': {'storagePath': str(state / 'data' / 'memory')}})
+        config_path = self.root / 'config.json'
+        config_path.write_text(json.dumps(configuration))
+        prefix = self.root / 'release'
+        (prefix / 'bin').mkdir(parents=True)
+        seen = self.root / 'seen'
+        himawari = prefix / 'bin' / 'himawari'
+        himawari.write_text('#!/bin/bash\n' + 'config="$4"\n' + 'echo "$1 $2" >> ' + shlex.quote(str(seen)) + '\n' + 'cp "$config" ' + shlex.quote(str(self.root / 'copied-config.json')) + '\n' + 'cp "$(dirname "$config")/state/data/product.sqlite" ' + shlex.quote(str(self.root / 'copied.sqlite')) + '\n' + 'if [[ "$2" == migrate ]]; then echo \'{"currentSequence":' + str(migrated_sequence if migrated_sequence is not None else target) + ',"appliedSequences":[]}\'; else echo \'{"quickCheck":"' + quick_check + '","schemaSequence":' + str(target) + '}\'; fi\n')
+        himawari.chmod(0o755)
+        runuser = self.root / 'runuser'
+        runuser.write_text('#!/bin/bash\n[[ "$1" == -u && "$3" == -- ]] || exit 9\nshift 3\nexec "$@"\n')
+        runuser.chmod(0o755)
+        settings = {'configuration': str(config_path), 'stateRoot': str(state), 'database': str(state / 'data' / 'product.sqlite'), 'uid': os.getuid(), 'gid': os.getgid(), 'account': 'himawari-prod', 'prefix': str(prefix), 'node': shutil.which('node'), 'runuser': str(runuser), 'targetSchema': target}
+        driver = self.root / 'driver.mjs'
+        driver.write_text(COPY_CHECK_DRIVER % (packet / 'maintenance' / 'copy-check.mjs').as_uri())
+        child = subprocess.run(['node', str(driver), json.dumps(settings)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        return json.loads(child.stdout.strip().splitlines()[-1]), seen, state
+
+    def test_I120_the_new_release_migrates_a_copy_of_the_database_with_the_switched_configuration(self):
+        result, seen, state = self.check()
+        self.assertEqual(result.get('passed'), True, result)
+        self.assertEqual(seen.read_text().split('\n')[:2], ['db migrate', 'db status'])
+        self.assertEqual((self.root / 'copied.sqlite').read_bytes(), b'production rows')
+        copied = json.loads((self.root / 'copied-config.json').read_text())
+        self.assertNotEqual(copied['stateRoot'], str(state))
+        self.assertTrue(copied['memory']['storagePath'].startswith(copied['stateRoot'] + '/'))
+        self.assertTrue(copied['runtimeDirectory'].startswith(copied['stateRoot'] + '/'))
+        self.assertEqual(copied['http']['staticRoot'], '/opt/himawari/releases/' + TWELFTH['DATE'] + '-' + TWELFTH['LABEL'] + '/share/control-center')
+        self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
+        self.assertEqual((state / 'data' / 'product.sqlite').read_bytes(), b'production rows')
+
+    def test_I120_a_migration_that_stops_short_fails_before_the_stop(self):
+        result, _, _ = self.check(migrated_sequence=TWELFTH['TARGET_SCHEMA'] - 1)
+        self.assertEqual(result, {'failed': 'COPY_CHECK_SCHEMA_NOT_REACHED'})
+        self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
+
+    def test_a_damaged_copy_fails(self):
+        result, _, _ = self.check(quick_check='corrupt')
+        self.assertEqual(result, {'failed': 'COPY_CHECK_DATABASE_UNHEALTHY'})
+
+    def test_the_copy_check_is_a_step_that_runs_before_the_stop(self):
+        self.assertIn("'S1_COPY_CHECK'", (HERE / 'packet-template' / 'steps' / 'verify-steps.py').read_text())
+        self.assertIn("if action not in {'S1_COPY_CHECK', 'S2_STOP',", (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text())
+        self.assertIn("'S1_COPY_CHECK': [node, '--no-global-search-paths', str(operations / 'maintenance/copy-check.mjs')]", (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text())
+
+
 class ServiceReadReportContractTest(RenderedPacket):
     TAG = '[PG-5]'
 
@@ -442,6 +558,24 @@ class TemplateTest(RenderedPacket):
             with self.subTest(code=code), self.assertRaisesRegex(packet_maker.PacketError, code):
                 packet_maker.interpret_discovery(production_facts(**changes), INSTANCE)
 
+    def test_a_label_an_earlier_attempt_left_behind_is_skipped(self):
+        asked = []
+
+        def discover(instance, label, date):
+            asked.append(label)
+            taken = ['/opt/himawari/releases/' + date + '-' + label] if label == 'twelfth' else []
+            return production_facts(newPathsExist=taken)
+
+        with unittest.mock.patch.object(packet_maker, 'discover', discover):
+            derived = packet_maker.free_label(INSTANCE, '2026-10-26', 'twelfth')
+        self.assertEqual(asked, ['twelfth', 'thirteenth'])
+        self.assertEqual(derived['LABEL'], 'thirteenth')
+        self.assertEqual(derived['OLD_LABEL'], 'eleventh')
+
+    def test_a_free_label_is_used_as_derived(self):
+        with unittest.mock.patch.object(packet_maker, 'discover', lambda instance, label, date: production_facts()):
+            self.assertEqual(packet_maker.free_label(INSTANCE, '2026-10-26', 'twelfth')['LABEL'], 'twelfth')
+
     def test_machine_facts_come_from_the_target_not_the_instance_file(self):
         for key in ('serviceUid', 'serviceGid'):
             self.assertNotIn(key, INSTANCE['fixedByTemplate'])
@@ -480,7 +614,7 @@ class TemplateTest(RenderedPacket):
     FIRST_TOOLS_REFS = ['himawari.pi-coding', 'himawari.public-fetch', 'himawari.public-search']
     SWITCH_FILES = ('systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py', 'install/S9-clean-transport.py')
     UPGRADE_SWITCH_SHA256 = {
-    'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
+    'systemd/S2-stop-and-inspect.py': 'cc8bb293f6a4c6b84d48644e344b7e5d7f08e6b795c7b7336d43404681ea4a42',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
     'systemd/S7-switch-start-readback.py': '9dd17b1c22645431ce7abf6053d5900029b3a73bc9ce45d152350e912b59af1a',
     'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }
