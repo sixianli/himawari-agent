@@ -126,8 +126,7 @@ final class EndToEndTests: XCTestCase {
         }
         var lastFrame = CGRect.null
         let settled = app.waitFor(15, poll: 0.5) {
-            guard bubble.exists, bubble.isHittable else { return false }
-            let frame = bubble.frame
+            guard app.shows(bubble), let frame = try? bubble.snapshot().frame else { return false }
             defer { lastFrame = frame }
             return frame == lastFrame
         }
