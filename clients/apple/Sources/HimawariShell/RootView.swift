@@ -248,6 +248,7 @@ struct MainShell: View {
                 model.removedThisDevice()
             },
             unsentMessages: { model.unsentMessages },
+            passkeyCeremony: model.passkeyCeremony,
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice
         )
