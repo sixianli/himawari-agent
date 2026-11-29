@@ -11,6 +11,7 @@
 "approval.handled.empty" = "Nothing handled yet";
 "approval.open" = "Details";
 "approval.deny" = "No";
+"approval.openList" = "See it in the approvals list";
 "approval.confirm" = "OK";
 "approval.why" = "Why you're asked";
 "approval.why.rule" = "Rule: %@";

@@ -496,3 +496,37 @@ public extension DemoChatFixtures {
     }
 }
 #endif
+
+
+#if DEBUG
+public extension DemoChatFixtures {
+    @MainActor
+    static func sendStep(_ store: ChatStore, step: Int, streamingSteps: Int) {
+        guard let detail = store.details[osakaThreadId] else { return }
+        let last = detail.messages.last?.sequence ?? 0
+        let runId = "run:bench"
+        if step == 0 {
+            let owner: ThreadMessage = decode(message("bench-q", last + 1, role: "owner", at: Date()))
+            let run: ThreadRunSummary = decode(["runId": runId, "revision": 1, "status": "running"] as [String: Any])
+            store.texts["text:bench-q"] = question
+            store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [owner], runs: detail.runs + [run], nextSequence: nil)
+        } else if step <= streamingSteps {
+            let piece = Array(longAnswer)
+            let size = max(1, piece.count / streamingSteps)
+            let from = (step - 1) * size
+            let text = String(piece[from..<min(piece.count, from + size)])
+            var reply = store.streaming[osakaThreadId] ?? StreamingReply(runId: runId)
+            let offset = String(piece[0..<from]).utf16.count
+            let chunk: ExecutionText = decode(["threadId": osakaThreadId, "runId": runId, "itemId": "answer", "offset": offset, "text": text] as [String: Any])
+            reply.apply(chunk)
+            store.streaming[osakaThreadId] = reply
+        } else {
+            let agent: ThreadMessage = decode(message("bench-a", last + 1, role: "agent", runId: runId, at: Date()))
+            let done: ThreadRunSummary = decode(["runId": runId, "revision": 2, "status": "completed"] as [String: Any])
+            store.texts["text:bench-a"] = longAnswer
+            store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [agent], runs: detail.runs.filter { $0.runId != runId } + [done], nextSequence: nil)
+            store.streaming[osakaThreadId] = nil
+        }
+    }
+}
+#endif
