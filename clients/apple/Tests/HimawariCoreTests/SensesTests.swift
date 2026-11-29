@@ -197,6 +197,18 @@ import Testing
         #expect(exchange.requests.count == 3)
     }
 
+    @Test func trackPointsClearedWhileAnUploadIsInFlightDoNotCrashTheQueue() async throws {
+        let transport = ClearingTransport()
+        let queue = PerceptionQueue(store: try temporaryStore(), transport: transport)
+        transport.queue = queue
+        for index in 0..<3 {
+            try await queue.add(TrackPointUpload(at: moment.addingTimeInterval(Double(index)), latitude: Double(index), longitude: 2, accuracyMeters: nil, speedMetersPerSecond: nil))
+        }
+        let report = await queue.flush(configuration: configuration(trackBatch: 3), today: "2027-01-15")
+        #expect(report.stored == 3)
+        #expect(await queue.pendingPoints.isEmpty)
+    }
+
     @Test func networkTroubleKeepsEverythingForTheNextTry() async throws {
         let exchange = RecordingExchange([])
         let queue = PerceptionQueue(store: try temporaryStore(), transport: try api(exchange))
@@ -411,4 +423,15 @@ struct Confirmation: ConfirmationSigner {
     let signer: SoftwareKeySigner
 
     func confirmKey() -> DeviceKeySigner { signer }
+}
+
+private final class ClearingTransport: PerceptionTransport, @unchecked Sendable {
+    var queue: PerceptionQueue?
+
+    func ingest(_ records: [PerceptionRecordUpload]) async throws -> [String: PerceptionIngestOutcome] { [:] }
+
+    func track(_ points: [TrackPointUpload]) async throws -> TrackIngestResult {
+        try await queue?.discardTrack()
+        return TrackIngestResult(stored: points.count, duplicates: 0, limitReached: 0)
+    }
 }
