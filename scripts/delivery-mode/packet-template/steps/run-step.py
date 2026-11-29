@@ -25,6 +25,7 @@ def command_for(action, stage=common.STAGE, operations=common.OPERATIONS):
     if action in MAINTENANCE_ACTIONS:
         return ['/usr/sbin/runuser', '-u', 'himawari-prod', '--', '/usr/bin/env', '-i', 'HOME=/var/lib/himawari/state', 'PATH=/opt/himawari/node/bin:/usr/bin:/bin', 'LANG=C.UTF-8', node, '--no-global-search-paths', str(operations / 'maintenance/run-maintenance.mjs'), action]
     commands = {
+        'S1_COPY_CHECK': [node, '--no-global-search-paths', str(operations / 'maintenance/copy-check.mjs')],
         'S2_STOP': ['/usr/bin/python3', '-I', str(operations / 'systemd/S2-stop-and-inspect.py')],
         'S2_INSPECT': ['/usr/bin/python3', '-I', str(operations / 'systemd/S2-stop-and-inspect.py'), '--inspect-only'],
         'S6_ACCEPTANCE': ['/bin/bash', str(stage / 'acceptance/S6-limited-host-acceptance.sh'), '--approved-r2l13-__PKT_LABEL__-deployment-qualification'],
@@ -126,7 +127,7 @@ def main():
     result_bytes = common.read(common.EVIDENCE / 's1-result.json', __PKT_SERVICE_UID__)
     result = json.loads(result_bytes)
     common.require(result.get('passed') is True, '__PKT_LABEL_UPPER___STEP_SUCCESSFUL_S1_REQUIRED')
-    if action not in {'S2_STOP', 'S6_ACCEPTANCE', 'S8_READBACK', 'S9_TRANSPORT_PREFLIGHT', 'S9_TRANSPORT_APPLY'}:
+    if action not in {'S1_COPY_CHECK', 'S2_STOP', 'S6_ACCEPTANCE', 'S8_READBACK', 'S9_TRANSPORT_PREFLIGHT', 'S9_TRANSPORT_APPLY'}:
         common.service_state()
     started_ns = time.time_ns()
     suffix = str(started_ns)
