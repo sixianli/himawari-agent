@@ -7,8 +7,8 @@ private struct Failure: Error {}
 
 @MainActor
 final class PasskeyStoreTests: XCTestCase {
-    private static let missing = PasskeyStatus(created: false, createdAt: nil)
-    private static let created = PasskeyStatus(created: true, createdAt: "2026-11-29T00:00:00.000Z")
+    nonisolated private static let missing = PasskeyStatus(created: false, createdAt: nil)
+    nonisolated private static let created = PasskeyStatus(created: true, createdAt: "2026-11-29T00:00:00.000Z")
 
     func testOffersCreationOnlyWhenTheAccountHasNoPasskey() async {
         let store = PasskeyStore(status: { Self.missing }, create: { Self.created })
