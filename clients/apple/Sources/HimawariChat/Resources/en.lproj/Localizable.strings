@@ -56,6 +56,7 @@
 "chat.dictate.stop" = "Stop dictating";
 "chat.talk" = "Talk to Himawari";
 "chat.stop" = "Stop";
+"chat.earlier" = "Show %d earlier";
 "chat.stop.failed" = "Couldn’t stop it. Try again";
 "chat.talk.mute" = "Mute";
 "chat.talk.unmute" = "Unmute";
