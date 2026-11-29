@@ -555,6 +555,7 @@ export function ensureDeploymentDirectory(directory, uid) {
 export function runPrepare(binding) {
   requireStopped();
   ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);
+  ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);
   for (const filename of [`${fixed.configuration}.next`, `${fixed.stateRoot}/deployment/capability-deployment.json.next`]) assert(!present(filename), "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_LEFTOVER_PRESENT");
   safeFile(binding.service.newPrepareHelper, [0]);
   safeFile(binding.service.newRuntimeProtectionFile, [0]);

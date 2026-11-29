@@ -2483,6 +2483,18 @@ class DeploymentDirectoryTest(unittest.TestCase):
     def test_I120_the_catalog_prepare_creates_the_deployment_directory_a_first_tools_host_never_had(self):
         common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
         self.assertIn('  requireStopped();\n  ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);', common)
+
+    def test_I120_the_catalog_prepare_creates_the_private_jobs_directory_the_host_check_needs_before_the_prepare_command(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        body = common[common.index('export function runPrepare(binding) {'):]
+        body = body[:body.index('\n}\n')]
+        self.assertIn('  ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);\n', body)
+        self.assertLess(body.index('ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);'), body.index('const command = prepareCommand(binding);'))
+        self.assertIn('"privateRoot": "/var/lib/himawari/jobs",', (PACKET_TEMPLATE / 'inputs/bindings.draft.json').read_text())
+        verifier = (HERE.parent.parent / 'packages/platform-node/src/capabilities/sandbox-host-verifier.ts').read_text()
+        self.assertIn('await checkedPath(binding.privateRoot, true);', verifier)
+        finalize = (PACKET_TEMPLATE / 'signing/finalize-binding-inputs.py').read_text()
+        self.assertIn("'privateRoot': '/var/lib/himawari/jobs',", finalize)
         functions = []
         for name in ('function present', 'export function ensureDeploymentDirectory'):
             start = common.index(name)
