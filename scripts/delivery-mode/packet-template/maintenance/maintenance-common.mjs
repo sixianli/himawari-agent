@@ -537,7 +537,9 @@ export function loadBinding(requireStartupReport = true) {
 
 export function commandOutputTail(record) {
   const lines = `${record.stderr}\n${record.stdout}`.split("\n").map((line) => line.trim()).filter(Boolean);
-  return { status: record.status, signal: record.signal, errorCode: record.errorCode, lines: lines.slice(-8).map((line) => line.replace(/[^A-Za-z0-9 ._:/'"()\[\]{},=<>@-]/g, "?").slice(0, 300)) };
+  const error = lines.filter((line) => /^[A-Za-z]*Error\b/.test(line) || line.startsWith("at file://")).slice(0, 3);
+  const picked = [...error, ...lines.slice(-6).filter((line) => !error.includes(line))];
+  return { status: record.status, signal: record.signal, errorCode: record.errorCode, lines: picked.map((line) => line.replace(/[^A-Za-z0-9 ._:/'"()\[\]{},=<>@!-]/g, "?").slice(0, 300)) };
 }
 
 function prepareCommand(binding) {

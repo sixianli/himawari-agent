@@ -2461,7 +2461,22 @@ class CommandFailureTailTest(unittest.TestCase):
         detail = json.loads(child.stdout)
         self.assertEqual(detail['code'], 'FIRST_MAINTENANCE_PREPARE_FAILED')
         self.assertEqual(detail['outputTail']['status'], 1)
-        self.assertEqual(detail['outputTail']['lines'], ['b', 'c', 'd', 'e', 'f', 'g', 'h', 'CAPABILITY_PREPARE_REJECTED: tool bash missing ?'])
+        self.assertEqual(detail['outputTail']['lines'], ['d', 'e', 'f', 'g', 'h', 'CAPABILITY_PREPARE_REJECTED: tool bash missing ?'])
+
+    def test_I120_an_uncaught_assertion_in_the_prepare_command_reports_its_message_and_location(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        start = common.index('export function commandOutputTail')
+        function = common[start:common.index('\n}\n', start) + 3].replace('export function', 'function')
+        with tempfile.TemporaryDirectory() as directory:
+            failing = Path(directory) / 'cloud-protected-prepare.mjs'
+            failing.write_text('import assert from "node:assert/strict";\nconst dependencies = { errors: [1] };\nassert.equal(dependencies.errors.length, 0, "SRT_DEPENDENCIES_UNAVAILABLE");\n')
+            module = Path(directory) / 'tail.mjs'
+            module.write_text('import { spawnSync } from "node:child_process";\n' + function + f'const output = spawnSync(process.execPath, [{json.dumps(str(failing))}], {{ encoding: "utf8" }});\nconsole.log(JSON.stringify(commandOutputTail({{ status: output.status, signal: output.signal, errorCode: null, stdout: output.stdout, stderr: output.stderr }})));\n')
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        lines = json.loads(child.stdout)['lines']
+        self.assertEqual(lines[0], 'AssertionError [ERR_ASSERTION]: SRT_DEPENDENCIES_UNAVAILABLE')
+        self.assertTrue(lines[1].startswith('at file://') and lines[1].endswith('cloud-protected-prepare.mjs:3:8'), lines)
 
 
 class DeploymentDirectoryTest(unittest.TestCase):
