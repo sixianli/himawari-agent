@@ -131,7 +131,6 @@
   "fixed-hostname": {
     "scripts/delivery-mode/hermes/build-candidate.sh": 1,
     "scripts/delivery-mode/hermes/capture-build-source-inputs.template.mjs": 1,
-    "scripts/delivery-mode/hermes/run-release-walkthrough.sh": 1,
     "scripts/delivery-mode/packet-template/acceptance/cloud/basis-04/run-network-preparation.py": 1,
     "scripts/delivery-mode/packet-template/acceptance/cloud/prepare-runtime-tools.py": 1,
     "scripts/delivery-mode/packet-template/acceptance/cloud/run-network-preparation.py": 2,

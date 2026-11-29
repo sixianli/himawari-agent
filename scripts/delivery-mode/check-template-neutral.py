@@ -12,7 +12,7 @@ REHEARSAL_ONLY = (
     'acceptance/helpers/test-resource-retention.py',
     'acceptance/helpers/run-hermes-rehearsal.py',
 )
-BUILDER_FILES = ('build-candidate.sh', 'run-release-walkthrough.sh', 'capture-build-source-inputs.template.mjs')
+BUILDER_FILES = ('build-candidate.sh', 'capture-build-source-inputs.template.mjs')
 RULES = (
     ('service account number', re.compile(r'(?<![\w.])(999|988)(?![\w.])')),
     ('service account number in setpriv', re.compile(r'--(?:reuid|regid)=\d')),
