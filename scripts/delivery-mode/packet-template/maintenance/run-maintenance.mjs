@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import {
   loadBinding, withAuthorityAtStop, retainedJson, jsonFile, requireStopped, requireStateUnlocked,
   persistence, cli, readMaintenanceState, verifyHistoryUnchanged, diskSpace, openRecoveryReadonly,
-  openLenientReadonly, openImmutableReadonly, openReadWriteDatabase, collectTidyState, tidyDatabaseSidecars, postUpgradeState,
+  openLenientReadonly, openImmutableReadonly, openReadWriteDatabase, collectTidyState, tidyDatabaseSidecars, settleDatabaseAfterStop, unreleasedLeaseExpiry, postUpgradeState,
   recoveryIdForSchema,
   readRollbackApproval, requireFreshInspection,
   readPreUpgradeAuthorization, readCatalogState, runPrepare, verifyUpgradePlan, verifyUpgradedCatalog, verifyCatalogRecordsAtS0, readCatalogResume,
@@ -108,6 +108,21 @@ async function main(action) {
   try {
     if (!["S8_READBACK", "S9_SIDECAR_TIDY"].includes(action)) await requireStateUnlocked(["S3_COPY51", "S9_RAW_RESTORE51"].includes(action) ? oldPrefix : newPrefix);
     if (action === "S3_COPY51") {
+      const settled = await settleDatabaseAfterStop({
+        database: fixed.database,
+        owner: fixed.uid,
+        requireStopped,
+        requireStopInspection: () => requireFreshInspection({ mode: "stop" }),
+        openLenient: (filename) => openLenientReadonly(filename, fixed.uid),
+        openImmutable: (filename) => openImmutableReadonly(filename, fixed.uid),
+        openStrict: (filename) => openRecoveryReadonly(oldPrefix, filename, fixed.uid),
+        openReadWrite: (filename) => openReadWriteDatabase(filename, fixed.uid),
+        collectState: collectTidyState,
+        readLeaseExpiry: unreleasedLeaseExpiry,
+        now: () => Date.now(),
+        sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      });
+      report.afterStop = retain("s3-after-stop.json", { inspection: settled.inspection, noSidecars: settled.noSidecars, readVia: settled.readVia, journalMode: settled.journalMode, checkpoint: settled.checkpoint, checkpointBusy: settled.checkpointBusy, sidecarsBefore: settled.sidecarsBefore, sidecarsBeforeWrite: settled.sidecarsBeforeWrite, sidecarsAfter: settled.sidecarsAfter, comparedSections: settled.comparedSections, lease: settled.lease });
       const before = await readMaintenanceState(binding, oldPrefix, "since-freeze");
       requireSchemaGate(before, currentSchema);
       report.before = retain("s3-copy-before__PKT_CURRENT_SCHEMA__.json", before);

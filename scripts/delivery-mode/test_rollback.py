@@ -252,6 +252,65 @@ class FallbackTest(unittest.TestCase):
         self.assertEqual(str(raised.exception.code), 'ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1 and ROLLBACK_STOPPED REMOTE_FALLBACK_FAILED')
 
 
+class LeaseWaitTest(unittest.TestCase):
+    NOW = 1795930233.0
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.database = Path(self.directory.name) / 'product.sqlite'
+        self.slept = []
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def leases(self, *rows, keep_wal=False):
+        connection = sqlite3.connect(self.database)
+        connection.execute('PRAGMA journal_mode=WAL')
+        connection.execute('CREATE TABLE authority_leases(id TEXT PRIMARY KEY, expires_at TEXT, released_at TEXT)')
+        connection.executemany('INSERT INTO authority_leases VALUES(?,?,?)', rows)
+        connection.commit()
+        if keep_wal:
+            self.held = connection
+            return
+        connection.close()
+        self.assertFalse(os.path.lexists(str(self.database) + '-wal'))
+
+    def wait(self):
+        return remote.wait_out_unreleased_lease(self.database, now=lambda: self.NOW, sleep=self.slept.append)
+
+    def test_I120_a_lease_the_killed_service_left_is_waited_out_before_the_old_release_starts(self):
+        self.assertEqual(remote.datetime.datetime.fromtimestamp(self.NOW, remote.datetime.timezone.utc).isoformat(), '2026-11-29T05:30:33+00:00')
+        self.leases(('released', '2026-11-29T09:00:00.000Z', '2026-11-29T05:00:00.000Z'), ('killed', '2026-11-29T05:30:54.500Z', None))
+        self.assertEqual(self.wait(), {'unreleasedExpiresAt': '2026-11-29T05:30:54.500Z', 'waitedSeconds': 22.5})
+        self.assertEqual(self.slept, [22.5])
+
+    def test_I120_the_lease_is_read_through_the_log_a_killed_service_left_behind(self):
+        self.leases(('killed', '2026-11-29T05:30:54.500Z', None), keep_wal=True)
+        self.assertTrue(os.path.lexists(str(self.database) + '-wal'))
+        before = sorted(os.listdir(self.directory.name))
+        self.assertEqual(self.wait()['waitedSeconds'], 22.5)
+        self.assertEqual(sorted(os.listdir(self.directory.name)), before)
+        self.held.close()
+
+    def test_a_lapsed_or_released_lease_or_a_database_without_leases_costs_no_wait(self):
+        self.leases(('released', '2026-11-29T09:00:00.000Z', '2026-11-29T05:00:00.000Z'), ('lapsed', '2026-11-29T05:30:05.000Z', None))
+        self.assertEqual(self.wait(), {'unreleasedExpiresAt': '2026-11-29T05:30:05.000Z', 'waitedSeconds': 0})
+        self.assertEqual(remote.wait_out_unreleased_lease(Path(self.directory.name) / 'missing.sqlite', sleep=self.slept.append), {'unreleasedExpiresAt': None, 'waitedSeconds': 0})
+        self.assertEqual(self.slept, [])
+        self.assertEqual(sorted(os.listdir(self.directory.name)), ['product.sqlite'])
+
+    def test_a_lease_far_in_the_future_never_holds_the_restart_longer_than_the_limit(self):
+        self.leases(('far', '2026-11-29T09:00:00.000Z', None))
+        self.assertEqual(self.wait()['waitedSeconds'], 60)
+        self.assertEqual(self.slept, [60])
+
+    def test_I120_the_start_waits_for_the_lease_before_it_starts_the_unit(self):
+        source = (HERE / 'rollback-remote.py').read_text()
+        body = source[source.index('def start(plan'):source.index('def fallback(')]
+        self.assertLess(body.index("wait_out_unreleased_lease(plan['database'])"), body.index("'/usr/bin/systemctl', 'start'"))
+        self.assertIn("'database': binding['paths']['database']", (HERE / 'rollback.py').read_text())
+
+
 class HomepageTest(unittest.TestCase):
     def serve(self, statuses):
         replies = list(statuses)

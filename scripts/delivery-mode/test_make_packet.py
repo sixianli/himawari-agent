@@ -38,7 +38,7 @@ INTENDED_CHANGES = {
     'inputs/check-packet-consistency.py', 'inputs/verify-packet-consistency.py', 'inputs/finalize-bindings.py', 'install/twelfth-artifact-install.mjs', 'install/verify-s9-clean-transport-fixtures.py', 'install/P5-new-prefix.md', 'inputs/verify-finalize-bindings.py', 'maintenance/OWNED-SHA256SUMS', 'maintenance/P-readback-design.md', 'maintenance/S9-control-files.py', 'maintenance/maintenance-common.mjs',
     'maintenance/production-shape-config-template.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/verify-failure-scene-fixtures.py',
     'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'measurement/probe/run-service-probe.py', 'install/S9-clean-transport.py', 'signing/finalize-binding-inputs.py', 'signing/workspace-grant-binding.py',
-    'maintenance/raw-copy-recovery.mjs', 'maintenance/run-maintenance.mjs', 'maintenance/verify-fixtures.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 's0-db/read-s0-db.mjs',
+    'maintenance/raw-copy-recovery.mjs', 'maintenance/run-maintenance.mjs', 'maintenance/verify-fixtures.mjs', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 's0-db/read-s0-db.mjs',
     'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/publish-runtime-protection.mjs', 'steps/README.md', 'steps/run-local-step.py', 'steps/run-step.py', 'steps/verify-steps.py', 'systemd/OWNED-SHA256SUMS', 'systemd/P9-switch-start-readback.md',
     's0-db/verify-catalog-runtime-switch.mjs', 'signing/cloud-capability-manifest.mjs', 'signing/verify-capability-manifest.mjs',
     'systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py', 'systemd/verify-switch-config-fixtures.py',
@@ -2826,6 +2826,23 @@ class FirstToolsMaintenanceTest(RenderedPacket):
         scratch.mkdir()
         result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
+    def test_I120_the_backup_step_first_merges_what_a_forced_stop_left_and_waits_out_its_lease(self):
+        runner = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        backup = runner[runner.index('if (action === "S3_COPY51") {'):runner.index('} else if (action === "S7_DB_STATUS")')]
+        self.assertLess(backup.index('await settleDatabaseAfterStop({'), backup.index('readMaintenanceState('))
+        self.assertIn('requireStopInspection: () => requireFreshInspection({ mode: "stop" })', backup)
+        self.assertIn('readLeaseExpiry: unreleasedLeaseExpiry', backup)
+        for name, parameters in (('upgrade', {}), ('first tools', FIRST_TOOLS_PARAMETERS)):
+            with self.subTest(render=name):
+                packet = self.render(**parameters)
+                scratch = self.root / ('fixture-temp-after-stop-' + packet.name)
+                scratch.mkdir()
+                result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-sidecar-tidy-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
+                report = json.loads(result.stdout.strip().splitlines()[-1])
+                self.assertEqual([(case['name'], case.get('error')) for case in report['cases'] if not case['passed']], [], result.stderr[-2000:])
+                self.assertEqual(result.returncode, 0, str(report.get('fatal')) + result.stderr[-2000:])
+                self.assertEqual(sorted(case['name'].split(' ')[0] for case in report['cases'] if case['name'].startswith('G')), ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'])
 
     def test_maintenance_fixtures_pass_in_the_first_tools_render(self):
         packet = self.render(**FIRST_TOOLS_PARAMETERS)

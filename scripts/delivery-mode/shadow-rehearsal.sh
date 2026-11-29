@@ -36,6 +36,11 @@ config="${HIMAWARI_SHADOW_CONFIG:-/etc/himawari/config.json}"
 workspace="${HIMAWARI_SHADOW_WORKSPACE:-/var/lib/himawari/workspace}"
 system_tree="${HIMAWARI_SHADOW_SYSTEM_TREE:-/usr}"
 socat="$tools/socat"
+old_stop="${HIMAWARI_SHADOW_OLD_STOP:-forced}"
+agent_pattern="${HIMAWARI_SHADOW_AGENT_PATTERN:-/agent-service/dist/main[.]js}"
+inside_pgrep="${HIMAWARI_SHADOW_INSIDE_PGREP:-/usr/bin/pgrep}"
+inside_kill="${HIMAWARI_SHADOW_INSIDE_KILL:-/usr/bin/kill}"
+inside_journalctl="${HIMAWARI_SHADOW_INSIDE_JOURNALCTL:-/usr/bin/journalctl}"
 egress_pids=()
 shadow=""
 booted=0
@@ -70,6 +75,7 @@ finish() {
 trap finish EXIT
 
 [[ "$boot_only" -eq 1 || -d "$packet" ]] || fail PACKET_MISSING "$packet"
+[[ "$old_stop" == forced || "$old_stop" == clean ]] || fail OLD_STOP_INVALID "HIMAWARI_SHADOW_OLD_STOP is $old_stop; use forced (the old release is killed at its stop deadline, as on production) or clean"
 [[ "$boot_only" -eq 0 || -n "${HIMAWARI_SHADOW_SERVICE_SETTLE:-}" ]] || service_settle=120
 egress="$(/usr/bin/python3 -I - "$config" <<'PY2'
 import json, os, sys, urllib.parse
@@ -290,6 +296,15 @@ if [[ "$boot_only" -eq 1 ]]; then
   exit 0
 fi
 
+if [[ "$old_stop" == forced ]]; then
+  main_pid="$(probe show "$unit" -p MainPID --value 2> /dev/null || true)"
+  [[ "$main_pid" =~ ^[1-9][0-9]*$ ]] || fail OLD_SERVICE_NOT_FROZEN "cannot read the first process of $unit in the shadow machine (${main_pid:-no answer})"
+  agent_pid="$(look "$inside_pgrep" -P "$main_pid" -f "$agent_pattern" 2> /dev/null | head -1 || true)"
+  [[ "$agent_pid" =~ ^[1-9][0-9]*$ ]] || fail OLD_SERVICE_NOT_FROZEN "process $main_pid of $unit has no child whose command line contains $agent_pattern"
+  look "$inside_kill" -STOP "$agent_pid" || fail OLD_SERVICE_NOT_FROZEN "could not freeze process $agent_pid"
+  echo "SHADOW_OLD_SERVICE_FROZEN pid=$agent_pid: the old release cannot finish shutting down, so its stop ends by force at the deadline, as it did on production twice; every step after the stop has to cope with what a killed service leaves behind"
+fi
+
 echo "SHADOW_DEPLOY_START $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 set +e
 passed_environment=("PATH=$PATH" "HIMAWARI_DEPLOY_ON_FAILURE=keep" "HIMAWARI_DEPLOY_FROM_STEP=S2_STOP")
@@ -310,4 +325,9 @@ if [[ "$code" -ne 0 ]]; then
   fail "DEPLOY_${stopped_at:-UNKNOWN}" "the deploy failed on a copy of production; production was not touched (exit $code)"
 fi
 grep -q '^DEPLOY_PASSED$' "$shadow/deploy.log" || fail DEPLOY_UNFINISHED "the deploy on the copy did not print DEPLOY_PASSED"
+if [[ "$old_stop" == forced ]]; then
+  forced_stops="$(look "$inside_journalctl" -u "$unit" --no-pager -q -o cat 2> /dev/null | grep -cE '"event":"pair[.]stop_timeout"|with signal SIGKILL' || true)"
+  [[ "$forced_stops" =~ ^[1-9][0-9]*$ ]] || fail OLD_STOP_NOT_FORCED "the old release was frozen, yet the journal of $unit shows neither pair.stop_timeout nor a process killed with SIGKILL; the rehearsal did not cover a stop that ends by force"
+  echo "SHADOW_OLD_STOP_FORCED confirmed in the journal of $unit"
+fi
 echo "SHADOW_REHEARSAL_PASSED $(date -u +%Y-%m-%dT%H:%M:%SZ)"

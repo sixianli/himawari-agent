@@ -95,4 +95,26 @@ describe("每人一台电脑的生产安装", () => {
     expect(child.status).toBe(77);
     expect(child.stderr).toContain("NEEDS_ROOT");
   });
+
+  it("[I-120] 演练用的 prepare 只把 docker、gVisor 和电脑镜像备好，在写配置和动服务之前就结束", () => {
+    const source = readFileSync(installer, "utf8");
+    const prepared = source.indexOf(
+      'if [[ "$mode" == prepare ]]; then\n  echo "COMPUTERS_PREPARED image=$digest"\n  exit 0\nfi',
+    );
+    expect(prepared).toBeGreaterThan(source.indexOf("--runtime=runsc --network none"));
+    expect(prepared).toBeLessThan(source.indexOf("step config"));
+    expect(prepared).toBeLessThan(
+      source.indexOf("himawari-computers.service", source.indexOf("step config")),
+    );
+    const withRelease = spawnSync(
+      "bash",
+      [installer, "prepare", "--release", "/opt/himawari/releases/x"],
+      { encoding: "utf8" },
+    );
+    expect(withRelease.status).toBe(64);
+    if (process.getuid?.() === 0) return;
+    const child = spawnSync("bash", [installer, "prepare"], { encoding: "utf8" });
+    expect(child.status).toBe(77);
+    expect(child.stderr).toContain("NEEDS_ROOT");
+  });
 });

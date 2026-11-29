@@ -175,6 +175,8 @@ if [[ "$deploy_code" -ne 0 ]]; then
   exit 4
 fi
 if [[ "$rehearse_only" == 1 ]]; then
+  echo "CI_DEPLOY_COMPUTERS_PREPARE"
+  remote "bash '$repo/scripts/operations/computers/install-computers.sh' prepare" || refuse COMPUTERS_PREPARE_FAILED "the steps on the copy of production passed, but the tools each user's computer needs (docker, gVisor, the computer image) could not be made ready on $host; a real deploy would fail at the same place after switching; see the COMPUTERS_ lines above" 7
   echo "CI_DEPLOY_REHEARSED $commit"
   exit 0
 fi

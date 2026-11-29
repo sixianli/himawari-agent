@@ -296,7 +296,7 @@ describe("ci-deploy.sh", () => {
     expect(child.status).toBe(4);
   });
 
-  it("[I-120] a rehearsal-only run keeps the shadow rehearsal on, tells deploy.sh to stop before production, and installs nothing after it", () => {
+  it("[I-120] a rehearsal-only run keeps the shadow rehearsal on, tells deploy.sh to stop before production, and afterwards only makes the tools for the computers ready", () => {
     const { repo, fakeSsh } = workspace();
     const scripts = path.join(repo, "scripts/delivery-mode");
     const packet = path.join(repo, "built-packet");
@@ -328,8 +328,14 @@ describe("ci-deploy.sh", () => {
     expect(child.stdout).toContain(`CI_DEPLOY_REHEARSED ${second}`);
     expect(child.stdout).not.toContain("CI_DEPLOY_SHADOW_SKIPPED");
     expect(child.stdout).not.toContain("CI_DEPLOY_READBACK");
-    expect(child.stdout).not.toContain("CI_DEPLOY_COMPUTERS");
-    expect(readFileSync(`${repo}-remote.log`, "utf8")).not.toContain("install-computers.sh");
+    expect(child.stdout).not.toContain("CI_DEPLOY_COMPUTERS /");
+    expect(child.stdout.indexOf("CI_DEPLOY_COMPUTERS_PREPARE")).toBeGreaterThan(-1);
+    expect(child.stdout.indexOf("CI_DEPLOY_COMPUTERS_PREPARE")).toBeLessThan(
+      child.stdout.indexOf(`CI_DEPLOY_REHEARSED ${second}`),
+    );
+    const remote = readFileSync(`${repo}-remote.log`, "utf8");
+    expect(remote).toContain("install-computers.sh' prepare");
+    expect(remote).not.toContain("install-computers.sh' ensure");
     expect(child.status).toBe(0);
   });
 

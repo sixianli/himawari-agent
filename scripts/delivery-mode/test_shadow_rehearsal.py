@@ -110,6 +110,8 @@ case "$1" in
       if [ -n "$FAKE_UNIT_FLAPS" ] && [ -e "$FAKE_LOG/unit.counted" ]; then echo 1; else touch "$FAKE_LOG/unit.counted"; echo 0; fi
     elif [[ " $* " == *" -p User --value "* ]]; then
       echo himawari-prod
+    elif [[ " $* " == *" -p MainPID --value "* ]]; then
+      cat "$FAKE_LOG/main.pid" 2> /dev/null || echo 0
     else
       printf 'ActiveState=failed\nSubState=failed\nResult=exit-code\nMainPID=0\nNRestarts=1\nExecMainStatus=1\n'
     fi ;;
@@ -129,6 +131,12 @@ if [[ " $* " == *" --proc /proc "* ]] && ! grep -q "^mount -t proc proc " "$FAKE
   exit 1
 fi
 : > "$log"
+'''
+
+FAKE_JOURNALCTL = '''#!/bin/bash
+echo "journalctl $*" >> "$FAKE_LOG/calls"
+cat "$FAKE_LOG/unit.journal" 2> /dev/null
+exit 0
 '''
 
 FAKE_DEPLOY = '''#!/bin/bash
@@ -189,7 +197,8 @@ class ShadowRehearsalTest(unittest.TestCase):
         return database
 
     def run_rehearsal(self, target=None, **extra):
-        environment = {'PATH': '/usr/bin:/bin', 'FAKE_LOG': str(self.log), 'HIMAWARI_SHADOW_TOOLS': str(self.tools), 'HIMAWARI_SHADOW_SBIN': str(self.tools), 'HIMAWARI_SHADOW_UPPER_SIZE': '1M', 'HIMAWARI_SHADOW_PROC_FILESYSTEMS': str(self.log / 'filesystems'), 'HIMAWARI_SHADOW_LOOP_CONTROL': str(self.log / 'loop-control'), 'HIMAWARI_PACKET_HOST': '127.0.0.1', 'HIMAWARI_DEPLOY_SHADOW_REHEARSAL': '1', 'HIMAWARI_SHADOW_STATE_ROOT': str(self.data), 'HIMAWARI_SHADOW_PARENT': str(self.parent), 'HIMAWARI_SHADOW_BOOT_WAIT': '5', 'HIMAWARI_SHADOW_SERVICE_WAIT': '3', 'HIMAWARI_SHADOW_PROBE_TIMEOUT': '2', 'HIMAWARI_SHADOW_SERVICE_SETTLE': '1', 'HIMAWARI_SHADOW_CONFIG': str(self.directory / 'no-config.json'), 'HIMAWARI_SHADOW_PROBE_LOG': str(self.log / 'sandbox-probe.log'), 'HIMAWARI_SHADOW_WHOLE_PROC': str(self.log / 'whole-proc'), 'HIMAWARI_SHADOW_SANDBOX_PROGRAMS': '/usr/bin/env', **extra}
+        environment = {'PATH': '/usr/bin:/bin', 'FAKE_LOG': str(self.log), 'HIMAWARI_SHADOW_TOOLS': str(self.tools), 'HIMAWARI_SHADOW_SBIN': str(self.tools), 'HIMAWARI_SHADOW_UPPER_SIZE': '1M', 'HIMAWARI_SHADOW_PROC_FILESYSTEMS': str(self.log / 'filesystems'), 'HIMAWARI_SHADOW_LOOP_CONTROL': str(self.log / 'loop-control'), 'HIMAWARI_PACKET_HOST': '127.0.0.1', 'HIMAWARI_DEPLOY_SHADOW_REHEARSAL': '1', 'HIMAWARI_SHADOW_STATE_ROOT': str(self.data), 'HIMAWARI_SHADOW_PARENT': str(self.parent), 'HIMAWARI_SHADOW_BOOT_WAIT': '5', 'HIMAWARI_SHADOW_SERVICE_WAIT': '3', 'HIMAWARI_SHADOW_PROBE_TIMEOUT': '2', 'HIMAWARI_SHADOW_SERVICE_SETTLE': '1', 'HIMAWARI_SHADOW_CONFIG': str(self.directory / 'no-config.json'), 'HIMAWARI_SHADOW_PROBE_LOG': str(self.log / 'sandbox-probe.log'), 'HIMAWARI_SHADOW_WHOLE_PROC': str(self.log / 'whole-proc'), 'HIMAWARI_SHADOW_SANDBOX_PROGRAMS': '/usr/bin/env', 'HIMAWARI_SHADOW_OLD_STOP': 'clean', **extra}
+        environment = {name: value for name, value in environment.items() if value is not None}
         return subprocess.run(['/bin/bash', str(self.scripts / 'shadow-rehearsal.sh'), target or str(self.packet)], capture_output=True, text=True, env=environment, timeout=120)
 
     def test_the_copy_holds_rows_still_in_the_write_ahead_log_and_keeps_owner_and_mode(self):
@@ -285,6 +294,82 @@ class ShadowRehearsalTest(unittest.TestCase):
         bind = next(argument for argument in (self.log / 'nspawn.args').read_text().splitlines() if argument.startswith('--bind='))
         self.assertEqual(bind.split(':')[-1], str(self.data))
         self.assertEqual(list(self.parent.iterdir()), [])
+
+    def old_service(self, journal, child='agent-service'):
+        main = self.directory / 'release' / 'node_modules' / '@himawari-agent' / child / 'dist' / 'main.js'
+        main.parent.mkdir(parents=True)
+        main.write_text('import time\ntime.sleep(120)\n')
+        agent = subprocess.Popen([sys.executable, '-I', str(main)])
+        self.addCleanup(agent.wait)
+        self.addCleanup(agent.kill)
+        (self.log / 'main.pid').write_text(str(os.getpid()))
+        (self.log / 'unit.journal').write_text(journal)
+        executable(self.tools / 'journalctl', FAKE_JOURNALCTL)
+        return agent
+
+    def process_state(self, pid):
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0]
+
+    def forced(self, **extra):
+        return self.run_rehearsal(HIMAWARI_SHADOW_OLD_STOP=None, HIMAWARI_SHADOW_INSIDE_JOURNALCTL=str(self.tools / 'journalctl'), **extra)
+
+    def test_I120_the_rehearsal_freezes_the_old_agent_before_the_stop_so_the_stop_ends_by_force_as_on_production(self):
+        self.live_database()
+        agent = self.old_service('{"component":"pair-supervisor","event":"pair.stopping"}\n{"component":"pair-supervisor","event":"pair.stop_timeout","timeoutMs":30000,"forcedStop":true}\n')
+        self.assertNotEqual(self.process_state(agent.pid), 'T')
+        result = self.forced()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f'SHADOW_OLD_SERVICE_FROZEN pid={agent.pid}:', result.stdout)
+        self.assertLess(result.stdout.index('SHADOW_OLD_SERVICE_FROZEN'), result.stdout.index('SHADOW_DEPLOY_START'))
+        self.assertEqual(self.process_state(agent.pid), 'T')
+        self.assertIn('SHADOW_OLD_STOP_FORCED', result.stdout)
+        self.assertLess(result.stdout.index('SHADOW_OLD_STOP_FORCED'), result.stdout.index('SHADOW_REHEARSAL_PASSED'))
+        self.assertIn('journalctl -u himawari-prod.service', (self.log / 'calls').read_text())
+
+    def test_I120_a_stop_that_systemd_ended_with_a_kill_also_counts_as_forced(self):
+        self.live_database()
+        self.old_service('himawari-prod.service: Main process exited, code=exited, status=1/FAILURE\nhimawari-prod.service: Killing process 1361708 (node) with signal SIGKILL.\n')
+        result = self.forced()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('SHADOW_OLD_STOP_FORCED', result.stdout)
+
+    def test_I120_a_rehearsal_whose_old_release_stopped_cleanly_after_all_does_not_pass(self):
+        self.live_database()
+        self.old_service('{"component":"pair-supervisor","event":"pair.stopping"}\n{"component":"pair-supervisor","event":"pair.stopped"}\n')
+        result = self.forced()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('SHADOW_REHEARSAL_FAILED OLD_STOP_NOT_FORCED', result.stderr)
+        self.assertNotIn('SHADOW_REHEARSAL_PASSED', result.stdout)
+
+    def test_I120_a_rehearsal_that_cannot_find_the_old_agent_process_stops_before_the_deploy(self):
+        self.live_database()
+        agent = self.old_service('', child='execution-worker')
+        result = self.forced()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('SHADOW_REHEARSAL_FAILED OLD_SERVICE_NOT_FROZEN', result.stderr)
+        self.assertFalse((self.log / 'deploy.called').exists())
+        self.assertNotEqual(self.process_state(agent.pid), 'T')
+
+    def test_I120_a_rehearsal_without_a_running_old_service_stops_before_the_deploy(self):
+        self.live_database()
+        result = self.forced()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('SHADOW_REHEARSAL_FAILED OLD_SERVICE_NOT_FROZEN', result.stderr)
+        self.assertFalse((self.log / 'deploy.called').exists())
+
+    def test_an_unknown_way_to_stop_the_old_release_is_refused_before_anything_is_copied(self):
+        result = self.run_rehearsal(HIMAWARI_SHADOW_OLD_STOP='gentle')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('SHADOW_REHEARSAL_FAILED OLD_STOP_INVALID', result.stderr)
+        self.assertFalse((self.log / 'nspawn.args').exists())
+
+    def test_a_clean_stop_can_still_be_rehearsed_and_freezes_nothing(self):
+        self.live_database()
+        agent = self.old_service('')
+        result = self.run_rehearsal()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('SHADOW_OLD_SERVICE_FROZEN', result.stdout)
+        self.assertNotEqual(self.process_state(agent.pid), 'T')
 
     def lease_database(self, seconds_left, released=False):
         database = self.live_database()

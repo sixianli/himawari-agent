@@ -731,14 +731,14 @@ export function readRollbackApproval(binding, action = "S9_RAW_RESTORE51") {
   return { filename, approval, sha256: sha(readFileSync(filename)) };
 }
 
-export function requireFreshInspection({ directory = evidenceRoot, owners = [0, fixed.uid], maxAgeMs = 300000, now = Date.now() } = {}) {
+export function requireFreshInspection({ directory = evidenceRoot, owners = [0, fixed.uid], maxAgeMs = 300000, now = Date.now(), mode = "inspect-only" } = {}) {
   const names = readdirSync(directory).filter((name) => /^s2-inspection-[A-Za-z0-9]+\.json$/.test(name));
   assert(names.length > 0, "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_REQUIRED");
   const candidate = names.map((name) => ({ name, info: safeFile(path.join(directory, name), owners) })).sort((left, right) => right.info.mtimeMs - left.info.mtimeMs)[0];
   const filename = path.join(directory, candidate.name);
   const bytes = readFileSync(filename);
   const report = JSON.parse(bytes);
-  assert.equal(report.mode, "inspect-only", "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
+  assert.equal(report.mode, mode, "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
   assert.equal(report.passed, true, "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
   assert.equal(report.processesAbsent?.confirmed, true, "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
   assert(report.serviceAfter?.ActiveState === "inactive" && report.serviceAfter?.MainPID === "0", "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
@@ -829,12 +829,8 @@ export function collectTidyState(database) {
   };
 }
 
-export function tidyDatabaseSidecars(options) {
-  for (const key of ["requireStopped", "requireRollbackApproval", "requireFreshInspection", "openLenient", "openImmutable", "openStrict", "openReadWrite", "collectState"]) assert(typeof options?.[key] === "function", "__PKT_LABEL_UPPER___MAINTENANCE_SIDECAR_TIDY_OPTIONS_INVALID");
+function mergeDatabaseSidecars(options) {
   const database = options.database, owner = options.owner ?? fixed.uid, procRoot = options.procRoot ?? "/proc";
-  options.requireStopped();
-  const approval = options.requireRollbackApproval();
-  const inspection = options.requireFreshInspection();
   const databaseInfo = safeFile(database, [owner]);
   const beforeOpen = openDatabaseProcesses(database, procRoot);
   if (beforeOpen.length > 0) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_DATABASE_OPEN_BY_PROCESS", { processes: beforeOpen });
@@ -862,7 +858,46 @@ export function tidyDatabaseSidecars(options) {
   const after = strictTidyState(database, options);
   for (const section of tidyContentSections) if (canonicalJson(before.state[section]) !== canonicalJson(after[section])) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_TIDY_CONTENT_CHANGED", { section, before: before.state[section], after: after[section] });
   options.requireStopped();
-  return { noSidecars: before.noSidecars, readVia: before.via, approval: { filename: approval.filename, sha256: approval.sha256, approvalRef: approval.approval.approvalRef }, inspection, journalMode, checkpoint, checkpointBusy, sidecarsBefore, sidecarsBeforeWrite, sidecarsAfter, before: before.state, after, comparedSections: [...tidyContentSections] };
+  return { noSidecars: before.noSidecars, readVia: before.via, journalMode, checkpoint, checkpointBusy, sidecarsBefore, sidecarsBeforeWrite, sidecarsAfter, before: before.state, after, comparedSections: [...tidyContentSections] };
+}
+
+export function tidyDatabaseSidecars(options) {
+  for (const key of ["requireStopped", "requireRollbackApproval", "requireFreshInspection", "openLenient", "openImmutable", "openStrict", "openReadWrite", "collectState"]) assert(typeof options?.[key] === "function", "__PKT_LABEL_UPPER___MAINTENANCE_SIDECAR_TIDY_OPTIONS_INVALID");
+  options.requireStopped();
+  const approval = options.requireRollbackApproval();
+  const inspection = options.requireFreshInspection();
+  const merged = mergeDatabaseSidecars(options);
+  return { noSidecars: merged.noSidecars, readVia: merged.readVia, approval: { filename: approval.filename, sha256: approval.sha256, approvalRef: approval.approval.approvalRef }, inspection, journalMode: merged.journalMode, checkpoint: merged.checkpoint, checkpointBusy: merged.checkpointBusy, sidecarsBefore: merged.sidecarsBefore, sidecarsBeforeWrite: merged.sidecarsBeforeWrite, sidecarsAfter: merged.sidecarsAfter, before: merged.before, after: merged.after, comparedSections: merged.comparedSections };
+}
+
+export function unreleasedLeaseExpiry(database) {
+  const row = one(database, "SELECT MAX(expires_at) AS expiresAt FROM authority_leases WHERE released_at IS NULL");
+  return row.expiresAt ?? null;
+}
+
+export async function settleDatabaseAfterStop(options) {
+  for (const key of ["requireStopped", "requireStopInspection", "openLenient", "openImmutable", "openStrict", "openReadWrite", "collectState", "readLeaseExpiry", "now", "sleep"]) assert(typeof options?.[key] === "function", "__PKT_LABEL_UPPER___MAINTENANCE_STOP_SETTLE_OPTIONS_INVALID");
+  const maximumLeaseWaitMs = options.maximumLeaseWaitMs ?? 120000;
+  options.requireStopped();
+  const inspection = options.requireStopInspection();
+  const merged = mergeDatabaseSidecars(options);
+  const handle = options.openStrict(options.database);
+  let expiresAt;
+  try { expiresAt = options.readLeaseExpiry(handle); } finally { handle.close(); }
+  const lease = { unreleasedExpiresAt: expiresAt, waitedMs: 0 };
+  if (expiresAt !== null) {
+    const expiry = Date.parse(expiresAt);
+    if (!Number.isFinite(expiry)) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_LEASE_UNREADABLE", { expiresAt });
+    const remainingMs = expiry - options.now();
+    if (remainingMs > maximumLeaseWaitMs) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_LEASE_TOO_LONG", { expiresAt, remainingMs, maximumLeaseWaitMs });
+    if (remainingMs >= 0) {
+      lease.waitedMs = remainingMs + 1000;
+      await options.sleep(lease.waitedMs);
+      if (options.now() <= expiry) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_LEASE_STILL_LIVE", { expiresAt });
+    }
+  }
+  options.requireStopped();
+  return { ...merged, inspection, lease };
 }
 
 export const currentSchema = __PKT_CURRENT_SCHEMA__;
