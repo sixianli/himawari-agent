@@ -1,7 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   createAccountFactors,
@@ -10,8 +10,8 @@ import {
   JsonFileConfigurationPort,
   MacOsKeychainSecretSource,
   normalizeAccountUsername,
-  readAuthorityFile,
   RestrictedSecretFileSource,
+  readAuthorityFile,
 } from "@himawari-agent/platform-node";
 
 const invalid = () => new Error("ADMIN_ACCOUNT_INPUT_INVALID");

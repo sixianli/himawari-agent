@@ -1,15 +1,18 @@
+import { readFile } from "node:fs/promises";
 import type { ApplePushEnvironment, WebPushLocale } from "@himawari-agent/application";
-import {
-  isoTime,
-  ownerAlertPaths,
-  readOwnerAlertEvent,
-  sendOwnerAlert,
-} from "./owner-alert-push.js";
+import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
 
 export const BACKUP_ALERT_PUSH_KIND = "backup_alert";
 const COLLAPSE_ID = "backup-alert";
 const LIFETIME_SECONDS = 24 * 3_600;
 const CODE = /^[A-Z][A-Z0-9_]{2,63}$/;
+const EVENT_FILE_MAXIMUM_BYTES = 1_024;
+
+function isoTime(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
 
 type BackupReason = "daily" | "pre-deploy" | "manual";
 
@@ -151,24 +154,28 @@ export async function runBackupPush(
   arguments_: readonly string[],
   options: { readonly origins?: Readonly<Record<ApplePushEnvironment, string>> } = {},
 ): Promise<unknown> {
-  const paths = ownerAlertPaths(arguments_, "backup");
-  const event = parseBackupAlertEvent(
-    await readOwnerAlertEvent(paths.eventFile, "PUSH_BACKUP_EVENT_INVALID"),
-  );
-  const outcome = await sendOwnerAlert(
-    paths,
-    {
-      collapseId: COLLAPSE_ID,
-      expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
-      retryCode: "PUSH_BACKUP_RETRY",
-      payload: (locale) => backupAlertPayload(event, locale),
-    },
-    options,
-  );
+  if (arguments_.length !== 8 || arguments_[1] !== "backup")
+    throw new Error("PUSH_ARGUMENT_INVALID");
+  const configurationPath = absoluteOption(arguments_, "--config");
+  const secretDirectory = absoluteOption(arguments_, "--secret-dir");
+  const raw = await readFile(absoluteOption(arguments_, "--event-file"));
+  if (raw.byteLength > EVENT_FILE_MAXIMUM_BYTES) throw new Error("PUSH_BACKUP_EVENT_INVALID");
+  const event = parseBackupAlertEvent(raw.toString("utf8"));
+  const outcome = await broadcastAlert({
+    configurationPath,
+    secretDirectory,
+    collapseId: COLLAPSE_ID,
+    expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
+    payload: (locale) => backupAlertPayload(event, locale),
+    ...(options.origins ? { origins: options.origins } : {}),
+  });
+  const header = { outputSchemaVersion: 1, command: "push.backup", state: event.state };
+  if ("skipped" in outcome) return Object.freeze({ ...header, skipped: outcome.skipped });
+  if (outcome.retryable) throw new Error("PUSH_BACKUP_RETRY");
   return Object.freeze({
-    outputSchemaVersion: 1,
-    command: "push.backup",
-    state: event.state,
-    ...outcome,
+    ...header,
+    registrations: outcome.registrations,
+    sent: outcome.sent,
+    failures: outcome.failures,
   });
 }

@@ -27,13 +27,15 @@ service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
 backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
 backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
+unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
+runuser_bin="${HIMAWARI_OPS_RUNUSER:-runuser}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, deploy-host, backup-status or backup-run"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, deploy-host, backup-status, backup-run or push-test"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -228,6 +230,20 @@ if [[ "$action" == heartbeat-install ]]; then
   git -C "$mirror" archive main scripts/operations/heartbeat "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$heartbeat" 2> /dev/null || refuse HEARTBEAT_SCRIPT_MISSING "main in $mirror has no scripts/operations/heartbeat or instance $instance" 70
   HEARTBEAT_SYSTEMCTL="$systemctl_bin" bash "$heartbeat/scripts/operations/heartbeat/install-heartbeat.sh" install --instance "$heartbeat/scripts/delivery-mode/instances/$instance.json" > /dev/null || refuse HEARTBEAT_INSTALL_FAILED "the ping address read from standard input was refused or the units could not be installed; see the HEARTBEAT_ line above" 70
   echo "OPS_HEARTBEAT_INSTALLED timer=$("$systemctl_bin" is-active himawari-heartbeat.timer 2>&1)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == push-test ]]; then
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse PUSH_TEST_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases" 70
+  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
+  [[ -n "$serving_path" ]] || refuse PUSH_TEST_ENVIRONMENT_UNKNOWN "$unit_path sets no PATH" 70
+  outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" push test --config "$config" --secret-dir "$state_root/state/secrets" 2>&1)"
+  status=$?
+  echo "OPS_PUSH_TEST $(printf '%s' "$outcome" | tr '\n' ' ' | cut -c1-2000 | sed 's/ *$//')"
+  [[ "$status" -eq 0 ]] || refuse PUSH_TEST_FAILED "the release CLI exited $status" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

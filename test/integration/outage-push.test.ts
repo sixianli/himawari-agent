@@ -4,7 +4,12 @@ import path from "node:path";
 import { Writable } from "node:stream";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, expect, it } from "vitest";
-import { runAdminCli, runBackupPush, runOutagePush } from "../../apps/admin-cli/src/index.ts";
+import {
+  runAdminCli,
+  runBackupPush,
+  runOutagePush,
+  runTestPush,
+} from "../../apps/admin-cli/src/index.ts";
 import { type ApnsStub, startApnsStub } from "../fixtures/apns-stub.ts";
 
 const TOPIC = "win.siyi.himawari.app";
@@ -285,6 +290,74 @@ it("[OUTAGE-3] does nothing when Apple push is not configured", async () => {
     state: "down",
     skipped: "APPLE_PUSH_NOT_CONFIGURED",
   });
+});
+
+it("[PUSH-TEST-1] sends a push labeled as a test to each active iPhone, apart from the outage notice", async () => {
+  const apns: ApnsStub = await startApnsStub();
+  closers.push(() => apns.close());
+  const paths = await deployment({ applePush: true });
+  await writeFile(path.join(paths.secrets, "apple-push-key.v1"), apns.signingKeyPem, {
+    mode: 0o600,
+  });
+  const testArguments = [
+    "push",
+    "test",
+    "--config",
+    paths.configPath,
+    "--secret-dir",
+    paths.secrets,
+  ];
+  expect(
+    await runTestPush(testArguments, {
+      origins: apns.origins,
+      now: () => Date.parse("2026-11-29T08:00:00.000Z"),
+    }),
+  ).toEqual({
+    outputSchemaVersion: 1,
+    command: "push.test",
+    registrations: 2,
+    sent: 2,
+    failures: [],
+  });
+  const alerts = apns.ofType("alert");
+  expect(alerts.map((alert) => alert.path)).toEqual([
+    `/3/device/${"a1".padEnd(64, "0")}`,
+    `/3/device/${"b2".padEnd(64, "0")}`,
+  ]);
+  expect(alerts[0]?.headers).toMatchObject({
+    "apns-collapse-id": "push-test",
+    "apns-expiration": String(Date.parse("2026-11-29T08:00:00.000Z") / 1_000 + 3_600),
+  });
+  expect(alerts[0]?.json).toMatchObject({
+    aps: {
+      alert: {
+        title: "Himawari 测试推送",
+        body: "这是一条测试推送，收到说明推送通道正常，不用处理",
+      },
+      "interruption-level": "active",
+    },
+    himawari: { kind: "push_test", tag: "push-test" },
+  });
+  expect(alerts[1]?.json).toMatchObject({ aps: { alert: { title: "Himawari test push" } } });
+
+  const refused = sink();
+  expect(await runAdminCli([...testArguments, "--extra"], sink().stream, refused.stream)).toBe(1);
+  expect(JSON.parse(refused.text())).toEqual({ error: { code: "PUSH_ARGUMENT_INVALID" } });
+  expect(apns.ofType("alert")).toHaveLength(2);
+});
+
+it("[PUSH-TEST-2] skips without sending when Apple push is not configured", async () => {
+  const paths = await deployment({ applePush: false });
+  expect(
+    await runTestPush([
+      "push",
+      "test",
+      "--config",
+      paths.configPath,
+      "--secret-dir",
+      paths.secrets,
+    ]),
+  ).toEqual({ outputSchemaVersion: 1, command: "push.test", skipped: "APPLE_PUSH_NOT_CONFIGURED" });
 });
 
 function backupArguments(paths: { configPath: string; secrets: string }, eventFile: string) {

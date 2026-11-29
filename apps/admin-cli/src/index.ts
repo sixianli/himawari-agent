@@ -39,7 +39,7 @@ import { runThreadCommand } from "./thread-command.js";
 import { runWorkspaceCommand } from "./workspace-command.js";
 
 export { runBackupPush } from "./backup-push-command.js";
-export { runOutagePush } from "./outage-push-command.js";
+export { runOutagePush, runTestPush } from "./outage-push-command.js";
 
 export const adminCliWorkspace = {
   applicationKind: "offline-admin",
