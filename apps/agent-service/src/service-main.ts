@@ -242,6 +242,7 @@ import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
+import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
 import {
   inspectSandboxCommands,
@@ -1025,6 +1026,22 @@ export async function startTenantRuntime(
     await authorityLifecycle.start();
     writeStartupStep(output, "authority-claimed");
     authorityLifecycle.startAutomaticRenewal(AUTHORITY_RENEWAL_INTERVAL_MS);
+    const stallMonitor = startEventLoopStallMonitor({
+      thresholdMs: Math.floor(AUTHORITY_RENEWAL_INTERVAL_MS / 10),
+      report: ({ stalledMs, thresholdMs }) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "event_loop.stalled",
+          stalledMs,
+          thresholdMs,
+          leaseDurationMs: AUTHORITY_LEASE_DURATION_MS,
+        }),
+    });
+    lifecycle.register({
+      name: "event-loop-stall-monitor",
+      stopAccepting: () => stallMonitor.stop(),
+      close: () => undefined,
+    });
     const claimedAuthority = await readAuthorityFile(layout);
     const authority = authorityLifecycle.authorityFence();
     const authorityLease = authorityLifecycle.authorityLease();
