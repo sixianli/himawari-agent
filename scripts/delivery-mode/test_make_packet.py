@@ -2438,6 +2438,71 @@ class RetiredConfigurationTest(unittest.TestCase):
         self.assertEqual((detail['code'], detail['field']), ('CONFIGURATION_UNKNOWN_FIELD', 'configuration.runPolicy.museIntake'))
 
 
+class CommandFailureTailTest(unittest.TestCase):
+    def test_I120_a_failed_prepare_or_cli_command_reports_the_last_lines_it_printed(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertEqual(common.count('{ outputTail: commandOutputTail(record) }'), 2)
+        self.assertNotIn('assert(output.status === 0 && output.signal === null && !output.error', common)
+        maintenance = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        functions = []
+        for source, name in ((common, 'commandOutputTail'), (maintenance, 'precheckFailureCode'), (maintenance, 'unexpectedFailureDetail')):
+            start = source.index(f'export function {name}')
+            functions.append(source[start:source.index('\n}\n', start) + 3].replace('export function', 'function'))
+        script = '\n'.join(functions) + '\n'.join([
+            'const record = { status: 1, signal: null, errorCode: null, stdout: "", stderr: "a\\nb\\nc\\nd\\ne\\nf\\ng\\nh\\nCAPABILITY_PREPARE_REJECTED: tool bash missing \\u2603\\n" };',
+            'const error = Object.assign(new Error("FIRST_MAINTENANCE_PREPARE_FAILED"), { outputTail: commandOutputTail(record) });',
+            'console.log(JSON.stringify(unexpectedFailureDetail(error)));',
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / 'tail.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        detail = json.loads(child.stdout)
+        self.assertEqual(detail['code'], 'FIRST_MAINTENANCE_PREPARE_FAILED')
+        self.assertEqual(detail['outputTail']['status'], 1)
+        self.assertEqual(detail['outputTail']['lines'], ['d', 'e', 'f', 'g', 'h', 'CAPABILITY_PREPARE_REJECTED: tool bash missing ?'])
+
+    def test_I120_an_uncaught_assertion_in_the_prepare_command_reports_its_message_and_location(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        start = common.index('export function commandOutputTail')
+        function = common[start:common.index('\n}\n', start) + 3].replace('export function', 'function')
+        with tempfile.TemporaryDirectory() as directory:
+            failing = Path(directory) / 'cloud-protected-prepare.mjs'
+            failing.write_text('import assert from "node:assert/strict";\nconst dependencies = { errors: [1] };\nassert.equal(dependencies.errors.length, 0, "SRT_DEPENDENCIES_UNAVAILABLE");\n')
+            module = Path(directory) / 'tail.mjs'
+            module.write_text('import { spawnSync } from "node:child_process";\n' + function + f'const output = spawnSync(process.execPath, [{json.dumps(str(failing))}], {{ encoding: "utf8" }});\nconsole.log(JSON.stringify(commandOutputTail({{ status: output.status, signal: output.signal, errorCode: null, stdout: output.stdout, stderr: output.stderr }})));\n')
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        lines = json.loads(child.stdout)['lines']
+        self.assertEqual(lines[0], 'AssertionError [ERR_ASSERTION]: SRT_DEPENDENCIES_UNAVAILABLE')
+        self.assertTrue(lines[1].startswith('at file://') and lines[1].endswith('cloud-protected-prepare.mjs:3:8'), lines)
+
+
+class DeploymentDirectoryTest(unittest.TestCase):
+    def test_I120_the_catalog_prepare_creates_the_deployment_directory_a_first_tools_host_never_had(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertIn('  requireStopped();\n  ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);', common)
+        functions = []
+        for name in ('function present', 'export function ensureDeploymentDirectory'):
+            start = common.index(name)
+            functions.append(common[start:common.index('\n}\n', start) + 3].replace('export function', 'function'))
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'deployment'
+            script = 'import assert from "node:assert/strict";\nimport { lstatSync, mkdirSync } from "node:fs";\n' + '\n'.join(functions) + '\n'.join([
+                f'ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid());',
+                f'ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid());',
+                f'try {{ ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid() + 1); console.log("accepted"); }} catch {{ console.log("refused"); }}',
+            ])
+            module = Path(directory) / 'ensure.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            self.assertEqual(child.stdout.strip(), 'refused')
+            self.assertTrue(target.is_dir())
+            self.assertEqual(target.stat().st_mode & 0o777, 0o700)
+
+
 class RestoreControlFirstToolsTest(unittest.TestCase):
     RELATIVE = 'maintenance/S9-control-files.py'
 

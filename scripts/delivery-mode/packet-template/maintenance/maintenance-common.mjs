@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, linkSync, readFileSync, lstatSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync, statfsSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, lstatSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync, statfsSync } from "node:fs";
 import path from "node:path";
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -535,12 +535,26 @@ export function loadBinding(requireStartupReport = true) {
   return binding;
 }
 
+export function commandOutputTail(record) {
+  const lines = `${record.stderr}\n${record.stdout}`.split("\n").map((line) => line.trim()).filter(Boolean);
+  const error = lines.filter((line) => /^[A-Za-z]*Error\b/.test(line) || line.startsWith("at file://")).slice(0, 3);
+  const picked = [...error, ...lines.slice(-6).filter((line) => !error.includes(line))];
+  return { status: record.status, signal: record.signal, errorCode: record.errorCode, lines: picked.map((line) => line.replace(/[^A-Za-z0-9 ._:/'"()\[\]{},=<>@!-]/g, "?").slice(0, 300)) };
+}
+
 function prepareCommand(binding) {
   return ["/usr/bin/setpriv", "--no-new-privs", node, "--no-global-search-paths", binding.service.newPrepareHelper, "--prepare", fixed.configuration];
 }
 
+export function ensureDeploymentDirectory(directory, uid) {
+  if (!present(directory)) mkdirSync(directory, { mode: 0o700 });
+  const info = lstatSync(directory);
+  assert(info.isDirectory() && !info.isSymbolicLink() && info.uid === uid && (info.mode & 0o077) === 0, "__PKT_LABEL_UPPER___MAINTENANCE_DEPLOYMENT_DIRECTORY_UNSAFE");
+}
+
 export function runPrepare(binding) {
   requireStopped();
+  ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);
   for (const filename of [`${fixed.configuration}.next`, `${fixed.stateRoot}/deployment/capability-deployment.json.next`]) assert(!present(filename), "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_LEFTOVER_PRESENT");
   safeFile(binding.service.newPrepareHelper, [0]);
   safeFile(binding.service.newRuntimeProtectionFile, [0]);
@@ -548,7 +562,7 @@ export function runPrepare(binding) {
   const output = spawnSync(command[0], command.slice(1), { cwd: fixed.stateRoot, encoding: "utf8", timeout: 240000, maxBuffer: 16777216, env: { HOME: fixed.stateRoot, PATH: "/opt/himawari/node/bin:/usr/bin:/bin", LANG: "C.UTF-8", HIMAWARI_RUNTIME_PROTECTION_FILE: binding.service.newRuntimeProtectionFile }, stdio: ["ignore", "pipe", "pipe"] });
   const record = { checkedAt: new Date().toISOString(), actor: { uid: process.getuid(), account: "himawari-prod", hostname: hostname() }, command, status: output.status, signal: output.signal, stdout: output.stdout ?? "", stderr: output.stderr ?? "", errorCode: output.error?.code ?? null };
   const retained = retainedJson("s7-catalog-prepare-command.json", record);
-  assert(output.status === 0 && output.signal === null && !output.error, "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_FAILED");
+  if (output.status !== 0 || output.signal !== null || output.error) throw Object.assign(new Error("__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_FAILED"), { outputTail: commandOutputTail(record) });
   requireStopped();
   for (const filename of [`${fixed.configuration}.next`, `${fixed.stateRoot}/deployment/capability-deployment.json.next`]) assert(!present(filename), "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_LEFTOVER_PRESENT");
   const event = JSON.parse(output.stdout.trim().split("\n").at(-1));
@@ -968,7 +982,7 @@ export async function cli(prefix, args, name) {
   }
   const record = { checkedAt: new Date().toISOString(), actor: { uid: process.getuid(), account: "himawari-prod", hostname: hostname() }, command, status: output.status, signal: output.signal, stdout: output.stdout ?? "", stderr: output.stderr ?? "", errorCode: output.error?.code ?? null, spaceSample: sampled ?? null, samplerFailure, spaceSamplingWarnings: spaceSamplingWarnings(samplerFailure, sampled) };
   const retained = retainedJson(`${name}-command.json`, record);
-  assert(output.status === 0 && output.signal === null && !output.error, "__PKT_LABEL_UPPER___MAINTENANCE_CLI_FAILED");
+  if (output.status !== 0 || output.signal !== null || output.error) throw Object.assign(new Error("__PKT_LABEL_UPPER___MAINTENANCE_CLI_FAILED"), { outputTail: commandOutputTail(record) });
   requireStopped();
   const records = output.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
   const result = records.at(-1);

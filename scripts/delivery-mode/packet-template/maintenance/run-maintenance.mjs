@@ -296,6 +296,7 @@ async function main(action) {
 
 export function unexpectedFailureDetail(error) {
   const detail = { code: precheckFailureCode(error) };
+  if (error?.outputTail && typeof error.outputTail === "object") detail.outputTail = error.outputTail;
   if (typeof error?.details?.field === "string") detail.field = error.details.field.replace(/[^A-Za-z0-9._\[\]-]/g, "?").slice(0, 160);
   if (error instanceof Error) {
     detail.message = error.message.split("\n")[0].replace(/[^A-Za-z0-9 ._:/'"()\[\]{},=<>-]/g, "?").slice(0, 240);
