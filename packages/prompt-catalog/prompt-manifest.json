@@ -1268,9 +1268,9 @@
     "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话"
   },
   "tools.device-action": {
-    "sha256": "502103b2555dc8d9d9cebecaeba345fb612f968ea5a02e63940c40cfa38e29fb",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "99bed01354041e7447a3ae69a2b6153797688314338a6ad51fa97dc2b4747fde",
+    "changedIn": "PR 873",
+    "reason": "device_action 描述写明现读位置电量"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
