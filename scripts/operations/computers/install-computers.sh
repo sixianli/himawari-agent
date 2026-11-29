@@ -3,6 +3,7 @@ set -euo pipefail
 usage() {
   cat >&2 <<'TEXT'
 usage: bash install-computers.sh ensure --release <release prefix>
+       bash install-computers.sh prepare
        bash install-computers.sh render --release <release prefix> --image-digest <sha256:...> --group-id <gid> --config <file> --unit <file>
        bash install-computers.sh status
 TEXT
@@ -61,10 +62,13 @@ if [[ "$mode" == status ]]; then
   exit 0
 fi
 
-[[ "$mode" == ensure ]] || usage
+[[ "$mode" == ensure || "$mode" == prepare ]] || usage
+[[ "$mode" != prepare || -z "$release" ]] || usage
 [[ "$(id -u)" == 0 ]] || refuse NEEDS_ROOT "run as root" 77
-[[ -n "$release" ]] || usage
-[[ -d "$release/lib/himawari-agent" ]] || refuse RELEASE_MISSING "$release/lib/himawari-agent" 3
+if [[ "$mode" == ensure ]]; then
+  [[ -n "$release" ]] || usage
+  [[ -d "$release/lib/himawari-agent" ]] || refuse RELEASE_MISSING "$release/lib/himawari-agent" 3
+fi
 [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 3
 group_id="$(getent group "$service_group" | cut -d: -f3)"
 [[ -n "$group_id" ]] || refuse GROUP_MISSING "$service_group" 3
@@ -109,6 +113,11 @@ tag="$repository:$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || date 
 "$docker_bin" build -q -t "$tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
 digest="$("$docker_bin" image inspect --format '{{.Id}}' "$tag")"
 "$docker_bin" run --rm --runtime=runsc --network none "$digest" sh -c 'node --version && test -x /usr/local/bin/himawari-browser' >/dev/null || refuse IMAGE_CHECK_FAILED "$tag" 3
+
+if [[ "$mode" == prepare ]]; then
+  echo "COMPUTERS_PREPARED image=$digest"
+  exit 0
+fi
 
 step config
 staging="$(mktemp -d)"

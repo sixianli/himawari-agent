@@ -183,10 +183,41 @@ def wait_for_homepage(target, timeout_seconds=180, interval_seconds=2):
         time.sleep(interval_seconds)
 
 
+def unreleased_lease_expiry(database):
+    database = str(database)
+    if not os.path.exists(database):
+        return None
+    mode = 'mode=ro' if os.path.lexists(database + '-wal') else 'mode=ro&immutable=1'
+    try:
+        connection = sqlite3.connect('file:' + database + '?' + mode, uri=True)
+        try:
+            return connection.execute('SELECT MAX(expires_at) FROM authority_leases WHERE released_at IS NULL').fetchone()[0]
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+
+
+def wait_out_unreleased_lease(database, now=time.time, sleep=time.sleep, maximum_seconds=60):
+    expires_at = unreleased_lease_expiry(database)
+    if expires_at is None:
+        return {'unreleasedExpiresAt': None, 'waitedSeconds': 0}
+    try:
+        remaining = datetime.datetime.fromisoformat(expires_at.replace('Z', '+00:00')).timestamp() - now()
+    except (AttributeError, ValueError):
+        return {'unreleasedExpiresAt': str(expires_at), 'waitedSeconds': 0}
+    waited = 0
+    if remaining >= 0:
+        waited = min(remaining + 1, maximum_seconds)
+        sleep(waited)
+    return {'unreleasedExpiresAt': expires_at, 'waitedSeconds': round(waited, 3)}
+
+
 def start(plan, settle_seconds=20, homepage_timeout_seconds=180):
     before = service(plan['unit'])
     if not stopped(before):
         fail('ROLLBACK_SERVICE_NOT_STOPPED_BEFORE_START')
+    lease = wait_out_unreleased_lease(plan['database']) if plan.get('database') else None
     subprocess.run(['/usr/bin/systemctl', 'start', plan['unit']], check=True, timeout=300, env=SYSTEM_ENV)
     deadline = time.monotonic() + 120
     while service(plan['unit']).get('SubState') != 'running':
@@ -203,7 +234,7 @@ def start(plan, settle_seconds=20, homepage_timeout_seconds=180):
     homepage = homepage_status(target)
     if homepage != 200:
         fail('ROLLBACK_HOMEPAGE_NOT_STABLE:' + str(homepage))
-    return {'serviceBefore': before, 'serviceAfter': settled, 'homepage': {**target, 'status': homepage}}
+    return {'serviceBefore': before, 'leaseWait': lease, 'serviceAfter': settled, 'homepage': {**target, 'status': homepage}}
 
 
 def fallback(plan, start_release=None):
