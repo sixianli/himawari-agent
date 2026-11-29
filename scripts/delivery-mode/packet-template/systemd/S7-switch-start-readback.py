@@ -229,6 +229,22 @@ def directory_identity(filename):
 live_workspace = {'path': expected_workspace_plan['canonicalPath'], **directory_identity(expected_workspace_plan['canonicalPath']), 'subdirectories': [{'name': name, **directory_identity(expected_workspace_plan['canonicalPath'] + '/' + name)} for name in expected_workspace_plan['subdirectories']]}
 if live_workspace != frozen_s0['workspace'] or (live_workspace['uid'], live_workspace['gid'], live_workspace['mode']) != (__PKT_SERVICE_UID__, __PKT_SERVICE_GID__, '0700'):
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_WORKSPACE_DIRECTORY_CHANGED')
+def catalog_report_changed(catalog, refs, new_refs, configuration_sha256):
+    if set(catalog) != {'preparedConfigurationSha256', 'snapshotSha256', 'planDigest', 'upgraded', 'upgradeAuditBefore', 'upgradeAudit'}:
+        return True
+    audit_before = catalog['upgradeAuditBefore']
+    expected_audit = sorted(('owner.capability.register:' if ref in new_refs else 'owner.capability.upgrade:') + ref + ':completed' for ref in refs)
+    return catalog['preparedConfigurationSha256'] != configuration_sha256 or sorted(entry['capabilityRef'] for entry in catalog['upgraded']) != refs or catalog['upgradeAudit'][:len(audit_before)] != audit_before or sorted(entry['action'] + ':' + entry['targetRef'] + ':' + entry['outcome'] for entry in catalog['upgradeAudit'][len(audit_before):]) != expected_audit
+def catalog_not_strict(strict, refs, new_refs):
+    if sorted(item['capabilityRef'] for item in strict) != refs:
+        return True
+    for item in strict:
+        registered_now = item['capabilityRef'] in new_refs
+        if item['lifecycle'] != 'active' or item['pendingDeclaration'] is not None or item['declarationEqualsSnapshot'] is not True or item['qualificationEqualsSnapshot'] is not True or item['unrevokedHandles'] != 0:
+            return True
+        if item['transitionOutcome'] != (None if registered_now else 'activated') or (registered_now and item['rollbackIntegrity'] is not None):
+            return True
+    return False
 catalog = upgrade_report['catalog']
 existing_refs = sorted(capability['capabilityRef'] for capability in frozen_s0['authorization']['capabilities'])
 __PKT_WHEN_FIRST_TOOLS__
@@ -236,19 +252,19 @@ new_refs = sorted(__PKT_NEW_CAPABILITY_REFS_JSON__)
 refs = sorted(existing_refs + new_refs)
 if existing_refs or not new_refs or len(set(new_refs)) != len(new_refs) or refs != new_refs:
 __PKT_OTHERWISE__
+new_refs = []
 refs = existing_refs
 if refs != ['himawari.pi-coding', 'himawari.public-fetch', 'himawari.public-search']:
 __PKT_END_WHEN__
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_CAPABILITY_SET_CHANGED')
-audit_before = catalog['upgradeAuditBefore']
-if set(catalog) != {'preparedConfigurationSha256', 'snapshotSha256', 'planDigest', 'upgraded', 'upgradeAuditBefore', 'upgradeAudit'} or catalog['preparedConfigurationSha256'] != sha(configuration_bytes) or sorted(entry['capabilityRef'] for entry in catalog['upgraded']) != refs or catalog['upgradeAudit'][:len(audit_before)] != audit_before or sorted(entry['action'] + ':' + entry['targetRef'] + ':' + entry['outcome'] for entry in catalog['upgradeAudit'][len(audit_before):]) != sorted('owner.capability.upgrade:' + ref + ':completed' for ref in refs):
+if catalog_report_changed(catalog, refs, new_refs, sha(configuration_bytes)):
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_CATALOG_UPGRADE_NOT_VERIFIED')
 snapshot_path = '/var/lib/himawari/state/deployment/capability-deployment.json'
 snapshot_bytes = regular(Path(snapshot_path), __PKT_SERVICE_UID__, 0o600)
 if current_configuration['capabilityDeployment'] != {'snapshotPath': snapshot_path, 'sha256': 'sha256:' + sha(snapshot_bytes)} or catalog['snapshotSha256'] != sha(snapshot_bytes):
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_PREPARED_SNAPSHOT_CHANGED')
 catalog_after = json_file(evidence / 's7-catalog-after.json', __PKT_SERVICE_UID__, 0o600)
-if catalog_after['authorization']['directoryGrants'] != frozen_s0['authorization']['directoryGrants'] or catalog_after['workspace'] != frozen_s0['workspace'] or sorted(item['capabilityRef'] for item in catalog_after['strict']) != refs or any(item['lifecycle'] != 'active' or item['pendingDeclaration'] is not None or item['declarationEqualsSnapshot'] is not True or item['qualificationEqualsSnapshot'] is not True or item['transitionOutcome'] != 'activated' or item['unrevokedHandles'] != 0 for item in catalog_after['strict']):
+if catalog_after['authorization']['directoryGrants'] != frozen_s0['authorization']['directoryGrants'] or catalog_after['workspace'] != frozen_s0['workspace'] or catalog_not_strict(catalog_after['strict'], refs, new_refs):
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_UPGRADED_CATALOG_NOT_STRICT')
 state = json_file(evidence / 's7-preswitch-state.json', __PKT_SERVICE_UID__, 0o600)
 upgraded_state = json_file(evidence / 's7-catalog-after__PKT_TARGET_SCHEMA__.json', __PKT_SERVICE_UID__, 0o600)

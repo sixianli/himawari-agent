@@ -108,6 +108,64 @@ if approved_embedding is not None:
     rejects('original embedding missing', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED', lambda value: value['modelDescriptors'].pop(1))
     rejects('original memory missing', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED', lambda value: value.pop('memory'))
 
+catalog_functions = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in ('catalog_report_changed', 'catalog_not_strict')]
+exec(compile(ast.Module(body=catalog_functions, type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
+catalog_report_changed = namespace['catalog_report_changed']
+catalog_not_strict = namespace['catalog_not_strict']
+tool_refs = ['himawari.pi-coding', 'himawari.public-fetch', 'himawari.public-search']
+strict_script = 'import { catalogStrictView } from ' + json.dumps(common) + '''; const refs = JSON.parse(process.argv[1]); const registeredNow = process.argv[2] === "registered";
+const manifest = (ref) => ({ ref, health: { status: "healthy", checkedAt: "2026-11-29T00:00:00.000Z" } }); const qualification = { productionSuitable: true, checkedAt: "2026-11-29T00:00:00.000Z" };
+const records = refs.map((ref) => ({ capabilityRef: ref, unrevokedHandles: 0, record: { lifecycle: "active", pendingDeclaration: null, declaration: manifest(ref), runtimeQualification: qualification, rollbackDeclaration: registeredNow ? null : { integrity: "sha256:" + "0".repeat(64) }, lastVersionTransition: registeredNow ? null : { outcome: "activated" } } }));
+process.stdout.write(JSON.stringify(catalogStrictView(records, { capabilities: refs.map((ref) => ({ manifest: manifest(ref), qualification })) })));'''
+
+
+def strict_view(kind):
+    result = subprocess.run([sys.argv[1], '--input-type=module', '-e', strict_script, json.dumps(tool_refs), kind], capture_output=True, check=False)
+    if result.returncode != 0:
+        failures.append('SWITCH_MAINTENANCE_STRICT_VIEW_FAILED:' + result.stderr.decode(errors='replace')[-400:])
+        return None
+    return json.loads(result.stdout)
+
+
+def catalog_report(action):
+    return {'preparedConfigurationSha256': 'c' * 64, 'snapshotSha256': 'd' * 64, 'planDigest': 'sha256:' + 'e' * 64, 'upgraded': [{'capabilityRef': ref, 'revision': 1} for ref in tool_refs], 'upgradeAuditBefore': [], 'upgradeAudit': [{'action': action, 'targetRef': ref, 'outcome': 'completed'} for ref in tool_refs]}
+
+
+catalog_failures = []
+registered_view = strict_view('registered')
+upgraded_view = strict_view('upgraded')
+if registered_view is not None and upgraded_view is not None:
+    if catalog_not_strict(copy.deepcopy(registered_view), tool_refs, tool_refs):
+        catalog_failures.append('SWITCH_FIRST_REGISTRATION_REJECTED_AS_NOT_STRICT')
+    if catalog_not_strict(copy.deepcopy(upgraded_view), tool_refs, []):
+        catalog_failures.append('SWITCH_UPGRADE_REJECTED_AS_NOT_STRICT')
+    if not catalog_not_strict(copy.deepcopy(registered_view), tool_refs, []):
+        catalog_failures.append('SWITCH_REGISTRATION_ACCEPTED_WHERE_AN_UPGRADE_WAS_EXPECTED')
+    if not catalog_not_strict(copy.deepcopy(upgraded_view), tool_refs, tool_refs):
+        catalog_failures.append('SWITCH_UPGRADE_ACCEPTED_WHERE_A_FIRST_REGISTRATION_WAS_EXPECTED')
+    for name, change in [('handle left usable', lambda value: value[0].update(unrevokedHandles=1)), ('declaration differs from snapshot', lambda value: value[1].update(declarationEqualsSnapshot=False)), ('capability missing', lambda value: value.pop()), ('pending declaration', lambda value: value[2].update(pendingDeclaration={}))]:
+        value = copy.deepcopy(registered_view)
+        change(value)
+        if not catalog_not_strict(value, tool_refs, tool_refs):
+            catalog_failures.append('SWITCH_STRICT_CATALOG_ACCEPTED:' + name)
+if catalog_report_changed(catalog_report('owner.capability.register'), tool_refs, tool_refs, 'c' * 64):
+    catalog_failures.append('SWITCH_FIRST_REGISTRATION_AUDIT_REJECTED')
+if catalog_report_changed(catalog_report('owner.capability.upgrade'), tool_refs, [], 'c' * 64):
+    catalog_failures.append('SWITCH_UPGRADE_AUDIT_REJECTED')
+if not catalog_report_changed(catalog_report('owner.capability.upgrade'), tool_refs, tool_refs, 'c' * 64):
+    catalog_failures.append('SWITCH_UPGRADE_AUDIT_ACCEPTED_FOR_FIRST_REGISTRATION')
+if not catalog_report_changed(catalog_report('owner.capability.register'), tool_refs, [], 'c' * 64):
+    catalog_failures.append('SWITCH_REGISTRATION_AUDIT_ACCEPTED_FOR_UPGRADE')
+if not catalog_report_changed(catalog_report('owner.capability.register'), tool_refs, tool_refs, 'f' * 64):
+    catalog_failures.append('SWITCH_CATALOG_REPORT_ACCEPTED_FOR_ANOTHER_CONFIG')
+missing_audit = catalog_report('owner.capability.register')
+missing_audit['upgradeAudit'].pop()
+if not catalog_report_changed(missing_audit, tool_refs, tool_refs, 'c' * 64):
+    catalog_failures.append('SWITCH_CATALOG_REPORT_ACCEPTED_WITH_AN_AUDIT_ENTRY_MISSING')
+failures.extend(catalog_failures)
+if not catalog_failures:
+    print('SWITCH_CATALOG_FIXTURES_PASSED cases=14')
+
 if failures:
     for failure in failures:
         print('SWITCH_CONFIG_FIXTURE_FAILED ' + failure)
