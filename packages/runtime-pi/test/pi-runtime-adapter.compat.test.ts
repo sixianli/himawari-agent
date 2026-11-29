@@ -5302,6 +5302,48 @@ it("puts the owner's added words into the running answer before its next model c
   expect(tools.delivered).toEqual([true, false]);
 });
 
+it("keeps the answer already written when the owner's next messages arrive while it is being written", async () => {
+  const tools = new SteeringRuntimeTools();
+  const model = await createFauxModelFixture(
+    "美国今天的新闻：……",
+    undefined,
+    [],
+    ["两件事都在这。中国今天的新闻：……日本未来一星期的天气：……"],
+    (answerIndex) => {
+      if (answerIndex === 0)
+        tools.say(
+          '<owner-message id="m2">\n给我查一下中国今天的新闻\n</owner-message>\n\n<owner-message id="m3">\n再查一下日本未来一星期的天气\n</owner-message>',
+        );
+    },
+  );
+  const projection = new RecordingProjection();
+  const adapter = new PiAgentRuntimeAdapter({
+    egress: testModelEgress(),
+    projection,
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => new Date().toISOString(),
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `steer-answer:${ordinal}`,
+  });
+  const events = await collect(
+    adapter.run({
+      ...request,
+      modelRef: model.descriptor.ref,
+      executionDeadlineAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  );
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(tools.delivered).toEqual([true]);
+  expect(model.observed).toHaveLength(2);
+  expect(projection.finalAnswers).toHaveLength(1);
+  const answer = projection.finalAnswers[0]?.text ?? "";
+  expect(answer).toContain("美国今天的新闻");
+  expect(answer).toContain("中国今天的新闻");
+  expect(answer).toContain("日本未来一星期的天气");
+});
+
 it("[D7] pins Pi cache warming to streaming so a Pi upgrade cannot turn on idle warming", async () => {
   const model = await createFauxModelFixture("好");
   const modes: string[] = [];

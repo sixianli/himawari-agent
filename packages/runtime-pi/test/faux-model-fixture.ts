@@ -30,6 +30,7 @@ export async function createFauxModelFixture(
   tool?: FauxTool | readonly FauxTool[],
   followingBatches: readonly (readonly FauxTool[])[] = [],
   laterAnswers: readonly string[] = [],
+  duringAnswer?: (answerIndex: number) => void,
 ) {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
@@ -61,8 +62,9 @@ export async function createFauxModelFixture(
         { stopReason: "toolUse" },
       );
     }),
-    ...[answer, ...laterAnswers].map((text) => (context: unknown) => {
+    ...[answer, ...laterAnswers].map((text, answerIndex) => (context: unknown) => {
       observed.push(observedRequest(context));
+      duringAnswer?.(answerIndex);
       return ai.fauxAssistantMessage(text);
     }),
   ]);
