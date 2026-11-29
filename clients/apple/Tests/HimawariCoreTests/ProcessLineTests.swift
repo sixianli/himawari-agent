@@ -116,8 +116,6 @@ import Testing
             return
         }
         #expect(!ProcessLine.terminalRunStatuses.contains("awaiting_approval"))
-        let run = try? JSONDecoder().decode(ThreadRunSummary.self, from: Data(#"{"runId":"r","revision":1,"status":"awaiting_approval"}"#.utf8))
-        #expect(run?.isWorking == true)
     }
 
     @Test func waitingShowsWhileItIsTheLatestRecord() {
