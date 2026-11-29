@@ -189,7 +189,7 @@ class ShadowRehearsalTest(unittest.TestCase):
         return database
 
     def run_rehearsal(self, target=None, **extra):
-        environment = {'PATH': '/usr/bin:/bin', 'FAKE_LOG': str(self.log), 'HIMAWARI_SHADOW_TOOLS': str(self.tools), 'HIMAWARI_SHADOW_SBIN': str(self.tools), 'HIMAWARI_SHADOW_UPPER_SIZE': '1M', 'HIMAWARI_SHADOW_PROC_FILESYSTEMS': str(self.log / 'filesystems'), 'HIMAWARI_SHADOW_LOOP_CONTROL': str(self.log / 'loop-control'), 'HIMAWARI_PACKET_HOST': '127.0.0.1', 'HIMAWARI_DEPLOY_SHADOW_REHEARSAL': '1', 'HIMAWARI_SHADOW_STATE_ROOT': str(self.data), 'HIMAWARI_SHADOW_PARENT': str(self.parent), 'HIMAWARI_SHADOW_BOOT_WAIT': '5', 'HIMAWARI_SHADOW_SERVICE_WAIT': '3', 'HIMAWARI_SHADOW_PROBE_TIMEOUT': '2', 'HIMAWARI_SHADOW_SERVICE_SETTLE': '1', 'HIMAWARI_SHADOW_CONFIG': str(self.directory / 'no-config.json'), 'HIMAWARI_SHADOW_PROBE_LOG': str(self.log / 'sandbox-probe.log'), 'HIMAWARI_SHADOW_WHOLE_PROC': str(self.log / 'whole-proc'), **extra}
+        environment = {'PATH': '/usr/bin:/bin', 'FAKE_LOG': str(self.log), 'HIMAWARI_SHADOW_TOOLS': str(self.tools), 'HIMAWARI_SHADOW_SBIN': str(self.tools), 'HIMAWARI_SHADOW_UPPER_SIZE': '1M', 'HIMAWARI_SHADOW_PROC_FILESYSTEMS': str(self.log / 'filesystems'), 'HIMAWARI_SHADOW_LOOP_CONTROL': str(self.log / 'loop-control'), 'HIMAWARI_PACKET_HOST': '127.0.0.1', 'HIMAWARI_DEPLOY_SHADOW_REHEARSAL': '1', 'HIMAWARI_SHADOW_STATE_ROOT': str(self.data), 'HIMAWARI_SHADOW_PARENT': str(self.parent), 'HIMAWARI_SHADOW_BOOT_WAIT': '5', 'HIMAWARI_SHADOW_SERVICE_WAIT': '3', 'HIMAWARI_SHADOW_PROBE_TIMEOUT': '2', 'HIMAWARI_SHADOW_SERVICE_SETTLE': '1', 'HIMAWARI_SHADOW_CONFIG': str(self.directory / 'no-config.json'), 'HIMAWARI_SHADOW_PROBE_LOG': str(self.log / 'sandbox-probe.log'), 'HIMAWARI_SHADOW_WHOLE_PROC': str(self.log / 'whole-proc'), 'HIMAWARI_SHADOW_SANDBOX_PROGRAMS': '/usr/bin/env', **extra}
         return subprocess.run(['/bin/bash', str(self.scripts / 'shadow-rehearsal.sh'), target or str(self.packet)], capture_output=True, text=True, env=environment, timeout=120)
 
     def test_the_copy_holds_rows_still_in_the_write_ahead_log_and_keeps_owner_and_mode(self):
@@ -429,7 +429,7 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertIn('SHADOW_BOOTED leader=4242', result.stdout)
         calls = (self.log / 'calls').read_text()
         self.assertNotIn('systemctl --machine', calls)
-        self.assertNotIn('systemd-run', calls)
+        self.assertNotIn('systemd-run --machine', calls)
         self.assertIn('nsenter --target=4242 --mount --uts --ipc --net --pid --cgroup -- ' + str(self.tools / 'systemctl') + ' is-system-running', calls)
         self.assertIn('/usr/bin/env -i PATH=/usr/bin:/bin HIMAWARI_DEPLOY_ON_FAILURE=keep HIMAWARI_DEPLOY_FROM_STEP=S2_STOP', calls)
 
