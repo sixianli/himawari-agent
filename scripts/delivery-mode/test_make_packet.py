@@ -482,7 +482,7 @@ class TemplateTest(RenderedPacket):
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': '53dda1b1c998e1dfceab99578134c82ba41a398bdbdc5399d45f0df2923b6b31',
+    'systemd/S7-switch-start-readback.py': '776ebfb6792dc0e4a2603f19107a2e3dc89a78264ac8db499b35785f11952d83',
     'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }
 
     def render_first_tools(self):
@@ -769,6 +769,24 @@ class DerivedExpectationsTest(RenderedPacket):
                 self.assertEqual(switched['http']['staticRoot'], '/opt/himawari/releases/2026-10-26-twelfth/share/control-center')
                 fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
                 self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+
+    def test_I120_the_switch_accepts_tools_registered_for_the_first_time_and_still_requires_upgrades_otherwise(self):
+        for name, parameters, expected in (('first tools', FIRST_TOOLS_PARAMETERS, sorted(FIRST_TOOLS_REFS)), ('upgrade', {}, [])):
+            with self.subTest(render=name):
+                packet = self.render(**parameters)
+                script = packet / 'systemd' / 'S7-switch-start-readback.py'
+                module = ast.parse(script.read_text())
+                assigned = [node for node in module.body if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'new_refs' for target in node.targets)]
+                self.assertEqual(len(assigned), 1, 'new_refs must be set exactly once at the top level of the rendered script')
+                namespace = {}
+                exec(compile(ast.Module(body=assigned, type_ignores=[]), str(script), 'exec'), namespace)
+                self.assertEqual(namespace['new_refs'], expected)
+                source = script.read_text()
+                self.assertIn('if catalog_report_changed(catalog, refs, new_refs, sha(configuration_bytes)):', source)
+                self.assertIn("catalog_not_strict(catalog_after['strict'], refs, new_refs)", source)
+                fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+                self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+                self.assertIn('SWITCH_CATALOG_FIXTURES_PASSED cases=14', fixtures.stdout)
 
     def test_p3_1_an_approved_embedding_switch_replaces_only_the_embedding_and_its_dimensions(self):
         target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'allowedDataClassifications': ['public', 'private', 'sensitive'], 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
