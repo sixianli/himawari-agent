@@ -447,8 +447,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const state = path.join(directory, "var");
     const install = path.join(directory, "opt");
     const config = path.join(directory, "etc", "config.json");
-    const evidence = path.join(state, "first-20261129-evidence");
+    const attempt = "first-20261129-evidence.attempt-failed-20261128T232829Z";
+    const evidence = path.join(state, attempt);
     for (const made of [
+      path.join(state, "first-20261129-evidence"),
       path.dirname(config),
       path.join(state, "state", "data"),
       evidence,
@@ -486,6 +488,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           "AssertionError [ERR_ASSERTION]: SRT_DEPENDENCIES_UNAVAILABLE",
           "    at file:///opt/himawari/operations/first-20261129/cloud-protected-prepare.mjs:65:8",
           "  actual: 'EVIDENCE-HIDDEN-VALUE',",
+          "  expected: 'EVIDENCE_HIDDEN_VALUE',",
+          '{"event":"prepare.refused","code":"CAPABILITY_RECEIPT_STALE"}',
           "  code: 'ERR_ASSERTION',",
           "  operator: 'strictEqual'",
         ].join("\n"),
@@ -519,7 +523,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain(
       "OPS_DEPLOY_CONFIG_KEYS modelDescriptors modelDescriptors[].endpoint modelDescriptors[].ref runPolicy runPolicy.museIntake runPolicy.museIntake.enabled runPolicy.proactive runPolicy.proactive.demoInbox schemaVersion",
     );
-    expect(child.stdout).toContain("OPS_DEPLOY_EVIDENCE first-20261129-evidence files=2");
+    expect(child.stdout).toContain(`OPS_DEPLOY_EVIDENCE ${attempt} files=2`);
+    expect(child.stdout).toContain("OPS_DEPLOY_EVIDENCE first-20261129-evidence files=0");
     const failed = child.stdout
       .split("\n")
       .filter((line) => line.startsWith("OPS_DEPLOY_COMMAND_FAILED"));
@@ -528,6 +533,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(failed[0]).toContain("AssertionError [ERR_ASSERTION]: SRT_DEPENDENCIES_UNAVAILABLE");
     expect(failed[0]).toContain("cloud-protected-prepare.mjs:65:8");
     expect(failed[0]).toContain("operator: 'strictEqual'");
+    expect(failed[0]).toContain(
+      '"codes":["ERR_ASSERTION","SRT_DEPENDENCIES_UNAVAILABLE","CAPABILITY_RECEIPT_STALE"]',
+    );
+    expect(child.stdout).not.toContain("HIDDEN_VALUE");
     expect(child.stdout).not.toContain("HIDDEN-VALUE");
     expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
     expect(child.stdout).toContain("OPS_DONE");

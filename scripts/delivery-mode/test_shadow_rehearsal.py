@@ -259,14 +259,16 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('SHADOW_SANDBOX_PROBE /usr/bin/absent-bwrap missing', result.stdout)
         probes = [line for line in result.stdout.splitlines() if line.startswith('SHADOW_SANDBOX_PROBE /usr/bin/env ')]
-        self.assertEqual([line.split(' account=')[0].split(' ', 2)[2] for line in probes], ['user-namespace', 'fresh-proc', 'fresh-proc-no-network', 'fresh-proc-after-whole-proc-mount'])
+        self.assertEqual([line.split(' account=')[0].split(' ', 2)[2] for line in probes], ['user-namespace', 'fresh-proc', 'fresh-proc-no-network', 'fresh-proc-with-hidden-paths', 'fresh-proc-after-whole-proc-mount'])
         self.assertIn('account=himawari-prod exit=0', probes[0])
         self.assertIn("exit=1 output=bwrap: Can't mount proc on /newroot/proc: Operation not permitted", probes[1])
-        self.assertIn('exit=0', probes[3])
+        self.assertIn('exit=1', probes[3])
+        self.assertIn('exit=0', probes[4])
         self.assertIn('SHADOW_SANDBOX_MOUNTS ', result.stdout)
         self.assertIn('SHADOW_SANDBOX_SWITCHES kernel/apparmor_restrict_unprivileged_userns=', result.stdout)
         calls = (self.log / 'calls').read_text()
         self.assertIn('-p NoNewPrivileges=yes -p CapabilityBoundingSet= ', calls)
+        self.assertIn('-p InaccessiblePaths=-/etc/himawari /usr/bin/env --unshare-user --unshare-pid --ro-bind', calls)
         self.assertIn('SHADOW_BOOT_ONLY_PASSED', result.stdout)
 
     def test_I120_boot_only_starts_the_old_release_on_the_whole_copied_state_and_reports_it_without_a_packet_or_deploy(self):

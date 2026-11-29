@@ -271,6 +271,7 @@ sandbox_probe() {
     run_probe "$program user-namespace" "$program" --unshare-user --dev-bind / / /usr/bin/true
     run_probe "$program fresh-proc" "$program" --unshare-user --unshare-pid --ro-bind / / --dev /dev --proc /proc /usr/bin/true
     run_probe "$program fresh-proc-no-network" "$program" --unshare-user --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc /usr/bin/true
+    run_probe "$program fresh-proc-with-hidden-paths" -p "InaccessiblePaths=-/etc/himawari" "$program" --unshare-user --unshare-pid --ro-bind / / --dev /dev --proc /proc /usr/bin/true
   done
   if look /bin/mkdir -p "$whole" > /dev/null 2>&1 && look "$mount" -t proc proc "$whole" > /dev/null 2>&1; then
     for program in $sandbox_programs; do

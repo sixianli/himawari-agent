@@ -314,6 +314,7 @@ deploy_host_report() {
       echo "OPS_DEPLOY_PROGRAM $program missing"
     fi
   done
+  echo "OPS_DEPLOY_DOCKER_RUNSC path=$("$docker_bin" info --format '{{with index .Runtimes "runsc"}}{{.Path}}{{end}}' 2>/dev/null || echo unavailable)"
   local target
   for target in "$config_directory" "$config" "$config.next" /etc/apparmor.d/bwrap /etc/apparmor.d/bwrap-0.11.2 "$state_root" "$state_root/state" "$state_root/state/data" "$state_root/state/deployment" "$state_root/state/secrets" "$state_root/state/runtime" "$state_root/state/authority.json" "$state_root/jobs" "$state_root/workspace" "$state_root/qualification" "$install_root" "$install_root/releases" "$install_root/operations" "$install_root/node" /run/himawari /var/log/himawari; do
     deploy_path "$target"
@@ -361,13 +362,15 @@ try {
 }
 let evidence = [];
 try {
-  evidence = readdirSync(stateRoot).filter((name) => name.endsWith("-evidence")).sort();
+  const names = readdirSync(stateRoot).sort();
+  evidence = [...names.filter((name) => /-evidence\.attempt-failed-[0-9TZ]+$/.test(name)).slice(-3), ...names.filter((name) => name.endsWith("-evidence"))];
 } catch {}
 if (evidence.length === 0) console.log("OPS_DEPLOY_EVIDENCE none");
 const told = (text) => {
   const lines = String(text ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
   return lines.filter((line) => /^[A-Za-z]*Error\b/.test(line) || line.startsWith("at ") || /^(code|operator|errno|syscall|path):/.test(line)).slice(0, 24).map(clean);
 };
+const namedCodes = (text) => [...new Set(String(text ?? "").split("\n").filter((line) => !/^\s*([+-]|actual:|expected:)/.test(line)).join("\n").match(/\b[A-Z]{2,}(?:_[A-Z]+)+\b/g) ?? [])].slice(0, 24);
 for (const directory of evidence) {
   const root = path.join(stateRoot, directory);
   let names = [];
@@ -396,7 +399,7 @@ for (const directory of evidence) {
     }
     if (record === null || typeof record !== "object") continue;
     if (Array.isArray(record.command) && "stderr" in record && (record.status !== 0 || record.signal))
-      console.log(`OPS_DEPLOY_COMMAND_FAILED ${directory} ${clean(name)} ${JSON.stringify({ status: record.status, signal: record.signal ?? null, errorCode: record.errorCode ?? null, program: clean(String(record.command.slice(0, 5).join(" "))), stderrLines: String(record.stderr).split("\n").length, told: told(`${record.stderr}\n${record.stdout ?? ""}`) })}`);
+      console.log(`OPS_DEPLOY_COMMAND_FAILED ${directory} ${clean(name)} ${JSON.stringify({ status: record.status, signal: record.signal ?? null, errorCode: record.errorCode ?? null, program: clean(String(record.command.slice(0, 5).join(" "))), stderrLines: String(record.stderr).split("\n").length, told: told(`${record.stderr}\n${record.stdout ?? ""}`), codes: namedCodes(`${record.stderr}\n${record.stdout ?? ""}`) })}`);
     const failure = record.failureDetail ?? record.failure ?? null;
     if (failure !== null || record.status === "failed" || record.passed === false)
       console.log(`OPS_DEPLOY_STEP_FAILED ${directory} ${clean(name)} ${clean(JSON.stringify({ status: record.status ?? null, action: record.action ?? null, code: record.code ?? record.failureCode ?? null, failure })).slice(0, 300)}`);
