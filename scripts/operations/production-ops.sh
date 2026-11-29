@@ -295,6 +295,7 @@ JS
 computers_probe() {
   [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
   (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" <<'JS'
 const { createConnection } = require("node:net");
 const { randomBytes } = require("node:crypto");
