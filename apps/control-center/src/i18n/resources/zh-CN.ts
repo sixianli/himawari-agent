@@ -677,7 +677,7 @@ export const messages = {
   "memory.page.samePerson": "“{a}”和“{b}”是同一个人吗？",
   "memory.page.same": "{merge, select, true {是同一个人} other {不是}}",
   "memory.page.remindersNote":
-    "这里是 Himawari 会主动来找你的事：你在对话里提到的约定、计划和截止日期。有具体时刻的提前 1 小时提醒，只有日期的当天 9 点提醒，生日这类每年重复。目前只在网页打开时提醒。",
+    "这里是 Himawari 会主动来找你的事：你在对话里提到的约定、计划和截止日期。有具体时刻的按你说的时间准点提醒（你要求提前就提前），只有日期的当天 9 点提醒，生日这类每年重复。目前只在网页打开时提醒。",
   "memory.page.dueNow": "已到期",
   "memory.page.upcoming": "接下来",
   "memory.page.noUpcoming": "接下来 60 天没有要提醒的事。",

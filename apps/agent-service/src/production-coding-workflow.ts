@@ -423,7 +423,19 @@ export async function executeProductionCodingRequest(
   await active();
   if (services.computer && grant !== null && !binding.workspaceCopy && isComputerTool(tool)) {
     const finished = (await ctx.load("computer-result")) as RuntimeToolSettledResult | undefined;
-    if (finished) return finished;
+    if (finished) {
+      await recordComputerArtifacts(
+        services,
+        ctx,
+        call,
+        binding.threadId,
+        grant,
+        tool,
+        args,
+        finished,
+      );
+      return finished;
+    }
     if (await ctx.load("computer-dispatched")) {
       const unknown: RuntimeToolSettledResult = {
         dispatchState: "possibly_sent",
@@ -473,6 +485,16 @@ export async function executeProductionCodingRequest(
       modelContent: executed.modelContent,
     };
     await ctx.save("computer-result", settled);
+    await recordComputerArtifacts(
+      services,
+      ctx,
+      call,
+      binding.threadId,
+      grant,
+      tool,
+      args,
+      settled,
+    );
     return settled;
   }
   if (services.hostReadOnly && grant !== null && ["read", "ls", "find", "grep"].includes(tool)) {
@@ -715,6 +737,70 @@ export async function executeProductionCodingRequest(
   }
   timing.finish("artifacts");
   return result;
+}
+
+async function recordComputerArtifacts(
+  services: ProductionFileReadServices,
+  ctx: FileReadExecutionContext,
+  call: RuntimeToolInvocation,
+  threadId: string,
+  grant: HostDirectoryGrant,
+  tool: string,
+  args: RuntimeToolInvocation["arguments"],
+  settled: RuntimeToolSettledResult,
+): Promise<void> {
+  const files = services.computer?.files;
+  const saveCopy = ctx.saveCopy;
+  if (
+    !files ||
+    !saveCopy ||
+    !services.computerArtifacts ||
+    !["write", "edit", "bash"].includes(tool) ||
+    settled.outcome !== "succeeded" ||
+    (await ctx.load("computer-artifacts"))
+  )
+    return;
+  const deadlineAt = new Date(Date.parse(ctx.now()) + 60_000).toISOString();
+  try {
+    let candidates: ThreadArtifactCandidate[];
+    if (tool === "bash") {
+      const startedAt = Date.parse(settled.executionTiming?.startedAt ?? ctx.now());
+      candidates = [
+        ...(await files.changedSince({
+          ownerId: ctx.ownerId,
+          sinceEpochSeconds: Math.floor(startedAt / 1000) - 5,
+          deadlineAt,
+          limit: 200,
+        })),
+      ];
+    } else if (typeof args["path"] === "string") {
+      candidates = [{ path: resolveHostFileReadPath(grant, args["path"]) }];
+    } else candidates = [];
+    if (candidates.length > 0)
+      await services.computerArtifacts(files.reader(ctx.ownerId, deadlineAt)).record({
+        ownerId: ctx.ownerId,
+        agentId: ctx.agentId,
+        threadId,
+        runId: call.runId,
+        toolCallId: call.toolCallId,
+        source: tool as ThreadArtifactSource,
+        grant,
+        candidates,
+        overlapped: false,
+        saveCopy: (key, bytes, mediaType) => saveCopy(key, bytes, mediaType),
+      });
+    await ctx.save("computer-artifacts", { at: ctx.now() });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "thread.artifact.computer_record_failed",
+        runId: call.runId,
+        toolCallId: call.toolCallId,
+        code: error instanceof Error ? error.message : "THREAD_ARTIFACT_COMPUTER_RECORD_FAILED",
+        at: ctx.now(),
+      }),
+    );
+  }
 }
 
 function ledgerDeletedPaths(recorded: Record<string, unknown>): string[] {

@@ -1376,6 +1376,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let messageSequence = 0;
     let servedModel: string | undefined;
     let finalAssistant: AssistantMessage | undefined;
+    const answeredTexts: string[] = [];
     let suspended: Extract<RuntimeEvent, { type: "runtime.suspended" }> | undefined;
     let unknownTool: Extract<RuntimeEvent, { type: "runtime.result_unknown" }> | undefined;
     const parallelToolsInFlight = new Set<string>();
@@ -1975,8 +1976,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const event = observed.event;
           if (suspended) return;
           if (restored && event.type === "agent_end") settled = true;
-          if (event.type === "message_end" && event.message.role === "assistant")
+          if (event.type === "message_end" && event.message.role === "assistant") {
             finalAssistant = event.message;
+            if (
+              (event.message.stopReason === "stop" || event.message.stopReason === "toolUse") &&
+              !event.message.content.some((part) => part.type === "toolCall")
+            ) {
+              const answered = event.message.content
+                .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                .join("");
+              if (answered.trim()) answeredTexts.push(answered);
+            }
+          }
           const mapped = await this.mapEvent(
             request,
             event,
@@ -2078,10 +2089,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           );
           return;
         }
-        const text =
-          finalAssistant?.content
-            .flatMap((part) => (part.type === "text" ? [part.text] : []))
-            .join("") ?? "";
+        const text = answeredTexts.join("\n\n");
         if (!text.trim()) {
           emit(
             request.threadId !== null

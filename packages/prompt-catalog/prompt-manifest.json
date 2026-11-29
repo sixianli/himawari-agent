@@ -189,6 +189,11 @@
     "changedIn": "ADR 0250",
     "reason": "过程图标改名：clipboard-list、puzzle、heartbeat"
   },
+  "chat.runtime-environment.device-now": {
+    "sha256": "e4d43d057bee18a1fac7ddeee0fa141a3600143a75c26472d5a197afe99dd6f3",
+    "changedIn": "PR 873 后续",
+    "reason": "此刻位置电量现读的指引放进运行环境说明（追加层）"
+  },
   "chat.runtime-environment.document-skill": {
     "sha256": "1267983f39421d48fa7a9a5680a1c2a7224d13084a16fe64e1bed0d9ec57a805",
     "changedIn": "ADR 0164",
@@ -610,9 +615,9 @@
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
   "memory.capture": {
-    "sha256": "8ba2940fe39164e8d48b782437e61acac2eddab837717bddff53da1f8af2b00d",
-    "changedIn": "PR 897",
-    "reason": "后台抽取不记一次性操作（打开关闭功能、设置取消提醒、查一件事），长期偏好照记",
+    "sha256": "4c6f5072d66911986b59ce376122dd8d6fc2a4ab2b53ddbfafc6302ec48f0932",
+    "changedIn": "I-261130-2ebc",
+    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore",
     "emphasis": {
       "kind": "hard-condition",
       "phrases": ["必须填 existingMemoryId", "每条都必须填"],
@@ -679,9 +684,9 @@
     "reason": "新增：每轮自动带上的旧对话原话，第一行说明和每段的抬头"
   },
   "memory.conversation-review": {
-    "sha256": "2e483b000afd6ced0a77d5e851092ae101209776f3b1eccc6d8b45e12b40cbc6",
-    "changedIn": "I-129",
-    "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认",
+    "sha256": "db70b89af88d95d12dff2ed3e9a5bf8878c0333fcc0b05d9caf42db8e8dd191b",
+    "changedIn": "I-261130-2ebc",
+    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore",
     "emphasis": {
       "kind": "hard-condition",
       "phrases": ["supersede 和 unchanged 必须填 existingMemoryId", "每条都必须填"],
@@ -1441,9 +1446,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "tools.reminder-set": {
-    "sha256": "052bba8325aa7a15c5bfa6afce2e0085d2c1e198b68889285b05339f72690794",
-    "changedIn": "ADR 0166",
-    "reason": "W-09、W-13：写明有钟点的最多提前 1 小时、只有日期的当天 9 点（Andy 2026-11-05 定 D8）；失败时怎么说只留在身份说明里；复核第 2 轮：写明 yearly 的过去日期会顺延到下一次，不会被拒绝（reminderSchedule）"
+    "sha256": "097ca51316663c78c980ab24c0140b592b1492b2a723b7fa7ed7ebdb6b735844",
+    "changedIn": "I-261130-2ebc",
+    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore"
   },
   "tools.result.app-action.describe": {
     "sha256": "cc8cbccb2f22682bce1f0b2285414af8cded511c910b26dc7536290ad5a81d2c",
@@ -1676,9 +1681,9 @@
     "reason": "新增：提醒事项、闹钟、家庭的读动作用法，以及标成完成、控制家居时编号从哪来"
   },
   "tools.result.device-action.usage.location-current": {
-    "sha256": "413870bf41f0143b28637406b4f30116e5e15e6bad8ad7d9523a441f40c4a1d4",
-    "changedIn": "I-130",
-    "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
+    "sha256": "32198d0e58af6481415079361b5587fe1fa73b0e2f5fa50e7392a7bb86d7537e",
+    "changedIn": "PR 873 后续",
+    "reason": "此刻位置电量现读的指引放进运行环境说明（追加层）"
   },
   "tools.result.device-action.waiting-owner": {
     "sha256": "cd84a6d23e03457c0fc116fa235ca008d2ec33f5495d30a90b363479dc06caec",
