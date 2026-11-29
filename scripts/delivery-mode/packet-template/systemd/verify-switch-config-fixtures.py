@@ -166,6 +166,28 @@ failures.extend(catalog_failures)
 if not catalog_failures:
     print('SWITCH_CATALOG_FIXTURES_PASSED cases=14')
 
+authority_function = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'authority_at_stop']
+exec(compile(ast.Module(body=authority_function, type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
+authority_at_stop = namespace['authority_at_stop']
+frozen_authority = {'deploymentId': 'deployment:one', 'ownerId': 'owner:one', 'agentId': 'agent:one', 'status': 'active', 'authorityEpoch': 3, 'fencingToken': 7}
+authority_failures = []
+for name, observed in [('unchanged since the freeze', dict(frozen_authority)), ('same holder restarted since the freeze', {**frozen_authority, 'fencingToken': 8})]:
+    try:
+        if authority_at_stop(dict(frozen_authority), observed) != observed:
+            authority_failures.append('SWITCH_STOPPED_AUTHORITY_NOT_RETURNED:' + name)
+    except RuntimeError as error:
+        authority_failures.append('SWITCH_STOPPED_AUTHORITY_REJECTED:' + name + ':' + str(error))
+for name, observed in [('epoch changed', {**frozen_authority, 'authorityEpoch': 4}), ('another deployment', {**frozen_authority, 'deploymentId': 'deployment:two'}), ('not active', {**frozen_authority, 'status': 'retired'}), ('token went down', {**frozen_authority, 'fencingToken': 6}), ('token not an integer', {**frozen_authority, 'fencingToken': '8'}), ('token is a boolean', {**frozen_authority, 'fencingToken': True}), ('token missing', {key: value for key, value in frozen_authority.items() if key != 'fencingToken'}), ('extra field', {**frozen_authority, 'transferId': 'transfer:one'}), ('authority missing', None)]:
+    try:
+        authority_at_stop(dict(frozen_authority), observed)
+        authority_failures.append('SWITCH_STOPPED_AUTHORITY_ACCEPTED:' + name)
+    except RuntimeError as error:
+        if str(error) != '__PKT_LABEL_UPPER___SWITCH_STOPPED_AUTHORITY_CHANGED':
+            authority_failures.append('SWITCH_STOPPED_AUTHORITY_WRONG_CODE:' + name + ':' + str(error))
+failures.extend(authority_failures)
+if not authority_failures:
+    print('SWITCH_STOPPED_AUTHORITY_FIXTURES_PASSED cases=11')
+
 if failures:
     for failure in failures:
         print('SWITCH_CONFIG_FIXTURE_FAILED ' + failure)
