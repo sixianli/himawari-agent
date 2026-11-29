@@ -34,6 +34,13 @@ public enum ChatAttachmentProblem: Error, Equatable, Sendable {
 public struct ShownAttachment: Sendable, Equatable {
     public let name: String
     public let kind: AttachmentKind
+    public let ref: String
+
+    public init(name: String, kind: AttachmentKind, ref: String = "") {
+        self.name = name
+        self.kind = kind
+        self.ref = ref
+    }
 }
 
 extension MessageAttachments {
@@ -77,7 +84,7 @@ extension MessageAttachments {
               let name = fields["name"], fields["ref"] != nil,
               let kind = fields["kind"].flatMap(AttachmentKind.init(rawValue:))
         else { return nil }
-        return ShownAttachment(name: name, kind: kind)
+        return ShownAttachment(name: name, kind: kind, ref: fields["ref"] ?? "")
     }
 }
 
