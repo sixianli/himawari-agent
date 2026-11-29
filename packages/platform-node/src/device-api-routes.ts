@@ -107,6 +107,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "devices", signed: true },
   { method: "POST", path: "devices/rename", signed: true },
   { method: "POST", path: "devices/revoke", signed: true },
+  { method: "GET", path: "passkeys", signed: true },
+  { method: "POST", path: "passkeys/options", signed: true },
+  { method: "POST", path: "passkeys/finish", signed: true },
   { method: "GET", path: "config", signed: true },
   { method: "GET", path: "stream", signed: true },
   { method: "POST", path: "messages", signed: true },
@@ -957,6 +960,29 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           ...target,
         });
         return options.sendJson(reply, 200, { device: presentPairedDevice(revoked) });
+      });
+
+      device.get("/passkeys", async (request, reply) => {
+        await authenticate(request);
+        return options.sendJson(reply, 200, await signIn().passkeyStatus());
+      });
+
+      device.post("/passkeys/options", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        return options.sendJson(
+          reply,
+          200,
+          await signIn().addPasskeyOptions(authenticated.device.id, json(request)),
+        );
+      });
+
+      device.post("/passkeys/finish", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        return options.sendJson(
+          reply,
+          201,
+          await signIn().addPasskeyFinish(authenticated.device.id, json(request)),
+        );
       });
 
       device.get("/config", async (request, reply) => {

@@ -151,7 +151,10 @@ function fakeComputers(directory, { leak = false } = {}) {
       const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
       return reply({ exitCode: visible ? 1 : 0 });
     }
-    if (argv[0] === "sh" && script.includes("curl")) return reply({ stdout: "000\n000" });
+    if (argv[0] === "sh" && script.includes("curl"))
+      return reply({
+        stdout: allowedDomains?.length ? "http=200\nhttps=200" : "000\n000",
+      });
     return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: argv.join(" ") } };
   };
   const server = createServer((socket) => {
@@ -861,6 +864,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         "computer_keeps_files_between_calls",
         "other_user_cannot_see_files",
         "network_closed_without_allowed_sites",
+        "proxy_allows_listed_site",
         "browser_opens_allowed_site",
         "browser_refuses_other_site",
       ])
@@ -872,6 +876,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
+          .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
           .every((call) => call.allowedDomains.length === 0),
       ).toBe(true);
     } finally {

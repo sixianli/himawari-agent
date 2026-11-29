@@ -112,6 +112,8 @@ const all = (sql, ...values) => {
 const since = Date.now() - 6 * 86400 * 1000;
 const show = (name, value) => console.log(`${name} ${JSON.stringify(value)}`);
 show("SENSES_DEVICES", all("SELECT id, kind, status, last_seen_at FROM paired_devices ORDER BY last_seen_at"));
+show("SENSES_SUPPORTED_ACTIONS", all("SELECT id, supported_actions FROM paired_devices WHERE status = 'active' ORDER BY last_seen_at"));
+show("SENSES_DEVICE_ACTIONS", all("SELECT action, state, reason_code, count(*) AS n, max(created_at) AS last_created FROM device_actions WHERE action IN ('location.current', 'device.status') GROUP BY 1, 2, 3 ORDER BY 1, 2"));
 show("SENSES_SETTINGS", all("SELECT revision, disabled_senses, paused_from, paused_until, limit_overrides, updated_at FROM perception_settings"));
 show("SENSES_BY_DAY", all("SELECT local_day, device_id, type, json_extract(evidence, '$.subtype') AS subtype, capture_source, status, count(*) AS n, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received FROM perception_records WHERE received_at_ms > ? OR occurred_at_ms > ? GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 3, 4", since, since));
 show("SENSES_RECEIVED_BY_HOUR", all("SELECT strftime('%Y-%m-%dT%H', received_at_ms / 1000, 'unixepoch') AS hour, device_id, count(*) AS n FROM perception_records WHERE received_at_ms > ? GROUP BY 1, 2 ORDER BY 1", since));
@@ -298,6 +300,10 @@ JS
 computers_probe() {
   [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  echo "OPS_PROBE_HOST_INPUT_RULES $( (iptables -S INPUT 2>&1; ip6tables -S INPUT 2>&1) | tr '\n' ';' | cut -c1-900)"
+  echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
+  echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
+  echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
   (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" <<'JS'
 const { createConnection } = require("node:net");
 const { randomBytes } = require("node:crypto");
@@ -369,8 +375,10 @@ const main = async () => {
   verdict("other_user_cannot_see_files", other.exitCode === 0 && !String(other.stdout).includes(mark), { exitCode: other.exitCode, error: other.error, seconds: other.seconds });
   const direct = await exec(owners.a, ["sh", "-c", "curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/ 2>&1; echo; curl -sS -m 15 --noproxy '*' -o /dev/null -w '%{http_code}' https://example.com/ 2>&1"]);
   verdict("network_closed_without_allowed_sites", direct.exitCode !== undefined && !/(^|\n)200/.test(direct.stdout), { output: String(direct.stdout).replace(/\s+/g, " ").slice(0, 200), error: direct.error });
+  const viaProxy = await exec(owners.a, ["sh", "-c", "curl -sS -m 20 -o /dev/null -w 'http=%{http_code}' http://example.com/ 2>&1; echo; curl -sS -m 20 -o /dev/null -w 'https=%{http_code}' https://example.com/ 2>&1"], { allowedDomains: ["example.com:80", "example.com:443"] });
+  verdict("proxy_allows_listed_site", /http=200/.test(viaProxy.stdout) && /https=200/.test(viaProxy.stdout), { output: String(viaProxy.stdout).replace(/\s+/g, " ").slice(0, 300), error: viaProxy.error, detail: viaProxy.detail });
   const allowed = await browser(["example.com"], "https://example.com/");
-  verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, seconds: allowed.seconds });
+  verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
   console.log(`OPS_PROBE_RESULT failed=${failed}`);
@@ -609,6 +617,9 @@ for (const directory of evidence) {
     if (record === null || typeof record !== "object") continue;
     if (Array.isArray(record.command) && "stderr" in record && (record.status !== 0 || record.signal))
       console.log(`OPS_DEPLOY_COMMAND_FAILED ${directory} ${clean(name)} ${JSON.stringify({ status: record.status, signal: record.signal ?? null, errorCode: record.errorCode ?? null, program: clean(String(record.command.slice(0, 5).join(" "))), stderrLines: String(record.stderr).split("\n").length, told: told(`${record.stderr}\n${record.stdout ?? ""}`), codes: namedCodes(`${record.stderr}\n${record.stdout ?? ""}`) })}`);
+    for (const survey of Array.isArray(record.processSurveys) ? record.processSurveys : [])
+      for (const process of Array.isArray(survey?.related) ? survey.related.slice(0, 12) : [])
+        console.log(`OPS_DEPLOY_STOP_LEFTOVER ${directory} ${clean(name)} ${clean(JSON.stringify({ pid: process.pid, parentPid: process.parentPid, uids: process.uids, markers: process.markerMatches }))}`);
     const failure = record.failureDetail ?? record.failure ?? null;
     if (failure !== null || record.status === "failed" || record.passed === false)
       console.log(`OPS_DEPLOY_STEP_FAILED ${directory} ${clean(name)} ${clean(JSON.stringify({ status: record.status ?? null, action: record.action ?? null, code: record.code ?? record.failureCode ?? null, failure })).slice(0, 300)}`);

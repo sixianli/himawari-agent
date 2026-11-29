@@ -57,7 +57,7 @@ FAKE_FINDMNT = '''#!/bin/bash
 echo "/ ext4"
 echo "/boot/efi vfat"
 echo "/snap/core22/1 squashfs"
-[ -z "$FAKE_SUBMOUNT" ] || echo "$FAKE_SUBMOUNT ext4"
+for submount in $FAKE_SUBMOUNT; do echo "$submount ext4"; done
 '''
 
 FAKE_MKFS = '''#!/bin/bash
@@ -243,6 +243,7 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertIn('SHADOW_FSTAB_DROPPED LABEL=UEFI /boot/efi vfat umask=0077 0 1', result.stdout)
         self.assertIn('SHADOW_UNIT_MASKED oracle-keepalive.service', result.stdout)
         self.assertIn('SHADOW_UNIT_MASKED cloudflared.service', result.stdout)
+        self.assertIn('SHADOW_UNIT_MASKED himawari-computers.service', result.stdout)
         self.assertNotIn('SHADOW_FSTAB_DROPPED # comment', result.stdout)
         self.assertIn('SHADOW_SYSTEM_STATE running', result.stdout)
         arguments = (self.log / 'nspawn.args').read_text().splitlines()
@@ -538,6 +539,16 @@ class ShadowRehearsalTest(unittest.TestCase):
         arguments = (self.log / 'nspawn.args').read_text().splitlines()
         self.assertNotIn('--directory=/', arguments)
         self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_I120_each_user_s_computer_disk_is_left_out_of_the_shadow_and_any_other_mounted_filesystem_still_stops_it(self):
+        self.live_database()
+        disks = '/var/lib/himawari-computers/computers/496195f3139c5295cd7f01d9/home /var/lib/himawari-computers/computers/daf043fb4a670d5680420b05/home'
+        result = self.run_rehearsal('--boot-only', FAKE_SUBMOUNT=disks)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('SHADOW_USER_DISKS_LEFT_OUT 2 under /var/lib/himawari-computers/computers', result.stdout)
+        result = self.run_rehearsal('--boot-only', FAKE_SUBMOUNT=disks + ' /var/lib/himawari-computers /var/lib/himawari-computers/computers-other/x')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('SUBMOUNTS_NOT_COPIED: these filesystems are mounted under / and would be missing from the shadow machine: /var/lib/himawari-computers /var/lib/himawari-computers/computers-other/x ', result.stderr)
 
     def test_I120_a_filesystem_mounted_under_the_root_that_the_overlay_would_miss_is_named_before_booting(self):
         self.live_database()
