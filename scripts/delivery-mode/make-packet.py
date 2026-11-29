@@ -344,6 +344,15 @@ def discover(instance, label, date):
     return json.loads(run_remote(instance, remote, discovery_script().encode(), timeout=60))
 
 
+def free_label(instance, date, label):
+    while True:
+        facts = discover(instance, label, date)
+        if not facts.get('newPathsExist'):
+            return interpret_discovery(facts, instance, label)
+        print('PACKET_LABEL_TAKEN ' + label + ' ' + json.dumps(facts['newPathsExist']) + ': an earlier attempt left these paths, so this attempt takes the next label', file=sys.stderr)
+        label = next_label(label)
+
+
 def interpret_discovery(facts, instance, label=None):
     fixed = instance['fixedByTemplate']
     hostname = facts.get('hostname')
@@ -1403,7 +1412,7 @@ def prepare(arguments):
     date = arguments.date or datetime.now(timezone.utc).strftime('%Y-%m-%d')
     discovered = interpret_discovery(discover(instance, arguments.label, date), instance, arguments.label)
     if arguments.label is None:
-        discovered = interpret_discovery(discover(instance, discovered['LABEL'], date), instance, discovered['LABEL'])
+        discovered = free_label(instance, date, discovered['LABEL'])
     parameters = base_parameters(instance, commit, date, discovered)
     settings = load_builder(discovered['NODE_ARCH'], discovered['HOSTNAME'], instance['host']['address'])
     parameters.update(builder_parameters(commit, discovered, settings))

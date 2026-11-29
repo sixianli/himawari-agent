@@ -35,7 +35,7 @@ function git(repo, ...args) {
   return child.stdout.trim();
 }
 
-function source() {
+function source({ builderLock } = {}) {
   const repo = temporary();
   git(repo, "init", "-q", "-b", "main");
   mkdirSync(path.join(repo, "scripts/delivery-mode"), { recursive: true });
@@ -43,15 +43,16 @@ function source() {
     path.join(repo, "scripts/delivery-mode/ci-deploy.sh"),
     '#!/bin/bash\necho "STUB commit=$HIMAWARI_DEPLOY_COMMIT since=$HIMAWARI_DEPLOY_SINCE force=$HIMAWARI_DEPLOY_FORCE host=$HIMAWARI_PACKET_HOST skipShadow=$HIMAWARI_DEPLOY_SKIP_SHADOW rehearseOnly=$HIMAWARI_DEPLOY_REHEARSE_ONLY path=$PATH"\n',
   );
-  writeFileSync(
-    path.join(repo, "scripts/delivery-mode/shadow-rehearsal.sh"),
-    '#!/bin/bash\necho "SHADOW_STUB args=$*"\n',
-  );
   mkdirSync(path.join(repo, "scripts/delivery-mode/hermes"), { recursive: true });
   writeFileSync(
     path.join(repo, "scripts/delivery-mode/hermes/install-dependencies-if-changed.sh"),
     '#!/bin/bash\nmkdir "$3" || exit 5\n[[ -f node_modules/kept ]] && echo "dependencies=kept"\nmkdir -p node_modules .ci-output && touch node_modules/kept .ci-output/marker\necho "dependencies=stub evidence=$3"\n',
   );
+  if (builderLock)
+    writeFileSync(
+      path.join(repo, "scripts/delivery-mode/hermes/builder-arm64.json"),
+      JSON.stringify({ lockFile: builderLock }),
+    );
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "main");
   const main = git(repo, "rev-parse", "HEAD");
@@ -86,8 +87,7 @@ function runEntry(request, repo, tools = fakeTools(), base = temporary(), extra 
   });
 }
 
-function holdLock(base, { detached }) {
-  const lock = path.join(base, "deploy.lock");
+function holdLock(base, { detached, lock = path.join(base, "deploy.lock") }) {
   const ready = path.join(base, "holder.ready");
   const pidFile = path.join(base, "holder.pid");
   const script = `exec 9> ${JSON.stringify(lock)}; flock -n 9 || exit 3; echo $$ > ${JSON.stringify(pidFile)}; touch ${JSON.stringify(ready)}; exec sleep 60`;
@@ -140,10 +140,9 @@ describe("himawari-deploy-entry", () => {
       `deploy ${main}; id - 0`,
       `deploy ${main} - 2`,
       `deploy ${main.toUpperCase()} - 0`,
-      `rehearse ${main}`,
-      `rehearse ${main} full skip-shadow`,
-      `rehearse ${main} all`,
-      `rehearse ${main} boot; id`,
+      `deploy ${main} - 0 skip-shadow`,
+      `rehearse ${main} boot`,
+      `rehearse ${main} full`,
     ]) {
       const child = runEntry(request, repo);
       expect(child.status).toBe(64);
@@ -174,33 +173,6 @@ describe("himawari-deploy-entry", () => {
       expect(refused.status).toBe(64);
       expect(refused.stderr).toContain("REQUEST_INVALID");
     }
-  });
-
-  it("[I-120] a boot rehearsal checks out the main commit and only starts the old release in the shadow machine", () => {
-    const { repo, main, side } = source();
-    const child = runEntry(`rehearse ${main} boot`, repo, path.join(temporary(), "none"));
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain("SHADOW_STUB args=--boot-only");
-    expect(child.stdout).not.toContain("STUB commit=");
-    expect(child.stdout).not.toContain("dependencies=");
-    const refused = runEntry(`rehearse ${side} boot`, repo);
-    expect(refused.status).toBe(65);
-    expect(refused.stderr).toContain("COMMIT_NOT_ON_MAIN");
-  });
-
-  it("[I-120] a full rehearsal builds and rehearses the main commit with the shadow machine on and tells ci-deploy.sh to stop before production", () => {
-    const { repo, main, side } = source();
-    const child = runEntry(`rehearse ${main} full`, repo);
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain(
-      `STUB commit=${main} since= force=0 host=127.0.0.1 skipShadow=0 rehearseOnly=1`,
-    );
-    expect(child.stdout).not.toContain("SHADOW_STUB");
-    const deployed = runEntry(`deploy ${main} - 0 skip-shadow`, repo);
-    expect(deployed.stdout).toContain("skipShadow=1 rehearseOnly=0");
-    const refused = runEntry(`rehearse ${side} full`, repo);
-    expect(refused.status).toBe(65);
-    expect(refused.stderr).toContain("COMMIT_NOT_ON_MAIN");
   });
 
   it("refuses a commit that exists in the repository but is not on main", () => {
@@ -257,18 +229,34 @@ describe("himawari-deploy-entry", () => {
     expect(alive(pid)).toBe(false);
   });
 
-  it("passes the owner's request to skip the shadow rehearsal and nothing else after the force flag", () => {
+  it("[I-120] stops a packet builder a cut-off deploy left holding the builder lock and goes on", () => {
+    const holderBase = temporary();
+    const builderLock = path.join(holderBase, "builder.lock");
+    const { repo, main } = source({ builderLock });
+    const { pid } = holdLock(holderBase, { detached: true, lock: builderLock });
+    const child = runEntry(`deploy ${main} - 1`, repo);
+    expect(child.stdout).toContain(`DEPLOY_ENTRY_BUILDER_ORPHAN_CLEARED pids=${pid}`);
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(`STUB commit=${main}`);
+    expect(alive(pid)).toBe(false);
+  });
+
+  it("leaves a free builder lock alone", () => {
+    const builderLock = path.join(temporary(), "builder.lock");
+    writeFileSync(builderLock, "");
+    const { repo, main } = source({ builderLock });
+    const child = runEntry(`deploy ${main} - 1`, repo);
+    expect(child.status).toBe(0);
+    expect(child.stdout).not.toContain("BUILDER_ORPHAN_CLEARED");
+  });
+
+  it("[I-120] hands ci-deploy.sh no shadow or rehearsal switches", () => {
     const { repo, main } = source();
-    const skipped = runEntry(`deploy ${main} - 0 skip-shadow`, repo);
-    expect(skipped.status).toBe(0);
-    expect(skipped.stdout).toContain(
-      `STUB commit=${main} since= force=0 host=127.0.0.1 skipShadow=1`,
+    const child = runEntry(`deploy ${main} - 0`, repo);
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `STUB commit=${main} since= force=0 host=127.0.0.1 skipShadow= rehearseOnly= path=`,
     );
-    const plain = runEntry(`deploy ${main} - 0`, repo);
-    expect(plain.stdout).toContain("skipShadow=0");
-    const refused = runEntry(`deploy ${main} - 0 skip-everything`, repo);
-    expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain("REQUEST_INVALID");
   });
 
   it("checks out a main commit and runs its own ci-deploy.sh against the local machine", () => {
