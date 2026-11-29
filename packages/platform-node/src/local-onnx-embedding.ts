@@ -1,8 +1,10 @@
+import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
+import { setPriority } from "node:os";
 import path from "node:path";
-import { Worker } from "node:worker_threads";
+import { fileURLToPath } from "node:url";
 import {
   ApplicationPortError,
   EMBEDDING_PRIORITY_HEADER,
@@ -129,80 +131,146 @@ export async function verifyLocalOnnxArtifact(input: {
   return Object.freeze({ directory, manifest });
 }
 
-type WorkerReply =
+type HostReply =
   | { readonly id: number; readonly ok: true; readonly value?: unknown }
   | { readonly id: number; readonly ok: false; readonly code: string };
 
-export function onnxRuntimeWorkerLoader(
-  options: { readonly loaderModule?: URL } = {},
-): LocalOnnxLoader {
-  return ({ directory, profile, dimensions, threads }) =>
-    new Promise<LocalOnnxModel>((resolveLoad, rejectLoad) => {
-      const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
-      const worker = new Worker(
-        new URL(`./local-onnx-embedding-worker${extension}`, import.meta.url),
-        {
-          workerData: {
-            directory,
-            profile: structuredClone(profile),
-            dimensions,
-            threads,
-            ...(options.loaderModule === undefined
-              ? {}
-              : { loaderModule: options.loaderModule.href }),
-          },
-        },
-      );
-      worker.unref();
-      const waiting = new Map<
-        number,
-        { readonly resolve: (value: unknown) => void; readonly reject: (error: unknown) => void }
-      >();
-      let nextId = 1;
-      let loaded = false;
-      let exited: ApplicationPortError | undefined;
-      const exitedWith = (code: string) => {
-        exited ??= failure(code);
-        for (const entry of waiting.values()) entry.reject(exited);
-        waiting.clear();
-        if (!loaded) rejectLoad(new Error(code));
-      };
-      const request = (message: Record<string, unknown>): Promise<unknown> => {
-        if (exited) return Promise.reject(exited);
+interface LocalOnnxHost {
+  readonly request: (message: Record<string, unknown>) => Promise<unknown>;
+  readonly stop: (code: string) => void;
+  readonly exited: () => boolean;
+}
+
+const LOCAL_ONNX_HOST_PRIORITY = 10;
+
+function startLocalOnnxHost(
+  input: Parameters<LocalOnnxLoader>[0],
+  loaderModule: URL | undefined,
+): Promise<LocalOnnxHost> {
+  return new Promise((resolveStart, rejectStart) => {
+    const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
+    const child = fork(
+      fileURLToPath(new URL(`./local-onnx-embedding-host${extension}`, import.meta.url)),
+      [],
+      {
+        execArgv: [],
+        serialization: "advanced",
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+      },
+    );
+    try {
+      if (child.pid !== undefined) setPriority(child.pid, LOCAL_ONNX_HOST_PRIORITY);
+    } catch {}
+    child.unref();
+    const waiting = new Map<
+      number,
+      { readonly resolve: (value: unknown) => void; readonly reject: (error: unknown) => void }
+    >();
+    let nextId = 1;
+    let started = false;
+    let ended: ApplicationPortError | undefined;
+    const settled = () => {
+      if (waiting.size === 0) child.channel?.unref();
+    };
+    const endWith = (code: string) => {
+      ended ??= failure(code);
+      for (const entry of waiting.values()) entry.reject(ended);
+      waiting.clear();
+      if (!started) rejectStart(new Error(code));
+    };
+    const host: LocalOnnxHost = {
+      request(message) {
+        if (ended) return Promise.reject(ended);
         const id = nextId++;
         return new Promise((resolve, reject) => {
           waiting.set(id, { resolve, reject });
-          worker.postMessage({ ...message, id });
+          child.channel?.ref();
+          child.send({ ...message, id });
         });
-      };
-      worker.on("message", (reply: WorkerReply) => {
-        if (reply.id === 0) {
-          if (!reply.ok) {
-            loaded = true;
-            void worker.terminate();
-            rejectLoad(new Error(reply.code));
-            return;
-          }
-          loaded = true;
-          resolveLoad({
-            tokenize: async (text) => (await request({ op: "tokenize", text })) as number[],
-            run: async (ids) => (await request({ op: "run", ids: [...ids] })) as Float32Array,
-            async close() {
-              if (!exited) await request({ op: "close" }).catch(() => undefined);
-              await worker.terminate();
-            },
-          });
-          return;
+      },
+      stop(code) {
+        endWith(code);
+        child.kill("SIGKILL");
+      },
+      exited: () => ended !== undefined,
+    };
+    child.on("message", (reply: HostReply) => {
+      if (reply.id === 0) {
+        started = true;
+        settled();
+        if (reply.ok) resolveStart(host);
+        else {
+          host.stop(reply.code);
+          rejectStart(new Error(reply.code));
         }
-        const entry = waiting.get(reply.id);
-        if (!entry) return;
-        waiting.delete(reply.id);
-        if (reply.ok) entry.resolve(reply.value);
-        else entry.reject(failure(reply.code));
-      });
-      worker.on("error", () => exitedWith("EMBEDDING_LOCAL_WORKER_EXITED"));
-      worker.on("exit", () => exitedWith("EMBEDDING_LOCAL_WORKER_EXITED"));
+        return;
+      }
+      const entry = waiting.get(reply.id);
+      if (!entry) return;
+      waiting.delete(reply.id);
+      settled();
+      if (reply.ok) entry.resolve(reply.value);
+      else entry.reject(failure(reply.code));
     });
+    child.on("error", () => endWith("EMBEDDING_LOCAL_HOST_EXITED"));
+    child.on("exit", () => endWith("EMBEDDING_LOCAL_HOST_EXITED"));
+    child.send({
+      op: "load",
+      directory: input.directory,
+      profile: structuredClone(input.profile),
+      dimensions: input.dimensions,
+      threads: input.threads,
+      ...(loaderModule === undefined ? {} : { loaderModule: loaderModule.href }),
+    });
+  });
+}
+
+export function onnxRuntimeProcessLoader(
+  options: { readonly loaderModule?: URL } = {},
+): LocalOnnxLoader {
+  return async (input) => {
+    let host = await startLocalOnnxHost(input, options.loaderModule);
+    let restarting: Promise<void> | undefined;
+    let broken: ApplicationPortError | undefined;
+    let closed = false;
+    const restart = (): Promise<void> => {
+      restarting ??= (async () => {
+        try {
+          host = await startLocalOnnxHost(input, options.loaderModule);
+        } catch {
+          broken = failure("EMBEDDING_LOCAL_RESTART_FAILED");
+        } finally {
+          restarting = undefined;
+        }
+      })();
+      return restarting;
+    };
+    const live = async () => {
+      if (restarting) await restarting;
+      if (broken) throw broken;
+      if (closed) throw failure("EMBEDDING_LOCAL_CLOSED");
+      if (host.exited()) await restart();
+      if (broken) throw broken;
+      return host;
+    };
+    return {
+      tokenize: async (text) =>
+        (await (await live()).request({ op: "tokenize", text })) as number[],
+      run: async (ids) =>
+        (await (await live()).request({ op: "run", ids: [...ids] })) as Float32Array,
+      async interrupt() {
+        if (closed || restarting) return restarting;
+        host.stop("EMBEDDING_LOCAL_INTERRUPTED");
+        return restart();
+      },
+      async close() {
+        closed = true;
+        await restarting;
+        if (!host.exited()) await host.request({ op: "close" }).catch(() => undefined);
+        host.stop("EMBEDDING_LOCAL_CLOSED");
+      },
+    };
+  };
 }
 
 interface PendingEmbedding {
@@ -378,7 +446,7 @@ export class LocalOnnxEmbeddingRuntime {
         dimensions: this.#options.dimensions,
         artifactSha256: this.#options.artifactSha256,
       });
-      const model = await (this.#options.load ?? onnxRuntimeWorkerLoader())({
+      const model = await (this.#options.load ?? onnxRuntimeProcessLoader())({
         directory,
         profile: this.#options.profile,
         dimensions: this.#options.dimensions,
@@ -450,12 +518,16 @@ export class LocalOnnxEmbeddingRuntime {
           item.reject(failure("EMBEDDING_LOCAL_NOT_READY"));
           continue;
         }
-        const abandon = () => item.reject(item.signal?.reason);
+        const abandon = () => {
+          item.reject(item.signal?.reason);
+          void model.interrupt?.().catch(() => undefined);
+        };
         item.signal?.addEventListener("abort", abandon, { once: true });
         try {
           const ids = await model.tokenize(item.input);
           if (ids.length === 0 || ids.length > MAXIMUM_INPUT_TOKENS)
             throw failure("EMBEDDING_LOCAL_INPUT_LENGTH");
+          item.signal?.throwIfAborted();
           const vector = await model.run(ids);
           item.signal?.throwIfAborted();
           if (vector.length !== this.#options.dimensions || !vector.every(Number.isFinite))
@@ -465,9 +537,9 @@ export class LocalOnnxEmbeddingRuntime {
           item.reject(error);
           if (
             error instanceof ApplicationPortError &&
-            error.message === "EMBEDDING_LOCAL_WORKER_EXITED"
+            error.message === "EMBEDDING_LOCAL_RESTART_FAILED"
           )
-            this.#setState("failed", "EMBEDDING_LOCAL_WORKER_EXITED");
+            this.#setState("failed", "EMBEDDING_LOCAL_RESTART_FAILED");
         } finally {
           item.signal?.removeEventListener("abort", abandon);
         }
