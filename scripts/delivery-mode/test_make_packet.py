@@ -2773,7 +2773,7 @@ class FirstToolsMaintenanceTest(RenderedPacket):
         result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
         counts = json.loads(result.stdout.strip().splitlines()[-1])['counts']
-        for group in ('firstToolsAccepted', 'firstToolsPendingAccepted', 'firstToolsRegisteredAccepted', 'firstToolsGrantRejections', 'firstToolsPendingRejections', 'firstToolsRegisteredRejections'):
+        for group in ('firstToolsAccepted', 'firstToolsPendingAccepted', 'firstToolsPlanAccepted', 'firstToolsRegisteredAccepted', 'firstToolsGrantRejections', 'firstToolsPendingRejections', 'firstToolsPlanRejections', 'firstToolsRegisteredRejections'):
             self.assertGreater(counts[group], 0, group)
 
     def frozen(self, capabilities):
