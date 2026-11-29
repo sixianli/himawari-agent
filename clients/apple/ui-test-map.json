@@ -27,7 +27,7 @@
         "16-chat-states-5-answering",
         "16-chat-states-6-steps"
       ],
-      "uncovered": "演示场景里发消息不会真发出去，进行中状态要连真服务器才能操作，等端到端测试接上登录后补"
+      "uncovered": "演示场景里发消息不会真发出去；发送中、回答中、发两次只发一条、断网后补发，由端到端测试 EndToEndTests 用设置码和通行密钥登录真测试服务器后覆盖，这几个演示场景只用来截图"
     },
     {
       "feature": "消息菜单：回复、复制、选择文字",
@@ -143,7 +143,7 @@
     {
       "feature": "要你同意：点同意、点不用、面容 ID 同意",
       "scenes": ["17-today-more-3-detail-face-id"],
-      "uncovered": "演示场景里没有服务器，点同意、点不用不会改任何东西，要连真服务器才能操作，等端到端测试接上登录后补"
+      "uncovered": "演示场景里没有服务器，点同意、点不用不会改任何东西；端到端测试已能登录真测试服务器，但测试后端还没有会发起“要你同意”的工具，接上后补"
     },
     {
       "feature": "通知设置",
@@ -235,7 +235,7 @@
         "15-sign-in-5-no-passkey",
         "15-sign-in-6-removed"
       ],
-      "checks": "欢迎页两个按钮能点、设置码页和服务器页能打开能回来；没输设置码不能继续；设置码错或过期有提示、再输入就消失；没通行密钥、设备被移除时有说明（真系统通行密钥弹窗在演示里测不了）",
+      "checks": "欢迎页两个按钮能点、设置码页和服务器页能打开能回来；没输设置码不能继续；设置码错或过期有提示、再输入就消失；没通行密钥、设备被移除时有说明（真系统通行密钥弹窗在演示里测不了；真登录由端到端测试 EndToEndTests 每次开始时用设置码加 Debug 版才有的虚拟通行密钥验证器走一遍，服务器端照常验签）",
       "tests": [
         "HimawariUITests/SignInTests/testTheWelcomePageOpensTheSetupCodePageAndTheServerSheetAndComesBack",
         "HimawariUITests/SignInTests/testTheSetupCodePageWaitsForACodeBeforeItCanContinue",

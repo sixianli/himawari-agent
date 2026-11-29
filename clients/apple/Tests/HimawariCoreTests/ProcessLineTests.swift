@@ -110,6 +110,14 @@ import Testing
         #expect(steps.first?.title == "tool_a")
     }
 
+    @Test func aRunAwaitingApprovalShowsWaitingEvenBeforeAnyRecordArrives() {
+        guard case .waiting = ProcessLine.make(records: [], runStatus: "awaiting_approval") else {
+            Issue.record("expected waiting")
+            return
+        }
+        #expect(!ProcessLine.terminalRunStatuses.contains("awaiting_approval"))
+    }
+
     @Test func waitingShowsWhileItIsTheLatestRecord() {
         let records = [record(1, "a", .started, at: 0, activity: "正在写邮件", icon: "mail"), record(2, "a", .waiting, at: 2, activity: "要给田中发邮件，等你点头", icon: "mail")]
         guard case let .waiting(step) = ProcessLine.make(records: records, runStatus: "running") else {

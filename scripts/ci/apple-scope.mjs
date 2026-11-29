@@ -20,6 +20,13 @@ export function touchesAppleClient(files) {
   return files.some((file) => APPLE_CLIENT.some((pattern) => pattern.test(file)));
 }
 
+const DOCUMENTATION = [/^docs\//u, /\.md$/u, /^\.agents\/evidence\//u];
+
+export function needsIphoneEndToEnd(files) {
+  if (files === null) return true;
+  return files.some((file) => !DOCUMENTATION.some((pattern) => pattern.test(file)));
+}
+
 export function changedFiles(base, head, git = execFileSync) {
   if (!base || /^0+$/u.test(base)) return null;
   try {
@@ -103,8 +110,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const base = Object.hasOwn(bases, first ?? "") ? await bases[first]() : first;
   const files = changedFiles(base, head);
   const client = touchesAppleClient(files);
+  const e2e = needsIphoneEndToEnd(files);
   process.stderr.write(
-    `APPLE_SCOPE client=${client} base=${base || "none"} files=${files === null ? "unknown" : files.length}\n`,
+    `APPLE_SCOPE client=${client} e2e=${e2e} base=${base || "none"} files=${files === null ? "unknown" : files.length}\n`,
   );
-  process.stdout.write(`client=${client}\nbase=${base ?? ""}\n`);
+  process.stdout.write(`client=${client}\ne2e=${e2e}\nbase=${base ?? ""}\n`);
 }

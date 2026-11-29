@@ -82,15 +82,15 @@ def edit_draft(target, change):
 
 
 def previous_deployment_schema(target):
-    edit_draft(target, lambda manifest: manifest.update({'schema': 'himawari-third-cloud-acceptance-inputs.v1'}))
+    edit_draft(target, lambda manifest: manifest.update({'schema': manifest['schema'].replace('himawari-', 'himawari-previous-', 1)}))
 
 
 def previous_deployment_profile(target):
-    edit_draft(target, lambda manifest: manifest.update({'profile': 'cloud-third-deployment'}))
+    edit_draft(target, lambda manifest: manifest.update({'profile': manifest['profile'].replace('cloud-', 'cloud-previous-', 1)}))
 
 
 def previous_deployment_stage_path(target):
-    edit_draft(target, lambda manifest: manifest['candidate'].update({'artifact': '/var/tmp/himawari-third-20261012/input/candidate.tar.gz'}))
+    edit_draft(target, lambda manifest: manifest['candidate'].update({'artifact': manifest['candidate']['artifact'].replace('/var/tmp/himawari-', '/var/tmp/himawari-previous-', 1)}))
 
 
 def previous_deployment_runtime(target):

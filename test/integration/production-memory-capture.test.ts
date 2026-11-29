@@ -1675,7 +1675,7 @@ describe("production memory capture", () => {
   it("schedules a reminder for a commitment and lets the Owner snooze and dismiss it", async () => {
     const context = await setup(
       "我答应老板周五下午三点前交季度报告。",
-      '{"memories":[{"kind":"commitment","decision":"create","existingMemoryId":null,"text":"主人答应老板周五下午三点前交季度报告","classification":"private","confidence":950,"inference":false,"explicit":false,"category":"event","importance":800,"entities":[],"validFrom":null,"dueAt":"2026-10-30T15:00","repeat":"none","quote":"我答应老板周五下午三点前交季度报告"}]}',
+      '{"memories":[{"kind":"commitment","decision":"create","existingMemoryId":null,"text":"主人答应老板周五下午三点前交季度报告","classification":"private","confidence":950,"inference":false,"explicit":false,"category":"event","importance":800,"entities":[],"validFrom":null,"dueAt":"2026-10-30T15:00","remindBefore":60,"repeat":"none","quote":"我答应老板周五下午三点前交季度报告"}]}',
     );
     await context.capture.start(context.request);
     await context.capture.stop();
@@ -1817,6 +1817,30 @@ describe("production memory capture", () => {
     });
   });
 
+  it("keeps a reminder set from the conversation out of the remembered list while the fact the owner stated stays", async () => {
+    const context = await setup(
+      "请记住，我最喜欢的颜色是蓝色。",
+      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
+    );
+    await context.capture.start(context.request);
+    await context.capture.stop();
+    const set = (await context.reminderTools.run({
+      runId: createRunId("run-sleep-reminder"),
+      toolCallId: "call-sleep",
+      capabilityRef: "reminder.set",
+      capabilityHandleRef: null,
+      arguments: { text: "该睡觉了", due: "2026-10-30T15:00", repeat: "none" },
+      dataClassification: "private",
+      context: { threadId: THREAD_ID },
+    } as never)) as { reminderId: string };
+    const reminderMemoryId = set.reminderId.slice("reminder:".length);
+    expect(reminderMemoryId.startsWith("memory:reminder:")).toBe(true);
+    const shown = await overview(context.control);
+    expect(shown.memories.map(({ text }) => text)).toEqual(["主人最喜欢的颜色是蓝色"]);
+    expect(shown.memories.map(({ memoryId }) => memoryId)).not.toContain(reminderMemoryId);
+    expect(shown.upcoming.map(({ text }) => text)).toEqual(["该睡觉了"]);
+  });
+
   it("sets, lists and cancels reminders from the conversation tool and the reminders page through one writer", async () => {
     const context = await setup(
       "请记住，我最喜欢的颜色是蓝色。",
@@ -1850,7 +1874,7 @@ describe("production memory capture", () => {
       { text: "周五下午三点交周报", dueAt: "2026-10-30T07:00:00.000Z" },
     ]);
     expect(await reminders.read(created["reminderId"] as string)).toMatchObject({
-      remindAt: "2026-10-30T06:00:00.000Z",
+      remindAt: "2026-10-30T07:00:00.000Z",
       status: "scheduled",
     });
 
@@ -1979,6 +2003,15 @@ describe("production memory capture", () => {
     expect(withPassword.find(({ id }) => id.includes("call-password"))?.dataClassification).toBe(
       "private",
     );
+    const ahead = await tool(
+      "set",
+      { text: "开会", due: "2026-10-30T16:00", repeat: "none", remindBefore: 10 },
+      "call-ahead",
+    );
+    expect(ahead).toMatchObject({ remindAt: "2026-10-30 15:50（Asia/Shanghai）" });
+    await expect(
+      tool("set", { text: "开会", due: "2026-10-30T16:00", remindBefore: -1 }, "call-negative"),
+    ).rejects.toMatchObject({ code: "REMINDER_INPUT_INVALID" });
   });
 
   it("[P2-3] [I-129] keeps a standing sentence that carries a card number or a password as an enforced rule, its quote ordinary because passwords are masked on the way to any model", async () => {

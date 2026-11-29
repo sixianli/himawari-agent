@@ -4,13 +4,14 @@ on:
     branches: [main]
     paths:
       - clients/apple/**
+      - test/ios-e2e/**
       - .github/workflows/testflight.yml
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: testflight-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 defaults:
   run:
     shell: bash
@@ -19,8 +20,35 @@ env:
   HIMAWARI_BUILD_NUMBER: ${{ github.run_number }}
   HIMAWARI_SERVER_ORIGIN: ${{ vars.HIMAWARI_SERVER_ORIGIN }}
 jobs:
+  e2e:
+    name: testflight/e2e
+    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 安装测试后端的依赖
+        run: npm ci --no-audit --no-fund
+      - name: 上传前先在模拟器上跑端到端测试，不过就不上传
+        run: clients/apple/scripts/e2e.sh
+      - name: 保存测试结果包和后端日志
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: testflight-e2e
+          path: |
+            ${{ runner.temp }}/ios-e2e/EndToEnd.xcresult
+            ${{ runner.temp }}/ios-e2e/*.log
+          retention-days: 7
+          if-no-files-found: ignore
   upload:
     name: testflight/upload
+    needs: [e2e]
     if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
     runs-on: macos-26
     timeout-minutes: 60
@@ -59,33 +87,9 @@ jobs:
       - name: 写运行摘要
         if: ${{ steps.keys.outputs.ready == 'true' }}
         run: echo "已上传 TestFlight，build 号 $HIMAWARI_BUILD_NUMBER（提交 ${GITHUB_SHA::8}）" >> "$GITHUB_STEP_SUMMARY"
-  crashes:
-    name: testflight/crashes
-    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'sixianli/himawari-agent' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment: testflight
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: 读 App Store Connect 里最近的崩溃反馈和诊断
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: node clients/apple/scripts/asc-crash-report.mjs | tee crash-report.txt
-      - name: 写运行摘要
-        if: ${{ always() }}
-        run: |
-          {
-            echo '```'
-            head -c 60000 crash-report.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
   claim:
     name: testflight/claim
-    needs: upload
+    needs: [e2e, upload]
     if: ${{ failure() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -100,4 +104,4 @@ jobs:
       - name: main 上失败时找出改了苹果客户端的 PR，在 PR 上留言请它的线程认领
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload
+        run: node scripts/ci/main-claim.mjs testflight.yml apple testflight/e2e testflight/upload

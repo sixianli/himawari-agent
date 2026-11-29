@@ -109,4 +109,43 @@ describe("install-backup.sh", () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("BACKUP_INSTALL_REFUSED PAYLOAD_KEY_UNKNOWN");
   });
+
+  it("refresh puts the deployed backup tool in place and adds the daily check timer without touching settings or secrets", () => {
+    const shape = productionShape();
+    const settingsDirectory = path.join(shape.root, "etc/himawari-backup");
+    mkdirSync(settingsDirectory, { recursive: true });
+    const settings = path.join(settingsDirectory, "settings.json");
+    writeFileSync(settings, '{"repository":"kept"}\n', { mode: 0o600 });
+    writeFileSync(path.join(settingsDirectory, "restic-password"), "kept", { mode: 0o600 });
+    const calls = path.join(shape.root, "systemctl-calls");
+    const systemctl = path.join(shape.root, "systemctl");
+    writeFileSync(systemctl, `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\n`);
+    chmodSync(systemctl, 0o755);
+    const result = spawnSync("bash", [installer, "refresh"], {
+      encoding: "utf8",
+      env: { ...process.env, BACKUP_ROOT: shape.root, BACKUP_SYSTEMCTL: systemctl },
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("BACKUP_REFRESHED");
+    expect(readFileSync(path.join(shape.root, "usr/local/sbin/himawari-backup"), "utf8")).toBe(
+      readFileSync(path.resolve(path.dirname(installer), "himawari-backup.py"), "utf8"),
+    );
+    const units = path.join(shape.root, "etc/systemd/system");
+    expect(readFileSync(path.join(units, "himawari-backup-check.service"), "utf8")).toContain(
+      "ExecStart=/usr/bin/python3 -I /usr/local/sbin/himawari-backup check --max-age-hours 26",
+    );
+    expect(readFileSync(path.join(units, "himawari-backup-check.timer"), "utf8")).toContain(
+      "OnCalendar=*-*-* 12:00:00 Asia/Tokyo",
+    );
+    expect(readFileSync(path.join(units, "himawari-backup.service"), "utf8")).toContain(
+      "himawari-backup run --reason daily",
+    );
+    expect(statSync(path.join(units, "himawari-backup-check.timer")).mode & 0o777).toBe(0o644);
+    expect(readFileSync(calls, "utf8")).toContain(
+      "enable --now himawari-backup.timer himawari-backup-drill.timer himawari-backup-check.timer",
+    );
+    expect(readFileSync(settings, "utf8")).toBe('{"repository":"kept"}\n');
+    expect(readFileSync(path.join(settingsDirectory, "restic-password"), "utf8")).toBe("kept");
+  });
 });

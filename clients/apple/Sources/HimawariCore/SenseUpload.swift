@@ -222,7 +222,7 @@ public actor PerceptionQueue {
             let batch = Array(points.prefix(size))
             do {
                 let result = try await transport.track(batch)
-                points.removeFirst(batch.count)
+                dropPoints(batch)
                 try? save()
                 report.stored += result.stored
                 report.duplicates += result.duplicates
@@ -234,7 +234,7 @@ public actor PerceptionQueue {
             } catch let error as DeviceAPIError {
                 if case let .server(status, _, _, _) = error, status == 400 || status == 422 {
                     if batch.count == 1 {
-                        points.removeFirst()
+                        dropPoints(batch)
                         report.malformed += 1
                         try? save()
                         size = batchSize
@@ -250,6 +250,11 @@ public actor PerceptionQueue {
                 return
             }
         }
+    }
+
+    private func dropPoints(_ batch: [TrackPointUpload]) {
+        let keys = Set(batch.map(\.key))
+        points.removeAll { keys.contains($0.key) }
     }
 
     private func save() throws {

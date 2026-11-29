@@ -200,16 +200,15 @@ original_properties = show()
 if original_properties['ActiveState'] != 'inactive' or original_properties['MainPID'] != '0' or original_properties['FragmentPath'] != str(fragment):
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_SERVICE_NOT_STOPPED')
 maintenance_reports = {}
-for name, action in [('s3_copy51-result.json', 'S3_COPY51'), ('s7_db_status-result.json', 'S7_DB_STATUS'), ('s7_config_apply-result.json', 'S7_CONFIG_APPLY'), ('s7_catalog_upgrade-result.json', 'S7_CATALOG_UPGRADE')]:
+for name, action in [('s3_copy51-result.json', 'S3_COPY51'), ('s7_config_apply-result.json', 'S7_CONFIG_APPLY'), ('s7_catalog_upgrade-result.json', 'S7_CATALOG_UPGRADE')]:
     report_bytes = regular(evidence / name, __PKT_SERVICE_UID__, 0o600)
     report = json.loads(report_bytes)
     if report['passed'] is not True or report['action'] != action or report['bindingSha256'] != sha(binding_bytes):
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_MAINTENANCE_NOT_VERIFIED:' + action)
     maintenance_reports[action] = (report, sha(report_bytes))
-db_status_report = maintenance_reports['S7_DB_STATUS'][0]
 upgrade_report, upgrade_report_sha256 = maintenance_reports['S7_CATALOG_UPGRADE']
 config_apply_report = maintenance_reports['S7_CONFIG_APPLY'][0]
-for report, key, filename in [(maintenance_reports['S3_COPY51'][0], 'before', 's3-copy-before__PKT_CURRENT_SCHEMA__.json'), (db_status_report, 'state', 's7-preswitch-state.json'), (db_status_report, 'authorization', 's7-preupgrade-authorization.json'), (config_apply_report, 'configuration', 's7-config-apply.json'), (config_apply_report, 'authorization', 's7-static-root-authorization.json'), (upgrade_report, 'catalogBefore', 's7-catalog-before.json'), (upgrade_report, 'prepare', 's7-catalog-prepare-command.json'), (upgrade_report, 'plan', 's7-catalog-plan-command.json'), (upgrade_report, 'upgrade', 's7-catalog-upgrade-command.json'), (upgrade_report, 'catalogAfter', 's7-catalog-after.json'), (upgrade_report, 'after', 's7-catalog-after__PKT_TARGET_SCHEMA__.json'), (upgrade_report, 'postUpgradeState', 's7-post-upgrade-state.json')]:
+for report, key, filename in [(maintenance_reports['S3_COPY51'][0], 'before', 's3-copy-before__PKT_CURRENT_SCHEMA__.json'), (config_apply_report, 'state', 's7-preswitch-state.json'), (config_apply_report, 'preupgradeAuthorization', 's7-preupgrade-authorization.json'), (config_apply_report, 'configuration', 's7-config-apply.json'), (config_apply_report, 'authorization', 's7-static-root-authorization.json'), (upgrade_report, 'catalogBefore', 's7-catalog-before.json'), (upgrade_report, 'prepare', 's7-catalog-prepare-command.json'), (upgrade_report, 'plan', 's7-catalog-plan-command.json'), (upgrade_report, 'upgrade', 's7-catalog-upgrade-command.json'), (upgrade_report, 'catalogAfter', 's7-catalog-after.json'), (upgrade_report, 'after', 's7-catalog-after__PKT_TARGET_SCHEMA__.json'), (upgrade_report, 'postUpgradeState', 's7-post-upgrade-state.json')]:
     if report[key]['path'] != str(evidence / filename) or report[key]['sha256'] != sha(regular(evidence / filename, __PKT_SERVICE_UID__, 0o600)):
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_MAINTENANCE_EVIDENCE_CHANGED:' + filename)
 original_sha = binding['service']['oldConfigSha256']
@@ -218,8 +217,8 @@ static_root_authorization = json_file(evidence / 's7-static-root-authorization.j
 if config_apply != {'path': str(configuration), 'beforeSha256': original_sha, 'afterSha256': static_root_config_sha, 'bytes': len(static_root_config_bytes)} or static_root_authorization['passed'] is not True or static_root_authorization['configurationSha256'] != static_root_config_sha or static_root_authorization['authorization'] != frozen_s0['authorization'] or upgrade_report['catalogBefore']['sha256'] == '':
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_STATIC_ROOT_CONFIGURATION_NOT_VERIFIED')
 authorization = json_file(evidence / 's7-preupgrade-authorization.json', __PKT_SERVICE_UID__, 0o600)
-verification = db_status_report['authorizationVerification']
-if authorization['schemaVersion'] != 'himawari.__PKT_LABEL__-change-preupgrade-authorization.v1' or authorization['passed'] is not True or authorization['configurationSha256'] != original_sha or authorization['s0ReadbackSha256'] != sha(frozen_s0_bytes) or authorization['authorization'] != frozen_s0['authorization'] or authorization['workspace'] != frozen_s0['workspace'] or verification['passed'] is not True or verification['configurationSha256'] != original_sha or verification['authorizationSha256'] != db_status_report['authorization']['sha256'] or verification['checkedAt'] != authorization['checkedAt']:
+verification = config_apply_report['authorizationVerification']
+if authorization['schemaVersion'] != 'himawari.__PKT_LABEL__-change-preupgrade-authorization.v1' or authorization['passed'] is not True or authorization['configurationSha256'] != original_sha or authorization['s0ReadbackSha256'] != sha(frozen_s0_bytes) or authorization['authorization'] != frozen_s0['authorization'] or authorization['workspace'] != frozen_s0['workspace'] or verification['passed'] is not True or verification['configurationSha256'] != original_sha or verification['authorizationSha256'] != config_apply_report['preupgradeAuthorization']['sha256'] or verification['checkedAt'] != authorization['checkedAt']:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_PREUPGRADE_AUTHORIZATION_NOT_VERIFIED')
 expected_workspace_plan = {'decisionRef': 'G90', 'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos']}
 if binding['workspace'] != expected_workspace_plan or original_configuration['runPolicy']['coding']['grantId'] != expected_workspace_plan['grantId']:
@@ -290,9 +289,6 @@ if post_upgrade_state['schemaVersion'] != 'himawari.__PKT_LABEL__-change-post-up
 qualification_run = json_file(qualification / 'acceptance-evidence/run-report.json')
 if qualification_run['passed'] is not True or qualification_run['profile'] != 'cloud-__PKT_LABEL__-change' or qualification_run['scratchDeleted'] is not True or qualification_run['scratchCleanupPending'] is not False or qualification_run['acceptanceUid'] != __PKT_SERVICE_UID__ or qualification_run['runnerErrors']:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_COMPLETE_S6_REQUIRED')
-probe = json_file(evidence / 's6-service-read-launch.json')
-if probe['passed'] is not True or probe['productionStateAccess'] is not False or probe['systemdRunExitCode'] != 0 or probe['errors'] or probe['readback']['scratchDeleted'] is not True or probe['cgroupReadback']['remainingPids']:
-    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_SERVICE_ENVIRONMENT_READ_REQUIRED')
 for filename in ['s7-orchestration.started.json', 's7-startup-preflight.json', 's7-startup-verification.json', 's7-orchestration-result.json', 's7-original-unit.service']:
     if (evidence / filename).exists() or (evidence / filename).is_symlink():
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_UNIQUE_NEW_ATTEMPT_REQUIRED')

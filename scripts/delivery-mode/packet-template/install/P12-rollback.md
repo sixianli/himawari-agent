@@ -10,4 +10,4 @@
 
 恢复失败时保留暂存目录、原数据和日志。不得手工复制数据库或 WAL 文件、删除迁移记录或直接用 SQL 降级。原 control 文件、恢复点、新旧正式安装、操作目录、验收目录、证据根（`/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence`）和授权目录都不属于临时清理目标。
 
-`scripts/delivery-mode/deploy.sh` 的各步（其中 `S6_ACCEPTANCE`、`S6_READ`、`S7_SWITCH_START`、`S8_READBACK` 的报告是清理脚本要核对的）全部通过后，root 才可按 [S9-clean-transport.py](S9-clean-transport.py) 和[清理说明](S9-clean-transport.md)的固定目标清理本次运输目录里的输入和验证副本。脚本先检查所有报告和归档已留存、目录身份与 S1 创建时相同、没有进程在使用、没有文档把这些路径当作永久证据引用；有未知或未通过就保留现场。正式启动和维护恢复只用永久的操作目录、验收目录和证据根，不需要运输目录；Mac 上的冻结包和用户备用包装保留。
+运输目录由 `scripts/delivery-mode/release-cleanup.py` 在每次上线结束时清理（原先手动运行的 S9 运输清理脚本已删掉）。正式启动和维护恢复只用永久的操作目录、验收目录和证据根，不需要运输目录；Mac 上的冻结包和用户备用包装保留。

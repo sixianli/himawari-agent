@@ -461,7 +461,7 @@ export const TOOL_RESULT_DEVICE_ACTION_USAGE_LOCATION_CURRENT = fixedPrompt({
   usedBy: [REGISTRY_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "让这台设备现在定一次位，拿到主人此刻在哪。主人问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，而感知记录里最近的去过的地方不够新时使用；不用先问主人。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示主人只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。",
+  text: "让这台设备现在定一次位，拿到主人此刻在哪。主人问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问主人。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示主人只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_STATUS = fixedPrompt({

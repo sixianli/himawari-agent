@@ -143,12 +143,14 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
       [path.join(repositoryRoot, "scripts/ci/apple-scope.mjs"), head, "HEAD"],
       { cwd: clone, encoding: "utf8" },
     );
-    expect(unchanged.stdout).toBe(`client=false\nbase=${head}\n`);
+    expect(unchanged.stdout).toBe(`client=false\ne2e=false\nbase=${head}\n`);
+    commit("docs/notes.md");
+    expect(run().stdout).toBe(`client=false\ne2e=false\nbase=${base}\n`);
     commit("server.ts");
-    expect(run().stdout).toBe(`client=false\nbase=${base}\n`);
+    expect(run().stdout).toBe(`client=false\ne2e=true\nbase=${base}\n`);
     commit("clients/apple/Sources/App.swift");
     const result = run();
-    expect(result.stdout).toBe(`client=true\nbase=${base}\n`);
-    expect(result.stderr).toContain(`APPLE_SCOPE client=true base=${base} files=2`);
+    expect(result.stdout).toBe(`client=true\ne2e=true\nbase=${base}\n`);
+    expect(result.stderr).toContain(`APPLE_SCOPE client=true e2e=true base=${base} files=3`);
   });
 });

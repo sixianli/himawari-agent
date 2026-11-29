@@ -242,8 +242,11 @@ export function reminderSchedule(
   repeat: unknown,
   sentAt: string | undefined,
   timeZone = "UTC",
+  remindBeforeMinutes = 0,
 ): MemoryReminderSchedule | undefined {
   if (typeof dueAt !== "string" || sentAt === undefined) return undefined;
+  if (!Number.isInteger(remindBeforeMinutes) || remindBeforeMinutes < 0) return undefined;
+  const lead = remindBeforeMinutes * 60_000;
   const sent = Date.parse(sentAt);
   if (!Number.isFinite(sent)) return undefined;
   const yearly = repeat === "yearly";
@@ -257,7 +260,7 @@ export function reminderSchedule(
     const minutes = timed ? Number(timed[3]) : 0;
     if (hours > 23 || minutes > 59) return null;
     const due = Date.parse(start) + hours * HOUR + minutes * 60_000;
-    return { due, remind: timed ? Math.max(due - HOUR, sent) : due };
+    return { due, remind: Math.max(due - lead, sent) };
   };
   const local = dueAt.trim();
   let resolved = resolve(local);
@@ -480,7 +483,15 @@ export function parseMemoryCandidates(input: {
     const reminder =
       dataClassification === "restricted"
         ? undefined
-        : reminderSchedule(value["dueAt"], value["repeat"], input.sentAt, input.timeZone);
+        : reminderSchedule(
+            value["dueAt"],
+            value["repeat"],
+            input.sentAt,
+            input.timeZone,
+            Number.isInteger(value["remindBefore"]) && (value["remindBefore"] as number) >= 0
+              ? (value["remindBefore"] as number)
+              : 0,
+          );
     const built: ExtractedMemoryCandidate = {
       kind,
       decision,

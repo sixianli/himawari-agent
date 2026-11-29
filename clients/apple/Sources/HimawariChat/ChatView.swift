@@ -1,6 +1,11 @@
 import HimawariCore
 import HimawariDesign
 import SwiftUI
+#if os(iOS)
+import QuickLook
+#elseif os(macOS)
+import AppKit
+#endif
 
 public struct ChatView: View {
     private let store: ChatStore
@@ -24,6 +29,7 @@ public struct ChatView: View {
     @State private var explained: Set<String> = []
     @Environment(\.chatTalk) private var talk
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
+    @Environment(\.chatApprovalCard) private var approvalCard
     @Environment(\.chatOpensTalk) private var opensTalk
     @State private var talking = false
     @State private var talkStartedAfter: String?
@@ -47,8 +53,11 @@ public struct ChatView: View {
     @State private var backgroundOpen = false
     @State private var screenWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var openingFile: String?
     #if os(iOS)
     @State private var safari: SafariLink?
+    @State private var playing: OpenedFile?
+    @State private var previewing: URL?
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -100,8 +109,11 @@ public struct ChatView: View {
 
     private var statusBarFade: some View {
         GeometryReader { proxy in
-            EdgeFade(.top, height: proxy.safeAreaInsets.top, solid: 0)
-                .offset(y: -proxy.safeAreaInsets.top)
+            let inset = proxy.safeAreaInsets.top
+            let bar = DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+            let height = inset + bar + DesignTokens.Chat.puckContentGap
+            EdgeFade(.top, height: height, solid: (inset + bar) / height)
+                .offset(y: -inset)
         }
         .allowsHitTesting(false)
     }
@@ -313,6 +325,10 @@ public struct ChatView: View {
             .fullScreenCover(item: $safari) { link in
                 SafariView(url: link.url).ignoresSafeArea()
             }
+            .fullScreenCover(item: $playing) { opened in
+                FileViewer(opened: opened) { playing = nil }
+            }
+            .quickLookPreview($previewing)
             .environment(\.openURL, OpenURLAction { url in
                 guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
                 safari = SafariLink(url: url)
@@ -535,9 +551,11 @@ public struct ChatView: View {
         var flashes = false
         var why = ChatRowWhy.none
         var usedConversations: [RecalledConversation] = []
+        var hasSteps = false
         switch row {
         case let .message(message):
             text = store.texts[message.contentRef]
+            hasSteps = finishedSteps(of: message) != nil
             if explains(message) {
                 why = explained.contains(message.messageId) ? .open : explainsSpoken(message) ? .closed : .none
             }
@@ -551,7 +569,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, hasSteps: hasSteps, openingFile: openingFile)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -565,8 +583,33 @@ public struct ChatView: View {
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
-            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil }
+            openFile: { openFile($0) },
+            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
+            openApprovals: openHerPage,
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } }
         )
+    }
+
+    private func openFile(_ file: MessageFile) {
+        guard openingFile == nil else { return }
+        openingFile = file.fileId
+        Task {
+            defer { openingFile = nil }
+            do {
+                let url = try await store.localCopy(of: file)
+                #if os(iOS)
+                if file.playsInWebView {
+                    playing = OpenedFile(url: url, name: file.name)
+                } else {
+                    previewing = url
+                }
+                #elseif os(macOS)
+                NSWorkspace.shared.open(url)
+                #endif
+            } catch {
+                attachProblem = L.text("chat.file.openFailed")
+            }
+        }
     }
 
     private func copyCode(_ code: String) {
@@ -746,6 +789,8 @@ struct ChatRowModel: Equatable {
     let online: Bool
     let why: ChatRowWhy
     let recalled: [RecalledConversation]
+    let hasSteps: Bool
+    var openingFile: String?
 }
 
 enum ChatRowWhy: Equatable {
@@ -764,7 +809,10 @@ struct ChatRowActions {
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let toggleWhy: (ThreadMessage) -> Void
+    let openFile: (MessageFile) -> Void
     let explanation: (ThreadMessage) -> AnyView?
+    let openApprovals: (() -> Void)?
+    let approvalCard: ((String) -> AnyView)?
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -808,8 +856,7 @@ struct ChatRowView: View, @MainActor Equatable {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
         case let .process(runId, line, failed):
-            ProcessRowView(line: line, failed: failed)
-                .task(id: runId) { await actions.showExecution(runId) }
+            processRow(runId: runId, line: line, failed: failed)
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
@@ -829,12 +876,40 @@ struct ChatRowView: View, @MainActor Equatable {
     }
 
     @ViewBuilder
+    private func processRow(runId: String, line: ProcessLine, failed: Bool) -> some View {
+        if case .waiting = line, let card = actions.approvalCard {
+            VStack(alignment: .leading, spacing: 12) {
+                ProcessRowView(line: line, failed: failed)
+                card(runId)
+            }
+            .task(id: runId) { await actions.showExecution(runId) }
+        } else if case .waiting = line, let open = actions.openApprovals {
+            Button(action: open) {
+                ProcessRowView(line: line, failed: failed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(Color.hmSun)
+            .task(id: runId) { await actions.showExecution(runId) }
+        } else {
+            ProcessRowView(line: line, failed: failed)
+                .task(id: runId) { await actions.showExecution(runId) }
+        }
+    }
+
+    @ViewBuilder
     private func messageRow(_ message: ThreadMessage) -> some View {
         let text = model.text ?? ""
         switch message.role {
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message))
+                if !message.files.isEmpty {
+                    MessageFilesView(files: message.files, opening: model.openingFile, open: actions.openFile)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
+                }
                 if let options = message.options {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                 }
