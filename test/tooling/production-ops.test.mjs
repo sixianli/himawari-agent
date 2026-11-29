@@ -340,6 +340,60 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
   });
 
+  it("sends the test push with the serving release as the service account and prints only counts", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-11-29-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho "cli PATH=$PATH $*" >> ${JSON.stringify(path.join(directory, "calls"))}\necho '{"outputSchemaVersion":1,"command":"push.test","registrations":1,"sent":1,"failures":[]}'\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const { child } = run("push-test", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
+      HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_PUSH_TEST \{"outputSchemaVersion":1,"command":"push.test","registrations":1,"sent":1,"failures":\[\]\}$/m,
+    );
+    const calls = readFileSync(path.join(directory, "calls"), "utf8");
+    expect(calls).toContain("runuser -u himawari-prod");
+    expect(calls).toContain(
+      "cli PATH=/opt/himawari/node/bin:/usr/bin push test --config /etc/himawari/config.json --secret-dir /var/lib/himawari/state/secrets",
+    );
+  });
+
+  it("refuses the test push when the service unit names no release under the releases root", () => {
+    const directory = temporary();
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(unit, "[Service]\nEnvironment=PATH=/usr/bin\nExecStart=/somewhere/else\n");
+    const { child } = run("push-test", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: path.join(directory, "no-runuser"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED PUSH_TEST_RELEASE_UNKNOWN");
+  });
+
   it("refuses a ping address that is not a Healthchecks ping and does not echo it", () => {
     const directory = temporary();
     const root = path.join(directory, "root");
