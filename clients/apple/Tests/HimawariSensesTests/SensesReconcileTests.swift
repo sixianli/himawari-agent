@@ -24,7 +24,17 @@ final class RecordingSensesService: SensesService {
         let json = "{\"state\":\"active\",\"pausedUntil\":null,\"senses\":[],\"day\":\"2026-11-14\",\"todayCount\":0,\"availableSenses\":[],\"retention\":[],\"revision\":1}"
         return try JSONDecoder().decode(PerceptionStatusSnapshot.self, from: Data(json.utf8))
     }
-    func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot { throw SensesGatewayError.notInstalled }
+    var dayFailuresLeft = Int.max
+    private(set) var dayCalls = 0
+    func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot {
+        dayCalls += 1
+        if dayFailuresLeft > 0 {
+            dayFailuresLeft -= 1
+            throw URLError(.badServerResponse)
+        }
+        let json = "{\"day\":\"2026-11-29\",\"total\":0,\"rows\":[],\"nextCursor\":null}"
+        return try JSONDecoder().decode(PerceptionDaySnapshot.self, from: Data(json.utf8))
+    }
     func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws {}
     func refreshServer() async { server = serverAfterRefresh }
     func setRetention(key: String, days: Int?, revision: Int, reason: String) async throws {}
@@ -139,5 +149,63 @@ struct SenseTurnOnFeedbackTests {
         #expect(SensesModel.notOnReason(.off) != nil)
         #expect(SensesModel.notOnReason(.systemDenied) != nil)
         #expect(SensesModel.notOnReason(.serverUnsupported) != nil)
+    }
+}
+
+@MainActor
+struct SenseDayRetryTests {
+    @Test func aFailedDayLoadRetriesUntilTheServerAnswers() async {
+        let service = RecordingSensesService()
+        service.server = SensesReconcileTests.allowingServer
+        service.dayFailuresLeft = 3
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        var waits: [TimeInterval] = []
+        await model.keepDayLoaded(.health) { waits.append($0) }
+        #expect(service.dayCalls == 4)
+        #expect(waits == [2, 4, 8])
+        guard case .loaded = model.days[.health] else {
+            Issue.record("day should be loaded once the server answers")
+            return
+        }
+    }
+
+    @Test func retryingStopsWhenThePageGoesAway() async {
+        let service = RecordingSensesService()
+        service.server = SensesReconcileTests.allowingServer
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        await model.keepDayLoaded(.health) { _ in throw CancellationError() }
+        #expect(service.dayCalls == 1)
+        #expect(model.days[.health] == .failed)
+    }
+
+    @Test func aFailedReloadKeepsTheRecordsAlreadyShown() async {
+        let service = RecordingSensesService()
+        service.server = SensesReconcileTests.allowingServer
+        service.dayFailuresLeft = 0
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        #expect(await model.loadDay(.health))
+        service.dayFailuresLeft = 1
+        #expect(await model.loadDay(.health) == false)
+        guard case .loaded = model.days[.health] else {
+            Issue.record("records already shown should stay")
+            return
+        }
+    }
+
+    @Test func turningOnDoesNotWaitForTheDayList() async {
+        let service = RecordingSensesService()
+        service.server = SensesReconcileTests.allowingServer
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        await model.turnOn(.health)
+        #expect(model.state(.health) == .on)
+        #expect(service.dayCalls == 0)
+    }
+
+    @Test func theOnScreenRetryWaitGrowsAndIsCapped() {
+        #expect(ReadRetry.onScreenDelay(afterFailures: 0) == 0)
+        #expect(ReadRetry.onScreenDelay(afterFailures: 1) == 2)
+        #expect(ReadRetry.onScreenDelay(afterFailures: 4) == 16)
+        #expect(ReadRetry.onScreenDelay(afterFailures: 5) == 30)
+        #expect(ReadRetry.onScreenDelay(afterFailures: 40) == 30)
     }
 }
