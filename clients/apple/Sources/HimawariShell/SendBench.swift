@@ -54,7 +54,7 @@ final class SendDriver: NSObject {
     }
 
     func run() async -> [String: Any] {
-        let before = Self.filled()
+        let before = Self.capture().filled
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -62,7 +62,8 @@ final class SendDriver: NSObject {
         DemoChatFixtures.sendStep(store, step: 0, streamingSteps: SendBench.streamingSteps)
         var samples: [[String: Any]] = []
         func sample(_ label: String) {
-            samples.append(["label": label, "atMs": Int((CACurrentMediaTime() - start) * 1000), "filled": Self.filled()])
+            let shot = Self.capture()
+            samples.append(["label": label, "atMs": Int((CACurrentMediaTime() - start) * 1000), "filled": shot.filled, "hash": shot.hash, "bottomGap": Self.bottomGap()])
         }
         for _ in 0..<20 {
             try? await Task.sleep(for: .milliseconds(50))
@@ -91,6 +92,8 @@ final class SendDriver: NSObject {
             "filledBefore": before,
             "filledMin": filledValues.min() ?? 0,
             "blankSamples": filledValues.filter { $0 < 0.01 }.count,
+            "distinctCaptures": Set(samples.compactMap { $0["hash"] as? Int }).count,
+            "maxBottomGap": samples.compactMap { $0["bottomGap"] as? Double }.max() ?? 0,
             "samples": samples.count,
             "worstFrameMs": (worst * 1000).rounded(),
             "framesOver100ms": longFrames,
@@ -106,32 +109,47 @@ final class SendDriver: NSObject {
         last = now
     }
 
-    static func filled() -> Double {
-        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: \.isKeyWindow) ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first else { return -1 }
+    static func bottomGap() -> Double {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        var best: UIScrollView?
+        func visit(_ view: UIView) {
+            if let scroll = view as? UIScrollView, !(scroll is UITextView), scroll.contentSize.height > (best?.contentSize.height ?? 0) { best = scroll }
+            view.subviews.forEach(visit)
+        }
+        windows.forEach(visit)
+        guard let scroll = best else { return -1 }
+        let bottom = scroll.contentSize.height + scroll.adjustedContentInset.bottom
+        return Double(bottom - (scroll.contentOffset.y + scroll.bounds.height))
+    }
+
+    static func capture() -> (filled: Double, hash: Int) {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: \.isKeyWindow) ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first else { return (-1, 0) }
         let width = 100
         let height = max(1, Int(Double(width) * window.bounds.height / max(window.bounds.width, 1)))
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return -1 }
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (-1, 0) }
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: CGFloat(width) / window.bounds.width, y: -CGFloat(height) / window.bounds.height)
         UIGraphicsPushContext(context)
-        window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         UIGraphicsPopContext()
-        guard let data = context.data else { return -1 }
+        guard let data = context.data else { return (-1, 0) }
         let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
         let from = Int(Double(height) * 0.2)
         let to = Int(Double(height) * 0.75)
         var counts: [UInt32: Int] = [:]
         var total = 0
+        var hasher = Hasher()
         for y in from..<to {
             for x in 0..<width {
                 let offset = (y * width + x) * 4
                 let key = UInt32(pixels[offset] >> 3) << 16 | UInt32(pixels[offset + 1] >> 3) << 8 | UInt32(pixels[offset + 2] >> 3)
                 counts[key, default: 0] += 1
+                hasher.combine(key)
                 total += 1
             }
         }
-        guard total > 0, let mode = counts.values.max() else { return -1 }
-        return Double(total - mode) / Double(total)
+        guard total > 0, let mode = counts.values.max() else { return (-1, 0) }
+        return (Double(total - mode) / Double(total), hasher.finalize())
     }
 }
 #endif

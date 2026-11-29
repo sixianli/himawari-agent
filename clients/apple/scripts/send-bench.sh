@@ -55,7 +55,7 @@ for count in "${chosen[@]}"; do
     python3 -I - "$result" <<'PY'
 import json, sys
 row = json.load(open(sys.argv[1]))
-print("SEND_BENCH_RESULT messages={messages} filledBefore={filledBefore:.3f} filledMin={filledMin:.3f} blankSamples={blankSamples}/{samples} worstFrameMs={worstFrameMs} framesOver100ms={framesOver100ms} stallMs={stallMs}".format(**row))
+print("SEND_BENCH_RESULT messages={messages} filledBefore={filledBefore:.3f} filledMin={filledMin:.3f} blankSamples={blankSamples}/{samples} distinctCaptures={distinctCaptures} maxBottomGap={maxBottomGap:.1f} worstFrameMs={worstFrameMs} framesOver100ms={framesOver100ms} stallMs={stallMs}".format(**row))
 PY
   done
 done
