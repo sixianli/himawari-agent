@@ -297,6 +297,9 @@ JS
 computers_probe() {
   [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  echo "OPS_PROBE_HOST_INPUT_RULES $( (iptables -S INPUT 2>&1; ip6tables -S INPUT 2>&1) | tr '\n' ';' | cut -c1-900)"
+  echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
+  echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
   (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" <<'JS'
 const { createConnection } = require("node:net");
