@@ -77,7 +77,12 @@ jobs:
         run: node clients/apple/scripts/asc-crash-report.mjs | tee crash-report.txt
       - name: 写运行摘要
         if: ${{ always() }}
-        run: { echo '```'; head -c 60000 crash-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          {
+            echo '```'
+            head -c 60000 crash-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
   claim:
     name: testflight/claim
     needs: upload
