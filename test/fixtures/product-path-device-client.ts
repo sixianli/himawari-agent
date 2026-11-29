@@ -395,8 +395,11 @@ export class ProductPathDevice {
     );
   }
 
-  stream(onEvent: (event: StreamEvent) => void): { close(): void; opened: Promise<number> } {
-    const signed = this.#signed({ method: "GET", path: "stream" });
+  stream(
+    onEvent: (event: StreamEvent) => void,
+    path = "stream",
+  ): { close(): void; opened: Promise<number> } {
+    const signed = this.#signed({ method: "GET", path });
     const outgoing = this.#open(signed);
     let closed = false;
     const opened = new Promise<number>((resolve, reject) => {

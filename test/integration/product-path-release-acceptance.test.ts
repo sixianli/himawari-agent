@@ -302,17 +302,18 @@ async function watchWritingByStream(turn: Turn, streamsBefore: number | null) {
   const changes: StreamEvent[] = [];
   let wake: (() => void) | undefined;
   const stream = device.stream((event) => {
-    let type: unknown;
+    let type: unknown = event.event;
     try {
-      type = (JSON.parse(event.data) as { type?: unknown }).type;
+      const parsed = (JSON.parse(event.data) as { type?: unknown }).type;
+      if (typeof parsed === "string") type = parsed;
     } catch {
       return;
     }
-    if (type === "thread.execution_changed" || type === "thread.execution_text") {
+    if (typeof type === "string" && type.startsWith("thread.execution_")) {
       changes.push(event);
       wake?.();
     }
-  });
+  }, `threads/${mainThreadId}/execution-stream`);
   try {
     expect(await stream.opened).toBe(200);
     await until(
