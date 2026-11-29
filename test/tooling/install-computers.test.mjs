@@ -96,6 +96,21 @@ describe("每人一台电脑的生产安装", () => {
     expect(child.stderr).toContain("NEEDS_ROOT");
   });
 
+  it("[I-120] 电脑镜像不靠只有 BuildKit 才给的构建参数认架构，生产机的旧构建器也能构建", () => {
+    const dockerfile = readFileSync(
+      path.join(root, "packages/runtime-sandbox/computer-image/Dockerfile"),
+      "utf8",
+    );
+    expect(dockerfile).not.toMatch(/\b(TARGET|BUILD)(ARCH|OS|PLATFORM|VARIANT)\b/);
+    expect(dockerfile).not.toMatch(/^# *syntax=|--mount=|<<[A-Z]/m);
+    expect(dockerfile).toContain('arch="$(dpkg --print-architecture)"');
+    const build = readFileSync(installer, "utf8")
+      .split("\n")
+      .find((line) => line.includes('"$docker_bin" build '));
+    expect(build).not.toContain("--build-arg");
+    expect(build).not.toContain("--platform");
+  });
+
   it("[I-120] 演练用的 prepare 只把 docker、gVisor 和电脑镜像备好，在写配置和动服务之前就结束", () => {
     const source = readFileSync(installer, "utf8");
     const prepared = source.indexOf(

@@ -1,6 +1,5 @@
 FROM mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
 
-ARG TARGETARCH
 ARG MICROMAMBA_VERSION=2.3.3-0
 ARG MICROMAMBA_SHA256_ARM64=0289350c2c89f7410554041e25b444cce30df326b227e70ead3e4a1e0b316286
 ARG MICROMAMBA_SHA256_AMD64=9496f94a8b78c536573c93d946ec9bba74bd9ff79ee55aaa4b546e30db8f511b
@@ -15,10 +14,11 @@ RUN pip3 install --no-cache-dir --break-system-packages \
       matplotlib==3.9.3 openpyxl==3.1.5 pandas==2.2.3 pypdf==5.1.0 python-docx==1.1.2 \
       python-pptx==1.0.2 reportlab==4.2.5
 
-RUN case "$TARGETARCH" in \
+RUN arch="$(dpkg --print-architecture)" \
+ && case "$arch" in \
       arm64) asset=linux-aarch64; sum="$MICROMAMBA_SHA256_ARM64" ;; \
       amd64) asset=linux-64; sum="$MICROMAMBA_SHA256_AMD64" ;; \
-      *) echo "unsupported $TARGETARCH" >&2; exit 1 ;; \
+      *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
     esac \
  && curl -fsSL -o /usr/local/bin/micromamba \
       "https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-${asset}" \
