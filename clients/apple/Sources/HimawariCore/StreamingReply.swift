@@ -44,4 +44,9 @@ public extension StreamingReply {
         guard let run = detail?.runs.first(where: { $0.runId == runId }) else { return false }
         return ProcessLine.terminalRunStatuses.contains(run.status)
     }
+
+    func isShown(in detail: ThreadDetail?) -> Bool {
+        guard let run = detail?.runs.first(where: { $0.runId == runId }) else { return false }
+        return !ProcessLine.terminalRunStatuses.contains(run.status)
+    }
 }

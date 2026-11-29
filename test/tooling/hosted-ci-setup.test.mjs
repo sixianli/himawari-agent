@@ -500,8 +500,16 @@ describe("TestFlight 工作流", () => {
   it("PR 上不打 Release 归档，只在 main 和手动触发时跑", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
     expect(workflow.on.push.branches).toEqual(["main"]);
-    expect(Object.keys(workflow.jobs)).toEqual(["e2e", "upload", "crashes", "claim"]);
-    expect(workflow.jobs.crashes.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(Object.keys(workflow.jobs)).toEqual(["e2e", "upload", "claim"]);
+  });
+  it("读崩溃日志是单独的只读工作流，只能手动触发，不出包", () => {
+    const crashes = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/testflight-crashes.yml"), "utf8"),
+    );
+    expect(Object.keys(crashes.on)).toEqual(["workflow_dispatch"]);
+    expect(Object.keys(crashes.jobs)).toEqual(["crashes"]);
+    const run = crashes.jobs.crashes.steps.map((step) => step.run ?? "").join("\n");
+    expect(run).not.toContain("testflight.sh");
   });
   it("main 上没有密钥时照样打 Release 归档、核对权限；有密钥时归档、核对后上传", () => {
     const steps = workflow.jobs.upload.steps;
