@@ -35,7 +35,7 @@ function git(repo, ...args) {
   return child.stdout.trim();
 }
 
-function source() {
+function source({ builderLock } = {}) {
   const repo = temporary();
   git(repo, "init", "-q", "-b", "main");
   mkdirSync(path.join(repo, "scripts/delivery-mode"), { recursive: true });
@@ -52,6 +52,11 @@ function source() {
     path.join(repo, "scripts/delivery-mode/hermes/install-dependencies-if-changed.sh"),
     '#!/bin/bash\nmkdir "$3" || exit 5\n[[ -f node_modules/kept ]] && echo "dependencies=kept"\nmkdir -p node_modules .ci-output && touch node_modules/kept .ci-output/marker\necho "dependencies=stub evidence=$3"\n',
   );
+  if (builderLock)
+    writeFileSync(
+      path.join(repo, "scripts/delivery-mode/hermes/builder-arm64.json"),
+      JSON.stringify({ lockFile: builderLock }),
+    );
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "main");
   const main = git(repo, "rev-parse", "HEAD");
@@ -86,8 +91,7 @@ function runEntry(request, repo, tools = fakeTools(), base = temporary(), extra 
   });
 }
 
-function holdLock(base, { detached }) {
-  const lock = path.join(base, "deploy.lock");
+function holdLock(base, { detached, lock = path.join(base, "deploy.lock") }) {
   const ready = path.join(base, "holder.ready");
   const pidFile = path.join(base, "holder.pid");
   const script = `exec 9> ${JSON.stringify(lock)}; flock -n 9 || exit 3; echo $$ > ${JSON.stringify(pidFile)}; touch ${JSON.stringify(ready)}; exec sleep 60`;
@@ -255,6 +259,27 @@ describe("himawari-deploy-entry", () => {
     expect(child.status).toBe(0);
     expect(child.stdout).toContain(`STUB commit=${main}`);
     expect(alive(pid)).toBe(false);
+  });
+
+  it("[I-120] stops a packet builder a cut-off deploy left holding the builder lock and goes on", () => {
+    const holderBase = temporary();
+    const builderLock = path.join(holderBase, "builder.lock");
+    const { repo, main } = source({ builderLock });
+    const { pid } = holdLock(holderBase, { detached: true, lock: builderLock });
+    const child = runEntry(`deploy ${main} - 1`, repo);
+    expect(child.stdout).toContain(`DEPLOY_ENTRY_BUILDER_ORPHAN_CLEARED pids=${pid}`);
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(`STUB commit=${main}`);
+    expect(alive(pid)).toBe(false);
+  });
+
+  it("leaves a free builder lock alone", () => {
+    const builderLock = path.join(temporary(), "builder.lock");
+    writeFileSync(builderLock, "");
+    const { repo, main } = source({ builderLock });
+    const child = runEntry(`deploy ${main} - 1`, repo);
+    expect(child.status).toBe(0);
+    expect(child.stdout).not.toContain("BUILDER_ORPHAN_CLEARED");
   });
 
   it("passes the owner's request to skip the shadow rehearsal and nothing else after the force flag", () => {

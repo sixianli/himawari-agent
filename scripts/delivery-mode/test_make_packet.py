@@ -442,6 +442,24 @@ class TemplateTest(RenderedPacket):
             with self.subTest(code=code), self.assertRaisesRegex(packet_maker.PacketError, code):
                 packet_maker.interpret_discovery(production_facts(**changes), INSTANCE)
 
+    def test_a_label_an_earlier_attempt_left_behind_is_skipped(self):
+        asked = []
+
+        def discover(instance, label, date):
+            asked.append(label)
+            taken = ['/opt/himawari/releases/' + date + '-' + label] if label == 'twelfth' else []
+            return production_facts(newPathsExist=taken)
+
+        with unittest.mock.patch.object(packet_maker, 'discover', discover):
+            derived = packet_maker.free_label(INSTANCE, '2026-10-26', 'twelfth')
+        self.assertEqual(asked, ['twelfth', 'thirteenth'])
+        self.assertEqual(derived['LABEL'], 'thirteenth')
+        self.assertEqual(derived['OLD_LABEL'], 'eleventh')
+
+    def test_a_free_label_is_used_as_derived(self):
+        with unittest.mock.patch.object(packet_maker, 'discover', lambda instance, label, date: production_facts()):
+            self.assertEqual(packet_maker.free_label(INSTANCE, '2026-10-26', 'twelfth')['LABEL'], 'twelfth')
+
     def test_machine_facts_come_from_the_target_not_the_instance_file(self):
         for key in ('serviceUid', 'serviceGid'):
             self.assertNotIn(key, INSTANCE['fixedByTemplate'])

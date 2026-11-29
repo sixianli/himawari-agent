@@ -93,6 +93,19 @@ git -C "$checkout" merge-base --is-ancestor "$commit" origin/main || refuse COMM
 git -C "$checkout" checkout --quiet --force --detach "$commit" || refuse CHECKOUT_FAILED "$commit" 70
 git -C "$checkout" clean -qfdx -e production/ -e node_modules/ -e .ci-output/
 
+for settings in "$checkout"/scripts/delivery-mode/hermes/builder-*.json; do
+  [[ -f "$settings" ]] || continue
+  builder_lock="$(/usr/bin/python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["lockFile"])' "$settings")" || refuse BUILDER_SETTINGS_UNREADABLE "$settings has no lockFile" 70
+  [[ -e "$builder_lock" ]] || continue
+  builder_holders="$(lock_holders "$(realpath -m "$builder_lock")" | tr '\n' ' ')"
+  [[ -n "${builder_holders// /}" ]] || continue
+  echo "DEPLOY_ENTRY_BUILDER_ORPHAN_CLEARED pids=$builder_holders: this deploy holds $lock_file, so whatever still holds the packet builder lock $builder_lock was left by a cut-off deploy; stopping it"
+  kill -TERM $builder_holders 2> /dev/null || true
+  exec 8> "$builder_lock"
+  flock -w 30 8 || { kill -KILL $builder_holders 2> /dev/null || true; flock -w 30 8; } || refuse BUILDER_BUSY "processes left by a cut-off deploy still hold $builder_lock: $builder_holders" 75
+  exec 8>&-
+done
+
 if [[ "$verb" == rehearse-boot ]]; then
   cd "$checkout" || exit 70
   exec bash scripts/delivery-mode/shadow-rehearsal.sh --boot-only
