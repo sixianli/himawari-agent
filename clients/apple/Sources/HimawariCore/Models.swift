@@ -273,7 +273,7 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
     public let revision: Int
     public let status: String
 
-    public static let workingStates: Set<String> = ["accepted", "building_context", "running", "awaiting_approval", "reconciling_external_result"]
+    public static let workingStates: Set<String> = ["accepted", "building_context", "running", "reconciling_external_result"]
 
     public var isWorking: Bool { Self.workingStates.contains(status) }
 }
