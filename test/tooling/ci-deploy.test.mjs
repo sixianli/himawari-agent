@@ -702,14 +702,13 @@ describe("ci-deploy.sh", () => {
     return { child, lines: readFileSync(log, "utf8").split("\n") };
   }
 
-  it("[I-120] each user's computer service stops before the packet stops the old release, and starts again after the switch", () => {
+  it("[I-120] each user's computer service keeps running through the deploy and moves to the new release after the switch", () => {
     const { child, lines } = packetDeploy((log) => `echo DEPLOY_SH_RAN >> '${log}'\nexit 0\n`);
     expect(child.status, child.stderr).toBe(0);
-    const stop = lines.findIndex((line) => line.endsWith("install-computers.sh' stop"));
     const deploy = lines.indexOf("DEPLOY_SH_RAN");
     const ensure = lines.findIndex((line) => line.includes("install-computers.sh' ensure"));
-    expect(stop).toBeGreaterThan(-1);
-    expect(stop).toBeLessThan(deploy);
+    expect(lines.some((line) => line.includes("install-computers.sh' stop"))).toBe(false);
+    expect(deploy).toBeGreaterThan(-1);
     expect(ensure).toBeGreaterThan(deploy);
   });
 

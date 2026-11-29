@@ -306,6 +306,49 @@ class StartupPhaseTest(RenderedPacket):
         self.assertIn("'startupPhases': orchestration.get('startupPhases')", final)
 
 
+class StopCheckTest(RenderedPacket):
+    def stop_step(self):
+        packet = self.render()
+        spec = importlib.util.spec_from_file_location('rendered_stop_step', packet / 'systemd/S2-stop-and-inspect.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def started(self, *command, cwd=None):
+        child = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.assertEqual(child.stdout.readline().strip(), 'ready')
+        return child
+
+    def test_I120_a_process_that_only_runs_files_from_the_old_release_does_not_block_the_stop(self):
+        stop = self.stop_step()
+        state = self.root / 'state'
+        state.mkdir()
+        old_release = Path(TWELFTH['OLD_PREFIX'])
+        other = self.started(sys.executable, '-c', 'import sys, time; print("ready", flush=True); time.sleep(60)', str(old_release / 'lib/himawari-agent/host-main.js'), cwd=self.root)
+        survey = stop.open_file_survey(roots=(state,))
+        self.assertEqual(survey['holders'], [])
+        self.assertIn(str(old_release), ' '.join(Path('/proc/' + str(other.pid) + '/cmdline').read_text().split('\0')))
+
+    def test_I120_a_process_holding_the_database_open_blocks_the_stop(self):
+        stop = self.stop_step()
+        state = self.root / 'state'
+        (state / 'data').mkdir(parents=True)
+        database = state / 'data' / 'product.sqlite'
+        database.write_bytes(b'')
+        holder = self.started(sys.executable, '-c', 'import sys, time; handle = open(sys.argv[1], "rb"); print("ready", flush=True); time.sleep(60)', str(database))
+        survey = stop.open_file_survey(roots=(state,))
+        self.assertIn({'pid': holder.pid, 'path': str(database)}, survey['holders'])
+
+    def test_the_stop_decision_reads_open_files_and_the_service_cgroup_only(self):
+        source = (HERE / 'packet-template' / 'systemd' / 'S2-stop-and-inspect.py').read_text()
+        decision = source[source.index('first = open_file_survey()'):source.index("report['passed'] = bool(processes_absent)")]
+        self.assertNotIn('process_survey()', decision)
+        self.assertIn("not group['processes']", decision)
+
+
 class ServiceReadReportContractTest(RenderedPacket):
     TAG = '[PG-5]'
 
@@ -498,7 +541,7 @@ class TemplateTest(RenderedPacket):
     FIRST_TOOLS_REFS = ['himawari.pi-coding', 'himawari.public-fetch', 'himawari.public-search']
     SWITCH_FILES = ('systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py', 'install/S9-clean-transport.py')
     UPGRADE_SWITCH_SHA256 = {
-    'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
+    'systemd/S2-stop-and-inspect.py': 'cc8bb293f6a4c6b84d48644e344b7e5d7f08e6b795c7b7336d43404681ea4a42',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
     'systemd/S7-switch-start-readback.py': '9dd17b1c22645431ce7abf6053d5900029b3a73bc9ce45d152350e912b59af1a',
     'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }

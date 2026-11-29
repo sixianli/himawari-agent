@@ -168,10 +168,6 @@ elif [[ "${HIMAWARI_DEPLOY_SKIP_SHADOW:-0}" == 1 ]]; then
   shadow=0
   echo "CI_DEPLOY_SHADOW_SKIPPED: the owner asked to deploy without the shadow rehearsal; a failed step still rolls back to the running release"
 fi
-if [[ "$rehearse_only" == 0 ]]; then
-  echo "CI_DEPLOY_COMPUTERS_STOP: each user's computer service runs on the running release's files, so it stops before the old release is stopped and starts again on whichever release runs afterwards"
-  remote "bash '$repo/scripts/operations/computers/install-computers.sh' stop" || refuse COMPUTERS_STOP_FAILED "could not stop each user's computer service and its containers on $host before the deploy; see the COMPUTERS_ lines above" 7
-fi
 HIMAWARI_DEPLOY_SHADOW_REHEARSAL="$shadow" HIMAWARI_DEPLOY_REHEARSE_ONLY="$rehearse_only" HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
 deploy_code=$?
 if [[ "$deploy_code" -ne 0 ]]; then

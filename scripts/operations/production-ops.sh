@@ -518,9 +518,9 @@ for (const directory of evidence) {
     if (record === null || typeof record !== "object") continue;
     if (Array.isArray(record.command) && "stderr" in record && (record.status !== 0 || record.signal))
       console.log(`OPS_DEPLOY_COMMAND_FAILED ${directory} ${clean(name)} ${JSON.stringify({ status: record.status, signal: record.signal ?? null, errorCode: record.errorCode ?? null, program: clean(String(record.command.slice(0, 5).join(" "))), stderrLines: String(record.stderr).split("\n").length, told: told(`${record.stderr}\n${record.stdout ?? ""}`), codes: namedCodes(`${record.stderr}\n${record.stdout ?? ""}`) })}`);
-    for (const survey of Array.isArray(record.processSurveys) ? record.processSurveys : [])
-      for (const process of Array.isArray(survey?.related) ? survey.related.slice(0, 12) : [])
-        console.log(`OPS_DEPLOY_STOP_LEFTOVER ${directory} ${clean(name)} ${clean(JSON.stringify({ pid: process.pid, parentPid: process.parentPid, uids: process.uids, markers: process.markerMatches }))}`);
+    for (const survey of Array.isArray(record.openFileSurveys) ? record.openFileSurveys : [])
+      for (const holder of Array.isArray(survey?.holders) ? survey.holders.slice(0, 12) : [])
+        console.log(`OPS_DEPLOY_STOP_LEFTOVER ${directory} ${clean(name)} ${clean(JSON.stringify({ pid: holder.pid, path: holder.path }))}`);
     const failure = record.failureDetail ?? record.failure ?? null;
     if (failure !== null || record.status === "failed" || record.passed === false)
       console.log(`OPS_DEPLOY_STEP_FAILED ${directory} ${clean(name)} ${clean(JSON.stringify({ status: record.status ?? null, action: record.action ?? null, code: record.code ?? record.failureCode ?? null, failure })).slice(0, 300)}`);

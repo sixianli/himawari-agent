@@ -6,7 +6,6 @@ usage: bash install-computers.sh ensure --release <release prefix>
        bash install-computers.sh prepare
        bash install-computers.sh render --release <release prefix> --image-digest <sha256:...> --group-id <gid> --config <file> --unit <file>
        bash install-computers.sh status
-       bash install-computers.sh stop
 TEXT
   exit 64
 }
@@ -60,18 +59,6 @@ if [[ "$mode" == status ]]; then
   systemctl is-active himawari-computers.service || true
   [[ -S "$socket_path" ]] && echo "COMPUTERS_SOCKET_PRESENT $socket_path" || echo "COMPUTERS_SOCKET_MISSING $socket_path"
   "$docker_bin" ps --filter "label=io.himawari.computer" --format '{{.Names}} {{.Status}}' 2>/dev/null || true
-  exit 0
-fi
-
-if [[ "$mode" == stop ]]; then
-  [[ "$(id -u)" == 0 ]] || refuse NEEDS_ROOT "run as root" 77
-  systemctl stop himawari-computers.service 2>/dev/null || true
-  containers="$("$docker_bin" ps -q --filter "label=io.himawari.computer" 2>/dev/null || true)"
-  if [[ -n "$containers" ]]; then
-    "$docker_bin" stop -t 10 $containers > /dev/null || refuse CONTAINERS_NOT_STOPPED "some computer containers did not stop" 4
-  fi
-  ! systemctl is-active --quiet himawari-computers.service || refuse SERVICE_STILL_ACTIVE "himawari-computers.service" 4
-  echo "COMPUTERS_STOPPED containers=$(wc -w <<< "$containers" | tr -d ' ')"
   exit 0
 fi
 
