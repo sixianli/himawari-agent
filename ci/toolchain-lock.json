@@ -1660,7 +1660,7 @@
       },
       {
         "path": "ci/rules/gitleaks.toml",
-        "sha256": "ce6312b39abc61161ca4b6afaf30cd1160c48c01b229690b1619a1046727befa"
+        "sha256": "12cca7b782b9b50a3204968346feb44d9d21a5340568f797d73fd3c56242a740"
       },
       {
         "path": "ci/rules/fixtures/safe.fixture.ts",

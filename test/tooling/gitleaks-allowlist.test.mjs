@@ -139,6 +139,8 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
     expect(matches(block.paths, "clients/apple/Sources/HimawariCore/SoftwareKeys.swift")).toBe(
       false,
     );
+    expect(matches(block.paths, "docs/incidents-and-gates.md")).toBe(true);
+    expect(matches(block.paths, "docs/other.md")).toBe(false);
     expect(matches(block.regexes, "P256.Signing.PrivateKey")).toBe(true);
     expect(matches(block.regexes, "P256.Signing.PrivateKeyX")).toBe(false);
     expect(matches(block.regexes, "P256xSigningxPrivateKey")).toBe(false);
