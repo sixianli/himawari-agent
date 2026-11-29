@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { connect, createServer as createTcpServer, type Server, type Socket } from "node:net";
@@ -215,6 +216,7 @@ class SwitchableFront {
   readonly #sockets = new Set<Socket>();
   #server: Server | undefined;
   #online = true;
+  #peak = 0;
 
   readonly #port: number;
   readonly #target: number;
@@ -245,13 +247,22 @@ class SwitchableFront {
       client.on("error", forget).on("close", forget);
       upstream.on("error", forget).on("close", forget);
       client.pipe(upstream).pipe(client);
+      this.#notePeak();
     });
     server.on("tlsClientError", (error) => note(`TLS_ERROR front ${error.message}`));
+    server.on("error", (error) => note(`FRONT_ERROR ${error.message}`));
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(this.#port, "127.0.0.1", () => resolve());
     });
     this.#server = server;
+  }
+
+  #notePeak() {
+    if (this.#sockets.size <= this.#peak) return;
+    this.#peak = this.#sockets.size;
+    if (this.#peak % 20 === 0)
+      note(`FRONT_PEAK sockets=${this.#peak} files=${readdirSync("/dev/fd").length}`);
   }
 
   async stop() {
