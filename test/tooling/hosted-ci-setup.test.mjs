@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
+import { needsIphoneEndToEnd } from "../../scripts/ci/apple-scope.mjs";
 import {
   validateAppleAuditSchedule,
   validateAppleMacSlots,
@@ -187,7 +188,7 @@ describe("iPhone 工作流", () => {
     expect(changes["runs-on"]).toBe("ubuntu-24.04");
     expect(changes.if).toContain("github.event.pull_request.draft != true");
     expect(changes.steps.at(-1).run).toContain("scripts/ci/apple-scope.mjs");
-    for (const job of Object.values(macJobs)) {
+    for (const [, job] of Object.entries(macJobs)) {
       expect(job["runs-on"]).toBe(macRunnerLabel);
       expect([job.needs].flat()).toContain("changes");
       expect(job.if).toContain("needs.changes.outputs.client == 'true'");
@@ -257,7 +258,7 @@ describe("iPhone 工作流", () => {
     expect(bench).toContain("--loads realistic,plain");
     expect(steps.some((step) => step.with?.name === "scroll-bench")).toBe(true);
   });
-  it("跑 HimawariCore 单元测试，并不签名编译 iPhone 的 Himawari scheme", () => {
+  it("跑 HimawariCore 单元测试，用本机临时签名、不用苹果证书编译 iPhone 的 Himawari scheme", () => {
     const steps = workflow.jobs.iphone.steps;
     expect(steps.find((step) => step.run === "swift test")?.["working-directory"]).toBe(
       "clients/apple",
@@ -265,7 +266,8 @@ describe("iPhone 工作流", () => {
     const build = steps.find((step) => step.run?.startsWith("xcodebuild build"))?.run ?? "";
     expect(build).toContain("-scheme Himawari ");
     expect(build).toContain("generic/platform=iOS Simulator");
-    expect(build).toContain("CODE_SIGNING_ALLOWED=NO");
+    expect(build).toContain("CODE_SIGN_IDENTITY=- ");
+    expect(build).toContain("DEVELOPMENT_TEAM= ");
     expect(
       readFileSync(
         path.join(
@@ -461,6 +463,34 @@ describe("iPhone 工作流", () => {
     expect(project).toContain('productType = "com.apple.product-type.bundle.ui-testing";');
     expect(project).toContain("TEST_TARGET_NAME = Himawari;");
   });
+  it("每个不只改文档的 PR 都在 apple/iphone 那台 Mac 上起真后端跑 iPhone 端到端测试", () => {
+    const job = workflow.jobs.iphone;
+    expect(job.if).toContain("needs.changes.outputs.e2e == 'true'");
+    const e2e = job.steps.find((step) => (step.run ?? "").includes("clients/apple/scripts/e2e.sh"));
+    expect(e2e.if).toContain("needs.changes.outputs.e2e == 'true'");
+    expect(e2e.env.HIMAWARI_E2E_DERIVED).toContain("runner.temp");
+    expect(job.steps.some((step) => (step.run ?? "").startsWith("npm ci"))).toBe(true);
+    expect(workflow.jobs.changes.outputs.e2e).toContain("steps.scope.outputs.e2e");
+    expect(needsIphoneEndToEnd(["docs/adr/0001-x.md", "README.md"])).toBe(false);
+    expect(
+      needsIphoneEndToEnd(["docs/a.md", "clients/apple/Sources/HimawariChat/ChatView.swift"]),
+    ).toBe(true);
+    expect(needsIphoneEndToEnd(["packages/platform-node/src/device-api-routes.ts"])).toBe(true);
+    expect(needsIphoneEndToEnd(null)).toBe(true);
+  });
+});
+
+describe("TestFlight 工作流", () => {
+  const workflow = parse(
+    readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
+  );
+  it("上传前必须先过端到端测试", () => {
+    expect(workflow.jobs.upload.needs).toContain("e2e");
+    expect(workflow.jobs.e2e.if).toBe(workflow.jobs.upload.if);
+    expect(workflow.jobs.e2e.steps.map((step) => step.run ?? "")).toContain(
+      "clients/apple/scripts/e2e.sh",
+    );
+  });
 });
 
 describe("TestFlight 工作流", () => {
@@ -470,7 +500,7 @@ describe("TestFlight 工作流", () => {
   it("PR 上不打 Release 归档，只在 main 和手动触发时跑", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
     expect(workflow.on.push.branches).toEqual(["main"]);
-    expect(Object.keys(workflow.jobs)).toEqual(["upload", "crashes", "claim"]);
+    expect(Object.keys(workflow.jobs)).toEqual(["e2e", "upload", "crashes", "claim"]);
     expect(workflow.jobs.crashes.if).toContain("github.event_name == 'workflow_dispatch'");
   });
   it("main 上没有密钥时照样打 Release 归档、核对权限；有密钥时归档、核对后上传", () => {
@@ -489,10 +519,10 @@ describe("TestFlight 工作流", () => {
     expect(script).toMatch(/archive_app\(\) \{[^}]*check_entitlements/su);
   });
   it("main 上失败时同样留言请改了苹果客户端的 PR 认领", () => {
-    expect(workflow.jobs.claim.needs).toBe("upload");
+    expect(workflow.jobs.claim.needs).toEqual(["e2e", "upload"]);
     expect(workflow.jobs.claim.if).toContain("failure()");
     expect(workflow.jobs.claim.steps.at(-1).run).toBe(
-      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload",
+      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/e2e testflight/upload",
     );
   });
 });

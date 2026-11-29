@@ -721,7 +721,7 @@ export const messages = {
   "memory.page.samePerson": "Are “{a}” and “{b}” the same person?",
   "memory.page.same": "{merge, select, true {Same person} other {Different people}}",
   "memory.page.remindersNote":
-    "Things Himawari will remind you about: appointments, plans and deadlines from your conversations. Timed items are reminded an hour early, date-only items at 9 am, and birthdays every year. Reminders show only while this page is open.",
+    "Things Himawari will remind you about: appointments, plans and deadlines from your conversations. Timed items are reminded right on time (earlier only if you ask), date-only items at 9 am, and birthdays every year. Reminders show only while this page is open.",
   "memory.page.dueNow": "Due now",
   "memory.page.upcoming": "Coming up",
   "memory.page.noUpcoming": "Nothing to remind you about in the next 60 days.",

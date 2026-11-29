@@ -332,11 +332,11 @@ describe("memory evidence from the Owner's own words", () => {
     ]);
   });
 
-  it("turns a local due time into a reminder an hour ahead and drops impossible dates", () => {
+  it("reminds exactly at the local due time unless a lead is asked for, and drops impossible dates", () => {
     const sentAt = "2026-10-25T12:00:00.000Z";
     expect(reminderSchedule("2026-10-30T15:00", "none", sentAt, "Asia/Shanghai")).toEqual({
       dueAt: "2026-10-30T07:00:00.000Z",
-      remindAt: "2026-10-30T06:00:00.000Z",
+      remindAt: "2026-10-30T07:00:00.000Z",
       repeat: "none",
     });
     expect(reminderSchedule("2026-11-03", undefined, sentAt, "Asia/Shanghai")).toEqual({
@@ -346,7 +346,7 @@ describe("memory evidence from the Owner's own words", () => {
     });
     expect(reminderSchedule("2026-10-25T20:30", "none", sentAt, "Asia/Shanghai")).toEqual({
       dueAt: "2026-10-25T12:30:00.000Z",
-      remindAt: sentAt,
+      remindAt: "2026-10-25T12:30:00.000Z",
       repeat: "none",
     });
     expect(reminderSchedule("2026-05-12", "yearly", sentAt, "Asia/Shanghai")?.dueAt).toBe(
@@ -354,7 +354,7 @@ describe("memory evidence from the Owner's own words", () => {
     );
     expect(reminderSchedule("2026-10-25T19:30", "yearly", sentAt, "Asia/Shanghai")).toEqual({
       dueAt: "2027-10-25T11:30:00.000Z",
-      remindAt: "2027-10-25T10:30:00.000Z",
+      remindAt: "2027-10-25T11:30:00.000Z",
       repeat: "yearly",
     });
     expect(reminderSchedule("1990-05-12", "yearly", sentAt, "Asia/Shanghai")).toEqual({
@@ -371,6 +371,22 @@ describe("memory evidence from the Owner's own words", () => {
       remindAt: "2027-03-01T01:00:00.000Z",
       repeat: "yearly",
     });
+    expect(reminderSchedule("2026-10-30T15:00", "none", sentAt, "Asia/Shanghai", 10)).toEqual({
+      dueAt: "2026-10-30T07:00:00.000Z",
+      remindAt: "2026-10-30T06:50:00.000Z",
+      repeat: "none",
+    });
+    expect(reminderSchedule("2026-10-25T20:30", "none", sentAt, "Asia/Shanghai", 60)).toEqual({
+      dueAt: "2026-10-25T12:30:00.000Z",
+      remindAt: sentAt,
+      repeat: "none",
+    });
+    expect(
+      reminderSchedule("2026-10-30T15:00", "none", sentAt, "Asia/Shanghai", -5),
+    ).toBeUndefined();
+    expect(
+      reminderSchedule("2026-10-30T15:00", "none", sentAt, "Asia/Shanghai", 1.5),
+    ).toBeUndefined();
     expect(reminderSchedule("2026-10-01", "none", sentAt, "Asia/Shanghai")).toBeUndefined();
     expect(reminderSchedule("2030-01-01", "none", sentAt, "Asia/Shanghai")).toBeUndefined();
     expect(reminderSchedule("2026-10-30T25:00", "none", sentAt, "Asia/Shanghai")).toBeUndefined();
@@ -401,7 +417,7 @@ describe("memory evidence from the Owner's own words", () => {
     });
     expect(parsed.candidates[0]?.reminder).toEqual({
       dueAt: "2026-10-30T07:00:00.000Z",
-      remindAt: "2026-10-30T06:00:00.000Z",
+      remindAt: "2026-10-30T07:00:00.000Z",
       repeat: "none",
     });
   });

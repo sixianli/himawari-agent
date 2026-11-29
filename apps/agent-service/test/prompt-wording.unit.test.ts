@@ -116,8 +116,8 @@ const CLAIMS: readonly Claim[] = [
   {
     problem: "W-09",
     ids: ["tools.reminder-set"],
-    mustContain: ["最多提前 1 小时", "不到 1 小时的马上发出", "当天早上 9 点", "remindAt"],
-    mustNotContain: ["到点会"],
+    mustContain: ["默认准点发出", "remindBefore", "当天早上 9 点", "remindAt"],
+    mustNotContain: ["到点会", "最多提前 1 小时"],
   },
   {
     problem: "W-09",
@@ -487,11 +487,14 @@ describe("[PROMPT-WORDING] batch 1 wording checks (ADR 0166)", () => {
     const sent = "2026-11-05T01:00:00.000Z";
     expect(reminderSchedule("2026-11-05T10:30", "none", sent, "Asia/Tokyo")).toMatchObject({
       dueAt: "2026-11-05T01:30:00.000Z",
-      remindAt: sent,
+      remindAt: "2026-11-05T01:30:00.000Z",
     });
-    expect(reminderSchedule("2026-11-05T13:00", "none", sent, "Asia/Tokyo")).toMatchObject({
+    expect(reminderSchedule("2026-11-05T13:00", "none", sent, "Asia/Tokyo", 15)).toMatchObject({
       dueAt: "2026-11-05T04:00:00.000Z",
-      remindAt: "2026-11-05T03:00:00.000Z",
+      remindAt: "2026-11-05T03:45:00.000Z",
+    });
+    expect(reminderSchedule("2026-11-05T10:30", "none", sent, "Asia/Tokyo", 60)).toMatchObject({
+      remindAt: sent,
     });
     expect(reminderSchedule("2026-11-06", "none", sent, "Asia/Tokyo")).toMatchObject({
       dueAt: "2026-11-06T00:00:00.000Z",
