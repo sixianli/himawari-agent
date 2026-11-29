@@ -402,7 +402,6 @@ function applyApprovedEmbedding(configuration) {
   configuration.modelDescriptors[positions[0]] = structuredClone(approvedEmbeddingDescriptor);
   configuration.memory.dimensions = approvedEmbeddingDescriptor.dimensions;
   delete configuration.memory.minimumSimilarity;
-  if (configuration.runPolicy?.proactive && typeof configuration.runPolicy.proactive === "object") delete configuration.runPolicy.proactive.memoryMinimumSimilarity;
 }
 
 export function withoutRetiredConfiguration(configuration) {

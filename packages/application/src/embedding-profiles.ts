@@ -1,9 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import {
-  MEMORY_EMBEDDING_DOCUMENT_GEMMA,
   MEMORY_EMBEDDING_DOCUMENT_JINA,
-  MEMORY_EMBEDDING_QUERY_GEMMA,
   MEMORY_EMBEDDING_QUERY_JINA,
   MEMORY_EMBEDDING_QUERY_QWEN3,
   type PromptEntry,
@@ -37,7 +35,6 @@ export interface EmbeddingProfile {
   readonly query: PromptEntry;
   readonly document: PromptEntry | null;
   readonly chatMinimumSimilarity: number;
-  readonly proactiveMinimumSimilarity: number;
   readonly license: string;
   readonly source: EmbeddingArtifactSource | null;
 }
@@ -50,7 +47,6 @@ export const QWEN3_EMBEDDING_8B_PROFILE: EmbeddingProfile = Object.freeze({
   query: MEMORY_EMBEDDING_QUERY_QWEN3,
   document: null,
   chatMinimumSimilarity: 0.6,
-  proactiveMinimumSimilarity: 0.45,
   license: "Apache-2.0",
   source: null,
 });
@@ -63,7 +59,6 @@ export const JINA_V5_SMALL_INT8_PROFILE: EmbeddingProfile = Object.freeze({
   query: MEMORY_EMBEDDING_QUERY_JINA,
   document: MEMORY_EMBEDDING_DOCUMENT_JINA,
   chatMinimumSimilarity: 0.3,
-  proactiveMinimumSimilarity: 0.2,
   license: "CC-BY-NC-4.0",
   source: Object.freeze({
     repository: "jinaai/jina-embeddings-v5-text-small-retrieval",
@@ -82,7 +77,6 @@ export const QWEN3_EMBEDDING_0_6B_INT8_PROFILE: EmbeddingProfile = Object.freeze
   query: MEMORY_EMBEDDING_QUERY_QWEN3,
   document: null,
   chatMinimumSimilarity: 0.52,
-  proactiveMinimumSimilarity: 0.47,
   license: "Apache-2.0",
   source: Object.freeze({
     repository: "onnx-community/Qwen3-Embedding-0.6B-ONNX",
@@ -93,29 +87,9 @@ export const QWEN3_EMBEDDING_0_6B_INT8_PROFILE: EmbeddingProfile = Object.freeze
   }),
 });
 
-export const EMBEDDINGGEMMA_2_PROFILE: EmbeddingProfile = Object.freeze({
-  model: "embeddinggemma-2-fp32",
-  provider: LOCAL_ONNX_EMBEDDING_PROVIDER,
-  dimensions: Object.freeze([768]),
-  pooling: "sentence_embedding",
-  query: MEMORY_EMBEDDING_QUERY_GEMMA,
-  document: MEMORY_EMBEDDING_DOCUMENT_GEMMA,
-  chatMinimumSimilarity: 0.78,
-  proactiveMinimumSimilarity: 0.74,
-  license: "Apache-2.0",
-  source: Object.freeze({
-    repository: "onnx-community/embeddinggemma-2-ONNX",
-    revision: "daa72c51243991dfcaf9f9137d2c573d8f7790c0",
-    file: "onnx/model.onnx",
-    externalData: Object.freeze(["onnx/model.onnx_data"]),
-    quantization: "none",
-  }),
-});
-
 export const EMBEDDING_PROFILES: readonly EmbeddingProfile[] = Object.freeze([
   JINA_V5_SMALL_INT8_PROFILE,
   QWEN3_EMBEDDING_0_6B_INT8_PROFILE,
-  EMBEDDINGGEMMA_2_PROFILE,
   QWEN3_EMBEDDING_8B_PROFILE,
 ]);
 

@@ -44,23 +44,6 @@ SOURCES = {
             )
         },
     },
-    "embeddinggemma-2-fp32": {
-        "repository": "onnx-community/embeddinggemma-2-ONNX",
-        "revision": "daa72c51243991dfcaf9f9137d2c573d8f7790c0",
-        "dimensions": 768,
-        "model": "onnx/model.onnx",
-        "externalData": ["onnx/model.onnx_data"],
-        "quantization": "none",
-        "files": {
-            name: digest
-            for digest, name in (
-                ("bc47de15f81208a5c99e5ab10f746d5e33b51ea228b7dc0bef9c133a94f1c1c3", "onnx/model.onnx"),
-                ("9fd452bfc6916e5a92f080f8dada35598ca4512b21c65897d4c5974d5f9630a2", "onnx/model.onnx_data"),
-                ("4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4", "tokenizer.json"),
-                ("17bd5d6e9364ca49a534e1502076593317c298d4a663623091ed45388f004874", "tokenizer_config.json"),
-            )
-        },
-    },
 }
 
 

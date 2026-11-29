@@ -280,17 +280,8 @@ export interface ProactiveConfiguration {
   readonly intervalMs: number;
   readonly perCheckMs: number;
   readonly dailyCostMicros: number;
-  readonly bodyCharactersPerMail: number;
-  readonly bodyCharactersPerBatch: number;
-  readonly relatedMailsPerMail: number;
-  readonly relatedCharactersPerMail: number;
-  readonly relatedCharactersPerRelatedMail: number;
-  readonly relatedRequestsPerCheck: number;
-  readonly wholeThreadMailsPerMail: number;
-  readonly wholeThreadCharactersPerMail: number;
   readonly ruleReplayDays: number;
   readonly ruleReplayMailsPerOutcome: number;
-  readonly memoryMinimumSimilarity?: number;
   readonly reviewBudgetSeconds: number;
   readonly reviewSecondsPerItem: number;
   readonly reviewSilentSharePermille: number;

@@ -1818,14 +1818,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     intervalMs: 900_000,
     perCheckMs: 180_000,
     dailyCostMicros: 1_000_000,
-    bodyCharactersPerMail: 16_000,
-    bodyCharactersPerBatch: 64_000,
-    relatedMailsPerMail: 6,
-    relatedCharactersPerMail: 12_000,
-    relatedCharactersPerRelatedMail: 2_000,
-    relatedRequestsPerCheck: 300,
-    wholeThreadMailsPerMail: 50,
-    wholeThreadCharactersPerMail: 60_000,
     ruleReplayDays: 30,
     ruleReplayMailsPerOutcome: 300,
     reviewBudgetSeconds: 120,
@@ -1885,27 +1877,14 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     reviewSilentSharePermille: 200,
     reviewMemoryUnusedDays: 30,
   });
-  raw["runPolicy"] = {
-    ...policy,
-    proactive: { ...proactive, relatedMailsPerMail: 0, relatedRequestsPerCheck: 40 },
-  };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive,
-  ).toMatchObject({ relatedMailsPerMail: 0, relatedRequestsPerCheck: 40 });
-  raw["runPolicy"] = { ...policy, proactive: { ...proactive, perCheckCostMicros: 100_000 } };
-  const legacy = parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive;
-  expect(legacy).toBeDefined();
-  expect(legacy).not.toHaveProperty("perCheckCostMicros");
-  expect(legacy?.dailyCostMicros).toBe(1_000_000);
   for (const invalid of [
     { ...proactive, modelRef: "model-embedding" },
     { ...proactive, modelRef: "model-missing" },
     { ...proactive, gmail: { ...proactive.gmail, clientSecretRef: "missing-secret" } },
     { ...proactive, gmail: { ...proactive.gmail, clientId: "bad id" } },
     { ...proactive, gmail: { ...proactive.gmail, clientSecret: "inline" } },
-    { ...proactive, perCheckCostMicros: 0 },
     { ...proactive, intervalMs: 1_000 },
-    { ...proactive, memoryMinimumSimilarity: 1.5 },
+    { ...proactive, memoryMinimumSimilarity: 0.45 },
     { ...proactive, reviewBudgetSeconds: 5 },
     { ...proactive, reviewSecondsPerItem: 0 },
     { ...proactive, reviewSilentSharePermille: 1_001 },
@@ -1918,13 +1897,17 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, reviewPrereview: { reduction: { threshold: 900 } } },
     { ...proactive, reviewMemoryUnusedDays: 6 },
     { ...proactive, reviewMemoryUnusedDays: 3_651 },
-    { ...proactive, relatedMailsPerMail: 51 },
-    { ...proactive, relatedRequestsPerCheck: 0 },
-    { ...proactive, wholeThreadMailsPerMail: 0 },
-    { ...proactive, wholeThreadCharactersPerMail: 1_000 },
     { ...proactive, ruleReplayDays: 0 },
     { ...proactive, ruleReplayMailsPerOutcome: 0 },
-    { ...proactive, relatedCharactersPerMail: 300, relatedCharactersPerRelatedMail: 400 },
+    { ...proactive, perCheckCostMicros: 100_000 },
+    { ...proactive, bodyCharactersPerMail: 16_000 },
+    { ...proactive, bodyCharactersPerBatch: 64_000 },
+    { ...proactive, relatedMailsPerMail: 6 },
+    { ...proactive, relatedCharactersPerMail: 12_000 },
+    { ...proactive, relatedCharactersPerRelatedMail: 2_000 },
+    { ...proactive, relatedRequestsPerCheck: 300 },
+    { ...proactive, wholeThreadMailsPerMail: 50 },
+    { ...proactive, wholeThreadCharactersPerMail: 60_000 },
   ]) {
     raw["runPolicy"] = { ...policy, proactive: invalid };
     expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();

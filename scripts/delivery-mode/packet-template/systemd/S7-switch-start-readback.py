@@ -179,8 +179,6 @@ def static_root_configuration(original):
         expected['modelDescriptors'][positions[0]] = approved_embedding
         expected['memory']['dimensions'] = approved_embedding['dimensions']
         expected['memory'].pop('minimumSimilarity', None)
-        if isinstance(expected['runPolicy'].get('proactive'), dict):
-            expected['runPolicy']['proactive'].pop('memoryMinimumSimilarity', None)
     approved_speech = json.loads('__PKT_TARGET_SPEECH_JSON__')
     if approved_speech is not None:
         expected['speech'] = approved_speech

@@ -203,24 +203,6 @@ export const MEMORY_EMBEDDING_DOCUMENT_JINA = templatePrompt({
   segments: [text("Document: "), slot("text")],
 });
 
-export const MEMORY_EMBEDDING_QUERY_GEMMA = templatePrompt({
-  id: "memory.embedding-query.gemma",
-  purpose: "EmbeddingGemma 算查询向量时加的前缀；改它会让已存的向量和新查询对不上",
-  usedBy: ["packages/application/src/embedding-profiles.ts"],
-  layer: "embedding",
-  output: "free-text",
-  segments: [text("task: search result"), text(" | query: "), slot("query")],
-});
-
-export const MEMORY_EMBEDDING_DOCUMENT_GEMMA = templatePrompt({
-  id: "memory.embedding-document.gemma",
-  purpose: "EmbeddingGemma 算记忆和对话片段向量时加的前缀；改它要重算全部向量",
-  usedBy: ["packages/application/src/embedding-profiles.ts"],
-  layer: "embedding",
-  output: "free-text",
-  segments: [text("title: none | text: "), slot("text")],
-});
-
 export const MEMORY_EPISODE_SUMMARY_INTRO = templatePrompt({
   id: "memory.episode-summary.intro",
   purpose: "情景摘要的开头一句，带对话日期",
