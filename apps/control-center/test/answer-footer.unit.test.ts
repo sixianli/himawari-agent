@@ -103,6 +103,7 @@ const detail = (): Detail => ({
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
       {
         messageId: "message:agent",
@@ -117,6 +118,7 @@ const detail = (): Detail => ({
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       },
     ],
     runs: [completedRun],
@@ -219,6 +221,7 @@ const bgHistory = (finished: boolean) => {
                     options: null,
                     chosenFrom: null,
                     spoken: false,
+                    files: [],
                   },
                 ]
               : []),

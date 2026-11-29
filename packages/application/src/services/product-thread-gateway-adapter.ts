@@ -11,6 +11,7 @@ import {
   type ProductThreadMessage,
 } from "@himawari-agent/domain";
 import {
+  type MessageFileV3,
   type MessageOptionsV3,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -75,7 +76,18 @@ export interface ThreadSpokenMessagesPort {
   }): Promise<ReadonlySet<string>>;
 }
 
+export interface ThreadMessageFilesPort {
+  files(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly threadId: string;
+    readonly messages: readonly ProductThreadMessage[];
+    readonly moreMessagesFollow: boolean;
+  }): Promise<ReadonlyMap<string, readonly MessageFileV3[]>>;
+}
+
 export interface ProductThreadGatewayAdapterDependencies {
+  readonly messageFiles?: ThreadMessageFilesPort;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly execution?: {
@@ -450,6 +462,21 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map();
+        const nextSequence =
+          result.messages.length === query.payload.limit &&
+          lastMessage &&
+          lastMessage.sequence < result.thread.messageWatermark
+            ? lastMessage.sequence
+            : null;
+        const files = this.#dependencies.messageFiles
+          ? await this.#dependencies.messageFiles.files({
+              ownerId,
+              agentId,
+              threadId: result.thread.id,
+              messages: result.messages,
+              moreMessagesFollow: nextSequence !== null,
+            })
+          : new Map<string, readonly MessageFileV3[]>();
         const spoken = this.#dependencies.spokenMessages
           ? await this.#dependencies.spokenMessages.spoken({
               ownerId,
@@ -474,14 +501,10 @@ export class ProductThreadGatewayAdapter
               options: decorations.get(message.id)?.options ?? null,
               chosenFrom: decorations.get(message.id)?.chosenFrom ?? null,
               spoken: spoken.has(message.id),
+              files: files.get(message.id) ?? [],
             })),
             runs: result.runs.map((run) => ({ ...run, runId: run.runId })),
-            nextSequence:
-              result.messages.length === query.payload.limit &&
-              lastMessage &&
-              lastMessage.sequence < result.thread.messageWatermark
-                ? lastMessage.sequence
-                : null,
+            nextSequence,
             snapshotRef,
             generatedAt,
           },
