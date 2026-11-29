@@ -160,7 +160,9 @@
     "reason": "W-14：“用户”改“主人”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线",
     "emphasis": {
       "kind": "not-tone",
-      "phrases": ["必须用到原值"],
+      "phrases": [
+        "必须用到原值"
+      ],
       "reason": "说的是某项操作本身需要原值，不是强调语气"
     }
   },
@@ -170,7 +172,9 @@
     "reason": "W-14：“用户”改“主人”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线",
     "emphasis": {
       "kind": "not-tone",
-      "phrases": ["必须用到原值"],
+      "phrases": [
+        "必须用到原值"
+      ],
       "reason": "说的是某项操作本身需要原值，不是强调语气"
     }
   },
@@ -610,18 +614,9 @@
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
   "memory.capture": {
-    "sha256": "66f1be3db5ec30fd2f0ff7727486792fc0251e12e70dded7461af0c60af4c13a",
-    "changedIn": "I-129",
-    "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认",
-    "emphasis": {
-      "kind": "hard-condition",
-      "phrases": ["必须填 existingMemoryId", "每条都必须填"],
-      "evidence": [
-        "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
-        "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
-      ],
-      "reason": "解析函数的硬要求：非 create 的候选没有有效的 existingMemoryId 整条作废；非 unchanged、非 restricted 的候选 quote 对不上原话会被拒。“unchanged 也要填”是给模型的统一要求，代码对 unchanged 和 restricted 不拦"
-    }
+    "sha256": "8ba2940fe39164e8d48b782437e61acac2eddab837717bddff53da1f8af2b00d",
+    "changedIn": "PR 897",
+    "reason": "后台抽取不记一次性操作（打开关闭功能、设置取消提醒、查一件事），长期偏好照记"
   },
   "memory.classification": {
     "sha256": "bcf2bbf04bff7e23b8be62f6c6de299a909f1ae71b77170241a4996d078cc05f",
@@ -684,7 +679,10 @@
     "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认",
     "emphasis": {
       "kind": "hard-condition",
-      "phrases": ["supersede 和 unchanged 必须填 existingMemoryId", "每条都必须填"],
+      "phrases": [
+        "supersede 和 unchanged 必须填 existingMemoryId",
+        "每条都必须填"
+      ],
       "evidence": [
         "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
         "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
@@ -1338,7 +1336,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变",
     "emphasis": {
       "kind": "hard-condition",
-      "phrases": ["目标必须不存在"],
+      "phrases": [
+        "目标必须不存在"
+      ],
       "evidence": [
         "packages/platform-node/src/capabilities/directory-move-scope.ts#HOST_FILE_TARGET_EXISTS"
       ],
@@ -1806,7 +1806,11 @@
     "reason": "提议箱删除：推断的规则不再进提议箱，返回 ask_owner，她用消息下的选项问主人",
     "emphasis": {
       "kind": "not-tone",
-      "phrases": ["以后……一律……", "……必须提醒我", "“以后”“一律”“必须”"],
+      "phrases": [
+        "以后……一律……",
+        "……必须提醒我",
+        "“以后”“一律”“必须”"
+      ],
       "reason": "这几处是在举主人原话的例子、说明 quote 要带哪些字样，不是对模型加重语气"
     }
   },
