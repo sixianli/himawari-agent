@@ -23,11 +23,16 @@ struct EndToEndBackend: Sendable {
         let text: String
     }
 
-    func pairingLink() async throws -> URL {
-        struct Link: Decodable { let link: String }
-        let link: Link = try await call("POST", "pairing-link")
-        guard let url = URL(string: link.link) else { throw URLError(.badURL) }
-        return url
+    func serverOrigin() async throws -> String {
+        struct Server: Decodable { let origin: String }
+        let server: Server = try await call("GET", "server")
+        return server.origin
+    }
+
+    func setupCode() async throws -> String {
+        struct Code: Decodable { let code: String }
+        let code: Code = try await call("POST", "setup-code")
+        return code.code
     }
 
     func answers() async throws -> Answers {
@@ -115,9 +120,10 @@ enum AppStrings {
 }
 
 extension XCUIApplication {
-    static func himawari() -> XCUIApplication {
+    static func himawari(passkeyOrigin: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(AppStrings.language))", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment["HIMAWARI_VIRTUAL_PASSKEY_ORIGIN"] = passkeyOrigin
         return app
     }
 
@@ -135,8 +141,8 @@ extension XCUIApplication {
         return matches.first { !keyboardFrame.intersects($0.frame) } ?? buttons[label].firstMatch
     }
 
-    var herPageList: XCUIElement {
-        scrollViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("herMemory"))).firstMatch
+    var himawariPageList: XCUIElement {
+        collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))).firstMatch
     }
 
     func texts(containing text: String) -> XCUIElementQuery {

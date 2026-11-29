@@ -6,6 +6,7 @@ final class EndToEndTests: XCTestCase {
     private var backend: EndToEndBackend!
     private var answers: EndToEndBackend.Answers!
     private var app: XCUIApplication!
+    private var origin: String!
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -17,9 +18,10 @@ final class EndToEndTests: XCTestCase {
             allow.tap()
             return true
         }
-        app = XCUIApplication.himawari()
+        origin = try await backend.serverOrigin()
+        app = XCUIApplication.himawari(passkeyOrigin: origin)
         app.launch()
-        try await pairIfNeeded()
+        try await signInIfNeeded()
         SystemAlerts.allow(within: 5)
     }
 
@@ -156,26 +158,26 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.composer.isHittable, "the input box is not usable after scrolling")
     }
 
-    func testEveryRowOnHerPageOpensAndSwipesBack() async throws {
-        let herPage = AppStrings.text("chat.herPage")
-        app.buttons[herPage].firstMatch.tap()
-        let title = app.navigationBars[herPage]
-        XCTAssertTrue(title.waitForExistence(timeout: 10), "her page did not open")
+    func testEveryRowOnTheHimawariPageOpensAndSwipesBack() async throws {
+        let himawariPage = AppStrings.text("chat.herPage")
+        app.buttons[himawariPage].firstMatch.tap()
+        let title = app.navigationBars[himawariPage]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the Himawari page did not open")
         try await Task.sleep(for: .seconds(2))
-        let list = app.herPageList
-        XCTAssertTrue(list.waitForExistence(timeout: 10), "her page has no memory row")
+        let list = app.himawariPageList
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
         let rows = list.buttons.allElementsBoundByIndex
             .filter { $0.isHittable }
             .map(\.label)
-        XCTAssertFalse(rows.isEmpty, "her page has no rows")
+        XCTAssertFalse(rows.isEmpty, "the Himawari page has no rows")
         for row in rows {
             let button = list.buttons[row].firstMatch
             guard button.exists else { continue }
             button.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
             let pushed = app.waitFor(5) { !title.exists || !title.isHittable }
-            XCTAssertTrue(pushed, "tapping the right side of \"\(row)\" on her page did nothing")
+            XCTAssertTrue(pushed, "tapping the right side of \"\(row)\" on the Himawari page did nothing")
             guard pushed else { continue }
-            attachScreenshot("her page / \(row)", app: app)
+            attachScreenshot("the Himawari page / \(row)", app: app)
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
             if !app.waitFor(3, { title.exists && title.isHittable }) {
@@ -188,19 +190,24 @@ final class EndToEndTests: XCTestCase {
             }
             XCTAssertTrue(
                 app.waitFor(5) { title.exists && title.isHittable },
-                "swiping back from \"\(row)\" did not return to her page"
+                "swiping back from \"\(row)\" did not return to the Himawari page"
             )
         }
     }
 
     func testMemorySearchFieldTakesTyping() async throws {
-        let herPage = AppStrings.text("chat.herPage")
-        app.buttons[herPage].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars[herPage].waitForExistence(timeout: 10))
-        let memory = app.herPageList.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("herMemory"))
+        let himawariPage = AppStrings.text("chat.herPage")
+        app.buttons[himawariPage].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
+        let personalization = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))
         ).firstMatch
-        XCTAssertTrue(memory.waitForExistence(timeout: 10), "her page has no memory row")
+        XCTAssertTrue(personalization.waitForExistence(timeout: 10), "the Himawari page has no personalization row")
+        personalization.tap()
+        let memory = app.collectionViews.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
+        ).firstMatch
+        XCTAssertTrue(memory.waitForExistence(timeout: 10), "the personalization page has no memory row")
         memory.tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the memory page has no search field")
@@ -237,13 +244,30 @@ final class EndToEndTests: XCTestCase {
         return count
     }
 
-    private func pairIfNeeded() async throws {
+    private func signInIfNeeded() async throws {
         if app.composer.waitForExistence(timeout: 8) { return }
-        let link = try await backend.pairingLink()
-        app.open(link)
-        let connect = app.buttons[AppStrings.text("pairing.connect")]
-        XCTAssertTrue(connect.waitForExistence(timeout: 20), "opening the pairing link did not ask to connect")
-        connect.tap()
-        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "pairing did not reach the chat")
+        let server = app.buttons[AppStrings.text("signIn.server.title")].firstMatch
+        XCTAssertTrue(server.waitForExistence(timeout: 20), "the welcome page has no server button")
+        server.tap()
+        let address = app.textFields[AppStrings.text("signIn.server.title")].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "the server sheet has no address field")
+        address.tap()
+        let typed = (address.value as? String) ?? ""
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count + 8))
+        address.typeText(origin)
+        let sheet = app.navigationBars[AppStrings.text("signIn.server.title")].firstMatch
+        sheet.buttons[AppStrings.text("signIn.done")].firstMatch.tap()
+        let firstTime = app.buttons[AppStrings.text("signIn.firstTime")].firstMatch
+        XCTAssertTrue(app.waitFor(20) { !sheet.exists && firstTime.isHittable }, "the server sheet did not accept the test server")
+        firstTime.tap()
+        let field = app.textFields[AppStrings.text("signIn.code.title")].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the setup code page has no code field")
+        let code = try await backend.setupCode()
+        field.tap()
+        field.typeText(code)
+        let next = app.navigationBars[AppStrings.text("signIn.code.title")].buttons[AppStrings.text("signIn.code.continue")].firstMatch
+        XCTAssertTrue(app.waitFor(10) { next.isEnabled }, "continue stayed grey after typing the setup code")
+        next.tap()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "signing in with the setup code and a passkey did not reach the chat")
     }
 }

@@ -399,6 +399,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
           ending: ANSWER_ENDING,
           longRequest: LONG_REQUEST,
         });
+      if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });

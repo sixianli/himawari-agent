@@ -81,6 +81,10 @@ function post(url: string, body: unknown) {
 }
 
 async function signIn() {
+  const server = JSON.parse((await call(`${backend.controlOrigin}/server`)).text) as {
+    origin: string;
+  };
+  expect(server.origin).toBe(backend.origin);
   const { code } = JSON.parse(
     (await call(`${backend.controlOrigin}/setup-code`, { method: "POST" })).text,
   ) as { code: string };

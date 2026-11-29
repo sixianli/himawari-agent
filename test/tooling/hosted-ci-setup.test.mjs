@@ -188,7 +188,7 @@ describe("iPhone 工作流", () => {
     expect(changes["runs-on"]).toBe("ubuntu-24.04");
     expect(changes.if).toContain("github.event.pull_request.draft != true");
     expect(changes.steps.at(-1).run).toContain("scripts/ci/apple-scope.mjs");
-    for (const [name, job] of Object.entries(macJobs)) {
+    for (const [, job] of Object.entries(macJobs)) {
       expect(job["runs-on"]).toBe(macRunnerLabel);
       expect([job.needs].flat()).toContain("changes");
       expect(job.if).toContain("needs.changes.outputs.client == 'true'");
@@ -258,7 +258,7 @@ describe("iPhone 工作流", () => {
     expect(bench).toContain("--loads realistic,plain");
     expect(steps.some((step) => step.with?.name === "scroll-bench")).toBe(true);
   });
-  it("跑 HimawariCore 单元测试，并不签名编译 iPhone 的 Himawari scheme", () => {
+  it("跑 HimawariCore 单元测试，用本机临时签名、不用苹果证书编译 iPhone 的 Himawari scheme", () => {
     const steps = workflow.jobs.iphone.steps;
     expect(steps.find((step) => step.run === "swift test")?.["working-directory"]).toBe(
       "clients/apple",
@@ -266,7 +266,8 @@ describe("iPhone 工作流", () => {
     const build = steps.find((step) => step.run?.startsWith("xcodebuild build"))?.run ?? "";
     expect(build).toContain("-scheme Himawari ");
     expect(build).toContain("generic/platform=iOS Simulator");
-    expect(build).toContain("CODE_SIGNING_ALLOWED=NO");
+    expect(build).toContain("CODE_SIGN_IDENTITY=- ");
+    expect(build).toContain("DEVELOPMENT_TEAM= ");
     expect(
       readFileSync(
         path.join(

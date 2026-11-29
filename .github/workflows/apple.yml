@@ -103,6 +103,14 @@ jobs:
           HIMAWARI_APP_GROUP=
           HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only
           -quiet
+      - name: 确认正式版用的检查认得出调试版里的虚拟通行密钥验证器
+        run: |
+          status=0
+          clients/apple/scripts/check-no-virtual-passkeys.sh "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app" || status=$?
+          if [ "$status" != 1 ]; then
+            echo "VIRTUAL_PASSKEYS_CHECK_BLIND the Debug build contains the virtual authenticator but the release check returned $status" >&2
+            exit 1
+          fi
       - name: 等模拟器开机完成
         run: xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
       - name: 在示例场景里真点、真滑、真打字的 UI 测试（聊天输入框、断连提示、Himawari 页和设置各页、位置一直允许开关、删除感知记录、后台在办、分享给 Himawari、消息菜单、消息里的选项、发附件、等你同意）
