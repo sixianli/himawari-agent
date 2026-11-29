@@ -1817,6 +1817,30 @@ describe("production memory capture", () => {
     });
   });
 
+  it("keeps a reminder set from the conversation out of the remembered list while the fact the owner stated stays", async () => {
+    const context = await setup(
+      "请记住，我最喜欢的颜色是蓝色。",
+      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
+    );
+    await context.capture.start(context.request);
+    await context.capture.stop();
+    const set = (await context.reminderTools.run({
+      runId: createRunId("run-sleep-reminder"),
+      toolCallId: "call-sleep",
+      capabilityRef: "reminder.set",
+      capabilityHandleRef: null,
+      arguments: { text: "该睡觉了", due: "2026-10-30T15:00", repeat: "none" },
+      dataClassification: "private",
+      context: { threadId: THREAD_ID },
+    } as never)) as { reminderId: string };
+    const reminderMemoryId = set.reminderId.slice("reminder:".length);
+    expect(reminderMemoryId.startsWith("memory:reminder:")).toBe(true);
+    const shown = await overview(context.control);
+    expect(shown.memories.map(({ text }) => text)).toEqual(["主人最喜欢的颜色是蓝色"]);
+    expect(shown.memories.map(({ memoryId }) => memoryId)).not.toContain(reminderMemoryId);
+    expect(shown.upcoming.map(({ text }) => text)).toEqual(["该睡觉了"]);
+  });
+
   it("sets, lists and cancels reminders from the conversation tool and the reminders page through one writer", async () => {
     const context = await setup(
       "请记住，我最喜欢的颜色是蓝色。",
