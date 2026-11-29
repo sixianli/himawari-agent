@@ -405,7 +405,7 @@ function applyApprovedEmbedding(configuration) {
 }
 
 export function withoutRetiredConfiguration(configuration) {
-  const retired = { runPolicy: ["museIntake", "homeUrgency"], "runPolicy.proactive": ["demoInbox", "backoffThreshold", "memoryMinimumSimilarity", "perCheckCostMicros", "bodyCharactersPerMail", "bodyCharactersPerBatch", "relatedMailsPerMail", "relatedCharactersPerMail", "relatedCharactersPerRelatedMail", "relatedRequestsPerCheck", "wholeThreadMailsPerMail", "wholeThreadCharactersPerMail"] };
+  const retired = __PKT_RETIRED_CONFIGURATION_JSON__;
   const removed = [];
   for (const [path, keys] of Object.entries(retired)) {
     const section = path.split(".").reduce((value, key) => (value && typeof value === "object" ? value[key] : undefined), configuration);

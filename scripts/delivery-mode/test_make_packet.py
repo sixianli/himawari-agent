@@ -482,7 +482,7 @@ class TemplateTest(RenderedPacket):
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': 'a6d6a455a0aadbf806a9526967c8a22d83e3a9b20cf6a98f6fd66b8f2e76084b',
+    'systemd/S7-switch-start-readback.py': '9dd17b1c22645431ce7abf6053d5900029b3a73bc9ce45d152350e912b59af1a',
     'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }
 
     def render_first_tools(self):
@@ -787,6 +787,23 @@ class DerivedExpectationsTest(RenderedPacket):
                 fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
                 self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
                 self.assertIn('SWITCH_CATALOG_FIXTURES_PASSED cases=14', fixtures.stdout)
+
+    def test_I120_the_switch_compares_with_the_authority_read_at_the_stop_as_the_maintenance_steps_do(self):
+        for name, parameters in (('first tools', FIRST_TOOLS_PARAMETERS), ('upgrade', {})):
+            with self.subTest(render=name):
+                packet = self.render(**parameters)
+                source = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
+                self.assertEqual(source.count("binding['authority']"), 1, 'the frozen authority may only be read to derive the authority at the stop')
+                self.assertIn("stopped_authority = authority_at_stop(binding['authority'], json_file(evidence / 's3-copy-before" + str(TWELFTH['CURRENT_SCHEMA']) + ".json', " + str(TWELFTH['SERVICE_UID']) + ", 0o600).get('authority'))", source)
+                self.assertIn("('s3_copy51-result.json', 'S3_COPY51')", source)
+                self.assertIn("(maintenance_reports['S3_COPY51'][0], 'before', 's3-copy-before" + str(TWELFTH['CURRENT_SCHEMA']) + ".json')", source)
+                for expected in ("value['authority'] != stopped_authority", "preflight['catalog']['authority'] != stopped_authority", "startup['currentEpoch'] != stopped_authority['authorityEpoch'] or startup['currentFencingToken'] <= stopped_authority['fencingToken']"):
+                    self.assertIn(expected, source)
+                fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+                self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+                self.assertIn('SWITCH_STOPPED_AUTHORITY_FIXTURES_PASSED cases=11', fixtures.stdout)
+        maintenance = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertIn('return { ...binding, authority: sameHolderSinceFreeze(observed, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_AUTHORITY_CHANGED") };', maintenance)
 
     def test_p3_1_an_approved_embedding_switch_replaces_only_the_embedding_and_its_dimensions(self):
         target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'allowedDataClassifications': ['public', 'private', 'sensitive'], 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
@@ -2431,17 +2448,43 @@ class RetiredConfigurationTest(unittest.TestCase):
         source = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
         self.assertIn('  const configuration = structuredClone(original);\n  withoutRetiredConfiguration(configuration);', source)
         start = source.index('export function withoutRetiredConfiguration')
-        function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function')
+        retired = packet_maker.RETIRED_CONFIGURATION
+        function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
+        self.assertNotIn('__PKT_', function)
+        aged = {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
+        for path, keys in retired.items():
+            section = aged
+            for part in path.split('.'):
+                section = section[part]
+            for key in keys:
+                section[key] = {'enabled': True}
         removed, configuration, untouched = self.run_node(function + '\n'.join([
-            'const configuration = { http: {}, runPolicy: { version: "1", museIntake: { enabled: false }, homeUrgency: { enabled: true }, inbox: {}, proactive: { modelRef: "m", backoffThreshold: 3, demoInbox: "en", memoryMinimumSimilarity: 0.45, perCheckCostMicros: 100000, relatedMailsPerMail: 6 } } };',
+            'const configuration = ' + json.dumps(aged) + ';',
             'const removed = withoutRetiredConfiguration(configuration);',
             'const plain = { runPolicy: { version: "1" } };',
             'withoutRetiredConfiguration(plain);',
             'console.log(JSON.stringify([removed, configuration, plain]));',
         ]))
-        self.assertEqual(removed, ['runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold', 'runPolicy.proactive.memoryMinimumSimilarity', 'runPolicy.proactive.perCheckCostMicros', 'runPolicy.proactive.relatedMailsPerMail'])
+        self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
+        for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
+            self.assertIn(known, removed)
         self.assertEqual(configuration, {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
+
+    def test_I120_the_retired_field_list_is_written_once_and_rendered_into_both_scripts(self):
+        maintenance = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        switch = (PACKET_TEMPLATE / 'systemd/S7-switch-start-readback.py').read_text()
+        fixtures = (PACKET_TEMPLATE / 'systemd/verify-switch-config-fixtures.py').read_text()
+        for source in (maintenance, switch, fixtures):
+            self.assertEqual(source.count('__PKT_RETIRED_CONFIGURATION_JSON__'), 1)
+            for keys in packet_maker.RETIRED_CONFIGURATION.values():
+                for key in keys:
+                    self.assertNotIn(key, source)
+        with tempfile.TemporaryDirectory() as directory:
+            packet_maker.render(Path(directory), TWELFTH, only={'maintenance/maintenance-common.mjs', 'systemd/S7-switch-start-readback.py'})
+            rendered = json.dumps(packet_maker.RETIRED_CONFIGURATION, separators=(',', ':'))
+            self.assertIn('const retired = ' + rendered + ';', (Path(directory) / 'maintenance/maintenance-common.mjs').read_text())
+            self.assertIn("json.loads('" + rendered + "')", (Path(directory) / 'systemd/S7-switch-start-readback.py').read_text())
 
     def test_I120_a_rejected_configuration_field_is_named_in_the_failure_detail(self):
         source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()

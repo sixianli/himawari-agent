@@ -70,13 +70,23 @@ if maintenance.returncode != 0:
 elif maintenance.stdout != (json.dumps(accepted, indent=2, ensure_ascii=False) + '\n').encode():
     failures.append('SWITCH_AND_MAINTENANCE_EXPECTED_CONFIG_DIFFER')
 
-aged = copy.deepcopy(original)
-aged['runPolicy'].update(museIntake={'enabled': True}, homeUrgency={'enabled': False}, proactive={'enabled': True, 'demoInbox': True, 'backoffThreshold': 3, 'memoryMinimumSimilarity': 0.45, 'perCheckCostMicros': 100000, 'wholeThreadMailsPerMail': 50})
+retired = json.loads('__PKT_RETIRED_CONFIGURATION_JSON__')
+if not retired or any(not keys for keys in retired.values()):
+    failures.append('SWITCH_RETIRED_FIELD_LIST_EMPTY')
+kept = copy.deepcopy(original)
+for path in retired:
+    section = kept
+    for part in path.split('.'):
+        section = section.setdefault(part, {'enabled': True})
+aged = copy.deepcopy(kept)
+for path, keys in retired.items():
+    section = aged
+    for part in path.split('.'):
+        section = section[part]
+    for key in keys:
+        section[key] = {'enabled': True}
 aged_accepted = static_root_configuration(copy.deepcopy(aged))
-aged_wanted = copy.deepcopy(wanted)
-aged_wanted['runPolicy'] = {key: value for key, value in {**aged['runPolicy'], **wanted['runPolicy']}.items() if key not in ('museIntake', 'homeUrgency')}
-aged_wanted['runPolicy']['proactive'] = {'enabled': True}
-if aged_accepted != aged_wanted:
+if aged_accepted != static_root_configuration(copy.deepcopy(kept)) or aged == kept:
     failures.append('SWITCH_EXPECTED_CONFIG_KEEPS_RETIRED_FIELDS')
 aged_maintenance = subprocess.run([sys.argv[1], '--input-type=module', '-e', script, json.dumps(aged, ensure_ascii=False)], capture_output=True, check=False)
 if aged_maintenance.returncode != 0:
@@ -165,6 +175,28 @@ if not catalog_report_changed(missing_audit, tool_refs, tool_refs, 'c' * 64):
 failures.extend(catalog_failures)
 if not catalog_failures:
     print('SWITCH_CATALOG_FIXTURES_PASSED cases=14')
+
+authority_function = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'authority_at_stop']
+exec(compile(ast.Module(body=authority_function, type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
+authority_at_stop = namespace['authority_at_stop']
+frozen_authority = {'deploymentId': 'deployment:one', 'ownerId': 'owner:one', 'agentId': 'agent:one', 'status': 'active', 'authorityEpoch': 3, 'fencingToken': 7}
+authority_failures = []
+for name, observed in [('unchanged since the freeze', dict(frozen_authority)), ('same holder restarted since the freeze', {**frozen_authority, 'fencingToken': 8})]:
+    try:
+        if authority_at_stop(dict(frozen_authority), observed) != observed:
+            authority_failures.append('SWITCH_STOPPED_AUTHORITY_NOT_RETURNED:' + name)
+    except RuntimeError as error:
+        authority_failures.append('SWITCH_STOPPED_AUTHORITY_REJECTED:' + name + ':' + str(error))
+for name, observed in [('epoch changed', {**frozen_authority, 'authorityEpoch': 4}), ('another deployment', {**frozen_authority, 'deploymentId': 'deployment:two'}), ('not active', {**frozen_authority, 'status': 'retired'}), ('token went down', {**frozen_authority, 'fencingToken': 6}), ('token not an integer', {**frozen_authority, 'fencingToken': '8'}), ('token is a boolean', {**frozen_authority, 'fencingToken': True}), ('token missing', {key: value for key, value in frozen_authority.items() if key != 'fencingToken'}), ('extra field', {**frozen_authority, 'transferId': 'transfer:one'}), ('authority missing', None)]:
+    try:
+        authority_at_stop(dict(frozen_authority), observed)
+        authority_failures.append('SWITCH_STOPPED_AUTHORITY_ACCEPTED:' + name)
+    except RuntimeError as error:
+        if str(error) != '__PKT_LABEL_UPPER___SWITCH_STOPPED_AUTHORITY_CHANGED':
+            authority_failures.append('SWITCH_STOPPED_AUTHORITY_WRONG_CODE:' + name + ':' + str(error))
+failures.extend(authority_failures)
+if not authority_failures:
+    print('SWITCH_STOPPED_AUTHORITY_FIXTURES_PASSED cases=11')
 
 if failures:
     for failure in failures:
