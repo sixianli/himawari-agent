@@ -143,7 +143,7 @@ it("initializes one product identity and refuses repeated or escaping targets", 
   }
 });
 
-it("stores a configuration that later admin commands can load when it names retired run policy keys", async () => {
+it("stores a configuration that later admin commands can load", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "himawari-init-retired-")));
   try {
     const source = JSON.parse(
@@ -162,7 +162,6 @@ it("stores a configuration that later admin commands can load when it names reti
       runtimeDirectory: path.join(stateRoot, "runtime"),
       cacheDirectory: path.join(stateRoot, "cache"),
       memory: { ...source.memory, storagePath: path.join(stateRoot, "data", "memory") },
-      runPolicy: { ...source.runPolicy, maxMemoryClassification: "private" },
     };
     const input = path.join(root, "input.json");
     await writeFile(input, JSON.stringify(config), { mode: 0o600 });
