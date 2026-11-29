@@ -255,7 +255,6 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
         wholeThreadCharactersPerMail: 60_000,
         ruleReplayDays: 30,
         ruleReplayMailsPerOutcome: 300,
-        memoryMinimumSimilarity: 0.45,
         reviewBudgetSeconds: 120,
         reviewSecondsPerItem: 5,
         reviewSilentSharePermille: 500,

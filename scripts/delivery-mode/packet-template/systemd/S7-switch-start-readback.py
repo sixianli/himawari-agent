@@ -161,7 +161,7 @@ def static_root_configuration(original):
     if not isinstance(public_fetch, dict) or type(public_fetch.get('maximumBytes')) is not int or public_fetch['maximumBytes'] != __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED')
     expected = copy.deepcopy(original)
-    for section, keys in ((expected.get('runPolicy'), ('museIntake', 'homeUrgency')), ((expected.get('runPolicy') or {}).get('proactive'), ('demoInbox', 'backoffThreshold'))):
+    for section, keys in ((expected.get('runPolicy'), ('museIntake', 'homeUrgency')), ((expected.get('runPolicy') or {}).get('proactive'), ('demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity'))):
         if isinstance(section, dict):
             for key in keys:
                 section.pop(key, None)
@@ -176,8 +176,6 @@ def static_root_configuration(original):
         expected['modelDescriptors'][positions[0]] = approved_embedding
         expected['memory']['dimensions'] = approved_embedding['dimensions']
         expected['memory'].pop('minimumSimilarity', None)
-        if isinstance(expected['runPolicy'].get('proactive'), dict):
-            expected['runPolicy']['proactive'].pop('memoryMinimumSimilarity', None)
     approved_speech = json.loads('__PKT_TARGET_SPEECH_JSON__')
     if approved_speech is not None:
         expected['speech'] = approved_speech

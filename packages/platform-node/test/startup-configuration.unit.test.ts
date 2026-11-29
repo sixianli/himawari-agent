@@ -1905,7 +1905,7 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, gmail: { ...proactive.gmail, clientSecret: "inline" } },
     { ...proactive, perCheckCostMicros: 0 },
     { ...proactive, intervalMs: 1_000 },
-    { ...proactive, memoryMinimumSimilarity: 1.5 },
+    { ...proactive, memoryMinimumSimilarity: 0.45 },
     { ...proactive, reviewBudgetSeconds: 5 },
     { ...proactive, reviewSecondsPerItem: 0 },
     { ...proactive, reviewSilentSharePermille: 1_001 },

@@ -165,7 +165,6 @@ const proactiveConfiguration = (budgetSeconds: number): ProactiveConfiguration =
   relatedCharactersPerMail: 12_000,
   relatedCharactersPerRelatedMail: 2_000,
   relatedRequestsPerCheck: 300,
-  memoryMinimumSimilarity: 0.45,
   reviewBudgetSeconds: budgetSeconds,
   reviewSecondsPerItem: 5,
   reviewSilentSharePermille: 500,

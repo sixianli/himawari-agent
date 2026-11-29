@@ -402,11 +402,10 @@ function applyApprovedEmbedding(configuration) {
   configuration.modelDescriptors[positions[0]] = structuredClone(approvedEmbeddingDescriptor);
   configuration.memory.dimensions = approvedEmbeddingDescriptor.dimensions;
   delete configuration.memory.minimumSimilarity;
-  if (configuration.runPolicy?.proactive && typeof configuration.runPolicy.proactive === "object") delete configuration.runPolicy.proactive.memoryMinimumSimilarity;
 }
 
 export function withoutRetiredConfiguration(configuration) {
-  const retired = { runPolicy: ["museIntake", "homeUrgency"], "runPolicy.proactive": ["demoInbox", "backoffThreshold"] };
+  const retired = { runPolicy: ["museIntake", "homeUrgency"], "runPolicy.proactive": ["demoInbox", "backoffThreshold", "memoryMinimumSimilarity"] };
   const removed = [];
   for (const [path, keys] of Object.entries(retired)) {
     const section = path.split(".").reduce((value, key) => (value && typeof value === "object" ? value[key] : undefined), configuration);

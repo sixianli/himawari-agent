@@ -192,7 +192,6 @@ describe("[P4-8] model pre-rating in the running service", () => {
           wholeThreadCharactersPerMail: 60_000,
           ruleReplayDays: 30,
           ruleReplayMailsPerOutcome: 300,
-          memoryMinimumSimilarity: 0.45,
           reviewBudgetSeconds: 600,
           reviewSecondsPerItem: 5,
           reviewSilentSharePermille: 500,

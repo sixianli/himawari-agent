@@ -71,7 +71,7 @@ elif maintenance.stdout != (json.dumps(accepted, indent=2, ensure_ascii=False) +
     failures.append('SWITCH_AND_MAINTENANCE_EXPECTED_CONFIG_DIFFER')
 
 aged = copy.deepcopy(original)
-aged['runPolicy'].update(museIntake={'enabled': True}, homeUrgency={'enabled': False}, proactive={'enabled': True, 'demoInbox': True, 'backoffThreshold': 3})
+aged['runPolicy'].update(museIntake={'enabled': True}, homeUrgency={'enabled': False}, proactive={'enabled': True, 'demoInbox': True, 'backoffThreshold': 3, 'memoryMinimumSimilarity': 0.45})
 aged_accepted = static_root_configuration(copy.deepcopy(aged))
 aged_wanted = copy.deepcopy(wanted)
 aged_wanted['runPolicy'] = {key: value for key, value in {**aged['runPolicy'], **wanted['runPolicy']}.items() if key not in ('museIntake', 'homeUrgency')}

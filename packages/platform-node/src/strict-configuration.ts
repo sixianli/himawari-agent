@@ -1178,7 +1178,6 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
       "perCheckCostMicros",
       "perCheckMs",
       "dailyCostMicros",
-      "memoryMinimumSimilarity",
       "bodyCharactersPerMail",
       "bodyCharactersPerBatch",
       "relatedMailsPerMail",
@@ -1261,14 +1260,6 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     wholeThreadCharactersPerMail,
     ruleReplayDays: optional("ruleReplayDays", 30, 1, 365),
     ruleReplayMailsPerOutcome: optional("ruleReplayMailsPerOutcome", 300, 10, 5_000),
-    ...(input["memoryMinimumSimilarity"] === undefined
-      ? {}
-      : {
-          memoryMinimumSimilarity: unitInterval(
-            input["memoryMinimumSimilarity"],
-            `${field}.memoryMinimumSimilarity`,
-          ),
-        }),
   });
 }
 
