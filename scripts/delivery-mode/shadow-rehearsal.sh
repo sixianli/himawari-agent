@@ -145,6 +145,31 @@ if [[ -d "$workspace" ]]; then
   workspace_bind+=("--bind-ro=$workspace")
   echo "SHADOW_WORKSPACE_READ_ONLY $workspace (seen with its real device and inode, which the directory grant names; the overlay would show another device)"
 fi
+while IFS= read -r sandbox_root; do
+  [[ -n "$sandbox_root" && "$sandbox_root" != "$workspace" ]] || continue
+  workspace_bind+=("--bind-ro=$sandbox_root")
+  echo "SHADOW_SANDBOX_ROOT_READ_ONLY $sandbox_root (a root the old release's sandbox binding checks by device and inode at start; the overlay or the state copy would show others)"
+done < <(/usr/bin/python3 -I - "$config" <<'PY'
+import json, os, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        snapshot_path = json.load(handle)["capabilityDeployment"]["snapshotPath"]
+    with open(snapshot_path, encoding="utf-8") as handle:
+        capabilities = json.load(handle)["capabilities"]
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(0)
+seen = []
+for capability in capabilities if isinstance(capabilities, list) else []:
+    binding = capability.get("binding") if isinstance(capability, dict) else None
+    value = binding.get("value") if isinstance(binding, dict) else None
+    for root in (value.get("roots") or []) if isinstance(value, dict) else []:
+        path = root.get("canonicalPath") if isinstance(root, dict) else None
+        if isinstance(path, str) and os.path.isabs(path) and "\n" not in path and os.path.isdir(path) and path not in seen:
+            seen.append(path)
+for path in seen:
+    print(path)
+PY
+)
 egress_spec=""
 number=0
 while read -r egress_host egress_port; do

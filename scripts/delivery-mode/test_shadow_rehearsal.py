@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import shutil
@@ -423,6 +424,29 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertIn(f'--bind-ro={workspace}', arguments)
         self.assertFalse(any(argument.startswith('--bind=') and argument[len('--bind='):].split(':')[0] == str(workspace) for argument in arguments))
         self.assertIn(f'SHADOW_WORKSPACE_READ_ONLY {workspace}', result.stdout)
+
+    def test_I120_every_root_the_old_release_s_sandbox_binding_names_is_bound_read_only_so_it_keeps_its_real_device_and_inode(self):
+        self.live_database()
+        workspace = self.directory / 'workspace'
+        workspace.mkdir()
+        qualification = self.directory / 'qualification-workspace-first-20261129'
+        qualification.mkdir()
+        inside_state = self.data / 'granted'
+        inside_state.mkdir()
+        snapshot = self.directory / 'capability-deployment.json'
+        roots = [{'canonicalRootId': '1:2', 'canonicalPath': str(workspace), 'device': '1', 'inode': '2'}, {'canonicalRootId': '1:3', 'canonicalPath': str(qualification), 'device': '1', 'inode': '3'}, {'canonicalRootId': '1:4', 'canonicalPath': str(inside_state), 'device': '1', 'inode': '4'}, {'canonicalRootId': '1:5', 'canonicalPath': str(self.directory / 'gone'), 'device': '1', 'inode': '5'}]
+        snapshot.write_text(json.dumps({'schemaVersion': 'capability-deployment.v1', 'capabilities': [{'binding': {'kind': 'sandbox', 'value': {'roots': roots}}}, {'binding': {'kind': 'sandbox', 'value': {'roots': roots[:2]}}}, {'binding': {'kind': 'none'}}]}))
+        config = self.directory / 'config.json'
+        config.write_text(json.dumps({'capabilityDeployment': {'snapshotPath': str(snapshot), 'sha256': 'x'}}))
+        result = self.run_rehearsal('--boot-only', HIMAWARI_SHADOW_WORKSPACE=str(workspace), HIMAWARI_SHADOW_CONFIG=str(config))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        arguments = (self.log / 'nspawn.args').read_text().splitlines()
+        for path in (workspace, qualification, inside_state):
+            self.assertEqual(arguments.count(f'--bind-ro={path}'), 1, arguments)
+        self.assertFalse(any('gone' in argument for argument in arguments))
+        self.assertIn(f'SHADOW_SANDBOX_ROOT_READ_ONLY {qualification}', result.stdout)
+        self.assertIn(f'SHADOW_SANDBOX_ROOT_READ_ONLY {inside_state}', result.stdout)
+        self.assertGreater(arguments.index(f'--bind-ro={inside_state}'), next(index for index, argument in enumerate(arguments) if argument.endswith(':' + str(self.data))))
 
     def test_I120_a_host_without_the_granted_workspace_boots_without_binding_it(self):
         self.live_database()
