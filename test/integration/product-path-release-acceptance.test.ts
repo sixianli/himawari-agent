@@ -302,7 +302,13 @@ async function watchWritingByStream(turn: Turn, streamsBefore: number | null) {
   const changes: StreamEvent[] = [];
   let wake: (() => void) | undefined;
   const stream = device.stream((event) => {
-    if (event.event === "thread.execution_changed" || event.event === "thread.execution_text") {
+    let type: unknown;
+    try {
+      type = (JSON.parse(event.data) as { type?: unknown }).type;
+    } catch {
+      return;
+    }
+    if (type === "thread.execution_changed" || type === "thread.execution_text") {
       changes.push(event);
       wake?.();
     }
