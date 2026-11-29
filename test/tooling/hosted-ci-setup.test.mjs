@@ -511,6 +511,10 @@ describe("TestFlight 工作流", () => {
     const run = crashes.jobs.crashes.steps.map((step) => step.run ?? "").join("\n");
     expect(run).not.toContain("testflight.sh");
   });
+  it("正在出的包跑完再出下一个，连续合并时只留最新一次排队，不会一直被取消", () => {
+    expect(workflow.concurrency.group).toMatch(/^testflight-/u);
+    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
+  });
   it("main 上没有密钥时照样打 Release 归档、核对权限；有密钥时归档、核对后上传", () => {
     const steps = workflow.jobs.upload.steps;
     const archive = steps.find(
