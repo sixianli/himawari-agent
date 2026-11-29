@@ -108,12 +108,27 @@ case "$1" in
   show)
     if [[ " $* " == *" -p NRestarts --value "* ]]; then
       if [ -n "$FAKE_UNIT_FLAPS" ] && [ -e "$FAKE_LOG/unit.counted" ]; then echo 1; else touch "$FAKE_LOG/unit.counted"; echo 0; fi
+    elif [[ " $* " == *" -p User --value "* ]]; then
+      echo himawari-prod
     else
       printf 'ActiveState=failed\nSubState=failed\nResult=exit-code\nMainPID=0\nNRestarts=1\nExecMainStatus=1\n'
     fi ;;
   list-jobs) echo "42 boot-efi.mount start running" ;;
   --failed) echo "cloud-init.service loaded failed failed" ;;
 esac
+'''
+
+FAKE_SYSTEMD_RUN = '''#!/bin/bash
+echo "systemd-run $*" >> "$FAKE_LOG/calls"
+log=""
+for argument in "$@"; do
+  case "$argument" in StandardOutput=truncate:*) log="${argument#StandardOutput=truncate:}" ;; esac
+done
+if [[ " $* " == *" --proc /proc "* ]] && ! grep -q "^mount -t proc proc " "$FAKE_LOG/calls"; then
+  echo "bwrap: Can't mount proc on /newroot/proc: Operation not permitted" > "$log"
+  exit 1
+fi
+: > "$log"
 '''
 
 FAKE_DEPLOY = '''#!/bin/bash
@@ -149,7 +164,7 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.log.mkdir()
         tools = self.log / 'tools'
         tools.mkdir()
-        for name, text in (('systemd-nspawn', FAKE_NSPAWN), ('machinectl', FAKE_MACHINECTL), ('nsenter', FAKE_NSENTER), ('systemctl', FAKE_SYSTEMCTL), ('unshare', FAKE_UNSHARE), ('mount', FAKE_MOUNT), ('mkfs.ext4', FAKE_MKFS), ('findmnt', FAKE_FINDMNT), ('socat', FAKE_SOCAT)):
+        for name, text in (('systemd-nspawn', FAKE_NSPAWN), ('machinectl', FAKE_MACHINECTL), ('nsenter', FAKE_NSENTER), ('systemctl', FAKE_SYSTEMCTL), ('unshare', FAKE_UNSHARE), ('mount', FAKE_MOUNT), ('mkfs.ext4', FAKE_MKFS), ('findmnt', FAKE_FINDMNT), ('socat', FAKE_SOCAT), ('systemd-run', FAKE_SYSTEMD_RUN)):
             executable(tools / name, text)
         self.tools = tools
         (self.log / 'filesystems').write_text('nodev\ttmpfs\nnodev\toverlay\n\text4\n')
@@ -174,7 +189,7 @@ class ShadowRehearsalTest(unittest.TestCase):
         return database
 
     def run_rehearsal(self, target=None, **extra):
-        environment = {'PATH': '/usr/bin:/bin', 'FAKE_LOG': str(self.log), 'HIMAWARI_SHADOW_TOOLS': str(self.tools), 'HIMAWARI_SHADOW_SBIN': str(self.tools), 'HIMAWARI_SHADOW_UPPER_SIZE': '1M', 'HIMAWARI_SHADOW_PROC_FILESYSTEMS': str(self.log / 'filesystems'), 'HIMAWARI_SHADOW_LOOP_CONTROL': str(self.log / 'loop-control'), 'HIMAWARI_PACKET_HOST': '127.0.0.1', 'HIMAWARI_DEPLOY_SHADOW_REHEARSAL': '1', 'HIMAWARI_SHADOW_STATE_ROOT': str(self.data), 'HIMAWARI_SHADOW_PARENT': str(self.parent), 'HIMAWARI_SHADOW_BOOT_WAIT': '5', 'HIMAWARI_SHADOW_SERVICE_WAIT': '3', 'HIMAWARI_SHADOW_PROBE_TIMEOUT': '2', 'HIMAWARI_SHADOW_SERVICE_SETTLE': '1', 'HIMAWARI_SHADOW_CONFIG': str(self.directory / 'no-config.json'), **extra}
+        environment = {'PATH': '/usr/bin:/bin', 'FAKE_LOG': str(self.log), 'HIMAWARI_SHADOW_TOOLS': str(self.tools), 'HIMAWARI_SHADOW_SBIN': str(self.tools), 'HIMAWARI_SHADOW_UPPER_SIZE': '1M', 'HIMAWARI_SHADOW_PROC_FILESYSTEMS': str(self.log / 'filesystems'), 'HIMAWARI_SHADOW_LOOP_CONTROL': str(self.log / 'loop-control'), 'HIMAWARI_PACKET_HOST': '127.0.0.1', 'HIMAWARI_DEPLOY_SHADOW_REHEARSAL': '1', 'HIMAWARI_SHADOW_STATE_ROOT': str(self.data), 'HIMAWARI_SHADOW_PARENT': str(self.parent), 'HIMAWARI_SHADOW_BOOT_WAIT': '5', 'HIMAWARI_SHADOW_SERVICE_WAIT': '3', 'HIMAWARI_SHADOW_PROBE_TIMEOUT': '2', 'HIMAWARI_SHADOW_SERVICE_SETTLE': '1', 'HIMAWARI_SHADOW_CONFIG': str(self.directory / 'no-config.json'), 'HIMAWARI_SHADOW_PROBE_LOG': str(self.log / 'sandbox-probe.log'), 'HIMAWARI_SHADOW_WHOLE_PROC': str(self.log / 'whole-proc'), 'HIMAWARI_SHADOW_SANDBOX_PROGRAMS': '/usr/bin/env', **extra}
         return subprocess.run(['/bin/bash', str(self.scripts / 'shadow-rehearsal.sh'), target or str(self.packet)], capture_output=True, text=True, env=environment, timeout=120)
 
     def test_the_copy_holds_rows_still_in_the_write_ahead_log_and_keeps_owner_and_mode(self):
@@ -237,6 +252,24 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertEqual(target, str(self.data))
         self.assertEqual(source, str(shadow / 'state'))
         self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_I120_the_booted_shadow_reports_why_the_sandbox_program_cannot_start_as_the_service_account(self):
+        self.live_database()
+        result = self.run_rehearsal('--boot-only', HIMAWARI_SHADOW_SANDBOX_PROGRAMS='/usr/bin/env /usr/bin/absent-bwrap')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('SHADOW_SANDBOX_PROBE /usr/bin/absent-bwrap missing', result.stdout)
+        probes = [line for line in result.stdout.splitlines() if line.startswith('SHADOW_SANDBOX_PROBE /usr/bin/env ')]
+        self.assertEqual([line.split(' account=')[0].split(' ', 2)[2] for line in probes], ['user-namespace', 'fresh-proc', 'fresh-proc-no-network', 'fresh-proc-with-hidden-paths', 'fresh-proc-after-whole-proc-mount'])
+        self.assertIn('account=himawari-prod exit=0', probes[0])
+        self.assertIn("exit=1 output=bwrap: Can't mount proc on /newroot/proc: Operation not permitted", probes[1])
+        self.assertIn('exit=1', probes[3])
+        self.assertIn('exit=0', probes[4])
+        self.assertIn('SHADOW_SANDBOX_MOUNTS ', result.stdout)
+        self.assertIn('SHADOW_SANDBOX_SWITCHES kernel/apparmor_restrict_unprivileged_userns=', result.stdout)
+        calls = (self.log / 'calls').read_text()
+        self.assertIn('-p NoNewPrivileges=yes -p CapabilityBoundingSet= ', calls)
+        self.assertIn('-p InaccessiblePaths=-/etc/himawari /usr/bin/env --unshare-user --unshare-pid --ro-bind', calls)
+        self.assertIn('SHADOW_BOOT_ONLY_PASSED', result.stdout)
 
     def test_I120_boot_only_starts_the_old_release_on_the_whole_copied_state_and_reports_it_without_a_packet_or_deploy(self):
         self.live_database()
@@ -398,7 +431,7 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertIn('SHADOW_BOOTED leader=4242', result.stdout)
         calls = (self.log / 'calls').read_text()
         self.assertNotIn('systemctl --machine', calls)
-        self.assertNotIn('systemd-run', calls)
+        self.assertNotIn('systemd-run --machine', calls)
         self.assertIn('nsenter --target=4242 --mount --uts --ipc --net --pid --cgroup -- ' + str(self.tools / 'systemctl') + ' is-system-running', calls)
         self.assertIn('/usr/bin/env -i PATH=/usr/bin:/bin HIMAWARI_DEPLOY_ON_FAILURE=keep HIMAWARI_DEPLOY_FROM_STEP=S2_STOP', calls)
 

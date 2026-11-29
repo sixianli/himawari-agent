@@ -21,13 +21,16 @@ docker_bin="${HIMAWARI_OPS_DOCKER:-docker}"
 runsc_bin="${HIMAWARI_OPS_RUNSC:-/usr/local/bin/runsc}"
 mirror="${HIMAWARI_OPS_MIRROR:-/var/lib/himawari-deploy/ops-mirror.git}"
 instance="${HIMAWARI_OPS_INSTANCE:-andy-production}"
+state_root="${HIMAWARI_OPS_STATE_ROOT:-/var/lib/himawari}"
+install_root="${HIMAWARI_OPS_INSTALL_ROOT:-/opt/himawari}"
+service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install or computers"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == deploy-host ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers or deploy-host"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -274,6 +277,143 @@ JS
 
 if [[ "$action" == computers ]]; then
   computers_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+deploy_path() {
+  if [[ -e "$1" || -L "$1" ]]; then
+    echo "OPS_DEPLOY_PATH $1 $(stat -c '%U:%G %a %F' "$1" 2>&1)"
+  else
+    echo "OPS_DEPLOY_PATH $1 missing"
+  fi
+}
+
+deploy_entries() {
+  [[ -d "$1" ]] || return 0
+  local entry
+  while IFS= read -r entry; do
+    echo "OPS_DEPLOY_ENTRY $1 $(stat -c '%n %U:%G %a %F %s %y' "$entry" 2>&1 | sed "s|^$1/||" | cut -c1-200)"
+  done < <(find "$1" -mindepth 1 -maxdepth 1 2>/dev/null | sort | head -80)
+}
+
+deploy_host_report() {
+  local config_directory
+  config_directory="$(dirname "$config")"
+  echo "OPS_DEPLOY_ACCOUNT $(id "$service_account" 2>&1 | cut -c1-200)"
+  echo "OPS_DEPLOY_SYSTEM kernel=$(uname -r) machine=$(uname -m) os=$( (. /etc/os-release 2>/dev/null; echo "${ID:-unknown}-${VERSION_ID:-unknown}") ) systemd=$("$systemctl_bin" --version 2>/dev/null | head -1 | awk '{print $2}') node=$("$node_bin" --version 2>/dev/null || echo unavailable)"
+  local key
+  for key in kernel/apparmor_restrict_unprivileged_userns kernel/unprivileged_userns_clone user/max_user_namespaces; do
+    echo "OPS_DEPLOY_SYSCTL $key=$(cat "/proc/sys/$key" 2>/dev/null || echo missing)"
+  done
+  local program
+  for program in /usr/bin/bwrap /usr/local/libexec/bubblewrap-0.11.2/bwrap /usr/bin/socat /usr/bin/rg /usr/bin/setpriv /usr/sbin/runuser; do
+    if [[ -e "$program" ]]; then
+      echo "OPS_DEPLOY_PROGRAM $program $(stat -c '%U:%G %a' "$program") real=$(realpath "$program") version=$("$program" --version 2>/dev/null | head -1 | cut -c1-80)"
+    else
+      echo "OPS_DEPLOY_PROGRAM $program missing"
+    fi
+  done
+  echo "OPS_DEPLOY_DOCKER_RUNSC path=$("$docker_bin" info --format '{{with index .Runtimes "runsc"}}{{.Path}}{{end}}' 2>/dev/null || echo unavailable)"
+  local target
+  for target in "$config_directory" "$config" "$config.next" /etc/apparmor.d/bwrap /etc/apparmor.d/bwrap-0.11.2 "$state_root" "$state_root/state" "$state_root/state/data" "$state_root/state/deployment" "$state_root/state/secrets" "$state_root/state/runtime" "$state_root/state/authority.json" "$state_root/jobs" "$state_root/workspace" "$state_root/qualification" "$install_root" "$install_root/releases" "$install_root/operations" "$install_root/node" /run/himawari /var/log/himawari; do
+    deploy_path "$target"
+  done
+  for target in "$config_directory" "$state_root" "$state_root/state" "$state_root/state/deployment" "$state_root/qualification" "$install_root" "$install_root/releases" "$install_root/operations"; do
+    deploy_entries "$target"
+  done
+  echo "OPS_DEPLOY_UNIT $("$systemctl_bin" show "$unit" --no-pager -p FragmentPath -p DropInPaths -p User -p Group -p ActiveState -p Result 2>&1 | tr '\n' ' ' | cut -c1-600)"
+  echo "OPS_DEPLOY_UNIT_START $("$systemctl_bin" show "$unit" --no-pager -p ExecStart 2>&1 | grep -oE 'argv\[\]=[^;]+' | head -1 | cut -c1-600)"
+  echo "OPS_DEPLOY_DISK $(df -h --output=target,avail,pcent / "$state_root" "$install_root" 2>/dev/null | tail -n +2 | tr -s ' ' | tr '\n' ';')"
+  if [[ -x "$node_bin" ]]; then
+    (cd /tmp && "$node_bin" --no-warnings - "$config" "$state_root" <<'JS'
+const { readFileSync, readdirSync, statSync } = require("node:fs");
+const path = require("node:path");
+const [configPath, stateRoot] = process.argv.slice(2);
+const clean = (line) => line.replace(/[^A-Za-z0-9 ._:/'"()\[\]{},=<>@!-]/g, "?").slice(0, 300);
+const shape = (value, depth) => {
+  if (Array.isArray(value)) return `array(${value.length})`;
+  if (value === null || typeof value !== "object") return typeof value;
+  if (depth === 0) return `object(${Object.keys(value).length})`;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [clean(key).slice(0, 60), shape(value[key], depth - 1)]));
+};
+try {
+  const configuration = JSON.parse(readFileSync(configPath, "utf8"));
+  console.log(`OPS_DEPLOY_CONFIG_SHAPE ${JSON.stringify(shape({ ...configuration, runPolicy: undefined }, 1)).slice(0, 4000)}`);
+  console.log(`OPS_DEPLOY_CONFIG_RUN_POLICY ${JSON.stringify(shape(configuration.runPolicy ?? null, 2)).slice(0, 6000)}`);
+  const paths = new Set();
+  const walk = (value, prefix, depth) => {
+    if (depth > 8 || value === null || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const entry of value) walk(entry, `${prefix}[]`, depth + 1);
+      return;
+    }
+    for (const key of Object.keys(value)) {
+      const next = prefix ? `${prefix}.${clean(key).slice(0, 60)}` : clean(key).slice(0, 60);
+      paths.add(next);
+      walk(value[key], next, depth + 1);
+    }
+  };
+  walk(configuration, "", 0);
+  const listed = [...paths].sort();
+  for (let index = 0; index < listed.length && index < 1200; index += 40) console.log(`OPS_DEPLOY_CONFIG_KEYS ${listed.slice(index, index + 40).join(" ")}`);
+} catch (error) {
+  console.log(`OPS_DEPLOY_CONFIG_SHAPE unavailable ${error.code ?? error.name}`);
+}
+let evidence = [];
+try {
+  const names = readdirSync(stateRoot).sort();
+  evidence = [...names.filter((name) => /-evidence\.attempt-failed-[0-9TZ]+$/.test(name)).slice(-3), ...names.filter((name) => name.endsWith("-evidence"))];
+} catch {}
+if (evidence.length === 0) console.log("OPS_DEPLOY_EVIDENCE none");
+const told = (text) => {
+  const lines = String(text ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  return lines.filter((line) => /^[A-Za-z]*Error\b/.test(line) || line.startsWith("at ") || /^(code|operator|errno|syscall|path):/.test(line)).slice(0, 24).map(clean);
+};
+const namedCodes = (text) => [...new Set(String(text ?? "").split("\n").filter((line) => !/^\s*([+-]|actual:|expected:)/.test(line)).join("\n").match(/\b[A-Z]{2,}(?:_[A-Z]+)+\b/g) ?? [])].slice(0, 24);
+for (const directory of evidence) {
+  const root = path.join(stateRoot, directory);
+  let names = [];
+  try {
+    names = readdirSync(root).sort();
+  } catch (error) {
+    console.log(`OPS_DEPLOY_EVIDENCE ${directory} unreadable ${error.code}`);
+    continue;
+  }
+  console.log(`OPS_DEPLOY_EVIDENCE ${directory} files=${names.length}`);
+  for (const name of names.slice(0, 120)) {
+    const filename = path.join(root, name);
+    let info;
+    try {
+      info = statSync(filename);
+    } catch {
+      continue;
+    }
+    console.log(`OPS_DEPLOY_EVIDENCE_FILE ${directory} ${clean(name)} bytes=${info.size} modified=${info.mtime.toISOString()}`);
+    if (!info.isFile() || !name.endsWith(".json") || info.size > 4194304) continue;
+    let record;
+    try {
+      record = JSON.parse(readFileSync(filename, "utf8"));
+    } catch {
+      continue;
+    }
+    if (record === null || typeof record !== "object") continue;
+    if (Array.isArray(record.command) && "stderr" in record && (record.status !== 0 || record.signal))
+      console.log(`OPS_DEPLOY_COMMAND_FAILED ${directory} ${clean(name)} ${JSON.stringify({ status: record.status, signal: record.signal ?? null, errorCode: record.errorCode ?? null, program: clean(String(record.command.slice(0, 5).join(" "))), stderrLines: String(record.stderr).split("\n").length, told: told(`${record.stderr}\n${record.stdout ?? ""}`), codes: namedCodes(`${record.stderr}\n${record.stdout ?? ""}`) })}`);
+    const failure = record.failureDetail ?? record.failure ?? null;
+    if (failure !== null || record.status === "failed" || record.passed === false)
+      console.log(`OPS_DEPLOY_STEP_FAILED ${directory} ${clean(name)} ${clean(JSON.stringify({ status: record.status ?? null, action: record.action ?? null, code: record.code ?? record.failureCode ?? null, failure })).slice(0, 300)}`);
+  }
+}
+JS
+    ) 2>&1 | cut -c1-8000
+  else
+    echo "OPS_DEPLOY_CONFIG_SHAPE unavailable node=$node_bin"
+  fi
+}
+
+if [[ "$action" == deploy-host ]]; then
+  deploy_host_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

@@ -442,6 +442,106 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_COMPUTERS_CONTAINERS unavailable");
   });
 
+  it("[I-120] lists what each deploy step depends on and where the last failed deploy stopped, without configuration values", () => {
+    const directory = temporary();
+    const state = path.join(directory, "var");
+    const install = path.join(directory, "opt");
+    const config = path.join(directory, "etc", "config.json");
+    const attempt = "first-20261129-evidence.attempt-failed-20261128T232829Z";
+    const evidence = path.join(state, attempt);
+    for (const made of [
+      path.join(state, "first-20261129-evidence"),
+      path.dirname(config),
+      path.join(state, "state", "data"),
+      evidence,
+      path.join(install, "releases", "2026-11-25-db0859f5"),
+    ])
+      mkdirSync(made, { recursive: true });
+    chmodSync(path.join(state, "state"), 0o700);
+    writeFileSync(
+      config,
+      JSON.stringify({
+        schemaVersion: 4,
+        modelDescriptors: [{ ref: "m", endpoint: "CONFIG-HIDDEN-VALUE" }],
+        runPolicy: {
+          museIntake: { enabled: true },
+          proactive: { demoInbox: "CONFIG-HIDDEN-VALUE" },
+        },
+      }),
+    );
+    writeFileSync(
+      path.join(evidence, "s7-catalog-prepare-command.json"),
+      JSON.stringify({
+        command: [
+          "/usr/bin/setpriv",
+          "--no-new-privs",
+          "node",
+          "cloud-protected-prepare.mjs",
+          "--prepare",
+        ],
+        status: 1,
+        signal: null,
+        errorCode: null,
+        stdout: "",
+        stderr: [
+          "node:internal/modules/run_main:123",
+          "AssertionError [ERR_ASSERTION]: SRT_DEPENDENCIES_UNAVAILABLE",
+          "    at file:///opt/himawari/operations/first-20261129/cloud-protected-prepare.mjs:65:8",
+          "  actual: 'EVIDENCE-HIDDEN-VALUE',",
+          "  expected: 'EVIDENCE_HIDDEN_VALUE',",
+          '{"event":"prepare.refused","code":"CAPABILITY_RECEIPT_STALE"}',
+          "  code: 'ERR_ASSERTION',",
+          "  operator: 'strictEqual'",
+        ].join("\n"),
+      }),
+    );
+    writeFileSync(
+      path.join(evidence, "s7_config_apply-result.json"),
+      JSON.stringify({ status: "passed" }),
+    );
+    const { child } = run("deploy-host", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: config,
+      HIMAWARI_OPS_STATE_ROOT: state,
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    });
+    expect(child.status).toBe(0);
+    const owner = os.userInfo().username;
+    expect(child.stdout).toMatch(
+      new RegExp(`OPS_DEPLOY_PATH ${path.join(state, "state")} ${owner}:\\S+ 700 directory`),
+    );
+    expect(child.stdout).toContain(
+      `OPS_DEPLOY_PATH ${path.join(state, "state", "deployment")} missing`,
+    );
+    expect(child.stdout).toContain(`OPS_DEPLOY_PATH ${config}.next missing`);
+    expect(child.stdout).toMatch(/OPS_DEPLOY_ENTRY \S+releases 2026-11-25-db0859f5 /);
+    expect(child.stdout).toContain(
+      'OPS_DEPLOY_CONFIG_RUN_POLICY {"museIntake":{"enabled":"boolean"},"proactive":{"demoInbox":"string"}}',
+    );
+    expect(child.stdout).toContain('"modelDescriptors":"array(1)"');
+    expect(child.stdout).toContain(
+      "OPS_DEPLOY_CONFIG_KEYS modelDescriptors modelDescriptors[].endpoint modelDescriptors[].ref runPolicy runPolicy.museIntake runPolicy.museIntake.enabled runPolicy.proactive runPolicy.proactive.demoInbox schemaVersion",
+    );
+    expect(child.stdout).toContain(`OPS_DEPLOY_EVIDENCE ${attempt} files=2`);
+    expect(child.stdout).toContain("OPS_DEPLOY_EVIDENCE first-20261129-evidence files=0");
+    const failed = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_DEPLOY_COMMAND_FAILED"));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toContain("s7-catalog-prepare-command.json");
+    expect(failed[0]).toContain("AssertionError [ERR_ASSERTION]: SRT_DEPENDENCIES_UNAVAILABLE");
+    expect(failed[0]).toContain("cloud-protected-prepare.mjs:65:8");
+    expect(failed[0]).toContain("operator: 'strictEqual'");
+    expect(failed[0]).toContain(
+      '"codes":["ERR_ASSERTION","SRT_DEPENDENCIES_UNAVAILABLE","CAPABILITY_RECEIPT_STALE"]',
+    );
+    expect(child.stdout).not.toContain("HIDDEN_VALUE");
+    expect(child.stdout).not.toContain("HIDDEN-VALUE");
+    expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
+    expect(child.stdout).toContain("OPS_DONE");
+  });
+
   it("refuses anything but its own actions", () => {
     const directory = temporary();
     const { child } = run("stop", directory);
