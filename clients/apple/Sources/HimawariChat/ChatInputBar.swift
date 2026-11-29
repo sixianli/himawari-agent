@@ -70,7 +70,7 @@ struct ChatInputBar: View {
     }
 
     private var sendButton: some View {
-        Button(action: send) {
+        Button(action: sending ? (stop ?? send) : send) {
             ZStack {
                 if sending {
                     ProgressView()
@@ -84,7 +84,7 @@ struct ChatInputBar: View {
             .background(Color.hmText, in: Circle())
         }
         .buttonStyle(.pressable)
-        .disabled(!canSend)
+        .disabled(sending ? stop == nil : !canSend)
         .accessibilityLabel(Text(L.text(sending ? "chat.queued.sending" : "chat.send")))
         .accessibilityIdentifier("chat.send")
     }
