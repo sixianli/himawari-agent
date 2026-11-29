@@ -15,7 +15,7 @@ function executable(file, content) {
   chmodSync(file, 0o755);
 }
 
-function host() {
+function host(releaseName = "2026-11-25-db0859f5") {
   const root = mkdtempSync(path.join(os.tmpdir(), "backup-env-"));
   directories.push(root);
   const serviceNode = path.join(root, "service-node/bin");
@@ -27,7 +27,7 @@ function host() {
   const buildTools = path.join(root, "build-tools/bin");
   mkdirSync(buildTools, { recursive: true });
   writeFileSync(path.join(buildTools, "node"), "#!/bin/sh\nexit 99\n");
-  const release = path.join(root, "releases/2026-11-25-db0859f5");
+  const release = path.join(root, "releases", releaseName);
   mkdirSync(path.join(release, "bin"), { recursive: true });
   executable(path.join(release, "bin/himawari"), '#!/bin/sh\nexec node "$@"\n');
   const unit = path.join(root, "himawari-prod.service");
@@ -71,6 +71,13 @@ afterEach(() => {
 describe("himawari-backup service commands", () => {
   it("runs the release CLI with the service's own node, not the caller's PATH", () => {
     const child = createRecoveryPoint(host());
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("auto-pre-deploy-20261126T000000000Z");
+  });
+
+  it("[I-120] finds the release a packet deploy named by date and label", () => {
+    const child = createRecoveryPoint(host("2026-11-29-first"));
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("auto-pre-deploy-20261126T000000000Z");

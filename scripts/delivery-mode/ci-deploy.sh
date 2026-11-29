@@ -56,10 +56,26 @@ unit_path="$(instance_value fixedByTemplate.unitPath)" || refuse INSTANCE_UNREAD
 releases_root="$(instance_value fixedByTemplate.releasesRoot)" || refuse INSTANCE_UNREADABLE "$instance_name"
 unit_name="$(instance_value fixedByTemplate.unit)" || refuse INSTANCE_UNREADABLE "$instance_name"
 
+release_pattern="$releases_root/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+release_commits="$output_root/release-commits"
+
+running_commit() {
+  local name="${1##*/}" recorded short
+  if [[ -f "$release_commits/$name" ]]; then
+    recorded="$(head -c 40 "$release_commits/$name")"
+    if [[ "$recorded" =~ ^[0-9a-f]{40}$ ]]; then
+      git -C "$repo" rev-parse --verify --quiet "$recorded^{commit}"
+      return
+    fi
+  fi
+  short="${name##*-}"
+  [[ "$short" =~ ^[0-9a-f]{7,40}$ ]] || return 1
+  git -C "$repo" rev-parse --verify --quiet "$short^{commit}"
+}
+
 if [[ -z "$since" ]]; then
-  running_dir="$(remote "grep -o -m1 -E '$releases_root/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}' '$unit_path'")" || refuse RUNNING_UNREADABLE "cannot read the running release from $unit_path on $host"
-  short="${running_dir##*-}"
-  since="$(git -C "$repo" rev-parse --verify --quiet "$short^{commit}")" || refuse RUNNING_COMMIT_UNKNOWN "running release $running_dir is not a commit in this checkout; pass HIMAWARI_DEPLOY_SINCE"
+  running_dir="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse RUNNING_UNREADABLE "cannot read the running release from $unit_path on $host"
+  since="$(running_commit "$running_dir")" || refuse RUNNING_COMMIT_UNKNOWN "running release $running_dir is neither named after a commit in this checkout nor recorded under $release_commits; pass HIMAWARI_DEPLOY_SINCE"
 fi
 echo "CI_DEPLOY_RUNNING $since"
 
@@ -128,6 +144,10 @@ trap 'rm -f "$prepare_log"' EXIT
 packet="$(sed -n 's/^PACKET_READY //p' "$prepare_log" | tail -1 | /usr/bin/python3 -I -c 'import json,sys; print(json.loads(sys.stdin.read())["packet"])')"
 [[ -d "$packet" ]] || refuse PACKET_MISSING "no PACKET_READY line" 3
 
+new_release="$(/usr/bin/python3 -I -c 'import json, re, sys; parameters = json.load(open(sys.argv[1])); name = parameters["DATE"] + "-" + parameters["LABEL"]; sys.exit(1) if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}", name) is None else print(name)' "$packet/packet-parameters.json")" || refuse RELEASE_NAME_UNREADABLE "cannot read the new release name from $packet/packet-parameters.json" 3
+mkdir -p "$release_commits" && printf '%s\n' "$commit" > "$release_commits/$new_release" || refuse RELEASE_COMMIT_NOT_RECORDED "cannot record which commit $new_release is under $release_commits; the next deploy could not tell what is running" 3
+echo "CI_DEPLOY_RELEASE_RECORDED $new_release $commit"
+
 echo "CI_DEPLOY_START $packet"
 shadow=1
 if [[ "${HIMAWARI_DEPLOY_SKIP_SHADOW:-0}" == 1 ]]; then
@@ -145,7 +165,7 @@ echo "CI_DEPLOY_READBACK"
 for attempt in $(seq 1 24); do
   if [[ "$(remote "/usr/bin/systemctl is-active '$unit_name'" 2>/dev/null)" == active ]] && remote "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8400/health/ready" 2>/dev/null; then
     echo "CI_DEPLOY_READY $commit"
-    running_release="$(remote "grep -o -m1 -E '$releases_root/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
+    running_release="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
     echo "CI_DEPLOY_COMPUTERS $running_release"
     remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'" || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
     exit 0
