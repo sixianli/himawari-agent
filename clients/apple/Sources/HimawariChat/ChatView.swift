@@ -29,6 +29,7 @@ public struct ChatView: View {
     @State private var stopping = false
     @State private var attachments: [ChatAttachment] = []
     @State private var attachOpen = false
+    @State private var aboveComposerHeight: CGFloat = 0
     @State private var attachProblem: String?
     @State private var uploadFailed = false
     @State private var sendRequestId = OutgoingMessage.newId()
@@ -77,6 +78,7 @@ public struct ChatView: View {
     private var layers: some View {
         ZStack {
             transcript
+                .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
             if showsEmptyFlower {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
@@ -119,21 +121,24 @@ public struct ChatView: View {
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
                     .transition(reduceMotion ? .identity : .opacity)
             }
-            #if os(iOS)
-            if !attachments.isEmpty {
-                AttachmentChips(attachments: attachments, retry: uploadFailed ? { deliver(draft, clearDraft: true) } : nil) { id in
-                    attachments.removeAll { $0.id == id }
-                    uploadFailed = false
+            VStack(spacing: 0) {
+                #if os(iOS)
+                if !attachments.isEmpty {
+                    AttachmentChips(attachments: attachments, retry: uploadFailed ? { deliver(draft, clearDraft: true) } : nil) { id in
+                        attachments.removeAll { $0.id == id }
+                        uploadFailed = false
+                    }
+                        .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                 }
-                    .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+                #endif
+                if let replyingTo, activeTalk == nil {
+                    ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
+                        .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                        .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
             }
-            #endif
-            if let replyingTo, activeTalk == nil {
-                ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
-                    .padding(.horizontal, DesignTokens.Size.composerInsetX)
-                    .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-                    .transition(reduceMotion ? .identity : .opacity)
-            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveComposerHeight = $0 }
             composer
                 .padding(.horizontal, DesignTokens.Size.composerInsetX)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
@@ -476,7 +481,7 @@ public struct ChatView: View {
                 }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
                 .padding(.top, Self.headerHeight + DesignTokens.Chat.puckContentGap + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight))
-                .padding(.bottom, 110)
+                .padding(.bottom, 110 + aboveComposerHeight)
                 Color.clear
                     .frame(height: .zero)
                     .id(Self.transcriptEnd)
@@ -934,7 +939,15 @@ struct OwnerBubble: View {
     var body: some View {
         let shown = MessageAttachments.shown(text)
         VStack(alignment: .trailing, spacing: DesignTokens.Chat.listGap) {
-            ForEach(Array(shown.attachments.enumerated()), id: \.offset) { _, attachment in
+            let pictures = shown.attachments.filter { $0.kind == .image && !$0.ref.isEmpty }
+            if !pictures.isEmpty {
+                HStack(spacing: DesignTokens.Chat.listMarkerGap) {
+                    ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
+                        AttachmentThumbnail(attachment: picture, side: pictures.count == 1 ? maxWidth * 0.7 : maxWidth * 0.5 - DesignTokens.Chat.listMarkerGap)
+                    }
+                }
+            }
+            ForEach(Array(shown.attachments.filter { !($0.kind == .image && !$0.ref.isEmpty) }.enumerated()), id: \.offset) { _, attachment in
                 Label {
                     Text(attachment.name).hmType(DesignTokens.TypeScale.secondary)
                 } icon: {
