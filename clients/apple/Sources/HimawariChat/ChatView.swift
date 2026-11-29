@@ -54,6 +54,7 @@ public struct ChatView: View {
     @State private var screenWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingFile: String?
+    @State private var transcriptPosition = ScrollPosition(edge: .bottom)
     #if os(iOS)
     @State private var safari: SafariLink?
     @State private var playing: OpenedFile?
@@ -512,9 +513,11 @@ public struct ChatView: View {
         } action: { _, far in
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { farFromLatest = far }
         }
-        .defaultScrollAnchor(.bottom, for: .alignment)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .scrollPosition($transcriptPosition)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { old, new in
+            if new > old, !farFromLatest { transcriptPosition.scrollTo(edge: .bottom) }
+        }
+        .onAppear { transcriptPosition.scrollTo(edge: .bottom) }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
     }
