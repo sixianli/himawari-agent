@@ -182,13 +182,30 @@ interface DeviceFields {
   readonly confirmPublicKey: string;
 }
 
-interface OpenFlow {
-  readonly kind: "setup" | "sign-in";
-  readonly challenge: string;
-  readonly device: DeviceFields;
-  readonly codeHash: string | null;
-  readonly expiresAt: number;
-}
+type OpenFlow =
+  | {
+      readonly kind: "setup" | "sign-in";
+      readonly challenge: string;
+      readonly device: DeviceFields;
+      readonly codeHash: string | null;
+      readonly expiresAt: number;
+    }
+  | {
+      readonly kind: "add";
+      readonly challenge: string;
+      readonly deviceId: string;
+      readonly expiresAt: number;
+    };
+
+type FlowOf<TKind extends OpenFlow["kind"]> = TKind extends "add"
+  ? Extract<OpenFlow, { readonly kind: "add" }>
+  : Exclude<OpenFlow, { readonly kind: "add" }>;
+
+type OpenFlowInput = OpenFlow extends infer TFlow
+  ? TFlow extends OpenFlow
+    ? Omit<TFlow, "expiresAt">
+    : never
+  : never;
 
 export interface DeviceSignInServiceOptions {
   readonly scope: PairedDeviceScope;
@@ -291,7 +308,7 @@ export class DeviceSignInService {
       .digest();
   }
 
-  #open(flow: Omit<OpenFlow, "expiresAt">): string {
+  #open(flow: OpenFlowInput): string {
     const now = this.#now().getTime();
     for (const [id, open] of this.#flows) if (open.expiresAt <= now) this.#flows.delete(id);
     while (this.#flows.size >= SIGN_IN_FLOW_MAXIMUM_OPEN) {
@@ -300,17 +317,17 @@ export class DeviceSignInService {
       this.#flows.delete(oldest);
     }
     const flowId = this.#random(16).toString("base64url");
-    this.#flows.set(flowId, { ...flow, expiresAt: now + SIGN_IN_FLOW_SECONDS * 1000 });
+    this.#flows.set(flowId, { ...flow, expiresAt: now + SIGN_IN_FLOW_SECONDS * 1000 } as OpenFlow);
     return flowId;
   }
 
-  #take(kind: OpenFlow["kind"], flowId: unknown): OpenFlow {
+  #take<TKind extends OpenFlow["kind"]>(kind: TKind, flowId: unknown): FlowOf<TKind> {
     if (typeof flowId !== "string" || !FLOW_ID_PATTERN.test(flowId)) return invalidRequest();
     const flow = this.#flows.get(flowId);
     this.#flows.delete(flowId);
     if (!flow || flow.kind !== kind || flow.expiresAt <= this.#now().getTime())
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.SIGN_IN_FLOW_EXPIRED, 410);
-    return flow;
+    return flow as FlowOf<TKind>;
   }
 
   async #activeSetupCode(): Promise<SetupCodeRecord | undefined> {
@@ -350,12 +367,9 @@ export class DeviceSignInService {
     return record.codeHash;
   }
 
-  async setupOptions(body: Record<string, unknown>) {
-    only(body, ["setupCode", "device"]);
-    const device = parseSignInDevice(body["device"]);
-    const codeHash = await this.#checkSetupCode(body["setupCode"]);
+  async #registrationOptions() {
     const passkeys = await this.#options.store.listPasskeys(this.#options.scope);
-    const publicKey = await generateRegistrationOptions({
+    return generateRegistrationOptions({
       rpName: "Himawari",
       rpID: this.#rpId,
       userName: `Himawari · ${this.#rpId}`,
@@ -370,6 +384,38 @@ export class DeviceSignInService {
       })),
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
     });
+  }
+
+  async #verifiedRegistration(credential: unknown, challenge: string) {
+    let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
+    try {
+      verification = await verifyRegistrationResponse({
+        response: credential as RegistrationResponseJSON,
+        expectedChallenge: challenge,
+        expectedOrigin: this.#options.publicOrigin.origin,
+        expectedRPID: this.#rpId,
+        requireUserVerification: true,
+      });
+    } catch {
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.PASSKEY_REJECTED, 401);
+    }
+    if (!verification.verified)
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.PASSKEY_REJECTED, 401);
+    const { credential: created, credentialBackedUp } = verification.registrationInfo;
+    return {
+      credentialId: created.id,
+      publicKey: Buffer.from(created.publicKey).toString("base64url"),
+      signCount: created.counter,
+      transports: created.transports ?? [],
+      backedUp: credentialBackedUp,
+    };
+  }
+
+  async setupOptions(body: Record<string, unknown>) {
+    only(body, ["setupCode", "device"]);
+    const device = parseSignInDevice(body["device"]);
+    const codeHash = await this.#checkSetupCode(body["setupCode"]);
+    const publicKey = await this.#registrationOptions();
     const flowId = this.#open({ kind: "setup", challenge: publicKey.challenge, device, codeHash });
     return { flowId, publicKey };
   }
@@ -380,33 +426,11 @@ export class DeviceSignInService {
     const record = await this.#activeSetupCode();
     if (!record || record.codeHash !== flow.codeHash)
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.SETUP_CODE_EXPIRED, 410);
-    let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
-    try {
-      verification = await verifyRegistrationResponse({
-        response: body["credential"] as RegistrationResponseJSON,
-        expectedChallenge: flow.challenge,
-        expectedOrigin: this.#options.publicOrigin.origin,
-        expectedRPID: this.#rpId,
-        requireUserVerification: true,
-      });
-    } catch {
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.PASSKEY_REJECTED, 401);
-    }
-    if (!verification.verified)
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.PASSKEY_REJECTED, 401);
-    const { credential, credentialBackedUp } = verification.registrationInfo;
+    const created = await this.#verifiedRegistration(body["credential"], flow.challenge);
     const result = await this.#options.store.signInDevice({
       ...this.#options.scope,
       now: this.#now().toISOString(),
-      passkey: {
-        kind: "created",
-        setupCodeHash: record.codeHash,
-        credentialId: credential.id,
-        publicKey: Buffer.from(credential.publicKey).toString("base64url"),
-        signCount: credential.counter,
-        transports: credential.transports ?? [],
-        backedUp: credentialBackedUp,
-      },
+      passkey: { kind: "created", setupCodeHash: record.codeHash, ...created },
       device: this.#newDevice(flow.device),
     });
     if (result.kind === "setup_code_used")
@@ -485,6 +509,35 @@ export class DeviceSignInService {
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.PASSKEY_REJECTED, 401);
     this.#options.onSignedIn?.(result.device);
     return result.device;
+  }
+
+  async passkeyStatus() {
+    const passkeys = await this.#options.store.listPasskeys(this.#options.scope);
+    return { created: passkeys.length > 0, createdAt: passkeys[0]?.createdAt ?? null };
+  }
+
+  async addPasskeyOptions(deviceId: string, body: Record<string, unknown>) {
+    only(body, []);
+    const publicKey = await this.#registrationOptions();
+    const flowId = this.#open({ kind: "add", challenge: publicKey.challenge, deviceId });
+    return { flowId, publicKey };
+  }
+
+  async addPasskeyFinish(deviceId: string, body: Record<string, unknown>) {
+    only(body, ["flowId", "credential"]);
+    const flow = this.#take("add", body["flowId"]);
+    if (flow.deviceId !== deviceId)
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.SIGN_IN_FLOW_EXPIRED, 410);
+    const created = await this.#verifiedRegistration(body["credential"], flow.challenge);
+    const result = await this.#options.store.addPasskey({
+      ...this.#options.scope,
+      now: this.#now().toISOString(),
+      deviceId,
+      passkey: created,
+    });
+    if (result.kind !== "added")
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.PASSKEY_REJECTED, 401);
+    return { created: true, createdAt: result.passkey.createdAt };
   }
 
   async firstPasskeyAt(): Promise<string | null> {

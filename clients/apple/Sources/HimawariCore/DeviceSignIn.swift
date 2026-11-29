@@ -53,6 +53,44 @@ extension DeviceAPI {
     }
 }
 
+public struct PasskeyStatus: Decodable, Sendable, Equatable {
+    public let created: Bool
+    public let createdAt: String?
+
+    public init(created: Bool, createdAt: String?) {
+        self.created = created
+        self.createdAt = createdAt
+    }
+}
+
+extension DeviceAPI {
+    public static let passkeysPath = "passkeys"
+
+    public func passkeyStatus() async throws -> PasskeyStatus {
+        try decode(PasskeyStatus.self, try await http.send(DeviceRequest(method: "GET", path: Self.passkeysPath)))
+    }
+
+    public func createPasskey(ceremony: PasskeyCeremony) async throws -> PasskeyStatus {
+        let relyingParty = http.currentCredentials.map { ServerOrigin.host($0.origin) } ?? ""
+        let data = try await http.send(DeviceRequest(method: "POST", path: "\(Self.passkeysPath)/options", body: Data("{}".utf8)))
+        let start = try WebAuthnJSON.registration(data, fallbackRelyingParty: relyingParty)
+        let registration: PasskeyRegistration
+        do {
+            registration = try await ceremony.register(start.options)
+        } catch PasskeyCeremonyError.canceled {
+            throw SignInFlowError.passkeyNotCreated
+        }
+        let body: [String: SignInJSON] = [
+            "flowId": .string(start.flowId),
+            "credential": .object(WebAuthnJSON.registrationResponse(registration)),
+        ]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let finished = try await http.send(DeviceRequest(method: "POST", path: "\(Self.passkeysPath)/finish", body: try encoder.encode(body)))
+        return try decode(PasskeyStatus.self, finished)
+    }
+}
+
 public struct SignInFlow: Sendable {
     public let api: DeviceAPI
     public let ceremony: PasskeyCeremony
