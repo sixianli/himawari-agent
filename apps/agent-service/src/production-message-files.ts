@@ -4,7 +4,6 @@ import type {
   ThreadArtifactStorePort,
   ThreadMessageFilesPort,
 } from "@himawari-agent/application";
-import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { MESSAGE_FILES_PER_MESSAGE, type MessageFileV3 } from "@himawari-agent/gateway-contracts";
 
 const LIST_PAGES = 5;
@@ -64,8 +63,8 @@ export function threadMessageFilesReader(store: ThreadArtifactStorePort): Thread
       let before: string | null = null;
       for (let page = 0; page < LIST_PAGES; page++) {
         const listed = await store.list({
-          ownerId: createOwnerId(ownerId),
-          agentId: createAgentId(agentId),
+          ownerId,
+          agentId,
           threadId,
           kind: null,
           origin: "generated",

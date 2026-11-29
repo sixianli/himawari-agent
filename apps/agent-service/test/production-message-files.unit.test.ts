@@ -30,7 +30,11 @@ const storeOf = (items: readonly ThreadArtifact[]): ThreadArtifactStorePort =>
 const message = (id: string, sequence: number, runId: string | null, role = "agent") =>
   ({ id, sequence, runId, role, status: "committed" }) as never;
 
-const scope = { ownerId: "owner-1", agentId: "agent-1", threadId: "thread-1" };
+const scope = { ownerId: "owner-1", agentId: "agent-1", threadId: "thread-1" } as never as {
+  ownerId: never;
+  agentId: never;
+  threadId: string;
+};
 
 describe("回答下面的文件", () => {
   it("本轮的产物挂在这一轮最后一条回答上，其他轮和别的消息没有", async () => {

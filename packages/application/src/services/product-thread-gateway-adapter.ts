@@ -78,8 +78,8 @@ export interface ThreadSpokenMessagesPort {
 
 export interface ThreadMessageFilesPort {
   files(input: {
-    readonly ownerId: string;
-    readonly agentId: string;
+    readonly ownerId: ReturnType<typeof createOwnerId>;
+    readonly agentId: ReturnType<typeof createAgentId>;
     readonly threadId: string;
     readonly messages: readonly ProductThreadMessage[];
     readonly moreMessagesFollow: boolean;
