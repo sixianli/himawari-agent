@@ -2,6 +2,17 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
+enum ComposerTrailing: Equatable {
+    case stop
+    case send
+    case talk
+
+    static func choose(hasContent: Bool, stoppable: Bool) -> ComposerTrailing {
+        if hasContent { return .send }
+        return stoppable ? .stop : .talk
+    }
+}
+
 struct ChatInputBar: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
@@ -18,8 +29,12 @@ struct ChatInputBar: View {
 
     private static let inset = (DesignTokens.Size.composerHeight - DesignTokens.Size.composerButton) / 2
 
+    private var hasContent: Bool {
+        hasAttachments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var canSend: Bool {
-        !sending && (hasAttachments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        !sending && hasContent
     }
 
     var body: some View {
@@ -32,14 +47,14 @@ struct ChatInputBar: View {
                 circle(.microphone, label: L.text(dictating ? "chat.dictate.stop" : "chat.dictate"), fill: dictating ? Color.hmText : Color.hmFill, foreground: dictating ? Color.hmOnText : Color.hmText, action: toggleDictation)
                     .accessibilityIdentifier("chat.microphone")
             }
-            if let stop, !canSend {
-                circle(.playerStop, label: L.text("chat.stop"), fill: Color.hmText, foreground: Color.hmOnText, action: stop)
+            switch ComposerTrailing.choose(hasContent: hasContent, stoppable: stop != nil) {
+            case .stop:
+                circle(.playerStop, label: L.text("chat.stop"), fill: Color.hmText, foreground: Color.hmOnText) { stop?() }
                     .transition(.scale.combined(with: .opacity))
-            } else if canSend {
-                circle(.arrowUp, label: L.text("chat.send"), fill: Color.hmText, foreground: Color.hmOnText, action: send)
-                    .accessibilityIdentifier("chat.send")
+            case .send:
+                sendButton
                     .transition(.scale.combined(with: .opacity))
-            } else {
+            case .talk:
                 circle(.voiceWave, label: L.text("chat.talk"), fill: Color.hmText, foreground: Color.hmOnText) { startTalk?() }
                     .allowsHitTesting(startTalk != nil)
             }
@@ -47,10 +62,31 @@ struct ChatInputBar: View {
         .padding(.horizontal, Self.inset)
         .padding(.vertical, Self.inset)
         .frame(minHeight: DesignTokens.Size.composerHeight)
-        .animation(.easeInOut(duration: 0.15), value: canSend)
+        .animation(.easeInOut(duration: 0.15), value: hasContent)
+        .animation(.easeInOut(duration: 0.15), value: sending)
         .animation(.easeInOut(duration: 0.15), value: stop == nil)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.composer, style: .continuous))
         .keepsKeyboardOnTap()
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            ZStack {
+                if sending {
+                    ProgressView()
+                        .tint(Color.hmOnText)
+                } else {
+                    Icon(.arrowUp, size: DesignTokens.IconSize.glassButton)
+                        .foregroundStyle(Color.hmOnText)
+                }
+            }
+            .frame(width: DesignTokens.Size.composerButton, height: DesignTokens.Size.composerButton)
+            .background(Color.hmText, in: Circle())
+        }
+        .buttonStyle(.pressable)
+        .disabled(!canSend)
+        .accessibilityLabel(Text(L.text(sending ? "chat.queued.sending" : "chat.send")))
+        .accessibilityIdentifier("chat.send")
     }
 
     private var middle: some View {
