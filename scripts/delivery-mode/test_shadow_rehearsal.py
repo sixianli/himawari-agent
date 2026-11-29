@@ -448,6 +448,41 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertIn(f'SHADOW_SANDBOX_ROOT_READ_ONLY {inside_state}', result.stdout)
         self.assertGreater(arguments.index(f'--bind-ro={inside_state}'), next(index for index, argument in enumerate(arguments) if argument.endswith(':' + str(self.data))))
 
+    def pinned_pair(self, name, host_text, inside_text):
+        host = self.directory / 'host-etc' / name
+        host.parent.mkdir(exist_ok=True)
+        inside = self.directory / 'machine' / str(host).lstrip('/')
+        inside.parent.mkdir(parents=True, exist_ok=True)
+        if host_text is not None:
+            host.write_text(host_text)
+        if inside_text is not None:
+            inside.write_text(inside_text)
+            os.chmod(inside, 0o600)
+        return host, inside
+
+    def test_I120_files_the_old_release_rewrites_on_every_start_get_production_s_bytes_back_before_the_deploy_compares_them(self):
+        self.live_database()
+        config, config_inside = self.pinned_pair('config.json', '{"capabilityDeployment": {"sha256": "frozen"}}', '{"capabilityDeployment": {"sha256": "rewritten-at-start"}}')
+        unit, unit_inside = self.pinned_pair('himawari-prod.service', '[Service]', '[Service]')
+        attestation, attestation_inside = self.pinned_pair('startup-attestation.json', None, '{"at": "now"}')
+        result = self.run_rehearsal(HIMAWARI_SHADOW_INSIDE_ROOT=str(self.directory / 'machine'), HIMAWARI_SHADOW_PINNED_FILES=f'{config} {unit} {attestation}')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(config_inside.read_text(), config.read_text())
+        self.assertEqual(config_inside.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(attestation_inside.exists())
+        self.assertIn(f'SHADOW_PINNED_RESTORED_FROM_HOST {config} {attestation} (', result.stdout)
+        self.assertIn('SHADOW_PINNED_FILES_MATCH_HOST', result.stdout)
+        self.assertLess(result.stdout.index('SHADOW_PINNED_FILES_MATCH_HOST'), result.stdout.index('SHADOW_DEPLOY_START'))
+        self.assertIn('SHADOW_OLD_START_WROTE_STATE', result.stdout)
+
+    def test_I120_a_pinned_file_the_shadow_cannot_match_to_production_stops_the_rehearsal_before_the_deploy(self):
+        self.live_database()
+        config, _ = self.pinned_pair('config.json', '{"frozen": true}', None)
+        result = self.run_rehearsal(HIMAWARI_SHADOW_INSIDE_ROOT=str(self.directory / 'machine'), HIMAWARI_SHADOW_PINNED_FILES=str(config))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f'SHADOW_REHEARSAL_FAILED PINNED_FILE_DIFFERS: {config} in the shadow', result.stderr)
+        self.assertFalse((self.log / 'deploy.called').exists())
+
     def test_I120_a_host_without_the_granted_workspace_boots_without_binding_it(self):
         self.live_database()
         result = self.run_rehearsal('--boot-only', HIMAWARI_SHADOW_WORKSPACE=str(self.directory / 'absent-workspace'))
