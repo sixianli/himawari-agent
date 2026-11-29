@@ -37,7 +37,7 @@ jobs:
       - name: 安装编码工具要的 fd
         run: sudo apt-get install -y -q --no-install-recommends fd-find
       - name: 构建安装包
-        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix default --base "" --tools .ci-output/tools --output .ci-output/check || echo "构建检查没有全部通过，只要安装包已生成就继续"
+        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix linux-x64 --base "" --tools .ci-output/tools --output .ci-output/check || echo "构建检查没有全部通过，只要安装包已生成就继续"
       - name: 走设备接口跑上线验收
         run: |
           artifact=$(find "$PWD/.ci-output/check" -name 'linux-x64-abi*.tar.gz' | head -n 1)
