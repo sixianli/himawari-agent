@@ -19,6 +19,7 @@ computers_config="${HIMAWARI_OPS_COMPUTERS_CONFIG:-/etc/himawari-computers/confi
 computers_socket="${HIMAWARI_OPS_COMPUTERS_SOCKET:-/run/himawari-computers/computers.sock}"
 docker_bin="${HIMAWARI_OPS_DOCKER:-docker}"
 runsc_bin="${HIMAWARI_OPS_RUNSC:-/usr/local/bin/runsc}"
+probe_deadline_ms="${HIMAWARI_OPS_PROBE_DEADLINE_MS:-240000}"
 mirror="${HIMAWARI_OPS_MIRROR:-/var/lib/himawari-deploy/ops-mirror.git}"
 instance="${HIMAWARI_OPS_INSTANCE:-andy-production}"
 state_root="${HIMAWARI_OPS_STATE_ROOT:-/var/lib/himawari}"
@@ -32,7 +33,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == deploy-host || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, deploy-host or push-test"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host or push-test"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -292,6 +293,102 @@ JS
   events="$("$journalctl_bin" -u "$computers_unit" --since "$window" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"[a-z_.]+"|"code":"[A-Z0-9_]+"' | sort | uniq -c | sort -rn | head -40 | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_COMPUTERS_JOURNAL_NAMES ${events:-none}"
 }
+
+computers_probe() {
+  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
+  [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" <<'JS'
+const { createConnection } = require("node:net");
+const { randomBytes } = require("node:crypto");
+const [socketPath, deadlineText] = process.argv.slice(2);
+const deadlineMs = Number(deadlineText);
+const owners = { a: "ops-probe-a", b: "ops-probe-b" };
+const mark = `probe-${randomBytes(8).toString("hex")}`;
+const call = (request) =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection(socketPath);
+    const chunks = [];
+    socket.once("error", reject);
+    socket.on("data", (chunk) => {
+      chunks.push(chunk);
+      if (chunk.includes(10)) {
+        socket.destroy();
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      }
+    });
+    socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
+  });
+const exec = async (ownerId, argv, { stdin, allowedDomains = [] } = {}) => {
+  const started = Date.now();
+  const reply = await call({
+    method: "exec",
+    params: {
+      ownerId,
+      argv,
+      ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
+      allowedDomains,
+      deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
+      maxOutputBytes: 1048576,
+    },
+  });
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  if (!reply.ok) return { error: reply.error.code, detail: String(reply.error.detail ?? "").slice(0, 200), seconds };
+  return {
+    exitCode: reply.result.exitCode,
+    stdout: Buffer.from(reply.result.stdout, "base64").toString("utf8"),
+    stderr: Buffer.from(reply.result.stderr, "base64").toString("utf8"),
+    seconds,
+  };
+};
+const browser = (allowedHosts, url) =>
+  exec(owners.a, ["himawari-browser"], {
+    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, maxTextChars: 2000 }),
+    allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
+  }).then((result) => {
+    if (result.error) return { ...result, response: null };
+    try {
+      return { ...result, response: JSON.parse(result.stdout) };
+    } catch {
+      return { ...result, response: null };
+    }
+  });
+let failed = 0;
+const verdict = (name, pass, detail) => {
+  if (!pass) failed += 1;
+  console.log(`OPS_PROBE ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify(detail)}`);
+};
+const main = async () => {
+  const write = await exec(owners.a, ["sh", "-c", 'printf %s "$1" > "$HOME/ops-probe.txt" && cat "$HOME/ops-probe.txt"', "sh", mark]);
+  verdict("computer_runs_commands", write.exitCode === 0 && write.stdout === mark, { exitCode: write.exitCode, error: write.error, detail: write.detail, seconds: write.seconds });
+  const kernel = await exec(owners.a, ["sh", "-c", "dmesg 2>/dev/null | head -3; uname -r"]);
+  verdict("computer_runs_under_gvisor", kernel.exitCode === 0 && /gVisor/i.test(kernel.stdout), { firstLine: (kernel.stdout || "").split("\n")[0], error: kernel.error });
+  const again = await exec(owners.a, ["cat", "/home/himawari/ops-probe.txt"]);
+  verdict("computer_keeps_files_between_calls", again.exitCode === 0 && again.stdout === mark, { exitCode: again.exitCode, error: again.error });
+  const other = await exec(owners.b, ["sh", "-c", 'test ! -e "$HOME/ops-probe.txt" && ! grep -rqsF "$1" /home /workspace /tmp /root 2>/dev/null', "sh", mark]);
+  verdict("other_user_cannot_see_files", other.exitCode === 0 && !String(other.stdout).includes(mark), { exitCode: other.exitCode, error: other.error, seconds: other.seconds });
+  const direct = await exec(owners.a, ["sh", "-c", "curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/ 2>&1; echo; curl -sS -m 15 --noproxy '*' -o /dev/null -w '%{http_code}' https://example.com/ 2>&1"]);
+  verdict("network_closed_without_allowed_sites", direct.exitCode !== undefined && !/(^|\n)200/.test(direct.stdout), { output: String(direct.stdout).replace(/\s+/g, " ").slice(0, 200), error: direct.error });
+  const allowed = await browser(["example.com"], "https://example.com/");
+  verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, seconds: allowed.seconds });
+  const blocked = await browser(["example.com"], "https://www.iana.org/");
+  verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  console.log(`OPS_PROBE_RESULT failed=${failed}`);
+  process.exitCode = failed === 0 ? 0 : 1;
+};
+main().catch((error) => {
+  console.log(`OPS_PROBE_RESULT failed=crash ${JSON.stringify(String(error?.message ?? error).slice(0, 300))}`);
+  process.exitCode = 1;
+});
+JS
+  )
+}
+
+if [[ "$action" == computers-probe ]]; then
+  computers_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
 
 if [[ "$action" == computers ]]; then
   computers_report

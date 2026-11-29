@@ -110,16 +110,33 @@ public final class SensesModel {
         status = try? await service.status()
     }
 
-    public func loadDay(_ item: SenseItem) async {
+    @discardableResult
+    public func loadDay(_ item: SenseItem) async -> Bool {
         guard !item.isMirror else {
             if let count = await service.mirrorCount(item) { mirrorCounts[item] = count }
-            return
+            return true
         }
-        if days[item] == nil { days[item] = .loading }
+        if days[item] == nil || days[item] == .failed { days[item] = .loading }
         do {
             days[item] = .loaded(try await service.day(item))
+            return true
         } catch {
+            if case .loaded = days[item] { return false }
             days[item] = .failed
+            return false
+        }
+    }
+
+    public func keepDayLoaded(_ item: SenseItem, wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async {
+        var failures = 0
+        while !Task.isCancelled {
+            if await loadDay(item) { return }
+            failures += 1
+            do {
+                try await wait(ReadRetry.onScreenDelay(afterFailures: failures))
+            } catch {
+                return
+            }
         }
     }
 
@@ -152,7 +169,6 @@ public final class SensesModel {
         }
         update(item) { $0.on = true }
         await reconcile(item)
-        await loadDay(item)
         if let reason = Self.notOnReason(state(item)) {
             notice = L.format(reason, item.name)
         }
