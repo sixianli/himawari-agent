@@ -52,6 +52,41 @@ private func ready(size: Int = 9, sha: String = archiveSha) -> String {
     status("ready", result: #"{"downloadPath":"/api/data-export/v1/archive?exportId=data-export:abcdefghijklmnopqrstuv","fileName":"himawari-export-2026-11-26.zip","sizeBytes":\#(size),"sha256":"\#(sha)","memories":12,"rules":3,"withheld":1,"expiresAt":"2026-11-26T00:10:00.000Z"}"#)
 }
 
+private actor ScriptedStatusServer: DeviceTransport {
+    private var replies: [Result<DeviceResponse, URLError>]
+
+    init(_ replies: [Result<DeviceResponse, URLError>]) {
+        self.replies = replies
+    }
+
+    nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
+        try await next().get()
+    }
+
+    private func next() -> Result<DeviceResponse, URLError> {
+        replies.isEmpty ? .failure(URLError(.cannotConnectToHost)) : replies.removeFirst()
+    }
+}
+
+private func statusReply(_ status: String) -> Result<DeviceResponse, URLError> {
+    .success(DeviceResponse(status: 200, body: Data(#"{"payload":{"live":true,"ready":true,"status":"\#(status)","dependencies":[],"release":null,"disk":null,"generatedAt":"2026-11-29T08:00:00.000Z"}}"#.utf8)))
+}
+
+private actor WaitLog {
+    private(set) var seconds: [Int] = []
+
+    func record(_ value: Int) -> Int {
+        seconds.append(value)
+        return seconds.count
+    }
+}
+
+private func freshDefaults(_ name: String) -> UserDefaults {
+    let defaults = UserDefaults(suiteName: name)!
+    defaults.removePersistentDomain(forName: name)
+    return defaults
+}
+
 @MainActor
 final class DataTransferTests: XCTestCase {
     func testExportStartsWithFaceIdWaitsUntilReadyAndDownloadsTheCheckedArchive() async {
@@ -179,5 +214,87 @@ final class DataTransferTests: XCTestCase {
             from: Data(#"{"live":true,"ready":true,"status":"healthy","dependencies":[],"release":null,"disk":null,"generatedAt":"2026-11-26T08:00:00.000Z"}"#.utf8)
         )
         XCTAssertEqual(ServerStatusPage.rows(bare).map(\.title), [M.statusOverall])
+    }
+    func testServerStatusSaysTheServerIsNotRespondingSinceWhenAndKeepsTheLastNormalTime() async {
+        let defaults = freshDefaults("server-status-not-responding")
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let server = ScriptedStatusServer([
+            statusReply("healthy"),
+            .success(DeviceResponse(status: 502, body: Data())),
+            .failure(URLError(.timedOut)),
+            statusReply("degraded"),
+        ])
+        let store = ServerStatusStore(gateway: ManageGateway(transport: server), defaults: defaults, now: { clock })
+
+        await store.load()
+        let healthyAt = clock
+        XCTAssertEqual(store.lastHealthyAt, healthyAt)
+        XCTAssertNil(store.unreachableSince)
+
+        clock = healthyAt.addingTimeInterval(120)
+        await store.load()
+        XCTAssertEqual(store.phase, .failed(.notResponding))
+        XCTAssertEqual(store.unreachableSince, healthyAt.addingTimeInterval(120))
+        XCTAssertEqual(store.lastHealthyAt, healthyAt)
+
+        clock = healthyAt.addingTimeInterval(130)
+        await store.load()
+        XCTAssertEqual(store.phase, .failed(.notResponding))
+        XCTAssertEqual(store.unreachableSince, healthyAt.addingTimeInterval(120))
+
+        clock = healthyAt.addingTimeInterval(140)
+        await store.load()
+        guard case .loaded(let status) = store.phase else { return XCTFail("expected a loaded status") }
+        XCTAssertEqual(status.status, "degraded")
+        XCTAssertNil(store.unreachableSince)
+        XCTAssertEqual(store.lastHealthyAt, healthyAt)
+
+        let reopened = ServerStatusStore(gateway: ManageGateway(transport: ScriptedStatusServer([])), defaults: defaults)
+        XCTAssertEqual(reopened.lastHealthyAt, healthyAt)
+    }
+
+    func testServerStatusBlamesTheDeviceWhenItIsOfflineAndNamesARefusal() async {
+        let offline = ServerStatusStore(
+            gateway: ManageGateway(transport: ScriptedStatusServer([.failure(URLError(.notConnectedToInternet))])),
+            defaults: freshDefaults("server-status-offline"))
+        await offline.load()
+        XCTAssertEqual(offline.phase, .failed(.offline))
+        XCTAssertNil(offline.unreachableSince)
+        XCTAssertNil(offline.lastHealthyAt)
+        XCTAssertNil(ServerStatusPage.lastHealthyRow(offline.lastHealthyAt))
+
+        let refused = ServerStatusStore(
+            gateway: ManageGateway(transport: ScriptedStatusServer([.success(DeviceResponse(status: 401, body: Data(#"{"error":{"code":"DEVICE_UNAUTHORIZED"}}"#.utf8)))])),
+            defaults: freshDefaults("server-status-refused"))
+        await refused.load()
+        XCTAssertEqual(refused.phase, .failed(.refused))
+
+        XCTAssertNotEqual(M.statusFailureTitle(.offline), M.statusFailureTitle(.notResponding))
+        XCTAssertNotEqual(M.statusFailureTitle(.refused), M.statusFailureTitle(.notResponding))
+    }
+
+    func testServerStatusRetriesSoonAfterAFailureAndRefreshesSlowlyWhileReachable() async {
+        let waits = WaitLog()
+        let store = ServerStatusStore(
+            gateway: ManageGateway(transport: ScriptedStatusServer([
+                .success(DeviceResponse(status: 503, body: Data())),
+                statusReply("healthy"),
+            ])),
+            defaults: freshDefaults("server-status-refresh"),
+            sleep: { seconds in
+                if await waits.record(seconds) >= 2 { throw CancellationError() }
+            })
+        await store.keepFresh()
+        let recorded = await waits.seconds
+        XCTAssertEqual(recorded, [ServerStatusStore.retryAfterFailureSeconds, ServerStatusStore.refreshWhileHealthySeconds])
+        XCTAssertLessThan(ServerStatusStore.retryAfterFailureSeconds, ServerStatusStore.refreshWhileHealthySeconds)
+    }
+
+    func testServerStatusShowsTheLastNormalTimeWithADefinition() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let row = ServerStatusPage.lastHealthyRow(now.addingTimeInterval(-300), now: now)
+        XCTAssertEqual(row?.title, M.statusLastHealthy)
+        XCTAssertFalse(row?.definition.isEmpty ?? true)
+        XCTAssertEqual(row?.value, now.addingTimeInterval(-300).formatted(date: .omitted, time: .shortened))
     }
 }

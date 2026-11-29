@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: diagnose 只读收集生产状态；senses 只读汇总最近 6 天各设备各类感知记录的条数和时间（加密）；computers 只读查看每人一台电脑的服务、套接字、gVisor、配置开关和电脑容器个数；computers-probe 用两个测试用户各开一台电脑，验证能跑命令、在 gVisor 里、文件互相看不到、网络默认关闭、浏览器只能开允许的网站；restart 先收集再重启 himawari-prod 服务；allow-sensitive 先备份配置，让生成模型可以看到“敏感”等级的内容，再重启；heartbeat-install 用 production 环境的 HEALTHCHECK_URL 装好每分钟一次的心跳；deploy-host 只读列出上线每一步依赖的目录、属主、权限、程序版本、配置里有哪些字段（不含值），以及上一次失败的上线留在机器上的报错位置
+        description: diagnose 只读收集生产状态；senses 只读汇总最近 6 天各设备各类感知记录的条数和时间（加密）；computers 只读查看每人一台电脑的服务、套接字、gVisor、配置开关和电脑容器个数；computers-probe 用两个测试用户各开一台电脑，验证能跑命令、在 gVisor 里、文件互相看不到、网络默认关闭、浏览器只能开允许的网站；restart 先收集再重启 himawari-prod 服务；allow-sensitive 先备份配置，让生成模型可以看到“敏感”等级的内容，再重启；heartbeat-install 用 production 环境的 HEALTHCHECK_URL 装好每分钟一次的心跳；deploy-host 只读列出上线每一步依赖的目录、属主、权限、程序版本、配置里有哪些字段（不含值），以及上一次失败的上线留在机器上的报错位置；push-test 用正在服务的版本给每台登记了提醒推送的设备发一条标明是测试的推送，只打印设备数和发送结果
         required: true
         type: choice
         options:
@@ -15,6 +15,7 @@ on:
           - computers
           - computers-probe
           - deploy-host
+          - push-test
 permissions:
   contents: read
 concurrency:
@@ -56,7 +57,7 @@ jobs:
           ACTION: ${{ inputs.action }}
           HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
         run: |
-          case "$ACTION" in diagnose|restart|allow-sensitive|senses|heartbeat-install|computers|computers-probe|deploy-host) ;; *) echo "::error::action 只能是 diagnose、restart、allow-sensitive、senses、heartbeat-install、computers、computers-probe 或 deploy-host"; exit 1 ;; esac
+          case "$ACTION" in diagnose|restart|allow-sensitive|senses|heartbeat-install|computers|computers-probe|deploy-host|push-test) ;; *) echo "::error::action 只能是 diagnose、restart、allow-sensitive、senses、heartbeat-install、computers、computers-probe、deploy-host 或 push-test"; exit 1 ;; esac
           if [ "$ACTION" = heartbeat-install ]; then
             [ -n "$HEALTHCHECK_URL" ] || { echo "::error::production 环境还缺 HEALTHCHECK_URL(secret)"; exit 1; }
             printf '%s\n' "$HEALTHCHECK_URL" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
@@ -65,7 +66,7 @@ jobs:
             ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" < /dev/null 2>&1 | tee ops.log
             status="${PIPESTATUS[0]}"
           fi
-          { echo '```'; grep -E '^OPS_(FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|HEARTBEAT|COMPUTERS|DEPLOY)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E '^OPS_(FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|HEARTBEAT|COMPUTERS|DEPLOY|PUSH)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - name: 清掉钥匙
         if: ${{ always() }}
