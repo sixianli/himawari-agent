@@ -482,7 +482,7 @@ class TemplateTest(RenderedPacket):
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': '2aa60a00369856628bbf5b8f296665b5a656437c71296c2325e7e52a06599796',
+    'systemd/S7-switch-start-readback.py': 'ccb810feabaf1355dee5115577494c7ca436e83e518da160f6247665880580d2',
     'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }
 
     def render_first_tools(self):
@@ -2415,13 +2415,13 @@ class RetiredConfigurationTest(unittest.TestCase):
         start = source.index('export function withoutRetiredConfiguration')
         function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function')
         removed, configuration, untouched = self.run_node(function + '\n'.join([
-            'const configuration = { http: {}, runPolicy: { version: "1", museIntake: { enabled: false }, homeUrgency: { enabled: true }, inbox: {}, proactive: { modelRef: "m", backoffThreshold: 3, demoInbox: "en", memoryMinimumSimilarity: 0.45 } } };',
+            'const configuration = { http: {}, runPolicy: { version: "1", museIntake: { enabled: false }, homeUrgency: { enabled: true }, inbox: {}, proactive: { modelRef: "m", backoffThreshold: 3, demoInbox: "en", memoryMinimumSimilarity: 0.45, perCheckCostMicros: 100000, relatedMailsPerMail: 6 } } };',
             'const removed = withoutRetiredConfiguration(configuration);',
             'const plain = { runPolicy: { version: "1" } };',
             'withoutRetiredConfiguration(plain);',
             'console.log(JSON.stringify([removed, configuration, plain]));',
         ]))
-        self.assertEqual(removed, ['runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold', 'runPolicy.proactive.memoryMinimumSimilarity'])
+        self.assertEqual(removed, ['runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold', 'runPolicy.proactive.memoryMinimumSimilarity', 'runPolicy.proactive.perCheckCostMicros', 'runPolicy.proactive.relatedMailsPerMail'])
         self.assertEqual(configuration, {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
 

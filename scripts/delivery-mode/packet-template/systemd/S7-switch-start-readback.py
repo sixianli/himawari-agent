@@ -161,7 +161,7 @@ def static_root_configuration(original):
     if not isinstance(public_fetch, dict) or type(public_fetch.get('maximumBytes')) is not int or public_fetch['maximumBytes'] != __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED')
     expected = copy.deepcopy(original)
-    for section, keys in ((expected.get('runPolicy'), ('museIntake', 'homeUrgency')), ((expected.get('runPolicy') or {}).get('proactive'), ('demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity'))):
+    for section, keys in ((expected.get('runPolicy'), ('museIntake', 'homeUrgency')), ((expected.get('runPolicy') or {}).get('proactive'), ('demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail'))):
         if isinstance(section, dict):
             for key in keys:
                 section.pop(key, None)

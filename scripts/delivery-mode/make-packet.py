@@ -421,7 +421,6 @@ EMBEDDING_PROFILES = {
     ('vercel-ai-gateway', 'alibaba/qwen3-embedding-8b'): (4096, 1024),
     ('local-onnx', 'jina-embeddings-v5-text-small-retrieval-int8'): (1024,),
     ('local-onnx', 'qwen3-embedding-0.6b-int8'): (1024,),
-    ('local-onnx', 'embeddinggemma-2-fp32'): (768,),
 }
 
 

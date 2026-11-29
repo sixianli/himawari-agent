@@ -1175,17 +1175,8 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
       "modelRef",
       "gmail",
       "intervalMs",
-      "perCheckCostMicros",
       "perCheckMs",
       "dailyCostMicros",
-      "bodyCharactersPerMail",
-      "bodyCharactersPerBatch",
-      "relatedMailsPerMail",
-      "relatedCharactersPerMail",
-      "relatedCharactersPerRelatedMail",
-      "relatedRequestsPerCheck",
-      "wholeThreadMailsPerMail",
-      "wholeThreadCharactersPerMail",
       "ruleReplayDays",
       "ruleReplayMailsPerOutcome",
       "reviewBudgetSeconds",
@@ -1203,39 +1194,7 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     throw invalid(`${field}.gmail.clientId`, "must be a Google OAuth client id");
   const optional = (key: string, fallback: number, minimum: number, maximum: number) =>
     input[key] === undefined ? fallback : integer(input[key], `${field}.${key}`, minimum, maximum);
-  if (input["perCheckCostMicros"] !== undefined)
-    integer(input["perCheckCostMicros"], `${field}.perCheckCostMicros`, 1, 10_000_000);
   const dailyCostMicros = optional("dailyCostMicros", 1_000_000, 1, 100_000_000);
-  const bodyCharactersPerMail = optional("bodyCharactersPerMail", 16_000, 500, 200_000);
-  const bodyCharactersPerBatch = optional("bodyCharactersPerBatch", 64_000, 500, 1_000_000);
-  if (bodyCharactersPerBatch < bodyCharactersPerMail)
-    throw invalid(
-      `${field}.bodyCharactersPerBatch`,
-      "must not be smaller than bodyCharactersPerMail",
-    );
-  const relatedCharactersPerRelatedMail = optional(
-    "relatedCharactersPerRelatedMail",
-    2_000,
-    200,
-    50_000,
-  );
-  const relatedCharactersPerMail = optional("relatedCharactersPerMail", 12_000, 200, 200_000);
-  if (relatedCharactersPerMail < relatedCharactersPerRelatedMail)
-    throw invalid(
-      `${field}.relatedCharactersPerMail`,
-      "must not be smaller than relatedCharactersPerRelatedMail",
-    );
-  const wholeThreadCharactersPerMail = optional(
-    "wholeThreadCharactersPerMail",
-    60_000,
-    200,
-    400_000,
-  );
-  if (wholeThreadCharactersPerMail < relatedCharactersPerRelatedMail)
-    throw invalid(
-      `${field}.wholeThreadCharactersPerMail`,
-      "must not be smaller than relatedCharactersPerRelatedMail",
-    );
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
     gmail: Object.freeze({
@@ -1250,14 +1209,6 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     intervalMs: optional("intervalMs", 900_000, 60_000, 86_400_000),
     perCheckMs: optional("perCheckMs", 180_000, 10_000, 900_000),
     dailyCostMicros,
-    bodyCharactersPerMail,
-    bodyCharactersPerBatch,
-    relatedMailsPerMail: optional("relatedMailsPerMail", 6, 0, 50),
-    relatedCharactersPerMail,
-    relatedCharactersPerRelatedMail,
-    relatedRequestsPerCheck: optional("relatedRequestsPerCheck", 300, 1, 2_000),
-    wholeThreadMailsPerMail: optional("wholeThreadMailsPerMail", 50, 1, 200),
-    wholeThreadCharactersPerMail,
     ruleReplayDays: optional("ruleReplayDays", 30, 1, 365),
     ruleReplayMailsPerOutcome: optional("ruleReplayMailsPerOutcome", 300, 10, 5_000),
   });

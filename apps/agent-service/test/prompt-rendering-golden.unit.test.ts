@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
-  EMBEDDING_PROFILES,
   embeddingDocumentText,
   embeddingQueryText,
   JINA_V5_SMALL_INT8_PROFILE,
@@ -248,10 +247,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
     expect(embeddingDocumentText(JINA_V5_SMALL_INT8_PROFILE, "主人爱吃面")).toBe(
       "Document: 主人爱吃面",
     );
-    const gemma = EMBEDDING_PROFILES.find(({ model }) => model === "embeddinggemma-2-fp32");
-    if (!gemma) throw new Error("GEMMA_PROFILE_MISSING");
-    expect(embeddingQueryText(gemma, "晚饭")).toBe("task: search result | query: 晚饭");
-    expect(embeddingDocumentText(gemma, "主人爱吃面")).toBe("title: none | text: 主人爱吃面");
   });
 
   it("[P3-1] embedding prefixes add nothing to the fixed texts that egress redaction skips, so no earlier conversation is masked differently", () => {
