@@ -1675,7 +1675,7 @@ describe("production memory capture", () => {
   it("schedules a reminder for a commitment and lets the Owner snooze and dismiss it", async () => {
     const context = await setup(
       "我答应老板周五下午三点前交季度报告。",
-      '{"memories":[{"kind":"commitment","decision":"create","existingMemoryId":null,"text":"主人答应老板周五下午三点前交季度报告","classification":"private","confidence":950,"inference":false,"explicit":false,"category":"event","importance":800,"entities":[],"validFrom":null,"dueAt":"2026-10-30T15:00","repeat":"none","quote":"我答应老板周五下午三点前交季度报告"}]}',
+      '{"memories":[{"kind":"commitment","decision":"create","existingMemoryId":null,"text":"主人答应老板周五下午三点前交季度报告","classification":"private","confidence":950,"inference":false,"explicit":false,"category":"event","importance":800,"entities":[],"validFrom":null,"dueAt":"2026-10-30T15:00","remindBefore":60,"repeat":"none","quote":"我答应老板周五下午三点前交季度报告"}]}',
     );
     await context.capture.start(context.request);
     await context.capture.stop();
@@ -1874,7 +1874,7 @@ describe("production memory capture", () => {
       { text: "周五下午三点交周报", dueAt: "2026-10-30T07:00:00.000Z" },
     ]);
     expect(await reminders.read(created["reminderId"] as string)).toMatchObject({
-      remindAt: "2026-10-30T06:00:00.000Z",
+      remindAt: "2026-10-30T07:00:00.000Z",
       status: "scheduled",
     });
 
@@ -2003,6 +2003,15 @@ describe("production memory capture", () => {
     expect(withPassword.find(({ id }) => id.includes("call-password"))?.dataClassification).toBe(
       "private",
     );
+    const ahead = await tool(
+      "set",
+      { text: "开会", due: "2026-10-30T16:00", repeat: "none", remindBefore: 10 },
+      "call-ahead",
+    );
+    expect(ahead).toMatchObject({ remindAt: "2026-10-30 15:50（Asia/Shanghai）" });
+    await expect(
+      tool("set", { text: "开会", due: "2026-10-30T16:00", remindBefore: -1 }, "call-negative"),
+    ).rejects.toMatchObject({ code: "REMINDER_INPUT_INVALID" });
   });
 
   it("[P2-3] [I-129] keeps a standing sentence that carries a card number or a password as an enforced rule, its quote ordinary because passwords are masked on the way to any model", async () => {

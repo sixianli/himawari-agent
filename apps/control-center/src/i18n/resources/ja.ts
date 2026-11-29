@@ -727,7 +727,7 @@ export const messages = {
   "memory.page.samePerson": "「{a}」と「{b}」は同じ人ですか？",
   "memory.page.same": "{merge, select, true {同じ人} other {別の人}}",
   "memory.page.remindersNote":
-    "会話に出た約束・予定・締め切りをお知らせします。時刻があるものは 1 時間前、日付だけのものは当日 9 時、誕生日は毎年です。このページを開いている間だけ通知します。",
+    "会話に出た約束・予定・締め切りをお知らせします。時刻があるものは指定の時刻ちょうど（ご希望があれば前もって）、日付だけのものは当日 9 時、誕生日は毎年です。このページを開いている間だけ通知します。",
   "memory.page.dueNow": "期限切れ",
   "memory.page.upcoming": "今後",
   "memory.page.noUpcoming": "今後 60 日間の予定はありません。",
