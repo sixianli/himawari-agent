@@ -340,6 +340,22 @@ try {
   const configuration = JSON.parse(readFileSync(configPath, "utf8"));
   console.log(`OPS_DEPLOY_CONFIG_SHAPE ${JSON.stringify(shape({ ...configuration, runPolicy: undefined }, 1)).slice(0, 4000)}`);
   console.log(`OPS_DEPLOY_CONFIG_RUN_POLICY ${JSON.stringify(shape(configuration.runPolicy ?? null, 2)).slice(0, 6000)}`);
+  const paths = new Set();
+  const walk = (value, prefix, depth) => {
+    if (depth > 8 || value === null || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const entry of value) walk(entry, `${prefix}[]`, depth + 1);
+      return;
+    }
+    for (const key of Object.keys(value)) {
+      const next = prefix ? `${prefix}.${clean(key).slice(0, 60)}` : clean(key).slice(0, 60);
+      paths.add(next);
+      walk(value[key], next, depth + 1);
+    }
+  };
+  walk(configuration, "", 0);
+  const listed = [...paths].sort();
+  for (let index = 0; index < listed.length && index < 1200; index += 40) console.log(`OPS_DEPLOY_CONFIG_KEYS ${listed.slice(index, index + 40).join(" ")}`);
 } catch (error) {
   console.log(`OPS_DEPLOY_CONFIG_SHAPE unavailable ${error.code ?? error.name}`);
 }

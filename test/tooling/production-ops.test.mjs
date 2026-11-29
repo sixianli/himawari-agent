@@ -516,6 +516,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       'OPS_DEPLOY_CONFIG_RUN_POLICY {"museIntake":{"enabled":"boolean"},"proactive":{"demoInbox":"string"}}',
     );
     expect(child.stdout).toContain('"modelDescriptors":"array(1)"');
+    expect(child.stdout).toContain(
+      "OPS_DEPLOY_CONFIG_KEYS modelDescriptors modelDescriptors[].endpoint modelDescriptors[].ref runPolicy runPolicy.museIntake runPolicy.museIntake.enabled runPolicy.proactive runPolicy.proactive.demoInbox schemaVersion",
+    );
     expect(child.stdout).toContain("OPS_DEPLOY_EVIDENCE first-20261129-evidence files=2");
     const failed = child.stdout
       .split("\n")
