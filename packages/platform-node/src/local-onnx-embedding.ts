@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import {
   ApplicationPortError,
   EMBEDDING_PRIORITY_HEADER,
@@ -10,6 +11,13 @@ import {
   LOCAL_ONNX_EMBEDDING_PROVIDER,
   PORT_ERROR_CODES,
 } from "@himawari-agent/application";
+import type { LocalOnnxLoader, LocalOnnxModel } from "./local-onnx-runtime-model.js";
+
+export {
+  type LocalOnnxLoader,
+  type LocalOnnxModel,
+  loadOnnxRuntimeModel,
+} from "./local-onnx-runtime-model.js";
 
 export const LOCAL_ONNX_MANIFEST_FILE = "manifest.json" as const;
 export const LOCAL_ONNX_MANIFEST_SCHEMA = "himawari-embedding-artifact.v1" as const;
@@ -28,19 +36,6 @@ export interface LocalOnnxManifest {
   readonly dimensions: number;
   readonly files: Readonly<Record<string, string>>;
 }
-
-export interface LocalOnnxModel {
-  tokenize(text: string): readonly number[];
-  run(ids: readonly number[]): Promise<Float32Array>;
-  close(): Promise<void>;
-}
-
-export type LocalOnnxLoader = (input: {
-  readonly directory: string;
-  readonly profile: EmbeddingProfile;
-  readonly dimensions: number;
-  readonly threads: number;
-}) => Promise<LocalOnnxModel>;
 
 export type LocalOnnxState = "idle" | "loading" | "ready" | "failed" | "closed";
 
@@ -134,58 +129,81 @@ export async function verifyLocalOnnxArtifact(input: {
   return Object.freeze({ directory, manifest });
 }
 
-export const loadOnnxRuntimeModel: LocalOnnxLoader = async ({
-  directory,
-  profile,
-  dimensions,
-  threads,
-}) => {
-  const [ort, { Tokenizer }] = await Promise.all([
-    import("onnxruntime-node"),
-    import("@huggingface/tokenizers"),
-  ]);
-  const tokenizer = new Tokenizer(
-    JSON.parse(await readFile(path.join(directory, "tokenizer.json"), "utf8")),
-    JSON.parse(await readFile(path.join(directory, "tokenizer_config.json"), "utf8")),
-  );
-  const session = await ort.InferenceSession.create(path.join(directory, "model.onnx"), {
-    intraOpNumThreads: threads,
-    interOpNumThreads: 1,
-    executionMode: "sequential",
-    graphOptimizationLevel: "all",
-  });
-  const output =
-    profile.pooling === "last_token" ? "last_hidden_state" : ("sentence_embedding" as const);
-  if (!session.outputNames.includes(output)) throw new Error("EMBEDDING_MODEL_OUTPUT_MISSING");
-  return {
-    tokenize: (text) => tokenizer.encode(text).ids,
-    async run(ids) {
-      const length = ids.length;
-      const feeds: Record<string, InstanceType<typeof ort.Tensor>> = {};
-      for (const name of session.inputNames) {
-        const values =
-          name === "input_ids"
-            ? ids
-            : name === "attention_mask"
-              ? ids.map(() => 1)
-              : name === "position_ids"
-                ? ids.map((_, index) => index)
-                : null;
-        if (values === null) throw new Error("EMBEDDING_MODEL_INPUT_UNSUPPORTED");
-        feeds[name] = new ort.Tensor("int64", BigInt64Array.from(values, BigInt), [1, length]);
-      }
-      const result = await session.run(feeds, [output]);
-      const tensor = result[output];
-      if (!tensor || !(tensor.data instanceof Float32Array))
-        throw new Error("EMBEDDING_MODEL_OUTPUT_INVALID");
-      const width = tensor.dims.at(-1);
-      if (width !== dimensions) throw new Error("EMBEDDING_MODEL_DIMENSIONS_MISMATCH");
-      const offset = profile.pooling === "last_token" ? (length - 1) * dimensions : 0;
-      return tensor.data.slice(offset, offset + dimensions);
-    },
-    close: () => session.release(),
-  };
-};
+type WorkerReply =
+  | { readonly id: number; readonly ok: true; readonly value?: unknown }
+  | { readonly id: number; readonly ok: false; readonly code: string };
+
+export function onnxRuntimeWorkerLoader(
+  options: { readonly loaderModule?: URL } = {},
+): LocalOnnxLoader {
+  return ({ directory, profile, dimensions, threads }) =>
+    new Promise<LocalOnnxModel>((resolveLoad, rejectLoad) => {
+      const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
+      const worker = new Worker(
+        new URL(`./local-onnx-embedding-worker${extension}`, import.meta.url),
+        {
+          workerData: {
+            directory,
+            profile: structuredClone(profile),
+            dimensions,
+            threads,
+            ...(options.loaderModule === undefined
+              ? {}
+              : { loaderModule: options.loaderModule.href }),
+          },
+        },
+      );
+      worker.unref();
+      const waiting = new Map<
+        number,
+        { readonly resolve: (value: unknown) => void; readonly reject: (error: unknown) => void }
+      >();
+      let nextId = 1;
+      let loaded = false;
+      let exited: ApplicationPortError | undefined;
+      const exitedWith = (code: string) => {
+        exited ??= failure(code);
+        for (const entry of waiting.values()) entry.reject(exited);
+        waiting.clear();
+        if (!loaded) rejectLoad(new Error(code));
+      };
+      const request = (message: Record<string, unknown>): Promise<unknown> => {
+        if (exited) return Promise.reject(exited);
+        const id = nextId++;
+        return new Promise((resolve, reject) => {
+          waiting.set(id, { resolve, reject });
+          worker.postMessage({ ...message, id });
+        });
+      };
+      worker.on("message", (reply: WorkerReply) => {
+        if (reply.id === 0) {
+          if (!reply.ok) {
+            loaded = true;
+            void worker.terminate();
+            rejectLoad(new Error(reply.code));
+            return;
+          }
+          loaded = true;
+          resolveLoad({
+            tokenize: async (text) => (await request({ op: "tokenize", text })) as number[],
+            run: async (ids) => (await request({ op: "run", ids: [...ids] })) as Float32Array,
+            async close() {
+              if (!exited) await request({ op: "close" }).catch(() => undefined);
+              await worker.terminate();
+            },
+          });
+          return;
+        }
+        const entry = waiting.get(reply.id);
+        if (!entry) return;
+        waiting.delete(reply.id);
+        if (reply.ok) entry.resolve(reply.value);
+        else entry.reject(failure(reply.code));
+      });
+      worker.on("error", () => exitedWith("EMBEDDING_LOCAL_WORKER_EXITED"));
+      worker.on("exit", () => exitedWith("EMBEDDING_LOCAL_WORKER_EXITED"));
+    });
+}
 
 interface PendingEmbedding {
   readonly input: string;
@@ -360,7 +378,7 @@ export class LocalOnnxEmbeddingRuntime {
         dimensions: this.#options.dimensions,
         artifactSha256: this.#options.artifactSha256,
       });
-      const model = await (this.#options.load ?? loadOnnxRuntimeModel)({
+      const model = await (this.#options.load ?? onnxRuntimeWorkerLoader())({
         directory,
         profile: this.#options.profile,
         dimensions: this.#options.dimensions,
@@ -432,8 +450,10 @@ export class LocalOnnxEmbeddingRuntime {
           item.reject(failure("EMBEDDING_LOCAL_NOT_READY"));
           continue;
         }
+        const abandon = () => item.reject(item.signal?.reason);
+        item.signal?.addEventListener("abort", abandon, { once: true });
         try {
-          const ids = model.tokenize(item.input);
+          const ids = await model.tokenize(item.input);
           if (ids.length === 0 || ids.length > MAXIMUM_INPUT_TOKENS)
             throw failure("EMBEDDING_LOCAL_INPUT_LENGTH");
           const vector = await model.run(ids);
@@ -443,6 +463,13 @@ export class LocalOnnxEmbeddingRuntime {
           item.resolve({ vector, tokens: ids.length });
         } catch (error) {
           item.reject(error);
+          if (
+            error instanceof ApplicationPortError &&
+            error.message === "EMBEDDING_LOCAL_WORKER_EXITED"
+          )
+            this.#setState("failed", "EMBEDDING_LOCAL_WORKER_EXITED");
+        } finally {
+          item.signal?.removeEventListener("abort", abandon);
         }
       }
     } finally {

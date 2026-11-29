@@ -25,6 +25,7 @@ import {
   type LocalOnnxLoader,
   type LocalOnnxModel,
   localOnnxArtifactDirectory,
+  onnxRuntimeWorkerLoader,
 } from "../src/local-onnx-embedding.js";
 
 const FIXTURE = path.resolve(
@@ -32,6 +33,7 @@ const FIXTURE = path.resolve(
   "../../../test/fixtures/local-onnx-embedding",
 );
 const MODEL = JINA_V5_SMALL_INT8_PROFILE.model;
+const BUSY_LOADER = new URL(`file://${path.join(FIXTURE, "busy-loader.mjs")}`);
 const roots: string[] = [];
 
 afterEach(async () => {
@@ -153,6 +155,85 @@ describe("local ONNX embedding runtime", () => {
     runtime.observe((_state, reason) => reasons.push(reason));
     await runtime.start();
     expect(reasons.at(-1)).toBe("EMBEDDING_ARTIFACT_SYMLINK");
+  });
+
+  async function timerLateness(during: Promise<unknown>, tickMs: number) {
+    let latest = 0;
+    let last = performance.now();
+    const ticker = setInterval(() => {
+      const now = performance.now();
+      latest = Math.max(latest, now - last - tickMs);
+      last = now;
+    }, tickMs);
+    try {
+      await during.catch(() => undefined);
+    } finally {
+      clearInterval(ticker);
+    }
+    return Math.max(latest, performance.now() - last - tickMs);
+  }
+
+  it("[I-261129] a long embedding runs off the main thread, so timers and the lease keep running", async () => {
+    const runtime = runtimeFor(await installFixture(), {
+      load: onnxRuntimeWorkerLoader({ loaderModule: BUSY_LOADER }),
+    });
+    await runtime.start();
+    expect(runtime.state).toBe("ready");
+    const pending = runtime.fetch(
+      "http://local-onnx.invalid/v1/embeddings",
+      request("busy 1500", "background"),
+    );
+    const lateness = await timerLateness(pending, 50);
+    expect((await pending).status).toBe(200);
+    expect(lateness).toBeLessThan(400);
+    await runtime.close();
+  });
+
+  it("[I-261129] REVERSE: the same long embedding on the main thread holds every timer until it ends", async () => {
+    const { load } = (await import(BUSY_LOADER.href)) as { load: LocalOnnxLoader };
+    const runtime = runtimeFor(await installFixture(), { load });
+    await runtime.start();
+    const pending = runtime.fetch(
+      "http://local-onnx.invalid/v1/embeddings",
+      request("busy 1500", "background"),
+    );
+    expect(await timerLateness(pending, 50)).toBeGreaterThan(1000);
+    await runtime.close();
+  });
+
+  it("[I-261129] a caller that gives up on a running embedding gets its answer at once, not when the model finishes", async () => {
+    const runtime = runtimeFor(await installFixture(), {
+      load: onnxRuntimeWorkerLoader({ loaderModule: BUSY_LOADER }),
+    });
+    await runtime.start();
+    const url = "http://local-onnx.invalid/v1/embeddings";
+    const started = performance.now();
+    const abandoned = runtime.fetch(url, {
+      ...request("busy 1500", "interactive"),
+      signal: AbortSignal.timeout(200),
+    });
+    await expect(abandoned).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(performance.now() - started).toBeLessThan(1000);
+    const next = await runtime.fetch(url, request("busy 0", "interactive"));
+    expect(next.status).toBe(200);
+    await runtime.close();
+  });
+
+  it("[I-261129] REVERSE: a worker that dies takes the runtime out of service instead of hanging callers", async () => {
+    const runtime = runtimeFor(await installFixture(), {
+      load: onnxRuntimeWorkerLoader({ loaderModule: BUSY_LOADER }),
+    });
+    await runtime.start();
+    const reasons: (string | null)[] = [];
+    runtime.observe((_state, reason) => reasons.push(reason));
+    const url = "http://local-onnx.invalid/v1/embeddings";
+    await expect(runtime.fetch(url, request("exit"))).rejects.toThrow(
+      "EMBEDDING_LOCAL_WORKER_EXITED",
+    );
+    expect(runtime.state).toBe("failed");
+    expect(reasons.at(-1)).toBe("EMBEDDING_LOCAL_WORKER_EXITED");
+    expect((await runtime.fetch(url, request("busy 0"))).status).toBe(503);
+    await runtime.close();
   });
 
   it("[P3-1] answers chat queries before queued background work and refuses work beyond the queue limit", async () => {
