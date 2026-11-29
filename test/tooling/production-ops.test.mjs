@@ -9,6 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -104,6 +105,93 @@ function run(action, directory, extra = {}, input = "") {
     },
   });
   return { child, privateKey };
+}
+
+function fakeComputers(directory, { leak = false } = {}) {
+  const socketPath = path.join(directory, "computers.sock");
+  const files = new Map();
+  const seen = [];
+  const reply = (result) => ({
+    ok: true,
+    result: {
+      exitCode: result.exitCode ?? 0,
+      stdout: Buffer.from(result.stdout ?? "").toString("base64"),
+      stderr: "",
+      truncated: false,
+    },
+  });
+  const handle = ({ ownerId, argv, stdin, allowedDomains }) => {
+    seen.push({ ownerId, argv, allowedDomains });
+    const script = argv[2] ?? "";
+    if (argv[0] === "himawari-browser") {
+      const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
+      const host = new URL(request.url).host;
+      const permitted = allowedDomains.includes(`${host}:443`);
+      return reply({
+        stdout: JSON.stringify(
+          permitted
+            ? {
+                ok: true,
+                page: { url: request.url, title: "Example Domain" },
+                text: "Example Domain",
+              }
+            : { ok: false, error: { code: "BROWSER_SITE_NOT_ALLOWED", detail: host } },
+        ),
+      });
+    }
+    if (argv[0] === "sh" && script.includes('> "$HOME/ops-probe.txt"')) {
+      files.set(ownerId, argv[4]);
+      return reply({ stdout: argv[4] });
+    }
+    if (argv[0] === "sh" && script.includes("dmesg"))
+      return reply({ stdout: "[    0.000000] Starting gVisor...\n4.4.0\n" });
+    if (argv[0] === "cat")
+      return reply({ stdout: files.get(ownerId) ?? "", exitCode: files.has(ownerId) ? 0 : 1 });
+    if (argv[0] === "sh" && script.includes("test ! -e")) {
+      const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
+      return reply({ exitCode: visible ? 1 : 0 });
+    }
+    if (argv[0] === "sh" && script.includes("curl")) return reply({ stdout: "000\n000" });
+    return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: argv.join(" ") } };
+  };
+  const server = createServer((socket) => {
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      if (!buffer.includes("\n")) return;
+      const request = JSON.parse(buffer.split("\n")[0]);
+      socket.end(`${JSON.stringify(handle(request.params))}\n`);
+    });
+  });
+  return new Promise((resolve) =>
+    server.listen(socketPath, () => resolve({ socketPath, seen, server })),
+  );
+}
+
+function runAsync(action, directory, extra) {
+  const { bin } = fakes(directory);
+  const { publicKey } = keys(directory);
+  return new Promise((resolve) => {
+    const child = spawn("bash", [script, action], {
+      env: {
+        PATH: process.env.PATH,
+        HIMAWARI_OPS_PUBLIC_KEY: publicKey,
+        HIMAWARI_OPS_SYSTEMCTL: path.join(bin, "systemctl"),
+        HIMAWARI_OPS_JOURNALCTL: path.join(bin, "journalctl"),
+        HIMAWARI_OPS_NODE: process.execPath,
+        ...extra,
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
 }
 
 describe("production-ops", () => {
@@ -757,6 +845,63 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("HIDDEN-VALUE");
     expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
     expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  it("probes two test users' computers end to end and passes only when each check holds", async () => {
+    const directory = temporary();
+    const { socketPath, seen, server } = await fakeComputers(directory);
+    try {
+      const child = await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+      });
+      expect(child.status, child.stdout + child.stderr).toBe(0);
+      for (const name of [
+        "computer_runs_commands",
+        "computer_runs_under_gvisor",
+        "computer_keeps_files_between_calls",
+        "other_user_cannot_see_files",
+        "network_closed_without_allowed_sites",
+        "browser_opens_allowed_site",
+        "browser_refuses_other_site",
+      ])
+        expect(child.stdout).toContain(`OPS_PROBE ${name} PASS`);
+      expect(child.stdout).toContain("OPS_PROBE_RESULT failed=0");
+      expect(new Set(seen.map((call) => call.ownerId))).toEqual(
+        new Set(["ops-probe-a", "ops-probe-b"]),
+      );
+      expect(
+        seen
+          .filter((call) => call.argv[0] !== "himawari-browser")
+          .every((call) => call.allowedDomains.length === 0),
+      ).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("fails the probe when one user's file shows up for the other", async () => {
+    const directory = temporary();
+    const { socketPath, server } = await fakeComputers(directory, { leak: true });
+    try {
+      const child = await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+      });
+      expect(child.status).toBe(1);
+      expect(child.stdout).toContain("OPS_PROBE other_user_cannot_see_files FAIL");
+      expect(child.stdout).toContain("OPS_PROBE_RESULT failed=1");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("refuses to probe when the computers socket is missing", () => {
+    const directory = temporary();
+    const { child } = run("computers-probe", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_COMPUTERS_SOCKET: path.join(directory, "no-socket"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED COMPUTERS_SOCKET_MISSING");
   });
 
   it("refuses anything but its own actions", () => {

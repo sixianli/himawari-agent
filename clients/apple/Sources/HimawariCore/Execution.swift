@@ -230,6 +230,13 @@ public extension ProcessLine {
         return false
     }
 
+    public var isInProgress: Bool {
+        switch self {
+        case .thinking, .working: true
+        case .waiting, .finished, .failed, .stopped: false
+        }
+    }
+
     public var showsInTranscript: Bool {
         if case .finished = self { return false }
         return true
