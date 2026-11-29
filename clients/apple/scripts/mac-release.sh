@@ -56,6 +56,7 @@ check_archive() {
   local edkey
   edkey="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$app/Contents/Info.plist")"
   [ "$edkey" = "$HIMAWARI_UPDATE_KEY" ] || { echo "MAC_RELEASE_KEY_MISMATCH" >&2; exit 1; }
+  "$here/check-no-virtual-passkeys.sh" "$app"
 }
 
 import_certificate() {

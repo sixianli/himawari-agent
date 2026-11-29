@@ -61,6 +61,8 @@ public final class ChatStore {
     @ObservationIgnored private var pendingTextRefs: Set<String> = []
     @ObservationIgnored private var executionLoads = ReloadGate<String>()
     @ObservationIgnored private var backgroundLoads = ReloadGate<String>()
+    @ObservationIgnored private var threadLoads = ReloadGate<String>()
+    @ObservationIgnored private var listLoads = ReloadGate<Bool>()
     @ObservationIgnored private let heartbeatSeconds: @Sendable () -> TimeInterval
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
     @ObservationIgnored private let answerLocale: AnswerLocale
@@ -257,6 +259,25 @@ public final class ChatStore {
         } catch {
             await handle(error)
             return false
+        }
+    }
+
+    private func reload(_ threadId: String) async {
+        guard threadLoads.begin(threadId) else { return }
+        while true {
+            guard await load(threadId) else {
+                threadLoads.cancel(threadId)
+                return
+            }
+            if !threadLoads.finish(threadId) { return }
+        }
+    }
+
+    private func refreshThreadList() async {
+        guard listLoads.begin(true) else { return }
+        while true {
+            await refreshThreads()
+            if !listLoads.finish(true) { return }
         }
     }
 
@@ -468,11 +489,14 @@ public final class ChatStore {
         case .disconnected:
             connection = .connecting
         case let .thread(threadEvent):
-            if details[threadEvent.threadId] != nil {
-                await load(threadEvent.threadId)
+            Task { [weak self] in
+                guard let self else { return }
+                if details[threadEvent.threadId] != nil {
+                    await reload(threadEvent.threadId)
+                }
+                await refreshThreadList()
+                await refreshBackgroundWork()
             }
-            await refreshThreads()
-            await refreshBackgroundWork()
         case let .executionText(chunk):
             guard !StreamingReply(runId: chunk.runId).isSettled(in: details[chunk.threadId]) else {
                 StreamingLog.received(chunk, kept: false, shown: 0, fresh: false)
@@ -484,13 +508,16 @@ public final class ChatStore {
             streaming[chunk.threadId] = reply
             StreamingLog.received(chunk, kept: true, shown: reply.text.count, fresh: existing == nil)
         case let .executionChanged(threadId, runId):
-            if details[threadId] != nil {
-                await load(threadId)
-                await loadExecution(runId, in: threadId)
-            } else if executions[runId] != nil {
-                await loadExecution(runId, in: threadId)
+            Task { [weak self] in
+                guard let self else { return }
+                if details[threadId] != nil {
+                    await reload(threadId)
+                    await loadExecution(runId, in: threadId)
+                } else if executions[runId] != nil {
+                    await loadExecution(runId, in: threadId)
+                }
+                await refreshBackgroundWork()
             }
-            await refreshBackgroundWork()
         case .notificationDeliver, .notificationWithdraw:
             onNotification?(event)
         case .unavailable:
