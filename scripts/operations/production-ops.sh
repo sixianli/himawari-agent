@@ -297,6 +297,7 @@ JS
 computers_probe() {
   [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
   (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" <<'JS'
 const { createConnection } = require("node:net");
 const { randomBytes } = require("node:crypto");
@@ -368,8 +369,10 @@ const main = async () => {
   verdict("other_user_cannot_see_files", other.exitCode === 0 && !String(other.stdout).includes(mark), { exitCode: other.exitCode, error: other.error, seconds: other.seconds });
   const direct = await exec(owners.a, ["sh", "-c", "curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/ 2>&1; echo; curl -sS -m 15 --noproxy '*' -o /dev/null -w '%{http_code}' https://example.com/ 2>&1"]);
   verdict("network_closed_without_allowed_sites", direct.exitCode !== undefined && !/(^|\n)200/.test(direct.stdout), { output: String(direct.stdout).replace(/\s+/g, " ").slice(0, 200), error: direct.error });
+  const viaProxy = await exec(owners.a, ["sh", "-c", "curl -sS -m 20 -o /dev/null -w 'http=%{http_code}' http://example.com/ 2>&1; echo; curl -sS -m 20 -o /dev/null -w 'https=%{http_code}' https://example.com/ 2>&1"], { allowedDomains: ["example.com:80", "example.com:443"] });
+  verdict("proxy_allows_listed_site", /http=200/.test(viaProxy.stdout) && /https=200/.test(viaProxy.stdout), { output: String(viaProxy.stdout).replace(/\s+/g, " ").slice(0, 300), error: viaProxy.error, detail: viaProxy.detail });
   const allowed = await browser(["example.com"], "https://example.com/");
-  verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, seconds: allowed.seconds });
+  verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
   console.log(`OPS_PROBE_RESULT failed=${failed}`);

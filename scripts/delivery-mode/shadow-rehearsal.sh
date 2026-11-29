@@ -35,6 +35,7 @@ masked_units="${HIMAWARI_SHADOW_MASKED_UNITS:-oracle-keepalive.service cloudflar
 config="${HIMAWARI_SHADOW_CONFIG:-/etc/himawari/config.json}"
 workspace="${HIMAWARI_SHADOW_WORKSPACE:-/var/lib/himawari/workspace}"
 inside_root="${HIMAWARI_SHADOW_INSIDE_ROOT:-}"
+user_disk_roots="${HIMAWARI_SHADOW_USER_DISK_ROOTS:-/var/lib/himawari-computers/computers}"
 pinned_files="${HIMAWARI_SHADOW_PINNED_FILES:-$config /etc/systemd/system/himawari-prod.service $state_root/deployment/capability-deployment.json $state_root/deployment/startup-attestation.json}"
 system_tree="${HIMAWARI_SHADOW_SYSTEM_TREE:-/usr}"
 socat="$tools/socat"
@@ -115,7 +116,18 @@ done
 echo "SHADOW_HOST arch=$(uname -m) kernel=$(uname -r) overlay=$(grep -qw overlay "$proc_filesystems" && echo yes || echo no) loop=$([[ -e "$loop_control" ]] && echo yes || echo no) memAvailableKiB=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo) nspawn=$("$nspawn" --version 2>/dev/null | head -1 | tr ' ' '_')"
 grep -qw overlay "$proc_filesystems" || fail OVERLAY_UNSUPPORTED "this kernel has no overlay filesystem"
 [[ -e "$loop_control" ]] || fail LOOP_UNSUPPORTED "this kernel has no loop devices"
-not_copied="$("$findmnt" -rn -o TARGET,FSTYPE | awk '$1 != "/" && $1 !~ "^/boot(/|$)" && $2 ~ /^(ext[234]|xfs|btrfs|f2fs|zfs)$/ {print $1}' | tr '\n' ' ')"
+submounts="$("$findmnt" -rn -o TARGET,FSTYPE | awk '$1 != "/" && $1 !~ "^/boot(/|$)" && $2 ~ /^(ext[234]|xfs|btrfs|f2fs|zfs)$/ {print $1}')"
+not_copied=""
+left_out=0
+while IFS= read -r submount; do
+  [[ -n "$submount" ]] || continue
+  needed=1
+  for root in $user_disk_roots; do
+    [[ "$submount" != "$root"/* ]] || needed=0
+  done
+  if [[ "$needed" -eq 1 ]]; then not_copied+="$submount "; else left_out=$(( left_out + 1 )); fi
+done <<< "$submounts"
+[[ "$left_out" -eq 0 ]] || echo "SHADOW_USER_DISKS_LEFT_OUT $left_out under $user_disk_roots (each user's computer keeps its home folder on its own disk image; no deploy step reads them, so the shadow machine starts without them)"
 [[ -z "$not_copied" ]] || fail SUBMOUNTS_NOT_COPIED "these filesystems are mounted under / and would be missing from the shadow machine: $not_copied"
 
 upper_bytes="$(numfmt --from=iec "$upper_size")"
