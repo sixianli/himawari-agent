@@ -730,11 +730,23 @@ export class ProductThreadGatewayAdapter
         );
       return parsed;
     };
+    const ownerRuns = new Set<string>();
+    const backgroundRuns = new Set<string>();
+    const shownToOwner = async (runId: string) => {
+      if (ownerRuns.has(runId)) return true;
+      if (backgroundRuns.has(runId)) return false;
+      for (const run of await this.#dependencies.repository.listRuns(ownerId, agentId, threadId))
+        ownerRuns.add(run.runId);
+      if (ownerRuns.has(runId)) return true;
+      backgroundRuns.add(runId);
+      return false;
+    };
     try {
       while (!input.signal?.aborted) {
         while (pendingTexts.length) {
           const text = pendingTexts.shift();
           if (!text) break;
+          if (!(await shownToOwner(text.runId))) continue;
           for (let start = 0; start === 0 || start < text.text.length; start += 60000)
             yield message(
               {

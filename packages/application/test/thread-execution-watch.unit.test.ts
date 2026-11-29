@@ -1,7 +1,7 @@
 import { createRunId } from "@himawari-agent/domain";
 import { describe, expect, it, vi } from "vitest";
-import type { SandboxExecutionRunInventory } from "../src/ports/sandbox-execution-journal.js";
 import type { TraceEvent } from "../src/ports/observability.js";
+import type { SandboxExecutionRunInventory } from "../src/ports/sandbox-execution-journal.js";
 import { ExecutionLiveFeed } from "../src/services/execution-live-feed.js";
 import { ProductThreadGatewayAdapter } from "../src/services/product-thread-gateway-adapter.js";
 import type { ThreadExecutionObservation } from "../src/services/thread-execution-projection.js";
@@ -363,7 +363,15 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: "active" }),
-        listRuns: async () => [],
+        listRuns: async () => [
+          {
+            runId: createRunId("run-live"),
+            revision: 1,
+            status: "running",
+            createdAt: at(0),
+            updatedAt: at(0),
+          },
+        ],
       },
       execution: { read: vi.fn(), observeRun: vi.fn(async () => observation()) },
       clock: { now: () => at(30) },
