@@ -63,6 +63,11 @@ function fixture() {
   );
   write(
     root,
+    "scripts/check-gitleaks-staged.mjs",
+    "console.error('GITLEAKS_STUB_RAN');\nprocess.exit(0);\n",
+  );
+  write(
+    root,
     "scripts/check-incident-gates.mjs",
     "console.error('INCIDENT_STUB_RAN');\nprocess.exit(0);\n",
   );
