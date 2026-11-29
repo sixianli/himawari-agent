@@ -120,7 +120,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
         let bubble = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
         _ = app.waitFor(10) {
-            if bubble.exists && bubble.isHittable { return true }
+            if app.shows(bubble) { return true }
             app.swipeUp(velocity: .slow)
             return false
         }
@@ -150,7 +150,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(120) { answerFinished(to: long) }, "the long answer did not finish")
         let start = app.staticTexts.matching(NSPredicate(format: "label == %@", first)).firstMatch
         let reachedStart = app.waitFor(30, poll: 0.1) {
-            if start.exists && start.isHittable { return true }
+            if app.shows(start) { return true }
             app.swipeDown(velocity: .fast)
             return false
         }

@@ -145,6 +145,12 @@ extension XCUIApplication {
         collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))).firstMatch
     }
 
+    func shows(_ element: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame
+        return !frame.isEmpty && frame.minY >= 0 && self.frame.contains(frame)
+    }
+
     func texts(containing text: String) -> XCUIElementQuery {
         descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text))
     }
