@@ -927,12 +927,6 @@ export async function startTenantRuntime(
     },
   });
   try {
-    for (const key of configuration.runPolicy?.retiredKeys ?? [])
-      writeServiceDiagnostic(errorOutput, {
-        component: "agent-service",
-        event: "configuration.key_retired",
-        key: `runPolicy.${key}`,
-      });
     const webEnabled =
       configuration.publicMode ||
       (configuration.identity?.kind === "built-in" && Boolean(configuration.http));
