@@ -193,6 +193,7 @@ verified_at: ""
 | I-261130-3c5b | 2026-11-30 | Andy 在 iPhone 主对话发一条消息后，屏幕上所有历史消息消失只剩空白，过了很久才出来（生产日志里服务器没重启、没报错、每轮 5 到 23 秒） | 服务器侧已排除（diagnose 运行 46280679771）：15:49Z 前后生产服务自 14:42Z 起没重启，每轮 5 到 23 秒，无报错。屏幕上没有空对话的大花标，说明列表有内容却整屏空白；在 Linux 上无法复现，推测与对话很长时列表布局或主线程卡顿有关；已加发消息测速（send-bench）量首帧空白和卡顿，结果出来前不下结论 | 1 | `clients/apple/Tests/HimawariChatTests/HeldMessagesTests.swift`（只证明刷新不丢本地消息，不证明空白已消除） | 缺门槛 |
 | I-261130-t6s2 | 2026-11-30 | Andy 在 iPhone 主对话上滑时，顶部的 Himawari 图标浮在消息正文上面，把文字挡住 | 已确认（读代码）：对话列表在图标下方滚动，顶部渐隐只盖到状态栏，图标那一段没有遮罩，文字从图标后面透出来 | 1 | 待定（顶部遮罩已加；靠 `apple-screens` 截图人工核对，无自动门槛） | 缺门槛 |
 | I-261130-143o | 2026-11-30 | Andy 让 Himawari 打开一直听着，一直停在“在想”，没有停止钮（生产上这一轮在等 Andy 同意，App 不认 awaiting_approval） | 已确认（生产诊断运行 46281588001 + 读代码）：这一轮 15:59:02Z 起是 awaiting_approval，服务没重启；App 的“进行中”状态表漏了 awaiting_approval，于是显示“在想”、不出停止钮 | 1 | `clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`（aRunAwaitingApprovalShowsWaiting…，macOS CI 跑） | 缺门槛 |
+| I-261130-verc | 2026-11-30 | Andy 在对话里看到“等你同意”点了没反应，要进头像里的“等我同意”才能批 | 已确认（读代码）：对话里等同意的那一行只是文字，审批卡只在头像页的“等我同意”里 | 1 | 待定（对话里就地出卡；靠 apple-screens 截图人工核对，无自动门槛） | 缺门槛 |
 
 [↑ 回到开头](#contents)
 

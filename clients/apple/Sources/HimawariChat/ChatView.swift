@@ -24,6 +24,7 @@ public struct ChatView: View {
     @State private var explained: Set<String> = []
     @Environment(\.chatTalk) private var talk
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
+    @Environment(\.chatApprovalCard) private var approvalCard
     @Environment(\.chatOpensTalk) private var opensTalk
     @State private var talking = false
     @State private var talkStartedAfter: String?
@@ -571,7 +572,8 @@ public struct ChatView: View {
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
             explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
-            openApprovals: openHerPage
+            openApprovals: openHerPage,
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } }
         )
     }
 
@@ -773,6 +775,7 @@ struct ChatRowActions {
     let toggleWhy: (ThreadMessage) -> Void
     let explanation: (ThreadMessage) -> AnyView?
     let openApprovals: (() -> Void)?
+    let approvalCard: ((String) -> AnyView)?
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -837,7 +840,13 @@ struct ChatRowView: View, @MainActor Equatable {
 
     @ViewBuilder
     private func processRow(runId: String, line: ProcessLine, failed: Bool) -> some View {
-        if case .waiting = line, let open = actions.openApprovals {
+        if case .waiting = line, let card = actions.approvalCard {
+            VStack(alignment: .leading, spacing: 12) {
+                ProcessRowView(line: line, failed: failed)
+                card(runId)
+            }
+            .task(id: runId) { await actions.showExecution(runId) }
+        } else if case .waiting = line, let open = actions.openApprovals {
             Button(action: open) {
                 ProcessRowView(line: line, failed: failed)
                     .frame(maxWidth: .infinity, alignment: .leading)
