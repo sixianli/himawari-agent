@@ -188,6 +188,7 @@ verified_at: ""
 | I-261129-u50o | 2026-11-29 | 生产 17:22 起本机向量模型在主线程同步算一封长邮件的向量 127 秒，进程停住、租约没续，被判失去主控退出；重启后接着处理同一条收件箱，循环崩溃 | 已证实（生产日志 + 依赖源码）：`onnxruntime-node` 1.30 的 `session.run` 只是用 `setImmediate` 包了一层，原生推理在主线程同步执行（`node_modules/onnxruntime-node/dist/backend.js` 的 `run`）；收件箱一轮的查询向量输入很长，2 核 ARM 上算了 127 秒，期间主线程上的租约续期、HTTP、日志全部停住，`authority.lost msSinceLastRenewal=128143`；每轮找记忆的 3 秒超时是主线程计时器，主线程被占住时根本触发不了；而且推理开始后调用方的取消也被摘掉，算完前不会返回。修法：分词和推理先挪进单独的 worker 线程（PR 876），再由方案 B 改为可杀的子进程 `local-onnx-embedding-host.ts`；调用方放弃正在算的向量时立即返回，并杀掉子进程重启；另加事件循环卡顿日志 `event_loop.stalled` | 1 | `packages/platform-node/test/local-onnx-embedding.unit.test.ts`（I-261129 五条：worker 里算 1.5 秒时主线程计时器迟到 <400 毫秒，反向用例在主线程算时迟到 >1 秒；放弃的调用 1 秒内返回，去掉修复时实测 1519 毫秒失败；被放弃的两分钟计算被杀掉、下一条 5 秒内答出，去掉杀进程时超时失败；子进程死掉只让那一条失败，下一条由新进程答出）、`apps/agent-service/test/event-loop-stall-monitor.unit.test.ts` | 已落门槛 |
 | I-261129-yvj9 | 2026-11-29 | computers-probe 在生产实测：浏览器打开已放行的 example.com 被判 BROWSER_SITE_NOT_ALLOWED | 待查 | 1 | 待定 | 缺门槛 |
 | I-261129-sb4l | 2026-11-29 | TestFlight build 382 一打开就闪退（已配对设备冷启动） | 待查 | 1 | 待定 | 缺门槛 |
+| I-261130-3tmn | 2026-11-30 | production-ops 在上线占着锁时被拒绝（BUSY，退出码 75），整次运行记为失败 | production-ops 的各个动作在上线占着部署锁时按设计拒绝并以 75 退出，工作流把拒绝和故障都记成失败，认领规则因此要求认领；运行 46172747843 就是上线进行中时跑 production-ops 被拒绝 | 1 | 待定 | 缺门槛 |
 
 [↑ 回到开头](#contents)
 
