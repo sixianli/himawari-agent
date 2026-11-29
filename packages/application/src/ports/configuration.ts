@@ -1,6 +1,5 @@
 import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
-import type { DataClassification } from "./common.js";
 import type { DeviceConfiguration } from "./device-limits.js";
 import type { ModelProviderRouting } from "./intelligence.js";
 import type { PerceptionConfiguration } from "./perception.js";
@@ -25,7 +24,6 @@ interface ConfiguredModelDescriptorBase {
   readonly provider: string;
   readonly model: string;
   readonly version: string;
-  readonly allowedDataClassifications: readonly DataClassification[];
   readonly disclosure: "local_only" | "trusted_remote" | "external_remote";
   readonly secretRef: string | null;
   readonly capabilities: readonly string[];
@@ -282,17 +280,8 @@ export interface ProactiveConfiguration {
   readonly intervalMs: number;
   readonly perCheckMs: number;
   readonly dailyCostMicros: number;
-  readonly bodyCharactersPerMail: number;
-  readonly bodyCharactersPerBatch: number;
-  readonly relatedMailsPerMail: number;
-  readonly relatedCharactersPerMail: number;
-  readonly relatedCharactersPerRelatedMail: number;
-  readonly relatedRequestsPerCheck: number;
-  readonly wholeThreadMailsPerMail: number;
-  readonly wholeThreadCharactersPerMail: number;
   readonly ruleReplayDays: number;
   readonly ruleReplayMailsPerOutcome: number;
-  readonly memoryMinimumSimilarity?: number;
   readonly reviewBudgetSeconds: number;
   readonly reviewSecondsPerItem: number;
   readonly reviewSilentSharePermille: number;

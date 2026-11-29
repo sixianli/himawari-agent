@@ -13,7 +13,11 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case deviceAbilities = "19-settings-more-1-abilities"
     case her = "next-3-her"
     case herApprovals = "next-3-her-approvals"
-    case herPrivacy = "next-3-her-privacy"
+    case herPersonalization = "next-3-her-personalization"
+    case herVoice = "next-3-her-voice"
+    case herDataAndApps = "next-3-her-data"
+    case herYourData = "next-3-her-your-data"
+    case herNotificationsHub = "next-3-her-notifications-hub"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
     case herAllowances = "next-3-her-allowances"
@@ -52,21 +56,29 @@ public struct ManageDemoView: View {
         case .memoryEdit:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .edit("m5")) }
         case .rules:
-            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), tab: .rules) }
+            NavigationStack { RulesPage(store: ManageDemo.memoryStore(), quietHours: nil) }
         case .ruleDetail:
-            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), tab: .rules, opening: .rule("r1")) }
+            NavigationStack { RulesPage(store: ManageDemo.memoryStore(), quietHours: nil, opening: "r1") }
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
             her([])
         case .herApprovals:
             her([.approvals])
-        case .herPrivacy:
-            her([.privacy])
+        case .herPersonalization:
+            her([.personalization], personal: true)
+        case .herVoice:
+            her([.voice])
+        case .herDataAndApps:
+            her([.dataAndApps])
+        case .herYourData:
+            her([.yourData])
+        case .herNotificationsHub:
+            her([.notificationsHub])
         case .herDevices:
             her([.devices])
         case .herNotifications:
-            her([.notifications])
+            her([.notificationsHub, .notifications])
         case .herAllowances:
             her([.allowances])
         case .herAbout:
@@ -94,13 +106,13 @@ public struct ManageDemoView: View {
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
         case .herName:
-            her([.name], personal: true)
+            her([.personalization, .name], personal: true)
         case .herModel:
-            her([.model], personal: true)
+            her([.personalization, .model], personal: true)
         case .herTransfer:
-            her([.transfer])
+            her([.yourData, .importData])
         case .herImportPreview:
-            her([.transfer, .importPreview], memoryImport: ManageDemo.previewedImport())
+            her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
             her([.about, .serverStatus])
         case .herAllowanceDays:
@@ -117,11 +129,11 @@ public struct ManageDemoView: View {
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
             personal: personal ? ManageDemo.personalStore() : nil,
+            files: OwnerFilesStore(files: []),
             gateway: ManageDemo.gateway(),
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: .demo(),
-            senses: AnyView(EmptyView()),
             path: path
         )
     }
@@ -130,7 +142,9 @@ public struct ManageDemoView: View {
 @MainActor
 final class DemoListening: HerListening {
     let hasVoiceprint = true
+    let isListening = false
     func deleteVoiceprint() {}
+    func stop() {}
 }
 
 extension TimersStore {
@@ -178,10 +192,7 @@ enum ManageDemo {
     }
 
     @MainActor static func settingsStore() -> SettingsStore {
-        SettingsStore(
-            gateway: gateway(),
-            identity: DeviceIdentity(deviceId: phoneId, origin: URL(string: "https://himawari.example.com")!, access: nil)
-        )
+        SettingsStore(directory: DemoDeviceDirectory())
     }
 
     @MainActor static func personalStore() -> PersonalStore {
@@ -206,7 +217,6 @@ enum ManageDemo {
         case "memory.overview.read": memories
         case "memory.search.read": searchHits
         case "memory.rules.read": allowances ? rules : #"{"payload":{"rules":[],"allowances":[],"allowanceDays":7}}"#
-        case "device.list.read": devices
         case "server.status.read": serverStatus
         case "memory.import.preview.read": importPreview
         case "quiet_hours.read": #"{"payload":{"version":"v1","editable":true,"enabled":true,"start":"23:00","end":"07:00","classes":["scheduled_reminder","run_result","mail_reminder","her_words"],"rules":[{"ruleId":"rule-quiet","summary":"晚上 11 点到早上 7 点别推"}]}}"#
@@ -255,11 +265,23 @@ enum ManageDemo {
     ],"allowanceDays":7}}
     """#
 
-    private static let devices = #"""
-    {"payload":{"devices":[
-      {"id":"dev_demoPhone000000000000","revision":1,"kind":"iphone","name":"Andy 的 iPhone","releaseChannel":"direct","status":"active","pairedAt":"2026-11-02T00:00:00Z","lastSeenAt":"2026-11-12T00:00:00Z","pairingNumber":null}
-    ],"limits":[],"pairing":null,"generatedAt":"2026-11-12T00:00:00Z"}}
+    static let roster = #"""
+    {"thisDeviceId":"dev_demoPhone000000000000","devices":[
+      {"id":"dev_demoPhone000000000000","revision":1,"kind":"iphone","name":"Andy 的 iPhone","releaseChannel":"testflight","status":"active","pairedAt":"2026-11-26T00:00:00Z","lastSeenAt":"2026-11-26T00:00:00Z"},
+      {"id":"dev_demoMac00000000000000","revision":3,"kind":"mac","name":"Andy 的 MacBook Air","releaseChannel":"mac_direct","status":"active","pairedAt":"2026-11-26T01:00:00Z","lastSeenAt":"2026-11-26T02:00:00Z","online":true},
+      {"id":"dev_demoWatch000000000000","revision":2,"kind":"watch","name":"Apple Watch","releaseChannel":"direct","status":"active","pairedAt":"2026-11-24T00:00:00Z","lastSeenAt":null}
+    ],"server":{"origin":"https://himawari.example.com","since":"2026-11-26T00:00:00Z"}}
     """#
+}
+
+private struct DemoDeviceDirectory: DeviceDirectory {
+    func roster() async throws -> DeviceRoster {
+        try JSONDecoder().decode(DeviceRoster.self, from: Data(ManageDemo.roster.utf8))
+    }
+
+    func rename(_ deviceId: String, expectedRevision: Int, name: String) async throws {}
+
+    func revoke(_ deviceId: String, expectedRevision: Int, confirmReason: String?) async throws {}
 }
 
 private actor DemoTransport: DeviceTransport {

@@ -975,6 +975,7 @@ export class SqliteDurableAdapters {
       setProfilePin: (input) => this.context.write("memoryBook.setProfilePin", input),
       listProfilePins: (scope) => this.context.read("memoryBook.listProfilePins", scope),
       latestGeneration: (scope) => this.context.read("memoryBook.latestGeneration", scope),
+      directGeneration: (scope) => this.context.write("memoryBook.directGeneration", scope),
       listInactive: (input) => this.context.read("memory.listInactive", input),
       listExpiredTrash: (input) => this.context.read("memoryBook.listExpiredTrash", input),
       listSubCategories: (scope) => this.context.read("memoryBook.listSubCategories", scope),
@@ -1357,6 +1358,14 @@ export class SqliteDurableAdapters {
       setCompanion: (input) => this.context.write("applePush.setCompanion", input),
       listActivityRuns: (input) => this.context.read("applePush.listActivityRuns", input),
       readActivityRuns: (input) => this.context.read("applePush.readActivityRuns", input),
+      saveBackgroundActivity: (input) =>
+        this.context.write("applePush.saveBackgroundActivity", input),
+      removeBackgroundActivity: (input) =>
+        this.context.write("applePush.removeBackgroundActivity", input),
+      listBackgroundActivities: (input) =>
+        this.context.read("applePush.listBackgroundActivities", input),
+      markBackgroundActivity: (input) =>
+        this.context.write("applePush.markBackgroundActivity", input),
       prune: (input) => this.context.write("applePush.prune", input),
     });
   }

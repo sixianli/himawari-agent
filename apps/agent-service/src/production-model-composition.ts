@@ -1,5 +1,4 @@
 import type {
-  ModelEgress,
   ClockPort,
   ConfiguredCompletionsGenerationModelDescriptor,
   ConfiguredEmbeddingModelDescriptor,
@@ -7,6 +6,7 @@ import type {
   IdGeneratorPort,
   ModelCostDescriptor,
   ModelDescriptor,
+  ModelEgress,
   ModelInvocationAdmissionPort,
   ModelInvocationAdmissionResolver,
   ModelPort,
@@ -21,6 +21,7 @@ import type {
   RuntimeRequest,
   SecretPort,
 } from "@himawari-agent/application";
+import { isModelVisible } from "@himawari-agent/application";
 import {
   assertProductionSecretSource,
   type HostProviderSecretSource,
@@ -59,7 +60,6 @@ export interface ProductionEmbeddingModelDescriptor {
   readonly version: string;
   readonly dimensions: number;
   readonly capabilities: readonly string[];
-  readonly allowedDataClassifications: ConfiguredEmbeddingModelDescriptor["allowedDataClassifications"];
   readonly disclosure: ConfiguredEmbeddingModelDescriptor["disclosure"];
   readonly secretRequirement: ModelSecretRequirement | null;
   readonly cost: ModelCostDescriptor;
@@ -189,7 +189,6 @@ function embeddingDescriptor(
     version: descriptor.version,
     dimensions: descriptor.dimensions,
     capabilities: Object.freeze([...descriptor.capabilities]),
-    allowedDataClassifications: Object.freeze([...descriptor.allowedDataClassifications]),
     disclosure: descriptor.disclosure,
     secretRequirement: resolveConfiguredSecretRequirement(configuration, descriptor.secretRef),
     cost: Object.freeze({ ...descriptor.cost }),
@@ -219,7 +218,6 @@ function piGenerationDescriptor(
     priority: descriptor.priority,
     disclosure: descriptor.disclosure,
     capabilities: Object.freeze([...descriptor.capabilities]),
-    allowedDataClassifications: Object.freeze([...descriptor.allowedDataClassifications]),
     secretRequirement,
     ...(descriptor.providerRouting === undefined
       ? {}
@@ -261,7 +259,6 @@ function typeSafeGenerationDescriptor(
     priority: descriptor.priority,
     disclosure: descriptor.disclosure,
     capabilities: Object.freeze([...descriptor.capabilities]),
-    allowedDataClassifications: Object.freeze([...descriptor.allowedDataClassifications]),
     secretRequirement,
     name: descriptor.name,
     api: "typesafe-systemone",
@@ -506,10 +503,7 @@ export function createProductionModelComposition(
     },
   ): ProactiveModelInvoker => {
     const descriptor = options.descriptors.find((item) => item.ref === modelRef);
-    if (
-      descriptor?.api !== "openai-completions" ||
-      !descriptor.allowedDataClassifications.includes("private")
-    )
+    if (descriptor?.api !== "openai-completions")
       throw new Error("PROACTIVE_MODEL_DISCLOSURE_DENIED");
     const model = auxiliaryModelFor(
       descriptor,
@@ -527,9 +521,8 @@ export function createProductionModelComposition(
     return Object.freeze<ProactiveModelInvoker>({
       model,
       modelRef,
-      allowedDataClassifications: Object.freeze([...descriptor.allowedDataClassifications]),
       async prepare({ invocationId, prompt, deadlineAt, dataClassification }) {
-        if (!descriptor.allowedDataClassifications.includes(dataClassification))
+        if (!isModelVisible(dataClassification))
           throw new Error("PROACTIVE_MODEL_DISCLOSURE_DENIED");
         const runId = `proactive:${invocationId}` as RunId;
         const inputRef = await payloadBoundary.writeText({
@@ -576,10 +569,7 @@ export function createProductionModelComposition(
     text: AuxiliaryTextOptions,
   ): Promise<string> => {
     const descriptor = options.descriptors.find((item) => item.ref === request.modelRef);
-    if (
-      descriptor?.api !== "openai-completions" ||
-      !descriptor.allowedDataClassifications.includes(request.dataClassification)
-    )
+    if (descriptor?.api !== "openai-completions" || !isModelVisible(request.dataClassification))
       throw new Error(`${text.errorPrefix}_DISCLOSURE_DENIED`);
     const invocationId = text.invocationId;
     const inputRef = await payloadBoundary.writeText({

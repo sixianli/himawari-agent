@@ -70,6 +70,7 @@ let interfaceTargets: [Target] = [
     .testTarget(name: "HimawariMacUITests", dependencies: ["HimawariMacUI", "HimawariCore"]),
     .testTarget(name: "HimawariSensesTests", dependencies: ["HimawariCore", "HimawariSenses"]),
     .target(name: "HimawariListenUI", dependencies: ["HimawariCore", "HimawariDesign"], resources: [.process("Resources")]),
+    .testTarget(name: "HimawariListenUITests", dependencies: ["HimawariListenUI"]),
     .target(
         name: "HimawariListen",
         dependencies: [
@@ -87,7 +88,7 @@ let interfaceTargets: [Target] = [
             "HimawariCore",
             .product(name: "FluidAudio", package: "FluidAudio", condition: .when(platforms: [.iOS, .macOS])),
         ],
-        resources: [.process("Resources")]
+        resources: [.process("Resources"), .copy("SpeakerModels")]
     ),
     .executableTarget(name: "ListenEval", dependencies: ["HimawariCore", "HimawariListenEngine"]),
 ]

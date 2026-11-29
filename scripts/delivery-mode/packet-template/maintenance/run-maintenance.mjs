@@ -3,9 +3,9 @@ import { readFileSync, writeFileSync, renameSync, lstatSync, rmSync } from "node
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
 import {
-  loadBinding, retainedJson, jsonFile, requireStopped, requireStateUnlocked,
+  loadBinding, withAuthorityAtStop, retainedJson, jsonFile, requireStopped, requireStateUnlocked,
   persistence, cli, readMaintenanceState, verifyHistoryUnchanged, diskSpace, openRecoveryReadonly,
-  openLenientReadonly, openImmutableReadonly, openReadWriteDatabase, collectTidyState, tidyDatabaseSidecars, postUpgradeState,
+  openLenientReadonly, openImmutableReadonly, openReadWriteDatabase, collectTidyState, tidyDatabaseSidecars, settleDatabaseAfterStop, unreleasedLeaseExpiry, postUpgradeState,
   recoveryIdForSchema,
   readRollbackApproval, requireFreshInspection,
   readPreUpgradeAuthorization, readCatalogState, runPrepare, verifyUpgradePlan, verifyUpgradedCatalog, verifyCatalogRecordsAtS0, readCatalogResume,
@@ -18,6 +18,7 @@ import { fixed } from "../s0-db/read-s0-db.mjs";
 import { createRawRecoveryPoint, verifyRawRecoveryPoint, restoreRawRecoveryPoint, recoveryMethod } from "./raw-copy-recovery.mjs";
 
 const actions = new Set(["S3_COPY51", "S7_DB_STATUS", "S7_CONFIG_APPLY", "S7_CATALOG_UPGRADE", "S8_READBACK", "S9_SIDECAR_TIDY", "S9_RAW_RESTORE51"]);
+const afterStop = new Set(["S7_DB_STATUS", "S7_CONFIG_APPLY", "S7_CATALOG_UPGRADE", "S8_READBACK"]);
 
 function requireSchemaGate(state, schema) {
   assert.equal(state.schema.current, schema, "__PKT_LABEL_UPPER___MAINTENANCE_EXPECTED" + schema);
@@ -99,18 +100,34 @@ async function applyStaticRootConfiguration(binding) {
 }
 
 async function main(action) {
-  const binding = loadBinding(!action.startsWith("S9_") && action !== "S7_CATALOG_UPGRADE");
+  const frozen = loadBinding(!action.startsWith("S9_") && action !== "S7_CATALOG_UPGRADE");
+  const binding = afterStop.has(action) ? withAuthorityAtStop(frozen) : frozen;
   const report = { schemaVersion: "himawari.__PKT_LABEL__-change-maintenance.v1", action, startedAt: new Date().toISOString(), actor: { uid: process.getuid(), account: "himawari-prod", hostname: hostname() }, bindingSha256: sha(readFileSync("/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/inputs/bindings.json")), passed: false };
   const retain = (name, value) => retainedJson(name, value, { supersede: action.startsWith("S9_") });
   retain(`${action.toLowerCase()}-started.json`, report);
   try {
     if (!["S8_READBACK", "S9_SIDECAR_TIDY"].includes(action)) await requireStateUnlocked(["S3_COPY51", "S9_RAW_RESTORE51"].includes(action) ? oldPrefix : newPrefix);
     if (action === "S3_COPY51") {
-      const before = await readMaintenanceState(binding, oldPrefix);
+      const settled = await settleDatabaseAfterStop({
+        database: fixed.database,
+        owner: fixed.uid,
+        requireStopped,
+        requireStopInspection: () => requireFreshInspection({ mode: "stop" }),
+        openLenient: (filename) => openLenientReadonly(filename, fixed.uid),
+        openImmutable: (filename) => openImmutableReadonly(filename, fixed.uid),
+        openStrict: (filename) => openRecoveryReadonly(oldPrefix, filename, fixed.uid),
+        openReadWrite: (filename) => openReadWriteDatabase(filename, fixed.uid),
+        collectState: collectTidyState,
+        readLeaseExpiry: unreleasedLeaseExpiry,
+        now: () => Date.now(),
+        sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      });
+      report.afterStop = retain("s3-after-stop.json", { inspection: settled.inspection, noSidecars: settled.noSidecars, readVia: settled.readVia, journalMode: settled.journalMode, checkpoint: settled.checkpoint, checkpointBusy: settled.checkpointBusy, sidecarsBefore: settled.sidecarsBefore, sidecarsBeforeWrite: settled.sidecarsBeforeWrite, sidecarsAfter: settled.sidecarsAfter, comparedSections: settled.comparedSections, lease: settled.lease });
+      const before = await readMaintenanceState(binding, oldPrefix, "since-freeze");
       requireSchemaGate(before, currentSchema);
       report.before = retain("s3-copy-before__PKT_CURRENT_SCHEMA__.json", before);
       report.recovery = await copyRecovery(binding, oldPrefix, currentSchema, recoveryIdForSchema(binding, currentSchema), before);
-      const after = await readMaintenanceState(binding, oldPrefix);
+      const after = await readMaintenanceState(binding, oldPrefix, false, before.authority);
       verifyHistoryUnchanged(before, after);
       report.after = retain("s3-copy-after__PKT_CURRENT_SCHEMA__.json", after);
     } else if (action === "S7_DB_STATUS") {
@@ -285,10 +302,30 @@ async function main(action) {
     report.failureCode = "__PKT_LABEL_UPPER___DEPLOY_MAINTENANCE_STOPPED";
     const firstLine = error instanceof Error ? error.message.split("\n")[0] : "";
     report.failedCondition = /^[A-Z0-9_]+(:[A-Za-z0-9._-]+)?$/.test(firstLine) ? firstLine : "__PKT_LABEL_UPPER___DEPLOY_MAINTENANCE_UNEXPECTED_FAILURE";
+    report.failureDetail = unexpectedFailureDetail(error);
     const retained = retain(`${action.toLowerCase()}-failure.json`, report);
     process.stdout.write(JSON.stringify({ passed: false, action, failureCode: report.failureCode, evidence: retained }) + "\n");
     process.exitCode = 1;
   }
+}
+
+export function unexpectedFailureDetail(error) {
+  const detail = { code: precheckFailureCode(error) };
+  if (error?.outputTail && typeof error.outputTail === "object") detail.outputTail = error.outputTail;
+  if (typeof error?.details?.field === "string") detail.field = error.details.field.replace(/[^A-Za-z0-9._\[\]-]/g, "?").slice(0, 160);
+  if (error instanceof Error) {
+    detail.message = error.message.split("\n")[0].replace(/[^A-Za-z0-9 ._:/'"()\[\]{},=<>-]/g, "?").slice(0, 240);
+    const frame = (error.stack ?? "").split("\n").find((line) => /^\s+at .*\.mjs:\d+:\d+\)?$/.test(line));
+    if (frame) detail.frame = frame.trim().replace(/^at /, "").slice(0, 240);
+  }
+  return detail;
+}
+
+export function precheckFailureCode(error) {
+  const firstLine = error instanceof Error ? error.message.split("\n")[0] : "";
+  if (/^[A-Z0-9_]+(:[A-Za-z0-9._-]+)?$/.test(firstLine)) return firstLine;
+  if (typeof error?.code === "string" && /^[A-Z0-9_]+$/.test(error.code)) return `${error.code}${typeof error.path === "string" ? ":" + error.path : ""}`;
+  return error instanceof Error ? error.name : typeof error;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
@@ -298,8 +335,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } else {
     try {
       await main(process.argv[2]);
-    } catch {
-      process.stderr.write("__PKT_LABEL_UPPER___MAINTENANCE_PRECHECK_FAILED\n");
+    } catch (error) {
+      process.stderr.write(`__PKT_LABEL_UPPER___MAINTENANCE_PRECHECK_FAILED ${precheckFailureCode(error)}\n`);
       process.exitCode = 1;
     }
   }

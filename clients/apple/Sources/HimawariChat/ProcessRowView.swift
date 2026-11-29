@@ -35,7 +35,7 @@ public struct ProcessRowView: View {
             break
         case let (_, .finished(_, seconds)):
             Haptics.shared.report(failed ? .taskFailed : .longTaskFinished, ownerViewingThisPage: true, waitedSeconds: TimeInterval(seconds))
-        case let (_, .failed(_, seconds)):
+        case let (_, .failed(_, seconds, _)):
             Haptics.shared.report(.taskFailed, ownerViewingThisPage: true, waitedSeconds: TimeInterval(seconds))
         default:
             break
@@ -63,16 +63,16 @@ public struct ProcessRowView: View {
             .animation(.easeInOut(duration: 0.25), value: current.id)
         case let .waiting(step):
             ProcessLineLabel(icon: .handStop, text: step.title.isEmpty ? L.text("process.waiting") : step.title, tint: .hmSun, shimmering: false)
-        case let .finished(steps, seconds):
-            summary(icon: .check, text: L.format("process.didThings", steps.count), steps: steps, seconds: seconds)
-        case let .stopped(steps, seconds):
-            summary(icon: .stop, text: L.text("process.stopped"), steps: steps, seconds: seconds)
-        case let .failed(steps, seconds):
-            summary(icon: .alertCircle, text: L.text("process.failed"), steps: steps, seconds: seconds)
+        case let .finished(steps, _):
+            summary(icon: .check, text: L.format("process.didThings", steps.count), steps: steps)
+        case let .stopped(steps, _):
+            summary(icon: .stop, text: L.text("process.stopped"), steps: steps)
+        case let .failed(steps, _, failure):
+            summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps)
         }
     }
 
-    private func summary(icon: IconName, text: String, steps: [ProcessStep], seconds: Int) -> some View {
+    private func summary(icon: IconName, text: String, steps: [ProcessStep]) -> some View {
         Button {
             showingSteps = true
         } label: {
@@ -81,9 +81,6 @@ public struct ProcessRowView: View {
                 Text(text)
                     .hmType(ProcessRowText.type)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(L.format("process.seconds", seconds))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .monospacedDigit()
                 if !steps.isEmpty {
                     Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                 }
@@ -101,6 +98,19 @@ public struct ProcessRowView: View {
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                 .presentationBackground(Color.hmBackground)
         }
+    }
+
+    static let failureCodes: Set<String> = [
+        "PI_MODEL_RATE_LIMITED", "PI_MODEL_AUTH_FAILED", "PI_MODEL_UNAVAILABLE", "PI_MODEL_QUOTA_EXCEEDED",
+        "PI_CONTEXT_WINDOW_EXHAUSTED", "PI_MODEL_ERROR", "PI_TOOL_LOOP_DETECTED", "PI_FINAL_ANSWER_EMPTY",
+        "PI_FINAL_ANSWER_INCOMPLETE",
+    ]
+
+    static func failedText(_ failure: RunFailure?) -> String {
+        guard let failure else { return L.text("process.failed") }
+        let code = failureCodes.contains(failure.code) ? failure.code : "OTHER"
+        let reason = L.text("process.failure.\(code)")
+        return L.format(failure.retried ? "process.failedRetried" : "process.failedBecause", reason)
     }
 
     static func icon(_ icon: ProcessIcon) -> IconName {
@@ -152,8 +162,7 @@ struct ProcessStepsSheet: View {
                     }
                 }
                 .padding(.horizontal, DesignTokens.Size.cardPaddingX)
-                .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
-                .hmShadow(DesignTokens.Shadows.lift)
+                .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
             }
             .scrollIndicators(.hidden)
         }

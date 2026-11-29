@@ -28,7 +28,7 @@
 "item.calendar.synced" = "%d events synced";
 "item.calendar.confirm" = "The copy of your events on the server will be deleted. Your iPhone calendar stays as it is.";
 
-"item.health.name" = "Health & Motion";
+"item.health.name" = "Health";
 "item.health.detail" = "Steps, sleep, heart rate";
 "item.health.headline" = "Let it know how your body is doing";
 "item.health.records" = "Steps, sleep, heart rate, workouts, and whether you're walking, running or driving";
@@ -176,3 +176,7 @@
 "demo.dinner" = "Dinner with family";
 "demo.clipboard" = "Meet at Osaka Station exit 3";
 "demo.heard" = "Send me the plan by next Wednesday";
+"detail.notOn.systemDenied" = "Not turned on: Himawari isn't allowed to use %@ in iPhone Settings.";
+"detail.notOn.unsupported" = "Not turned on: your Himawari server doesn't support %@ yet. Update the server and try again.";
+"detail.notOn.off" = "Not turned on: the server didn't enable %@. Try again in a moment.";
+"detail.alwaysSettings" = "Change Location to “Always” in Settings";

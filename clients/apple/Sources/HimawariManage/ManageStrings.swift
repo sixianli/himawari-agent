@@ -21,7 +21,6 @@ enum M {
     }
 
     static var memoryTitle: String { text("记忆", ja: "記憶", en: "Memory") }
-    static var remembered: String { text("记住的事", ja: "覚えていること", en: "Remembered") }
     static var rules: String { text("规则", ja: "ルール", en: "Rules") }
     static var search: String { text("搜索", ja: "検索", en: "Search") }
     static var searchPrompt: String { text("搜记住的事和规则", ja: "覚えていることとルールを検索", en: "Search memories and rules") }
@@ -31,6 +30,13 @@ enum M {
         text("还没有记住的事", ja: "まだ覚えていることはありません", en: "Nothing remembered yet")
     }
     static var noRules: String { text("还没有规则", ja: "まだルールはありません", en: "No rules yet") }
+    static var rulesFooter: String {
+        text(
+            "规则是你给 Himawari 定的硬设定，每次都照做，不是记忆。在主对话里说一句就能加、改或停用；像勿扰时段这样本来就是设置的，在对应的设置页里改。",
+            ja: "ルールはあなたが Himawari に決めた固い設定で、毎回必ず守ります。記憶ではありません。会話でひと言伝えれば追加・変更・停止できます。おやすみ時間のように設定そのものは、それぞれの設定ページで変えられます。",
+            en: "Rules are fixed settings you give Himawari, followed every time; they aren't memories. Say it in the chat to add, change, or pause one. Things that are settings already, like quiet hours, change on their own settings page."
+        )
+    }
     static var loadFailed: String {
         text("没读到，下拉再试一次", ja: "読み込めませんでした。引っ張ってもう一度", en: "Couldn't load. Pull to try again")
     }
@@ -41,33 +47,36 @@ enum M {
     static var stopRun: String { text("停下这次回答", ja: "この返事を止める", en: "Stop this answer") }
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
-    static var herPage: String { text("她的页面", ja: "Himawari のページ", en: "Her page") }
-    static var herMemory: String { text("她记得的", ja: "覚えていること", en: "What she remembers") }
-    static func memorySummary(_ summary: MemorySummary) -> String {
-        text(
-            "\(summary.memories) 条记忆 · \(summary.rules) 条规则",
-            ja: "記憶 \(summary.memories) 件 · ルール \(summary.rules) 件",
-            en: "\(summary.memories) memories · \(summary.rules) rules"
-        )
-    }
-    static var privacy: String { text("隐私", ja: "プライバシー", en: "Privacy") }
+    static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
+    static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
+    static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
+    static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
+    static var yourDataTitle: String { text("你的数据", ja: "あなたのデータ", en: "Your Data") }
+    static var quietTitle: String { text("不打扰", ja: "おやすみ時間", en: "Do Not Disturb") }
+    static var rememberNew: String { text("记住新的事", ja: "新しいことを覚える", en: "Remember new things") }
+    static var deleteRecords: String { text("删掉记录", ja: "記録を削除", en: "Delete records") }
+    static var nameRow: String { text("怎么称呼你", ja: "呼び方", en: "What to call you") }
+    static var modelRow: String { text("模型", ja: "モデル", en: "Model") }
+    static var onThisIPhone: String { text("这台 iPhone 上的", ja: "この iPhone", en: "On This iPhone") }
+    static var accountsAndApps: String { text("账号和应用", ja: "アカウントとアプリ", en: "Accounts and Apps") }
+    static var otherAgents: String { text("其他 agent", ja: "ほかの agent", en: "Other Agents") }
     static var devicesTitle: String { text("设备", ja: "デバイス", en: "Devices") }
-    static var nameTitle: String { text("你的称呼", ja: "呼び名", en: "What she calls you") }
+    static var nameTitle: String { text("你的称呼", ja: "呼び名", en: "What Himawari calls you") }
     static var namePlaceholder: String { text("比如 Andy", ja: "例：Andy", en: "For example, Andy") }
     static var nameFooter: String {
         text(
-            "她跟你说话时用这个称呼。留空就不用称呼。最多 40 个字。",
+            "Himawari 跟你说话时用这个称呼。留空就不用称呼。最多 40 个字。",
             ja: "話しかけるときにこの名前で呼びます。空欄なら名前で呼びません。40 文字まで。",
-            en: "She uses this name when she talks to you. Leave it empty for no name. Up to 40 characters."
+            en: "Himawari uses this name when talking to you. Leave it empty for no name. Up to 40 characters."
         )
     }
     static var nameUnset: String { text("未设置", ja: "未設定", en: "Not set") }
-    static var modelTitle: String { text("她用的模型", ja: "使うモデル", en: "Her model") }
+    static var modelTitle: String { text("Himawari 用的模型", ja: "Himawari が使うモデル", en: "Himawari's model") }
     static var modelFooter: String {
         text(
-            "从下一条消息起，她用选中的模型回答你从 App 发的消息。选项由服务器提供。",
+            "从下一条消息起，Himawari 用选中的模型回答你从 App 发的消息。选项由服务器提供。",
             ja: "次のメッセージから、アプリから送ったメッセージに選んだモデルで答えます。選択肢はサーバーから届きます。",
-            en: "From your next message, she answers what you send from the app with this model. The list comes from the server."
+            en: "From your next message, Himawari answers what you send from the app with this model. The list comes from the server."
         )
     }
     static var priceNote: String {
@@ -149,16 +158,7 @@ enum M {
     static var talkTimingEmpty: String { text("还没有说话记录", ja: "まだ会話の記録はありません", en: "No talk records yet") }
     static var talkTimingFailed: String { text("没读到计时", ja: "計時を読み込めませんでした", en: "Couldn't load timing") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }
-    static var allowancesTitle: String { text("同意过的事", ja: "承認したこと", en: "What you've allowed") }
-    static func allowancesSummary(_ count: Int) -> String {
-        if count == 0 { return text("还没有“不用再问”的事", ja: "「もう聞かない」ことはまだありません", en: "Nothing she skips asking yet") }
-        return text("\(count) 条“不用再问”", ja: "\(count) 件「もう聞かない」", en: "\(count) she won't ask again")
-    }
-    static func vaultSummary(_ count: HerVaultCount) -> String? {
-        guard case let .items(items) = count else { return nil }
-        if items == 0 { return text("还没存东西", ja: "まだ何も入っていません", en: "Nothing stored yet") }
-        return text("\(items) 项", ja: "\(items) 件", en: items == 1 ? "1 item" : "\(items) items")
-    }
+    static var allowancesTitle: String { text("不用再问", ja: "もう聞かないこと", en: "Don't Ask Again") }
     static var allowancesEmpty: String {
         text(
             "在同意卡片上选“几天内”或“以后都行”的，会列在这里。",
@@ -174,9 +174,9 @@ enum M {
     static var revokeFailed: String { text("没撤掉，再试一次", ja: "取り消せませんでした。もう一度試してください", en: "Couldn't revoke. Try again") }
     static var allowancesFoot: String {
         text(
-            "她读过网页、邮件之后，这些都不算数，照样先问你。花钱每次都问，不会出现在这里。",
+            "Himawari 读过网页、邮件之后，这些都不算数，照样先问你。花钱每次都问，不会出现在这里。",
             ja: "ウェブページやメールを読んだあとは、これらは無効になり、いつも通りあなたに確認します。お金を使うことは毎回確認するので、ここには出てきません。",
-            en: "After she reads a web page or email, none of these count and she asks you first. Spending is asked every time and never shows up here."
+            en: "After Himawari reads a web page or email, none of these count and Himawari asks you first. Spending is asked every time and never shows up here."
         )
     }
     static func allowanceScope(_ allowance: OwnerAllowance) -> String {
@@ -204,28 +204,57 @@ enum M {
     static func approvalsWaiting(_ count: Int) -> String {
         text("等你同意 · \(count) 件", ja: "あなたの同意待ち · \(count) 件", en: "Waiting for you · \(count)")
     }
-    static func phoneLine(_ name: String, _ presence: String) -> String { "\(name) · \(presence)" }
-    static func pairedSince(_ date: Date) -> String {
-        text("\(pairedDay(date))配对", ja: "\(pairedDay(date))にペアリング", en: "Paired \(pairedDay(date))")
+    static func serverSince(_ date: Date) -> String {
+        text("自\(pairedDay(date))起", ja: "\(pairedDay(date))から", en: "Since \(pairedDay(date))")
     }
-    static var disconnectThisIPhone: String { text("断开这台 iPhone", ja: "この iPhone の接続を解除", en: "Disconnect this iPhone") }
-    static var quietWhen: String { text("什么时候不响", ja: "鳴らさない時間", en: "When to stay quiet") }
-    static var quietAtNight: String { text("晚上不响", ja: "夜は鳴らさない", en: "Quiet at night") }
-    static var quietOff: String { text("不设不响的时段", ja: "鳴らさない時間を設けない", en: "No quiet hours") }
-    static var quietFrom: String { text("从", ja: "開始", en: "From") }
-    static var quietTo: String { text("到", ja: "終了", en: "Until") }
+    static func inUse(signedIn date: Date?) -> String {
+        guard let date else { return text("正在使用", ja: "使用中", en: "In use") }
+        return text("正在使用 · \(pairedDay(date))登录", ja: "使用中 · \(pairedDay(date))にサインイン", en: "In use · Signed in \(pairedDay(date))")
+    }
+    static func thisDevice(_ kind: String) -> String {
+        switch kind {
+        case "mac": text("这台 Mac", ja: "この Mac", en: "This Mac")
+        case "watch": text("这块手表", ja: "この Apple Watch", en: "This Apple Watch")
+        default: thisIPhone
+        }
+    }
+    static var otherDevices: String { text("其他设备", ja: "ほかのデバイス", en: "Other Devices") }
+    static var remove: String { text("移除", ja: "削除", en: "Remove") }
+    static func removeQuestion(_ name: String) -> String { text("移除“\(name)”？", ja: "“\(name)”を削除しますか？", en: "Remove “\(name)”?") }
+    static var removeExplain: String { text("它会马上退出，要重新登录才能再用。", ja: "すぐにサインアウトされ、使うにはもう一度サインインが必要です。", en: "It will be signed out right away and must sign in again to be used.") }
+    static var removeFailed: String { text("没移除成功", ja: "削除できませんでした", en: "Couldn’t remove it") }
+    static var signOut: String { text("退出登录", ja: "サインアウト", en: "Sign Out") }
+    static var signOutQuestion: String { text("退出登录？", ja: "サインアウトしますか？", en: "Sign out?") }
+    static func signOutExplain(_ kind: String, unsent: Int?) -> String {
+        let device = kind == "mac" ? "Mac" : "iPhone"
+        var explain = text(
+            "这台 \(device) 会从设备列表移除，本机的设备密钥会删掉。以后用通行密钥面容 ID 一下就能再登录。",
+            ja: "この \(device) はデバイス一覧から削除され、本体のデバイス鍵も消去されます。あとでパスキーですぐにサインインし直せます。",
+            en: "This \(device) will be removed from your devices and its device keys deleted. You can sign in again later with your passkey."
+        )
+        if let unsent, unsent > 0 {
+            explain += text("还有 \(unsent) 条消息没发出去，会丢掉。", ja: "未送信のメッセージ \(unsent) 件は失われます。", en: " \(unsent) unsent messages will be lost.")
+        }
+        return explain
+    }
+    static var signOutFailed: String { text("没退出成功", ja: "サインアウトできませんでした", en: "Couldn’t sign out") }
+    static var quietWhen: String { text("勿扰时段", ja: "おやすみ時間", en: "Quiet hours") }
+    static var quietAtNight: String { text("开启勿扰时段", ja: "おやすみ時間をオン", en: "Turn On Quiet Hours") }
+    static var quietOff: String { text("关闭勿扰时段", ja: "おやすみ時間をオフ", en: "Turn Off Quiet Hours") }
+    static var quietFrom: String { text("开始", ja: "開始", en: "From") }
+    static var quietTo: String { text("结束", ja: "終了", en: "Until") }
     static func quietNote(end: String) -> String {
         text(
-            "这段时间里她的话不响，到 \(end) 再响。要你同意的事照样响，不然那件事会一直卡着。",
-            ja: "この間は彼女からの通知を鳴らさず、\(end) に鳴らします。あなたの同意が要ることは鳴ります。止まったままになるからです。",
-            en: "During this time her messages stay silent until \(end). Things that need your OK still ring, or they would stay stuck."
+            "这段时间里 Himawari 的消息不响，到 \(end) 再响。要你同意的事照样响，不然那件事会一直卡着。",
+            ja: "この間は Himawari からの通知を鳴らさず、\(end) に鳴らします。あなたの同意が要ることは鳴ります。止まったままになるからです。",
+            en: "During this time Himawari's messages stay silent until \(end). Things that need your OK still ring, or they would stay stuck."
         )
     }
     static var quietSayIt: String {
         text(
-            "在主对话里说“晚上 11 点以后别推”也一样，会改到这里。别的什么时候推，由她看事情定。",
-            ja: "会話で「夜 11 時以降は通知しないで」と言っても同じで、ここに反映されます。それ以外にいつ通知するかは、彼女が内容を見て決めます。",
-            en: "Saying \"don't notify me after 11 pm\" in the chat does the same and shows up here. When else to notify, she decides from what's going on."
+            "在主对话里说“晚上 11 点以后别推”也一样，会改到这里。别的什么时候推，由 Himawari 看事情定。",
+            ja: "会話で「夜 11 時以降は通知しないで」と言っても同じで、ここに反映されます。それ以外にいつ通知するかは、Himawari が内容を見て決めます。",
+            en: "Saying \"don't notify me after 11 pm\" in the chat does the same and shows up here. When else to notify, Himawari decides from what's going on."
         )
     }
     static var quietReadOnly: String {
@@ -236,37 +265,29 @@ enum M {
         )
     }
     static func quietSummary(_ hours: QuietHours) -> String {
-        guard hours.enabled else { return text("没设不响的时段", ja: "鳴らさない時間なし", en: "No quiet hours") }
+        guard hours.enabled else { return text("勿扰时段没开", ja: "おやすみ時間はオフ", en: "Quiet hours off") }
         guard hours.editable, let start = ClockTime(hours.start), let end = ClockTime(hours.end) else {
-            return text("按主对话里说的时段不响", ja: "会話で決めた時間は鳴らさない", en: "Quiet at the times you set in chat")
+            return text("按主对话里定的勿扰时段", ja: "会話で決めたおやすみ時間", en: "Quiet hours set in chat")
         }
         return text(
-            "\(start.shortText)–\(end.shortText) 不响",
-            ja: "\(start.shortText)–\(end.shortText) は鳴らさない",
+            "勿扰 \(start.shortText)–\(end.shortText)",
+            ja: "おやすみ時間 \(start.shortText)–\(end.shortText)",
             en: "Quiet \(start.shortText)–\(end.shortText)"
         )
     }
-    static var deletePerception: String { text("删掉感知记录", ja: "感知の記録を削除", en: "Delete perception records") }
-    static var letHerSense: String { text("让她感知", ja: "彼女に感じ取らせる", en: "Let Her Sense") }
-    static func sensesOn(_ count: Int) -> String { text("\(count) 项开着", ja: "\(count) 項目オン", en: "\(count) on") }
     static var pauseMemory: String { text("暂停记忆", ja: "記憶を一時停止", en: "Pause memory") }
     static var resumeMemory: String { text("恢复记忆", ja: "記憶を再開", en: "Resume memory") }
-    static var pauseMemoryDetail: String {
-        text("她照常回答，但不记新的", ja: "返事はいつもどおり。新しいことは覚えません", en: "She still answers, but won't remember anything new")
-    }
+    static var listenAlways: String { text("一直听着", ja: "ずっと聞く", en: "Keep listening") }
     static var voiceprint: String { text("我的声纹", ja: "自分の声紋", en: "My voiceprint") }
-    static var voiceprintDetail: String {
-        text("只用来认出是你在说话", ja: "あなたの声だと聞き分けるためだけに使います", en: "Only used to tell that it's you speaking")
-    }
     static var voiceprintKept: String { text("已录", ja: "登録済み", en: "Recorded") }
     static var voiceprintNone: String { text("没录", ja: "未登録", en: "Not recorded") }
     static var forgetVoiceprint: String { text("删掉我的声纹？", ja: "声紋を削除しますか？", en: "Delete your voiceprint?") }
     static var forgetVoiceprintConfirm: String { text("删掉", ja: "削除", en: "Delete") }
     static var forgetVoiceprintDetail: String {
         text(
-            "删掉后她认不出哪句是你说的，要用时再录一次",
+            "删掉后 Himawari 认不出哪句是你说的，要用时再录一次",
             ja: "削除すると、どれがあなたの声か分からなくなります。必要なときにまた登録してください",
-            en: "She won't be able to tell which words are yours until you record it again"
+            en: "Himawari won't be able to tell which words are yours until you record it again"
         )
     }
 
@@ -398,18 +419,17 @@ enum M {
 
     static func presence(_ presence: DevicePresence) -> String {
         switch presence {
-        case .connected: text("连着", ja: "つながっています", en: "Connected")
+        case .connected: text("在线", ja: "オンライン", en: "Online")
         case .justNow: text("刚刚", ja: "たった今", en: "Just now")
         case .seen(let date):
             relative(date)
         case .neverSeen: text("还没连过", ja: "まだつながっていません", en: "Never connected")
-        case .waitingForConfirmation: text("等确认", ja: "確認待ち", en: "Waiting to confirm")
         }
     }
 
     static var deviceName: String { text("名字", ja: "名前", en: "Name") }
     static var deviceNow: String { text("现在", ja: "いま", en: "Now") }
-    static var pairedOn: String { text("配对于", ja: "ペアリング日", en: "Paired") }
+    static var signedInOn: String { text("登录于", ja: "サインイン日", en: "Signed In") }
     static var deviceVersion: String { text("版本", ja: "バージョン", en: "Version") }
 
     static func channel(_ value: String) -> String? {
@@ -422,9 +442,8 @@ enum M {
         }
     }
 
-    static var removeDevice: String { text("移除这台设备", ja: "このデバイスを外す", en: "Remove this device") }
-    static func confirmRemove(_ name: String) -> String { text("移除 \(name)", ja: "\(name) を外す", en: "Remove \(name)") }
-    static func confirmRename(_ name: String) -> String { text("把名字改成 \(name)", ja: "名前を \(name) に変える", en: "Rename to \(name)") }
+    static var removeDevice: String { text("移除这台设备", ja: "このデバイスを削除", en: "Remove This Device") }
+    static func confirmRemove(_ name: String) -> String { text("移除 \(name)", ja: "\(name) を削除", en: "Remove \(name)") }
     static var renameTitle: String { text("给这台设备起个名字", ja: "このデバイスに名前をつける", en: "Name this device") }
     static var ok: String { text("好", ja: "OK", en: "OK") }
     static var lastConnected: String { text("上次连上", ja: "最後の接続", en: "Last connected") }
@@ -483,7 +502,6 @@ enum M {
     static var gmailWatchOff: String { text("Himawari 现在不自己看新邮件", ja: "Himawari は今、自分では新着メールを確認しません", en: "Himawari isn’t checking new mail on its own right now") }
     static var gmailWatchStart: String { text("开始盯着新邮件", ja: "新着メールの見張りを始める", en: "Start watching new mail") }
     static var gmailWatchStop: String { text("不再盯着新邮件", ja: "新着メールの見張りをやめる", en: "Stop watching new mail") }
-    static var connectionsTitle: String { text("连接", ja: "接続", en: "Connections") }
     static var connectionConnected: String { text("已连接", ja: "接続済み", en: "Connected") }
     static var connectionExpired: String { text("授权失效，要重新连接", ja: "許可が切れました。再接続してください", en: "Access expired. Reconnect") }
     static func connectionConnect(_ title: String) -> String { text("连接 \(title)", ja: "\(title) を接続", en: "Connect \(title)") }
@@ -500,9 +518,6 @@ enum M {
     }
     static func connectionDenied(_ title: String) -> String { text("你没有同意，\(title) 没连上", ja: "許可されなかったため、\(title) に接続していません", en: "Access wasn’t granted, so \(title) isn’t connected") }
     static func connectionFailed(_ title: String) -> String { text("\(title) 没连上，再试一次", ja: "\(title) に接続できませんでした。もう一度お試しください", en: "\(title) didn’t connect. Try again") }
-    static var connectionsThisDevice: String { text("这台 iPhone", ja: "この iPhone", en: "This iPhone") }
-    static var connectionHealth: String { text("健康", ja: "ヘルスケア", en: "Health") }
-    static var connectionHealthInSenses: String { text("点这里打开感知设置，在里面开关", ja: "ここから感知の設定を開いてオン・オフします", en: "Opens sensing settings, where you turn it on or off") }
     static var connectionAdd: String { text("添加应用", ja: "アプリを追加", en: "Add App") }
     static var connectionAddAddress: String { text("MCP 服务器网址", ja: "MCP サーバーの URL", en: "MCP server URL") }
     static var connectionAddName: String { text("名字（可不填）", ja: "名前（任意）", en: "Name (optional)") }
@@ -549,7 +564,6 @@ enum M {
             en: "\(title) can’t issue Himawari an ID on its own. Create an app in its developer settings with the callback URL \(redirectUri), then remove this app and add it again with the ID under Advanced."
         )
     }
-    static var connectionsNoneConnected: String { text("还没连接应用", ja: "まだアプリを接続していません", en: "No apps connected yet") }
     static var gmailDisconnect: String { text("断开 Gmail", ja: "Gmail の接続を解除", en: "Disconnect Gmail") }
     static var gmailDisconnectDetail: String {
         text("Himawari 不再看你的邮件，Google 那边的授权也一并收回。", ja: "メールを読まなくなり、Google 側の許可も取り消します。", en: "Himawari stops reading your mail and the Google access is revoked.")

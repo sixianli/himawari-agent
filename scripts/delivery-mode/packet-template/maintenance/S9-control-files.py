@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 import datetime
+import errno
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import stat
 import subprocess
 import sys
 import time
+import traceback
 
 OPS = Path('/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__')
 EVIDENCE = Path('/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence')
@@ -114,6 +116,13 @@ def first_tools_restore(frozen_authorization):
     first = 'capabilityDeployment' not in json.loads(original)
     require(first == (len(frozen_authorization.get('capabilities', [])) == 0), '__PKT_LABEL_UPPER___S9_FIRST_TOOLS_STATE_INCONSISTENT')
     return first
+
+
+def old_root_files(first_tools):
+    supervisor = Path('__PKT_OLD_OPERATIONS__/pair-supervisor.mjs')
+    if first_tools:
+        return [supervisor]
+    return [Path('__PKT_OLD_OPERATIONS__/runtime-protection.json'), Path('__PKT_OLD_OPERATIONS__/cloud-protected-prepare.mjs'), supervisor]
 
 
 def control_files(first_tools):
@@ -321,6 +330,22 @@ def clear_prepare_leftovers(suffix):
     return cleared
 
 
+def unexpected_failure_detail(error):
+    detail = {'type': type(error).__name__}
+    if isinstance(error, OSError):
+        detail['errno'] = errno.errorcode.get(error.errno, error.errno)
+        detail['filename'] = str(error.filename) if error.filename is not None else None
+    elif isinstance(error, KeyError) and error.args and re.fullmatch('[A-Za-z0-9_.-]{1,80}', str(error.args[0])):
+        detail['key'] = str(error.args[0])
+    elif re.fullmatch('[A-Z0-9_]+(:[A-Za-z0-9._-]+)?', str(error)):
+        detail['code'] = str(error)
+    frames = traceback.extract_tb(error.__traceback__)
+    if frames:
+        detail['line'] = frames[-1].lineno
+        detail['function'] = frames[-1].name
+    return detail
+
+
 def main():
     require(len(sys.argv) == 2 and sys.argv[1] == 'S9_RAW_RESTORE51' and sys.executable == '/usr/bin/python3' and sys.flags.isolated == 1 and sys.platform == 'linux' and os.geteuid() == 0 and socket.gethostname() == '__PKT_HOSTNAME__', '__PKT_LABEL_UPPER___S9_EXPLICIT_ROOT_TARGET_REQUIRED')
     require(Path(__file__).resolve() == OPS / 'maintenance/S9-control-files.py', '__PKT_LABEL_UPPER___S9_EXECUTION_PATH_CHANGED')
@@ -357,7 +382,8 @@ def main():
         for entry in original['preserved'] + original['preservedQualification']:
             data = safe_file(entry['path'], entry.get('ownerUid', 0), 0o600)
             require(sha(data) == entry['sha256'], '__PKT_LABEL_UPPER___S9_ORIGINAL_BACKUP_CHANGED')
-        for filename in (Path('__PKT_OLD_OPERATIONS__/runtime-protection.json'), Path('__PKT_OLD_OPERATIONS__/cloud-protected-prepare.mjs'), Path('__PKT_OLD_OPERATIONS__/pair-supervisor.mjs')):
+        first_tools = first_tools_restore(json.loads(safe_file(OPS / 'inputs/s0-db-readback.json'))['authorization'])
+        for filename in old_root_files(first_tools):
             require(sha(safe_file(filename)) == preserved[str(filename)]['sha256'], '__PKT_LABEL_UPPER___S9_SECOND_ROOT_PROTECTION_CHANGED')
         for entry in original['preservedQualification']:
             require(sha(safe_file(entry['source'])) == entry['sha256'], '__PKT_LABEL_UPPER___S9_SECOND_QUALIFICATION_CHANGED')
@@ -365,7 +391,6 @@ def main():
         original_unit = safe_file(EVIDENCE / 'original-unit.service', 0, 0o600)
         require(sha(original_config) == OLD_CONFIG_SHA and sha(original_unit) == original_unit_sha, '__PKT_LABEL_UPPER___S9_ORIGINAL_CONTROL_BYTES_CHANGED')
         require(json.loads(original_config).get('runPolicy', {}).get('coding', {}).get('grantId') == workspace_plan(binding)['grantId'], '__PKT_LABEL_UPPER___S9_ORIGINAL_GRANT_CHANGED')
-        first_tools = first_tools_restore(json.loads(safe_file(OPS / 'inputs/s0-db-readback.json'))['authorization'])
         report['preservedCurrentControlFiles'] = [retain('s9-control-current-' + suffix + '-' + name, safe_file(filename, uid), uid) for filename, name, uid in control_files(first_tools)]
         retain_json('s9-control-before-change-' + suffix + '.json', report)
         service()
@@ -385,10 +410,9 @@ def main():
         command(['/usr/bin/systemctl', 'daemon-reload'], 's9-control-daemon-reload-' + suffix, report)
         after_service = service()
         require(report['targetPrefix'] in after_service['ExecStart'] and str(CONFIG) in after_service['ExecStart'], '__PKT_LABEL_UPPER___S9_RELOADED_PREFIX_CHANGED')
-        expected_helper = '__PKT_OLD_OPERATIONS__/cloud-protected-prepare.mjs'
-        require(expected_helper in after_service['ExecStartPre'], '__PKT_LABEL_UPPER___S9_RELOADED_PREPARE_CHANGED')
-        expected_protection = '__PKT_OLD_OPERATIONS__/runtime-protection.json'
-        require('HIMAWARI_RUNTIME_PROTECTION_FILE=' + expected_protection in after_service['Environment'], '__PKT_LABEL_UPPER___S9_RELOADED_PROTECTION_CHANGED')
+        if not first_tools:
+            require('__PKT_OLD_OPERATIONS__/cloud-protected-prepare.mjs' in after_service['ExecStartPre'], '__PKT_LABEL_UPPER___S9_RELOADED_PREPARE_CHANGED')
+            require('HIMAWARI_RUNTIME_PROTECTION_FILE=__PKT_OLD_OPERATIONS__/runtime-protection.json' in after_service['Environment'], '__PKT_LABEL_UPPER___S9_RELOADED_PROTECTION_CHANGED')
         report['serviceAfter'] = after_service
         report['databaseAfterControlRestore'] = independent_database(binding, schema, restored)
         report['capabilityUpgradeDiscarded'] = report['databaseAfterControlRestore']['capabilityUpgradeDiscarded']
@@ -404,6 +428,7 @@ def main():
         report['finishedAt'] = utc()
         text = str(error)
         report['failureCode'] = text if re.fullmatch('__PKT_LABEL_UPPER___S9_[A-Z_]+', text) else '__PKT_LABEL_UPPER___S9_UNEXPECTED_FAILURE'
+        report['failureDetail'] = unexpected_failure_detail(error)
         retained = retain_json('s9-control-failure-' + suffix + '.json', report)
         print(json.dumps({'passed': False, 'report': retained, 'automaticRollbackOrStart': False}))
         return 1

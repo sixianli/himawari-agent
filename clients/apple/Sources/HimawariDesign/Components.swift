@@ -10,8 +10,7 @@ public struct CardBackground: ViewModifier {
     public func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
-            .hmShadow(DesignTokens.Shadows.lift)
+            .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
     }
 }
 
@@ -322,15 +321,16 @@ public struct ToggleRow<Leading: View>: View {
                     title
                         .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmText)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let detail {
                         detail
                             .hmType(DesignTokens.TypeScale.caption)
                             .foregroundStyle(Color.hmMuted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         }
-        .tint(Color.hmSuccess)
         .frame(minHeight: DesignTokens.Size.rowMinHeight)
     }
 }

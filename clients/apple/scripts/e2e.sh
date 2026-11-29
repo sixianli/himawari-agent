@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 project="$repo/clients/apple/App/Himawari.xcodeproj"
 work="${HIMAWARI_E2E_WORK:-${RUNNER_TEMP:-$repo/.ios-e2e}}/ios-e2e"
-derived="$work/DerivedData"
+derived="${HIMAWARI_E2E_DERIVED:-$work/DerivedData}"
 result="$work/EndToEnd.xcresult"
 ready="$work/backend.json"
 stop="$work/backend.stop"
@@ -41,7 +41,9 @@ signing=(
   HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only
 )
 
-if ! xcodebuild build-for-testing \
+if [ -n "${HIMAWARI_E2E_DERIVED:-}" ]; then
+  echo "IOS_E2E_PREBUILT $derived"
+elif ! xcodebuild build-for-testing \
   -project "$project" \
   -scheme Himawari \
   -configuration Debug \

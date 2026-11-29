@@ -71,6 +71,7 @@ import type { DeviceSignInService } from "./device-sign-in.js";
 import {
   type AuthenticatedDeviceRequest,
   type DeviceStreamDiagnostic,
+  deviceReadProblem,
   PAIRED_DEVICE_ERROR_CODES,
   PairedDeviceError,
   type PairedDeviceService,
@@ -138,6 +139,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "data-export/archive", signed: true },
   { method: "GET", path: "files/content/{fileId}", signed: true },
   { method: "POST", path: "usage/report", signed: true },
+  { method: "POST", path: "read-problems", signed: true },
   { method: "GET", path: "actions", signed: true },
   { method: "POST", path: "actions/claim", signed: true },
   { method: "POST", path: "actions/result", signed: true },
@@ -153,6 +155,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "vault/change", signed: true },
   { method: "POST", path: "vault/approve", signed: true },
   { method: "POST", path: "vault/deny", signed: true },
+  { method: "GET", path: "vault/codes", signed: true },
+  { method: "POST", path: "vault/codes/answer", signed: true },
+  { method: "POST", path: "vault/codes/decline", signed: true },
   { method: "POST", path: "speech", signed: true },
   { method: "POST", path: "connections/list", signed: true },
   { method: "POST", path: "connections/authorization", signed: true },
@@ -1244,6 +1249,14 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { accepted: true });
       });
 
+      device.post("/read-problems", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const problem = deviceReadProblem(authenticated.device.id, json(request));
+        if (!problem) options.rejectBody(400);
+        options.devices.reportReadProblem(problem, Date.now());
+        return options.sendJson(reply, 200, { accepted: true });
+      });
+
       const actions = (authenticated: AuthenticatedDeviceRequest): DeviceActionService =>
         options.actions?.service(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
 
@@ -1418,6 +1431,25 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const authenticated = await authenticate(request);
         await vault(authenticated).deny(scope(authenticated.authentication), json(request));
         return options.sendJson(reply, 200, { denied: true });
+      });
+
+      device.get("/vault/codes", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        return options.sendJson(reply, 200, {
+          requests: vault(authenticated).pendingCodes(scope(authenticated.authentication)),
+        });
+      });
+
+      device.post("/vault/codes/answer", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        vault(authenticated).answerCode(scope(authenticated.authentication), json(request));
+        return options.sendJson(reply, 200, { answered: true });
+      });
+
+      device.post("/vault/codes/decline", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        vault(authenticated).declineCode(scope(authenticated.authentication), json(request));
+        return options.sendJson(reply, 200, { declined: true });
       });
 
       const connections = (authenticated: AuthenticatedDeviceRequest): DeviceConnectionsPort =>

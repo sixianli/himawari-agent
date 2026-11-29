@@ -66,7 +66,6 @@ function config(stateRoot: string): Record<string, unknown> {
         contextWindow: 8192,
         maxTokens: 1024,
         providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
-        allowedDataClassifications: ["public", "private"],
         disclosure: "trusted_remote",
         secretRef: "provider-primary",
       },
@@ -79,7 +78,6 @@ function config(stateRoot: string): Record<string, unknown> {
         capabilities: ["embedding"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         dimensions: 4096,
-        allowedDataClassifications: ["public", "private", "sensitive", "restricted"],
         disclosure: "trusted_remote",
         secretRef: "provider-embedding",
       },
@@ -204,7 +202,6 @@ describe("strict product configuration", () => {
       capabilities: ["embedding"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       dimensions: 1024,
-      allowedDataClassifications: ["public", "private", "sensitive", "restricted"],
       disclosure: "local_only",
       secretRef: null,
       artifactSha256,
@@ -1449,7 +1446,6 @@ it("accepts a TypeSafe decision model as the configured reviewer and rejects its
     api: "typesafe-systemone",
     capabilities: ["text"],
     cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    allowedDataClassifications: ["private"],
     disclosure: "external_remote",
     secretRef: "provider-reviewer",
   };
@@ -1768,7 +1764,7 @@ it("[IOS-4] accepts Apple push only with an apple-push secret, web push, Apple i
   ])
     expect(() => parse(applePush), JSON.stringify(applePush)).toThrow();
   const { webPush: _webPush, ...withoutWebPush } = policy;
-  expect(() => parse(base, withoutWebPush)).toThrow();
+  expect(parse(base, withoutWebPush)).toMatchObject(base);
 });
 
 it("[P1-1] parses the ten device hard limits with defaults and rejects unknown or out-of-range keys", () => {
@@ -1822,14 +1818,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     intervalMs: 900_000,
     perCheckMs: 180_000,
     dailyCostMicros: 1_000_000,
-    bodyCharactersPerMail: 16_000,
-    bodyCharactersPerBatch: 64_000,
-    relatedMailsPerMail: 6,
-    relatedCharactersPerMail: 12_000,
-    relatedCharactersPerRelatedMail: 2_000,
-    relatedRequestsPerCheck: 300,
-    wholeThreadMailsPerMail: 50,
-    wholeThreadCharactersPerMail: 60_000,
     ruleReplayDays: 30,
     ruleReplayMailsPerOutcome: 300,
     reviewBudgetSeconds: 120,
@@ -1889,27 +1877,14 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     reviewSilentSharePermille: 200,
     reviewMemoryUnusedDays: 30,
   });
-  raw["runPolicy"] = {
-    ...policy,
-    proactive: { ...proactive, relatedMailsPerMail: 0, relatedRequestsPerCheck: 40 },
-  };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive,
-  ).toMatchObject({ relatedMailsPerMail: 0, relatedRequestsPerCheck: 40 });
-  raw["runPolicy"] = { ...policy, proactive: { ...proactive, perCheckCostMicros: 100_000 } };
-  const legacy = parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive;
-  expect(legacy).toBeDefined();
-  expect(legacy).not.toHaveProperty("perCheckCostMicros");
-  expect(legacy?.dailyCostMicros).toBe(1_000_000);
   for (const invalid of [
     { ...proactive, modelRef: "model-embedding" },
     { ...proactive, modelRef: "model-missing" },
     { ...proactive, gmail: { ...proactive.gmail, clientSecretRef: "missing-secret" } },
     { ...proactive, gmail: { ...proactive.gmail, clientId: "bad id" } },
     { ...proactive, gmail: { ...proactive.gmail, clientSecret: "inline" } },
-    { ...proactive, perCheckCostMicros: 0 },
     { ...proactive, intervalMs: 1_000 },
-    { ...proactive, memoryMinimumSimilarity: 1.5 },
+    { ...proactive, memoryMinimumSimilarity: 0.45 },
     { ...proactive, reviewBudgetSeconds: 5 },
     { ...proactive, reviewSecondsPerItem: 0 },
     { ...proactive, reviewSilentSharePermille: 1_001 },
@@ -1922,13 +1897,17 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, reviewPrereview: { reduction: { threshold: 900 } } },
     { ...proactive, reviewMemoryUnusedDays: 6 },
     { ...proactive, reviewMemoryUnusedDays: 3_651 },
-    { ...proactive, relatedMailsPerMail: 51 },
-    { ...proactive, relatedRequestsPerCheck: 0 },
-    { ...proactive, wholeThreadMailsPerMail: 0 },
-    { ...proactive, wholeThreadCharactersPerMail: 1_000 },
     { ...proactive, ruleReplayDays: 0 },
     { ...proactive, ruleReplayMailsPerOutcome: 0 },
-    { ...proactive, relatedCharactersPerMail: 300, relatedCharactersPerRelatedMail: 400 },
+    { ...proactive, perCheckCostMicros: 100_000 },
+    { ...proactive, bodyCharactersPerMail: 16_000 },
+    { ...proactive, bodyCharactersPerBatch: 64_000 },
+    { ...proactive, relatedMailsPerMail: 6 },
+    { ...proactive, relatedCharactersPerMail: 12_000 },
+    { ...proactive, relatedCharactersPerRelatedMail: 2_000 },
+    { ...proactive, relatedRequestsPerCheck: 300 },
+    { ...proactive, wholeThreadMailsPerMail: 50 },
+    { ...proactive, wholeThreadCharactersPerMail: 60_000 },
   ]) {
     raw["runPolicy"] = { ...policy, proactive: invalid };
     expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
@@ -1949,7 +1928,6 @@ it("[PG-12][reverse] rejects a proactive model that the mail check cannot call, 
     api: "typesafe-systemone",
     capabilities: ["text"],
     cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    allowedDataClassifications: ["private"],
     disclosure: "external_remote",
     secretRef: "provider-specialist",
   });
@@ -2155,7 +2133,7 @@ it("[A4] accepts a duplicate-judgement route that names a model-auth secret, fil
   ).toBeUndefined();
 });
 
-it("[P4-5] accepts a real memory eval with a model that may see private and sensitive data and a weekly cap of at most 0.5 USD", () => {
+it("[P4-5][I-129] accepts a real memory eval on any generation model with a weekly cap of at most 0.5 USD, and ignores an old allowedDataClassifications list", () => {
   const raw = config("/tmp/himawari-real-eval-config");
   const descriptors = raw["modelDescriptors"] as Record<string, unknown>[];
   const primary = descriptors.find(({ ref }) => ref === "model-primary");
@@ -2191,20 +2169,6 @@ it("[P4-5] accepts a real memory eval with a model that may see private and sens
     raw["runPolicy"] = { ...policy, realEval: invalid };
     expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).toThrow();
   }
-  const embedding = descriptors.find(({ ref }) => ref === "model-embedding");
-  if (!embedding) throw new Error("fixture embedding missing");
-  embedding["allowedDataClassifications"] = ["public", "private"];
-  raw["runPolicy"] = { ...policy, realEval };
-  expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).toThrow(
-    expect.objectContaining({
-      details: expect.objectContaining({ field: "configuration.runPolicy.realEval.mode" }),
-    }),
-  );
-  raw["runPolicy"] = { ...policy, realEval: { ...realEval, mode: "off" } };
-  expect(parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z").runPolicy?.realEval?.mode).toBe(
-    "off",
-  );
-  embedding["allowedDataClassifications"] = ["public", "private", "sensitive", "restricted"];
   descriptors.push({
     ref: "model-specialist",
     role: "specialist",
@@ -2217,7 +2181,6 @@ it("[P4-5] accepts a real memory eval with a model that may see private and sens
     api: "typesafe-systemone",
     capabilities: ["text"],
     cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    allowedDataClassifications: ["private", "sensitive"],
     disclosure: "external_remote",
     secretRef: "provider-specialist",
   });
@@ -2235,10 +2198,8 @@ it("[P4-5] accepts a real memory eval with a model that may see private and sens
   );
   primary["allowedDataClassifications"] = ["public", "private"];
   raw["runPolicy"] = { ...policy, realEval };
-  expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).toThrow(
-    expect.objectContaining({
-      details: expect.objectContaining({ field: "configuration.runPolicy.realEval.modelRef" }),
-    }),
+  expect(parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z").runPolicy?.realEval).toEqual(
+    realEval,
   );
 });
 

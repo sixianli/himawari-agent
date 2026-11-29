@@ -10,11 +10,14 @@ import {
 import type { AgentId, OwnerId, ProductThreadMessage, ThreadId } from "@himawari-agent/domain";
 import type { Embedder } from "./embedding.js";
 import { localDay } from "./episodes.js";
+import { DEFAULT_RELEVANCE_TUNING, type RelevanceTuning } from "./relevance.js";
 import { indexableTerms, queryTerms } from "./segmentation.js";
 
 const MESSAGES_PER_READ = 200;
 const MAXIMUM_EMBEDDED_CHARACTERS = 2000;
 const RRF_K = 60;
+const STORE_SEARCH_LIMIT = 500;
+const NEIGHBOUR_MESSAGES = 50;
 
 export interface ConversationLine {
   readonly sequence: number;
@@ -28,6 +31,8 @@ export interface ConversationTurnHit {
   readonly turn: ConversationTurn;
   readonly lines: readonly ConversationLine[];
   readonly score: number;
+  readonly before?: readonly ConversationLine[];
+  readonly after?: readonly ConversationLine[];
 }
 
 export interface ConversationWindow {
@@ -73,6 +78,10 @@ function groupTurns(messages: readonly ProductThreadMessage[]): Turn[] {
     else current.messages.push(message);
   }
   return turns;
+}
+
+function lineCharacters(lines: readonly ConversationLine[]): number {
+  return lines.reduce((sum, line) => sum + [...line.text].length, 0);
 }
 
 function joined(lines: readonly ConversationLine[]): string {
@@ -368,6 +377,142 @@ export class ConversationTurnService {
       if (lines.length > 0) hits.push(Object.freeze({ turn, lines: Object.freeze(lines), score }));
     }
     return hits;
+  }
+
+  async recall(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly query: string;
+    readonly excludeThreadId: ThreadId | null;
+    readonly excludeEndedFrom?: string | null;
+    readonly allowedClassifications: readonly DataClassification[];
+    readonly maximumCharacters: number;
+    readonly relevance?: RelevanceTuning;
+    readonly within?: EmbedWithin;
+  }): Promise<readonly ConversationTurnHit[]> {
+    const embedder = this.#options.embedder;
+    if (
+      !embedder ||
+      input.maximumCharacters <= 0 ||
+      input.query.trim().length === 0 ||
+      !this.#options.embeddableClassifications.includes("private")
+    )
+      return [];
+    const keptSince =
+      input.excludeEndedFrom == null ? Number.NaN : Date.parse(input.excludeEndedFrom);
+    const excludeWholeThread = Number.isNaN(keptSince);
+    let vector: Float32Array;
+    try {
+      vector = await (input.within ?? direct)("private", () => embedder.embedQuery(input.query));
+    } catch (error) {
+      this.#options.onEmbeddingFailure?.(error);
+      return [];
+    }
+    const result = await this.#options.store.search({
+      ownerId: input.ownerId,
+      agentId: input.agentId,
+      embedding: { model: embedder.model, dimensions: embedder.dimensions, vector },
+      terms: queryTerms(input.query),
+      allowedClassifications: input.allowedClassifications.filter(isModelVisible),
+      from: null,
+      to: null,
+      excludeThreadId: excludeWholeThread ? input.excludeThreadId : null,
+      limit: STORE_SEARCH_LIMIT,
+    });
+    const shown = ({ turn }: { readonly turn: ConversationTurn }) =>
+      excludeWholeThread ||
+      turn.threadId !== input.excludeThreadId ||
+      Date.parse(turn.endedAt) < keptSince;
+    const vectorHits = result.vector.filter(shown);
+    const lexicalHits = result.lexical.filter(shown);
+    const tuning = input.relevance ?? DEFAULT_RELEVANCE_TUNING;
+    const strongestKeyword = Math.max(0, ...lexicalHits.map(({ signal }) => signal));
+    const keyword = new Map(
+      lexicalHits.map(({ turn, signal }) => [
+        turn.id,
+        strongestKeyword > 0 ? Math.max(0, signal) / strongestKeyword : 0,
+      ]),
+    );
+    const floor = this.#options.minimumSimilarity - tuning.cutoffMargin;
+    const admitted = new Set(
+      vectorHits
+        .filter(
+          ({ turn, signal }) =>
+            signal + tuning.keywordWeight * (keyword.get(turn.id) ?? 0) >= floor,
+        )
+        .map(({ turn }) => turn.id),
+    );
+    const fused = new Map<string, { turn: ConversationTurn; score: number }>();
+    for (const list of [vectorHits, lexicalHits])
+      list
+        .filter(({ turn }) => admitted.has(turn.id))
+        .forEach(({ turn }, rank) => {
+          const current = fused.get(turn.id) ?? { turn, score: 0 };
+          current.score += 1 / (RRF_K + rank + 1);
+          fused.set(turn.id, current);
+        });
+    const matched: { turn: ConversationTurn; own: ConversationLine[]; score: number }[] = [];
+    let used = 0;
+    for (const { turn, score } of [...fused.values()].sort(
+      (left, right) => right.score - left.score || left.turn.id.localeCompare(right.turn.id),
+    )) {
+      if (used >= input.maximumCharacters) break;
+      const own = await this.turnLines(turn);
+      if (own.length === 0) continue;
+      matched.push({ turn, own, score });
+      used += lineCharacters(own);
+    }
+    const allowed = new Set(input.allowedClassifications.filter(isModelVisible));
+    const hits: ConversationTurnHit[] = [];
+    for (const { turn, own, score } of matched) {
+      const around = (line: ConversationLine) =>
+        allowed.has(line.dataClassification) &&
+        (excludeWholeThread ||
+          turn.threadId !== input.excludeThreadId ||
+          Date.parse(line.committedAt) < keptSince);
+      const [before, after] = await this.#neighbours(turn);
+      hits.push(
+        Object.freeze({
+          turn,
+          lines: Object.freeze(own),
+          score,
+          before: Object.freeze(before.filter(around)),
+          after: Object.freeze(after.filter(around)),
+        }),
+      );
+    }
+    return hits;
+  }
+
+  async #neighbours(
+    turn: ConversationTurn,
+  ): Promise<readonly [readonly ConversationLine[], readonly ConversationLine[]]> {
+    const from = Math.max(0, turn.firstSequence - 1 - NEIGHBOUR_MESSAGES);
+    const earlier =
+      turn.firstSequence <= 1
+        ? []
+        : (
+            await this.#options.threads.listMessages(
+              turn.ownerId,
+              turn.agentId,
+              turn.threadId,
+              from,
+              turn.firstSequence - 1 - from,
+            )
+          ).filter((message) => message.sequence < turn.firstSequence);
+    const start = earlier.findLastIndex((message) => message.role === "owner");
+    const later = await this.#options.threads.listMessages(
+      turn.ownerId,
+      turn.agentId,
+      turn.threadId,
+      turn.lastSequence,
+      NEIGHBOUR_MESSAGES,
+    );
+    const next = later[0]?.role === "owner" ? (groupTurns(later)[0]?.messages ?? []) : [];
+    return [
+      await this.#lines(turn.ownerId, turn.agentId, earlier.slice(Math.max(0, start))),
+      await this.#lines(turn.ownerId, turn.agentId, next),
+    ];
   }
 
   async window(input: {

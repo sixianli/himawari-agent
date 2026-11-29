@@ -70,6 +70,30 @@ if maintenance.returncode != 0:
 elif maintenance.stdout != (json.dumps(accepted, indent=2, ensure_ascii=False) + '\n').encode():
     failures.append('SWITCH_AND_MAINTENANCE_EXPECTED_CONFIG_DIFFER')
 
+retired = json.loads('__PKT_RETIRED_CONFIGURATION_JSON__')
+if not retired or any(not keys for keys in retired.values()):
+    failures.append('SWITCH_RETIRED_FIELD_LIST_EMPTY')
+kept = copy.deepcopy(original)
+for path in retired:
+    section = kept
+    for part in path.split('.'):
+        section = section.setdefault(part, {'enabled': True})
+aged = copy.deepcopy(kept)
+for path, keys in retired.items():
+    section = aged
+    for part in path.split('.'):
+        section = section[part]
+    for key in keys:
+        section[key] = {'enabled': True}
+aged_accepted = static_root_configuration(copy.deepcopy(aged))
+if aged_accepted != static_root_configuration(copy.deepcopy(kept)) or aged == kept:
+    failures.append('SWITCH_EXPECTED_CONFIG_KEEPS_RETIRED_FIELDS')
+aged_maintenance = subprocess.run([sys.argv[1], '--input-type=module', '-e', script, json.dumps(aged, ensure_ascii=False)], capture_output=True, check=False)
+if aged_maintenance.returncode != 0:
+    failures.append('SWITCH_MAINTENANCE_AGED_EXPECTATION_FAILED:' + aged_maintenance.stderr.decode(errors='replace')[-400:])
+elif aged_maintenance.stdout != (json.dumps(aged_accepted, indent=2, ensure_ascii=False) + '\n').encode():
+    failures.append('SWITCH_AND_MAINTENANCE_EXPECTED_CONFIG_DIFFER_ON_RETIRED_FIELDS')
+
 
 def rejects(name, code, change):
     value = copy.deepcopy(original)
@@ -94,8 +118,88 @@ if approved_embedding is not None:
     rejects('original embedding missing', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED', lambda value: value['modelDescriptors'].pop(1))
     rejects('original memory missing', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED', lambda value: value.pop('memory'))
 
+catalog_functions = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in ('catalog_report_changed', 'catalog_not_strict')]
+exec(compile(ast.Module(body=catalog_functions, type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
+catalog_report_changed = namespace['catalog_report_changed']
+catalog_not_strict = namespace['catalog_not_strict']
+tool_refs = ['himawari.pi-coding', 'himawari.public-fetch', 'himawari.public-search']
+strict_script = 'import { catalogStrictView } from ' + json.dumps(common) + '''; const refs = JSON.parse(process.argv[1]); const registeredNow = process.argv[2] === "registered";
+const manifest = (ref) => ({ ref, health: { status: "healthy", checkedAt: "2026-11-29T00:00:00.000Z" } }); const qualification = { productionSuitable: true, checkedAt: "2026-11-29T00:00:00.000Z" };
+const records = refs.map((ref) => ({ capabilityRef: ref, unrevokedHandles: 0, record: { lifecycle: "active", pendingDeclaration: null, declaration: manifest(ref), runtimeQualification: qualification, rollbackDeclaration: registeredNow ? null : { integrity: "sha256:" + "0".repeat(64) }, lastVersionTransition: registeredNow ? null : { outcome: "activated" } } }));
+process.stdout.write(JSON.stringify(catalogStrictView(records, { capabilities: refs.map((ref) => ({ manifest: manifest(ref), qualification })) })));'''
+
+
+def strict_view(kind):
+    result = subprocess.run([sys.argv[1], '--input-type=module', '-e', strict_script, json.dumps(tool_refs), kind], capture_output=True, check=False)
+    if result.returncode != 0:
+        failures.append('SWITCH_MAINTENANCE_STRICT_VIEW_FAILED:' + result.stderr.decode(errors='replace')[-400:])
+        return None
+    return json.loads(result.stdout)
+
+
+def catalog_report(action):
+    return {'preparedConfigurationSha256': 'c' * 64, 'snapshotSha256': 'd' * 64, 'planDigest': 'sha256:' + 'e' * 64, 'upgraded': [{'capabilityRef': ref, 'revision': 1} for ref in tool_refs], 'upgradeAuditBefore': [], 'upgradeAudit': [{'action': action, 'targetRef': ref, 'outcome': 'completed'} for ref in tool_refs]}
+
+
+catalog_failures = []
+registered_view = strict_view('registered')
+upgraded_view = strict_view('upgraded')
+if registered_view is not None and upgraded_view is not None:
+    if catalog_not_strict(copy.deepcopy(registered_view), tool_refs, tool_refs):
+        catalog_failures.append('SWITCH_FIRST_REGISTRATION_REJECTED_AS_NOT_STRICT')
+    if catalog_not_strict(copy.deepcopy(upgraded_view), tool_refs, []):
+        catalog_failures.append('SWITCH_UPGRADE_REJECTED_AS_NOT_STRICT')
+    if not catalog_not_strict(copy.deepcopy(registered_view), tool_refs, []):
+        catalog_failures.append('SWITCH_REGISTRATION_ACCEPTED_WHERE_AN_UPGRADE_WAS_EXPECTED')
+    if not catalog_not_strict(copy.deepcopy(upgraded_view), tool_refs, tool_refs):
+        catalog_failures.append('SWITCH_UPGRADE_ACCEPTED_WHERE_A_FIRST_REGISTRATION_WAS_EXPECTED')
+    for name, change in [('handle left usable', lambda value: value[0].update(unrevokedHandles=1)), ('declaration differs from snapshot', lambda value: value[1].update(declarationEqualsSnapshot=False)), ('capability missing', lambda value: value.pop()), ('pending declaration', lambda value: value[2].update(pendingDeclaration={}))]:
+        value = copy.deepcopy(registered_view)
+        change(value)
+        if not catalog_not_strict(value, tool_refs, tool_refs):
+            catalog_failures.append('SWITCH_STRICT_CATALOG_ACCEPTED:' + name)
+if catalog_report_changed(catalog_report('owner.capability.register'), tool_refs, tool_refs, 'c' * 64):
+    catalog_failures.append('SWITCH_FIRST_REGISTRATION_AUDIT_REJECTED')
+if catalog_report_changed(catalog_report('owner.capability.upgrade'), tool_refs, [], 'c' * 64):
+    catalog_failures.append('SWITCH_UPGRADE_AUDIT_REJECTED')
+if not catalog_report_changed(catalog_report('owner.capability.upgrade'), tool_refs, tool_refs, 'c' * 64):
+    catalog_failures.append('SWITCH_UPGRADE_AUDIT_ACCEPTED_FOR_FIRST_REGISTRATION')
+if not catalog_report_changed(catalog_report('owner.capability.register'), tool_refs, [], 'c' * 64):
+    catalog_failures.append('SWITCH_REGISTRATION_AUDIT_ACCEPTED_FOR_UPGRADE')
+if not catalog_report_changed(catalog_report('owner.capability.register'), tool_refs, tool_refs, 'f' * 64):
+    catalog_failures.append('SWITCH_CATALOG_REPORT_ACCEPTED_FOR_ANOTHER_CONFIG')
+missing_audit = catalog_report('owner.capability.register')
+missing_audit['upgradeAudit'].pop()
+if not catalog_report_changed(missing_audit, tool_refs, tool_refs, 'c' * 64):
+    catalog_failures.append('SWITCH_CATALOG_REPORT_ACCEPTED_WITH_AN_AUDIT_ENTRY_MISSING')
+failures.extend(catalog_failures)
+if not catalog_failures:
+    print('SWITCH_CATALOG_FIXTURES_PASSED cases=14')
+
+authority_function = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'authority_at_stop']
+exec(compile(ast.Module(body=authority_function, type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
+authority_at_stop = namespace['authority_at_stop']
+frozen_authority = {'deploymentId': 'deployment:one', 'ownerId': 'owner:one', 'agentId': 'agent:one', 'status': 'active', 'authorityEpoch': 3, 'fencingToken': 7}
+authority_failures = []
+for name, observed in [('unchanged since the freeze', dict(frozen_authority)), ('same holder restarted since the freeze', {**frozen_authority, 'fencingToken': 8})]:
+    try:
+        if authority_at_stop(dict(frozen_authority), observed) != observed:
+            authority_failures.append('SWITCH_STOPPED_AUTHORITY_NOT_RETURNED:' + name)
+    except RuntimeError as error:
+        authority_failures.append('SWITCH_STOPPED_AUTHORITY_REJECTED:' + name + ':' + str(error))
+for name, observed in [('epoch changed', {**frozen_authority, 'authorityEpoch': 4}), ('another deployment', {**frozen_authority, 'deploymentId': 'deployment:two'}), ('not active', {**frozen_authority, 'status': 'retired'}), ('token went down', {**frozen_authority, 'fencingToken': 6}), ('token not an integer', {**frozen_authority, 'fencingToken': '8'}), ('token is a boolean', {**frozen_authority, 'fencingToken': True}), ('token missing', {key: value for key, value in frozen_authority.items() if key != 'fencingToken'}), ('extra field', {**frozen_authority, 'transferId': 'transfer:one'}), ('authority missing', None)]:
+    try:
+        authority_at_stop(dict(frozen_authority), observed)
+        authority_failures.append('SWITCH_STOPPED_AUTHORITY_ACCEPTED:' + name)
+    except RuntimeError as error:
+        if str(error) != '__PKT_LABEL_UPPER___SWITCH_STOPPED_AUTHORITY_CHANGED':
+            authority_failures.append('SWITCH_STOPPED_AUTHORITY_WRONG_CODE:' + name + ':' + str(error))
+failures.extend(authority_failures)
+if not authority_failures:
+    print('SWITCH_STOPPED_AUTHORITY_FIXTURES_PASSED cases=11')
+
 if failures:
     for failure in failures:
         print('SWITCH_CONFIG_FIXTURE_FAILED ' + failure)
     sys.exit(1)
-print('SWITCH_CONFIG_FIXTURES_PASSED cases=' + str(9 if approved_embedding is None else 11))
+print('SWITCH_CONFIG_FIXTURES_PASSED cases=' + str(11 if approved_embedding is None else 13))

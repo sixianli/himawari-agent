@@ -74,7 +74,7 @@ enum MacDemo {
     )
 
     static func view(for scene: MacDemoScene) -> AnyView {
-        let app = AppModel.demo(scene == .pairing ? .unpaired(nil) : .active, host: "himawari.example.com", kind: .mac)
+        let app = AppModel.demo(scene == .pairing ? .signedOut(nil) : .active, host: "himawari.example.com", kind: .mac)
         let messagesOn = scene == .settingsMessagesOn || scene == .settingsMessagesNoAccess
         let store = MacSettingsStore(demo: settings(seesMessages: messagesOn), messagesReadable: scene != .settingsMessagesNoAccess)
         let shortcut: GlobalShortcut.State = scene == .settingsShortcutTaken ? .taken(.optionSpace) : .active(.optionSpace)
@@ -106,7 +106,7 @@ enum MacDemo {
         case .settings, .settingsShortcutTaken, .settingsMessagesOn, .settingsMessagesNoAccess:
             return AnyView(MacSettingsView(store: store, shortcutState: shortcut, scrolls: false))
         case .pairing:
-            return AnyView(MacPairingView(model: app, inbox: PairingInbox()))
+            return AnyView(MacSignInWindow(model: app))
         }
     }
 
@@ -117,7 +117,8 @@ enum MacDemo {
             for scene in MacDemoScene.allCases {
                 let host = NSHostingView(rootView: view(for: scene)
                     .padding(DesignTokens.Mac.panelPadding * 2)
-                    .background(Color.hmGlow))
+                    .background(Color.hmGlow)
+                    .tint(Color.hmSun))
                 let size = host.fittingSize
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: appearance)

@@ -112,7 +112,6 @@ const REVIEW_DESCRIPTOR = {
   priority: 2,
   disclosure: "external_remote" as const,
   capabilities: ["text"],
-  allowedDataClassifications: ["private" as const],
   secretRequirement: { secretRef: "provider-reviewer", secretVersion: "v1", purpose: "model-auth" },
 };
 
@@ -203,7 +202,7 @@ async function fixture(response: () => Response) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-jev-review-"));
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   const migrations = await loadBundledMigrations();
-  database.transaction(() => applyMigrations(database, migrations)).immediate();
+  applyMigrations(database, migrations);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

@@ -20,6 +20,24 @@ refuse() {
 [[ -z "$since" || "$since" =~ ^[0-9a-f]{40}$ ]] || refuse SINCE_INVALID "HIMAWARI_DEPLOY_SINCE must be a full 40-character commit hash"
 [[ "$(git -C "$repo" rev-parse HEAD)" == "$commit" ]] || refuse CHECKOUT_MISMATCH "the checkout must be exactly $commit"
 
+entry_source="$repo/scripts/install/deploy-entry"
+entry_library="${HIMAWARI_DEPLOY_ENTRY_LIBRARY:-/usr/local/lib/himawari-deploy}"
+if [[ -d "$entry_source" && -d "$entry_library" ]] && ! diff -r -q "$entry_source" "$entry_library" > /dev/null 2>&1; then
+  entry_staging="$(mktemp -d "$entry_library.new.XXXXXX")"
+  if cp -R "$entry_source/." "$entry_staging/" && bash -n "$entry_staging/himawari-deploy-entry" && bash -n "$entry_staging/shim/ssh" && bash -n "$entry_staging/shim/scp" && chmod -R u=rwX,go=rX "$entry_staging" && { [[ "$(id -u)" -ne 0 ]] || chown -R root:root "$entry_staging"; } && rm -rf "$entry_library.old" && mv "$entry_library" "$entry_library.old"; then
+    if mv "$entry_staging" "$entry_library"; then
+      rm -rf "$entry_library.old"
+      echo "CI_DEPLOY_ENTRY_UPDATED $entry_library from $commit"
+    else
+      mv "$entry_library.old" "$entry_library"
+      echo "CI_DEPLOY_ENTRY_UPDATE_FAILED: kept the installed deploy entry in $entry_library" >&2
+    fi
+  else
+    rm -rf "$entry_staging"
+    echo "CI_DEPLOY_ENTRY_UPDATE_FAILED: kept the installed deploy entry in $entry_library" >&2
+  fi
+fi
+
 remote() {
   "$ssh_bin" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "root@$host" "$@"
 }
@@ -38,15 +56,45 @@ unit_path="$(instance_value fixedByTemplate.unitPath)" || refuse INSTANCE_UNREAD
 releases_root="$(instance_value fixedByTemplate.releasesRoot)" || refuse INSTANCE_UNREADABLE "$instance_name"
 unit_name="$(instance_value fixedByTemplate.unit)" || refuse INSTANCE_UNREADABLE "$instance_name"
 
+release_pattern="$releases_root/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+release_commits="$output_root/release-commits"
+
+running_commit() {
+  local name="${1##*/}" recorded short
+  if [[ -f "$release_commits/$name" ]]; then
+    recorded="$(head -c 40 "$release_commits/$name")"
+    if [[ "$recorded" =~ ^[0-9a-f]{40}$ ]]; then
+      git -C "$repo" rev-parse --verify --quiet "$recorded^{commit}"
+      return
+    fi
+  fi
+  short="${name##*-}"
+  [[ "$short" =~ ^[0-9a-f]{7,40}$ ]] || return 1
+  git -C "$repo" rev-parse --verify --quiet "$short^{commit}"
+}
+
+ensure_computers() {
+  local running_release
+  running_release="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
+  echo "CI_DEPLOY_COMPUTERS $running_release"
+  remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'" || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
+}
+
+since_read_from_host=0
 if [[ -z "$since" ]]; then
-  running_dir="$(remote "grep -o -m1 -E '$releases_root/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}' '$unit_path'")" || refuse RUNNING_UNREADABLE "cannot read the running release from $unit_path on $host"
-  short="${running_dir##*-}"
-  since="$(git -C "$repo" rev-parse --verify --quiet "$short^{commit}")" || refuse RUNNING_COMMIT_UNKNOWN "running release $running_dir is not a commit in this checkout; pass HIMAWARI_DEPLOY_SINCE"
+  since_read_from_host=1
+  running_dir="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse RUNNING_UNREADABLE "cannot read the running release from $unit_path on $host"
+  since="$(running_commit "$running_dir")" || refuse RUNNING_COMMIT_UNKNOWN "running release $running_dir is neither named after a commit in this checkout nor recorded under $release_commits; pass HIMAWARI_DEPLOY_SINCE"
 fi
 echo "CI_DEPLOY_RUNNING $since"
 
 if [[ "$since" == "$commit" ]]; then
   echo "CI_DEPLOY_SKIPPED already-running"
+  [[ "$since_read_from_host" != 1 ]] || ensure_computers
+  exit 0
+fi
+if git -C "$repo" merge-base --is-ancestor "$commit" "$since"; then
+  echo "CI_DEPLOY_SKIPPED running-is-newer"
   exit 0
 fi
 git -C "$repo" merge-base --is-ancestor "$since" "$commit" || refuse SINCE_NOT_ANCESTOR "$since is not an ancestor of $commit"
@@ -81,6 +129,9 @@ fi
 echo "CI_DEPLOY_DB_PERMISSIONS"
 remote "cd /var/lib/himawari/state/data && for f in product.sqlite product.sqlite-wal product.sqlite-shm; do [ -e \"\$f\" ] && chmod 600 \"\$f\"; done; true" || refuse DB_PERMISSIONS_FAILED "cannot tighten the product database file modes on $host" 3
 
+echo "CI_DEPLOY_CONFIG_DIRECTORY_OWNERSHIP"
+remote 'config="$(dirname /etc/himawari/config.json)"; owner="$(stat -c %U /etc/himawari/config.json)"; [ "$owner" != root ] && chown "$owner:$owner" "$config"' || refuse CONFIG_DIRECTORY_OWNERSHIP_FAILED "cannot give the service account the configuration directory /etc/himawari on $host, so S7_CONFIG_APPLY could not write config.json.next there" 3
+
 echo "CI_DEPLOY_BUILDER_HOME_OWNERSHIP"
 remote 'tools="$(getent passwd himawari-build | cut -d: -f6)/packet-builder/tools"; for d in "$tools/home" "$tools/tmp"; do [ -d "$d" ] && chown -R himawari-build:himawari-build "$d"; done; true' || refuse BUILDER_HOME_OWNERSHIP_FAILED "cannot give the packet builder its own tool home back on $host" 3
 
@@ -103,21 +154,38 @@ trap 'rm -f "$prepare_log"' EXIT
 packet="$(sed -n 's/^PACKET_READY //p' "$prepare_log" | tail -1 | /usr/bin/python3 -I -c 'import json,sys; print(json.loads(sys.stdin.read())["packet"])')"
 [[ -d "$packet" ]] || refuse PACKET_MISSING "no PACKET_READY line" 3
 
+new_release="$(/usr/bin/python3 -I -c 'import json, re, sys; parameters = json.load(open(sys.argv[1])); name = parameters["DATE"] + "-" + parameters["LABEL"]; sys.exit(1) if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}", name) is None else print(name)' "$packet/packet-parameters.json")" || refuse RELEASE_NAME_UNREADABLE "cannot read the new release name from $packet/packet-parameters.json" 3
+mkdir -p "$release_commits" && printf '%s\n' "$commit" > "$release_commits/$new_release" || refuse RELEASE_COMMIT_NOT_RECORDED "cannot record which commit $new_release is under $release_commits; the next deploy could not tell what is running" 3
+echo "CI_DEPLOY_RELEASE_RECORDED $new_release $commit"
+
 echo "CI_DEPLOY_START $packet"
-HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
+shadow=1
+rehearse_only=0
+if [[ "${HIMAWARI_DEPLOY_REHEARSE_ONLY:-0}" == 1 ]]; then
+  rehearse_only=1
+  echo "CI_DEPLOY_REHEARSE_ONLY: the packet is installed beside the running release and every step from the stop on runs on a copy of production in the shadow machine; production is not stopped or switched"
+elif [[ "${HIMAWARI_DEPLOY_SKIP_SHADOW:-0}" == 1 ]]; then
+  shadow=0
+  echo "CI_DEPLOY_SHADOW_SKIPPED: the owner asked to deploy without the shadow rehearsal; a failed step still rolls back to the running release"
+fi
+HIMAWARI_DEPLOY_SHADOW_REHEARSAL="$shadow" HIMAWARI_DEPLOY_REHEARSE_ONLY="$rehearse_only" HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
 deploy_code=$?
 if [[ "$deploy_code" -ne 0 ]]; then
   echo "CI_DEPLOY_FAILED exit=$deploy_code" >&2
   exit 4
+fi
+if [[ "$rehearse_only" == 1 ]]; then
+  echo "CI_DEPLOY_COMPUTERS_PREPARE"
+  remote "bash '$repo/scripts/operations/computers/install-computers.sh' prepare" || refuse COMPUTERS_PREPARE_FAILED "the steps on the copy of production passed, but the tools each user's computer needs (docker, gVisor, the computer image) could not be made ready on $host; a real deploy would fail at the same place after switching; see the COMPUTERS_ lines above" 7
+  echo "CI_DEPLOY_REHEARSED $commit"
+  exit 0
 fi
 
 echo "CI_DEPLOY_READBACK"
 for attempt in $(seq 1 24); do
   if [[ "$(remote "/usr/bin/systemctl is-active '$unit_name'" 2>/dev/null)" == active ]] && remote "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8400/health/ready" 2>/dev/null; then
     echo "CI_DEPLOY_READY $commit"
-    running_release="$(remote "grep -o -m1 -E '$releases_root/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
-    echo "CI_DEPLOY_COMPUTERS $running_release"
-    remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'" || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
+    ensure_computers
     exit 0
   fi
   sleep 5

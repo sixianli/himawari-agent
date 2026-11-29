@@ -16,7 +16,6 @@ import {
   type ConfiguredEmbeddingModelDescriptor,
   type ConfiguredMemoryRetrieval,
   type ConfiguredModelDescriptor,
-  type DataClassification,
   DEFAULT_HOME_FEED,
   DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
@@ -293,20 +292,6 @@ function stringArray(value: unknown, field: string): readonly string[] {
   return Object.freeze(result);
 }
 
-const CLASSIFICATIONS = Object.freeze(["public", "private", "sensitive", "restricted"] as const);
-
-function classifications(value: unknown, field: string): readonly DataClassification[] {
-  if (!Array.isArray(value) || value.length === 0) throw invalid(field, "must be non-empty");
-  const result = value.map((entry, index) => {
-    if (!CLASSIFICATIONS.includes(entry as DataClassification)) {
-      throw invalid(`${field}[${index}]`, "is not a supported classification");
-    }
-    return entry as DataClassification;
-  });
-  if (new Set(result).size !== result.length) throw invalid(field, "must not contain duplicates");
-  return Object.freeze(result);
-}
-
 function providerRouting(value: unknown, field: string): ModelProviderRouting {
   const input = record(value, field);
   rejectUnknown(input, ["order", "sort"], field);
@@ -406,10 +391,6 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
     provider: safeReference(input["provider"], `${field}.provider`),
     model: safeReference(input["model"], `${field}.model`),
     version: safeReference(input["version"], `${field}.version`),
-    allowedDataClassifications: classifications(
-      input["allowedDataClassifications"],
-      `${field}.allowedDataClassifications`,
-    ),
     disclosure: disclosure as ConfiguredModelDescriptor["disclosure"],
     secretRef:
       input["secretRef"] === null ? null : safeReference(input["secretRef"], `${field}.secretRef`),
@@ -1194,18 +1175,8 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
       "modelRef",
       "gmail",
       "intervalMs",
-      "perCheckCostMicros",
       "perCheckMs",
       "dailyCostMicros",
-      "memoryMinimumSimilarity",
-      "bodyCharactersPerMail",
-      "bodyCharactersPerBatch",
-      "relatedMailsPerMail",
-      "relatedCharactersPerMail",
-      "relatedCharactersPerRelatedMail",
-      "relatedRequestsPerCheck",
-      "wholeThreadMailsPerMail",
-      "wholeThreadCharactersPerMail",
       "ruleReplayDays",
       "ruleReplayMailsPerOutcome",
       "reviewBudgetSeconds",
@@ -1223,39 +1194,7 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     throw invalid(`${field}.gmail.clientId`, "must be a Google OAuth client id");
   const optional = (key: string, fallback: number, minimum: number, maximum: number) =>
     input[key] === undefined ? fallback : integer(input[key], `${field}.${key}`, minimum, maximum);
-  if (input["perCheckCostMicros"] !== undefined)
-    integer(input["perCheckCostMicros"], `${field}.perCheckCostMicros`, 1, 10_000_000);
   const dailyCostMicros = optional("dailyCostMicros", 1_000_000, 1, 100_000_000);
-  const bodyCharactersPerMail = optional("bodyCharactersPerMail", 16_000, 500, 200_000);
-  const bodyCharactersPerBatch = optional("bodyCharactersPerBatch", 64_000, 500, 1_000_000);
-  if (bodyCharactersPerBatch < bodyCharactersPerMail)
-    throw invalid(
-      `${field}.bodyCharactersPerBatch`,
-      "must not be smaller than bodyCharactersPerMail",
-    );
-  const relatedCharactersPerRelatedMail = optional(
-    "relatedCharactersPerRelatedMail",
-    2_000,
-    200,
-    50_000,
-  );
-  const relatedCharactersPerMail = optional("relatedCharactersPerMail", 12_000, 200, 200_000);
-  if (relatedCharactersPerMail < relatedCharactersPerRelatedMail)
-    throw invalid(
-      `${field}.relatedCharactersPerMail`,
-      "must not be smaller than relatedCharactersPerRelatedMail",
-    );
-  const wholeThreadCharactersPerMail = optional(
-    "wholeThreadCharactersPerMail",
-    60_000,
-    200,
-    400_000,
-  );
-  if (wholeThreadCharactersPerMail < relatedCharactersPerRelatedMail)
-    throw invalid(
-      `${field}.wholeThreadCharactersPerMail`,
-      "must not be smaller than relatedCharactersPerRelatedMail",
-    );
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
     gmail: Object.freeze({
@@ -1270,24 +1209,8 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     intervalMs: optional("intervalMs", 900_000, 60_000, 86_400_000),
     perCheckMs: optional("perCheckMs", 180_000, 10_000, 900_000),
     dailyCostMicros,
-    bodyCharactersPerMail,
-    bodyCharactersPerBatch,
-    relatedMailsPerMail: optional("relatedMailsPerMail", 6, 0, 50),
-    relatedCharactersPerMail,
-    relatedCharactersPerRelatedMail,
-    relatedRequestsPerCheck: optional("relatedRequestsPerCheck", 300, 1, 2_000),
-    wholeThreadMailsPerMail: optional("wholeThreadMailsPerMail", 50, 1, 200),
-    wholeThreadCharactersPerMail,
     ruleReplayDays: optional("ruleReplayDays", 30, 1, 365),
     ruleReplayMailsPerOutcome: optional("ruleReplayMailsPerOutcome", 300, 10, 5_000),
-    ...(input["memoryMinimumSimilarity"] === undefined
-      ? {}
-      : {
-          memoryMinimumSimilarity: unitInterval(
-            input["memoryMinimumSimilarity"],
-            `${field}.memoryMinimumSimilarity`,
-          ),
-        }),
   });
 }
 
@@ -1848,6 +1771,15 @@ function retiredRunPolicyKeys(input: JsonRecord): {
   return retired.length === 0 ? {} : { retiredKeys: Object.freeze(retired) };
 }
 
+export function storedProductConfiguration(
+  configuration: ProductConfiguration,
+): Omit<ProductConfiguration, "loadedAt"> {
+  const { loadedAt: _loadedAt, ...stored } = configuration;
+  if (!stored.runPolicy?.retiredKeys) return stored;
+  const { retiredKeys: _retiredKeys, ...runPolicy } = stored.runPolicy;
+  return { ...stored, runPolicy };
+}
+
 export const DEVICE_ACCESS_SECRET_PURPOSES = [
   "device-access-client-id",
   "device-access-client-secret",
@@ -2125,11 +2057,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "configuration.runPolicy.browser",
       "requires configuration.runPolicy.userComputers, because the browser runs in each user's computer",
     );
-  if (runPolicy?.applePush && !runPolicy.webPush)
-    throw invalid(
-      "configuration.runPolicy.applePush",
-      "requires configuration.runPolicy.webPush, which produces the notifications both channels send",
-    );
   if (runPolicy?.applePush)
     assertIdentitySecretReference(
       secretReferences,
@@ -2161,41 +2088,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "configuration.runPolicy.proactive.gmail.clientSecretRef",
     );
     const descriptor = modelDescriptors.find(({ ref }) => ref === proactive.modelRef);
-    if (
-      !descriptor ||
-      descriptor.role === "embedding" ||
-      descriptor.api !== "openai-completions" ||
-      !descriptor.allowedDataClassifications.includes("private")
-    )
+    if (!descriptor || descriptor.role === "embedding" || descriptor.api !== "openai-completions")
       throw invalid(
         "configuration.runPolicy.proactive.modelRef",
-        "must name a configured openai-completions generation model that accepts private data",
+        "must name a configured openai-completions generation model",
       );
   }
   const realEval = runPolicy?.realEval;
   if (realEval) {
     const descriptor = modelDescriptors.find(({ ref }) => ref === realEval.modelRef);
-    if (
-      !descriptor ||
-      descriptor.role === "embedding" ||
-      descriptor.api !== "openai-completions" ||
-      !descriptor.allowedDataClassifications.includes("private") ||
-      !descriptor.allowedDataClassifications.includes("sensitive")
-    )
+    if (!descriptor || descriptor.role === "embedding" || descriptor.api !== "openai-completions")
       throw invalid(
         "configuration.runPolicy.realEval.modelRef",
-        "must name a configured openai-completions generation model that accepts private and sensitive data",
-      );
-    if (
-      realEval.mode !== "off" &&
-      modelDescriptors.some(
-        ({ role, allowedDataClassifications }) =>
-          role === "embedding" && !allowedDataClassifications.includes("sensitive"),
-      )
-    )
-      throw invalid(
-        "configuration.runPolicy.realEval.mode",
-        "needs an embedding model that accepts sensitive data",
+        "must name a configured openai-completions generation model",
       );
   }
   if (speech) {

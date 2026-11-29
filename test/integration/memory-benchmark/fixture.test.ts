@@ -2,7 +2,12 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { evidenceHit, fullContextMessages, memoryAnswerMessages } from "./answer.ts";
+import {
+  evidenceHit,
+  evidenceLinesIn,
+  fullContextMessages,
+  memoryAnswerMessages,
+} from "./answer.ts";
 import {
   armMetrics,
   locomoSamples,
@@ -160,6 +165,24 @@ describe("memory benchmark datasets", () => {
     expect(evidenceHit(question, ["D1"])).toBe(true);
   });
 
+  it("checks each evidence line itself, not just its session, was handed to the model", () => {
+    const [sample] = locomoSamples(locomo as never);
+    const [first, second] = sample?.questions ?? [];
+    if (!first || !second) throw new Error("missing questions");
+    expect(first.evidenceTexts).toEqual(["I went to a support group yesterday."]);
+    expect(second.evidenceTexts).toEqual(["I painted a sunrise."]);
+    const recalled =
+      "[2023-05-08 对话编号 t 序号 1]\n主人：I went to a support group yesterday.\n你：Melanie: That sounds great!";
+    expect(evidenceLinesIn(first, recalled)).toBe(true);
+    expect(evidenceHit(second, ["D2"])).toBe(true);
+    expect(evidenceLinesIn(second, recalled)).toBe(false);
+    expect(evidenceLinesIn(second, "")).toBe(false);
+    const [lmeSample] = longMemEvalSamples([lme("q2", "multi-session")]);
+    const lmeQuestion = lmeSample?.questions[0];
+    if (!lmeQuestion) throw new Error("missing question");
+    expect(evidenceLinesIn(lmeQuestion, recalled)).toBeNull();
+  });
+
   it("scores accuracy only over judged answers, per category", () => {
     const outcome = (category: string, correct: boolean | null) => ({
       sampleId: "s",
@@ -282,15 +305,17 @@ describe("resuming an interrupted round", () => {
     await writeFile(path.join(output, "progress.json"), JSON.stringify({ spentUsd: 1.25 }));
     const earlier = await readEarlierRound(output);
     expect(earlier.spentUsd).toBe(1.25);
-    expect([...finishedSamples([sample, other], earlier, true)]).toEqual([sample.id]);
-    expect([...finishedSamples([sample, other], earlier, false)]).toEqual([sample.id]);
+    expect([
+      ...finishedSamples([sample, other], earlier, () => ["memory", "full-context"]),
+    ]).toEqual([sample.id]);
+    expect([...finishedSamples([sample, other], earlier, () => ["memory"])]).toEqual([sample.id]);
   });
 
   it("REVERSE: a fresh output directory resumes nothing and has spent nothing", async () => {
     const output = await mkdtemp(path.join(tmpdir(), "himawari-bench-resume-"));
     const earlier = await readEarlierRound(output);
     expect(earlier).toEqual({ spentUsd: 0, outcomes: [], stores: [] });
-    expect(finishedSamples(locomoSamples(locomo), earlier, false).size).toBe(0);
+    expect(finishedSamples(locomoSamples(locomo), earlier, () => ["memory"]).size).toBe(0);
   });
 
   it("REVERSE: a sample missing one store is not resumed even when its answers were recorded", async () => {
@@ -309,6 +334,8 @@ describe("resuming an interrupted round", () => {
       path.join(output, "stores.jsonl"),
       JSON.stringify({ id: sample.stores[0]?.id }),
     );
-    expect(finishedSamples([sample], await readEarlierRound(output), false).size).toBe(0);
+    expect(finishedSamples([sample], await readEarlierRound(output), () => ["memory"]).size).toBe(
+      0,
+    );
   });
 });

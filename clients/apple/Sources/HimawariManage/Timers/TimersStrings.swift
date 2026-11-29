@@ -2,14 +2,8 @@ import Foundation
 import HimawariCore
 
 extension M {
-    static var timersTitle: String { text("定时", ja: "タイマー", en: "Timers") }
+    static var timersTitle: String { text("定时提醒", ja: "リマインダーとタイマー", en: "Reminders and Timers") }
 
-    static func timersSummary(active: Int, paused: Int) -> String {
-        guard active + paused > 0 else { return text("还没有定时", ja: "まだタイマーはありません", en: "No timers yet") }
-        let running = text("\(active) 条在跑", ja: "\(active) 件動いています", en: "\(active) running")
-        guard paused > 0 else { return running }
-        return running + " · " + text("\(paused) 条暂停", ja: "\(paused) 件一時停止", en: "\(paused) paused")
-    }
 
     static var timersLead: String {
         text("所有提醒、周期任务、跟进；点进去能暂停、能撤销", ja: "リマインダー、定期タスク、フォローアップのすべて。開くと一時停止や取り消しができます", en: "All reminders, recurring tasks and follow-ups. Open one to pause or cancel it")
@@ -65,8 +59,8 @@ extension M {
     static func timerBy(_ createdBy: OwnerTimer.CreatedBy) -> String {
         switch createdBy {
         case .owner: text("你说的", ja: "あなたが言った", en: "You asked")
-        case .agreed: text("她提议、你同意的", ja: "彼女の提案にあなたが同意", en: "She suggested, you agreed")
-        case .her: text("她想到的", ja: "彼女が思いついた", en: "Her idea")
+        case .agreed: text("Himawari 提议、你同意的", ja: "Himawari の提案にあなたが同意", en: "Himawari suggested, you agreed")
+        case .her: text("Himawari 想到的", ja: "Himawari が思いついた", en: "Himawari's idea")
         }
     }
 

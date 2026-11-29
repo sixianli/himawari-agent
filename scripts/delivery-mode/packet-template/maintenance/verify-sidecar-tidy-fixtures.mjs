@@ -80,7 +80,7 @@ function clearInspections(value) {
 function createDatabase(filename) {
   const database = new Database(filename);
   database.pragma("journal_mode=WAL");
-  database.exec("CREATE TABLE schema_metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE schema_migration_ledger(sequence INTEGER PRIMARY KEY,name TEXT,phase TEXT,digest TEXT,applied_at TEXT); CREATE TABLE capability_declarations(id TEXT PRIMARY KEY,version TEXT,status TEXT,revision INTEGER,integrity TEXT,record_json TEXT); CREATE TABLE product_state_records(key TEXT PRIMARY KEY,revision INTEGER,value_json TEXT);");
+  database.exec("CREATE TABLE schema_metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE schema_migration_ledger(sequence INTEGER PRIMARY KEY,name TEXT,phase TEXT,digest TEXT,applied_at TEXT); CREATE TABLE capability_declarations(id TEXT PRIMARY KEY,version TEXT,status TEXT,revision INTEGER,integrity TEXT,record_json TEXT); CREATE TABLE product_state_records(key TEXT PRIMARY KEY,revision INTEGER,value_json TEXT); CREATE TABLE authority_leases(id TEXT PRIMARY KEY,expires_at TEXT,released_at TEXT);");
   for (const table of historyTables) database.exec(`CREATE TABLE "${table}"(id TEXT PRIMARY KEY,status TEXT);`);
   database.prepare("INSERT INTO schema_metadata VALUES(?,?)").run("current_sequence", "50");
   database.prepare("INSERT INTO schema_metadata VALUES(?,?)").run("minimum_writer_sequence", "50");
@@ -131,6 +131,41 @@ function build(name) {
     collectState: common.collectTidyState,
   };
   return { directory, stateRoot, evidence, databasePath, approvalPath, inspectionPath, binding, expected, options };
+}
+
+function addLease(databasePath, id, expiresAt, releasedAt = null) {
+  const database = openReadWrite(databasePath);
+  try {
+    database.prepare("INSERT INTO authority_leases VALUES(?,?,?)").run(id, expiresAt, releasedAt);
+    database.pragma("wal_checkpoint(TRUNCATE)");
+  } finally { database.close(); }
+  assert.deepEqual(sidecarList(databasePath), [], "SIDECAR_TIDY_FIXTURE_LEASE_SETUP_LEFT_SIDECARS");
+}
+
+function afterStop(value, clock = { now: Date.now() }) {
+  clearInspections(value);
+  writeInspection(value.evidence, Date.now(), { mode: "stop" });
+  const sleeps = [];
+  const { requireRollbackApproval, requireFreshInspection, ...shared } = value.options;
+  return {
+    sleeps,
+    clock,
+    options: {
+      ...shared,
+      requireStopInspection: () => common.requireFreshInspection({ directory: value.evidence, owners: [process.getuid()], mode: "stop" }),
+      readLeaseExpiry: common.unreleasedLeaseExpiry,
+      now: () => clock.now,
+      sleep: async (milliseconds) => { sleeps.push(milliseconds); clock.now += milliseconds; },
+    },
+  };
+}
+
+async function expectCodeAsync(code, operation) {
+  let caught = null;
+  try { await operation(); } catch (error) { caught = error; }
+  assert(caught, `SIDECAR_TIDY_FIXTURE_ERROR_NOT_RAISED:${code}`);
+  assert.equal(codeOf(caught), code, `SIDECAR_TIDY_FIXTURE_ERROR_MISMATCH:${code}:${codeOf(caught)}`);
+  return caught;
 }
 
 function codeOf(error) {
@@ -434,6 +469,107 @@ await check("F14 a missing collaborator is refused with the options code", "plan
   expectCode("__PKT_LABEL_UPPER___MAINTENANCE_SIDECAR_TIDY_OPTIONS_INVALID", () => common.tidyDatabaseSidecars({}));
   return { collaborators: ["requireStopped", "requireRollbackApproval", "requireFreshInspection", "openLenient", "openImmutable", "openStrict", "openReadWrite", "collectState"] };
 });
+
+await check("G1 what a killed service left in the WAL is refused by the strict open the backup uses, merged by the after-stop step, and readable afterwards", "production deploy run 46228067726 2026-11-29: s3_copy51-failure.json failedCondition FIRST_RAW_COPY_DATABASE_SIDECAR_PRESENT after pair.stop_timeout forcedStop=true", async () => {
+  const value = build("G1");
+  const child = await startChild("write", value.databasePath, "run:fixture-child");
+  await stopChild(child, "SIGKILL");
+  assert.deepEqual(sidecarList(value.databasePath), ["-wal", "-shm"], "SIDECAR_TIDY_FIXTURE_G1_SCENE_CHANGED");
+  expectCode("__PKT_LABEL_UPPER___RAW_COPY_DATABASE_SIDECAR_PRESENT", () => openStrict(value.databasePath));
+  const stop = afterStop(value);
+  const result = await common.settleDatabaseAfterStop(stop.options);
+  assert.deepEqual([result.noSidecars, result.readVia, result.journalMode, result.checkpointBusy], [false, "lenient-readonly", "wal", 0], "SIDECAR_TIDY_FIXTURE_G1_RESULT_CHANGED");
+  assert.deepEqual(sidecarList(value.databasePath), [], "SIDECAR_TIDY_FIXTURE_G1_SIDECARS_REMAIN");
+  assert.deepEqual(mainFileRows(value.databasePath), { total: 2, child: 1 }, "SIDECAR_TIDY_FIXTURE_G1_MAIN_FILE_NOT_MERGED");
+  sectionsEqual(result);
+  assert.deepEqual(result.lease, { unreleasedExpiresAt: null, waitedMs: 0 }, "SIDECAR_TIDY_FIXTURE_G1_LEASE_CHANGED");
+  assert.deepEqual(stop.sleeps, [], "SIDECAR_TIDY_FIXTURE_G1_SLEPT");
+  const strict = openStrict(value.databasePath);
+  strict.close();
+  return { sidecarsBefore: result.sidecarsBefore, sidecarsAfter: result.sidecarsAfter, checkpoint: result.checkpoint, inspection: result.inspection.path };
+});
+
+await check("G2 a cleanly stopped database is left byte for byte as it was", "the four rehearsals of 2026-11-29 that stopped the old service cleanly; maintenance-common readTidyState no-sidecars branch", async () => {
+  const value = build("G2");
+  const shaBefore = databaseSha(value.databasePath);
+  const stop = afterStop(value);
+  const result = await common.settleDatabaseAfterStop(stop.options);
+  assert.deepEqual([result.noSidecars, result.readVia, result.journalMode, result.checkpointBusy], [true, "immutable-readonly", null, null], "SIDECAR_TIDY_FIXTURE_G2_RESULT_CHANGED");
+  assert.equal(databaseSha(value.databasePath), shaBefore, "SIDECAR_TIDY_FIXTURE_G2_DATABASE_CHANGED");
+  assert.deepEqual(sidecarList(value.databasePath), [], "SIDECAR_TIDY_FIXTURE_G2_SIDECARS_APPEARED");
+  assert.deepEqual(stop.sleeps, [], "SIDECAR_TIDY_FIXTURE_G2_SLEPT");
+  return { shaBefore, shaAfter: databaseSha(value.databasePath) };
+});
+
+await check("G3 a lease the killed service never released is waited out before the step goes on", "production journal 2026-11-29T05:30:40Z and 05:30:53Z service.failed PORT_CONFLICT after the forced stop at 05:30:31Z; sqlite-worker.ts claimLease refuses while a lease is live; AUTHORITY_LEASE_DURATION_MS 30000", async () => {
+  const value = build("G3");
+  const clock = { now: Date.parse("2026-11-29T05:30:33.000Z") };
+  addLease(value.databasePath, "lease:released", "2026-11-29T09:00:00.000Z", "2026-11-29T05:00:00.000Z");
+  addLease(value.databasePath, "lease:killed", "2026-11-29T05:30:54.500Z");
+  const stop = afterStop(value, clock);
+  const result = await common.settleDatabaseAfterStop(stop.options);
+  assert.deepEqual(result.lease, { unreleasedExpiresAt: "2026-11-29T05:30:54.500Z", waitedMs: 22500 }, "SIDECAR_TIDY_FIXTURE_G3_LEASE_CHANGED");
+  assert.deepEqual(stop.sleeps, [22500], "SIDECAR_TIDY_FIXTURE_G3_SLEEP_CHANGED");
+  return { lease: result.lease, sleeps: stop.sleeps };
+});
+
+await check("G4 a lease that has already lapsed, or was released, costs no wait", "sqlite-worker.ts currentLease: a lease counts only while released_at is null and expires_at is later than now", async () => {
+  const value = build("G4");
+  const clock = { now: Date.parse("2026-11-29T05:32:00.000Z") };
+  addLease(value.databasePath, "lease:released", "2026-11-29T09:00:00.000Z", "2026-11-29T05:00:00.000Z");
+  addLease(value.databasePath, "lease:lapsed", "2026-11-29T05:31:05.000Z");
+  const stop = afterStop(value, clock);
+  const result = await common.settleDatabaseAfterStop(stop.options);
+  assert.deepEqual(result.lease, { unreleasedExpiresAt: "2026-11-29T05:31:05.000Z", waitedMs: 0 }, "SIDECAR_TIDY_FIXTURE_G4_LEASE_CHANGED");
+  assert.deepEqual(stop.sleeps, [], "SIDECAR_TIDY_FIXTURE_G4_SLEPT");
+  return { lease: result.lease };
+});
+
+await check("G5 a lease that would hold the deploy for longer than the limit is refused without waiting", "AUTHORITY_LEASE_DURATION_MS 30000 in apps/agent-service/src/service-main.ts; a lease far beyond that is not the stopped service's", async () => {
+  const value = build("G5");
+  const clock = { now: Date.parse("2026-11-29T05:30:33.000Z") };
+  addLease(value.databasePath, "lease:far", "2026-11-29T05:40:00.000Z");
+  const stop = afterStop(value, clock);
+  const caught = await expectCodeAsync("__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_LEASE_TOO_LONG", () => common.settleDatabaseAfterStop(stop.options));
+  assert.deepEqual(stop.sleeps, [], "SIDECAR_TIDY_FIXTURE_G5_SLEPT");
+  return { detail: caught.maintenanceDetail };
+});
+
+await check("G6 a lease still live after the wait stops the step", "a holder that renews after the stop means the service is not stopped", async () => {
+  const value = build("G6");
+  const clock = { now: Date.parse("2026-11-29T05:30:33.000Z") };
+  addLease(value.databasePath, "lease:killed", "2026-11-29T05:30:54.500Z");
+  const stop = afterStop(value, clock);
+  stop.options.sleep = async (milliseconds) => { stop.sleeps.push(milliseconds); };
+  await expectCodeAsync("__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_LEASE_STILL_LIVE", () => common.settleDatabaseAfterStop(stop.options));
+  return { sleeps: stop.sleeps };
+});
+
+await check("G7 the after-stop step needs the stop report of this run, not a later inspection or none", "S2-stop-and-inspect.py writes s2-inspection-*.json with mode stop only after two process surveys found nothing left", async () => {
+  const value = build("G7");
+  const child = await startChild("write", value.databasePath, "run:fixture-child");
+  await stopChild(child, "SIGKILL");
+  const shaBefore = databaseSha(value.databasePath);
+  const sidecarsBefore = sidecarList(value.databasePath);
+  const stop = afterStop(value);
+  clearInspections(value);
+  await expectCodeAsync("__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_REQUIRED", () => common.settleDatabaseAfterStop(stop.options));
+  writeInspection(value.evidence, Date.now());
+  await expectCodeAsync("__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH", () => common.settleDatabaseAfterStop(stop.options));
+  clearInspections(value);
+  writeInspection(value.evidence, Date.now() - 400000, { mode: "stop" });
+  await expectCodeAsync("__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_STALE", () => common.settleDatabaseAfterStop(stop.options));
+  stop.options.requireStopped = () => { throw new Error("__PKT_LABEL_UPPER___MAINTENANCE_SERVICE_NOT_STOPPED"); };
+  await expectCodeAsync("__PKT_LABEL_UPPER___MAINTENANCE_SERVICE_NOT_STOPPED", () => common.settleDatabaseAfterStop(stop.options));
+  assert.equal(databaseSha(value.databasePath), shaBefore, "SIDECAR_TIDY_FIXTURE_G7_DATABASE_CHANGED");
+  assert.deepEqual(sidecarList(value.databasePath), sidecarsBefore, "SIDECAR_TIDY_FIXTURE_G7_SIDECARS_CHANGED");
+  return { sidecarsBefore, sidecarsAfter: sidecarList(value.databasePath) };
+});
+
+await check("G8 a missing collaborator is refused with the after-stop options code", "the step receives its collaborators explicitly, as S9_SIDECAR_TIDY does", async () => {
+  await expectCodeAsync("__PKT_LABEL_UPPER___MAINTENANCE_STOP_SETTLE_OPTIONS_INVALID", () => common.settleDatabaseAfterStop({}));
+  return { collaborators: ["requireStopped", "requireStopInspection", "openLenient", "openImmutable", "openStrict", "openReadWrite", "collectState", "readLeaseExpiry", "now", "sleep"] };
+});
 } catch (error) { fatal = String(error?.stack ?? error); }
 
 for (const child of children) await stopChild(child, "SIGKILL");
@@ -442,7 +578,7 @@ const report = {
   schemaVersion: "himawari.__PKT_LABEL__-sidecar-tidy-fixtures.v1",
   passed: fatal === null && cases.length > 0 && cases.every((item) => item.passed),
   fatal,
-  scope: "S9_SIDECAR_TIDY boundaries with a real WAL database, real /proc process scan and real better-sqlite3 pragma returns; the root-side S2_INSPECT survey, the production service unit and root file ownership are not executed here",
+  scope: "S9_SIDECAR_TIDY and the after-stop step of S3_COPY51: boundaries with a real WAL database, real /proc process scan and real better-sqlite3 pragma returns; the root-side S2_INSPECT survey, the production service unit and root file ownership are not executed here",
   total: cases.length,
   failed: cases.filter((item) => !item.passed).length,
   cases,

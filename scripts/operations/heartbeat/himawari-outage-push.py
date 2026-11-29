@@ -15,7 +15,7 @@ def serving_cli(unit_path, releases_root):
         unit = Path(unit_path).read_text(encoding="utf-8")
     except OSError as error:
         raise PushSetupError("OUTAGE_PUSH_RELEASE_UNKNOWN") from error
-    match = re.search(re.escape(releases_root.rstrip("/")) + r"/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}", unit)
+    match = re.search(re.escape(releases_root.rstrip("/")) + r"/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}", unit)
     if not match:
         raise PushSetupError("OUTAGE_PUSH_RELEASE_UNKNOWN")
     cli = Path(match.group(0)) / "bin" / "himawari"

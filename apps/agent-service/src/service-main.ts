@@ -117,12 +117,15 @@ import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
+import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionApplePush } from "./production-apple-push.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
+import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
+import { ProductionConversationRecall } from "./production-conversation-recall.js";
 import {
   DEFAULT_TOOL_RESULT_SHARE,
   MEMORY_SNAPSHOT_WINDOW_SHARE,
@@ -144,10 +147,7 @@ import {
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
-import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionMailRead } from "./production-mail-read.js";
-import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
-import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import {
   acceptableRedirectUri,
   ProductionMcpAuthorization,
@@ -156,6 +156,8 @@ import {
   McpClientMetadataCache,
   nodeClientMetadataFetch,
 } from "./production-mcp-client-metadata.js";
+import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
+import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
 import {
@@ -223,13 +225,16 @@ import {
 } from "./production-run-memory.js";
 import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
-import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { ProductionRuntimeTools } from "./production-runtime-tools.js";
 import {
   createProductionSandboxServices,
   type ProductionTaskEnvironments,
 } from "./production-sandbox-services.js";
 import { ProductionServiceLifecycle } from "./production-service-lifecycle.js";
+import {
+  ProductionSettingsTools,
+  scopedSettingsChangeRecords,
+} from "./production-settings-tools.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
@@ -1170,6 +1175,8 @@ export async function startTenantRuntime(
     const hostWeb = createConfiguredHostWeb({
       runPolicy: configuration.runPolicy,
       secrets: sources.provider,
+      onReadFailed: (failure) =>
+        writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
     });
     const hostReadOnlyPort = new DescriptorRelativeReadOnly();
     const computer = await createConfiguredComputerTools(configuration, clock);
@@ -1565,7 +1572,7 @@ export async function startTenantRuntime(
                 await turnProtector.unprotect({ ownerId, agentId, payload }),
               );
             },
-            embedder: memoryComposition.projection.embedder,
+            embedder: memoryComposition.conversationEmbedder,
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
             onEmbeddingFailure: conversationTurnFailure,
@@ -1781,6 +1788,10 @@ export async function startTenantRuntime(
           approvalNeeded: async (input) => {
             await applePush?.requestVaultApproval(input);
           },
+          codeNeeded: async (input) => {
+            if (!applePush) throw new Error("VAULT_CODE_NO_PUSH");
+            await applePush.requestVaultCode(input);
+          },
         },
         now: () => new Date(clock.now()),
       });
@@ -1804,6 +1815,8 @@ export async function startTenantRuntime(
             await applePush?.requestOpen(input);
           },
         },
+        onReadFailed: (failure) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
       });
       const perceptionTools = new ProductionPerceptionTools({
         scope: perceptionScope,
@@ -1975,6 +1988,7 @@ export async function startTenantRuntime(
       });
       const appCode = configuredAppCode(configuration);
       const browser = createConfiguredBrowserTools(configuration, {
+        ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         now: () => Date.parse(clock.now()),
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
@@ -2018,6 +2032,20 @@ export async function startTenantRuntime(
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
         }),
+        settings: new ProductionSettingsTools({
+          gateway: () => http?.ownerSettings,
+          records: scopedSettingsChangeRecords({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            state: repository,
+            authority: () => invocationAuthority().lease,
+            now: () => clock.now(),
+          }),
+        }),
+        runSessionId: async (runId) => {
+          const source = await runSources.read(runId);
+          return source?.sourceType === "user_message" ? source.sessionId : undefined;
+        },
         fileReadEnabled: configuration.runPolicy?.fileRead !== undefined,
         readOnlyRun: async (runId) => {
           const source = await runSources.read(runId);
@@ -2464,11 +2492,10 @@ export async function startTenantRuntime(
               state: proactiveMemoryState,
               memory: durableMemory,
               generationFor: async (memoryId) => {
-                const generation =
+                return (
                   (await checkupJobs.listByMemory(memoryId)).at(-1)?.generationId ??
-                  (await checkupBook.latestGeneration(checkupScope));
-                if (!generation) throw new Error("MEMORY_GENERATION_MISSING");
-                return generation;
+                  (await checkupBook.directGeneration(checkupScope))
+                );
               },
               sourceMessageIds: (records) =>
                 findSourceMessageIds(checkupBook, checkupScope, records),
@@ -2624,6 +2651,15 @@ export async function startTenantRuntime(
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
               event: "proactive.failed",
+              code: stableErrorCode(error),
+            }),
+          onReadFailed: ({ source, operation, attempts, error }) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "proactive.read_failed",
+              source,
+              operation,
+              attempts,
               code: stableErrorCode(error),
             }),
         });
@@ -3006,7 +3042,9 @@ export async function startTenantRuntime(
             ({ ref, purpose }) => ref === webPushConfiguration.secretRef && purpose === "web-push",
           )
         : undefined;
-      if (webPushConfiguration && webPushSecret && episodeProtector) {
+      const notificationsConfigured =
+        (webPushConfiguration && webPushSecret) || configuration.runPolicy?.applePush;
+      if (notificationsConfigured && episodeProtector) {
         const pushRepository = repository;
         const messageUrgency = async (messageId: string) =>
           (
@@ -3069,6 +3107,10 @@ export async function startTenantRuntime(
             sender: applePushSender,
             configuration: () => applePushConfiguration,
             threadTitle,
+            backgroundWork: async () => {
+              if (!timerSubthreads) return { matters: [] };
+              return timerSubthreads.backgroundWork();
+            },
             publicOrigin: configuration.publicOrigin,
             now: () => clock.now(),
             onDelivery: (outcome) =>
@@ -3093,10 +3135,17 @@ export async function startTenantRuntime(
           agentId: configuration.agentId,
           messageUrgency,
           store: pushRepository.webPush(),
-          sender: createWebPushSender({
-            privateKey: await pushSources.keys.resolve(webPushSecret.ref, webPushSecret.version),
-            subject: webPushConfiguration.subject,
-          }),
+          ...(webPushConfiguration && webPushSecret
+            ? {
+                sender: createWebPushSender({
+                  privateKey: await pushSources.keys.resolve(
+                    webPushSecret.ref,
+                    webPushSecret.version,
+                  ),
+                  subject: webPushConfiguration.subject,
+                }),
+              }
+            : {}),
           presence: webPushPresence,
           readLocale: async () =>
             (
@@ -3497,6 +3546,29 @@ export async function startTenantRuntime(
         ],
         protector,
         memory,
+        ...(conversationTurns
+          ? {
+              conversationRecall: new ProductionConversationRecall({
+                turns: conversationTurns,
+                payloads,
+                protector,
+                embedWithin: (context, operation) => memory.embedWithin(context, operation),
+                maximumCharacters: toolPageCharacters,
+                providerRequestMs: configuration.deadlines.providerRequestMs,
+                relevance: memoryComposition.projection.relevance,
+                ...(configuration.runPolicy?.timeZone
+                  ? { timeZone: configuration.runPolicy.timeZone }
+                  : {}),
+                now: () => clock.now(),
+                onFailure: (error) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "conversation-recall.failed",
+                    code: stableErrorCode(error),
+                  }),
+              }),
+            }
+          : {}),
         tools,
         policy: createProductionRunPolicy({
           configuration,
@@ -3649,11 +3721,7 @@ export async function startTenantRuntime(
         },
         modelCatalog: await Promise.all(
           modelComposition.descriptors.generation
-            .filter(
-              (descriptor) =>
-                descriptor.api === "openai-completions" &&
-                descriptor.allowedDataClassifications.includes("private"),
-            )
+            .filter((descriptor) => descriptor.api === "openai-completions")
             .map(async (descriptor) => ({
               ...getPiModelPresentation(await configuredPiModels.resolve(descriptor.ref)),
               ...modelCatalogTags(descriptor.ref),

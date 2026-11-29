@@ -9,7 +9,7 @@ import HimawariShare
 import SwiftUI
 
 public struct HimawariRootView: View {
-    @State private var model = AppModel()
+    @State private var model = AppModel.launched
     @Environment(\.scenePhase) private var scenePhase
 
     public init() {}
@@ -35,16 +35,18 @@ public struct HimawariRootView: View {
             #endif
         }
         .dismissesKeyboardOnOutsideTap()
+        .tint(Color.hmSun)
     }
 
     @State private var handoverEntry: HandoverEntryLink?
+    @State private var otpauthImport: VaultOTPAuthImport?
 
     private var app: some View {
         Group {
             if model.phase == .active, let chat = model.chat {
                 MainShell(model: model, chat: chat)
             } else {
-                PairingView(model: model)
+                SignInView(model: model)
             }
         }
         .onOpenURL { url in
@@ -55,16 +57,11 @@ public struct HimawariRootView: View {
                 HandoverEntryRoute(link.entry, safariURL: model.vault.pairingRecord()?.origin)
             }
         }
-        .onOpenURL { url in model.handlePairingLink(url.absoluteString) }
-        .confirmationDialog(
-            L.text("watch.offer.title"),
-            isPresented: Binding(get: { model.watchOffer != nil }, set: { if !$0 { model.declineWatchOffer() } }),
-            titleVisibility: .visible
-        ) {
-            Button(L.text("watch.offer.watch")) { model.sendOfferToWatch() }
-            Button(L.text("watch.offer.cancel"), role: .cancel) { model.declineWatchOffer() }
-        } message: {
-            if let host = model.watchOfferHost { Text(host) }
+        .onOpenURL { url in
+            if model.phase == .active, let link = VaultOTPAuthImport(url: url) { otpauthImport = link }
+        }
+        .sheet(item: $otpauthImport) { link in
+            VaultOTPAuthImportView(api: model.api, confirmKey: model.confirmKey, link: link) { otpauthImport = nil }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.becameActive() }
@@ -88,6 +85,9 @@ struct MainShell: View {
     @State private var listening: ListeningController?
     @State private var herOpen: Bool
     @State private var herListenOpen = false
+    @State private var herOpensDevices = false
+    @State private var herHighlightsDevice: String?
+    @State private var herVoiceprintOpen = false
     #if os(iOS)
     @State private var dictation = ChatDictation()
     @State private var talkSession: ChatTalkSession
@@ -162,12 +162,27 @@ struct MainShell: View {
             NotificationRouter.shared.approvalsRequested = false
             herOpen = true
         }
+        .onChange(of: NotificationRouter.shared.devicesRequested, initial: true) { _, requested in
+            guard requested else { return }
+            NotificationRouter.shared.devicesRequested = false
+            herHighlightsDevice = NotificationRouter.shared.signedInDeviceId
+            NotificationRouter.shared.signedInDeviceId = nil
+            herOpensDevices = true
+            herOpen = true
+        }
         .agentGrantPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
             requested: NotificationRouter.shared.agentGrantRequested
         ) {
             NotificationRouter.shared.agentGrantRequested = false
+        }
+        .vaultPrompt(
+            api: model.api,
+            confirmKey: model.confirmKey,
+            requested: NotificationRouter.shared.vaultRequested
+        ) {
+            NotificationRouter.shared.vaultRequested = false
         }
         #endif
     }
@@ -209,13 +224,20 @@ struct MainShell: View {
             listening: listening,
             actions: actions,
             openListening: { herListenOpen = true },
+            openVoiceprint: { herVoiceprintOpen = true },
             senses: model.senses.map { senses in
-                AnyView(SensesView(model: senses) { HandoverEntryRows() })
+                HerSenses(
+                    items: senses.items,
+                    opens: { senses.opens($0) },
+                    label: { AnyView(SenseEntryLabel(model: senses, item: $0)) },
+                    screen: { item, back in AnyView(SenseEntryScreen(model: senses, item: item, back: back)) },
+                    refresh: { await senses.refresh() },
+                    handover: AnyView(SenseHandoverSection { HandoverEntryRows(separated: false) })
+                )
             },
             perceptionDeletion: model.senses.map { senses in
                 { (close: @escaping () -> Void) -> AnyView in AnyView(PerceptionDeletionView(model: PerceptionDeletionModel(senses: senses), close: close)) }
             },
-            sensesOn: { model.senses?.status?.senses.count },
             talk: { text in
                 herOpen = false
                 draft = Draft(text: text)
@@ -224,11 +246,24 @@ struct MainShell: View {
             removedThisDevice: {
                 herOpen = false
                 model.removedThisDevice()
-            }
+            },
+            unsentMessages: { model.unsentMessages },
+            opensDevices: herOpensDevices,
+            highlightsDevice: herHighlightsDevice
         )
+        .onDisappear {
+            herOpensDevices = false
+            herHighlightsDevice = nil
+        }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
                 ListenEntrySheet(controller: listening) { herListenOpen = false }
+                    .presentationCornerRadius(DesignTokens.Radius.sheetTop)
+            }
+        }
+        .sheet(isPresented: $herVoiceprintOpen) {
+            if let listening {
+                VoiceprintEnrollScreen(controller: listening) { herVoiceprintOpen = false }
                     .presentationCornerRadius(DesignTokens.Radius.sheetTop)
             }
         }

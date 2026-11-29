@@ -72,7 +72,6 @@ export interface ModelDescriptor {
   readonly priority: number;
   readonly disclosure: ModelDisclosure;
   readonly capabilities: readonly string[];
-  readonly allowedDataClassifications: readonly DataClassification[];
   readonly secretRequirement: ModelSecretRequirement | null;
   readonly providerRouting?: ModelProviderRouting;
 }
@@ -163,6 +162,7 @@ export interface RuntimeRequest {
   readonly thinkingLevel?: import("./run-execution-source.js").RunThinkingLevel;
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
+  readonly historyFallback?: "thread_messages";
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly runId: RunId;
@@ -384,6 +384,7 @@ export type RuntimeProjectionRequest = Pick<
   | "contextEnvelopeRef"
   | "workerResultRefs"
   | "dataClassification"
+  | "historyFallback"
 >;
 
 export interface RuntimeProjection extends RuntimeProjectionContext {

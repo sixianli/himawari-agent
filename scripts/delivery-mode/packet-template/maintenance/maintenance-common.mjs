@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, linkSync, readFileSync, lstatSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync, statfsSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, lstatSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync, statfsSync } from "node:fs";
 import path from "node:path";
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { fixed, openReadonly, readGrantsWithoutSnapshot, readS0State, readRouteAuthorization, readExistingWorkspace, one, catalogRegistrationPrefix, canonicalJson, historyDigests, historyTables, historyRow, ledgerMigrationId } from "../s0-db/read-s0-db.mjs";
 import { validateWorkspacePlan, verifyExistingGrant, verifyWorkspaceIdentity } from "./workspace-grant.mjs";
 import { requireNoDatabaseSidecars } from "./raw-copy-recovery.mjs";
-import { newCapabilityRefs, webNetwork, webProviderSecretRef } from "../signing/cloud-capability-manifest.mjs";
+import { newCapabilityRefs, newCapabilityShapes } from "../signing/cloud-capability-manifest.mjs";
 
 export const operations = "/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__";
 export const evidenceRoot = "/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence";
@@ -264,6 +264,19 @@ export function readCatalogState(binding, { prepared = false, upgraded = false, 
   }
 }
 
+export function sameHolderSinceFreeze(observed, frozen, code = "__PKT_LABEL_UPPER___MAINTENANCE_DB_AUTHORITY_CHANGED") {
+  assert.deepEqual({ ...observed, fencingToken: frozen.fencingToken }, frozen, code);
+  assert(Number.isSafeInteger(observed.fencingToken) && observed.fencingToken >= frozen.fencingToken, code);
+  return observed;
+}
+
+export function withAuthorityAtStop(binding) {
+  const filename = `${evidenceRoot}/s3-copy-before__PKT_CURRENT_SCHEMA__.json`;
+  safeFile(filename, [fixed.uid]);
+  const observed = JSON.parse(readFileSync(filename, "utf8")).authority;
+  return { ...binding, authority: sameHolderSinceFreeze(observed, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_AUTHORITY_CHANGED") };
+}
+
 export function readPreUpgradeAuthorization(binding) {
   requireStopped();
   const current = readCatalogState(binding);
@@ -287,6 +300,12 @@ export function verifyPreparedCapabilities(prepared) {
   }
 }
 
+function newCapabilityShape(capabilityRef) {
+  const shape = newCapabilityShapes[capabilityRef];
+  assert(shape, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_UNKNOWN");
+  return shape;
+}
+
 export function verifyPendingCapabilities(pending, frozen, refs = newCapabilityRefs) {
   assert.deepEqual(pending.map((entry) => entry.capabilityRef), [...refs], "__PKT_LABEL_UPPER___MAINTENANCE_PENDING_CAPABILITY_SET_CHANGED");
   const identity = frozen.authorization.capabilities[0] ?? { hostId: frozen.authorization.directoryGrants[0]?.hostId, workerInstanceId: pending[0]?.workerInstanceId };
@@ -296,7 +315,8 @@ export function verifyPendingCapabilities(pending, frozen, refs = newCapabilityR
     assert.equal(entry.version, "1.0.0", "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_VERSION_CHANGED");
     assert(entry.hostId === identity.hostId && entry.workerInstanceId === identity.workerInstanceId && entry.runtimeRoot === `${newPrefix}/lib/himawari-agent`, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_IDENTITY_CHANGED");
     assert(entry.runnerMatchesRecorded === true && entry.snapshotIntegrityMatchesRunner === true, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNNER_CHANGED");
-    assert.deepEqual({ network: entry.network, runtimeNetwork: entry.runtimeNetwork, secrets: entry.secrets }, { network: [...webNetwork], runtimeNetwork: [...webNetwork], secrets: [webProviderSecretRef] }, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_SCOPE_CHANGED");
+    const shape = newCapabilityShape(entry.capabilityRef);
+    assert.deepEqual({ network: entry.network, runtimeNetwork: entry.runtimeNetwork, secrets: entry.secrets }, { network: [...shape.network], runtimeNetwork: [...shape.network], secrets: [...shape.secrets] }, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_SCOPE_CHANGED");
   }
 }
 
@@ -382,7 +402,21 @@ function applyApprovedEmbedding(configuration) {
   configuration.modelDescriptors[positions[0]] = structuredClone(approvedEmbeddingDescriptor);
   configuration.memory.dimensions = approvedEmbeddingDescriptor.dimensions;
   delete configuration.memory.minimumSimilarity;
-  if (configuration.runPolicy?.proactive && typeof configuration.runPolicy.proactive === "object") delete configuration.runPolicy.proactive.memoryMinimumSimilarity;
+}
+
+export function withoutRetiredConfiguration(configuration) {
+  const retired = __PKT_RETIRED_CONFIGURATION_JSON__;
+  const removed = [];
+  for (const [path, keys] of Object.entries(retired)) {
+    const section = path.split(".").reduce((value, key) => (value && typeof value === "object" ? value[key] : undefined), configuration);
+    if (!section || typeof section !== "object") continue;
+    for (const key of keys) {
+      if (!Object.hasOwn(section, key)) continue;
+      delete section[key];
+      removed.push(`${path}.${key}`);
+    }
+  }
+  return removed;
 }
 
 export function staticRootConfiguration(original) {
@@ -392,6 +426,7 @@ export function staticRootConfiguration(original) {
   assert(!Object.hasOwn(original, "budgets"), "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_BUDGETS_PRESENT");
   assert.equal(original.runPolicy?.publicFetch?.maximumBytes, originalPublicFetchBytes, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_PUBLIC_FETCH_CHANGED");
   const configuration = structuredClone(original);
+  withoutRetiredConfiguration(configuration);
   configuration.http.staticRoot = newStaticRoot;
   Object.assign(configuration.modelDescriptors.find((entry) => entry?.ref === approvedModelRef), approvedModelLimits);
   configuration.runPolicy.publicFetch.maximumBytes = approvedPublicFetchBytes;
@@ -506,12 +541,27 @@ export function loadBinding(requireStartupReport = true) {
   return binding;
 }
 
+export function commandOutputTail(record) {
+  const lines = `${record.stderr}\n${record.stdout}`.split("\n").map((line) => line.trim()).filter(Boolean);
+  const error = lines.filter((line) => /^[A-Za-z]*Error\b/.test(line) || line.startsWith("at file://")).slice(0, 3);
+  const picked = [...error, ...lines.slice(-6).filter((line) => !error.includes(line))];
+  return { status: record.status, signal: record.signal, errorCode: record.errorCode, lines: picked.map((line) => line.replace(/[^A-Za-z0-9 ._:/'"()\[\]{},=<>@!-]/g, "?").slice(0, 300)) };
+}
+
 function prepareCommand(binding) {
   return ["/usr/bin/setpriv", "--no-new-privs", node, "--no-global-search-paths", binding.service.newPrepareHelper, "--prepare", fixed.configuration];
 }
 
+export function ensureDeploymentDirectory(directory, uid) {
+  if (!present(directory)) mkdirSync(directory, { mode: 0o700 });
+  const info = lstatSync(directory);
+  assert(info.isDirectory() && !info.isSymbolicLink() && info.uid === uid && (info.mode & 0o077) === 0, "__PKT_LABEL_UPPER___MAINTENANCE_DEPLOYMENT_DIRECTORY_UNSAFE");
+}
+
 export function runPrepare(binding) {
   requireStopped();
+  ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);
+  ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);
   for (const filename of [`${fixed.configuration}.next`, `${fixed.stateRoot}/deployment/capability-deployment.json.next`]) assert(!present(filename), "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_LEFTOVER_PRESENT");
   safeFile(binding.service.newPrepareHelper, [0]);
   safeFile(binding.service.newRuntimeProtectionFile, [0]);
@@ -519,7 +569,7 @@ export function runPrepare(binding) {
   const output = spawnSync(command[0], command.slice(1), { cwd: fixed.stateRoot, encoding: "utf8", timeout: 240000, maxBuffer: 16777216, env: { HOME: fixed.stateRoot, PATH: "/opt/himawari/node/bin:/usr/bin:/bin", LANG: "C.UTF-8", HIMAWARI_RUNTIME_PROTECTION_FILE: binding.service.newRuntimeProtectionFile }, stdio: ["ignore", "pipe", "pipe"] });
   const record = { checkedAt: new Date().toISOString(), actor: { uid: process.getuid(), account: "himawari-prod", hostname: hostname() }, command, status: output.status, signal: output.signal, stdout: output.stdout ?? "", stderr: output.stderr ?? "", errorCode: output.error?.code ?? null };
   const retained = retainedJson("s7-catalog-prepare-command.json", record);
-  assert(output.status === 0 && output.signal === null && !output.error, "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_FAILED");
+  if (output.status !== 0 || output.signal !== null || output.error) throw Object.assign(new Error("__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_FAILED"), { outputTail: commandOutputTail(record) });
   requireStopped();
   for (const filename of [`${fixed.configuration}.next`, `${fixed.stateRoot}/deployment/capability-deployment.json.next`]) assert(!present(filename), "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_LEFTOVER_PRESENT");
   const event = JSON.parse(output.stdout.trim().split("\n").at(-1));
@@ -548,7 +598,7 @@ export function verifyUpgradePlan(plan, prepared) {
     assert.deepEqual({ ...entry, scopeChanges: { expansions: [...(entry.scopeChanges?.expansions ?? [])].sort(), contractions: [...(entry.scopeChanges?.contractions ?? [])].sort() } }, { ref: original.capabilityRef, version: original.version, fromIntegrity: original.storedIntegrity, toIntegrity: "sha256:" + snapshotCapability.runnerSha256, fromRuntimeRoot: `${oldPrefix}/lib/himawari-agent`, toRuntimeRoot: `${newPrefix}/lib/himawari-agent`, scopeChanges }, "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_ENTRY_CHANGED");
   }
   const pending = prepared.pending;
-  assert.deepEqual(plan.registrations, pending.map((entry) => ({ ref: entry.capabilityRef, version: entry.version, integrity: "sha256:" + entry.runnerSha256, operations: entry.operations, network: [...webNetwork], secrets: [webProviderSecretRef] })), "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_REGISTRATIONS_CHANGED");
+  assert.deepEqual(plan.registrations, pending.map((entry) => ({ ref: entry.capabilityRef, version: entry.version, integrity: "sha256:" + entry.runnerSha256, operations: entry.operations, network: [...newCapabilityShape(entry.capabilityRef).network], secrets: [...newCapabilityShape(entry.capabilityRef).secrets] })), "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_REGISTRATIONS_CHANGED");
   return plan.planDigest;
 }
 
@@ -681,14 +731,14 @@ export function readRollbackApproval(binding, action = "S9_RAW_RESTORE51") {
   return { filename, approval, sha256: sha(readFileSync(filename)) };
 }
 
-export function requireFreshInspection({ directory = evidenceRoot, owners = [0, fixed.uid], maxAgeMs = 300000, now = Date.now() } = {}) {
+export function requireFreshInspection({ directory = evidenceRoot, owners = [0, fixed.uid], maxAgeMs = 300000, now = Date.now(), mode = "inspect-only" } = {}) {
   const names = readdirSync(directory).filter((name) => /^s2-inspection-[A-Za-z0-9]+\.json$/.test(name));
   assert(names.length > 0, "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_REQUIRED");
   const candidate = names.map((name) => ({ name, info: safeFile(path.join(directory, name), owners) })).sort((left, right) => right.info.mtimeMs - left.info.mtimeMs)[0];
   const filename = path.join(directory, candidate.name);
   const bytes = readFileSync(filename);
   const report = JSON.parse(bytes);
-  assert.equal(report.mode, "inspect-only", "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
+  assert.equal(report.mode, mode, "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
   assert.equal(report.passed, true, "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
   assert.equal(report.processesAbsent?.confirmed, true, "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
   assert(report.serviceAfter?.ActiveState === "inactive" && report.serviceAfter?.MainPID === "0", "__PKT_LABEL_UPPER___MAINTENANCE_S2_INSPECTION_NOT_FRESH");
@@ -779,12 +829,8 @@ export function collectTidyState(database) {
   };
 }
 
-export function tidyDatabaseSidecars(options) {
-  for (const key of ["requireStopped", "requireRollbackApproval", "requireFreshInspection", "openLenient", "openImmutable", "openStrict", "openReadWrite", "collectState"]) assert(typeof options?.[key] === "function", "__PKT_LABEL_UPPER___MAINTENANCE_SIDECAR_TIDY_OPTIONS_INVALID");
+function mergeDatabaseSidecars(options) {
   const database = options.database, owner = options.owner ?? fixed.uid, procRoot = options.procRoot ?? "/proc";
-  options.requireStopped();
-  const approval = options.requireRollbackApproval();
-  const inspection = options.requireFreshInspection();
   const databaseInfo = safeFile(database, [owner]);
   const beforeOpen = openDatabaseProcesses(database, procRoot);
   if (beforeOpen.length > 0) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_DATABASE_OPEN_BY_PROCESS", { processes: beforeOpen });
@@ -812,7 +858,46 @@ export function tidyDatabaseSidecars(options) {
   const after = strictTidyState(database, options);
   for (const section of tidyContentSections) if (canonicalJson(before.state[section]) !== canonicalJson(after[section])) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_TIDY_CONTENT_CHANGED", { section, before: before.state[section], after: after[section] });
   options.requireStopped();
-  return { noSidecars: before.noSidecars, readVia: before.via, approval: { filename: approval.filename, sha256: approval.sha256, approvalRef: approval.approval.approvalRef }, inspection, journalMode, checkpoint, checkpointBusy, sidecarsBefore, sidecarsBeforeWrite, sidecarsAfter, before: before.state, after, comparedSections: [...tidyContentSections] };
+  return { noSidecars: before.noSidecars, readVia: before.via, journalMode, checkpoint, checkpointBusy, sidecarsBefore, sidecarsBeforeWrite, sidecarsAfter, before: before.state, after, comparedSections: [...tidyContentSections] };
+}
+
+export function tidyDatabaseSidecars(options) {
+  for (const key of ["requireStopped", "requireRollbackApproval", "requireFreshInspection", "openLenient", "openImmutable", "openStrict", "openReadWrite", "collectState"]) assert(typeof options?.[key] === "function", "__PKT_LABEL_UPPER___MAINTENANCE_SIDECAR_TIDY_OPTIONS_INVALID");
+  options.requireStopped();
+  const approval = options.requireRollbackApproval();
+  const inspection = options.requireFreshInspection();
+  const merged = mergeDatabaseSidecars(options);
+  return { noSidecars: merged.noSidecars, readVia: merged.readVia, approval: { filename: approval.filename, sha256: approval.sha256, approvalRef: approval.approval.approvalRef }, inspection, journalMode: merged.journalMode, checkpoint: merged.checkpoint, checkpointBusy: merged.checkpointBusy, sidecarsBefore: merged.sidecarsBefore, sidecarsBeforeWrite: merged.sidecarsBeforeWrite, sidecarsAfter: merged.sidecarsAfter, before: merged.before, after: merged.after, comparedSections: merged.comparedSections };
+}
+
+export function unreleasedLeaseExpiry(database) {
+  const row = one(database, "SELECT MAX(expires_at) AS expiresAt FROM authority_leases WHERE released_at IS NULL");
+  return row.expiresAt ?? null;
+}
+
+export async function settleDatabaseAfterStop(options) {
+  for (const key of ["requireStopped", "requireStopInspection", "openLenient", "openImmutable", "openStrict", "openReadWrite", "collectState", "readLeaseExpiry", "now", "sleep"]) assert(typeof options?.[key] === "function", "__PKT_LABEL_UPPER___MAINTENANCE_STOP_SETTLE_OPTIONS_INVALID");
+  const maximumLeaseWaitMs = options.maximumLeaseWaitMs ?? 120000;
+  options.requireStopped();
+  const inspection = options.requireStopInspection();
+  const merged = mergeDatabaseSidecars(options);
+  const handle = options.openStrict(options.database);
+  let expiresAt;
+  try { expiresAt = options.readLeaseExpiry(handle); } finally { handle.close(); }
+  const lease = { unreleasedExpiresAt: expiresAt, waitedMs: 0 };
+  if (expiresAt !== null) {
+    const expiry = Date.parse(expiresAt);
+    if (!Number.isFinite(expiry)) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_LEASE_UNREADABLE", { expiresAt });
+    const remainingMs = expiry - options.now();
+    if (remainingMs > maximumLeaseWaitMs) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_LEASE_TOO_LONG", { expiresAt, remainingMs, maximumLeaseWaitMs });
+    if (remainingMs >= 0) {
+      lease.waitedMs = remainingMs + 1000;
+      await options.sleep(lease.waitedMs);
+      if (options.now() <= expiry) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_LEASE_STILL_LIVE", { expiresAt });
+    }
+  }
+  options.requireStopped();
+  return { ...merged, inspection, lease };
 }
 
 export const currentSchema = __PKT_CURRENT_SCHEMA__;
@@ -939,7 +1024,7 @@ export async function cli(prefix, args, name) {
   }
   const record = { checkedAt: new Date().toISOString(), actor: { uid: process.getuid(), account: "himawari-prod", hostname: hostname() }, command, status: output.status, signal: output.signal, stdout: output.stdout ?? "", stderr: output.stderr ?? "", errorCode: output.error?.code ?? null, spaceSample: sampled ?? null, samplerFailure, spaceSamplingWarnings: spaceSamplingWarnings(samplerFailure, sampled) };
   const retained = retainedJson(`${name}-command.json`, record);
-  assert(output.status === 0 && output.signal === null && !output.error, "__PKT_LABEL_UPPER___MAINTENANCE_CLI_FAILED");
+  if (output.status !== 0 || output.signal !== null || output.error) throw Object.assign(new Error("__PKT_LABEL_UPPER___MAINTENANCE_CLI_FAILED"), { outputTail: commandOutputTail(record) });
   requireStopped();
   const records = output.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
   const result = records.at(-1);
@@ -967,6 +1052,8 @@ export async function readMaintenanceState(binding, prefix = newPrefix, allowSta
       assert(state.authority.fencingToken >= binding.authority.fencingToken, "__PKT_LABEL_UPPER___MAINTENANCE_ROLLBACK_CURRENT_FENCING_INVALID");
     } else if (allowStartupAuthority === true) {
       verifyStartupAuthority(state.authority, { ...binding, authority: expectedAuthority }, rootJsonFile(`${evidenceRoot}/s7-startup-verification.json`));
+    } else if (allowStartupAuthority === "since-freeze") {
+      sameHolderSinceFreeze(state.authority, expectedAuthority);
     } else {
       assert.deepEqual(state.authority, expectedAuthority, "__PKT_LABEL_UPPER___MAINTENANCE_DB_AUTHORITY_CHANGED");
     }

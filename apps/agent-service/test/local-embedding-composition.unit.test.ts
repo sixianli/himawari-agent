@@ -94,7 +94,6 @@ function configuration(
           contextWindow: 1_048_576,
           maxTokens: 32768,
           providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
-          allowedDataClassifications: ["public", "private"],
           disclosure: "external_remote",
           secretRef: "vercel-ai-gateway-api-key",
         },
@@ -103,7 +102,6 @@ function configuration(
           role: "embedding",
           version: "fixture-1",
           capabilities: ["embedding"],
-          allowedDataClassifications: ["public", "private"],
           ...embedding,
         },
       ],
@@ -211,7 +209,7 @@ describe("local ONNX memory embedding", () => {
     expect(composition.localRuntime?.state).toBe("ready");
     await composition.projection.upsert({
       memory: memory(config, "memory-card"),
-      content: "主人的工资卡号是 4111 1111 1111 1111",
+      content: "主人的网银密码：Qz7mWx42Lp",
     });
     const hits = await composition.projection.search({
       ownerId: config.ownerId,
@@ -221,9 +219,9 @@ describe("local ONNX memory embedding", () => {
     });
     expect(hits.map(({ productMemoryId }) => productMemoryId)).toEqual(["memory-card"]);
     expect(network).not.toHaveBeenCalled();
-    expect(seen[0]).toMatch(/^Document: 主人的工资卡号是 \[银行卡 尾号1111#[a-z]{8}\]$/u);
+    expect(seen[0]).toMatch(/^Document: 主人的网银密码：\[密码#[a-z]{8}\]$/u);
     expect(seen[1]).toBe("Query: 晚饭推荐");
-    expect(seen.join("\n")).not.toContain("4111 1111 1111 1111");
+    expect(seen.join("\n")).not.toContain("Qz7mWx42Lp");
     expect(embeddingAdmissionDescriptor(config).estimatedCostMicros).toBe(0);
     await composition.close();
   });
@@ -246,7 +244,7 @@ describe("local ONNX memory embedding", () => {
     await expect(
       composition.projection.upsert({
         memory: memory(config, "memory-card"),
-        content: "主人的工资卡号是 4111 1111 1111 1111",
+        content: "主人的网银密码：Qz7mWx42Lp",
       }),
     ).rejects.toThrow("NETWORK_CUT_OFF");
     const hits = await composition.projection.search({

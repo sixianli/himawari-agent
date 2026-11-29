@@ -50,7 +50,6 @@ const DESCRIPTOR: ModelInvocationAdmissionDescriptor = {
   priority: 1,
   disclosure: "trusted_remote",
   capabilities: ["chat"],
-  allowedDataClassifications: ["private"],
   secretRequirement: null,
   pricing: PRICING,
   estimatedCostMicros: 100,
@@ -406,6 +405,21 @@ describe("ModelInvocationAdmissionService", () => {
         at: NOW,
       },
     ]);
+  });
+
+  it("[I-129] admits health content to a model whose old configuration listed only private data", async () => {
+    const fixture = serviceFixture({
+      ...DESCRIPTOR,
+      allowedDataClassifications: ["private"],
+    } as typeof DESCRIPTOR);
+    fixture.invocations.beginResult = {
+      disposition: "fresh",
+      identity: identityWith({ dataClassification: "sensitive" }),
+    };
+
+    await fixture.service.begin(input({ dataClassification: "sensitive" }));
+
+    expect(fixture.invocations.beginCalls[0]).toMatchObject({ dataClassification: "sensitive" });
   });
 
   it.each(INVALID_INPUTS)(

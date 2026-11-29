@@ -6,16 +6,19 @@ import hashlib
 import importlib.util
 import json
 import os
+import pwd
 import re
 from pathlib import Path
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 import unittest.mock
 
+sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / 'fixtures'
 TWELFTH = json.loads((FIXTURES / 'twelfth-parameters.json').read_text())
@@ -34,8 +37,8 @@ INTENDED_CHANGES = {
     'acceptance/cloud/run-cloud-acceptance.sh', 'acceptance/cloud/run-stage-03.py', 'acceptance/cloud/run-question12-downloads.sh', 'inputs/bindings.draft.json',
     'inputs/check-packet-consistency.py', 'inputs/verify-packet-consistency.py', 'inputs/finalize-bindings.py', 'install/twelfth-artifact-install.mjs', 'install/verify-s9-clean-transport-fixtures.py', 'install/P5-new-prefix.md', 'inputs/verify-finalize-bindings.py', 'maintenance/OWNED-SHA256SUMS', 'maintenance/P-readback-design.md', 'maintenance/S9-control-files.py', 'maintenance/maintenance-common.mjs',
     'maintenance/production-shape-config-template.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/verify-failure-scene-fixtures.py',
-    'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'measurement/probe/run-service-probe.py', 'install/S9-clean-transport.py', 'signing/finalize-binding-inputs.py',
-    'maintenance/raw-copy-recovery.mjs', 'maintenance/run-maintenance.mjs', 'maintenance/verify-fixtures.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 's0-db/read-s0-db.mjs',
+    'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'measurement/probe/run-service-probe.py', 'install/S9-clean-transport.py', 'signing/finalize-binding-inputs.py', 'signing/workspace-grant-binding.py',
+    'maintenance/raw-copy-recovery.mjs', 'maintenance/run-maintenance.mjs', 'maintenance/verify-fixtures.mjs', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 's0-db/read-s0-db.mjs',
     'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/publish-runtime-protection.mjs', 'steps/README.md', 'steps/run-local-step.py', 'steps/run-step.py', 'steps/verify-steps.py', 'systemd/OWNED-SHA256SUMS', 'systemd/P9-switch-start-readback.md',
     's0-db/verify-catalog-runtime-switch.mjs', 'signing/cloud-capability-manifest.mjs', 'signing/verify-capability-manifest.mjs',
     'systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py', 'systemd/verify-switch-config-fixtures.py',
@@ -69,6 +72,7 @@ def production_facts(running='eleventh', date='2026-10-26', public_fetch=102400,
         'execStart': ['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/' + running + '-' + compact + '/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --worker-token-file /var/lib/himawari/state/secrets/worker-token.json'],
         'staticRoot': prefix + '/share/control-center',
         'modelCount': 1,
+        'primaryClassifications': [['public', 'private', 'sensitive']],
         'model': {'contextWindow': context_window, 'maxTokens': max_tokens},
         'publicFetchMaximumBytes': public_fetch,
         'budgetsPresent': False,
@@ -420,6 +424,8 @@ class TemplateTest(RenderedPacket):
             ({'staticRoot': '/opt/himawari/releases/2026-10-20-tenth/share/control-center'}, 'PACKET_STATIC_ROOT_NOT_RUNNING_RELEASE'),
             ({'budgetsPresent': True}, 'PACKET_CONFIG_BUDGETS_PRESENT'),
             ({'model': None, 'modelCount': 0}, 'PACKET_CONFIG_MODEL_LIMITS_NOT_READABLE'),
+            ({'primaryClassifications': [['public', 'private']]}, 'PACKET_PRIMARY_MODEL_CANNOT_SEE_SENSITIVE'),
+            ({'primaryClassifications': []}, 'PACKET_PRIMARY_MODEL_CANNOT_SEE_SENSITIVE'),
             ({'newPathsExist': ['/opt/himawari/releases/2026-10-26-twelfth']}, 'PACKET_TARGET_PATHS_EXIST'),
             ({'execStart': ['ExecStart=/usr/bin/node /srv/other.mjs']}, 'PACKET_RUNNING_UNIT_NOT_RECOGNIZED'),
         ]
@@ -474,9 +480,9 @@ class TemplateTest(RenderedPacket):
     FIRST_TOOLS_REFS = ['himawari.pi-coding', 'himawari.public-fetch', 'himawari.public-search']
     SWITCH_FILES = ('systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py', 'install/S9-clean-transport.py')
     UPGRADE_SWITCH_SHA256 = {
-    'systemd/S2-stop-and-inspect.py': 'c466dde3068064600fb817631b3fa282eac1cc47539a11635953f0518b5e4fee',
-    'systemd/S7-startup-readback.mjs': '0d258810e6a4809a742b2bca8a9734353cce0114fbee4de8f2a554c78bb022fc',
-    'systemd/S7-switch-start-readback.py': 'b154d5b181215b884e3011797f7d3127c101a3c9db415d242ff46ee037c1fdc9',
+    'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
+    'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
+    'systemd/S7-switch-start-readback.py': '9dd17b1c22645431ce7abf6053d5900029b3a73bc9ce45d152350e912b59af1a',
     'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }
 
     def render_first_tools(self):
@@ -764,6 +770,41 @@ class DerivedExpectationsTest(RenderedPacket):
                 fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
                 self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
 
+    def test_I120_the_switch_accepts_tools_registered_for_the_first_time_and_still_requires_upgrades_otherwise(self):
+        for name, parameters, expected in (('first tools', FIRST_TOOLS_PARAMETERS, sorted(FIRST_TOOLS_REFS)), ('upgrade', {}, [])):
+            with self.subTest(render=name):
+                packet = self.render(**parameters)
+                script = packet / 'systemd' / 'S7-switch-start-readback.py'
+                module = ast.parse(script.read_text())
+                assigned = [node for node in module.body if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'new_refs' for target in node.targets)]
+                self.assertEqual(len(assigned), 1, 'new_refs must be set exactly once at the top level of the rendered script')
+                namespace = {}
+                exec(compile(ast.Module(body=assigned, type_ignores=[]), str(script), 'exec'), namespace)
+                self.assertEqual(namespace['new_refs'], expected)
+                source = script.read_text()
+                self.assertIn('if catalog_report_changed(catalog, refs, new_refs, sha(configuration_bytes)):', source)
+                self.assertIn("catalog_not_strict(catalog_after['strict'], refs, new_refs)", source)
+                fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+                self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+                self.assertIn('SWITCH_CATALOG_FIXTURES_PASSED cases=14', fixtures.stdout)
+
+    def test_I120_the_switch_compares_with_the_authority_read_at_the_stop_as_the_maintenance_steps_do(self):
+        for name, parameters in (('first tools', FIRST_TOOLS_PARAMETERS), ('upgrade', {})):
+            with self.subTest(render=name):
+                packet = self.render(**parameters)
+                source = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
+                self.assertEqual(source.count("binding['authority']"), 1, 'the frozen authority may only be read to derive the authority at the stop')
+                self.assertIn("stopped_authority = authority_at_stop(binding['authority'], json_file(evidence / 's3-copy-before" + str(TWELFTH['CURRENT_SCHEMA']) + ".json', " + str(TWELFTH['SERVICE_UID']) + ", 0o600).get('authority'))", source)
+                self.assertIn("('s3_copy51-result.json', 'S3_COPY51')", source)
+                self.assertIn("(maintenance_reports['S3_COPY51'][0], 'before', 's3-copy-before" + str(TWELFTH['CURRENT_SCHEMA']) + ".json')", source)
+                for expected in ("value['authority'] != stopped_authority", "preflight['catalog']['authority'] != stopped_authority", "startup['currentEpoch'] != stopped_authority['authorityEpoch'] or startup['currentFencingToken'] <= stopped_authority['fencingToken']"):
+                    self.assertIn(expected, source)
+                fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+                self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+                self.assertIn('SWITCH_STOPPED_AUTHORITY_FIXTURES_PASSED cases=11', fixtures.stdout)
+        maintenance = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertIn('return { ...binding, authority: sameHolderSinceFreeze(observed, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_AUTHORITY_CHANGED") };', maintenance)
+
     def test_p3_1_an_approved_embedding_switch_replaces_only_the_embedding_and_its_dimensions(self):
         target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'allowedDataClassifications': ['public', 'private', 'sensitive'], 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
         packet = self.render(TARGET_EMBEDDING_JSON=packet_maker.embedding_target(target))
@@ -778,7 +819,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(switched['runPolicy']['proactive'], {'modelRef': 'deepseek-primary'})
         fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
-        self.assertIn('cases=11', fixtures.stdout)
+        self.assertIn('cases=13', fixtures.stdout)
         without = copy.deepcopy(original)
         without['modelDescriptors'].pop()
         with self.assertRaisesRegex(RuntimeError, 'TWELFTH_SWITCH_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED'):
@@ -865,6 +906,38 @@ class DerivedExpectationsTest(RenderedPacket):
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_APP_CONNECTIONS_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, candidate)
+
+    APPLE_PUSH_TARGET = {'teamId': 'TEAM123456', 'keyId': 'KEY1234567', 'topics': ['win.example.app'], 'environments': ['development', 'production'], 'secret': {'ref': 'apple-push', 'version': 'v1'}}
+    APPLE_PUSH_SECRET = {'ref': 'apple-push', 'version': 'v1', 'purpose': 'apple-push', 'scope': 'agent'}
+
+    def test_an_apple_push_target_adds_only_apple_push_and_its_secret_reference(self):
+        additions = json.loads(packet_maker.run_policy_target(None, None, self.APPLE_PUSH_TARGET))
+        self.assertEqual(additions, {'applePush': {'secretRef': 'apple-push', 'teamId': 'TEAM123456', 'keyId': 'KEY1234567', 'topics': ['win.example.app'], 'environments': ['development', 'production']}})
+        self.assertNotIn('webPush', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET, self.APP_CONNECTIONS_TARGET, self.APPLE_PUSH_TARGET)))
+        self.assertEqual(json.loads(packet_maker.secret_references_target(self.APP_CONNECTIONS_TARGET, self.APPLE_PUSH_TARGET)), [self.APP_CONNECTION_SECRET, self.APPLE_PUSH_SECRET])
+        packet = self.render(
+            TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, None, self.APPLE_PUSH_TARGET),
+            TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(None, self.APPLE_PUSH_TARGET),
+        )
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['runPolicy']['applePush'], additions['applePush'])
+        self.assertNotIn('webPush', switched['runPolicy'])
+        self.assertEqual(switched['secretReferences'], [*(original.get('secretReferences') or []), self.APPLE_PUSH_SECRET])
+        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+
+    def test_an_apple_push_target_outside_the_supported_shape_is_refused(self):
+        valid = self.APPLE_PUSH_TARGET
+        for candidate in (
+            {}, 'apple', {**valid, 'teamId': 'team'}, {**valid, 'keyId': 'KEY12345678'}, {**valid, 'topics': []}, {**valid, 'topics': ['a.b', 'a.b']},
+            {**valid, 'topics': ['bad topic']}, {**valid, 'environments': ['staging']}, {**valid, 'secret': 'inline-key'}, {**valid, 'secret': {'ref': '../x', 'version': 'v1'}},
+            {**valid, 'signingKey': 'x'}, {key: value for key, value in valid.items() if key != 'keyId'},
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_APPLE_PUSH_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, None, candidate)
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_SECRET_REFERENCE_DUPLICATE'):
+            packet_maker.secret_references_target(self.APP_CONNECTIONS_TARGET, {**valid, 'secret': {'ref': 'github-app-client', 'version': 'v1'}})
 
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
@@ -1059,6 +1132,96 @@ class ServiceAccountContractTest(unittest.TestCase):
         self.assertEqual(self.first_install_account(), ('/var/lib/himawari/state', '/usr/sbin/nologin'))
 
 
+class WorkspaceGrantExpiryTest(unittest.TestCase):
+    def setUp(self):
+        self.binding = load('workspace_grant_binding', 'packet-template/signing/workspace-grant-binding.py')
+
+    def test_I120_an_existing_grant_expiry_without_milliseconds_or_in_another_zone_is_read_as_utc(self):
+        from datetime import datetime, timezone
+        expected = datetime(2099, 1, 1, tzinfo=timezone.utc)
+        for value in ['2099-01-01T00:00:00Z', '2099-01-01T00:00:00.000Z', '2099-01-01T09:00:00+09:00', '2098-12-31T19:00:00.000000-05:00']:
+            self.assertEqual(self.binding.utc(value), expected, value)
+
+    def test_an_expiry_without_a_zone_or_in_another_shape_is_rejected(self):
+        for value in ['2099-01-01T00:00:00', '2099-01-01', 'tomorrow', 1, None]:
+            with self.assertRaisesRegex(RuntimeError, 'G90_ZONED_TIMESTAMP_REQUIRED'):
+                self.binding.utc(value)
+
+
+class ProductionRehearsalTest(unittest.TestCase):
+    def grant(self, **changes):
+        grant = {'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'capabilityRef': 'himawari.pi-coding', 'capabilityVersion': '1.0.0', 'revision': 1, 'stateRevision': 1, 'hostId': 'host:tokyo', 'canonicalRootId': '1:2', 'displayPath': '/var/lib/himawari/workspace', 'device': '1', 'inode': '2', 'pathPolicy': 'same_filesystem_no_links', 'mountPolicy': 'fixed_device', 'expiresAt': '2099-01-01T00:00:00Z', 'revokedAt': None, 'readAllowed': True, 'hostMatchesRoute': True, 'rootMatchesSnapshot': True, 'currentlyUsable': True, 'metadataSha256': 'a' * 64}
+        grant.update(changes)
+        return grant
+
+    def inputs(self, grant):
+        frozen = {'workspace': {'decisionRef': 'G90', 'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos']}, 'paths': {'oldPrefix': '/opt/himawari/releases/2026-11-25-db0859f5'}, 'service': {'oldConfigSha256': 'b' * 64}, 'host': {'uid': 1, 'gid': 1}, 'identity': {}, 'authority': {}}
+        s0 = {'identity': {'hostId': 'host:tokyo'}, 'authorization': {'directoryGrants': [grant], 'capabilities': []}}
+        return frozen, s0
+
+    def test_I120_one_rehearsal_lists_every_problem_the_signing_step_would_hit_on_production_data(self):
+        binding = load('workspace_grant_binding_rehearsal', 'packet-template/signing/workspace-grant-binding.py')
+        frozen, s0 = self.inputs(self.grant(expiresAt='next year'))
+        with tempfile.TemporaryDirectory() as directory:
+            configuration = Path(directory) / 'config.json'
+            configuration.write_text('{"runPolicy": {}}')
+            _, problems = binding.check_production_authorization(frozen, s0, new_capability_refs=['himawari.pi-coding', 'himawari.public-search', 'himawari.public-fetch'], configuration_path=str(configuration), service_uid=os.getuid(), service_gid=os.getgid())
+        self.assertEqual(problems, ['G90_ZONED_TIMESTAMP_REQUIRED', 'G90_ZONED_TIMESTAMP_REQUIRED', 'ORIGINAL_CONFIGURATION_CHANGED', 'FIRST_TOOLS_WORKER_IDENTITY_REQUIRED'])
+
+    def test_I120_the_signing_step_reads_the_original_configuration_as_the_service_account_owns_it(self):
+        binding = load('workspace_grant_binding_owner', 'packet-template/signing/workspace-grant-binding.py')
+        frozen, s0 = self.inputs(self.grant())
+        with tempfile.TemporaryDirectory() as directory:
+            configuration = Path(directory) / 'config.json'
+            configuration.write_text('{"runPolicy": {"coding": {"workerInstanceId": "worker-1"}}}')
+            configuration.chmod(0o600)
+            frozen['service']['oldConfigSha256'] = binding.digest(configuration.read_bytes())
+            check = lambda uid: binding.check_production_authorization(frozen, s0, new_capability_refs=['himawari.pi-coding', 'himawari.public-search', 'himawari.public-fetch'], configuration_path=str(configuration), service_uid=uid, service_gid=os.getgid())[1]
+            owned = check(os.getuid())
+            someone_else = check(os.getuid() + 1)
+        self.assertFalse([problem for problem in owned if 'CONFIGURATION' in problem], owned)
+        self.assertIn('ORIGINAL_CONFIGURATION_UNREADABLE:G90_VERIFICATION_FILE_UNSAFE', someone_else)
+        signing = (HERE / 'packet-template/signing/finalize-binding-inputs.py').read_text()
+        self.assertNotIn("read(Path('/etc/himawari/config.json'), 0)", signing)
+
+    def test_the_signing_step_and_the_freeze_rehearsal_run_the_same_check(self):
+        signing = (HERE / 'packet-template/signing/finalize-binding-inputs.py').read_text()
+        self.assertIn('grant_validator.check_production_authorization(', signing)
+        self.assertNotIn('bind_existing_grant(', signing)
+        self.assertIn("'signing/workspace-grant-binding.py'", (HERE / 'make-packet.py').read_text())
+        self.assertIn('module.check_production_authorization(', packet_maker.REHEARSAL_DRIVER)
+        self.assertIn('common.staticRootConfiguration(original)', packet_maker.MAINTENANCE_REHEARSAL_DRIVER)
+        self.assertIn('common.routeIdentity(original, payload.plan)', packet_maker.MAINTENANCE_REHEARSAL_DRIVER)
+        self.assertIn('rehearse_production_data(packet, instance, parameters)', (HERE / 'make-packet.py').read_text())
+
+    def test_I120_freeze_refuses_the_packet_with_every_problem_the_rehearsal_found_on_the_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            packet = Path(directory) / 'packet'
+            packet_maker.render(packet, {**TWELFTH, **FIRST_TOOLS_PARAMETERS, 'BUILDER_HOSTNAME': socket.gethostname()})
+            frozen, s0 = self.inputs(self.grant(expiresAt='next year'))
+            frozen['service']['oldUnitSha256'] = 'c' * 64
+            (packet / 'inputs/bindings.json').write_text(json.dumps(frozen))
+            (packet / 'inputs/s0-db-readback.json').write_text(json.dumps(s0))
+            configuration = Path(directory) / 'config.json'
+            configuration.write_text('{"runPolicy": {}}')
+            unit = Path(directory) / 'himawari-prod.service'
+            unit.write_text('[Service]\n')
+            instance = {'fixedByTemplate': {'serviceAccount': pwd.getpwuid(os.getuid()).pw_name, 'config': str(configuration), 'unit': 'himawari-rehearsal-absent.service', 'unitPath': str(unit), 'nodePath': shutil.which('node')}}
+            parameters = {'HOSTNAME': socket.gethostname(), 'NEW_CAPABILITY_REFS_JSON': FIRST_TOOLS_PARAMETERS['NEW_CAPABILITY_REFS_JSON']}
+
+            def local(_instance, remote, stdin_bytes, timeout=300):
+                return subprocess.run(['/bin/bash', '-c', remote], input=stdin_bytes, capture_output=True, check=True).stdout
+
+            with unittest.mock.patch.object(packet_maker, 'run_remote', local):
+                with self.assertRaises(packet_maker.PacketError) as raised:
+                    packet_maker.rehearse_production_data(packet, instance, parameters)
+            problems = str(raised.exception).split(' ')
+            self.assertEqual(problems[0], 'PACKET_PRODUCTION_REHEARSAL_FAILED')
+            for expected in ['G90_ZONED_TIMESTAMP_REQUIRED', 'ORIGINAL_CONFIGURATION_CHANGED', 'FIRST_TOOLS_WORKER_IDENTITY_REQUIRED', 'ORIGINAL_UNIT_CHANGED_BEFORE_SWITCH', 'staticRootConfiguration:TWELFTH_MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED', 'routeIdentity:TWELFTH_MAINTENANCE_ROUTE_IDENTITY_INVALID']:
+                self.assertIn(expected, problems)
+            self.assertTrue(any(problem.startswith('STOPPED_ORIGINAL_SERVICE_PROPERTIES_CHANGED:User=') for problem in problems), problems)
+
+
 class DeployScriptErrorLineTest(unittest.TestCase):
     TRAP = """trap 'echo "SCRIPT_COMMAND_FAILED file=${BASH_SOURCE[0]} line=$LINENO exit=$? command=$BASH_COMMAND" >&2' ERR"""
 
@@ -1137,6 +1300,7 @@ class FinalizeCapabilityFixtureTest(unittest.TestCase):
             (packet / 'inputs').mkdir()
             shutil.copy(HERE / 'packet-template/signing/verify-finalize-capability-check.py', packet / 'signing')
             shutil.copy(HERE / 'packet-template/signing/finalize-binding-inputs.py', packet / 'signing')
+            shutil.copy(HERE / 'packet-template/signing/workspace-grant-binding.py', packet / 'signing')
             (packet / 'inputs/s0-db-readback.json').write_text(json.dumps({'identity': {'hostId': 'host:fixture'}, 'authorization': {'capabilities': capabilities}}))
             (packet / 'inputs/bindings.draft.json').write_text(json.dumps({'paths': {'oldPrefix': '/opt/himawari/releases/old'}}))
             child = subprocess.run([sys.executable, '-I', str(packet / 'signing/verify-finalize-capability-check.py')], capture_output=True, text=True, check=False)
@@ -1412,6 +1576,31 @@ class ReleaseWalkthroughTest(unittest.TestCase):
         self.assertEqual(seen['HIMAWARI_CI_PYTHON'], str(self.tools / 'python/python/bin/python3'))
         self.assertEqual(seen['HIMAWARI_CI_TOOLS'], str(self.tools))
         self.assertEqual(seen['HIMAWARI_TEST_PI_TOOLBIN'], str(self.toolbin))
+
+    def failing_node(self, report):
+        self.executable(self.tools / 'bin' / 'node', 'for a in "$@"; do case "$a" in --outputFile=*) out="${a#--outputFile=}";; esac; done\n'
+                        'mkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/browser-acceptance.json"\n'
+                        'echo "vitest says the page never showed the reply"\n' + report + '\nexit 1')
+
+    def test_a_failed_walkthrough_names_the_failing_test_and_its_message(self):
+        report = {'testResults': [{'status': 'failed', 'message': '', 'assertionResults': [
+            {'status': 'passed', 'fullName': 'release acceptance in a real browser signs in', 'failureMessages': []},
+            {'status': 'failed', 'fullName': 'release acceptance in a real browser answers', 'failureMessages': ['AssertionError: expected\n  reply to be visible']}]}]}
+        self.failing_node('cat > "$out" <<\'JSON\'\n' + json.dumps(report) + '\nJSON')
+        run = self.walkthrough('walk-1')
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn('HERMES_WALKTHROUGH_TEST_FAILED release acceptance in a real browser answers :: AssertionError: expected reply to be visible', run.stderr)
+        self.assertNotIn('signs in', run.stderr)
+        self.assertIn('vitest says the page never showed the reply', run.stderr)
+        self.assertEqual(run.stderr.strip().splitlines()[-1], 'HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1')
+
+    def test_a_walkthrough_that_left_no_report_still_shows_the_end_of_the_vitest_output(self):
+        self.failing_node('true')
+        run = self.walkthrough('walk-1')
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn('HERMES_WALKTHROUGH_NO_TEST_REPORT', run.stderr)
+        self.assertIn('vitest says the page never showed the reply', run.stderr)
+        self.assertEqual(run.stderr.strip().splitlines()[-1], 'HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1')
 
     def test_a_missing_pi_tool_stops_the_preflight_before_any_test(self):
         self.assertEqual(self.walkthrough('--preflight').stdout.strip(), 'HERMES_WALKTHROUGH_PREFLIGHT_OK')
@@ -2166,6 +2355,285 @@ class ServiceReadCgroupTest(unittest.TestCase):
         self.assertIn('remaining = cgroup_pids(pids)', (PACKET_TEMPLATE / relative).read_text())
 
 
+class ServiceReadPrivateJobsTest(unittest.TestCase):
+    def test_I120_the_read_unit_hides_the_private_jobs_root_without_requiring_it_to_exist(self):
+        source = (PACKET_TEMPLATE / 'measurement/S6-service-read.py').read_text()
+        self.assertIn("'InaccessiblePaths=/var/lib/himawari/state -/var/lib/himawari/jobs /etc/himawari'", source)
+        self.assertIn("{'/var/lib/himawari/state', '-/var/lib/himawari/jobs', '/etc/himawari'}", source)
+        self.assertNotIn(" /var/lib/himawari/jobs ", source)
+
+
+class MaintenanceFailureDetailTest(unittest.TestCase):
+    def test_I261128_a_maintenance_step_that_fails_before_its_report_names_the_failed_condition(self):
+        source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        self.assertIn('_MAINTENANCE_PRECHECK_FAILED ${precheckFailureCode(error)}', source)
+        start = source.index('export function precheckFailureCode')
+        function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function')
+        script = function + '\n'.join([
+            'import assert from "node:assert/strict";',
+            'const lines = [];',
+            'try { assert.equal(1, 2, "FIRST_MAINTENANCE_STOPPED_AUTHORITY_CHANGED"); } catch (error) { lines.push(precheckFailureCode(error)); }',
+            'const missing = new Error("ENOENT: no such file"); missing.code = "ENOENT"; missing.path = "/var/lib/x.json"; lines.push(precheckFailureCode(missing));',
+            'lines.push(precheckFailureCode(new TypeError("Cannot read properties of undefined")));',
+            'console.log(JSON.stringify(lines));',
+        ])
+        child = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertEqual(json.loads(child.stdout), ['FIRST_MAINTENANCE_STOPPED_AUTHORITY_CHANGED', 'ENOENT:/var/lib/x.json', 'TypeError'])
+
+    def test_I261128_an_unexpected_s9_control_failure_records_what_failed_and_where(self):
+        import errno
+        import re
+        import traceback
+        relative = 'maintenance/S9-control-files.py'
+        self.assertIn("report['failureDetail'] = unexpected_failure_detail(error)", (PACKET_TEMPLATE / relative).read_text())
+        namespace = execute_definitions(relative, template_definitions(relative, {'unexpected_failure_detail'}), {'errno': errno, 're': re, 'traceback': traceback})
+        detail = namespace['unexpected_failure_detail']
+
+        def raised(error):
+            try:
+                raise error
+            except Exception as caught:
+                return detail(caught)
+
+        missing = raised(FileNotFoundError(errno.ENOENT, 'No such file or directory', '/var/lib/himawari/x.json'))
+        self.assertEqual((missing['type'], missing['errno'], missing['filename']), ('FileNotFoundError', 'ENOENT', '/var/lib/himawari/x.json'))
+        self.assertEqual(raised(KeyError('newUnitSha256'))['key'], 'newUnitSha256')
+        self.assertNotIn('key', raised(KeyError('a sentence with spaces')))
+        self.assertEqual(raised(RuntimeError('FIRST_S9_SOMETHING:detail'))['code'], 'FIRST_S9_SOMETHING:detail')
+        self.assertEqual(raised(ValueError('free text'))['function'], 'raised')
+
+    def test_I261128_step_and_deploy_failure_lines_carry_the_failed_condition(self):
+        for relative in ('packet-template/steps/run-step.py', 'last-failure-report.py'):
+            source = (HERE / relative).read_text()
+            self.assertIn("'failedCondition', 'failureDetail'", source, relative)
+
+
+class MaintenanceUnexpectedFailureDetailTest(unittest.TestCase):
+    def test_I261128_an_unexpected_maintenance_failure_records_its_message_and_frame(self):
+        source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        self.assertIn('report.failureDetail = unexpectedFailureDetail(error);', source)
+        functions = []
+        for name in ('precheckFailureCode', 'unexpectedFailureDetail'):
+            start = source.index(f'export function {name}')
+            functions.append(source[start:source.index('\n}\n', start) + 3].replace('export function', 'function'))
+        script = '\n'.join(functions) + '\n'.join([
+            'const lines = [];',
+            'function load() { throw new TypeError("config.models.limits is not iterable \u2603\\nsecond line"); }',
+            'try { load(); } catch (error) { lines.push(unexpectedFailureDetail(error)); }',
+            'lines.push(unexpectedFailureDetail("plain"));',
+            'console.log(JSON.stringify(lines));',
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / 'detail.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        thrown, plain = json.loads(child.stdout)
+        self.assertEqual((thrown['code'], thrown['message']), ('TypeError', 'config.models.limits is not iterable ?'))
+        self.assertTrue(thrown['frame'].startswith('load ('), thrown)
+        self.assertEqual(plain, {'code': 'string'})
+
+
+class RetiredConfigurationTest(unittest.TestCase):
+    def run_node(self, script):
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / 'check.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        return json.loads(child.stdout)
+
+    def test_I120_the_static_root_config_drops_run_policy_keys_the_new_runtime_no_longer_accepts(self):
+        source = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertIn('  const configuration = structuredClone(original);\n  withoutRetiredConfiguration(configuration);', source)
+        start = source.index('export function withoutRetiredConfiguration')
+        retired = packet_maker.RETIRED_CONFIGURATION
+        function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
+        self.assertNotIn('__PKT_', function)
+        aged = {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
+        for path, keys in retired.items():
+            section = aged
+            for part in path.split('.'):
+                section = section[part]
+            for key in keys:
+                section[key] = {'enabled': True}
+        removed, configuration, untouched = self.run_node(function + '\n'.join([
+            'const configuration = ' + json.dumps(aged) + ';',
+            'const removed = withoutRetiredConfiguration(configuration);',
+            'const plain = { runPolicy: { version: "1" } };',
+            'withoutRetiredConfiguration(plain);',
+            'console.log(JSON.stringify([removed, configuration, plain]));',
+        ]))
+        self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
+        for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
+            self.assertIn(known, removed)
+        self.assertEqual(configuration, {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
+        self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
+
+    def test_I120_the_retired_field_list_is_written_once_and_rendered_into_both_scripts(self):
+        maintenance = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        switch = (PACKET_TEMPLATE / 'systemd/S7-switch-start-readback.py').read_text()
+        fixtures = (PACKET_TEMPLATE / 'systemd/verify-switch-config-fixtures.py').read_text()
+        for source in (maintenance, switch, fixtures):
+            self.assertEqual(source.count('__PKT_RETIRED_CONFIGURATION_JSON__'), 1)
+            for keys in packet_maker.RETIRED_CONFIGURATION.values():
+                for key in keys:
+                    self.assertNotIn(key, source)
+        with tempfile.TemporaryDirectory() as directory:
+            packet_maker.render(Path(directory), TWELFTH, only={'maintenance/maintenance-common.mjs', 'systemd/S7-switch-start-readback.py'})
+            rendered = json.dumps(packet_maker.RETIRED_CONFIGURATION, separators=(',', ':'))
+            self.assertIn('const retired = ' + rendered + ';', (Path(directory) / 'maintenance/maintenance-common.mjs').read_text())
+            self.assertIn("json.loads('" + rendered + "')", (Path(directory) / 'systemd/S7-switch-start-readback.py').read_text())
+
+    def test_I120_a_rejected_configuration_field_is_named_in_the_failure_detail(self):
+        source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        functions = []
+        for name in ('precheckFailureCode', 'unexpectedFailureDetail'):
+            start = source.index(f'export function {name}')
+            functions.append(source[start:source.index('\n}\n', start) + 3].replace('export function', 'function'))
+        detail = self.run_node('\n'.join(functions) + '\n'.join([
+            'const error = new Error("Configuration contains an unknown field"); error.code = "CONFIGURATION_UNKNOWN_FIELD"; error.details = { field: "configuration.runPolicy.museIntake" };',
+            'console.log(JSON.stringify(unexpectedFailureDetail(error)));',
+        ]))
+        self.assertEqual((detail['code'], detail['field']), ('CONFIGURATION_UNKNOWN_FIELD', 'configuration.runPolicy.museIntake'))
+
+
+class CommandFailureTailTest(unittest.TestCase):
+    def test_I120_a_failed_prepare_or_cli_command_reports_the_last_lines_it_printed(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertEqual(common.count('{ outputTail: commandOutputTail(record) }'), 2)
+        self.assertNotIn('assert(output.status === 0 && output.signal === null && !output.error', common)
+        maintenance = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        functions = []
+        for source, name in ((common, 'commandOutputTail'), (maintenance, 'precheckFailureCode'), (maintenance, 'unexpectedFailureDetail')):
+            start = source.index(f'export function {name}')
+            functions.append(source[start:source.index('\n}\n', start) + 3].replace('export function', 'function'))
+        script = '\n'.join(functions) + '\n'.join([
+            'const record = { status: 1, signal: null, errorCode: null, stdout: "", stderr: "a\\nb\\nc\\nd\\ne\\nf\\ng\\nh\\nCAPABILITY_PREPARE_REJECTED: tool bash missing \\u2603\\n" };',
+            'const error = Object.assign(new Error("FIRST_MAINTENANCE_PREPARE_FAILED"), { outputTail: commandOutputTail(record) });',
+            'console.log(JSON.stringify(unexpectedFailureDetail(error)));',
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / 'tail.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        detail = json.loads(child.stdout)
+        self.assertEqual(detail['code'], 'FIRST_MAINTENANCE_PREPARE_FAILED')
+        self.assertEqual(detail['outputTail']['status'], 1)
+        self.assertEqual(detail['outputTail']['lines'], ['d', 'e', 'f', 'g', 'h', 'CAPABILITY_PREPARE_REJECTED: tool bash missing ?'])
+
+    def test_I120_an_uncaught_assertion_in_the_prepare_command_reports_its_message_and_location(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        start = common.index('export function commandOutputTail')
+        function = common[start:common.index('\n}\n', start) + 3].replace('export function', 'function')
+        with tempfile.TemporaryDirectory() as directory:
+            failing = Path(directory) / 'cloud-protected-prepare.mjs'
+            failing.write_text('import assert from "node:assert/strict";\nconst dependencies = { errors: [1] };\nassert.equal(dependencies.errors.length, 0, "SRT_DEPENDENCIES_UNAVAILABLE");\n')
+            module = Path(directory) / 'tail.mjs'
+            module.write_text('import { spawnSync } from "node:child_process";\n' + function + f'const output = spawnSync(process.execPath, [{json.dumps(str(failing))}], {{ encoding: "utf8" }});\nconsole.log(JSON.stringify(commandOutputTail({{ status: output.status, signal: output.signal, errorCode: null, stdout: output.stdout, stderr: output.stderr }})));\n')
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        lines = json.loads(child.stdout)['lines']
+        self.assertEqual(lines[0], 'AssertionError [ERR_ASSERTION]: SRT_DEPENDENCIES_UNAVAILABLE')
+        self.assertTrue(lines[1].startswith('at file://') and lines[1].endswith('cloud-protected-prepare.mjs:3:8'), lines)
+
+
+class DeploymentDirectoryTest(unittest.TestCase):
+    def test_I120_the_catalog_prepare_creates_the_deployment_directory_a_first_tools_host_never_had(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        self.assertIn('  requireStopped();\n  ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);', common)
+
+    def test_I120_the_catalog_prepare_creates_the_private_jobs_directory_the_host_check_needs_before_the_prepare_command(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        body = common[common.index('export function runPrepare(binding) {'):]
+        body = body[:body.index('\n}\n')]
+        self.assertIn('  ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);\n', body)
+        self.assertLess(body.index('ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);'), body.index('const command = prepareCommand(binding);'))
+        self.assertIn('"privateRoot": "/var/lib/himawari/jobs",', (PACKET_TEMPLATE / 'inputs/bindings.draft.json').read_text())
+        verifier = (HERE.parent.parent / 'packages/platform-node/src/capabilities/sandbox-host-verifier.ts').read_text()
+        self.assertIn('await checkedPath(binding.privateRoot, true);', verifier)
+        finalize = (PACKET_TEMPLATE / 'signing/finalize-binding-inputs.py').read_text()
+        self.assertIn("'privateRoot': '/var/lib/himawari/jobs',", finalize)
+        functions = []
+        for name in ('function present', 'export function ensureDeploymentDirectory'):
+            start = common.index(name)
+            functions.append(common[start:common.index('\n}\n', start) + 3].replace('export function', 'function'))
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'deployment'
+            script = 'import assert from "node:assert/strict";\nimport { lstatSync, mkdirSync } from "node:fs";\n' + '\n'.join(functions) + '\n'.join([
+                f'ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid());',
+                f'ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid());',
+                f'try {{ ensureDeploymentDirectory({json.dumps(str(target))}, process.getuid() + 1); console.log("accepted"); }} catch {{ console.log("refused"); }}',
+            ])
+            module = Path(directory) / 'ensure.mjs'
+            module.write_text(script)
+            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            self.assertEqual(child.stdout.strip(), 'refused')
+            self.assertTrue(target.is_dir())
+            self.assertEqual(target.stat().st_mode & 0o777, 0o700)
+
+
+class RestoreControlFirstToolsTest(unittest.TestCase):
+    RELATIVE = 'maintenance/S9-control-files.py'
+
+    def test_I261128_restoring_to_a_release_without_tools_checks_only_the_old_supervisor(self):
+        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
+        self.assertIn('for filename in old_root_files(first_tools):', source)
+        self.assertIn('if not first_tools:', source)
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'old_root_files'}), {'Path': Path})
+        files = namespace['old_root_files']
+        self.assertEqual([path.name for path in files(True)], ['pair-supervisor.mjs'])
+        self.assertEqual([path.name for path in files(False)], ['runtime-protection.json', 'cloud-protected-prepare.mjs', 'pair-supervisor.mjs'])
+
+
+class ForcedStopTest(unittest.TestCase):
+    RELATIVE = 'systemd/S2-stop-and-inspect.py'
+
+    def settle(self, stopped, after):
+        calls = []
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'settle_failed_stop'}), {})
+        result = namespace['settle_failed_stop'](stopped, lambda: calls.append('result') or {'Result': 'exit-code', 'ExecMainStatus': '1'}, lambda: calls.append('reset'), lambda: calls.append('show') or after)
+        return result, calls
+
+    def test_I261128_a_stop_that_the_old_release_ended_by_force_is_reset_and_counts_as_stopped(self):
+        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
+        self.assertIn("stopped, report['stopEndedFailed'] = settle_failed_stop(service(), stop_result, reset_failed, service)", source)
+        (stopped, facts), calls = self.settle({'ActiveState': 'failed', 'MainPID': '0'}, {'ActiveState': 'inactive', 'MainPID': '0'})
+        self.assertEqual((stopped['ActiveState'], facts['Result'], calls), ('inactive', 'exit-code', ['result', 'reset', 'show']))
+
+    def test_a_clean_stop_is_left_alone(self):
+        (stopped, facts), calls = self.settle({'ActiveState': 'inactive', 'MainPID': '0'}, None)
+        self.assertEqual((stopped['ActiveState'], facts, calls), ('inactive', None, []))
+
+    def test_a_failed_unit_that_still_has_a_main_process_is_not_reset(self):
+        (stopped, facts), calls = self.settle({'ActiveState': 'failed', 'MainPID': '4242'}, None)
+        self.assertEqual((stopped['MainPID'], facts, calls), ('4242', None, []))
+
+
+class MaintenanceImportsTest(unittest.TestCase):
+    def test_I120_every_shared_maintenance_function_a_module_calls_is_imported(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        exported = set(re.findall(r'^export (?:async )?function ([A-Za-z0-9_]+)', common, re.M)) | set(re.findall(r'^export const ([A-Za-z0-9_]+)', common, re.M))
+        checked = 0
+        for path in sorted((PACKET_TEMPLATE / 'maintenance').glob('*.mjs')):
+            if path.name == 'maintenance-common.mjs':
+                continue
+            source = path.read_text()
+            imports = re.search(r'import \{([^}]*)\} from "\./maintenance-common\.mjs";', source)
+            if not imports:
+                continue
+            checked += 1
+            imported = {name.strip().split(' as ')[-1] for name in imports.group(1).split(',') if name.strip()}
+            body = source[imports.end():]
+            defined = set(re.findall(r'(?:function|const|let|var) ([A-Za-z0-9_]+)', body))
+            used = {name for name in exported if re.search(r'(?<![.\w])' + name + r'\(', body)}
+            self.assertEqual(sorted(used - imported - defined), [], path.name)
+        self.assertGreater(checked, 0)
+
+
 class QuestionTwelveDownloadRetryTest(unittest.TestCase):
     RELATIVE = 'acceptance/cloud/download-question-12.py'
 
@@ -2348,16 +2816,33 @@ class FirstToolsMaintenanceTest(RenderedPacket):
 
     def test_maintenance_fixtures_pass_with_every_config_target_andy_production_sets(self):
         targets = INSTANCE['configTargets']
-        self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections'))
+        self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections') and targets.get('applePush'))
         packet = self.render(**FIRST_TOOLS_PARAMETERS,
                              TARGET_SPEECH_JSON=packet_maker.speech_target(targets.get('speech')),
-                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections')),
-                             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections')))
-        self.assertNotEqual(json.loads(packet_maker.secret_references_target(targets.get('appConnections'))), [])
+                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush')),
+                             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
+        self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))}, {'app-connection-client', 'apple-push'})
         scratch = self.root / 'fixture-temp-production-targets'
         scratch.mkdir()
         result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
+    def test_I120_the_backup_step_first_merges_what_a_forced_stop_left_and_waits_out_its_lease(self):
+        runner = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        backup = runner[runner.index('if (action === "S3_COPY51") {'):runner.index('} else if (action === "S7_DB_STATUS")')]
+        self.assertLess(backup.index('await settleDatabaseAfterStop({'), backup.index('readMaintenanceState('))
+        self.assertIn('requireStopInspection: () => requireFreshInspection({ mode: "stop" })', backup)
+        self.assertIn('readLeaseExpiry: unreleasedLeaseExpiry', backup)
+        for name, parameters in (('upgrade', {}), ('first tools', FIRST_TOOLS_PARAMETERS)):
+            with self.subTest(render=name):
+                packet = self.render(**parameters)
+                scratch = self.root / ('fixture-temp-after-stop-' + packet.name)
+                scratch.mkdir()
+                result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-sidecar-tidy-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
+                report = json.loads(result.stdout.strip().splitlines()[-1])
+                self.assertEqual([(case['name'], case.get('error')) for case in report['cases'] if not case['passed']], [], result.stderr[-2000:])
+                self.assertEqual(result.returncode, 0, str(report.get('fatal')) + result.stderr[-2000:])
+                self.assertEqual(sorted(case['name'].split(' ')[0] for case in report['cases'] if case['name'].startswith('G')), ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'])
 
     def test_maintenance_fixtures_pass_in_the_first_tools_render(self):
         packet = self.render(**FIRST_TOOLS_PARAMETERS)
@@ -2366,7 +2851,7 @@ class FirstToolsMaintenanceTest(RenderedPacket):
         result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
         counts = json.loads(result.stdout.strip().splitlines()[-1])['counts']
-        for group in ('firstToolsAccepted', 'firstToolsPendingAccepted', 'firstToolsRegisteredAccepted', 'firstToolsGrantRejections', 'firstToolsPendingRejections', 'firstToolsRegisteredRejections'):
+        for group in ('firstToolsAccepted', 'firstToolsPendingAccepted', 'firstToolsPlanAccepted', 'firstToolsRegisteredAccepted', 'firstToolsGrantRejections', 'firstToolsPendingRejections', 'firstToolsPlanRejections', 'firstToolsRegisteredRejections'):
             self.assertGreater(counts[group], 0, group)
 
     def frozen(self, capabilities):

@@ -61,7 +61,6 @@ const MODEL = {
   provider: "deterministic",
   model: "fixture",
   version: "1",
-  allowedDataClassifications: ["private"] as const,
   disclosure: "local_only" as const,
   secretRef: null,
   capabilities: ["text"] as const,
@@ -192,7 +191,7 @@ async function fixture(options: {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-workspace-auto-"));
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   const migrations = await loadBundledMigrations();
-  database.transaction(() => applyMigrations(database, migrations)).immediate();
+  applyMigrations(database, migrations);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -452,7 +451,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     ["capability version", { capabilityVersion: "9.9.9" }],
     ["operation outside the seven", { operation: "move_directory" }],
     ["delete action kind", { operation: "write", actionKind: "DELETE" }],
-    ["non-private classification", { dataClassification: "sensitive" }],
+    ["a password or key classification", { dataClassification: "restricted" }],
     ["credential change", { credentialOrAccessChange: true }],
     ["nonzero estimated cost", { estimatedCostMicros: 5 }],
     ["an extra recipient", { recipients: [MODEL_IDENTITY, "model:other"] }],
@@ -480,7 +479,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     ["revoked", directoryGrant({ revokedAt: NOW })],
     ["expired", directoryGrant({ expiresAt: new Date(WALL_NOW - 1000).toISOString() })],
     ["read only", directoryGrant({ operations: ["read"] })],
-    ["sensitive", directoryGrant({ dataClassification: "sensitive" })],
+    ["restricted", directoryGrant({ dataClassification: "restricted" })],
     [
       "an unknown path policy",
       directoryGrant({

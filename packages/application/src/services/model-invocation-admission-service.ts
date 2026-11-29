@@ -19,6 +19,7 @@ import {
   type RunExecutionLease,
   type RunExecutionLeaseClaim,
 } from "../ports/index.js";
+import { isModelVisible } from "./model-visibility.js";
 
 const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
 const SOURCES = ["model-port", "agent-stream", "embedding"] as const;
@@ -169,9 +170,6 @@ function freezeDescriptor(
   if (!Array.isArray(input.capabilities)) {
     throw invalid(`${field}.capabilities must be an array`, { field });
   }
-  if (!Array.isArray(input.allowedDataClassifications)) {
-    throw invalid(`${field}.allowedDataClassifications must be an array`, { field });
-  }
   if (
     input.secretRequirement !== null &&
     (typeof input.secretRequirement !== "object" || Array.isArray(input.secretRequirement))
@@ -181,11 +179,6 @@ function freezeDescriptor(
   const capabilities = Object.freeze(
     input.capabilities.map((value, capabilityIndex) =>
       nonEmptyText(value, `${field}.capabilities[${capabilityIndex}]`),
-    ),
-  );
-  const allowedDataClassifications = Object.freeze(
-    input.allowedDataClassifications.map((value, classificationIndex) =>
-      classification(value, `${field}.allowedDataClassifications[${classificationIndex}]`),
     ),
   );
   const secretRequirement =
@@ -214,7 +207,6 @@ function freezeDescriptor(
     priority: positiveSafeInteger(input.priority, `${field}.priority`),
     disclosure: disclosure(input.disclosure, `${field}.disclosure`),
     capabilities,
-    allowedDataClassifications,
     secretRequirement,
     ...(input.providerRouting === undefined
       ? {}
@@ -227,15 +219,6 @@ function freezeDescriptor(
           }),
         }),
   });
-  if (descriptor.allowedDataClassifications.length === 0) {
-    throw invalid(`${field}.allowedDataClassifications must not be empty`, { field });
-  }
-  if (
-    new Set(descriptor.allowedDataClassifications).size !==
-    descriptor.allowedDataClassifications.length
-  ) {
-    throw invalid(`${field}.allowedDataClassifications must not contain duplicates`, { field });
-  }
   const pricing = freezePricing(input.pricing, `${field}.pricing`);
   const estimatedCostMicros = safeNonNegativeInteger(
     input.estimatedCostMicros,
@@ -479,8 +462,8 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
       });
     }
     const dataClassification = classification(input.dataClassification, "dataClassification");
-    if (!bound.descriptor.allowedDataClassifications.includes(dataClassification)) {
-      throw invalid("Model descriptor does not allow the requested data classification", {
+    if (!isModelVisible(dataClassification)) {
+      throw invalid("Passwords and keys are never sent to a model", {
         modelRef: bound.descriptor.ref,
         dataClassification,
       });

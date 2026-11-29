@@ -174,6 +174,18 @@ class RouteTest(unittest.TestCase):
         (self.root / 'evidence' / 'step-s6_sign-1-result.json').write_text('{}')
         self.assertTrue(remote.untouched(self.plan))
 
+    def test_I261128_a_failed_read_only_database_status_check_only_needs_the_old_release_started(self):
+        (self.root / 'evidence' / 'step-s7_db_status-1795873685446334318-result.json').write_text('{}')
+        self.assertTrue(remote.untouched(self.plan))
+
+    def test_applied_config_needs_the_restore(self):
+        (self.root / 'evidence' / 'step-s7_config_apply-1-started.json').write_text('{}')
+        self.assertFalse(remote.untouched(self.plan))
+
+    def test_catalog_upgrade_needs_the_restore(self):
+        (self.root / 'evidence' / 'step-s7_catalog_upgrade-1-result.json').write_text('{}')
+        self.assertFalse(remote.untouched(self.plan))
+
     def test_started_new_release_needs_the_restore(self):
         (self.root / 'evidence' / 'step-s7_switch_start-1-started.json').write_text('{}')
         self.assertFalse(remote.untouched(self.plan))
@@ -185,6 +197,118 @@ class RouteTest(unittest.TestCase):
     def test_missing_evidence_root_counts_as_untouched(self):
         self.plan['evidenceRoot'] = str(self.root / 'absent')
         self.assertTrue(remote.untouched(self.plan))
+
+
+class FallbackTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        unit = Path(self.directory.name) / 'unit'
+        unit.write_bytes(b'old-unit')
+        self.unit = unit
+        self.plan = {'unit': 'himawari.service', 'unitPath': str(unit), 'oldUnitSha256': hashlib.sha256(b'old-unit').hexdigest(), 'oldPrefix': '/opt/himawari/releases/old'}
+        self.calls = []
+        self.saved = remote.service, remote.subprocess.run
+        remote.subprocess.run = lambda command, **_: self.calls.append(command[1:])
+
+    def tearDown(self):
+        remote.service, remote.subprocess.run = self.saved
+        self.directory.cleanup()
+
+    def started(self, plan):
+        self.calls.append(['start'])
+        return {'serviceAfter': {'SubState': 'running'}}
+
+    def test_I261128_a_stopped_old_release_is_started_after_a_failed_rollback(self):
+        remote.service = lambda unit: {'ActiveState': 'failed', 'SubState': 'failed', 'MainPID': '0'}
+        result = remote.fallback(self.plan, self.started)
+        self.assertEqual((result['started'], self.calls), (True, [['reset-failed', 'himawari.service'], ['start']]))
+
+    def test_a_running_service_is_left_alone(self):
+        remote.service = lambda unit: {'ActiveState': 'active', 'SubState': 'running', 'MainPID': '42'}
+        self.assertEqual((remote.fallback(self.plan, self.started)['started'], self.calls), (False, []))
+
+    def test_a_unit_that_is_not_the_old_release_is_not_started(self):
+        self.unit.write_bytes(b'new-unit')
+        remote.service = lambda unit: {'ActiveState': 'inactive', 'SubState': 'dead', 'MainPID': '0'}
+        with self.assertRaisesRegex(RuntimeError, 'ROLLBACK_FALLBACK_UNIT_NOT_OLD'):
+            remote.fallback(self.plan, self.started)
+        self.assertEqual(self.calls, [])
+
+    def test_I261128_every_rollback_failure_ends_with_the_fallback_and_still_reports_failure(self):
+        source = (HERE / 'rollback.py').read_text()
+        self.assertIn("    try:\n        route = recover(packet, plan)\n    except SystemExit as stopped:\n        keep_old_release_running(plan, stopped)", source)
+        asked = []
+        with self.assertRaises(SystemExit) as raised:
+            orchestrator.keep_old_release_running(self.plan, SystemExit('ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1'), lambda plan, mode: asked.append(mode) or {'started': True})
+        self.assertEqual(asked, ['fallback'])
+        self.assertIn('STEP_FAILED:S9_RAW_CONTROL51', str(raised.exception.code))
+        self.assertIn('the old release is running', str(raised.exception.code))
+
+    def test_a_failed_fallback_reports_both_failures(self):
+        def refuse(plan, mode):
+            raise SystemExit('ROLLBACK_STOPPED REMOTE_FALLBACK_FAILED')
+        with self.assertRaises(SystemExit) as raised:
+            orchestrator.keep_old_release_running(self.plan, SystemExit('ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1'), refuse)
+        self.assertEqual(str(raised.exception.code), 'ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1 and ROLLBACK_STOPPED REMOTE_FALLBACK_FAILED')
+
+
+class LeaseWaitTest(unittest.TestCase):
+    NOW = 1795930233.0
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.database = Path(self.directory.name) / 'product.sqlite'
+        self.slept = []
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def leases(self, *rows, keep_wal=False):
+        connection = sqlite3.connect(self.database)
+        connection.execute('PRAGMA journal_mode=WAL')
+        connection.execute('CREATE TABLE authority_leases(id TEXT PRIMARY KEY, expires_at TEXT, released_at TEXT)')
+        connection.executemany('INSERT INTO authority_leases VALUES(?,?,?)', rows)
+        connection.commit()
+        if keep_wal:
+            self.held = connection
+            return
+        connection.close()
+        self.assertFalse(os.path.lexists(str(self.database) + '-wal'))
+
+    def wait(self):
+        return remote.wait_out_unreleased_lease(self.database, now=lambda: self.NOW, sleep=self.slept.append)
+
+    def test_I120_a_lease_the_killed_service_left_is_waited_out_before_the_old_release_starts(self):
+        self.assertEqual(remote.datetime.datetime.fromtimestamp(self.NOW, remote.datetime.timezone.utc).isoformat(), '2026-11-29T05:30:33+00:00')
+        self.leases(('released', '2026-11-29T09:00:00.000Z', '2026-11-29T05:00:00.000Z'), ('killed', '2026-11-29T05:30:54.500Z', None))
+        self.assertEqual(self.wait(), {'unreleasedExpiresAt': '2026-11-29T05:30:54.500Z', 'waitedSeconds': 22.5})
+        self.assertEqual(self.slept, [22.5])
+
+    def test_I120_the_lease_is_read_through_the_log_a_killed_service_left_behind(self):
+        self.leases(('killed', '2026-11-29T05:30:54.500Z', None), keep_wal=True)
+        self.assertTrue(os.path.lexists(str(self.database) + '-wal'))
+        before = sorted(os.listdir(self.directory.name))
+        self.assertEqual(self.wait()['waitedSeconds'], 22.5)
+        self.assertEqual(sorted(os.listdir(self.directory.name)), before)
+        self.held.close()
+
+    def test_a_lapsed_or_released_lease_or_a_database_without_leases_costs_no_wait(self):
+        self.leases(('released', '2026-11-29T09:00:00.000Z', '2026-11-29T05:00:00.000Z'), ('lapsed', '2026-11-29T05:30:05.000Z', None))
+        self.assertEqual(self.wait(), {'unreleasedExpiresAt': '2026-11-29T05:30:05.000Z', 'waitedSeconds': 0})
+        self.assertEqual(remote.wait_out_unreleased_lease(Path(self.directory.name) / 'missing.sqlite', sleep=self.slept.append), {'unreleasedExpiresAt': None, 'waitedSeconds': 0})
+        self.assertEqual(self.slept, [])
+        self.assertEqual(sorted(os.listdir(self.directory.name)), ['product.sqlite'])
+
+    def test_a_lease_far_in_the_future_never_holds_the_restart_longer_than_the_limit(self):
+        self.leases(('far', '2026-11-29T09:00:00.000Z', None))
+        self.assertEqual(self.wait()['waitedSeconds'], 60)
+        self.assertEqual(self.slept, [60])
+
+    def test_I120_the_start_waits_for_the_lease_before_it_starts_the_unit(self):
+        source = (HERE / 'rollback-remote.py').read_text()
+        body = source[source.index('def start(plan'):source.index('def fallback(')]
+        self.assertLess(body.index("wait_out_unreleased_lease(plan['database'])"), body.index("'/usr/bin/systemctl', 'start'"))
+        self.assertIn("'database': binding['paths']['database']", (HERE / 'rollback.py').read_text())
 
 
 class HomepageTest(unittest.TestCase):
