@@ -1,5 +1,4 @@
 import argparse
-import ast
 import base64
 from collections import Counter
 import concurrent.futures
@@ -31,7 +30,7 @@ TEENS = ['tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth'
 TENS = [('twenty', 'twentieth'), ('thirty', 'thirtieth'), ('forty', 'fortieth'), ('fifty', 'fiftieth'), ('sixty', 'sixtieth'), ('seventy', 'seventieth'), ('eighty', 'eightieth'), ('ninety', 'ninetieth')]
 FIRST_INSTALL_LABEL = 'firstinstall'
 FIRST_TOOLS_CAPABILITY_REFS = ('himawari.pi-coding', 'himawari.public-search', 'himawari.public-fetch')
-RETIRED_CONFIGURATION = {'runPolicy': ['museIntake', 'homeUrgency'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
+RETIRED_CONFIGURATION = {'runPolicy': ['museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
 ORDINALS = UNITS + TEENS + [word for base, ordinal in TENS for word in [ordinal] + [base + unit for unit in UNITS]]
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
@@ -1251,7 +1250,7 @@ def finalize(packet, *arguments):
         refuse('PACKET_FINALIZE_FAILED', ' '.join(arguments) + ' ' + (child.stdout + child.stderr).strip()[-800:])
 
 
-REHEARSAL_DRIVER = """import base64, hashlib, json, pwd, subprocess, sys, types
+REHEARSAL_DRIVER = """import base64, hashlib, json, pwd, sys, types
 payload = json.loads(base64.b64decode(sys.stdin.buffer.read()))
 module = types.ModuleType('workspace_grant_binding')
 exec(compile(payload['module'], 'workspace-grant-binding.py', 'exec'), module.__dict__)
@@ -1260,13 +1259,6 @@ try:
     checked, problems = module.check_production_authorization(payload['frozen'], payload['s0'], new_capability_refs=payload['newCapabilityRefs'], configuration_path=payload['configuration'], service_uid=account.pw_uid, service_gid=account.pw_gid)
 except Exception as error:
     problems = [module.problem_code(error)]
-expected = payload['serviceProperties']
-try:
-    shown = subprocess.run(['/usr/bin/systemctl', 'show', payload['unit'], '--property=' + ','.join(expected)], capture_output=True, text=True, check=False).stdout
-except OSError:
-    shown = ''
-actual = dict(line.split('=', 1) for line in shown.splitlines() if '=' in line)
-problems += ['STOPPED_ORIGINAL_SERVICE_PROPERTIES_CHANGED:' + key + '=' + actual.get(key, '<missing>') for key, value in expected.items() if actual.get(key) != value]
 with open(payload['unitPath'], 'rb') as source:
     if hashlib.sha256(source.read()).hexdigest() != payload['frozen']['service']['oldUnitSha256']:
         problems.append('ORIGINAL_UNIT_CHANGED_BEFORE_SWITCH')
@@ -1285,14 +1277,6 @@ for (const [name, run] of steps) {
 }
 console.log(JSON.stringify({ passed: problems.length === 0, problems }));
 """
-
-
-def service_properties(packet):
-    source = (packet / 'measurement/S6-service-read.py').read_text()
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.Assign) and [getattr(target, 'id', None) for target in node.targets] == ['expected_properties']:
-            return ast.literal_eval(node.value)
-    refuse('PACKET_REHEARSAL_SERVICE_PROPERTIES_NOT_FOUND')
 
 
 def remote_json(instance, remote, payload, code):
@@ -1315,9 +1299,7 @@ def rehearse_production_data(packet, instance, parameters):
         'newCapabilityRefs': new_refs,
         'serviceAccount': fixed['serviceAccount'],
         'configuration': fixed['config'],
-        'unit': fixed['unit'],
         'unitPath': fixed['unitPath'],
-        'serviceProperties': service_properties(packet),
     }, 'PACKET_PRODUCTION_REHEARSAL_OUTPUT_INVALID')
     maintenance = remote_json(instance, host + shlex.quote(fixed['nodePath']) + ' --no-global-search-paths --input-type=module -e ' + shlex.quote(MAINTENANCE_REHEARSAL_DRIVER), {
         'module': (packet / 'maintenance/maintenance-common.mjs').resolve().as_uri(),

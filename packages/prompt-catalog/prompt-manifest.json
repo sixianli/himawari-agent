@@ -610,9 +610,9 @@
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
   "memory.capture": {
-    "sha256": "66f1be3db5ec30fd2f0ff7727486792fc0251e12e70dded7461af0c60af4c13a",
-    "changedIn": "I-129",
-    "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认",
+    "sha256": "8ba2940fe39164e8d48b782437e61acac2eddab837717bddff53da1f8af2b00d",
+    "changedIn": "PR 897",
+    "reason": "后台抽取不记一次性操作（打开关闭功能、设置取消提醒、查一件事），长期偏好照记",
     "emphasis": {
       "kind": "hard-condition",
       "phrases": ["必须填 existingMemoryId", "每条都必须填"],

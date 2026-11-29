@@ -23,10 +23,8 @@ NODE_FIXTURES = (
 PYTHON_FIXTURES = (
     'maintenance/verify-s9-control-fixtures.py',
     'maintenance/verify-s9-raw-tree-fixtures.py',
-    'install/verify-s9-clean-transport-fixtures.py',
     'acceptance/cloud/verify-failure-scene-fixtures.py',
     'signing/verify-finalize-capability-check.py',
-    'measurement/verify-s6-report-contract.py',
 )
 HERMES_ONLY = ('steps/verify-steps.py',)
 SRT_BOUNDARY = 'packages/runtime-sandbox/scripts/check-srt-boundary.mjs'

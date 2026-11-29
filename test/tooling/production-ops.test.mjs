@@ -564,6 +564,169 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_DONE");
   });
 
+  function backupTool(directory, behaviour) {
+    const settings = path.join(directory, "backup-settings.json");
+    writeFileSync(
+      settings,
+      JSON.stringify({ repository: "rclone:himawari-oci:secret-bucket/restic" }),
+    );
+    const tool = path.join(directory, "himawari-backup");
+    const calls = path.join(directory, "backup-calls");
+    writeFileSync(
+      tool,
+      `import sys, json\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n${behaviour}\n`,
+    );
+    return { settings, tool, calls };
+  }
+
+  const snapshots = [
+    { id: "a1", time: "2026-11-28T18:41:02Z", tags: ["daily", "auto-daily-20261128T184100000Z"] },
+    {
+      id: "b2",
+      time: "2026-11-29T07:58:11Z",
+      tags: ["pre-deploy", "auto-pre-deploy-20261129T075800000Z"],
+    },
+    { id: "c3", time: "2026-11-29T18:39:40Z", tags: ["daily", "auto-daily-20261129T183900000Z"] },
+    { id: "d4", time: "2026-11-29T19:20:00Z", tags: ["drill", "auto-drill-20261129T192000000Z"] },
+  ];
+
+  it("shows when each kind of backup last succeeded, the timers and the last results, without settings or journal text", () => {
+    const directory = temporary();
+    const { settings, tool, calls } = backupTool(
+      directory,
+      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
+    );
+    const { child } = run("backup-status", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toMatch(/OPS_BACKUP_TIMER himawari-backup\.timer ActiveState=active/);
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_TIMER himawari-backup-drill\.timer ActiveState=active/,
+    );
+    expect(child.stdout).toMatch(/OPS_BACKUP_SERVICE himawari-backup\.service ActiveState=active/);
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SERVICE himawari-backup-drill\.service ActiveState=active/,
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_LATEST count=4 daily=2026-11-29T18:39:40Z pre-deploy=2026-11-29T07:58:11Z manual=none drill=2026-11-29T19:20:00Z",
+    );
+    expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
+    expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
+    expect(child.stdout).not.toContain("secret-bucket");
+    expect(child.stdout).not.toContain("secret dinner");
+    expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
+    expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  it("names only the error code when the snapshot list cannot be read", () => {
+    const directory = temporary();
+    const { settings, tool } = backupTool(
+      directory,
+      'print("BACKUP_REPOSITORY_UNREACHABLE: Fatal: unable to open rclone:himawari-oci:secret-bucket/restic", file=sys.stderr)\nsys.exit(1)',
+    );
+    const { child } = run("backup-status", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+    });
+    expect(child.status).toBe(70);
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_LATEST unavailable code=BACKUP_REPOSITORY_UNREACHABLE exit=1",
+    );
+    expect(`${child.stdout}${child.stderr}`).not.toContain("secret-bucket");
+    expect(child.stderr).toContain("OPS_REFUSED BACKUP_STATUS_FAILED");
+  });
+
+  it("says the backup was never installed instead of failing on a missing settings file", () => {
+    const directory = temporary();
+    const { child } = run("backup-status", directory, {
+      HIMAWARI_OPS_BACKUP: path.join(directory, "absent-tool"),
+      HIMAWARI_OPS_BACKUP_SETTINGS: path.join(directory, "absent.json"),
+      HIMAWARI_OPS_PYTHON: "python3",
+    });
+    expect(child.status).toBe(70);
+    expect(child.stdout).toContain("OPS_BACKUP_NOT_INSTALLED");
+    expect(child.stderr).toContain("OPS_REFUSED BACKUP_NOT_INSTALLED");
+  });
+
+  it("backs up once by hand and reports the snapshot without table names or row counts", () => {
+    const directory = temporary();
+    const summary = {
+      result: "passed",
+      reason: "manual",
+      backupId: "auto-manual-20261129T090000000Z",
+      snapshot: "e5f6a7b8",
+      release: "2026-11-29-first",
+      rows: { totalRows: 12345, tables: 40, largest: { owner_secret_table: 9000 } },
+      localRemoved: ["auto-daily-20261120T183900000Z"],
+    };
+    const { settings, tool, calls } = backupTool(
+      directory,
+      `print("BACKUP_PASSED " + json.dumps(${JSON.stringify(summary)}))`,
+    );
+    const { child } = run("backup-run", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_RUN passed reason=manual snapshot=e5f6a7b8 release=2026-11-29-first backupId=auto-manual-20261129T090000000Z localRemoved=1",
+    );
+    expect(child.stdout).not.toContain("owner_secret_table");
+    expect(child.stdout).not.toContain("12345");
+    expect(readFileSync(calls, "utf8").split("\n")[0]).toBe(
+      `--settings ${settings} run --reason manual`,
+    );
+    expect(child.stdout).toContain("OPS_BACKUP_LATEST");
+  });
+
+  it("reports a failed hand backup by its code only and fails the run", () => {
+    const directory = temporary();
+    const { settings, tool } = backupTool(
+      directory,
+      'print("BACKUP_FAILED BACKUP_COMMAND_FAILED: restic backup --json --host exit=1 secret-bucket denied", file=sys.stderr)\nsys.exit(1)',
+    );
+    const { child } = run("backup-run", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stdout).toContain("OPS_BACKUP_RUN failed code=BACKUP_COMMAND_FAILED exit=1");
+    expect(`${child.stdout}${child.stderr}`).not.toContain("secret-bucket");
+    expect(child.stderr).toContain("OPS_REFUSED BACKUP_RUN_FAILED");
+  });
+
+  it("does not start a hand backup while a deploy holds the lock", async () => {
+    const directory = temporary();
+    const { settings, tool, calls } = backupTool(directory, 'print("BACKUP_PASSED {}")');
+    const lock = path.join(directory, "deploy.lock");
+    const holder = spawn("flock", [lock, "sleep", "20"], { stdio: "ignore" });
+    try {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (spawnSync("flock", ["-n", lock, "true"]).status !== 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const { child } = run("backup-run", directory, {
+        HIMAWARI_OPS_BACKUP: tool,
+        HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+        HIMAWARI_OPS_PYTHON: "python3",
+        HIMAWARI_OPS_LOCK: lock,
+      });
+      expect(child.status).toBe(75);
+      expect(child.stderr).toContain("OPS_REFUSED BUSY");
+      expect(existsSync(calls)).toBe(false);
+    } finally {
+      holder.kill();
+    }
+  });
+
   it("says plainly when the computers were never installed", () => {
     const directory = temporary();
     const config = path.join(directory, "config.json");
@@ -587,7 +750,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_COMPUTERS_CONTAINERS unavailable");
   });
 
-  it("[I-120] lists what each deploy step depends on and where the last failed deploy stopped, without configuration values", () => {
+  it("lists what each deploy step depends on and where the last failed deploy stopped, without configuration values", () => {
     const directory = temporary();
     const state = path.join(directory, "var");
     const install = path.join(directory, "opt");

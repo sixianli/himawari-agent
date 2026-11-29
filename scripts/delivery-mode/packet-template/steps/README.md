@@ -10,7 +10,9 @@
 
 整套自动流程由 Andy 在 Mac 的仓库根目录运行 `bash scripts/delivery-mode/deploy.sh <操作包目录>`，它依次运行下面各步，遇到第一个失败就停，并打印 `DEPLOY_STOPPED_AT <步骤名> exit=<退出码>`：
 
-`S1_TRANSPORT` → `S1_INSTALL` → `S2_STOP` → `S3_COPY51` → `S6_ACCEPTANCE` → `S6_PUBLISH_MATERIALS` → `S6_FINALIZE_BINDINGS` → `S6_SIGN` → `S6_RUNTIME_PROTECTION` → `S6_READ` → `S7_DB_STATUS` → `S7_CONFIG_APPLY` → `S7_CATALOG_UPGRADE` → `S7_SWITCH_START` → `S8_READBACK`
+`S1_TRANSPORT` → `S1_INSTALL` → `S6_ACCEPTANCE` → `S6_PUBLISH_MATERIALS` → `S6_FINALIZE_BINDINGS` → `S6_SIGN` → `S6_RUNTIME_PROTECTION` → `S1_COPY_CHECK` → `S2_STOP` → `S3_COPY51` → `S7_CONFIG_APPLY` → `S7_CATALOG_UPGRADE` → `S7_SWITCH_START`
+
+验收和签名都在停服前做，旧版本照常服务；停服后只剩备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、能力升级（`S7_CATALOG_UPGRADE`）、切换启动并检查健康（`S7_SWITCH_START`）四步。原先停服后的服务环境读一次（`S6_READ`）、数据库状态（`S7_DB_STATUS`）和启动后读回（`S8_READBACK`）已删掉：前两步的读取并进 `S7_CONFIG_APPLY`，恢复点校验本来就在 `S7_CATALOG_UPGRADE` 里做。
 
 需要单独运行一步时（例如某一步被拒绝后重试），在仓库根目录逐步运行，每次一个动作：
 
@@ -32,9 +34,9 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 - 运输目录 `/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/packet` 的冻结清单 SHA 与参数相同，清单内每个文件字节不变，批准引用是 `round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed`。
 - 操作目录 `/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__` 里由 S1 发布的每个文件仍与冻结包一致。
 - S1 报告 `s1-result.json` 存在且 passed。
-- 除 `S2_STOP`、`S8_READBACK` 和 S9 传输清理外，服务必须是 inactive（systemd 报告的“未运行”状态）、MainPID 0（主进程号为 0，即没有主进程）。
+- 除 `S1_COPY_CHECK`、`S2_STOP`、`S6_ACCEPTANCE` 和四个签名步骤外，服务必须是 inactive（systemd 报告的“未运行”状态）、MainPID 0（主进程号为 0，即没有主进程）。
 
-每次执行在证据根 `/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence` 独占写入 `step-<动作>-<时间>-started.json`、标准输出、标准错误和 `-result.json`。共用的文件检查函数在 [packet-common.py](packet-common.py)。维护类动作（`S3_COPY51`、`S7_DB_STATUS`、`S7_CONFIG_APPLY`、`S7_CATALOG_UPGRADE`、`S8_READBACK`、`S9_SIDECAR_TIDY`、`S9_RAW_RESTORE51`）以生产账号 `himawari-prod` 运行 `maintenance/run-maintenance.mjs`。
+每次执行在证据根 `/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence` 独占写入 `step-<动作>-<时间>-started.json`、标准输出、标准错误和 `-result.json`。共用的文件检查函数在 [packet-common.py](packet-common.py)。维护类动作（`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_CATALOG_UPGRADE`、`S9_SIDECAR_TIDY`、`S9_RAW_RESTORE51`）以生产账号 `himawari-prod` 运行 `maintenance/run-maintenance.mjs`。
 
 [返回导航](#第十二次变更的逐步执行入口)
 
@@ -57,7 +59,7 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 
 ## 动作表
 
-前十五行就是 `deploy.sh` 的顺序；`S2_INSPECT` 和各个 `S9_*` 动作不在自动流程里，只在需要时单独运行。
+表里的动作除 `S2_INSPECT` 和各个 `S9_*` 外都在 `deploy.sh` 里，顺序见[用户入口](#用户入口)；`S1_COPY_CHECK` 在停服前核对数据副本能被新版本读通，`S2_INSPECT` 和各个 `S9_*` 只在需要时单独运行。
 
 | 动作 | 效果 |
 | --- | --- |
@@ -70,12 +72,9 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 | `S6_FINALIZE_BINDINGS` | 按实际验收读回生成签署输入。 |
 | `S6_SIGN` | 用首次部署的同一签署身份签新版本。 |
 | `S6_RUNTIME_PROTECTION` | 发布新的运行保护文件和运行时指纹缓存（`runtime-fingerprints.json`，root 属主、权限 0644，没产出就失败）。 |
-| `S6_READ` | 与正式服务相同身份和环境下读一次虚构文件，不付费。 |
-| `S7_DB_STATUS` | 新版本的维护程序只读读取数据库：要求 `S3_COPY51` 的报告 passed 且绑定摘要等于当前冻结绑定；Schema 56、没有未结束的 Run、历史与 S3 复制后相同；读取升级前的授权和能力登记（要求三个能力仍是 S0 读到的严格一致状态），配置 SHA 仍是 S0 读到的原配置。见 [S7 说明](../systemd/P9-switch-start-readback.md#前置门槛)。 |
-| `S7_CONFIG_APPLY` | 服务停着时：要求 `S7_DB_STATUS` 已通过、当前配置等于原配置；在 `/etc/himawari/config.json.next`（权限 0600）写出只改了 `http.staticRoot` 的新配置，先用新版本的配置解析器检查（静态目录是新值、文件和解析结果里都没有 `budgets`），通过后改名替换，再读回核对；数据库不升级，换配置后再读一次，要求 Schema 56、历史表与换配置前完全一样（`s7-config-apply-after56.json`）。见 [S7 说明](../systemd/P9-switch-start-readback.md)。 |
+| `S7_CONFIG_APPLY` | 服务停着时：要求 `S3_COPY51` 已通过、当前配置等于原配置；先用新版本的维护程序读一次数据库（Schema 56、没有未结束的 Run，存为 `s7-preswitch-state.json`）和升级前的授权（`s7-preupgrade-authorization.json`），再在 `/etc/himawari/config.json.next`（权限 0600）写出只改了 `http.staticRoot` 的新配置，先用新版本的配置解析器检查（静态目录是新值、文件和解析结果里都没有 `budgets`），通过后改名替换，再读回核对；数据库不升级，换配置后再读一次，要求 Schema 56、历史表与换配置前完全一样（`s7-config-apply-after56.json`）。见 [S7 说明](../systemd/P9-switch-start-readback.md)。 |
 | `S7_CATALOG_UPGRADE` | 服务停着时：要求 `S7_CONFIG_APPLY` 已通过；运行准备脚本（写第十二次快照、启动证明、最后切换配置里的 `capabilityDeployment`），再运行 `himawari capabilities upgrade-plan --reviewed` 和 `upgrade --confirm <计划摘要> --reviewed`：三个能力都只换运行程序，审计动作都是 `owner.capability.upgrade`。读回核对并写入 `s7-post-upgrade-state.json`（Schema 56，升级后读回 `s7-catalog-after56.json`）；不运行末尾的 `db status`，因此不会留下 `-wal`/`-shm` 附属文件。见 [S7 说明](../systemd/P9-switch-start-readback.md#能力升级与配置切换)。配置已准备过时改走续做分支，只读回、不重复升级，见 [从升级后的失败现场续做](../systemd/P9-switch-start-readback.md#从升级后的失败现场续做)。 |
-| `S7_SWITCH_START` | 核对 S6、`S7_DB_STATUS`、`S7_CONFIG_APPLY` 和 `S7_CATALOG_UPGRADE` 的报告后，切换 unit 并启动；要求配置只比原配置改了 `S7_CONFIG_APPLY` 的那些字段和 `capabilityDeployment`。启动前的准备脚本再按严格检查读回启动绑定。 |
-| `S8_READBACK` | 启动后数据库读回：Schema 56；S3 读回和 S7 读回的历史摘要相同（历史数据只在服务停着时比较，启动后不再逐行比较；见 ADR 0279），三个能力的登记等于快照声明、授权不变、S3 的 Schema 56 恢复点仍能校验。 |
+| `S7_SWITCH_START` | 核对 S6、`S7_CONFIG_APPLY` 和 `S7_CATALOG_UPGRADE` 的报告后，切换 unit 并启动；要求配置只比原配置改了 `S7_CONFIG_APPLY` 的那些字段和 `capabilityDeployment`。启动前的准备脚本再按严格检查读回启动绑定。 |
 | `S2_INSPECT` | 只检查服务和进程是否都已停止，不停服、不删锁。S9 恢复控制文件前会自动调用。 |
 | `S9_SIDECAR_TIDY` | 仅在需要回退且数据库旁边留有 `-wal`/`-shm`（SQLite 的预写日志和共享内存文件）时，在 S9 回滚前以生产账号整理这两个附属文件；不删文件、不改数据，见 [附属文件整理](../maintenance/S9-rollback.md#附属文件整理)。 |
 | `S9_RAW_RESTORE51` | 仅在 Andy 具体批准后：先把当前数据（Schema 56）另存一份，再放回 S3 原样数据，能力登记随之回到 S0 的样子，见 [S9 恢复](../maintenance/S9-rollback.md)。 |
