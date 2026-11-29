@@ -228,6 +228,42 @@ final class EndToEndTests: XCTestCase {
         )
     }
 
+    func testAStopButtonShowsWhileAnsweringAndStopsTheAnswer() async throws {
+        let text = "\(answers.longRequest) stop \(UUID().uuidString.prefix(6))"
+        send(text)
+        let opening = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
+        XCTAssertTrue(app.waitFor(60) { opening.exists }, "the answer did not start")
+        let stop = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
+        XCTAssertTrue(app.waitFor(5) { stop.exists && stop.isEnabled }, "no stop button while Himawari is answering")
+        XCTAssertFalse(answerFinished(to: text), "the answer finished before the stop button could be tested")
+        stop.tap()
+        XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
+        try await Task.sleep(for: .seconds(8))
+        XCTAssertFalse(answerFinished(to: text), "the answer kept arriving after tapping stop")
+        let stored = try await backend.messages().filter { $0.role == "agent" && $0.text.contains(text) }
+        XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
+    }
+
+    func testTheHistoryStaysOnScreenWhileANewMessageIsAnswered() async throws {
+        let tag = String(UUID().uuidString.prefix(6))
+        let seeded = try await backend.seed(90, tag: tag)
+        let last = try XCTUnwrap(seeded.last)
+        let lastSeed = app.texts(containing: last).firstMatch
+        XCTAssertTrue(app.waitFor(60) { lastSeed.exists }, "the 90 earlier messages did not show up in the chat")
+        let text = "after history \(tag)"
+        send(text)
+        var vanished = 0
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline, !answerFinished(to: text) {
+            if !lastSeed.exists { vanished += 1 }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertTrue(answerFinished(to: text), "the answer to \"\(text)\" never finished")
+        XCTAssertEqual(vanished, 0, "the earlier messages disappeared from the chat while the new message was answered")
+        XCTAssertTrue(lastSeed.exists, "the earlier messages were gone after the answer finished")
+        XCTAssertTrue(app.texts(containing: text).firstMatch.exists, "the new message is not on screen")
+    }
+
     private func answerFinished(to text: String) -> Bool {
         if app.texts(containing: "\(answers.ending)（\(text)）").firstMatch.exists { return true }
         let answer = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch

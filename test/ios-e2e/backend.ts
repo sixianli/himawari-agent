@@ -23,8 +23,19 @@ import {
   harness,
   issueSetupCode,
   ownerId,
+  type PairedClient,
+  pairAndConfirm,
+  send,
+  signedRequest,
 } from "../fixtures/device-api-harness.ts";
-import { ANSWER_ENDING, ANSWER_OPENING, e2eAnswer, LONG_REQUEST } from "./answers.ts";
+import {
+  ANSWER_ENDING,
+  ANSWER_OPENING,
+  e2eAnswer,
+  LONG_REQUEST,
+  SEED_ANSWER,
+  SEED_REQUEST,
+} from "./answers.ts";
 
 class LiveClock extends ManualClock {
   override now(): string {
@@ -277,6 +288,59 @@ async function ownerMessages(h: Harness) {
   );
 }
 
+async function seedHistory(h: Harness, seeder: PairedClient, count: number, tag: string) {
+  const gateway = async (body: unknown) => {
+    const reply = await send(
+      h,
+      signedRequest(h, seeder, {
+        method: "POST",
+        path: "/api/device/v1/gateway",
+        body: JSON.stringify(body),
+      }),
+    );
+    if (reply.statusCode !== 200) throw new Error(`IOS_E2E_SEED_GATEWAY ${reply.statusCode}`);
+    return reply.json() as { payload: { thread: { threadId: string; revision: number } } };
+  };
+  const texts: string[] = [];
+  for (let index = 1; index <= count; index += 1) {
+    const { thread } = (
+      await gateway({
+        gateway: "thread-v3",
+        type: "thread.main",
+        messageId: `device-seed-main-${tag}-${index}`,
+        payload: {},
+      })
+    ).payload;
+    const text = `${SEED_REQUEST} ${index} 条 ${tag}`;
+    const posted = await send(
+      h,
+      signedRequest(h, seeder, {
+        method: "POST",
+        path: "/api/device/v1/messages",
+        body: JSON.stringify({
+          messageId: `device-seed-${tag}-${index}-message`,
+          threadId: thread.threadId,
+          expectedRevision: thread.revision,
+          text,
+        }),
+      }),
+    );
+    if (posted.statusCode !== 200)
+      throw new Error(`IOS_E2E_SEED_MESSAGE ${posted.statusCode} ${posted.body}`);
+    const deadline = Date.now() + 30_000;
+    while (
+      !(await ownerMessages(h)).some(
+        (message, at, all) => message.text === text && all[at + 1]?.text === SEED_ANSWER,
+      )
+    ) {
+      if (Date.now() > deadline) throw new Error(`IOS_E2E_SEED_TIMEOUT ${index}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    texts.push(text);
+  }
+  return texts;
+}
+
 export async function startE2eBackend(): Promise<E2eBackend> {
   const root = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-"));
   const tls = await certificates(root);
@@ -312,6 +376,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     arrivals.set(event.runId, run);
   });
   h.configuration.current = { ...h.configuration.current, heartbeatSeconds: 15 };
+  const seeder = await pairAndConfirm(h, "E2E seeder");
   await h.app.listen({ host: "127.0.0.1", port: appPort });
   const payloads = h.repository.payloadStore(ownerId, agentId);
   await payloads.put(
@@ -388,7 +453,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       response.end(JSON.stringify(body));
     };
     const url = new URL(request.url ?? "/", "http://control");
-    const route = `${request.method} ${url.pathname}${url.pathname === "/arrival" ? "" : url.search}`;
+    const route = `${request.method} ${url.pathname}${["/arrival", "/seed"].includes(url.pathname) ? "" : url.search}`;
     note(`CONTROL ${route}`);
     (async () => {
       if (route === "POST /setup-code") return reply(201, { code: await issueSetupCode(h) });
@@ -406,6 +471,11 @@ export async function startE2eBackend(): Promise<E2eBackend> {
           ending: ANSWER_ENDING,
           longRequest: LONG_REQUEST,
         });
+      if (route === "POST /seed") {
+        const count = Math.min(Number(url.searchParams.get("count") ?? "0"), 200);
+        const tag = url.searchParams.get("tag") ?? randomUUID().slice(0, 6);
+        return reply(200, { texts: await seedHistory(h, seeder, count, tag) });
+      }
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
         const at = arrivalTime(arrivals.values(), url.searchParams.get("text") ?? "");

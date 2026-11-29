@@ -1,6 +1,8 @@
 export const ANSWER_OPENING = "好的，我收到了";
 export const ANSWER_ENDING = "这就是全部回答。";
 export const LONG_REQUEST = "请写长回答";
+export const SEED_REQUEST = "历史第";
+export const SEED_ANSWER = "记下了。";
 
 const DEFAULT_BODY = [
   "我先把要点说清楚。",
@@ -11,6 +13,7 @@ const DEFAULT_BODY = [
 
 export function e2eAnswer(ownerText: string): string {
   const text = ownerText.trim();
+  if (text.startsWith(SEED_REQUEST)) return SEED_ANSWER;
   if (text.startsWith(LONG_REQUEST)) {
     const lines = Array.from(
       { length: 40 },
