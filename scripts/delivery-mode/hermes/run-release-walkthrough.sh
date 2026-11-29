@@ -39,11 +39,11 @@ walk=$out/walkthrough
 mkdir -p "$walk"
 scratch=$(mktemp -d /tmp/hXXXX)
 chmod 700 "$scratch"
-export PATH=$tools/bin:/usr/bin:/bin HIMAWARI_CI_TOOLS=$tools HIMAWARI_CI_PYTHON=$python PLAYWRIGHT_BROWSERS_PATH=$browsers HIMAWARI_TEST_PI_TOOLBIN=$toolbin
-TMPDIR=$scratch HIMAWARI_TEST_TEMP_ROOT=$scratch HIMAWARI_PRODUCT_PATH_E2E=1 HIMAWARI_PRODUCT_PATH_BROWSER_CHANNEL=chromium \
+export PATH=$tools/bin:/usr/bin:/bin HIMAWARI_CI_TOOLS=$tools HIMAWARI_CI_PYTHON=$python HIMAWARI_TEST_PI_TOOLBIN=$toolbin
+TMPDIR=$scratch HIMAWARI_TEST_TEMP_ROOT=$scratch HIMAWARI_PRODUCT_PATH_E2E=1 \
   HIMAWARI_PRODUCT_PATH_OUTPUT="$walk/product-path" HIMAWARI_TEST_ARTIFACT="${artifacts[0]}" HIMAWARI_TEST_CONTEXT="$out/materials/context.json" \
-  node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts --project qualification-product-path test/integration/product-path-browser.test.ts \
-  -t 'release acceptance in a real browser' --reporter=default --reporter=json --outputFile="$walk/vitest.json" > "$walk/vitest.log" 2>&1
+  node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts --project qualification-release-acceptance test/integration/product-path-release-acceptance.test.ts \
+  --reporter=default --reporter=json --outputFile="$walk/vitest.json" > "$walk/vitest.log" 2>&1
 code=$?
 rm -rf "$scratch"
 report_failures() {
@@ -63,13 +63,13 @@ PY
   echo "HERMES_WALKTHROUGH_LOG_TAIL $walk/vitest.log" >&2
   sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$walk/vitest.log" 2> /dev/null | grep -v '^[[:space:]]*$' | tail -n 15 | cut -c1-300 >&2
 }
-if [[ ! -f "$walk/product-path/browser-acceptance.json" ]]; then
+if [[ ! -f "$walk/product-path/release-acceptance.json" ]]; then
   report_failures
   fail "NO_ACCEPTANCE_RECORD vitest-exit=$code" 4
 fi
-cp "$walk/product-path/browser-acceptance.json" "$walk/browser-acceptance.json"
+cp "$walk/product-path/release-acceptance.json" "$walk/release-acceptance.json"
 if [[ "$code" -ne 0 ]]; then
   report_failures
   fail "VITEST_EXIT $code" 4
 fi
-echo "HERMES_WALKTHROUGH_OK $walk/browser-acceptance.json"
+echo "HERMES_WALKTHROUGH_OK $walk/release-acceptance.json"

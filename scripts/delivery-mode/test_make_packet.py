@@ -1535,7 +1535,7 @@ class ReleaseWalkthroughTest(unittest.TestCase):
         self.scripts.mkdir()
         shutil.copy(HERE / 'hermes' / 'run-release-walkthrough.sh', self.scripts)
         self.tools = root / 'tools'
-        self.executable(self.tools / 'bin' / 'node', 'env > "$HIMAWARI_PRODUCT_PATH_OUTPUT.env"\nmkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/browser-acceptance.json"')
+        self.executable(self.tools / 'bin' / 'node', 'env > "$HIMAWARI_PRODUCT_PATH_OUTPUT.env"\nmkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/release-acceptance.json"')
         self.executable(self.tools / 'python/python/bin/python3', 'echo "Python 3.12.10"')
         self.toolbin = root / 'pi-tools'
         for name in ('fd', 'rg'):
@@ -1579,7 +1579,7 @@ class ReleaseWalkthroughTest(unittest.TestCase):
 
     def failing_node(self, report):
         self.executable(self.tools / 'bin' / 'node', 'for a in "$@"; do case "$a" in --outputFile=*) out="${a#--outputFile=}";; esac; done\n'
-                        'mkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/browser-acceptance.json"\n'
+                        'mkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/release-acceptance.json"\n'
                         'echo "vitest says the page never showed the reply"\n' + report + '\nexit 1')
 
     def test_a_failed_walkthrough_names_the_failing_test_and_its_message(self):
@@ -1642,7 +1642,7 @@ class HermesCleanupTest(unittest.TestCase):
             files = {
                 'materials/node-modules.tar.gz': True, 'materials/candidate.tar.gz': True,
                 '-checks/packet/inputs/bindings.json': True, '-inputs/packet.tgz': True, '-inputs/source-e9d30b2.bundle': True,
-                'summary': False, 'build.log': False, 'report/local-summary.json': False, 'walkthrough/browser-acceptance.json': False,
+                'summary': False, 'build.log': False, 'report/local-summary.json': False, 'walkthrough/release-acceptance.json': False,
                 '-inputs/build.log': False, '-inputs/build.exit': False, '-checks/record.json': False, '-checks/logs/check.log': False,
             }
             for name in files:
