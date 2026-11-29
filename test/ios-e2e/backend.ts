@@ -302,8 +302,14 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       });
     },
   });
+  const arrivals = new Map<string, { text: string; steps: { at: number; length: number }[] }>();
   live.subscribe((event) => {
-    if (event.kind === "text") note(`LIVE_TEXT ${event.runId} +${event.text.length}`);
+    if (event.kind !== "text") return;
+    note(`LIVE_TEXT ${event.runId} +${event.text.length}`);
+    const run = arrivals.get(event.runId) ?? { text: "", steps: [] };
+    run.text += event.text;
+    run.steps.push({ at: Date.now(), length: run.text.length });
+    arrivals.set(event.runId, run);
   });
   h.configuration.current = { ...h.configuration.current, heartbeatSeconds: 15 };
   await h.app.listen({ host: "127.0.0.1", port: appPort });
@@ -381,7 +387,8 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     };
-    const route = `${request.method} ${request.url}`;
+    const url = new URL(request.url ?? "/", "http://control");
+    const route = `${request.method} ${url.pathname}${url.pathname === "/arrival" ? "" : url.search}`;
     note(`CONTROL ${route}`);
     (async () => {
       if (route === "POST /setup-code") return reply(201, { code: await issueSetupCode(h) });
@@ -400,6 +407,10 @@ export async function startE2eBackend(): Promise<E2eBackend> {
           longRequest: LONG_REQUEST,
         });
       if (route === "GET /server") return reply(200, { origin });
+      if (route === "GET /arrival") {
+        const at = arrivalTime(arrivals.values(), url.searchParams.get("text") ?? "");
+        return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
+      }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });
@@ -418,6 +429,21 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       await h.app.close();
     },
   };
+}
+
+export function arrivalTime(
+  runs: Iterable<{ text: string; steps: readonly { at: number; length: number }[] }>,
+  text: string,
+): number | null {
+  if (!text) return null;
+  for (const run of runs) {
+    const start = run.text.indexOf(text);
+    if (start < 0) continue;
+    const end = start + text.length;
+    const step = run.steps.find((candidate) => candidate.length >= end);
+    if (step) return step.at;
+  }
+  return null;
 }
 
 export async function connectivityProbe(origin: string, caPath: string): Promise<void> {
