@@ -133,6 +133,7 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - `himawari-backup run` 打印 `BACKUP_PASSED`，带快照号和记忆、消息等表的行数。
 - `himawari-backup drill` 打印 `DRILL_PASSED`，说明从对象存储下载回来的那份能用当前版本解密并通过完整性和行数核对。
 - `himawari-backup status` 里能看到 daily、pre-deploy、drill 三类快照。
+- 不登录服务器也能查：在 GitHub 上手动运行 `Production ops` 工作流（`.github/workflows/production-ops.yml`，对应服务器上的 `scripts/operations/production-ops.sh`），选 `backup-status` 只读查看两个定时器、上一次备份和演练的结果，以及每种备份最近一次成功的时间（`OPS_BACKUP_LATEST` 一行，例如 `daily=2026-11-29T18:39:40Z`）；选 `backup-run` 手动备份一次（上线进行中时拒绝），再给出同样的状态。运维入口每次都从 `main` 取最新的脚本，合并后马上能用，不用等上线。公开的运行日志里只有快照号、时间、版本目录名和错误码，没有桶名、表名、行数或报错原文。
 
 <a id="evidence"></a>
 ## Evidence
