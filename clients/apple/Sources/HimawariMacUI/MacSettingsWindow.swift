@@ -13,7 +13,7 @@ struct MacSettingsWindow: View {
     var body: some View {
         TabView {
             Tab(L.text("settings.tab.general"), systemImage: "gearshape") {
-                MacGeneralSettings(updater: updater)
+                MacGeneralSettings(updater: updater, passkeys: main.passkeys)
             }
             if let workspace = main.workspace {
                 ForEach(main.settingsSections, id: \.self) { section in
@@ -40,6 +40,7 @@ struct MacSettingsWindow: View {
 
 struct MacGeneralSettings: View {
     let updater: MacUpdater?
+    var passkeys: PasskeyStore?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var failed = false
 
@@ -58,6 +59,9 @@ struct MacGeneralSettings: View {
                 Text(L.text("settings.launchAtLogin.detail"))
                     .foregroundStyle(.secondary)
             }
+            if let passkeys {
+                PasskeySection(store: passkeys)
+            }
             if let updater {
                 Section {
                     Toggle(L.text("settings.autoUpdate"), isOn: Binding(get: { updater.checksAutomatically }, set: { updater.setChecksAutomatically($0) }))
@@ -71,6 +75,7 @@ struct MacGeneralSettings: View {
         }
         .formStyle(.grouped)
         .onAppear { launchAtLogin = SMAppService.mainApp.status == .enabled }
+        .task { await passkeys?.load() }
         .alert(L.text("settings.launchAtLogin.failed"), isPresented: $failed) {}
     }
 

@@ -12,7 +12,7 @@ export const TOOL_DEVICE_ACTION = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "在主人自己的设备（手机、手表、电脑）上做一件事，例如建日程、建提醒事项、设闹钟、控制家里的设备。先用 action 填 describe 看现在连着哪些设备、每台能做哪些动作、每个动作要哪些参数，再按返回的名字和参数调用；不要猜动作名。结果里写的是设备一侧读回来的证据，照实告诉主人；结果是“不确定做没做”时不要再做一遍，告诉主人正在核实。涉及删除、对外发送、花钱、门锁的动作会先请主人确认。",
+  text: "在主人自己的设备（手机、手表、电脑）上做一件事，例如建日程、建提醒事项、设闹钟、控制家里的设备，也用来读设备此刻的状态：主人问现在在哪里、附近有什么、还有多少电、连着什么网、耳机连上没有，直接用它现读，不要去翻感知历史。先用 action 填 describe 看现在连着哪些设备、每台能做哪些动作、每个动作要哪些参数，再按返回的名字和参数调用；不要猜动作名。结果里写的是设备一侧读回来的证据，照实告诉主人；结果是“不确定做没做”时不要再做一遍，告诉主人正在核实。涉及删除、对外发送、花钱、门锁的动作会先请主人确认。",
 });
 
 export const TOOL_DEVICE_ACTION_ACTION = fixedPrompt({
@@ -111,7 +111,7 @@ export const TOOL_RESULT_PERCEPTION_READ_EMPTY = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "这段时间里没有符合条件的感知记录。known 里是服务器知道的事实：devices 是每台设备最后一次联系服务器的时间，lastRecordBefore 是这段时间之前 lookedBackDays 天里最后一条这种记录的时间（null 表示这几天里也没有）。只照这些事实告诉主人查到了什么、没查到什么。不要猜原因（例如手表没戴、权限被关、设备没开），也不要让主人去检查设置、设备或别的 App：主人已经授权的数据读不到，是 Himawari 这边要查的问题，不是主人的事。",
+  text: "这段时间里没有符合条件的感知记录。known 里是服务器知道的事实：devices 是每台设备最后一次联系服务器的时间，lastRecordBefore 是这段时间之前 lookedBackDays 天里最后一条这种记录的时间（null 表示这几天里也没有）。只照这些事实告诉主人查到了什么、没查到什么。不要猜原因（例如手表没戴、权限被关、设备没开），也不要让主人去检查设置、设备或别的 App：主人已经授权的数据读不到，是 Himawari 这边要查的问题，不是主人的事。主人问的是此刻在哪里、还有多少电、连着什么网时，历史记录答不了，先用 device_action 的 describe 看有没有 location.current 或 device.status，有就现读，没有就如实说这台设备现在读不了。",
 });
 
 export const TOOL_RESULT_PERCEPTION_READ_TRUNCATED = templatePrompt({

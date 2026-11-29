@@ -25,6 +25,9 @@ instance="${HIMAWARI_OPS_INSTANCE:-andy-production}"
 state_root="${HIMAWARI_OPS_STATE_ROOT:-/var/lib/himawari}"
 install_root="${HIMAWARI_OPS_INSTALL_ROOT:-/opt/himawari}"
 service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
+backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
+backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
+python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
 unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
 runuser_bin="${HIMAWARI_OPS_RUNUSER:-runuser}"
 
@@ -33,7 +36,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host or push-test"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run or push-test"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -109,6 +112,8 @@ const all = (sql, ...values) => {
 const since = Date.now() - 6 * 86400 * 1000;
 const show = (name, value) => console.log(`${name} ${JSON.stringify(value)}`);
 show("SENSES_DEVICES", all("SELECT id, kind, status, last_seen_at FROM paired_devices ORDER BY last_seen_at"));
+show("SENSES_SUPPORTED_ACTIONS", all("SELECT id, supported_actions FROM paired_devices WHERE status = 'active' ORDER BY last_seen_at"));
+show("SENSES_DEVICE_ACTIONS", all("SELECT action, state, reason_code, count(*) AS n, max(created_at) AS last_created FROM device_actions WHERE action IN ('location.current', 'device.status') GROUP BY 1, 2, 3 ORDER BY 1, 2"));
 show("SENSES_SETTINGS", all("SELECT revision, disabled_senses, paused_from, paused_until, limit_overrides, updated_at FROM perception_settings"));
 show("SENSES_BY_DAY", all("SELECT local_day, device_id, type, json_extract(evidence, '$.subtype') AS subtype, capture_source, status, count(*) AS n, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received FROM perception_records WHERE received_at_ms > ? OR occurred_at_ms > ? GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 3, 4", since, since));
 show("SENSES_RECEIVED_BY_HOUR", all("SELECT strftime('%Y-%m-%dT%H', received_at_ms / 1000, 'unixepoch') AS hour, device_id, count(*) AS n FROM perception_records WHERE received_at_ms > ? GROUP BY 1, 2 ORDER BY 1", since));
@@ -295,6 +300,10 @@ JS
 computers_probe() {
   [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  echo "OPS_PROBE_HOST_INPUT_RULES $( (iptables -S INPUT 2>&1; ip6tables -S INPUT 2>&1) | tr '\n' ';' | cut -c1-900)"
+  echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
+  echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
+  echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
   (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" <<'JS'
 const { createConnection } = require("node:net");
 const { randomBytes } = require("node:crypto");
@@ -366,8 +375,10 @@ const main = async () => {
   verdict("other_user_cannot_see_files", other.exitCode === 0 && !String(other.stdout).includes(mark), { exitCode: other.exitCode, error: other.error, seconds: other.seconds });
   const direct = await exec(owners.a, ["sh", "-c", "curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/ 2>&1; echo; curl -sS -m 15 --noproxy '*' -o /dev/null -w '%{http_code}' https://example.com/ 2>&1"]);
   verdict("network_closed_without_allowed_sites", direct.exitCode !== undefined && !/(^|\n)200/.test(direct.stdout), { output: String(direct.stdout).replace(/\s+/g, " ").slice(0, 200), error: direct.error });
+  const viaProxy = await exec(owners.a, ["sh", "-c", "curl -sS -m 20 -o /dev/null -w 'http=%{http_code}' http://example.com/ 2>&1; echo; curl -sS -m 20 -o /dev/null -w 'https=%{http_code}' https://example.com/ 2>&1"], { allowedDomains: ["example.com:80", "example.com:443"] });
+  verdict("proxy_allows_listed_site", /http=200/.test(viaProxy.stdout) && /https=200/.test(viaProxy.stdout), { output: String(viaProxy.stdout).replace(/\s+/g, " ").slice(0, 300), error: viaProxy.error, detail: viaProxy.detail });
   const allowed = await browser(["example.com"], "https://example.com/");
-  verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, seconds: allowed.seconds });
+  verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
   console.log(`OPS_PROBE_RESULT failed=${failed}`);
@@ -390,6 +401,99 @@ fi
 
 if [[ "$action" == computers ]]; then
   computers_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+backup_code() {
+  local code
+  code="$(grep -oE '\b(BACKUP|DRILL)_[A-Z_]+\b' "$1" | grep -vE '^(BACKUP|DRILL)_FAILED$' | head -1)"
+  echo "${code:-UNKNOWN}"
+}
+
+backup_report() {
+  local timer service
+  for timer in himawari-backup.timer himawari-backup-drill.timer himawari-backup-check.timer; do
+    echo "OPS_BACKUP_TIMER $timer $("$systemctl_bin" show "$timer" --no-pager -p ActiveState -p LastTriggerUSec -p NextElapseUSecRealtime 2>&1 | tr '\n' ' ')"
+  done
+  for service in himawari-backup.service himawari-backup-drill.service himawari-backup-check.service; do
+    echo "OPS_BACKUP_SERVICE $service $("$systemctl_bin" show "$service" --no-pager -p ActiveState -p Result -p ExecMainStatus -p ExecMainExitTimestamp 2>&1 | tr '\n' ' ')"
+  done
+  local names
+  names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
+  echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  local work status
+  work="$(mktemp -d)"
+  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" status) > "$work/out" 2> "$work/err"
+  status=$?
+  if [[ "$status" -ne 0 ]]; then
+    echo "OPS_BACKUP_LATEST unavailable code=$(backup_code "$work/err") exit=$status"
+    rm -rf "$work"
+    return 1
+  fi
+  "$python_bin" -I - "$work/out" <<'PY'
+import json, re, sys
+line = next((row for row in open(sys.argv[1], encoding="utf-8") if row.startswith("BACKUP_STATUS ")), None)
+try:
+    report = json.loads(line[len("BACKUP_STATUS "):])
+    rows = report["snapshots"]
+    count = int(report["count"])
+except (TypeError, ValueError, KeyError):
+    print("OPS_BACKUP_LATEST unavailable code=STATUS_OUTPUT_INVALID")
+    sys.exit(1)
+kinds = ("daily", "pre-deploy", "manual", "drill")
+safe = lambda value: re.sub(r"[^A-Za-z0-9:._-]", "", str(value))[:64]
+latest = {}
+for row in rows:
+    for tag in row.get("tags") or []:
+        if tag in kinds and safe(row.get("time", "")) > latest.get(tag, ""):
+            latest[tag] = safe(row.get("time", ""))
+print("OPS_BACKUP_LATEST count=%d %s" % (count, " ".join("%s=%s" % (kind, latest.get(kind, "none")) for kind in kinds)))
+for row in rows[-8:]:
+    found = [tag for tag in row.get("tags") or [] if tag in kinds]
+    print("OPS_BACKUP_SNAPSHOT %s %s %s" % (safe(row.get("id")), safe(row.get("time")), ",".join(found) or "unknown"))
+PY
+  status=$?
+  rm -rf "$work"
+  return "$status"
+}
+
+if [[ "$action" == backup-status || "$action" == backup-run ]]; then
+  if [[ ! -f "$backup_settings" ]]; then
+    echo "OPS_BACKUP_NOT_INSTALLED $backup_settings"
+    refuse BACKUP_NOT_INSTALLED "no $backup_settings; install it with scripts/operations/backup/install-backup.sh" 70
+  fi
+fi
+
+if [[ "$action" == backup-status ]]; then
+  backup_report || refuse BACKUP_STATUS_FAILED "the snapshot list could not be read; see OPS_BACKUP_LATEST" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == backup-run ]]; then
+  take_lock
+  run_work="$(mktemp -d)"
+  trap 'rm -rf "$run_work"' EXIT
+  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
+  run_status=$?
+  if [[ "$run_status" -ne 0 ]]; then
+    echo "OPS_BACKUP_RUN failed code=$(backup_code "$run_work/err") exit=$run_status"
+    backup_report || true
+    refuse BACKUP_RUN_FAILED "the hand backup failed; see OPS_BACKUP_RUN and journalctl -t himawari-backup on the host" 70
+  fi
+  "$python_bin" -I - "$run_work/out" <<'PY'
+import json, re, sys
+line = next((row for row in open(sys.argv[1], encoding="utf-8") if row.startswith("BACKUP_PASSED ")), None)
+try:
+    summary = json.loads(line[len("BACKUP_PASSED "):])
+except (TypeError, ValueError):
+    print("OPS_BACKUP_RUN passed code=SUMMARY_UNREADABLE")
+    sys.exit(0)
+safe = lambda value: re.sub(r"[^A-Za-z0-9:._-]", "", str(value))[:64]
+print("OPS_BACKUP_RUN passed reason=%s snapshot=%s release=%s backupId=%s localRemoved=%d" % (safe(summary.get("reason")), safe(summary.get("snapshot")), safe(summary.get("release")), safe(summary.get("backupId")), len(summary.get("localRemoved") or [])))
+PY
+  backup_report || true
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -513,6 +617,9 @@ for (const directory of evidence) {
     if (record === null || typeof record !== "object") continue;
     if (Array.isArray(record.command) && "stderr" in record && (record.status !== 0 || record.signal))
       console.log(`OPS_DEPLOY_COMMAND_FAILED ${directory} ${clean(name)} ${JSON.stringify({ status: record.status, signal: record.signal ?? null, errorCode: record.errorCode ?? null, program: clean(String(record.command.slice(0, 5).join(" "))), stderrLines: String(record.stderr).split("\n").length, told: told(`${record.stderr}\n${record.stdout ?? ""}`), codes: namedCodes(`${record.stderr}\n${record.stdout ?? ""}`) })}`);
+    for (const survey of Array.isArray(record.openFileSurveys) ? record.openFileSurveys : [])
+      for (const holder of Array.isArray(survey?.holders) ? survey.holders.slice(0, 12) : [])
+        console.log(`OPS_DEPLOY_STOP_LEFTOVER ${directory} ${clean(name)} ${clean(JSON.stringify({ pid: holder.pid, path: holder.path }))}`);
     const failure = record.failureDetail ?? record.failure ?? null;
     if (failure !== null || record.status === "failed" || record.passed === false)
       console.log(`OPS_DEPLOY_STEP_FAILED ${directory} ${clean(name)} ${clean(JSON.stringify({ status: record.status ?? null, action: record.action ?? null, code: record.code ?? record.failureCode ?? null, failure })).slice(0, 300)}`);

@@ -610,9 +610,9 @@
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
   "memory.capture": {
-    "sha256": "66f1be3db5ec30fd2f0ff7727486792fc0251e12e70dded7461af0c60af4c13a",
-    "changedIn": "I-129",
-    "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认",
+    "sha256": "8ba2940fe39164e8d48b782437e61acac2eddab837717bddff53da1f8af2b00d",
+    "changedIn": "PR 897",
+    "reason": "后台抽取不记一次性操作（打开关闭功能、设置取消提醒、查一件事），长期偏好照记",
     "emphasis": {
       "kind": "hard-condition",
       "phrases": ["必须填 existingMemoryId", "每条都必须填"],
@@ -1268,9 +1268,9 @@
     "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话"
   },
   "tools.device-action": {
-    "sha256": "502103b2555dc8d9d9cebecaeba345fb612f968ea5a02e63940c40cfa38e29fb",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "99bed01354041e7447a3ae69a2b6153797688314338a6ad51fa97dc2b4747fde",
+    "changedIn": "PR 873",
+    "reason": "device_action 描述写明现读位置电量"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
@@ -1696,9 +1696,9 @@
     "reason": "Always On 第 1 步：选项没挂上时给她的说明"
   },
   "tools.result.perception-read.empty": {
-    "sha256": "85095c0b10c1ca779cf3187a7dcc15f7713034ec0bbfc537452fceb587972cbf",
-    "changedIn": "I-133",
-    "reason": "读不到感知记录时给出服务器知道的事实，不许猜原因、不许叫主人去查"
+    "sha256": "96734890ea7accd15fcfeee0240b5ead870ca1df51260f94fcc04a8a12f16b89",
+    "changedIn": "PR 850 后续",
+    "reason": "感知读取没有记录时提示改用 device_action 现读位置和电量"
   },
   "tools.result.perception-read.hidden": {
     "sha256": "88dabd0971cc71994b5d4e76b92286044172b4f0bbacc1c21353979c7fed8243",

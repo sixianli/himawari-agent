@@ -132,14 +132,14 @@ export function serverOutagePayload(event: ServerOutageEvent, locale: WebPushLoc
   });
 }
 
-function absoluteOption(arguments_: readonly string[], name: string): string {
+export function absoluteOption(arguments_: readonly string[], name: string): string {
   const index = arguments_.indexOf(name);
   const value = index >= 0 ? arguments_[index + 1] : undefined;
   if (!value || !path.isAbsolute(value)) throw new Error("PUSH_ARGUMENT_INVALID");
   return value;
 }
 
-interface AlertBroadcast {
+export interface AlertBroadcast {
   readonly configurationPath: string;
   readonly secretDirectory: string;
   readonly collapseId: string;
@@ -157,7 +157,7 @@ type BroadcastOutcome =
       readonly retryable: boolean;
     };
 
-async function broadcastAlert(broadcast: AlertBroadcast): Promise<BroadcastOutcome> {
+export async function broadcastAlert(broadcast: AlertBroadcast): Promise<BroadcastOutcome> {
   const configuration = await new JsonFileConfigurationPort(broadcast.configurationPath).load();
   const applePush = configuration.runPolicy?.applePush;
   const secret = applePush
