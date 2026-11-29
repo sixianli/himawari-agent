@@ -37,16 +37,19 @@ jobs:
       - name: 安装编码工具要的 fd
         run: sudo apt-get install -y -q --no-install-recommends fd-find
       - name: 构建安装包
-        run: PATH="$PWD/.ci-output/tools/bin:$PATH" .ci-output/tools/bin/node scripts/ci/local.mjs --check build --tools .ci-output/tools --output .ci-output/localbuild || echo "构建检查没有全部通过，只要安装包已生成就继续"
+        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix default --base "" --tools .ci-output/tools --output .ci-output/check || echo "构建检查没有全部通过，只要安装包已生成就继续"
       - name: 走设备接口跑上线验收
         run: |
-          artifact=$(ls "$PWD"/.ci-output/localbuild/build-linux-x64/build/linux-x64-abi*.tar.gz)
+          artifact=$(find "$PWD/.ci-output/check" -name 'linux-x64-abi*.tar.gz' | head -n 1)
+          context=$(find "$PWD/.ci-output/check" -name context.json | head -n 1)
+          echo "artifact=$artifact context=$context"
+          [ -f "$artifact" ] && [ -f "$context" ]
           HIMAWARI_CI_TOOLS="$PWD/.ci-output/tools" \
           HIMAWARI_CI_PYTHON="$PWD/.ci-output/tools/python/python/bin/python3" \
           HIMAWARI_PRODUCT_PATH_E2E=1 \
           HIMAWARI_PRODUCT_PATH_OUTPUT="$PWD/.ci-output/acceptance" \
           HIMAWARI_TEST_ARTIFACT="$artifact" \
-          HIMAWARI_TEST_CONTEXT="$PWD/.ci-output/localbuild/build-linux-x64/context.json" \
+          HIMAWARI_TEST_CONTEXT="$context" \
           PATH="$PWD/.ci-output/tools/bin:$PATH" \
           node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts --project qualification-release-acceptance
       - name: 留下验收记录
