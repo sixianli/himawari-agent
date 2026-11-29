@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   ApplicationPortError,
+  ExecutionLiveFeed,
   ProductThreadGatewayAdapter,
   type RecentAuthenticationGuardPort,
   ThreadCommandService,
@@ -317,6 +318,101 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
     });
     expect(context?.messages.map((message) => message.contentRef)).toEqual(["payload-said"]);
     expect(context?.messages.some((message) => message.internal === true)).toBe(false);
+  });
+
+  it("streams only the owner's runs to the App, never what she writes in an inbox run", async () => {
+    const { threads, commands, clock } = await fixture();
+    const main = await commands.create({
+      ownerId,
+      agentId,
+      idempotencyKey: "create-main",
+      resultRef: "payload-main",
+    });
+    const said = await commands.admitOwnerMessage({
+      ownerId,
+      agentId,
+      threadId: main.thread.id,
+      expectedThreadRevision: main.thread.revision,
+      sessionId,
+      idempotencyKey: "owner-said",
+      contentRef: "payload-said",
+      sourceProofRef: "proof:owner",
+      dataClassification: "private",
+      resultRef: "payload-said-result",
+    });
+    const note = await commands.admitOwnerMessage({
+      ownerId,
+      agentId,
+      threadId: main.thread.id,
+      expectedThreadRevision: said.thread.revision,
+      sessionId,
+      idempotencyKey: "internal-note",
+      contentRef: "payload-note",
+      sourceProofRef: "proof:inbox",
+      dataClassification: "private",
+      resultRef: "payload-note-result",
+      internal: true,
+    });
+    const ownerRun = said.message.runId;
+    const inboxRun = note.message.runId;
+    if (!ownerRun || !inboxRun) throw new Error("admission did not start runs");
+    const live = new ExecutionLiveFeed(() => clock.now());
+    const gateway = new ProductThreadGatewayAdapter({
+      repository: threads,
+      execution: {
+        read: async () => undefined,
+        observeRun: async () => ({
+          traceSequence: 0,
+          checkpointRevision: null,
+          resourceRevision: "resource",
+          resourcesPending: false,
+          nextChangeAt: null,
+        }),
+      },
+      clock,
+      executionPollMilliseconds: 60_000,
+      live,
+    } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
+    live.assistantText({
+      threadId: main.thread.id,
+      runId: inboxRun,
+      timestamp: 1,
+      text: "这又是一条 TestFlight 构建通知，就不单独提醒了。",
+    });
+    const controller = new AbortController();
+    const shown: Array<readonly [string, string]> = [];
+    const watching = (async () => {
+      for await (const event of gateway.watchExecution({
+        authentication: { ownerId, subjectId: "subject-main-thread" } as never,
+        subscription: {
+          schemaVersion: "gateway.thread.v3",
+          kind: "subscription",
+          type: "thread.execution_events",
+          messageId: "subscription-main-thread",
+          correlationId: "correlation-main-thread",
+          causationId: null,
+          scope: { ownerId, agentId },
+          authority,
+          actor: { actorType: "owner", actorId: "subject-main-thread" },
+          payload: { threadId: main.thread.id },
+        } as never,
+        signal: controller.signal,
+      })) {
+        if (event.type !== "thread.execution_text") continue;
+        shown.push([event.payload.runId, event.payload.text]);
+        if (event.payload.runId === ownerRun) controller.abort();
+      }
+    })();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    live.assistantText({
+      threadId: main.thread.id,
+      runId: inboxRun,
+      timestamp: 2,
+      text: "这又是一条 TestFlight 构建通知，就不单独提醒了。再想想。",
+    });
+    live.assistantText({ threadId: main.thread.id, runId: ownerRun, timestamp: 3, text: "好的" });
+    await watching;
+    expect(shown).toEqual([[ownerRun, "好的"]]);
   });
 
   it("[PR631-4][PR631-5] leaves internal messages out of search and the memory index watermarks", async () => {
