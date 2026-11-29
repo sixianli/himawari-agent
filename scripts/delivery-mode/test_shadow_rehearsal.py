@@ -243,6 +243,7 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertIn('SHADOW_FSTAB_DROPPED LABEL=UEFI /boot/efi vfat umask=0077 0 1', result.stdout)
         self.assertIn('SHADOW_UNIT_MASKED oracle-keepalive.service', result.stdout)
         self.assertIn('SHADOW_UNIT_MASKED cloudflared.service', result.stdout)
+        self.assertIn('SHADOW_UNIT_MASKED himawari-computers.service', result.stdout)
         self.assertNotIn('SHADOW_FSTAB_DROPPED # comment', result.stdout)
         self.assertIn('SHADOW_SYSTEM_STATE running', result.stdout)
         arguments = (self.log / 'nspawn.args').read_text().splitlines()
