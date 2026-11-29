@@ -34,13 +34,13 @@ if [[ "$request" =~ ^deploy\ ([0-9a-f]{40})\ (-|[0-9a-f]{40})\ ([01])(\ skip-sha
   since="${BASH_REMATCH[2]}"
   force="${BASH_REMATCH[3]}"
   [[ -z "${BASH_REMATCH[4]}" ]] || skip_shadow=1
-elif [[ "$request" =~ ^rehearse\ ([0-9a-f]{40})\ boot$ ]]; then
-  verb=rehearse
+elif [[ "$request" =~ ^rehearse\ ([0-9a-f]{40})\ (boot|full)$ ]]; then
+  verb="rehearse-${BASH_REMATCH[2]}"
   commit="${BASH_REMATCH[1]}"
   since=-
   force=0
 else
-  refuse REQUEST_INVALID "only 'deploy <40-hex commit> <40-hex since or -> <0|1 force> [skip-shadow]' or 'rehearse <40-hex commit> boot' or 'ops <action>' is accepted"
+  refuse REQUEST_INVALID "only 'deploy <40-hex commit> <40-hex since or -> <0|1 force> [skip-shadow]' or 'rehearse <40-hex commit> <boot|full>' or 'ops <action>' is accepted"
 fi
 [[ "$since" != - ]] || since=""
 
@@ -93,7 +93,7 @@ git -C "$checkout" merge-base --is-ancestor "$commit" origin/main || refuse COMM
 git -C "$checkout" checkout --quiet --force --detach "$commit" || refuse CHECKOUT_FAILED "$commit" 70
 git -C "$checkout" clean -qfdx -e production/ -e node_modules/ -e .ci-output/
 
-if [[ "$verb" == rehearse ]]; then
+if [[ "$verb" == rehearse-boot ]]; then
   cd "$checkout" || exit 70
   exec bash scripts/delivery-mode/shadow-rehearsal.sh --boot-only
 fi
@@ -111,6 +111,9 @@ export HIMAWARI_DEPLOY_COMMIT="$commit"
 export HIMAWARI_DEPLOY_SINCE="$since"
 export HIMAWARI_DEPLOY_FORCE="$force"
 export HIMAWARI_DEPLOY_SKIP_SHADOW="$skip_shadow"
+rehearse_only=0
+[[ "$verb" != rehearse-full ]] || rehearse_only=1
+export HIMAWARI_DEPLOY_REHEARSE_ONLY="$rehearse_only"
 export HIMAWARI_DEPLOY_OUTPUT_ROOT="$base/production"
 cd "$checkout" || exit 70
 exec bash scripts/delivery-mode/ci-deploy.sh

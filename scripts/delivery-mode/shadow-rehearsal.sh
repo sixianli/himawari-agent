@@ -278,7 +278,7 @@ sandbox_probe() {
       look /usr/bin/test -x "$program" || continue
       run_probe "$program fresh-proc-after-whole-proc-mount" "$program" --unshare-user --unshare-pid --ro-bind / / --dev /dev --proc /proc /usr/bin/true
     done
-    look "$tools/umount" "$whole" > /dev/null 2>&1 || true
+    echo "SHADOW_WHOLE_PROC_MOUNTED $whole (the machine's own /proc has parts covered, and the kernel lets a sandbox mount a new /proc only where an uncovered one is visible; production's /proc is uncovered)"
   else
     echo "SHADOW_SANDBOX_PROBE whole-proc-mount refused"
   fi
@@ -295,7 +295,7 @@ set +e
 passed_environment=("PATH=$PATH" "HIMAWARI_DEPLOY_ON_FAILURE=keep" "HIMAWARI_DEPLOY_FROM_STEP=S2_STOP")
 while IFS= read -r name; do
   passed_environment+=("$name=${!name}")
-done < <(compgen -e | grep -E '^HIMAWARI_' | grep -vE '^HIMAWARI_(SHADOW_|DEPLOY_SHADOW_REHEARSAL$|DEPLOY_ON_FAILURE$|DEPLOY_FROM_STEP$)' | sort)
+done < <(compgen -e | grep -E '^HIMAWARI_' | grep -vE '^HIMAWARI_(SHADOW_|DEPLOY_SHADOW_REHEARSAL$|DEPLOY_REHEARSE_ONLY$|DEPLOY_ON_FAILURE$|DEPLOY_FROM_STEP$)' | sort)
 timeout 60 "$nsenter" --target="$leader" --mount --uts --ipc --net --pid --cgroup -- /bin/rm -rf -- "$(dirname "$packet")/.$(basename "$packet").deploy.lock"
 timeout 2700 "$nsenter" --target="$leader" --mount --uts --ipc --net --pid --cgroup -- /usr/bin/env -i "${passed_environment[@]}" /bin/bash "$here/deploy.sh" "$packet" < /dev/null > "$shadow/deploy.log" 2>&1
 code=$?

@@ -41,7 +41,7 @@ function source() {
   mkdirSync(path.join(repo, "scripts/delivery-mode"), { recursive: true });
   writeFileSync(
     path.join(repo, "scripts/delivery-mode/ci-deploy.sh"),
-    '#!/bin/bash\necho "STUB commit=$HIMAWARI_DEPLOY_COMMIT since=$HIMAWARI_DEPLOY_SINCE force=$HIMAWARI_DEPLOY_FORCE host=$HIMAWARI_PACKET_HOST skipShadow=$HIMAWARI_DEPLOY_SKIP_SHADOW path=$PATH"\n',
+    '#!/bin/bash\necho "STUB commit=$HIMAWARI_DEPLOY_COMMIT since=$HIMAWARI_DEPLOY_SINCE force=$HIMAWARI_DEPLOY_FORCE host=$HIMAWARI_PACKET_HOST skipShadow=$HIMAWARI_DEPLOY_SKIP_SHADOW rehearseOnly=$HIMAWARI_DEPLOY_REHEARSE_ONLY path=$PATH"\n',
   );
   writeFileSync(
     path.join(repo, "scripts/delivery-mode/shadow-rehearsal.sh"),
@@ -141,7 +141,8 @@ describe("himawari-deploy-entry", () => {
       `deploy ${main} - 2`,
       `deploy ${main.toUpperCase()} - 0`,
       `rehearse ${main}`,
-      `rehearse ${main} full`,
+      `rehearse ${main} full skip-shadow`,
+      `rehearse ${main} all`,
       `rehearse ${main} boot; id`,
     ]) {
       const child = runEntry(request, repo);
@@ -183,6 +184,21 @@ describe("himawari-deploy-entry", () => {
     expect(child.stdout).not.toContain("STUB commit=");
     expect(child.stdout).not.toContain("dependencies=");
     const refused = runEntry(`rehearse ${side} boot`, repo);
+    expect(refused.status).toBe(65);
+    expect(refused.stderr).toContain("COMMIT_NOT_ON_MAIN");
+  });
+
+  it("[I-120] a full rehearsal builds and rehearses the main commit with the shadow machine on and tells ci-deploy.sh to stop before production", () => {
+    const { repo, main, side } = source();
+    const child = runEntry(`rehearse ${main} full`, repo);
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `STUB commit=${main} since= force=0 host=127.0.0.1 skipShadow=0 rehearseOnly=1`,
+    );
+    expect(child.stdout).not.toContain("SHADOW_STUB");
+    const deployed = runEntry(`deploy ${main} - 0 skip-shadow`, repo);
+    expect(deployed.stdout).toContain("skipShadow=1 rehearseOnly=0");
+    const refused = runEntry(`rehearse ${side} full`, repo);
     expect(refused.status).toBe(65);
     expect(refused.stderr).toContain("COMMIT_NOT_ON_MAIN");
   });

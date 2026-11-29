@@ -24,7 +24,7 @@ entry_source="$repo/scripts/install/deploy-entry"
 entry_library="${HIMAWARI_DEPLOY_ENTRY_LIBRARY:-/usr/local/lib/himawari-deploy}"
 if [[ -d "$entry_source" && -d "$entry_library" ]] && ! diff -r -q "$entry_source" "$entry_library" > /dev/null 2>&1; then
   entry_staging="$(mktemp -d "$entry_library.new.XXXXXX")"
-  if cp -R "$entry_source/." "$entry_staging/" && chmod -R u=rwX,go=rX "$entry_staging" && { [[ "$(id -u)" -ne 0 ]] || chown -R root:root "$entry_staging"; } && rm -rf "$entry_library.old" && mv "$entry_library" "$entry_library.old"; then
+  if cp -R "$entry_source/." "$entry_staging/" && bash -n "$entry_staging/himawari-deploy-entry" && bash -n "$entry_staging/shim/ssh" && bash -n "$entry_staging/shim/scp" && chmod -R u=rwX,go=rX "$entry_staging" && { [[ "$(id -u)" -ne 0 ]] || chown -R root:root "$entry_staging"; } && rm -rf "$entry_library.old" && mv "$entry_library" "$entry_library.old"; then
     if mv "$entry_staging" "$entry_library"; then
       rm -rf "$entry_library.old"
       echo "CI_DEPLOY_ENTRY_UPDATED $entry_library from $commit"
@@ -160,15 +160,23 @@ echo "CI_DEPLOY_RELEASE_RECORDED $new_release $commit"
 
 echo "CI_DEPLOY_START $packet"
 shadow=1
-if [[ "${HIMAWARI_DEPLOY_SKIP_SHADOW:-0}" == 1 ]]; then
+rehearse_only=0
+if [[ "${HIMAWARI_DEPLOY_REHEARSE_ONLY:-0}" == 1 ]]; then
+  rehearse_only=1
+  echo "CI_DEPLOY_REHEARSE_ONLY: the packet is installed beside the running release and every step from the stop on runs on a copy of production in the shadow machine; production is not stopped or switched"
+elif [[ "${HIMAWARI_DEPLOY_SKIP_SHADOW:-0}" == 1 ]]; then
   shadow=0
   echo "CI_DEPLOY_SHADOW_SKIPPED: the owner asked to deploy without the shadow rehearsal; a failed step still rolls back to the running release"
 fi
-HIMAWARI_DEPLOY_SHADOW_REHEARSAL="$shadow" HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
+HIMAWARI_DEPLOY_SHADOW_REHEARSAL="$shadow" HIMAWARI_DEPLOY_REHEARSE_ONLY="$rehearse_only" HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
 deploy_code=$?
 if [[ "$deploy_code" -ne 0 ]]; then
   echo "CI_DEPLOY_FAILED exit=$deploy_code" >&2
   exit 4
+fi
+if [[ "$rehearse_only" == 1 ]]; then
+  echo "CI_DEPLOY_REHEARSED $commit"
+  exit 0
 fi
 
 echo "CI_DEPLOY_READBACK"

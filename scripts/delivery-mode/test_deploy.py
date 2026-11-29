@@ -1174,6 +1174,28 @@ class ShadowRehearsalStepTest(DeployHarness):
         self.assertEqual((code, result['result']), (0, 'passed'))
         self.assertEqual(calls[2:6], ['S6_ACCEPTANCE', 'shadow', str(self.packet), 'S2_STOP'])
 
+    def test_I120_a_rehearsal_only_run_stops_after_the_shadow_passes_and_never_stops_production(self):
+        self.fake_shadow()
+        code, result, calls = self.deploy(HIMAWARI_DEPLOY_SHADOW_REHEARSAL='1', HIMAWARI_DEPLOY_REHEARSE_ONLY='1')
+        self.assertEqual((code, result['result'], result['stoppedAt']), (0, 'rehearsed', ''))
+        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'shadow', str(self.packet)])
+        log = Path(result['log']).read_text()
+        self.assertIn('DEPLOY_REHEARSED_ONLY', log)
+        self.assertIn('DEPLOY_SERVICE_UNTOUCHED', log)
+
+    def test_I120_a_rehearsal_only_run_whose_shadow_fails_reports_the_failure(self):
+        self.fake_shadow()
+        code, result, calls = self.deploy(HIMAWARI_DEPLOY_SHADOW_REHEARSAL='1', HIMAWARI_DEPLOY_REHEARSE_ONLY='1', FAKE_SHADOW_EXIT='1')
+        self.assertEqual((code, result['result'], result['stoppedAt']), (10, 'stopped-before-service-stop', 'SHADOW_REHEARSAL'))
+        self.assertNotIn('S2_STOP', calls)
+
+    def test_I120_a_rehearsal_only_run_without_the_shadow_machine_is_refused_before_any_step(self):
+        for extra in ({}, {'HIMAWARI_DEPLOY_SHADOW_REHEARSAL': '0'}, {'HIMAWARI_DEPLOY_SHADOW_REHEARSAL': '1', 'HIMAWARI_DEPLOY_REHEARSE_ONLY': 'yes'}, {'HIMAWARI_DEPLOY_FROM_STEP': 'S2_STOP'}):
+            environment = {'HIMAWARI_DEPLOY_REHEARSE_ONLY': '1', **extra}
+            code, result, calls = self.deploy(**environment)
+            self.assertEqual((code, result['result']), (9, 'options-conflict'), environment)
+            self.assertEqual(calls, [])
+
     def test_the_shadow_machine_resumes_at_the_stop_without_cleaning_or_rechecking_what_ran_on_the_host(self):
         code, result, calls = self.deploy_with_cleanup(HIMAWARI_DEPLOY_FROM_STEP='S2_STOP', FAKE_FACTS=GOOD_FACTS.replace('authority=1 31', 'authority=1 32'))
         self.assertEqual((code, result['result']), (0, 'passed'), Path(result['log']).read_text())
