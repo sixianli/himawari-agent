@@ -189,6 +189,11 @@
     "changedIn": "ADR 0250",
     "reason": "过程图标改名：clipboard-list、puzzle、heartbeat"
   },
+  "chat.runtime-environment.device-now": {
+    "sha256": "e4d43d057bee18a1fac7ddeee0fa141a3600143a75c26472d5a197afe99dd6f3",
+    "changedIn": "PR 873 后续",
+    "reason": "此刻位置电量现读的指引放进运行环境说明（追加层）"
+  },
   "chat.runtime-environment.document-skill": {
     "sha256": "1267983f39421d48fa7a9a5680a1c2a7224d13084a16fe64e1bed0d9ec57a805",
     "changedIn": "ADR 0164",
@@ -1676,9 +1681,9 @@
     "reason": "新增：提醒事项、闹钟、家庭的读动作用法，以及标成完成、控制家居时编号从哪来"
   },
   "tools.result.device-action.usage.location-current": {
-    "sha256": "413870bf41f0143b28637406b4f30116e5e15e6bad8ad7d9523a441f40c4a1d4",
-    "changedIn": "I-130",
-    "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
+    "sha256": "32198d0e58af6481415079361b5587fe1fa73b0e2f5fa50e7392a7bb86d7537e",
+    "changedIn": "PR 873 后续",
+    "reason": "此刻位置电量现读的指引放进运行环境说明（追加层）"
   },
   "tools.result.device-action.waiting-owner": {
     "sha256": "cd84a6d23e03457c0fc116fa235ca008d2ec33f5495d30a90b363479dc06caec",
