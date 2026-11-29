@@ -25,7 +25,7 @@ import {
   type LocalOnnxLoader,
   type LocalOnnxModel,
   localOnnxArtifactDirectory,
-  onnxRuntimeWorkerLoader,
+  onnxRuntimeProcessLoader,
 } from "../src/local-onnx-embedding.js";
 
 const FIXTURE = path.resolve(
@@ -175,7 +175,7 @@ describe("local ONNX embedding runtime", () => {
 
   it("[I-261129] a long embedding runs off the main thread, so timers and the lease keep running", async () => {
     const runtime = runtimeFor(await installFixture(), {
-      load: onnxRuntimeWorkerLoader({ loaderModule: BUSY_LOADER }),
+      load: onnxRuntimeProcessLoader({ loaderModule: BUSY_LOADER }),
     });
     await runtime.start();
     expect(runtime.state).toBe("ready");
@@ -203,7 +203,7 @@ describe("local ONNX embedding runtime", () => {
 
   it("[I-261129] a caller that gives up on a running embedding gets its answer at once, not when the model finishes", async () => {
     const runtime = runtimeFor(await installFixture(), {
-      load: onnxRuntimeWorkerLoader({ loaderModule: BUSY_LOADER }),
+      load: onnxRuntimeProcessLoader({ loaderModule: BUSY_LOADER }),
     });
     await runtime.start();
     const url = "http://local-onnx.invalid/v1/embeddings";
@@ -219,20 +219,36 @@ describe("local ONNX embedding runtime", () => {
     await runtime.close();
   });
 
-  it("[I-261129] REVERSE: a worker that dies takes the runtime out of service instead of hanging callers", async () => {
+  it("[I-261129] an abandoned two-minute embedding is killed, so the next query does not wait behind it", async () => {
     const runtime = runtimeFor(await installFixture(), {
-      load: onnxRuntimeWorkerLoader({ loaderModule: BUSY_LOADER }),
+      load: onnxRuntimeProcessLoader({ loaderModule: BUSY_LOADER }),
     });
     await runtime.start();
-    const reasons: (string | null)[] = [];
-    runtime.observe((_state, reason) => reasons.push(reason));
+    const url = "http://local-onnx.invalid/v1/embeddings";
+    const abandoned = runtime.fetch(url, {
+      ...request("busy 120000", "background"),
+      signal: AbortSignal.timeout(200),
+    });
+    const started = performance.now();
+    const next = runtime.fetch(url, request("busy 0", "interactive"));
+    await expect(abandoned).rejects.toMatchObject({ name: "TimeoutError" });
+    expect((await next).status).toBe(200);
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(runtime.state).toBe("ready");
+    await runtime.close();
+  });
+
+  it("[I-261129] REVERSE: a model process that dies fails only its own call, and the next call gets a fresh process", async () => {
+    const runtime = runtimeFor(await installFixture(), {
+      load: onnxRuntimeProcessLoader({ loaderModule: BUSY_LOADER }),
+    });
+    await runtime.start();
     const url = "http://local-onnx.invalid/v1/embeddings";
     await expect(runtime.fetch(url, request("exit"))).rejects.toThrow(
-      "EMBEDDING_LOCAL_WORKER_EXITED",
+      "EMBEDDING_LOCAL_HOST_EXITED",
     );
-    expect(runtime.state).toBe("failed");
-    expect(reasons.at(-1)).toBe("EMBEDDING_LOCAL_WORKER_EXITED");
-    expect((await runtime.fetch(url, request("busy 0"))).status).toBe(503);
+    expect(runtime.state).toBe("ready");
+    expect((await runtime.fetch(url, request("busy 0"))).status).toBe(200);
     await runtime.close();
   });
 
