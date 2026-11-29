@@ -842,8 +842,7 @@ class DeployFlowTest(DeployHarness):
     def test_full_run_passes_and_keeps_a_log(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls[0], 'S1_TRANSPORT')
-        self.assertEqual(calls[-1], 'S8_READBACK')
+        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S1_COPY_CHECK', 'S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_CATALOG_UPGRADE', 'S7_SWITCH_START'])
         self.assertIn('DEPLOY_PASSED', Path(result['log']).read_text())
 
     def test_successful_deploy_prunes_rebuildable_files_of_old_packets(self):
@@ -919,11 +918,11 @@ class KeepFailedDeployTest(DeployHarness):
 
     def test_twentyninth_incident_a_failure_after_the_stop_keeps_the_failed_release_when_the_packet_says_keep(self):
         self.choose('keep')
-        code, result, calls = self.deploy_with_cleanup(FAKE_FAIL_AT='S8_READBACK')
-        self.assertEqual((result['result'], result['stoppedAt']), ('failed-kept', 'S8_READBACK'))
+        code, result, calls = self.deploy_with_cleanup(FAKE_FAIL_AT='S7_SWITCH_START')
+        self.assertEqual((result['result'], result['stoppedAt']), ('failed-kept', 'S7_SWITCH_START'))
         self.assertNotEqual(code, 0)
         self.assertNotIn('rollback', calls)
-        self.assertEqual((calls[0], calls[-1], calls.count('cleanup-apply')), ('cleanup-apply', 'S8_READBACK', 1))
+        self.assertEqual((calls[0], calls[-1], calls.count('cleanup-apply')), ('cleanup-apply', 'S7_SWITCH_START', 1))
         log = Path(result['log']).read_text()
         self.assertIn('DEPLOY_ON_FAILURE keep from packet-parameters.json', log)
         self.assertIn('DEPLOY_ROLLBACK_SKIPPED owner-choice', log)
@@ -1135,7 +1134,7 @@ class DeployOrderTest(DeployHarness):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
         self.assertLess(calls.index('S6_ACCEPTANCE'), calls.index('S2_STOP'))
-        self.assertEqual(calls[:5], ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'S1_COPY_CHECK', 'S2_STOP'])
+        self.assertEqual(calls[:9], ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S1_COPY_CHECK', 'S2_STOP'])
 
     def test_failed_acceptance_leaves_the_old_release_running(self):
         code, result, calls = self.deploy(FAKE_FAIL_AT='S6_ACCEPTANCE')
@@ -1143,6 +1142,21 @@ class DeployOrderTest(DeployHarness):
         self.assertNotIn('S2_STOP', calls)
         self.assertNotIn('rollback', calls)
         self.assertNotEqual(code, 0)
+
+    def test_signing_runs_while_the_old_release_still_serves_and_a_signing_failure_leaves_it_running(self):
+        for action in ('S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION'):
+            code, result, calls = self.deploy(FAKE_FAIL_AT=action)
+            self.assertEqual((result['result'], result['stoppedAt']), ('stopped-before-service-stop', action))
+            self.assertNotIn('S2_STOP', calls)
+            self.assertNotIn('rollback', calls)
+            self.assertNotEqual(code, 0)
+
+    def test_only_the_necessary_steps_run_after_the_stop(self):
+        code, result, calls = self.deploy()
+        self.assertEqual((code, result['result']), (0, 'passed'))
+        self.assertEqual(calls[calls.index('S2_STOP'):], ['S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_CATALOG_UPGRADE', 'S7_SWITCH_START'])
+        for removed in ('S6_READ', 'S7_DB_STATUS', 'S8_READBACK'):
+            self.assertNotIn(removed, calls)
 
     def test_old_order_stays_available_as_a_fallback(self):
         code, result, calls = self.deploy(HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP='1')
@@ -1162,13 +1176,13 @@ class CopyCheckStepTest(DeployHarness):
         code, result, calls = self.deploy(FAKE_FAIL_AT='S1_COPY_CHECK')
         self.assertEqual((result['result'], result['stoppedAt']), ('stopped-before-service-stop', 'S1_COPY_CHECK'))
         self.assertNotEqual(code, 0)
-        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'S1_COPY_CHECK'])
+        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S1_COPY_CHECK'])
         self.assertIn('DEPLOY_SERVICE_UNTOUCHED', Path(result['log']).read_text())
 
     def test_the_copy_check_runs_on_every_deploy_right_before_the_stop(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls[2:5], ['S6_ACCEPTANCE', 'S1_COPY_CHECK', 'S2_STOP'])
+        self.assertEqual(calls[6:9], ['S6_RUNTIME_PROTECTION', 'S1_COPY_CHECK', 'S2_STOP'])
 
     def test_no_shadow_or_rehearsal_switch_changes_the_steps(self):
         code, result, calls = self.deploy(HIMAWARI_DEPLOY_SHADOW_REHEARSAL='1', HIMAWARI_DEPLOY_REHEARSE_ONLY='1')
@@ -1182,7 +1196,7 @@ class CopyCheckStepTest(DeployHarness):
         self.assertEqual(calls[0], 'S2_STOP')
         self.assertNotIn('S6_ACCEPTANCE', calls)
         self.assertNotIn('S1_COPY_CHECK', calls)
-        self.assertEqual(calls[-2:], ['S8_READBACK', 'cleanup-apply'])
+        self.assertEqual(calls[-2:], ['S7_SWITCH_START', 'cleanup-apply'])
         self.assertEqual(calls.count('cleanup-apply'), 1)
 
     def test_only_the_stop_can_be_resumed_and_acceptance_cannot_move_after_a_resumed_stop(self):
