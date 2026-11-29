@@ -27,25 +27,16 @@ if [[ "$request" =~ ^ops\ ([a-z][a-z-]{0,31})$ ]]; then
   HIMAWARI_OPS_PUBLIC_KEY="$ops/production-ops.pub.pem" HIMAWARI_OPS_LOCK="$(realpath -m "$base/deploy.lock")" bash "$ops/production-ops.sh" "$action"
   exit $?
 fi
-verb=deploy
-skip_shadow=0
-if [[ "$request" =~ ^deploy\ ([0-9a-f]{40})\ (-|[0-9a-f]{40})\ ([01])(\ skip-shadow)?$ ]]; then
+if [[ "$request" =~ ^deploy\ ([0-9a-f]{40})\ (-|[0-9a-f]{40})\ ([01])$ ]]; then
   commit="${BASH_REMATCH[1]}"
   since="${BASH_REMATCH[2]}"
   force="${BASH_REMATCH[3]}"
-  [[ -z "${BASH_REMATCH[4]}" ]] || skip_shadow=1
-elif [[ "$request" =~ ^rehearse\ ([0-9a-f]{40})\ (boot|full)$ ]]; then
-  verb="rehearse-${BASH_REMATCH[2]}"
-  commit="${BASH_REMATCH[1]}"
-  since=-
-  force=0
 else
-  refuse REQUEST_INVALID "only 'deploy <40-hex commit> <40-hex since or -> <0|1 force> [skip-shadow]' or 'rehearse <40-hex commit> <boot|full>' or 'ops <action>' is accepted"
+  refuse REQUEST_INVALID "only 'deploy <40-hex commit> <40-hex since or -> <0|1 force>' or 'ops <action>' is accepted"
 fi
 [[ "$since" != - ]] || since=""
 
 session_command="${HIMAWARI_DEPLOY_SESSION_COMMAND:-sshd}"
-shadow_machine="${HIMAWARI_DEPLOY_SHADOW_MACHINE:-himawari-shadow}"
 
 lock_holders() {
   local link
@@ -74,9 +65,6 @@ if ! flock -n 9; then
     in_live_session "$holder" && refuse ALREADY_RUNNING "another deploy holds $lock_file (pid $holder is still in a connected session)" 75
   done
   echo "DEPLOY_ENTRY_ORPHAN_CLEARED pids=${holders:-none}: the deploy that held $lock_file lost its session (a cut-off GitHub job); stopping what it left running"
-  if command -v machinectl > /dev/null 2>&1 && machinectl show "$shadow_machine" > /dev/null 2>&1; then
-    machinectl terminate "$shadow_machine" > /dev/null 2>&1 || true
-  fi
   [[ -z "$holders" ]] || kill -TERM $holders 2> /dev/null || true
   flock -w 30 9 || { [[ -z "$holders" ]] || kill -KILL $holders 2> /dev/null || true; flock -w 30 9; } || refuse ALREADY_RUNNING "processes left by a cut-off deploy still hold $lock_file: $holders" 75
 fi
@@ -106,11 +94,6 @@ for settings in "$checkout"/scripts/delivery-mode/hermes/builder-*.json; do
   exec 8>&-
 done
 
-if [[ "$verb" == rehearse-boot ]]; then
-  cd "$checkout" || exit 70
-  exec bash scripts/delivery-mode/shadow-rehearsal.sh --boot-only
-fi
-
 build_account="${HIMAWARI_DEPLOY_BUILD_ACCOUNT:-himawari-build}"
 tools="${HIMAWARI_DEPLOY_TOOLS:-$(getent passwd "$build_account" | cut -d: -f6)/packet-builder/tools}"
 [[ -x "$tools/bin/node" ]] || refuse TOOLS_MISSING "no node under $tools/bin; run scripts/install/prepare-host-tools.sh first" 70
@@ -123,10 +106,6 @@ export HIMAWARI_PACKET_HOST="${HIMAWARI_DEPLOY_LOCAL_HOST:-127.0.0.1}"
 export HIMAWARI_DEPLOY_COMMIT="$commit"
 export HIMAWARI_DEPLOY_SINCE="$since"
 export HIMAWARI_DEPLOY_FORCE="$force"
-export HIMAWARI_DEPLOY_SKIP_SHADOW="$skip_shadow"
-rehearse_only=0
-[[ "$verb" != rehearse-full ]] || rehearse_only=1
-export HIMAWARI_DEPLOY_REHEARSE_ONLY="$rehearse_only"
 export HIMAWARI_DEPLOY_OUTPUT_ROOT="$base/production"
 cd "$checkout" || exit 70
 exec bash scripts/delivery-mode/ci-deploy.sh

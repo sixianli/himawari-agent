@@ -159,27 +159,12 @@ mkdir -p "$release_commits" && printf '%s\n' "$commit" > "$release_commits/$new_
 echo "CI_DEPLOY_RELEASE_RECORDED $new_release $commit"
 
 echo "CI_DEPLOY_START $packet"
-shadow=1
-rehearse_only=0
-if [[ "${HIMAWARI_DEPLOY_REHEARSE_ONLY:-0}" == 1 ]]; then
-  rehearse_only=1
-  echo "CI_DEPLOY_REHEARSE_ONLY: the packet is installed beside the running release and every step from the stop on runs on a copy of production in the shadow machine; production is not stopped or switched"
-elif [[ "${HIMAWARI_DEPLOY_SKIP_SHADOW:-0}" == 1 ]]; then
-  shadow=0
-  echo "CI_DEPLOY_SHADOW_SKIPPED: the owner asked to deploy without the shadow rehearsal; a failed step still rolls back to the running release"
-fi
-HIMAWARI_DEPLOY_SHADOW_REHEARSAL="$shadow" HIMAWARI_DEPLOY_REHEARSE_ONLY="$rehearse_only" HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
+HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
 deploy_code=$?
 if [[ "$deploy_code" -ne 0 ]]; then
   echo "CI_DEPLOY_FAILED exit=$deploy_code" >&2
-  [[ "$rehearse_only" == 1 ]] || ( ensure_computers ) || echo "CI_DEPLOY_COMPUTERS_NOT_RESTARTED: the deploy failed and each user's computer service did not start again on the release that runs now" >&2
+  ( ensure_computers ) || echo "CI_DEPLOY_COMPUTERS_NOT_RESTARTED: the deploy failed and each user's computer service did not start again on the release that runs now" >&2
   exit 4
-fi
-if [[ "$rehearse_only" == 1 ]]; then
-  echo "CI_DEPLOY_COMPUTERS_PREPARE"
-  remote "bash '$repo/scripts/operations/computers/install-computers.sh' prepare" || refuse COMPUTERS_PREPARE_FAILED "the steps on the copy of production passed, but the tools each user's computer needs (docker, gVisor, the computer image) could not be made ready on $host; a real deploy would fail at the same place after switching; see the COMPUTERS_ lines above" 7
-  echo "CI_DEPLOY_REHEARSED $commit"
-  exit 0
 fi
 
 echo "CI_DEPLOY_READBACK"
