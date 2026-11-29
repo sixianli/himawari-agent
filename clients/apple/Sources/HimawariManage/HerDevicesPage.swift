@@ -4,6 +4,7 @@ import SwiftUI
 
 struct HerDevicesPage: View {
     let store: SettingsStore
+    var passkeys: PasskeyStore?
     let unsentMessages: () -> Int?
     let removedThisDevice: () -> Void
     var highlighted: String?
@@ -46,6 +47,9 @@ struct HerDevicesPage: View {
                     }
                 }
             }
+            if let passkeys, store.thisDevice != nil {
+                PasskeySection(store: passkeys)
+            }
             if store.thisDevice != nil {
                 Section {
                     Button(M.signOut, role: .destructive) { signingOut = true }
@@ -55,8 +59,12 @@ struct HerDevicesPage: View {
         }
         .deviceListStyle()
         .navigationTitle(M.devicesTitle)
-        .refreshable { await store.reloadDevices() }
+        .refreshable {
+            await store.reloadDevices()
+            await passkeys?.load()
+        }
         .task {
+            await passkeys?.load()
             if store.phase != .loaded { await store.load() }
             await flash(highlighted)
         }

@@ -176,4 +176,42 @@ private final class ScriptedCeremony: PasskeyCeremony, @unchecked Sendable {
         #expect(ServerOrigin.parse("") == nil)
         #expect(ServerOrigin.host(URL(string: "https://h.example:8443")!) == "h.example:8443")
     }
+
+    private static func signedAPI(_ exchange: RecordingExchange) throws -> DeviceAPI {
+        let http = DeviceHTTPClient(exchange: exchange)
+        http.use(DeviceCredentials(origin: Self.origin, deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        return DeviceAPI(http: http)
+    }
+
+    @Test func signedInDeviceCreatesAPasskeyWithItsOwnSignature() async throws {
+        let exchange = RecordingExchange([
+            HTTPExchangeResponse(status: 200, body: Data(Self.creation.utf8)),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"created":true,"createdAt":"2026-11-29T00:00:00.000Z"}"#.utf8)),
+        ])
+        let ceremony = ScriptedCeremony()
+        let status = try await Self.signedAPI(exchange).createPasskey(ceremony: ceremony)
+        #expect(status.created)
+        #expect(ceremony.registered.first?.relyingParty == "himawari.example.test")
+        #expect(exchange.requests.map { $0.url?.path } == ["/api/device/v1/passkeys/options", "/api/device/v1/passkeys/finish"])
+        #expect(exchange.requests.allSatisfy { $0.value(forHTTPHeaderField: "Signature") != nil })
+        let finish = try Self.json(exchange.requests[1])
+        #expect(finish["flowId"] as? String == "flow-1")
+        #expect((finish["credential"] as? [String: Any])?["id"] as? String == "AQID")
+    }
+
+    @Test func cancellingThePasskeySheetSendsNoFinish() async throws {
+        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(Self.creation.utf8))])
+        await #expect(throws: SignInFlowError.passkeyNotCreated) {
+            _ = try await Self.signedAPI(exchange).createPasskey(ceremony: ScriptedCeremony(registerError: .canceled))
+        }
+        #expect(exchange.requests.count == 1)
+    }
+
+    @Test func passkeyStatusIsReadWithASignature() async throws {
+        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"created":false,"createdAt":null}"#.utf8))])
+        let status = try await Self.signedAPI(exchange).passkeyStatus()
+        #expect(status == PasskeyStatus(created: false, createdAt: nil))
+        #expect(exchange.requests.first?.url?.path == "/api/device/v1/passkeys")
+        #expect(exchange.requests.first?.value(forHTTPHeaderField: "Signature") != nil)
+    }
 }

@@ -63,6 +63,7 @@ public struct HerPage: View {
     @State private var dataExport: DataExportStore
     @State private var memoryImport: MemoryImportStore
     @State private var serverStatus: ServerStatusStore
+    @State private var passkeys: PasskeyStore?
     @State private var path: [Page]
     @State private var vaultCount: HerVaultCount = .unknown
     @State private var vaultOpen = false
@@ -96,6 +97,7 @@ public struct HerPage: View {
         close: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
+        passkeyCeremony: PasskeyCeremony? = nil,
         opensDevices: Bool = false,
         highlightsDevice: String? = nil
     ) {
@@ -115,6 +117,7 @@ public struct HerPage: View {
         _dataExport = State(initialValue: DataExportStore(gateway: gateway, download: { try await api.dataExportArchive(exportId: $0) }))
         _memoryImport = State(initialValue: MemoryImportStore(gateway: gateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: gateway))
+        _passkeys = State(initialValue: passkeyCeremony.map { PasskeyStore(api: api, ceremony: $0) })
         self.listening = listening
         self.actions = actions
         self.openListening = openListening
@@ -312,7 +315,7 @@ public struct HerPage: View {
                 path.append(.app(connection.name))
             }) { path.removeLast() }
         case .devices:
-            HerDevicesPage(store: settings, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice, highlighted: highlightsDevice)
+            HerDevicesPage(store: settings, passkeys: passkeys, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice, highlighted: highlightsDevice)
         case .device(let id):
             DevicePage(store: settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
         case .allowances:
