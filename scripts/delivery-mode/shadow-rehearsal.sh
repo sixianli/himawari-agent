@@ -16,6 +16,8 @@ nspawn="$tools/systemd-nspawn"
 nsenter="$tools/nsenter"
 machinectl="$tools/machinectl"
 systemctl="$tools/systemctl"
+systemd_run="$tools/systemd-run"
+sandbox_programs="${HIMAWARI_SHADOW_SANDBOX_PROGRAMS:-/usr/bin/bwrap /usr/local/libexec/bubblewrap-0.11.2/bwrap}"
 unshare="$tools/unshare"
 mount="$tools/mount"
 mkfs="${HIMAWARI_SHADOW_SBIN:-/usr/sbin}/mkfs.ext4"
@@ -251,6 +253,36 @@ active="$(probe is-active "$unit" 2> /dev/null || true)"
 echo "SHADOW_OLD_SERVICE_STABLE ${service_settle}s restarts=${restarts:-unknown}"
 find_leader || fail LEADER_MISSING "machinectl does not name the shadow machine's first process"
 echo "SHADOW_BOOTED leader=$leader"
+sandbox_probe() {
+  local account label program code log="${HIMAWARI_SHADOW_PROBE_LOG:-/run/himawari-shadow-sandbox-probe.log}" whole="${HIMAWARI_SHADOW_WHOLE_PROC:-/run/himawari-shadow-whole-proc}"
+  account="$(probe show "$unit" -p User --value 2> /dev/null || true)"
+  [[ "$account" =~ ^[a-z_][a-z0-9_-]*$ ]] || account=root
+  echo "SHADOW_SANDBOX_MOUNTS $(look /bin/sh -c 'awk "\$5 ~ /^\/(proc|sys)(\/|\$)/ {print \$5 \"=\" \$6}" /proc/self/mountinfo' 2>&1 | tr '\n' ' ' | cut -c1-900)"
+  echo "SHADOW_SANDBOX_SWITCHES $(look /bin/sh -c 'for key in kernel/apparmor_restrict_unprivileged_userns kernel/unprivileged_userns_clone user/max_user_namespaces; do printf "%s=%s " "$key" "$(cat /proc/sys/$key 2>&1)"; done' 2>&1 | cut -c1-400)"
+  run_probe() {
+    label="$1"
+    code=0
+    shift
+    look "$systemd_run" --wait --quiet --collect --service-type=exec -p "User=$account" -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p "StandardOutput=truncate:$log" -p "StandardError=append:$log" "$@" > /dev/null 2>&1 || code=$?
+    echo "SHADOW_SANDBOX_PROBE $label account=$account exit=$code output=$(look /bin/cat "$log" 2>&1 | tail -4 | tr '\n' '|' | cut -c1-400)"
+  }
+  for program in $sandbox_programs; do
+    look /usr/bin/test -x "$program" || { echo "SHADOW_SANDBOX_PROBE $program missing"; continue; }
+    run_probe "$program user-namespace" "$program" --unshare-user --dev-bind / / /usr/bin/true
+    run_probe "$program fresh-proc" "$program" --unshare-user --unshare-pid --ro-bind / / --dev /dev --proc /proc /usr/bin/true
+    run_probe "$program fresh-proc-no-network" "$program" --unshare-user --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc /usr/bin/true
+  done
+  if look /bin/mkdir -p "$whole" > /dev/null 2>&1 && look "$mount" -t proc proc "$whole" > /dev/null 2>&1; then
+    for program in $sandbox_programs; do
+      look /usr/bin/test -x "$program" || continue
+      run_probe "$program fresh-proc-after-whole-proc-mount" "$program" --unshare-user --unshare-pid --ro-bind / / --dev /dev --proc /proc /usr/bin/true
+    done
+    look "$tools/umount" "$whole" > /dev/null 2>&1 || true
+  else
+    echo "SHADOW_SANDBOX_PROBE whole-proc-mount refused"
+  fi
+}
+sandbox_probe || true
 if [[ "$boot_only" -eq 1 ]]; then
   service_report | sed 's/^/SHADOW_BOOT_ONLY_REPORT /'
   echo "SHADOW_BOOT_ONLY_PASSED $(date -u +%Y-%m-%dT%H:%M:%SZ)"
