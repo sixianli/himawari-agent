@@ -64,13 +64,11 @@ function workspace() {
     path.join(repo, "scripts/delivery-mode/instances/andy-production.json"),
   );
   mkdirSync(path.join(repo, "scripts/operations/backup"), { recursive: true });
-  cpSync(
-    path.join(backupSource, "himawari-backup.py"),
-    path.join(repo, "scripts/operations/backup/himawari-backup.py"),
-  );
+  for (const file of ["himawari-backup.py", "install-backup.sh", "pins.json"])
+    cpSync(path.join(backupSource, file), path.join(repo, "scripts/operations/backup", file));
   const first = commitFile(repo, "src/app.ts", "one");
   const fakeSsh = `${repo}-fake-ssh.sh`;
-  directories.push(`${repo}-remote.log`, `${repo}-refreshed.py`, `${repo}-host-system.py`);
+  directories.push(`${repo}-remote.log`, `${repo}-host-system.py`);
   writeFileSync(
     fakeSsh,
     [
@@ -84,7 +82,7 @@ function workspace() {
       `echo "$command" >> ${repo}-remote.log`,
       'case "$command" in',
       '  "test -f /etc/himawari-backup/settings.json") exit "$FAKE_BACKUP_INSTALLED" ;;',
-      `  *himawari-backup.new*) cat > ${repo}-refreshed.py; exit 0 ;;`,
+      "  *install-backup.sh*refresh) exit 0 ;;",
       '  *"himawari-backup run"*) exit "$FAKE_BACKUP_EXIT" ;;',
       '  "test -f /etc/himawari-heartbeat/healthcheck-url") exit "$FAKE_HEARTBEAT_INSTALLED" ;;',
       '  *install-heartbeat.sh*) exit "$FAKE_HEARTBEAT_EXIT" ;;',
@@ -326,8 +324,9 @@ describe("ci-deploy.sh", () => {
     );
     const log = readFileSync(`${repo}-remote.log`, "utf8");
     expect(log).toContain("himawari-backup run --reason pre-deploy");
-    expect(readFileSync(`${repo}-refreshed.py`, "utf8")).toBe(
-      readFileSync(path.join(backupSource, "himawari-backup.py"), "utf8"),
+    expect(log).toContain(`bash '${repo}/scripts/operations/backup/install-backup.sh' refresh`);
+    expect(log.indexOf("install-backup.sh' refresh")).toBeLessThan(
+      log.indexOf("himawari-backup run --reason pre-deploy"),
     );
   });
 
