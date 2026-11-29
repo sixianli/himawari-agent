@@ -7,6 +7,7 @@ public struct ProcessRowView: View {
     let failed: Bool
     @State private var showingSteps = false
     @Environment(\.processStepsOpenAfter) private var openAfter
+    @Environment(\.processOffline) private var offline
 
     public init(line: ProcessLine, failed: Bool) {
         self.line = line
@@ -44,6 +45,15 @@ public struct ProcessRowView: View {
 
     @ViewBuilder
     private var content: some View {
+        if offline, line.isInProgress {
+            ProcessLineLabel(icon: .alertCircle, text: L.text("process.offline"), tint: .hmMuted, shimmering: false)
+        } else {
+            lineContent
+        }
+    }
+
+    @ViewBuilder
+    private var lineContent: some View {
         switch line {
         case .thinking:
             ProcessLineLabel(icon: .bulb, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true)
@@ -233,6 +243,7 @@ struct ShimmerText: View {
 
 extension EnvironmentValues {
     @Entry public var processStepsOpenAfter: Double? = nil
+    @Entry public var processOffline: Bool = false
     @Entry public var transcriptScrollsToTopAfter: Double? = nil
     @Entry public var listClock: Date? = nil
 }
