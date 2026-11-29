@@ -56,7 +56,11 @@ import type {
   GatewayV2Query,
   GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
-import type { GoogleOAuth } from "@himawari-agent/platform-node";
+import {
+  deviceCallbackSchemeOf,
+  deviceCallbackState,
+  type GoogleOAuth,
+} from "@himawari-agent/platform-node";
 import type { ProactivePushSource } from "./production-web-push.js";
 
 export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
@@ -448,10 +452,11 @@ export class ProductionProactive {
     readonly error: string | null;
   }): string | undefined {
     const pending = input.state ? this.#states.get(input.state) : undefined;
-    if (!input.state || !pending?.app) return undefined;
-    if (pending.app.reply === undefined && pending.expiresAt > this.#now())
+    if (pending?.app && pending.app.reply === undefined && pending.expiresAt > this.#now())
       pending.app.reply = { code: input.code, error: input.error };
-    return `${pending.app.callbackScheme}://${PROACTIVE_APP_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
+    const scheme = pending ? pending.app?.callbackScheme : deviceCallbackSchemeOf(input.state);
+    if (!input.state || scheme === undefined) return undefined;
+    return `${scheme}://${PROACTIVE_APP_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
   }
 
   async completeAppAuthorization(input: {
@@ -497,7 +502,9 @@ export class ProductionProactive {
       if (oldest === undefined) break;
       this.#states.delete(oldest);
     }
-    const state = randomBytes(24).toString("base64url");
+    const state = pending.app
+      ? deviceCallbackState(pending.app.callbackScheme)
+      : randomBytes(24).toString("base64url");
     this.#states.set(state, { ...pending, expiresAt: now + STATE_TTL_MS });
     return this.#options.oauth.authorizationUrl(state);
   }
