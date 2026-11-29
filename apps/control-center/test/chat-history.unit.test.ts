@@ -315,6 +315,7 @@ const chatMessage = (
   options: null,
   chosenFrom: null,
   spoken: false,
+  files: [],
 });
 
 it("[REPLY] shows the replied-to message above the owner's reply and hides the tag", () => {

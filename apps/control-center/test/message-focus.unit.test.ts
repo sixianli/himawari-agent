@@ -28,6 +28,7 @@ const owner = (id: string, sequence: number): Detail["payload"]["messages"][numb
   options: null,
   chosenFrom: null,
   spoken: false,
+  files: [],
 });
 
 function detailOf(threadId: string): Detail {

@@ -893,6 +893,126 @@ describe("工具在主人自己的电脑里跑", () => {
     });
     expect(f.ctx.phase).not.toHaveBeenCalled();
   });
+
+  function computerArtifactFixture(
+    files: Record<string, string>,
+    changed: readonly { path: string; sizeBytes: number }[],
+    isError = false,
+  ) {
+    const f = fixture();
+    const { rows, store } = memoryArtifactStore();
+    let counter = 0;
+    const copies = new Map<string, { bytes: Uint8Array; contentType: string }>();
+    f.ctx.saveCopy = async (key, bytes, contentType) => {
+      copies.set(key, { bytes, contentType });
+      return { ref: `copy:${key}` };
+    };
+    const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
+      async () => ({ modelContent: "pi-result.v1", isError, errorCode: null }),
+    );
+    const changedSince = vi.fn(async () => changed);
+    const services = {
+      ...f.services,
+      authorize: allowRead(),
+      computer: {
+        execute,
+        files: {
+          changedSince,
+          reader: () => ({
+            readFile: async ({ relativePath }: { relativePath: string }) => {
+              const content = files[relativePath];
+              if (content === undefined)
+                throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.TARGET_MISSING);
+              return new TextEncoder().encode(content);
+            },
+            inspectEntry: async () => "file" as const,
+          }),
+        },
+      },
+      computerArtifacts: (
+        readers: ConstructorParameters<typeof ProductionThreadArtifacts>[0]["files"],
+      ) =>
+        new ProductionThreadArtifacts({
+          store,
+          files: readers,
+          ids: { next: (scope) => `${scope}:${++counter}` },
+          now: () => now,
+          warn: () => {},
+        }),
+    } as unknown as ProductionFileReadServices;
+    return { f, rows, copies, services, changedSince };
+  }
+
+  it("[产物] 电脑里 bash 做出来的文件登记成这一轮的产物，并保存一份副本", async () => {
+    const { f, rows, copies, services, changedSince } = computerArtifactFixture(
+      { "snake.html": "<html>snake</html>", "node_modules/x.js": "x" },
+      [
+        { path: "snake.html", sizeBytes: 18 },
+        { path: "node_modules/x.js", sizeBytes: 1 },
+      ],
+    );
+    const call = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "echo" } };
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(changedSince).toHaveBeenCalledTimes(1);
+    expect(rows).toMatchObject([
+      {
+        path: "snake.html",
+        kind: "web",
+        mediaType: "text/html",
+        runId: call.runId,
+        source: "bash",
+      },
+    ]);
+    expect(rows[0]?.copyRef).toMatch(/^copy:/);
+    expect(copies.size).toBe(1);
+  });
+
+  it("[产物] 电脑里 write 写出来的文件按路径登记，重放同一次调用不重复登记", async () => {
+    const { f, rows, services } = computerArtifactFixture({ "docs/plan.md": "# plan" }, []);
+    const call = {
+      ...f.call,
+      capabilityRef: "coding.write",
+      arguments: { path: "/workspace/docs/plan.md", content: "# plan" },
+    };
+    await executeProductionCodingRequest(call, "write", services, f.ctx);
+    await executeProductionCodingRequest(call, "write", services, f.ctx);
+    expect(rows).toMatchObject([{ path: "docs/plan.md", kind: "document", source: "write" }]);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("[产物] 反向：命令失败、只读工具、没有改动的命令都不登记任何产物", async () => {
+    const failed = computerArtifactFixture(
+      { "a.txt": "a" },
+      [{ path: "a.txt", sizeBytes: 1 }],
+      true,
+    );
+    await executeProductionCodingRequest(
+      { ...failed.f.call, capabilityRef: "coding.bash", arguments: { command: "false" } },
+      "bash",
+      failed.services,
+      failed.f.ctx,
+    );
+    expect(failed.rows).toHaveLength(0);
+
+    const reading = computerArtifactFixture({ "a.txt": "a" }, [{ path: "a.txt", sizeBytes: 1 }]);
+    await executeProductionCodingRequest(
+      { ...reading.f.call, capabilityRef: "coding.read", arguments: { path: "/workspace/a.txt" } },
+      "read",
+      reading.services,
+      reading.f.ctx,
+    );
+    expect(reading.rows).toHaveLength(0);
+    expect(reading.changedSince).not.toHaveBeenCalled();
+
+    const quiet = computerArtifactFixture({}, []);
+    await executeProductionCodingRequest(
+      { ...quiet.f.call, capabilityRef: "coding.bash", arguments: { command: "ls" } },
+      "bash",
+      quiet.services,
+      quiet.f.ctx,
+    );
+    expect(quiet.rows).toHaveLength(0);
+  });
 });
 
 function hostWebFixture(

@@ -1,6 +1,11 @@
 import HimawariCore
 import HimawariDesign
 import SwiftUI
+#if os(iOS)
+import QuickLook
+#elseif os(macOS)
+import AppKit
+#endif
 
 public struct ChatView: View {
     private let store: ChatStore
@@ -47,8 +52,11 @@ public struct ChatView: View {
     @State private var backgroundOpen = false
     @State private var screenWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var openingFile: String?
     #if os(iOS)
     @State private var safari: SafariLink?
+    @State private var playing: OpenedFile?
+    @State private var previewing: URL?
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -313,6 +321,10 @@ public struct ChatView: View {
             .fullScreenCover(item: $safari) { link in
                 SafariView(url: link.url).ignoresSafeArea()
             }
+            .fullScreenCover(item: $playing) { opened in
+                FileViewer(opened: opened) { playing = nil }
+            }
+            .quickLookPreview($previewing)
             .environment(\.openURL, OpenURLAction { url in
                 guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
                 safari = SafariLink(url: url)
@@ -551,7 +563,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, openingFile: openingFile)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -565,8 +577,31 @@ public struct ChatView: View {
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
+            openFile: { openFile($0) },
             explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil }
         )
+    }
+
+    private func openFile(_ file: MessageFile) {
+        guard openingFile == nil else { return }
+        openingFile = file.fileId
+        Task {
+            defer { openingFile = nil }
+            do {
+                let url = try await store.localCopy(of: file)
+                #if os(iOS)
+                if file.playsInWebView {
+                    playing = OpenedFile(url: url, name: file.name)
+                } else {
+                    previewing = url
+                }
+                #elseif os(macOS)
+                NSWorkspace.shared.open(url)
+                #endif
+            } catch {
+                attachProblem = L.text("chat.file.openFailed")
+            }
+        }
     }
 
     private func copyCode(_ code: String) {
@@ -746,6 +781,7 @@ struct ChatRowModel: Equatable {
     let online: Bool
     let why: ChatRowWhy
     let recalled: [RecalledConversation]
+    var openingFile: String?
 }
 
 enum ChatRowWhy: Equatable {
@@ -764,6 +800,7 @@ struct ChatRowActions {
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let toggleWhy: (ThreadMessage) -> Void
+    let openFile: (MessageFile) -> Void
     let explanation: (ThreadMessage) -> AnyView?
 }
 
@@ -835,6 +872,10 @@ struct ChatRowView: View, @MainActor Equatable {
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message))
+                if !message.files.isEmpty {
+                    MessageFilesView(files: message.files, opening: model.openingFile, open: actions.openFile)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
+                }
                 if let options = message.options {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                 }

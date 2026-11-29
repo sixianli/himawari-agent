@@ -92,10 +92,15 @@ public final class AppModel {
 
     init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, restoring: Bool) {
         self.kind = kind
-        #if canImport(AuthenticationServices)
-        self.passkeys = passkeys ?? SystemPasskeys()
+        #if DEBUG
+        let given: PasskeyCeremony? = passkeys ?? VirtualPasskeys.launched()
         #else
-        self.passkeys = passkeys
+        let given: PasskeyCeremony? = passkeys
+        #endif
+        #if canImport(AuthenticationServices)
+        self.passkeys = given ?? SystemPasskeys()
+        #else
+        self.passkeys = given
         #endif
         bundledOrigin = ServerOrigin.bundled(bundle)
         settings = UserDefaults.standard

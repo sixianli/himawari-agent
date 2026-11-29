@@ -181,6 +181,7 @@ import {
   ProductionMemorySearch,
   type ProductionMemorySearchOptions,
 } from "./production-memory-search.js";
+import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import {
   PRODUCTION_OBSERVATION_OPERATIONS,
@@ -1195,6 +1196,7 @@ export async function createProductionHttpComposition(
     ...(backgroundWork ? { backgroundWork: { read: () => backgroundWork.backgroundWork() } } : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
+    messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
       const descriptor = configuration.modelDescriptors.find(
@@ -1944,6 +1946,10 @@ export async function createProductionHttpComposition(
     filesControl: new ProductionFilesControl({
       configuration,
       store: repository.threadArtifacts(),
+      contentSearch: {
+        payloads: () => repository.payloadStore(ownerId, agentId),
+        protector: payloadProtector,
+      },
       threadTitle: classifiedThreadTitleReader({
         configuration,
         threads,
