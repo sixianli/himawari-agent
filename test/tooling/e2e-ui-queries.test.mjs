@@ -34,6 +34,34 @@ function scrollLoopsAskingHittable(source) {
   return found;
 }
 
+function blockLines(lines, start) {
+  const inside = new Set();
+  let depth = 0;
+  for (let at = start; at < lines.length; at += 1) {
+    inside.add(at);
+    depth += (lines[at].match(/\{/gu) ?? []).length - (lines[at].match(/\}/gu) ?? []).length;
+    if (depth <= 0 && at > start) break;
+  }
+  return inside;
+}
+
+function sheetDismissOutsideSheetBranch(source) {
+  const lines = source.split("\n");
+  const test = lines.findIndex((line) =>
+    line.includes("func testEveryRowOnTheHimawariPageOpensAndSwipesBack"),
+  );
+  if (test < 0) return [];
+  const body = blockLines(lines, test);
+  const sheetBranch = new Set();
+  for (const at of body) {
+    if (/if title\.exists \{/u.test(lines[at]))
+      for (const inner of blockLines(lines, at)) sheetBranch.add(inner);
+  }
+  return [...body]
+    .filter((at) => /dy: 0\.95/u.test(lines[at]) && !sheetBranch.has(at))
+    .map((at) => at + 1);
+}
+
 describe("端到端测试在列表滚动时只读一次快照，不在元素可能消失时再读它的位置", () => {
   it("找出直接读 .frame 和滚动循环里问 isHittable 的写法", () => {
     expect(rawFrameReads("let f = bubble.frame")).toHaveLength(1);
@@ -59,5 +87,30 @@ describe("端到端测试在列表滚动时只读一次快照，不在元素可�
       expect(rawFrameReads(source), file).toEqual([]);
       expect(scrollLoopsAskingHittable(source), file).toEqual([]);
     }
+  });
+});
+
+describe("从 Himawari 页右滑返回的测试，只在弹出层盖住页面时才向下拖", () => {
+  const test = (branch) =>
+    [
+      "    func testEveryRowOnTheHimawariPageOpensAndSwipesBack() async throws {",
+      "        for row in rows {",
+      branch,
+      "                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))",
+      "                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))",
+      "            }",
+      "        }",
+      "    }",
+    ].join("\n");
+  it("找出推入的页面右滑没回来就向下拖、把整个 Himawari 页关掉的写法", () => {
+    expect(
+      sheetDismissOutsideSheetBranch(
+        test("            if !app.waitFor(3, { title.exists && title.isHittable }) {"),
+      ),
+    ).toEqual([5]);
+    expect(sheetDismissOutsideSheetBranch(test("            if title.exists {"))).toEqual([]);
+  });
+  it("EndToEndTests.swift 里没有这种写法", () => {
+    expect(sheetDismissOutsideSheetBranch(readFileSync(files[0], "utf8"))).toEqual([]);
   });
 });

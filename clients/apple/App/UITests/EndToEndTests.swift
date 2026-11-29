@@ -177,20 +177,30 @@ final class EndToEndTests: XCTestCase {
             XCTAssertTrue(pushed, "tapping the right side of \"\(row)\" on the Himawari page did nothing")
             guard pushed else { continue }
             attachScreenshot("the Himawari page / \(row)", app: app)
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
-            if !app.waitFor(3, { title.exists && title.isHittable }) {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
-                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            let back = { title.exists && title.isHittable }
+            if title.exists {
+                let close = app.buttons[AppStrings.manage("close")].firstMatch
+                if close.exists {
+                    close.tap()
+                } else {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+                }
+                XCTAssertTrue(app.waitFor(5, back), "closing \"\(row)\" did not return to the Himawari page")
+                continue
             }
-            let close = app.buttons[AppStrings.manage("close")].firstMatch
-            if !app.waitFor(3, { title.exists && title.isHittable }), close.exists {
-                close.tap()
+            var returned = false
+            for _ in 0..<2 where !returned {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(
+                    forDuration: 0.05,
+                    thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)),
+                    withVelocity: .fast,
+                    thenHoldForDuration: 0
+                )
+                returned = app.waitFor(5, back)
             }
-            XCTAssertTrue(
-                app.waitFor(5) { title.exists && title.isHittable },
-                "swiping back from \"\(row)\" did not return to the Himawari page"
-            )
+            if !returned { attachScreenshot("the Himawari page / \(row) after swiping back", app: app) }
+            XCTAssertTrue(returned, "swiping back from \"\(row)\" did not return to the Himawari page")
         }
     }
 
