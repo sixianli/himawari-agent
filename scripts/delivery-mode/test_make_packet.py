@@ -654,6 +654,22 @@ class TemplateTest(RenderedPacket):
         problems = self.consistency_problems(packet)
         self.assertEqual([problem for problem in problems if not problem.startswith('CANDIDATE_ARCHIVE_MISSING')], [])
 
+    def test_the_stale_identity_cases_still_fire_whatever_label_the_release_gets(self):
+        source = (packet_maker.TEMPLATE / 'inputs' / 'verify-packet-consistency.py').read_text()
+        tree = ast.parse(source)
+        mutations = {}
+        exec(compile(ast.Module(body=[node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))], type_ignores=[]), 'verify-packet-consistency.py', 'exec'), mutations)
+        for label in ('second', 'third', 'twelfth'):
+            packet = self.render(LABEL=label)
+            packet_maker.regenerate_hashes(packet)
+            for mutation, field in (('previous_deployment_schema', 'schema'), ('previous_deployment_profile', 'profile'), ('previous_deployment_stage_path', 'candidate.artifact')):
+                with self.subTest(label=label, field=field):
+                    draft = packet / packet_maker.CLOUD_INPUTS
+                    original = draft.read_text()
+                    mutations[mutation](packet)
+                    self.assertTrue(any(problem.startswith('CLOUD_INPUT_IDENTITY_STALE ' + field) for problem in self.consistency_problems(packet)))
+                    draft.write_text(original)
+
     def test_the_bound_cleanup_helper_digest_follows_the_helper(self):
         packet = self.render()
         helper = packet / 'acceptance' / 'helpers' / 'check-p5-scratch-cleanup.py'
