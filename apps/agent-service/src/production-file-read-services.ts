@@ -126,6 +126,17 @@ export function createProductionFileReadServices(options: {
     ...(options.computer ? { computer: options.computer } : {}),
     ...(workspaceLedger ? { workspaceLedger } : {}),
     ...(threadArtifacts ? { threadArtifacts } : {}),
+    ...(options.computer?.files
+      ? {
+          computerArtifacts: (files) =>
+            new ProductionThreadArtifacts({
+              store: repository.threadArtifacts(),
+              files,
+              ids,
+              now: () => clock.now(),
+            }),
+        }
+      : {}),
     ...(threadArtifacts
       ? {
           reconcileDeletedArtifacts: async () => {

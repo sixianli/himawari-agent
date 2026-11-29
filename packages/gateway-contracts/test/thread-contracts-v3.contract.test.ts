@@ -441,6 +441,7 @@ describe("Thread Gateway v3 contracts", () => {
               options: null,
               chosenFrom: null,
               spoken: false,
+              files: [],
             },
           ],
           runs: [

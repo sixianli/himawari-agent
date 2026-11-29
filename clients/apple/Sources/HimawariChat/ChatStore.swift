@@ -506,6 +506,17 @@ public final class ChatStore {
         }
     }
 
+    public func localCopy(of file: MessageFile) async throws -> URL {
+        let data = try await api.http.send(DeviceRequest(method: "GET", path: "files/content/\(file.fileId)"))
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("himawari-files", isDirectory: true)
+            .appendingPathComponent(file.fileId.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(file.name.replacingOccurrences(of: "/", with: "_"))
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
     private func handle(_ error: Error) async {
         if let error = error as? DeviceAPIError, error.isRevoked {
             onSessionInvalid()

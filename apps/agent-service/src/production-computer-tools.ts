@@ -1,7 +1,10 @@
-import type {
-  ClockPort,
-  HostDirectoryGrant,
-  ProductConfiguration,
+import {
+  type ClockPort,
+  HOST_READ_ONLY_ERROR_CODES,
+  type HostDirectoryGrant,
+  HostReadOnlyError,
+  type HostReadOnlyPort,
+  type ProductConfiguration,
 } from "@himawari-agent/application";
 import {
   PI_CONTAINER_RUNNER_PATH,
@@ -45,7 +48,36 @@ export interface ProductionComputerToolResult {
 
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
+  readonly files?: ProductionComputerFiles;
 }
+
+export interface ProductionComputerChangedFile {
+  readonly path: string;
+  readonly sizeBytes: number;
+}
+
+export interface ProductionComputerFiles {
+  changedSince(input: {
+    readonly ownerId: string;
+    readonly sinceEpochSeconds: number;
+    readonly deadlineAt: string;
+    readonly limit: number;
+  }): Promise<readonly ProductionComputerChangedFile[]>;
+  reader(ownerId: string, deadlineAt: string): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
+}
+
+const CHANGED_FILE_PRUNE = [
+  ".git",
+  "node_modules",
+  "__pycache__",
+  ".cache",
+  ".venv",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".next",
+  ".turbo",
+] as const;
+const CHANGED_FILE_LISTING_BYTES = 256 * 1024;
 
 const RESERVED_ROOTS = [COMPUTER_HOME, COMPUTER_RUNTIME, "/proc", "/sys", "/dev"];
 
@@ -72,11 +104,103 @@ function computerFailure(error: unknown): ProductionComputerToolResult {
   };
 }
 
+export function createProductionComputerFiles(options: {
+  readonly computers: UserComputers;
+}): ProductionComputerFiles {
+  const run = (
+    ownerId: string,
+    deadlineAt: string,
+    argv: readonly string[],
+    maxOutputBytes: number,
+  ) =>
+    options.computers.exec({
+      ownerId,
+      argv,
+      cwd: COMPUTER_WORKSPACE,
+      allowedDomains: [],
+      deadlineAt,
+      maxOutputBytes,
+    });
+  return {
+    async changedSince(input) {
+      const prune = CHANGED_FILE_PRUNE.flatMap((name, index) =>
+        index === 0 ? ["-name", name] : ["-o", "-name", name],
+      );
+      const executed = await run(
+        input.ownerId,
+        input.deadlineAt,
+        [
+          "find",
+          ".",
+          "(",
+          ...prune,
+          ")",
+          "-prune",
+          "-o",
+          "-type",
+          "f",
+          "-newermt",
+          `@${Math.max(0, Math.floor(input.sinceEpochSeconds))}`,
+          "-printf",
+          "%s\\t%P\\0",
+        ],
+        CHANGED_FILE_LISTING_BYTES,
+      );
+      if (executed.exitCode !== 0) return [];
+      const found: ProductionComputerChangedFile[] = [];
+      for (const entry of new TextDecoder().decode(executed.stdout).split("\0")) {
+        const tab = entry.indexOf("\t");
+        if (tab < 1) continue;
+        const sizeBytes = Number(entry.slice(0, tab));
+        const path = entry.slice(tab + 1);
+        if (!Number.isSafeInteger(sizeBytes) || path === "") continue;
+        found.push({ path, sizeBytes });
+        if (found.length >= input.limit) break;
+      }
+      return found;
+    },
+    reader(ownerId, deadlineAt) {
+      return {
+        async readFile({ relativePath, maximumBytes }) {
+          const executed = await run(
+            ownerId,
+            deadlineAt,
+            ["cat", "--", relativePath],
+            maximumBytes + 1,
+          );
+          if (executed.truncated || executed.stdout.byteLength > maximumBytes)
+            throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.LENGTH_EXCEEDED);
+          if (executed.exitCode !== 0)
+            throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.TARGET_MISSING);
+          return executed.stdout;
+        },
+        async inspectEntry({ relativePath }) {
+          const executed = await run(
+            ownerId,
+            deadlineAt,
+            [
+              "sh",
+              "-c",
+              'if [ -d "$1" ]; then echo directory; elif [ -f "$1" ]; then echo file; elif [ -e "$1" ]; then echo other; fi',
+              "himawari-inspect",
+              relativePath,
+            ],
+            64,
+          );
+          const kind = new TextDecoder().decode(executed.stdout).trim();
+          return kind === "directory" || kind === "file" || kind === "other" ? kind : null;
+        },
+      };
+    },
+  };
+}
+
 export function createProductionComputerTools(options: {
   readonly computers: UserComputers & UserComputerWorkspaces;
   readonly runtimeRoot: () => string;
   readonly networkDomains: (tool: ComputerToolName) => readonly string[];
 }): ProductionComputerTools {
+  const files = createProductionComputerFiles({ computers: options.computers });
   const seeded = new Map<string, Promise<void>>();
   const seed = (ownerId: string, grant: HostDirectoryGrant) => {
     const key = `${ownerId}\0${grant.id}`;
@@ -91,6 +215,7 @@ export function createProductionComputerTools(options: {
     return pending;
   };
   return {
+    files,
     async execute(input) {
       try {
         await seed(input.ownerId, input.grant);
