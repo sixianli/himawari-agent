@@ -95,6 +95,7 @@ const threads = new Map([
           options: null,
           chosenFrom: null,
           spoken: false,
+          files: [],
         },
         {
           messageId: "message-02",
@@ -109,6 +110,7 @@ const threads = new Map([
           options: null,
           chosenFrom: null,
           spoken: false,
+          files: [],
         },
       ],
       runs: [
@@ -154,6 +156,7 @@ const threads = new Map([
           options: null,
           chosenFrom: null,
           spoken: false,
+          files: [],
         },
       ],
       runs: [],
@@ -2102,6 +2105,7 @@ function handleThreadCommand(message) {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       });
       thread.runs.push({
         runId: message.payload.runId,
@@ -2437,6 +2441,7 @@ async function handleRequest(request, response) {
         options: null,
         chosenFrom: null,
         spoken: false,
+        files: [],
       });
     }
     if (!input.silent)
