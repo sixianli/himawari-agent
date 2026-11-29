@@ -27,7 +27,7 @@ cleanup() {
 }
 
 result() {
-  if [[ "$1" == passed || "$1" == recovered || "$1" == stopped-before-service-stop ]]; then
+  if [[ "$1" == passed || "$1" == recovered || "$1" == stopped-before-service-stop || "$1" == rehearsed ]]; then
     if [[ "$1" == passed ]]; then cleanup after 0; else cleanup after 1; fi
   elif [[ "$1" == recovery-failed ]]; then
     echo "DEPLOY_CLEANUP_SKIPPED: production may be down, every copy on the server is kept for diagnosis" >&2
@@ -97,6 +97,11 @@ if [[ -n "$from_step" && "$from_step" != S2_STOP ]]; then
   echo "DEPLOY_FROM_STEP_INVALID $from_step: only S2_STOP can be resumed from, after the steps before it passed on this host" >&2
   result invalid-from-step OPTION 9
 fi
+rehearse_only="${HIMAWARI_DEPLOY_REHEARSE_ONLY:-0}"
+if [[ "$rehearse_only" != 0 && ( "$rehearse_only" != 1 || "$shadow_rehearsal" != 1 || -n "$from_step" ) ]]; then
+  echo "DEPLOY_OPTIONS_CONFLICT: a rehearsal that must not touch production needs the shadow rehearsal on and cannot start from S2_STOP" >&2
+  result options-conflict OPTION 9
+fi
 if [[ "$acceptance_after_stop" == 1 && ( -n "$from_step" || "$shadow_rehearsal" == 1 ) ]]; then
   echo "DEPLOY_OPTIONS_CONFLICT: the shadow rehearsal starts at S2_STOP, so S6_ACCEPTANCE cannot move after the stop" >&2
   result options-conflict OPTION 9
@@ -130,6 +135,11 @@ for action in "${actions[@]}"; do
       result stopped-before-service-stop SHADOW_REHEARSAL 10
     fi
     echo "DEPLOY_SHADOW_REHEARSAL_PASSED"
+    if [[ "$rehearse_only" == 1 ]]; then
+      echo "DEPLOY_REHEARSED_ONLY: every step from S2_STOP on passed on a copy of production in the shadow machine; this run was asked to stop here"
+      echo "DEPLOY_SERVICE_UNTOUCHED: the old release is still running"
+      result rehearsed "" 0
+    fi
   fi
   [[ "$action" == S2_STOP ]] && stopped=1
   echo "DEPLOY_STEP_START $action $(date -u +%Y-%m-%dT%H:%M:%SZ)"

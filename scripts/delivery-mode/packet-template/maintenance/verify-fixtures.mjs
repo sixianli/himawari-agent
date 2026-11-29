@@ -667,7 +667,9 @@ for (const [name, change] of [["host", (value) => { value.runPolicy.coding.hostI
 }
 count("firstToolsRejections");
 
-const firstPending = firstRefs.map((ref) => ({ capabilityRef: ref, version: "1.0.0", registered: false, hostId: "host:one", workerInstanceId: "worker:one", runtimeRoot: newRuntime, runnerSha256: "a".repeat(64), actualRunnerSha256: "a".repeat(64), runnerMatchesRecorded: true, snapshotIntegrityMatchesRunner: true, operations: operationsOf[keyOf(ref)], network: networkOf(keyOf(ref)).length ? [...webNetwork] : [...webNetwork], runtimeNetwork: [...webNetwork], secrets: ["deepseek-web"] }));
+const firstManifests = firstRefs.map((ref) => manifestFor(keyOf(ref), newRuntime, firstTime));
+const firstPending = firstManifests.map((manifest) => ({ capabilityRef: manifest.ref, version: manifest.version, registered: false, hostId: "host:one", workerInstanceId: manifest.runtime.argv[3], runtimeRoot: newRuntime, runnerSha256: manifest.integrity.slice(7), actualRunnerSha256: manifest.integrity.slice(7), runnerMatchesRecorded: true, snapshotIntegrityMatchesRunner: true, operations: [...manifest.operations], network: [...manifest.scopes.network], runtimeNetwork: [...manifest.runtime.network], secrets: [...manifest.scopes.secrets] }));
+assert.deepEqual(firstPending.map((entry) => [entry.network, entry.secrets]), [[[], []], [webNetwork, ["deepseek-web"]], [webNetwork, ["deepseek-web"]]], "FIXTURE_FIRST_TOOLS_SCOPES_NOT_PER_CAPABILITY");
 verifyPendingCapabilities(structuredClone(firstPending), firstFrozen, firstRefs);
 count("firstToolsPendingAccepted");
 rejectAll("firstToolsPendingRejections", firstPending, [
@@ -679,7 +681,23 @@ rejectAll("firstToolsPendingRejections", firstPending, [
   ["runtime still previous", "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_IDENTITY_CHANGED", (value) => { value[0].runtimeRoot = previousRuntime; }],
   ["runner changed", "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNNER_CHANGED", (value) => { value[1].runnerMatchesRecorded = false; }],
   ["scope widened", "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_SCOPE_CHANGED", (value) => { value[2].network = [...webNetwork, "example.com:443"]; }],
+  ["coding tool given the web network", "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_SCOPE_CHANGED", (value) => { value[0].network = [...webNetwork]; value[0].runtimeNetwork = [...webNetwork]; }],
+  ["coding tool given the web secret", "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_SCOPE_CHANGED", (value) => { value[0].secrets = ["deepseek-web"]; }],
+  ["search without its secret", "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_SCOPE_CHANGED", (value) => { value[1].secrets = []; }],
+  ["capability outside the approved shapes", "__PKT_LABEL_UPPER___MAINTENANCE_PENDING_CAPABILITY_SET_CHANGED", (value) => { value[0].capabilityRef = "capability:other"; }],
 ], (value) => verifyPendingCapabilities(value, firstFrozen, firstRefs));
+const firstPrepared = { frozen: firstFrozen, authorization: { directoryGrants: structuredClone(firstFrozen.authorization.directoryGrants), capabilities: [] }, pending: firstPending, snapshotSha256: "5".repeat(64) };
+const firstPlan = { snapshotDigest: `sha256:${"5".repeat(64)}`, planDigest: `sha256:${"6".repeat(64)}`, upgrades: [], registrations: firstManifests.map((manifest) => ({ ref: manifest.ref, version: manifest.version, integrity: manifest.integrity, operations: manifest.operations, network: manifest.scopes.network, secrets: manifest.scopes.secrets })), current: [] };
+assert.equal(verifyUpgradePlan(structuredClone(firstPlan), firstPrepared), firstPlan.planDigest, "FIRST_TOOLS_PLAN_AS_THE_COMMAND_PRINTS_IT_REJECTED");
+count("firstToolsPlanAccepted");
+rejectAll("firstToolsPlanRejections", firstPlan, [
+  ["coding tool registered with the web network", "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_REGISTRATIONS_CHANGED", (value) => { value.registrations[0].network = [...webNetwork]; }],
+  ["coding tool registered with the web secret", "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_REGISTRATIONS_CHANGED", (value) => { value.registrations[0].secrets = ["deepseek-web"]; }],
+  ["search registered without the network", "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_REGISTRATIONS_CHANGED", (value) => { value.registrations[1].network = []; }],
+  ["registration missing", "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_REGISTRATIONS_CHANGED", (value) => { value.registrations.pop(); }],
+  ["registration reported as upgrade", "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_SET_CHANGED", (value) => { value.upgrades.push({ ref: refOf.pi }); }],
+  ["capability already current", "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_CURRENT_UNEXPECTED", (value) => { value.current.push(refOf.pi); }],
+], (value) => verifyUpgradePlan(value, firstPrepared));
 throwsCode(() => verifyPendingCapabilities([], firstFrozen, firstRefs), "__PKT_LABEL_UPPER___MAINTENANCE_PENDING_CAPABILITY_SET_CHANGED", "first tools without pending capabilities");
 throwsCode(() => verifyPendingCapabilities(structuredClone(firstPending), { authorization: { directoryGrants: [], capabilities: [] } }, firstRefs), "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_IDENTITY_CHANGED", "first tools pending without a grant to take the host from");
 assert.deepEqual(upgradeResultExpectation({ snapshotDigest: "sha256:" + "1".repeat(64), planDigest: "sha256:" + "2".repeat(64), frozen: firstFrozen }, firstRefs), { snapshotDigest: "sha256:" + "1".repeat(64), planDigest: "sha256:" + "2".repeat(64), upgraded: [], current: [], registered: firstRefs, keys: ["current", "planDigest", "registered", "snapshotDigest", "upgraded"] });

@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { fixed, openReadonly, readGrantsWithoutSnapshot, readS0State, readRouteAuthorization, readExistingWorkspace, one, catalogRegistrationPrefix, canonicalJson, historyDigests, historyTables, historyRow, ledgerMigrationId } from "../s0-db/read-s0-db.mjs";
 import { validateWorkspacePlan, verifyExistingGrant, verifyWorkspaceIdentity } from "./workspace-grant.mjs";
 import { requireNoDatabaseSidecars } from "./raw-copy-recovery.mjs";
-import { newCapabilityRefs, webNetwork, webProviderSecretRef } from "../signing/cloud-capability-manifest.mjs";
+import { newCapabilityRefs, newCapabilityShapes } from "../signing/cloud-capability-manifest.mjs";
 
 export const operations = "/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__";
 export const evidenceRoot = "/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence";
@@ -300,6 +300,12 @@ export function verifyPreparedCapabilities(prepared) {
   }
 }
 
+function newCapabilityShape(capabilityRef) {
+  const shape = newCapabilityShapes[capabilityRef];
+  assert(shape, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_UNKNOWN");
+  return shape;
+}
+
 export function verifyPendingCapabilities(pending, frozen, refs = newCapabilityRefs) {
   assert.deepEqual(pending.map((entry) => entry.capabilityRef), [...refs], "__PKT_LABEL_UPPER___MAINTENANCE_PENDING_CAPABILITY_SET_CHANGED");
   const identity = frozen.authorization.capabilities[0] ?? { hostId: frozen.authorization.directoryGrants[0]?.hostId, workerInstanceId: pending[0]?.workerInstanceId };
@@ -309,7 +315,8 @@ export function verifyPendingCapabilities(pending, frozen, refs = newCapabilityR
     assert.equal(entry.version, "1.0.0", "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_VERSION_CHANGED");
     assert(entry.hostId === identity.hostId && entry.workerInstanceId === identity.workerInstanceId && entry.runtimeRoot === `${newPrefix}/lib/himawari-agent`, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_IDENTITY_CHANGED");
     assert(entry.runnerMatchesRecorded === true && entry.snapshotIntegrityMatchesRunner === true, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNNER_CHANGED");
-    assert.deepEqual({ network: entry.network, runtimeNetwork: entry.runtimeNetwork, secrets: entry.secrets }, { network: [...webNetwork], runtimeNetwork: [...webNetwork], secrets: [webProviderSecretRef] }, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_SCOPE_CHANGED");
+    const shape = newCapabilityShape(entry.capabilityRef);
+    assert.deepEqual({ network: entry.network, runtimeNetwork: entry.runtimeNetwork, secrets: entry.secrets }, { network: [...shape.network], runtimeNetwork: [...shape.network], secrets: [...shape.secrets] }, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_CAPABILITY_SCOPE_CHANGED");
   }
 }
 
@@ -555,6 +562,7 @@ export function ensureDeploymentDirectory(directory, uid) {
 export function runPrepare(binding) {
   requireStopped();
   ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);
+  ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);
   for (const filename of [`${fixed.configuration}.next`, `${fixed.stateRoot}/deployment/capability-deployment.json.next`]) assert(!present(filename), "__PKT_LABEL_UPPER___MAINTENANCE_PREPARE_LEFTOVER_PRESENT");
   safeFile(binding.service.newPrepareHelper, [0]);
   safeFile(binding.service.newRuntimeProtectionFile, [0]);
@@ -591,7 +599,7 @@ export function verifyUpgradePlan(plan, prepared) {
     assert.deepEqual({ ...entry, scopeChanges: { expansions: [...(entry.scopeChanges?.expansions ?? [])].sort(), contractions: [...(entry.scopeChanges?.contractions ?? [])].sort() } }, { ref: original.capabilityRef, version: original.version, fromIntegrity: original.storedIntegrity, toIntegrity: "sha256:" + snapshotCapability.runnerSha256, fromRuntimeRoot: `${oldPrefix}/lib/himawari-agent`, toRuntimeRoot: `${newPrefix}/lib/himawari-agent`, scopeChanges }, "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_ENTRY_CHANGED");
   }
   const pending = prepared.pending;
-  assert.deepEqual(plan.registrations, pending.map((entry) => ({ ref: entry.capabilityRef, version: entry.version, integrity: "sha256:" + entry.runnerSha256, operations: entry.operations, network: [...webNetwork], secrets: [webProviderSecretRef] })), "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_REGISTRATIONS_CHANGED");
+  assert.deepEqual(plan.registrations, pending.map((entry) => ({ ref: entry.capabilityRef, version: entry.version, integrity: "sha256:" + entry.runnerSha256, operations: entry.operations, network: [...newCapabilityShape(entry.capabilityRef).network], secrets: [...newCapabilityShape(entry.capabilityRef).secrets] })), "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_PLAN_REGISTRATIONS_CHANGED");
   return plan.planDigest;
 }
 

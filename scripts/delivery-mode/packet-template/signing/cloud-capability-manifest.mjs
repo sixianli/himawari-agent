@@ -70,7 +70,7 @@ export function manifestInvariantDigest(manifest, runtimeRoot) {
   return createHash("sha256").update(canonicalJson(invariant)).digest("hex");
 }
 
-const newCapabilityShapes = Object.freeze({
+export const newCapabilityShapes = Object.freeze({
   "himawari.pi-coding": Object.freeze({ operations: Object.freeze(["read", "write", "edit", "find", "grep", "ls", "bash"]), network: Object.freeze([]), secrets: Object.freeze([]) }),
   "himawari.public-search": Object.freeze({ operations: Object.freeze(["web_search"]), network: webNetwork, secrets: Object.freeze([webProviderSecretRef]) }),
   "himawari.public-fetch": Object.freeze({ operations: Object.freeze(["web_fetch"]), network: webNetwork, secrets: Object.freeze([webProviderSecretRef]) }),

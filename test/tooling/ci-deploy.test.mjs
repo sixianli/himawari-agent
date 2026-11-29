@@ -2,8 +2,10 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -139,6 +141,36 @@ describe("ci-deploy.sh", () => {
     expect(child.stdout).toContain("CI_DEPLOY_SKIPPED already-running");
   });
 
+  it("[I-120] when this commit already runs, it still installs the computers, so a computers step that failed is retried by running the deploy again", () => {
+    const { repo, first, fakeSsh } = workspace();
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: first,
+    });
+    const release = `/opt/himawari/releases/2026-11-25-${first.slice(0, 8)}`;
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("CI_DEPLOY_SKIPPED already-running");
+    expect(child.stdout).toContain(`CI_DEPLOY_COMPUTERS ${release}`);
+    expect(readFileSync(`${repo}-remote.log`, "utf8")).toContain(
+      `install-computers.sh' ensure --release '${release}'`,
+    );
+  });
+
+  it("REVERSE: when the caller only says this commit already runs, nothing is installed on the host", () => {
+    const { repo, first, fakeSsh } = workspace();
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: first,
+      HIMAWARI_DEPLOY_SINCE: first,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("CI_DEPLOY_SKIPPED already-running");
+    expect(child.stdout).not.toContain("CI_DEPLOY_COMPUTERS");
+    expect(existsSync(`${repo}-remote.log`)).toBe(false);
+  });
+
   it("[I-120] skips an older confirmed commit when production already runs a newer one", () => {
     const { repo, first, fakeSsh } = workspace();
     const second = commitFile(repo, "src/app.ts", "two");
@@ -179,6 +211,31 @@ describe("ci-deploy.sh", () => {
       HIMAWARI_DEPLOY_ENTRY_LIBRARY: library,
     });
     expect(again.stdout).not.toContain("CI_DEPLOY_ENTRY_UPDATED");
+  });
+
+  it("[I-120] keeps the installed deploy entry when the new one does not parse, so a broken entry cannot lock everyone out of the server", () => {
+    const { repo, first, fakeSsh } = workspace();
+    const entrySource = path.resolve(import.meta.dirname, "../../scripts/install/deploy-entry");
+    const copied = path.join(repo, "scripts/install/deploy-entry");
+    cpSync(entrySource, copied, { recursive: true });
+    writeFileSync(path.join(copied, "himawari-deploy-entry"), "#!/bin/bash\nif [[ broken\n");
+    const library = mkdtempSync(path.join(os.tmpdir(), "entry-library-"));
+    directories.push(library, `${library}.old`);
+    writeFileSync(path.join(library, "himawari-deploy-entry"), "old entry\n");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: first,
+      HIMAWARI_DEPLOY_ENTRY_LIBRARY: library,
+    });
+    expect(child.stderr).toContain("CI_DEPLOY_ENTRY_UPDATE_FAILED");
+    expect(child.stdout).not.toContain("CI_DEPLOY_ENTRY_UPDATED");
+    expect(readFileSync(path.join(library, "himawari-deploy-entry"), "utf8")).toBe("old entry\n");
+    expect(
+      readdirSync(path.dirname(library)).filter((name) =>
+        name.startsWith(`${path.basename(library)}.new.`),
+      ),
+    ).toEqual([]);
   });
 
   it("skips when only documents changed since the running release", () => {
@@ -223,6 +280,10 @@ describe("ci-deploy.sh", () => {
     );
     mkdirSync(packet, { recursive: true });
     writeFileSync(path.join(packet, "keep"), "");
+    writeFileSync(
+      path.join(packet, "packet-parameters.json"),
+      JSON.stringify({ DATE: "2026-11-29", LABEL: "first" }),
+    );
     const second = commitFile(repo, "src/app.ts", "changed");
     const child = run(repo, {
       HIMAWARI_PACKET_HOST: "198.51.100.9",
@@ -233,6 +294,43 @@ describe("ci-deploy.sh", () => {
     expect(child.stderr).toContain("CI_DEPLOY_FAILED exit=10");
     expect(child.stdout).not.toContain("CI_DEPLOY_READBACK");
     expect(child.status).toBe(4);
+  });
+
+  it("[I-120] a rehearsal-only run keeps the shadow rehearsal on, tells deploy.sh to stop before production, and installs nothing after it", () => {
+    const { repo, fakeSsh } = workspace();
+    const scripts = path.join(repo, "scripts/delivery-mode");
+    const packet = path.join(repo, "built-packet");
+    const seen = `${repo}-rehearse-environment`;
+    directories.push(seen);
+    writeFileSync(
+      path.join(scripts, "make-packet.py"),
+      `import json\nprint("PACKET_READY " + json.dumps({"packet": ${JSON.stringify(packet)}}))\n`,
+    );
+    writeFileSync(
+      path.join(scripts, "deploy.sh"),
+      `echo "shadow=$HIMAWARI_DEPLOY_SHADOW_REHEARSAL rehearseOnly=$HIMAWARI_DEPLOY_REHEARSE_ONLY" > ${JSON.stringify(seen)}\nexit 0\n`,
+    );
+    mkdirSync(packet, { recursive: true });
+    writeFileSync(
+      path.join(packet, "packet-parameters.json"),
+      JSON.stringify({ DATE: "2026-11-29", LABEL: "first" }),
+    );
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      HIMAWARI_DEPLOY_REHEARSE_ONLY: "1",
+      HIMAWARI_DEPLOY_SKIP_SHADOW: "1",
+    });
+    expect(readFileSync(seen, "utf8")).toBe("shadow=1 rehearseOnly=1\n");
+    expect(child.stdout).toContain("CI_DEPLOY_REHEARSE_ONLY");
+    expect(child.stdout).toContain(`CI_DEPLOY_REHEARSED ${second}`);
+    expect(child.stdout).not.toContain("CI_DEPLOY_SHADOW_SKIPPED");
+    expect(child.stdout).not.toContain("CI_DEPLOY_READBACK");
+    expect(child.stdout).not.toContain("CI_DEPLOY_COMPUTERS");
+    expect(readFileSync(`${repo}-remote.log`, "utf8")).not.toContain("install-computers.sh");
+    expect(child.status).toBe(0);
   });
 
   it("runs deploy.sh without the shadow rehearsal only when the owner asked to skip it", () => {
@@ -251,6 +349,10 @@ describe("ci-deploy.sh", () => {
     );
     mkdirSync(packet, { recursive: true });
     writeFileSync(path.join(packet, "keep"), "");
+    writeFileSync(
+      path.join(packet, "packet-parameters.json"),
+      JSON.stringify({ DATE: "2026-11-29", LABEL: "first" }),
+    );
     const second = commitFile(repo, "src/app.ts", "changed");
     const child = run(repo, {
       HIMAWARI_PACKET_HOST: "198.51.100.9",
@@ -479,6 +581,74 @@ describe("ci-deploy.sh", () => {
     expect(child.status).toBe(3);
     expect(child.stderr).toContain("CI_DEPLOY_REFUSED HOST_SYSTEM_FAILED");
     expect(child.stdout).not.toContain("CI_DEPLOY_PREPARE");
+  });
+
+  it("[I-120] after a packet deploy the release is named by date and label, and the deploy, the computers and the next deploy still know what is running", () => {
+    const { repo, first } = workspace();
+    const scripts = path.join(repo, "scripts/delivery-mode");
+    const packet = path.join(repo, "built-packet");
+    const outputRoot = `${repo}-production-output`;
+    directories.push(outputRoot);
+    const log = `${repo}-label-remote.log`;
+    directories.push(log);
+    writeFileSync(
+      path.join(scripts, "make-packet.py"),
+      `import json\nprint("PACKET_READY " + json.dumps({"packet": ${JSON.stringify(packet)}}))\n`,
+    );
+    writeFileSync(path.join(scripts, "deploy.sh"), "exit 0\n");
+    mkdirSync(packet, { recursive: true });
+    writeFileSync(
+      path.join(packet, "packet-parameters.json"),
+      JSON.stringify({ DATE: "2026-11-29", LABEL: "first" }),
+    );
+    const labelled = `${repo}-label-ssh.sh`;
+    const unit = `${repo}-label-unit.service`;
+    directories.push(labelled, unit);
+    writeFileSync(
+      unit,
+      "ExecStart=/opt/himawari/node/bin/node pair-supervisor.mjs --prefix /opt/himawari/releases/2026-11-29-first --config /etc/himawari/config.json\n",
+    );
+    writeFileSync(
+      labelled,
+      [
+        "#!/bin/bash",
+        "for command; do :; done",
+        `echo "$command" >> ${log}`,
+        "cat > /dev/null",
+        'case "$command" in',
+        '  *"systemctl is-active"*) echo active ;;',
+        `  *"grep -o -m1 -E"*) eval "\${command//\\/etc\\/systemd\\/system\\/himawari-prod.service/${unit}}" ;;`,
+        "esac",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(labelled, 0o755);
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const deployed = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: labelled,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      HIMAWARI_DEPLOY_SINCE: first,
+      HIMAWARI_DEPLOY_OUTPUT_ROOT: outputRoot,
+    });
+    expect(deployed.stderr).not.toContain("CI_DEPLOY_REFUSED");
+    expect(deployed.stdout).toContain(`CI_DEPLOY_RELEASE_RECORDED 2026-11-29-first ${second}`);
+    expect(deployed.stdout).toContain(
+      "CI_DEPLOY_COMPUTERS /opt/himawari/releases/2026-11-29-first",
+    );
+    expect(deployed.status).toBe(0);
+    expect(readFileSync(log, "utf8")).toContain(
+      "install-computers.sh' ensure --release '/opt/himawari/releases/2026-11-29-first'",
+    );
+    const third = commitFile(repo, "docs/notes.md", "notes");
+    const next = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: labelled,
+      HIMAWARI_DEPLOY_COMMIT: third,
+      HIMAWARI_DEPLOY_OUTPUT_ROOT: outputRoot,
+    });
+    expect(next.stdout).toContain(`CI_DEPLOY_RUNNING ${second}`);
+    expect(next.stderr).not.toContain("RUNNING_");
   });
 
   it("refuses when the running release is not a known commit", () => {

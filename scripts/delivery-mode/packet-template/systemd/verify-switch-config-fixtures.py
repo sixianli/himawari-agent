@@ -70,6 +70,20 @@ if maintenance.returncode != 0:
 elif maintenance.stdout != (json.dumps(accepted, indent=2, ensure_ascii=False) + '\n').encode():
     failures.append('SWITCH_AND_MAINTENANCE_EXPECTED_CONFIG_DIFFER')
 
+aged = copy.deepcopy(original)
+aged['runPolicy'].update(museIntake={'enabled': True}, homeUrgency={'enabled': False}, proactive={'enabled': True, 'demoInbox': True, 'backoffThreshold': 3})
+aged_accepted = static_root_configuration(copy.deepcopy(aged))
+aged_wanted = copy.deepcopy(wanted)
+aged_wanted['runPolicy'] = {key: value for key, value in {**aged['runPolicy'], **wanted['runPolicy']}.items() if key not in ('museIntake', 'homeUrgency')}
+aged_wanted['runPolicy']['proactive'] = {'enabled': True}
+if aged_accepted != aged_wanted:
+    failures.append('SWITCH_EXPECTED_CONFIG_KEEPS_RETIRED_FIELDS')
+aged_maintenance = subprocess.run([sys.argv[1], '--input-type=module', '-e', script, json.dumps(aged, ensure_ascii=False)], capture_output=True, check=False)
+if aged_maintenance.returncode != 0:
+    failures.append('SWITCH_MAINTENANCE_AGED_EXPECTATION_FAILED:' + aged_maintenance.stderr.decode(errors='replace')[-400:])
+elif aged_maintenance.stdout != (json.dumps(aged_accepted, indent=2, ensure_ascii=False) + '\n').encode():
+    failures.append('SWITCH_AND_MAINTENANCE_EXPECTED_CONFIG_DIFFER_ON_RETIRED_FIELDS')
+
 
 def rejects(name, code, change):
     value = copy.deepcopy(original)
@@ -98,4 +112,4 @@ if failures:
     for failure in failures:
         print('SWITCH_CONFIG_FIXTURE_FAILED ' + failure)
     sys.exit(1)
-print('SWITCH_CONFIG_FIXTURES_PASSED cases=' + str(9 if approved_embedding is None else 11))
+print('SWITCH_CONFIG_FIXTURES_PASSED cases=' + str(11 if approved_embedding is None else 13))

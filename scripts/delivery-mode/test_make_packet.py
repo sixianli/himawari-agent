@@ -482,7 +482,7 @@ class TemplateTest(RenderedPacket):
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': 'b154d5b181215b884e3011797f7d3127c101a3c9db415d242ff46ee037c1fdc9',
+    'systemd/S7-switch-start-readback.py': '53dda1b1c998e1dfceab99578134c82ba41a398bdbdc5399d45f0df2923b6b31',
     'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }
 
     def render_first_tools(self):
@@ -784,7 +784,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(switched['runPolicy']['proactive'], {'modelRef': 'deepseek-primary'})
         fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
-        self.assertIn('cases=11', fixtures.stdout)
+        self.assertIn('cases=13', fixtures.stdout)
         without = copy.deepcopy(original)
         without['modelDescriptors'].pop()
         with self.assertRaisesRegex(RuntimeError, 'TWELFTH_SWITCH_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED'):
@@ -2483,6 +2483,18 @@ class DeploymentDirectoryTest(unittest.TestCase):
     def test_I120_the_catalog_prepare_creates_the_deployment_directory_a_first_tools_host_never_had(self):
         common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
         self.assertIn('  requireStopped();\n  ensureDeploymentDirectory(`${fixed.stateRoot}/deployment`, fixed.uid);', common)
+
+    def test_I120_the_catalog_prepare_creates_the_private_jobs_directory_the_host_check_needs_before_the_prepare_command(self):
+        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
+        body = common[common.index('export function runPrepare(binding) {'):]
+        body = body[:body.index('\n}\n')]
+        self.assertIn('  ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);\n', body)
+        self.assertLess(body.index('ensureDeploymentDirectory(binding.paths.privateRoot, fixed.uid);'), body.index('const command = prepareCommand(binding);'))
+        self.assertIn('"privateRoot": "/var/lib/himawari/jobs",', (PACKET_TEMPLATE / 'inputs/bindings.draft.json').read_text())
+        verifier = (HERE.parent.parent / 'packages/platform-node/src/capabilities/sandbox-host-verifier.ts').read_text()
+        self.assertIn('await checkedPath(binding.privateRoot, true);', verifier)
+        finalize = (PACKET_TEMPLATE / 'signing/finalize-binding-inputs.py').read_text()
+        self.assertIn("'privateRoot': '/var/lib/himawari/jobs',", finalize)
         functions = []
         for name in ('function present', 'export function ensureDeploymentDirectory'):
             start = common.index(name)
@@ -2761,7 +2773,7 @@ class FirstToolsMaintenanceTest(RenderedPacket):
         result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
         counts = json.loads(result.stdout.strip().splitlines()[-1])['counts']
-        for group in ('firstToolsAccepted', 'firstToolsPendingAccepted', 'firstToolsRegisteredAccepted', 'firstToolsGrantRejections', 'firstToolsPendingRejections', 'firstToolsRegisteredRejections'):
+        for group in ('firstToolsAccepted', 'firstToolsPendingAccepted', 'firstToolsPlanAccepted', 'firstToolsRegisteredAccepted', 'firstToolsGrantRejections', 'firstToolsPendingRejections', 'firstToolsPlanRejections', 'firstToolsRegisteredRejections'):
             self.assertGreater(counts[group], 0, group)
 
     def frozen(self, capabilities):

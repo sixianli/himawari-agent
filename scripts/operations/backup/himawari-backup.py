@@ -50,7 +50,7 @@ def serving_release(settings):
         unit = Path(settings["unitPath"]).read_text(encoding="utf-8")
     except OSError as error:
         raise BackupError("BACKUP_RELEASE_UNKNOWN", settings["unitPath"]) from error
-    pattern = re.escape(settings["releasesRoot"].rstrip("/")) + r"/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}"
+    pattern = re.escape(settings["releasesRoot"].rstrip("/")) + r"/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
     match = re.search(pattern, unit)
     if not match:
         raise BackupError("BACKUP_RELEASE_UNKNOWN", "no release path in " + settings["unitPath"])

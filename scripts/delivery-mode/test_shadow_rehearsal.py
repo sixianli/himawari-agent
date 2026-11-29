@@ -435,6 +435,29 @@ class ShadowRehearsalTest(unittest.TestCase):
         self.assertIn('nsenter --target=4242 --mount --uts --ipc --net --pid --cgroup -- ' + str(self.tools / 'systemctl') + ' is-system-running', calls)
         self.assertIn('/usr/bin/env -i PATH=/usr/bin:/bin HIMAWARI_DEPLOY_ON_FAILURE=keep HIMAWARI_DEPLOY_FROM_STEP=S2_STOP', calls)
 
+    def test_I120_the_shadow_keeps_an_uncovered_proc_mounted_while_the_deploy_is_rehearsed_so_the_sandbox_can_mount_its_own(self):
+        self.live_database()
+        result = self.run_rehearsal()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        whole = str(self.log / 'whole-proc')
+        self.assertIn('SHADOW_WHOLE_PROC_MOUNTED ' + whole, result.stdout)
+        calls = (self.log / 'calls').read_text().splitlines()
+        mounted = [index for index, line in enumerate(calls) if line == 'mount -t proc proc ' + whole]
+        deployed = [index for index, line in enumerate(calls) if line.startswith('nsenter ') and 'deploy.sh' in line]
+        self.assertEqual(len(mounted), 1)
+        self.assertLess(mounted[0], deployed[0])
+        self.assertFalse([line for line in calls if 'umount' in line and whole in line])
+
+    def test_I120_the_deploy_inside_the_shadow_is_not_told_to_stop_before_production_because_there_it_must_run_every_step(self):
+        self.live_database()
+        result = self.run_rehearsal(HIMAWARI_DEPLOY_REHEARSE_ONLY='1', HIMAWARI_DEPLOY_COMMIT='a' * 40)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        deploy_calls = [line for line in (self.log / 'calls').read_text().splitlines() if line.startswith('nsenter ') and 'deploy.sh' in line]
+        self.assertEqual(len(deploy_calls), 1)
+        self.assertIn('HIMAWARI_DEPLOY_COMMIT=' + 'a' * 40, deploy_calls[0])
+        self.assertNotIn('HIMAWARI_DEPLOY_REHEARSE_ONLY', deploy_calls[0])
+        self.assertNotIn('HIMAWARI_DEPLOY_SHADOW_REHEARSAL', deploy_calls[0])
+
     def test_I120_the_rehearsed_deploy_runs_in_the_shadow_cgroup_namespace_that_the_stop_step_compares_with_its_first_process(self):
         self.live_database()
         result = self.run_rehearsal()

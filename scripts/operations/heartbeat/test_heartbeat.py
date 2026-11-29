@@ -298,6 +298,13 @@ class OutagePushScriptTest(unittest.TestCase):
         self.assertEqual(outage_push.main(self.arguments()), 3)
         self.assertEqual(self.record.read_text().splitlines(), ["/opt/himawari/node/bin:/usr/bin:/bin", "push", "outage", "--config", "/etc/himawari/config.json", "--secret-dir", "/var/lib/himawari/state/secrets", "--event-file", "/var/lib/himawari-heartbeat/outage.json"])
 
+    def test_I120_it_finds_a_release_that_a_packet_deploy_named_by_date_and_label(self):
+        labelled = self.releases / "2026-11-29-first"
+        self.release.rename(labelled)
+        self.unit.write_text("[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin:/bin\nExecStartPre=/opt/himawari/node/bin/node /opt/himawari/operations/first-20261129/cloud-protected-prepare.mjs\nExecStart=/opt/himawari/node/bin/node pair-supervisor.mjs --prefix %s --config /etc/himawari/config.json\n" % labelled)
+        self.assertEqual(outage_push.main(self.arguments()), 3)
+        self.assertEqual(self.record.read_text().splitlines()[1:3], ["push", "outage"])
+
     def test_it_refuses_when_the_release_cannot_be_found(self):
         self.unit.write_text("[Service]\nEnvironment=PATH=/usr/bin\n")
         errors = io.StringIO()

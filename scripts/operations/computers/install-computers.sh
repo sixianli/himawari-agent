@@ -97,7 +97,8 @@ if [[ "$installed" != "$gvisor_release" ]]; then
   install -m 0755 /opt/gvisor/runsc /usr/local/bin/runsc
   [[ -f /opt/gvisor/containerd-shim-runsc-v1 ]] && install -m 0755 /opt/gvisor/containerd-shim-runsc-v1 /usr/local/bin/containerd-shim-runsc-v1
 fi
-if ! "$docker_bin" info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+registered_runsc() { "$docker_bin" info --format '{{with index .Runtimes "runsc"}}{{.Path}}{{end}}' 2>/dev/null || true; }
+if [[ "$(registered_runsc)" != /usr/local/bin/runsc ]]; then
   /usr/local/bin/runsc install
   systemctl reload docker.service || systemctl restart docker.service
 fi
