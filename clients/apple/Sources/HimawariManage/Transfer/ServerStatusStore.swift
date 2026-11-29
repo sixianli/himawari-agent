@@ -33,32 +33,90 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
 @MainActor
 @Observable
 public final class ServerStatusStore {
+    public enum Failure: Equatable, Sendable {
+        case offline
+        case notResponding
+        case refused
+    }
+
     public enum Phase: Equatable {
         case loading
         case loaded(ServerStatus)
-        case failed
+        case failed(Failure)
     }
 
+    public static let retryAfterFailureSeconds = 10
+    public static let refreshWhileHealthySeconds = 60
+    static let lastHealthyKey = "himawari.serverStatus.lastHealthyAt"
+
     public private(set) var phase: Phase = .loading
+    public private(set) var lastHealthyAt: Date?
+    public private(set) var unreachableSince: Date?
 
     @ObservationIgnored private let gateway: ManageGateway
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let sleep: (Int) async throws -> Void
 
-    public init(gateway: ManageGateway) {
+    public init(
+        gateway: ManageGateway,
+        defaults: UserDefaults = .standard,
+        now: @escaping () -> Date = Date.init,
+        sleep: @escaping (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    ) {
         self.gateway = gateway
+        self.defaults = defaults
+        self.now = now
+        self.sleep = sleep
+        lastHealthyAt = defaults.object(forKey: Self.lastHealthyKey) as? Date
     }
 
     init(status: ServerStatus?) {
         gateway = ManageGateway(transport: NoTransport())
-        phase = status.map(Phase.loaded) ?? .failed
+        defaults = .standard
+        now = Date.init
+        sleep = { _ in }
+        phase = status.map(Phase.loaded) ?? .failed(.notResponding)
     }
 
     public func load() async {
         do {
             let data = try await gateway.read(.v2, "server.status.read")
-            phase = .loaded(try JSONDecoder().decode(Snapshot<ServerStatus>.self, from: data).payload)
+            let status = try JSONDecoder().decode(Snapshot<ServerStatus>.self, from: data).payload
+            phase = .loaded(status)
+            unreachableSince = nil
+            if status.status == "healthy" {
+                let checked = now()
+                lastHealthyAt = checked
+                defaults.set(checked, forKey: Self.lastHealthyKey)
+            }
         } catch {
-            phase = .failed
+            let failure = Self.failure(error)
+            if failure != .offline, unreachableSince == nil { unreachableSince = now() }
+            phase = .failed(failure)
         }
+    }
+
+    public func keepFresh() async {
+        while !Task.isCancelled {
+            await load()
+            let wait: Int
+            if case .loaded = phase { wait = Self.refreshWhileHealthySeconds } else { wait = Self.retryAfterFailureSeconds }
+            do { try await sleep(wait) } catch { return }
+        }
+    }
+
+    static func failure(_ error: Error) -> Failure {
+        if let url = error as? URLError {
+            switch url.code {
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: return .offline
+            default: return .notResponding
+            }
+        }
+        if case ManageGatewayError.rejected(let status, _, _) = error, (400..<500).contains(status) {
+            return .refused
+        }
+        return .notResponding
     }
 }
 
