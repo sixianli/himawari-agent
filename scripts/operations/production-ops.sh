@@ -292,14 +292,14 @@ backup_code() {
 
 backup_report() {
   local timer service
-  for timer in himawari-backup.timer himawari-backup-drill.timer; do
+  for timer in himawari-backup.timer himawari-backup-drill.timer himawari-backup-check.timer; do
     echo "OPS_BACKUP_TIMER $timer $("$systemctl_bin" show "$timer" --no-pager -p ActiveState -p LastTriggerUSec -p NextElapseUSecRealtime 2>&1 | tr '\n' ' ')"
   done
-  for service in himawari-backup.service himawari-backup-drill.service; do
+  for service in himawari-backup.service himawari-backup-drill.service himawari-backup-check.service; do
     echo "OPS_BACKUP_SERVICE $service $("$systemctl_bin" show "$service" --no-pager -p ActiveState -p Result -p ExecMainStatus -p ExecMainExitTimestamp 2>&1 | tr '\n' ' ')"
   done
   local names
-  names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-drill --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
+  names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
   local work status
   work="$(mktemp -d)"

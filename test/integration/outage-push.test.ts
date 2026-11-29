@@ -4,7 +4,7 @@ import path from "node:path";
 import { Writable } from "node:stream";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, expect, it } from "vitest";
-import { runAdminCli, runOutagePush } from "../../apps/admin-cli/src/index.ts";
+import { runAdminCli, runBackupPush, runOutagePush } from "../../apps/admin-cli/src/index.ts";
 import { type ApnsStub, startApnsStub } from "../fixtures/apns-stub.ts";
 
 const TOPIC = "win.siyi.himawari.app";
@@ -283,6 +283,148 @@ it("[OUTAGE-3] does nothing when Apple push is not configured", async () => {
     outputSchemaVersion: 1,
     command: "push.outage",
     state: "down",
+    skipped: "APPLE_PUSH_NOT_CONFIGURED",
+  });
+});
+
+function backupArguments(paths: { configPath: string; secrets: string }, eventFile: string) {
+  return [
+    "push",
+    "backup",
+    "--config",
+    paths.configPath,
+    "--secret-dir",
+    paths.secrets,
+    "--event-file",
+    eventFile,
+  ];
+}
+
+it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot check failed, or that backups went stale", async () => {
+  const apns: ApnsStub = await startApnsStub();
+  closers.push(() => apns.close());
+  const paths = await deployment({ applePush: true });
+  await writeFile(path.join(paths.secrets, "apple-push-key.v1"), apns.signingKeyPem, {
+    mode: 0o600,
+  });
+  const at = "2026-11-29T18:45:00.000Z";
+  const failed = await event(paths.root, {
+    schemaVersion: 1,
+    state: "failed",
+    job: "backup",
+    reason: "daily",
+    code: "BACKUP_REPOSITORY_UNREACHABLE",
+    at,
+  });
+  expect(await runBackupPush(backupArguments(paths, failed), { origins: apns.origins })).toEqual({
+    outputSchemaVersion: 1,
+    command: "push.backup",
+    state: "failed",
+    registrations: 2,
+    sent: 2,
+    failures: [],
+  });
+  const [chinese, english] = apns.ofType("alert");
+  expect(chinese?.headers).toMatchObject({
+    "apns-topic": TOPIC,
+    "apns-collapse-id": "backup-alert",
+    "apns-expiration": String(Date.parse(at) / 1_000 + 86_400),
+  });
+  expect(chinese?.json).toMatchObject({
+    aps: {
+      alert: {
+        title: "Himawari 备份没有成功",
+        body: "每日备份失败（BACKUP_REPOSITORY_UNREACHABLE）。服务器上的数据不受影响，下一次备份会再试",
+      },
+      "interruption-level": "active",
+    },
+    himawari: { kind: "backup_alert", state: "failed" },
+  });
+  expect(english?.json).toMatchObject({
+    aps: { alert: { title: "Himawari's backup did not finish" } },
+  });
+
+  const drill = await event(paths.root, {
+    schemaVersion: 1,
+    state: "failed",
+    job: "drill",
+    code: "DRILL_ROWS_MISMATCH",
+    at,
+  });
+  await runBackupPush(backupArguments(paths, drill), { origins: apns.origins });
+  expect(apns.ofType("alert")[2]?.json).toMatchObject({
+    aps: { alert: { title: "Himawari 恢复演练没有通过" } },
+  });
+
+  const stale = await event(paths.root, {
+    schemaVersion: 1,
+    state: "stale",
+    lastSuccessAt: "2026-11-28T03:35:00.000Z",
+    at: "2026-11-29T03:00:00.000Z",
+  });
+  await runBackupPush(backupArguments(paths, stale), { origins: apns.origins });
+  expect(apns.ofType("alert")[4]?.json).toMatchObject({
+    aps: { alert: { title: "Himawari 很久没有备份了", body: "已经 23 小时没有成功的每日备份" } },
+    himawari: { state: "stale" },
+  });
+
+  const never = await event(paths.root, {
+    schemaVersion: 1,
+    state: "stale",
+    lastSuccessAt: null,
+    at,
+  });
+  await runBackupPush(backupArguments(paths, never), { origins: apns.origins });
+  expect(apns.ofType("alert")[6]?.json).toMatchObject({
+    aps: { alert: { body: "还没有一次成功的每日备份" } },
+  });
+});
+
+it("[BACKUP-ALERT-2] sends nothing for a broken backup event and says when Apple push is not configured", async () => {
+  const apns: ApnsStub = await startApnsStub();
+  closers.push(() => apns.close());
+  const paths = await deployment({ applePush: true });
+  await writeFile(path.join(paths.secrets, "apple-push-key.v1"), apns.signingKeyPem, {
+    mode: 0o600,
+  });
+  const valid = {
+    schemaVersion: 1,
+    state: "failed",
+    job: "backup",
+    reason: "manual",
+    code: "BACKUP_PASSWORD_WRONG",
+    at: "2026-11-29T18:45:00.000Z",
+  };
+  for (const broken of [
+    "not json",
+    { ...valid, schemaVersion: 2 },
+    { ...valid, state: "maybe" },
+    { ...valid, job: "restore" },
+    { ...valid, reason: "weekly" },
+    { ...valid, code: "the restic password is hunter2" },
+    { schemaVersion: 1, state: "stale", lastSuccessAt: "2026-11-30T00:00:00.000Z", at: valid.at },
+    { ...valid, at: "yesterday" },
+  ])
+    await expect(
+      runBackupPush(backupArguments(paths, await event(paths.root, broken)), {
+        origins: apns.origins,
+      }),
+    ).rejects.toThrow("PUSH_BACKUP_EVENT_INVALID");
+  expect(apns.requests.length).toBe(0);
+
+  const plain = await deployment({ applePush: false });
+  const output = sink();
+  expect(
+    await runAdminCli(
+      backupArguments(plain, await event(plain.root, valid)),
+      output.stream,
+      sink().stream,
+    ),
+  ).toBe(0);
+  expect(JSON.parse(output.text())).toEqual({
+    outputSchemaVersion: 1,
+    command: "push.backup",
+    state: "failed",
     skipped: "APPLE_PUSH_NOT_CONFIGURED",
   });
 });
