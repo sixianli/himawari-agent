@@ -138,7 +138,7 @@
     {
       "id": "required",
       "needs": ["policy", "static", "build", "tests", "tooling", "security"],
-      "timeoutMinutes": 15,
+      "timeoutMinutes": 120,
       "members": [
         {
           "key": "default",

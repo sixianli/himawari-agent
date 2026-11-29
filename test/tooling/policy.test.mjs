@@ -23,33 +23,34 @@ import {
   planTestInventory,
   main as policyMain,
   REQUIRED_AFTER_ENTRY,
-  SHARE_AFTER_PUT,
-  SHARE_ROOT_COMMAND,
-  shareCacheKey,
-  sharePath,
   REQUIRED_CANCELLED,
   REQUIRED_DRAFT,
   REQUIRED_ENTRY_SCRIPT,
   REQUIRED_GATE_COMMAND,
   resolvePolicySource,
   resolveTestHygieneBaseline,
+  SHARE_AFTER_PUT,
+  SHARE_ROOT_COMMAND,
+  shareCacheKey,
+  sharePath,
   testsMembers,
   upgradeArmRunnerPolicy,
   upgradeCoverageToTests,
   upgradeGateRunnerPolicy,
   upgradeHostedRunnerPolicy,
+  upgradeRequiredWaitsForApple,
   upgradeRetiredBrowserCheck,
   upgradeRetiredTestChecks,
   upgradeRunnerLabel,
+  upgradeSelfHostedRunners,
   upgradeSplitTests,
+  validateHostedRunners,
   validatePolicy,
   validateTestFileSource,
   validateTestHygiene,
   validateTestInventory,
   validateTestPlacement,
   validateVitestProjects,
-  upgradeSelfHostedRunners,
-  validateHostedRunners,
   validateWorkflow,
 } from "../../scripts/ci/check-policy.mjs";
 import {
@@ -95,6 +96,7 @@ const withRetiredBrowser = (value) => {
   );
   const required = value.checks.find((check) => check.id === "required");
   required.needs.splice(required.needs.indexOf("build") + 1, 0, "browser");
+  required.timeoutMinutes = 15;
   return value;
 };
 const legacyClone = () => {
@@ -1140,7 +1142,9 @@ describe("CI policy contract", () => {
     expect(() => resolvePolicySource({ root, base: "f".repeat(40) })).toThrow();
   });
   it("[ADR-0309] 基准上还带三个浏览器作业的策略升级成去掉 browser 的七作业，别的写法照样被拒", () => {
-    expect(upgradeRetiredBrowserCheck(withRetiredBrowser(clone()))).toEqual(policy);
+    expect(
+      upgradeRequiredWaitsForApple(upgradeRetiredBrowserCheck(withRetiredBrowser(clone()))),
+    ).toEqual(policy);
     expect(upgradeRetiredBrowserCheck(policy)).toBe(policy);
     const twoEngines = withRetiredBrowser(clone());
     twoEngines.checks.find((check) => check.id === "browser").members.pop();
@@ -1242,10 +1246,12 @@ describe("CI policy contract", () => {
     expect(upgradeHostedRunnerPolicy(legacy)).not.toBe(legacy);
     expect(() =>
       validatePolicy(
-        upgradeRetiredBrowserCheck(
-          upgradeSelfHostedRunners(
-            toCurrentTests(
-              upgradeArmRunnerPolicy(upgradeGateRunnerPolicy(upgradeHostedRunnerPolicy(legacy))),
+        upgradeRequiredWaitsForApple(
+          upgradeRetiredBrowserCheck(
+            upgradeSelfHostedRunners(
+              toCurrentTests(
+                upgradeArmRunnerPolicy(upgradeGateRunnerPolicy(upgradeHostedRunnerPolicy(legacy))),
+              ),
             ),
           ),
         ),

@@ -88,6 +88,21 @@ export function timeoutMinutesFor(checkId) {
   return ["build", "test", "node-floor", "browser"].includes(checkId) ? 90 : 60;
 }
 
+export const requiredWaitsForAppleMinutes = 120;
+
+export function acceptedTimeoutMinutesFor(checkId) {
+  return checkId === "required" ? requiredWaitsForAppleMinutes : timeoutMinutesFor(checkId);
+}
+
+export function upgradeRequiredWaitsForApple(policy) {
+  const required = policy?.checks?.find((check) => check.id === "required");
+  if (required?.timeoutMinutes !== timeoutMinutesFor("required")) return policy;
+  const upgraded = structuredClone(policy);
+  upgraded.checks.find((check) => check.id === "required").timeoutMinutes =
+    requiredWaitsForAppleMinutes;
+  return upgraded;
+}
+
 function hostedTimeoutMinutesFor(checkId) {
   if (checkId === "required") return 5;
   return ["build", "test", "node-floor", "browser"].includes(checkId) ? 30 : 15;
@@ -532,7 +547,10 @@ export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) 
     unique(check.projects, `${check.id} project`);
     unique(check.outputs, `${check.id} output`);
     assert(sameSet(check.needs, expectedNeeds[check.id]), `Unexpected policy DAG: ${check.id}`);
-    assert(check.timeoutMinutes === timeoutMinutesFor(check.id), `Unexpected timeout: ${check.id}`);
+    assert(
+      check.timeoutMinutes === acceptedTimeoutMinutesFor(check.id),
+      `Unexpected timeout: ${check.id}`,
+    );
     const requiredProjects =
       check.id === "tests"
         ? mainProjects.filter((id) => id !== "tooling")
@@ -1654,16 +1672,18 @@ export function resolvePolicySource({
     ? git(["show", `${baseSha}:${policyPath}`])
     : readFileSync(path.join(root, policyPath), "utf8");
   const policy = validatePolicy(
-    upgradeRetiredBrowserCheck(
-      upgradeSelfHostedRunners(
-        upgradeSplitTests(
-          upgradeCoverageToTests(
-            upgradeCoverageCollection(
-              upgradeArmRunnerPolicy(
-                upgradeGateRunnerPolicy(
-                  upgradeRetiredTestChecks(
-                    upgradeArtifactRetention(
-                      upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+    upgradeRequiredWaitsForApple(
+      upgradeRetiredBrowserCheck(
+        upgradeSelfHostedRunners(
+          upgradeSplitTests(
+            upgradeCoverageToTests(
+              upgradeCoverageCollection(
+                upgradeArmRunnerPolicy(
+                  upgradeGateRunnerPolicy(
+                    upgradeRetiredTestChecks(
+                      upgradeArtifactRetention(
+                        upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+                      ),
                     ),
                   ),
                 ),
