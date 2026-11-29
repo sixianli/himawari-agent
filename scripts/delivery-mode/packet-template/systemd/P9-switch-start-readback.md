@@ -1,11 +1,10 @@
 # S7：第十二次变更（__PKT_LABEL__-__PKT_DATE_COMPACT__）的能力升级、服务切换与启动
 
-本目录是第十二次变更（R2-L13）操作包的一部分，包还没有冻结，也没有在生产执行。冻结后由 Andy 运行 `scripts/delivery-mode/deploy.sh`，按[步骤入口](../steps/README.md)的顺序执行。第十二次的数据库结构版本（Schema，数据库表结构的编号）从头到尾都是 56，没有迁移。S7 分四步：
+本目录是第十二次变更（R2-L13）操作包的一部分，包还没有冻结，也没有在生产执行。冻结后由 Andy 运行 `scripts/delivery-mode/deploy.sh`，按[步骤入口](../steps/README.md)的顺序执行。第十二次的数据库结构版本（Schema，数据库表结构的编号）从头到尾都是 56，没有迁移。S7 分三步（原先单独的 `S7_DB_STATUS` 已删掉，它的读取并进 `S7_CONFIG_APPLY` 开头；本文下面写到 `S7_DB_STATUS` 的地方都指 `S7_CONFIG_APPLY` 开头那次读取）：
 
-1. `S7_DB_STATUS`：只读核对数据库（Schema 56）、授权和能力登记，配置仍是原件。
-2. `S7_CONFIG_APPLY`：把正式配置文件 `/etc/himawari/config.json` 里的 `http.staticRoot`（网页静态文件目录）改到第十二次的安装目录，数据库不升级（见[网页静态文件目录配置](#网页静态文件目录配置)和包的 [README](../README.md#数据库不升级)）。
-3. `S7_CATALOG_UPGRADE`：服务停着时准备新快照，并用升级命令更新三个能力的登记。
-4. `S7_SWITCH_START`：发布新 unit（systemd 系统服务定义文件）并正式启动一次。
+1. `S7_CONFIG_APPLY`：先只读核对数据库（Schema 56）、授权和能力登记，配置仍是原件；然后把正式配置文件 `/etc/himawari/config.json` 里的 `http.staticRoot`（网页静态文件目录）改到第十二次的安装目录，数据库不升级（见[网页静态文件目录配置](#网页静态文件目录配置)和包的 [README](../README.md#数据库不升级)）。
+2. `S7_CATALOG_UPGRADE`：服务停着时准备新快照，并用升级命令更新三个能力的登记。
+3. `S7_SWITCH_START`：发布新 unit（systemd 系统服务定义文件）并正式启动一次。
 
 它不新增 `enable`（设置开机自启），不重跑 `capabilities register` 命令，也不自动回退。
 
@@ -151,7 +150,7 @@ bash <操作包目录>/steps/run-user-step.sh S7_SWITCH_START
 
 ## 清理候选
 
-S8 读回成功后，先保留全部原报告、状态读回、资源观察、日志、签署公开材料和恢复点。安全清理候选只包括本次运输目录里可重建的副本：`validation/source` 与完整依赖、`validation/ui-verified`、`input` 下已传输的候选包、源码 bundle 和整份依赖归档。清理由 `S9_TRANSPORT_PREFLIGHT` 和 `S9_TRANSPORT_APPLY` 按[固定清单](../install/S9-clean-transport.md)执行，这里不删除任何东西。
+切换启动成功后，全部报告、状态读回、日志、签署公开材料和恢复点都保留；运输目录里可重建的副本由 `scripts/delivery-mode/release-cleanup.py` 在上线结束时清理。
 
 旧版本（`/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__`）和新版本（`/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__`）的正式安装、正式 state/jobs/secrets（包括 `deepseek-web` 密钥文件）、授权目录、签名密钥、公开验收材料、证据根、备份和恢复点不在清理候选中。失败现场不进入自动清理。恢复只按[维护恢复流程](../maintenance/S9-rollback.md)由 Andy 具体批准的路线手动执行；清理不会触发它。
 
