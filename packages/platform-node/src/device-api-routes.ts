@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
@@ -357,6 +357,17 @@ export function isDeviceCallbackScheme(value: unknown): value is string {
     value.length <= CALLBACK_SCHEME_MAXIMUM_LENGTH &&
     CALLBACK_SCHEME_PATTERN.test(value)
   );
+}
+
+export function deviceCallbackState(callbackScheme: string): string {
+  return `${randomBytes(24).toString("base64url")}.${Buffer.from(callbackScheme, "utf8").toString("base64url")}`;
+}
+
+export function deviceCallbackSchemeOf(state: string | null): string | undefined {
+  const parts = state?.split(".") ?? [];
+  if (parts.length !== 2 || !parts[1]) return undefined;
+  const scheme = Buffer.from(parts[1], "base64url").toString("utf8");
+  return isDeviceCallbackScheme(scheme) ? scheme : undefined;
 }
 
 export interface DeviceApiRouteOptions {
