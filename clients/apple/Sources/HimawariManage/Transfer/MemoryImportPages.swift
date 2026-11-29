@@ -171,8 +171,17 @@ struct ServerStatusPage: View {
             switch store.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
-            case .failed:
-                EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+            case .failed(let failure):
+                ContentUnavailableView {
+                    Label(M.statusFailureTitle(failure), systemImage: Self.failureSymbol(failure))
+                } description: {
+                    Text(M.statusFailureDetail(failure, since: store.unreachableSince, retrySeconds: ServerStatusStore.retryAfterFailureSeconds))
+                } actions: {
+                    Button(M.tryAgain) { Task { await store.load() } }
+                        .buttonStyle(.bordered)
+                }
+                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                lastHealthy
             case .loaded(let status):
                 SettingsGroup(label: nil) {
                     ForEach(Array(Self.rows(status).enumerated()), id: \.offset) { _, row in
@@ -184,6 +193,7 @@ struct ServerStatusPage: View {
                             tone: row.tone)
                     }
                 }
+                if status.status != "healthy" { lastHealthy }
                 if let checked = Timestamp.parse(status.generatedAt) {
                     Text(M.statusCheckedAt(checked))
                         .hmType(DesignTokens.TypeScale.caption)
@@ -194,7 +204,28 @@ struct ServerStatusPage: View {
             }
         }
         .refreshable { await store.load() }
-        .task { await store.load() }
+        .task { await store.keepFresh() }
+    }
+
+    @ViewBuilder private var lastHealthy: some View {
+        if let row = Self.lastHealthyRow(store.lastHealthyAt) {
+            SettingsGroup(label: nil) {
+                SettingsRow(icon: nil, title: row.title, detail: row.definition, value: row.value, tone: row.tone)
+            }
+        }
+    }
+
+    static func failureSymbol(_ failure: ServerStatusStore.Failure) -> String {
+        switch failure {
+        case .offline: "wifi.slash"
+        case .notResponding: "exclamationmark.icloud"
+        case .refused: "lock.icloud"
+        }
+    }
+
+    static func lastHealthyRow(_ date: Date?, now: Date = Date()) -> Row? {
+        guard let date else { return nil }
+        return Row(title: M.statusLastHealthy, definition: M.statusLastHealthyDefinition, value: M.statusMoment(date, now: now), tone: .muted)
     }
 
     struct Row {

@@ -43,6 +43,25 @@ export const SERVER_OUTAGE_TEXT = {
   },
 } as const satisfies Record<WebPushLocale, unknown>;
 
+const TEST_PUSH_KIND = "push_test";
+const TEST_PUSH_COLLAPSE_ID = "push-test";
+const TEST_PUSH_LIFETIME_SECONDS = 3_600;
+
+export const TEST_PUSH_TEXT = {
+  "zh-CN": {
+    title: "Himawari 测试推送",
+    body: "这是一条测试推送，收到说明推送通道正常，不用处理",
+  },
+  en: {
+    title: "Himawari test push",
+    body: "This is a test push. If you can see it, notifications work. Nothing to do.",
+  },
+  ja: {
+    title: "Himawari のテスト通知",
+    body: "これはテスト通知です。届いていれば通知は正常です。操作は不要です",
+  },
+} as const satisfies Record<WebPushLocale, unknown>;
+
 export interface ServerOutageEvent {
   readonly state: "down" | "up";
   readonly failedChecks: number;
@@ -120,6 +139,83 @@ function absoluteOption(arguments_: readonly string[], name: string): string {
   return value;
 }
 
+interface AlertBroadcast {
+  readonly configurationPath: string;
+  readonly secretDirectory: string;
+  readonly collapseId: string;
+  readonly expiresAtSeconds: number;
+  readonly payload: (locale: WebPushLocale) => string;
+  readonly origins?: Readonly<Record<ApplePushEnvironment, string>>;
+}
+
+type BroadcastOutcome =
+  | { readonly skipped: "APPLE_PUSH_NOT_CONFIGURED" }
+  | {
+      readonly registrations: number;
+      readonly sent: number;
+      readonly failures: readonly string[];
+      readonly retryable: boolean;
+    };
+
+async function broadcastAlert(broadcast: AlertBroadcast): Promise<BroadcastOutcome> {
+  const configuration = await new JsonFileConfigurationPort(broadcast.configurationPath).load();
+  const applePush = configuration.runPolicy?.applePush;
+  const secret = applePush
+    ? configuration.secretReferences.find(
+        ({ ref, purpose }) => ref === applePush.secretRef && purpose === APPLE_PUSH_SECRET_PURPOSE,
+      )
+    : undefined;
+  if (!applePush || !secret) return { skipped: "APPLE_PUSH_NOT_CONFIGURED" };
+  const registrations = readActiveAlertRegistrations(
+    path.join(configuration.stateRoot, "data", "product.sqlite"),
+    { ownerId: configuration.ownerId, agentId: configuration.agentId },
+  ).filter(
+    (registration) =>
+      applePush.topics.includes(registration.topic) &&
+      applePush.environments.includes(registration.environment),
+  );
+  if (registrations.length === 0)
+    return { registrations: 0, sent: 0, failures: [], retryable: false };
+  const sender = createApplePushSender({
+    teamId: applePush.teamId,
+    keyId: applePush.keyId,
+    signingKey: await readRestrictedPrivateKeyPem(
+      broadcast.secretDirectory,
+      secret.ref,
+      secret.version,
+    ),
+    requestTimeoutSeconds: applePush.requestTimeoutSeconds,
+    ...(broadcast.origins ? { origins: broadcast.origins } : {}),
+  });
+  const outcomes: ApplePushSendResult[] = [];
+  try {
+    for (const registration of registrations)
+      outcomes.push(
+        await sender.send({
+          token: registration.token,
+          environment: registration.environment,
+          topic: registration.topic,
+          pushType: "alert",
+          priority: 10,
+          expiresAtSeconds: broadcast.expiresAtSeconds,
+          collapseId: broadcast.collapseId,
+          payload: broadcast.payload(registration.locale),
+        }),
+      );
+  } finally {
+    sender.close();
+  }
+  const sent = outcomes.filter((outcome) => outcome.kind === "sent").length;
+  return {
+    registrations: registrations.length,
+    sent,
+    failures: outcomes.flatMap((outcome) => (outcome.kind === "sent" ? [] : [outcome.code])),
+    retryable:
+      sent === 0 &&
+      outcomes.some((outcome) => outcome.kind === "retry" || outcome.kind === "rate_limited"),
+  };
+}
+
 export async function runOutagePush(
   arguments_: readonly string[],
   options: { readonly origins?: Readonly<Record<ApplePushEnvironment, string>> } = {},
@@ -132,62 +228,71 @@ export async function runOutagePush(
   const raw = await readFile(eventFile);
   if (raw.byteLength > EVENT_FILE_MAXIMUM_BYTES) throw new Error("PUSH_OUTAGE_EVENT_INVALID");
   const event = parseServerOutageEvent(raw.toString("utf8"));
-  const configuration = await new JsonFileConfigurationPort(configurationPath).load();
-  const applePush = configuration.runPolicy?.applePush;
-  const secret = applePush
-    ? configuration.secretReferences.find(
-        ({ ref, purpose }) => ref === applePush.secretRef && purpose === APPLE_PUSH_SECRET_PURPOSE,
-      )
-    : undefined;
-  const result = (fields: Record<string, unknown>) =>
-    Object.freeze({
-      outputSchemaVersion: 1,
-      command: "push.outage",
-      state: event.state,
-      ...fields,
-    });
-  if (!applePush || !secret) return result({ skipped: "APPLE_PUSH_NOT_CONFIGURED" });
-  const registrations = readActiveAlertRegistrations(
-    path.join(configuration.stateRoot, "data", "product.sqlite"),
-    { ownerId: configuration.ownerId, agentId: configuration.agentId },
-  ).filter(
-    (registration) =>
-      applePush.topics.includes(registration.topic) &&
-      applePush.environments.includes(registration.environment),
-  );
-  if (registrations.length === 0) return result({ registrations: 0, sent: 0, failures: [] });
-  const sender = createApplePushSender({
-    teamId: applePush.teamId,
-    keyId: applePush.keyId,
-    signingKey: await readRestrictedPrivateKeyPem(secretDirectory, secret.ref, secret.version),
-    requestTimeoutSeconds: applePush.requestTimeoutSeconds,
+  const outcome = await broadcastAlert({
+    configurationPath,
+    secretDirectory,
+    collapseId: COLLAPSE_ID,
+    expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
+    payload: (locale) => serverOutagePayload(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });
-  const outcomes: ApplePushSendResult[] = [];
-  try {
-    const expiresAtSeconds = Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS;
-    for (const registration of registrations)
-      outcomes.push(
-        await sender.send({
-          token: registration.token,
-          environment: registration.environment,
-          topic: registration.topic,
-          pushType: "alert",
-          priority: 10,
-          expiresAtSeconds,
-          collapseId: COLLAPSE_ID,
-          payload: serverOutagePayload(event, registration.locale),
-        }),
-      );
-  } finally {
-    sender.close();
-  }
-  const sent = outcomes.filter((outcome) => outcome.kind === "sent").length;
-  const failures = outcomes.flatMap((outcome) => (outcome.kind === "sent" ? [] : [outcome.code]));
-  if (
-    sent === 0 &&
-    outcomes.some((outcome) => outcome.kind === "retry" || outcome.kind === "rate_limited")
-  )
-    throw new Error("PUSH_OUTAGE_RETRY");
-  return result({ registrations: registrations.length, sent, failures });
+  const header = { outputSchemaVersion: 1, command: "push.outage", state: event.state };
+  if ("skipped" in outcome) return Object.freeze({ ...header, skipped: outcome.skipped });
+  if (outcome.retryable) throw new Error("PUSH_OUTAGE_RETRY");
+  return Object.freeze({
+    ...header,
+    registrations: outcome.registrations,
+    sent: outcome.sent,
+    failures: outcome.failures,
+  });
+}
+
+export function testPushPayload(locale: WebPushLocale): string {
+  const text = TEST_PUSH_TEXT[locale];
+  return JSON.stringify({
+    aps: {
+      alert: { title: text.title, body: text.body },
+      sound: "default",
+      "thread-id": TEST_PUSH_KIND,
+      "interruption-level": "active",
+      category: "himawari.plain",
+    },
+    himawari: {
+      v: 1,
+      tag: TEST_PUSH_COLLAPSE_ID,
+      kind: TEST_PUSH_KIND,
+      navigate: "/",
+      actions: [],
+    },
+  });
+}
+
+export async function runTestPush(
+  arguments_: readonly string[],
+  options: {
+    readonly origins?: Readonly<Record<ApplePushEnvironment, string>>;
+    readonly now?: () => number;
+  } = {},
+): Promise<unknown> {
+  if (arguments_.length !== 6 || arguments_[1] !== "test") throw new Error("PUSH_ARGUMENT_INVALID");
+  const configurationPath = absoluteOption(arguments_, "--config");
+  const secretDirectory = absoluteOption(arguments_, "--secret-dir");
+  const now = (options.now ?? Date.now)();
+  const outcome = await broadcastAlert({
+    configurationPath,
+    secretDirectory,
+    collapseId: TEST_PUSH_COLLAPSE_ID,
+    expiresAtSeconds: Math.floor(now / 1_000) + TEST_PUSH_LIFETIME_SECONDS,
+    payload: testPushPayload,
+    ...(options.origins ? { origins: options.origins } : {}),
+  });
+  const header = { outputSchemaVersion: 1, command: "push.test" };
+  if ("skipped" in outcome) return Object.freeze({ ...header, skipped: outcome.skipped });
+  if (outcome.retryable) throw new Error("PUSH_TEST_RETRY");
+  return Object.freeze({
+    ...header,
+    registrations: outcome.registrations,
+    sent: outcome.sent,
+    failures: outcome.failures,
+  });
 }
