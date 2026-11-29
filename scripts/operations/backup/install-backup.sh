@@ -38,6 +38,53 @@ install_script() {
   install -m 0755 "$here/himawari-backup.py" "$script_path"
 }
 
+write_unit() {
+  local name="$1" description="$2" command="$3" schedule="$4"
+  cat > "$unit_directory/$name.service" <<UNIT
+[Unit]
+Description=$description
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/himawari-backup $command
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=idle
+SyslogIdentifier=$name
+UNIT
+  cat > "$unit_directory/$name.timer" <<UNIT
+[Unit]
+Description=$description schedule
+
+[Timer]
+OnCalendar=$schedule
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
+UNIT
+  chmod 0644 "$unit_directory/$name.service" "$unit_directory/$name.timer"
+}
+install_units() {
+  local backup_schedule drill_schedule check_schedule
+  backup_schedule="$(pin schedule.backup)"
+  drill_schedule="$(pin schedule.drill)"
+  check_schedule="$(pin schedule.check)"
+  mkdir -p "$unit_directory"
+  local previous_umask
+  previous_umask="$(umask)"
+  umask 022
+  write_unit himawari-backup "Himawari daily encrypted off-site backup" "run --reason daily" "$backup_schedule"
+  write_unit himawari-backup-drill "Himawari weekly restore drill" "drill" "$drill_schedule"
+  write_unit himawari-backup-check "Tell the owner's iPhone when no daily backup has succeeded for 26 hours" "check --max-age-hours 26" "$check_schedule"
+  umask "$previous_umask"
+  "$systemctl_command" daemon-reload
+  "$systemctl_command" enable --now himawari-backup.timer himawari-backup-drill.timer himawari-backup-check.timer
+}
+
 case "$mode" in
   status)
     "$systemctl_command" list-timers 'himawari-backup*' --no-pager || true
@@ -47,6 +94,7 @@ case "$mode" in
   refresh)
     [[ -f "$settings_path" ]] || refuse NOT_INSTALLED "run install first"
     install_script
+    install_units
     echo "BACKUP_REFRESHED"
     exit 0
     ;;
@@ -204,42 +252,5 @@ print("BACKUP_KEY_CREATED " + ref + ".v1 in " + secret_dir.removeprefix(prefix) 
 PY
 install_script
 
-backup_schedule="$(pin schedule.backup)"
-drill_schedule="$(pin schedule.drill)"
-mkdir -p "$unit_directory"
-umask 022
-write_unit() {
-  local name="$1" description="$2" command="$3" schedule="$4"
-  cat > "$unit_directory/$name.service" <<UNIT
-[Unit]
-Description=$description
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 -I /usr/local/sbin/himawari-backup $command
-TimeoutStartSec=3h
-Nice=10
-IOSchedulingClass=idle
-SyslogIdentifier=$name
-UNIT
-  cat > "$unit_directory/$name.timer" <<UNIT
-[Unit]
-Description=$description schedule
-
-[Timer]
-OnCalendar=$schedule
-Persistent=true
-RandomizedDelaySec=10min
-
-[Install]
-WantedBy=timers.target
-UNIT
-  chmod 0644 "$unit_directory/$name.service" "$unit_directory/$name.timer"
-}
-write_unit himawari-backup "Himawari daily encrypted off-site backup" "run --reason daily" "$backup_schedule"
-write_unit himawari-backup-drill "Himawari weekly restore drill" "drill" "$drill_schedule"
-"$systemctl_command" daemon-reload
-"$systemctl_command" enable --now himawari-backup.timer himawari-backup-drill.timer
+install_units
 echo "BACKUP_INSTALLED repository=rclone:himawari-oci:$bucket/restic region=$region rclone=$rclone_version restic=$restic_version"
