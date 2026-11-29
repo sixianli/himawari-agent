@@ -5,6 +5,11 @@ import SwiftUI
 import UIKit
 #endif
 
+private struct DayLoadKey: Equatable {
+    let collecting: Bool
+    let active: Bool
+}
+
 struct SenseDetailView: View {
     let model: SensesModel
     let item: SenseItem
@@ -26,8 +31,12 @@ struct SenseDetailView: View {
                 .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
             }
             .scrollIndicators(.hidden)
+            .refreshable { await model.loadDay(item) }
         }
-        .task(id: collecting) { await model.loadDay(item) }
+        .task(id: DayLoadKey(collecting: collecting, active: scenePhase == .active)) {
+            guard scenePhase == .active else { return }
+            await model.keepDayLoaded(item)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.reloadAlways() }
         }

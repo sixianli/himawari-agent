@@ -61,6 +61,17 @@ enum M {
     static var accountsAndApps: String { text("账号和应用", ja: "アカウントとアプリ", en: "Accounts and Apps") }
     static var otherAgents: String { text("其他 agent", ja: "ほかの agent", en: "Other Agents") }
     static var devicesTitle: String { text("设备", ja: "デバイス", en: "Devices") }
+    static var passkeyTitle: String { text("通行密钥", ja: "パスキー", en: "Passkey") }
+    static var passkeyCreate: String { text("创建通行密钥", ja: "パスキーを作成", en: "Create Passkey") }
+    static var passkeyCreated: String { text("已创建", ja: "作成済み", en: "Created") }
+    static var passkeyExplain: String {
+        text(
+            "在这台设备上创建后，会随 iCloud 钥匙串同步。你的其他 iPhone 和 Mac 打开 Himawari 就能直接用它登录。",
+            ja: "このデバイスで作成すると iCloud キーチェーンで同期され、ほかの iPhone や Mac の Himawari にそのままサインインできます。",
+            en: "Once created on this device, it syncs with iCloud Keychain, so your other iPhone and Mac can sign in to Himawari with it."
+        )
+    }
+    static var passkeyFailed: String { text("没能创建通行密钥，请稍后再试。", ja: "パスキーを作成できませんでした。しばらくしてからもう一度お試しください。", en: "Couldn’t create the passkey. Try again later.") }
     static var nameTitle: String { text("你的称呼", ja: "呼び名", en: "What Himawari calls you") }
     static var namePlaceholder: String { text("比如 Andy", ja: "例：Andy", en: "For example, Andy") }
     static var nameFooter: String {

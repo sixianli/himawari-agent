@@ -76,6 +76,19 @@ export type SignInPasskeyInput =
       readonly backedUp: boolean;
     };
 
+export interface AddedPasskeyInput {
+  readonly credentialId: string;
+  readonly publicKey: string;
+  readonly signCount: number;
+  readonly transports: readonly string[];
+  readonly backedUp: boolean;
+}
+
+export type AddPasskeyResult =
+  | { readonly kind: "added"; readonly passkey: OwnerPasskey }
+  | { readonly kind: "passkey_exists" }
+  | { readonly kind: "device_inactive" };
+
 export type SignInDeviceResult =
   | { readonly kind: "signed_in"; readonly device: PairedDevice }
   | { readonly kind: "setup_code_used" }
@@ -94,6 +107,13 @@ export interface PairedDeviceStorePort {
       readonly device: SignedInDeviceInput;
     },
   ): Promise<SignInDeviceResult>;
+  addPasskey(
+    input: PairedDeviceScope & {
+      readonly now: string;
+      readonly deviceId: string;
+      readonly passkey: AddedPasskeyInput;
+    },
+  ): Promise<AddPasskeyResult>;
   readDevice(deviceId: string): Promise<PairedDevice | undefined>;
   listDevices(input: PairedDeviceScope): Promise<readonly PairedDevice[]>;
   renameDevice(

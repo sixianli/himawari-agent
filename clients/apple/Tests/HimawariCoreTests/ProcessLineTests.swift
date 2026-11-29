@@ -6,6 +6,14 @@ import Testing
 @testable import HimawariCore
 
 @Suite struct ProcessLineTests {
+    @Test func onlyAThinkingOrWorkingRunIsInProgress() {
+        #expect(ProcessLine.thinking.isInProgress)
+        #expect(ProcessLine.make(records: [record(1, "a", .started, at: 0)], runStatus: "running").isInProgress)
+        #expect(!ProcessLine.make(records: [record(1, "a", .completed, at: 0)], runStatus: "completed").isInProgress)
+        #expect(!ProcessLine.make(records: [], runStatus: "failed").isInProgress)
+        #expect(!ProcessLine.make(records: [], runStatus: "cancelled").isInProgress)
+    }
+
     private func record(_ sequence: Int, _ item: String, _ phase: ExecutionPhase, at second: TimeInterval, kind: ExecutionRecordKind = .tool, activity: String? = nil, icon: String? = nil) -> ExecutionRecord {
         ExecutionRecord(
             id: "r\(sequence)",

@@ -500,7 +500,8 @@ describe("TestFlight 工作流", () => {
   it("PR 上不打 Release 归档，只在 main 和手动触发时跑", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
     expect(workflow.on.push.branches).toEqual(["main"]);
-    expect(Object.keys(workflow.jobs)).toEqual(["e2e", "upload", "claim"]);
+    expect(Object.keys(workflow.jobs)).toEqual(["e2e", "upload", "crashes", "claim"]);
+    expect(workflow.jobs.crashes.if).toContain("github.event_name == 'workflow_dispatch'");
   });
   it("main 上没有密钥时照样打 Release 归档、核对权限；有密钥时归档、核对后上传", () => {
     const steps = workflow.jobs.upload.steps;

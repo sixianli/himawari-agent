@@ -125,17 +125,20 @@ private final class PasskeySession: NSObject, ASAuthorizationControllerDelegate,
         } else {
             result = .failure(PasskeyCeremonyError.failed("credential"))
         }
-        MainActor.assumeIsolated { finish(result) }
+        Task { @MainActor in finish(result) }
     }
 
     nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
-        MainActor.assumeIsolated {
+        Task { @MainActor in
             finish(.failure(SystemPasskeys.problem(error, immediatelyAvailableOnly: immediatelyAvailableOnly)))
         }
     }
 
     nonisolated func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        MainActor.assumeIsolated { anchor() ?? ASPresentationAnchor() }
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated { anchor() ?? ASPresentationAnchor() }
+        }
+        return DispatchQueue.main.sync { MainActor.assumeIsolated { anchor() ?? ASPresentationAnchor() } }
     }
 
     private func finish(_ result: Result<PasskeyOutcome, Error>) {

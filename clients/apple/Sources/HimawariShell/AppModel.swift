@@ -43,6 +43,7 @@ public final class AppModel {
 
     @ObservationIgnored public let api: DeviceAPI
     public var confirmKey: DeviceKeySigner { keys.signer(.confirm) }
+    public var passkeyCeremony: PasskeyCeremony? { passkeys }
     @ObservationIgnored public let vault: SharedVault
     @ObservationIgnored private let keys: SecureEnclaveKeyStore
     @ObservationIgnored private let keychain: KeychainValueStore
