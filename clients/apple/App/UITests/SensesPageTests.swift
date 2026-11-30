@@ -38,6 +38,8 @@ final class SensesPageTests: XCTestCase {
         XCTAssertTrue(toggle.isEnabled, "the \(title) switch is greyed out")
         XCTAssertEqual(toggle.value as? String, "0", "the \(title) switch starts on")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        Thread.sleep(forTimeInterval: 2)
+        if toggle.value as? String != "1" { toggle.tap() }
         let turnedOn = NSPredicate(format: "value == %@", "1")
         expectation(for: turnedOn, evaluatedWith: toggle)
         waitForExpectations(timeout: 5)

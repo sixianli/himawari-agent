@@ -1,6 +1,7 @@
 import Foundation
 import HimawariCore
 import Observation
+import os
 
 public enum SenseDayLoad: Equatable {
     case loading
@@ -140,10 +141,16 @@ public final class SensesModel {
         }
     }
 
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
+
     public func turnOn(_ item: SenseItem) async {
+        Self.logger.notice("turnOn \(item.rawValue, privacy: .public) working=\(self.working?.rawValue ?? "none", privacy: .public)")
         guard working == nil else { return }
         working = item
-        defer { working = nil }
+        defer {
+            working = nil
+            Self.logger.notice("turnOn finished \(item.rawValue, privacy: .public) state=\(String(describing: self.state(item)), privacy: .public) authorization=\(self.authorizations[item]?.rawValue ?? "none", privacy: .public) on=\(self.switchStates[item]?.on ?? false)")
+        }
         var authorization = await service.authorization(item)
         if authorization == .notAsked || authorization == .denied { authorization = await service.requestAuthorization(item) }
         update(item) { $0.introSeen = true }
