@@ -102,6 +102,9 @@ xcrun simctl spawn "$udid" log show --last 60m --style compact \
 xcrun simctl spawn "$udid" log show --last 60m --style compact --info --debug \
   --predicate 'subsystem BEGINSWITH "win.siyi.himawari"' \
   >"$work/app-own.log" 2>&1
+xcrun simctl spawn "$udid" log show --last 60m --style compact --info \
+  --predicate '(process == "Himawari" AND subsystem == "com.apple.network") OR process == "trustd"' \
+  >"$work/network.log" 2>&1
 set -e
 echo "IOS_E2E_BACKEND_LOG"
 grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT) ' | head -80 || true

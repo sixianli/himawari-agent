@@ -6,7 +6,7 @@ import { createServer as createHttpServer } from "node:http";
 import { connect, createServer as createTcpServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createServer as createTlsServer, connect as tlsConnect } from "node:tls";
+import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect } from "node:tls";
 import { ExecutionLiveFeed } from "@himawari-agent/application";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
@@ -249,7 +249,15 @@ class SwitchableFront {
       client.pipe(upstream).pipe(client);
       this.#notePeak();
     });
-    server.on("tlsClientError", (error) => note(`TLS_ERROR front ${error.message}`));
+    const handshakeStage = new WeakMap<TLSSocket, string>();
+    server.on("keylog", (line, socket) =>
+      handshakeStage.set(socket, line.toString().split(" ")[0] ?? ""),
+    );
+    server.on("tlsClientError", (error, socket) =>
+      note(
+        `TLS_ERROR front ${error.message} stage=${handshakeStage.get(socket) ?? "no-client-hello"}`,
+      ),
+    );
     server.on("error", (error) => note(`FRONT_ERROR ${error.message}`));
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
