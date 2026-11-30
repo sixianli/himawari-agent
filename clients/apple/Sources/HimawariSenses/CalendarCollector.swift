@@ -20,7 +20,10 @@ public final class CalendarCollector: SenseCollector {
     }
 
     public func requestAuthorization() async -> SenseAuthorization {
-        _ = try? await store.requestFullAccessToEvents()
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if status == .notDetermined || status == .writeOnly {
+            _ = try? await store.requestFullAccessToEvents()
+        }
         return Self.map(EKEventStore.authorizationStatus(for: .event))
     }
 

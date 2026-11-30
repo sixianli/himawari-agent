@@ -145,11 +145,14 @@ public final class SensesModel {
         working = item
         defer { working = nil }
         var authorization = await service.authorization(item)
-        if authorization == .notAsked { authorization = await service.requestAuthorization(item) }
+        if authorization == .notAsked || authorization == .denied { authorization = await service.requestAuthorization(item) }
         update(item) { $0.introSeen = true }
         authorizations[item] = authorization
         always[item] = service.alwaysAllowed(item)
-        guard authorization == .allowed || authorization == .limited else { return }
+        guard authorization == .allowed || authorization == .limited else {
+            if authorization == .notAsked { notice = L.format("detail.notOn.notAsked", item.name) }
+            return
+        }
         if let sense = item.serverSense, let server = service.server, !server.allows(item) {
             if status == nil { await reloadStatus() }
             guard let status else {
