@@ -1,0 +1,69 @@
+name: Release walkthrough
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-walkthrough-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  run:
+    name: release-walkthrough/run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node 22.22.3
+      - name: 隔离安装依赖及 SQLite 探针
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
+      - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+      - name: 装模型文件工具要用的 fd
+        run: sudo apt-get install -y -q --no-install-recommends fd-find
+      - name: 安装走查用的 Chromium
+        run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
+      - name: 构建安装包
+        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix linux-x64 --tools .ci-output/tools --output .ci-output/build
+      - name: 在真浏览器里把发布走查走一遍
+        run: .ci-output/tools/bin/node scripts/ci/release-walkthrough.mjs --build .ci-output/build --output .ci-output/walkthrough --node "$PWD/.ci-output/tools/bin/node"
+      - name: 保存走查记录
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-walkthrough
+          path: .ci-output/walkthrough
+          if-no-files-found: ignore
+          retention-days: 3
+  claim:
+    name: release-walkthrough/claim
+    needs: run
+    if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 在上次通过以来合进 main 的 PR 上留言请它的线程认领
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/main-claim.mjs release-walkthrough.yml walkthrough release-walkthrough/run

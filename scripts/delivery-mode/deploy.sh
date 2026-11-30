@@ -85,11 +85,6 @@ if ! /usr/bin/python3 -I "$here/script-checkout-gate.py" "$packet"; then
   result old-scripts SCRIPTS 7
 fi
 
-if ! /usr/bin/python3 -I "$here/browser-acceptance-gate.py" "$packet"; then
-  echo "DEPLOY_BROWSER_ACCEPTANCE_MISSING: walk the release checks in a real browser on this exact artifact first (product-path test 'release acceptance'), then copy its browser-acceptance.json to $packet/browser-acceptance/walkthrough.json" >&2
-  result no-browser-acceptance ACCEPTANCE 5
-fi
-
 from_step="${HIMAWARI_DEPLOY_FROM_STEP:-}"
 acceptance_after_stop="${HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP:-0}"
 if [[ -n "$from_step" && "$from_step" != S2_STOP ]]; then

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONTROL_CENTER_SURFACE_INVENTORY } from "../../apps/control-center/src/app/control-center-inventory.ts";
+import { REQUIRED_SCENARIOS } from "../../scripts/ci/release-walkthrough.mjs";
 
 const KNOWN_GAP = "尚无验收场景（已知缺口）";
 
@@ -48,13 +49,7 @@ function releaseScenarios() {
 }
 
 function gateScenarios() {
-  const source = readFileSync(
-    path.join(import.meta.dirname, "../../scripts/delivery-mode/browser-acceptance-gate.py"),
-    "utf8",
-  );
-  const block = /REQUIRED_SCENARIOS = \(([\s\S]*?)\)/u.exec(source)?.[1];
-  if (block === undefined) throw new Error("REQUIRED_SCENARIOS_MOVED");
-  return [...block.matchAll(/'(accept-[a-z-]+)'/gu)].map((match) => match[1]);
+  return [...REQUIRED_SCENARIOS];
 }
 
 function coverageProblems(surfaceIds, coverage, scenarios) {

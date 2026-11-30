@@ -296,6 +296,7 @@ export async function runCheck({
         ".github/workflows/ci-cache.yml",
         ".github/workflows/docs-drift.yml",
         ".github/workflows/real-sites.yml",
+        ".github/workflows/release-walkthrough.yml",
       ]);
       await command("diff", "git", ["diff", "--check"]);
       result.counts = { files: 3, executed: 3, passed: 3, failed: 0, skipped: 0 };
