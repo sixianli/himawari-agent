@@ -59,7 +59,7 @@
     "scripts/delivery-mode/packet-template/acceptance/cloud/basis-04/question-12-inputs.json": 2,
     "scripts/delivery-mode/packet-template/acceptance/cloud/basis-04/run-stage-03.py": 4,
     "scripts/delivery-mode/packet-template/acceptance/helpers/test-composition-source-copy.py": 1,
-    "scripts/delivery-mode/test_make_packet.py": 8,
+    "scripts/delivery-mode/test_make_packet.py": 7,
     "scripts/disk-hygiene/test_prune_rebuildable.py": 2,
     "scripts/install/first-install.sh": 1,
     "scripts/install/prepare-host-tools.sh": 1,
@@ -131,7 +131,6 @@
   "fixed-hostname": {
     "scripts/delivery-mode/hermes/build-candidate.sh": 1,
     "scripts/delivery-mode/hermes/capture-build-source-inputs.template.mjs": 1,
-    "scripts/delivery-mode/hermes/run-release-walkthrough.sh": 1,
     "scripts/delivery-mode/packet-template/acceptance/cloud/basis-04/run-network-preparation.py": 1,
     "scripts/delivery-mode/packet-template/acceptance/cloud/prepare-runtime-tools.py": 1,
     "scripts/delivery-mode/packet-template/acceptance/cloud/run-network-preparation.py": 2,

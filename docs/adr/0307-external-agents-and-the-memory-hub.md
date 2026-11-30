@@ -57,7 +57,7 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
     - 授权：`/authorize` 检查客户端、回调地址、PKCE、`resource` 后，生成一条待同意的授权（10 分钟有效，同时最多 20 条），给主人的 iPhone 发推送（`mcp_grant`），网页上只显示“去 iPhone 上同意”和对方名字、回调地址的域名；主人在 App 里用面容 ID 同意（网关操作 `mcp.grant.approve`，需要设备签名，`change` 级）或拒绝（`mcp.grant.deny`），等候页自己轮询 `/authorize/status` 后跳回对方，回调带 `code`、`state`、`iss`。动态登记的客户端在批准页标“未经核实”。
     - 换令牌：`/token` 校验授权码（5 分钟、只能用一次，重用就吊销这次发出的全部令牌）、PKCE、回调地址、`resource`；访问令牌 1 小时，刷新令牌 90 天、每次刷新都换新的，旧刷新令牌再被用就吊销整组（OAuth 2.1 对公开客户端的要求）。`/revoke`（RFC 7009）吊销令牌。
     - 令牌只存 SHA-256（表 `mcp_oauth_tokens`），客户端存在 `mcp_oauth_clients`；过期的令牌每小时最多清一次。待同意的授权和授权码只在内存里，服务重启后要重新接入一次。
-    - 权限范围：`himawari:read` 读，`himawari:write` 推送和提议；主人在批准页可以只给读。原来的 `runPolicy.mcpRead` 配置停用，写着也被忽略（启动时记入 `retiredKeys`）。
+    - 权限范围：`himawari:read` 读，`himawari:write` 推送和提议；主人在批准页可以只给读。原来的 `runPolicy.mcpRead` 配置已删除，写着会被当作不认识的字段拒绝启动（[PR 908](https://github.com/sixianli/himawari-agent/pull/908) 之前是忽略并记入 [retiredKeys](https://github.com/sixianli/himawari-agent/blob/aa9bbe839e55168008f65d7b0804f2bfc618bf59/packages/platform-node/src/strict-configuration.ts)）。
 4. 限流：全入口有效请求每分钟 30 次、无效请求 60 次（`AdmissionWindows`）；每个接入另有自己的一份，钩子的自动搜索单独每分钟 60 次（`MCP_HOOK_READS_PER_MINUTE`）。公钥集遇到不认识的 `kid` 时 30 秒内不重复下载，和 jose 库的 `cooldownDuration` 同样做法。
 5. 确认框的状态（`requestState`）用 SDK 的 `createRequestStateCodec` 加 HMAC 签名，有效期 10 分钟（`MCP_PROPOSAL_STATE_TTL_SECONDS`），签名密钥在进程启动时随机生成，服务重启后旧状态全部失效。
 

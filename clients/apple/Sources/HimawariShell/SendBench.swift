@@ -94,6 +94,7 @@ final class SendDriver: NSObject {
             "blankSamples": filledValues.filter { $0 < 0.01 }.count,
             "distinctCaptures": Set(samples.compactMap { $0["hash"] as? Int }).count,
             "maxBottomGap": samples.compactMap { $0["bottomGap"] as? Double }.max() ?? 0,
+            "minBottomGap": samples.compactMap { $0["bottomGap"] as? Double }.min() ?? 0,
             "samples": samples.count,
             "worstFrameMs": (worst * 1000).rounded(),
             "framesOver100ms": longFrames,
