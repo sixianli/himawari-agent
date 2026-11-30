@@ -462,7 +462,6 @@ export interface RunPolicyConfiguration {
   readonly systemInstruction: string;
   readonly freezeThreadPrompts?: boolean;
   readonly memoryLimit: number;
-  readonly retiredKeys?: readonly string[];
 }
 
 export interface AutomaticReviewConfiguration {

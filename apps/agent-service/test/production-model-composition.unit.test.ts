@@ -739,7 +739,6 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
       timeZone: "Asia/Tokyo",
       systemInstruction: "可信系统指令",
       memoryLimit: 10,
-      maxSelectedMemories: 5,
     },
   };
   const source: RunExecutionSource = {

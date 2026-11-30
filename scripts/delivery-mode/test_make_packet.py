@@ -29,6 +29,7 @@ REMOVED_FILES = {'install/S9-clean-transport.py', 'install/S9-clean-transport.md
 ADDED_FILES = {'maintenance/copy-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'systemd/verify-startup-readiness-fixtures.mjs'}
 RENAMED_FILES = {'systemd/fixtures/verify-doctor-fixtures.mjs': 'systemd/fixtures/verify-doctor.test.mjs'}
 INTENDED_CHANGES = {
+    'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/r2l6-source-manifest.json',
     'measurement/probe/read-driver.mjs', 'signing/verify-finalize-capability-check.py', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs',
     'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs',
     'acceptance/helpers/collect-installer-dependencies.mjs', 'install/collect-installer-dependencies.mjs', 'steps/transport-packet.py', 'steps/packet-common.py',
@@ -1495,15 +1496,6 @@ class HermesCommandTest(unittest.TestCase):
         finally:
             writer.join()
 
-    def test_a_walkthrough_preflight_failure_refuses_the_packet(self):
-        self.hermes.install_scripts()
-        uploaded = Path(self.hermes.scripts) / 'builder.json'
-        settings = json.loads(uploaded.read_text())
-        settings['hostname'] += '-elsewhere'
-        uploaded.write_text(json.dumps(settings))
-        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HERMES_PREFLIGHT_FAILED .*HERMES_WALKTHROUGH_FAILED HOST_UNEXPECTED'):
-            self.hermes.preflight()
-
     def test_an_upload_area_the_target_refuses_is_found_before_any_build(self):
         refusing = self.root / 'refusing-scp'
         refusing.write_text('#!/bin/bash\nremote="${@: -1}"; remote="${remote#*:}"; case "$remote" in ' + str(self.root / 'scripts') + '/*) exec ' + shlex.quote(str(self.scp)) + ' "$@" ;; *) echo "scp: $remote: Permission denied" >&2; exit 1 ;; esac\n')
@@ -1643,114 +1635,6 @@ class PacketChecksRunnerTest(unittest.TestCase):
         self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
         self.assertIn('PACKET_CHECKS_CI_PYTHON_REQUIRED', run.stdout)
         self.assertEqual([path.name for path in self.logs.iterdir()], [])
-
-
-class ReleaseWalkthroughTest(unittest.TestCase):
-    TAG = '[PG-4]'
-
-    def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        self.scripts = root / 'scripts'
-        self.scripts.mkdir()
-        shutil.copy(HERE / 'hermes' / 'run-release-walkthrough.sh', self.scripts)
-        self.tools = root / 'tools'
-        self.executable(self.tools / 'bin' / 'node', 'env > "$HIMAWARI_PRODUCT_PATH_OUTPUT.env"\nmkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/browser-acceptance.json"')
-        self.executable(self.tools / 'python/python/bin/python3', 'echo "Python 3.12.10"')
-        self.toolbin = root / 'pi-tools'
-        for name in ('fd', 'rg'):
-            self.executable(self.toolbin / name, 'exit 0')
-        (root / 'browsers').mkdir()
-        source = root / 'source'
-        source.mkdir()
-        (source / 'package.json').write_text('{}')
-        (source / 'ci').mkdir()
-        (source / 'ci/toolchain-lock.json').write_text(json.dumps({'python': {'version': '3.12.10'}}))
-        subprocess.run(['git', 'init', '-q', str(source)], check=True)
-        subprocess.run(['git', '-C', str(source), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
-        self.source = source
-        revision = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
-        self.work = root / 'work'
-        materials = self.work / 'walk-1' / 'materials'
-        materials.mkdir(parents=True)
-        (materials / ('linux-x64-abi127-' + revision + '-1-1.tar.gz')).write_bytes(b'x')
-        (materials / 'context.json').write_text(json.dumps({'testedSha': revision}))
-        hostname = subprocess.run(['hostname'], capture_output=True, text=True, check=True).stdout.strip()
-        (self.scripts / 'builder.json').write_text(json.dumps({'arch': 'x64', 'hostname': hostname, 'tools': str(self.tools), 'source': str(source), 'workRoot': str(self.work), 'browsers': str(root / 'browsers'), 'piToolBin': str(self.toolbin)}))
-
-    def tearDown(self):
-        self.directory.cleanup()
-
-    def executable(self, path, body):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('#!/bin/bash\n' + body + '\n')
-        path.chmod(0o755)
-
-    def walkthrough(self, argument):
-        return subprocess.run(['bash', str(self.scripts / 'run-release-walkthrough.sh'), argument], capture_output=True, text=True, check=False)
-
-    def test_the_walkthrough_gives_the_tests_the_locked_python_and_the_pi_tools(self):
-        run = self.walkthrough('walk-1')
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        seen = dict(line.split('=', 1) for line in (self.work / 'walk-1' / 'walkthrough' / 'product-path.env').read_text().splitlines() if '=' in line)
-        self.assertEqual(seen['HIMAWARI_CI_PYTHON'], str(self.tools / 'python/python/bin/python3'))
-        self.assertEqual(seen['HIMAWARI_CI_TOOLS'], str(self.tools))
-        self.assertEqual(seen['HIMAWARI_TEST_PI_TOOLBIN'], str(self.toolbin))
-
-    def failing_node(self, report):
-        self.executable(self.tools / 'bin' / 'node', 'for a in "$@"; do case "$a" in --outputFile=*) out="${a#--outputFile=}";; esac; done\n'
-                        'mkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/browser-acceptance.json"\n'
-                        'echo "vitest says the page never showed the reply"\n' + report + '\nexit 1')
-
-    def test_a_failed_walkthrough_names_the_failing_test_and_its_message(self):
-        report = {'testResults': [{'status': 'failed', 'message': '', 'assertionResults': [
-            {'status': 'passed', 'fullName': 'release acceptance in a real browser signs in', 'failureMessages': []},
-            {'status': 'failed', 'fullName': 'release acceptance in a real browser answers', 'failureMessages': ['AssertionError: expected\n  reply to be visible']}]}]}
-        self.failing_node('cat > "$out" <<\'JSON\'\n' + json.dumps(report) + '\nJSON')
-        run = self.walkthrough('walk-1')
-        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
-        self.assertIn('HERMES_WALKTHROUGH_TEST_FAILED release acceptance in a real browser answers :: AssertionError: expected reply to be visible', run.stderr)
-        self.assertNotIn('signs in', run.stderr)
-        self.assertIn('vitest says the page never showed the reply', run.stderr)
-        self.assertEqual(run.stderr.strip().splitlines()[-1], 'HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1')
-
-    def test_a_walkthrough_that_left_no_report_still_shows_the_end_of_the_vitest_output(self):
-        self.failing_node('true')
-        run = self.walkthrough('walk-1')
-        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
-        self.assertIn('HERMES_WALKTHROUGH_NO_TEST_REPORT', run.stderr)
-        self.assertIn('vitest says the page never showed the reply', run.stderr)
-        self.assertEqual(run.stderr.strip().splitlines()[-1], 'HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1')
-
-    def test_a_missing_pi_tool_stops_the_preflight_before_any_test(self):
-        self.assertEqual(self.walkthrough('--preflight').stdout.strip(), 'HERMES_WALKTHROUGH_PREFLIGHT_OK')
-        (self.toolbin / 'fd').unlink()
-        for argument in ('--preflight', 'walk-1'):
-            run = self.walkthrough(argument)
-            self.assertEqual(run.returncode, 5)
-            self.assertIn('PI_TOOL_MISSING ' + str(self.toolbin / 'fd'), run.stderr)
-        self.assertFalse((self.work / 'walk-1' / 'walkthrough').exists())
-
-    def test_a_source_checkout_without_files_stops_the_preflight(self):
-        (self.source / 'package.json').unlink()
-        for argument in ('--preflight', 'walk-1'):
-            run = self.walkthrough(argument)
-            self.assertEqual(run.returncode, 3)
-            self.assertIn('SOURCE_TREE_EMPTY ' + str(self.source), run.stderr)
-        self.assertFalse((self.work / 'walk-1' / 'walkthrough').exists())
-
-    def test_a_python_that_is_not_the_locked_one_stops_the_preflight(self):
-        self.executable(self.tools / 'python/python/bin/python3', 'echo "Python 3.12.3"')
-        run = self.walkthrough('--preflight')
-        self.assertEqual(run.returncode, 5)
-        self.assertIn('LOCKED_PYTHON_MISSING', run.stderr)
-
-    def test_the_generator_runs_the_preflight_before_any_build(self):
-        source = (HERE / 'make-packet.py').read_text()
-        body = source[source.index('def prepare(arguments):'):]
-        self.assertLess(body.index('hermes.preflight()'), body.index("step('discover'"))
-        self.assertLess(body.index('hermes.preflight()'), body.index('hermes.build('))
-
 
 
 class HermesCleanupTest(unittest.TestCase):

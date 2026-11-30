@@ -11,6 +11,7 @@
 "approval.handled.empty" = "まだ対応済みのものはありません";
 "approval.open" = "内容を見る";
 "approval.deny" = "やめる";
+"approval.openList" = "承認リストで見る";
 "approval.confirm" = "承認";
 "approval.why" = "確認する理由";
 "approval.why.rule" = "ルール：%@";
