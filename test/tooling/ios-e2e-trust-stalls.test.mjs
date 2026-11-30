@@ -1,0 +1,62 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { trustStalls } from "../../clients/apple/scripts/trust-stalls.mjs";
+import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+
+const testflight403 = [
+  "2026-11-30 03:18:47.846 Df trustd[30862:15bb7] [com.apple.securityd:OTATrust] Got notification about a new PKITrustSupplementals asset from mobileassetd.",
+  "2026-11-30 03:21:27.682 Df Himawari[36869:19869] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C16.1.1.2:2][0x11d9e3260] Asyncing for external verify block",
+  "2026-11-30 03:23:33.609 Df Himawari[42320:1cd84] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C1.1.1.2:2][0x104f88560] Asyncing for external verify block",
+  "2026-11-30 03:24:24.503 Df Himawari[42320:1ce41] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke_3(2148) [C1.1.1.2:2][0x104f88560] Returning from external verify block with result: true",
+].join("\n");
+
+const healthy = [
+  "2026-11-30 03:32:09.517 Df Himawari[61144:2824c] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C7.1.1:2][0x11c1847e0] Asyncing for external verify block",
+  "2026-11-30 03:32:09.523 Df Himawari[61144:2824c] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke_3(2148) [C7.1.1:2][0x11c1847e0] Returning from external verify block with result: true",
+  "2026-11-30 03:33:00.000 Df trustd[30862:15bb7] [com.apple.xpc:connection] idle",
+].join("\n");
+
+describe("模拟器证书校验卡住的自检", () => {
+  it("TestFlight 403 那次的日志：一条校验 50 秒才回来，一条一直没回来", () => {
+    const { stalls, downloads } = trustStalls(testflight403);
+    expect(stalls).toEqual([
+      { started: "2026-11-30 03:23:33.609", connection: "C1.1.1.2", seconds: 50.89 },
+      { started: "2026-11-30 03:21:27.682", connection: "C16.1.1.2", seconds: null },
+    ]);
+    expect(downloads).toEqual(["2026-11-30 03:18:47.846"]);
+  });
+
+  it("校验几毫秒就回来的日志不报", () => {
+    expect(trustStalls(healthy)).toEqual({ stalls: [], downloads: [] });
+  });
+
+  it("日志在一条校验开始后不到 5 秒就结束，不算卡住", () => {
+    expect(trustStalls(healthy.split("\n")[0]).stalls).toEqual([]);
+  });
+});
+
+describe("端到端脚本", () => {
+  const script = readFileSync(path.join(repositoryRoot, "clients/apple/scripts/e2e.sh"), "utf8");
+
+  it("在 GitHub 机器上启动模拟器之前挡掉苹果的信任库更新地址", () => {
+    const block = script.indexOf("block_trust_store_updates");
+    expect(block).toBeGreaterThan(-1);
+    expect(block).toBeLessThan(script.indexOf('xcrun simctl boot "$udid"'));
+    for (const host of [
+      "mesu.apple.com",
+      "gdmf.apple.com",
+      "valid.apple.com",
+      "updates.cdn-apple.com",
+    ]) {
+      expect(script).toContain(host);
+    }
+  });
+
+  it("测完用网络日志自检，证书校验卡住就失败", () => {
+    expect(script).toMatch(/trust-stalls\.mjs" "\$work\/network\.log"/u);
+    expect(script.indexOf("trust-stalls.mjs")).toBeGreaterThan(
+      script.indexOf('>"$work/network.log"'),
+    );
+  });
+});
