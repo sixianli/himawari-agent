@@ -909,6 +909,20 @@ struct ChatRowView: View, @MainActor Equatable {
         switch message.role {
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
+                if model.hasSteps, let showSteps = actions.menu(message)?.steps {
+                    Button(action: showSteps) {
+                        HStack(spacing: DesignTokens.ProcessRow.gap) {
+                            Text(L.text("chat.steps.view"))
+                                .hmType(ProcessRowText.type)
+                            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                        }
+                        .foregroundStyle(Color.hmMuted)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityHint(Text(L.text("process.expand")))
+                }
                 HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message))
                 if !message.files.isEmpty {
                     MessageFilesView(files: message.files, opening: model.openingFile, open: actions.openFile)

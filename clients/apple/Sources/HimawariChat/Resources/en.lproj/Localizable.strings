@@ -74,6 +74,7 @@
 "chat.menu.why" = "Why Himawari Said This";
 "chat.menu.steps" = "See What Himawari Did";
 "chat.jumpLatest" = "Jump to Latest";
+"chat.steps.view" = "View steps";
 "chat.why" = "Why";
 "chat.why.hide" = "Hide";
 "chat.why.open" = "Shown";
