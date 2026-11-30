@@ -2,11 +2,19 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONTROL_CENTER_SURFACE_INVENTORY } from "../../apps/control-center/src/app/control-center-inventory.ts";
+import { REQUIRED_SCENARIOS } from "../../scripts/ci/release-walkthrough.mjs";
 
 const KNOWN_GAP = "尚无验收场景（已知缺口）";
 
 const WALKTHROUGH_COVERAGE = {
-  threads: ["accept-news-search", "accept-long-answer", "accept-model-switch"],
+  threads: [
+    "accept-homepage",
+    "accept-news-search",
+    "accept-long-answer",
+    "accept-model-switch",
+    "accept-conversation-search",
+    "accept-phone-send",
+  ],
   approvals: ["accept-search-approval", "accept-run-command"],
   memory: [
     "accept-memory-page",
@@ -15,7 +23,7 @@ const WALKTHROUGH_COVERAGE = {
     "accept-unrelated-no-memory",
     "accept-slow-memory-search",
   ],
-  settings: ["accept-search-toggle"],
+  settings: ["accept-search-toggle", "accept-phone-layout"],
   tasks: KNOWN_GAP,
   "inbox-digest": KNOWN_GAP,
   "capabilities-adapters": KNOWN_GAP,
@@ -32,7 +40,7 @@ const WALKTHROUGH_COVERAGE = {
 
 function releaseScenarios() {
   const source = readFileSync(
-    path.join(import.meta.dirname, "../integration/product-path-release-acceptance.test.ts"),
+    path.join(import.meta.dirname, "../integration/product-path-browser.test.ts"),
     "utf8",
   );
   const block = /const RELEASE_ACCEPTANCE_SCENARIOS = \[([\s\S]*?)\] as const;/u.exec(source)?.[1];
@@ -41,13 +49,7 @@ function releaseScenarios() {
 }
 
 function gateScenarios() {
-  const source = readFileSync(
-    path.join(import.meta.dirname, "../../scripts/delivery-mode/release-acceptance-gate.py"),
-    "utf8",
-  );
-  const block = /REQUIRED_SCENARIOS = \(([\s\S]*?)\)/u.exec(source)?.[1];
-  if (block === undefined) throw new Error("REQUIRED_SCENARIOS_MOVED");
-  return [...block.matchAll(/'(accept-[a-z-]+)'/gu)].map((match) => match[1]);
+  return [...REQUIRED_SCENARIOS];
 }
 
 function coverageProblems(surfaceIds, coverage, scenarios) {
@@ -83,7 +85,7 @@ describe("release walkthrough covers every control center entry or says why not"
 
   it("has a scenario body for every listed scenario name", () => {
     const source = readFileSync(
-      path.join(import.meta.dirname, "../integration/product-path-release-acceptance.test.ts"),
+      path.join(import.meta.dirname, "../integration/product-path-browser.test.ts"),
       "utf8",
     );
     const missing = releaseScenarios().filter(

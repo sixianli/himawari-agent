@@ -85,11 +85,6 @@ if ! /usr/bin/python3 -I "$here/script-checkout-gate.py" "$packet"; then
   result old-scripts SCRIPTS 7
 fi
 
-if ! /usr/bin/python3 -I "$here/release-acceptance-gate.py" "$packet"; then
-  echo "DEPLOY_RELEASE_ACCEPTANCE_MISSING: run the release acceptance through the device API on this exact artifact first (product-path test 'release acceptance through the device API'), then copy its release-acceptance.json to $packet/release-acceptance/acceptance.json" >&2
-  result no-release-acceptance ACCEPTANCE 5
-fi
-
 from_step="${HIMAWARI_DEPLOY_FROM_STEP:-}"
 acceptance_after_stop="${HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP:-0}"
 if [[ -n "$from_step" && "$from_step" != S2_STOP ]]; then

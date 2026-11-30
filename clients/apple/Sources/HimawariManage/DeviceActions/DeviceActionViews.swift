@@ -170,6 +170,47 @@ public struct ApprovalsView: View {
     }
 }
 
+public struct InlineApprovalCard: View {
+    let model: DeviceActionsModel
+    let runId: String
+    let openList: () -> Void
+    @State private var detail: PendingApproval?
+
+    public init(model: DeviceActionsModel, runId: String, openList: @escaping () -> Void) {
+        self.model = model
+        self.runId = runId
+        self.openList = openList
+    }
+
+    public var body: some View {
+        Group {
+            if let approval = model.pending.first(where: { $0.intent.runId == runId }) {
+                ApprovalCard(
+                    approval: approval,
+                    allowanceDays: model.allowanceDays,
+                    busy: model.busy.contains(approval.id),
+                    open: { detail = approval }
+                ) { approved, allowFor in
+                    Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+                }
+            } else {
+                Button(action: openList) {
+                    Text(L.text("approval.openList"))
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Color.hmSun)
+            }
+        }
+        .task { await model.refresh() }
+        .sheet(item: $detail) { approval in
+            ApprovalDetailView(model: model, approval: approval, openThread: nil) { detail = nil }
+        }
+    }
+}
+
 public struct ApprovalDetailView: View {
     let model: DeviceActionsModel
     let approval: PendingApproval

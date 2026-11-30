@@ -94,7 +94,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 - 预热建的环境和命令自己建的环境用同一个期限算法 `environmentDeadline()`。已有环境比这次需要的早到期，就重建。
 - 命令在启动前被拒绝时记成 `SANDBOX_TOOL_NOT_STARTED`，确认清理后告诉模型“工具未启动”，这一轮继续，不自动重试。
 - 找记忆的向量请求 3 秒没回就重发一次，只重发一次。
-- 上线前的网页走查给对话耗时设上限：简单问题 4 秒、执行命令 12 秒（`scripts/delivery-mode/release-acceptance-gate.py`）。
+- 合并后的网页走查给对话耗时设上限：简单问题 4 秒、执行命令 12 秒（`scripts/ci/release-walkthrough.mjs`）。
 
 <a id="unknown"></a>
 

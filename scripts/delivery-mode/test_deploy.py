@@ -18,16 +18,6 @@ CONFIG_SHA256 = 'c' * 64
 UNIT_SHA256 = 'd' * 64
 COMMIT = 'b' * 40
 BINDING = {'host': {'address': '192.0.2.10', 'hostname': 'prod-host'}, 'service': {'unit': 'himawari-prod.service', 'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'oldConfigSha256': CONFIG_SHA256, 'oldUnitSha256': UNIT_SHA256, 'newQualificationEvidenceRoot': '/var/lib/himawari/qualification/fourteenth-20261027'}, 'paths': {'stateRoot': '/var/lib/himawari/state', 'config': '/etc/himawari/config.json'}, 'authority': {'authorityEpoch': 1, 'fencingToken': 31}, 'candidate': {'archiveSha256': ARTIFACT_SHA256, 'testedCommit': COMMIT}}
-SCENARIOS = ['accept-search-approval', 'accept-search-toggle', 'accept-news-search', 'accept-long-answer', 'accept-run-command', 'accept-unrelated-no-memory', 'accept-model-switch', 'accept-reminders-page', 'accept-files-page', 'accept-slow-memory-search', 'accept-file-writing-progress', 'accept-progress-without-state', 'accept-memory-page', 'accept-memory-export', 'accept-export-requires-login', 'accept-after-restart']
-
-
-TIMED = {'accept-run-command': 5721, 'accept-unrelated-no-memory': 1223}
-
-
-def walkthrough(sha=ARTIFACT_SHA256, statuses=None, answer_ms=None):
-    statuses = statuses or {}
-    timings = {**TIMED, **(answer_ms or {})}
-    return {'schema': 'himawari-release-acceptance.v1', 'artifactSha256': sha, 'results': [{'scenario': name, 'status': statuses.get(name, 'passed'), **({'answerMs': timings[name]} if timings.get(name) is not None else {})} for name in SCENARIOS]}
 GOOD_FACTS = 'hostname=prod-host\nactive=active\noptFree=999999999\nstateFree=999999999\nuid=0\nconfigSha256=' + CONFIG_SHA256 + '\nunitSha256=' + UNIT_SHA256 + '\nauthority=1 31\nrootFree=99999999999\ndocumentTools=ok\nsandboxLinks=ok\nscratchScenes=0\nrunningKernel=6.8.0-142-generic\nnextBootKernel=6.8.0-142-generic\nsavedBootKernel=6.8.0-142-generic\nqualifiedKernel=6.8.0-142-generic\ntargetPath.' + BINDING['service']['newQualificationEvidenceRoot'] + '=absent\n'
 
 
@@ -720,7 +710,7 @@ class DeployHarness(unittest.TestCase):
         root = Path(self.directory.name)
         self.scripts = root / 'scripts'
         self.scripts.mkdir()
-        for name in ('deploy.sh', 'deploy-preflight.py', 'deploy-target-paths.py', 'release-acceptance-gate.py', 'generated-packet-gate.py', 'run-packet-checks.py', 'script-checkout-gate.py', 'sandbox-command-links.py', 'embedding-artifact-check.py'):
+        for name in ('deploy.sh', 'deploy-preflight.py', 'deploy-target-paths.py', 'generated-packet-gate.py', 'run-packet-checks.py', 'script-checkout-gate.py', 'sandbox-command-links.py', 'embedding-artifact-check.py'):
             shutil.copy(HERE / name, self.scripts / name)
         self.calls = root / 'calls'
         (self.scripts / 'release-cleanup.py').write_text('import os, sys\nfrom pathlib import Path\ncalls = Path(' + repr(str(root / 'calls')) + ')\nfirst = not calls.exists() or "cleanup-" not in calls.read_text()\nopen(calls, "a").write("cleanup-" + sys.argv[2] + "\\n")\nopen(' + repr(str(root / 'keeps')) + ', "a").write(" ".join(sys.argv[3:]) + "\\n")\nsys.exit(int(os.environ.get("FAKE_CLEANUP_BEFORE_EXIT" if first else "FAKE_CLEANUP_AFTER_EXIT", "0")))\n')
@@ -745,9 +735,6 @@ class DeployHarness(unittest.TestCase):
         parameters, record = generated_records()
         (self.packet / 'packet-parameters.json').write_text(json.dumps(parameters))
         (self.packet / 'packet-checks.json').write_text(json.dumps(record))
-        self.walkthrough = self.packet / 'release-acceptance' / 'acceptance.json'
-        self.walkthrough.parent.mkdir()
-        self.walkthrough.write_text(json.dumps(walkthrough()))
         (self.packet / 'steps' / 'run-user-step.sh').write_text('echo "$1" >> ' + str(self.calls) + '\n[[ "$1" != "${FAKE_FAIL_AT:-none}" ]]\n')
         self.commit = self.commit_checkout(root)
         bin_directory = root / 'bin'
@@ -865,32 +852,6 @@ class DeployFlowTest(DeployHarness):
         code, result, calls = self.deploy(FAKE_FACTS=GOOD_FACTS.replace('active=active', 'active=failed'))
         self.assertEqual((code, result['result']), (4, 'preflight-failed'))
         self.assertEqual(calls, [])
-
-    def test_deploy_without_a_browser_walkthrough_changes_nothing(self):
-        self.walkthrough.unlink()
-        code, result, calls = self.deploy()
-        self.assertEqual((code, result['result'], result['stoppedAt']), (5, 'no-release-acceptance', 'ACCEPTANCE'))
-        self.assertEqual(calls, [])
-
-    def test_walkthrough_of_another_artifact_is_refused(self):
-        self.walkthrough.write_text(json.dumps(walkthrough(sha='b' * 64)))
-        code, result, calls = self.deploy()
-        self.assertEqual((code, result['result']), (5, 'no-release-acceptance'))
-        self.assertEqual(calls, [])
-
-    def test_walkthrough_with_a_failed_or_missing_check_is_refused(self):
-        for broken in ({'accept-search-toggle': 'failed'}, {'accept-memory-page': None}):
-            self.walkthrough.write_text(json.dumps(walkthrough(statuses=broken)))
-            code, result, calls = self.deploy()
-            self.assertEqual((code, result['result']), (5, 'no-release-acceptance'))
-            self.assertEqual(calls, [])
-
-    def test_walkthrough_that_answered_too_slowly_or_without_timing_is_refused(self):
-        for slow in ({'accept-unrelated-no-memory': 4001}, {'accept-run-command': 12001}, {'accept-unrelated-no-memory': None}):
-            self.walkthrough.write_text(json.dumps(walkthrough(answer_ms=slow)))
-            code, result, calls = self.deploy()
-            self.assertEqual((code, result['result']), (5, 'no-release-acceptance'))
-            self.assertEqual(calls, [])
 
     def test_failure_before_the_service_stop_does_not_roll_back(self):
         code, result, calls = self.deploy(FAKE_FAIL_AT='S1_INSTALL')
@@ -1014,9 +975,9 @@ class ProductionCleanupFlowTest(DeployHarness):
         self.assertEqual(calls.count('cleanup-apply'), 1)
 
     def test_refused_packet_touches_nothing_on_the_server(self):
-        self.walkthrough.unlink()
+        (self.packet / 'packet-checks.json').unlink()
         code, result, calls = self.deploy_with_cleanup()
-        self.assertEqual(result['result'], 'no-release-acceptance')
+        self.assertEqual(result['result'], 'not-generated')
         self.assertEqual(calls, [])
 
 

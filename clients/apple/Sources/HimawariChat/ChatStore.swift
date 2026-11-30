@@ -194,7 +194,7 @@ public final class ChatStore {
     }
 
     public func isBusy(in threadId: String) -> Bool {
-        streaming[threadId].map { !$0.isSettled(in: details[threadId]) } ?? false || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
+        streaming[threadId].map { $0.isShown(in: details[threadId]) } ?? false || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
     }
 
     public func acceptedMessages(in threadId: String) -> [OutgoingMessage] {
@@ -211,7 +211,7 @@ public final class ChatStore {
     }
 
     public func streamingText(in threadId: String) -> String? {
-        guard let reply = streaming[threadId], !reply.isSettled(in: details[threadId]) else { return nil }
+        guard let reply = streaming[threadId], reply.isShown(in: details[threadId]) else { return nil }
         let text = reply.text
         return text.isEmpty ? nil : text
     }
@@ -243,7 +243,8 @@ public final class ChatStore {
         guard !frozen else { return false }
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
         do {
-            let detail = try await api.fullThread(threadId)
+            let fetched = try await api.fullThread(threadId)
+            let detail = HeldMessages.keeping(details[threadId], in: fetched)
             details[threadId] = detail
             accepted.removeAll { acceptedBefore.contains($0.messageId) }
             if let index = threads.firstIndex(where: { $0.threadId == threadId }) {
