@@ -136,9 +136,9 @@ extension XCUIApplication {
     var sendButton: XCUIElement {
         let label = AppStrings.text("chat.send")
         let keyboard = keyboards.firstMatch
-        let keyboardFrame = keyboard.exists ? keyboard.frame : .null
+        let keyboardFrame = (try? keyboard.snapshot().frame) ?? .null
         let matches = buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
-        return matches.first { !keyboardFrame.intersects($0.frame) } ?? buttons[label].firstMatch
+        return matches.first { !keyboardFrame.intersects((try? $0.snapshot().frame) ?? .null) } ?? buttons[label].firstMatch
     }
 
     var himawariPageList: XCUIElement {
@@ -146,8 +146,7 @@ extension XCUIApplication {
     }
 
     func shows(_ element: XCUIElement) -> Bool {
-        guard element.exists else { return false }
-        let frame = element.frame
+        guard let frame = try? element.snapshot().frame else { return false }
         return !frame.isEmpty && frame.minY >= 0 && self.frame.contains(frame)
     }
 
