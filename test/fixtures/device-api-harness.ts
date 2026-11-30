@@ -895,13 +895,13 @@ export function ownerSpokenAt(threshold: number): VoiceGates {
   };
 }
 
-export async function threadCommand(
+export async function protectPayload(
   h: Harness,
-  type: string,
   idempotencyKey: string,
-  payload: (resultRef: string) => Record<string, unknown>,
-) {
-  const resultRef = (
+  content: string,
+  contentType: "text/plain" = "text/plain",
+): Promise<string> {
+  return (
     await new ProductionHttpPayloadAdmission({
       ownerId,
       agentId,
@@ -919,11 +919,20 @@ export async function threadCommand(
     }).protect({
       authentication: h.webAuthentication,
       idempotencyKey,
-      content: `thread-action:${type}`,
+      content,
       dataClassification: "private",
-      contentType: "text/plain",
+      contentType,
     })
   ).payloadRef;
+}
+
+export async function threadCommand(
+  h: Harness,
+  type: string,
+  idempotencyKey: string,
+  payload: (resultRef: string) => Record<string, unknown>,
+) {
+  const resultRef = await protectPayload(h, idempotencyKey, `thread-action:${type}`);
   const response = await h.app.inject({
     method: "POST",
     url: "/api/gateway/thread/v3/commands",

@@ -157,6 +157,33 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.composer.isHittable, "the input box is not usable after scrolling")
     }
 
+    func testSendingInAVeryLongConversationKeepsTheMessagesOnScreen() async throws {
+        let total = try await backend.seedMainThread(messages: 400)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open after the long conversation was loaded")
+        let lastSeeded = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "seed \(total)")).firstMatch
+        XCTAssertTrue(app.waitFor(60) { app.shows(lastSeeded) }, "the newest old message is not on screen after opening a \(total)-message conversation")
+        let text = "long \(UUID().uuidString.prefix(6))"
+        send(text)
+        let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
+        var blankFor = 0
+        let deadline = Date().addingTimeInterval(60)
+        var finished = false
+        while Date() < deadline {
+            let answer = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
+            if answer.exists, [answer.label, answer.value as? String ?? ""].joined().contains(answers.ending) {
+                finished = true
+                break
+            }
+            if app.shows(sent) || app.shows(lastSeeded) { blankFor = 0 } else { blankFor += 1 }
+            XCTAssertLessThan(blankFor, 20, "the chat area went blank while sending in a \(total)-message conversation")
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(finished, "the answer in the long conversation never finished on screen")
+        XCTAssertTrue(app.shows(sent) || app.texts(containing: "\(answers.opening)“\(text)”").firstMatch.exists, "nothing of the new exchange is on screen")
+    }
+
     func testEveryRowOnTheHimawariPageOpensAndSwipesBack() async throws {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
