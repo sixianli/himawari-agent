@@ -468,9 +468,9 @@ public struct ChatView: View {
         ScrollViewReader { proxy in
             transcriptScroll(jump: { target in jump(to: target, with: proxy) })
                 .task {
-                    guard let scrollToTopAfter, let first = store.transcript(in: threadId).first else { return }
-                    showsWholeHistory = true
+                    guard let scrollToTopAfter else { return }
                     try? await Task.sleep(for: .seconds(scrollToTopAfter))
+                    guard let first = transcriptWindow.shown(chatRows).first else { return }
                     withAnimation(.easeInOut(duration: 3)) { proxy.scrollTo(first.id, anchor: .top) }
                 }
                 .onChange(of: latestJumps) { _, _ in
