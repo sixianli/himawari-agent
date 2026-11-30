@@ -56,19 +56,12 @@ struct SettingsGroup<Rows: View>: View {
 }
 
 struct SettingsRow: View {
-    enum Tone {
-        case muted
-        case attention
-        case good
-    }
-
     let icon: IconName?
     let title: String
     var detail: String? = nil
     var note: String? = nil
     var warning: String? = nil
     var value: String? = nil
-    var tone: Tone = .muted
     var chevron = false
     var switchState: Binding<Bool>? = nil
 
@@ -79,7 +72,7 @@ struct SettingsRow: View {
             HStack(spacing: SL.rowGap) {
                 LabeledContent {
                     if let value {
-                        Text(value).foregroundStyle(valueColor)
+                        Text(value).foregroundStyle(Color.hmMuted)
                     }
                 } label: {
                     label
@@ -113,14 +106,6 @@ struct SettingsRow: View {
             }
         }
         .labelStyle(SettingsRowLabelStyle(hasIcon: icon != nil))
-    }
-
-    private var valueColor: Color {
-        switch tone {
-        case .attention: Color.hmDanger
-        case .good: Color.hmSun
-        case .muted: Color.hmMuted
-        }
     }
 }
 
