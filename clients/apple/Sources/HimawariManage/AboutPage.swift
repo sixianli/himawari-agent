@@ -20,8 +20,7 @@ struct AboutPage: View {
     }
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.aboutTitle, leading: .back, action: back)
+        SettingsPage(title: M.aboutTitle) {
             SettingsGroup(label: nil) {
                 SettingsRow(icon: nil, title: M.aboutVersion, value: Self.versionLine ?? "-")
                 SettingsRow(icon: nil, title: M.aboutServer, detail: server ?? M.aboutNotConnected)

@@ -88,7 +88,7 @@ struct FilesPage: View {
             open(file) { previewing = $0 }
         } label: {
             HStack(spacing: 12) {
-                Icon(M.fileIcon(file.kind), size: DesignTokens.IconSize.listRow)
+                Icon.listRow(M.fileIcon(file.kind))
                     .foregroundStyle(Color.hmSun)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name)

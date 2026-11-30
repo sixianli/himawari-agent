@@ -42,33 +42,26 @@ final class SunflowerSeedsTests: XCTestCase {
         SunflowerSeeds.at(growth: growth, seeds: seeds, startsEmpty: true).filter { $0.radius > 0 }.count
     }
 
-    func testBusyMarkBreathesBetweenSeventyPercentAndTheWholeFlower() {
-        let counts = stride(from: 0.0, through: 20.0, by: 0.05).map {
-            visible(SunflowerSeeds.breathing(seconds: $0, seeds: 34, low: 0.7), 34)
-        }
-        XCTAssertEqual(counts.min(), 24)
-        XCTAssertEqual(counts.max(), 34)
-    }
-
-    func testTheChatPuckBreathesItsOwnHundredAndFiveSeedsInsteadOfTheSizeTier() {
+    func testTheChatPuckKeepsItsWholeDiscWhileBusyAndOnlyGrowsNewSeedsFaster() {
         let seeds = Int(DesignTokens.Chat.puckSeeds)
         XCTAssertEqual(seeds, 105)
-        XCTAssertEqual(SunflowerSeeds.seedCount(forDiameter: Double(DesignTokens.Chat.puckMark)), 34)
-        XCTAssertEqual(drawn(seeds).count, 105)
+        let speed = Double(DesignTokens.Chat.puckBusySpeed)
+        XCTAssertGreaterThan(speed, 1)
         let counts = stride(from: 0.0, through: 20.0, by: 0.05).map {
-            visible(SunflowerSeeds.breathing(seconds: $0, seeds: seeds, low: Double(DesignTokens.Chat.puckBusyLow)), seeds)
+            SunflowerSeeds.at(growth: SunflowerSeeds.flowing(seconds: $0, seeds: seeds, speed: speed), seeds: seeds)
+                .filter { $0.radius > 0 && $0.opacity > 0.5 }.count
         }
-        XCTAssertEqual(counts.min(), 74)
-        XCTAssertEqual(counts.max(), 105)
-        let leg = Double(seeds) * (1 - Double(DesignTokens.Chat.puckBusyLow)) / SunflowerSeeds.growthPerSecond(seeds: seeds)
-        XCTAssertEqual(leg, SunflowerSeeds.fullGrowthSeconds * 0.3, accuracy: 0.0001)
-    }
-
-    func testBreathingMovesAtTheUsualGrowthSpeed() {
-        let leg = 34 * 0.3 / SunflowerSeeds.growthPerSecond(seeds: 34)
-        XCTAssertEqual(SunflowerSeeds.breathing(seconds: 0, seeds: 34, low: 0.7), 34 * 0.7, accuracy: 0.0001)
-        XCTAssertEqual(SunflowerSeeds.breathing(seconds: leg, seeds: 34, low: 0.7), 34, accuracy: 0.0001)
-        XCTAssertEqual(SunflowerSeeds.breathing(seconds: 2 * leg, seeds: 34, low: 0.7), 34 * 0.7, accuracy: 0.0001)
+        XCTAssertGreaterThanOrEqual(counts.min() ?? 0, seeds - 2)
+        XCTAssertLessThanOrEqual(counts.max() ?? 0, seeds + 1)
+        let reaches = stride(from: 0.0, through: 20.0, by: 0.5).map { second in
+            SunflowerSeeds.at(growth: SunflowerSeeds.flowing(seconds: second, seeds: seeds, speed: speed), seeds: seeds)
+                .filter { $0.radius > 0 }
+                .map { hypot($0.x - 24, $0.y - 24) + $0.radius }.max() ?? 0
+        }
+        XCTAssertEqual(reaches.min() ?? 0, reaches.max() ?? 0, accuracy: SunflowerSeeds.reach(seeds: seeds) * 0.05)
+        let busyAfterTen = SunflowerSeeds.flowing(seconds: 10, seeds: seeds, speed: speed)
+        XCTAssertGreaterThan(busyAfterTen, SunflowerSeeds.idling(seconds: 10, seeds: seeds))
+        XCTAssertEqual(busyAfterTen - SunflowerSeeds.resting(seeds: seeds), 10 * speed * SunflowerSeeds.growthPerSecond(seeds: seeds), accuracy: 0.0001)
     }
 
     func testTheEmptyChatFlowerGrowsOnceAndStaysWhole() {

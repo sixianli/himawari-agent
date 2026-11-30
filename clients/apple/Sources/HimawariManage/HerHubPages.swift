@@ -42,7 +42,7 @@ struct HerLinkLabel: View {
                 Label {
                     Text(title).foregroundStyle(Color.hmText)
                 } icon: {
-                    Icon(icon, size: DesignTokens.IconSize.listRow)
+                    Icon.listRow(icon)
                         .foregroundStyle(Color.hmGlyph)
                 }
             } else {
@@ -206,14 +206,17 @@ struct DataAndAppsPage: View {
                 }
             }
             if agents.phase == .loaded {
-                Section(M.otherAgents) {
-                    if agents.shown.isEmpty {
-                        Text(M.agentsEmpty).foregroundStyle(Color.hmMuted)
-                    }
+                Section {
                     ForEach(agents.shown) { agent in
                         NavigationLink(value: HerPage.Page.agent(agent.id)) {
                             HerLinkLabel(title: agent.name, icon: .affiliate)
                         }
+                    }
+                } header: {
+                    Text(M.otherAgents)
+                } footer: {
+                    if agents.shown.isEmpty {
+                        Text(M.agentsEmpty)
                     }
                 }
             }

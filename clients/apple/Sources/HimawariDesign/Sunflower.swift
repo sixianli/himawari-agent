@@ -5,7 +5,7 @@ public struct SunflowerMark: View {
         case still
         case idling
         case growing
-        case breathing(low: Double)
+        case flowing(speed: Double)
         case growingOnce(from: Date)
     }
 
@@ -37,8 +37,8 @@ public struct SunflowerMark: View {
 
     private var startsEmpty: Bool {
         switch motion {
-        case .breathing, .growingOnce: true
-        case .still, .idling, .growing: false
+        case .growingOnce: true
+        case .still, .idling, .growing, .flowing: false
         }
     }
 
@@ -51,8 +51,8 @@ public struct SunflowerMark: View {
         case .growing:
             let seconds = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000)
             return SunflowerSeeds.resting(seeds: seeds) + seconds * SunflowerSeeds.growthPerSecond(seeds: seeds)
-        case let .breathing(low):
-            return SunflowerSeeds.breathing(seconds: date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000), seeds: seeds, low: low)
+        case let .flowing(speed):
+            return SunflowerSeeds.flowing(seconds: date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000), seeds: seeds, speed: speed)
         case let .growingOnce(start):
             return SunflowerSeeds.growingOnce(seconds: date.timeIntervalSince(start), seeds: seeds)
         }

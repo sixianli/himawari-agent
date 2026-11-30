@@ -79,7 +79,6 @@ public struct ChatView: View {
         _draft = State(initialValue: draft)
     }
 
-    private static let headerHeight = DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
     private static let transcriptEnd = "transcript.end"
 
     public var body: some View {
@@ -94,7 +93,6 @@ public struct ChatView: View {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
-            statusBarFade
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
         }
@@ -108,20 +106,8 @@ public struct ChatView: View {
             && talkHeard.isEmpty
     }
 
-    private var statusBarFade: some View {
-        GeometryReader { proxy in
-            let inset = proxy.safeAreaInsets.top
-            let bar = DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
-            let height = inset + bar + DesignTokens.Chat.puckContentGap
-            EdgeFade(.top, height: height, solid: (inset + bar) / height)
-                .offset(y: -inset)
-        }
-        .allowsHitTesting(false)
-    }
-
     private var chrome: some View {
         VStack(spacing: 0) {
-            header
             Spacer(minLength: 0)
             if farFromLatest {
                 JumpToLatestButton { latestJumps += 1 }
@@ -378,6 +364,13 @@ public struct ChatView: View {
         return store.recalledConversations(for: runId)
     }
 
+    private func closeWhy(_ message: ThreadMessage) {
+        guard explained.contains(message.messageId) else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            _ = explained.remove(message.messageId)
+        }
+    }
+
     private func toggleWhy(_ message: ThreadMessage) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
             if explained.contains(message.messageId) {
@@ -500,13 +493,15 @@ public struct ChatView: View {
                     }
                 }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
-                .padding(.top, Self.headerHeight + DesignTokens.Chat.puckContentGap + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight))
+                .padding(.top, DesignTokens.Chat.puckContentGap)
                 .padding(.bottom, 110 + aboveComposerHeight)
                 Color.clear
                     .frame(height: .zero)
                     .id(Self.transcriptEnd)
             }
         }
+        .safeAreaBar(edge: .top) { header }
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height - geometry.visibleRect.maxY > geometry.containerSize.height
@@ -587,6 +582,7 @@ public struct ChatView: View {
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
+            closeWhy: { closeWhy($0) },
             openFile: { openFile($0) },
             explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
             openApprovals: openHerPage,
@@ -813,6 +809,7 @@ struct ChatRowActions {
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let toggleWhy: (ThreadMessage) -> Void
+    let closeWhy: (ThreadMessage) -> Void
     let openFile: (MessageFile) -> Void
     let explanation: (ThreadMessage) -> AnyView?
     let openApprovals: (() -> Void)?
@@ -950,6 +947,7 @@ extension ChatRowView {
         .accessibilityValue(L.text(open ? "chat.why.open" : "chat.why.closed"))
         if open, let explanation = actions.explanation(message) {
             explanation
+                .environment(\.collapseExplanation, { actions.closeWhy(message) })
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
         if open, !model.recalled.isEmpty {
@@ -1037,6 +1035,9 @@ struct OwnerBubble: View {
                         AttachmentThumbnail(attachment: picture, side: pictures.count == 1 ? maxWidth * 0.7 : maxWidth * 0.5 - DesignTokens.Chat.listMarkerGap)
                     }
                 }
+            }
+            ForEach(Array(MessageAttachments.places(text).enumerated()), id: \.offset) { _, place in
+                PlaceCard(place: place, width: maxWidth * DesignTokens.Chat.placeCardShare)
             }
             ForEach(Array(shown.attachments.filter { !($0.kind == .image && !$0.ref.isEmpty) }.enumerated()), id: \.offset) { _, attachment in
                 Label {
