@@ -23,3 +23,13 @@ extension EnvironmentValues {
     @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String, _ run: ThreadRunSummary) async throws -> Void)? = nil
     @Entry public var chatChooseOption: (@MainActor @Sendable (_ threadId: String, _ message: ThreadMessage, _ item: MessageOptions.Item) async throws -> Void)? = nil
 }
+
+#if DEBUG
+@MainActor
+public final class DemoVoice: ChatVoiceInput {
+    public init() {}
+    public func start(onText: @escaping @MainActor (String) -> Void) async throws {}
+    public func finish() async -> String { "" }
+    public func cancel() async {}
+}
+#endif
