@@ -675,41 +675,6 @@
     "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
   },
   {
-    "key": "next-2-chat-talk-her|light|contrast",
-    "count": 1,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
-    "key": "next-2-chat-talk-her|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
-  },
-  {
-    "key": "next-2-chat-talk-her|light|textClipped",
-    "count": 1,
-    "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
-  },
-  {
-    "key": "next-2-chat-talk-listening|dark|contrast",
-    "count": 7,
-    "why": "第一次真正在深色下量出来的（之前“深色”那一遍其实在浅色下跑，事故 I-121）：浅灰小字在深色底上对比度不够；协调者 2026-11-27 定按实测登记，PR 745 合并后在本线程把深色灰字调亮修掉"
-  },
-  {
-    "key": "next-2-chat-talk-listening|light|contrast",
-    "count": 5,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
-    "key": "next-2-chat-talk-listening|light|dynamicType",
-    "count": 9,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
-  },
-  {
-    "key": "next-2-chat-talk-listening|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
-  },
-  {
     "key": "next-3-her-allowances-empty|dark|contrast",
     "count": 2,
     "why": "第一次真正在深色下量出来的（之前“深色”那一遍其实在浅色下跑，事故 I-121）：浅灰小字在深色底上对比度不够；协调者 2026-11-27 定按实测登记，PR 745 合并后在本线程把深色灰字调亮修掉"

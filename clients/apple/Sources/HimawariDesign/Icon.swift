@@ -105,7 +105,6 @@ public enum IconName: String, CaseIterable, Sendable {
     case trash
     case user
     case users
-    case voiceWave = "voice-wave"
     case walk
     case world
     case worldSearch = "world-search"
@@ -231,7 +230,6 @@ public enum IconName: String, CaseIterable, Sendable {
         case .trash: "trash"
         case .user: "person"
         case .users: "person.2"
-        case .voiceWave: "waveform"
         case .walk: "figure.walk"
         case .world: "globe"
         case .worldSearch: "text.magnifyingglass"
