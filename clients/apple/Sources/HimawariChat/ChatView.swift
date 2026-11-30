@@ -54,6 +54,7 @@ public struct ChatView: View {
     @State private var screenWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingFile: String?
+    @State private var transcriptPosition = ScrollPosition(edge: .bottom)
     #if os(iOS)
     @State private var safari: SafariLink?
     @State private var playing: OpenedFile?
@@ -225,6 +226,7 @@ public struct ChatView: View {
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .himawariScreenBackground()
             .task(id: threadId) {
+                MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
             }
@@ -486,6 +488,7 @@ public struct ChatView: View {
 
     private func transcriptScroll(jump: @escaping (String) -> Void) -> some View {
         let rows = chatRows
+        MainThreadWatch.setContext("rows=\(rows.count)")
         let placed = BubbleLayout.place(rows.map(\.entry))
         let actions = rowActions(jump: jump)
         return ScrollView {
@@ -511,8 +514,9 @@ public struct ChatView: View {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { farFromLatest = far }
         }
         .defaultScrollAnchor(.bottom, for: .alignment)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .scrollPosition($transcriptPosition)
+        .onAppear { transcriptPosition.scrollTo(edge: .bottom) }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
     }
