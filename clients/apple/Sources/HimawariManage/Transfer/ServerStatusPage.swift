@@ -23,11 +23,11 @@ struct ServerStatusReport: Equatable {
         let title: String
         let detail: String?
 
-        var symbol: String {
+        var icon: IconName {
             switch level {
-            case .good: "checkmark.circle.fill"
-            case .warning, .unchecked: "exclamationmark.triangle.fill"
-            case .bad: "xmark.octagon.fill"
+            case .good: .circleCheck
+            case .warning, .unchecked: .alertTriangle
+            case .bad: .alertCircle
             }
         }
     }
@@ -222,8 +222,7 @@ private struct ServerStatusSummaryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: summary.symbol)
-                .font(.title)
+            Icon(summary.icon, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(summary.level.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -245,8 +244,7 @@ private struct ServerStatusLineRow: View {
         LabeledContent {
             HStack(spacing: 6) {
                 if let level = line.level {
-                    Image(systemName: "circle.fill")
-                        .font(.caption2)
+                    Icon(.point, size: DesignTokens.IconSize.chevron)
                         .foregroundStyle(level.color)
                         .accessibilityHidden(true)
                 }
