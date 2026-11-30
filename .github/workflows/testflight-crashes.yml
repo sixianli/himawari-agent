@@ -1,0 +1,33 @@
+name: TestFlight crashes
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  crashes:
+    name: testflight-crashes/read
+    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: testflight
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 读 App Store Connect 里最近的崩溃反馈和诊断
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node clients/apple/scripts/asc-crash-report.mjs | tee crash-report.txt
+      - name: 写运行摘要
+        if: ${{ always() }}
+        run: |
+          {
+            echo '```'
+            head -c 60000 crash-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

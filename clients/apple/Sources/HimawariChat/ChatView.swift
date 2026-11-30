@@ -29,6 +29,7 @@ public struct ChatView: View {
     @State private var explained: Set<String> = []
     @Environment(\.chatTalk) private var talk
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
+    @Environment(\.chatApprovalCard) private var approvalCard
     @Environment(\.chatOpensTalk) private var opensTalk
     @State private var talking = false
     @State private var talkStartedAfter: String?
@@ -53,6 +54,7 @@ public struct ChatView: View {
     @State private var screenWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingFile: String?
+    @State private var transcriptPosition = ScrollPosition(edge: .bottom)
     #if os(iOS)
     @State private var safari: SafariLink?
     @State private var playing: OpenedFile?
@@ -108,8 +110,11 @@ public struct ChatView: View {
 
     private var statusBarFade: some View {
         GeometryReader { proxy in
-            EdgeFade(.top, height: proxy.safeAreaInsets.top, solid: 0)
-                .offset(y: -proxy.safeAreaInsets.top)
+            let inset = proxy.safeAreaInsets.top
+            let bar = DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+            let height = inset + bar + DesignTokens.Chat.puckContentGap
+            EdgeFade(.top, height: height, solid: (inset + bar) / height)
+                .offset(y: -inset)
         }
         .allowsHitTesting(false)
     }
@@ -221,6 +226,7 @@ public struct ChatView: View {
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .himawariScreenBackground()
             .task(id: threadId) {
+                MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
             }
@@ -482,6 +488,7 @@ public struct ChatView: View {
 
     private func transcriptScroll(jump: @escaping (String) -> Void) -> some View {
         let rows = chatRows
+        MainThreadWatch.setContext("rows=\(rows.count)")
         let placed = BubbleLayout.place(rows.map(\.entry))
         let actions = rowActions(jump: jump)
         return ScrollView {
@@ -507,8 +514,9 @@ public struct ChatView: View {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { farFromLatest = far }
         }
         .defaultScrollAnchor(.bottom, for: .alignment)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .scrollPosition($transcriptPosition)
+        .onAppear { transcriptPosition.scrollTo(edge: .bottom) }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
     }
@@ -547,9 +555,11 @@ public struct ChatView: View {
         var flashes = false
         var why = ChatRowWhy.none
         var usedConversations: [RecalledConversation] = []
+        var hasSteps = false
         switch row {
         case let .message(message):
             text = store.texts[message.contentRef]
+            hasSteps = finishedSteps(of: message) != nil
             if explains(message) {
                 why = explained.contains(message.messageId) ? .open : explainsSpoken(message) ? .closed : .none
             }
@@ -563,7 +573,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, openingFile: openingFile)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, hasSteps: hasSteps, openingFile: openingFile)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -578,7 +588,9 @@ public struct ChatView: View {
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
             openFile: { openFile($0) },
-            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil }
+            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
+            openApprovals: openHerPage,
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } }
         )
     }
 
@@ -781,6 +793,7 @@ struct ChatRowModel: Equatable {
     let online: Bool
     let why: ChatRowWhy
     let recalled: [RecalledConversation]
+    let hasSteps: Bool
     var openingFile: String?
 }
 
@@ -802,6 +815,8 @@ struct ChatRowActions {
     let toggleWhy: (ThreadMessage) -> Void
     let openFile: (MessageFile) -> Void
     let explanation: (ThreadMessage) -> AnyView?
+    let openApprovals: (() -> Void)?
+    let approvalCard: ((String) -> AnyView)?
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -845,8 +860,7 @@ struct ChatRowView: View, @MainActor Equatable {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
         case let .process(runId, line, failed):
-            ProcessRowView(line: line, failed: failed)
-                .task(id: runId) { await actions.showExecution(runId) }
+            processRow(runId: runId, line: line, failed: failed)
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
@@ -862,6 +876,30 @@ struct ChatRowView: View, @MainActor Equatable {
         case let .hearing(text):
             OwnerBubble(text: text, maxWidth: model.ownerWidth)
                 .opacity(DesignTokens.Chat.hearingBubbleOpacity)
+        }
+    }
+
+    @ViewBuilder
+    private func processRow(runId: String, line: ProcessLine, failed: Bool) -> some View {
+        if case .waiting = line, let card = actions.approvalCard {
+            VStack(alignment: .leading, spacing: 12) {
+                ProcessRowView(line: line, failed: failed)
+                card(runId)
+            }
+            .task(id: runId) { await actions.showExecution(runId) }
+        } else if case .waiting = line, let open = actions.openApprovals {
+            Button(action: open) {
+                ProcessRowView(line: line, failed: failed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(Color.hmSun)
+            .task(id: runId) { await actions.showExecution(runId) }
+        } else {
+            ProcessRowView(line: line, failed: failed)
+                .task(id: runId) { await actions.showExecution(runId) }
         }
     }
 

@@ -58,4 +58,15 @@ import Testing
         #expect(!reply.isSettled(in: try detail([("r1", "completed")])))
         #expect(!reply.isSettled(in: nil))
     }
+
+    @Test func onlyTheOwnersWorkingRunIsShownAndABackgroundRunsTextNeverIs() throws {
+        var inbox = StreamingReply(runId: "run:inbox:mail")
+        inbox.apply(chunk("i1", 0, "这又是一条 TestFlight 构建通知，就不单独提醒了。", run: "run:inbox:mail"))
+        #expect(!inbox.isShown(in: try detail([("r1", "completed")])))
+        #expect(!inbox.isShown(in: try detail([("r1", "completed"), ("r2", "running")])))
+        #expect(!inbox.isShown(in: nil))
+        let owner = StreamingReply(runId: "r2")
+        #expect(owner.isShown(in: try detail([("r1", "completed"), ("r2", "running")])))
+        #expect(!owner.isShown(in: try detail([("r1", "completed"), ("r2", "completed")])))
+    }
 }
