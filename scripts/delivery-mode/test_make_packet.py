@@ -655,6 +655,12 @@ class TemplateTest(RenderedPacket):
         problems = self.consistency_problems(packet)
         self.assertEqual([problem for problem in problems if not problem.startswith('CANDIDATE_ARCHIVE_MISSING')], [])
 
+    def test_the_packet_runs_no_web_walkthrough(self):
+        maker = Path(packet_maker.__file__).read_text()
+        builder = sorted(path.name for path in (Path(packet_maker.__file__).parent / 'hermes').iterdir())
+        self.assertNotRegex(maker, r'(?i)walkthrough|browser-acceptance')
+        self.assertFalse([name for name in builder if 'walkthrough' in name])
+
     def test_the_stale_identity_cases_still_fire_whatever_label_the_release_gets(self):
         source = (packet_maker.TEMPLATE / 'inputs' / 'verify-packet-consistency.py').read_text()
         tree = ast.parse(source)

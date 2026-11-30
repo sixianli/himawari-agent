@@ -42,7 +42,6 @@
   },
   "linux-x64": {
     ".github/workflows/ci.yml": 10,
-    ".github/workflows/release-walkthrough.yml": 1,
     "ci/evidence.schema.json": 1,
     "ci/policy.json": 1,
     "ci/quality-policy.json": 3,
