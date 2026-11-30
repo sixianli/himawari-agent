@@ -137,7 +137,7 @@ export function createProductionFileReadServices(options: {
             }),
         }
       : {}),
-    ...(threadArtifacts
+    ...(threadArtifacts && !options.computer
       ? {
           reconcileDeletedArtifacts: async () => {
             const route = configuration.runPolicy?.coding;
