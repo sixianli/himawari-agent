@@ -490,13 +490,22 @@ enum M {
     static var gmailConnectTitle: String { text("连接 Gmail，让 Himawari 帮你盯收件箱", ja: "Gmail を接続して受信箱を見てもらう", en: "Connect Gmail so Himawari keeps an eye on your inbox") }
     static var gmailConnectBody: String {
         text(
-            "只读。每 15 分钟看一次新邮件，要你处理的事和快到期的事由 Himawari 告诉你；只有要紧又快到期的才推送。",
-            ja: "読み取りのみ。15 分ごとに新着メールを読み、対応が必要なことや期限が近いことを伝えます。急ぎで期限が近いものだけ通知します。",
-            en: "Read-only. Every 15 minutes Himawari reads new mail and tells you what needs you and what is due soon. Only urgent things due soon are pushed."
+            "每 15 分钟看一次新邮件，要你处理的事和快到期的事由 Himawari 告诉你；只有要紧又快到期的才推送。你让它写信时，每封发出前都会先问你。",
+            ja: "15 分ごとに新着メールを読み、対応が必要なことや期限が近いことを伝えます。急ぎで期限が近いものだけ通知します。メールの送信は、1 通ごとに先に確認します。",
+            en: "Every 15 minutes Himawari reads new mail and tells you what needs you and what is due soon. Only urgent things due soon are pushed. When you ask it to write, it asks you before each email goes out."
         )
     }
     static var gmailNotConnected: String { text("没连接", ja: "未接続", en: "Not connected") }
     static var gmailConnect: String { text("连接 Gmail", ja: "Gmail を接続", en: "Connect Gmail") }
+    static var gmailSend: String { text("发邮件", ja: "メールの送信", en: "Sending email") }
+    static var gmailSendDetail: String {
+        text(
+            "让 Himawari 替你写信、回信，每封发出前都先问你。以前连接的需要授权一次发信权限。",
+            ja: "Himawari にメールの作成と返信を任せます。送信前に 1 通ずつ確認します。以前に接続した場合は、送信の許可を一度与えてください。",
+            en: "Lets Himawari write and reply for you, asking before each email goes out. If you connected earlier, allow sending once."
+        )
+    }
+    static var gmailGrantSend: String { text("授权发邮件", ja: "送信を許可", en: "Allow sending") }
     static var gmailReconnect: String { text("重新连接", ja: "再接続", en: "Reconnect") }
     static func gmailConnectedOn(_ date: Date) -> String {
         text("连接于 \(pairedDay(date))", ja: "\(pairedDay(date))に接続", en: "Connected \(pairedDay(date))")

@@ -12,6 +12,8 @@ import {
   PROACTIVE_SOURCES,
   type ProactiveMail,
   ProactiveMailCheckService,
+  ProactiveMailPermissionError,
+  type ProactiveMailSender,
   type ProactiveMailReadFailure,
   type ProactiveSource,
   type ProactiveSourceDefinition,
@@ -156,6 +158,7 @@ describe("[iOS-7] proactive source registry", () => {
         perCheckMs?: number;
         accept?: () => boolean;
         search?: FlatMailReader["search"];
+        sender?: ProactiveMailSender;
         onReadFailed?: (failure: ProactiveMailReadFailure) => void;
       } = {},
     ) => {
@@ -182,6 +185,7 @@ describe("[iOS-7] proactive source registry", () => {
           timeZone: TIME_ZONE,
           ...(limits ? { onLimit: (hit: ProactiveSourceLimitHit) => limits.push(hit) } : {}),
         }),
+        ...(extra.sender ? { sender: extra.sender } : {}),
         inbox: {
           submit: async (input) => {
             const accepted = extra.accept?.() ?? true;
@@ -316,6 +320,80 @@ describe("[iOS-7] proactive source registry", () => {
     expect((await h.store.readConnection({ ...scope, source: NOTES }))?.status).toBe(
       "needs_reconnect",
     );
+  });
+
+  it("[MAIL-4] sends one letter through the connected mailbox with the stored token, and never retries a send", async () => {
+    const h = await harness();
+    await h.connect(NOTES);
+    const letter = { to: ["a@example.com"], cc: [], subject: "s", body: "b", threadId: null };
+    const sends: string[] = [];
+    const ok = h.checker(NOTES, {
+      sender: {
+        async send({ token, mail }) {
+          sends.push(`${token}:${mail.subject}`);
+          return { messageId: "m-1", threadId: "t-1" };
+        },
+      },
+    });
+    expect(await ok.service.sendMail(letter, new AbortController().signal)).toEqual({
+      kind: "sent",
+      messageId: "m-1",
+      threadId: "t-1",
+    });
+    expect(sends).toHaveLength(1);
+
+    const failures: ProactiveMailReadFailure[] = [];
+    let attempts = 0;
+    const broken = h.checker(NOTES, {
+      sender: {
+        async send() {
+          attempts += 1;
+          throw new Error("GOOGLE_SEND_500");
+        },
+      },
+      onReadFailed: (failure) => failures.push(failure),
+    });
+    expect(await broken.service.sendMail(letter, new AbortController().signal)).toEqual({
+      kind: "failed",
+    });
+    expect(attempts).toBe(1);
+    expect(failures).toEqual([expect.objectContaining({ operation: "send", attempts: 1 })]);
+  });
+
+  it("[MAIL-5][reverse] a read-only grant says needs_permission and keeps the connection, an expired sign-in asks to reconnect, and no connection or no sender sends nothing", async () => {
+    const h = await harness();
+    const letter = { to: ["a@example.com"], cc: [], subject: "s", body: "b", threadId: null };
+    const signal = new AbortController().signal;
+    let calls = 0;
+    const counting = (error: Error) => ({
+      async send() {
+        calls += 1;
+        throw error;
+      },
+    });
+    expect(
+      await h.checker(NOTES, { sender: counting(new Error("x")) }).service.sendMail(letter, signal),
+    ).toEqual({ kind: "not_connected" });
+    expect(calls).toBe(0);
+    await h.connect(NOTES);
+    expect(await h.checker(NOTES).service.sendMail(letter, signal)).toEqual({
+      kind: "unsupported",
+    });
+    expect(
+      await h
+        .checker(NOTES, { sender: counting(new ProactiveMailPermissionError()) })
+        .service.sendMail(letter, signal),
+    ).toEqual({ kind: "needs_permission" });
+    expect((await h.store.readConnection({ ...scope, source: NOTES }))?.status).toBe("connected");
+    expect(
+      await h
+        .checker(NOTES, { sender: counting(new ProactiveSourceUnauthorizedError()) })
+        .service.sendMail(letter, signal),
+    ).toEqual({ kind: "not_connected" });
+    expect((await h.store.readConnection({ ...scope, source: NOTES }))?.status).toBe(
+      "needs_reconnect",
+    );
+    expect(calls).toBe(2);
   });
 
   it("[iOS-7] registers Gmail alone, with every pipeline fact filled in", () => {

@@ -66,6 +66,7 @@ import {
   assertProductionSecretSource,
   createApplePushSender,
   createGmailReader,
+  createGmailSender,
   createGoogleOAuth,
   createWebPushSender,
   DescriptorRelativeReadOnly,
@@ -148,6 +149,7 @@ import {
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
 import { ProductionMailRead } from "./production-mail-read.js";
+import { ProductionMailSend } from "./production-mail-send.js";
 import {
   acceptableRedirectUri,
   ProductionMcpAuthorization,
@@ -2021,6 +2023,7 @@ export async function startTenantRuntime(
         subthreads,
         threadTasks,
         mailRead: new ProductionMailRead(() => proactive),
+        mailSend: new ProductionMailSend(() => proactive),
         messageOptions,
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
@@ -2548,6 +2551,7 @@ export async function startTenantRuntime(
           seal: proactiveSeal,
           oauth,
           reader: createGmailReader({ oauth }),
+          sender: createGmailSender({ oauth }),
           readAccount: (accessToken) => readGmailAccount({ accessToken }),
           ledger: repository.decisionLedger(),
           readMemoryText: readReviewText,
