@@ -52,6 +52,10 @@ public struct ChatView: View {
     @State private var flashing: String?
     @State private var backgroundOpen = false
     @State private var screenWidth: CGFloat = 0
+    @State private var screenHeight: CGFloat = 1000
+    @State private var olderSteps = 0
+    @State private var showsWholeHistory = false
+    @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingFile: String?
     #if os(iOS)
@@ -225,6 +229,8 @@ public struct ChatView: View {
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .himawariScreenBackground()
             .task(id: threadId) {
+                olderSteps = 0
+                showsWholeHistory = false
                 MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
@@ -463,6 +469,7 @@ public struct ChatView: View {
             transcriptScroll(jump: { target in jump(to: target, with: proxy) })
                 .task {
                     guard let scrollToTopAfter, let first = store.transcript(in: threadId).first else { return }
+                    showsWholeHistory = true
                     try? await Task.sleep(for: .seconds(scrollToTopAfter))
                     withAnimation(.easeInOut(duration: 3)) { proxy.scrollTo(first.id, anchor: .top) }
                 }
@@ -472,7 +479,27 @@ public struct ChatView: View {
         }
     }
 
+    private var transcriptWindow: TranscriptWindow {
+        var window = TranscriptWindow(screenHeight: screenHeight, minRowHeight: minRowHeight)
+        window.steps = olderSteps
+        window.showsAll = showsWholeHistory
+        return window
+    }
+
     private func jump(to messageId: String, with proxy: ScrollViewProxy) {
+        let target = TranscriptItem.id(ofMessage: messageId)
+        if !transcriptWindow.shown(chatRows).contains(where: { $0.id == target }) {
+            showsWholeHistory = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(80))
+                scrollTo(messageId, with: proxy)
+            }
+            return
+        }
+        scrollTo(messageId, with: proxy)
+    }
+
+    private func scrollTo(_ messageId: String, with proxy: ScrollViewProxy) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
             proxy.scrollTo(TranscriptItem.id(ofMessage: messageId), anchor: .center)
         }
@@ -486,8 +513,10 @@ public struct ChatView: View {
     }
 
     private func transcriptScroll(jump: @escaping (String) -> Void) -> some View {
-        let rows = chatRows
-        MainThreadWatch.setContext("rows=\(rows.count)")
+        let allRows = chatRows
+        let window = transcriptWindow
+        let rows = Array(window.shown(allRows))
+        MainThreadWatch.setContext("rows=\(rows.count)/\(allRows.count)")
         let placed = BubbleLayout.place(rows.map(\.entry))
         let actions = rowActions(jump: jump)
         return ScrollView {
@@ -507,6 +536,12 @@ public struct ChatView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
+        .onScrollGeometryChange(for: NearTop.self) { geometry in
+            NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)
+        } action: { _, top in
+            if top.isNear, window.hidesRows(of: allRows.count) { olderSteps += 1 }
+        }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height - geometry.visibleRect.maxY > geometry.containerSize.height
         } action: { _, far in
@@ -517,6 +552,11 @@ public struct ChatView: View {
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
+    }
+
+    private struct NearTop: Equatable {
+        let isNear: Bool
+        let contentHeight: CGFloat
     }
 
     private var chatRows: [ChatRow] {
