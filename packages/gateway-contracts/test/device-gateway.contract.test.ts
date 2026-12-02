@@ -113,7 +113,8 @@ describe("device management gateway messages", () => {
         ready: true,
         status: "healthy",
         dependencies: [],
-        release: null,
+        deployment: null,
+        host: null,
         disk: null,
         generatedAt: "2026-11-12T03:00:00.000Z",
         ...overrides,
@@ -143,7 +144,24 @@ describe("device management gateway messages", () => {
         { dependencies: [{ name: "sqlite", required: true, status: "healthy" }] },
       ],
       ["missing live", { live: undefined }],
-      ["release without a commit hash", { release: { commit: "main", installedAt: null } }],
+      [
+        "release name that is not a release folder",
+        { deployment: { name: "main", installedAt: null } },
+      ],
+      [
+        "processor use above 100 percent",
+        {
+          host: {
+            cpuCores: 4,
+            cpuUsedPercent: 140,
+            loadAverage: 1,
+            memoryTotalBytes: 1,
+            memoryAvailableBytes: 0,
+            uptimeSeconds: 1,
+            serviceStartedAt: "2026-11-12T03:00:00.000Z",
+          },
+        },
+      ],
       ["disk with no size", { disk: { availableBytes: 0, totalBytes: 0 } }],
     ])("rejects %s", (_name, overrides) => {
       rejects(status(overrides));

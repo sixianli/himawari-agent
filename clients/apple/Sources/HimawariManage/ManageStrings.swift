@@ -464,13 +464,22 @@ enum M {
     static var gmailConnectTitle: String { text("连接 Gmail，让 Himawari 帮你盯收件箱", ja: "Gmail を接続して受信箱を見てもらう", en: "Connect Gmail so Himawari keeps an eye on your inbox") }
     static var gmailConnectBody: String {
         text(
-            "只读。每 15 分钟看一次新邮件，要你处理的事和快到期的事由 Himawari 告诉你；只有要紧又快到期的才推送。",
-            ja: "読み取りのみ。15 分ごとに新着メールを読み、対応が必要なことや期限が近いことを伝えます。急ぎで期限が近いものだけ通知します。",
-            en: "Read-only. Every 15 minutes Himawari reads new mail and tells you what needs you and what is due soon. Only urgent things due soon are pushed."
+            "每 15 分钟看一次新邮件，要你处理的事和快到期的事由 Himawari 告诉你；只有要紧又快到期的才推送。你让它写信时，每封发出前都会先问你。",
+            ja: "15 分ごとに新着メールを読み、対応が必要なことや期限が近いことを伝えます。急ぎで期限が近いものだけ通知します。メールの送信は、1 通ごとに先に確認します。",
+            en: "Every 15 minutes Himawari reads new mail and tells you what needs you and what is due soon. Only urgent things due soon are pushed. When you ask it to write, it asks you before each email goes out."
         )
     }
     static var gmailNotConnected: String { text("没连接", ja: "未接続", en: "Not connected") }
     static var gmailConnect: String { text("连接 Gmail", ja: "Gmail を接続", en: "Connect Gmail") }
+    static var gmailSend: String { text("发邮件", ja: "メールの送信", en: "Sending email") }
+    static var gmailSendDetail: String {
+        text(
+            "让 Himawari 替你写信、回信，每封发出前都先问你。以前连接的需要授权一次发信权限。",
+            ja: "Himawari にメールの作成と返信を任せます。送信前に 1 通ずつ確認します。以前に接続した場合は、送信の許可を一度与えてください。",
+            en: "Lets Himawari write and reply for you, asking before each email goes out. If you connected earlier, allow sending once."
+        )
+    }
+    static var gmailGrantSend: String { text("授权发邮件", ja: "送信を許可", en: "Allow sending") }
     static var gmailReconnect: String { text("重新连接", ja: "再接続", en: "Reconnect") }
     static func gmailConnectedOn(_ date: Date) -> String {
         text("连接于 \(pairedDay(date))", ja: "\(pairedDay(date))に接続", en: "Connected \(pairedDay(date))")
@@ -504,24 +513,25 @@ enum M {
     static func connectionDenied(_ title: String) -> String { text("你没有同意，\(title) 没连上", ja: "許可されなかったため、\(title) に接続していません", en: "Access wasn’t granted, so \(title) isn’t connected") }
     static func connectionFailed(_ title: String) -> String { text("\(title) 没连上，再试一次", ja: "\(title) に接続できませんでした。もう一度お試しください", en: "\(title) didn’t connect. Try again") }
     static var connectionAdd: String { text("添加应用", ja: "アプリを追加", en: "Add App") }
-    static var connectionAddAddress: String { text("MCP 服务器网址", ja: "MCP サーバーの URL", en: "MCP server URL") }
-    static var connectionAddName: String { text("名字（可不填）", ja: "名前（任意）", en: "Name (optional)") }
-    static var connectionAddNameNote: String { text("不填就用对方服务器自报的名字", ja: "空欄ならサーバーが名乗る名前を使います", en: "Leave blank to use the name the server gives") }
+    static var connectionAddAddress: String { text("网址", ja: "URL", en: "URL") }
+    static var connectionAddName: String { text("名字", ja: "名前", en: "Name") }
+    static var connectionAddNamePrompt: String { text("可不填", ja: "任意", en: "Optional") }
+    static var connectionAddButton: String { text("添加", ja: "追加", en: "Add") }
     static var connectionAddAdvanced: String { text("高级", ja: "詳細", en: "Advanced") }
     static var connectionAddClientId: String { text("客户端编号", ja: "クライアント ID", en: "Client ID") }
     static var connectionAddClientSecret: String { text("客户端密钥", ja: "クライアントシークレット", en: "Client secret") }
     static var connectionAddAdvancedNote: String {
         text(
-            "一般不用填。只有对方不能自动给 Himawari 发编号时，才去对方后台建一个应用，把它给的编号填在这里。",
-            ja: "通常は空欄のままで大丈夫です。相手が Himawari に ID を自動で発行できないときだけ、相手の管理画面でアプリを作り、その ID をここに入れます。",
-            en: "Usually left blank. Only if the service can’t issue Himawari an ID on its own, create an app in its developer settings and enter the ID it gives here."
+            "对方要求时才填。",
+            ja: "相手に求められたときだけ入力します。",
+            en: "Only if the service asks for them."
         )
     }
     static var connectionAddWarning: String {
         text(
-            "这是没经过审核的服务，只添加你信任的。Himawari 用它的每个工具之前都会先问你。",
-            ja: "審査されていないサービスです。信頼できるものだけを追加してください。Himawari はそのツールを使う前に毎回確認します。",
-            en: "This service hasn’t been reviewed. Only add ones you trust. Himawari asks you before using any of its tools."
+            "只添加你信任的服务。Himawari 每次用它之前都会先问你。",
+            ja: "信頼できるサービスだけを追加してください。Himawari は使う前に毎回確認します。",
+            en: "Only add services you trust. Himawari asks before each use."
         )
     }
     static var connectionAddReason: String { text("添加应用", ja: "アプリを追加", en: "Add an app") }

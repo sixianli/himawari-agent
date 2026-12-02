@@ -22,7 +22,6 @@ struct TimersPage: View {
                         Text(M.timersLoadFailed)
                             .hmType(DesignTokens.TypeScale.body)
                             .foregroundStyle(Color.hmMuted)
-                            .frame(minHeight: SL.rowMinHeight)
                     }
                 }
                 ForEach(store.groups) { group in
@@ -68,7 +67,7 @@ struct TimersPage: View {
                         .foregroundStyle(Color.hmMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, minHeight: SL.rowMinHeight, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
