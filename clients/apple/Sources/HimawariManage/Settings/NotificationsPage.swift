@@ -9,8 +9,7 @@ struct NotificationsPage: View {
     @State private var edits = 0
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.quietTitle, leading: .back, action: back)
+        SettingsPage(title: M.quietTitle) {
             if let hours = store.hours, let shown = store.shown {
                 let start = shown.start
                 let end = shown.end
@@ -95,7 +94,6 @@ struct ClockRow: View {
                 }
             }
             .padding(.vertical, SL.rowPaddingVertical)
-            .frame(minHeight: SL.rowMinHeight)
         }
     }
 

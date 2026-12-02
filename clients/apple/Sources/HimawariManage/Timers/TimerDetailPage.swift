@@ -15,16 +15,13 @@ struct TimerDetailPage: View {
     @State private var fullResult = false
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: store.timer(timerId).flatMap { $0.isShown ? $0.name : nil } ?? M.timersTitle) {
             if let timer = store.timer(timerId), timer.isShown {
-                SheetHeader(title: timer.name, leading: .back, action: back)
                 TimersNote(text: M.timerDetailLead(canPause: timer.canPause))
                     .padding(.horizontal, SL.groupLabelPadding)
                     .outsideRowCard()
                 facts(timer)
                 buttons(timer)
-            } else {
-                SheetHeader(title: M.timersTitle, leading: .back, action: back)
             }
         }
         .confirmationDialog(store.timer(timerId)?.name ?? "", isPresented: $cancelling, titleVisibility: .visible) {

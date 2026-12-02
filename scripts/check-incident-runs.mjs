@@ -3,7 +3,13 @@ import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { checkIncidentGates, INCIDENT_ID, REPEAT_LIMIT } from "./check-incident-gates.mjs";
+import {
+  amendedMessage,
+  checkIncidentGates,
+  INCIDENT_ID,
+  REPEAT_LIMIT,
+  readAmendments,
+} from "./check-incident-gates.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const RUN_RULE_FILE = "scripts/check-incident-runs.mjs";
@@ -60,11 +66,21 @@ export function readHistory(root) {
     .filter(Boolean)[0];
   const since = activation ? activation.split(" ")[1] : "";
   const log = git(root, ["log", "--format=%H%x00%B%x1e", "HEAD"]);
+  const records = log
+    .split("\x1e")
+    .map((record) => record.replace(/^\n/, "").split("\0"))
+    .filter(([sha, message]) => sha && message !== undefined);
+  const amended = new Map();
+  for (const [, message] of records)
+    for (const { target, line } of readAmendments(message).amendments) {
+      const matches = records.filter(([candidate]) => candidate.startsWith(target));
+      if (matches.length === 1)
+        amended.set(matches[0][0], [...(amended.get(matches[0][0]) ?? []), line]);
+    }
   const claims = new Map();
   const errors = [];
-  for (const record of log.split("\x1e")) {
-    const [sha, message] = record.replace(/^\n/, "").split("\0");
-    if (!sha || message === undefined) continue;
+  for (const [sha, original] of records) {
+    const message = amendedMessage(original, amended.get(sha) ?? []);
     const found = readRunClaims(message);
     for (const value of found.invalid)
       errors.push(`INCIDENT_RUN_CLAIM_INVALID ${sha.slice(0, 12)} ${value}`);

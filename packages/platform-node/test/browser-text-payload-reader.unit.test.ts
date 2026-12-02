@@ -98,4 +98,45 @@ describe("browser text Payload reader", () => {
       oversized.read({ authentication, agentId: "agent-01", payloadRef: record.ref }),
     ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
   });
+
+  it("shows a location the old app sent as a file as a place in the message", async () => {
+    const texts: Record<string, [string, string]> = {
+      "payload-private-01": [
+        "text/plain",
+        '我在这\n\n<file name="我现在的位置" ref="attachment-place" bytes="80" kind="text"/>\n\n<file name="notes.txt" ref="attachment-notes" bytes="5" kind="text"/>',
+      ],
+      "attachment-place": [
+        "text/x-himawari-attachment",
+        "Tokyo\nlat 35.68123, lon 139.76712 (±12 m)\n2026-11-29T08:15:02Z",
+      ],
+      "attachment-notes": ["text/x-himawari-attachment", "hello"],
+    };
+    const reader = new BrowserTextPayloadReader({
+      payloads: () => ({
+        put: vi.fn(),
+        delete: vi.fn(),
+        get: vi.fn(async (ref: string) => {
+          const found = texts[ref];
+          return found ? { ...record, ref, contentType: found[0] } : undefined;
+        }),
+      }),
+      protector: {
+        protect: vi.fn(),
+        rewrap: vi.fn(),
+        unprotect: vi.fn(async ({ payload }: { payload: { ref: string } }) =>
+          new TextEncoder().encode(texts[payload.ref]?.[1] ?? ""),
+        ),
+      },
+    });
+    const result = await reader.read({
+      authentication,
+      agentId: "agent-01",
+      payloadRef: "payload-private-01",
+    });
+    expect(result.content.split("\n\n")).toEqual([
+      "我在这",
+      '<place lat="35.68123" lon="139.76712" accuracy="12" address="Tokyo"/>',
+      '<file name="notes.txt" ref="attachment-notes" bytes="5" kind="text"/>',
+    ]);
+  });
 });
