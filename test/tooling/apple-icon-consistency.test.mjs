@@ -106,7 +106,7 @@ function settingsIconProblems(root = apple) {
   } else {
     const body = icon.slice(start, icon.indexOf("\n}\n", start));
     if (
-      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: point, weight: Self\.weight\)\)/u.test(
+      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: SymbolFit\.point\(name\.symbol, point: point, box: box\), weight: Self\.weight\)\)/u.test(
         body,
       )
     ) {

@@ -15,6 +15,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case alertCircleLarge = "alert-circle-large"
     case alertTriangle = "alert-triangle"
     case appWindow = "app-window"
+    case apps
     case arrowBackUp = "arrow-back-up"
     case arrowUp = "arrow-up"
     case bell
@@ -140,6 +141,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .alertCircleLarge: "exclamationmark.circle"
         case .alertTriangle: "exclamationmark.triangle"
         case .appWindow: "macwindow"
+        case .apps: "square.grid.2x2"
         case .arrowBackUp: "arrow.uturn.backward"
         case .arrowUp: "arrow.up"
         case .bell: "bell"
@@ -289,13 +291,32 @@ public struct RowIcon: View {
                     .frame(width: side, height: side)
             } else {
                 Image(systemName: name.symbol)
-                    .font(.system(size: point, weight: Self.weight))
+                    .font(.system(size: SymbolFit.point(name.symbol, point: point, box: box), weight: Self.weight))
                     .symbolRenderingMode(.monochrome)
             }
         }
         .frame(width: box, height: box)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityHidden(true)
+    }
+}
+
+public enum SymbolFit {
+    public static func point(_ symbol: String, point: CGFloat, box: CGFloat) -> CGFloat {
+        guard let size = naturalSize(symbol, point: point), size.width > 0, size.height > 0 else { return point }
+        return point * min(1, box / size.width, box / size.height)
+    }
+
+    public static func naturalSize(_ symbol: String, point: CGFloat) -> CGSize? {
+        #if canImport(UIKit)
+        let configuration = UIImage.SymbolConfiguration(pointSize: point, weight: .regular)
+        return UIImage(systemName: symbol, withConfiguration: configuration)?.size
+        #elseif canImport(AppKit)
+        let configuration = NSImage.SymbolConfiguration(pointSize: point, weight: .regular)
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)?.size
+        #else
+        return nil
+        #endif
     }
 }
 
@@ -309,19 +330,8 @@ public enum SymbolMatchedTabler {
     }
 
     public static func referenceSide(point: CGFloat) -> CGFloat {
-        #if canImport(UIKit)
-        let configuration = UIImage.SymbolConfiguration(pointSize: point, weight: .regular)
-        if let size = UIImage(systemName: reference, withConfiguration: configuration)?.size, size.height > 0 {
-            return size.height
-        }
-        #elseif canImport(AppKit)
-        let configuration = NSImage.SymbolConfiguration(pointSize: point, weight: .regular)
-        if let size = NSImage(systemSymbolName: reference, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration)?.size, size.height > 0 {
-            return size.height
-        }
-        #endif
-        return point
+        guard let size = SymbolFit.naturalSize(reference, point: point), size.height > 0 else { return point }
+        return size.height
     }
 }
 
