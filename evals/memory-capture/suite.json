@@ -1,0 +1,24 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "记忆抽取：该记的记没记",
+  "features": [
+    "memory"
+  ],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    "scripts/evals/memory-capture-live.eval.ts"
+  ],
+  "watch": [
+    "apps/agent-service/src/production-memory-capture.ts",
+    "packages/sensitive-capture/**",
+    "scripts/evals/memory-capture-*"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-capture-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.5
+  }
+}

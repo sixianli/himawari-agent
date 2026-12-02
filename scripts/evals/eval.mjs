@@ -1,0 +1,182 @@
+import { spawnSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import { questionsSha256, ROUND_SCHEMA, readSuites, selectSuites } from "./suites.mjs";
+
+const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const root = path.resolve(process.env.EVAL_REPOSITORY_ROOT ?? scriptRoot);
+const VALUE_OPTIONS = new Set(["suite", "base", "max-usd"]);
+const FLAG_OPTIONS = new Set(["list", "changed", "weekly", "allow-cost", "record", "dry-run"]);
+
+function usage(message) {
+  console.error(`EVAL_USAGE ${message}`);
+  console.error(
+    "用法：npm run eval -- --list | --suite <名字> | --changed [--base <分支>] | --weekly，另可加 --allow-cost、--max-usd <美元>、--record、--dry-run",
+  );
+  process.exit(2);
+}
+
+function parse(argv) {
+  const options = new Map();
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (!argument.startsWith("--")) usage(`不认识的参数 ${argument}`);
+    const [key, inline] = argument.slice(2).split("=", 2);
+    if (FLAG_OPTIONS.has(key)) options.set(key, true);
+    else if (VALUE_OPTIONS.has(key)) {
+      let value = inline;
+      if (value === undefined) {
+        index += 1;
+        value = argv[index];
+      }
+      if (value === undefined || value.startsWith("--")) usage(`--${key} 后面要跟值`);
+      options.set(key, value);
+    } else usage(`不认识的参数 --${key}`);
+  }
+  const modes = ["list", "suite", "changed", "weekly"].filter((mode) => options.has(mode));
+  if (modes.length !== 1) usage("--list、--suite、--changed、--weekly 正好选一个");
+  return options;
+}
+
+function git(...args) {
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  return result.status === 0 ? result.stdout : null;
+}
+
+function changedFiles(base) {
+  const committed = git("diff", "--name-only", `${base}...HEAD`);
+  if (committed === null) {
+    console.error(`EVAL_BASE_UNKNOWN 找不到对比的分支 ${base}，先 git fetch origin main`);
+    process.exit(2);
+  }
+  const working = git("diff", "--name-only", "HEAD") ?? "";
+  const untracked = git("ls-files", "--others", "--exclude-standard") ?? "";
+  return [...new Set(`${committed}\n${working}\n${untracked}`.split("\n").filter(Boolean))];
+}
+
+function list(suites) {
+  for (const { id, manifest } of suites)
+    console.log(
+      [
+        id,
+        manifest.title,
+        manifest.features.join(","),
+        manifest.set,
+        manifest.cost,
+        manifest.judge,
+        manifest.run
+          ? `每题 ${manifest.run.trials} 次，预算 ${manifest.run.budgetUsd} 美元`
+          : `不能重跑：${manifest.manual}`,
+      ].join("\t"),
+    );
+}
+
+function record(entry, round) {
+  appendFileSync(path.join(root, "evals", entry.id, "rounds.jsonl"), `${JSON.stringify(round)}\n`);
+}
+
+const options = parse(process.argv.slice(2));
+const { suites, errors, budget } = readSuites(root);
+if (errors.length > 0) {
+  for (const error of errors) console.error(error);
+  console.error(
+    `EVAL_SUITES_INVALID 题集清单有 ${errors.length} 处问题，先修好（npm run check:eval-suites）`,
+  );
+  process.exit(2);
+}
+if (options.has("list")) {
+  list(suites);
+  process.exit(0);
+}
+
+let selected;
+try {
+  selected = selectSuites(suites, {
+    suite: options.get("suite"),
+    weekly: options.has("weekly"),
+    changedFiles: options.has("changed")
+      ? changedFiles(options.get("base") ?? "origin/main")
+      : undefined,
+  });
+} catch (error) {
+  console.error(error.message);
+  process.exit(2);
+}
+
+const allowCost = options.has("allow-cost");
+const runnable = [];
+for (const entry of selected) {
+  if (entry.manifest.cost === "model" && !allowCost)
+    console.log(
+      `EVAL_COST_NOT_ALLOWED ${entry.id} 要花钱（预算 ${entry.manifest.run.budgetUsd} 美元），加 --allow-cost 才跑`,
+    );
+  else runnable.push(entry);
+}
+const planned = runnable.reduce((sum, entry) => sum + entry.manifest.run.budgetUsd, 0);
+const cap = Number(
+  options.get("max-usd") ?? (options.has("weekly") ? budget.weeklyUsd : budget.perRunUsd),
+);
+if (!(cap >= 0)) usage("--max-usd 要跟一个不小于 0 的美元数");
+if (planned > cap) {
+  console.error(
+    `EVAL_OVER_BUDGET 选中的题集预算合计 ${planned.toFixed(2)} 美元，超过这次的上限 ${cap} 美元；先问 Andy，或者用 --suite 分开跑`,
+  );
+  process.exit(2);
+}
+if (runnable.length === 0) {
+  console.log("EVAL_NOTHING_TO_RUN 没有要跑的题集");
+  process.exit(0);
+}
+if (options.has("dry-run")) {
+  for (const entry of runnable)
+    console.log(`EVAL_WOULD_RUN ${entry.id} ${entry.manifest.run.command}`);
+  console.log(`EVAL_PLANNED_USD ${planned.toFixed(2)}`);
+  process.exit(0);
+}
+
+const commit = git("rev-parse", "HEAD")?.trim() || null;
+let failed = 0;
+for (const entry of runnable) {
+  const { run } = entry.manifest;
+  console.log(`EVAL_START ${entry.id} ${run.command}`);
+  const started = Date.now();
+  const result = spawnSync(run.command, {
+    cwd: root,
+    shell: true,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      EVAL_SUITE: entry.id,
+      EVAL_OUT: `evals/${entry.id}`,
+      EVAL_RUNS: String(run.trials),
+      EVAL_CONFIRM_COST: String(run.budgetUsd),
+    },
+  });
+  const exitCode = result.status ?? 1;
+  const passed = exitCode === 0;
+  if (!passed) failed += 1;
+  const round = {
+    schema: ROUND_SCHEMA,
+    suite: entry.id,
+    features: entry.manifest.features,
+    set: entry.manifest.set,
+    cost: entry.manifest.cost,
+    judge: entry.manifest.judge,
+    recordedAt: new Date().toISOString(),
+    commit,
+    questionsSha256: questionsSha256(root, entry.manifest),
+    command: run.command,
+    trials: run.trials,
+    budgetUsd: run.budgetUsd,
+    exitCode,
+    passed,
+    durationMs: Date.now() - started,
+  };
+  if (options.has("record")) record(entry, round);
+  console.log(
+    `EVAL_${passed ? "PASSED" : "FAILED"} ${entry.id} 退出码 ${exitCode}，用时 ${round.durationMs} 毫秒`,
+  );
+}
+process.exit(failed === 0 ? 0 : 1);
