@@ -87,3 +87,55 @@ struct LocalWebView: UIViewRepresentable {
     }
 }
 #endif
+
+#if os(iOS)
+@MainActor
+public enum HTMLSnapshot {
+    public static func image(of url: URL, size: CGSize) async -> UIImage? {
+        await Loader().run(url: url, size: size)
+    }
+
+    @MainActor
+    private final class Loader: NSObject, WKNavigationDelegate {
+        private var continuation: CheckedContinuation<UIImage?, Never>?
+        private var view: WKWebView?
+
+        func run(url: URL, size: CGSize) async -> UIImage? {
+            let configuration = WKWebViewConfiguration()
+            configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+            configuration.defaultWebpagePreferences.preferredContentMode = .mobile
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: LocalWebView.ensureViewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+            )
+            let page = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
+            page.navigationDelegate = self
+            view = page
+            return await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                page.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                finish(try? await webView.takeSnapshot(configuration: nil))
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+            finish(nil)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+            finish(nil)
+        }
+
+        private func finish(_ image: UIImage?) {
+            continuation?.resume(returning: image)
+            continuation = nil
+            view = nil
+        }
+    }
+}
+#endif

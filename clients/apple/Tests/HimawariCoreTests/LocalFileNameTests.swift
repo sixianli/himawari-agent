@@ -32,4 +32,13 @@ struct LocalFileNameTests {
         #endif
         #expect(try Data(contentsOf: url) == Data([1, 2, 3]))
     }
+
+    @Test("同一个文件每次得到同一个位置")
+    func locationIsStable() {
+        let first = LocalFileName.location(fileId: "thread-artifact:1", name: "a.html", mediaType: "text/html")
+        let second = LocalFileName.location(fileId: "thread-artifact:1", name: "a.html", mediaType: "text/html")
+        #expect(first == second)
+        #expect(first.lastPathComponent == "a.html")
+        #expect(first.deletingLastPathComponent().lastPathComponent == "thread-artifact:1")
+    }
 }
