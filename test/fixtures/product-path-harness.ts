@@ -44,7 +44,6 @@ import { resolveReadOnlyToolchainPaths } from "@himawari-agent/testing/read-only
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import Database from "better-sqlite3";
 import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from "jose";
-import { ACCEPTANCE_SELECTABLE_MODELS } from "../../apps/control-center/test/release-walkthrough-models.ts";
 import {
   buildProductPathConfiguration,
   PRODUCT_PATH_AUDIENCE,
@@ -841,10 +840,7 @@ export async function installProductPath(options: {
         response.end(
           JSON.stringify({
             object: "list",
-            data: [
-              listed("deepseek/deepseek-v4.1-flash", "Product path primary"),
-              ...ACCEPTANCE_SELECTABLE_MODELS.map((entry) => listed(entry.model, entry.name)),
-            ],
+            data: [listed("deepseek/deepseek-v4.1-flash", "Product path primary")],
           }),
         );
       })

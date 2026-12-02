@@ -24,7 +24,7 @@ superseded_by: ""
 ## Origin
 
 - 2026-08-26 由所有者直接提出：Agent 应能异步、并行处理多个任务，不再强制不同任务依次串行执行。
-- 产品已有的后台任务与并发原则：[SOURCE: docs/prd-v0.2.md#后台任务计划与恢复]
+- 产品已有的后台任务与并发原则：[prd-v0.2.md（已删除，链接指向删除前的版本）](https://github.com/sixianli/himawari-agent/blob/3c8dd1effe44eb9bcf7beb88c9ee3e42b4e1f9ca/docs/prd-v0.2.md)
 - Agent、Thread 与 Run 的隔离决策：[SOURCE: https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0013-agent-thread-run-memory-model.md]
 
 ## Notes

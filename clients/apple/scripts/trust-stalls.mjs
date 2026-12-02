@@ -57,6 +57,12 @@ function main(file) {
       `IOS_E2E_TRUST_STALL connection=${stall.connection} started=${stall.started} seconds=${stall.seconds ?? "never-returned"}`,
     );
   }
+  if (downloads.length > 0 && process.env.GITHUB_ACTIONS === "true") {
+    console.log(
+      "IOS_E2E_TRUST_STORE_DOWNLOAD_HELP the simulator downloaded a trust store update after the update hosts were blocked; see I-261130-njes",
+    );
+    process.exitCode = 1;
+  }
   if (stalls.length > 0) {
     console.log(
       "IOS_E2E_TRUST_STALL_HELP the simulator took more than 5 seconds to check a server certificate; see I-261130-njes",

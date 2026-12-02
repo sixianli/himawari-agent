@@ -10,18 +10,42 @@ struct HandoverEntryRows: View {
     var body: some View {
         ForEach(Array(HandoverEntry.allCases.enumerated()), id: \.element) { index, entry in
             if separated, index > 0 { RowSeparator() }
-            NavigationLink {
-                HandoverEntryRoute(entry)
-            } label: {
-                SenseRow(
-                    icon: entry == .share ? .share2 : .compass,
-                    title: entry.title,
-                    detail: entry.detail,
-                    status: (entry == .share ? ShareEntryStatus.share : .safari).label,
-                    statusColor: Color.hmMuted
-                )
+            if separated {
+                NavigationLink {
+                    HandoverEntryRoute(entry)
+                } label: {
+                    SenseRow(
+                        icon: icon(entry),
+                        title: entry.title,
+                        detail: entry.detail,
+                        status: status(entry),
+                        statusColor: Color.hmMuted
+                    )
+                }
+                .buttonStyle(.pressable)
+            } else {
+                NavigationLink {
+                    HandoverEntryRoute(entry)
+                } label: {
+                    LabeledContent {
+                        Text(status(entry))
+                    } label: {
+                        Label {
+                            Text(entry.title).foregroundStyle(Color.hmText)
+                        } icon: {
+                            Icon.listRow(icon(entry)).foregroundStyle(Color.hmGlyph)
+                        }
+                    }
+                }
             }
-            .buttonStyle(.pressable)
         }
+    }
+
+    private func icon(_ entry: HandoverEntry) -> IconName {
+        entry == .share ? .share2 : .brandSafari
+    }
+
+    private func status(_ entry: HandoverEntry) -> String {
+        (entry == .share ? ShareEntryStatus.share : .safari).label
     }
 }

@@ -3,12 +3,17 @@ import {
   GMAIL_SOURCE,
   mailReader,
   type ProactiveMail,
+  type ProactiveMailOutgoing,
+  ProactiveMailPermissionError,
   type ProactiveMailReader,
+  type ProactiveMailSender,
   ProactiveSourceUnauthorizedError,
 } from "@himawari-agent/application";
 import { extractGmailBody, type GmailPart } from "./gmail-body.js";
 
 export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+export const GMAIL_COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose";
+export const GMAIL_SCOPES = `${GMAIL_READONLY_SCOPE} ${GMAIL_COMPOSE_SCOPE}`;
 export const GOOGLE_AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 export const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
@@ -97,7 +102,7 @@ export function createGoogleOAuth(options: GoogleOAuthOptions): GoogleOAuth {
         client_id: options.clientId,
         redirect_uri: options.redirectUri,
         response_type: "code",
-        scope: GMAIL_READONLY_SCOPE,
+        scope: GMAIL_SCOPES,
         access_type: "offline",
         prompt: "consent",
         include_granted_scopes: "false",
@@ -413,6 +418,129 @@ export function createGmailReader(options: {
         if (error instanceof GoogleRequestError) return { kind: "failed", step: error.step };
         return { kind: "failed", step: signal.aborted ? "timeout" : "network" };
       }
+    },
+  });
+}
+
+const MAIL_ADDRESS = /^[^\s<>"',;()\\@]+@[^\s<>"',;()\\@]+$/u;
+const MAIL_ADDRESS_LIMIT = 320;
+const MIME_LINE = 76;
+const ENCODED_WORD_BYTES = 36;
+
+export function isMailAddress(value: string): boolean {
+  return value.length <= MAIL_ADDRESS_LIMIT && MAIL_ADDRESS.test(value);
+}
+
+function encodeHeaderValue(value: string): string {
+  if (/^[\x20-\x7e]*$/u.test(value)) return value;
+  const words: string[] = [];
+  let current = "";
+  for (const character of value) {
+    if (Buffer.byteLength(current + character) > ENCODED_WORD_BYTES) {
+      words.push(current);
+      current = "";
+    }
+    current += character;
+  }
+  if (current.length > 0) words.push(current);
+  return words
+    .map((word) => `=?UTF-8?B?${Buffer.from(word, "utf8").toString("base64")}?=`)
+    .join("\r\n ");
+}
+
+function base64Lines(value: string): string {
+  const encoded = Buffer.from(value, "utf8").toString("base64");
+  const lines: string[] = [];
+  for (let at = 0; at < encoded.length; at += MIME_LINE)
+    lines.push(encoded.slice(at, at + MIME_LINE));
+  return lines.join("\r\n");
+}
+
+export function buildMailMime(
+  mail: Pick<ProactiveMailOutgoing, "to" | "cc" | "subject" | "body">,
+  reply: { readonly inReplyTo: string; readonly references: string } | null,
+): string {
+  for (const address of [...mail.to, ...mail.cc])
+    if (!isMailAddress(address)) throw new GoogleRequestError("address", 0);
+  if (mail.to.length === 0 || /[\r\n]/u.test(mail.subject)) throw new GoogleRequestError("mail", 0);
+  const headers = [
+    `To: ${mail.to.join(", ")}`,
+    ...(mail.cc.length > 0 ? [`Cc: ${mail.cc.join(", ")}`] : []),
+    `Subject: ${encodeHeaderValue(mail.subject)}`,
+    ...(reply ? [`In-Reply-To: ${reply.inReplyTo}`, `References: ${reply.references}`] : []),
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+  ];
+  return `${headers.join("\r\n")}\r\n\r\n${base64Lines(mail.body)}\r\n`;
+}
+
+export function createGmailSender(options: {
+  readonly oauth: Pick<GoogleOAuth, "accessToken">;
+  readonly fetch?: Fetch;
+}): ProactiveMailSender {
+  const send = options.fetch ?? ((url, init) => fetch(url, init));
+  return Object.freeze<ProactiveMailSender>({
+    async send({ token, mail, signal }) {
+      const access = await options.oauth.accessToken(token, signal);
+      const request = async (step: string, url: string, init: RequestInit) => {
+        const response = await send(url, {
+          ...init,
+          headers: {
+            authorization: `Bearer ${access}`,
+            accept: "application/json",
+            ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+          },
+          signal: withTimeout(signal),
+        });
+        if (response.status === 401) throw new GoogleUnauthorizedError();
+        if (response.status === 403) {
+          const detail = JSON.stringify(await response.json().catch(() => ({})));
+          if (/insufficient/iu.test(detail)) throw new ProactiveMailPermissionError();
+          throw new GoogleRequestError(step, 403);
+        }
+        if (!response.ok) throw new GoogleRequestError(step, response.status);
+        return (await response.json()) as Record<string, unknown>;
+      };
+      let reply: {
+        readonly inReplyTo: string;
+        readonly references: string;
+      } | null = null;
+      if (mail.threadId !== null) {
+        const thread = (await request(
+          "thread",
+          `${GMAIL_API}/threads/${encodeURIComponent(mail.threadId)}?${new URLSearchParams([
+            ["format", "metadata"],
+            ["metadataHeaders", "Message-ID"],
+            ["metadataHeaders", "References"],
+          ])}`,
+          { method: "GET" },
+        )) as { messages?: { payload?: GmailPart }[] };
+        const last = [...(thread.messages ?? [])]
+          .reverse()
+          .find((entry) => header(entry.payload?.headers, "Message-ID").length > 0);
+        const id = header(last?.payload?.headers, "Message-ID");
+        if (id.length > 0 && !/[\r\n]/u.test(id)) {
+          const references = header(last?.payload?.headers, "References").replace(/[\r\n]+/gu, " ");
+          reply = {
+            inReplyTo: id,
+            references: references.length > 0 ? `${references} ${id}` : id,
+          };
+        }
+      }
+      const raw = Buffer.from(buildMailMime(mail, reply), "utf8").toString("base64url");
+      const sent = await request("send", `${GMAIL_API}/messages/send`, {
+        method: "POST",
+        body: JSON.stringify({
+          raw,
+          ...(mail.threadId === null ? {} : { threadId: mail.threadId }),
+        }),
+      });
+      const messageId = sent["id"];
+      const threadId = sent["threadId"];
+      if (typeof messageId !== "string" || typeof threadId !== "string")
+        throw new GoogleRequestError("send", 200);
+      return { messageId, threadId };
     },
   });
 }

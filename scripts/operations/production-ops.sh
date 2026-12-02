@@ -30,13 +30,18 @@ backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.j
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
 unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
 runuser_bin="${HIMAWARI_OPS_RUNUSER:-runuser}"
+stress_bin="${HIMAWARI_OPS_STRESS_NG:-/usr/bin/stress-ng}"
+systemd_dir="${HIMAWARI_OPS_SYSTEMD_DIR:-/etc/systemd/system}"
+keepalive_load="${HIMAWARI_OPS_KEEPALIVE_LOAD:-28}"
+keepalive_settle="${HIMAWARI_OPS_KEEPALIVE_SETTLE:-60}"
+keepalive_sample="${HIMAWARI_OPS_KEEPALIVE_SAMPLE:-30}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run or push-test"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -254,6 +259,48 @@ if [[ "$action" == push-test ]]; then
   exit 0
 fi
 
+if [[ "$action" == connection-probe ]]; then
+  [[ -x "$node_bin" ]] || refuse CONNECTION_PROBE_NODE_MISSING "$node_bin is not executable" 70
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+const [configPath, secretDir, databasePath] = process.argv.slice(1);
+const word = (value) => (typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(value) ? value : "other");
+const say = (name, value) => console.log(`OPS_CONNECTION ${name} ${value}`);
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const app = (config.appConnections ?? []).find((entry) => entry.name === "github");
+if (!app) { say("config", "github_entry_missing"); process.exit(0); }
+const origin = String(config.publicOrigin ?? "https://himawari.siyi.win").replace(/\/$/u, "");
+const redirectUri = `${origin}/api/connections/v1/callback`;
+say("redirect_uri", redirectUri);
+say("client_id_shape", /^Iv[0-9]\.[0-9a-f]{16}$|^Iv[0-9]+[A-Za-z0-9]{10,}$/u.test(app.clientId) ? "github_app" : "unexpected");
+let secret;
+try {
+  secret = readFileSync(`${secretDir}/${app.clientSecret.ref}.${app.clientSecret.version}`, "utf8").trim();
+  say("secret_file", "readable");
+} catch (error) {
+  say("secret_file", `unreadable ${word(error.code)}`);
+}
+if (secret) {
+  const answer = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: app.clientId, client_secret: secret, code: "invalid-code-for-probe", redirect_uri: redirectUri }),
+  });
+  const body = await answer.json().catch(() => ({}));
+  say("token_endpoint", `status=${answer.status} error=${word(body.error)}`);
+}
+const page = await fetch(`https://github.com/login/oauth/authorize?${new URLSearchParams({ client_id: app.clientId, redirect_uri: redirectUri, response_type: "code", state: "probe" })}`, { redirect: "manual" });
+const text = await page.text();
+const location = page.headers.get("location");
+say("authorize_page", `status=${page.status} location=${location ? new URL(location, "https://github.com").pathname : "none"} mentions_redirect_uri=${/redirect_uri/iu.test(text)}`);
+const database = new DatabaseSync(databasePath, { readOnly: true });
+say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
+' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 computers_report() {
   service_line "$computers_unit"
   echo "OPS_COMPUTERS_UNIT_START $("$systemctl_bin" show "$computers_unit" --no-pager -p ExecStart 2>&1 | grep -oE 'path=[^ ;]+' | head -1)"
@@ -404,6 +451,101 @@ fi
 
 if [[ "$action" == computers ]]; then
   computers_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+keepalive_report() {
+  echo "OPS_KEEPALIVE_HOST cpus=$(nproc 2>&1) $(grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>&1 | tr -s ' ' | tr '\n' ' ') load=$(cut -d' ' -f1-3 /proc/loadavg 2>&1)"
+  echo "OPS_KEEPALIVE_CPU_SAMPLE $(top -bn2 -d 2 2>/dev/null | grep -E '^%?Cpu' | tail -1 | cut -c1-200)"
+  local pid
+  for pid in $(pgrep -f stress-ng 2>/dev/null | head -12); do
+    echo "OPS_KEEPALIVE_PROCESS $(ps -o pid=,ppid=,user=,lstart=,etimes=,pcpu=,pmem=,rss=,nice=,args= -p "$pid" 2>&1 | cut -c1-500)"
+    echo "OPS_KEEPALIVE_CGROUP $pid $(tr '\n' ' ' < "/proc/$pid/cgroup" 2>&1 | cut -c1-300)"
+  done
+  local unit_name
+  for unit_name in $(pgrep -f stress-ng 2>/dev/null | head -12 | while read -r pid; do grep -oE '[^/]+\.(service|scope)' "/proc/$pid/cgroup" 2>/dev/null | tail -1; done | sort -u); do
+    echo "OPS_KEEPALIVE_UNIT $unit_name $("$systemctl_bin" show "$unit_name" --no-pager -p FragmentPath -p DropInPaths -p User -p Nice -p CPUQuotaPerSecUSec -p CPUWeight -p MemoryMax -p Restart -p UnitFileState 2>&1 | tr '\n' ' ')"
+    "$systemctl_bin" cat "$unit_name" --no-pager 2>&1 | head -60 | sed 's/^/OPS_KEEPALIVE_UNIT_TEXT /'
+  done
+  local file
+  for file in /etc/systemd/system/*.service /etc/systemd/system/*.timer /lib/systemd/system/*.service /usr/lib/systemd/system/*.service /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/* /etc/rc.local /etc/profile.d/*; do
+    [[ -f "$file" ]] && grep -q 'stress-ng' "$file" 2>/dev/null && echo "OPS_KEEPALIVE_FILE $file $(stat -c '%U %y' "$file" 2>&1)"
+  done
+  echo "OPS_KEEPALIVE_PACKAGE $(dpkg -l stress-ng 2>&1 | tail -1 | cut -c1-200) bin=$(command -v stress-ng 2>&1)"
+}
+
+if [[ "$action" == keepalive-status ]]; then
+  keepalive_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+cpu_busy_percent() {
+  local first second
+  first="$(grep -m1 '^cpu ' /proc/stat)"
+  sleep "$1"
+  second="$(grep -m1 '^cpu ' /proc/stat)"
+  "$python_bin" -I -c 'import sys
+a = [int(x) for x in sys.argv[1].split()[1:9]]
+b = [int(x) for x in sys.argv[2].split()[1:9]]
+total = sum(b) - sum(a)
+idle = (b[3] + b[4]) - (a[3] + a[4])
+print("%.1f" % (100.0 * (total - idle) / total if total else 0.0))' "$first" "$second"
+}
+
+keepalive_install() {
+  local old="${HIMAWARI_OPS_KEEPALIVE_OLD:-oracle-keepalive.service}" new=himawari-keepalive.service
+  [[ "$keepalive_load" =~ ^[0-9]{1,2}$ && "$keepalive_load" -ge 20 && "$keepalive_load" -le 60 ]] || refuse KEEPALIVE_LOAD_INVALID "HIMAWARI_OPS_KEEPALIVE_LOAD must be 20 to 60 (Oracle reclaims below 20 percent at the 95th percentile)" 64
+  [[ -x "$stress_bin" ]] || refuse KEEPALIVE_NO_STRESS_NG "$stress_bin is not installed" 70
+  local cpus quota
+  cpus="$(nproc)"
+  quota=$(( cpus * (keepalive_load + 12) ))
+  take_lock
+  echo "OPS_KEEPALIVE_BEFORE cpu_busy=$(cpu_busy_percent 10) old=$("$systemctl_bin" is-active "$old" 2>&1) new=$("$systemctl_bin" is-active "$new" 2>&1)"
+  if ! "$stress_bin" --cpu 0 --cpu-load "$keepalive_load" --timeout 2s > /dev/null 2>&1; then
+    refuse KEEPALIVE_STRESS_NG_REJECTED "$stress_bin does not run --cpu 0 --cpu-load $keepalive_load" 70
+  fi
+  cat > "$systemd_dir/$new.part" <<UNIT
+[Unit]
+Description=Keep CPU use near ${keepalive_load} percent so Oracle does not reclaim the idle Always Free machine
+After=network.target
+
+[Service]
+ExecStart=$stress_bin --cpu 0 --cpu-load $keepalive_load
+Restart=always
+RestartSec=5
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+CPUWeight=1
+CPUQuota=${quota}%
+MemoryMax=256M
+OOMScoreAdjust=1000
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  mv "$systemd_dir/$new.part" "$systemd_dir/$new"
+  "$systemctl_bin" daemon-reload
+  "$systemctl_bin" disable --now "$old" > /dev/null 2>&1
+  "$systemctl_bin" enable --now "$new" > /dev/null 2>&1
+  sleep 3
+  if [[ "$("$systemctl_bin" is-active "$new" 2>&1)" != active ]]; then
+    "$systemctl_bin" disable --now "$new" > /dev/null 2>&1
+    "$systemctl_bin" enable --now "$old" > /dev/null 2>&1
+    refuse KEEPALIVE_NEW_NOT_ACTIVE "$new did not start; $old was started again" 70
+  fi
+  sleep "$keepalive_settle"
+  local busy
+  busy="$(cpu_busy_percent "$keepalive_sample")"
+  echo "OPS_KEEPALIVE_AFTER cpu_busy=$busy target=$keepalive_load old=$("$systemctl_bin" is-active "$old" 2>&1) old_enabled=$("$systemctl_bin" is-enabled "$old" 2>&1) new=$("$systemctl_bin" is-active "$new" 2>&1) new_enabled=$("$systemctl_bin" is-enabled "$new" 2>&1) quota=${quota}% cpus=$cpus"
+  echo "OPS_KEEPALIVE_AFTER_MEMORY $(grep -E '^(MemTotal|MemAvailable):' /proc/meminfo | tr -s ' ' | tr '\n' ' ') unit=$("$systemctl_bin" show "$new" --no-pager -p MemoryCurrent 2>&1)"
+  echo "OPS_KEEPALIVE_AFTER_PROCESSES $(ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu 2>&1 | head -6 | tr -s ' ' | tr '\n' ';')"
+}
+
+if [[ "$action" == keepalive-install ]]; then
+  keepalive_install
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

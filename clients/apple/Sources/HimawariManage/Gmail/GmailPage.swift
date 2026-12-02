@@ -10,8 +10,7 @@ struct GmailPage: View {
     @State private var problem: ConnectionOutcome?
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.gmailTitle, leading: .back, action: back)
+        SettingsPage(title: M.gmailTitle) {
             if let overview = store.overview, overview.dailyLimitReached, store.status != .disconnected {
                 note(M.gmailDailyLimit)
             }
@@ -29,6 +28,10 @@ struct GmailPage: View {
                     }
                 }
                 watchGroup
+                SettingsGroup(label: nil) {
+                    SettingsRow(icon: nil, title: M.gmailSend, detail: M.gmailSendDetail)
+                }
+                connectButton(M.gmailGrantSend)
                 disconnectButton
             case .needsReconnect(let unreadSince):
                 SettingsGroup(label: nil) {

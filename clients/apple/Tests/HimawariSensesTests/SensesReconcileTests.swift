@@ -15,7 +15,11 @@ final class RecordingSensesService: SensesService {
 
     func configuredRetention(_ key: String) -> Int? { nil }
     func authorization(_ item: SenseItem) async -> SenseAuthorization { authorizationValue }
-    func requestAuthorization(_ item: SenseItem) async -> SenseAuthorization { authorizationValue }
+    private(set) var requested: [SenseItem] = []
+    func requestAuthorization(_ item: SenseItem) async -> SenseAuthorization {
+        requested.append(item)
+        return authorizationValue
+    }
     func alwaysAllowed(_ item: SenseItem) -> Bool? { nil }
     func requestAlways(_ item: SenseItem) async -> Bool { false }
     func start(_ item: SenseItem) { started.append(item) }
@@ -141,6 +145,39 @@ struct SenseTurnOnFeedbackTests {
         await model.turnOn(.calendar)
         #expect(model.state(.calendar) == .on)
         #expect(model.notice == nil)
+    }
+
+    @Test func turningOnWhenTheSystemShowsNoPromptTellsTheOwner() async {
+        let service = RecordingSensesService()
+        service.authorizationValue = .notAsked
+        service.server = SensesReconcileTests.allowingServer
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        await model.turnOn(.calendar)
+        #expect(model.state(.calendar) == .off)
+        #expect(model.notice != nil)
+    }
+
+    @Test func turningOnTellsTheDeviceActionsWhenTheAuthorizationChanged() async {
+        let service = RecordingSensesService()
+        service.authorizationValue = .allowed
+        service.server = SensesReconcileTests.allowingServer
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        var changes = 0
+        model.authorizationChanged = { changes += 1 }
+        await model.turnOn(.calendar)
+        #expect(changes == 1)
+        await model.turnOn(.calendar)
+        #expect(changes == 1)
+    }
+
+    @Test func turningOnAsksTheSystemAgainWhenAccessIsOnlyWriteOrDenied() async {
+        let service = RecordingSensesService()
+        service.authorizationValue = .denied
+        service.server = SensesReconcileTests.allowingServer
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        await model.turnOn(.calendar)
+        #expect(service.requested.contains(.calendar))
+        #expect(model.screen(.calendar) == .denied)
     }
 
     @Test func everyStateThatIsNotOnHasAReason() {

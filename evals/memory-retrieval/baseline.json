@@ -1,0 +1,34 @@
+{
+  "schema": "himawari-memory-retrieval-baseline.v1",
+  "embeddingIdentity": "jina-embeddings-v5-text-small-retrieval-int8#cb0e7978f0721ff3",
+  "queryChunks": true,
+  "datasets": {
+    "main": {
+      "datasetSha256": "95d43f411b5ae03b9d2417f2226d5a381447031d52c875ce21c02b4ceb601495",
+      "relevant": 40,
+      "hits": 36,
+      "inferential": 9,
+      "inferentialHits": 5,
+      "unrelated": 48,
+      "unrelatedBrought": 1
+    },
+    "holdout": {
+      "datasetSha256": "dfaeaf8ed084b86ade41161731e02552a54a21c065301286132da188609a4523",
+      "relevant": 40,
+      "hits": 28,
+      "inferential": 30,
+      "inferentialHits": 18,
+      "unrelated": 30,
+      "unrelatedBrought": 0
+    },
+    "long-mail": {
+      "datasetSha256": "90751be38ca032bca4963cdcfdbdcf4911ce4f65bf5325ad177ac9e83557436a",
+      "relevant": 18,
+      "hits": 17,
+      "inferential": 0,
+      "inferentialHits": 0,
+      "unrelated": 6,
+      "unrelatedBrought": 18
+    }
+  }
+}

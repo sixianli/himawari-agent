@@ -2,11 +2,11 @@ import {
   ApplicationPortError,
   type ClockPort,
   type GatewayV2QueryContext,
-  PORT_ERROR_CODES,
-  THREAD_ARTIFACT_LIST_LIMIT,
   type PayloadProtectorPort,
   type PayloadStorePort,
+  PORT_ERROR_CODES,
   type ProductConfiguration,
+  THREAD_ARTIFACT_LIST_LIMIT,
   type ThreadArtifact,
   type ThreadArtifactKind,
   type ThreadArtifactStorePort,
@@ -16,6 +16,7 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
+import { LEGACY_PLACE_MAXIMUM_BYTES, legacySharedPlace } from "@himawari-agent/platform-node";
 
 export const PRODUCTION_FILES_OPERATIONS = Object.freeze(["files.list.read"] as const);
 
@@ -120,6 +121,28 @@ export class ProductionFilesControl {
     return { items, nextCursor: null };
   }
 
+  async #isLegacyPlace(artifact: ThreadArtifact): Promise<boolean> {
+    const contentSearch = this.#options.contentSearch;
+    if (
+      !contentSearch ||
+      artifact.source !== "upload" ||
+      artifact.kind !== "document" ||
+      artifact.mediaType !== "text/plain" ||
+      artifact.copyRef === null ||
+      artifact.sizeBytes > LEGACY_PLACE_MAXIMUM_BYTES
+    )
+      return false;
+    const { ownerId, agentId } = this.#options.configuration;
+    try {
+      const payload = await contentSearch.payloads().get(artifact.copyRef);
+      if (!payload) return false;
+      const bytes = await contentSearch.protector.unprotect({ ownerId, agentId, payload });
+      return legacySharedPlace(new TextDecoder().decode(bytes)) !== null;
+    } catch {
+      return false;
+    }
+  }
+
   async query(query: GatewayV2Query, context?: GatewayV2QueryContext): Promise<GatewayV2Snapshot> {
     if (query.type !== "files.list.read") throw new Error("FILES_OPERATION_NOT_INSTALLED");
     const { ownerId, agentId } = this.#options.configuration;
@@ -152,8 +175,11 @@ export class ProductionFilesControl {
         throw new ContractValidationError("payload", "file list page is invalid");
       throw error;
     });
+    const items: ThreadArtifact[] = [];
+    for (const artifact of page.items)
+      if (!(await this.#isLegacyPlace(artifact))) items.push(artifact);
     const titles = new Map<string, string | null>();
-    for (const threadId of new Set(page.items.map((artifact) => artifact.threadId))) {
+    for (const threadId of new Set(items.map((artifact) => artifact.threadId))) {
       const title = await this.#options.threadTitle(threadId).catch(() => null);
       titles.set(threadId, title === null ? null : displayText(title));
     }
@@ -163,7 +189,7 @@ export class ProductionFilesControl {
       type: "files.list.snapshot",
       actor: { actorType: "system", actorId: "agent-service" },
       payload: {
-        files: page.items.map((artifact) => ({
+        files: items.map((artifact) => ({
           fileId: artifact.id,
           threadId: artifact.threadId,
           threadTitle: titles.get(artifact.threadId) ?? null,

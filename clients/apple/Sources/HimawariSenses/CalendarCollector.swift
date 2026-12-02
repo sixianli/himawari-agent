@@ -20,7 +20,10 @@ public final class CalendarCollector: SenseCollector {
     }
 
     public func requestAuthorization() async -> SenseAuthorization {
-        _ = try? await store.requestFullAccessToEvents()
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if status == .notDetermined || status == .writeOnly {
+            _ = try? await store.requestFullAccessToEvents()
+        }
         return Self.map(EKEventStore.authorizationStatus(for: .event))
     }
 
@@ -41,12 +44,17 @@ public final class CalendarCollector: SenseCollector {
     func sync(forceFull: Bool) async {
         guard let sink, let kind = item.mirrorKind else { return }
         let now = Date()
-        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-Self.lookBack), end: now.addingTimeInterval(Self.lookAhead), calendars: nil)
-        let entries = store.events(matching: predicate).map(Self.entry)
+        let start = now.addingTimeInterval(-Self.lookBack)
+        let end = now.addingTimeInterval(Self.lookAhead)
+        let entries = await Task.detached(priority: .utility) {
+            let reader = EKEventStore()
+            let predicate = reader.predicateForEvents(withStart: start, end: end, calendars: nil)
+            return reader.events(matching: predicate).map(CalendarCollector.entry)
+        }.value
         await sink.mirror(kind: kind, entries: entries, forceFull: forceFull)
     }
 
-    static func entry(_ event: EKEvent) -> MirrorEntry {
+    nonisolated static func entry(_ event: EKEvent) -> MirrorEntry {
         var data: [String: JSONScalar] = [
             "title": .string(event.title ?? ""),
             "startsAtMs": SenseRecordBuilder.milliseconds(event.startDate),

@@ -23,16 +23,17 @@ import {
   planTestInventory,
   main as policyMain,
   REQUIRED_AFTER_ENTRY,
-  SHARE_AFTER_PUT,
-  SHARE_ROOT_COMMAND,
-  shareCacheKey,
-  sharePath,
   REQUIRED_CANCELLED,
   REQUIRED_DRAFT,
   REQUIRED_ENTRY_SCRIPT,
   REQUIRED_GATE_COMMAND,
   resolvePolicySource,
   resolveTestHygieneBaseline,
+  retireDeletedQualificationTests,
+  SHARE_AFTER_PUT,
+  SHARE_ROOT_COMMAND,
+  shareCacheKey,
+  sharePath,
   testsMembers,
   upgradeArmRunnerPolicy,
   upgradeCoverageToTests,
@@ -41,15 +42,15 @@ import {
   upgradeRetiredBrowserCheck,
   upgradeRetiredTestChecks,
   upgradeRunnerLabel,
+  upgradeSelfHostedRunners,
   upgradeSplitTests,
+  validateHostedRunners,
   validatePolicy,
   validateTestFileSource,
   validateTestHygiene,
   validateTestInventory,
   validateTestPlacement,
   validateVitestProjects,
-  upgradeSelfHostedRunners,
-  validateHostedRunners,
   validateWorkflow,
 } from "../../scripts/ci/check-policy.mjs";
 import {
@@ -456,7 +457,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(21);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(20);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -499,9 +500,48 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
   });
 });
 
+describe("[ci-retired-qualification] accepted policy drops only qualification tests whose file is deleted", () => {
+  const retired = "test/integration/browser-vault.test.ts";
+  const withoutRetired = () => {
+    const value = clone();
+    value.registeredTests = value.registeredTests.filter((entry) => entry.path !== retired);
+    const integration = value.testProjects.find((entry) => entry.id === "integration");
+    integration.exclude = integration.exclude.filter((entry) => entry !== retired);
+    return value;
+  };
+  const tracked = () =>
+    policy.registeredTests.map((entry) => entry.path).filter((entry) => entry !== retired);
+
+  it("drops the registration and its integration exclusion when the file is gone", () => {
+    const proposed = withoutRetired();
+    const narrowed = retireDeletedQualificationTests(policy, proposed, tracked());
+    expect(narrowed.registeredTests.some((entry) => entry.path === retired)).toBe(false);
+    expect(narrowed.testProjects.find((entry) => entry.id === "integration").exclude).not.toContain(
+      retired,
+    );
+    expect(policy.registeredTests.some((entry) => entry.path === retired)).toBe(true);
+  });
+
+  it("REVERSE: keeps the registration while the file still exists", () => {
+    expect(retireDeletedQualificationTests(policy, withoutRetired(), [...tracked(), retired])).toBe(
+      policy,
+    );
+  });
+
+  it("REVERSE: keeps the registration when the proposal still lists it", () => {
+    expect(retireDeletedQualificationTests(policy, policy, tracked())).toBe(policy);
+  });
+
+  it("REVERSE: does not drop a registration that is not a qualification test", () => {
+    const accepted = clone();
+    accepted.registeredTests.find((entry) => entry.path === retired).kind = "type-check";
+    expect(retireDeletedQualificationTests(accepted, withoutRetired(), tracked())).toBe(accepted);
+  });
+});
+
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(21);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(20);
   });
   it.each([
     [

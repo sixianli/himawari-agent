@@ -5,7 +5,10 @@ import type { OwnerRuleStorePort } from "../ports/owner-rules.js";
 import {
   type ProactiveCounts,
   type ProactiveDecision,
+  type ProactiveMailOutgoing,
+  ProactiveMailPermissionError,
   type ProactiveMailReader,
+  type ProactiveMailSender,
   type ProactiveProcessedMessage,
   type ProactiveScope,
   type ProactiveSealPort,
@@ -60,6 +63,7 @@ export interface ProactiveMailCheckOptions {
   readonly store: ProactiveStorePort;
   readonly seal: ProactiveSealPort;
   readonly reader: ProactiveMailReader;
+  readonly sender?: ProactiveMailSender;
   readonly inbox: MailInboxPort;
   readonly perCheckMs: number;
   readonly clock: ClockPort;
@@ -71,7 +75,7 @@ export interface ProactiveMailCheckOptions {
 
 export interface ProactiveMailReadFailure {
   readonly source: string;
-  readonly operation: "thread" | "search";
+  readonly operation: "thread" | "search" | "send";
   readonly attempts: number;
   readonly error: unknown;
 }
@@ -253,6 +257,44 @@ export class ProactiveMailCheckService {
     if (items === UNAUTHORIZED) return { kind: "not_connected" };
     if (items === FAILED) return { kind: "failed" };
     return { kind: "found", mails: items.map(mailOf) };
+  }
+
+  async sendMail(
+    mail: ProactiveMailOutgoing,
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "sent"; readonly messageId: string; readonly threadId: string }
+    | { readonly kind: "not_connected" | "unsupported" | "needs_permission" | "failed" }
+  > {
+    const { store, scope, reader, seal, sender } = this.#options;
+    if (!sender) return { kind: "unsupported" };
+    const connection = await store.readConnection({ ...scope, source: reader.source });
+    if (!connection || connection.status !== "connected") return { kind: "not_connected" };
+    const token = await seal.open({ ...scope, ref: connection.tokenRef });
+    if (!token) return { kind: "not_connected" };
+    try {
+      const sent = await sender.send({ token, mail, signal });
+      return { kind: "sent", messageId: sent.messageId, threadId: sent.threadId };
+    } catch (error) {
+      if (error instanceof ProactiveMailPermissionError) return { kind: "needs_permission" };
+      if (error instanceof ProactiveSourceUnauthorizedError) {
+        await store.markConnection({
+          ...scope,
+          source: reader.source,
+          status: "needs_reconnect",
+          cursor: null,
+          now: this.#options.clock.now(),
+        });
+        return { kind: "not_connected" };
+      }
+      this.#options.onReadFailed?.({
+        source: reader.source,
+        operation: "send",
+        attempts: 1,
+        error,
+      });
+      return { kind: "failed" };
+    }
   }
 
   async #onDemand<T>(
