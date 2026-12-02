@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { vitestCounts } from "../../scripts/ci/execute.mjs";
-import { workerExits } from "../../scripts/ci/vitest-exit-summary.mjs";
+import { workerDeathEvidence, workerExits } from "../../scripts/ci/vitest-exit-summary.mjs";
 
 function runDyingSuite() {
   const root = mkdtempSync(path.join(tmpdir(), "vitest-worker-death-"));
@@ -29,7 +29,7 @@ function runDyingSuite() {
     `export default { test: { pool: "forks", isolate: true, include: ["*.test.mjs"], setupFiles: [${JSON.stringify(path.join(repositoryRoot, "scripts/ci/vitest-exit-trace.mjs"))}] } };\n`,
   );
   const report = path.join(root, "report.json");
-  spawnSync(
+  const run = spawnSync(
     process.execPath,
     [
       path.join(repositoryRoot, "node_modules/vitest/vitest.mjs"),
@@ -43,7 +43,12 @@ function runDyingSuite() {
     ],
     { cwd: root, env: { ...process.env, HIMAWARI_VITEST_EXIT_TRACE: exits }, encoding: "utf8" },
   );
-  return { root, exits, report: JSON.parse(readFileSync(report, "utf8")) };
+  return {
+    root,
+    exits,
+    output: `${run.stdout}\n${run.stderr}`,
+    report: JSON.parse(readFileSync(report, "utf8")),
+  };
 }
 
 describe("测试子进程中途死掉", () => {
@@ -57,6 +62,13 @@ describe("测试子进程中途死掉", () => {
       process.chdir(previous);
     }
     expect(workerExits(exits, root)).toEqual([{ file: "dies.test.mjs", exit: "none" }]);
+  }, 60_000);
+
+  it("把 vitest 自己打印的子进程退出信息摘出来，写进 CI 的失败原因", () => {
+    const { output } = runDyingSuite();
+    const evidence = workerDeathEvidence(output);
+    expect(evidence).toMatch(/worker|exited|SIGKILL/i);
+    expect(workerDeathEvidence("all fine\nnothing here")).toBe("");
   }, 60_000);
 
   it("有测试真的失败时照旧按失败计数", () => {

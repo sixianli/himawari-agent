@@ -24,3 +24,15 @@ export function workerExits(directory, root = process.cwd()) {
   }
   return exits;
 }
+
+const WORKER_DEATH_LINE =
+  /worker|exited|\bSIG[A-Z]+|segmentation|abort|fatal|out of memory|heap|killed|ERR_/i;
+
+export function workerDeathEvidence(logText) {
+  return logText
+    .split("\n")
+    .filter((line) => WORKER_DEATH_LINE.test(line))
+    .slice(-8)
+    .map((line) => line.trim().slice(0, 200))
+    .join(" | ");
+}
