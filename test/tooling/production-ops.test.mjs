@@ -472,6 +472,14 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
   });
 
+  it("keepalive-status reports the host and finishes without a stress-ng process", () => {
+    const directory = temporary();
+    const { child } = run("keepalive-status", directory, {});
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(/^OPS_KEEPALIVE_HOST cpus=\d+/m);
+    expect(child.stdout).toMatch(/^OPS_DONE /m);
+  }, 20000);
+
   it("refuses the test push when the service unit names no release under the releases root", () => {
     const directory = temporary();
     const unit = path.join(directory, "himawari-prod.service");
