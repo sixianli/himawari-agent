@@ -185,24 +185,35 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     options: {
       readonly registry?: ProactiveSourceRegistry<ProactiveSource>;
       readonly ruleReview?: ProductionProactiveOptions["ruleReview"];
+      readonly resume?: { readonly stateRoot: string; readonly clock: ManualClock };
     } = {},
   ) {
-    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-proactive-production-"));
-    directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
-    database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
-    database
-      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
-      .run(AGENT_ID, OWNER_ID);
-    database.close();
-    const clock = new ManualClock(NOV_4_10AM_JST);
+    const stateRoot =
+      options.resume?.stateRoot ??
+      (await mkdtemp(path.join(tmpdir(), "himawari-proactive-production-")));
+    if (!options.resume) {
+      directories.push(stateRoot);
+      const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+      applyMigrations(database, await loadBundledMigrations());
+      database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
+      database
+        .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+        .run(AGENT_ID, OWNER_ID);
+      database.close();
+    }
+    const clock = options.resume?.clock ?? new ManualClock(NOV_4_10AM_JST);
     const repository = await SqliteProductStateRepository.open({
       stateRoot,
       minimumFreeBytes: 0,
       now: () => clock.now(),
     });
-    closers.push(() => repository.close());
+    let closed = false;
+    const close = async () => {
+      if (closed) return;
+      closed = true;
+      await repository.close();
+    };
+    closers.push(close);
     const ids = new DeterministicIdGenerator();
     const store = repository.proactive();
     const protector = new DeterministicPayloadProtector();
@@ -240,6 +251,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     const authorizationFailures: string[] = [];
     const proactive = new ProductionProactive({
       scope,
+      pending: repository.pendingAuthorizations(),
       configuration: {
         modelRef: MODEL_REF,
         gmail: { clientId: "client-1", clientSecretRef: "google-oauth" },
@@ -294,6 +306,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       onFailure: (error) => failures.push(error),
       onAuthorizationFailed: (reason) => authorizationFailures.push(reason),
     });
+    await proactive.restore();
     const submitted: Parameters<MailInboxPort["submit"]>[0][] = [];
     proactive.attachInbox({
       submit: async (input) => {
@@ -396,6 +409,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       sent,
       store,
       stateRoot,
+      close,
       webPushStore,
     };
   }
@@ -778,20 +792,70 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     ]);
   });
 
-  it("[PG-12] sends the system sign-in window back to the app when the server restarted while the owner was at Google, and the app is told to try again", async () => {
+  async function restart(before: Awaited<ReturnType<typeof setup>>) {
+    await before.proactive.settled();
+    await before.close();
+    return setup({ resume: { stateRoot: before.stateRoot, clock: before.clock } });
+  }
+
+  it("[PG-12] still connects Gmail when the server restarted while the owner was at Google", async () => {
     const before = await setup();
     const state = await appStart(before);
-    const after = await setup();
+    const after = await restart(before);
     const back = await googleReturns(after, `state=${state}&code=code-1&scope=x`);
     expect(back.statusCode).toBe(303);
     expect(back.headers.location).toBe(`${APP_SCHEME}://gmail-authorization?state=${state}`);
     expect(await after.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
-      "failed",
+      "connected",
     );
-    expect(after.authorizationFailures).toEqual(["state_unknown"]);
-    expect((await after.overview()).connection.status).toBe("disconnected");
+    expect(after.authorizationFailures).toEqual([]);
+    expect(await after.proactive.connection()).toMatchObject({ status: "connected" });
+  });
+
+  it("[PG-12] still connects Gmail when the server restarted after Google answered and before the app finished", async () => {
+    const before = await setup();
+    const state = await appStart(before);
+    await googleReturns(before, `state=${state}&code=code-1&scope=x`);
+    const after = await restart(before);
+    expect(await after.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
+      "connected",
+    );
+    expect(after.authorizationFailures).toEqual([]);
+  });
+
+  it("[PG-12][reverse] a sign-in restored after a restart is used once, only by its own device, and never after it expired", async () => {
+    const before = await setup();
+    const used = await appStart(before);
+    const stolen = await appStart(before);
+    const old = await appStart(before);
+    await googleReturns(before, `state=${used}&code=code-1&scope=x`);
+    await googleReturns(before, `state=${stolen}&code=code-1&scope=x`);
+    await googleReturns(before, `state=${old}&code=code-1&scope=x`);
+    const after = await restart(before);
     expect(
-      after.google.calls.filter(({ url }) => url === "https://oauth2.googleapis.com/token"),
+      await after.proactive.completeAppAuthorization({ deviceId: "device-b", state: stolen }),
+    ).toBe("failed");
+    expect(
+      await after.proactive.completeAppAuthorization({ deviceId: "device-a", state: used }),
+    ).toBe("connected");
+    const again = await restart(after);
+    expect(
+      await again.proactive.completeAppAuthorization({ deviceId: "device-a", state: used }),
+    ).toBe("failed");
+    again.clock.advance(11 * 60_000);
+    const late = await restart(again);
+    expect(
+      await late.proactive.completeAppAuthorization({ deviceId: "device-a", state: old }),
+    ).toBe("failed");
+    expect(
+      await late.proactive.completeAppAuthorization({
+        deviceId: "device-a",
+        state: "forged-state-value-0000",
+      }),
+    ).toBe("failed");
+    expect(late.authorizationFailures).toEqual(["state_unknown", "state_unknown"]);
+    expect(
+      late.google.calls.filter(({ url }) => url === "https://oauth2.googleapis.com/token"),
     ).toEqual([]);
   });
 

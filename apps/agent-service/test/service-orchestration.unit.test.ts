@@ -797,6 +797,13 @@ function web() {
     "appConnections",
   ])
     repository[key] = vi.fn(() => port);
+  repository.pendingAuthorizations = vi.fn(() => ({
+    ...port,
+    removeExpired: vi.fn(async () => []),
+    list: vi.fn(async () => []),
+    save: vi.fn(async () => []),
+    remove: vi.fn(async () => []),
+  }));
   const memory = {
     projection: {},
     dedupeSameSource: false,

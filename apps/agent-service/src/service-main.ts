@@ -2411,6 +2411,7 @@ export async function startTenantRuntime(
         appConnections = new ProductionAppConnections({
           scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
           store: repository.appConnections(),
+          pending: repository.pendingAuthorizations(),
           seal: createProactiveSeal({
             payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
             protector,
@@ -2427,6 +2428,7 @@ export async function startTenantRuntime(
               reason: failure.reason,
             }),
         });
+        await appConnections.restore();
       }
       memoryImportDuplicates = productionImportDuplicateChecker(
         configuration,
@@ -2556,6 +2558,7 @@ export async function startTenantRuntime(
           store: proactiveStore,
           ownerRules: repository.ownerRules(),
           seal: proactiveSeal,
+          pending: repository.pendingAuthorizations(),
           oauth,
           reader: createGmailReader({ oauth }),
           sender: createGmailSender({ oauth }),
@@ -2691,6 +2694,7 @@ export async function startTenantRuntime(
               code: stableErrorCode(error),
             }),
         });
+        await proactive.restore();
       }
       const realEvalConfiguration = configuration.runPolicy?.realEval;
       const realEvalDescriptor = realEvalConfiguration
