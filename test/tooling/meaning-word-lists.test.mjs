@@ -93,6 +93,19 @@ describe("meaning word list check", () => {
     ).toEqual(["WORD_LIST_DEADLINE_PASSED"]);
   });
 
+  it("fails seven days before a pending removal's deadline, not only after it", () => {
+    const root = fixture({
+      [FILE]: WORD_LIST,
+      ...register(row("ONE_OFF_MARKERS", "待删除", "2026-11-30")),
+    });
+    expect(checkWordLists({ root, today: new Date("2026-11-22T00:00:00Z") }).errors).toEqual([]);
+    expect(
+      checkWordLists({ root, today: new Date("2026-11-23T00:00:00Z") }).errors.map(
+        (error) => error.split(" ")[0],
+      ),
+    ).toEqual(["WORD_LIST_DEADLINE_NEAR"]);
+  });
+
   it("requires a deadline on a pending removal and a reason on every row", () => {
     const { errors } = readRegister(
       `${HEADER}| \`a.ts\` | \`X\` | 待删除 | 理由 | |\n| \`b.ts\` | \`Y\` | 格式解析 | | |\n`,
