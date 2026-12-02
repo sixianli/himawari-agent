@@ -135,7 +135,6 @@ struct VoicePage: View {
     let listening: any HerListening
     let openListening: () -> Void
     let openVoiceprint: () -> Void
-    @AppStorage(AboutPage.developerModeKey) private var developerMode = false
     @State private var forgetVoiceprint = false
 
     var body: some View {
@@ -150,13 +149,6 @@ struct VoicePage: View {
                     if listening.hasVoiceprint { forgetVoiceprint = true } else { openVoiceprint() }
                 } label: {
                     HerButtonLabel(title: M.voiceprint, value: listening.hasVoiceprint ? M.voiceprintKept : M.voiceprintNone)
-                }
-            }
-            if developerMode {
-                Section {
-                    NavigationLink(value: HerPage.Page.talkTiming) {
-                        HerLinkLabel(title: M.talkTiming)
-                    }
                 }
             }
         }
