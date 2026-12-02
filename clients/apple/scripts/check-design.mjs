@@ -96,6 +96,10 @@ const RULES = [
     pattern: /(?<!\.fill\([^()]*\)\.)\bshadow\(/u,
   },
   {
+    code: "system-secondary-text",
+    pattern: /\b(?:foregroundStyle|foregroundColor)\(\s*\.(?:secondary|tertiary|quaternary)\b/u,
+  },
+  {
     code: "fixed-font",
     pattern: /\.font\(\s*\.system\(\s*size:/u,
   },

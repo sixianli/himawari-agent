@@ -169,24 +169,28 @@ struct ServerStatusPage: View {
             ServerStatusSummaryRow(summary: report.summary)
         } footer: {
             if let checked = Timestamp.parse(status.generatedAt) {
-                Text(M.statusCheckedAt(checked, everySeconds: ServerStatusStore.refreshWhileReachableSeconds))
+                Text(M.statusCheckedAt(checked, everySeconds: ServerStatusStore.refreshWhileReachableSeconds)).foregroundStyle(Color.hmMuted)
             }
         }
-        Section(M.statusServicesHeader) {
+        Section {
             ForEach(report.services, id: \.title) { ServerStatusLineRow(line: $0) }
+        } header: {
+            Text(M.statusServicesHeader).foregroundStyle(Color.hmMuted)
         }
         if !report.hardware.isEmpty {
             Section {
                 ForEach(report.hardware, id: \.title) { ServerStatusLineRow(line: $0) }
             } header: {
-                Text(M.statusHardwareHeader)
+                Text(M.statusHardwareHeader).foregroundStyle(Color.hmMuted)
             } footer: {
-                Text(M.statusHardwareFooter)
+                Text(M.statusHardwareFooter).foregroundStyle(Color.hmMuted)
             }
         }
         if !report.deployment.isEmpty {
-            Section(M.statusDeploymentHeader) {
+            Section {
                 ForEach(report.deployment, id: \.title) { ServerStatusLineRow(line: $0) }
+            } header: {
+                Text(M.statusDeploymentHeader).foregroundStyle(Color.hmMuted)
             }
         }
         if status.status != "healthy" { lastHealthy }
@@ -197,7 +201,7 @@ struct ServerStatusPage: View {
             Section {
                 ServerStatusLineRow(line: line)
             } footer: {
-                Text(M.statusLastHealthyDefinition)
+                Text(M.statusLastHealthyDefinition).foregroundStyle(Color.hmMuted)
             }
         }
     }
@@ -227,7 +231,7 @@ private struct ServerStatusSummaryRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.title).font(.headline)
                 if let detail = summary.detail {
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(detail).font(.subheadline).foregroundStyle(Color.hmMuted)
                 }
             }
         }
@@ -247,12 +251,12 @@ private struct ServerStatusLineRow: View {
                         .foregroundStyle(level.color)
                         .accessibilityHidden(true)
                 }
-                Text(line.value).monospacedDigit()
+                Text(line.value).monospacedDigit().foregroundStyle(Color.hmMuted)
             }
         } label: {
             Text(line.title)
             if let detail = line.detail {
-                Text(detail)
+                Text(detail).foregroundStyle(Color.hmMuted)
             }
         }
         .accessibilityElement(children: .combine)
