@@ -55,7 +55,6 @@ import { ProductionMemoryClassifier } from "../../apps/agent-service/src/product
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
 import {
-  isStandingQuote,
   ProductionOwnerRuleTools,
   ProductionOwnerRuleWriter,
 } from "../../apps/agent-service/src/production-owner-rules.ts";
@@ -2031,6 +2030,7 @@ describe("production memory capture", () => {
       arguments: {
         quote: sentence,
         inferred: false,
+        standing: true,
         type: "mail_must_notify",
         summary: "银行扣款邮件一律提醒",
         params: { phrases: ["扣款"] },
@@ -2054,6 +2054,7 @@ describe("production memory capture", () => {
       arguments: {
         quote: password,
         inferred: false,
+        standing: true,
         type: "mail_must_notify",
         summary: "网银账户的邮件一律提醒",
         params: { phrases: ["网银"] },
@@ -2084,6 +2085,7 @@ describe("production memory capture", () => {
         capabilityHandleRef: null,
         arguments: {
           inferred: false,
+          standing: true,
           type: "push_quiet_hours",
           summary: "夜里 23 点到早上 7 点，任务完成和邮件提醒等到早上再推",
           quote: sentence,
@@ -2160,6 +2162,7 @@ describe("production memory capture", () => {
       capabilityHandleRef: null,
       arguments: {
         inferred: false,
+        standing: true,
         type: "push_quiet_hours",
         summary: "夜里 23 点到早上 7 点不推",
         quote: sentence,
@@ -2244,6 +2247,7 @@ describe("production memory capture", () => {
       capabilityHandleRef: null,
       arguments: {
         inferred: false,
+        standing: true,
         type: "push_quiet_hours",
         summary: "夜里 23 点到早上 7 点不推邮件提醒",
         quote: sentence,
@@ -2316,6 +2320,7 @@ describe("production memory capture", () => {
       capabilityHandleRef: null,
       arguments: {
         inferred: false,
+        standing: true,
         type: "push_quiet_hours",
         summary: "工作日夜里和周末早上不推",
         quote: sentence,
@@ -2427,6 +2432,7 @@ describe("production memory capture", () => {
       invocation("rule.set", "call-external-rule", {
         quote: sentence,
         inferred: false,
+        standing: true,
         type: "mail_must_notify",
         summary: "扣款邮件一律提醒",
         params: { phrases: ["扣款"] },
@@ -2466,6 +2472,7 @@ describe("production memory capture", () => {
       invocation("rule.set", "call-long-origins", {
         quote: sentence,
         inferred: false,
+        standing: true,
         type: "mail_must_notify",
         summary: "退款邮件一律提醒",
         params: { phrases: ["退款"] },
@@ -2555,7 +2562,13 @@ describe("production memory capture", () => {
     const set = (args: Record<string, unknown>, id: string) =>
       tool(
         "rule.set",
-        { inferred: false, type: "mail_must_notify", summary: "入管局的邮件一律提醒", ...args },
+        {
+          inferred: false,
+          standing: true,
+          type: "mail_must_notify",
+          summary: "入管局的邮件一律提醒",
+          ...args,
+        },
         id,
       );
     const listed = async () => {
@@ -2667,9 +2680,9 @@ describe("production memory capture", () => {
     await context.turn("owner", "这封必须提醒我，别的不用", null);
     for (const [name, args] of [
       ["not said", { quote: "订阅相关的以后必须提醒我" }],
-      ["fragment of a one-off sentence", { quote: "必须提醒我" }],
-      ["whole one-off clause", { quote: "这封必须提醒我" }],
-      ["no standing words", { quote: "入管局相关的邮件" }],
+      ["fragment of a one-off sentence", { quote: "必须提醒我", standing: false }],
+      ["whole one-off clause", { quote: "这封必须提醒我", standing: false }],
+      ["the model judged it not standing", { quote: sentence, standing: false }],
       ["inferred", { quote: sentence, inferred: true }],
     ] as const) {
       const asked = await set(
@@ -2741,14 +2754,26 @@ describe("production memory capture", () => {
 
     const soft = await tool(
       "rule.set",
-      { quote: sentence, inferred: false, type: "soft", summary: "提醒时语气简短" },
+      {
+        quote: sentence,
+        inferred: false,
+        standing: false,
+        type: "soft",
+        summary: "提醒时语气简短",
+      },
       "call-soft",
     );
     expect(soft).toMatchObject({ status: "soft", ruleId: null });
     await expect(
       tool(
         "rule.set",
-        { quote: sentence, inferred: true, type: "soft", summary: "主人喜欢长篇回答" },
+        {
+          quote: sentence,
+          inferred: true,
+          standing: false,
+          type: "soft",
+          summary: "主人喜欢长篇回答",
+        },
         "call-soft-inferred",
       ),
     ).rejects.toMatchObject({ code: "RULE_NOT_EXPLICIT" });
@@ -2785,49 +2810,6 @@ describe("production memory capture", () => {
     expect(
       await context.repository.productMemoryState().read(created["memoryId"] as never),
     ).toMatchObject({ status: "active" });
-    expect(isStandingQuote("从今天开始，以后每次收到入管局的邮件都必须提醒我")).toBe(true);
-    expect(isStandingQuote("刚才那封必须提醒我")).toBe(false);
-    expect(isStandingQuote("这封必须提醒我")).toBe(false);
-    expect(isStandingQuote("这封先不用管，以后再说")).toBe(false);
-    expect(isStandingQuote("夜里别提醒我")).toBe(true);
-    expect(isStandingQuote("今晚别提醒我")).toBe(false);
-    expect(isStandingQuote("这次别提醒我")).toBe(false);
-    expect(isStandingQuote("提醒我")).toBe(false);
-    expect(isStandingQuote("现在别提醒我")).toBe(false);
-    expect(isStandingQuote("我在开会，一会别打扰我")).toBe(false);
-    expect(isStandingQuote("今夜は通知しないで")).toBe(false);
-    expect(isStandingQuote("do not disturb me right now")).toBe(false);
-    expect(isStandingQuote("从现在起夜里别提醒我")).toBe(true);
-    expect(isStandingQuote("晚上别提醒我")).toBe(true);
-    expect(isStandingQuote("周末别打扰我")).toBe(true);
-    expect(isStandingQuote("don't remind me at night")).toBe(true);
-    expect(isStandingQuote("别提醒我")).toBe(false);
-    expect(isStandingQuote("明天别提醒我")).toBe(false);
-    expect(isStandingQuote("暂时别提醒我")).toBe(false);
-    expect(isStandingQuote("先别提醒我")).toBe(false);
-    expect(isStandingQuote("明天晚上别提醒我")).toBe(false);
-    expect(isStandingQuote("don't remind me tomorrow")).toBe(false);
-    expect(isStandingQuote("这个周末别提醒我")).toBe(false);
-    expect(isStandingQuote("下周三晚上别提醒我")).toBe(false);
-    expect(isStandingQuote("后天晚上别提醒我")).toBe(false);
-    expect(isStandingQuote("昨晚别提醒我")).toBe(false);
-    expect(isStandingQuote("这个月晚上别提醒我")).toBe(false);
-    expect(isStandingQuote("明年夜里别提醒我")).toBe(false);
-    expect(isStandingQuote("这个月，晚上别提醒我")).toBe(false);
-    expect(isStandingQuote("下个月起，晚上别提醒我")).toBe(false);
-    expect(isStandingQuote("今年先这样，以后夜里别提醒我")).toBe(false);
-    expect(isStandingQuote("从今天开始，以后夜里别提醒我")).toBe(true);
-    expect(isStandingQuote("本季度夜里别提醒我")).toBe(false);
-    expect(isStandingQuote("don't remind me at night this month")).toBe(false);
-    expect(isStandingQuote("don't remind me this weekend")).toBe(false);
-    expect(isStandingQuote("don't remind me next week at night")).toBe(false);
-    expect(isStandingQuote("今天先这样，以后再看")).toBe(false);
-    expect(isStandingQuote("今天起每次都提醒我")).toBe(true);
-    expect(isStandingQuote("From now on, always tell me about refunds")).toBe(true);
-    expect(isStandingQuote("please pass the mustard")).toBe(false);
-    expect(isStandingQuote("nevertheless send it")).toBe(false);
-    expect(isStandingQuote("use must2fa for the login")).toBe(false);
-    expect(isStandingQuote("check never_x logs")).toBe(false);
 
     await context.memory.archive(
       created["memoryId"] as never,
@@ -3101,6 +3083,7 @@ describe("production memory capture", () => {
       capabilityHandleRef: null,
       arguments: {
         inferred: false,
+        standing: true,
         type: "mail_must_notify",
         summary: "入管局的邮件一律提醒",
         quote: sentence,
@@ -3248,6 +3231,7 @@ describe("production memory capture", () => {
       arguments: {
         quote: sentence,
         inferred: false,
+        standing: true,
         type: "mail_must_notify",
         summary: "入管局的邮件一律提醒",
         params: { senderDomains: ["isa.go.jp"] },
