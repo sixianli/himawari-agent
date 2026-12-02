@@ -19,7 +19,7 @@ superseded_by: ""
 
 ## Summary
 
-2026-11-26 更新：多人暂停解除。Andy 原话“那你还不如现在就从根本上去做支持多用户，预留干嘛？”，并同意把愿景改成“每人一个自己的，也就是支持多用户”（愿景 v2.4，[SOURCE: docs/adr/0310-adopt-product-vision-v2-4.md]）。下面 11-16 及更早的开工条件和做法是当时的记录，登录、按人分开存数据、每人一台电脑怎么做，由新的多用户方案重新定，开工前先对照现行代码和新方案。
+2026-11-26 更新：多人暂停解除。Andy 原话“那你还不如现在就从根本上去做支持多用户，预留干嘛？”，并同意把愿景改成“每人一个自己的，也就是支持多用户”（愿景 v2.4，[ADR 0310](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/adr/0310-adopt-product-vision-v2-4.md)；现行采纳记录是 [SOURCE: docs/adr/0317-adopt-product-vision-v2-5.md]）。下面 11-16 及更早的开工条件和做法是当时的记录，登录、按人分开存数据、每人一台电脑怎么做，由新的多用户方案重新定，开工前先对照现行代码和新方案。
 
 2026-11-11 更新：ADR 0234 取代 ADR 0083，做法改为一个程序、每人一个数据库文件，不再每人一套实例；所有人的模型用 Andy 已有的套餐（对话模型按 ADR 0117 的顺序走），不用 Vercel key；每人每月上限由 Andy 在管理页配置，代码不写固定数字。实现顺序见 [SOURCE: https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0234-one-program-per-person-database-file.md]；下面的原文是 ADR 0083 时代的记录，其中独立实例、独立端口、每个实例一把 Vercel key 和每月 10 美元的部分作废。
 

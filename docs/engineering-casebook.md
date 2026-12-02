@@ -2632,7 +2632,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
 
 **相关 ADR/PR**
 
-[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-003](backlog/BL-20261028-003-jarvis-test-eval-first-three.md)、[BL-20261028-005](backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
+[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-003](backlog/BL-20261028-003-jarvis-test-eval-first-three.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
 
 **面试 30 秒版**
 
@@ -5976,7 +5976,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 
 **背景与现象**
 
-2026-11-28 做“在聊天里改设置”（PR 829）时发现：全新安装、Himawari 还没记下任何事的时候，在聊天里说“打开勿扰”会失败，报“规则要写的记忆还没准备好”。同样失败的还有设提醒（`REMINDER_MEMORY_NOT_READY`）、记忆页手动添加（按钮灰着）、别的 agent 经 MCP（让外部 agent 调用 Himawari 工具的协议）推来的记忆（只能一直待确认）。自 v2.4 起 Himawari 是每人一个（[ADR 0310](adr/0310-adopt-product-vision-v2-4.md)），每个新用户第一次用都会碰到。
+2026-11-28 做“在聊天里改设置”（PR 829）时发现：全新安装、Himawari 还没记下任何事的时候，在聊天里说“打开勿扰”会失败，报“规则要写的记忆还没准备好”。同样失败的还有设提醒（`REMINDER_MEMORY_NOT_READY`）、记忆页手动添加（按钮灰着）、别的 agent 经 MCP（让外部 agent 调用 Himawari 工具的协议）推来的记忆（只能一直待确认）。自 v2.4 起 Himawari 是每人一个（[ADR 0310](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/adr/0310-adopt-product-vision-v2-4.md)），每个新用户第一次用都会碰到。
 
 **根因**
 
@@ -6012,7 +6012,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 
 **相关 ADR/PR**
 
-[ADR 0310](adr/0310-adopt-product-vision-v2-4.md)（每人一个 Himawari）；PR 829（在聊天里改设置，发现问题的地方）；本案例所在的 PR（修复）；迁移写法见 [.agents/instructions/migrations.md](../.agents/instructions/migrations.md)。
+[ADR 0310](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/adr/0310-adopt-product-vision-v2-4.md)（每人一个 Himawari）；PR 829（在聊天里改设置，发现问题的地方）；本案例所在的 PR（修复）；迁移写法见 [.agents/instructions/migrations.md](../.agents/instructions/migrations.md)。
 
 **面试 30 秒版**
 
