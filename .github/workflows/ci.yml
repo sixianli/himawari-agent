@@ -382,6 +382,12 @@ jobs:
             .ci-output/browsers
           key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
           restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的记忆评测用本机向量模型
+        id: embedding-model
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .ci-output/embedding-state
+          key: embedding-model-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/embedding-models/build-artifact.py') }}
       - name: 安装并核验固定工具
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
@@ -390,6 +396,9 @@ jobs:
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
       - name: 安装工具测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install --only-shell chromium
+      - name: 缓存里没有时现做记忆评测用的本机向量模型
+        if: ${{ steps.embedding-model.outputs.cache-hit != 'true' }}
+        run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check tooling --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
       - name: 核验公开输出白名单

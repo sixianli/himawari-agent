@@ -1,6 +1,7 @@
 import Foundation
 import HimawariCore
 import Observation
+import os
 
 public enum SenseDayLoad: Equatable {
     case loading
@@ -28,6 +29,8 @@ public final class SensesModel {
 
     @ObservationIgnored let service: SensesService
     @ObservationIgnored private let switches: SenseSwitches
+
+    @ObservationIgnored public var authorizationChanged: (() -> Void)?
 
     public init(service: SensesService, store: LocalStore) {
         self.service = service
@@ -140,16 +143,27 @@ public final class SensesModel {
         }
     }
 
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
+
     public func turnOn(_ item: SenseItem) async {
+        Self.logger.notice("turnOn \(item.rawValue, privacy: .public) working=\(self.working?.rawValue ?? "none", privacy: .public)")
         guard working == nil else { return }
         working = item
-        defer { working = nil }
+        defer {
+            working = nil
+            Self.logger.notice("turnOn finished \(item.rawValue, privacy: .public) state=\(String(describing: self.state(item)), privacy: .public) authorization=\(self.authorizations[item]?.rawValue ?? "none", privacy: .public) on=\(self.switchStates[item]?.on ?? false)")
+        }
         var authorization = await service.authorization(item)
-        if authorization == .notAsked { authorization = await service.requestAuthorization(item) }
+        if authorization == .notAsked || authorization == .denied { authorization = await service.requestAuthorization(item) }
         update(item) { $0.introSeen = true }
+        let previous = authorizations[item]
         authorizations[item] = authorization
+        if previous != authorization { authorizationChanged?() }
         always[item] = service.alwaysAllowed(item)
-        guard authorization == .allowed || authorization == .limited else { return }
+        guard authorization == .allowed || authorization == .limited else {
+            if authorization == .notAsked { notice = L.format("detail.notOn.notAsked", item.name) }
+            return
+        }
         if let sense = item.serverSense, let server = service.server, !server.allows(item) {
             if status == nil { await reloadStatus() }
             guard let status else {

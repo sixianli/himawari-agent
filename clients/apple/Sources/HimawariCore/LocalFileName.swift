@@ -1,0 +1,28 @@
+import Foundation
+#if canImport(UniformTypeIdentifiers)
+import UniformTypeIdentifiers
+#endif
+
+public enum LocalFileName {
+    public static func make(_ name: String, mediaType: String) -> String {
+        let safe = name.replacingOccurrences(of: "/", with: "_")
+        guard (safe as NSString).pathExtension.isEmpty else { return safe }
+        #if canImport(UniformTypeIdentifiers)
+        let type = mediaType.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? mediaType
+        if let ext = UTType(mimeType: type)?.preferredFilenameExtension {
+            return "\(safe).\(ext)"
+        }
+        #endif
+        return safe
+    }
+
+    public static func write(_ data: Data, fileId: String, name: String, mediaType: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("himawari-files", isDirectory: true)
+            .appendingPathComponent(fileId.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(make(name, mediaType: mediaType))
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+}

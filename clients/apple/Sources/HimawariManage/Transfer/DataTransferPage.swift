@@ -39,8 +39,7 @@ struct DataTransferPage: View {
     @State private var pickerShown = false
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: title, leading: .back, action: back)
+        SettingsPage(title: title) {
             if part != .importing {
                 SettingsGroup(label: part == nil ? M.exportGroup : nil) {
                     exportRows
