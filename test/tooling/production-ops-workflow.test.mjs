@@ -1,0 +1,85 @@
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+const workflow = parse(
+  readFileSync(
+    path.resolve(import.meta.dirname, "../../.github/workflows/production-ops.yml"),
+    "utf8",
+  ),
+);
+const step = workflow.jobs.ops.steps.find((candidate) => candidate.name === "在生产机上运行");
+const directories = [];
+
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
+function runStep({ answers, attempts = 30 }) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "ops-workflow-"));
+  directories.push(directory);
+  const calls = path.join(directory, "calls");
+  writeFileSync(calls, "");
+  writeFileSync(
+    path.join(directory, "ssh"),
+    `#!/usr/bin/env bash
+echo call >> ${JSON.stringify(calls)}
+n=$(wc -l < ${JSON.stringify(calls)})
+codes=(${answers.join(" ")})
+code=\${codes[$((n - 1))]:-\${codes[-1]}}
+[ "$code" = 75 ] && echo "OPS_REFUSED BUSY: a deploy holds the lock"
+[ "$code" = 0 ] && echo "OPS_DONE diagnose"
+exit "$code"
+`,
+  );
+  chmodSync(path.join(directory, "ssh"), 0o755);
+  const result = spawnSync(
+    "bash",
+    ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", step.run],
+    {
+      cwd: directory,
+      encoding: "utf8",
+      env: {
+        PATH: `${directory}:${process.env.PATH}`,
+        ACTION: "diagnose",
+        PROD_HOST: "example.invalid",
+        HEALTHCHECK_URL: "",
+        OPS_BUSY_ATTEMPTS: String(attempts),
+        OPS_BUSY_WAIT_SECONDS: "0",
+        GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
+      },
+    },
+  );
+  return {
+    status: result.status,
+    stdout: result.stdout,
+    calls: readFileSync(calls, "utf8").split("\n").filter(Boolean).length,
+    summary: readFileSync(path.join(directory, "summary"), "utf8"),
+  };
+}
+
+describe("Production ops waits for a deploy instead of failing", () => {
+  it("tries again while a deploy holds the lock and succeeds once it is free", () => {
+    const result = runStep({ answers: [75, 75, 0] });
+    expect(result.status).toBe(0);
+    expect(result.calls).toBe(3);
+    expect(result.stdout).toContain("OPS_BUSY_WAIT attempt=2");
+    expect(result.summary).toContain("OPS_DONE diagnose");
+  });
+
+  it("still fails when the deploy keeps the lock past the last attempt", () => {
+    const result = runStep({ answers: [75], attempts: 3 });
+    expect(result.status).toBe(75);
+    expect(result.calls).toBe(3);
+  });
+
+  it("does not retry a real failure", () => {
+    const result = runStep({ answers: [1, 0] });
+    expect(result.status).toBe(1);
+    expect(result.calls).toBe(1);
+  });
+});
