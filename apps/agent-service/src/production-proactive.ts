@@ -203,6 +203,7 @@ export interface ProductionProactiveOptions {
   readonly ids: IdGeneratorPort;
   readonly onDecision?: (decision: ProactiveDecision) => void;
   readonly onFailure: (error: unknown) => void;
+  readonly onAuthorizationFailed?: (reason: string) => void;
   readonly onReadFailed?: (failure: ProactiveMailReadFailure) => void;
 }
 
@@ -471,13 +472,24 @@ export class ProductionProactive {
     readonly deviceId: string;
     readonly state: string;
   }): Promise<ProactiveAuthorizationOutcome> {
+    const fail = (reason: string): ProactiveAuthorizationOutcome => {
+      this.#options.onAuthorizationFailed?.(reason);
+      return "failed";
+    };
     const pending = this.#states.get(input.state);
-    if (!pending?.app || pending.owner !== input.deviceId) return "failed";
+    if (!pending?.app) return fail("state_unknown");
+    if (pending.owner !== input.deviceId) return fail("device_mismatch");
     this.#states.delete(input.state);
     const reply = pending.app.reply;
-    if (!reply || pending.expiresAt <= this.#now()) return "failed";
-    if (reply.error) return reply.error === "access_denied" ? "denied" : "failed";
-    if (!reply.code) return "failed";
+    if (pending.expiresAt <= this.#now()) return fail("state_expired");
+    if (!reply) return fail("no_callback_received");
+    if (reply.error) {
+      if (reply.error === "access_denied") return "denied";
+      return fail(
+        `provider_error:${/^[A-Za-z0-9_.-]{1,64}$/.test(reply.error) ? reply.error : "other"}`,
+      );
+    }
+    if (!reply.code) return fail("callback_without_code");
     return this.#connect(reply.code);
   }
 

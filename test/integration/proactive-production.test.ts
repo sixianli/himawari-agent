@@ -237,6 +237,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     const prompts: string[] = [];
     const webPushStore = repository.webPush();
     const failures: unknown[] = [];
+    const authorizationFailures: string[] = [];
     const proactive = new ProductionProactive({
       scope,
       configuration: {
@@ -291,6 +292,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       ids,
       ...(options.ruleReview ? { ruleReview: options.ruleReview } : {}),
       onFailure: (error) => failures.push(error),
+      onAuthorizationFailed: (reason) => authorizationFailures.push(reason),
     });
     const submitted: Parameters<MailInboxPort["submit"]>[0][] = [];
     proactive.attachInbox({
@@ -382,6 +384,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       clock,
       command,
       failures,
+      authorizationFailures,
       google,
       overview,
       presence,
@@ -767,6 +770,12 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(
       h.google.calls.filter(({ url }) => url === "https://oauth2.googleapis.com/token"),
     ).toEqual([]);
+    expect(h.authorizationFailures).toEqual([
+      "device_mismatch",
+      "state_unknown",
+      "no_callback_received",
+      "state_expired",
+    ]);
   });
 
   it("[PG-12] sends the system sign-in window back to the app when the server restarted while the owner was at Google, and the app is told to try again", async () => {
@@ -779,6 +788,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(await after.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
       "failed",
     );
+    expect(after.authorizationFailures).toEqual(["state_unknown"]);
     expect((await after.overview()).connection.status).toBe("disconnected");
     expect(
       after.google.calls.filter(({ url }) => url === "https://oauth2.googleapis.com/token"),

@@ -2675,6 +2675,12 @@ export async function startTenantRuntime(
               event: "proactive.failed",
               code: stableErrorCode(error),
             }),
+          onAuthorizationFailed: (reason) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "proactive.authorization_failed",
+              reason,
+            }),
           onReadFailed: ({ source, operation, attempts, error }) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
