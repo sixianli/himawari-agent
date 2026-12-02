@@ -166,13 +166,6 @@ public final class OwnerFilesStore {
     }
 
     public func localCopy(_ file: OwnerFile) async throws -> URL {
-        let data = try await fetch(file)
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("himawari-files", isDirectory: true)
-            .appendingPathComponent(file.fileId.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(file.name.replacingOccurrences(of: "/", with: "_"))
-        try data.write(to: url, options: .atomic)
-        return url
+        try LocalFileName.write(try await fetch(file), fileId: file.fileId, name: file.name, mediaType: file.mediaType)
     }
 }
