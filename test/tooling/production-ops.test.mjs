@@ -503,7 +503,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("OPS_CONNECTION config github_entry_missing");
-    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain("runuser -u himawari-prod");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      "runuser -u himawari-prod",
+    );
   });
 
   it("refuses the connection probe when the server's node is missing", () => {
