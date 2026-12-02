@@ -27,4 +27,4 @@ gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$HIMAWARI_PEN
     gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact"
   done
 
-echo "已发布 Mac 版 $VERSION（build $BUILD，提交 ${GITHUB_SHA::8}）：https://github.com/$GITHUB_REPOSITORY/releases/tag/mac-$BUILD" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+echo "已发布 Mac 版 ${VERSION}（build ${BUILD}，提交 ${GITHUB_SHA::8}）：https://github.com/$GITHUB_REPOSITORY/releases/tag/mac-$BUILD" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

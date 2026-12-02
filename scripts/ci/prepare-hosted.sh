@@ -13,7 +13,11 @@ for source in /etc/apt/sources.list.d/*; do
   [ -f "$source" ] || continue
   grep -qE 'archive\.ubuntu\.com|security\.ubuntu\.com|ports\.ubuntu\.com|apt-mirrors\.txt' "$source" || mv "$source" "$set_aside/"
 done
-apt-get update -q
+for attempt in 1 2 3 4; do
+  apt-get update -q -o Acquire::Languages=none -o Acquire::Retries=3 && break
+  [ "$attempt" = 4 ] && { echo "CI_HOSTED_PREPARE_APT_UPDATE_FAILED after $attempt attempts" >&2; exit 100; }
+  sleep $((attempt * 30))
+done
 apt-get install -y -q --no-install-recommends bubblewrap socat ripgrep apparmor-utils restic
 
 profile=/etc/apparmor.d/bwrap

@@ -38,6 +38,7 @@ extension M {
     static var filesEmptyDetail: String { text("Himawari 做出的文件和你发的附件都会在这里。", ja: "Himawari が作ったファイルとあなたが送った添付ファイルがここに表示されます。", en: "Files Himawari makes and attachments you send will show up here.") }
     static var filesLoadFailed: String { text("没读到文件，下拉再试一次", ja: "ファイルを読み込めませんでした。引っ張って再試行", en: "Couldn't load files. Pull to try again") }
     static var filesOpenFailed: String { text("没打开这个文件", ja: "このファイルを開けませんでした", en: "Couldn't open this file") }
+    static var filesClose: String { text("关闭", ja: "閉じる", en: "Close") }
     static var filesShare: String { text("分享", ja: "共有", en: "Share") }
     static var filesFindInChat: String { text("在对话里找到它", ja: "会話で探す", en: "Find in Chat") }
     static var filesDeleted: String { text("已删除", ja: "削除済み", en: "Deleted") }
