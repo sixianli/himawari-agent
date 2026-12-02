@@ -1685,7 +1685,7 @@ Himawari 单机部署，每次上线用一个操作包：约 146 个固定脚本
 **后续（2026-10-27）：同一次出包又卡了两处，都是“合并前没人跑出包才跑的检查”**
 
 - 构建缺依赖：第十四版第一次出包在 Hermes 构建一步失败（`HERMES_BUILD_FAILED BUILD_NOT_PASSED`）。PR #49 新加了 `web-push` 依赖，但 Hermes 测试目录里装好的依赖还是旧的，`scripts/delivery-mode/hermes/build-candidate.sh` 只切到新提交就构建，不会因为 `package-lock.json` 变了而重装。手动跑 `scripts/ci/install-dependencies.mjs` 后才过。改进记在 [BL-20261027-003](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/backlog/BL-20261027-003-build-candidate-reinstall-dependencies-on-lockfile-change.md)。
-- 走查找不到输入框：修好夹具序号后，网页走查失败（`HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1`）。PR #48 改了输入框的提示文字，走查测试 `test/integration/product-path-browser.test.ts` 还按旧文字找输入框。这条测试只在出包时跑，改界面的 PR 合并前没人跑它。[PR #54](https://github.com/sixianli/himawari-agent/pull/54) 改成按无障碍名称“消息草稿”找。改进记在 [BL-20261027-004](backlog/BL-20261027-004-ui-pr-runs-release-walkthrough.md)、[BL-20261027-005](backlog/BL-20261027-005-walkthrough-stable-locators.md)。
+- 走查找不到输入框：修好夹具序号后，网页走查失败（`HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1`）。PR #48 改了输入框的提示文字，走查测试 product-path-browser.test.ts（网页走查，2026-12-02 已删） 还按旧文字找输入框。这条测试只在出包时跑，改界面的 PR 合并前没人跑它。[PR #54](https://github.com/sixianli/himawari-agent/pull/54) 改成按无障碍名称“消息草稿”找。改进记在 BL-20261027-004、BL-20261027-005。
 - 教训：出包阶段的检查拦住了这三处（连同上面的序号问题），生产都没停；但每处都要多改一个 PR、多出一次包。只在出包时才跑的检查，要么在环境变化时自己补齐前提（依赖），要么在会影响它的 PR 合并前就跑（走查）；测试定位界面元素用稳定的名字，不用给人看的文案。
 
 **相关 ADR/PR**
@@ -3166,7 +3166,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 1. **一张能被脚本核对的清单。** [docs/incidents-and-gates.md](incidents-and-gates.md) 每条写日期、现象、根因、次数、门槛文件和状态，回填了 10 条历史事故。`scripts/check-incident-gates.mjs` 进了 `npm run check`：标“已落门槛”的必须写出仓库里真实存在的门槛文件，次数到 3 的不能是“缺门槛”。
 2. **启动时间门槛。** 切换后的启动读回 `S7-startup-readback.mjs` 从 systemd 日志算出“worker 启动到两边都报就绪”的时间，超过 30 秒就判失败、按已有流程回退；出包时 `make-packet.py` 读出该提交里 worker 的等待时间，要求“30 秒上限 + 15 秒余量”不超过它，否则拒绝出包。这样碰巧起来的慢启动也会被拦住，等待时间和启动时间不会再悄悄错开。
-3. **走查定位的唯一来源和契约测试。** 走查用到的定位集中到 `apps/control-center/test/release-walkthrough-ui.ts`；`release-walkthrough.unit.test.ts` 用真实网页组件（只把网络换成假数据）按走查的顺序点一遍，并检查走查代码不再自己写定位。约 3 秒，云端线程也能跑。
+3. **走查定位的唯一来源和契约测试。** 走查用到的定位集中到 release-walkthrough-ui.ts（网页走查，2026-12-02 已删）；release-walkthrough.unit.test.ts（网页走查，2026-12-02 已删） 用真实网页组件（只把网络换成假数据）按走查的顺序点一遍，并检查走查代码不再自己写定位。约 3 秒，云端线程也能跑。
 
 **方案讨论与备选**
 
@@ -4475,7 +4475,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 **第三次后续（2026-10-31，日本时间 01:50）：6cba685 出包，写文件进度通过，但“执行状态慢 4 秒”的场景失败**
 
-按 6cba685 出包后，`accept-file-writing-progress` 通过，`accept-progress-without-state` 失败：把执行状态查询故意拖慢 4 秒（`SLOW_EXECUTION_STATE_MS`），“已写 N 行”在流开始后 4293 毫秒才出现，上限 3000 毫秒（Mac 线程只读走查结果）。根因：网页读“执行记录”和读“执行状态”共用同一个“正在读”标志（`apps/control-center/src/thread-control-center.tsx` 的 `refreshExecutionLatest`），状态查询慢 4 秒，期间新到的推送只能排队，下一次读记录也被拖 4 秒。改法：记录读完就释放标志，状态单独排队读（同一时间最多一个状态读，期间来的新请求合并到下一轮）。新增测试 `[I-38] reads new execution records while an earlier state read is still waiting`：状态读挂起时再来一次推送，必须再读一次记录且不重复读状态；在 main 上失败，改后通过。业界：这与 ChatGPT/Claude 类产品“先显示已到的内容，慢的附加信息后补”的做法一致，但未取得一手来源，不作为依据。上线后的真实效果：未测量。
+按 6cba685 出包后，`accept-file-writing-progress` 通过，`accept-progress-without-state` 失败：把执行状态查询故意拖慢 4 秒（SLOW_EXECUTION_STATE_MS），“已写 N 行”在流开始后 4293 毫秒才出现，上限 3000 毫秒（Mac 线程只读走查结果）。根因：网页读“执行记录”和读“执行状态”共用同一个“正在读”标志（`apps/control-center/src/thread-control-center.tsx` 的 `refreshExecutionLatest`），状态查询慢 4 秒，期间新到的推送只能排队，下一次读记录也被拖 4 秒。改法：记录读完就释放标志，状态单独排队读（同一时间最多一个状态读，期间来的新请求合并到下一轮）。新增测试 `[I-38] reads new execution records while an earlier state read is still waiting`：状态读挂起时再来一次推送，必须再读一次记录且不重复读状态；在 main 上失败，改后通过。业界：这与 ChatGPT/Claude 类产品“先显示已到的内容，慢的附加信息后补”的做法一致，但未取得一手来源，不作为依据。上线后的真实效果：未测量。
 <a id="case-push-ready-hang"></a>
 
 ## 案例 68：通知设置点了没反应：页面在等一个永远不会返回的浏览器接口

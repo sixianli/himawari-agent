@@ -35,7 +35,6 @@ ORDINALS = UNITS + TEENS + [word for base, ordinal in TENS for word in [ordinal]
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
 MIGRATION_COMPARED_TABLES = ('capability_declarations', 'product_state_records', 'execution_environment_release_receipts')
-REGRESSION_SOURCE = 'test/integration/product-path-browser.test.ts'
 WORKER_SERVICE_MAIN = 'apps/execution-worker/src/service-main.ts'
 S0_SCRIPTS = ('s0-db/read-s0-db.mjs', 'signing/collect-system-tools.mjs', 'signing/cloud-system-tool-bindings.mjs', 'acceptance/helpers/observe-production-npm.py')
 S0_OUTPUTS = ('s0-db-readback', 'system-tools-observed', 'npm-observed')
@@ -752,7 +751,6 @@ def describe_materials(materials, commit, python_sha256, python_version):
     heads = subprocess.run(['git', 'bundle', 'list-heads', str(bundle)], capture_output=True, text=True, check=False).stdout.strip()
     if heads != commit + ' HEAD':
         refuse('PACKET_BUNDLE_HEADS_UNEXPECTED', heads)
-    regression = git('show', commit + ':' + REGRESSION_SOURCE, binary=True)
     artifact = artifacts[0]
     return {
         'PYTHON_BYTES': (materials / python_archive).stat().st_size,
@@ -771,8 +769,6 @@ def describe_materials(materials, commit, python_sha256, python_version):
         'NPM_LS_SHA256': file_sha(materials / 'npm-ls.json'),
         'NPM_LS_BYTES': (materials / 'npm-ls.json').stat().st_size,
         'SOURCE_INPUT_RECORD_COUNT': len(proof['records']),
-        'REGRESSION_SOURCE_SHA256': sha(regression),
-        'REGRESSION_SOURCE_BYTES': len(regression),
     }
 
 
