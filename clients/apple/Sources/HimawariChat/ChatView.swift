@@ -103,6 +103,7 @@ public struct ChatView: View {
 
     private var chrome: some View {
         VStack(spacing: 0) {
+            header
             Spacer(minLength: 0)
             if farFromLatest {
                 JumpToLatestButton { latestJumps += 1 }
@@ -393,6 +394,11 @@ public struct ChatView: View {
         }
     }
 
+    private var headerHeight: CGFloat {
+        DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+            + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
+    }
+
     private var shownBackgroundWork: BackgroundWork? {
         guard close == nil, let work = store.backgroundWork, work.showsEntry else { return nil }
         return work
@@ -446,7 +452,12 @@ public struct ChatView: View {
                     .id(Self.transcriptEnd)
             }
         }
-        .safeAreaBar(edge: .top) { header }
+        .safeAreaBar(edge: .top) {
+            Color.clear
+                .frame(height: headerHeight)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .onScrollGeometryChange(for: Bool.self) { geometry in
