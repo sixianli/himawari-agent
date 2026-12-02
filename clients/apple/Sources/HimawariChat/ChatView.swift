@@ -445,18 +445,12 @@ public struct ChatView: View {
                     }
                 }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
-                .padding(.top, DesignTokens.Chat.puckContentGap)
+                .padding(.top, headerHeight + DesignTokens.Chat.puckContentGap)
                 .padding(.bottom, 110 + aboveComposerHeight)
                 Color.clear
                     .frame(height: .zero)
                     .id(Self.transcriptEnd)
             }
-        }
-        .safeAreaBar(edge: .top) {
-            Color.clear
-                .frame(height: headerHeight)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
