@@ -1796,6 +1796,8 @@ export function baseTrackedFiles(root, baseSha) {
     .filter(Boolean);
 }
 
+export const VITEST_EXIT_TRACE = "scripts/ci/vitest-exit-trace.mjs";
+
 export function validateVitestProjects(policy, config) {
   validatePolicy(policy);
   const root = config?.test;
@@ -1818,7 +1820,9 @@ export function validateVitestProjects(policy, config) {
       `Vitest project can hide failure: ${test.name}`,
     );
     assert(
-      !test.testNamePattern && !test.only && !test.setupFiles?.length,
+      !test.testNamePattern &&
+        !test.only &&
+        (test.setupFiles ?? []).every((file) => file === VITEST_EXIT_TRACE),
       `Unexpected test selection or setup: ${test.name}`,
     );
     projects.set(test.name, test);
