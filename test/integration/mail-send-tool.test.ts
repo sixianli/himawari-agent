@@ -41,6 +41,7 @@ async function setup(
   outcome: MailSendOutcome = { kind: "sent", messageId: "m-1", threadId: "t-1" },
 ) {
   const sent: ProactiveMailOutgoing[] = [];
+  const launches: string[] = [];
   const resource = await openRepository();
   const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
   database
@@ -101,6 +102,13 @@ async function setup(
         return outcome;
       },
     })),
+    messageOptions: {
+      offer: async () => ({}),
+      offerLaunch: async (_call, launch) => {
+        launches.push(launch);
+        return true;
+      },
+    },
     ownerScope,
     externalContent,
     toolActions: registry,
@@ -158,7 +166,7 @@ async function setup(
       response,
     });
   };
-  return { sent, tools, offered, call, approvals, answer, advance };
+  return { sent, tools, offered, call, approvals, answer, advance, launches };
 }
 
 const parsed = (result: { readonly modelContent: string }) =>
@@ -230,5 +238,6 @@ it("[MAIL-3] a read-only Gmail grant comes back as needs_permission after the ye
   s.advance(1_000);
   const done = await s.tools.execute(send);
   expect(done.outcome).toBe("succeeded");
-  expect(parsed(done)).toEqual({ status: "needs_permission" });
+  expect(parsed(done)).toEqual({ status: "needs_permission", authorizeButtonShown: true });
+  expect(s.launches).toEqual(["connect_gmail"]);
 });

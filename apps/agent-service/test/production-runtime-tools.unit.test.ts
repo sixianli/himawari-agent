@@ -2382,7 +2382,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
   const tools = new ProductionRuntimeTools({
     ...f.options,
     tellOwner: { run: vi.fn() },
-    messageOptions: { offer: vi.fn() },
+    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn() },
     subthreads: {
       run: vi.fn(),
       conversation: async (runId) => {
