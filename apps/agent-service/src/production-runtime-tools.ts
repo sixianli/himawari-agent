@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
+  APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   ApplicationPortError,
   approvalBodyPreview,
   type CapabilityExecutionHandleStorePort,
@@ -59,6 +60,7 @@ import {
   TOOL_RESULT_CONVERSATION_UNAVAILABLE,
   TOOL_RESULT_DEVICE_ACTION_UNAVAILABLE,
   TOOL_RESULT_MAIL_READ_REJECTED,
+  TOOL_RESULT_MAIL_SEND_REJECTED,
   TOOL_RESULT_MEMORY_OPEN_INPUT_INVALID,
   TOOL_RESULT_MEMORY_OPEN_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
@@ -133,6 +135,13 @@ import {
   mailReadDescriptor,
   type ProductionMailRead,
 } from "./production-mail-read.js";
+import {
+  type MailSendAccess,
+  MailSendInputError,
+  mailPreviewText,
+  mailSendDescriptor,
+  type ProductionMailSend,
+} from "./production-mail-send.js";
 import {
   MANAGED_TASK_ACTIONS,
   managedTaskDescriptors,
@@ -342,6 +351,21 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
   };
 }
 
+function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
+  const { mail } = access;
+  return {
+    targets: [...mail.to, ...mail.cc].map((ref) => ({ type: "mail-recipient", ref })),
+    display: async () => ({
+      displayTitle: `发邮件给 ${mail.to[0]}${mail.to.length > 1 ? ` 等 ${mail.to.length} 人` : ""}`,
+      bodyPreview: approvalBodyPreview(
+        mailPreviewText(mail),
+        APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+      ),
+      origin: null,
+    }),
+  };
+}
+
 function settingsTierRow(row: ToolActionRow, tier: SettingsAccess["tier"]): ToolActionRow {
   if (tier <= 2) return row;
   const { himawariSideOnly: _side, ...rest } = row;
@@ -501,6 +525,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation">;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
+  readonly mailSend?: Pick<ProductionMailSend, "run">;
   readonly messageOptions?: Pick<ProductionMessageOptions, "offer">;
   readonly ownerRules?: Pick<ProductionOwnerRuleTools, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
@@ -771,6 +796,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       : undefined;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
+    if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor());
     if (this.#options.subthreads && kind === "main")
@@ -877,6 +903,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#tellOwner(invocation, gate);
     if (row.targetType === "owner-mail" && this.#options.mailRead)
       return (invocation, gate) => this.#mailRead(invocation, gate);
+    if (row.targetType === "owner-mail-send" && this.#options.mailSend)
+      return (invocation, gate) => this.#mailSend(invocation, gate);
     if (row.targetType === "owner-subthread" && this.#options.subthreads)
       return (invocation, gate) => this.#subthread(invocation, gate);
     if (row.targetType === "owner-plan" && this.#options.threadTasks)
@@ -1314,6 +1342,33 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       (error) => ({
         errorCode: error instanceof MailReadInputError ? error.code : "MAIL_READ_UNAVAILABLE",
         note: TOOL_RESULT_MAIL_READ_REJECTED.text,
+      }),
+    );
+  }
+  async #mailSend(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const mailSend = this.#options.mailSend;
+    return this.#ownerScoped(
+      invocation,
+      "mail",
+      undefined,
+      mailSend
+        ? async (call) => ({
+            value: await mailSend.run(call, {
+              authorize: async (access) => {
+                if (!gate) reject();
+                const stopped = await gate(mailSendApproval(access));
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+            }),
+            contentClassification: "private",
+          })
+        : undefined,
+      (error) => ({
+        errorCode: error instanceof MailSendInputError ? error.code : "MAIL_SEND_UNAVAILABLE",
+        note: TOOL_RESULT_MAIL_SEND_REJECTED.text,
       }),
     );
   }

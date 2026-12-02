@@ -190,7 +190,7 @@ export const TOOL_RESULT_DEVICE_ACTION_DESCRIBE = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要主人确认。只能用这里列出的动作名和设备编号。",
+  text: "devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要主人确认。只能用这里列出的动作名和设备编号。这份清单会随主人在 iPhone 上授权或收回权限而变化：以前的 describe 结果可能已经过期，没看到想要的动作时先重新 describe 一次，不要凭旧结果说做不到。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_NO_DEVICE = fixedPrompt({
@@ -226,7 +226,7 @@ export const TOOL_RESULT_DEVICE_ACTION_UNSUPPORTED = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "这台设备不支持这个动作，什么都没有做。用 describe 看哪台设备支持，或者不填 device 让系统挑。",
+  text: "这台设备不支持这个动作，什么都没有做。用 describe 重新看哪台设备支持（清单会随主人的授权变化），或者不填 device 让系统挑。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_QUEUED = fixedPrompt({

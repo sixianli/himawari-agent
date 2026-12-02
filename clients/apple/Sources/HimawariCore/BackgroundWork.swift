@@ -159,6 +159,10 @@ public extension BackgroundWork {
 
     var showsEntry: Bool { openMatterCount > 0 }
 
+    var isWorking: Bool {
+        matters.flatMap(\.subthreads).contains { $0.status == .open && ($0.activity == .running || $0.activity == .queued) }
+    }
+
     func visibleMatters(now: Date, calendar: Calendar) -> [Matter] {
         let open = matters.filter(\.isOpen).sorted { $0.updatedAt > $1.updatedAt }
         let doneToday = matters

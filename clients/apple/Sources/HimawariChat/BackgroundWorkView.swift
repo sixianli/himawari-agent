@@ -5,10 +5,16 @@ import SwiftUI
 struct BackgroundWorkCapsule: View {
     let work: BackgroundWork
     let open: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: DesignTokens.Avatar.backgroundPillGap) {
+                if work.isWorking {
+                    Icon(.working, size: DesignTokens.IconSize.chevron)
+                        .foregroundStyle(Color.hmSun)
+                        .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous), isActive: !reduceMotion)
+                }
                 Text(L.format("background.capsule", work.openMatterCount))
                     .foregroundStyle(Color.hmText)
                 if work.overBudgetCount > 0 {

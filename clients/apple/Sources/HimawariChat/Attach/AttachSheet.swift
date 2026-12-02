@@ -21,9 +21,10 @@ struct AttachSheet: View {
     @State private var place = CurrentPlace()
     @State private var recent = RecentPhotos()
     @State private var loading: Set<String> = []
+    @State private var dropped: Set<String> = []
     @Environment(\.openURL) private var openURL
 
-    private var room: Int { max(0, limits.perMessage - chosen.count) }
+    private var room: Int { max(0, limits.perMessage - chosen.count - loading.subtracting(dropped).count) }
     private var full: Bool { room == 0 }
     private var allowsImages: Bool { limits.imageCharacters > 0 }
     private var chosenIds: Set<String> { Set(chosen.map(\.id)) }
@@ -176,8 +177,8 @@ struct AttachSheet: View {
                 LazyHStack(spacing: DesignTokens.Chat.attachTileGap) {
                     ForEach(recent.assets, id: \.localIdentifier) { asset in
                         let id = RecentPhotos.id(of: asset)
-                        let selected = chosenIds.contains(id)
-                        RecentPhotoTile(asset: asset, photos: recent, selected: selected, loading: loading.contains(id)) {
+                        let selected = chosenIds.contains(id) || (loading.contains(id) && !dropped.contains(id))
+                        RecentPhotoTile(asset: asset, photos: recent, selected: selected) {
                             toggle(asset)
                         }
                         .disabled(full && !selected)
@@ -212,11 +213,19 @@ struct AttachSheet: View {
             remove(id)
             return
         }
-        guard !full, !loading.contains(id) else { return }
+        if loading.contains(id) {
+            if dropped.contains(id) { dropped.remove(id) } else { dropped.insert(id) }
+            return
+        }
+        guard !full else { return }
         loading.insert(id)
         Task {
-            defer { loading.remove(id) }
-            if let attachment = await recent.attachment(for: asset, name: L.text("attach.photos")) {
+            let attachment = await recent.attachment(for: asset, name: L.text("attach.photos"))
+            let keep = !dropped.contains(id)
+            loading.remove(id)
+            dropped.remove(id)
+            guard keep else { return }
+            if let attachment {
                 add([attachment])
             } else {
                 failed(.unreadable)
@@ -242,7 +251,6 @@ private struct RecentPhotoTile: View {
     let asset: PHAsset
     let photos: RecentPhotos
     let selected: Bool
-    let loading: Bool
     let toggle: () -> Void
     @State private var image: UIImage?
     @Environment(\.displayScale) private var scale
@@ -262,10 +270,7 @@ private struct RecentPhotoTile: View {
                 }
                 .frame(width: width, height: height)
                 .clipShape(shape)
-                if loading {
-                    ProgressView()
-                        .frame(width: width, height: height)
-                } else if selected {
+                if selected {
                     Icon(.check, size: DesignTokens.Chat.attachRowIcon)
                         .foregroundStyle(Color.hmOnText)
                         .frame(width: DesignTokens.Chat.attachRecentCheck, height: DesignTokens.Chat.attachRecentCheck)
@@ -339,7 +344,7 @@ struct AttachmentChips: View {
                 .frame(width: DesignTokens.Chat.attachRowTile, height: DesignTokens.Chat.attachRowTile)
                 .clipShape(Circle())
         } else {
-            Icon(attachment.name == L.text("attach.location") ? .mapPin : .fileText, size: DesignTokens.Chat.attachRowIcon)
+            Icon(attachment.place != nil ? .mapPin : .fileText, size: DesignTokens.Chat.attachRowIcon)
         }
     }
 }

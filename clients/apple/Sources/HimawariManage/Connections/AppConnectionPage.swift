@@ -14,8 +14,7 @@ struct AppConnectionPage: View {
     var body: some View {
         let connection = store.connection(named: name)
         let title = connection?.title ?? name
-        SettingsPage {
-            SheetHeader(title: title, leading: .back, action: back)
+        SettingsPage(title: title) {
             switch connection?.status {
             case "connected":
                 SettingsGroup(label: nil) {

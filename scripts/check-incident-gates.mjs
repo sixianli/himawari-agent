@@ -29,8 +29,10 @@ const RENUMBER_LINE = /^Incident-renumbered:[ \t]*(.*?)[ \t]*$/gm;
 
 const PREMISE_LINE = /^Premise:[ \t]*\S/m;
 const AMEND_LINE = /^Incident-amend:[ \t]*(.*?)[ \t]*$/gm;
-const AMEND_VALUE = /^([0-9a-f]{7,40})[ \t]+((?:Incident|Incident-follow-up|Premise):.*)$/;
+const AMEND_VALUE =
+  /^([0-9a-f]{7,40})[ \t]+((?:Incident|Incident-follow-up|Incident-run|Premise):.*)$/;
 const REPLACED_LINE = /^(?:Incident|Incident-follow-up):/;
+const RUN_CLAIM_LINE = /^Incident-run:/;
 const GITHUB_COMMITTER = "noreply@github.com";
 const TEST_FILE = /(^|\/)test_[^/]+\.py$|\.test\.[cm]?[jt]sx?$|Tests\.swift$/;
 const RUNNER_FILES = ["package.json"];
@@ -177,13 +179,13 @@ export function readAmendments(message) {
 
 export function amendedMessage(message, lines) {
   if (lines.length === 0) return message;
-  const replaces = lines.some((line) => REPLACED_LINE.test(line));
-  const kept = replaces
-    ? message
-        .split("\n")
-        .filter((line) => !REPLACED_LINE.test(line))
-        .join("\n")
-    : message;
+  const replaced = [REPLACED_LINE, RUN_CLAIM_LINE].filter((pattern) =>
+    lines.some((line) => pattern.test(line)),
+  );
+  const kept = message
+    .split("\n")
+    .filter((line) => !replaced.some((pattern) => pattern.test(line)))
+    .join("\n");
   return `${kept}\n${lines.join("\n")}\n`;
 }
 
@@ -298,9 +300,10 @@ export function checkIncidentHistory({ root = repositoryRoot, incidents } = {}) 
     .map((record) => record.replace(/^\n/, "").split("\0"))
     .filter(([sha, , message]) => sha && message !== undefined);
   const amended = new Map();
-  for (const [sha, , message] of records)
+  for (const [sha, committer, message] of records)
     for (const { target, line } of readAmendments(message).amendments) {
       const matches = records.filter(([candidate]) => candidate.startsWith(target));
+      if (matches.length === 0 && committer === GITHUB_COMMITTER) continue;
       if (matches.length !== 1) {
         errors.push(
           `INCIDENT_AMEND_TARGET_${matches.length === 0 ? "UNKNOWN" : "AMBIGUOUS"} ${sha.slice(0, 12)} ${target}`,
