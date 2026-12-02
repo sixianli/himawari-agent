@@ -1806,13 +1806,13 @@
     "reason": "P2-3 新增：主人一句话变成长期规则的工具（rule_set/rule_list/rule_undo）和失败结果"
   },
   "tools.rule-set": {
-    "sha256": "6b42804a6cbd95a9290f0a1d5caf4be5eb9de6f36b77b0558ff14a986a11717a",
-    "changedIn": "ADR 0285",
-    "reason": "提议箱删除：推断的规则不再进提议箱，返回 ask_owner，她用消息下的选项问主人",
+    "sha256": "681d0de40318cef6bea0f9db47140f5e4faf0564ddbb9f67eb866d8d70c13c8e",
+    "changedIn": "ADR 0316",
+    "reason": "rule_set 加 standing 参数：规矩管多久交给模型读整句判断，删掉词表",
     "emphasis": {
       "kind": "not-tone",
-      "phrases": ["以后……一律……", "……必须提醒我", "“以后”“一律”“必须”"],
-      "reason": "这几处是在举主人原话的例子、说明 quote 要带哪些字样，不是对模型加重语气"
+      "phrases": ["以后……一律……", "……必须提醒我"],
+      "reason": "这几处是在举主人原话的例子，不是对模型加重语气"
     }
   },
   "tools.rule-undo": {
