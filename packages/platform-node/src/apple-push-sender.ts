@@ -77,6 +77,17 @@ export function createApplePushSender(options: {
   const origins = options.origins ?? APPLE_PUSH_ORIGINS;
   const now = options.now ?? Date.now;
   const sessions = new Map<ApplePushEnvironment, ClientHttp2Session>();
+  const inFlight = new Map<ClientHttp2Session, number>();
+  const hold = (open: ClientHttp2Session) => {
+    inFlight.set(open, (inFlight.get(open) ?? 0) + 1);
+    open.ref();
+  };
+  const release = (open: ClientHttp2Session) => {
+    const left = (inFlight.get(open) ?? 1) - 1;
+    if (left > 0) return inFlight.set(open, left);
+    inFlight.delete(open);
+    if (!open.destroyed) open.unref();
+  };
   let provider: { readonly token: string; readonly issuedAtSeconds: number } | undefined;
   let providerRejectedAtSeconds: number | undefined;
 
@@ -135,8 +146,10 @@ export function createApplePushSender(options: {
           resolve(result);
         };
         let stream: ReturnType<ClientHttp2Session["request"]>;
+        let open: ClientHttp2Session | undefined;
         try {
-          stream = session(request.environment).request({
+          open = session(request.environment);
+          stream = open.request({
             [constants.HTTP2_HEADER_METHOD]: "POST",
             [constants.HTTP2_HEADER_PATH]: `/3/device/${request.token}`,
             authorization: `bearer ${providerToken()}`,
@@ -152,6 +165,9 @@ export function createApplePushSender(options: {
           settle({ kind: "retry", code: "APNS_CONNECTION" });
           return;
         }
+        const held = open;
+        hold(held);
+        stream.once("close", () => release(held));
         let status = 0;
         const chunks: Buffer[] = [];
         stream.setTimeout(options.requestTimeoutSeconds * 1_000, () => {

@@ -1,0 +1,57 @@
+name: Send bench
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      turns:
+        description: 对话轮数，逗号分隔（每轮 2 条消息）
+        required: false
+        default: 60,300,600,1500
+permissions:
+  contents: read
+concurrency:
+  group: send-bench-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  send-bench:
+    name: apple/send-bench
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'send-bench' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 编译开了优化的调试版 iPhone App（模拟器）
+        run: >-
+          xcodebuild build
+          -project clients/apple/App/Himawari.xcodeproj
+          -scheme Himawari
+          -configuration Debug
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/dd"
+          ARCHS=arm64
+          ONLY_ACTIVE_ARCH=YES
+          SWIFT_OPTIMIZATION_LEVEL=-O
+          COMPILER_INDEX_STORE_ENABLE=NO
+          CODE_SIGNING_ALLOWED=NO
+          -quiet
+      - name: 长对话里发一条消息，量首帧是否空白和主线程卡顿
+        env:
+          TURNS: ${{ inputs.turns || '60,300,600,1500' }}
+        run: >-
+          bash clients/apple/scripts/send-bench.sh
+          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          --turns "$TURNS"
+          --out "$RUNNER_TEMP/send-bench"
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: send-bench
+          path: ${{ runner.temp }}/send-bench/*.json
+          if-no-files-found: ignore
+          retention-days: 14

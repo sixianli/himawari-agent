@@ -11,6 +11,7 @@
 "approval.handled.empty" = "还没有处理过的事";
 "approval.open" = "看内容";
 "approval.deny" = "不用";
+"approval.openList" = "在审批列表里看";
 "approval.confirm" = "同意";
 "approval.why" = "为什么问你";
 "approval.why.rule" = "规则：%@";

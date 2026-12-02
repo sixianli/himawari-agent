@@ -17,7 +17,9 @@ public struct HimawariRootView: View {
     public var body: some View {
         Group {
             #if DEBUG && os(iOS)
-            if let load = ScrollBench.requested {
+            if let turns = SendBench.requestedTurns {
+                SendBenchView(turns: turns)
+            } else if let load = ScrollBench.requested {
                 ScrollBenchView(load: load)
             } else if let scene = DemoScene.requested {
                 DemoSceneView(scene: scene)
@@ -90,7 +92,6 @@ struct MainShell: View {
     @State private var herVoiceprintOpen = false
     #if os(iOS)
     @State private var dictation = ChatDictation()
-    @State private var talkSession: ChatTalkSession
     #endif
 
     init(model: AppModel, chat: ChatStore, actions: DeviceActionsModel? = nil, threadId: String? = nil, herOpen: Bool = false) {
@@ -99,10 +100,6 @@ struct MainShell: View {
         actionsOverride = actions
         fixedThreadId = threadId
         _herOpen = State(initialValue: herOpen)
-        #if os(iOS)
-        let api = model.api
-        _talkSession = State(initialValue: ChatTalkSession(cloudSpeech: { text in try await api.speech(text) }, reportTiming: { timing in await api.reportVoiceTiming(timing) }))
-        #endif
     }
 
     private var actions: DeviceActionsModel? { actionsOverride ?? model.actions }
@@ -120,10 +117,10 @@ struct MainShell: View {
                     .environment(\.chatStopRun, stopRun)
                     .environment(\.chatChooseOption, chooseOption)
                     .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
+                    .environment(\.chatApprovalCard, approvalCard)
                     .environment(\.chatAttachLimits, model.configuration?.attachments)
                     #if os(iOS)
                     .environment(\.chatVoice, dictation)
-                    .environment(\.chatTalk, talkSession)
                     #endif
             } else {
                 MainThreadWaiting(failed: lookupFailed) { Task { await findMainThread() } }
@@ -194,6 +191,11 @@ struct MainShell: View {
         } catch {
             lookupFailed = true
         }
+    }
+
+    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
+        guard let actions else { return nil }
+        return { runId, openList in AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList)) }
     }
 
     private var explainSpoken: (ThreadMessage) -> AnyView {

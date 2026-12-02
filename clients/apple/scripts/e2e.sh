@@ -27,6 +27,18 @@ phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("i
 print(phones[0]["udid"])
 ')"
 fi
+block_trust_store_updates() {
+  [ "${GITHUB_ACTIONS:-}" = true ] || return 0
+  local host
+  for host in mesu.apple.com gdmf.apple.com updates.cdn-apple.com appldnld.apple.com valid.apple.com; do
+    grep -q " $host$" /etc/hosts || printf '0.0.0.0 %s\n:: %s\n' "$host" "$host" | sudo tee -a /etc/hosts >/dev/null
+  done
+  sudo dscacheutil -flushcache
+  sudo killall -HUP mDNSResponder || true
+  echo "IOS_E2E_TRUST_STORE_UPDATES_BLOCKED"
+}
+block_trust_store_updates
+
 echo "IOS_E2E_SIMULATOR $udid"
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b
@@ -102,6 +114,11 @@ xcrun simctl spawn "$udid" log show --last 60m --style compact \
 xcrun simctl spawn "$udid" log show --last 60m --style compact --info --debug \
   --predicate 'subsystem BEGINSWITH "win.siyi.himawari"' \
   >"$work/app-own.log" 2>&1
+xcrun simctl spawn "$udid" log show --last 60m --style compact --info \
+  --predicate '(process == "Himawari" AND subsystem == "com.apple.network") OR process == "trustd"' \
+  >"$work/network.log" 2>&1
+node "$here/trust-stalls.mjs" "$work/network.log"
+trust=$?
 set -e
 echo "IOS_E2E_BACKEND_LOG"
 grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT) ' | head -80 || true
@@ -112,4 +129,5 @@ if grep -q "skipped" "$work/test.log" && ! grep -q "passed" "$work/test.log"; th
   echo "IOS_E2E_ALL_SKIPPED the end-to-end tests did not find the backend"
   exit 1
 fi
-exit "$status"
+[ "$status" -ne 0 ] && exit "$status"
+exit "$trust"

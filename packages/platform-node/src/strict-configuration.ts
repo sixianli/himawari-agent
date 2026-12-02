@@ -1647,8 +1647,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "systemInstruction",
       "freezeThreadPrompts",
       "memoryLimit",
-      "maxSelectedMemories",
-      "maxMemoryClassification",
       "fileRead",
       "coding",
       "publicSearch",
@@ -1660,13 +1658,10 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "homeFeed",
       "searchAsk",
       "perception",
-      "voiceAddressee",
-      "deliveryTiming",
       "proactive",
       "appConnections",
       "importDuplicates",
       "realEval",
-      "mcpRead",
       "inbox",
       "userComputers",
       "browser",
@@ -1752,32 +1747,14 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
           ),
         }),
     memoryLimit,
-    ...retiredRunPolicyKeys(input),
   });
-}
-
-const RETIRED_RUN_POLICY_KEYS = [
-  "mcpRead",
-  "maxMemoryClassification",
-  "deliveryTiming",
-  "maxSelectedMemories",
-  "voiceAddressee",
-] as const;
-
-function retiredRunPolicyKeys(input: JsonRecord): {
-  readonly retiredKeys?: readonly string[];
-} {
-  const retired = RETIRED_RUN_POLICY_KEYS.filter((key) => input[key] !== undefined);
-  return retired.length === 0 ? {} : { retiredKeys: Object.freeze(retired) };
 }
 
 export function storedProductConfiguration(
   configuration: ProductConfiguration,
 ): Omit<ProductConfiguration, "loadedAt"> {
   const { loadedAt: _loadedAt, ...stored } = configuration;
-  if (!stored.runPolicy?.retiredKeys) return stored;
-  const { retiredKeys: _retiredKeys, ...runPolicy } = stored.runPolicy;
-  return { ...stored, runPolicy };
+  return stored;
 }
 
 export const DEVICE_ACCESS_SECRET_PURPOSES = [
