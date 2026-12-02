@@ -472,6 +472,46 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
   });
 
+  it("keepalive-status reports the host and finishes without a stress-ng process", () => {
+    const directory = temporary();
+    const { child } = run("keepalive-status", directory, {});
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(/^OPS_KEEPALIVE_HOST cpus=\d+/m);
+    expect(child.stdout).toMatch(/^OPS_DONE /m);
+  }, 20000);
+
+  it("keepalive-install writes a low-priority unit, retires the old one and reads the load back", () => {
+    const directory = temporary();
+    const systemd = path.join(directory, "systemd");
+    mkdirSync(systemd);
+    const stress = path.join(directory, "stress-ng");
+    writeFileSync(stress, "#!/bin/bash\nexit 0\n");
+    chmodSync(stress, 0o755);
+    const { child } = run("keepalive-install", directory, {
+      HIMAWARI_OPS_STRESS_NG: stress,
+      HIMAWARI_OPS_SYSTEMD_DIR: systemd,
+      HIMAWARI_OPS_KEEPALIVE_SETTLE: "0",
+      HIMAWARI_OPS_KEEPALIVE_SAMPLE: "1",
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    const unit = readFileSync(path.join(systemd, "himawari-keepalive.service"), "utf8");
+    expect(unit).toContain(`ExecStart=${stress} --cpu 0 --cpu-load 28`);
+    expect(unit).toContain("CPUSchedulingPolicy=idle");
+    expect(unit).toContain("MemoryMax=256M");
+    const calls = readFileSync(path.join(directory, "calls"), "utf8");
+    expect(calls).toContain("systemctl disable --now oracle-keepalive.service");
+    expect(calls).toContain("systemctl enable --now himawari-keepalive.service");
+    expect(child.stdout).toMatch(/^OPS_KEEPALIVE_AFTER cpu_busy=\d+\.\d target=28 /m);
+  }, 60000);
+
+  it("keepalive-install refuses a load below Oracle's idle line", () => {
+    const directory = temporary();
+    const { child } = run("keepalive-install", directory, { HIMAWARI_OPS_KEEPALIVE_LOAD: "10" });
+    expect(child.status).toBe(64);
+    expect(child.stderr).toContain("OPS_REFUSED KEEPALIVE_LOAD_INVALID");
+  });
+
   it("refuses the test push when the service unit names no release under the releases root", () => {
     const directory = temporary();
     const unit = path.join(directory, "himawari-prod.service");
@@ -483,6 +523,38 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     });
     expect(child.status).toBe(70);
     expect(child.stderr).toContain("OPS_REFUSED PUSH_TEST_RELEASE_UNKNOWN");
+  });
+
+  it("runs the connection probe as the service account and says so when the config has no github entry", () => {
+    const directory = temporary();
+    const config = path.join(directory, "config.json");
+    writeFileSync(config, JSON.stringify({ appConnections: [] }));
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const { child } = run("connection-probe", directory, {
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: config,
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("OPS_CONNECTION config github_entry_missing");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      "runuser -u himawari-prod",
+    );
+  });
+
+  it("refuses the connection probe when the server's node is missing", () => {
+    const directory = temporary();
+    const { child } = run("connection-probe", directory, {
+      HIMAWARI_OPS_NODE: path.join(directory, "no-node"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED CONNECTION_PROBE_NODE_MISSING");
   });
 
   it("refuses a ping address that is not a Healthchecks ping and does not echo it", () => {

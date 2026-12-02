@@ -68,8 +68,9 @@ public final class SpokenExplanationStore {
         }
     }
 
-    public func rate(_ rating: SpokenRating?) async {
-        guard var current = explanation, current.rating != rating, !saving else { return }
+    @discardableResult
+    public func rate(_ rating: SpokenRating?) async -> Bool {
+        guard var current = explanation, current.rating != rating, !saving else { return false }
         let before = current.rating
         current.rating = rating
         explanation = current
@@ -77,10 +78,12 @@ public final class SpokenExplanationStore {
         defer { saving = false }
         do {
             try await send(messageId, rating)
+            return true
         } catch {
             current.rating = before
             explanation = current
             failedSave = true
+            return false
         }
     }
 }
@@ -166,13 +169,6 @@ public final class OwnerFilesStore {
     }
 
     public func localCopy(_ file: OwnerFile) async throws -> URL {
-        let data = try await fetch(file)
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("himawari-files", isDirectory: true)
-            .appendingPathComponent(file.fileId.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(file.name.replacingOccurrences(of: "/", with: "_"))
-        try data.write(to: url, options: .atomic)
-        return url
+        try LocalFileName.write(try await fetch(file), fileId: file.fileId, name: file.name, mediaType: file.mediaType)
     }
 }
