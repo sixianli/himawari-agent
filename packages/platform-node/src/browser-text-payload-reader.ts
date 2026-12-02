@@ -7,8 +7,10 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import type { HttpGatewayPayloadReadPort } from "./http-gateway-server.js";
+import { LEGACY_PLACE_MAXIMUM_BYTES, presentLegacySharedPlaces } from "./legacy-shared-places.js";
 
 const IMAGE_PLAINTEXT_BYTES = 1_500_000;
+const ATTACHMENT_CONTENT_TYPE = "text/x-himawari-attachment";
 
 export interface BrowserTextPayloadReaderOptions {
   readonly payloads: (ownerId: string, agentId: string) => PayloadStorePort;
@@ -34,7 +36,8 @@ export class BrowserTextPayloadReader implements HttpGatewayPayloadReadPort {
   }> {
     const ownerId = createOwnerId(input.authentication.ownerId);
     const agentId = createAgentId(input.agentId);
-    const payload = await this.#options.payloads(ownerId, agentId).get(input.payloadRef);
+    const payloads = this.#options.payloads(ownerId, agentId);
+    const payload = await payloads.get(input.payloadRef);
     const contentType = payload?.contentType;
     if (!payload || (contentType !== "text/plain" && contentType !== "text/x-himawari-image")) {
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Text Payload was not found");
@@ -59,6 +62,19 @@ export class BrowserTextPayloadReader implements HttpGatewayPayloadReadPort {
         "Text Payload is not valid UTF-8",
       );
     }
+    if (contentType === "text/plain")
+      content = await presentLegacySharedPlaces(content, async (ref) => {
+        const attachment = await payloads.get(ref);
+        if (attachment?.contentType !== ATTACHMENT_CONTENT_TYPE) return null;
+        const bytes = await this.#options.protector.unprotect({
+          ownerId,
+          agentId,
+          payload: attachment,
+        });
+        return bytes.byteLength > LEGACY_PLACE_MAXIMUM_BYTES
+          ? null
+          : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      });
     return Object.freeze({
       content,
       dataClassification: payload.dataClassification,
