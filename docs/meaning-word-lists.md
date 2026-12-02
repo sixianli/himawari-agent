@@ -40,11 +40,6 @@ Andy 在 2026-11-12 定的原则（[ADR 0249](adr/0249-the-model-judges-meaning-
 
 | 文件 | 名字 | 类别 | 理由 | 期限 |
 | --- | --- | --- | --- | --- |
-| `apps/agent-service/src/production-owner-rules.ts` | `STANDING_MARKERS` | 待删除 | 判断规矩是长期还是一次性；ADR 0252 改成模型读整句，分支 `claude/project-thread-rusphi` | 2026-11-30 |
-| `apps/agent-service/src/production-owner-rules.ts` | `ONE_OFF_MARKERS` | 待删除 | 同上 | 2026-11-30 |
-| `apps/agent-service/src/production-owner-rules.ts` | `STANDING_STARTS` | 待删除 | 同上 | 2026-11-30 |
-| `apps/agent-service/src/production-owner-rules.ts` | `QUIET_REQUEST_MARKERS` | 待删除 | PR 414 新增，同上，随 ADR 0252 一起删 | 2026-11-30 |
-| `apps/agent-service/src/production-owner-rules.ts` | `RECURRING_TIME_MARKERS` | 待删除 | PR 414 新增，同上 | 2026-11-30 |
 | `packages/sensitive-capture/src/external.ts` | `PLACEHOLDER` | 格式解析 | 认出我们自己生成的占位符 | |
 | `packages/sensitive-capture/src/secret-like.ts` | `PLACEHOLDER` | 格式解析 | 同上 | |
 | `packages/sensitive-capture/src/redaction.ts` | `EGRESS_PLACEHOLDER_PATTERN` | 格式解析 | 同上 | |
