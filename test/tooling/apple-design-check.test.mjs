@@ -74,6 +74,18 @@ it("rejects direct calls to the system haptics in page code", () => {
   expect(findViolations("Haptics.shared.report(.messageSent)", "X.swift")).toEqual([]);
 });
 
+it("rejects the system secondary text colours, which nearly fail contrast on the app's own backgrounds (I-121)", () => {
+  for (const line of [
+    "Text(detail).font(.subheadline).foregroundStyle(.secondary)",
+    "label.foregroundColor(.tertiary)",
+    ".foregroundStyle(.quaternary)",
+  ]) {
+    expect(findViolations(line, "X.swift").map((v) => v.code)).toContain("system-secondary-text");
+  }
+  expect(findViolations("Text(detail).foregroundStyle(Color.hmMuted)", "X.swift")).toEqual([]);
+  expect(findViolations(".foregroundStyle(.secondaryAccent)", "X.swift")).toEqual([]);
+});
+
 it("rejects shadows on whole views, which also draw a halo around every word inside a card", () => {
   for (const line of [
     ".shadow(color: .black, radius: 4)",

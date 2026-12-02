@@ -16,7 +16,7 @@ struct HerAllowancesPage: View {
                 }
             } footer: {
                 if memory.allowances.isEmpty {
-                    Text(M.allowancesEmpty)
+                    Text(M.allowancesEmpty).foregroundStyle(Color.hmMuted)
                 }
             }
             if let days = memory.allowanceDays {
@@ -26,11 +26,11 @@ struct HerAllowancesPage: View {
                     }
                     .buttonStyle(.pressable)
                 } footer: {
-                    Text(M.allowancesFoot)
+                    Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
                 }
             } else {
                 Section {} footer: {
-                    Text(M.allowancesFoot)
+                    Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
                 }
             }
         }
