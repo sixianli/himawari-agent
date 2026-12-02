@@ -309,6 +309,16 @@ jobs:
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
       - name: 安装集成测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install --only-shell chromium
+      - name: 取 main 存的记忆评测用本机向量模型
+        if: ${{ matrix.key != 'others' }}
+        id: embedding-model
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .ci-output/embedding-state
+          key: embedding-model-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/embedding-models/build-artifact.py') }}
+      - name: 缓存里没有时现做记忆评测用的本机向量模型
+        if: ${{ matrix.key != 'others' && steps.embedding-model.outputs.cache-hit != 'true' }}
+        run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
       - name: 从本次运行的缓存取 Linux 构建
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
