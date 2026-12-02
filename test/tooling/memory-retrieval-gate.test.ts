@@ -2,11 +2,21 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { JINA_V5_SMALL_INT8_PROFILE } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
-import { useSqliteContractExecution } from "../sqlite-contract-execution.fixture.ts";
-import { evaluateRetrieval, RETRIEVAL_DATASETS, type RetrievalDatasetName } from "./evaluate.ts";
-import { findArtifact, GATE_STATE_ROOT, readBaseline, regressions, scoreOf } from "./gate.ts";
+import {
+  evaluateRetrieval,
+  RETRIEVAL_DATASETS,
+  type RetrievalDatasetName,
+} from "../integration/memory-retrieval-eval/evaluate.ts";
+import {
+  findArtifact,
+  GATE_STATE_ROOT,
+  readBaseline,
+  regressions,
+  scoreOf,
+} from "../integration/memory-retrieval-eval/gate.ts";
+import { useSqliteContractExecution } from "../integration/sqlite-contract-execution.fixture.ts";
 
-const ROOT = path.resolve(import.meta.dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../..");
 const STATE_ROOT = path.resolve(
   process.env["HIMAWARI_MEMORY_GATE_STATE_ROOT"] ?? path.join(ROOT, GATE_STATE_ROOT),
 );

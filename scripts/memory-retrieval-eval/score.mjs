@@ -28,8 +28,8 @@ const result = spawnSync(
     "--config",
     "vitest.workspace.ts",
     "--project",
-    "integration",
-    "test/integration/memory-retrieval-eval/gate.test.ts",
+    "tooling",
+    "test/tooling/memory-retrieval-gate.test.ts",
   ],
   {
     cwd: repo,
