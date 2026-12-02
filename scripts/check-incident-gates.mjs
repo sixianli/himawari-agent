@@ -29,7 +29,8 @@ const RENUMBER_LINE = /^Incident-renumbered:[ \t]*(.*?)[ \t]*$/gm;
 
 const PREMISE_LINE = /^Premise:[ \t]*\S/m;
 const AMEND_LINE = /^Incident-amend:[ \t]*(.*?)[ \t]*$/gm;
-const AMEND_VALUE = /^([0-9a-f]{7,40})[ \t]+((?:Incident|Incident-follow-up|Incident-run|Premise):.*)$/;
+const AMEND_VALUE =
+  /^([0-9a-f]{7,40})[ \t]+((?:Incident|Incident-follow-up|Incident-run|Premise):.*)$/;
 const REPLACED_LINE = /^(?:Incident|Incident-follow-up):/;
 const RUN_CLAIM_LINE = /^Incident-run:/;
 const GITHUB_COMMITTER = "noreply@github.com";
