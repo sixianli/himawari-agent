@@ -6,8 +6,8 @@ import SwiftUI
 import UIKit
 
 struct FilePreviewCard: View {
-    static let height: CGFloat = 170
-    static let pixels = 900
+    nonisolated static let height: CGFloat = 170
+    nonisolated static let pixels = 900
 
     let file: MessageFile
     let opening: Bool
