@@ -30,6 +30,8 @@ public final class SensesModel {
     @ObservationIgnored let service: SensesService
     @ObservationIgnored private let switches: SenseSwitches
 
+    @ObservationIgnored public var authorizationChanged: (() -> Void)?
+
     public init(service: SensesService, store: LocalStore) {
         self.service = service
         switches = SenseSwitches(store: store)
@@ -154,7 +156,9 @@ public final class SensesModel {
         var authorization = await service.authorization(item)
         if authorization == .notAsked || authorization == .denied { authorization = await service.requestAuthorization(item) }
         update(item) { $0.introSeen = true }
+        let previous = authorizations[item]
         authorizations[item] = authorization
+        if previous != authorization { authorizationChanged?() }
         always[item] = service.alwaysAllowed(item)
         guard authorization == .allowed || authorization == .limited else {
             if authorization == .notAsked { notice = L.format("detail.notOn.notAsked", item.name) }

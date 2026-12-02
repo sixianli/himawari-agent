@@ -157,6 +157,19 @@ struct SenseTurnOnFeedbackTests {
         #expect(model.notice != nil)
     }
 
+    @Test func turningOnTellsTheDeviceActionsWhenTheAuthorizationChanged() async {
+        let service = RecordingSensesService()
+        service.authorizationValue = .allowed
+        service.server = SensesReconcileTests.allowingServer
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        var changes = 0
+        model.authorizationChanged = { changes += 1 }
+        await model.turnOn(.calendar)
+        #expect(changes == 1)
+        await model.turnOn(.calendar)
+        #expect(changes == 1)
+    }
+
     @Test func turningOnAsksTheSystemAgainWhenAccessIsOnlyWriteOrDenied() async {
         let service = RecordingSensesService()
         service.authorizationValue = .denied
