@@ -5,12 +5,8 @@ import SwiftUI
 struct AboutPage: View {
     let server: String?
     var openStatus: (() -> Void)? = nil
-    var openTiming: (() -> Void)? = nil
     let back: () -> Void
-    @AppStorage(AboutPage.developerModeKey) private var developerMode = false
     @Environment(\.openURL) private var openURL
-
-    static let developerModeKey = "about.developerMode"
 
     static var versionLine: String? {
         let info = Bundle.main.infoDictionary
@@ -20,8 +16,7 @@ struct AboutPage: View {
     }
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.aboutTitle, leading: .back, action: back)
+        SettingsPage(title: M.aboutTitle) {
             SettingsGroup(label: nil) {
                 SettingsRow(icon: nil, title: M.aboutVersion, value: Self.versionLine ?? "-")
                 SettingsRow(icon: nil, title: M.aboutServer, detail: server ?? M.aboutNotConnected)
@@ -41,17 +36,6 @@ struct AboutPage: View {
                     }
                     .buttonStyle(.pressable)
                 }
-            }
-            if developerMode, let openTiming {
-                SettingsGroup(label: M.developer) {
-                    Button(action: openTiming) {
-                        SettingsRow(icon: .stopwatch, title: M.talkTiming, chevron: true)
-                    }
-                    .buttonStyle(.pressable)
-                }
-            }
-            SettingsGroup(label: nil) {
-                SettingsRow(icon: nil, title: M.developerMode, switchState: $developerMode)
             }
         }
     }

@@ -345,7 +345,6 @@ public enum DesignTokens {
         public static let headerFadeSolid: CGFloat = 110
         public static let headerFadeWithBackground: CGFloat = 186
         public static let headerFadeWithBackgroundSolid: CGFloat = 156
-        public static let hearingBubbleOpacity: CGFloat = 0.55
         public static let inlineCodePadding: CGFloat = 3
         public static let inlineCodeRadius: CGFloat = 4
         public static let listGap: CGFloat = 4
@@ -355,13 +354,16 @@ public enum DesignTokens {
         public static let liveActivityIslandMark: CGFloat = 18
         public static let liveActivityIslandTrailing: CGFloat = 52
         public static let liveActivityMark: CGFloat = 40
+        public static let placeCardShare: CGFloat = 0.78
+        public static let placeMapMeters: CGFloat = 600
+        public static let placeMapShare: CGFloat = 0.6
         public static let puckBannerGap: CGFloat = 8
-        public static let puckBusyLow: CGFloat = 0.7
+        public static let puckBusySpeed: CGFloat = 3
         public static let puckContentGap: CGFloat = 12
         public static let puckLine: CGFloat = 0.5
-        public static let puckMark: CGFloat = 46
+        public static let puckMark: CGFloat = 69
         public static let puckSeeds: CGFloat = 105
-        public static let puckSize: CGFloat = 56
+        public static let puckSize: CGFloat = 84
         public static let puckTop: CGFloat = 6
         public static let quoteBar: CGFloat = 3
         public static let quoteGap: CGFloat = 10
@@ -372,16 +374,8 @@ public enum DesignTokens {
         public static let tableCellPaddingVertical: CGFloat = 10
         public static let tableCellPaddingHorizontal: CGFloat = 14
         public static let tableFontSize: CGFloat = 15
-        public static let talkBarAreaHeight: CGFloat = 24
-        public static let talkBarGap: CGFloat = 3
-        public static let talkBarMaxHeight: CGFloat = 22
-        public static let talkBarMinHeight: CGFloat = 5
-        public static let talkBarRadius: CGFloat = 2
-        public static let talkBarWidth: CGFloat = 3
-        public static let talkBarsInInput: CGFloat = 9
-        public static let talkBarsOnTalkPage: CGFloat = 13
-        public static let talkLabelGap: CGFloat = 10
         public static let whyCardRadius: CGFloat = 12
+        public static let whyCollapseDelayMs: CGFloat = 450
     }
 
     public enum Her {

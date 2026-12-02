@@ -77,13 +77,12 @@ enum DemoScene: String, CaseIterable {
     case chatOptions = "next-2-chat-options"
     case chatOptionChosen = "next-2-chat-options-chosen"
     case chatAttach = "next-2-chat-attach"
-    case chatTalkListening = "next-2-chat-talk-listening"
-    case chatTalkHer = "next-2-chat-talk-her"
     case sensesOverview = "19-senses-1-overview"
     case sensesIntro = "19-senses-2-intro"
     case sensesSystemPrompt = "19-senses-3-system-prompt"
     case sensesDetail = "19-senses-4-detail"
     case sensesDenied = "19-senses-5-denied"
+    case sensesCalendarOff = "19-senses-7-calendar-off"
     case actionsDetail = "17-today-more-2-detail"
     case actionsDetailFace = "17-today-more-3-detail-face-id"
     case actionsApprovals = "17-today-more-1-approvals"
@@ -235,14 +234,6 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.offline())
                 .environment(\.chatOpensAttachSheet, true)
                 .environment(\.chatReadsPhotoLibrary, false)
-        case .chatTalkListening:
-            chat(DemoChatFixtures.formatted())
-                .environment(\.chatTalk, DemoTalk(phase: .listening, heard: DemoChatFixtures.talkHeard))
-                .environment(\.chatOpensTalk, true)
-        case .chatTalkHer:
-            chat(DemoChatFixtures.formattedStreaming())
-                .environment(\.chatTalk, DemoTalk(phase: .herTurn))
-                .environment(\.chatOpensTalk, true)
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)
@@ -294,6 +285,8 @@ struct DemoSceneView: View {
             DemoSensesHost(scene: .detail)
         case .sensesDenied:
             DemoSensesHost(scene: .denied)
+        case .sensesCalendarOff:
+            DemoSensesHost(scene: .calendarOff)
         case .deletePerception:
             DemoPerceptionDeletionHost(segment: .episodes, episode: nil)
         case .deletePerceptionDays:

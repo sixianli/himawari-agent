@@ -32,7 +32,6 @@ public enum IconName: String, CaseIterable, Sendable {
     case chevronRight = "chevron-right"
     case circleCheck = "circle-check"
     case clock
-    case stopwatch
     case compass
     case cloud
     case code
@@ -105,8 +104,8 @@ public enum IconName: String, CaseIterable, Sendable {
     case trash
     case user
     case users
-    case voiceWave = "voice-wave"
     case walk
+    case working
     case world
     case worldSearch = "world-search"
     case x
@@ -150,15 +149,14 @@ public enum IconName: String, CaseIterable, Sendable {
         case .camera: "camera"
         case .car: "car"
         case .check: "checkmark"
-        case .clipboard: "doc.on.clipboard"
-        case .clipboardLarge: "doc.on.clipboard"
+        case .clipboard: "clipboard"
+        case .clipboardLarge: "clipboard"
         case .clipboardList: "list.clipboard"
         case .chevronDown: "chevron.down"
         case .chevronLeft: "chevron.left"
         case .chevronRight: "chevron.right"
         case .circleCheck: "checkmark.circle"
         case .clock: "clock"
-        case .stopwatch: "stopwatch"
         case .compass: "location.north.line"
         case .cloud: "cloud"
         case .code: "chevron.left.forwardslash.chevron.right"
@@ -231,8 +229,8 @@ public enum IconName: String, CaseIterable, Sendable {
         case .trash: "trash"
         case .user: "person"
         case .users: "person.2"
-        case .voiceWave: "waveform"
         case .walk: "figure.walk"
+        case .working: "ellipsis"
         case .world: "globe"
         case .worldSearch: "text.magnifyingglass"
         case .x: "xmark"
@@ -243,16 +241,24 @@ public enum IconName: String, CaseIterable, Sendable {
 public struct Icon: View {
     private let name: IconName
     private let size: CGFloat
+    private let fitted: Bool
 
-    public init(_ name: IconName, size: CGFloat = 26) {
+    public init(_ name: IconName, size: CGFloat = 26, fitted: Bool = false) {
         self.name = name
         self.size = size
+        self.fitted = fitted
+    }
+
+    public static func listRow(_ name: IconName) -> Icon {
+        Icon(name, size: DesignTokens.IconSize.listRow, fitted: true)
     }
 
     public var body: some View {
         Group {
             if name.drawnFromTabler {
                 ScaledTablerIcon(name: name.rawValue, size: size)
+            } else if fitted {
+                FittedSymbol(symbol: name.symbol, weight: name.weight, size: size)
             } else {
                 ScaledSymbol(symbol: name.symbol, weight: name.weight, size: size)
             }
@@ -288,6 +294,25 @@ struct ScaledSymbol: View {
         Image(systemName: symbol)
             .font(.system(size: size * unit * Self.glyphShare, weight: weight))
             .symbolRenderingMode(.monochrome)
+            .frame(width: size * unit, height: size * unit)
+    }
+}
+
+struct FittedSymbol: View {
+    static let boxShare: CGFloat = 0.8
+
+    let symbol: String
+    let weight: Font.Weight
+    let size: CGFloat
+    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+
+    var body: some View {
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(weight)
+            .symbolRenderingMode(.monochrome)
+            .frame(width: size * unit * Self.boxShare, height: size * unit * Self.boxShare)
             .frame(width: size * unit, height: size * unit)
     }
 }

@@ -1,0 +1,94 @@
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+
+#if os(iOS)
+import UIKit
+
+struct FilePreviewCard: View {
+    nonisolated static let height: CGFloat = 170
+    nonisolated static let pixels = 900
+
+    let file: MessageFile
+    let opening: Bool
+    let open: () -> Void
+    @Environment(\.chatFilePreview) private var copy
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack {
+                    Color.hmFill
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else if failed || copy == nil {
+                        Icon(MessageFileStyle.icon(file.kind), size: DesignTokens.IconSize.listRow)
+                            .foregroundStyle(Color.hmSun)
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.height)
+                .clipped()
+                HStack(spacing: DesignTokens.Chat.listMarkerGap) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(file.name)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(MessageFileStyle.detail(file))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    if opening { ProgressView() }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Color.hmFill)
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
+        }
+        .buttonStyle(.pressable)
+        .disabled(opening)
+        .accessibilityLabel(Text("\(file.name), \(MessageFileStyle.detail(file))"))
+        .task(id: file.fileId) { await load() }
+    }
+
+    private func load() async {
+        guard let copy, let url = await copy(file) else {
+            failed = true
+            return
+        }
+        if file.playsInWebView {
+            image = await Self.pageImage(url)
+        } else {
+            image = await Self.photoImage(url)
+        }
+        failed = image == nil
+    }
+
+    private static func photoImage(_ url: URL) async -> UIImage? {
+        let data = await Task.detached(priority: .utility) { () -> Data? in
+            guard let original = try? Data(contentsOf: url) else { return nil }
+            return ImageDownsampling.jpeg(original, maxPixels: pixels, quality: 0.8)
+        }.value
+        return data.flatMap { UIImage(data: $0) }
+    }
+
+    private static func pageImage(_ url: URL) async -> UIImage? {
+        let sidecar = url.appendingPathExtension("preview.jpg")
+        if let kept = try? Data(contentsOf: sidecar), let image = UIImage(data: kept) { return image }
+        let side = UIScreen.main.bounds.width
+        guard let shot = await HTMLSnapshot.image(of: url, size: CGSize(width: side, height: height * 2)) else { return nil }
+        try? shot.jpegData(compressionQuality: 0.8)?.write(to: sidecar, options: .atomic)
+        return shot
+    }
+}
+#endif

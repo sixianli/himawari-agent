@@ -30,13 +30,18 @@ backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.j
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
 unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
 runuser_bin="${HIMAWARI_OPS_RUNUSER:-runuser}"
+stress_bin="${HIMAWARI_OPS_STRESS_NG:-/usr/bin/stress-ng}"
+systemd_dir="${HIMAWARI_OPS_SYSTEMD_DIR:-/etc/systemd/system}"
+keepalive_load="${HIMAWARI_OPS_KEEPALIVE_LOAD:-28}"
+keepalive_settle="${HIMAWARI_OPS_KEEPALIVE_SETTLE:-60}"
+keepalive_sample="${HIMAWARI_OPS_KEEPALIVE_SAMPLE:-30}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run or push-test"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -71,6 +76,8 @@ const terminal = ["completed", "failed", "cancelled"];
 console.log(`OPS_RUNS_BY_STATUS ${JSON.stringify(all("SELECT status, count(*) AS n FROM runs GROUP BY status ORDER BY status"))}`);
 console.log(`OPS_RUNS_OPEN ${JSON.stringify(all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE status NOT IN (?, ?, ?) ORDER BY created_at", ...terminal))}`);
 console.log(`OPS_RUNS_RECENT ${JSON.stringify(all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at > ? ORDER BY created_at", since))}`);
+console.log(`OPS_RUNS_SUBTHREADS ${JSON.stringify(all("SELECT status, count(*) AS n, min(created_at) AS first, max(created_at) AS last FROM subthreads GROUP BY status"))}`);
+console.log(`OPS_MESSAGES_BY_THREAD ${JSON.stringify(all("SELECT m.thread_id AS thread, count(*) AS messages, sum(m.role = 'owner') AS owner_messages, sum(coalesce(length(p.ciphertext), 0)) AS bytes, max(coalesce(length(p.ciphertext), 0)) AS max_bytes, sum(coalesce(length(p.ciphertext), 0) > 4000) AS over_4k FROM thread_messages m JOIN payloads p ON p.ref = m.content_ref GROUP BY m.thread_id ORDER BY messages DESC LIMIT 5"))}`);
 console.log(`OPS_OWNER_MODEL ${JSON.stringify(all("SELECT model_ref, thinking_level, updated_at FROM owner_preferences"))}`);
 console.log(`OPS_MODEL_INVOCATIONS ${JSON.stringify(all("SELECT model_ref, data_classification, source, status, count(*) AS n, max(reserved_at) AS last FROM model_invocation_identities WHERE reserved_at > ? GROUP BY model_ref, data_classification, source, status ORDER BY last", since))}`);
 let descriptors;
@@ -113,7 +120,8 @@ const since = Date.now() - 6 * 86400 * 1000;
 const show = (name, value) => console.log(`${name} ${JSON.stringify(value)}`);
 show("SENSES_DEVICES", all("SELECT id, kind, status, last_seen_at FROM paired_devices ORDER BY last_seen_at"));
 show("SENSES_SUPPORTED_ACTIONS", all("SELECT id, supported_actions FROM paired_devices WHERE status = 'active' ORDER BY last_seen_at"));
-show("SENSES_DEVICE_ACTIONS", all("SELECT action, state, reason_code, count(*) AS n, max(created_at) AS last_created FROM device_actions WHERE action IN ('location.current', 'device.status') GROUP BY 1, 2, 3 ORDER BY 1, 2"));
+show("SENSES_DEVICE_POLICIES", all("SELECT device_id, blocked_actions, updated_at FROM device_policies"));
+show("SENSES_DEVICE_ACTIONS", all("SELECT action, state, reason_code, count(*) AS n, max(created_at) AS last_created FROM device_actions GROUP BY 1, 2, 3 ORDER BY 1, 2"));
 show("SENSES_SETTINGS", all("SELECT revision, disabled_senses, paused_from, paused_until, limit_overrides, updated_at FROM perception_settings"));
 show("SENSES_BY_DAY", all("SELECT local_day, device_id, type, json_extract(evidence, '$.subtype') AS subtype, capture_source, status, count(*) AS n, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received FROM perception_records WHERE received_at_ms > ? OR occurred_at_ms > ? GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 3, 4", since, since));
 show("SENSES_RECEIVED_BY_HOUR", all("SELECT strftime('%Y-%m-%dT%H', received_at_ms / 1000, 'unixepoch') AS hour, device_id, count(*) AS n FROM perception_records WHERE received_at_ms > ? GROUP BY 1, 2 ORDER BY 1", since));
@@ -247,6 +255,48 @@ if [[ "$action" == push-test ]]; then
   status=$?
   echo "OPS_PUSH_TEST $(printf '%s' "$outcome" | tr '\n' ' ' | cut -c1-2000 | sed 's/ *$//')"
   [[ "$status" -eq 0 ]] || refuse PUSH_TEST_FAILED "the release CLI exited $status" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == connection-probe ]]; then
+  [[ -x "$node_bin" ]] || refuse CONNECTION_PROBE_NODE_MISSING "$node_bin is not executable" 70
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+const [configPath, secretDir, databasePath] = process.argv.slice(1);
+const word = (value) => (typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(value) ? value : "other");
+const say = (name, value) => console.log(`OPS_CONNECTION ${name} ${value}`);
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const app = (config.appConnections ?? []).find((entry) => entry.name === "github");
+if (!app) { say("config", "github_entry_missing"); process.exit(0); }
+const origin = String(config.publicOrigin ?? "https://himawari.siyi.win").replace(/\/$/u, "");
+const redirectUri = `${origin}/api/connections/v1/callback`;
+say("redirect_uri", redirectUri);
+say("client_id_shape", /^Iv[0-9]\.[0-9a-f]{16}$|^Iv[0-9]+[A-Za-z0-9]{10,}$/u.test(app.clientId) ? "github_app" : "unexpected");
+let secret;
+try {
+  secret = readFileSync(`${secretDir}/${app.clientSecret.ref}.${app.clientSecret.version}`, "utf8").trim();
+  say("secret_file", "readable");
+} catch (error) {
+  say("secret_file", `unreadable ${word(error.code)}`);
+}
+if (secret) {
+  const answer = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: app.clientId, client_secret: secret, code: "invalid-code-for-probe", redirect_uri: redirectUri }),
+  });
+  const body = await answer.json().catch(() => ({}));
+  say("token_endpoint", `status=${answer.status} error=${word(body.error)}`);
+}
+const page = await fetch(`https://github.com/login/oauth/authorize?${new URLSearchParams({ client_id: app.clientId, redirect_uri: redirectUri, response_type: "code", state: "probe" })}`, { redirect: "manual" });
+const text = await page.text();
+const location = page.headers.get("location");
+say("authorize_page", `status=${page.status} location=${location ? new URL(location, "https://github.com").pathname : "none"} mentions_redirect_uri=${/redirect_uri/iu.test(text)}`);
+const database = new DatabaseSync(databasePath, { readOnly: true });
+say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
+' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -401,6 +451,101 @@ fi
 
 if [[ "$action" == computers ]]; then
   computers_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+keepalive_report() {
+  echo "OPS_KEEPALIVE_HOST cpus=$(nproc 2>&1) $(grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>&1 | tr -s ' ' | tr '\n' ' ') load=$(cut -d' ' -f1-3 /proc/loadavg 2>&1)"
+  echo "OPS_KEEPALIVE_CPU_SAMPLE $(top -bn2 -d 2 2>/dev/null | grep -E '^%?Cpu' | tail -1 | cut -c1-200)"
+  local pid
+  for pid in $(pgrep -f stress-ng 2>/dev/null | head -12); do
+    echo "OPS_KEEPALIVE_PROCESS $(ps -o pid=,ppid=,user=,lstart=,etimes=,pcpu=,pmem=,rss=,nice=,args= -p "$pid" 2>&1 | cut -c1-500)"
+    echo "OPS_KEEPALIVE_CGROUP $pid $(tr '\n' ' ' < "/proc/$pid/cgroup" 2>&1 | cut -c1-300)"
+  done
+  local unit_name
+  for unit_name in $(pgrep -f stress-ng 2>/dev/null | head -12 | while read -r pid; do grep -oE '[^/]+\.(service|scope)' "/proc/$pid/cgroup" 2>/dev/null | tail -1; done | sort -u); do
+    echo "OPS_KEEPALIVE_UNIT $unit_name $("$systemctl_bin" show "$unit_name" --no-pager -p FragmentPath -p DropInPaths -p User -p Nice -p CPUQuotaPerSecUSec -p CPUWeight -p MemoryMax -p Restart -p UnitFileState 2>&1 | tr '\n' ' ')"
+    "$systemctl_bin" cat "$unit_name" --no-pager 2>&1 | head -60 | sed 's/^/OPS_KEEPALIVE_UNIT_TEXT /'
+  done
+  local file
+  for file in /etc/systemd/system/*.service /etc/systemd/system/*.timer /lib/systemd/system/*.service /usr/lib/systemd/system/*.service /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/* /etc/rc.local /etc/profile.d/*; do
+    [[ -f "$file" ]] && grep -q 'stress-ng' "$file" 2>/dev/null && echo "OPS_KEEPALIVE_FILE $file $(stat -c '%U %y' "$file" 2>&1)"
+  done
+  echo "OPS_KEEPALIVE_PACKAGE $(dpkg -l stress-ng 2>&1 | tail -1 | cut -c1-200) bin=$(command -v stress-ng 2>&1)"
+}
+
+if [[ "$action" == keepalive-status ]]; then
+  keepalive_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+cpu_busy_percent() {
+  local first second
+  first="$(grep -m1 '^cpu ' /proc/stat)"
+  sleep "$1"
+  second="$(grep -m1 '^cpu ' /proc/stat)"
+  "$python_bin" -I -c 'import sys
+a = [int(x) for x in sys.argv[1].split()[1:9]]
+b = [int(x) for x in sys.argv[2].split()[1:9]]
+total = sum(b) - sum(a)
+idle = (b[3] + b[4]) - (a[3] + a[4])
+print("%.1f" % (100.0 * (total - idle) / total if total else 0.0))' "$first" "$second"
+}
+
+keepalive_install() {
+  local old="${HIMAWARI_OPS_KEEPALIVE_OLD:-oracle-keepalive.service}" new=himawari-keepalive.service
+  [[ "$keepalive_load" =~ ^[0-9]{1,2}$ && "$keepalive_load" -ge 20 && "$keepalive_load" -le 60 ]] || refuse KEEPALIVE_LOAD_INVALID "HIMAWARI_OPS_KEEPALIVE_LOAD must be 20 to 60 (Oracle reclaims below 20 percent at the 95th percentile)" 64
+  [[ -x "$stress_bin" ]] || refuse KEEPALIVE_NO_STRESS_NG "$stress_bin is not installed" 70
+  local cpus quota
+  cpus="$(nproc)"
+  quota=$(( cpus * (keepalive_load + 12) ))
+  take_lock
+  echo "OPS_KEEPALIVE_BEFORE cpu_busy=$(cpu_busy_percent 10) old=$("$systemctl_bin" is-active "$old" 2>&1) new=$("$systemctl_bin" is-active "$new" 2>&1)"
+  if ! "$stress_bin" --cpu 0 --cpu-load "$keepalive_load" --timeout 2s > /dev/null 2>&1; then
+    refuse KEEPALIVE_STRESS_NG_REJECTED "$stress_bin does not run --cpu 0 --cpu-load $keepalive_load" 70
+  fi
+  cat > "$systemd_dir/$new.part" <<UNIT
+[Unit]
+Description=Keep CPU use near ${keepalive_load} percent so Oracle does not reclaim the idle Always Free machine
+After=network.target
+
+[Service]
+ExecStart=$stress_bin --cpu 0 --cpu-load $keepalive_load
+Restart=always
+RestartSec=5
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+CPUWeight=1
+CPUQuota=${quota}%
+MemoryMax=256M
+OOMScoreAdjust=1000
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  mv "$systemd_dir/$new.part" "$systemd_dir/$new"
+  "$systemctl_bin" daemon-reload
+  "$systemctl_bin" disable --now "$old" > /dev/null 2>&1
+  "$systemctl_bin" enable --now "$new" > /dev/null 2>&1
+  sleep 3
+  if [[ "$("$systemctl_bin" is-active "$new" 2>&1)" != active ]]; then
+    "$systemctl_bin" disable --now "$new" > /dev/null 2>&1
+    "$systemctl_bin" enable --now "$old" > /dev/null 2>&1
+    refuse KEEPALIVE_NEW_NOT_ACTIVE "$new did not start; $old was started again" 70
+  fi
+  sleep "$keepalive_settle"
+  local busy
+  busy="$(cpu_busy_percent "$keepalive_sample")"
+  echo "OPS_KEEPALIVE_AFTER cpu_busy=$busy target=$keepalive_load old=$("$systemctl_bin" is-active "$old" 2>&1) old_enabled=$("$systemctl_bin" is-enabled "$old" 2>&1) new=$("$systemctl_bin" is-active "$new" 2>&1) new_enabled=$("$systemctl_bin" is-enabled "$new" 2>&1) quota=${quota}% cpus=$cpus"
+  echo "OPS_KEEPALIVE_AFTER_MEMORY $(grep -E '^(MemTotal|MemAvailable):' /proc/meminfo | tr -s ' ' | tr '\n' ' ') unit=$("$systemctl_bin" show "$new" --no-pager -p MemoryCurrent 2>&1)"
+  echo "OPS_KEEPALIVE_AFTER_PROCESSES $(ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu 2>&1 | head -6 | tr -s ' ' | tr '\n' ';')"
+}
+
+if [[ "$action" == keepalive-install ]]; then
+  keepalive_install
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

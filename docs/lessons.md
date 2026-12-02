@@ -188,7 +188,7 @@ verified_at: ""
   - 限制：低价模型自己也会看错、也会漏列说法；门槛保证的是“列出的每一句都被对着真实代码看过一遍，每条对不上的都有人处理过”，不保证“没有漏列”，更不保证方案一定对。它只管 PR 里新增的 ADR，放在仓库外的整合方案要先提交进分支才能核。合并前的代码复核照旧。
 - 再次发生的证据：
   - 2026-10-13 opencode 在 `feff37b` 自报文档校验“从 6 个错误降到 2 个”，干净检出上实际是从 2 个变成 4 个（见上一条）。
-  - 同日 R2-T1 的停止文件写 `npm run check` 通过，Claude 审核通过（`e00e641`）；第 20 批核实，`e00e641` 的 `test/integration/product-path-browser.test.ts` 按 `biome lint --error-on-warnings` 退出码为 1。
+  - 同日 R2-T1 的停止文件写 `npm run check` 通过，Claude 审核通过（`e00e641`）；第 20 批核实，`e00e641` 的 product-path-browser.test.ts（网页走查，2026-12-02 已删） 按 `biome lint --error-on-warnings` 退出码为 1。
   - 同日第 20 批停止文件在它启动的 `npm test` 只跑了几分钟时写成，声称已删除该测试正在使用的输出目录，并引用了文件里不存在的“补记”一节；Claude 等测试跑完后才得到真实结果（30 分钟预算超时，另立 R2-T4）。之前一批的第 3 层（构建加完整测试 `npm test`）已用掉 1800 秒预算中的 1779 秒，当时没人注意余量。
   - 2026-10-14 R2-P1 第一段的停止文件在“失败模式和边界表”里写“路径组件 `.git`/`.env`/`.himawari-*` 拒绝”，代码里共用名单没有 `.git`，主进程路径会读出 `.git/config`；又写“根身份与 Grant 不符则拒绝，有测试覆盖”，那个测试用的假身份 `1:1` 只靠设备号不同就通过，代码实际没核对 inode。两处都是 Claude 逐行读代码时发现的，已退回返工。表格里的“实测”一列只能写真正跑过、并且确实覆盖这一行情形的用例名。
 - 同类情况：方案的前提直接用了别的 Claude 的转述，没去读原文（2026-10-31 补记）。
@@ -317,7 +317,7 @@ verified_at: ""
 - 再次发生的证据：
   - 2026-10-13 第三次部署 S6_READ 在生产上失败：`bootstrap.mjs` 写死的三个作业宿主文件摘要还是第二次候选包的值（见 `.ci-output/handoff/2026-10-12-third-packet-progress.md` 第 88 行）。
   - 2026-10-15 起草第四次操作包时，又把第三次那份过期的 `bootstrap.mjs` 原样复制了过来，冻结前人工核对时才发现。
-  - 2026-10-15 冻结前核对第四次操作包：新加的 `acceptance/cloud/adapters/failure-scene.py` 会被 `run-stage-03.py` 载入，但不在验收输入清单里；四份 `OWNED-SHA256SUMS` 仍是第三次的值；`maintenance/raw-copy-recovery.mjs` 被已登记的 `run-maintenance.mjs` 载入，却从第三次起就没登记。同一天还发现测试 `test/integration/product-path-browser.test.ts` 的 `[R2-L6]` 用例写死了第一次候选包的摘要 `6cc0c9d8…`，换任何新包都失败；已改为对实际传入的安装包现场计算。
+  - 2026-10-15 冻结前核对第四次操作包：新加的 `acceptance/cloud/adapters/failure-scene.py` 会被 `run-stage-03.py` 载入，但不在验收输入清单里；四份 `OWNED-SHA256SUMS` 仍是第三次的值；`maintenance/raw-copy-recovery.mjs` 被已登记的 `run-maintenance.mjs` 载入，却从第三次起就没登记。同一天还发现测试 product-path-browser.test.ts（网页走查，2026-12-02 已删） 的 `[R2-L6]` 用例写死了第一次候选包的摘要 `6cc0c9d8…`，换任何新包都失败；已改为对实际传入的安装包现场计算。
   - 2026-10-16 第四次的候选从 `04660f2b` 换成 `35d6800f`：生成候选材料的工具 `.ci-output/production/fourth-freeze-tools/run-cand.sh` 已改成把“构建源码输入记录工具”放到 `fourth-source-inputs-<版本前 8 位>` 目录，它使用的模板 `capture-build-source-inputs.template.mjs` 却仍写死 `fourth-source-inputs-01`，并在运行时核对自己是否就在这个位置，于是记录步骤以 `BUILD_CAPTURE_FIXED_HERMES_ENVIRONMENT_REQUIRED` 失败。这次在 Hermes 上生成材料时就暴露了，没有进入操作包。
   - 2026-10-16 第四次的安装演练第一次真正跑到验收阶段：验收输入清单 `cloud-inputs.draft.json` 的摘要早已重算，`schema`（清单格式名）却还是 `himawari-third-cloud-acceptance-inputs.v1`，`profile`（运行场景名）还是 `cloud-third-deployment`，9 个路径还在第三次的工作目录 `/var/tmp/himawari-third-20261012/` 和发布目录 `2026-10-12-third` 下。第四次的 `finalize-cloud-inputs.py` 等脚本只接受第四次的值，生产 S6 会在这里停下。下面的一致性检查当时只比摘要，所以判为通过。
 - 第三次的根因：前两次之后的预防都是“换候选包时记得核对”，由起草的人逐项想起来；操作包从上一次复制而来，旧值看起来和新值一样合理，没有任何东西在冻结或执行前机械地比较“清单写的”和“包里实际的”。
@@ -723,9 +723,9 @@ verified_at: ""
 - 为什么要紧：每一次都是生产上的新版本对 Andy 完全或部分不能用，Andy 要自己当测试员，然后再等一次修复和上线。
 - 第三次的根因：前几次之后只修了各自的那个问题（更新前端目录、改上下文窗口），并在上线脚本里多读回几项服务端的值；从来没有一步要求“在浏览器里打开这个版本，按用户的用法走一遍”。`deploy.sh`（上线脚本）对这件事没有任何条件，代理只读回服务端状态就能上线。
 - 硬约束（2026-10-26）：
-  - `scripts/delivery-mode/deploy.sh` 在上线前检查之前先运行 `scripts/delivery-mode/browser-acceptance-gate.py`。操作包里必须有 browser-acceptance/walkthrough.json，其中的 `artifactSha256` 必须等于操作包 inputs/bindings.json 里候选安装包的 `candidate.archiveSha256`，并且 7 项检查都记为通过：首页打开并登录（`accept-homepage`）、设置里“允许联网搜索”能勾上（`accept-search-toggle`）、搜新闻有带网址的结果且过程里有“搜索网页”这一步（`accept-news-search`）、长回答从第 1 段到最后一段都显示（`accept-long-answer`）、模型跑一条统计行数的命令并在回答里看到命令真实算出的结果（`accept-run-command`，2026-10-29 因 I-10 加入）、记忆页能打开且没有报错（`accept-memory-page`）、服务重启后已经打开的页面仍能用开关和搜索（`accept-after-restart`）。缺文件、安装包对不上、任何一项没通过，`deploy.sh` 以退出码 5 停下，结果为 `no-browser-acceptance`，生产机上什么都不动。
-  - 这个文件只能由产品路径测试 `test/integration/product-path-browser.test.ts` 里的“release acceptance in a real browser”写出：它在 Hermes 上把这个安装包装好，用 Chromium 打开真实页面，联网搜索走真实的 Exa 服务，测试结束时写出 `browser-acceptance.json`，再原样复制到操作包里。
-  - 验证：`scripts/delivery-mode/test_deploy.py` 新增三项，缺文件、换了安装包、一项失败或缺一项时 `deploy.sh` 都以 5 退出且一个上线步骤都没跑（Hermes `news-latency/evidence/ck13/` 与 `ck16/`，`test-deploy-rc=0`）。第十一次的操作包没有这份文件，检查报 `BROWSER_ACCEPTANCE_MISSING` 并拒绝（`ck13/`，`gate-eleventh-rc=1`）。同一个网页验收对第十一次的安装包 `aa563155` 重现了 Andy 遇到的问题：前五项通过，“服务重启后已经打开的页面”这一项在设置里等了 60 秒开关仍勾不上，测试失败（`pp15-old-accept/`）；对修好的 `470b6d30` 六项全部通过（`pp15-new-accept/`，2026-10-26T10:41:56Z），第十二次操作包带着这份结果通过了检查。
+  - 2026-11-30 这道检查整个删掉：它点的是要删的网页（ADR 0309），Andy 2026-11-27 定 CI 不再跑网页浏览器检查，它还在上线时偶发超时挡住上线；App 的端到端验收改由 `.github/workflows/apple.yml` 跑 `clients/apple/scripts/e2e.sh`。原先的做法：`scripts/delivery-mode/deploy.sh` 在上线前检查之前先核对操作包里的 browser-acceptance/walkthrough.json，其中的 `artifactSha256` 必须等于操作包 inputs/bindings.json 里候选安装包的 `candidate.archiveSha256`，并且 7 项检查都记为通过：首页打开并登录（`accept-homepage`）、设置里“允许联网搜索”能勾上（`accept-search-toggle`）、搜新闻有带网址的结果且过程里有“搜索网页”这一步（`accept-news-search`）、长回答从第 1 段到最后一段都显示（`accept-long-answer`）、模型跑一条统计行数的命令并在回答里看到命令真实算出的结果（`accept-run-command`，2026-10-29 因 I-10 加入）、记忆页能打开且没有报错（`accept-memory-page`）、服务重启后已经打开的页面仍能用开关和搜索（`accept-after-restart`）。缺文件、安装包对不上、任何一项没通过，`deploy.sh` 以退出码 5 停下，结果为 `no-browser-acceptance`，生产机上什么都不动。
+  - 这个文件只能由产品路径测试 product-path-browser.test.ts（网页走查，2026-12-02 已删） 里的“release acceptance in a real browser”写出：它在 Hermes 上把这个安装包装好，用 Chromium 打开真实页面，联网搜索走真实的 Exa 服务，测试结束时写出 `browser-acceptance.json`，再原样复制到操作包里。
+  - 验证：`scripts/delivery-mode/test_deploy.py` 新增三项，缺文件、换了安装包、一项失败或缺一项时 `deploy.sh` 都以 5 退出且一个上线步骤都没跑（Hermes `news-latency/evidence/ck13/` 与 `ck16/`，`test-deploy-rc=0`）。第十一次的操作包没有这份文件，检查报 BROWSER_ACCEPTANCE_MISSING 并拒绝（`ck13/`，`gate-eleventh-rc=1`）。同一个网页验收对第十一次的安装包 `aa563155` 重现了 Andy 遇到的问题：前五项通过，“服务重启后已经打开的页面”这一项在设置里等了 60 秒开关仍勾不上，测试失败（`pp15-old-accept/`）；对修好的 `470b6d30` 六项全部通过（`pp15-new-accept/`，2026-10-26T10:41:56Z），第十二次操作包带着这份结果通过了检查。
   - 限制：网页验收用的是按脚本回答的模拟模型，证明不了生产上真实模型的配置和生产机的网络；生产上的读回和 Andy 的试用仍然要做。验收每次从新装的数据开始，测不出“上线前已经给过的搜索许可在新版本里失效”这类和旧数据有关的问题，这一类靠 `test/integration/public-search-authorization.test.ts` 覆盖。检查只看文件内容，手写一份同样内容的文件也能通过，所以只能复制测试写出的那份。
 
 [回到目录](#编码代理反复犯的错误)

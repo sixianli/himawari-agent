@@ -1607,7 +1607,8 @@ describe("production HTTP composition", () => {
             status: string;
             reasonCode: string | null;
           }[];
-          release: unknown;
+          deployment: unknown;
+          host: { cpuCores: number; memoryTotalBytes: number; memoryAvailableBytes: number };
           disk: { availableBytes: number; totalBytes: number };
         };
       };
@@ -1622,7 +1623,11 @@ describe("production HTTP composition", () => {
       const disk = phoneStatus.payload.disk;
       expect(disk.totalBytes).toBeGreaterThan(0);
       expect(disk.availableBytes).toBeLessThanOrEqual(disk.totalBytes);
-      expect(phoneStatus.payload.release).toBeNull();
+      expect(phoneStatus.payload.deployment).toBeNull();
+      expect(phoneStatus.payload.host.cpuCores).toBeGreaterThan(0);
+      expect(phoneStatus.payload.host.memoryAvailableBytes).toBeLessThanOrEqual(
+        phoneStatus.payload.host.memoryTotalBytes,
+      );
       expect(phoneStatus.payload.dependencies).toEqual(
         webBody.dependencies.map(({ name, required, status, reasonCode }) => ({
           name,

@@ -11,6 +11,7 @@ import { artifactPlatformKey } from "./platforms.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 import { zeroCounts } from "./test-scope.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
+import { workerDeathEvidence, workerExits } from "./vitest-exit-summary.mjs";
 
 export const parseVitestReport = vitestCounts;
 
@@ -90,6 +91,8 @@ export async function runTests({
     const json = path.join(destination, `${id}.json`);
     const junit = path.join(destination, `${id}.xml`);
     const log = path.join(destination, `${id}.log`);
+    const exits = path.join(destination, `${id}-exits`);
+    await mkdir(exits, { recursive: true });
     const outcome = await execute(
       process.execPath,
       [
@@ -119,6 +122,7 @@ export async function runTests({
           NODE_OPTIONS: "",
           HIMAWARI_TEST_ARTIFACT: archive,
           HIMAWARI_TEST_CONTEXT: contextPath,
+          HIMAWARI_VITEST_EXIT_TRACE: exits,
         },
       },
     );
@@ -128,7 +132,19 @@ export async function runTests({
         `CI_TEST_PROCESS_TERMINATED:${id}:${outcome.termination ?? outcome.error ?? outcome.signal}`,
       );
     const report = JSON.parse(await readFile(json, "utf8"));
-    const counts = parseVitestReport(report);
+    let counts;
+    try {
+      counts = parseVitestReport(report);
+    } catch (error) {
+      if (!error.message.startsWith("CI_TEST_WORKER_DIED:")) throw error;
+      const died = workerExits(exits, root)
+        .map((entry) => `${entry.file}=exit-${entry.exit}`)
+        .join(",");
+      const evidence = workerDeathEvidence(await readFile(log, "utf8").catch(() => ""));
+      throw new Error(
+        `${error.message} workers=${died || "unrecorded"} after=${Math.round(outcome.durationMs / 1000)}s log=${evidence || "none"}`,
+      );
+    }
     if (outcome.exitCode === 0 && (counts.failed || counts.skipped))
       throw new Error(`CI_TEST_EXIT_CONTRADICTION:${id}`);
     const expectedFiles = shard ? selected : candidates;

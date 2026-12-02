@@ -1,0 +1,16 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "记忆时效：一条记忆管多久",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["scripts/evals/memory-time-scope-live.eval.ts"],
+  "watch": ["apps/agent-service/src/production-memory-recall.ts", "packages/prompt-catalog/**"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-time-scope-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  }
+}

@@ -4,32 +4,7 @@ import HimawariDesign
 import SwiftUI
 #if canImport(ActivityKit) && os(iOS)
 import ActivityKit
-import AppIntents
 #endif
-
-public enum TalkLivePhase: String, Codable, Hashable, Sendable {
-    case listening
-    case speaking
-    case muted
-}
-
-public struct TalkLiveState: Codable, Hashable, Sendable {
-    public var phase: TalkLivePhase
-    public var startedAt: Date
-
-    public init(phase: TalkLivePhase, startedAt: Date) {
-        self.phase = phase
-        self.startedAt = startedAt
-    }
-
-    public var title: String {
-        switch phase {
-        case .listening: L.text("live.talk.listening")
-        case .speaking: L.text("live.talk.speaking")
-        case .muted: L.text("live.talk.muted")
-        }
-    }
-}
 
 public struct BackgroundWorkLiveState: Codable, Hashable, Sendable {
     public var phase: String
@@ -60,24 +35,6 @@ public struct BackgroundWorkLiveState: Codable, Hashable, Sendable {
         if finished { return L.text("live.work.finished") }
         if waitingForOwner { return L.text("live.work.waiting") }
         return activity ?? L.text("live.work.working")
-    }
-}
-
-public enum TalkCommand: Sendable {
-    case toggleMute
-    case end
-}
-
-@MainActor
-public final class TalkCommandCenter {
-    public static let shared = TalkCommandCenter()
-
-    public var handler: (@MainActor (TalkCommand) async -> Void)?
-
-    private init() {}
-
-    public func perform(_ command: TalkCommand) async {
-        await handler?(command)
     }
 }
 
@@ -143,12 +100,6 @@ public struct HimawariIslandLabel: View {
 }
 
 #if canImport(ActivityKit) && os(iOS)
-public struct TalkActivityAttributes: ActivityAttributes {
-    public typealias ContentState = TalkLiveState
-
-    public init() {}
-}
-
 public struct BackgroundWorkAttributes: ActivityAttributes {
     public typealias ContentState = BackgroundWorkLiveState
 
@@ -165,30 +116,6 @@ public struct BackgroundWorkAttributes: ActivityAttributes {
     public var shownTitle: String {
         guard let title, !title.isEmpty else { return matter }
         return title
-    }
-}
-
-public struct ToggleTalkMuteIntent: LiveActivityIntent {
-    public static let title: LocalizedStringResource = "Mute or unmute the conversation"
-    public static let isDiscoverable = false
-
-    public init() {}
-
-    public func perform() async throws -> some IntentResult {
-        await TalkCommandCenter.shared.perform(.toggleMute)
-        return .result()
-    }
-}
-
-public struct EndTalkIntent: LiveActivityIntent {
-    public static let title: LocalizedStringResource = "End the conversation"
-    public static let isDiscoverable = false
-
-    public init() {}
-
-    public func perform() async throws -> some IntentResult {
-        await TalkCommandCenter.shared.perform(.end)
-        return .result()
     }
 }
 #endif

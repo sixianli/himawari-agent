@@ -65,6 +65,18 @@ describe("托管机器的准备脚本", () => {
     expect(text).toContain("profile bwrap /usr/bin/bwrap flags=(unconfined) {");
     expect(text).toContain("install-deps chromium");
   });
+  it("更新软件源时不下载翻译索引，镜像同步到一半对不上时隔一会儿重试，几次都不行才失败", () => {
+    const text = readFileSync(script, "utf8");
+    const updates = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("apt-get update"));
+    expect(updates.length).toBe(1);
+    expect(updates[0]).toContain("-o Acquire::Languages=none");
+    expect(updates[0]).toMatch(/&& break$/u);
+    expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+apt-get update/u);
+    expect(text).toContain("CI_HOSTED_PREPARE_APT_UPDATE_FAILED");
+  });
 });
 
 describe("Mac 安装包发布工作流", () => {
@@ -484,11 +496,16 @@ describe("TestFlight 工作流", () => {
   const workflow = parse(
     readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
   );
-  it("上传前必须先过端到端测试", () => {
-    expect(workflow.jobs.upload.needs).toContain("e2e");
-    expect(workflow.jobs.e2e.if).toBe(workflow.jobs.upload.if);
-    expect(workflow.jobs.e2e.steps.map((step) => step.run ?? "")).toContain(
-      "clients/apple/scripts/e2e.sh",
+  it("端到端测试和上传在同一台 Mac 上先后跑，测试不过就不上传，上传不用再排一次队", () => {
+    const macJobs = Object.values(workflow.jobs).filter((job) => job["runs-on"] === "macos-26");
+    expect(macJobs).toEqual([workflow.jobs.upload]);
+    const runs = workflow.jobs.upload.steps.map((step) => step.run ?? "");
+    const e2e = runs.indexOf("clients/apple/scripts/e2e.sh");
+    const upload = runs.indexOf("clients/apple/scripts/testflight.sh upload");
+    expect(e2e).toBeGreaterThanOrEqual(0);
+    expect(upload).toBeGreaterThan(e2e);
+    expect(workflow.jobs.upload.steps[upload].if).not.toMatch(
+      /always\(\)|failure\(\)|!cancelled\(\)/u,
     );
   });
 });
@@ -500,8 +517,20 @@ describe("TestFlight 工作流", () => {
   it("PR 上不打 Release 归档，只在 main 和手动触发时跑", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
     expect(workflow.on.push.branches).toEqual(["main"]);
-    expect(Object.keys(workflow.jobs)).toEqual(["e2e", "upload", "crashes", "claim"]);
-    expect(workflow.jobs.crashes.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(Object.keys(workflow.jobs)).toEqual(["upload", "claim"]);
+  });
+  it("读崩溃日志是单独的只读工作流，只能手动触发，不出包", () => {
+    const crashes = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/testflight-crashes.yml"), "utf8"),
+    );
+    expect(Object.keys(crashes.on)).toEqual(["workflow_dispatch"]);
+    expect(Object.keys(crashes.jobs)).toEqual(["crashes"]);
+    const run = crashes.jobs.crashes.steps.map((step) => step.run ?? "").join("\n");
+    expect(run).not.toContain("testflight.sh");
+  });
+  it("正在出的包跑完再出下一个，连续合并时只留最新一次排队，不会一直被取消", () => {
+    expect(workflow.concurrency.group).toMatch(/^testflight-/u);
+    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
   });
   it("main 上没有密钥时照样打 Release 归档、核对权限；有密钥时归档、核对后上传", () => {
     const steps = workflow.jobs.upload.steps;
@@ -519,10 +548,10 @@ describe("TestFlight 工作流", () => {
     expect(script).toMatch(/archive_app\(\) \{[^}]*check_entitlements/su);
   });
   it("main 上失败时同样留言请改了苹果客户端的 PR 认领", () => {
-    expect(workflow.jobs.claim.needs).toEqual(["e2e", "upload"]);
+    expect(workflow.jobs.claim.needs).toEqual(["upload"]);
     expect(workflow.jobs.claim.if).toContain("failure()");
     expect(workflow.jobs.claim.steps.at(-1).run).toBe(
-      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/e2e testflight/upload",
+      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload",
     );
   });
 });

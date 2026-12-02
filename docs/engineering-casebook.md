@@ -1293,7 +1293,7 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 
 1. 页面收到 403 `PORT_NOT_AUTHORITATIVE` 时重新读一次服务配置；部署、轮次或编号变了，就换一个新的接口客户端，审批卡和搜索开关重新加载（提交 `470b6d30`）。
 2. 搜索许可的摘要只覆盖模型和数据接收方，读网页上限这类参数变了不影响许可（`470b6d30`）。旧摘要对不上新摘要，所以 Andy 上线后要重新勾一次“允许联网搜索”。
-3. 上线门槛：`scripts/delivery-mode/deploy.sh` 先运行 `browser-acceptance-gate.py`。操作包里没有这个安装包在真实浏览器里的验收结果（首页、搜索开关、新闻搜索、长回答、记忆页、服务重启后已打开的页面，共 6 项），就以退出码 5 停下，不碰生产机（`856a2cee`）。
+3. 上线门槛：`scripts/delivery-mode/deploy.sh` 先运行 当时的走查门槛脚本（2026-11-30 已删）。操作包里没有这个安装包在真实浏览器里的验收结果（首页、搜索开关、新闻搜索、长回答、记忆页、服务重启后已打开的页面，共 6 项），就以退出码 5 停下，不碰生产机（`856a2cee`）。
 4. 切换脚本：改正核对函数，并在操作包里加 `systemd/verify-switch-config-fixtures.py`，每次出包都运行。它要求 S7 算出的新配置和维护脚本算出的逐字节相同，并要求 7 种旧值或缺项都被拒绝。
 5. 回退脚本：改用操作包里固定的步骤名；`scripts/delivery-mode/test_rollback.py` 要求回退要跑的步骤都在操作包的步骤表里，恢复点报告名和 `deploy.sh` 实际跑的那个 S3 步骤对应（`2135359c`）。
 6. 失败时先恢复服务：用改好的回退脚本副本手动回退，数据库用停服后立刻做的副本恢复，服务回到第十一版之后再查原因。
@@ -1685,7 +1685,7 @@ Himawari 单机部署，每次上线用一个操作包：约 146 个固定脚本
 **后续（2026-10-27）：同一次出包又卡了两处，都是“合并前没人跑出包才跑的检查”**
 
 - 构建缺依赖：第十四版第一次出包在 Hermes 构建一步失败（`HERMES_BUILD_FAILED BUILD_NOT_PASSED`）。PR #49 新加了 `web-push` 依赖，但 Hermes 测试目录里装好的依赖还是旧的，`scripts/delivery-mode/hermes/build-candidate.sh` 只切到新提交就构建，不会因为 `package-lock.json` 变了而重装。手动跑 `scripts/ci/install-dependencies.mjs` 后才过。改进记在 [BL-20261027-003](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/backlog/BL-20261027-003-build-candidate-reinstall-dependencies-on-lockfile-change.md)。
-- 走查找不到输入框：修好夹具序号后，网页走查失败（`HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1`）。PR #48 改了输入框的提示文字，走查测试 `test/integration/product-path-browser.test.ts` 还按旧文字找输入框。这条测试只在出包时跑，改界面的 PR 合并前没人跑它。[PR #54](https://github.com/sixianli/himawari-agent/pull/54) 改成按无障碍名称“消息草稿”找。改进记在 [BL-20261027-004](backlog/BL-20261027-004-ui-pr-runs-release-walkthrough.md)、[BL-20261027-005](backlog/BL-20261027-005-walkthrough-stable-locators.md)。
+- 走查找不到输入框：修好夹具序号后，网页走查失败（`HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1`）。PR #48 改了输入框的提示文字，走查测试 product-path-browser.test.ts（网页走查，2026-12-02 已删） 还按旧文字找输入框。这条测试只在出包时跑，改界面的 PR 合并前没人跑它。[PR #54](https://github.com/sixianli/himawari-agent/pull/54) 改成按无障碍名称“消息草稿”找。改进记在 BL-20261027-004、BL-20261027-005。
 - 教训：出包阶段的检查拦住了这三处（连同上面的序号问题），生产都没停；但每处都要多改一个 PR、多出一次包。只在出包时才跑的检查，要么在环境变化时自己补齐前提（依赖），要么在会影响它的 PR 合并前就跑（走查）；测试定位界面元素用稳定的名字，不用给人看的文案。
 
 **相关 ADR/PR**
@@ -2632,7 +2632,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
 
 **相关 ADR/PR**
 
-[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-003](backlog/BL-20261028-003-jarvis-test-eval-first-three.md)、[BL-20261028-005](backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
+[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-003](backlog/BL-20261028-003-jarvis-test-eval-first-three.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
 
 **面试 30 秒版**
 
@@ -3166,7 +3166,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 1. **一张能被脚本核对的清单。** [docs/incidents-and-gates.md](incidents-and-gates.md) 每条写日期、现象、根因、次数、门槛文件和状态，回填了 10 条历史事故。`scripts/check-incident-gates.mjs` 进了 `npm run check`：标“已落门槛”的必须写出仓库里真实存在的门槛文件，次数到 3 的不能是“缺门槛”。
 2. **启动时间门槛。** 切换后的启动读回 `S7-startup-readback.mjs` 从 systemd 日志算出“worker 启动到两边都报就绪”的时间，超过 30 秒就判失败、按已有流程回退；出包时 `make-packet.py` 读出该提交里 worker 的等待时间，要求“30 秒上限 + 15 秒余量”不超过它，否则拒绝出包。这样碰巧起来的慢启动也会被拦住，等待时间和启动时间不会再悄悄错开。
-3. **走查定位的唯一来源和契约测试。** 走查用到的定位集中到 `apps/control-center/test/release-walkthrough-ui.ts`；`release-walkthrough.unit.test.ts` 用真实网页组件（只把网络换成假数据）按走查的顺序点一遍，并检查走查代码不再自己写定位。约 3 秒，云端线程也能跑。
+3. **走查定位的唯一来源和契约测试。** 走查用到的定位集中到 release-walkthrough-ui.ts（网页走查，2026-12-02 已删）；release-walkthrough.unit.test.ts（网页走查，2026-12-02 已删） 用真实网页组件（只把网络换成假数据）按走查的顺序点一遍，并检查走查代码不再自己写定位。约 3 秒，云端线程也能跑。
 
 **方案讨论与备选**
 
@@ -4089,7 +4089,7 @@ Andy 先要一个“隐私最好、价格最低”的方案。调研比较了 12
 3. **读请求加 15 秒时限。** 对话详情和执行记录的读取都带上时限，超时就放弃这一次、按原有的退避重试，不会再让一个不回的请求挡住整页。复现测试让一次读请求永远不回：修改前 20 秒后卡片还在，修改后自动恢复。
 4. **服务器少做重复的事。** 读执行状态时记住已经读过、内容可读的那部分记录，下次只读新增的事件；遇到暂时读不到的记录就从那里开始重读，保证状态不会停在旧的样子。最多记 200 轮，记录里只留算状态用的字段，不留工具输出。
 5. **让下次能查清。** 服务器新增两种日志：`http.slow_request` 记下超过 2 秒或被浏览器中途取消的请求（带操作名和当时同时在处理的请求数）；`sqlite.slow_operation` 记下超过 0.5 秒的数据库操作，把“排队等了多久”和“真正执行了多久”分开，并记下它排在几个操作后面。这次查不下去，正是因为缺这两样。
-6. **上线前自动检查。** 上线走查新增 `accept-search-approval`：模型一次发两个搜索，页面必须只出一张卡片；点一次允许后 10 秒内回答必须出现，不能停在“正在加载…”。`browser-acceptance-gate.py` 要求它通过才能上线。
+6. **上线前自动检查。** 上线走查新增 `accept-search-approval`：模型一次发两个搜索，页面必须只出一张卡片；点一次允许后 10 秒内回答必须出现，不能停在“正在加载…”。当时的走查门槛脚本（2026-11-30 已删） 要求它通过。
 
 **方案讨论与备选**
 
@@ -4200,7 +4200,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 - 首字探测（生产机，每组 5 次短请求，`model-latency-20261029T1537Z.txt`）：路由组 3.0 秒、直指 Go 2.5 秒、CodeBuddy 1.1 秒。
 - 门槛自证：去掉适配层的回调后，`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts` 的新测试失败（`expected +0 to be 1`），恢复后通过；去掉向量请求的 3 秒上限后，`apps/agent-service/test/production-model-composition.unit.test.ts` 的新测试失败，恢复后通过。
 - 路由改顺序后（10-30 01:04 日本时间，生产机每组 5 次短请求，项目共享目录 `model-latency-after-codebuddy-first-20261029T1605Z.txt`）：5 次全由 CodeBuddy 回答，首字节 3.26 秒（冷）、0.97、1.13、1.07、0.93 秒，中位数 1.07 秒（改前路由组 3.0 秒）。真实大小的请求未测量。
-- 防退化门槛（事故 I-30）：上线前网页走查记下“简单问题”和“执行命令”两个场景的 `answerMs`，`scripts/delivery-mode/browser-acceptance-gate.py` 超过 4 秒 / 12 秒或没有计时就拒绝出包和上线；`scripts/delivery-mode/test_deploy.py` 的新测试在没有这段检查时失败（`AssertionError: Tuples differ: (0, 'passed') != (5, 'no-browser-acceptance')`），加上后 32 条全过。第一版上限是 20 秒 / 60 秒，10-30 按第二十版走查实测（简单问题 1,223 毫秒、执行命令 5,721 毫秒，项目协调转述 Mac 线程读到的 walkthrough.json）收紧为 4 秒 / 12 秒。
+- 防退化门槛（事故 I-30）：上线前网页走查记下“简单问题”和“执行命令”两个场景的 `answerMs`，当时的走查门槛脚本（2026-11-30 已删） 超过 4 秒 / 12 秒或没有计时就拒绝出包和上线；`scripts/delivery-mode/test_deploy.py` 的新测试在没有这段检查时失败（`AssertionError: Tuples differ: (0, 'passed') != (5, 'no-browser-acceptance')`），加上后 32 条全过。第一版上限是 20 秒 / 60 秒，10-30 按第二十版走查实测（简单问题 1,223 毫秒、执行命令 5,721 毫秒，项目协调转述 Mac 线程读到的 walkthrough.json）收紧为 4 秒 / 12 秒。
 - 上线后的节省（2026-10-30 后续，第二十版 10:55 日本时间上线）：11:06–11:16 由 Mac 线程用 Andy 的浏览器在真实网页发了 15 条，三句话各 5 次，每次新开对话；第十九版的基线是 10-29 23:46 起 Andy 自己发的 13 轮，问题不完全相同，所以只按"只调一次模型的简单问题"和"用沙箱工具的轮次"两类比较。原始数据在项目共享目录：result-20261029T1530Z.json、result-v20-20261030T0205Z.json、`journal-v20-20261030T0205Z.txt`、browser-v20-20261030T0205Z.jsonl。服务端数字取自 speed-profile.mjs：
 
   | 指标（中位数） | 第十九版 | 第二十版 |
@@ -4475,7 +4475,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 **第三次后续（2026-10-31，日本时间 01:50）：6cba685 出包，写文件进度通过，但“执行状态慢 4 秒”的场景失败**
 
-按 6cba685 出包后，`accept-file-writing-progress` 通过，`accept-progress-without-state` 失败：把执行状态查询故意拖慢 4 秒（`SLOW_EXECUTION_STATE_MS`），“已写 N 行”在流开始后 4293 毫秒才出现，上限 3000 毫秒（Mac 线程只读走查结果）。根因：网页读“执行记录”和读“执行状态”共用同一个“正在读”标志（`apps/control-center/src/thread-control-center.tsx` 的 `refreshExecutionLatest`），状态查询慢 4 秒，期间新到的推送只能排队，下一次读记录也被拖 4 秒。改法：记录读完就释放标志，状态单独排队读（同一时间最多一个状态读，期间来的新请求合并到下一轮）。新增测试 `[I-38] reads new execution records while an earlier state read is still waiting`：状态读挂起时再来一次推送，必须再读一次记录且不重复读状态；在 main 上失败，改后通过。业界：这与 ChatGPT/Claude 类产品“先显示已到的内容，慢的附加信息后补”的做法一致，但未取得一手来源，不作为依据。上线后的真实效果：未测量。
+按 6cba685 出包后，`accept-file-writing-progress` 通过，`accept-progress-without-state` 失败：把执行状态查询故意拖慢 4 秒（SLOW_EXECUTION_STATE_MS），“已写 N 行”在流开始后 4293 毫秒才出现，上限 3000 毫秒（Mac 线程只读走查结果）。根因：网页读“执行记录”和读“执行状态”共用同一个“正在读”标志（`apps/control-center/src/thread-control-center.tsx` 的 `refreshExecutionLatest`），状态查询慢 4 秒，期间新到的推送只能排队，下一次读记录也被拖 4 秒。改法：记录读完就释放标志，状态单独排队读（同一时间最多一个状态读，期间来的新请求合并到下一轮）。新增测试 `[I-38] reads new execution records while an earlier state read is still waiting`：状态读挂起时再来一次推送，必须再读一次记录且不重复读状态；在 main 上失败，改后通过。业界：这与 ChatGPT/Claude 类产品“先显示已到的内容，慢的附加信息后补”的做法一致，但未取得一手来源，不作为依据。上线后的真实效果：未测量。
 <a id="case-push-ready-hang"></a>
 
 ## 案例 68：通知设置点了没反应：页面在等一个永远不会返回的浏览器接口
@@ -5976,7 +5976,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 
 **背景与现象**
 
-2026-11-28 做“在聊天里改设置”（PR 829）时发现：全新安装、Himawari 还没记下任何事的时候，在聊天里说“打开勿扰”会失败，报“规则要写的记忆还没准备好”。同样失败的还有设提醒（`REMINDER_MEMORY_NOT_READY`）、记忆页手动添加（按钮灰着）、别的 agent 经 MCP（让外部 agent 调用 Himawari 工具的协议）推来的记忆（只能一直待确认）。自 v2.4 起 Himawari 是每人一个（[ADR 0310](adr/0310-adopt-product-vision-v2-4.md)），每个新用户第一次用都会碰到。
+2026-11-28 做“在聊天里改设置”（PR 829）时发现：全新安装、Himawari 还没记下任何事的时候，在聊天里说“打开勿扰”会失败，报“规则要写的记忆还没准备好”。同样失败的还有设提醒（`REMINDER_MEMORY_NOT_READY`）、记忆页手动添加（按钮灰着）、别的 agent 经 MCP（让外部 agent 调用 Himawari 工具的协议）推来的记忆（只能一直待确认）。自 v2.4 起 Himawari 是每人一个（[ADR 0310](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/adr/0310-adopt-product-vision-v2-4.md)），每个新用户第一次用都会碰到。
 
 **根因**
 
@@ -6012,7 +6012,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 
 **相关 ADR/PR**
 
-[ADR 0310](adr/0310-adopt-product-vision-v2-4.md)（每人一个 Himawari）；PR 829（在聊天里改设置，发现问题的地方）；本案例所在的 PR（修复）；迁移写法见 [.agents/instructions/migrations.md](../.agents/instructions/migrations.md)。
+[ADR 0310](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/adr/0310-adopt-product-vision-v2-4.md)（每人一个 Himawari）；PR 829（在聊天里改设置，发现问题的地方）；本案例所在的 PR（修复）；迁移写法见 [.agents/instructions/migrations.md](../.agents/instructions/migrations.md)。
 
 **面试 30 秒版**
 

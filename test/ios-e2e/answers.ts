@@ -15,10 +15,7 @@ export function e2eAnswer(ownerText: string): string {
   const text = ownerText.trim();
   if (text.startsWith(SEED_REQUEST)) return SEED_ANSWER;
   if (text.startsWith(LONG_REQUEST)) {
-    const lines = Array.from(
-      { length: 40 },
-      (_, index) => `- 第 ${index + 1} 行：用来把对话撑长，好测滚动。`,
-    );
+    const lines = Array.from({ length: 40 }, (_, index) => `- 第 ${index + 1} 行`);
     return [`${ANSWER_OPENING}“${text}”。`, "", ...lines, "", `${ANSWER_ENDING}（${text}）`].join(
       "\n",
     );

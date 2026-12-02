@@ -194,7 +194,7 @@ public final class ChatStore {
     }
 
     public func isBusy(in threadId: String) -> Bool {
-        streaming[threadId].map { !$0.isSettled(in: details[threadId]) } ?? false || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
+        streaming[threadId].map { $0.isShown(in: details[threadId]) } ?? false || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
     }
 
     public func acceptedMessages(in threadId: String) -> [OutgoingMessage] {
@@ -211,7 +211,7 @@ public final class ChatStore {
     }
 
     public func streamingText(in threadId: String) -> String? {
-        guard let reply = streaming[threadId], !reply.isSettled(in: details[threadId]) else { return nil }
+        guard let reply = streaming[threadId], reply.isShown(in: details[threadId]) else { return nil }
         let text = reply.text
         return text.isEmpty ? nil : text
     }
@@ -243,7 +243,8 @@ public final class ChatStore {
         guard !frozen else { return false }
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
         do {
-            let detail = try await api.fullThread(threadId)
+            let fetched = try await api.fullThread(threadId)
+            let detail = HeldMessages.keeping(details[threadId], in: fetched)
             details[threadId] = detail
             accepted.removeAll { acceptedBefore.contains($0.messageId) }
             if let index = threads.firstIndex(where: { $0.threadId == threadId }) {
@@ -534,13 +535,13 @@ public final class ChatStore {
 
     public func localCopy(of file: MessageFile) async throws -> URL {
         let data = try await api.http.send(DeviceRequest(method: "GET", path: "files/content/\(file.fileId)"))
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("himawari-files", isDirectory: true)
-            .appendingPathComponent(file.fileId.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(file.name.replacingOccurrences(of: "/", with: "_"))
-        try data.write(to: url, options: .atomic)
-        return url
+        return try LocalFileName.write(data, fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+    }
+
+    public func previewCopy(of file: MessageFile) async -> URL? {
+        let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        return try? await localCopy(of: file)
     }
 
     private func handle(_ error: Error) async {

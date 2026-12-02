@@ -66,6 +66,7 @@ import {
   assertProductionSecretSource,
   createApplePushSender,
   createGmailReader,
+  createGmailSender,
   createGoogleOAuth,
   createWebPushSender,
   DescriptorRelativeReadOnly,
@@ -148,6 +149,7 @@ import {
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
 import { ProductionMailRead } from "./production-mail-read.js";
+import { ProductionMailSend } from "./production-mail-send.js";
 import {
   acceptableRedirectUri,
   ProductionMcpAuthorization,
@@ -927,12 +929,6 @@ export async function startTenantRuntime(
     },
   });
   try {
-    for (const key of configuration.runPolicy?.retiredKeys ?? [])
-      writeServiceDiagnostic(errorOutput, {
-        component: "agent-service",
-        event: "configuration.key_retired",
-        key: `runPolicy.${key}`,
-      });
     const webEnabled =
       configuration.publicMode ||
       (configuration.identity?.kind === "built-in" && Boolean(configuration.http));
@@ -2027,6 +2023,7 @@ export async function startTenantRuntime(
         subthreads,
         threadTasks,
         mailRead: new ProductionMailRead(() => proactive),
+        mailSend: new ProductionMailSend(() => proactive),
         messageOptions,
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
@@ -2422,6 +2419,13 @@ export async function startTenantRuntime(
           definitions,
           publicOrigin: configuration.publicOrigin,
           now: () => clock.now(),
+          onFailure: (failure) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "connection.failed",
+              app: failure.app ?? "unknown",
+              reason: failure.reason,
+            }),
         });
       }
       memoryImportDuplicates = productionImportDuplicateChecker(
@@ -2554,6 +2558,7 @@ export async function startTenantRuntime(
           seal: proactiveSeal,
           oauth,
           reader: createGmailReader({ oauth }),
+          sender: createGmailSender({ oauth }),
           readAccount: (accessToken) => readGmailAccount({ accessToken }),
           ledger: repository.decisionLedger(),
           readMemoryText: readReviewText,

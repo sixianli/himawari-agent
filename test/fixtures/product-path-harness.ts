@@ -44,7 +44,7 @@ import { resolveReadOnlyToolchainPaths } from "@himawari-agent/testing/read-only
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import Database from "better-sqlite3";
 import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from "jose";
-import { ACCEPTANCE_SELECTABLE_MODELS } from "../../apps/control-center/test/release-walkthrough-models.ts";
+import { ACCEPTANCE_SELECTABLE_MODELS } from "./release-acceptance-models.ts";
 import {
   buildProductPathConfiguration,
   PRODUCT_PATH_AUDIENCE,
@@ -378,6 +378,8 @@ export interface ProductPathInstallation {
   ): Promise<{ code: number | null; output: string; error: string }>;
   deliveryCrashEntered(): Promise<{ jobId: string; runId: string } | null>;
   running(): boolean;
+  readonly certificateAuthority: string;
+  issueSetupCode(): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -1544,6 +1546,14 @@ export async function installProductPath(options: {
         () => null,
       ),
     running: () => (processes ? alive(processes.main) : false),
+    certificateAuthority: certificates.ca,
+    issueSetupCode: async () => {
+      const issued = JSON.parse(
+        run(cli, ["sign-in", "setup-code", "--config", configurationPath], serviceEnv, testRoot),
+      ) as { setupCode?: unknown };
+      if (typeof issued.setupCode !== "string") throw new Error("PRODUCT_PATH_SETUP_CODE_MISSING");
+      return issued.setupCode;
+    },
     close: async () => {
       await stop();
       await waitStreams();

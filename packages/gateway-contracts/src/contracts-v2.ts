@@ -1165,16 +1165,27 @@ const serverStatusSnapshotSchema = object({
         reasonCode: nullable(machineString),
       }),
     ),
-    release: nullable(
+    deployment: nullable(
       object({
-        commit: {
+        name: {
           parse(input: unknown, path = "$") {
-            if (typeof input !== "string" || !/^[0-9a-f]{7,40}$/u.test(input))
-              throw new ContractValidationError(path, "expected a commit hash");
+            if (typeof input !== "string" || !/^\d{4}-\d{2}-\d{2}-[0-9a-z]{3,40}$/u.test(input))
+              throw new ContractValidationError(path, "expected a release directory name");
             return input;
           },
         },
         installedAt: nullable(timestamp),
+      }),
+    ),
+    host: nullable(
+      object({
+        cpuCores: integer(1),
+        cpuUsedPercent: numberInRange(0, 100),
+        loadAverage: numberInRange(0, 100_000),
+        memoryTotalBytes: integer(1),
+        memoryAvailableBytes: integer(0),
+        uptimeSeconds: integer(0),
+        serviceStartedAt: timestamp,
       }),
     ),
     disk: nullable(

@@ -27,6 +27,8 @@ phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("i
 print(phones[0]["udid"])
 ')"
 fi
+"$here/block-trust-store-updates.sh"
+
 echo "IOS_E2E_SIMULATOR $udid"
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b
@@ -80,6 +82,9 @@ done
 control="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["control"])' "$ready")"
 ca="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ca"])' "$ready")"
 xcrun simctl keychain "$udid" add-root-cert "$ca"
+bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$derived/Build/Products/Debug-iphonesimulator/Himawari.app/Info.plist")"
+xcrun simctl privacy "$udid" grant motion "$bundle"
+echo "IOS_E2E_MOTION_GRANTED $bundle"
 echo "IOS_E2E_BACKEND $control"
 
 set +e
@@ -102,6 +107,11 @@ xcrun simctl spawn "$udid" log show --last 60m --style compact \
 xcrun simctl spawn "$udid" log show --last 60m --style compact --info --debug \
   --predicate 'subsystem BEGINSWITH "win.siyi.himawari"' \
   >"$work/app-own.log" 2>&1
+xcrun simctl spawn "$udid" log show --last 60m --style compact --info \
+  --predicate '(process == "Himawari" AND subsystem == "com.apple.network") OR process == "trustd"' \
+  >"$work/network.log" 2>&1
+node "$here/trust-stalls.mjs" "$work/network.log"
+trust=$?
 set -e
 echo "IOS_E2E_BACKEND_LOG"
 grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT) ' | head -80 || true
@@ -112,4 +122,5 @@ if grep -q "skipped" "$work/test.log" && ! grep -q "passed" "$work/test.log"; th
   echo "IOS_E2E_ALL_SKIPPED the end-to-end tests did not find the backend"
   exit 1
 fi
-exit "$status"
+[ "$status" -ne 0 ] && exit "$status"
+exit "$trust"
