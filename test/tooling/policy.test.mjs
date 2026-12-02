@@ -39,6 +39,7 @@ import {
   upgradeCoverageToTests,
   upgradeGateRunnerPolicy,
   upgradeHostedRunnerPolicy,
+  upgradeRequiredWaitsForApple,
   upgradeRetiredBrowserCheck,
   upgradeRetiredTestChecks,
   upgradeRunnerLabel,
@@ -96,6 +97,7 @@ const withRetiredBrowser = (value) => {
   );
   const required = value.checks.find((check) => check.id === "required");
   required.needs.splice(required.needs.indexOf("build") + 1, 0, "browser");
+  required.timeoutMinutes = 15;
   return value;
 };
 const legacyClone = () => {
@@ -457,7 +459,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(19);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(20);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -541,7 +543,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(19);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(20);
   });
   it.each([
     [
@@ -1180,7 +1182,9 @@ describe("CI policy contract", () => {
     expect(() => resolvePolicySource({ root, base: "f".repeat(40) })).toThrow();
   });
   it("[ADR-0309] 基准上还带三个浏览器作业的策略升级成去掉 browser 的七作业，别的写法照样被拒", () => {
-    expect(upgradeRetiredBrowserCheck(withRetiredBrowser(clone()))).toEqual(policy);
+    expect(
+      upgradeRequiredWaitsForApple(upgradeRetiredBrowserCheck(withRetiredBrowser(clone()))),
+    ).toEqual(policy);
     expect(upgradeRetiredBrowserCheck(policy)).toBe(policy);
     const twoEngines = withRetiredBrowser(clone());
     twoEngines.checks.find((check) => check.id === "browser").members.pop();
@@ -1282,10 +1286,12 @@ describe("CI policy contract", () => {
     expect(upgradeHostedRunnerPolicy(legacy)).not.toBe(legacy);
     expect(() =>
       validatePolicy(
-        upgradeRetiredBrowserCheck(
-          upgradeSelfHostedRunners(
-            toCurrentTests(
-              upgradeArmRunnerPolicy(upgradeGateRunnerPolicy(upgradeHostedRunnerPolicy(legacy))),
+        upgradeRequiredWaitsForApple(
+          upgradeRetiredBrowserCheck(
+            upgradeSelfHostedRunners(
+              toCurrentTests(
+                upgradeArmRunnerPolicy(upgradeGateRunnerPolicy(upgradeHostedRunnerPolicy(legacy))),
+              ),
             ),
           ),
         ),
