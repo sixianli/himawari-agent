@@ -56,6 +56,7 @@ interface LiveEnvironment {
   readonly HIMAWARI_MEMORY_EVAL_STATE_ROOT?: string;
   readonly HIMAWARI_MEMORY_EVAL_ARTIFACT?: string;
   readonly HIMAWARI_MEMORY_EVAL_DATASET?: string;
+  readonly HIMAWARI_MEMORY_EVAL_QUERY_CHUNKS?: string;
   readonly AI_GATEWAY_API_KEY?: string;
 }
 
@@ -287,6 +288,9 @@ describe.skipIf(!LIVE)("memory retrieval live evaluation", () => {
               minimumSimilarity,
               now: () => dataset.today,
               timeZone: "Asia/Tokyo",
+              ...(environment.HIMAWARI_MEMORY_EVAL_QUERY_CHUNKS === "1"
+                ? { queryChunkChars: profile.queryChunkChars }
+                : {}),
             }),
             content,
             workerId: "memory-retrieval-eval",
