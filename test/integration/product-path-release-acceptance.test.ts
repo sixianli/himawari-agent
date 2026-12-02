@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ACCEPTANCE_SELECTABLE_MODELS } from "../../apps/control-center/test/release-walkthrough-models.ts";
+import { ACCEPTANCE_SELECTABLE_MODELS } from "../fixtures/release-acceptance-models.ts";
 import {
   type ExecutionRecord,
   ProductPathDevice,
