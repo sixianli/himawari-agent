@@ -398,6 +398,7 @@ export const threadSummaryV3Schema = object({
 });
 
 export const MESSAGE_OPTION_DISMISS_ID = "dismiss" as const;
+export const MESSAGE_OPTION_LAUNCHES = ["connect_gmail"] as const;
 
 export const messageOptionsV3Schema = object({
   setId: machineString,
@@ -407,6 +408,7 @@ export const messageOptionsV3Schema = object({
       label: boundedString(200),
       reason: nullable(boundedString(500)),
       action: nullable(object({ tool: machineString, summary: boundedString(1000) })),
+      launch: nullable(enumeration(MESSAGE_OPTION_LAUNCHES)),
       state: enumeration(["open", "chosen", "stale"]),
     }),
   ),
