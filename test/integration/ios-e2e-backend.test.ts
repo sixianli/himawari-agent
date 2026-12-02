@@ -178,6 +178,26 @@ describe("iPhone end-to-end backend", () => {
     expect(joined.startsWith(`${ANSWER_OPENING}“你好”。`)).toBe(true);
     expect(pieces.length).toBeGreaterThan(5);
     expect((pieces.at(-1)?.at ?? 0) - (pieces[0]?.at ?? 0)).toBeGreaterThan(1000);
+    const opening = `${ANSWER_OPENING}“你好”。`;
+    const arrival = await call(
+      `${backend.controlOrigin}/arrival?text=${encodeURIComponent(opening)}`,
+    );
+    expect(arrival.status, arrival.text).toBe(200);
+    const modelAt = (JSON.parse(arrival.text) as { at: number }).at;
+    const deviceAt =
+      pieces.find((_, index) =>
+        pieces
+          .slice(0, index + 1)
+          .map((piece) => piece.text)
+          .join("")
+          .includes(opening),
+      )?.at ?? 0;
+    expect(deviceAt - modelAt).toBeGreaterThanOrEqual(0);
+    expect(deviceAt - modelAt).toBeLessThan(500);
+    const unknown = await call(
+      `${backend.controlOrigin}/arrival?text=${encodeURIComponent("没说过")}`,
+    );
+    expect(unknown.status).toBe(404);
     const listed = JSON.parse((await call(`${backend.controlOrigin}/messages`)).text) as {
       messages: { role: string; text: string }[];
     };
