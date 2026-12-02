@@ -5,11 +5,11 @@ import SwiftUI
 enum ComposerTrailing: Equatable {
     case stop
     case send
-    case talk
+    case idle
 
     static func choose(hasContent: Bool, stoppable: Bool) -> ComposerTrailing {
         if hasContent { return .send }
-        return stoppable ? .stop : .talk
+        return stoppable ? .stop : .idle
     }
 }
 
@@ -23,7 +23,6 @@ struct ChatInputBar: View {
     var offline = false
     var openAttach: (() -> Void)?
     var stop: (() -> Void)?
-    var startTalk: (() -> Void)?
     var toggleDictation: () -> Void = {}
     let send: () -> Void
 
@@ -54,9 +53,8 @@ struct ChatInputBar: View {
             case .send:
                 sendButton
                     .transition(.scale.combined(with: .opacity))
-            case .talk:
-                circle(.voiceWave, label: L.text("chat.talk"), fill: Color.hmText, foreground: Color.hmOnText) { startTalk?() }
-                    .allowsHitTesting(startTalk != nil)
+            case .idle:
+                EmptyView()
             }
         }
         .padding(.horizontal, Self.inset)
