@@ -10,7 +10,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function fakeTools(loads) {
+function fakeTools(loads, busyProcesses = 1) {
   const dir = mkdtempSync(join(tmpdir(), "simulator-calm-"));
   dirs.push(dir);
   writeFileSync(join(dir, "loads"), `${loads.join("\n")}\n`);
@@ -19,7 +19,7 @@ function fakeTools(loads) {
     join(dir, "ps"),
     `#!/usr/bin/env bash
 case "$*" in
-  *comm=*) echo "4242 777 $(tail -1 "${dir}/loads") SpringBoard" ;;
+  *comm=*) busy=$(tail -1 "${dir}/loads"); seq 1 ${busyProcesses} | awk -v load="$busy" '{ print "4242 " 776 + $1 " " load " SpringBoard" }' ;;
   *)
     n=$(cat "${dir}/count"); echo $((n + 1)) > "${dir}/count"
     load=$(sed -n "$((n + 1))p" "${dir}/loads"); [ -n "$load" ] || load=$(tail -1 "${dir}/loads")
@@ -34,8 +34,8 @@ esac
   return dir;
 }
 
-function waitUntilCalm(loads) {
-  const dir = fakeTools(loads);
+function waitUntilCalm(loads, busyProcesses) {
+  const dir = fakeTools(loads, busyProcesses);
   try {
     const stdout = execFileSync(
       "bash",
@@ -69,6 +69,13 @@ describe("截图前等模拟器安静（I-261128-2qvz）", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("required=1\nbusy\n");
     expect(result.stderr).toBe("");
+  });
+
+  it("模拟器下进程很多时列出最忙的五个也不让截图失败（sort 写进已关的管道不算错）", () => {
+    const result = waitUntilCalm(["79.0"], 20000);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("required=0\ncalm\n");
+    expect(result.stderr.match(/UI_REVIEW_BUSY/gu)).toHaveLength(5);
   });
 
   it("只数这台模拟器的进程，别的进程忙不算", () => {
