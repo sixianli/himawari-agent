@@ -525,6 +525,38 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toContain("OPS_REFUSED PUSH_TEST_RELEASE_UNKNOWN");
   });
 
+  it("runs the connection probe as the service account and says so when the config has no github entry", () => {
+    const directory = temporary();
+    const config = path.join(directory, "config.json");
+    writeFileSync(config, JSON.stringify({ appConnections: [] }));
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const { child } = run("connection-probe", directory, {
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: config,
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("OPS_CONNECTION config github_entry_missing");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      "runuser -u himawari-prod",
+    );
+  });
+
+  it("refuses the connection probe when the server's node is missing", () => {
+    const directory = temporary();
+    const { child } = run("connection-probe", directory, {
+      HIMAWARI_OPS_NODE: path.join(directory, "no-node"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED CONNECTION_PROBE_NODE_MISSING");
+  });
+
   it("refuses a ping address that is not a Healthchecks ping and does not echo it", () => {
     const directory = temporary();
     const root = path.join(directory, "root");
