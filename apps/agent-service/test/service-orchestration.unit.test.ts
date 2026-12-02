@@ -797,7 +797,7 @@ function web() {
     "appConnections",
   ])
     repository[key] = vi.fn(() => port);
-  repository.pendingAuthorizations = vi.fn(() => ({
+  repository["pendingAuthorizations"] = vi.fn(() => ({
     ...port,
     removeExpired: vi.fn(async () => []),
     list: vi.fn(async () => []),
