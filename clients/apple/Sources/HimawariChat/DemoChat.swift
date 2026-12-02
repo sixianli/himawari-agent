@@ -236,7 +236,6 @@ public enum DemoChatFixtures {
         )
     }
 
-    public static let talkHeard = "那天大阪会下雨吗"
 
     static let releaseQuestion = "新 iPhone 什么时候发售？"
     static let releaseAnswer = "苹果还没公布日期。往年都在 9 月第二周发布、隔一周的周五开卖，照这个算大概是 9 月 18 日。"
