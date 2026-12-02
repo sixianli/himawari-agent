@@ -2420,7 +2420,7 @@ export async function startTenantRuntime(
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
               event: "connection.failed",
-              app: failure.app,
+              app: failure.app ?? "unknown",
               reason: failure.reason,
             }),
         });
