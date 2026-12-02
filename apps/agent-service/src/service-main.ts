@@ -2419,6 +2419,13 @@ export async function startTenantRuntime(
           definitions,
           publicOrigin: configuration.publicOrigin,
           now: () => clock.now(),
+          onFailure: (failure) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "connection.failed",
+              app: failure.app ?? "unknown",
+              reason: failure.reason,
+            }),
         });
       }
       memoryImportDuplicates = productionImportDuplicateChecker(

@@ -180,6 +180,23 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(result.stderr).toContain("INCIDENT_RUN_CLAIM_UNKNOWN run=11 I-77");
   });
 
+  it("lets a later commit move a pushed claim that named an incident the list no longer has", async () => {
+    const root = repository();
+    commit(root, "fix: x\n\nIncident: none\nIncident-run: 11 I-77");
+    const wrong = head(root);
+    const { api } = await github([run(11)]);
+    const before = await check(root, api);
+    expect(before.status).toBe(1);
+    expect(before.stderr).toContain("INCIDENT_RUN_CLAIM_UNKNOWN run=11 I-77");
+    commit(
+      root,
+      `docs: claim it where it belongs\n\nIncident: none\nIncident-amend: ${wrong.slice(0, 9)} Incident-run: 11 I-01`,
+    );
+    const after = await check(root, api);
+    expect(after.status).toBe(0);
+    expect(after.stdout).toContain("INCIDENT_RUNS passed");
+  });
+
   it("blocks only a PR that touches the failing workflow or the files it runs", async () => {
     const root = repository();
     deployWorkflow(root);

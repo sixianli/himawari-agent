@@ -9,9 +9,19 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
         public let reasonCode: String?
     }
 
-    public struct Release: Decodable, Sendable, Equatable {
-        public let commit: String
+    public struct Deployment: Decodable, Sendable, Equatable {
+        public let name: String
         public let installedAt: String?
+    }
+
+    public struct Host: Decodable, Sendable, Equatable {
+        public let cpuCores: Int
+        public let cpuUsedPercent: Double
+        public let loadAverage: Double
+        public let memoryTotalBytes: Int64
+        public let memoryAvailableBytes: Int64
+        public let uptimeSeconds: Int64
+        public let serviceStartedAt: String
     }
 
     public struct Disk: Decodable, Sendable, Equatable {
@@ -23,11 +33,10 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
     public let ready: Bool
     public let status: String
     public let dependencies: [Dependency]
-    public let release: Release?
+    public let deployment: Deployment?
+    public let host: Host?
     public let disk: Disk?
     public let generatedAt: String
-
-    public var worker: Dependency? { dependencies.first { $0.name == "worker" } }
 }
 
 @MainActor
@@ -46,7 +55,7 @@ public final class ServerStatusStore {
     }
 
     public static let retryAfterFailureSeconds = 10
-    public static let refreshWhileHealthySeconds = 60
+    public static let refreshWhileReachableSeconds = 5
     static let lastHealthyKey = "himawari.serverStatus.lastHealthyAt"
 
     public private(set) var phase: Phase = .loading
@@ -101,7 +110,7 @@ public final class ServerStatusStore {
         while !Task.isCancelled {
             await load()
             let wait: Int
-            if case .loaded = phase { wait = Self.refreshWhileHealthySeconds } else { wait = Self.retryAfterFailureSeconds }
+            if case .loaded = phase { wait = Self.refreshWhileReachableSeconds } else { wait = Self.retryAfterFailureSeconds }
             do { try await sleep(wait) } catch { return }
         }
     }
