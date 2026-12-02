@@ -314,6 +314,19 @@ async function fixture() {
     ownerSays,
     answer,
     offer,
+    offerLaunch: (runId: ReturnType<typeof createRunId>, call = "call-launch") =>
+      options.offerLaunch(
+        {
+          runId,
+          toolCallId: call,
+          capabilityRef: "owner.mail.send",
+          capabilityHandleRef: null,
+          arguments: {} as never,
+          dataClassification: "private",
+          context: { threadId: main } as never,
+        },
+        "connect_gmail",
+      ),
     detail,
     choose,
     agentMessage,
@@ -340,15 +353,30 @@ describe("options under her messages", () => {
     await f.answer(run, "9 月 19 日发售。");
     const message = await f.agentMessage(run);
     expect(message.options?.items).toEqual([
-      { optionId: "o1", label: "查哪家最便宜", reason: null, action: null, state: "open" },
+      {
+        optionId: "o1",
+        label: "查哪家最便宜",
+        reason: null,
+        action: null,
+        launch: null,
+        state: "open",
+      },
       {
         optionId: "o2",
         label: "发售前一天提醒我",
         reason: "你说过想第一时间买",
         action: null,
+        launch: null,
         state: "open",
       },
-      { optionId: "dismiss", label: "不用了", reason: null, action: null, state: "open" },
+      {
+        optionId: "dismiss",
+        label: "不用了",
+        reason: null,
+        action: null,
+        launch: null,
+        state: "open",
+      },
     ]);
     const result = await f.choose(message.messageId, offered.setId, "o1");
     expect(result.kind).toBe("result");
@@ -365,6 +393,40 @@ describe("options under her messages", () => {
       "open",
       "open",
     ]);
+  });
+
+  it("[OPTIONS-LAUNCH-1] shows a connect-Gmail button that is not a tool action and not an owner sentence", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("给田中发封邮件");
+    expect(await f.offerLaunch(run)).toBe(true);
+    await f.answer(run, "发信需要先授权。");
+    const message = await f.agentMessage(run);
+    expect(message.options?.items).toEqual([
+      {
+        optionId: "launch:connect_gmail",
+        label: "授权发邮件",
+        reason: null,
+        action: null,
+        launch: "connect_gmail",
+        state: "open",
+      },
+      {
+        optionId: "dismiss",
+        label: "不用了",
+        reason: null,
+        action: null,
+        launch: null,
+        state: "open",
+      },
+    ]);
+  });
+
+  it("[OPTIONS-LAUNCH-2] shows no button when a run has no launch offer", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("今天天气");
+    await f.answer(run, "晴。");
+    const message = await f.agentMessage(run);
+    expect(message.options).toBeNull();
   });
 
   it("[OPTIONS-2] gives no options when she offers none", async () => {
