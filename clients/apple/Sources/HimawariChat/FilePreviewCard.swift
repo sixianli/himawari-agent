@@ -52,7 +52,7 @@ struct FilePreviewCard: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color.hmFill.opacity(0.5))
+            .background(Color.hmFill)
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
         }
         .buttonStyle(.pressable)
