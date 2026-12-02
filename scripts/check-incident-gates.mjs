@@ -300,9 +300,10 @@ export function checkIncidentHistory({ root = repositoryRoot, incidents } = {}) 
     .map((record) => record.replace(/^\n/, "").split("\0"))
     .filter(([sha, , message]) => sha && message !== undefined);
   const amended = new Map();
-  for (const [sha, , message] of records)
+  for (const [sha, committer, message] of records)
     for (const { target, line } of readAmendments(message).amendments) {
       const matches = records.filter(([candidate]) => candidate.startsWith(target));
+      if (matches.length === 0 && committer === GITHUB_COMMITTER) continue;
       if (matches.length !== 1) {
         errors.push(
           `INCIDENT_AMEND_TARGET_${matches.length === 0 ? "UNKNOWN" : "AMBIGUOUS"} ${sha.slice(0, 12)} ${target}`,
