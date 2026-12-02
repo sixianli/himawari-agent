@@ -41,7 +41,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -255,6 +255,48 @@ if [[ "$action" == push-test ]]; then
   status=$?
   echo "OPS_PUSH_TEST $(printf '%s' "$outcome" | tr '\n' ' ' | cut -c1-2000 | sed 's/ *$//')"
   [[ "$status" -eq 0 ]] || refuse PUSH_TEST_FAILED "the release CLI exited $status" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == connection-probe ]]; then
+  [[ -x "$node_bin" ]] || refuse CONNECTION_PROBE_NODE_MISSING "$node_bin is not executable" 70
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+const [configPath, secretDir, databasePath] = process.argv.slice(1);
+const word = (value) => (typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(value) ? value : "other");
+const say = (name, value) => console.log(`OPS_CONNECTION ${name} ${value}`);
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const app = (config.appConnections ?? []).find((entry) => entry.name === "github");
+if (!app) { say("config", "github_entry_missing"); process.exit(0); }
+const origin = String(config.publicOrigin ?? "https://himawari.siyi.win").replace(/\/$/u, "");
+const redirectUri = `${origin}/api/connections/v1/callback`;
+say("redirect_uri", redirectUri);
+say("client_id_shape", /^Iv[0-9]\.[0-9a-f]{16}$|^Iv[0-9]+[A-Za-z0-9]{10,}$/u.test(app.clientId) ? "github_app" : "unexpected");
+let secret;
+try {
+  secret = readFileSync(`${secretDir}/${app.clientSecret.ref}.${app.clientSecret.version}`, "utf8").trim();
+  say("secret_file", "readable");
+} catch (error) {
+  say("secret_file", `unreadable ${word(error.code)}`);
+}
+if (secret) {
+  const answer = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: app.clientId, client_secret: secret, code: "invalid-code-for-probe", redirect_uri: redirectUri }),
+  });
+  const body = await answer.json().catch(() => ({}));
+  say("token_endpoint", `status=${answer.status} error=${word(body.error)}`);
+}
+const page = await fetch(`https://github.com/login/oauth/authorize?${new URLSearchParams({ client_id: app.clientId, redirect_uri: redirectUri, response_type: "code", state: "probe" })}`, { redirect: "manual" });
+const text = await page.text();
+const location = page.headers.get("location");
+say("authorize_page", `status=${page.status} location=${location ? new URL(location, "https://github.com").pathname : "none"} mentions_redirect_uri=${/redirect_uri/iu.test(text)}`);
+const database = new DatabaseSync(databasePath, { readOnly: true });
+say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
+' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
