@@ -1,5 +1,6 @@
 import HimawariCore
 import HimawariDesign
+import os
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -11,6 +12,7 @@ private struct DayLoadKey: Equatable {
 }
 
 struct SenseDetailView: View {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
     let model: SensesModel
     let item: SenseItem
     let back: () -> Void
@@ -75,6 +77,7 @@ struct SenseDetailView: View {
 
     private var switchCard: some View {
         Toggle(isOn: Binding(get: { collecting }, set: { on in
+            Self.logger.notice("switch \(item.rawValue, privacy: .public) set on=\(on)")
             if !on, item.isMirror {
                 stopping = true
             } else {
