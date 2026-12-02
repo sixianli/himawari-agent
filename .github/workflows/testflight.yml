@@ -20,11 +20,12 @@ env:
   HIMAWARI_BUILD_NUMBER: ${{ github.run_number }}
   HIMAWARI_SERVER_ORIGIN: ${{ vars.HIMAWARI_SERVER_ORIGIN }}
 jobs:
-  e2e:
-    name: testflight/e2e
+  upload:
+    name: testflight/upload
     if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120
+    environment: testflight
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -46,17 +47,6 @@ jobs:
             ${{ runner.temp }}/ios-e2e/*.log
           retention-days: 7
           if-no-files-found: ignore
-  upload:
-    name: testflight/upload
-    needs: [e2e]
-    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
-    runs-on: macos-26
-    timeout-minutes: 60
-    environment: testflight
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
       - name: 检查签名密钥是否已填
         id: keys
         env:
@@ -89,7 +79,7 @@ jobs:
         run: echo "已上传 TestFlight，build 号 $HIMAWARI_BUILD_NUMBER（提交 ${GITHUB_SHA::8}）" >> "$GITHUB_STEP_SUMMARY"
   claim:
     name: testflight/claim
-    needs: [e2e, upload]
+    needs: [upload]
     if: ${{ failure() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -104,4 +94,4 @@ jobs:
       - name: main 上失败时找出改了苹果客户端的 PR，在 PR 上留言请它的线程认领
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci/main-claim.mjs testflight.yml apple testflight/e2e testflight/upload
+        run: node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload
