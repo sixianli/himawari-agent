@@ -71,3 +71,102 @@ it("ships the Tabler licence and the generator list for exactly the icons it dra
   );
   expect(strays).toEqual([]);
 });
+
+const settingsScope = [
+  "Sources/HimawariManage",
+  "Sources/HimawariSenses",
+  "Sources/HimawariShell/HandoverEntryRows.swift",
+];
+const shownOutsideSettings = new Set([
+  "Sources/HimawariManage/HerWork/SpokenExplanationCard.swift",
+]);
+const glyphSizes = [
+  "DesignTokens.IconSize.chevron",
+  "DesignTokens.IconSize.glassButton",
+  "L.closeIcon",
+  "DesignTokens.Senses.introIcon",
+];
+const systemLabelContexts =
+  /Menu\s*[{(]|\.contextMenu|\.swipeActions|ToolbarItem|ContentUnavailableView/u;
+
+function settingsFiles(root) {
+  return settingsScope
+    .map((entry) => path.join(root, entry))
+    .filter((full) => existsSync(full))
+    .flatMap((full) => (statSync(full).isDirectory() ? swiftFiles(full) : [full]))
+    .filter((file) => !shownOutsideSettings.has(path.relative(root, file)));
+}
+
+function settingsIconProblems(root = apple) {
+  const problems = [];
+  const icon = readFileSync(path.join(root, "Sources/HimawariDesign/Icon.swift"), "utf8");
+  const start = icon.indexOf("public struct RowIcon");
+  if (start < 0) {
+    problems.push("Icon.swift: RowIcon is missing");
+  } else {
+    const body = icon.slice(start, icon.indexOf("\n}\n", start));
+    if (
+      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: point, weight: Self\.weight\)\)/u.test(
+        body,
+      )
+    ) {
+      problems.push(
+        "RowIcon: SF Symbols must be drawn at one point size and weight, not stretched into a box",
+      );
+    }
+    if (!body.includes("SymbolMatchedTabler.side(point: point)")) {
+      problems.push(
+        "RowIcon: Tabler images must be sized to match an SF Symbol at the same point size",
+      );
+    }
+    for (const banned of [
+      "scaledToFit",
+      "fitted",
+      "FittedSymbol",
+      "ScaledTablerIcon",
+      "ScaledSymbol",
+    ]) {
+      if (body.includes(banned)) problems.push(`RowIcon: must not use ${banned}`);
+    }
+  }
+  for (const file of settingsFiles(root)) {
+    const lines = readFileSync(file, "utf8").split("\n");
+    const name = path.relative(root, file);
+    lines.forEach((line, index) => {
+      const at = `${name}:${index + 1}`;
+      if (/Icon\.listRow\(/u.test(line))
+        problems.push(`${at}: row icons go through RowIcon, not Icon.listRow`);
+      if (/\bImage\(/u.test(line))
+        problems.push(`${at}: settings draws no images directly; use RowIcon`);
+      for (const call of line.matchAll(/(?<![A-Za-z])Icon\(([^)]*)\)/gu)) {
+        const size = call[1].match(/size:\s*(.+)$/u)?.[1]?.trim();
+        if (!size || !glyphSizes.some((allowed) => size.startsWith(allowed))) {
+          problems.push(`${at}: Icon(${call[1]}) is a row-sized icon; use RowIcon`);
+        }
+      }
+      if (/Label\([^)]*systemImage:/u.test(line)) {
+        const context = lines.slice(Math.max(0, index - 8), index + 1).join("\n");
+        if (!systemLabelContexts.test(context)) {
+          problems.push(`${at}: Label(systemImage:) in a settings row; use RowIcon`);
+        }
+      }
+    });
+  }
+  return problems;
+}
+
+it("draws every icon in settings and its sub-pages through RowIcon at one size and weight", () => {
+  expect(settingsIconProblems()).toEqual([]);
+});
+
+it("catches the build 408 settings page, where row icons were stretched SF Symbols and full-box Tabler images", () => {
+  const build408 = fileURLToPath(new URL("./fixtures/settings-icons-build-408/", import.meta.url));
+  const problems = settingsIconProblems(build408);
+  expect(problems).toContain("Icon.swift: RowIcon is missing");
+  expect(problems).toContain(
+    "Sources/HimawariManage/Settings/SettingsParts.swift:104: row icons go through RowIcon, not Icon.listRow",
+  );
+  expect(problems).toContain(
+    "Sources/HimawariManage/HerHubPages.swift:45: row icons go through RowIcon, not Icon.listRow",
+  );
+});

@@ -42,7 +42,7 @@ struct HerLinkLabel: View {
                 Label {
                     Text(title).foregroundStyle(Color.hmText)
                 } icon: {
-                    Icon.listRow(icon)
+                    RowIcon(icon)
                         .foregroundStyle(Color.hmGlyph)
                 }
             } else {
