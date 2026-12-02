@@ -1,0 +1,13 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "推送时机：主人在忙时先不推",
+  "features": ["proactive"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["evals/delivery-timing/result.json"],
+  "watch": [],
+  "weekly": false,
+  "run": null,
+  "manual": "2026-11 的一次性实验，仓库里没有能重跑它的脚本，题和逐题结果都在 result.json 里；要再测时写成新的题集"
+}
