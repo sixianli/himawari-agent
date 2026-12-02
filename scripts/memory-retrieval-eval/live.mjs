@@ -110,6 +110,7 @@ const result = spawnSync(
       HIMAWARI_MEMORY_EVAL_OUTPUT: output,
       HIMAWARI_MEMORY_EVAL_COST_LIMIT_MICROS: String(Math.round(approvedUsd * 1_000_000)),
       HIMAWARI_MEMORY_EVAL_DATASET: dataset,
+      HIMAWARI_MEMORY_EVAL_DATASET_NAME: options.get("dataset") ?? "main",
       HIMAWARI_MEMORY_EVAL_PROVIDER: local ? "local-onnx" : "vercel-ai-gateway",
       ...(options.has("model") ? { HIMAWARI_MEMORY_EVAL_MODEL: options.get("model") } : {}),
       ...(local
@@ -139,6 +140,7 @@ const previous = existsSync(HISTORY)
         (entry) =>
           entry.embeddingIdentity === round.embeddingIdentity &&
           entry.datasetSha256 === round.datasetSha256 &&
+          (entry.queryChunks ?? false) === round.queryChunks &&
           entry.runs.some(({ production }) => production),
       )
   : undefined;
@@ -163,5 +165,8 @@ console.log(
 console.log(
   `花费 ${(round.usage.costMicros / 1_000_000).toFixed(6)} 美元，${round.usage.requests} 次请求。过程记录：${output}`,
 );
-if (!options.has("no-record")) appendFileSync(HISTORY, `${JSON.stringify(round)}\n`);
+if (!options.has("no-record")) {
+  const { questions: _questions, ...summary } = round;
+  appendFileSync(HISTORY, `${JSON.stringify(summary)}\n`);
+}
 process.exit(result.status ?? 1);
