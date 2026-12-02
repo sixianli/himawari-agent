@@ -208,6 +208,7 @@ export async function createProductionMemoryCompositionFromConfiguration(
     index: options.index,
     embedder: shared.leader,
     minimumSimilarity,
+    queryChunkChars: profile.queryChunkChars,
     embeddableClassifications: modelVisibleClassifications(),
     now: () => new Date().toISOString(),
     ...(options.configuration.runPolicy?.timeZone
