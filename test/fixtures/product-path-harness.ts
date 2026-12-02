@@ -838,9 +838,7 @@ export async function installProductPath(options: {
         response.end(
           JSON.stringify({
             object: "list",
-            data: [
-              listed("deepseek/deepseek-v4.1-flash", "Product path primary"),
-            ],
+            data: [listed("deepseek/deepseek-v4.1-flash", "Product path primary")],
           }),
         );
       })
