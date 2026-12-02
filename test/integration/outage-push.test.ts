@@ -318,6 +318,26 @@ it("[PUSH-TEST-1] sends a push labeled as a test to each active iPhone, apart fr
     registrations: 2,
     sent: 2,
     failures: [],
+    devices: [
+      {
+        environment: "production",
+        topic: "win.siyi.himawari.app",
+        locale: "zh-CN",
+        createdAt: "2026-11-27T01:00:00.000Z",
+        updatedAt: "2026-11-27T01:00:00.000Z",
+        lastDeliveredAt: null,
+        result: "sent",
+      },
+      {
+        environment: "production",
+        topic: "win.siyi.himawari.app",
+        locale: "en",
+        createdAt: "2026-11-27T01:00:00.000Z",
+        updatedAt: "2026-11-27T01:00:00.000Z",
+        lastDeliveredAt: null,
+        result: "sent",
+      },
+    ],
   });
   const alerts = apns.ofType("alert");
   expect(alerts.map((alert) => alert.path)).toEqual([

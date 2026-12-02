@@ -155,7 +155,18 @@ type BroadcastOutcome =
       readonly sent: number;
       readonly failures: readonly string[];
       readonly retryable: boolean;
+      readonly devices: readonly AlertDeviceOutcome[];
     };
+
+interface AlertDeviceOutcome {
+  readonly environment: ApplePushEnvironment;
+  readonly topic: string;
+  readonly locale: WebPushLocale;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly lastDeliveredAt: string | null;
+  readonly result: string;
+}
 
 export async function broadcastAlert(broadcast: AlertBroadcast): Promise<BroadcastOutcome> {
   const configuration = await new JsonFileConfigurationPort(broadcast.configurationPath).load();
@@ -175,7 +186,7 @@ export async function broadcastAlert(broadcast: AlertBroadcast): Promise<Broadca
       applePush.environments.includes(registration.environment),
   );
   if (registrations.length === 0)
-    return { registrations: 0, sent: 0, failures: [], retryable: false };
+    return { registrations: 0, sent: 0, failures: [], retryable: false, devices: [] };
   const sender = createApplePushSender({
     teamId: applePush.teamId,
     keyId: applePush.keyId,
@@ -188,20 +199,30 @@ export async function broadcastAlert(broadcast: AlertBroadcast): Promise<Broadca
     ...(broadcast.origins ? { origins: broadcast.origins } : {}),
   });
   const outcomes: ApplePushSendResult[] = [];
+  const devices: AlertDeviceOutcome[] = [];
   try {
-    for (const registration of registrations)
-      outcomes.push(
-        await sender.send({
-          token: registration.token,
-          environment: registration.environment,
-          topic: registration.topic,
-          pushType: "alert",
-          priority: 10,
-          expiresAtSeconds: broadcast.expiresAtSeconds,
-          collapseId: broadcast.collapseId,
-          payload: broadcast.payload(registration.locale),
-        }),
-      );
+    for (const registration of registrations) {
+      const outcome = await sender.send({
+        token: registration.token,
+        environment: registration.environment,
+        topic: registration.topic,
+        pushType: "alert",
+        priority: 10,
+        expiresAtSeconds: broadcast.expiresAtSeconds,
+        collapseId: broadcast.collapseId,
+        payload: broadcast.payload(registration.locale),
+      });
+      outcomes.push(outcome);
+      devices.push({
+        environment: registration.environment,
+        topic: registration.topic,
+        locale: registration.locale,
+        createdAt: registration.createdAt,
+        updatedAt: registration.updatedAt,
+        lastDeliveredAt: registration.lastDeliveredAt,
+        result: outcome.kind === "sent" ? "sent" : outcome.code,
+      });
+    }
   } finally {
     sender.close();
   }
@@ -213,6 +234,7 @@ export async function broadcastAlert(broadcast: AlertBroadcast): Promise<Broadca
     retryable:
       sent === 0 &&
       outcomes.some((outcome) => outcome.kind === "retry" || outcome.kind === "rate_limited"),
+    devices,
   };
 }
 
@@ -294,5 +316,6 @@ export async function runTestPush(
     registrations: outcome.registrations,
     sent: outcome.sent,
     failures: outcome.failures,
+    devices: outcome.devices,
   });
 }
