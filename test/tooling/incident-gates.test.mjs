@@ -371,6 +371,20 @@ describe("repeat counts come from the commit history", () => {
     expect(history(root)).toEqual([]);
   });
 
+  it("lets a GitHub squash carry the branch's amendments of commits the squash left out, and a later commit fix its lines", () => {
+    const root = historyFixture();
+    const squash = commit(
+      root,
+      "Squash made on GitHub\n\nIncident: I-01\nIncident: I-09\nIncident: none\nIncident-amend: abcdef1 Incident-follow-up: I-01",
+      { committer: "noreply@github.com" },
+    );
+    expect(history(root)).toEqual([`INCIDENT_TRAILER_UNKNOWN ${squash.slice(0, 12)} I-09`]);
+    commit(root, `docs: x\n\nIncident: none\nIncident-amend: ${squash.slice(0, 9)} Incident: I-01`);
+    expect(history(root)).toEqual([]);
+    commit(root, "chore: y\n\nIncident: none\nIncident-amend: abcdef1 Premise: 想错了");
+    expect(history(root)).toHaveLength(1);
+  });
+
   it("refuses a table count lower than the commits that name the incident, and a follow-up does not count", () => {
     const root = historyFixture();
     const first = commit(root, "fix: one\n\nIncident: I-01");

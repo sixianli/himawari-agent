@@ -35,6 +35,7 @@ export interface EmbeddingProfile {
   readonly query: PromptEntry;
   readonly document: PromptEntry | null;
   readonly chatMinimumSimilarity: number;
+  readonly queryChunkChars: number;
   readonly license: string;
   readonly source: EmbeddingArtifactSource | null;
 }
@@ -47,6 +48,7 @@ export const QWEN3_EMBEDDING_8B_PROFILE: EmbeddingProfile = Object.freeze({
   query: MEMORY_EMBEDDING_QUERY_QWEN3,
   document: null,
   chatMinimumSimilarity: 0.6,
+  queryChunkChars: 1200,
   license: "Apache-2.0",
   source: null,
 });
@@ -59,6 +61,7 @@ export const JINA_V5_SMALL_INT8_PROFILE: EmbeddingProfile = Object.freeze({
   query: MEMORY_EMBEDDING_QUERY_JINA,
   document: MEMORY_EMBEDDING_DOCUMENT_JINA,
   chatMinimumSimilarity: 0.3,
+  queryChunkChars: 320,
   license: "CC-BY-NC-4.0",
   source: Object.freeze({
     repository: "jinaai/jina-embeddings-v5-text-small-retrieval",
@@ -77,6 +80,7 @@ export const QWEN3_EMBEDDING_0_6B_INT8_PROFILE: EmbeddingProfile = Object.freeze
   query: MEMORY_EMBEDDING_QUERY_QWEN3,
   document: null,
   chatMinimumSimilarity: 0.52,
+  queryChunkChars: 320,
   license: "Apache-2.0",
   source: Object.freeze({
     repository: "onnx-community/Qwen3-Embedding-0.6B-ONNX",

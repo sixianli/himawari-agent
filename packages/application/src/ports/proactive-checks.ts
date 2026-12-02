@@ -403,6 +403,24 @@ export interface ProactiveSealPort {
 
 export class ProactiveSourceUnauthorizedError extends Error {}
 
+export class ProactiveMailPermissionError extends Error {}
+
+export interface ProactiveMailOutgoing {
+  readonly to: readonly string[];
+  readonly cc: readonly string[];
+  readonly subject: string;
+  readonly body: string;
+  readonly threadId: string | null;
+}
+
+export interface ProactiveMailSender {
+  send(input: {
+    readonly token: string;
+    readonly mail: ProactiveMailOutgoing;
+    readonly signal: AbortSignal;
+  }): Promise<{ readonly messageId: string; readonly threadId: string }>;
+}
+
 export type ProactiveFetchResult<Extra = Readonly<Record<string, unknown>>> =
   | {
       readonly kind: "items";

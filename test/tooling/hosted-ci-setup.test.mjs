@@ -484,11 +484,16 @@ describe("TestFlight 工作流", () => {
   const workflow = parse(
     readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
   );
-  it("上传前必须先过端到端测试", () => {
-    expect(workflow.jobs.upload.needs).toContain("e2e");
-    expect(workflow.jobs.e2e.if).toBe(workflow.jobs.upload.if);
-    expect(workflow.jobs.e2e.steps.map((step) => step.run ?? "")).toContain(
-      "clients/apple/scripts/e2e.sh",
+  it("端到端测试和上传在同一台 Mac 上先后跑，测试不过就不上传，上传不用再排一次队", () => {
+    const macJobs = Object.values(workflow.jobs).filter((job) => job["runs-on"] === "macos-26");
+    expect(macJobs).toEqual([workflow.jobs.upload]);
+    const runs = workflow.jobs.upload.steps.map((step) => step.run ?? "");
+    const e2e = runs.indexOf("clients/apple/scripts/e2e.sh");
+    const upload = runs.indexOf("clients/apple/scripts/testflight.sh upload");
+    expect(e2e).toBeGreaterThanOrEqual(0);
+    expect(upload).toBeGreaterThan(e2e);
+    expect(workflow.jobs.upload.steps[upload].if).not.toMatch(
+      /always\(\)|failure\(\)|!cancelled\(\)/u,
     );
   });
 });
@@ -500,7 +505,7 @@ describe("TestFlight 工作流", () => {
   it("PR 上不打 Release 归档，只在 main 和手动触发时跑", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
     expect(workflow.on.push.branches).toEqual(["main"]);
-    expect(Object.keys(workflow.jobs)).toEqual(["e2e", "upload", "claim"]);
+    expect(Object.keys(workflow.jobs)).toEqual(["upload", "claim"]);
   });
   it("读崩溃日志是单独的只读工作流，只能手动触发，不出包", () => {
     const crashes = parse(
@@ -531,10 +536,10 @@ describe("TestFlight 工作流", () => {
     expect(script).toMatch(/archive_app\(\) \{[^}]*check_entitlements/su);
   });
   it("main 上失败时同样留言请改了苹果客户端的 PR 认领", () => {
-    expect(workflow.jobs.claim.needs).toEqual(["e2e", "upload"]);
+    expect(workflow.jobs.claim.needs).toEqual(["upload"]);
     expect(workflow.jobs.claim.if).toContain("failure()");
     expect(workflow.jobs.claim.steps.at(-1).run).toBe(
-      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/e2e testflight/upload",
+      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload",
     );
   });
 });

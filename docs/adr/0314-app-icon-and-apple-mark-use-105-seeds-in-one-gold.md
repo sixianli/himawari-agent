@@ -62,7 +62,7 @@ verified_at: "1bc2b8886e7af7292d87642d057a78c8788860d7"
 
 ## 后果
 
-- 测试：`test/tooling/apple-app-icon.test.mjs` 检查生成脚本不引用网页端代码、图标是 105 粒、只有金和浅金两种颜色，并检查三端图标文件的尺寸和不透明；`clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift` 检查新分档、小圆 105 粒和呼吸范围、两个主题下除最新几粒外只有一种颜色，以及浅色种子对背景至少 3:1。
+- 测试：`test/tooling/apple-app-icon.test.mjs` 检查生成脚本不引用网页端代码、图标是 105 粒、只有金和浅金两种颜色，并检查三端图标文件的尺寸和不透明；`clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift` 检查新分档、小圆 105 粒、做事时花盘大小不变只是加快长出新点、两个主题下除最新几粒外只有一种颜色，以及浅色种子对背景至少 3:1。
 - Safari 扩展的图标由 `clients/apple/scripts/make-sunflower-svg` 调 `SunflowerSeeds` 生成，跟着变成一色金。
 - 苹果端代码在云端线程里编译不了，合并前由 CI 的 iPhone 编译检查。
 - 未测量：真机上 105 粒标志的帧率；原来的 144 粒档没有页面用到，89 粒的 Himawari 页头像改成 105 粒后每粒变小约 8%。

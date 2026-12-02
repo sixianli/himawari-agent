@@ -256,6 +256,14 @@
       ]
     },
     {
+      "feature": "感知：日历开关（系统已允许时能打开）",
+      "scenes": ["19-senses-7-calendar-off"],
+      "checks": "系统已给完全访问时，点日历开关它变成开，没有弹窗",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar"
+      ]
+    },
+    {
       "feature": "感知：介绍、系统授权、被拒绝",
       "scenes": ["19-senses-2-intro", "19-senses-3-system-prompt", "19-senses-5-denied"],
       "uncovered": "“允许”要系统弹权限框、“去设置”会跳出 App，演示场景里没法真操作"

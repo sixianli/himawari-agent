@@ -87,10 +87,12 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
         publicOrigin: ORIGIN,
         now: () => clock.now(),
       });
+    const failures: { app: string | null; reason: string }[] = [];
     const connections = new ProductionAppConnections({
       scope,
       store,
       seal,
+      onFailure: (failure) => failures.push(failure),
       definitions: [
         {
           name: "github",
@@ -117,7 +119,7 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
         iss: back.searchParams.get("iss"),
       });
     };
-    return { app, store, payloads, connections, clock, signIn, restarted };
+    return { app, store, payloads, connections, clock, signIn, restarted, failures };
   }
 
   it("signs in with PKCE and the resource parameter, keeps the tokens sealed, and calls the app's tools", async () => {
@@ -251,6 +253,12 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
 
     expect((await h.connections.list())[0]?.status).toBe("disconnected");
     expect(h.app.calls).toEqual([]);
+    expect(h.failures).toEqual([
+      { app: "github", reason: "device_mismatch" },
+      { app: null, reason: "state_unknown" },
+      { app: null, reason: "state_unknown" },
+      { app: "github", reason: "state_expired" },
+    ]);
   });
 
   it("sends the browser back to the app when the server restarted during sign-in, and the app is told it failed", async () => {
