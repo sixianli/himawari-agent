@@ -135,6 +135,10 @@ export function readRegister(text) {
   return { rows, errors };
 }
 
+const NEAR_DAYS = 7;
+const nearLimit = (today) =>
+  new Date(today.getTime() + NEAR_DAYS * 86400000).toISOString().slice(0, 10);
+
 export function checkWordLists({ root = repositoryRoot, today = new Date() } = {}) {
   const registerPath = path.join(root, REGISTER_FILE);
   if (!existsSync(registerPath))
@@ -151,6 +155,10 @@ export function checkWordLists({ root = repositoryRoot, today = new Date() } = {
       );
     else if (row.kind === REMOVAL_KIND && row.deadline < today.toISOString().slice(0, 10))
       errors.push(`WORD_LIST_DEADLINE_PASSED ${key} 期限 ${row.deadline} 已过，词表还在`);
+    else if (row.kind === REMOVAL_KIND && row.deadline <= nearLimit(today))
+      errors.push(
+        `WORD_LIST_DEADLINE_NEAR ${key} 期限 ${row.deadline} 在 ${NEAR_DAYS} 天之内，词表还在：现在就删，不要等期限过了让整个仓库变红`,
+      );
   }
   const found = new Set(hits.map((hit) => `${hit.file}::${hit.symbol}`));
   for (const row of rows)
