@@ -12,6 +12,7 @@ import {
 import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
 import type { Embedder } from "./embedding.js";
 import { DEFAULT_FUSION_WEIGHTS, type FusionWeights, fuseCandidates } from "./fusion.js";
+import { MAXIMUM_QUERY_CHUNKS, sampleChunks, splitQuery } from "./query-chunks.js";
 import {
   DEFAULT_RELEVANCE_TUNING,
   type RelevanceTuning,
@@ -39,6 +40,7 @@ export interface HybridMemoryProviderOptions {
     scope: { readonly ownerId: OwnerId; readonly agentId: AgentId },
   ) => void;
   readonly timeZone?: string;
+  readonly queryChunkChars?: number;
 }
 
 export function memoryIndexRecordId(memoryId: MemoryId): string {
@@ -130,6 +132,36 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
   }
 
   async search(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly query: string;
+    readonly limit: number;
+    readonly scope?: MemoryTimeScope;
+    readonly minimumSimilarity?: number;
+    readonly relevanceCutoff?: boolean;
+    readonly includeTentative?: boolean;
+    readonly tentativeOnly?: boolean;
+    readonly lexicalOnly?: boolean;
+  }): Promise<readonly MemoryProviderHit[]> {
+    const chunkChars = this.#options.queryChunkChars;
+    if (chunkChars === undefined || input.query.trim().length === 0) return this.#searchOne(input);
+    const chunks = sampleChunks(splitQuery(input.query, chunkChars), MAXIMUM_QUERY_CHUNKS);
+    if (chunks.length <= 1) return this.#searchOne(input);
+    const best = new Map<MemoryId, MemoryProviderHit>();
+    for (const chunk of chunks)
+      for (const hit of await this.#searchOne({ ...input, query: chunk })) {
+        const held = best.get(hit.productMemoryId);
+        if (!held || hit.score > held.score) best.set(hit.productMemoryId, hit);
+      }
+    return [...best.values()]
+      .sort(
+        (left, right) =>
+          right.score - left.score || left.productMemoryId.localeCompare(right.productMemoryId),
+      )
+      .slice(0, input.limit);
+  }
+
+  async #searchOne(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly query: string;

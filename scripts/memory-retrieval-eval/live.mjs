@@ -23,6 +23,7 @@ for (const key of options.keys())
       "state-root",
       "artifact",
       "dataset",
+      "query-chunks",
     ].includes(key)
   ) {
     console.error(`MEMORY_EVAL_UNKNOWN_OPTION：不认识的参数 --${key}`);
@@ -37,10 +38,11 @@ if (options.has("provider") && !local && options.get("provider") !== "vercel-ai-
 const DATASETS = {
   main: "evals/memory-retrieval/dataset.json",
   holdout: "evals/memory-retrieval/holdout.json",
+  "long-mail": "evals/memory-retrieval/long-mail.json",
 };
 const dataset = DATASETS[options.get("dataset") ?? "main"];
 if (!dataset) {
-  console.error("MEMORY_EVAL_DATASET_UNKNOWN：--dataset 只能是 main 或 holdout");
+  console.error("MEMORY_EVAL_DATASET_UNKNOWN：--dataset 只能是 main、holdout 或 long-mail");
   process.exit(2);
 }
 if (local && (!options.get("state-root") || !options.get("artifact"))) {
@@ -115,6 +117,9 @@ const result = spawnSync(
             HIMAWARI_MEMORY_EVAL_STATE_ROOT: path.resolve(options.get("state-root")),
             HIMAWARI_MEMORY_EVAL_ARTIFACT: options.get("artifact"),
           }
+        : {}),
+      ...(options.has("query-chunks")
+        ? { HIMAWARI_MEMORY_EVAL_QUERY_CHUNKS: options.get("query-chunks") }
         : {}),
       ...(options.has("thresholds")
         ? { HIMAWARI_MEMORY_EVAL_THRESHOLDS: options.get("thresholds") }
