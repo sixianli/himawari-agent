@@ -36,7 +36,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run or push-test"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test or keepalive-status"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -404,6 +404,32 @@ fi
 
 if [[ "$action" == computers ]]; then
   computers_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+keepalive_report() {
+  echo "OPS_KEEPALIVE_HOST cpus=$(nproc 2>&1) $(grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>&1 | tr -s ' ' | tr '\n' ' ') load=$(cut -d' ' -f1-3 /proc/loadavg 2>&1)"
+  echo "OPS_KEEPALIVE_CPU_SAMPLE $(top -bn2 -d 2 2>/dev/null | grep -E '^%?Cpu' | tail -1 | cut -c1-200)"
+  local pid
+  for pid in $(pgrep -f stress-ng 2>/dev/null | head -12); do
+    echo "OPS_KEEPALIVE_PROCESS $(ps -o pid=,ppid=,user=,lstart=,etimes=,pcpu=,pmem=,rss=,nice=,args= -p "$pid" 2>&1 | cut -c1-500)"
+    echo "OPS_KEEPALIVE_CGROUP $pid $(tr '\n' ' ' < "/proc/$pid/cgroup" 2>&1 | cut -c1-300)"
+  done
+  local unit_name
+  for unit_name in $(pgrep -f stress-ng 2>/dev/null | head -12 | while read -r pid; do grep -oE '[^/]+\.(service|scope)' "/proc/$pid/cgroup" 2>/dev/null | tail -1; done | sort -u); do
+    echo "OPS_KEEPALIVE_UNIT $unit_name $("$systemctl_bin" show "$unit_name" --no-pager -p FragmentPath -p DropInPaths -p User -p Nice -p CPUQuotaPerSecUSec -p CPUWeight -p MemoryMax -p Restart -p UnitFileState 2>&1 | tr '\n' ' ')"
+    "$systemctl_bin" cat "$unit_name" --no-pager 2>&1 | head -60 | sed 's/^/OPS_KEEPALIVE_UNIT_TEXT /'
+  done
+  local file
+  for file in /etc/systemd/system/*.service /etc/systemd/system/*.timer /lib/systemd/system/*.service /usr/lib/systemd/system/*.service /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/* /etc/rc.local /etc/profile.d/*; do
+    [[ -f "$file" ]] && grep -q 'stress-ng' "$file" 2>/dev/null && echo "OPS_KEEPALIVE_FILE $file $(stat -c '%U %y' "$file" 2>&1)"
+  done
+  echo "OPS_KEEPALIVE_PACKAGE $(dpkg -l stress-ng 2>&1 | tail -1 | cut -c1-200) bin=$(command -v stress-ng 2>&1)"
+}
+
+if [[ "$action" == keepalive-status ]]; then
+  keepalive_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
