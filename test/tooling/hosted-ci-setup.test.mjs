@@ -492,7 +492,9 @@ describe("TestFlight 工作流", () => {
     const upload = runs.indexOf("clients/apple/scripts/testflight.sh upload");
     expect(e2e).toBeGreaterThanOrEqual(0);
     expect(upload).toBeGreaterThan(e2e);
-    expect(workflow.jobs.upload.steps[upload].if).not.toMatch(/always\(\)|failure\(\)|!cancelled\(\)/u);
+    expect(workflow.jobs.upload.steps[upload].if).not.toMatch(
+      /always\(\)|failure\(\)|!cancelled\(\)/u,
+    );
   });
 });
 
