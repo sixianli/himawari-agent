@@ -1332,6 +1332,11 @@
     "changedIn": "I-130",
     "reason": "mail_read 加 query：按 Gmail 搜索写法搜主人的邮箱；说明读失败已自动重试并交给开发，授权失效才要主人重连"
   },
+  "tools.mail-send": {
+    "sha256": "439250ef580ae5d1bdc902db59b08ccc3771802e49366b6821799c79db2ec9cc",
+    "changedIn": "ADR 0311",
+    "reason": "新增 mail_send 工具：让 Himawari 经主人确认后用 Gmail 发信或回信"
+  },
   "tools.memory-open": {
     "sha256": "06f505a9fdabbf8065acd951f9657a3d4f644add9e637365cdc41906bd602140",
     "changedIn": "ADR 0286",
@@ -1694,6 +1699,11 @@
     "sha256": "2483d17f8d376af5a389b98b74c068119b99c7eee8985f7455088fc1fe1805bb",
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：mail_read 参数不对时给她的说明"
+  },
+  "tools.result.mail-send.rejected": {
+    "sha256": "14410a30709b94bf8b21c9d539627b6d3f4514a5943dcfcd22bfd684bde78267",
+    "changedIn": "ADR 0311",
+    "reason": "新增 mail_send 工具：让 Himawari 经主人确认后用 Gmail 发信或回信"
   },
   "tools.result.offer-options.rejected": {
     "sha256": "5e269660121b367c4d105dbbe32730a33a90c26a5c3c8282798b3af073b9bdc3",

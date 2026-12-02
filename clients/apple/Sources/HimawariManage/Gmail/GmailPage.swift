@@ -28,6 +28,10 @@ struct GmailPage: View {
                     }
                 }
                 watchGroup
+                SettingsGroup(label: nil) {
+                    SettingsRow(icon: nil, title: M.gmailSend, detail: M.gmailSendDetail)
+                }
+                connectButton(M.gmailGrantSend)
                 disconnectButton
             case .needsReconnect(let unreadSince):
                 SettingsGroup(label: nil) {
