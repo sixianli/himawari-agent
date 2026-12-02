@@ -184,6 +184,22 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.shows(sent) || app.texts(containing: "\(answers.opening)“\(text)”").firstMatch.exists, "nothing of the new exchange is on screen")
     }
 
+    func testJumpingToTheLatestFromTheStartOfAVeryLongConversationAnswersQuickly() async throws {
+        let total = try await backend.seedMainThread(messages: 400)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open after the long conversation was loaded")
+        let lastSeeded = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "seed \(total)")).firstMatch
+        XCTAssertTrue(app.waitFor(60) { app.shows(lastSeeded) }, "the newest old message is not on screen after opening a \(total)-message conversation")
+        for _ in 0..<40 { app.swipeDown(velocity: .fast) }
+        let jump = app.buttons["chat.jumpLatest"].firstMatch
+        XCTAssertTrue(jump.waitForExistence(timeout: 30), "scrolling up the long chat did not bring up the jump-to-latest button")
+        let started = Date()
+        jump.tap()
+        XCTAssertTrue(app.waitFor(30) { app.shows(lastSeeded) }, "the newest message did not come back within 30 seconds after jumping to the latest")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 30)
+    }
+
     func testEveryRowOnTheHimawariPageOpensAndSwipesBack() async throws {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
