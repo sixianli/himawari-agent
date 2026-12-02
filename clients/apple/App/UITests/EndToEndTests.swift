@@ -157,7 +157,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.composer.isHittable, "the input box is not usable after scrolling")
     }
 
-    func testSendingInAVeryLongConversationKeepsTheMessagesOnScreen() async throws {
+    func testVeryLongConversationSendingKeepsTheMessagesOnScreen() async throws {
         let total = try await backend.seedMainThread(messages: 400)
         app.terminate()
         app.launch()
@@ -184,7 +184,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.shows(sent) || app.texts(containing: "\(answers.opening)“\(text)”").firstMatch.exists, "nothing of the new exchange is on screen")
     }
 
-    func testJumpingToTheLatestFromTheStartOfAVeryLongConversationAnswersQuickly() async throws {
+    func testVeryLongConversationJumpingToTheLatestAnswersQuickly() async throws {
         let total = try await backend.seedMainThread(messages: 400)
         app.terminate()
         app.launch()
