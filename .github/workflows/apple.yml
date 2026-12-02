@@ -81,6 +81,7 @@ jobs:
           print(phones[0]["udid"])
           ')"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          clients/apple/scripts/block-trust-store-updates.sh
           xcrun simctl boot "$udid"
       - name: 跑 HimawariCore 单元测试
         if: ${{ env.CLIENT == 'true' }}

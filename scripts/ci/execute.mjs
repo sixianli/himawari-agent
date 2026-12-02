@@ -72,8 +72,14 @@ export function vitestCounts(report) {
   }
   counts.executed = counts.passed + counts.failed;
   if (counts.executed === 0) throw new Error("CI_TEST_PROJECT_EMPTY");
-  if (report.success !== (counts.failed === 0 && counts.skipped === 0))
+  if (report.success !== (counts.failed === 0 && counts.skipped === 0)) {
+    const unfinished = report.testResults
+      .filter((file) => file.assertionResults.some((test) => test.status === "pending"))
+      .map((file) => path.relative(process.cwd(), String(file.name)).split(path.sep).join("/"));
+    if (report.success && counts.failed === 0 && unfinished.length > 0)
+      throw new Error(`CI_TEST_WORKER_DIED:${unfinished.join(",")}`);
     throw new Error("CI_TEST_REPORT_CONTRADICTION");
+  }
   return counts;
 }
 

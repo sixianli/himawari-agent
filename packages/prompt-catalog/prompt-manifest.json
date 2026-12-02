@@ -797,6 +797,11 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：每组选项最后的“不用了”"
   },
+  "options.launch.connect-gmail-label": {
+    "sha256": "a38e8105ecc7892548d15c46b91e8b7e64deabaa1a0a45721290eeab51666368",
+    "changedIn": "ADR 0311",
+    "reason": "发信缺发信权限时程序挂上授权按钮，按钮上的字"
+  },
   "perception.data-notice": {
     "sha256": "da76be06e6177f16d79d1d00289481149234b0e618e9c71b703dee79dba2eeb2",
     "changedIn": "ADR 0230",
@@ -1332,6 +1337,11 @@
     "changedIn": "I-130",
     "reason": "mail_read 加 query：按 Gmail 搜索写法搜主人的邮箱；说明读失败已自动重试并交给开发，授权失效才要主人重连"
   },
+  "tools.mail-send": {
+    "sha256": "439250ef580ae5d1bdc902db59b08ccc3771802e49366b6821799c79db2ec9cc",
+    "changedIn": "ADR 0311",
+    "reason": "新增 mail_send 工具：让 Himawari 经主人确认后用 Gmail 发信或回信"
+  },
   "tools.memory-open": {
     "sha256": "06f505a9fdabbf8065acd951f9657a3d4f644add9e637365cdc41906bd602140",
     "changedIn": "ADR 0286",
@@ -1511,9 +1521,9 @@
     "reason": "新增：app_action 的 run（Code Mode）用到的说明"
   },
   "tools.result.device-action.describe": {
-    "sha256": "23c31ae00ba70a34a1d2f83751f6de2c07a62d1d9e193ca9819e68508c1b4f7c",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "20b573880b2be417746fa0fc22cbb4849472efb5ea79f1ce0573dd8f3316c7d3",
+    "changedIn": "PR 916",
+    "reason": "describe 和不支持动作的说明提醒清单会随授权变化，需要重新 describe"
   },
   "tools.result.device-action.expired": {
     "sha256": "b0fa7a4fdf5933178c26c5cae04050de30f93d33a32ec74b716a5dfee3927732",
@@ -1621,9 +1631,9 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.result.device-action.unsupported": {
-    "sha256": "5cd885aa95e3b11c7a145bfd6ca25818812f88735beefcc1f7a35a85e329ed9e",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "dd1597ea5952511d281dd0e27c99dfc5aaf6ffe0d2f9bbc780e1d2f5febc9a3e",
+    "changedIn": "PR 916",
+    "reason": "describe 和不支持动作的说明提醒清单会随授权变化，需要重新 describe"
   },
   "tools.result.device-action.usage.alarm-list": {
     "sha256": "1a33805b40dcab6f6ff54e1933df8bed601d16b0f6eb3eb8468bd51804c5c4f0",
@@ -1694,6 +1704,11 @@
     "sha256": "2483d17f8d376af5a389b98b74c068119b99c7eee8985f7455088fc1fe1805bb",
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：mail_read 参数不对时给她的说明"
+  },
+  "tools.result.mail-send.rejected": {
+    "sha256": "14410a30709b94bf8b21c9d539627b6d3f4514a5943dcfcd22bfd684bde78267",
+    "changedIn": "ADR 0311",
+    "reason": "新增 mail_send 工具：让 Himawari 经主人确认后用 Gmail 发信或回信"
   },
   "tools.result.offer-options.rejected": {
     "sha256": "5e269660121b367c4d105dbbe32730a33a90c26a5c3c8282798b3af073b9bdc3",

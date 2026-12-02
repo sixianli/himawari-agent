@@ -22,7 +22,9 @@ import {
   type ProactiveConfiguration,
   type ProactiveDecision,
   ProactiveMailCheckService,
+  type ProactiveMailOutgoing,
   type ProactiveMailReader,
+  type ProactiveMailSender,
   type ProactiveMailReadFailure,
   type ProactiveModelInvoker,
   type ProactiveOverview,
@@ -175,6 +177,7 @@ export interface ProductionProactiveOptions {
   readonly seal: ProactiveSealPort;
   readonly oauth: GoogleOAuth;
   readonly reader: ProactiveMailReader;
+  readonly sender?: ProactiveMailSender;
   readonly registry?: ProactiveSourceRegistry<ProactiveSource>;
   readonly runners?: readonly ProactiveSourceRunner[];
   readonly onLimit?: (hit: ProactiveSourceLimitHit) => void;
@@ -248,6 +251,7 @@ export class ProductionProactive {
         timeZone: options.timeZone,
         ...(options.onLimit ? { onLimit: options.onLimit } : {}),
       }),
+      ...(options.sender ? { sender: options.sender } : {}),
       inbox: {
         submit: (input) =>
           this.#inbox ? this.#inbox.submit(input) : Promise.resolve({ accepted: false }),
@@ -297,6 +301,10 @@ export class ProductionProactive {
 
   searchMail(query: string, limit: number, signal: AbortSignal) {
     return this.#mail.searchMail(query, limit, signal);
+  }
+
+  sendMail(mail: ProactiveMailOutgoing, signal: AbortSignal) {
+    return this.#mail.sendMail(mail, signal);
   }
 
   async #reviewSources() {

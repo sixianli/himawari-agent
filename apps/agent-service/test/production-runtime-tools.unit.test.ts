@@ -2349,6 +2349,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "app_action",
     "browser",
     "device_action",
+    "mail_send",
     "offer_options",
     "open_subthread",
     "record_result",
@@ -2368,7 +2369,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "tell_owner",
     "wait_result",
   ]);
-  expect(builtin).toHaveLength(36);
+  expect(builtin).toHaveLength(37);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {
@@ -2381,7 +2382,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
   const tools = new ProductionRuntimeTools({
     ...f.options,
     tellOwner: { run: vi.fn() },
-    messageOptions: { offer: vi.fn() },
+    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn() },
     subthreads: {
       run: vi.fn(),
       conversation: async (runId) => {

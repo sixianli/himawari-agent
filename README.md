@@ -109,7 +109,7 @@ CI 跑在 GitHub 的标准托管机器上（[ADR 0292](docs/adr/0292-how-ci-runs
 ## 文档在哪
 
 - [产品愿景](docs/product-vision.md)：最高层的产品原则。
-- [PRD v0.2](docs/prd-v0.2.md)：当前版本的范围。
+- [PRD v0.3](docs/prd-v0.3.md)：当前版本的范围。
 - `docs/adr/`：架构决策记录，只保留现行有效的；被取代或过期的已删除，历史在 git 里。
 - `docs/execution/specs/`：还在做的设计规格。
 - `docs/runbooks/`：要人判断的运维操作手册。

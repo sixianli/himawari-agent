@@ -1,0 +1,13 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "公开记忆基准（LoCoMo、LongMemEval）",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "model",
+  "questions": ["test/integration/memory-benchmark/datasets.ts"],
+  "watch": [],
+  "weekly": false,
+  "run": null,
+  "manual": "公开基准一轮约 3.5 美元，超过单次上限；换主模型或改记忆架构时先报价、Andy 同意后按 test/integration/memory-benchmark/live.test.ts 的环境变量手动跑"
+}

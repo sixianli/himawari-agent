@@ -23,6 +23,7 @@ for (const key of options.keys())
       "state-root",
       "artifact",
       "dataset",
+      "query-chunks",
     ].includes(key)
   ) {
     console.error(`MEMORY_EVAL_UNKNOWN_OPTION：不认识的参数 --${key}`);
@@ -37,10 +38,11 @@ if (options.has("provider") && !local && options.get("provider") !== "vercel-ai-
 const DATASETS = {
   main: "evals/memory-retrieval/dataset.json",
   holdout: "evals/memory-retrieval/holdout.json",
+  "long-mail": "evals/memory-retrieval/long-mail.json",
 };
 const dataset = DATASETS[options.get("dataset") ?? "main"];
 if (!dataset) {
-  console.error("MEMORY_EVAL_DATASET_UNKNOWN：--dataset 只能是 main 或 holdout");
+  console.error("MEMORY_EVAL_DATASET_UNKNOWN：--dataset 只能是 main、holdout 或 long-mail");
   process.exit(2);
 }
 if (local && (!options.get("state-root") || !options.get("artifact"))) {
@@ -108,6 +110,7 @@ const result = spawnSync(
       HIMAWARI_MEMORY_EVAL_OUTPUT: output,
       HIMAWARI_MEMORY_EVAL_COST_LIMIT_MICROS: String(Math.round(approvedUsd * 1_000_000)),
       HIMAWARI_MEMORY_EVAL_DATASET: dataset,
+      HIMAWARI_MEMORY_EVAL_DATASET_NAME: options.get("dataset") ?? "main",
       HIMAWARI_MEMORY_EVAL_PROVIDER: local ? "local-onnx" : "vercel-ai-gateway",
       ...(options.has("model") ? { HIMAWARI_MEMORY_EVAL_MODEL: options.get("model") } : {}),
       ...(local
@@ -115,6 +118,9 @@ const result = spawnSync(
             HIMAWARI_MEMORY_EVAL_STATE_ROOT: path.resolve(options.get("state-root")),
             HIMAWARI_MEMORY_EVAL_ARTIFACT: options.get("artifact"),
           }
+        : {}),
+      ...(options.has("query-chunks")
+        ? { HIMAWARI_MEMORY_EVAL_QUERY_CHUNKS: options.get("query-chunks") }
         : {}),
       ...(options.has("thresholds")
         ? { HIMAWARI_MEMORY_EVAL_THRESHOLDS: options.get("thresholds") }
@@ -134,6 +140,7 @@ const previous = existsSync(HISTORY)
         (entry) =>
           entry.embeddingIdentity === round.embeddingIdentity &&
           entry.datasetSha256 === round.datasetSha256 &&
+          (entry.queryChunks ?? false) === round.queryChunks &&
           entry.runs.some(({ production }) => production),
       )
   : undefined;
@@ -158,5 +165,8 @@ console.log(
 console.log(
   `花费 ${(round.usage.costMicros / 1_000_000).toFixed(6)} 美元，${round.usage.requests} 次请求。过程记录：${output}`,
 );
-if (!options.has("no-record")) appendFileSync(HISTORY, `${JSON.stringify(round)}\n`);
+if (!options.has("no-record")) {
+  const { questions: _questions, ...summary } = round;
+  appendFileSync(HISTORY, `${JSON.stringify(summary)}\n`);
+}
 process.exit(result.status ?? 1);

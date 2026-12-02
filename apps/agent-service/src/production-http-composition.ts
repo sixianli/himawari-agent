@@ -123,6 +123,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
+import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import type { ProductionApplePush } from "./production-apple-push.js";
 import { ProductionApprovalAnswers } from "./production-approval-answers.js";
@@ -220,8 +221,9 @@ import {
 import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   ProductionServerStatusControl,
+  readServerDeployment,
   readServerDisk,
-  readServerRelease,
+  readServerHost,
 } from "./production-server-status-control.js";
 import {
   type OwnerSettingsGatewayPort,
@@ -1935,8 +1937,17 @@ export async function createProductionHttpComposition(
       configuration,
       health,
       clock: { now: clock },
-      release: () => readServerRelease(fileURLToPath(import.meta.url)),
+      deployment: () => readServerDeployment(fileURLToPath(import.meta.url)),
       disk: () => readServerDisk(configuration.stateRoot),
+      host: () => readServerHost(),
+      checkDependencies: async () => {
+        health.observe(
+          await probeModelRoute({
+            configuration,
+            resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
+          }),
+        );
+      },
     }),
     dataExportControl: new ProductionDataExportControl({
       configuration,

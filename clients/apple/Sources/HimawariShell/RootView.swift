@@ -116,6 +116,7 @@ struct MainShell: View {
                     .id(draft.nonce)
                     .environment(\.chatStopRun, stopRun)
                     .environment(\.chatChooseOption, chooseOption)
+                    .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
                     .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
                     .environment(\.chatApprovalCard, approvalCard)
                     .environment(\.chatAttachLimits, model.configuration?.attachments)

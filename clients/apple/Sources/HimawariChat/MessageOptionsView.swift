@@ -23,7 +23,7 @@ struct MessageOptionsView: View {
             pick(item)
         } label: {
             HStack(spacing: DesignTokens.Options.iconGap) {
-                if item.action != nil {
+                if item.action != nil || item.launch != nil {
                     Icon(.send, size: DesignTokens.Options.icon)
                 }
                 Text(item.label)
@@ -36,7 +36,7 @@ struct MessageOptionsView: View {
             .frame(minHeight: DesignTokens.Options.height)
             .background(background(item), in: shape)
             .overlay {
-                if item.action == nil { shape.strokeBorder(Color.hmSeparator) }
+                if item.action == nil && item.launch == nil { shape.strokeBorder(Color.hmSeparator) }
             }
             .frame(maxWidth: DesignTokens.Options.maxWidth, alignment: .leading)
             .opacity(item.isOpen ? 1 : DesignTokens.Options.staleOpacity)
@@ -51,7 +51,7 @@ struct MessageOptionsView: View {
     }
 
     private func background(_ item: MessageOptions.Item) -> Color {
-        item.action == nil ? Color.hmSurface : Color.hmTile
+        item.action == nil && item.launch == nil ? Color.hmSurface : Color.hmTile
     }
 
     private func pick(_ item: MessageOptions.Item) {

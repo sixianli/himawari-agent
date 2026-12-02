@@ -36,6 +36,7 @@ export default defineConfig({
           exclude: project.exclude,
           fileParallelism: project.fileParallelism,
           retry: 0,
+          setupFiles: ["scripts/ci/vitest-exit-trace.mjs"],
           ...(project.id === "integration"
             ? {
                 testTimeout: 30_000,
