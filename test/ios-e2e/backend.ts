@@ -294,11 +294,12 @@ class SwitchableFront {
   }
 }
 
-async function ownerMessages(h: Harness) {
+async function ownerMessages(h: Harness, last?: number) {
   const threads = h.repository.threadRepository();
   const main = await threads.readMain(ownerId, agentId);
   if (!main) return [];
-  const messages = await threads.listMessages(ownerId, agentId, main, 0, 1000);
+  const listed = await threads.listMessages(ownerId, agentId, main, 0, 1000);
+  const messages = last === undefined ? listed : listed.slice(-last);
   return Promise.all(
     messages.map(async (message) => ({
       role: message.role,
@@ -348,7 +349,7 @@ async function seedHistory(h: Harness, seeder: PairedClient, count: number, tag:
       throw new Error(`IOS_E2E_SEED_MESSAGE ${posted.statusCode} ${posted.body}`);
     const deadline = Date.now() + 30_000;
     while (
-      !(await ownerMessages(h)).some(
+      !(await ownerMessages(h, 2)).some(
         (message, at, all) => message.text === text && all[at + 1]?.text === SEED_ANSWER,
       )
     ) {
