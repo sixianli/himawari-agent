@@ -53,6 +53,12 @@ describe("端到端脚本", () => {
     }
   });
 
+  it("跑测试之前先给 App 动作与健身权限，免得系统弹窗在打字时抢走输入框", () => {
+    const grant = script.indexOf('xcrun simctl privacy "$udid" grant motion "$bundle"');
+    expect(grant).toBeGreaterThan(-1);
+    expect(grant).toBeLessThan(script.indexOf("xcodebuild test-without-building"));
+  });
+
   it("测完用网络日志自检，证书校验卡住就失败", () => {
     expect(script).toMatch(/trust-stalls\.mjs" "\$work\/network\.log"/u);
     expect(script.indexOf("trust-stalls.mjs")).toBeGreaterThan(

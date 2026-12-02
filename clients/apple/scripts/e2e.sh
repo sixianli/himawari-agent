@@ -92,6 +92,9 @@ done
 control="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["control"])' "$ready")"
 ca="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ca"])' "$ready")"
 xcrun simctl keychain "$udid" add-root-cert "$ca"
+bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$derived/Build/Products/Debug-iphonesimulator/Himawari.app/Info.plist")"
+xcrun simctl privacy "$udid" grant motion "$bundle"
+echo "IOS_E2E_MOTION_GRANTED $bundle"
 echo "IOS_E2E_BACKEND $control"
 
 set +e
