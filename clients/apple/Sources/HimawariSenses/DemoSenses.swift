@@ -8,6 +8,7 @@ public enum DemoSensesScene: Int, CaseIterable, Sendable {
     case systemPrompt
     case detail
     case denied
+    case calendarOff
 }
 
 @MainActor
@@ -53,9 +54,12 @@ public final class DemoSensesService: SensesService {
         case .denied:
             on = [.location, .calendar, .health, .photos]
             opening = .photos
+        case .calendarOff:
+            on = [.location, .health, .photos]
+            opening = .calendar
         }
         for item in SenseItem.allCases {
-            let seen = on.contains(item) || item == .clipboard
+            let seen = on.contains(item) || item == .clipboard || (scene == .calendarOff && item == .calendar)
             try? switches.update(item) {
                 $0.on = on.contains(item)
                 $0.introSeen = seen

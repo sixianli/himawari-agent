@@ -39,12 +39,12 @@ public enum MessageAttachments {
         return trimmed.isEmpty ? fallbackName : trimmed
     }
 
-    public static func compose(text: String, attachments: [MessageAttachment]) -> String {
-        ((text.isEmpty ? [] : [text]) + attachments.map(\.tag)).joined(separator: "\n\n")
+    public static func compose(text: String, attachments: [MessageAttachment], places: [SharedPlace] = []) -> String {
+        ((text.isEmpty ? [] : [text]) + attachments.map(\.tag) + places.map(\.tag)).joined(separator: "\n\n")
     }
 
-    public static func fits(text: String, attachments: [MessageAttachment], limits: AttachmentLimits) -> Bool {
-        attachments.count <= limits.perMessage && compose(text: text, attachments: attachments).utf16.count <= limits.messageCharacters
+    public static func fits(text: String, attachments: [MessageAttachment], places: [SharedPlace] = [], limits: AttachmentLimits) -> Bool {
+        attachments.count + places.count <= limits.perMessage && compose(text: text, attachments: attachments, places: places).utf16.count <= limits.messageCharacters
     }
 
     public static func clip(_ content: String, characters limit: Int) -> (text: String, truncated: Bool) {

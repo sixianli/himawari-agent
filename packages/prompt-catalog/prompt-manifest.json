@@ -1516,9 +1516,9 @@
     "reason": "新增：app_action 的 run（Code Mode）用到的说明"
   },
   "tools.result.device-action.describe": {
-    "sha256": "23c31ae00ba70a34a1d2f83751f6de2c07a62d1d9e193ca9819e68508c1b4f7c",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "20b573880b2be417746fa0fc22cbb4849472efb5ea79f1ce0573dd8f3316c7d3",
+    "changedIn": "PR 916",
+    "reason": "describe 和不支持动作的说明提醒清单会随授权变化，需要重新 describe"
   },
   "tools.result.device-action.expired": {
     "sha256": "b0fa7a4fdf5933178c26c5cae04050de30f93d33a32ec74b716a5dfee3927732",
@@ -1626,9 +1626,9 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.result.device-action.unsupported": {
-    "sha256": "5cd885aa95e3b11c7a145bfd6ca25818812f88735beefcc1f7a35a85e329ed9e",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "dd1597ea5952511d281dd0e27c99dfc5aaf6ffe0d2f9bbc780e1d2f5febc9a3e",
+    "changedIn": "PR 916",
+    "reason": "describe 和不支持动作的说明提醒清单会随授权变化，需要重新 describe"
   },
   "tools.result.device-action.usage.alarm-list": {
     "sha256": "1a33805b40dcab6f6ff54e1933df8bed601d16b0f6eb3eb8468bd51804c5c4f0",

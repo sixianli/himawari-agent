@@ -4,6 +4,7 @@ import SwiftUI
 
 public struct SpokenExplanationCard: View {
     @State private var store: SpokenExplanationStore
+    @Environment(\.collapseExplanation) private var collapse
 
     public init(api: DeviceAPI, confirmKey: DeviceKeySigner, messageId: String) {
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
@@ -56,7 +57,12 @@ public struct SpokenExplanationCard: View {
                                 title: M.rating(rating),
                                 selected: explanation.rating == rating
                             ) {
-                                Task { await store.rate(explanation.rating == rating ? nil : rating) }
+                                let chosen = explanation.rating == rating ? nil : rating
+                                Task {
+                                    guard await store.rate(chosen), chosen != nil, let collapse = collapse else { return }
+                                    try? await Task.sleep(for: .milliseconds(Int(DesignTokens.Chat.whyCollapseDelayMs)))
+                                    collapse()
+                                }
                             }
                             .disabled(store.saving)
                         }
