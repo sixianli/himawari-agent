@@ -26,6 +26,7 @@ public struct ChatView: View {
     @Environment(\.chatAttachLimits) private var attachLimits
     @Environment(\.chatStopRun) private var stopRun
     @Environment(\.chatChooseOption) private var chooseOption
+    @Environment(\.chatLaunchOption) private var launchOption
     @State private var explained: Set<String> = []
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
     @Environment(\.chatApprovalCard) private var approvalCard
@@ -85,6 +86,7 @@ public struct ChatView: View {
         ZStack {
             transcript
                 .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
+                .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
             if showsEmptyFlower {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
@@ -569,9 +571,17 @@ public struct ChatView: View {
     }
 
     private func choose(for message: ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)? {
-        guard let chooseOption else { return nil }
+        guard chooseOption != nil || launchOption != nil else { return nil }
         let threadId = threadId
-        return { item in try await chooseOption(threadId, message, item) }
+        let chooseOption = chooseOption
+        let launchOption = launchOption
+        return { item in
+            if let launch = item.launch {
+                try await launchOption?(launch)
+            } else {
+                try await chooseOption?(threadId, message, item)
+            }
+        }
     }
 
     private var stopAction: (() -> Void)? {
