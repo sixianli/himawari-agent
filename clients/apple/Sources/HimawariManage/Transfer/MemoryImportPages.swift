@@ -15,8 +15,7 @@ struct MemoryImportPastePage: View {
     @State private var copied = false
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.importSource(.assistant), leading: .back, action: back)
+        SettingsPage(title: M.importSource(.assistant)) {
             SettingsGroup(label: M.aiStep1) {
                 Text(M.aiPrompt)
                     .hmType(DesignTokens.TypeScale.body)
@@ -67,8 +66,7 @@ struct MemoryImportPreviewPage: View {
     @State private var failed = false
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.importGroup, leading: .back, action: back)
+        SettingsPage(title: M.importGroup) {
             content
         }
         .toolbar {
@@ -151,7 +149,6 @@ struct ImportItemRow: View {
                         .foregroundStyle(Color.hmSun)
                         .opacity(item.checked && item.selectable ? 1 : 0)
             }
-            .frame(minHeight: SL.rowMinHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
@@ -166,8 +163,7 @@ struct ServerStatusPage: View {
     let back: () -> Void
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.serverStatusTitle, leading: .back, action: back)
+        SettingsPage(title: M.serverStatusTitle) {
             switch store.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)

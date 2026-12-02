@@ -179,4 +179,5 @@
 "detail.notOn.systemDenied" = "没打开：iPhone 的“设置”里没允许 Himawari 使用%@。";
 "detail.notOn.unsupported" = "没打开：你的 Himawari 服务器还不支持%@，更新服务器后再试。";
 "detail.notOn.off" = "没打开：服务器没有开启%@，过一会儿再试。";
+"detail.notOn.notAsked" = "没打开：iPhone 没有弹出%@的授权。请到 iPhone 的“设置”里找到 Himawari，在那里允许。";
 "detail.alwaysSettings" = "到“设置”里把位置改成“始终”";

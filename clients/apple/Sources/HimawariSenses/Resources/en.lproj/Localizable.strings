@@ -179,4 +179,5 @@
 "detail.notOn.systemDenied" = "Not turned on: Himawari isn't allowed to use %@ in iPhone Settings.";
 "detail.notOn.unsupported" = "Not turned on: your Himawari server doesn't support %@ yet. Update the server and try again.";
 "detail.notOn.off" = "Not turned on: the server didn't enable %@. Try again in a moment.";
+"detail.notOn.notAsked" = "Not turned on: iPhone didn't show the permission prompt for %@. Open iPhone Settings, find Himawari and allow it there.";
 "detail.alwaysSettings" = "Change Location to “Always” in Settings";

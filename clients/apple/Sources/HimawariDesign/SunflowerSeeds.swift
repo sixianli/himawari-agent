@@ -55,14 +55,8 @@ public enum SunflowerSeeds {
         resting(seeds: seeds) + max(0, seconds) * growthPerSecond(seeds: seeds) * idleShareOfGrowth
     }
 
-    public static func breathing(seconds: Double, seeds: Int, low: Double) -> Double {
-        let count = Double(seeds)
-        let rate = growthPerSecond(seeds: seeds)
-        let leg = count * (1 - low) / rate
-        guard leg > 0 else { return count }
-        let phase = abs(seconds).truncatingRemainder(dividingBy: 2 * leg)
-        let rising = phase <= leg ? phase : 2 * leg - phase
-        return count * low + rising * rate
+    public static func flowing(seconds: Double, seeds: Int, speed: Double) -> Double {
+        resting(seeds: seeds) + max(0, seconds) * growthPerSecond(seeds: seeds) * speed
     }
 
     public static func growingOnce(seconds: Double, seeds: Int) -> Double {

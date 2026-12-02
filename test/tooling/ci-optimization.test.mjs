@@ -103,6 +103,7 @@ it("完整 CI 只用 GitHub 缓存在本次运行的作业之间传报告和构�
 const downloadCaches = {
   "ci-tools": "~/.cache/himawari-ci/downloads",
   "ci-deps": "~/.cache/himawari-ci/npm\n~/.cache/himawari-ci/native\n.ci-output/browsers\n",
+  "embedding-model": ".ci-output/embedding-state",
 };
 
 describe("依赖、工具和浏览器的下载缓存", () => {
@@ -121,9 +122,14 @@ describe("依赖、工具和浏览器的下载缓存", () => {
       const kinds = restores(job).map(cacheKind);
       const installsTools = runs.some((run) => run.includes("install-tools.mjs"));
       const installsDependencies = runs.some((run) => run.includes("install-dependencies.mjs"));
+      const buildsEmbeddingModel = runs.some((run) => run.includes("ensure-model.sh"));
       expect([id, kinds]).toEqual([
         id,
-        [...(installsTools ? ["ci-tools"] : []), ...(installsDependencies ? ["ci-deps"] : [])],
+        [
+          ...(installsTools ? ["ci-tools"] : []),
+          ...(installsDependencies ? ["ci-deps"] : []),
+          ...(buildsEmbeddingModel ? ["embedding-model"] : []),
+        ],
       ]);
       const firstInstall = runs.findIndex((run) => run.includes("install-tools.mjs"));
       for (const step of restores(job)) expect(job.steps.indexOf(step)).toBeLessThan(firstInstall);
@@ -151,8 +157,8 @@ describe("依赖、工具和浏览器的下载缓存", () => {
     const saves = warm.jobs.warm.steps.filter((step) =>
       step.uses?.startsWith("actions/cache/save@"),
     );
-    expect(saves.map(cacheKind).sort()).toEqual(["ci-deps", "ci-tools"]);
-    for (const save of saves) {
+    expect(saves.map(cacheKind).sort()).toEqual(["ci-deps", "ci-tools", "embedding-model"]);
+    for (const save of saves.filter((step) => cacheKind(step) !== "embedding-model")) {
       expect(save.with.path).toBe(downloadCaches[cacheKind(save)]);
       expect(save.with.key).toMatch(/hashFiles\([^)]*'ci\/toolchain-lock\.json'[^)]*\)/u);
       expect(save.with.key.endsWith(githubExpression("steps.week.outputs.week"))).toBe(true);
@@ -168,6 +174,25 @@ describe("依赖、工具和浏览器的下载缓存", () => {
     expect(saves.find((step) => cacheKind(step) === "ci-deps").with.key).toContain(
       "scripts/ci/install-dependencies.mjs",
     );
+  });
+
+  it("记忆评测用的本机向量模型只在 ARM 机器上做、只给 ARM 上的 tooling 取：键跟着模型来源变，不带周号", () => {
+    const save = warm.jobs.warm.steps.find(
+      (step) =>
+        step.uses?.startsWith("actions/cache/save@") && cacheKind(step) === "embedding-model",
+    );
+    expect(save.if).toContain("matrix.runner == 'ubuntu-24.04-arm'");
+    expect(save.with.path).toBe(downloadCaches["embedding-model"]);
+    expect(save.with.key).toContain("hashFiles('scripts/embedding-models/build-artifact.py')");
+    expect(save.with.key).not.toContain("week");
+    const takers = Object.entries(ci.jobs).filter(([, job]) =>
+      restores(job).some((step) => cacheKind(step) === "embedding-model"),
+    );
+    expect(takers.map(([id]) => id)).toEqual(["tooling"]);
+    expect(ci.jobs.tooling["runs-on"]).toBe("ubuntu-24.04-arm");
+    for (const [, job] of takers)
+      for (const restore of restores(job).filter((step) => cacheKind(step) === "embedding-model"))
+        expect(restore.with.key).toBe(save.with.key);
   });
 
   it("取回的东西照样逐个核对：工具按锁文件摘要、npm 包按锁文件完整性校验，都不跳过", () => {
