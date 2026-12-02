@@ -1,0 +1,334 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { globMatches, prdFeatures, readSuites, selectSuites } from "../../scripts/evals/suites.mjs";
+
+const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const roots = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+const PRD = [
+  "# PRD",
+  '<a id="goal"></a>',
+  "",
+  "## 目标",
+  '<a id="core"></a>',
+  "",
+  "## 核心功能",
+  '<a id="conversation"></a>',
+  "",
+  "### 1. 对话",
+  '<a id="memory"></a>',
+  "",
+  "### 2. 记忆",
+  '<a id="supporting"></a>',
+  "",
+  "## 支撑",
+  '<a id="voice"></a>',
+  "",
+  "### 语音",
+  "",
+].join("\n");
+
+function suite(overrides = {}) {
+  return {
+    schema: "himawari-eval-suite.v1",
+    title: "记忆检索",
+    features: ["memory"],
+    set: "regression",
+    cost: "free",
+    judge: "program",
+    questions: ["evals/recall/questions.json"],
+    watch: ["src/memory/**"],
+    weekly: true,
+    run: { command: "node run.mjs", trials: 1, budgetUsd: 0 },
+    ...overrides,
+  };
+}
+
+function fixture({ suites = { recall: suite() }, files = {}, prd = PRD } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "eval-suites-"));
+  roots.push(root);
+  const write = (relative, text) => {
+    mkdirSync(dirname(join(root, relative)), { recursive: true });
+    writeFileSync(join(root, relative), text);
+  };
+  if (prd !== null) write("docs/prd-v0.3.md", prd);
+  write("evals/recall/questions.json", "[]");
+  if (!("evals/budget.json" in files))
+    write("evals/budget.json", JSON.stringify({ perRunUsd: 1, weeklyUsd: 4 }));
+  write("src/memory/index.ts", "export {};\n");
+  write("run.mjs", "process.exit(0);\n");
+  for (const [name, manifest] of Object.entries(suites))
+    if (manifest !== null)
+      write(
+        `evals/${name}/suite.json`,
+        typeof manifest === "string" ? manifest : JSON.stringify(manifest),
+      );
+    else mkdirSync(join(root, "evals", name), { recursive: true });
+  for (const [relative, text] of Object.entries(files)) write(relative, text);
+  const git = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  git("init", "-q");
+  git("add", "-A");
+  return root;
+}
+
+function codes(errors) {
+  return errors.map((error) => error.split(" ")[0]);
+}
+
+describe("PRD features", () => {
+  it("takes the feature ids from the anchors under the core section only", () => {
+    const root = fixture();
+    expect(prdFeatures(root)).toEqual({
+      file: "docs/prd-v0.3.md",
+      features: ["conversation", "memory"],
+    });
+  });
+
+  it("reads the real PRD's five core features", () => {
+    expect(prdFeatures(repositoryRoot).features).toEqual([
+      "conversation",
+      "memory",
+      "proactive",
+      "apps",
+      "onboarding",
+    ]);
+  });
+});
+
+describe("suite manifests", () => {
+  it("accepts a well-formed suite and derives its id from the directory", () => {
+    const { suites, errors } = readSuites(fixture());
+    expect(errors).toEqual([]);
+    expect(suites.map((entry) => entry.id)).toEqual(["recall"]);
+  });
+
+  it("rejects a directory under evals/ that has no suite.json", () => {
+    const { errors } = readSuites(fixture({ suites: { recall: suite(), loose: null } }));
+    expect(codes(errors)).toEqual(["EVAL_SUITE_MISSING"]);
+    expect(errors[0]).toContain("evals/loose");
+  });
+
+  it("rejects unknown fields, wrong values and broken JSON", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({ set: "smoke", extra: 1 }),
+          broken: "{",
+        },
+      }),
+    );
+    expect(codes(errors).sort()).toEqual([
+      "EVAL_SUITE_FIELD",
+      "EVAL_SUITE_FIELD",
+      "EVAL_SUITE_JSON",
+    ]);
+  });
+
+  it("rejects a feature that is not a core feature in the PRD", () => {
+    const { errors } = readSuites(fixture({ suites: { recall: suite({ features: ["voice"] }) } }));
+    expect(codes(errors)).toEqual(["EVAL_SUITE_FEATURE"]);
+  });
+
+  it("rejects question files that do not exist and watch globs that match nothing", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({ questions: ["evals/recall/gone.json"], watch: ["src/nothing/**"] }),
+        },
+      }),
+    );
+    expect(codes(errors).sort()).toEqual(["EVAL_SUITE_QUESTIONS", "EVAL_SUITE_WATCH"]);
+  });
+
+  it("requires a budget for model suites and none for free suites", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({ cost: "model", judge: "model" }),
+          other: suite({ run: { command: "node run.mjs", trials: 1, budgetUsd: 0.2 } }),
+        },
+      }),
+    );
+    expect(codes(errors)).toEqual(["EVAL_SUITE_RUN", "EVAL_SUITE_RUN"]);
+  });
+
+  it("requires a reason when a suite cannot be rerun, and no reason when it can", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({ run: null, watch: [] }),
+          other: suite({ manual: "一次性实验" }),
+        },
+      }),
+    );
+    expect(codes(errors)).toEqual(["EVAL_SUITE_RUN", "EVAL_SUITE_RUN"]);
+  });
+
+  it("reports eval scripts that no suite runs", () => {
+    const { errors } = readSuites(
+      fixture({ files: { "scripts/evals/orphan-live.eval.ts": "export {};\n" } }),
+    );
+    expect(codes(errors)).toEqual(["EVAL_SCRIPT_ORPHAN"]);
+    expect(errors[0]).toContain("scripts/evals/orphan-live.eval.ts");
+  });
+
+  it("requires a spending cap file with a per-run and a weekly cap", () => {
+    const { errors } = readSuites(
+      fixture({ files: { "evals/budget.json": JSON.stringify({ perRunUsd: 1 }) } }),
+    );
+    expect(codes(errors)).toEqual(["EVAL_BUDGET"]);
+  });
+
+  it("fails when there is not exactly one PRD", () => {
+    const { errors } = readSuites(fixture({ prd: null }));
+    expect(codes(errors)).toEqual(["EVAL_PRD"]);
+  });
+
+  it("passes on the repository's own suites", () => {
+    expect(readSuites(repositoryRoot).errors).toEqual([]);
+  });
+});
+
+describe("selection", () => {
+  const suites = [
+    { id: "recall", manifest: suite() },
+    {
+      id: "capture",
+      manifest: suite({
+        cost: "model",
+        judge: "model",
+        watch: ["src/capture/**"],
+        run: { command: "x", trials: 3, budgetUsd: 0.3 },
+      }),
+    },
+    { id: "bench", manifest: suite({ weekly: false, watch: ["bench/**"] }) },
+    { id: "once", manifest: suite({ run: null, manual: "一次性", watch: [] }) },
+  ];
+
+  it("matches globs with ** across directories and * within one", () => {
+    expect(globMatches("src/memory/**", "src/memory/a/b.ts")).toBe(true);
+    expect(globMatches("src/*.ts", "src/a/b.ts")).toBe(false);
+    expect(globMatches("src/*.ts", "src/b.ts")).toBe(true);
+  });
+
+  it("picks suites whose watched files, questions or manifest changed", () => {
+    const picked = selectSuites(suites, {
+      changedFiles: ["src/capture/x.ts", "evals/bench/suite.json"],
+    });
+    expect(picked.map((entry) => entry.id)).toEqual(["capture", "bench"]);
+  });
+
+  it("weekly picks every rerunnable suite marked weekly", () => {
+    expect(selectSuites(suites, { weekly: true }).map((entry) => entry.id)).toEqual([
+      "recall",
+      "capture",
+    ]);
+  });
+
+  it("names one suite, and refuses one that cannot be rerun", () => {
+    expect(selectSuites(suites, { suite: "bench" }).map((entry) => entry.id)).toEqual(["bench"]);
+    expect(() => selectSuites(suites, { suite: "once" })).toThrow(/EVAL_SUITE_NOT_RUNNABLE/);
+    expect(() => selectSuites(suites, { suite: "nope" })).toThrow(/EVAL_SUITE_UNKNOWN/);
+  });
+});
+
+describe("npm run eval", () => {
+  function run(root, ...args) {
+    return spawnSync(process.execPath, [join(repositoryRoot, "scripts/evals/eval.mjs"), ...args], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, EVAL_REPOSITORY_ROOT: root },
+    });
+  }
+
+  it("runs a free suite, passes the trial count and records a round", () => {
+    const root = fixture({
+      files: {
+        "run.mjs":
+          'import { writeFileSync } from "node:fs";\nwriteFileSync("seen.json", JSON.stringify({ runs: process.env.EVAL_RUNS, out: process.env.EVAL_OUT, cost: process.env.EVAL_CONFIRM_COST }));\n',
+      },
+    });
+    const result = run(root, "--suite", "recall", "--record");
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "seen.json"), "utf8"))).toEqual({
+      runs: "1",
+      out: "evals/recall",
+      cost: "0",
+    });
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    expect(round).toMatchObject({
+      schema: "himawari-eval-round.v1",
+      suite: "recall",
+      features: ["memory"],
+      set: "regression",
+      cost: "free",
+      passed: true,
+      exitCode: 0,
+      trials: 1,
+    });
+    expect(round.questionsSha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("skips a model suite unless spending is allowed, and passes its budget when it is", () => {
+    const root = fixture({
+      suites: {
+        recall: suite({
+          cost: "model",
+          judge: "model",
+          run: { command: "node run.mjs", trials: 3, budgetUsd: 0.25 },
+        }),
+      },
+      files: {
+        "run.mjs":
+          'import { writeFileSync } from "node:fs";\nwriteFileSync("seen.json", JSON.stringify({ cost: process.env.EVAL_CONFIRM_COST, runs: process.env.EVAL_RUNS }));\n',
+      },
+    });
+    const skipped = run(root, "--suite", "recall");
+    expect(skipped.status).toBe(0);
+    expect(skipped.stdout).toContain("EVAL_COST_NOT_ALLOWED recall");
+    const ran = run(root, "--suite", "recall", "--allow-cost");
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "seen.json"), "utf8"))).toEqual({
+      cost: "0.25",
+      runs: "3",
+    });
+  });
+
+  it("refuses to start when the selected model suites together exceed the spending cap", () => {
+    const root = fixture({
+      suites: {
+        recall: suite({
+          cost: "model",
+          judge: "model",
+          run: { command: "node run.mjs", trials: 1, budgetUsd: 0.8 },
+        }),
+      },
+    });
+    const result = run(root, "--suite", "recall", "--allow-cost", "--max-usd", "0.5");
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("EVAL_OVER_BUDGET");
+  });
+
+  it("fails and records a failed round when the suite's command fails", () => {
+    const root = fixture({ files: { "run.mjs": "process.exit(3);\n" } });
+    const result = run(root, "--suite", "recall", "--record");
+    expect(result.status).toBe(1);
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    expect(round).toMatchObject({ passed: false, exitCode: 3 });
+  });
+
+  it("lists every suite with its feature, set and cost", () => {
+    const result = run(fixture(), "--list");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("recall");
+    expect(result.stdout).toContain("memory");
+    expect(result.stdout).toContain("regression");
+  });
+});

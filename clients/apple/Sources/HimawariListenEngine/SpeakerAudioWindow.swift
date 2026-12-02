@@ -55,6 +55,10 @@ package final class SpeakerAudioWindow: @unchecked Sendable {
         }
     }
 
+    package var endTime: TimeInterval {
+        lock.withLock { firstSampleTime + Double(samples.count) / Self.sampleRate }
+    }
+
     package func slice(from start: TimeInterval, to end: TimeInterval) -> [Float] {
         lock.withLock {
             let lower = max(0, Int(((start - firstSampleTime) * Self.sampleRate).rounded(.down)))

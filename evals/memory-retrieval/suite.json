@@ -1,0 +1,25 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "记忆检索",
+  "features": ["memory"],
+  "set": "regression",
+  "cost": "free",
+  "judge": "program",
+  "questions": [
+    "evals/memory-retrieval/dataset.json",
+    "evals/memory-retrieval/holdout.json",
+    "evals/memory-retrieval/long-mail.json"
+  ],
+  "watch": [
+    "packages/memory-engine/**",
+    "test/integration/memory-retrieval-eval/**",
+    "scripts/memory-retrieval-eval/**",
+    "test/tooling/memory-retrieval-gate.test.ts"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npm run eval:memory-gate",
+    "trials": 1,
+    "budgetUsd": 0
+  }
+}
