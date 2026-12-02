@@ -1,4 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { trustStalls } from "../../clients/apple/scripts/trust-stalls.mjs";
@@ -33,6 +35,30 @@ describe("模拟器证书校验卡住的自检", () => {
 
   it("日志在一条校验开始后不到 5 秒就结束，不算卡住", () => {
     expect(trustStalls(healthy.split("\n")[0]).stalls).toEqual([]);
+  });
+});
+
+describe("信任库下载自检的命令行", () => {
+  const script = path.join(repositoryRoot, "clients/apple/scripts/trust-stalls.mjs");
+  const run = (text, githubActions) => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "trust-stalls-")), "network.log");
+    writeFileSync(file, text);
+    return spawnSync(process.execPath, [script, file], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_ACTIONS: githubActions },
+    });
+  };
+  const downloadOnly = testflight403.split("\n")[0];
+
+  it("在 GitHub 机器上，挡住更新地址之后仍有信任库下载就失败", () => {
+    const result = run(downloadOnly, "true");
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("IOS_E2E_TRUST_STORE_DOWNLOAD_HELP");
+  });
+
+  it("本机没挡地址，下载只打印不失败；没有下载时 GitHub 机器上也通过", () => {
+    expect(run(downloadOnly, "false").status).toBe(0);
+    expect(run(healthy, "true").status).toBe(0);
   });
 });
 
