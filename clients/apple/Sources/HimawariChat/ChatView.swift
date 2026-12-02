@@ -274,7 +274,7 @@ public struct ChatView: View {
                 SafariView(url: link.url).ignoresSafeArea()
             }
             .fullScreenCover(item: $playing) { opened in
-                FileViewer(opened: opened) { playing = nil }
+                FileViewer(opened: opened, closeTitle: L.text("chat.file.close"), shareTitle: L.text("chat.file.share")) { playing = nil }
             }
             .quickLookPreview($previewing)
             .environment(\.openURL, OpenURLAction { url in
