@@ -60,195 +60,9 @@ const QUOTE_MINIMUM = 4;
 const CLAUSE_BREAK = /[\n\r。！？!?；;，,、…：:]+/u;
 const OWNER_MESSAGES_CHECKED = 6;
 const MESSAGES_SCANNED = 200;
-const SET_ARGUMENTS = ["quote", "inferred", "type", "params", "summary"];
+const SET_ARGUMENTS = ["quote", "inferred", "standing", "type", "params", "summary"];
 const ACTIVE_RULE_LIMIT = 32;
 const PROPOSAL_ID_PATTERN = /^rule-proposal:[0-9a-f]{32}$/u;
-const STANDING_MARKERS = [
-  "以后",
-  "以後",
-  "今后",
-  "今後",
-  "一律",
-  "必须",
-  "必需",
-  "每次",
-  "总是",
-  "永远",
-  "都要",
-  "都得",
-  "不许",
-  "不要再",
-  "必ず",
-  "いつも",
-  "毎回",
-  "常に",
-  "always",
-  "never",
-  "every time",
-  "from now on",
-  "whenever",
-  "must",
-].map(foldText);
-const QUIET_REQUEST_MARKERS = [
-  "别提醒我",
-  "不要提醒我",
-  "别通知我",
-  "不要通知我",
-  "别打扰我",
-  "不要打扰我",
-  "通知しないで",
-  "邪魔しないで",
-  "don't remind me",
-  "do not remind me",
-  "don't notify me",
-  "do not notify me",
-  "don't disturb me",
-  "do not disturb me",
-].map(foldText);
-const RECURRING_TIME_MARKERS = [
-  "夜里",
-  "夜间",
-  "夜晚",
-  "晚上",
-  "半夜",
-  "深夜",
-  "凌晨",
-  "早上",
-  "每天",
-  "每晚",
-  "平时",
-  "周末",
-  "工作日",
-  "夜は",
-  "夜間",
-  "毎晩",
-  "毎日",
-  "平日",
-  "週末",
-  "overnight",
-  "at night",
-  "nights",
-  "evenings",
-  "weekends",
-  "weekdays",
-  "daily",
-].map(foldText);
-const ONE_OFF_MARKERS = [
-  "这封",
-  "这一封",
-  "这条",
-  "这次",
-  "这回",
-  "本次",
-  "此次",
-  "这一次",
-  "此邮件",
-  "那封",
-  "刚才",
-  "今天",
-  "今晚",
-  "现在",
-  "正在",
-  "一会",
-  "等会",
-  "待会",
-  "今夜",
-  "今晩",
-  "right now",
-  "这个月",
-  "本月",
-  "下个月",
-  "上个月",
-  "今年",
-  "明年",
-  "去年",
-  "本季",
-  "这个季度",
-  "下个季度",
-  "this month",
-  "next month",
-  "last month",
-  "this year",
-  "next year",
-  "last year",
-  "今月",
-  "来月",
-  "来年",
-  "下周",
-  "下个",
-  "下星期",
-  "这个周",
-  "这周",
-  "本周",
-  "这个星期",
-  "后天",
-  "大后天",
-  "这两天",
-  "这阵子",
-  "昨天",
-  "昨晚",
-  "上周",
-  "上个",
-  "next week",
-  "next weekend",
-  "this week",
-  "this weekend",
-  "these days",
-  "yesterday",
-  "last night",
-  "last week",
-  "来週",
-  "今週",
-  "明後日",
-  "明天",
-  "明早",
-  "明晚",
-  "明日",
-  "暂时",
-  "目前",
-  "眼下",
-  "这几天",
-  "最近",
-  "先别",
-  "tomorrow",
-  "temporarily",
-  "for the time being",
-  "しばらく",
-  "明日は",
-  "for now",
-  "この",
-  "今回",
-  "今日",
-  "this one",
-  "this time",
-  "this email",
-  "this mail",
-  "this message",
-  "today",
-  "tonight",
-  "再说",
-  "再看",
-  "再讲",
-  "再议",
-  "改天",
-  "回头",
-  "あとで",
-  "later",
-  "we'll see",
-].map(foldText);
-const STANDING_STARTS = [
-  "从现在起",
-  "从现在开始",
-  "现在起",
-  "从今天起",
-  "从今天开始",
-  "今天起",
-  "今天开始",
-  "今日から",
-  "今日以降",
-  "starting today",
-  "from today",
-].map(foldText);
 
 type MemoryId = ProductMemoryRecord["id"];
 type ThreadId = Parameters<ThreadRepositoryPort["read"]>[2];
@@ -294,6 +108,7 @@ export function ownerRuleToolDescriptors(
         properties: {
           quote: { type: "string", minLength: 1, maxLength: QUOTE_LIMIT },
           inferred: { type: "boolean" },
+          standing: { type: "boolean" },
           type: {
             type: "string",
             enum: [...types.filter(({ tests }) => tests).map(({ id }) => id), SOFT_TYPE],
@@ -337,7 +152,7 @@ export function ownerRuleToolDescriptors(
           },
           summary: { type: "string", minLength: 1, maxLength: OWNER_RULE_SUMMARY_LIMIT },
         },
-        required: ["quote", "inferred", "type", "summary"],
+        required: ["quote", "inferred", "standing", "type", "summary"],
         additionalProperties: false,
       },
     },
@@ -510,33 +325,6 @@ function trialsOf(rule: RuleRecord): readonly RuleTrial[] {
       hit: example.hit,
     });
   });
-}
-
-function containsMarker(clause: string, marker: string): boolean {
-  if (!/^[a-z' ]+$/u.test(marker))
-    return clause.replace(/\s+/gu, "").includes(marker.replace(/\s+/gu, ""));
-  const words = marker.trim().split(/\s+/u).join("\\s+");
-  return new RegExp(`(?<![a-z0-9_'])${words}(?![a-z0-9_'])`, "u").test(clause);
-}
-
-export function isStandingQuote(quote: string): boolean {
-  const whole = STANDING_STARTS.reduce(
-    (text, start) => text.replaceAll(start, " | "),
-    foldText(quote).replace(/\s+/gu, " "),
-  );
-  if (ONE_OFF_MARKERS.some((marker) => containsMarker(whole, marker))) return false;
-  return foldText(quote)
-    .split(CLAUSE_BREAK)
-    .map((clause) => clause.replace(/\s+/gu, " ").trim())
-    .filter((clause) => clause.length > 0)
-    .some((clause) => {
-      const rest = STANDING_STARTS.reduce((text, start) => text.replaceAll(start, " | "), clause);
-      return (
-        STANDING_MARKERS.some((marker) => containsMarker(rest, marker)) ||
-        (QUIET_REQUEST_MARKERS.some((marker) => containsMarker(rest, marker)) &&
-          RECURRING_TIME_MARKERS.some((marker) => containsMarker(rest, marker)))
-      );
-    });
 }
 
 function clausesOf(text: string): readonly string[] {
@@ -880,6 +668,7 @@ export class ProductionOwnerRuleWriter {
     readonly key: string;
     readonly quote: string;
     readonly inferred: boolean;
+    readonly standing?: boolean;
     readonly type: string;
     readonly params: unknown;
     readonly summary: string;
@@ -934,7 +723,7 @@ export class ProductionOwnerRuleWriter {
     };
     if (input.ownerChose === true) return this.#activate(proposal, replayed);
     const ownerSaid = !input.inferred && (await this.#ownerSaid(input.threadId, quote));
-    if (ownerSaid && isStandingQuote(quote)) return this.#activate(proposal, replayed);
+    if (ownerSaid && input.standing === true) return this.#activate(proposal, replayed);
     const normalized = parseOwnerRuleParameters({
       type: input.type,
       params: input.params,
@@ -1262,10 +1051,11 @@ export class ProductionOwnerRuleTools {
     }
     if (invocation.capabilityRef !== RULE_SET_CAPABILITY_REF)
       throw new OwnerRuleError("RULE_INPUT_INVALID");
-    const { quote, inferred, type, params, summary } = args;
+    const { quote, inferred, standing, type, params, summary } = args;
     if (
       typeof quote !== "string" ||
       typeof inferred !== "boolean" ||
+      typeof standing !== "boolean" ||
       typeof type !== "string" ||
       typeof summary !== "string" ||
       names.some((name) => !SET_ARGUMENTS.includes(name))
@@ -1275,6 +1065,7 @@ export class ProductionOwnerRuleTools {
       key: hash(`${invocation.runId}\n${invocation.toolCallId}`).slice(0, 32),
       quote,
       inferred,
+      standing,
       type,
       params,
       summary,
