@@ -19,10 +19,15 @@ import {
 } from "@himawari-agent/application";
 import {
   MESSAGE_OPTION_DISMISS_ID,
+  type MESSAGE_OPTION_LAUNCHES,
   type MessageOptionsV3,
 } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { OPTION_DISMISS_LABEL, TOOL_OFFER_OPTIONS } from "@himawari-agent/prompt-catalog";
+import {
+  OPTION_DISMISS_LABEL,
+  OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
+  TOOL_OFFER_OPTIONS,
+} from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
 
@@ -39,6 +44,12 @@ export const OPTION_CHOICE_MESSAGE_PREFIX = "message:option:";
 const LABEL_LIMIT = 200;
 const REASON_LIMIT = 500;
 const SUMMARY_LIMIT = 1000;
+type MessageOptionLaunch = (typeof MESSAGE_OPTION_LAUNCHES)[number];
+
+const OPTION_LAUNCH_LABELS: Readonly<Record<MessageOptionLaunch, { readonly text: string }>> = {
+  connect_gmail: OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
+};
+
 const OPTION_LIMIT = 50;
 const ARGUMENT_LIMIT = 8000;
 const LATER_MESSAGES = 200;
@@ -114,6 +125,7 @@ interface StoredItem {
   readonly label: string;
   readonly reason: string | null;
   readonly action: StoredAction | null;
+  readonly launch?: MessageOptionLaunch;
 }
 
 interface StoredSet {
@@ -233,6 +245,33 @@ export class ProductionMessageOptions {
         { optionId: MESSAGE_OPTION_DISMISS_ID, label: OPTION_DISMISS_LABEL.text, action: null },
       ],
     };
+  }
+
+  async offerLaunch(
+    invocation: RuntimeToolInvocation,
+    launch: MessageOptionLaunch,
+  ): Promise<boolean> {
+    const threadId = invocation.context?.threadId;
+    if (!threadId) return false;
+    const setId = `set:${digest([invocation.runId, invocation.toolCallId, launch], 24)}`;
+    const value: StoredSet = {
+      setId,
+      threadId,
+      runId: invocation.runId,
+      createdAt: this.#options.clock.now(),
+      items: [
+        {
+          optionId: `launch:${launch}`,
+          label: OPTION_LAUNCH_LABELS[launch].text,
+          reason: null,
+          action: null,
+          launch,
+        },
+      ],
+    };
+    await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
+    await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
+    return true;
   }
 
   #item(entry: unknown, index: number): StoredItem {
@@ -442,6 +481,7 @@ export class ProductionMessageOptions {
           label: item.label,
           reason: item.reason,
           action: item.action ? { tool: item.action.tool, summary: item.action.summary } : null,
+          launch: item.launch ?? null,
           state: item.action ? (states.get(item.optionId) ?? "stale") : ("open" as const),
         })),
         {
@@ -449,6 +489,7 @@ export class ProductionMessageOptions {
           label: OPTION_DISMISS_LABEL.text,
           reason: null,
           action: null,
+          launch: null,
           state: "open" as const,
         },
       ],

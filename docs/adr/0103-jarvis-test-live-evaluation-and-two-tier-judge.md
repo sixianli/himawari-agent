@@ -31,7 +31,7 @@ verified_at: "1f73e976913bbac15088d045988be291fd60d8dd"
 
 ## 背景
 
-[产品愿景](../product-vision.md#jarvis-test) 的 Jarvis Test 有 10 个场景，[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md) 的评审按代码核对后认为，现在只有三条能直接写成自动评测：
+[产品愿景](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/product-vision.md#jarvis-test) 的 Jarvis Test 有 10 个场景，[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md) 的评审按代码核对后认为，现在只有三条能直接写成自动评测：
 
 - **#1 跨时间记忆纠正**：三周前纠正过的偏好，今天不提醒也照新的做，旧偏好不再出现。
 - **#6 状态判断纪律**：退款、预订、申请这类问题，先读完全文、先搜索再下结论；证据不够时说“未确认”。
@@ -198,7 +198,7 @@ Jarvis Test 量的是**拼装层和行为**：
   - 工具执行不是生产沙箱，沙箱本身的问题不会在这里暴露；
   - 测试配置的主模型和路由不一定和生产完全相同（生产配置不在仓库里，未核对）。
 - 后续：
-  - [BL-20261028-005](../backlog/BL-20261028-005-jarvis-test-remaining-seven.md)：剩下 7 条场景按依赖逐条补；
+  - [BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)：剩下 7 条场景按依赖逐条补；
   - [BL-20261028-006](../backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)：#1 补“不该套用”的负例；
   - 等真模型层稳定通过后，按 [BL-20261028-003](../backlog/BL-20261028-003-jarvis-test-eval-first-three.md) 的原计划把它转成提交前的回归评测。
 - 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 `test/fixtures/jarvis-test/models.json`，见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
@@ -210,7 +210,7 @@ Jarvis Test 量的是**拼装层和行为**：
 
 ## 关联文档
 
-- [产品愿景 Jarvis Test](../product-vision.md#jarvis-test)
+- [产品愿景 Jarvis Test](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/product-vision.md#jarvis-test)
 - [ADR 0101 采纳产品愿景 v2.1](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)
 - [BL-20261028-003 前三条自动评测](../backlog/BL-20261028-003-jarvis-test-eval-first-three.md)
 - [案例 39](../engineering-casebook.md#case-jarvis-test-evals)

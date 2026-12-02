@@ -23,6 +23,7 @@ public struct MainChatPane: View {
                 ChatView(store: chat, threadId: mainThreadId, draft: draft)
                     .environment(\.chatStopRun, stopRun)
                     .environment(\.chatChooseOption, chooseOption)
+                    .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
                     .environment(\.chatOwnerAwaited, (model.actions?.waitingCount ?? 0) > 0)
                     .environment(\.chatAttachLimits, model.configuration?.attachments)
             } else {
