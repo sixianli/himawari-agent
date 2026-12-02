@@ -13,7 +13,7 @@ for source in /etc/apt/sources.list.d/*; do
   [ -f "$source" ] || continue
   grep -qE 'archive\.ubuntu\.com|security\.ubuntu\.com|ports\.ubuntu\.com|apt-mirrors\.txt' "$source" || mv "$source" "$set_aside/"
 done
-apt-get update -q
+apt-get update -q -o Acquire::Languages=none
 apt-get install -y -q --no-install-recommends bubblewrap socat ripgrep apparmor-utils restic
 
 profile=/etc/apparmor.d/bwrap
