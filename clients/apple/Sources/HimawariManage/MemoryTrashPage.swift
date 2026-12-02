@@ -8,8 +8,7 @@ struct MemoryTrashPage: View {
     @State private var failed = false
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.trashTitle, leading: .back, action: back)
+        SettingsPage(title: M.trashTitle) {
             if !store.trashed.isEmpty {
                 SettingsGroup(label: nil) {
                     ForEach(store.trashed) { item in
@@ -62,7 +61,6 @@ struct TrashRow: View {
                 }
                 .buttonStyle(.pressable)
         }
-        .frame(minHeight: SL.rowMinHeight)
     }
 
     static func line(_ item: MemoryItem, now: Date) -> String? {

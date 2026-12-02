@@ -68,8 +68,9 @@ public final class SpokenExplanationStore {
         }
     }
 
-    public func rate(_ rating: SpokenRating?) async {
-        guard var current = explanation, current.rating != rating, !saving else { return }
+    @discardableResult
+    public func rate(_ rating: SpokenRating?) async -> Bool {
+        guard var current = explanation, current.rating != rating, !saving else { return false }
         let before = current.rating
         current.rating = rating
         explanation = current
@@ -77,10 +78,12 @@ public final class SpokenExplanationStore {
         defer { saving = false }
         do {
             try await send(messageId, rating)
+            return true
         } catch {
             current.rating = before
             explanation = current
             failedSave = true
+            return false
         }
     }
 }

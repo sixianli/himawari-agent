@@ -19,7 +19,7 @@ public struct SenseEntryLabel: View {
             Label {
                 Text(item.name)
             } icon: {
-                Icon(item.icon, size: DesignTokens.IconSize.listRow)
+                Icon.listRow(item.icon)
                     .foregroundStyle(Color.hmGlyph)
             }
         }

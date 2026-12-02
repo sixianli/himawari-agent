@@ -115,3 +115,5 @@
 "chat.file.close" = "Close";
 "chat.file.share" = "Share";
 "chat.file.detail.play" = "%@ · Opens right here";
+"place.title" = "My Location";
+"place.open" = "Opens in Maps";

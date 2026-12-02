@@ -76,7 +76,8 @@ final class CurrentPlace: NSObject, @preconcurrency CLLocationManagerDelegate {
         }
         guard let location else { throw AttachFailure.noLocation }
         let address = try? await CLGeocoder().reverseGeocodeLocation(location).first.map(Self.address)
-        return ChatAttachment(name: name, content: .text(Self.describe(location, address: address ?? nil), kind: .text))
+        let place = SharedPlace(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude, accuracy: location.horizontalAccuracy, address: address ?? nil)
+        return ChatAttachment(name: name, content: .place(place))
     }
 
     static func address(_ placemark: CLPlacemark) -> String? {
@@ -86,11 +87,6 @@ final class CurrentPlace: NSObject, @preconcurrency CLLocationManagerDelegate {
         var seen = Set<String>()
         let unique = parts.filter { seen.insert($0).inserted }
         return unique.isEmpty ? nil : unique.joined(separator: ", ")
-    }
-
-    static func describe(_ location: CLLocation, address: String?) -> String {
-        let point = String(format: "lat %.5f, lon %.5f (±%.0f m)", location.coordinate.latitude, location.coordinate.longitude, location.horizontalAccuracy)
-        return [address, point, ISO8601DateFormatter().string(from: location.timestamp)].compactMap { $0 }.joined(separator: "\n")
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
