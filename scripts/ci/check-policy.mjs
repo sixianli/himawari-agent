@@ -1776,6 +1776,39 @@ export function admitNewQualificationTests(accepted, proposed, baseFiles) {
   return validatePolicy(widened);
 }
 
+export function retireDeletedQualificationTests(accepted, proposed, headFiles) {
+  const kept = new Set(proposed.registeredTests.map((entry) => entry.path));
+  const present = new Set(headFiles);
+  const proposedIntegration = proposed.testProjects.find((project) => project.id === "integration");
+  const retired = accepted.registeredTests
+    .filter(
+      (entry) =>
+        entry.kind === "qualification" &&
+        !kept.has(entry.path) &&
+        !present.has(entry.path) &&
+        !proposedIntegration?.exclude.includes(entry.path),
+    )
+    .map((entry) => entry.path);
+  if (!retired.length) return accepted;
+  const narrowed = structuredClone(accepted);
+  narrowed.registeredTests = narrowed.registeredTests.filter(
+    (entry) => !retired.includes(entry.path),
+  );
+  const integration = narrowed.testProjects.find((project) => project.id === "integration");
+  integration.exclude = integration.exclude.filter((entry) => !retired.includes(entry));
+  return validatePolicy(narrowed);
+}
+
+function headTrackedFiles(root) {
+  return execFileSync("git", ["ls-files", "-z"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split("\0")
+    .filter(Boolean);
+}
+
 function admitFromProposal(root, policyPath, accepted, baseSha) {
   let proposed;
   try {
@@ -1783,7 +1816,11 @@ function admitFromProposal(root, policyPath, accepted, baseSha) {
   } catch {
     return accepted;
   }
-  return admitNewQualificationTests(accepted, proposed, baseTrackedFiles(root, baseSha));
+  return retireDeletedQualificationTests(
+    admitNewQualificationTests(accepted, proposed, baseTrackedFiles(root, baseSha)),
+    proposed,
+    headTrackedFiles(root),
+  );
 }
 
 export function baseTrackedFiles(root, baseSha) {
