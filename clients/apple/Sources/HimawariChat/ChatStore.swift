@@ -538,6 +538,12 @@ public final class ChatStore {
         return try LocalFileName.write(data, fileId: file.fileId, name: file.name, mediaType: file.mediaType)
     }
 
+    public func previewCopy(of file: MessageFile) async -> URL? {
+        let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        return try? await localCopy(of: file)
+    }
+
     private func handle(_ error: Error) async {
         if let error = error as? DeviceAPIError, error.isRevoked {
             onSessionInvalid()
