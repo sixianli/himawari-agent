@@ -77,8 +77,6 @@ enum DemoScene: String, CaseIterable {
     case chatOptions = "next-2-chat-options"
     case chatOptionChosen = "next-2-chat-options-chosen"
     case chatAttach = "next-2-chat-attach"
-    case chatTalkListening = "next-2-chat-talk-listening"
-    case chatTalkHer = "next-2-chat-talk-her"
     case sensesOverview = "19-senses-1-overview"
     case sensesIntro = "19-senses-2-intro"
     case sensesSystemPrompt = "19-senses-3-system-prompt"
@@ -235,14 +233,6 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.offline())
                 .environment(\.chatOpensAttachSheet, true)
                 .environment(\.chatReadsPhotoLibrary, false)
-        case .chatTalkListening:
-            chat(DemoChatFixtures.formatted())
-                .environment(\.chatTalk, DemoTalk(phase: .listening, heard: DemoChatFixtures.talkHeard))
-                .environment(\.chatOpensTalk, true)
-        case .chatTalkHer:
-            chat(DemoChatFixtures.formattedStreaming())
-                .environment(\.chatTalk, DemoTalk(phase: .herTurn))
-                .environment(\.chatOpensTalk, true)
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)

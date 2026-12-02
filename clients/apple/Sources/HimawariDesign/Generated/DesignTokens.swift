@@ -345,7 +345,6 @@ public enum DesignTokens {
         public static let headerFadeSolid: CGFloat = 110
         public static let headerFadeWithBackground: CGFloat = 186
         public static let headerFadeWithBackgroundSolid: CGFloat = 156
-        public static let hearingBubbleOpacity: CGFloat = 0.55
         public static let inlineCodePadding: CGFloat = 3
         public static let inlineCodeRadius: CGFloat = 4
         public static let listGap: CGFloat = 4
@@ -372,15 +371,6 @@ public enum DesignTokens {
         public static let tableCellPaddingVertical: CGFloat = 10
         public static let tableCellPaddingHorizontal: CGFloat = 14
         public static let tableFontSize: CGFloat = 15
-        public static let talkBarAreaHeight: CGFloat = 24
-        public static let talkBarGap: CGFloat = 3
-        public static let talkBarMaxHeight: CGFloat = 22
-        public static let talkBarMinHeight: CGFloat = 5
-        public static let talkBarRadius: CGFloat = 2
-        public static let talkBarWidth: CGFloat = 3
-        public static let talkBarsInInput: CGFloat = 9
-        public static let talkBarsOnTalkPage: CGFloat = 13
-        public static let talkLabelGap: CGFloat = 10
         public static let whyCardRadius: CGFloat = 12
     }
 
