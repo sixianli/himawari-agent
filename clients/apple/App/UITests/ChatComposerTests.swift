@@ -7,7 +7,7 @@ final class ChatComposerTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testTypingTurnsTheTalkButtonIntoSend() {
+    func testTypingBringsUpTheSendButton() {
         let app = DemoApp.launch("04-chat")
         let field = input(in: app)
         let send = sendButton(in: app)
