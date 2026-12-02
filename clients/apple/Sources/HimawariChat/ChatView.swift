@@ -86,6 +86,7 @@ public struct ChatView: View {
         ZStack {
             transcript
                 .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
+                .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
             if showsEmptyFlower {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
