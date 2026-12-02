@@ -27,17 +27,7 @@ phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("i
 print(phones[0]["udid"])
 ')"
 fi
-block_trust_store_updates() {
-  [ "${GITHUB_ACTIONS:-}" = true ] || return 0
-  local host
-  for host in mesu.apple.com gdmf.apple.com updates.cdn-apple.com appldnld.apple.com valid.apple.com; do
-    grep -q " $host$" /etc/hosts || printf '0.0.0.0 %s\n:: %s\n' "$host" "$host" | sudo tee -a /etc/hosts >/dev/null
-  done
-  sudo dscacheutil -flushcache
-  sudo killall -HUP mDNSResponder || true
-  echo "IOS_E2E_TRUST_STORE_UPDATES_BLOCKED"
-}
-block_trust_store_updates
+"$here/block-trust-store-updates.sh"
 
 echo "IOS_E2E_SIMULATOR $udid"
 xcrun simctl boot "$udid" 2>/dev/null || true

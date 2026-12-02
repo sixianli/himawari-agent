@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { trustStalls } from "../../clients/apple/scripts/trust-stalls.mjs";
@@ -40,16 +40,34 @@ describe("端到端脚本", () => {
   const script = readFileSync(path.join(repositoryRoot, "clients/apple/scripts/e2e.sh"), "utf8");
 
   it("在 GitHub 机器上启动模拟器之前挡掉苹果的信任库更新地址", () => {
-    const block = script.indexOf("block_trust_store_updates");
+    const block = script.indexOf('"$here/block-trust-store-updates.sh"');
     expect(block).toBeGreaterThan(-1);
     expect(block).toBeLessThan(script.indexOf('xcrun simctl boot "$udid"'));
+    const blocker = readFileSync(
+      path.join(repositoryRoot, "clients/apple/scripts/block-trust-store-updates.sh"),
+      "utf8",
+    );
     for (const host of [
       "mesu.apple.com",
       "gdmf.apple.com",
       "valid.apple.com",
       "updates.cdn-apple.com",
     ]) {
-      expect(script).toContain(host);
+      expect(blocker).toContain(host);
+    }
+  });
+
+  it("跑端到端的工作流里，模拟器第一次开机之前就挡掉信任库更新", () => {
+    const workflows = readdirSync(path.join(repositoryRoot, ".github/workflows"))
+      .map((name) => readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8"))
+      .filter((text) => text.includes("clients/apple/scripts/e2e.sh"));
+    expect(workflows.length).toBeGreaterThan(0);
+    for (const text of workflows) {
+      const boot = text.indexOf("xcrun simctl boot");
+      if (boot === -1) continue;
+      const block = text.indexOf("clients/apple/scripts/block-trust-store-updates.sh");
+      expect(block).toBeGreaterThan(-1);
+      expect(block).toBeLessThan(boot);
     }
   });
 
