@@ -65,6 +65,12 @@ describe("托管机器的准备脚本", () => {
     expect(text).toContain("profile bwrap /usr/bin/bwrap flags=(unconfined) {");
     expect(text).toContain("install-deps chromium");
   });
+  it("更新软件源时不下载翻译索引，镜像同步到一半时翻译文件大小对不上不会让作业失败", () => {
+    const text = readFileSync(script, "utf8");
+    const updates = text.split("\n").filter((line) => line.startsWith("apt-get update"));
+    expect(updates.length).toBeGreaterThan(0);
+    for (const line of updates) expect(line).toContain("-o Acquire::Languages=none");
+  });
 });
 
 describe("Mac 安装包发布工作流", () => {
