@@ -249,6 +249,7 @@ public struct OwnerFile: Decodable, Sendable, Equatable, Identifiable {
     }
 
     public var canOpen: Bool { !deleted && contentPath != nil }
+    public var playsInWebView: Bool { kind == .web && mediaType.lowercased().hasPrefix("text/html") }
 }
 
 public struct OwnerFilePage: Decodable, Sendable, Equatable {

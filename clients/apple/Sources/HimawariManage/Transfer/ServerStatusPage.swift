@@ -141,8 +141,7 @@ struct ServerStatusPage: View {
     let back: () -> Void
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.serverStatusTitle, leading: .back, action: back)
+        SettingsPage(title: M.serverStatusTitle) {
             switch store.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
@@ -222,7 +221,7 @@ private struct ServerStatusSummaryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Icon(summary.icon, size: DesignTokens.IconSize.listRow)
+            Icon.listRow(summary.icon)
                 .foregroundStyle(summary.level.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

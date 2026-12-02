@@ -81,7 +81,6 @@ struct SettingsRow: View {
                     Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
                 }
             }
-            .frame(minHeight: SL.rowMinHeight)
             .contentShape(Rectangle())
         }
     }
@@ -102,7 +101,7 @@ struct SettingsRow: View {
             }
         } icon: {
             if let icon {
-                Icon(icon, size: DesignTokens.IconSize.listRow).foregroundStyle(Color.hmGlyph)
+                Icon.listRow(icon).foregroundStyle(Color.hmGlyph)
             }
         }
         .labelStyle(SettingsRowLabelStyle(hasIcon: icon != nil))
@@ -143,19 +142,47 @@ struct DestructiveRow: View {
 }
 
 struct SettingsPage<Content: View>: View {
+    var title: String? = nil
+    var close: (() -> Void)? = nil
     var systemBar = true
     @ViewBuilder let content: Content
+    @Environment(\.herInSidebar) private var inSidebar
 
     var body: some View {
         List { content }
             .scrollContentBackground(.hidden)
             .timersListStyle()
             .tint(Color.hmSun)
-            .environment(\.defaultMinListRowHeight, 0)
             .himawariScreenBackground()
+            .modifier(SettingsPageTitle(title: title, close: inSidebar ? nil : close))
             #if os(iOS)
             .toolbar(systemBar ? .visible : .hidden, for: .navigationBar)
             #endif
+    }
+}
+
+private struct SettingsPageTitle: ViewModifier {
+    let title: String?
+    let close: (() -> Void)?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let title {
+            content
+                .navigationTitle(title)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    if let close {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(M.close, action: close)
+                        }
+                    }
+                }
+        } else {
+            content
+        }
     }
 }
 

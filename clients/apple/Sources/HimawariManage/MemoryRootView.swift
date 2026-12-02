@@ -169,7 +169,6 @@ public struct MemoryRootView: View {
                     Text(M.rememberNew).foregroundStyle(Color.hmText)
                 }
                 .tint(Color.hmSun)
-                .frame(minHeight: SL.rowMinHeight)
                 .himawariCard()
             }
             RememberedList(store: store, openTrash: { trashOpen = true }) { selected = $0 }

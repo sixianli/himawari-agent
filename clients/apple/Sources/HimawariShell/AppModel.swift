@@ -384,6 +384,7 @@ public final class AppModel {
                 refreshConfiguration: { [weak self] in await self?.refreshConfiguration() }
             )
             let senses = SensesModel(service: service, store: store)
+            senses.authorizationChanged = { [weak actions] in actions?.deviceActionsChanged() }
             self.senses = senses
             phase = .active
             chat.start()

@@ -48,7 +48,6 @@ public enum ManageLayout {
         public static let groupGap: CGFloat = 10
         public static let groupLabelPadding: CGFloat = 4
         public static let rowsPaddingHorizontal: CGFloat = 20
-        public static let rowMinHeight: CGFloat = 60
         public static let rowPaddingVertical: CGFloat = 11
         public static let rowGap: CGFloat = 14
         public static let rowTextGap: CGFloat = 2
