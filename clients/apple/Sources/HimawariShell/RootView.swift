@@ -92,7 +92,6 @@ struct MainShell: View {
     @State private var herVoiceprintOpen = false
     #if os(iOS)
     @State private var dictation = ChatDictation()
-    @State private var talkSession: ChatTalkSession
     #endif
 
     init(model: AppModel, chat: ChatStore, actions: DeviceActionsModel? = nil, threadId: String? = nil, herOpen: Bool = false) {
@@ -101,10 +100,6 @@ struct MainShell: View {
         actionsOverride = actions
         fixedThreadId = threadId
         _herOpen = State(initialValue: herOpen)
-        #if os(iOS)
-        let api = model.api
-        _talkSession = State(initialValue: ChatTalkSession(cloudSpeech: { text in try await api.speech(text) }, reportTiming: { timing in await api.reportVoiceTiming(timing) }))
-        #endif
     }
 
     private var actions: DeviceActionsModel? { actionsOverride ?? model.actions }
@@ -126,7 +121,6 @@ struct MainShell: View {
                     .environment(\.chatAttachLimits, model.configuration?.attachments)
                     #if os(iOS)
                     .environment(\.chatVoice, dictation)
-                    .environment(\.chatTalk, talkSession)
                     #endif
             } else {
                 MainThreadWaiting(failed: lookupFailed) { Task { await findMainThread() } }

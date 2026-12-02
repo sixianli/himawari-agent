@@ -7,8 +7,8 @@ struct ComposerTrailingTests {
         #expect(ComposerTrailing.choose(hasContent: true, stoppable: true) == .send)
     }
 
-    @Test func emptyComposerShowsStopWhileAnsweringElseTalk() {
+    @Test func emptyComposerShowsStopWhileAnsweringElseNothing() {
         #expect(ComposerTrailing.choose(hasContent: false, stoppable: true) == .stop)
-        #expect(ComposerTrailing.choose(hasContent: false, stoppable: false) == .talk)
+        #expect(ComposerTrailing.choose(hasContent: false, stoppable: false) == .idle)
     }
 }
