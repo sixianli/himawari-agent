@@ -65,7 +65,12 @@ export function readHistory(root) {
     .split("\n")
     .filter(Boolean)[0];
   const since = activation ? activation.split(" ")[1] : "";
-  const log = git(root, ["log", "--format=%H%x00%B%x1e", "HEAD"]);
+  const tips = ["HEAD"];
+  try {
+    git(root, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"]);
+    tips.push("refs/remotes/origin/main");
+  } catch {}
+  const log = git(root, ["log", "--format=%H%x00%B%x1e", ...tips]);
   const records = log
     .split("\x1e")
     .map((record) => record.replace(/^\n/, "").split("\0"))

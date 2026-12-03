@@ -736,6 +736,23 @@ describe("strict product configuration", () => {
     const parsed = parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
     expect(parsed.http).toEqual(input["http"]);
     const http = input["http"] as Record<string, unknown>;
+    const { staticRoot: _removed, ...withoutStaticRoot } = http;
+    const withoutRoot = parseProductConfiguration(
+      { ...input, http: withoutStaticRoot },
+      "2026-08-27T00:00:00.000Z",
+    );
+    expect(withoutRoot.http).toEqual(withoutStaticRoot);
+    expect(withoutRoot.http?.staticRoot).toBeUndefined();
+    expect(() =>
+      parseProductConfiguration(
+        { ...input, http: { ...http, staticRoot: "relative/browser" } },
+        "2026-08-27T00:00:00.000Z",
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        details: expect.objectContaining({ field: "configuration.http.staticRoot" }),
+      }),
+    );
     expect(
       parseProductConfiguration(
         { ...input, http: { ...http, previewOrigin: "https://files.example.test" } },
@@ -1151,12 +1168,21 @@ it("validates the versioned Run policy", () => {
   const raw = config("/tmp/himawari-policy-config");
   raw["runPolicy"] = {
     version: "policy-v1",
-    systemInstruction: "可信指令",
     memoryLimit: 10,
   };
   expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.version).toBe(
     "policy-v1",
   );
+  raw["runPolicy"] = {
+    version: "policy-v1",
+    systemInstruction: "旧配置里留着的指令",
+    memoryLimit: 10,
+  };
+  const legacy = parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
+  expect(legacy?.version).toBe("policy-v1");
+  expect(JSON.stringify(legacy)).not.toContain("旧配置里留着的指令");
+  raw["runPolicy"] = { version: "policy-v1", systemInstruction: 7, memoryLimit: 10 };
+  expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
   raw["runPolicy"] = {
     version: "policy-v1",
     systemInstruction: "可信指令",

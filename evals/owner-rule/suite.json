@@ -13,8 +13,15 @@
   "watch": [
     "apps/agent-service/src/production-owner-rules.ts",
     "packages/application/src/rules/**",
-    "packages/application/src/services/proactive-rules.ts",
-    "packages/prompt-catalog/**"
+    "packages/application/src/services/proactive-rules.ts"
+  ],
+  "prompts": [
+    "chat.identity",
+    "chat.answer-language",
+    "tools.rule-list",
+    "tools.rule-set",
+    "tools.rule-undo",
+    "tools.result.rule-set.ask-owner"
   ],
   "weekly": true,
   "run": {

@@ -52,6 +52,7 @@ import {
   configuredWorkspaceRoot,
   createProductionRunPolicy,
   DOCUMENT_SKILL_DIRECTORY,
+  FILE_SAFETY_RULE,
   HIMAWARI_IDENTITY,
   runCapabilityNotice,
   runtimeEnvironmentNotice,
@@ -648,7 +649,6 @@ it("selects trusted Run policy and binds instruction content across configuratio
     runPolicy: {
       version: "policy-v1",
       timeZone: "Asia/Tokyo",
-      systemInstruction: "可信系统指令",
       memoryLimit: 10,
     },
   };
@@ -683,7 +683,7 @@ it("selects trusted Run policy and binds instruction content across configuratio
     capabilityHandleRefs: [],
   });
   const instructionText = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
-  expect(instructionText.startsWith(`${HIMAWARI_IDENTITY}\n\n可信系统指令\n\n`)).toBe(true);
+  expect(instructionText.startsWith(`${HIMAWARI_IDENTITY}\n\n${FILE_SAFETY_RULE}\n\n`)).toBe(true);
   expect(instructionText).toContain("你是 Himawari");
   expect(instructionText).not.toContain("coding assistant");
   expect(instructionText).not.toContain("本轮请求时间");
@@ -717,11 +717,11 @@ it("selects trusted Run policy and binds instruction content across configuratio
       runPolicy: {
         ...configuration.runPolicy,
         version: "policy-v2",
-        systemInstruction: "另一条可信指令",
       },
     },
   })(source);
-  expect(changed.systemInstructionRef).not.toBe(first.systemInstructionRef);
+  expect(changed.policyVersion).toBe("policy-v2");
+  expect(changed.systemInstructionRef).toBe(first.systemInstructionRef);
   await expect(
     policy({ ...source, ownerId: "another-owner" as RunExecutionSource["ownerId"] }),
   ).rejects.toThrow("RUN_POLICY_SCOPE_MISMATCH");
@@ -737,7 +737,6 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     runPolicy: {
       version: "policy-v1",
       timeZone: "Asia/Tokyo",
-      systemInstruction: "可信系统指令",
       memoryLimit: 10,
     },
   };
@@ -762,6 +761,7 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
+    proposalBoard: async (threadId) => `【提案记录】\n- for ${threadId}`,
     statusBoard: async (input) => {
       asked.push(input);
       return input.threadId === "thread:main"
@@ -776,7 +776,11 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
   );
   expect(instruction).not.toContain("后台在办");
   expect(environment).toContain("联网搜索：本轮没有。");
-  expect(environment?.endsWith("【后台在办】\n- subthread s1 status=running")).toBe(true);
+  expect(
+    environment?.endsWith(
+      "【后台在办】\n- subthread s1 status=running\n\n【提案记录】\n- for thread:main",
+    ),
+  ).toBe(true);
   expect(asked).toEqual([{ threadId: "thread:main", dataClassification: "private" }]);
   protect.mockClear();
   await policy({
