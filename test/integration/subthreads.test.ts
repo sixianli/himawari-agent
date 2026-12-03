@@ -84,10 +84,14 @@ describe("subthreads opened by the main conversation", () => {
   const closers: (() => Promise<void>)[] = [];
   const orphanGates: (() => Promise<readonly string[]>)[] = [];
   afterEach(async () => {
-    const orphans = await Promise.all(orphanGates.splice(0).map((gate) => gate()));
+    const orphans = await Promise.allSettled(orphanGates.splice(0).map(async (gate) => gate()));
     await Promise.all(closers.splice(0).map((close) => close()));
-    expect(orphans.flat(), "子线程测试结束时全库不能有游离节点").toEqual([]);
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
+    for (const gate of orphans) if (gate.status === "rejected") throw gate.reason;
+    expect(
+      orphans.flatMap((gate) => (gate.status === "fulfilled" ? gate.value : [])),
+      "子线程测试结束时全库不能有游离节点",
+    ).toEqual([]);
   });
 
   async function fixture(
