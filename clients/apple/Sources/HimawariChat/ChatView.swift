@@ -103,7 +103,7 @@ public struct ChatView: View {
         close == nil
             && store.transcript(in: threadId).isEmpty
             && store.queuedMessages(in: threadId).isEmpty
-            && store.streamingText(in: threadId) == nil
+            && !store.showsStreaming(in: threadId)
     }
 
     private var chrome: some View {
@@ -523,7 +523,7 @@ public struct ChatView: View {
         }
         rows += store.acceptedMessages(in: threadId).map(ChatRow.sent)
         if store.awaitsReply(in: threadId) { rows.append(.awaiting) }
-        if let streaming = store.streamingText(in: threadId) { rows.append(.streaming(streaming)) }
+        if store.showsStreaming(in: threadId) { rows.append(.streaming) }
         rows += store.queuedMessages(in: threadId).map(ChatRow.queued)
         return rows
     }
@@ -578,7 +578,8 @@ public struct ChatView: View {
             openFile: { openFile($0) },
             explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
             openApprovals: openHerPage,
-            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } }
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
+            streamingBubble: { [store, threadId] width in AnyView(StreamingBubble(store: store, threadId: threadId, maxWidth: width)) }
         )
     }
 
@@ -783,6 +784,7 @@ struct ChatRowActions {
     let explanation: (ThreadMessage) -> AnyView?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
+    let streamingBubble: (CGFloat) -> AnyView
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -831,8 +833,8 @@ struct ChatRowView: View, @MainActor Equatable {
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
             ProcessRowView(line: .thinking, failed: false)
-        case let .streaming(text):
-            HerBubble(text: text, streaming: true, maxWidth: model.herWidth)
+        case .streaming:
+            actions.streamingBubble(model.herWidth)
         case let .queued(item):
             QueuedMessageRow(item: item, online: model.online, quote: model.quote, maxWidth: model.ownerWidth) {
                 actions.retry(item.id)
@@ -926,7 +928,7 @@ extension ChatRowView {
 enum ChatRow: Identifiable, Equatable {
     case message(ThreadMessage)
     case process(runId: String, line: ProcessLine, failed: Bool)
-    case streaming(String)
+    case streaming
     case queued(OutboxItem)
     case sent(OutgoingMessage)
     case awaiting
@@ -960,6 +962,16 @@ enum ChatRow: Identifiable, Equatable {
         case .queued, .sent:
             return BubbleEntry(id: id, speaker: .owner, at: nil)
         }
+    }
+}
+
+struct StreamingBubble: View {
+    let store: ChatStore
+    let threadId: String
+    let maxWidth: CGFloat
+
+    var body: some View {
+        HerBubble(text: store.streamingText(in: threadId) ?? "", streaming: true, maxWidth: maxWidth)
     }
 }
 
