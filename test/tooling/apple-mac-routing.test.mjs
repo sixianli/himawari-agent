@@ -99,3 +99,23 @@ describe("改了哪些文件决定 Apple 工作流占不占 Mac：照 apple.yml 
     ).toThrow("APPLE_ROUTING_UNKNOWN_EXPRESSION");
   });
 });
+
+describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 不占机器等 Mac", () => {
+  const read = (file) => readFileSync(path.join(repositoryRoot, file), "utf8");
+  const ci = parse(read(".github/workflows/ci.yml"));
+  const ruleset = read("scripts/delivery-mode/github-ruleset.sh");
+  const requiredJob = Object.values(ci.jobs).find((job) => job.name === "ci/required");
+  it("两种交付模式的规则集都要求这两个检查，名字和工作流里的作业名一致", () => {
+    for (const mode of ["fast", "full"]) {
+      const block = ruleset.slice(
+        ruleset.indexOf(`${mode})`),
+        ruleset.indexOf(";;", ruleset.indexOf(`${mode})`)),
+      );
+      const contexts = [...block.matchAll(/"context": "([^"]+)"/gu)].map((match) => match[1]);
+      expect(contexts).toEqual([requiredJob.name, workflow.jobs.iphone.name]);
+    }
+  });
+  it("ci/required 的步骤里不再查 Apple 工作流的结果", () => {
+    expect(JSON.stringify(requiredJob.steps)).not.toMatch(/apple|check-runs/iu);
+  });
+});
