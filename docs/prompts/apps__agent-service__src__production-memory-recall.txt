@@ -1,0 +1,26 @@
+调用点：apps/agent-service/src/production-memory-recall.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tool-result.recall-empty ==
+用途：查记忆没有结果时的说明
+位置：tool-result　输出：free-text
+----
+没有找到相关的记忆或对话摘要。不要编造，直接告诉主人没有记录。
+
+== tool-result.recall-history ==
+用途：查记忆结果里有过时记忆时的说明
+位置：tool-result　输出：free-text
+----
+current 为 false 的记忆是以前的情况，回答时说明时间。
+
+== tool-result.recall-tentative ==
+用途：查记忆结果里有待确认记忆时的说明
+位置：tool-result　输出：free-text
+----
+tentative 为 true 的记忆是系统根据主人的话推测的，主人没有确认过：只能当线索，不能当事实说出口；要用它时先向主人确认。
+
+== tools.recall ==
+用途：recall 工具的描述：什么时候查长期记忆和对话摘要
+位置：tools　输出：free-text
+----
+查主人的长期记忆和以前的对话摘要。主人问到以前说过的事、某天或某段时间发生过什么、以前的情况（换手机前、搬家前）时使用。query 写要找的内容；问到具体时间时填 from、to（YYYY-MM-DD，按主人所在时区）；问以前的情况（已经变了的旧情况）时 includeHistory 填 true，问现在的情况时不填。返回的记忆带有效期，已失效的标为历史；对话摘要按日期给出。只查主人自己的记忆，不会联网。

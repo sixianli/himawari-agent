@@ -104,7 +104,6 @@ function configuration(
     modelDescriptors: [MODEL as unknown as ProductConfiguration["modelDescriptors"][number]],
     runPolicy: {
       version: "workspace-auto-v1",
-      systemInstruction: "fixture",
       memoryLimit: 1,
       coding: codingRoute(approval),
     },

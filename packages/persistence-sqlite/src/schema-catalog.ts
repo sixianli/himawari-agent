@@ -904,7 +904,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "subthreads",
     "SubthreadStorePort",
-    "one row per hidden conversation the main conversation opened to do a piece of work in the background: the conversation it belongs to, the bigger matter it is part of, the tool call that opened it (so a retry opens it only once), the task brief and the returned result as protected payload links, their data classification and whether it is still open, returned or stopped",
+    "one row per hidden conversation opened by the main conversation or by another hidden conversation to do a piece of work in the background: the conversation it belongs to, the main conversation at the root of its task tree, how many layers below the main conversation it sits, how many layers the tree could have when it was opened, the bigger matter it is part of, the tool call that opened it (so a retry opens it only once), the task brief and the returned result as protected payload links, their data classification and whether it is still open, returned or stopped",
     "payload_reference",
     "cascade with Owner, Agent, its own conversation or the main conversation",
   ),

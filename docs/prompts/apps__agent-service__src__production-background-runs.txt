@@ -1,0 +1,51 @@
+调用点：apps/agent-service/src/production-background-runs.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== background.notice ==
+用途：后台命令有结果时，系统追加给模型的通知开头
+位置：appended-message　输出：free-text
+----
+【系统通知，不是用户发的消息】你在这个对话里早些时候转入后台的命令有了结果。请根据下面的结果，用一两句话主动告诉用户发生了什么、接下来建议做什么；用户可能在此期间聊了别的，结合对话上下文回答。
+
+== background.notice.interrupted ==
+用途：命令因重启被中断时，提醒模型不要假装知道结果
+位置：appended-message　输出：free-text
+----
+不要假装知道结果；它可能只执行了一部分，重新执行前先核实已经产生的效果。
+
+== background.notice.task ==
+用途：后台命令结果通知里每个任务的一行
+位置：appended-message　输出：free-text
+运行时填入：taskRef、outcome（下面用 ⟦名字⟧ 标出）
+----
+任务 ⟦taskRef⟧：⟦outcome⟧。
+
+== background.outcome.completed ==
+用途：后台命令结果通知里“completed”这种结局的说法
+位置：appended-message　输出：free-text
+----
+已运行结束
+
+== background.outcome.failed ==
+用途：后台命令结果通知里“failed”这种结局的说法
+位置：appended-message　输出：free-text
+----
+运行失败
+
+== background.outcome.interrupted ==
+用途：后台命令结果通知里“interrupted”这种结局的说法
+位置：appended-message　输出：free-text
+----
+Himawari 重启，命令被中断，结果没有拿到
+
+== background.outcome.stopped ==
+用途：后台命令结果通知里“stopped”这种结局的说法
+位置：appended-message　输出：free-text
+----
+已被停止
+
+== background.outcome.timed-out ==
+用途：后台命令结果通知里“timed_out”这种结局的说法
+位置：appended-message　输出：free-text
+----
+超过时间上限，已被停止

@@ -1,0 +1,44 @@
+调用点：packages/runtime-pi/src/pi-builtin-tool-text.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.builtin.bash ==
+用途：替换 Pi 自带 bash 工具的英文描述（Pi 原文说完整输出存进临时文件，Himawari 不这样做）
+位置：tools　输出：free-text
+----
+在工作目录里运行一条 bash 命令，返回标准输出和错误输出。命令在没有外网的隔离沙箱里运行。输出太长时只保留结尾一段；输出特别多时命令会被直接结束，所以先用 head、grep、wc 等缩小输出。运行较久的命令会自动转入后台，结束后结果会自动发给你。临时文件放 $TMPDIR。
+
+== tools.builtin.bash.computer ==
+用途：工具在每个用户自己的电脑（gVisor 容器）里跑时，替换 Pi 自带 bash 工具的描述，说明哪些东西关机后还在
+位置：tools　输出：free-text
+----
+在主人自己的电脑（一台只属于主人的隔离 Linux 容器）里运行一条 bash 命令，工作目录是 ~/workspace，返回标准输出和错误输出。电脑空闲一段时间会自动关机，下次用时再开：家目录 ~ 里的文件会留下来，用 pip install --user、npm install -g 或 micromamba 装的软件也在家目录里，会留下来；用 apt 装进系统目录的软件关机就没了，要长期用的软件请用 micromamba 装。网络只能访问部署配置放行的网址。输出太长时只保留结尾一段；输出特别多时命令会被直接结束，所以先用 head、grep、wc 等缩小输出。运行较久的命令会自动转入后台，结束后结果会自动发给你。临时文件放 $TMPDIR。
+
+== tools.builtin.bash.timeout ==
+用途：替换 Pi 自带 bash 工具 timeout 参数的说明（Pi 原文说没有默认时限）
+位置：tools　输出：free-text
+----
+命令最多运行多少秒，到时还没结束会被停止。不填时没有单独的时限，但运行较久的命令会自动转入后台，最晚运行到工具结果里写明的时间。
+
+== tools.builtin.read ==
+用途：替换 Pi 自带 read 工具的英文描述（Pi 原文说能读图片，和 Himawari 实际相反）
+位置：tools　输出：free-text
+----
+读工作目录里的文本文件。read 只能读文本文件，读不了图片。主人在对话里发的图片会直接附在消息里给你，不用 read 去读；本轮模型不能看图时，图片会被略过。文件太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。目录之外的路径会被拒绝。
+
+== tools.builtin.read-guideline ==
+用途：替换 Pi 自带 read 工具的用法规则（Pi 原文让模型别用 cat，和文档技能要用 bash cat 读 SKILL.md 打架）
+位置：system　输出：free-text
+----
+读工作目录里的文件用 read（会自动分段，大文件不会整个读进来）；文档技能说明很短，在工作目录之外，用 bash 运行 cat 读。
+
+== tools.builtin.readonly-suffix ==
+用途：追加在 Pi 自带 ls、find、grep 工具描述后面的说明
+位置：tools　输出：free-text
+----
+只能查看主人授权的工作目录，目录之外的路径会被拒绝。
+
+== tools.builtin.write-suffix ==
+用途：追加在 Pi 自带 write、edit 工具描述后面的说明
+位置：tools　输出：free-text
+----
+在隔离沙箱里执行，只能改主人授权的工作目录里的文件，目录之外的路径会被拒绝。
