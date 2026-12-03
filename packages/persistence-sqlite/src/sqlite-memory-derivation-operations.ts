@@ -3,8 +3,8 @@ import {
   type MemoryDerivationQuery,
   type MemoryDerivationTree,
   type MemoryDerivationWrite,
-  type ProductMemoryRecord,
-} from "@himawari-agent/application";
+} from "@himawari-agent/application/memory-derivation";
+import type { ProductMemoryRecord } from "@himawari-agent/application";
 import type { MemoryId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
