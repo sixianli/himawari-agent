@@ -1,0 +1,9 @@
+调用点：apps/agent-service/src/production-reminder-inbox.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.reminder-due ==
+用途：主人定的提醒到点时送进主对话的那件事的正文：提醒原文、定的时间，以及这一条要单独用 tell_owner 说
+位置：last-user-message　输出：free-text
+运行时填入：text、due（下面用 ⟦名字⟧ 标出）
+----
+主人定的提醒到点了：⟦text⟧（定的时间：⟦due⟧）。这是主人自己要的提醒，请用 tell_owner 单独说这一条（about 只写这件事的编号），在主对话里留一句：照原话提醒，或者补一句你知道的、对他有用的信息。推不推到手机看情况，例如主人已经说过这件事办完了，就只留在主对话里不推，并在 reason 里写明为什么。

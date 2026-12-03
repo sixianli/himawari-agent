@@ -93,6 +93,10 @@ public struct ChatView: View {
             }
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
+            #if DEBUG
+            E2ETimingProbe()
+                .allowsHitTesting(false)
+            #endif
         }
     }
 
@@ -793,6 +797,10 @@ struct ChatRowView: View, @MainActor Equatable {
             ProcessRowView(line: .thinking, failed: false)
         case let .streaming(text):
             HerBubble(text: text, streaming: true, maxWidth: model.herWidth)
+                #if DEBUG
+                .onAppear { E2ETiming.shared.streamed(text) }
+                .onChange(of: text) { _, new in E2ETiming.shared.streamed(new) }
+                #endif
         case let .queued(item):
             QueuedMessageRow(item: item, online: model.online, quote: model.quote, maxWidth: model.ownerWidth) {
                 actions.retry(item.id)

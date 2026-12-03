@@ -47,6 +47,7 @@ export class SubthreadToolError extends Error {
     | "UNKNOWN_RESULT"
     | "OTHER_MATTER"
     | "WAIT_CYCLE"
+    | "TOO_DEEP"
     | "RESULT_LIMIT";
 
   constructor(code: SubthreadToolError["code"]) {

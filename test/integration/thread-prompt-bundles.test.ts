@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   PROMPT_BUNDLE_INVALIDATED_EVENT,
+  PROMPT_BUNDLE_USED_EVENT,
   type RecordTraceInput,
   type RuntimePromptBundleResolveInput,
   type RuntimeRequest,
@@ -134,6 +135,7 @@ async function fixture() {
     now: () => NOW,
   });
   const traces: RecordTraceInput[] = [];
+  const usedTraces: RecordTraceInput[] = [];
   let sequence = 0;
   const service = new ThreadPromptBundleService({
     store: repository.threadPromptBundles(),
@@ -148,7 +150,7 @@ async function fixture() {
       },
     },
     trace: async (input) => {
-      traces.push(input);
+      (input.eventType === PROMPT_BUNDLE_USED_EVENT ? usedTraces : traces).push(input);
     },
   });
   const rows = () => {
@@ -173,7 +175,7 @@ async function fixture() {
       reader.close();
     }
   };
-  return { stateRoot, databasePath, repository, service, traces, rows, count };
+  return { stateRoot, databasePath, repository, service, traces, usedTraces, rows, count };
 }
 
 function request(name: string, overrides: Partial<RuntimeRequest> = {}): RuntimeRequest {
@@ -223,6 +225,8 @@ function input(
     readonly hasHistory?: boolean;
     readonly readDescription?: string;
     readonly readParameters?: unknown;
+    readonly promptCatalogVersion?: string;
+    readonly compactionId?: string | null;
   } = {},
 ): RuntimePromptBundleResolveInput {
   const toolNames = options.toolNames ?? ["read", "memory_recall"];
@@ -244,6 +248,10 @@ function input(
       modelRef: options.modelRef ?? "model-primary",
       thinkingLevel: "off",
       answerLocale: null,
+      ...(options.promptCatalogVersion === undefined
+        ? {}
+        : { promptCatalogVersion: options.promptCatalogVersion }),
+      ...(options.compactionId === undefined ? {} : { compactionId: options.compactionId }),
     },
     candidate: {
       systemPrompt: options.systemPrompt ?? "规则第一版",
@@ -269,6 +277,126 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
         expect.objectContaining({ generation: 1, origin: "new_thread", supersededAt: null }),
       ]);
       expect(resource.traces).toEqual([]);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
+  const VERSION_ONE = "1".repeat(64);
+  const VERSION_TWO = "2".repeat(64);
+  const VERSION_THREE = "3".repeat(64);
+
+  it("[ADR-0321] keeps the frozen text across a catalog change and swaps it in at the first Run after a compaction", async () => {
+    const resource = await fixture();
+    try {
+      await resource.service.resolve(
+        input("first", { promptCatalogVersion: VERSION_ONE, compactionId: null }),
+      );
+      const beforeCompaction = await resource.service.resolve(
+        input("second", {
+          systemPrompt: "规则第二版",
+          promptCatalogVersion: VERSION_TWO,
+          compactionId: null,
+        }),
+      );
+      expect(beforeCompaction).toMatchObject({ generation: 1, systemPrompt: "规则第一版" });
+      const afterCompaction = await resource.service.resolve(
+        input("third", {
+          systemPrompt: "规则第二版",
+          promptCatalogVersion: VERSION_TWO,
+          compactionId: "message-10",
+        }),
+      );
+      expect(afterCompaction).toMatchObject({
+        generation: 2,
+        systemPrompt: "规则第二版",
+        promptCatalogVersion: VERSION_TWO,
+      });
+      const sameCompaction = await resource.service.resolve(
+        input("fourth", {
+          systemPrompt: "规则第三版",
+          promptCatalogVersion: VERSION_THREE,
+          compactionId: "message-10",
+        }),
+      );
+      expect(sameCompaction).toMatchObject({ generation: 2, systemPrompt: "规则第二版" });
+      const nextCompaction = await resource.service.resolve(
+        input("fifth", {
+          systemPrompt: "规则第三版",
+          promptCatalogVersion: VERSION_THREE,
+          compactionId: "message-20",
+        }),
+      );
+      expect(nextCompaction).toMatchObject({ generation: 3, systemPrompt: "规则第三版" });
+      expect(resource.rows()).toEqual([
+        expect.objectContaining({ generation: 1, origin: "new_thread" }),
+        expect.objectContaining({ generation: 2, origin: "rollout" }),
+        expect.objectContaining({ generation: 3, origin: "rollout", supersededAt: null }),
+      ]);
+      expect(resource.traces).toEqual([
+        expect.objectContaining({
+          eventType: PROMPT_BUNDLE_INVALIDATED_EVENT,
+          runId: runId("third"),
+          payload: {
+            reason: "rollout",
+            previousGeneration: 1,
+            generation: 2,
+            previousPromptCatalogVersion: VERSION_ONE,
+            promptCatalogVersion: VERSION_TWO,
+          },
+        }),
+        expect.objectContaining({
+          eventType: PROMPT_BUNDLE_INVALIDATED_EVENT,
+          runId: runId("fifth"),
+          payload: {
+            reason: "rollout",
+            previousGeneration: 2,
+            generation: 3,
+            previousPromptCatalogVersion: VERSION_TWO,
+            promptCatalogVersion: VERSION_THREE,
+          },
+        }),
+      ]);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
+  it("[ADR-0321] REVERSE: a compaction with the same text writes a checkpoint without a trace, and a later text change waits for the next compaction", async () => {
+    const resource = await fixture();
+    try {
+      await resource.service.resolve(
+        input("first", { promptCatalogVersion: VERSION_ONE, compactionId: null }),
+      );
+      const checkpoint = await resource.service.resolve(
+        input("second", { promptCatalogVersion: VERSION_ONE, compactionId: "message-10" }),
+      );
+      expect(checkpoint).toMatchObject({ generation: 2, systemPrompt: "规则第一版" });
+      expect(resource.traces).toEqual([]);
+      const later = await resource.service.resolve(
+        input("third", {
+          systemPrompt: "规则第二版",
+          promptCatalogVersion: VERSION_TWO,
+          compactionId: "message-10",
+        }),
+      );
+      expect(later).toMatchObject({ generation: 2, systemPrompt: "规则第一版" });
+      expect(resource.rows()).toHaveLength(2);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
+  it("[ADR-0321] records the generation and catalog version once per Run, and not again when the Run resolves its bundle a second time", async () => {
+    const resource = await fixture();
+    try {
+      await resource.service.resolve(input("first", { promptCatalogVersion: VERSION_ONE }));
+      await resource.service.resolve(input("first", { promptCatalogVersion: VERSION_TWO }));
+      await resource.service.resolve(input("second", { promptCatalogVersion: VERSION_TWO }));
+      expect(resource.usedTraces.map(({ runId: id, payload }) => [id, payload])).toEqual([
+        [runId("first"), { generation: 1, promptCatalogVersion: VERSION_ONE }],
+        [runId("second"), { generation: 1, promptCatalogVersion: VERSION_ONE }],
+      ]);
     } finally {
       await resource.repository.close();
     }
