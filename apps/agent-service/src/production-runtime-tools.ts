@@ -200,6 +200,7 @@ import {
 } from "./production-settings-tools.js";
 import { type StageTiming, stageTiming } from "./production-stage-timing.js";
 import {
+  childSubthreadDescriptors,
   mainSubthreadDescriptors,
   type ProductionSubthreads,
   subthreadSideDescriptors,
@@ -522,7 +523,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly memoryOpen?: Pick<ProductionMemoryOpen, "open">;
   readonly reminders?: Pick<ProductionReminderTools, "run">;
   readonly tellOwner?: Pick<ProductionTellOwner, "run">;
-  readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation">;
+  readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
@@ -791,9 +792,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     }
     if (this.#options.memoryRecall) descriptors.push(memoryRecallDescriptor());
     if (this.#options.reminders) descriptors.push(...reminderToolDescriptors());
-    const kind = this.#options.subthreads
-      ? (await this.#options.subthreads.conversation(runId))?.kind
+    const conversation = this.#options.subthreads
+      ? await this.#options.subthreads.conversation(runId)
       : undefined;
+    const kind = conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
@@ -801,8 +803,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(offerOptionsDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
-    if (this.#options.subthreads && kind === "subthread")
+    if (this.#options.subthreads && kind === "subthread") {
       descriptors.push(...subthreadSideDescriptors());
+      if (conversation && (await this.#options.subthreads.canOpenSubthreads(conversation.threadId)))
+        descriptors.push(...childSubthreadDescriptors());
+    }
     if (this.#options.threadTasks && (kind === "main" || kind === "subthread"))
       descriptors.push(...threadTaskDescriptors());
     if (this.#options.ownerRules) descriptors.push(...ownerRuleToolDescriptors());

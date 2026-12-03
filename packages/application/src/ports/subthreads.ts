@@ -2,6 +2,14 @@ import type { OwnerRuleScope } from "./owner-rules.js";
 
 export type SubthreadStatus = "open" | "returned" | "stopped";
 
+export const MAIN_LAYER = 1;
+export const SUBTHREAD_LAYERS_MINIMUM = 2;
+export const SUBTHREAD_LAYERS_MAXIMUM = 21;
+
+export function subthreadLayer(subthread: Pick<SubthreadRecord, "depth">): number {
+  return MAIN_LAYER + subthread.depth;
+}
+
 export const THREAD_TASK_STATUSES = Object.freeze([
   "pending",
   "in_progress",
@@ -14,6 +22,9 @@ export type ThreadTaskStatus = (typeof THREAD_TASK_STATUSES)[number];
 export interface SubthreadRecord {
   readonly threadId: string;
   readonly parentThreadId: string;
+  readonly rootThreadId: string;
+  readonly depth: number;
+  readonly maxLayers: number;
   readonly matter: string;
   readonly openKey: string;
   readonly openedByRunId: string;
@@ -142,6 +153,7 @@ export interface SubthreadStorePort {
     input: OwnerRuleScope & {
       readonly threadId: string;
       readonly parentThreadId: string;
+      readonly maxLayers: number;
       readonly matter: string;
       readonly title?: string;
       readonly openKey: string;

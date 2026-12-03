@@ -24,6 +24,8 @@ import {
   type DurableSchedule,
   evaluateDurableSchedule,
   highestClassification,
+  inboxSettingDefinition,
+  subthreadLayer,
 } from "@himawari-agent/application";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import {
@@ -42,12 +44,14 @@ import {
   SUBTHREAD_CONTINUE_PLAN_OPEN,
   SUBTHREAD_EVENT,
   SUBTHREAD_MESSAGES_PREFACE,
+  SUBTHREAD_NESTED_NOTICE,
   SUBTHREAD_STATUS_BOARD_HEADER,
   TIMER_BRIEF,
   TIMER_DUE,
   TIMER_SCHEDULE_DAILY,
   TIMER_SCHEDULE_EVERY,
   TIMER_SCHEDULE_ONCE,
+  TOOL_OPEN_NESTED_SUBTHREAD,
   TOOL_OPEN_SUBTHREAD,
   TOOL_RECORD_RESULT,
   TOOL_RETURN_RESULT,
@@ -78,6 +82,12 @@ export const MAIN_SUBTHREAD_TOOLS = [
   "stop_subthread",
   "view_subthread",
   "schedule_task",
+] as const;
+export const CHILD_SUBTHREAD_TOOLS = [
+  "open_subthread",
+  "send_to_subthread",
+  "stop_subthread",
+  "view_subthread",
 ] as const;
 export const SUBTHREAD_SIDE_TOOLS = [
   "tell_main",
@@ -202,9 +212,11 @@ function descriptor(
   };
 }
 
-export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
-  return [
-    descriptor("open_subthread", TOOL_OPEN_SUBTHREAD.text, {
+function openDescriptor(nested: boolean): RuntimeToolDescriptor {
+  return descriptor(
+    "open_subthread",
+    nested ? TOOL_OPEN_NESTED_SUBTHREAD.text : TOOL_OPEN_SUBTHREAD.text,
+    {
       type: "object",
       properties: {
         objective: field(FIELD_LIMIT),
@@ -212,13 +224,17 @@ export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
         done_when: field(FIELD_LIMIT),
         avoid: field(FIELD_LIMIT),
         deliver: field(FIELD_LIMIT),
-        owner_messages: {
-          type: "array",
-          items: field(256),
-          minItems: 1,
-          maxItems: OWNER_MESSAGES_LIMIT,
-          uniqueItems: true,
-        },
+        ...(nested
+          ? {}
+          : {
+              owner_messages: {
+                type: "array",
+                items: field(256),
+                minItems: 1,
+                maxItems: OWNER_MESSAGES_LIMIT,
+                uniqueItems: true,
+              },
+            }),
         matter: field(MATTER_LIMIT),
         title: field(SUBTHREAD_TITLE_LIMIT),
         budget: budgetField,
@@ -229,12 +245,28 @@ export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
         "done_when",
         "avoid",
         "deliver",
-        "owner_messages",
+        ...(nested ? [] : ["owner_messages"]),
         "matter",
         "title",
       ],
       additionalProperties: false,
-    }),
+    },
+  );
+}
+
+export function childSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
+  const nested = new Set<string>(CHILD_SUBTHREAD_TOOLS);
+  return [
+    openDescriptor(true),
+    ...mainSubthreadDescriptors().filter(
+      (tool) => nested.has(tool.name) && tool.name !== "open_subthread",
+    ),
+  ];
+}
+
+export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
+  return [
+    openDescriptor(false),
     descriptor("send_to_subthread", TOOL_SEND_TO_SUBTHREAD.text, {
       type: "object",
       properties: { subthread: subthreadId, text: field(FIELD_LIMIT), budget: budgetField },
@@ -508,6 +540,7 @@ export interface ProductionSubthreadsOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly defaultBudgetMicros?: number;
+  readonly layers?: () => Promise<number | undefined>;
   readonly timeZone?: string;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
@@ -684,16 +717,19 @@ export class ProductionSubthreads {
   async run(invocation: RuntimeToolInvocation): Promise<Result> {
     const tool = invocation.capabilityRef.slice(SUBTHREAD_CAPABILITY_PREFIX.length);
     const conversation = await this.conversation(invocation.runId);
-    const main = (MAIN_SUBTHREAD_TOOLS as readonly string[]).includes(tool);
+    const mainOnly =
+      (MAIN_SUBTHREAD_TOOLS as readonly string[]).includes(tool) &&
+      !(CHILD_SUBTHREAD_TOOLS as readonly string[]).includes(tool);
     const side = (SUBTHREAD_SIDE_TOOLS as readonly string[]).includes(tool);
-    if (!conversation || (main && conversation.kind !== "main"))
+    if (!conversation || (mainOnly && conversation.kind !== "main"))
       throw new SubthreadToolError("NOT_HERE");
     if (side && conversation.kind !== "subthread") throw new SubthreadToolError("NOT_HERE");
-    if (!main && !side && conversation.kind === "other") throw new SubthreadToolError("NOT_HERE");
+    if (!mainOnly && !side && conversation.kind === "other")
+      throw new SubthreadToolError("NOT_HERE");
     const args = invocation.arguments;
     switch (tool) {
       case "open_subthread":
-        return this.#open(invocation, conversation.threadId, args);
+        return this.#open(invocation, conversation, args);
       case "send_to_subthread":
         return this.#send(invocation, conversation.threadId, args);
       case "stop_subthread":
@@ -715,6 +751,27 @@ export class ProductionSubthreads {
       default:
         throw new SubthreadToolError("INPUT_INVALID");
     }
+  }
+
+  async #layers(): Promise<number> {
+    const configured = await this.#options.layers?.();
+    const definition = inboxSettingDefinition("subthreadLayers");
+    return Math.min(
+      definition.maximum,
+      Math.max(definition.minimum, configured ?? definition.defaultValue),
+    );
+  }
+
+  async canOpenSubthreads(threadId: string): Promise<boolean> {
+    const record = await this.#options.store.read({ ...this.#scope, threadId });
+    if (!record) return false;
+    return subthreadLayer(record) + 1 <= record.maxLayers;
+  }
+
+  async #upward(subthread: SubthreadRecord): Promise<string | null> {
+    return subthread.parentThreadId === (await this.#options.mainThread.read())
+      ? null
+      : subthread.parentThreadId;
   }
 
   #budget(subthread: SubthreadRecord): number {
@@ -760,7 +817,7 @@ export class ProductionSubthreads {
         kind: SUBTHREAD_EVENT_KIND,
         sourceRef: `budget:${threadId}:${digest([threadId, budget])}`,
         text: this.#event(subthread, "budget", reached),
-        threadId: null,
+        threadId: await this.#upward(subthread),
         externalContent: await this.#marked(threadId),
       });
     }
@@ -1095,20 +1152,31 @@ export class ProductionSubthreads {
 
   async #open(
     invocation: RuntimeToolInvocation,
-    main: string,
+    conversation: { readonly threadId: string; readonly kind: ConversationKind },
     args: Readonly<Record<string, unknown>>,
   ): Promise<Result> {
+    const parent = conversation.threadId;
+    const nested = conversation.kind === "subthread";
     onlyArguments(args, [
       "objective",
       "background",
       "done_when",
       "avoid",
       "deliver",
-      "owner_messages",
+      ...(nested ? [] : ["owner_messages"]),
       "matter",
       "budget",
       "title",
     ]);
+    const layers = await this.#layers();
+    const above = nested
+      ? await this.#options.store.read({ ...this.#scope, threadId: parent })
+      : undefined;
+    if (nested) {
+      if (!above || above.status !== "open") throw new SubthreadToolError("SUBTHREAD_CLOSED");
+      if (subthreadLayer(above) + 1 > Math.min(above.maxLayers, layers))
+        throw new SubthreadToolError("TOO_DEEP");
+    }
     const budgetMicros = budgetArgument(args["budget"]);
     const title = oneLine(textArgument(args["title"], SUBTHREAD_TITLE_LIMIT * 4));
     if (title.length === 0 || [...title].length > SUBTHREAD_TITLE_LIMIT)
@@ -1123,20 +1191,21 @@ export class ProductionSubthreads {
     const matter = textArgument(args["matter"], MATTER_LIMIT).replace(/\s+/gu, " ");
     const ids = args["owner_messages"];
     if (
-      !Array.isArray(ids) ||
-      ids.length === 0 ||
-      ids.length > OWNER_MESSAGES_LIMIT ||
-      !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256) ||
-      new Set(ids).size !== ids.length
+      !nested &&
+      (!Array.isArray(ids) ||
+        ids.length === 0 ||
+        ids.length > OWNER_MESSAGES_LIMIT ||
+        !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256) ||
+        new Set(ids).size !== ids.length)
     )
       throw new SubthreadToolError("INPUT_INVALID");
     const openKey = digest([invocation.runId, invocation.toolCallId]);
     const existing = await this.#options.store.readByOpenKey({ ...this.#scope, openKey });
     if (existing) return { value: { subthread: existing.threadId, matter: existing.matter } };
-    const ownerWords = await this.#ownerWords(main, ids as string[]);
+    const ownerWords = nested ? "（无）" : await this.#ownerWords(parent, ids as string[]);
     const threadId = `thread:subthread:${openKey}`;
     const briefRef = `subthread-brief:${openKey}`;
-    const briefText = renderPrompt(SUBTHREAD_BRIEF, { ...brief, ownerWords });
+    const briefText = `${nested ? `${SUBTHREAD_NESTED_NOTICE.text}\n\n` : ""}${renderPrompt(SUBTHREAD_BRIEF, { ...brief, ownerWords })}`;
     const classification = await this.#put(briefRef, briefText);
     await this.#options.commands.create({
       ownerId: this.#options.ownerId as Create["ownerId"],
@@ -1146,12 +1215,13 @@ export class ProductionSubthreads {
       origin: "think",
       resultRef: briefRef as Create["resultRef"],
     });
-    for (const { origin } of await this.#options.externalContent.readThread(main))
+    for (const { origin } of await this.#options.externalContent.readThread(parent))
       await this.#options.externalContent.markThread(threadId, invocation.runId, origin);
     const { subthread } = await this.#options.store.open({
       ...this.#scope,
       threadId,
-      parentThreadId: main,
+      parentThreadId: parent,
+      maxLayers: layers,
       matter,
       title,
       openKey,
@@ -1179,7 +1249,7 @@ export class ProductionSubthreads {
       sourceRef: `brief:${threadId}`,
       text: briefText,
       threadId,
-      externalContent: await this.#marked(main),
+      externalContent: await this.#marked(parent),
     });
     return { value: { subthread: subthread.threadId, matter: subthread.matter } };
   }
@@ -1319,6 +1389,7 @@ export class ProductionSubthreads {
       ...this.#scope,
       threadId,
       parentThreadId: main,
+      maxLayers: await this.#layers(),
       matter,
       title,
       openKey,
@@ -1689,7 +1760,7 @@ export class ProductionSubthreads {
         kind: SUBTHREAD_EVENT_KIND,
         sourceRef: `${kind as string}:${threadId}:${digest([invocation.runId, invocation.toolCallId])}`,
         text: this.#event(subthread, kind as string, text),
-        threadId: null,
+        threadId: await this.#upward(subthread),
         externalContent: await this.#marked(threadId),
       });
     return { value: { told: true, woke_main: wake } };
@@ -1751,7 +1822,7 @@ export class ProductionSubthreads {
       kind: SUBTHREAD_EVENT_KIND,
       sourceRef: `result:${threadId}:`,
       text: this.#event(subthread, "result", body),
-      threadId: null,
+      threadId: await this.#upward(subthread),
       externalContent: await this.#marked(threadId),
     });
     await this.#options.store.settle({

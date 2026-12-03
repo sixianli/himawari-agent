@@ -67,7 +67,7 @@ describe("subthreads opened by the main conversation", () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function fixture() {
+  async function fixture(options: { readonly layers?: number } = {}) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-subthreads-"));
     directories.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"));
@@ -152,6 +152,7 @@ describe("subthreads opened by the main conversation", () => {
       payloads,
       protector,
       clock: { now },
+      ...(options.layers === undefined ? {} : { layers: async () => options.layers }),
     });
     const query = <T>(sql: string, ...parameters: unknown[]) => {
       const handle = openQualifiedDatabase(file);
@@ -751,6 +752,95 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 0 }]);
   });
 
+  const nestedBrief = { ...BRIEF, matter: "找牙医", title: "查评价" };
+  const openChild = async (layers?: number) => {
+    const f = await fixture(layers === undefined ? {} : { layers });
+    const { subthread: upper, runId: ownerRun } = await f.open();
+    await f.finish(await f.mainThread.ensure(), ownerRun);
+    const first = await f.deliverOne();
+    return { f, upper, first };
+  };
+
+  it("[ADR-0320] lets a subthread open one below it, recording its parent, root, layer and the layers allowed then", async () => {
+    const { f, upper, first } = await openChild();
+    const main = await f.mainThread.ensure();
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+      value: { subthread: string };
+    };
+    expect(
+      f.query(
+        "SELECT thread_id, parent_thread_id, root_thread_id, depth, max_layers FROM subthreads ORDER BY depth",
+      ),
+    ).toEqual([
+      {
+        thread_id: upper,
+        parent_thread_id: main,
+        root_thread_id: main,
+        depth: 1,
+        max_layers: 3,
+      },
+      {
+        thread_id: opened.value.subthread,
+        parent_thread_id: upper,
+        root_thread_id: main,
+        depth: 2,
+        max_layers: 3,
+      },
+    ]);
+    expect(await f.subthreads.canOpenSubthreads(upper)).toBe(true);
+    expect(await f.subthreads.canOpenSubthreads(opened.value.subthread)).toBe(false);
+    expect(await f.store.read({ ...scope, threadId: opened.value.subthread })).toMatchObject({
+      rootThreadId: main,
+      depth: 2,
+    });
+  });
+
+  it("REVERSE: refuses a subthread on the last layer, and one that names owner messages, and opens nothing", async () => {
+    const { f, first } = await openChild();
+    await expect(
+      f.call(first.runId, "open_subthread", { ...nestedBrief, owner_messages: ["x"] }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 1 }]);
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+      value: { subthread: string };
+    };
+    const lowest = await f.started(opened.value.subthread);
+    await expect(
+      f.call(lowest.runId, "open_subthread", { ...nestedBrief, title: "再往下" }),
+    ).rejects.toMatchObject({ code: "TOO_DEEP" });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 2 }]);
+  });
+
+  it("[ADR-0320] reads the number of layers from the setting: two layers is today's one-level behaviour", async () => {
+    const { f, upper, first } = await openChild(2);
+    expect(await f.subthreads.canOpenSubthreads(upper)).toBe(false);
+    await expect(f.call(first.runId, "open_subthread", nestedBrief)).rejects.toMatchObject({
+      code: "TOO_DEEP",
+    });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 1 }]);
+  });
+
+  it("[ADR-0320] sends what a lower subthread says and returns to the subthread above it, not to the main conversation", async () => {
+    const { f, upper, first } = await openChild();
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+      value: { subthread: string };
+    };
+    const lowest = await f.started(opened.value.subthread);
+    await f.call(lowest.runId, "tell_main", { kind: "question", text: "要不要含自费项目？" });
+    await f.call(lowest.runId, "return_result", {
+      conclusion: "三家评价都在 4 分以上",
+      criteria: ["评价：三家都查了"],
+    });
+    expect(
+      f.query(
+        "SELECT source_kind, thread_id FROM inbox_events WHERE source_kind = 'subthread' AND (source_ref LIKE 'question:%' OR source_ref LIKE 'result:%') ORDER BY source_ref",
+      ),
+    ).toEqual([
+      { source_kind: "subthread", thread_id: upper },
+      { source_kind: "subthread", thread_id: upper },
+    ]);
+  });
+
   it("opens a hidden subthread whose first run reads the brief and the owner's own words", async () => {
     const f = await fixture();
     const { subthread, runId } = await f.open();
@@ -867,9 +957,7 @@ describe("subthreads opened by the main conversation", () => {
     ).toHaveLength(1);
     await expect(
       f.call(run, "open_subthread", { ...BRIEF, owner_messages: ["x"] }),
-    ).rejects.toMatchObject({
-      code: "NOT_HERE",
-    });
+    ).rejects.toBeInstanceOf(SubthreadToolError);
     await f.call(run, "return_result", {
       conclusion: "A 诊所评价最好，步行 5 分钟",
       criteria: ["评价：三家都查了", "距离：A 最近"],
