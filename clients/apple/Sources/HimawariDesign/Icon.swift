@@ -1,5 +1,10 @@
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 public enum IconName: String, CaseIterable, Sendable {
     case addressBook = "address-book"
@@ -10,6 +15,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case alertCircleLarge = "alert-circle-large"
     case alertTriangle = "alert-triangle"
     case appWindow = "app-window"
+    case apps
     case arrowBackUp = "arrow-back-up"
     case arrowUp = "arrow-up"
     case bell
@@ -135,6 +141,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .alertCircleLarge: "exclamationmark.circle"
         case .alertTriangle: "exclamationmark.triangle"
         case .appWindow: "macwindow"
+        case .apps: "square.grid.2x2"
         case .arrowBackUp: "arrow.uturn.backward"
         case .arrowUp: "arrow.up"
         case .bell: "bell"
@@ -241,30 +248,90 @@ public enum IconName: String, CaseIterable, Sendable {
 public struct Icon: View {
     private let name: IconName
     private let size: CGFloat
-    private let fitted: Bool
 
-    public init(_ name: IconName, size: CGFloat = 26, fitted: Bool = false) {
+    public init(_ name: IconName, size: CGFloat = 26) {
         self.name = name
         self.size = size
-        self.fitted = fitted
-    }
-
-    public static func listRow(_ name: IconName) -> Icon {
-        Icon(name, size: DesignTokens.IconSize.listRow, fitted: true)
     }
 
     public var body: some View {
         Group {
             if name.drawnFromTabler {
                 ScaledTablerIcon(name: name.rawValue, size: size)
-            } else if fitted {
-                FittedSymbol(symbol: name.symbol, weight: name.weight, size: size)
             } else {
                 ScaledSymbol(symbol: name.symbol, weight: name.weight, size: size)
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityHidden(true)
+    }
+}
+
+public struct RowIcon: View {
+    public static let size = DesignTokens.IconSize.listRow
+    public static let pointShare: CGFloat = 0.82
+    public static let weight = Font.Weight.regular
+
+    private let name: IconName
+    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+
+    public init(_ name: IconName) {
+        self.name = name
+    }
+
+    public var body: some View {
+        let box = Self.size * unit
+        let point = box * Self.pointShare
+        Group {
+            if name.drawnFromTabler {
+                let side = SymbolMatchedTabler.side(point: point)
+                Image(name.rawValue, bundle: .module)
+                    .renderingMode(.template)
+                    .resizable()
+                    .frame(width: side, height: side)
+            } else {
+                Image(systemName: name.symbol)
+                    .font(.system(size: SymbolFit.point(name.symbol, point: point, box: box), weight: Self.weight))
+                    .symbolRenderingMode(.monochrome)
+            }
+        }
+        .frame(width: box, height: box)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityHidden(true)
+    }
+}
+
+public enum SymbolFit {
+    public static func point(_ symbol: String, point: CGFloat, box: CGFloat) -> CGFloat {
+        guard let size = naturalSize(symbol, point: point), size.width > 0, size.height > 0 else { return point }
+        return point * min(1, box / size.width, box / size.height)
+    }
+
+    public static func naturalSize(_ symbol: String, point: CGFloat) -> CGSize? {
+        #if canImport(UIKit)
+        let configuration = UIImage.SymbolConfiguration(pointSize: point, weight: .regular)
+        return UIImage(systemName: symbol, withConfiguration: configuration)?.size
+        #elseif canImport(AppKit)
+        let configuration = NSImage.SymbolConfiguration(pointSize: point, weight: .regular)
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)?.size
+        #else
+        return nil
+        #endif
+    }
+}
+
+public enum SymbolMatchedTabler {
+    public static let reference = "square"
+    public static let tablerGrid: CGFloat = 24
+    public static let tablerFrame: CGFloat = 18
+
+    public static func side(point: CGFloat) -> CGFloat {
+        referenceSide(point: point) * tablerGrid / tablerFrame
+    }
+
+    public static func referenceSide(point: CGFloat) -> CGFloat {
+        guard let size = SymbolFit.naturalSize(reference, point: point), size.height > 0 else { return point }
+        return size.height
     }
 }
 
@@ -294,25 +361,6 @@ struct ScaledSymbol: View {
         Image(systemName: symbol)
             .font(.system(size: size * unit * Self.glyphShare, weight: weight))
             .symbolRenderingMode(.monochrome)
-            .frame(width: size * unit, height: size * unit)
-    }
-}
-
-struct FittedSymbol: View {
-    static let boxShare: CGFloat = 0.8
-
-    let symbol: String
-    let weight: Font.Weight
-    let size: CGFloat
-    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
-
-    var body: some View {
-        Image(systemName: symbol)
-            .resizable()
-            .scaledToFit()
-            .fontWeight(weight)
-            .symbolRenderingMode(.monochrome)
-            .frame(width: size * unit * Self.boxShare, height: size * unit * Self.boxShare)
             .frame(width: size * unit, height: size * unit)
     }
 }

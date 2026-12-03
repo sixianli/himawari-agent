@@ -145,7 +145,7 @@ struct ImportItemRow: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Icon(.check, size: DesignTokens.IconSize.listRow)
+                    RowIcon(.check)
                         .foregroundStyle(Color.hmSun)
                         .opacity(item.checked && item.selectable ? 1 : 0)
             }
