@@ -128,6 +128,46 @@ describe("独立 Owner 精确清单审批", () => {
       expect(() => loadReviewedExceptions(f.options)).toThrow();
     },
   );
+  it("清单和评论引用都和接纳的基线一致时，不再读评论，到期日也不影响", () => {
+    const f = fixture();
+    f.git("add", ".github");
+    f.git("commit", "-qm", "accepted manifest");
+    const accepted = f.git("rev-parse", "HEAD");
+    const later = new Date("2030-01-01T00:00:00Z");
+    let reads = 0;
+    const options = {
+      ...f.options,
+      now: later,
+      context: { ...f.options.context, baseSha: accepted, headSha: accepted },
+      readReviewComment: () => {
+        reads += 1;
+        throw new Error("unavailable");
+      },
+    };
+    const result = loadReviewedExceptions(options);
+    expect(reads).toBe(0);
+    expect(result.approvalBasis).toBe("owner_pr_comment");
+    expect(result.machineExceptions).toEqual([f.entry]);
+  });
+  it("清单和基线不一致时仍要一条未到期的 Owner 批准", () => {
+    const f = fixture();
+    f.git("add", ".github");
+    f.git("commit", "-qm", "accepted manifest");
+    const accepted = f.git("rev-parse", "HEAD");
+    f.manifest.entries[0].count = 2;
+    writeFileSync(f.manifestPath, JSON.stringify(f.manifest));
+    f.approval.manifestSha256 = digest(readFileSync(f.manifestPath));
+    const options = {
+      ...f.options,
+      readReviewComment: () => ({
+        ...f.comment,
+        body: `<!-- himawari-security-review-v1 -->\n\x60\x60\x60json\n${JSON.stringify(f.approval)}\n\x60\x60\x60`,
+      }),
+      now: new Date("2030-01-01T00:00:00Z"),
+      context: { ...f.options.context, baseSha: accepted, headSha: accepted },
+    };
+    expect(() => loadReviewedExceptions(options)).toThrow("SECURITY_REVIEW_EXPIRED");
+  });
   it("批准后修改数量仍拒绝", () => {
     const f = fixture();
     f.manifest.entries[0].count = 2;

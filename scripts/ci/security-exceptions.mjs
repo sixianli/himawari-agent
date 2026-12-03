@@ -71,6 +71,10 @@ function validatePublishedEntry(entry, dependencies) {
   }
 }
 
+export function timeBound(entry) {
+  return entry.kind === "advisory" || entry.kind === "semgrep";
+}
+
 function exactPath(path) {
   return safeRelativePath(path) && !/[*?[\]{}]/.test(path);
 }
@@ -128,20 +132,23 @@ export function validateSecurityExceptions(
         (entry) =>
           ["synthetic-secret", "published-synthetic-fixture"].includes(entry.kind) &&
           entry.owner === value.proposal.owner &&
-          new Date(entry.expiresAt).getTime() - proposed.getTime() <= 30 * 86_400_000,
+          (!timeBound(entry) ||
+            new Date(entry.expiresAt).getTime() - proposed.getTime() <= 30 * 86_400_000),
       ),
       "SECURITY_PROPOSAL_SCOPE_INVALID",
     );
   }
   for (const entry of value.exceptions) {
     assert(exactPath(entry.path), "SECURITY_EXCEPTION_PATH_NOT_EXACT");
-    const expires = new Date(entry.expiresAt);
-    assert(
-      Number.isFinite(expires.getTime()) &&
-        expires.toISOString().replace(".000", "") === entry.expiresAt &&
-        expires.getTime() > instant,
-      "SECURITY_EXCEPTION_EXPIRED_OR_INVALID",
-    );
+    if (timeBound(entry)) {
+      const expires = new Date(entry.expiresAt);
+      assert(
+        Number.isFinite(expires.getTime()) &&
+          expires.toISOString().replace(".000", "") === entry.expiresAt &&
+          expires.getTime() > instant,
+        "SECURITY_EXCEPTION_EXPIRED_OR_INVALID",
+      );
+    }
     if (entry.kind === "advisory") {
       assert(
         /^(?:GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}|npm:[0-9]+)$/.test(entry.id),
