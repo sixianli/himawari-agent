@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  AuthorizationStorePort,
   ClockPort,
   DataClassification,
   OwnerRuleScope,
@@ -18,9 +19,14 @@ import type {
   SubthreadTimerStatus,
   ThreadCommandService,
   ThreadRepositoryPort,
+  ToolActionRegistry,
+  TraceEvent,
+  TraceStorePort,
 } from "@himawari-agent/application";
 import {
+  ApplicationPortError,
   classificationRank,
+  PORT_ERROR_CODES,
   type DurableSchedule,
   evaluateDurableSchedule,
   highestClassification,
@@ -47,6 +53,7 @@ import {
   SUBTHREAD_NESTED_NOTICE,
   SUBTHREAD_NESTED_OWNER_WORDS,
   SUBTHREAD_STATUS_BOARD_HEADER,
+  SUBTHREAD_STOPPED_BY_OWNER,
   TIMER_BRIEF,
   TIMER_DUE,
   TIMER_SCHEDULE_DAILY,
@@ -542,12 +549,49 @@ export interface ProductionSubthreadsOptions {
   readonly clock: ClockPort;
   readonly defaultBudgetMicros?: number;
   readonly layers?: () => Promise<number | undefined>;
+  readonly approvals?: Pick<AuthorizationStorePort, "listApprovals" | "resolveApproval">;
+  readonly traces?: Pick<TraceStorePort, "readRun">;
+  readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
   readonly timeZone?: string;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
 }
 
 export type SubthreadRunEnding = "continued" | "over_budget" | "settled";
+
+export interface SubthreadStopAction {
+  readonly subthread: string;
+  readonly tool: string;
+  readonly detail: string | null;
+  readonly state: "done" | "failed" | "running";
+}
+
+export interface SubthreadStopReport {
+  readonly stopped: readonly string[];
+  readonly withdrawnApprovals: number;
+  readonly actions: readonly SubthreadStopAction[];
+  readonly moreActions: number;
+}
+
+const STOP_REPORT_ACTIONS = 50;
+const STOP_TRACE_PAGE = 1000;
+const STOP_TRACE_PAGES = 20;
+const STOP_DETAIL_LIMIT = 300;
+
+function stopReportValue(report: SubthreadStopReport) {
+  return {
+    stopped_subthreads: report.stopped,
+    withdrawn_approvals: report.withdrawnApprovals,
+    actions: report.actions,
+    more_actions: report.moreActions,
+  };
+}
+
+function jsonObject(value: unknown): Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
 
 type Result = { readonly value: unknown; readonly contentClassification?: DataClassification };
 
@@ -1311,18 +1355,180 @@ export class ProductionSubthreads {
     onlyArguments(args, ["subthread", "reason"]);
     const subthread = await this.#child(main, args["subthread"]);
     textArgument(args["reason"], 1000);
-    if (subthread.status === "open")
-      await this.#options.store.settle({
-        ...this.#scope,
-        threadId: subthread.threadId,
-        to: "stopped",
-        resultRef: null,
-        now: this.#options.clock.now(),
-      });
+    const report = await this.stopTree(subthread.threadId);
+    return {
+      value: { stopped: true, subthread: subthread.threadId, ...stopReportValue(report) },
+    };
+  }
+
+  async stopTree(threadId: string): Promise<SubthreadStopReport> {
+    const now = this.#options.clock.now();
+    const nodes = await this.#options.store.stopTree({ ...this.#scope, threadId, now });
     await this.drainNotices();
-    await this.#cancelTimersOf(subthread.threadId);
-    await this.#attached?.cancelThreadRuns?.(subthread.threadId);
-    return { value: { stopped: true, subthread: subthread.threadId } };
+    const runs = new Map<string, string>();
+    for (const node of nodes) {
+      for (const run of await this.#options.threads.listRuns(
+        this.#scope.ownerId as Parameters<ThreadRepositoryPort["listRuns"]>[0],
+        this.#scope.agentId as Parameters<ThreadRepositoryPort["listRuns"]>[1],
+        node.threadId as Parameters<ThreadRepositoryPort["listRuns"]>[2],
+      ))
+        runs.set(run.runId, node.threadId);
+      await this.#attached?.cancelThreadRuns?.(node.threadId);
+    }
+    const withdrawnApprovals = await this.#withdrawApprovals(runs, now);
+    for (const node of nodes) {
+      if (node.approvalRunId !== null) await this.approvalSettled(node.threadId);
+      await this.#cancelTimersOf(node.threadId);
+    }
+    const actions = await this.#stopActions(runs);
+    return {
+      stopped: nodes.filter((node) => node.status === "stopped").map((node) => node.threadId),
+      withdrawnApprovals,
+      actions: actions.slice(0, STOP_REPORT_ACTIONS),
+      moreActions: Math.max(0, actions.length - STOP_REPORT_ACTIONS),
+    };
+  }
+
+  async stopByOwner(input: {
+    readonly threadId: string;
+    readonly matter: string | null;
+  }): Promise<readonly string[]> {
+    const main = await this.#options.mainThread.read();
+    const roots =
+      input.matter === null
+        ? [await this.#options.store.read({ ...this.#scope, threadId: input.threadId })].filter(
+            (subthread): subthread is SubthreadRecord => subthread !== undefined,
+          )
+        : input.threadId === main
+          ? (await this.#options.store.list({ ...this.#scope, parentThreadId: main })).filter(
+              (subthread) => subthread.matter === input.matter,
+            )
+          : [];
+    if (roots.length === 0)
+      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "SUBTHREAD_NOT_FOUND");
+    const stopped: string[] = [];
+    for (const root of roots) {
+      if (root.status !== "open") continue;
+      const report = await this.stopTree(root.threadId);
+      stopped.push(...report.stopped);
+      await this.#submit({
+        kind: SUBTHREAD_EVENT_KIND,
+        sourceRef: `owner-stop:${digest([root.threadId])}`,
+        text: this.#event(
+          root,
+          "stopped",
+          renderPrompt(SUBTHREAD_STOPPED_BY_OWNER, {
+            report: JSON.stringify(stopReportValue(report)),
+          }),
+        ),
+        threadId: await this.#upward(root),
+        externalContent: await this.#marked(root.threadId),
+      });
+    }
+    return stopped;
+  }
+
+  async #withdrawApprovals(runs: ReadonlyMap<string, string>, now: string): Promise<number> {
+    const approvals = this.#options.approvals;
+    if (!approvals || runs.size === 0) return 0;
+    let withdrawn = 0;
+    for (const approval of await approvals.listApprovals(
+      this.#scope.ownerId as Parameters<AuthorizationStorePort["listApprovals"]>[0],
+      this.#scope.agentId as Parameters<AuthorizationStorePort["listApprovals"]>[1],
+      { status: "pending" },
+    )) {
+      if (!runs.has(approval.runId)) continue;
+      try {
+        await approvals.resolveApproval({
+          approvalRequestId: approval.id,
+          expectedRevision: approval.revision,
+          semanticSnapshotHash: approval.semanticSnapshotHash,
+          resolution: "expired",
+          decidedAt: now,
+          grant: null,
+        });
+        withdrawn += 1;
+      } catch (error) {
+        if (!(error instanceof ApplicationPortError) || error.code !== PORT_ERROR_CODES.CONFLICT)
+          throw error;
+      }
+    }
+    return withdrawn;
+  }
+
+  async #stopActions(runs: ReadonlyMap<string, string>): Promise<SubthreadStopAction[]> {
+    const traces = this.#options.traces;
+    if (!traces) return [];
+    const actions: SubthreadStopAction[] = [];
+    for (const [runId, subthread] of runs) {
+      const calls = new Map<string, { tool: string; detail: string | null; ended?: boolean }>();
+      let after = 0;
+      for (let page = 0; page < STOP_TRACE_PAGES; page += 1) {
+        const events = await traces.readRun(runId as TraceEvent["runId"], after, STOP_TRACE_PAGE);
+        for (const event of events) {
+          if (
+            event.eventType !== "runtime.tool_intent" &&
+            event.eventType !== "runtime.tool_result"
+          )
+            continue;
+          const envelope = await this.#tracePayload(event, event.payloadRef);
+          const tool = await this.#tracePayload(event, envelope["payloadRef"]);
+          const callId = tool["toolCallId"];
+          const name = tool["toolName"];
+          if (typeof callId !== "string" || typeof name !== "string") continue;
+          const capabilityRef = envelope["capabilityRef"];
+          const row =
+            this.#options.toolActions?.forTool(name) ??
+            (typeof capabilityRef === "string"
+              ? this.#options.toolActions?.forCapability(capabilityRef)
+              : undefined);
+          if (row?.himawariSideOnly || (row?.actionKind === "READ" && row.sideEffect === "none"))
+            continue;
+          if (event.eventType === "runtime.tool_intent") {
+            let detail: string | null = null;
+            try {
+              detail = row ? row.detail(jsonObject(tool["arguments"]) as never, "zh") : null;
+            } catch {
+              detail = null;
+            }
+            calls.set(callId, {
+              tool: name,
+              detail: detail === null ? null : [...detail].slice(0, STOP_DETAIL_LIMIT).join(""),
+            });
+          } else {
+            const call = calls.get(callId) ?? { tool: name, detail: null };
+            calls.set(callId, { ...call, ended: tool["isError"] === true });
+          }
+        }
+        const last = events.at(-1);
+        if (events.length < STOP_TRACE_PAGE || !last) break;
+        after = last.sequence;
+      }
+      for (const call of calls.values())
+        actions.push({
+          subthread,
+          tool: call.tool,
+          detail: call.detail,
+          state: call.ended === undefined ? "running" : call.ended ? "failed" : "done",
+        });
+    }
+    return actions;
+  }
+
+  async #tracePayload(event: TraceEvent, ref: unknown): Promise<Readonly<Record<string, unknown>>> {
+    if (typeof ref !== "string") return {};
+    const payload = await this.#options.payloads.get(ref as never);
+    if (!payload || payload.contentType !== "application/json") return {};
+    try {
+      const bytes = await this.#options.protector.unprotect({
+        ownerId: event.ownerId,
+        agentId: event.agentId,
+        payload,
+      });
+      return jsonObject(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+    } catch {
+      return {};
+    }
   }
 
   async #schedule(
@@ -1610,19 +1816,7 @@ export class ProductionSubthreads {
 
   async cancelTimer(id: string): Promise<SubthreadTimerRecord | undefined> {
     const timer = await this.#setTimer(id, ["active", "paused"], "cancelled");
-    if (timer?.status === "cancelled") {
-      const subthread = await this.open(timer.threadId);
-      if (subthread)
-        await this.#options.store.settle({
-          ...this.#scope,
-          threadId: subthread.threadId,
-          to: "stopped",
-          resultRef: null,
-          now: this.#options.clock.now(),
-        });
-      await this.drainNotices();
-      await this.#attached?.cancelThreadRuns?.(timer.threadId);
-    }
+    if (timer?.status === "cancelled") await this.stopTree(timer.threadId);
     return timer;
   }
 
