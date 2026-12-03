@@ -14,6 +14,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -1072,5 +1073,22 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const { child } = run("stop", directory);
     expect(child.status).toBe(64);
     expect(child.stderr).toContain("OPS_REFUSED ACTION_INVALID");
+  });
+
+  it("every shell step of the production-ops workflow is valid bash", () => {
+    const workflow = parse(
+      readFileSync(
+        path.resolve(import.meta.dirname, "../../.github/workflows/production-ops.yml"),
+        "utf8",
+      ),
+    );
+    const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
+    const scripts = steps.map((step) => step.run).filter((run) => typeof run === "string");
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const body of scripts) {
+      const checked = spawnSync("bash", ["-n"], { input: body, encoding: "utf8" });
+      expect(checked.stderr).toBe("");
+      expect(checked.status).toBe(0);
+    }
   });
 });
