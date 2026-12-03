@@ -575,6 +575,18 @@ function reviewedExceptions({ root, context, now, ruleIds }) {
   return loadReviewedExceptions({ root, context, now, ruleIds, dependencies });
 }
 
+function exceptionIdentity(entry) {
+  return JSON.stringify([entry.kind, entry.id, entry.path, entry.digest ?? ""]);
+}
+
+export function keptInWorkingTree(root, exceptionPath, accepted) {
+  const candidatePath = join(root, exceptionPath);
+  if (!existsSync(candidatePath)) return [];
+  const candidate = JSON.parse(readFileSync(candidatePath, "utf8"));
+  const present = new Set((candidate.exceptions ?? []).map(exceptionIdentity));
+  return accepted.filter((entry) => present.has(exceptionIdentity(entry)));
+}
+
 export function gitleaksGateExceptions({ root, context, now }) {
   const exceptionPath = "ci/security-exceptions.json";
   const accepted =
@@ -594,8 +606,9 @@ export function gitleaksGateExceptions({ root, context, now }) {
         })()
       : [];
   const ownerReview = loadOwnerReviewManifest({ root, context });
+  const keptAfterMerge = keptInWorkingTree(root, exceptionPath, accepted);
   return {
-    exceptions: [...accepted, ...(ownerReview?.exceptions ?? [])].filter(
+    exceptions: [...keptAfterMerge, ...(ownerReview?.exceptions ?? [])].filter(
       (entry) => entry.kind === "synthetic-secret",
     ),
     provenanceReview: ownerReview && {
