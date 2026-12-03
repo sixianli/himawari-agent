@@ -587,7 +587,19 @@ describe("inbox", () => {
       "summaryCharacters",
       "idleSeconds",
       "runTimeoutMinutes",
+      "subthreadLayers",
     ]);
+    expect(view.items.find((item) => item.key === "subthreadLayers")).toMatchObject({
+      value: 3,
+      defaultValue: 3,
+      minimum: 2,
+      maximum: 10,
+      unit: "layers",
+    });
+    for (const outOfRange of [1, 11])
+      await expect(settings.change(view.revision, "subthreadLayers", outOfRange)).rejects.toThrow(
+        "INBOX_SETTING_OUT_OF_RANGE",
+      );
     expect(Object.keys(INBOX_SETTING_TEXT)).toEqual(view.items.map((item) => item.key));
     expect(view.items[0]).toMatchObject({ value: 20, defaultValue: 20, minimum: 1 });
     for (const removed of ["queueLimit", "dailyLimit", "expiresAfterHours", "yesAtLeastPermille"])
