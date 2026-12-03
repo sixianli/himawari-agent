@@ -55,7 +55,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 盘点时真正“必定执行”的主人规矩只有 Gmail 系统主动提醒那一块；2026-11-25 起这一块的程序判断已删除，新邮件交给她判断（见 [A](#hard)）。聊天里的规矩几乎都是软的。
 - Andy 举的例子“涉及退款的邮件必须看整个邮件串再决定”，现在不是一条程序规则：她看到新邮件后自己决定要不要用 `mail_read` 读整个邮件串。这个想法最早出现在 [ADR 0159](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0159-gmail-check-reads-full-body-and-the-owners-own-mail.md) 的已知限制里：“退款、预订是否办结需要整个邮件串，留给第二阶段”。
 - 自 [ADR 0301](adr/0301-the-owners-rule-book.md) 起，主人可以在对话里把这类要求立成长期规则；2026-11-25 起这类邮件规则不再由程序执行，命中的规则写在新邮件旁边交给她判断。
-- 生产库里的 `rule` 类记忆只有 3 条，全都已删除或在回收站；生产配置的 `systemInstruction` 只有一行（见 [C](#memory-rules) 和 C-1）。
+- 生产库里的 `rule` 类记忆只有 3 条，全都已删除或在回收站；系统提示里来自生产配置的那一行（现在是提示词 `chat.file-safety`，见 [C](#memory-rules) 和 C-1）。
 - 没有任何一条规则带“出处”字段。出处只能从 ADR、事故号和规格里倒推；57 条里有 19 条的出处仓库内查不到或只能查到一半（见 [G](#owner-confirm)）。
 - 同一条规则在代码和提示词里各写一份的有 4 处，其中 2 处已经对不上（见 [F](#findings)）。
 
@@ -152,7 +152,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 | 编号 | 原文 | 出处 | 生效位置 | 硬/软 | 规则类型（暂称） | 测试 |
 | --- | --- | --- | --- | --- | --- | --- |
-| C-1 | 生产配置的 `runPolicy.systemInstruction`（最长 16384 字节）：拼在固定身份提示词后面发给模型 | 仓库只有测试夹具的示例值；生产值在 `/etc/himawari/config.json`，2026-11-09 经 Andy 授权只读、并同意补进清单，原文只有一行（含两条要求）：「修改或删除文件前先确认路径和内容；会覆盖或删除大量内容的操作，先向用户说明。」出处仓库内查不到；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `production-run-policy.ts` 把它和 `chat.identity` 拼成系统提示 | 软（文字）；它是主人最直接的一处写规矩的口子，现在只写了这一行 | 尚无 | 配置解析单元测试只验格式 |
+| C-1 | 提示词 `chat.file-safety`（原来是生产配置的 `runPolicy.systemInstruction`，[ADR 0321](adr/0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md) 搬进目录包）：拼在固定身份提示词后面发给模型 | 原文只有一行（含两条要求）：「修改或删除文件前先确认路径和内容；会覆盖或删除大量内容的操作，先向用户说明。」取自 2026-11-09 经 Andy 授权只读生产配置的记录（目录里把“用户”写成“主人”），出处仓库内查不到；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来）；配置里旧字段暂时仍被接受、被忽略 | `production-run-policy.ts` 把它和 `chat.identity` 拼成系统提示 | 软（文字）；主人最直接的一处写规矩的口子，现在只写了这一行 | 尚无 | 提示词清单核对文字和哈希，`docs/prompts/` 里有成品 |
 | C-2 | 主人的称呼：在设置里填，称呼主人时用它，对话里出现不同称呼时以最后出现的为准 | [ADR 0295](adr/0295-web-chat-interface.md)、[ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) | `owner-profile-service.ts` 规则块第一行；存在 `owner_preferences` | 硬（注入）+软（模型用不用） | 尚无 | NAME-1 |
 | C-3 | 界面语言、主题、强调色、对话用的模型和思考深度，服务器保存、各端同步 | [ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md)（I-16） | `owner_preferences`，带版本号 | 硬 | 尚无 | `test/integration/owner-settings-sync.test.ts` |
 | C-4 | 允许网页搜索开关 | [ADR 0295](adr/0295-web-chat-interface.md)、I-29 一带 | 服务器设置；运行环境说明按它说明有没有搜索 | 硬 | 尚无 | I-29 的门槛用例 |

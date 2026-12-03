@@ -683,7 +683,9 @@ function parseHttpConfiguration(value: unknown): HttpConfiguration {
   return Object.freeze({
     listenHost,
     listenPort: integer(input["listenPort"], "configuration.http.listenPort", 0, 65_535),
-    staticRoot: absolutePath(input["staticRoot"], "configuration.http.staticRoot"),
+    ...(input["staticRoot"] === undefined
+      ? {}
+      : { staticRoot: absolutePath(input["staticRoot"], "configuration.http.staticRoot") }),
     sessionCookieName,
     maximumBodyBytes: integer(
       input["maximumBodyBytes"],
@@ -1668,12 +1670,8 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ],
     "configuration.runPolicy",
   );
-  const instruction = string(
-    input["systemInstruction"],
-    "configuration.runPolicy.systemInstruction",
-  );
-  if (Buffer.byteLength(instruction, "utf8") > 16384)
-    throw invalid("configuration.runPolicy.systemInstruction", "must not exceed 16384 bytes");
+  if (input["systemInstruction"] !== undefined)
+    string(input["systemInstruction"], "configuration.runPolicy.systemInstruction");
   const memoryLimit = integer(input["memoryLimit"], "configuration.runPolicy.memoryLimit", 1, 1000);
   const timeZone =
     input["timeZone"] === undefined
@@ -1737,7 +1735,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { importDuplicates: parseImportDuplicates(input["importDuplicates"]) }),
     version: safeReference(input["version"], "configuration.runPolicy.version"),
-    systemInstruction: instruction,
     ...(input["freezeThreadPrompts"] === undefined
       ? {}
       : {

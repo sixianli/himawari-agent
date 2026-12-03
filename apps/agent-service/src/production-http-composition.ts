@@ -907,7 +907,7 @@ function routeOptions(
     recentAuthentication,
     csrf,
     publicOrigin: configuration.publicOrigin,
-    staticRoot: http.staticRoot,
+    ...(http.staticRoot === undefined ? {} : { staticRoot: http.staticRoot }),
     sessionCookieName: http.sessionCookieName,
     maximumBodyBytes: http.maximumBodyBytes,
     maximumStaticAssetBytes: http.maximumStaticAssetBytes,
@@ -992,7 +992,8 @@ export async function createProductionHttpComposition(
   assertProductionConfiguration(configuration);
   assertProductionSecretSource(secretSources.provider);
   assertProductionSecretSource(secretSources.keys);
-  await assertStaticArtifactRoot(httpConfiguration.staticRoot);
+  if (httpConfiguration.staticRoot !== undefined)
+    await assertStaticArtifactRoot(httpConfiguration.staticRoot);
   const authority = authorityForConfiguration(configuration, options.authority());
   const now = options.now ?? (() => new Date());
   const clock = () => now().toISOString();

@@ -277,6 +277,7 @@ function createFixture(
     | "previewOrigin"
     | "onSlowRequest"
   > = {},
+  withStaticRoot = true,
 ) {
   const access = new AccessPolicy();
   const controlPlane = new ControlPlane();
@@ -299,7 +300,7 @@ function createFixture(
       },
     },
     publicOrigin: ORIGIN,
-    staticRoot,
+    ...(withStaticRoot ? { staticRoot } : {}),
     maximumBodyBytes: 2048,
     heartbeatMilliseconds: extensions.heartbeatMilliseconds ?? 20,
   });
@@ -562,6 +563,26 @@ describe("HTTP Gateway contract and security boundary", () => {
     fixtures.push(result);
     return result;
   }
+
+  it("answers every web page path with 404 when no static root is configured, while the API still works", async () => {
+    const result = createFixture(undefined, undefined, {}, false);
+    fixtures.push(result);
+    const { app } = result;
+    for (const url of ["/", "/assets/app.js", "/sw.js", "/manifest.webmanifest", "/icons/a.png"]) {
+      const response = await app.inject({
+        method: "GET",
+        url,
+        headers: { host: "agent.example.test", accept: "text/html" },
+      });
+      expect(response.statusCode, url).toBe(404);
+    }
+    const deepLink = await app.inject({
+      method: "GET",
+      url: "/settings",
+      headers: { host: "agent.example.test", accept: "text/html" },
+    });
+    expect(deepLink.statusCode).toBe(404);
+  });
 
   it("serves only same-origin static assets with restrictive browser headers", async () => {
     const { app } = fixture();
