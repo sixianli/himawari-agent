@@ -937,6 +937,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner, Agent or the hidden conversation",
   ),
   entry(
+    "condition_tasks",
+    "SubthreadStorePort",
+    "one row per conditional task (do something when something happens): the conversation it belongs to, a short title, whether it fires once or every time, who set it up (the owner, an agreed proposal or Himawari herself), the follow-up timer that checks it when it has to be looked up, whether it is waiting, done, stopped or expired, when it expires, when it was last checked, how many times the condition was met and when last; the condition, what to do, the owner's own words and the note on the last time it was met stay in protected payloads the row points to",
+    "payload_reference",
+    "cascade with Owner, Agent or the conversation",
+  ),
+  entry(
     "result_board_entries",
     "SubthreadStorePort",
     "append-only result board of a matter: one row per version of a named result a hidden conversation wrote for its sibling conversations, with protected payload links to its one-line summary and full text, their data classification and whether the writer had read outside content",

@@ -60,6 +60,11 @@ import {
   TOOL_WAIT_RESULT,
 } from "@himawari-agent/prompt-catalog";
 import type { ContextExternalContent } from "./context-external-content.js";
+import {
+  CONDITION_TASK_TOOLS,
+  conditionTaskDescriptors,
+  ProductionConditionTasks,
+} from "./production-condition-tasks.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
 import {
@@ -78,6 +83,7 @@ export const MAIN_SUBTHREAD_TOOLS = [
   "stop_subthread",
   "view_subthread",
   "schedule_task",
+  ...CONDITION_TASK_TOOLS,
 ] as const;
 export const SUBTHREAD_SIDE_TOOLS = [
   "tell_main",
@@ -291,6 +297,7 @@ export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
       required: ["task", "schedule", "created_by", "matter", "title"],
       additionalProperties: false,
     }),
+    ...conditionTaskDescriptors(descriptor),
   ];
 }
 
@@ -524,8 +531,40 @@ export class ProductionSubthreads {
   #timerLoop: ReturnType<typeof setInterval> | undefined;
   #ticking: Promise<void> | undefined;
 
+  readonly #conditions: ProductionConditionTasks;
+
   constructor(options: ProductionSubthreadsOptions) {
     this.#options = options;
+    this.#conditions = new ProductionConditionTasks({
+      scope: { ownerId: options.ownerId, agentId: options.agentId },
+      store: options.store,
+      payloads: options.payloads,
+      protector: options.protector,
+      clock: options.clock,
+      ownerWords: (main, ids) => this.#ownerWords(main, ids),
+      schedule: async (invocation, main, input) => {
+        const { value } = await this.#schedule(invocation, main, {
+          task: input.task,
+          schedule: { every_minutes: input.everyMinutes },
+          created_by: input.createdBy,
+          owner_messages: [...input.ownerMessages],
+          matter: input.title,
+          title: input.title,
+        });
+        const scheduled = value as { readonly subthread: string; readonly timer: string };
+        return { subthread: scheduled.subthread, timer: scheduled.timer };
+      },
+      cancelTimer: (id) => this.cancelTimer(id),
+    });
+  }
+
+  get conditions(): Pick<ProductionConditionTasks, "list" | "stopByOwner"> {
+    return this.#conditions;
+  }
+
+  async conditionBoard(threadId: string, wokenByEvent: boolean): Promise<string | undefined> {
+    if ((await this.#options.mainThread.read()) !== threadId) return undefined;
+    return this.#conditions.board(threadId, wokenByEvent);
   }
 
   get #scope() {
@@ -702,6 +741,10 @@ export class ProductionSubthreads {
         return this.#view(conversation.threadId, args);
       case "schedule_task":
         return this.#schedule(invocation, conversation.threadId, args);
+      case "create_condition_task":
+      case "update_condition_task":
+      case "stop_condition_task":
+        return this.#conditions.run(tool, invocation, conversation.threadId);
       case "tell_main":
         return this.#tellMain(invocation, conversation.threadId, args);
       case "return_result":

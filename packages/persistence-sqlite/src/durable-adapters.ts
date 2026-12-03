@@ -1117,6 +1117,12 @@ export class SqliteDurableAdapters {
       listDueTimers: (input) => this.context.read("subthread.listDueTimers", input),
       advanceTimer: (input) => this.context.write("subthread.advanceTimer", input),
       setTimerStatus: (input) => this.context.write("subthread.setTimerStatus", input),
+      createCondition: (input) => this.context.write("subthread.createCondition", input),
+      readCondition: (input) => this.context.read("subthread.readCondition", input),
+      listConditions: (input) => this.context.read("subthread.listConditions", input),
+      changeCondition: (input) => this.context.write("subthread.changeCondition", input),
+      noteConditionsChecked: (input) =>
+        this.context.write("subthread.noteConditionsChecked", input),
       recordResult: (input) => this.context.write("subthread.recordResult", input),
       listResults: (input) => this.context.read("subthread.listResults", input),
       readResult: (input) => this.context.write("subthread.readResult", input),

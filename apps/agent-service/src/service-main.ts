@@ -3627,6 +3627,8 @@ export async function startTenantRuntime(
             subthreads.statusBoard(threadId, dataClassification),
           proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
           unneededBoard: (threadId) => unneededBoard.board(threadId),
+          conditionBoard: (threadId, wokenByEvent) =>
+            subthreads.conditionBoard(threadId, wokenByEvent),
         }),
         clock,
         ids,

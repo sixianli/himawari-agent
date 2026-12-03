@@ -2348,6 +2348,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
   ).toEqual([
     "app_action",
     "browser",
+    "create_condition_task",
     "device_action",
     "mail_send",
     "offer_options",
@@ -2363,14 +2364,16 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "send_to_subthread",
     "settings_change",
     "settings_undo",
+    "stop_condition_task",
     "stop_subthread",
     "task_create",
     "task_update",
     "tell_main",
     "tell_owner",
+    "update_condition_task",
     "wait_result",
   ]);
-  expect(builtin).toHaveLength(38);
+  expect(builtin).toHaveLength(41);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {

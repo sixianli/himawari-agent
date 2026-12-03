@@ -52,6 +52,30 @@ export interface SubthreadTimerRecord {
   readonly updatedAt: string;
 }
 
+export type ConditionTaskStatus = "waiting" | "done" | "stopped" | "expired";
+export type ConditionTaskRepeat = "once" | "every";
+
+export interface ConditionTaskRecord {
+  readonly id: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly conditionRef: string;
+  readonly actionRef: string;
+  readonly ownerWordsRef: string | null;
+  readonly repeat: ConditionTaskRepeat;
+  readonly createdBy: SubthreadTimerCreator;
+  readonly timerId: string | null;
+  readonly status: ConditionTaskStatus;
+  readonly expiresAt: string | null;
+  readonly lastCheckedAt: string | null;
+  readonly metCount: number;
+  readonly lastMetAt: string | null;
+  readonly lastMetRef: string | null;
+  readonly revision: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface SubthreadExchangeRecord {
   readonly id: string;
   readonly threadId: string;
@@ -263,6 +287,46 @@ export interface SubthreadStorePort {
       readonly now: string;
     },
   ): Promise<SubthreadTimerRecord | undefined>;
+  createCondition(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly threadId: string;
+      readonly title: string;
+      readonly conditionRef: string;
+      readonly actionRef: string;
+      readonly ownerWordsRef: string | null;
+      readonly repeat: ConditionTaskRepeat;
+      readonly createdBy: SubthreadTimerCreator;
+      readonly timerId: string | null;
+      readonly expiresAt: string | null;
+      readonly now: string;
+    },
+  ): Promise<ConditionTaskRecord>;
+  readCondition(
+    input: OwnerRuleScope & { readonly id: string },
+  ): Promise<ConditionTaskRecord | undefined>;
+  listConditions(
+    input: OwnerRuleScope & {
+      readonly statuses: readonly ConditionTaskStatus[];
+      readonly limit: number;
+    },
+  ): Promise<readonly ConditionTaskRecord[]>;
+  changeCondition(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly revision: number;
+      readonly title?: string;
+      readonly conditionRef?: string;
+      readonly actionRef?: string;
+      readonly expiresAt?: string | null;
+      readonly status?: ConditionTaskStatus;
+      readonly met?: { readonly ref: string };
+      readonly now: string;
+    },
+  ): Promise<ConditionTaskRecord | undefined>;
+  noteConditionsChecked(
+    input: OwnerRuleScope & { readonly ids: readonly string[]; readonly now: string },
+  ): Promise<void>;
   markStuck(
     input: OwnerRuleScope & {
       readonly threadId: string;

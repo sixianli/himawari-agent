@@ -339,6 +339,51 @@
       "reason": "W-17 改写这句时把“必须”一起改"
     }
   },
+  "conditions.board.header": {
+    "sha256": "383af7962fcc4cc1b065e3660061732505fe2ae63a117e0d67eae4ede63c0dc4",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.board.line": {
+    "sha256": "1e415e512a78cf60755dabca6c4ef2ce58fcb3a65ce9fc01c055254236b3bd98",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.check.halted": {
+    "sha256": "261dad80b08ad54acab65fd930e70a7b60904ea63902246570f9f04515d77bb6",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.check.polled": {
+    "sha256": "1872a61f0459d95d4e165cb85d29a353cbedc92767035b975f8879e148d1e77f",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.check.pushed": {
+    "sha256": "72da03bf78e3a63ef14fe3ebe744f150efe5b6e3bf5431ad490a7fc19fd359bf",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.expires.at": {
+    "sha256": "18155ca9ccc47611a7c90ffdca72995d50fa6cff34d007e9c1ce27b72dc401e3",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.expires.never": {
+    "sha256": "3309a9f5b4306a7b2b3e5c9f50acd638ae6272cce65103fdf44e9a730d90a480",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.repeat.every": {
+    "sha256": "6480f6827018191e3a37142d0baaf65cc093cdf2a3e259faf350a69a70cd0175",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.repeat.once": {
+    "sha256": "6875ae38a7e3628480f3940589fecb06a89e275eecdd16456aadd66df459241d",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
   "eval.real-memory.answer": {
     "sha256": "ddfcdf9e0e36b91faafa899fc005a859fe602ae9222d324c03cea2447a11d095",
     "changedIn": "ADR 0219",
@@ -922,6 +967,21 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：子线程花到预算停下时告诉主对话花了多少、预算多少、计划做到哪，由主对话决定加预算、改方向或叫停"
   },
+  "subthreads.condition-check-every": {
+    "sha256": "d2b864936b85b78c1591e520f7fcacb90a86cc5e34dd4fff023fc7f364a4ff73",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "subthreads.condition-check-once": {
+    "sha256": "990fe003dfb7d0768f3ccc125bfd7f109f61b7e5b9f27efa71b99c2fa3ecac69",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "subthreads.condition-check-task": {
+    "sha256": "6e1b1909d9432a1062f8181078b841f8bc99fab35dc3dd71e2f8f4df20042429",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
   "subthreads.continue": {
     "sha256": "b4280ed0d7c94fb809c2d0a8b7b0bca425c48b67f39964987356a937a1b246c1",
     "changedIn": "ADR 0285",
@@ -1311,6 +1371,11 @@
     "sha256": "adf6134d879fdfbbcc30bd45cf4ab08e0e01fc2ab3388bc66290af44d14a2c88",
     "changedIn": "ADR 0286",
     "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话"
+  },
+  "tools.create-condition-task": {
+    "sha256": "f9c20929daee9c3ce54e948abb714e8c9cd640910f4ca5ccef9bb59adc69b839",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
   },
   "tools.device-action": {
     "sha256": "99bed01354041e7447a3ae69a2b6153797688314338a6ad51fa97dc2b4747fde",
@@ -1940,6 +2005,11 @@
     "changedIn": "ADR 0315",
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
+  "tools.stop-condition-task": {
+    "sha256": "389353059aef92084f6034b38c373eab6cf34c3d4049ff1a74637cf4a689f771",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
   "tools.stop-subthread": {
     "sha256": "d56c3adec94ff2c6af6f8fca11e8722346edb8a03d9c7155ab6b1b8e25fe7578",
     "changedIn": "ADR 0285",
@@ -1979,6 +2049,11 @@
     "sha256": "4c4ed3364e748ad46829c470f233a04b402584e8c3889aa44c8b3f5260aba589",
     "changedIn": "ADR 0285",
     "reason": "新增：tool_result_recall 工具的描述，按占位编号取回已清理的工具结果"
+  },
+  "tools.update-condition-task": {
+    "sha256": "66c9a5a32149a17e7013efd039d8897044021086327bfcca709b481d7de57929",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
   },
   "tools.vault-list": {
     "sha256": "55c49147b485c016b05107a4dccb339a3ba62aa9a9effaefcf41f07efae17622",
