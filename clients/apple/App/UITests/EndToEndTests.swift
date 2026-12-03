@@ -38,10 +38,12 @@ final class EndToEndTests: XCTestCase {
         let opening = "\(answers.opening)“\(text)”"
         var partial: String?
         var finished = false
+        var firstShown: Date?
         let deadline = Date().addingTimeInterval(60)
         while Date() < deadline {
             let answer = app.texts(containing: opening).firstMatch
             if answer.exists {
+                firstShown = firstShown ?? Date()
                 let shown = [answer.label, answer.value as? String ?? ""].joined()
                 if shown.contains(answers.ending) {
                     finished = true
@@ -53,7 +55,14 @@ final class EndToEndTests: XCTestCase {
         }
         XCTAssertTrue(finished, "the answer to \"\(text)\" never finished on screen")
         XCTAssertNotNil(partial, "the answer only appeared once it was complete: the phone did not show it while it was streaming")
+        let shownAt = try XCTUnwrap(firstShown)
+        let modelAt = try await backend.arrival(of: opening)
+        let latency = shownAt.timeIntervalSince(modelAt)
+        print("E2E_FIRST_TEXT_LATENCY_MS \(Int(latency * 1000))")
+        XCTAssertLessThan(latency, Self.firstTextLatencyLimit, "the phone showed \"\(opening)\" \(Int(latency * 1000)) ms after the model wrote it")
     }
+
+    static let firstTextLatencyLimit: TimeInterval = 3
 
     func testTappingSendTwiceQuicklySendsTheMessageOnce() async throws {
         let text = "twice \(UUID().uuidString.prefix(6))"

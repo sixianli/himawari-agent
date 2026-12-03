@@ -120,7 +120,7 @@ struct VaultListPage: View {
                         Label {
                             Text(M.vaultAdd)
                         } icon: {
-                            Icon.listRow(.plus)
+                            RowIcon(.plus)
                         }
                     }
                 } footer: {
@@ -234,7 +234,7 @@ struct VaultSecretField: View {
                         }
                         Button { choosingPhoto = true } label: { Label(M.vaultScanPhoto, systemImage: "photo") }
                     } label: {
-                        Icon(.scan, size: DesignTokens.IconSize.listRow)
+                        RowIcon(.scan)
                             .foregroundStyle(Color.hmSun)
                             .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
                             .contentShape(Rectangle())
@@ -675,7 +675,7 @@ public struct VaultApprovalView: View {
         VStack(alignment: .leading, spacing: VL.formGap) {
             ForEach(items, id: \.id) { item in
                 HStack(spacing: VL.buttonGap) {
-                    Icon(item.kind == .apiKey ? .key : .lock, size: VL.tileIcon)
+                    RowIcon(item.kind == .apiKey ? .key : .lock)
                         .foregroundStyle(Color.hmText)
                         .frame(width: VL.tile, height: VL.tile)
                         .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
@@ -702,7 +702,7 @@ public struct VaultApprovalView: View {
                 .buttonStyle(CapsuleButtonStyle(.secondary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
             Button { approve(items.map(\.name)) } label: {
                 HStack(spacing: VL.buttonGap) {
-                    Icon(.faceId, size: DesignTokens.IconSize.listRow)
+                    RowIcon(.faceId)
                     Text(M.vaultApprove)
                 }
             }

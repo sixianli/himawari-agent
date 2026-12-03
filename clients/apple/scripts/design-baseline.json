@@ -1,5 +1,17 @@
 [
   {
+    "file": "Sources/HimawariChat/FilePreviewCard.swift",
+    "code": "system-secondary-text",
+    "count": 1,
+    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
+  },
+  {
+    "file": "Sources/HimawariChat/MessageFilesView.swift",
+    "code": "system-secondary-text",
+    "count": 1,
+    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
+  },
+  {
     "file": "Sources/HimawariListen/ListenEvalKitView.swift",
     "code": "color-literal",
     "count": 1,
@@ -22,6 +34,12 @@
     "code": "number-literal",
     "count": 19,
     "why": "收听功能的界面早于 2026-11-12 的设计令牌，颜色和尺寸还是写死的；收听界面重做时一并清掉"
+  },
+  {
+    "file": "Sources/HimawariListenUI/HimawariActivityWidgets.swift",
+    "code": "system-secondary-text",
+    "count": 1,
+    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
   },
   {
     "file": "Sources/HimawariListenUI/ListenActivityWidget.swift",
@@ -70,6 +88,30 @@
     "code": "number-literal",
     "count": 18,
     "why": "收听功能的界面早于 2026-11-12 的设计令牌，颜色和尺寸还是写死的；收听界面重做时一并清掉"
+  },
+  {
+    "file": "Sources/HimawariMacUI/MacSettingsWindow.swift",
+    "code": "system-secondary-text",
+    "count": 3,
+    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
+  },
+  {
+    "file": "Sources/HimawariManage/Agents/AgentGrantSheet.swift",
+    "code": "system-secondary-text",
+    "count": 3,
+    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
+  },
+  {
+    "file": "Sources/HimawariManage/Agents/AgentsPage.swift",
+    "code": "system-secondary-text",
+    "count": 3,
+    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
+  },
+  {
+    "file": "Sources/HimawariManage/HerWork/FilesPage.swift",
+    "code": "system-secondary-text",
+    "count": 1,
+    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
   },
   {
     "file": "Sources/HimawariShell/DemoScenes.swift",

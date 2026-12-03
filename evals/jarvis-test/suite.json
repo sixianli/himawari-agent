@@ -1,0 +1,20 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "原 Jarvis 题库（程序判的那一层，待拆进各功能题集）",
+  "features": ["memory", "conversation", "proactive"],
+  "set": "regression",
+  "cost": "free",
+  "judge": "program",
+  "questions": ["test/fixtures/jarvis-test/cases.json"],
+  "watch": [
+    "test/integration/jarvis-test/**",
+    "test/fixtures/jarvis-test/**",
+    "scripts/jarvis-test/**"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npm run eval:jarvis",
+    "trials": 1,
+    "budgetUsd": 0
+  }
+}

@@ -63,7 +63,6 @@ public enum ManageLayout {
         public static let tagPaddingVertical: CGFloat = 2
         public static let tile: CGFloat = 44
         public static let tileRadius: CGFloat = 12
-        public static let tileIcon: CGFloat = 22
         public static let warningIcon: CGFloat = 56
         public static let warningTop: CGFloat = 24
         public static let fieldMinHeight: CGFloat = 52

@@ -63,13 +63,6 @@
     "currentMainSha256": "31d5cfb568aabd27de903659a2d322d75d3fbbcecb0f28b66833fe2e3cee795b",
     "previousPacketMainSha256": "747ad083856d90a96ebc4a6cbe2595c609c9d2fa0ba1fcf92e42ca5cca658b7c"
   },
-  "regressionSource": {
-    "path": "test/integration/product-path-browser.test.ts",
-    "sha256": "__PKT_REGRESSION_SOURCE_SHA256__",
-    "bytes": __PKT_REGRESSION_SOURCE_BYTES__,
-    "carriedForCloudExecution": false,
-    "reason": "Project-only Hermes regression runner; standalone P8 neither imports nor executes this TS file; temporary original3a source stays clean until the two authorized fixture path changes"
-  },
   "secondDeploymentAdaptation": {
     "auditSourceCommit": "__PKT_COMMIT__",
     "reason": "Sixth packet audit stops above Schema 50 and the __PKT_LABEL__ candidate migrates to Schema 51; audit taken from candidate cca9d993 (byte-identical to 4126f4f3), probe from test-only commit cca9d993 for the resident task environment",

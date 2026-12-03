@@ -526,7 +526,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
-  readonly messageOptions?: Pick<ProductionMessageOptions, "offer">;
+  readonly messageOptions?: Pick<ProductionMessageOptions, "offer" | "offerLaunch">;
   readonly ownerRules?: Pick<ProductionOwnerRuleTools, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
@@ -1355,16 +1355,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       "mail",
       undefined,
       mailSend
-        ? async (call) => ({
-            value: await mailSend.run(call, {
+        ? async (call) => {
+            const result = await mailSend.run(call, {
               authorize: async (access) => {
                 if (!gate) reject();
                 const stopped = await gate(mailSendApproval(access));
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
-            }),
-            contentClassification: "private",
-          })
+            });
+            const offered =
+              result["status"] === "needs_permission" &&
+              (await this.#options.messageOptions?.offerLaunch(call, "connect_gmail"));
+            return {
+              value: offered ? { ...result, authorizeButtonShown: true } : result,
+              contentClassification: "private",
+            };
+          }
         : undefined,
       (error) => ({
         errorCode: error instanceof MailSendInputError ? error.code : "MAIL_SEND_UNAVAILABLE",

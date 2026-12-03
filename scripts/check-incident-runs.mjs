@@ -127,6 +127,45 @@ export async function failedRuns({ api, token, repository, since }) {
   return runs;
 }
 
+export const NOT_ACQUIRED = "was not acquired by Runner";
+
+export function isCapacityCancel(jobs) {
+  const bad = jobs.filter((job) => !["success", "skipped"].includes(job.conclusion));
+  return (
+    bad.length > 0 &&
+    bad.every(
+      (job) =>
+        job.conclusion === "cancelled" &&
+        job.annotations.some((annotation) => annotation.message.includes(NOT_ACQUIRED)),
+    )
+  );
+}
+
+export async function withoutCapacityCancels({ api, token, repository, runs, claims }) {
+  const kept = [];
+  const dropped = [];
+  for (const run of runs) {
+    if (claims.has(run.id)) {
+      kept.push(run);
+      continue;
+    }
+    const { jobs } = await getJson(api, token, `/repos/${repository}/actions/runs/${run.id}/jobs`);
+    const detailed = [];
+    for (const job of jobs) {
+      const bad = !["success", "skipped"].includes(job.conclusion);
+      const annotations = bad
+        ? await getJson(api, token, `/repos/${repository}/check-runs/${job.id}/annotations`)
+        : [];
+      detailed.push({
+        conclusion: job.conclusion,
+        annotations: annotations.map((annotation) => ({ message: annotation.message ?? "" })),
+      });
+    }
+    (isCapacityCancel(detailed) ? dropped : kept).push(run);
+  }
+  return { kept, dropped };
+}
+
 export function workflowScope(root, workflowPath) {
   const scope = new Set();
   if (!workflowPath) return scope;
@@ -230,6 +269,20 @@ export async function checkIncidentRuns({
   } catch (error) {
     return { errors: [...history.errors, error.message], notices: [] };
   }
+  let capacity = [];
+  try {
+    const split = await withoutCapacityCancels({
+      api,
+      token,
+      repository,
+      runs,
+      claims: history.claims,
+    });
+    runs = split.kept;
+    capacity = split.dropped;
+  } catch (error) {
+    return { errors: [...history.errors, error.message], notices: [] };
+  }
   let changed;
   try {
     changed = report ? [] : changedFiles(root, eventPath);
@@ -244,7 +297,15 @@ export async function checkIncidentRuns({
   const judged = judgeRuns({ runs, claims: history.claims, incidents, related });
   return {
     errors: [...history.errors, ...judged.errors],
-    notices: [`INCIDENT_RUNS_SINCE ${history.since} failed=${runs.length}`, ...judged.notices],
+    notices: [
+      `INCIDENT_RUNS_SINCE ${history.since} failed=${runs.length}`,
+      ...(capacity.length > 0
+        ? [
+            `INCIDENT_RUNS_CAPACITY_CANCELLED runs=${capacity.map((run) => run.id).join(",")} not counted: GitHub never gave the job a machine`,
+          ]
+        : []),
+      ...judged.notices,
+    ],
   };
 }
 

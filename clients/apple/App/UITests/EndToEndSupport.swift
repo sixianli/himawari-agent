@@ -69,8 +69,16 @@ struct EndToEndBackend: Sendable {
         let _: State = try await call("POST", "online")
     }
 
-    private func call<T: Decodable>(_ method: String, _ path: String) async throws -> T {
-        var request = URLRequest(url: control.appendingPathComponent(path))
+    func arrival(of text: String) async throws -> Date {
+        struct Arrival: Decodable { let at: Double }
+        let arrival: Arrival = try await call("GET", "arrival", query: [URLQueryItem(name: "text", value: text)])
+        return Date(timeIntervalSince1970: arrival.at / 1000)
+    }
+
+    private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = []) async throws -> T {
+        var components = URLComponents(url: control.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { components.queryItems = query }
+        var request = URLRequest(url: components.url!)
         request.httpMethod = method
         request.timeoutInterval = 20
         let (data, response) = try await URLSession.shared.data(for: request)
