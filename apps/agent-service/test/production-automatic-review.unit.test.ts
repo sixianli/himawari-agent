@@ -198,7 +198,6 @@ function configuration(configured: boolean): ProductConfiguration {
     loadedAt: NOW,
     runPolicy: {
       version: "review-policy:1",
-      systemInstruction: "fixture",
       memoryLimit: 1,
       ...(configured ? { automaticReview: reviewConfiguration() } : {}),
     },

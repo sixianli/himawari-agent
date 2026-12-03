@@ -1,0 +1,9 @@
+调用点：apps/agent-service/src/production-memory-inbox.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.memory-saved ==
+用途：主对话以外新存下或改了一条记忆时送进主对话的那件事的正文：记忆编号和时间；内容不放在这里，要看用 memory_open
+位置：last-user-message　输出：free-text
+运行时填入：number、time（下面用 ⟦名字⟧ 标出）
+----
+主对话以外有一条记忆新存下或改过：第 ⟦number⟧ 条（⟦time⟧）。内容没有写在这里，要看就用 memory_open 打开。看它和你知道的别的事（例如主人已有的安排）有没有冲突、有没有主人现在该知道的；没有就不出声。

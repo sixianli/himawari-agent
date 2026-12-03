@@ -240,18 +240,6 @@ describe("published fixture admission", () => {
   });
   it.each([
     [
-      "过期",
-      (e) => {
-        e.expiresAt = "2026-09-03T00:00:00Z";
-      },
-    ],
-    [
-      "超过初始化30天",
-      (e) => {
-        e.expiresAt = "2026-10-04T00:00:00Z";
-      },
-    ],
-    [
       "Owner漂移",
       (e) => {
         e.owner = "another-owner";
@@ -329,6 +317,15 @@ describe("published fixture admission", () => {
     f.save();
     expect(f.review).toThrow();
   });
+  it.each(["2026-09-03T00:00:00Z", "2026-10-04T00:00:00Z"])(
+    "绑定内容摘要的登记不受到期日 %s 影响",
+    (expiresAt) => {
+      const f = fixture();
+      f.entry.expiresAt = expiresAt;
+      f.save();
+      expect(f.review).not.toThrow();
+    },
+  );
   it("拒绝重复成员例外", () => {
     const f = fixture();
     f.document.exceptions.push(structuredClone(f.entry));

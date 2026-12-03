@@ -136,7 +136,7 @@ export interface HttpGatewayServerOptions {
   readonly recentAuthentication?: RecentAuthenticationGuardPort;
   readonly csrf: HttpGatewayCsrfPort;
   readonly publicOrigin: string;
-  readonly staticRoot: string;
+  readonly staticRoot?: string;
   readonly sessionCookieName?: string;
   readonly maximumBodyBytes?: number;
   readonly maximumStaticAssetBytes?: number;
@@ -805,7 +805,10 @@ async function authenticate(
   }
 }
 
-function safeAssetPath(staticRoot: string, requestedPath: string): string {
+function safeAssetPath(staticRoot: string | undefined, requestedPath: string): string {
+  if (staticRoot === undefined) {
+    throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
+  }
   let decoded: string;
   try {
     decoded = decodeURIComponent(requestedPath);

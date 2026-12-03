@@ -353,10 +353,43 @@ describe("受审阅的窄范围例外", () => {
         (finding) => finding.excepted,
       ),
     ).toBe(true);
-    value.exceptions[0].expiresAt = "2026-10-04T00:00:00Z";
+    value.exceptions[0].owner = "someone-else";
     expect(() => validateSecurityExceptions(value, { now })).toThrow(
       "SECURITY_PROPOSAL_SCOPE_INVALID",
     );
+  });
+
+  it("绑定内容摘要的例外不随日期到期，advisory 仍然到期", () => {
+    const { entry } = provenanceFixture();
+    const { expiresAt: _dropped, ...withoutExpiry } = entry;
+    const later = new Date("2030-01-01T00:00:00Z");
+    expect(
+      validateSecurityExceptions({ schemaVersion: 1, exceptions: [withoutExpiry] }, { now: later }),
+    ).toHaveLength(1);
+    expect(
+      validateSecurityExceptions({ schemaVersion: 1, exceptions: [entry] }, { now: later }),
+    ).toHaveLength(1);
+    expect(() =>
+      validateSecurityExceptions(
+        { schemaVersion: 1, exceptions: [exception()] },
+        { now: later, ruleIds, dependencies },
+      ),
+    ).toThrow("SECURITY_EXCEPTION_EXPIRED_OR_INVALID");
+  });
+
+  it.each([
+    "apps/agent-service/src/session.ts",
+    "packages/application/src/service.ts",
+    "scripts/ci/check-security.mjs",
+  ])("往例外里加自己的源码路径 %s 仍然被拒绝，没有到期日也一样", (path) => {
+    const { entry } = provenanceFixture();
+    const { expiresAt: _dropped, ...withoutExpiry } = entry;
+    expect(() =>
+      validateSecurityExceptions(
+        { schemaVersion: 1, exceptions: [{ ...withoutExpiry, path }] },
+        { now },
+      ),
+    ).toThrow("REAL_SECRET_CANNOT_BE_EXCEPTED");
   });
 
   it("只为精确批准的新条目使用其来源提交，main 原有条目继续使用 main", () => {
