@@ -116,6 +116,29 @@ import Testing
         #expect(old.spentMicros == 570_000)
     }
 
+    @Test func theCapsuleShowsTheLatestRunningSubthreadInTheWordsAndIconOfItsLatestStep() throws {
+        let json = """
+        {"matters":[{"matter":"出差","subthreads":[
+          {"subthreadId":"a","status":"open","activity":"running","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:00:00.000Z","runCount":1,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[{"number":1,"status":"in_progress","subject":"查","activeForm":"在查"}],"doing":{"text":"在查新干线时刻","icon":"train"}},
+          {"subthreadId":"b","status":"open","activity":"running","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:30:00.000Z","runCount":1,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[],"waitingApproval":true,"doing":null},
+          {"subthreadId":"c","status":"open","activity":"running","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T10:30:00.000Z","runCount":1,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[],"doing":{"text":null,"icon":"not-an-icon"}},
+          {"subthreadId":"d","status":"open","activity":"queued","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T12:00:00.000Z","runCount":0,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[]}
+        ]}]}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
+        let work = try decoder.decode(BackgroundWork.self, from: Data(json.utf8))
+        let now = try #require(work.workingNow)
+        #expect(now.subthreadId == "a")
+        #expect(now.currentDoing == "在查新干线时刻")
+        #expect(now.doingIcon == .train)
+        let unnamed = work.matters[0].subthreads[2]
+        #expect(unnamed.doingIcon == .puzzle)
+        #expect(unnamed.currentDoing == nil)
+        #expect(work.matters[0].subthreads[3].doingIcon == nil)
+        #expect(BackgroundWork(matters: [.init(matter: "x", subthreads: [work.matters[0].subthreads[1], work.matters[0].subthreads[3]])]).workingNow == nil)
+    }
+
     @Test func progressIsUsedWhenNoTaskIsInProgress() {
         let now = Date()
         let sub = BackgroundWork.Subthread(subthreadId: "s", status: .open, activity: .running, openedAt: now, updatedAt: now, progress: "  查好了  ", budgetMicros: 1, tasks: [.init(number: 1, status: .completed, subject: "查")])

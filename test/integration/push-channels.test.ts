@@ -1541,6 +1541,7 @@ describe("[IOS-4] push channels", () => {
       parentSubthreadId: null,
       layer: 2,
       waitingApproval: false,
+      doing: null,
       status: "open",
       activity: "running",
       openedAt: START,

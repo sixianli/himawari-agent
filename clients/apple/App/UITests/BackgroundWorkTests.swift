@@ -16,6 +16,7 @@ final class BackgroundWorkTests: XCTestCase {
         let app = DemoApp.launch("next-8-background")
         let pill = capsule(in: app)
         XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
+        XCTAssertTrue(pill.label.contains("在查三家的托运行李额"), "the capsule does not say what the most recently active subthread is doing: \(pill.label)")
         pill.tap()
         let title = app.navigationBars[SourceText.zh(module, "background.title")]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "tapping the capsule did not open background work")
@@ -70,8 +71,7 @@ final class BackgroundWorkTests: XCTestCase {
     }
 
     private func capsule(in app: XCUIApplication) -> XCUIElement {
-        let prefix = SourceText.zh(module, "background.capsule").components(separatedBy: "%d")[0]
-        return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        app.buttons["chat.backgroundWork"].firstMatch
     }
 
     private func exchangesButton(in app: XCUIApplication) -> XCUIElement {

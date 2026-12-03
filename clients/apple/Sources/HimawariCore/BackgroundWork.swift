@@ -60,7 +60,18 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public let parentSubthreadId: String?
         public let layer: Int?
         public let waitingApproval: Bool?
+        public let doing: Doing?
         public var id: String { subthreadId }
+
+        public struct Doing: Decodable, Sendable, Equatable {
+            public let text: String?
+            public let icon: String
+
+            public init(text: String?, icon: String) {
+                self.text = text
+                self.icon = icon
+            }
+        }
 
         public init(
             subthreadId: String,
@@ -79,7 +90,8 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             tasks: [TaskItem] = [],
             parentSubthreadId: String? = nil,
             layer: Int? = nil,
-            waitingApproval: Bool? = nil
+            waitingApproval: Bool? = nil,
+            doing: Doing? = nil
         ) {
             self.subthreadId = subthreadId
             self.status = status
@@ -98,6 +110,7 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.parentSubthreadId = parentSubthreadId
             self.layer = layer
             self.waitingApproval = waitingApproval
+            self.doing = doing
         }
     }
 
@@ -181,6 +194,12 @@ public extension BackgroundWork {
 
     var showsEntry: Bool { openMatterCount > 0 }
 
+    var workingNow: BackgroundWork.Subthread? {
+        matters.flatMap(\.subthreads)
+            .filter { $0.status == .open && $0.activity == .running && $0.waitingApproval != true && $0.doing != nil }
+            .max { $0.updatedAt < $1.updatedAt }
+    }
+
     var isWorking: Bool {
         matters.flatMap(\.subthreads).contains { $0.status == .open && ($0.activity == .running || $0.activity == .queued) }
     }
@@ -219,12 +238,15 @@ public extension BackgroundWork.Subthread {
     }
 
     var currentDoing: String? {
+        if let said = Self.present(doing?.text) { return said }
         if let active = tasks.first(where: { $0.status == .inProgress }),
            let text = Self.present(active.activeForm) ?? Self.present(active.subject) {
             return text
         }
         return Self.present(progress)
     }
+
+    var doingIcon: ProcessIcon? { doing.map { ProcessIcon.chosen($0.icon) } }
 
     var isTaskRoot: Bool { parentSubthreadId == nil }
 

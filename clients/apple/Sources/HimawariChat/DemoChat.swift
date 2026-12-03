@@ -520,7 +520,8 @@ public extension DemoChatFixtures {
             ],
             parentSubthreadId: "thread-sub-0000000000000000000000000000000e",
             layer: 4,
-            waitingApproval: false
+            waitingApproval: false,
+            doing: .init(text: "在查三家的托运行李额", icon: "plane")
         )
         let hotel = Sub(
             subthreadId: "thread-sub-0000000000000000000000000000000c",

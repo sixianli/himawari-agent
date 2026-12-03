@@ -61,6 +61,27 @@ function oneLine(value: string): string {
     .trim();
 }
 
+export function modelToolActivity(value: unknown): {
+  readonly text: string | null;
+  readonly icon: string;
+} {
+  const {
+    [TOOL_ACTIVITY_PARAMETER_NAME]: rawActivity,
+    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: rawIcon,
+  } = object(value);
+  const text =
+    typeof rawActivity === "string"
+      ? [...oneLine(rawActivity)].slice(0, PROCESS_ACTIVITY_MAX_LENGTH).join("")
+      : "";
+  const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  return {
+    text: text || null,
+    icon: (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
+      ? icon
+      : PROCESS_ACTIVITY_FALLBACK_ICON,
+  };
+}
+
 function toolActivity(
   value: unknown,
   toolName: string,
@@ -71,15 +92,11 @@ function toolActivity(
   readonly activityIcon: string;
 } {
   const {
-    [TOOL_ACTIVITY_PARAMETER_NAME]: rawActivity,
-    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: rawIcon,
+    [TOOL_ACTIVITY_PARAMETER_NAME]: _activity,
+    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: _icon,
     ...rest
   } = object(value);
-  const activity =
-    (typeof rawActivity === "string"
-      ? [...oneLine(rawActivity)].slice(0, PROCESS_ACTIVITY_MAX_LENGTH).join("")
-      : "") || processStepText(toolName, locale);
-  const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  const said = modelToolActivity(value);
   return {
     input: text(
       JSON.stringify(
@@ -88,10 +105,8 @@ function toolActivity(
         2,
       ),
     ),
-    activity,
-    activityIcon: (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
-      ? icon
-      : PROCESS_ACTIVITY_FALLBACK_ICON,
+    activity: said.text ?? processStepText(toolName, locale),
+    activityIcon: said.icon,
   };
 }
 

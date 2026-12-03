@@ -10,13 +10,27 @@ struct BackgroundWorkCapsule: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: DesignTokens.Avatar.backgroundPillGap) {
-                if work.isWorking {
-                    Icon(.working, size: DesignTokens.IconSize.chevron)
+                if let now = work.workingNow, let icon = now.doingIcon {
+                    Icon(ProcessRowView.icon(icon), size: DesignTokens.IconSize.chevron)
                         .foregroundStyle(Color.hmSun)
-                        .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous), isActive: !reduceMotion)
+                        .symbolEffect(.pulse, options: .repeat(.continuous), isActive: !reduceMotion)
+                    Text(now.currentDoing ?? BackgroundWorkText.name(now))
+                        .foregroundStyle(Color.hmText)
+                        .lineLimit(1)
+                    if work.openMatterCount > 1 {
+                        Text(L.format("background.capsule.andMore", work.openMatterCount))
+                            .foregroundStyle(Color.hmMuted)
+                            .fixedSize()
+                    }
+                } else {
+                    if work.isWorking {
+                        Icon(.working, size: DesignTokens.IconSize.chevron)
+                            .foregroundStyle(Color.hmSun)
+                            .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous), isActive: !reduceMotion)
+                    }
+                    Text(L.format("background.capsule", work.openMatterCount))
+                        .foregroundStyle(Color.hmText)
                 }
-                Text(L.format("background.capsule", work.openMatterCount))
-                    .foregroundStyle(Color.hmText)
                 if work.overBudgetCount > 0 {
                     Text("·")
                         .foregroundStyle(Color.hmMuted)
@@ -39,6 +53,7 @@ struct BackgroundWorkCapsule: View {
         .buttonStyle(.pressable)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("chat.backgroundWork")
     }
 }
 
@@ -194,6 +209,7 @@ public struct BackgroundWorkSheet: View {
     }
 
     private func icon(for subthread: BackgroundWork.Subthread) -> IconName {
+        if let icon = subthread.doingIcon { return ProcessRowView.icon(icon) }
         guard let run = subthread.runsNewestFirst.first,
               let step = ProcessLine.steps(from: store.executions[run.runId] ?? []).last
         else { return .puzzle }

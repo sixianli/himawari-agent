@@ -26,11 +26,12 @@ import type {
 import {
   ApplicationPortError,
   classificationRank,
-  PORT_ERROR_CODES,
   type DurableSchedule,
   evaluateDurableSchedule,
   highestClassification,
   inboxSettingDefinition,
+  modelToolActivity,
+  PORT_ERROR_CODES,
   subthreadLayer,
 } from "@himawari-agent/application";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
@@ -579,6 +580,7 @@ const STOP_REPORT_ACTIONS = 50;
 const STOP_TRACE_PAGE = 1000;
 const STOP_TRACE_PAGES = 20;
 const STOP_DETAIL_LIMIT = 300;
+const LAST_STEPS_KEPT = 200;
 
 function stopReportValue(report: SubthreadStopReport) {
   return {
@@ -599,6 +601,13 @@ type Result = { readonly value: unknown; readonly contentClassification?: DataCl
 
 export class ProductionSubthreads {
   readonly #options: ProductionSubthreadsOptions;
+  readonly #lastSteps = new Map<
+    string,
+    {
+      readonly after: number;
+      readonly step: { readonly text: string | null; readonly icon: string } | null;
+    }
+  >();
   #attached: SubthreadInboxAttachment | undefined;
   #draining: Promise<void> = Promise.resolve();
   #timerLoop: ReturnType<typeof setInterval> | undefined;
@@ -1074,6 +1083,34 @@ export class ProductionSubthreads {
     return { activity, runCount: runs.length, runs };
   }
 
+  async #doing(
+    runs: Awaited<ReturnType<ThreadRepositoryPort["listRuns"]>>,
+  ): Promise<{ readonly text: string | null; readonly icon: string } | null> {
+    const traces = this.#options.traces;
+    const run = runs.filter((item) => !FINISHED_RUNS.has(item.status)).at(-1);
+    if (!traces || !run) return null;
+    const seen = this.#lastSteps.get(run.runId) ?? { after: 0, step: null };
+    let { after, step } = seen;
+    for (let page = 0; page < STOP_TRACE_PAGES; page += 1) {
+      const events = await traces.readRun(run.runId as TraceEvent["runId"], after, STOP_TRACE_PAGE);
+      for (const event of events) {
+        after = event.sequence;
+        if (event.eventType !== "runtime.tool_intent") continue;
+        const envelope = await this.#tracePayload(event, event.payloadRef);
+        const tool = await this.#tracePayload(event, envelope["payloadRef"]);
+        step = modelToolActivity(tool["arguments"]);
+      }
+      if (events.length < STOP_TRACE_PAGE) break;
+    }
+    this.#lastSteps.delete(run.runId);
+    this.#lastSteps.set(run.runId, { after, step });
+    for (const key of this.#lastSteps.keys()) {
+      if (this.#lastSteps.size <= LAST_STEPS_KEPT) break;
+      this.#lastSteps.delete(key);
+    }
+    return step;
+  }
+
   async backgroundWork(): Promise<ThreadBackgroundWork> {
     const main = await this.#options.mainThread.read();
     if (!main) return { matters: [] };
@@ -1133,6 +1170,7 @@ export class ProductionSubthreads {
       parentSubthreadId,
       layer: subthreadLayer(subthread),
       waitingApproval,
+      doing: activity === "running" ? await this.#doing(runs) : null,
       status: subthread.status,
       activity: activity === "waiting_approval" ? "running" : activity,
       openedAt: subthread.createdAt,

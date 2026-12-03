@@ -131,6 +131,7 @@ describe("Thread Gateway v3 contracts", () => {
       parentSubthreadId: null,
       layer: 2,
       waitingApproval: false,
+      doing: { text: "在查新干线时刻", icon: "train" },
       status: "open",
       activity: "running",
       openedAt: "2026-11-25T00:00:00.000Z",
@@ -185,6 +186,8 @@ describe("Thread Gateway v3 contracts", () => {
       { layer: 1 },
       { waitingApproval: "yes" },
       { parentSubthreadId: undefined },
+      { doing: undefined },
+      { doing: { text: "x" } },
     ])
       expect(() =>
         threadBackgroundWorkSchema.parse({

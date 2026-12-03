@@ -31,6 +31,11 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import {
+  PROCESS_ACTIVITY_FALLBACK_ICON,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+  TOOL_ACTIVITY_PARAMETER_NAME,
+} from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
@@ -2511,6 +2516,46 @@ describe("subthreads opened by the main conversation", () => {
       title: "查价格",
     });
     expect(await f.subthreads.origin(main)).toBeUndefined();
+  });
+
+  it("[ADR-0320] shows what a running subthread is doing now in the words and icon the model gave its latest tool step", async () => {
+    const { f, sibling, child, childRun } = await threeLayers();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(childRun.runId);
+    } finally {
+      handle.close();
+    }
+    const doing = async () => {
+      const rows = (await f.subthreads.backgroundWork()).matters.flatMap(
+        (matter) => matter.subthreads,
+      );
+      return Object.fromEntries(rows.map((row) => [row.subthreadId, row.doing]));
+    };
+    expect((await doing())[child]).toBeNull();
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "search-1",
+      toolName: "web_search",
+      arguments: {
+        query: "新干线 东京 大阪",
+        [TOOL_ACTIVITY_PARAMETER_NAME]: "在查新干线时刻",
+        [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: "train",
+      },
+    });
+    const first = await doing();
+    expect(first[child]).toEqual({ text: "在查新干线时刻", icon: "train" });
+    expect(first[sibling]).toBeNull();
+    await f.traceTool(childRun.runId, "runtime.tool_result", {
+      toolCallId: "search-1",
+      toolName: "web_search",
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "write-1",
+      toolName: "file_write",
+      arguments: { path: "notes.md", [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: "not-an-icon" },
+    });
+    expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
+    expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
   });
 
   it("[ADR-0320] finds subthreads left going under a finished one and stops them, and the patrol leaves a healthy tree alone", async () => {

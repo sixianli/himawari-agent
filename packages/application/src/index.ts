@@ -1,18 +1,18 @@
 export * from "./embedding-profiles.js";
 export * from "./ports/index.js";
 export * from "./rules/index.js";
-export * from "./services/index.js";
-
-export * from "./services/sandbox-startup-recovery.js";
 export {
   type ExecutionLiveEvent,
   ExecutionLiveFeed,
   type ExecutionLiveText,
 } from "./services/execution-live-feed.js";
+export * from "./services/index.js";
+export * from "./services/sandbox-startup-recovery.js";
 export { readThreadExecutionEnvironment } from "./services/thread-execution-environment.js";
 export {
   DEVICE_VOICE_TIMING_EVENT,
   executionToolItemId,
+  modelToolActivity,
   type ThreadExecutionObservation,
   ThreadExecutionProjection,
 } from "./services/thread-execution-projection.js";

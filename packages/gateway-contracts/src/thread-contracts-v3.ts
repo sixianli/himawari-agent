@@ -800,6 +800,7 @@ export const threadBackgroundWorkSchema = object({
           parentSubthreadId: nullable(machineString),
           layer: integer(2),
           waitingApproval: booleanValue,
+          doing: nullable(object({ text: nullable(displayText), icon: displayText })),
           status: enumeration(["open", "returned", "stopped"]),
           activity: enumeration([
             "queued",
