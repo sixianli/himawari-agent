@@ -22,6 +22,8 @@ export function verdict(runs) {
   if (!changes || changes.status !== "completed" || !iphone || iphone.status !== "completed")
     return { done: false };
   if (iphone.conclusion === "success") return { done: true, ok: true, why: "apple/iphone success" };
+  if (iphone.conclusion === "skipped")
+    return { done: true, ok: true, why: "apple/changes 判定这次改动碰不到 App 和端到端测试的后端" };
   return { done: true, ok: false, why: `apple/iphone ${iphone.conclusion}` };
 }
 

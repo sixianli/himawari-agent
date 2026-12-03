@@ -10,14 +10,28 @@ const run = (id, name, status, conclusion = null) => ({
 });
 
 describe("改了代码的 PR，ci/required 要等 apple/iphone 的端到端测试变绿", () => {
-  it("apple/iphone 成功才算过，失败、跳过、取消都拦下", () => {
+  it("apple/iphone 成功才算过，失败、取消、超时都拦下", () => {
     const changes = run(1, "apple/changes", "completed", "success");
     expect(verdict([changes, run(2, "apple/iphone", "completed", "success")]).ok).toBe(true);
-    for (const conclusion of ["failure", "skipped", "cancelled", "timed_out"])
+    for (const conclusion of ["failure", "cancelled", "timed_out"])
       expect(verdict([changes, run(2, "apple/iphone", "completed", conclusion)])).toMatchObject({
         done: true,
         ok: false,
       });
+  });
+  it("apple/changes 成功判定碰不到 App 和后端、apple/iphone 因此跳过时，不再白等也不拦", () => {
+    expect(
+      verdict([
+        run(1, "apple/changes", "completed", "success"),
+        run(2, "apple/iphone", "completed", "skipped"),
+      ]),
+    ).toMatchObject({ done: true, ok: true });
+    expect(
+      verdict([
+        run(1, "apple/changes", "completed", "skipped"),
+        run(2, "apple/iphone", "completed", "skipped"),
+      ]),
+    ).toMatchObject({ done: true, ok: false });
   });
   it("还没跑完或还没开始时继续等", () => {
     expect(verdict([]).done).toBe(false);
