@@ -937,7 +937,6 @@ export async function installProductPath(options: {
       testRoot,
     );
   }
-  run("tar", ["-xzf", options.artifact, "-C", testRoot, "browser"], installEnv, testRoot);
   const runtimeRoot = path.join(runtimePrefix, "lib/himawari-agent");
   await prepareProductPathBash(testRoot, runtimeRoot, options.logDirectory);
 
