@@ -9,6 +9,11 @@ import type { SensitiveMemoryTopic } from "./automatic-memory.js";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { DecisionLedgerWrite } from "./decision-ledger.js";
 import type { MemoryConsolidationWrite } from "./memory-consolidation.js";
+import type {
+  MemoryDerivationQuery,
+  MemoryDerivationTree,
+  MemoryDerivationWrite,
+} from "./memory-derivation.js";
 
 export const MEMORY_CATEGORIES = [
   "identity",
@@ -171,7 +176,10 @@ export interface ProductMemoryStatePort {
     readonly history?: MemoryHistoryNote;
     readonly ledger?: DecisionLedgerWrite;
     readonly consolidation?: MemoryConsolidationWrite;
+    readonly derivation?: MemoryDerivationWrite;
   }): Promise<ProductMemoryRecord>;
+  downstreamOf(input: MemoryDerivationQuery): Promise<MemoryDerivationTree>;
+  upstreamOf(input: MemoryDerivationQuery): Promise<MemoryDerivationTree>;
   listActive(ownerId: OwnerId, agentId: AgentId): Promise<readonly ProductMemoryRecord[]>;
   markUsed(memoryIds: readonly MemoryId[], usedAt: string): Promise<void>;
   appendHistory(input: {
