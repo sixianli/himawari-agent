@@ -784,6 +784,7 @@ function web() {
     "runPayloadArtifactPort",
     "capabilityStore",
     "authorizationStore",
+    "traceStore",
     "auditLedger",
     "runExecutionSource",
     "modelBudgetPort",

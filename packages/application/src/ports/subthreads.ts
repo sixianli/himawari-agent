@@ -176,6 +176,9 @@ export interface SubthreadStorePort {
       readonly now: string;
     },
   ): Promise<SubthreadRecord | undefined>;
+  stopTree(
+    input: OwnerRuleScope & { readonly threadId: string; readonly now: string },
+  ): Promise<readonly SubthreadRecord[]>;
   createTask(
     input: OwnerRuleScope & {
       readonly threadId: string;
