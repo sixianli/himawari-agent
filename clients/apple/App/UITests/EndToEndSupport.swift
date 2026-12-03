@@ -150,15 +150,21 @@ extension XCUIApplication {
         return app
     }
 
-    func firstShown(containing text: String) -> Date? {
+    func shownSteps(containing text: String) -> [(at: Date, length: Int)] {
         let probe = descendants(matching: .any).matching(identifier: "e2e.timing").firstMatch
-        guard probe.exists, let value = probe.value as? String else { return nil }
+        guard probe.exists, let value = probe.value as? String else { return [] }
+        var steps: [(at: Date, length: Int)] = []
         for line in value.split(separator: "\n") {
-            let parts = line.split(separator: "|", maxSplits: 1).map(String.init)
-            guard parts.count == 2, let data = Data(base64Encoded: parts[1]), String(decoding: data, as: UTF8.self).contains(text), let ms = Double(parts[0]) else { continue }
-            return Date(timeIntervalSince1970: ms / 1000)
+            let parts = line.split(separator: "|", maxSplits: 2).map(String.init)
+            guard parts.count == 3, let ms = Double(parts[0]), let length = Int(parts[1]),
+                  let data = Data(base64Encoded: parts[2]), String(decoding: data, as: UTF8.self).contains(text) else { continue }
+            steps.append((Date(timeIntervalSince1970: ms / 1000), length))
         }
-        return nil
+        return steps
+    }
+
+    func firstShown(containing text: String) -> Date? {
+        shownSteps(containing: text).first?.at
     }
 
     var composer: XCUIElement {

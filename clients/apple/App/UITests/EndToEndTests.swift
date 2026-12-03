@@ -36,7 +36,6 @@ final class EndToEndTests: XCTestCase {
         let text = "stream \(UUID().uuidString.prefix(6))"
         send(text)
         let opening = "\(answers.opening)“\(text)”"
-        var partial: String?
         var finished = false
         var firstShown: Date?
         let deadline = Date().addingTimeInterval(60)
@@ -49,12 +48,13 @@ final class EndToEndTests: XCTestCase {
                     finished = true
                     break
                 }
-                partial = partial ?? shown
             }
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertTrue(finished, "the answer to \"\(text)\" never finished on screen")
-        XCTAssertNotNil(partial, "the answer only appeared once it was complete: the phone did not show it while it was streaming")
+        let steps = app.shownSteps(containing: opening)
+        XCTAssertGreaterThan(steps.count, 1, "the app recorded \(steps.count) text updates for the answer: it was not shown while it was streaming")
+        XCTAssertLessThan(steps.first?.length ?? 0, steps.last?.length ?? 0, "the answer was already complete the first time the app showed it")
         let modelAt = try await backend.arrival(of: opening)
         let shownAt = try XCTUnwrap(app.firstShown(containing: opening), "the app did not record when it first showed \"\(opening)\"")
         let latency = shownAt.timeIntervalSince(modelAt)
@@ -306,9 +306,10 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func signInIfNeeded() async throws {
-        if app.composer.waitForExistence(timeout: 8) { return }
         let server = app.buttons[AppStrings.text("signIn.server.title")].firstMatch
-        XCTAssertTrue(server.waitForExistence(timeout: 20), "the welcome page has no server button")
+        let ready = app.waitFor(90) { app.composer.exists || server.exists }
+        XCTAssertTrue(ready, "the app showed neither the chat nor the welcome page")
+        if app.composer.exists { return }
         server.tap()
         let address = app.textFields[AppStrings.text("signIn.server.title")].firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 10), "the server sheet has no address field")
