@@ -175,9 +175,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "d6289ade6b0d6430a1e7ff484c3c4f171d212adc0dbca3e3b59cf26b03a31943",
-    "changedIn": "ADR 0286",
-    "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
+    "sha256": "21c26ebe8c09891a2326c8f2e4573a09399107c62665f677cd03f39c9ac264be",
+    "changedIn": "ADR 0319",
+    "reason": "加一条：主动开口的门槛按后果轻重衡量，参考主人打过“不该做”的记录"
   },
   "chat.owner-spoken-turn": {
     "sha256": "6ba93fa2d2ff017e694ebc913594c84e73fd59ea55dd214b295b7e6b9969151d",
@@ -2014,5 +2014,20 @@
     "sha256": "a55c0eceeba5e2b024a12f881ccc8ccb7e9029e470da74d3aa09df7adff68f3d",
     "changedIn": "ADR 0166",
     "reason": "W-10、W-14：联网搜索默认打开、不逐次询问（ADR 0121），删掉“经用户确认”"
+  },
+  "unneeded.board.header": {
+    "sha256": "e0773c450ceb65487b7ba4282f6b6b61a6d464f92e79bee9036798026d3ebbf4",
+    "changedIn": "ADR 0319",
+    "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "unneeded.board.line": {
+    "sha256": "6704036c058d00f4b3ba5e474adab8c10043edbd6e04e06ea72ef2c79f770fab",
+    "changedIn": "ADR 0319",
+    "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "unneeded.board.no-reason": {
+    "sha256": "c625d0a7604c1c9fbdd5721c4ad6d0e1481c6612a656d5435b899010d4333968",
+    "changedIn": "ADR 0319",
+    "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
   }
 }

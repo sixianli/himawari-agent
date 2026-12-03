@@ -1267,6 +1267,7 @@ export class SqliteDurableAdapters {
       spokenMessages: (input) => this.context.read("decisionLedger.spokenMessages", input),
       readSpoken: (input) => this.context.read("decisionLedger.readSpoken", input),
       spokenStats: (input) => this.context.read("decisionLedger.spokenStats", input),
+      unneededSpoken: (input) => this.context.read("decisionLedger.unneededSpoken", input),
       appendIfChanged: (input) => this.context.write("decisionLedger.appendIfChanged", input),
       list: (input) => this.context.read("decisionLedger.list", input),
       read: (input) => this.context.read("decisionLedger.read", input),

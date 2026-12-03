@@ -61,6 +61,7 @@ export function createProductionRunPolicy(options: {
     readonly dataClassification: DataClassification;
   }) => Promise<string | undefined>;
   readonly proposalBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly unneededBoard?: (threadId: string) => Promise<string | undefined>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
   const policy = configuration.runPolicy;
@@ -118,7 +119,11 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.proposalBoard
         ? await options.proposalBoard(source.threadId)
         : undefined;
-    const environment = [notice, board, proposals].filter(Boolean).join("\n\n");
+    const unneeded =
+      source.threadId && options.unneededBoard
+        ? await options.unneededBoard(source.threadId)
+        : undefined;
+    const environment = [notice, board, proposals, unneeded].filter(Boolean).join("\n\n");
     const identity = {
       runId: source.runId,
       purpose: "context" as const,
