@@ -2350,6 +2350,9 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "browser",
     "device_action",
     "mail_send",
+    "memory_forget",
+    "memory_save",
+    "memory_update",
     "offer_options",
     "open_subthread",
     "record_proposal_outcome",
@@ -2370,7 +2373,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "tell_owner",
     "wait_result",
   ]);
-  expect(builtin).toHaveLength(38);
+  expect(builtin).toHaveLength(41);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {

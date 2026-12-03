@@ -15,6 +15,7 @@ import {
   type ConfiguredConversationReview,
   type ConfiguredEmbeddingModelDescriptor,
   type ConfiguredMemoryRetrieval,
+  type ConfiguredMemoryWrite,
   type ConfiguredModelDescriptor,
   DEFAULT_HOME_FEED,
   DEFAULT_REVIEW_PREREVIEW,
@@ -196,6 +197,26 @@ function conversationReview(value: unknown): ConfiguredConversationReview | unde
     parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
   }
   return Object.freeze(parsed) as ConfiguredConversationReview;
+}
+
+const MEMORY_WRITE_LIMITS: Readonly<Record<string, readonly [number, number]>> = Object.freeze({
+  maximumCharacters: [20, 2000],
+  maximumWritesPerRun: [1, 500],
+});
+
+function memoryWrite(value: unknown): ConfiguredMemoryWrite | undefined {
+  if (value === undefined) return undefined;
+  const field = "configuration.memory.write";
+  const input = record(value, field);
+  rejectUnknown(input, ["enabled", ...Object.keys(MEMORY_WRITE_LIMITS)], field);
+  const parsed: Record<string, number | boolean> = {};
+  if (input["enabled"] !== undefined)
+    parsed["enabled"] = boolean(input["enabled"], `${field}.enabled`);
+  for (const [key, [minimum, maximum]] of Object.entries(MEMORY_WRITE_LIMITS)) {
+    if (input[key] === undefined) continue;
+    parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
+  }
+  return Object.freeze(parsed) as ConfiguredMemoryWrite;
 }
 
 function unitInterval(value: unknown, field: string): number {
@@ -1878,11 +1899,13 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "toolResultShare",
       "retrieval",
       "conversationReview",
+      "write",
     ],
     "configuration.memory",
   );
   const retrieval = memoryRetrieval(memory["retrieval"]);
   const conversationReviewSettings = conversationReview(memory["conversationReview"]);
+  const memoryWriteSettings = memoryWrite(memory["write"]);
   const minimumSimilarity =
     memory["minimumSimilarity"] === undefined
       ? undefined
@@ -2122,6 +2145,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       ...(conversationReviewSettings === undefined
         ? {}
         : { conversationReview: conversationReviewSettings }),
+      ...(memoryWriteSettings === undefined ? {} : { write: memoryWriteSettings }),
     }),
     repositoryAllowlistRefs: stringArray(
       input["repositoryAllowlistRefs"],
