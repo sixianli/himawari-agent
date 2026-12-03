@@ -1,5 +1,8 @@
 import {
+  type AttachmentImage,
   type ClockPort,
+  expandAttachmentTags,
+  modelVisibleClassifications,
   ownerMessagesPrompt,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -89,17 +92,42 @@ export class ProductionOwnerSteering {
           viaPhoneVoice: message.viaPhoneVoice === true,
           viaTalk: message.viaTalk === true,
         });
+      const images: AttachmentImage[] = [];
+      const expanded = await expandAttachmentTags(
+        ownerMessagesPrompt(parts),
+        (ref, contentType) => this.#attachment(ref, contentType),
+        images,
+      );
       delivered =
         this.#listeners.get(runId) === listener &&
         listener({
           ref: `owner-follow-up:${runId}:${first.position}`,
-          modelContent: ownerMessagesPrompt(parts),
+          modelContent: expanded.text,
+          ...(images.length ? { images } : {}),
         });
     } finally {
       if (!delivered)
         for (const message of folded)
           await threads.unfoldOwnerRun({ ownerId, agentId, runId, foldedRunId: message.runId });
     }
+  }
+
+  async #attachment(ref: string, contentType: string): Promise<string | null> {
+    const payload = await this.#options.payloads.get(ref as never);
+    if (
+      !payload ||
+      payload.contentType !== contentType ||
+      !modelVisibleClassifications().includes(payload.dataClassification)
+    )
+      return null;
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(
+      await this.#options.protector.unprotect({
+        ownerId: this.#options.ownerId,
+        agentId: this.#options.agentId,
+        payload,
+      }),
+    );
+    return text.trim().length === 0 ? null : text;
   }
 
   async #text(ref: string): Promise<string> {

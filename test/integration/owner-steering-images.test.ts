@@ -1,0 +1,107 @@
+import type { RuntimeSteerNote } from "@himawari-agent/application";
+import { createAgentId, createMessageId, createOwnerId, createRunId } from "@himawari-agent/domain";
+import {
+  EnvelopePayloadProtector,
+  InMemoryDevelopmentSecretSource,
+} from "@himawari-agent/platform-node";
+import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
+import { describe, expect, it } from "vitest";
+import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.js";
+
+const OWNER_ID = createOwnerId("owner-steering-images");
+const AGENT_ID = createAgentId("agent-steering-images");
+const RUN_ID = createRunId("run-steering-images");
+const NOW = "2026-12-03T02:30:54.000Z";
+
+function createFixture() {
+  const clock = new ManualClock(NOW);
+  const adapters = createReferenceAdapterSet({
+    clock,
+    scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+  });
+  const protector = new EnvelopePayloadProtector({
+    keys: new InMemoryDevelopmentSecretSource({
+      "steering-images-key@v1": new Uint8Array(32).fill(5),
+    }),
+    activeKey: { keyRef: "steering-images-key", kekVersion: "v1", dekVersion: "v1" },
+    randomBytes: (length) => new Uint8Array(length).fill(3),
+  });
+  const put = async (ref: string, contentType: string, text: string) => {
+    await adapters.payload.put(
+      await protector.protect({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        ref,
+        dataClassification: "private",
+        contentType,
+        plaintext: new TextEncoder().encode(text),
+        createdAt: NOW,
+      }),
+    );
+  };
+  return { adapters, protector, put };
+}
+
+async function steerWith(content: string, extra: [string, string, string][]) {
+  const fixture = createFixture();
+  await fixture.put("payload-follow-up", "text/plain", content);
+  for (const [ref, contentType, text] of extra) await fixture.put(ref, contentType, text);
+  const notes: RuntimeSteerNote[] = [];
+  const steering = new ProductionOwnerSteering({
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    threads: {
+      foldQueuedOwnerRuns: async () => [
+        {
+          runId: createRunId("run-folded"),
+          messageId: createMessageId("message-folded"),
+          contentRef: "payload-follow-up" as never,
+          dataClassification: "private" as const,
+          position: 1,
+        },
+      ],
+      unfoldOwnerRun: async () => true,
+    },
+    payloads: fixture.adapters.payload,
+    protector: fixture.protector,
+    clock: new ManualClock(NOW),
+    limit: async () => 19,
+  });
+  steering.subscribe(RUN_ID, (note) => {
+    notes.push(note);
+    return true;
+  });
+  await steering.poll();
+  return notes;
+}
+
+describe("owner follow-up sent while a run is in progress", () => {
+  it("hands a photo to the model as an image instead of a bare file reference", async () => {
+    const notes = await steerWith(
+      '这是哪里\n\n<file name="照片" ref="payload-photo" bytes="2048" kind="image"/>',
+      [["payload-photo", "text/x-himawari-image", "data:image/jpeg;base64,/9j/4AAQ"]],
+    );
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.images).toEqual([{ mimeType: "image/jpeg", data: "/9j/4AAQ" }]);
+    expect(notes[0]?.modelContent).toContain('<image name="照片" index="1"/>');
+    expect(notes[0]?.modelContent).not.toContain("payload-photo");
+  });
+
+  it("hands a text attachment to the model as its content", async () => {
+    const notes = await steerWith(
+      '看看\n\n<file name="笔记.txt" ref="payload-note" bytes="9" kind="text"/>',
+      [["payload-note", "text/x-himawari-attachment", "会议纪要内容"]],
+    );
+    expect(notes[0]?.images).toBeUndefined();
+    expect(notes[0]?.modelContent).toContain('<file name="笔记.txt">\n会议纪要内容\n</file>');
+  });
+
+  it("does not hand over an image when the referenced payload is not an image", async () => {
+    const notes = await steerWith(
+      '这是哪里\n\n<file name="假图" ref="payload-text" bytes="3" kind="image"/>',
+      [["payload-text", "text/x-himawari-attachment", "不是图片"]],
+    );
+    expect(notes[0]?.images).toBeUndefined();
+    expect(notes[0]?.modelContent).toContain("[附件无法读取]");
+  });
+});
