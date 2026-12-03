@@ -17,6 +17,7 @@ import {
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
   MemoryWriteError,
+  memoryWriteToolDescriptors,
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "../../apps/agent-service/src/production-memory-write.ts";
@@ -350,5 +351,16 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
       quote: "以后周末不去心斋桥了",
     });
     expect((await downstream()).nodes).toEqual([]);
+  });
+
+  it("gives the model a description for each write tool that says how to quote the owner and how to name the basis", () => {
+    const [save, update, forget] = memoryWriteToolDescriptors({
+      maximumCharacters: 300,
+      maximumWritesPerRun: 50,
+    });
+    expect(save?.description).toContain("quote");
+    expect(save?.description).toContain("basedOn");
+    expect(update?.description).toContain("basedOn");
+    expect(forget?.description).toContain("回收站");
   });
 });

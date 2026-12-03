@@ -1418,14 +1418,14 @@
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
   },
   "tools.memory-save": {
-    "sha256": "eb865204602d786830a689ab03ab3eeb17bb5fc42d82d14d9db7c0d6d8dadb35",
+    "sha256": "694546bee91ac33d93d617673f8addc4c61ab25a5813a8f263b69f6a529a4aae",
     "changedIn": "ADR 0286 step 3",
-    "reason": "主模型自己存、改、作废记忆的写工具及其拒绝说明（ADR 0286 第 3 步）"
+    "reason": "写工具说明去掉级联还没上线时的承诺"
   },
   "tools.memory-update": {
-    "sha256": "af1de696fdc6e615f09d3d890cbf9c5fc503c322d15e175522bc68f59e8e1c8d",
+    "sha256": "bff2a16cfa2a9bc6d4f2debb94b107db80b17a87373b97e61b18420f0b564d54",
     "changedIn": "ADR 0286 step 3",
-    "reason": "主模型自己存、改、作废记忆的写工具及其拒绝说明（ADR 0286 第 3 步）"
+    "reason": "写工具说明去掉级联还没上线时的承诺"
   },
   "tools.move-directory": {
     "sha256": "d8f94421f7ec0dacf4c53d77757ddace3d4edbe9ada61d8aa0fd04bc542bc9c2",
