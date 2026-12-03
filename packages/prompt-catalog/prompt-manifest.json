@@ -174,10 +174,15 @@
       "reason": "说的是某项操作本身需要原值，不是强调语气"
     }
   },
+  "chat.file-safety": {
+    "sha256": "43dc71724e107899b30e950b0fc47ce67e560b40a17b871c48f69991efb53626",
+    "changedIn": "ADR 0321",
+    "reason": "新增：生产配置里的 systemInstruction（改动或删除文件前先确认）搬进目录，配置里不再有这个字段"
+  },
   "chat.identity": {
-    "sha256": "d6289ade6b0d6430a1e7ff484c3c4f171d212adc0dbca3e3b59cf26b03a31943",
-    "changedIn": "ADR 0286",
-    "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
+    "sha256": "294f2431778f6056dc078ce7953c76939d3339df50aedfe146ccfb5bf1fbc727",
+    "changedIn": "ADR 0321",
+    "reason": "去掉已删除的网页入口：主人在手机、电脑还是语音里找你"
   },
   "chat.owner-spoken-turn": {
     "sha256": "6ba93fa2d2ff017e694ebc913594c84e73fd59ea55dd214b295b7e6b9969151d",
@@ -842,6 +847,41 @@
     "changedIn": "ADR 0230",
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
+  "proposals.board.header": {
+    "sha256": "cf571159ea52179eddcd5fcf219ac20a89946cdf613eda985a33598b9b2d33db",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "proposals.board.line": {
+    "sha256": "94958107d697a33f6ec4b5ea710378561cc72677154a2f595130920a160b16a6",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "proposals.board.omitted": {
+    "sha256": "0f1ffe14b591b7600537981c51285c4d8f65b90212b5d703c750e0d55f780bfc",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "proposals.board.state.chose": {
+    "sha256": "8caee8fa9b5b08d0f9bfe39015fd0144420fbb921cb5dd3227ba7120cf731b3a",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "proposals.board.state.dismissed": {
+    "sha256": "99b4e64dc13d9ab2dc94b257db3da2c9115e1a18f6348f1f7d042c83d9e47052",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "proposals.board.state.rejected": {
+    "sha256": "1f0a230e36040eac67d1c7ec476b555ebc8cc24ba08c461000cc0ead3052a17d",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "proposals.board.state.unanswered": {
+    "sha256": "a1666b6223a300848f72fcd309ca70c4b513af1abe6002aea73d158458b68d86",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
   "review.prereview": {
     "sha256": "b4a2529b91a91177aae2b4203f8fe4d23b8135bcc659b73c24ecc8e28a1ecda6",
     "changedIn": "P4-8",
@@ -911,6 +951,16 @@
     "sha256": "4743f9c2daadcc2aa393d31aef6cdf3ca2971ceb8192ea237dbedddbac7a3f20",
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
+  },
+  "subthreads.nested-notice": {
+    "sha256": "4bc4d0a9b984fa1462b1518e3ed070b9e2f7789acdf7c66f9efefa2ae91b4e99",
+    "changedIn": "ADR 0320",
+    "reason": "子线程能再开下层子线程：下层子线程的任务说明开头说清它的上级是另一个子线程，结果只交给上级；只出现在新开的下层线程第一条消息里，不改已冻结的内容"
+  },
+  "subthreads.nested-owner-words": {
+    "sha256": "e25539d7e48efce771906133b5cbea8de212e4ea4c20f6bdfeabc6720f37e4b6",
+    "changedIn": "ADR 0320",
+    "reason": "下层子线程任务说明里主人原话一栏的固定文字，原先写死在代码里；只出现在新开的下层线程第一条消息里"
   },
   "subthreads.result-board.changed": {
     "sha256": "2dd18af7b99464255009882b62c134de5e226d159456659bdb99af28971acc8b",
@@ -1361,9 +1411,14 @@
     }
   },
   "tools.offer-options": {
-    "sha256": "e21b3a1f2be8bd5691f7c7434d2f2ed9712a202e8e2494afe193fc029593cac9",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 1 步：她在消息下面挂可点的下一步"
+    "sha256": "b811d379bf7fa2f48e6a00c078918ba189156d1bc83e7198eaf2e2fffa9e1d4f",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "tools.open-nested-subthread": {
+    "sha256": "ef13c8cdff721853d8a426a3790f9f7134d5baf2124b4bc26342361cc216b349",
+    "changedIn": "ADR 0320",
+    "reason": "子线程在不是最后一层时多得到这个 open_subthread：不带 owner_messages，结果交给开它的子线程；只给新开的线程，已冻结的线程不变"
   },
   "tools.open-subthread": {
     "sha256": "f158e658507266c58f612a62c8ecd0bddf31616f2c8f0f876bb986a0cf030c58",
@@ -1439,6 +1494,11 @@
     "sha256": "347d934d121bcd84306cf4a8f4078bfc5f5bad275423e924c751c5cd57349853",
     "changedIn": "ADR 0262",
     "reason": "时间范围只用模型填的：补一句问现在的情况时不填 includeHistory"
+  },
+  "tools.record-proposal-outcome": {
+    "sha256": "0bd628907ae443853219531f10d8317d097dc7519c4679ce61a44ee36c1ac276",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "tools.record-result": {
     "sha256": "b8c7a8bd4841a3db540b191b2e4b5c2749f73be179dacc1cd7447bf40a5002b9",
@@ -1711,9 +1771,9 @@
     "reason": "新增 mail_send 工具：让 Himawari 经主人确认后用 Gmail 发信或回信"
   },
   "tools.result.offer-options.rejected": {
-    "sha256": "5e269660121b367c4d105dbbe32730a33a90c26a5c3c8282798b3af073b9bdc3",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 1 步：选项没挂上时给她的说明"
+    "sha256": "cb3fda7dd8a49f634105b2e8af842579194132d2e2a299070efe980c7bcca375",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "tools.result.perception-read.empty": {
     "sha256": "96734890ea7accd15fcfeee0240b5ead870ca1df51260f94fcc04a8a12f16b89",
@@ -1749,6 +1809,11 @@
     "sha256": "294baa8c4aa5e03e4936868d437fcf7ff36d63be58f2c3ff0a8f6ebf37fb9091",
     "changedIn": "I-130",
     "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
+  },
+  "tools.result.record-proposal-outcome.rejected": {
+    "sha256": "ebdcb705373de8478cd7a13b371ce8b90e782dc982c27c2a2a5b1fef3500c684",
+    "changedIn": "ADR 0319",
+    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "tools.result.rule-set.ask-owner": {
     "sha256": "d25662743343f3251ba1300b1e08b1934b08661431db4e6fdafead1b879e10da",

@@ -126,7 +126,7 @@ export const TOOL_OFFER_OPTIONS = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-message-options.ts"],
   layer: "tools",
   output: "free-text",
-  text: "在你这次对主人说的话下面挂几个可点的选项，主人点一下就行，不用打字。把主人当成想少打字的人：答完想一想下一步，要主人拿主意的一定给，你想得到下一步能帮他做什么的也给；他一句话说完、没有下一步的（例如“好的谢谢”）就不给。给几个、给什么由你判断，不按事情种类套模板。options 是选项列表，每项写 label（按钮上的一句话，像主人自己会说的，例如“查哪家最便宜”“发售前一天提醒我”）、可选的 reason（一句为什么）和可选的 action。不带 action 的选项，主人点了就等于他把 label 这句话发给你，你接着办。带 action 的选项是一个有后果的具体动作：tool 写要调用的工具名，arguments 写调用时的完整参数；按钮上的字由系统按这些参数生成，不用你写的 label；主人点了就算同意这一次，你接着用完全相同的工具和参数调用它，参数一变就要重新问主人。程序会在最后自动加一个“不用了”。同一轮再调用一次，会替换这一轮之前给的选项。",
+  text: "在你这次对主人说的话下面挂几个可点的选项，主人点一下就行，不用打字。把主人当成想少打字的人：答完想一想下一步，要主人拿主意的一定给，你想得到下一步能帮他做什么的也给；他一句话说完、没有下一步的（例如“好的谢谢”）就不给。给几个、给什么由你判断，不按事情种类套模板。options 是选项列表，每项写 label（按钮上的一句话，像主人自己会说的，例如“查哪家最便宜”“发售前一天提醒我”）、可选的 reason（一句为什么）和可选的 action。不带 action 的选项，主人点了就等于他把 label 这句话发给你，你接着办。带 action 的选项是一个有后果的具体动作：tool 写要调用的工具名，arguments 写调用时的完整参数；按钮上的字由系统按这些参数生成，不用你写的 label；主人点了就算同意这一次，你接着用完全相同的工具和参数调用它，参数一变就要重新问主人。程序会在最后自动加一个“不用了”。同一轮再调用一次，会替换这一轮之前给的选项。如果这组选项是你主动向主人提议一件事（不是他刚说要做的事，也不是答完他的问题后顺手给的下一步），就再填 proposal：summary 用一句话写你提议什么，basis 写你凭什么提，引用主人说过的哪几句话或记忆里的哪几条，要具体，写不出依据就不要提。只提这一轮的工具和已连上的应用真的做得到的事；缺数据就先提“接上某个应用”，并说清接了能做什么。提之前先看最后一条消息里的“提案记录”：拒绝过的同一件事一般不再提，除非主人的情况明显变了；是不是同一件事、隔多久再提由你判断。提不提、什么时候提、提几个都由你判断，没有数量和时间的限制。主人点了“不用了”，程序会记成拒绝；主人用文字拒绝或答应了，用 record_proposal_outcome 记下。",
 });
 
 export const TOOL_RESULT_OFFER_OPTIONS_REJECTED = fixedPrompt({
@@ -135,7 +135,99 @@ export const TOOL_RESULT_OFFER_OPTIONS_REJECTED = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-message-options.ts"],
   layer: "tools",
   output: "free-text",
-  text: "选项没有挂上：每项要有 label；带 action 的，tool 要是这一轮能用、有后果的工具，arguments 要是对象。改好再调用一次，或者不给选项。",
+  text: "选项没有挂上：每项要有 label；带 action 的，tool 要是这一轮能用、有后果的工具，arguments 要是对象；填了 proposal 的，summary 和 basis 都要写，basis 要写出具体凭哪几句话或哪几条记忆，写不出依据就不要提这件事。改好再调用一次，或者不给选项。",
+});
+
+export const TOOL_RECORD_PROPOSAL_OUTCOME = fixedPrompt({
+  id: "tools.record-proposal-outcome",
+  purpose: "record_proposal_outcome 工具的描述：主人用文字回应了她以前的提案时，由她把结果记下",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "记下主人对你以前一个提案的回应。主人点按钮的结果程序已经自动记了；只有主人没点按钮、用文字回应时才用它。proposal 填提案编号（最后一条消息“提案记录”里每行开头方括号里的编号）；outcome 填 rejected（主人不要这件事）或 accepted（主人答应了）；主人只是推迟、没有定论就不要记。note 写一句主人是怎么说的，以及你怎么理解的，之后每次提案前你都会看到这一句。程序不替你判断主人的意思，所以只记你确信的。",
+});
+
+export const TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED = fixedPrompt({
+  id: "tools.result.record-proposal-outcome.rejected",
+  purpose: "record_proposal_outcome 被拒绝时给模型的说明",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "没有记下：proposal 要照抄“提案记录”里的编号，outcome 只能是 rejected 或 accepted；主人已经点过按钮的提案不能再改。",
+});
+
+export const PROPOSAL_BOARD_HEADER = fixedPrompt({
+  id: "proposals.board.header",
+  purpose: "主对话最后一条消息里的提案记录开头：说明下面是她以前提过但主人没点头的事",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【提案记录】程序记下的、你以前向主人提过且主人没有点头的事（主人答应了的已经变成任务，不在这里；主人看不到这一块，回主人时不要提）。每行：方括号里是提案编号，后面是日期、你当时提了什么、凭什么，最后是主人的回应。你要提新的事之前先对照这里：是不是同一件事由你判断；主人拒绝过的一般不再提，除非他的情况明显变了；没回应的隔多久再提由你定。",
+});
+
+export const PROPOSAL_BOARD_LINE = templatePrompt({
+  id: "proposals.board.line",
+  purpose: "提案记录里的一行：编号、日期、提案、依据、主人的回应",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- ["),
+    slot("id"),
+    text("] "),
+    slot("date"),
+    text(" 提议：“"),
+    slot("summary"),
+    text("”，依据：“"),
+    slot("basis"),
+    text("”。"),
+    slot("state"),
+  ],
+});
+
+export const PROPOSAL_BOARD_OMITTED = templatePrompt({
+  id: "proposals.board.omitted",
+  purpose: "提案记录放不下时的一行：还有几条更早的没列出",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 还有 "), slot("count"), text(" 条更早的提案没有列在这里。")],
+});
+
+export const PROPOSAL_STATE_UNANSWERED = fixedPrompt({
+  id: "proposals.board.state.unanswered",
+  purpose: "提案记录：主人没有回应这个提案",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "主人没有回应。",
+});
+
+export const PROPOSAL_STATE_DISMISSED = fixedPrompt({
+  id: "proposals.board.state.dismissed",
+  purpose: "提案记录：主人点了“不用了”",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "主人点了“不用了”，算拒绝。",
+});
+
+export const PROPOSAL_STATE_REJECTED = templatePrompt({
+  id: "proposals.board.state.rejected",
+  purpose: "提案记录：她根据主人的文字回应记下的拒绝，附她当时写的说明",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("主人用文字拒绝了（你当时记的："), slot("note"), text("）。")],
+});
+
+export const PROPOSAL_STATE_CHOSE = templatePrompt({
+  id: "proposals.board.state.chose",
+  purpose: "提案记录：主人点了一个没有动作的选项，程序不判断这是同意还是别的",
+  usedBy: ["apps/agent-service/src/production-proposals.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("主人点了选项“"), slot("label"), text("”，还没有定论。")],
 });
 
 export const OPTION_DISMISS_LABEL = fixedPrompt({

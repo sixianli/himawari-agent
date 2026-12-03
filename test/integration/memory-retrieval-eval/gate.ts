@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { RetrievalRound } from "./evaluate.ts";
@@ -78,4 +79,25 @@ export async function findArtifact(stateRoot: string, model: string): Promise<st
       `MEMORY_GATE_MODEL_MISSING ${directory} 下要正好有一份模型（现在 ${artifacts.length} 份）。CI 由 scripts/memory-retrieval-eval/ensure-model.sh 准备；本机运行 bash scripts/memory-retrieval-eval/ensure-model.sh`,
     );
   return artifacts[0] as string;
+}
+
+export function int8Saturates(arch: string, cpuinfo: string): boolean {
+  return arch === "x64" && !/\b(avx512_vnni|avx_vnni)\b/u.test(cpuinfo);
+}
+
+export function assertCpuMatchesProduction(
+  arch: string = process.arch,
+  readCpuinfo: () => string = () => readFileSync("/proc/cpuinfo", "utf8"),
+): void {
+  if (arch !== "x64") return;
+  let cpuinfo = "";
+  try {
+    cpuinfo = readCpuinfo();
+  } catch {
+    cpuinfo = "";
+  }
+  if (int8Saturates(arch, cpuinfo))
+    throw new Error(
+      "MEMORY_GATE_CPU_SATURATES 这台 x64 机器没有 VNNI 指令，int8 模型会饱和、分数大掉，测不出生产（ARM）的成绩。到 ARM 或带 VNNI 的机器上跑（CI 的 tooling 作业在 ARM 上）",
+    );
 }

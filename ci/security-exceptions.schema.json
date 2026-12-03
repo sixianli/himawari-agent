@@ -14,7 +14,7 @@
           {
             "type": "object",
             "additionalProperties": false,
-            "required": ["kind", "id", "path", "reason", "owner", "reviewReference", "expiresAt"],
+            "required": ["kind", "id", "path", "reason", "owner", "reviewReference"],
             "properties": {
               "kind": {
                 "enum": ["advisory", "semgrep", "synthetic-secret"]
@@ -198,7 +198,6 @@
               "reason",
               "owner",
               "reviewReference",
-              "expiresAt",
               "sourceProofSha256",
               "sourceReview"
             ],
