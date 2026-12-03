@@ -84,6 +84,7 @@ describe("固定工具身份", () => {
     expect(lock.actions.map((action) => action.repository).sort()).toEqual([
       "actions/cache",
       "actions/checkout",
+      "actions/create-github-app-token",
       "actions/setup-node",
       "actions/setup-python",
     ]);

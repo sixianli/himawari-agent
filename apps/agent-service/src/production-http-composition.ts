@@ -1196,7 +1196,15 @@ export async function createProductionHttpComposition(
   const environment = options.executionEnvironment;
   const backgroundWork = options.inbox?.mainThread?.subthreads;
   const threadAdapter = new ProductThreadGatewayAdapter({
-    ...(backgroundWork ? { backgroundWork: { read: () => backgroundWork.backgroundWork() } } : {}),
+    ...(backgroundWork
+      ? {
+          backgroundWork: {
+            read: () => backgroundWork.backgroundWork(),
+            stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
+              backgroundWork.stopByOwner(input),
+          },
+        }
+      : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
