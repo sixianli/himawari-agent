@@ -928,6 +928,43 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     ]);
   });
 
+  it("[ADR-0321] marks the compaction point from the saved history, and keeps it until the next compaction", async () => {
+    const bundles = new FrozenPromptBundles();
+    await conversation(
+      THREE_TURNS,
+      (index) => ({ text: `回答${index}` }),
+      (projection) => {
+        projection.rewriteSaved = (messages) => {
+          const roles = messages.map((message) => (message as { role?: string }).role);
+          if (
+            roles.includes("compactionSummary") ||
+            roles.filter((role) => role === "user").length !== 1
+          )
+            return messages;
+          return [
+            {
+              role: "compactionSummary",
+              summary: "前面聊了天气。",
+              tokensBefore: 5000,
+              timestamp: Date.parse(NOW),
+            },
+            ...messages.slice(-1),
+          ];
+        };
+      },
+      { promptBundles: bundles },
+    );
+    const ids = bundles.resolved.map(({ identity }) => identity.compactionId);
+    expect(ids[0]).toBeNull();
+    expect(ids[1]).toMatch(/^compactionSummary:/);
+    expect(ids[2]).toBe(ids[1]);
+    expect(bundles.resolved.map(({ identity }) => identity.promptCatalogVersion)).toEqual([
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+      bundles.resolved[0]?.identity.promptCatalogVersion,
+      bundles.resolved[0]?.identity.promptCatalogVersion,
+    ]);
+  });
+
   it("never lets Pi's own working-directory line into the request head", async () => {
     const { bodies } = await conversation(
       [{ prompt: "第一轮", blocks: [ownerProfile] }],

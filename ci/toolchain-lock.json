@@ -101,6 +101,16 @@
       }
     },
     {
+      "repository": "actions/create-github-app-token",
+      "version": "v3.4.0",
+      "sha": "f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
+      "license": {
+        "identifier": "MIT",
+        "url": "https://raw.githubusercontent.com/actions/create-github-app-token/f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc/LICENSE",
+        "sha256": "db4894342dfaad8f49c5753a0021829bfa0df9f5a4bdd3f953dc6d58190ae000"
+      }
+    },
+    {
       "repository": "actions/setup-node",
       "version": "v4.4.0",
       "sha": "49933ea5288caeca8642d1e84afbd3f7d6820020",

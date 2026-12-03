@@ -216,6 +216,41 @@ describe("production-ops", () => {
     expect(opened.stdout).toContain("owner said: my secret dinner plans");
   });
 
+  it("seals who runs each busy process, what started it, the timers and the logins", async () => {
+    const directory = temporary();
+    const journal = path.join(directory, "journal");
+    writeFileSync(
+      journal,
+      `#!/bin/bash\necho "Accepted publickey for andy from 203.0.113.9 port 50122 ssh2: ED25519 SHA256:abc"\necho "Accepted publickey for andy from 203.0.113.9 port 50123 ssh2: ED25519 SHA256:abc"\necho "Invalid user admin from 198.51.100.4 port 4242"\n`,
+    );
+    chmodSync(journal, 0o755);
+    const busy = spawn(process.execPath, ["-e", "for(;;){}", "himawari-busy-marker"], {
+      stdio: "ignore",
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const { child, privateKey } = run("diagnose", directory, {
+        HIMAWARI_OPS_JOURNALCTL: journal,
+        HIMAWARI_OPS_DOCKER: path.join(directory, "no-docker"),
+      });
+      expect(child.status).toBe(0);
+      expect(child.stdout).not.toContain("203.0.113.9");
+      expect(child.stdout).not.toContain("himawari-busy-marker");
+      const log = path.join(directory, "ops.log");
+      writeFileSync(log, child.stdout);
+      const opened = spawnSync("bash", [opener, log, privateKey], { encoding: "utf8" });
+      expect(opened.status).toBe(0);
+      expect(opened.stdout).toContain(`-- pid ${busy.pid}`);
+      expect(opened.stdout).toMatch(new RegExp(`${busy.pid} .*himawari-busy-marker`));
+      expect(opened.stdout).toContain("== timers");
+      expect(opened.stdout).toContain("== stress tools in the package logs");
+      expect(opened.stdout).toMatch(/2 accepted andy 203\.0\.113\.9 publickey ED25519 SHA256:abc/);
+      expect(opened.stdout).toContain("failed or invalid user attempts in 30 days: 1");
+    } finally {
+      busy.kill("SIGKILL");
+    }
+  });
+
   it("names which model each recent call used and what the configured models allow, without their secrets", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");

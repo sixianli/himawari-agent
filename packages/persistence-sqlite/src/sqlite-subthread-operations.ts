@@ -24,7 +24,8 @@ const TASK_STATUSES: readonly string[] = ["pending", "in_progress", "completed",
 const MAX_CHANGES = 500;
 const MAX_BUDGET_MICROS = 1_000_000_000;
 
-const subthreadColumns = `thread_id AS threadId, parent_thread_id AS parentThreadId, matter,
+const subthreadColumns = `thread_id AS threadId, parent_thread_id AS parentThreadId,
+  coalesce(root_thread_id, parent_thread_id) AS rootThreadId, depth, max_layers AS maxLayers, matter,
   open_key AS openKey, opened_by_run_id AS openedByRunId, brief_ref AS briefRef,
   result_ref AS resultRef, classification, status, stuck_at AS stuckAt,
   progress_ref AS progressRef, progress_at AS progressAt, asked_at AS askedAt,
@@ -129,6 +130,8 @@ export class SqliteSubthreadOperations {
         return this.list(payload as Input<"list">);
       case "subthread.settle":
         return this.settle(payload as Input<"settle">);
+      case "subthread.stopTree":
+        return this.stopTree(payload as Input<"stopTree">);
       case "subthread.createTask":
         return this.createTask(payload as Input<"createTask">);
       case "subthread.updateTask":
@@ -190,6 +193,9 @@ export class SqliteSubthreadOperations {
     if (
       !text(input.threadId, 256) ||
       !text(input.parentThreadId, 256) ||
+      !Number.isSafeInteger(input.maxLayers) ||
+      input.maxLayers < 2 ||
+      input.maxLayers > 21 ||
       !text(input.matter, 128) ||
       (input.title !== undefined && (!text(input.title, 80) || [...input.title].length > 20)) ||
       !text(input.openKey, 128) ||
@@ -210,18 +216,27 @@ export class SqliteSubthreadOperations {
           return this.fail("PORT_CONFLICT", "SUBTHREAD_OPEN_KEY_REUSED");
         return Object.freeze({ subthread: existing, created: false });
       }
+      const parent = this.read({ ...input, threadId: input.parentThreadId });
+      const depth = parent ? parent.depth + 1 : 1;
+      const rootThreadId = parent ? parent.rootThreadId : input.parentThreadId;
+      const maxLayers = parent ? Math.min(parent.maxLayers, input.maxLayers) : input.maxLayers;
+      if (1 + depth > maxLayers) return this.fail("PORT_INVALID_OPERATION", "SUBTHREAD_TOO_DEEP");
       this.database
         .prepare(
           `INSERT INTO subthreads (
-            thread_id, owner_id, agent_id, parent_thread_id, matter, open_key, opened_by_run_id,
+            thread_id, owner_id, agent_id, parent_thread_id, root_thread_id, depth, max_layers,
+            matter, open_key, opened_by_run_id,
             brief_ref, result_ref, classification, status, title, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'open', ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'open', ?, ?, ?)`,
         )
         .run(
           input.threadId,
           input.ownerId,
           input.agentId,
           input.parentThreadId,
+          rootThreadId,
+          depth,
+          maxLayers,
           input.matter,
           input.openKey,
           input.openedByRunId,
@@ -289,6 +304,41 @@ export class SqliteSubthreadOperations {
       if (settled && settled.status !== "open")
         this.releaseWaits(input, input.threadId, settled.status as ResultGoneReason, input.now);
       return settled;
+    })();
+  }
+
+  private stopTree(input: Input<"stopTree">): readonly SubthreadRecord[] {
+    if (!text(input.threadId, 256) || !validTime(input.now))
+      this.invalid("Subthread tree stop is invalid");
+    return this.database.transaction(() => {
+      const ids = (
+        this.database
+          .prepare(
+            `WITH RECURSIVE tree(thread_id, hops) AS (
+               SELECT thread_id, 0 FROM subthreads
+               WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+               UNION ALL
+               SELECT s.thread_id, tree.hops + 1 FROM subthreads s
+               JOIN tree ON s.parent_thread_id = tree.thread_id
+               WHERE s.owner_id = ? AND s.agent_id = ?
+             )
+             SELECT thread_id AS threadId FROM tree ORDER BY hops, thread_id`,
+          )
+          .all(input.ownerId, input.agentId, input.threadId, input.ownerId, input.agentId) as {
+          threadId: string;
+        }[]
+      ).map((row) => row.threadId);
+      const stop = this.database.prepare(
+        `UPDATE subthreads SET status = 'stopped', updated_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND status = 'open'`,
+      );
+      for (const threadId of ids)
+        if (stop.run(input.now, input.ownerId, input.agentId, threadId).changes > 0)
+          this.releaseWaits(input, threadId, "stopped", input.now);
+      return ids.flatMap((threadId) => {
+        const record = this.read({ ...input, threadId });
+        return record ? [record] : [];
+      });
     })();
   }
 

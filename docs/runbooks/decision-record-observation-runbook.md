@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-11-03"
 covers: ".agents/instructions/delivery-mode.md, apps/agent-service/src/production-observation.ts, packages/application/src/services/ledger-observation.ts, packages/persistence-sqlite/src/migrations/0074_ledger_observation.sql, scripts/delivery-mode/deploy.sh, scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
+verified_at: "1bcd30c34f7be4d7f00bde4bc5210d0375611131"
 ---
 
 # 决策记录观察期 Runbook

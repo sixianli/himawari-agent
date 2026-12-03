@@ -135,6 +135,47 @@ JS
   "$journalctl_bin" -u "$unit" --since "2 days ago" --no-pager -q -o cat 2>/dev/null | grep -E 'perception|device\.|health|mirror|track' | grep -oE '"event":"[a-z_.]+"|"code":"[A-Z0-9_]+"|"path":"[a-z/]+"|"status":[0-9]+' | sort | uniq -c | sort -rn | head -60
 }
 
+origin_report() {
+  echo "== busy processes and what started them"
+  local pid parent unit_name
+  for pid in $(ps -eo pid=,pcpu= --sort=-pcpu 2>/dev/null | awk '$2 >= 30 {print $1}' | head -5); do
+    echo "-- pid $pid"
+    ps -o pid=,ppid=,user=,lstart=,etimes=,pcpu=,pmem=,args= -p "$pid" 2>&1 | cut -c1-600
+    echo "cgroup $(tr '\n' ' ' < "/proc/$pid/cgroup" 2>&1)"
+    parent="$pid"
+    while parent="$(ps -o ppid= -p "$parent" 2>/dev/null | tr -d ' ')" && [[ -n "$parent" && "$parent" != 0 ]]; do
+      echo "parent $(ps -o pid=,user=,lstart=,args= -p "$parent" 2>&1 | cut -c1-400)"
+      [[ "$parent" == 1 ]] && break
+    done
+    unit_name="$(grep -oE '[^/]+\.(service|scope)' "/proc/$pid/cgroup" 2>/dev/null | tail -1)"
+    if [[ -n "$unit_name" ]]; then
+      "$systemctl_bin" show "$unit_name" --no-pager -p Id -p FragmentPath -p ExecStart -p User -p TriggeredBy -p ActiveEnterTimestamp 2>&1 | head -20
+      "$systemctl_bin" cat "$unit_name" --no-pager 2>&1 | head -60
+    fi
+  done
+  echo "== timers"
+  "$systemctl_bin" list-timers --all --no-pager 2>&1 | head -40
+  echo "== recently changed unit files"
+  ls -lt --time-style=full-iso /etc/systemd/system 2>&1 | head -20
+  echo "== cron"
+  for file in /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/*; do
+    [[ -f "$file" ]] || continue
+    echo "-- $file $(stat -c '%U %y' "$file" 2>&1)"
+    grep -vE '^[[:space:]]*(#|$)' "$file" 2>&1 | cut -c1-400 | head -30
+  done
+  echo "== containers"
+  "$docker_bin" ps -a --no-trunc --format '{{.ID}} {{.Image}} {{.Command}} {{.CreatedAt}} {{.Status}} {{.Names}}' 2>&1 | cut -c1-400 | head -30
+  echo "== stress tools in the package logs"
+  zgrep -hE 'stress' /var/log/dpkg.log* 2>&1 | head -20
+  zgrep -hE -B4 'stress' /var/log/apt/history.log* 2>&1 | head -40
+  echo "== logins"
+  last -F -n 30 2>&1 | head -35
+  "$journalctl_bin" -u ssh -u sshd --since "30 days ago" --no-pager -q -o cat 2>/dev/null \
+    | sed -nE 's/^Accepted ([^ ]+) for ([^ ]+) from ([^ ]+) port [0-9]+ ssh2:? ?(.*)$/accepted \2 \3 \1 \4/p' \
+    | sort | uniq -c | sort -rn | head -30
+  echo "failed or invalid user attempts in 30 days: $("$journalctl_bin" -u ssh -u sshd --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -cE 'Failed (password|publickey)|Invalid user')"
+}
+
 sealed() {
   local work
   work="$(mktemp -d)"
@@ -147,7 +188,8 @@ sealed() {
       "$journalctl_bin" -u "$side" --since "$window" --no-pager -q 2>&1 | tail -400
     done
     echo "== processes"
-    ps -eo pid,ppid,etimes,pcpu,pmem,stat,comm --sort=-pcpu 2>&1 | head -40
+    ps -eo pid,ppid,user,etimes,pcpu,pmem,stat,comm --sort=-pcpu 2>&1 | head -40
+    origin_report
     echo "== established connections by process"
     ss -tnpH state established 2>&1 | grep -oE 'users:\(\("[^"]+"' | sort | uniq -c | sort -rn | head -20
   } > "$work/plain" 2>&1

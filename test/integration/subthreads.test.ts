@@ -1,17 +1,32 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type PayloadProtectorPort, ThreadCommandService } from "@himawari-agent/application";
+import {
+  type ApprovalRequest,
+  type PayloadProtectorPort,
+  ProductThreadGatewayAdapter,
+  SessionTraceRecorder,
+  ThreadCommandService,
+  ThreadDeletionCoordinationService,
+  ThreadForkService,
+  ThreadQueryService,
+} from "@himawari-agent/application";
 import {
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
+  createIdempotencyKey,
   createOwnerId,
   createRunId,
   createSessionId,
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
-import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
+import {
+  gatewayV2MessageSchema,
+  type ThreadGatewayCommand,
+  THREAD_GATEWAY_SCHEMA_VERSION,
+  threadGatewayMessageSchema,
+} from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
@@ -33,6 +48,7 @@ import {
   SubthreadToolError,
 } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
+import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -67,7 +83,7 @@ describe("subthreads opened by the main conversation", () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function fixture() {
+  async function fixture(options: { readonly layers?: { current: number } } = {}) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-subthreads-"));
     directories.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"));
@@ -152,6 +168,10 @@ describe("subthreads opened by the main conversation", () => {
       payloads,
       protector,
       clock: { now },
+      approvals: repository.authorizationStore(),
+      traces: repository.traceStore(),
+      toolActions: productionToolActionRegistry(),
+      ...(options.layers === undefined ? {} : { layers: async () => options.layers?.current }),
     });
     const query = <T>(sql: string, ...parameters: unknown[]) => {
       const handle = openQualifiedDatabase(file);
@@ -356,10 +376,100 @@ describe("subthreads opened by the main conversation", () => {
       )[0];
       return (await text(row?.content_ref ?? "")) ?? "";
     };
+    const adapters = createReferenceAdapterSet();
+    const recorder = new SessionTraceRecorder({
+      trace: repository.traceStore(),
+      artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
+        product: authority,
+        lease: { leaseId: LEASE_ID, fencingToken: 1 },
+      }),
+      protector,
+      audit: repository.auditLedger(),
+      clock: { now },
+      ids: adapters.ids,
+    });
+    let traced = 0;
+    const traceTool = async (
+      runId: string,
+      type: "runtime.tool_intent" | "runtime.tool_result",
+      tool: {
+        toolCallId: string;
+        toolName: string;
+        arguments?: Record<string, unknown>;
+        isError?: boolean;
+      },
+    ) => {
+      traced += 1;
+      const toolRef = `tool-trace:${traced}`;
+      await payloads.put(
+        await protector.protect({
+          ...scope,
+          ref: toolRef,
+          contentType: "application/json",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(JSON.stringify(tool)),
+          createdAt: now(),
+        }),
+      );
+      const stored = await repository
+        .runLifecycle(OWNER_ID, AGENT_ID, authority)
+        .readRun(createRunId(runId));
+      if (!stored) throw new Error("run missing");
+      await recorder.record({
+        ...scope,
+        runId: createRunId(runId),
+        sessionId: stored.run.sessionId,
+        threadId: stored.run.threadId ?? null,
+        turnId: null,
+        parentEventId: null,
+        correlationId: `trace-${runId}` as never,
+        causationId: null,
+        actorId: "subthreads-test",
+        dataClassification: "private",
+        eventType: type,
+        payload: { type, runId, capabilityRef: `capability:${tool.toolName}`, payloadRef: toolRef },
+      });
+    };
+    const createApproval = (id: string, runId: string) => {
+      const intent = {
+        id: `intent-${id}`,
+        ...scope,
+        runId: createRunId(runId),
+        capabilityRef: "capability-mail",
+        operation: "send",
+        resourceRef: "resource-mail",
+        dataClassification: "private" as const,
+        sideEffect: "irreversible" as const,
+        estimatedCostMicros: 0,
+        frequency: { count: 1, intervalMs: null },
+        idempotencyKey: createIdempotencyKey(`intent-${id}`),
+        reversible: false,
+        requestedAt: now(),
+      };
+      const request: ApprovalRequest = {
+        id,
+        revision: 1,
+        ...scope,
+        runId: createRunId(runId),
+        intentId: intent.id,
+        intentSnapshot: intent as never,
+        semanticSnapshotHash: `hash-${id}`,
+        status: "pending",
+        deliveryState: "deliverable",
+        requestedAt: now(),
+        expiresAt: "2026-11-28T00:00:00.000Z",
+        decidedAt: null,
+        grantId: null,
+      };
+      return repository.authorizationStore().createApproval(request);
+    };
     return {
       repository,
+      traceTool,
+      createApproval,
       file,
       threads,
+      commands,
       mainThread,
       externalContent,
       store,
@@ -751,6 +861,134 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 0 }]);
   });
 
+  const nestedBrief = { ...BRIEF, matter: "找牙医", title: "查评价" };
+  const openChild = async (layers?: { current: number }) => {
+    const f = await fixture(layers === undefined ? {} : { layers });
+    const { subthread: upper, runId: ownerRun } = await f.open();
+    await f.finish(await f.mainThread.ensure(), ownerRun);
+    const first = await f.deliverOne();
+    return { f, upper, first };
+  };
+
+  it("[ADR-0320] lets a subthread open one below it, recording its parent, root, layer and the layers allowed then", async () => {
+    const { f, upper, first } = await openChild();
+    const main = await f.mainThread.ensure();
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+      value: { subthread: string };
+    };
+    expect(
+      f.query(
+        "SELECT thread_id, parent_thread_id, root_thread_id, depth, max_layers FROM subthreads ORDER BY depth",
+      ),
+    ).toEqual([
+      {
+        thread_id: upper,
+        parent_thread_id: main,
+        root_thread_id: main,
+        depth: 1,
+        max_layers: 3,
+      },
+      {
+        thread_id: opened.value.subthread,
+        parent_thread_id: upper,
+        root_thread_id: main,
+        depth: 2,
+        max_layers: 3,
+      },
+    ]);
+    expect(await f.subthreads.canOpenSubthreads(upper)).toBe(true);
+    expect(await f.subthreads.canOpenSubthreads(opened.value.subthread)).toBe(false);
+    expect(await f.store.read({ ...scope, threadId: opened.value.subthread })).toMatchObject({
+      rootThreadId: main,
+      depth: 2,
+    });
+  });
+
+  it("REVERSE: refuses a subthread on the last layer, and one that names owner messages, and opens nothing", async () => {
+    const { f, first } = await openChild();
+    await expect(
+      f.call(first.runId, "open_subthread", { ...nestedBrief, owner_messages: ["x"] }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 1 }]);
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+      value: { subthread: string };
+    };
+    const lowest = await f.started(opened.value.subthread);
+    await expect(
+      f.call(lowest.runId, "open_subthread", { ...nestedBrief, title: "再往下" }),
+    ).rejects.toMatchObject({ code: "TOO_DEEP" });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 2 }]);
+  });
+
+  it("[ADR-0320] reads the number of layers from the setting: two layers is today's one-level behaviour", async () => {
+    const { f, upper, first } = await openChild({ current: 2 });
+    expect(await f.subthreads.canOpenSubthreads(upper)).toBe(false);
+    await expect(f.call(first.runId, "open_subthread", nestedBrief)).rejects.toMatchObject({
+      code: "TOO_DEEP",
+    });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 1 }]);
+  });
+
+  it("REVERSE: a retried open after the layers were lowered returns the subthread it already opened", async () => {
+    const layers = { current: 3 };
+    const { f, first } = await openChild(layers);
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief, "same-call")) as {
+      value: { subthread: string };
+    };
+    layers.current = 2;
+    const retried = (await f.call(first.runId, "open_subthread", nestedBrief, "same-call")) as {
+      value: { subthread: string };
+    };
+    expect(retried.value.subthread).toBe(opened.value.subthread);
+    await expect(
+      f.call(first.runId, "open_subthread", { ...nestedBrief, title: "另一块" }),
+    ).rejects.toMatchObject({ code: "TOO_DEEP" });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 2 }]);
+  });
+
+  it("[ADR-0320] shows a subthread the board of the subthreads it opened and lets it read what they recorded", async () => {
+    const { f, upper, first } = await openChild();
+    expect(await f.subthreads.statusBoard(upper, "private")).toBeUndefined();
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+      value: { subthread: string };
+    };
+    const lower = opened.value.subthread;
+    const board = (await f.subthreads.statusBoard(upper, "private")) ?? "";
+    expect(board).toContain(`subthread ${lower}`);
+    const lowest = await f.started(lower);
+    await f.call(lowest.runId, "record_result", {
+      name: "评分表",
+      summary: "三家评分",
+      body: "A 4.5，B 4.2，C 4.0",
+    });
+    const read = (await f.call(first.runId, "view_results", {
+      subthread: lower,
+      name: "评分表",
+    })) as { value: { body: string } };
+    expect(read.value.body).toBe("A 4.5，B 4.2，C 4.0");
+  });
+
+  it("[ADR-0320] sends what a lower subthread says and returns to the subthread above it, not to the main conversation", async () => {
+    const { f, upper, first } = await openChild();
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+      value: { subthread: string };
+    };
+    const lowest = await f.started(opened.value.subthread);
+    await f.call(lowest.runId, "tell_main", { kind: "question", text: "要不要含自费项目？" });
+    await f.call(lowest.runId, "return_result", {
+      conclusion: "三家评价都在 4 分以上",
+      criteria: ["评价：三家都查了"],
+    });
+    expect(
+      f.query(
+        "SELECT source_kind, thread_id FROM inbox_events WHERE source_kind = 'subthread' AND (source_ref LIKE 'question:%' OR source_ref LIKE 'result:%') ORDER BY source_ref",
+      ),
+    ).toEqual([
+      { source_kind: "subthread", thread_id: upper },
+      { source_kind: "subthread", thread_id: upper },
+    ]);
+  });
+
   it("opens a hidden subthread whose first run reads the brief and the owner's own words", async () => {
     const f = await fixture();
     const { subthread, runId } = await f.open();
@@ -867,9 +1105,7 @@ describe("subthreads opened by the main conversation", () => {
     ).toHaveLength(1);
     await expect(
       f.call(run, "open_subthread", { ...BRIEF, owner_messages: ["x"] }),
-    ).rejects.toMatchObject({
-      code: "NOT_HERE",
-    });
+    ).rejects.toBeInstanceOf(SubthreadToolError);
     await f.call(run, "return_result", {
       conclusion: "A 诊所评价最好，步行 5 分钟",
       criteria: ["评价：三家都查了", "距离：A 最近"],
@@ -1752,5 +1988,268 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_kind = 'subthread_continue'"),
     ).toEqual([{ n: 0 }]);
+  });
+
+  it("[ADR-0320] stopping a subthread withdraws the approval card its run was waiting on", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle.prepare("UPDATE runs SET status = 'awaiting_approval' WHERE id = ?").run(first.runId);
+    } finally {
+      handle.close();
+    }
+    await first.handled;
+    await f.createApproval("approval-mail", first.runId);
+    const stopped = (await f.call(opened.runId, "stop_subthread", {
+      subthread: opened.subthread,
+      reason: "主人不要了",
+    })) as { value: { withdrawn_approvals: number; stopped_subthreads: string[] } };
+    expect(f.query("SELECT status FROM approval_requests WHERE id = 'approval-mail'")).toEqual([
+      { status: "expired" },
+    ]);
+    expect(stopped.value).toMatchObject({
+      withdrawn_approvals: 1,
+      stopped_subthreads: [opened.subthread],
+    });
+    expect(f.query("SELECT status, approval_run_id FROM subthreads")).toEqual([
+      { status: "stopped", approval_run_id: null },
+    ]);
+  });
+
+  it("REVERSE: stopping one subthread leaves the approval cards of other runs alone", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    await f.createApproval("approval-main", opened.runId);
+    const stopped = (await f.call(opened.runId, "stop_subthread", {
+      subthread: opened.subthread,
+      reason: "不要了",
+    })) as { value: { withdrawn_approvals: number } };
+    expect(stopped.value.withdrawn_approvals).toBe(0);
+    expect(f.query("SELECT status FROM approval_requests WHERE id = 'approval-main'")).toEqual([
+      { status: "pending" },
+    ]);
+  });
+
+  const threeLayers = async () => {
+    const { f, upper, first } = await openChild({ current: 4 });
+    const main = await f.mainThread.ensure();
+    const sibling = await f.open("sibling", "再帮我找一家眼科", BRIEF.matter);
+    await f.finish(main, sibling.runId);
+    const child = (
+      (await f.call(first.runId, "open_subthread", nestedBrief)) as { value: { subthread: string } }
+    ).value.subthread;
+    await f.settle(first);
+    const childRun = await f.started(child);
+    const grandchild = (
+      (await f.call(childRun.runId, "open_subthread", { ...nestedBrief, title: "查价格" })) as {
+        value: { subthread: string };
+      }
+    ).value.subthread;
+    return { f, main, upper, first, sibling: sibling.subthread, child, childRun, grandchild };
+  };
+
+  it("[ADR-0320] stops a subthread together with everything below it and lists what can't be undone", async () => {
+    const { f, upper, sibling, child, childRun, grandchild } = await threeLayers();
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "mail-1",
+      toolName: "mail_send",
+      arguments: { subject: "预约周五的牙医" },
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_result", {
+      toolCallId: "mail-1",
+      toolName: "mail_send",
+      isError: false,
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "search-1",
+      toolName: "web_search",
+      arguments: { query: "牙医" },
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_result", {
+      toolCallId: "search-1",
+      toolName: "web_search",
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "bash-1",
+      toolName: "bash",
+      arguments: { command: "sleep 600" },
+    });
+    const ownerRun = f.query<{ id: string }>(
+      "SELECT id FROM runs WHERE thread_id = ? ORDER BY created_at LIMIT 1",
+      await f.mainThread.ensure(),
+    )[0]?.id as string;
+    const stopped = (await f.call(ownerRun, "stop_subthread", {
+      subthread: upper,
+      reason: "主人不找牙医了",
+    })) as {
+      value: {
+        stopped_subthreads: string[];
+        actions: { subthread: string; tool: string; detail: string | null; state: string }[];
+        more_actions: number;
+      };
+    };
+    expect([...stopped.value.stopped_subthreads].sort()).toEqual([upper, child, grandchild].sort());
+    expect(
+      f.query<{ thread_id: string; status: string }>(
+        "SELECT thread_id, status FROM subthreads ORDER BY depth, thread_id",
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        { thread_id: upper, status: "stopped" },
+        { thread_id: child, status: "stopped" },
+        { thread_id: grandchild, status: "stopped" },
+        { thread_id: sibling, status: "open" },
+      ]),
+    );
+    expect([...new Set(f.cancelled)].sort()).toEqual([upper, child, grandchild].sort());
+    expect(stopped.value.actions).toEqual([
+      {
+        subthread: child,
+        tool: "mail_send",
+        detail: expect.stringContaining("预约周五的牙医"),
+        state: "done",
+      },
+      {
+        subthread: child,
+        tool: "bash",
+        detail: expect.stringContaining("sleep 600"),
+        state: "running",
+      },
+    ]);
+    expect(stopped.value.more_actions).toBe(0);
+    await expect(
+      f.call(childRun.runId, "open_subthread", { ...nestedBrief, title: "又一个" }),
+    ).rejects.toMatchObject({ code: "SUBTHREAD_CLOSED" });
+  });
+
+  it("[ADR-0320] the owner stops one subthread from the App: everything below it stops, its parent is told and carries on", async () => {
+    const { f, upper, child, grandchild } = await threeLayers();
+    expect(await f.subthreads.stopByOwner({ threadId: child, matter: null })).toEqual(
+      expect.arrayContaining([child, grandchild]),
+    );
+    expect(
+      f.query<{ thread_id: string; status: string }>(
+        "SELECT thread_id, status FROM subthreads WHERE thread_id IN (?, ?, ?) ORDER BY depth",
+        upper,
+        child,
+        grandchild,
+      ),
+    ).toEqual([
+      { thread_id: upper, status: "open" },
+      { thread_id: child, status: "stopped" },
+      { thread_id: grandchild, status: "stopped" },
+    ]);
+    expect(
+      f.query("SELECT thread_id FROM inbox_events WHERE source_ref LIKE 'owner-stop:%'"),
+    ).toEqual([{ thread_id: upper }]);
+    expect(await f.subthreads.stopByOwner({ threadId: child, matter: null })).toEqual([]);
+    expect(
+      f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_ref LIKE 'owner-stop:%'"),
+    ).toEqual([{ n: 1 }]);
+  });
+
+  it("[ADR-0320] the owner stops a whole task from the App: every subthread of that matter stops and the main conversation is told", async () => {
+    const { f, main, upper, sibling, child, grandchild } = await threeLayers();
+    const other = await f.open("flight", "帮我看下周去大阪的新干线", "去大阪");
+    await f.finish(main, other.runId);
+    const stopped = await f.subthreads.stopByOwner({ threadId: main, matter: BRIEF.matter });
+    expect([...stopped].sort()).toEqual([upper, child, grandchild, sibling].sort());
+    expect(
+      f.query<{ status: string }>(
+        "SELECT status FROM subthreads WHERE thread_id = ?",
+        other.subthread,
+      ),
+    ).toEqual([{ status: "open" }]);
+    expect(
+      f.query("SELECT thread_id FROM inbox_events WHERE source_ref LIKE 'owner-stop:%'"),
+    ).toEqual([{ thread_id: null }, { thread_id: null }]);
+  });
+
+  it("REVERSE: the App can't stop a subthread or task that isn't there", async () => {
+    const { f, main, upper } = await threeLayers();
+    await expect(
+      f.subthreads.stopByOwner({ threadId: "no-such-thread", matter: null }),
+    ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+    await expect(
+      f.subthreads.stopByOwner({ threadId: main, matter: "没有这件事" }),
+    ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+    await expect(
+      f.subthreads.stopByOwner({ threadId: upper, matter: BRIEF.matter }),
+    ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+    expect(f.query("SELECT DISTINCT status FROM subthreads")).toEqual([{ status: "open" }]);
+  });
+
+  it("[ADR-0320] the App's stop command reaches the same stop routine through the thread gateway", async () => {
+    const { f, main, upper, child, grandchild } = await threeLayers();
+    const clock = { now: () => START };
+    const gateway = new ProductThreadGatewayAdapter({
+      repository: f.threads,
+      checkpoints: f.repository.threadDistillationState(),
+      commands: f.commands,
+      queries: new ThreadQueryService(f.threads),
+      forks: new ThreadForkService({ repository: f.threads, clock, authority: () => authority }),
+      deletion: new ThreadDeletionCoordinationService({
+        repository: f.threads,
+        clock,
+        authority: () => authority,
+      }),
+      clock,
+      waitForEvents: async () => Promise.resolve(),
+      backgroundWork: {
+        read: () => f.subthreads.backgroundWork(),
+        stop: (input) => f.subthreads.stopByOwner(input),
+      },
+    });
+    const authentication = {
+      subjectId: OWNER_ID,
+      ownerId: OWNER_ID,
+      deviceId: "device-subthreads",
+      authenticatedAt: START,
+      authenticationRef: "session-subthreads",
+    };
+    const stop = (key: string, threadId: string, matter: string | null) =>
+      threadGatewayMessageSchema.parse({
+        schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION,
+        kind: "command",
+        type: "thread.background.stop",
+        messageId: `message-${key}`,
+        correlationId: `correlation-${key}`,
+        causationId: null,
+        scope,
+        authority,
+        actor: { actorType: "owner", actorId: OWNER_ID },
+        idempotencyKey: `stop-${key}`,
+        payload: { threadId, matter, resultRef: `payload:${key}` },
+      }) as ThreadGatewayCommand;
+    expect(
+      await gateway.execute({ authentication, command: stop("child", child, null) }),
+    ).toMatchObject({
+      kind: "result",
+      type: "thread.command_result",
+      payload: { commandType: "thread.background.stop", threadId: child, replayed: false },
+    });
+    expect(
+      f.query<{ status: string }>(
+        "SELECT status FROM subthreads WHERE thread_id IN (?, ?) ORDER BY depth",
+        child,
+        grandchild,
+      ),
+    ).toEqual([{ status: "stopped" }, { status: "stopped" }]);
+    expect(
+      await gateway.execute({ authentication, command: stop("again", child, null) }),
+    ).toMatchObject({ payload: { replayed: true } });
+    expect(
+      await gateway.execute({ authentication, command: stop("task", main, BRIEF.matter) }),
+    ).toMatchObject({ payload: { threadId: main, replayed: false } });
+    expect(
+      f.query<{ status: string }>("SELECT status FROM subthreads WHERE thread_id = ?", upper),
+    ).toEqual([{ status: "stopped" }]);
+    await expect(
+      gateway.execute({ authentication, command: stop("missing", "thread:nowhere", null) }),
+    ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
   });
 });

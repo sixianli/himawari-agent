@@ -512,6 +512,7 @@ export interface RuntimeBackgroundCommandNotice {
 export interface RuntimeSteerNote {
   readonly ref: string;
   readonly modelContent: string;
+  readonly images?: readonly RuntimeProjectionImage[];
 }
 
 export interface RuntimeToolPort {
