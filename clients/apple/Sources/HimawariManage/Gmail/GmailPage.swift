@@ -8,6 +8,7 @@ struct GmailPage: View {
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @State private var disconnecting = false
     @State private var problem: ConnectionOutcome?
+    @State private var selected: GmailOverview.Account?
 
     var body: some View {
         SettingsPage(title: M.gmailTitle) {
@@ -21,10 +22,19 @@ struct GmailPage: View {
                 }
                 connectButton(M.gmailConnect)
             case .connected(let account, let since, let lastRead):
-                SettingsGroup(label: nil) {
-                    SettingsRow(icon: nil, title: account ?? M.gmailTitle, detail: since.map(M.gmailConnectedOn))
+                if store.accounts.isEmpty {
+                    SettingsGroup(label: nil) {
+                        SettingsRow(icon: nil, title: account ?? M.gmailTitle, detail: since.map(M.gmailConnectedOn))
+                        if let lastRead {
+                            SettingsRow(icon: nil, title: M.gmailLastRead, value: M.relative(lastRead))
+                        }
+                    }
+                } else {
+                    accountsGroup
                     if let lastRead {
-                        SettingsRow(icon: nil, title: M.gmailLastRead, value: M.relative(lastRead))
+                        SettingsGroup(label: nil) {
+                            SettingsRow(icon: nil, title: M.gmailLastRead, value: M.relative(lastRead))
+                        }
                     }
                 }
                 watchGroup
@@ -32,12 +42,15 @@ struct GmailPage: View {
                     SettingsRow(icon: nil, title: M.gmailSend, detail: M.gmailSendDetail)
                 }
                 connectButton(M.gmailGrantSend)
+                addAccountButton
                 disconnectButton
             case .needsReconnect(let unreadSince):
+                if !store.accounts.isEmpty { accountsGroup }
                 SettingsGroup(label: nil) {
                     SettingsRow(icon: nil, title: M.gmailExpired, warning: unreadSince.map(M.gmailUnreadSince))
                 }
                 connectButton(M.gmailReconnect)
+                addAccountButton
                 disconnectButton
             case nil:
                 if store.phase == .loading {
@@ -73,6 +86,42 @@ struct GmailPage: View {
         .outsideRowCard()
     }
 
+    @ViewBuilder private var accountsGroup: some View {
+        let accounts = store.accounts
+        SettingsGroup(label: M.gmailAccounts) {
+            ForEach(accounts, id: \.key) { account in
+                Button { selected = account } label: {
+                    SettingsRow(
+                        icon: nil,
+                        title: account.account ?? M.gmailTitle,
+                        detail: account.isDefault && accounts.count > 1 ? M.gmailDefaultAccount : nil,
+                        warning: account.status == "needs_reconnect" ? M.gmailAccountExpired : nil,
+                        chevron: true)
+                }
+            }
+        }
+            .confirmationDialog(
+                selected?.account ?? M.gmailTitle,
+                isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
+                titleVisibility: .visible,
+                presenting: selected
+            ) { account in
+                if account.status == "needs_reconnect" {
+                    Button(M.gmailReconnect, action: connect)
+                }
+                if !account.isDefault && account.status == "connected" {
+                    Button(M.gmailMakeDefault) { makeDefault(account) }
+                }
+                Button(M.gmailDisconnectAccount, role: .destructive) { disconnectAccount(account) }
+            } message: { _ in
+                Text(M.gmailDisconnectDetail)
+            }
+    }
+
+    @ViewBuilder private var addAccountButton: some View {
+        if !store.accounts.isEmpty { connectButton(M.gmailAddAccount) }
+    }
+
     @ViewBuilder private var watchGroup: some View {
         if let watching = store.watching {
             SettingsGroup(label: nil) {
@@ -95,9 +144,11 @@ struct GmailPage: View {
         }
     }
 
-    private var disconnectButton: some View {
-        DestructiveRow(title: M.gmailDisconnect) { disconnecting = true }
-            .disabled(store.connecting)
+    @ViewBuilder private var disconnectButton: some View {
+        if store.accounts.count <= 1 {
+            DestructiveRow(title: M.gmailDisconnect) { disconnecting = true }
+                .disabled(store.connecting)
+        }
     }
 
     private func note(_ text: String) -> some View {
@@ -119,6 +170,26 @@ struct GmailPage: View {
                 }
             }
             if outcome == .denied || outcome == .failed { problem = outcome }
+        }
+    }
+
+    private func makeDefault(_ account: GmailOverview.Account) {
+        Task {
+            do {
+                try await store.makeDefault(account.key, reason: M.gmailMakeDefault)
+            } catch {
+                problem = .failed
+            }
+        }
+    }
+
+    private func disconnectAccount(_ account: GmailOverview.Account) {
+        Task {
+            do {
+                try await store.disconnectAccount(account.key, reason: M.gmailDisconnectAccount)
+            } catch {
+                problem = .failed
+            }
         }
     }
 

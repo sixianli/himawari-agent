@@ -1,4 +1,5 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import type { PendingAuthorizationStorePort } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -8,6 +9,7 @@ import {
   type DecisionLedgerPort,
   GMAIL_SOURCE,
   type IdGeneratorPort,
+  LEGACY_ACCOUNT_KEY,
   limitedSourceReader,
   listDailyReviewSubjects,
   type MailInboxPort,
@@ -20,12 +22,13 @@ import {
   PROACTIVE_SOURCES,
   type PrereviewRunResult,
   type ProactiveConfiguration,
+  type ProactiveConnection,
   type ProactiveDecision,
   ProactiveMailCheckService,
   type ProactiveMailOutgoing,
   type ProactiveMailReader,
-  type ProactiveMailSender,
   type ProactiveMailReadFailure,
+  type ProactiveMailSender,
   type ProactiveModelInvoker,
   type ProactiveOverview,
   type ProactiveProgramEntry,
@@ -53,7 +56,6 @@ import {
   startOfZonedDay,
   type WebPushFeedback,
 } from "@himawari-agent/application";
-import type { PendingAuthorizationStorePort } from "@himawari-agent/application";
 import type {
   GatewayV2Command,
   GatewayV2Query,
@@ -77,6 +79,8 @@ export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
   "proactive.review.rate",
   "proactive.review.checkup",
   "proactive.source.manage",
+  "proactive.account.disconnect",
+  "proactive.account.set_default",
   "proactive.sources.read",
   "proactive.source.settings.set",
   "proactive.source.switch_off",
@@ -269,7 +273,7 @@ export class ProductionProactive {
     });
     this.#mail = mail;
     const bound = new Map<string, ProactiveSourceRunner>(
-      [{ source: GMAIL_SOURCE.name, run: () => mail.run() }, ...(options.runners ?? [])].map(
+      [{ source: GMAIL_SOURCE.name, run: () => mail.runAll() }, ...(options.runners ?? [])].map(
         (runner) => [runner.source, runner],
       ),
     );
@@ -300,16 +304,20 @@ export class ProductionProactive {
     this.#inbox = inbox;
   }
 
-  readMailThread(threadId: string, signal: AbortSignal) {
-    return this.#mail.readThread(threadId, signal);
+  readMailThread(threadId: string, signal: AbortSignal, account?: string) {
+    return this.#mail.readThread(threadId, signal, account);
   }
 
-  searchMail(query: string, limit: number, signal: AbortSignal) {
-    return this.#mail.searchMail(query, limit, signal);
+  searchMail(query: string, limit: number, signal: AbortSignal, account?: string) {
+    return this.#mail.searchMail(query, limit, signal, account);
   }
 
-  sendMail(mail: ProactiveMailOutgoing, signal: AbortSignal) {
-    return this.#mail.sendMail(mail, signal);
+  senderAccount(account?: string) {
+    return this.#mail.senderAccount(account);
+  }
+
+  sendMail(mail: ProactiveMailOutgoing, signal: AbortSignal, account?: string) {
+    return this.#mail.sendMail(mail, signal, account);
   }
 
   async #reviewSources() {
@@ -368,8 +376,13 @@ export class ProductionProactive {
     for (const runner of this.#runners) {
       if (off.has(runner.source)) continue;
       try {
-        const decision = await runner.run();
-        if (decision) this.#options.onDecision?.(decision);
+        const outcome = await runner.run();
+        for (const decision of outcome === undefined
+          ? []
+          : Array.isArray(outcome)
+            ? outcome
+            : [outcome])
+          this.#options.onDecision?.(decision as ProactiveDecision);
       } catch (error) {
         this.#options.onFailure(error);
       }
@@ -600,24 +613,32 @@ export class ProductionProactive {
       const granted = await oauth.exchange(code);
       const account = await this.#options.readAccount(granted.accessToken);
       const now = this.#options.clock.now();
-      const existing = await store.readConnection({ ...scope, source: GMAIL_SOURCE.name });
-      const sameAccount =
-        existing !== undefined &&
-        (await seal.open({ ...scope, ref: existing.accountRef })) === account;
+      const connections = await store.listConnections({ ...scope, source: GMAIL_SOURCE.name });
+      let existing: ProactiveConnection | undefined;
+      for (const candidate of connections) {
+        const opened = await seal.open({ ...scope, ref: candidate.accountRef });
+        if (opened !== undefined && opened.toLowerCase() === account.toLowerCase()) {
+          existing = candidate;
+          break;
+        }
+      }
       const released = await store.saveConnection({
         ...scope,
         connection: {
           source: GMAIL_SOURCE.name,
+          accountKey:
+            existing?.accountKey ??
+            (connections.length === 0 ? LEGACY_ACCOUNT_KEY : newAccountKey(account)),
           accountRef: await seal.seal({ ...scope, text: account, at: now }),
           tokenRef: await seal.seal({ ...scope, text: granted.refreshToken, at: now }),
-          cursor: sameAccount ? existing.cursor : null,
+          cursor: existing ? existing.cursor : null,
           status: "connected",
-          connectedAt: sameAccount ? existing.connectedAt : now,
+          connectedAt: existing ? existing.connectedAt : now,
           updatedAt: now,
         },
       });
       if (released.length > 0) await seal.release({ ...scope, refs: released });
-      if (!existing) {
+      if (connections.length === 0) {
         const settings = await store.readSettings(scope);
         await store.writeSettings({ ...scope, ...settings, enabled: true, now });
       }
@@ -638,7 +659,9 @@ export class ProductionProactive {
     readonly added: false;
   }> {
     const { scope, store, seal } = this.#options;
-    const connection = await store.readConnection({ ...scope, source: GMAIL_SOURCE.name });
+    const connections = await store.listConnections({ ...scope, source: GMAIL_SOURCE.name });
+    const connection =
+      connections.find(({ status }) => status === "needs_reconnect") ?? connections[0];
     const account = connection
       ? ((await seal.open({ ...scope, ref: connection.accountRef })) ?? null)
       : null;
@@ -782,6 +805,13 @@ export class ProductionProactive {
             : null,
           connectedAt: overview.connection.connectedAt,
         },
+        accounts: overview.accounts.map((entry) => ({
+          key: entry.key,
+          account: entry.account ? clean(entry.account, 320) || null : null,
+          status: entry.status,
+          isDefault: entry.isDefault,
+          connectedAt: entry.connectedAt,
+        })),
         enabled: overview.enabled,
         quietHours: overview.quietHours.map((period) => ({
           days: [...period.days],
@@ -1038,6 +1068,51 @@ export class ProductionProactive {
         });
         return { resultRef: `proactive-source-off:${definition.name}`, replayed: false };
       }
+      case "proactive.account.disconnect": {
+        const { source, accountKey } = command.payload;
+        const managed = this.#registry.get(source);
+        if (managed === undefined || managed.name !== GMAIL_SOURCE.name)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.INVALID_OPERATION,
+            "PROACTIVE_SOURCE_NOT_REGISTERED",
+          );
+        const connection = await store.readConnection({
+          ...scope,
+          source: managed.name,
+          accountKey,
+        });
+        if (!connection)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.INVALID_OPERATION,
+            "PROACTIVE_ACCOUNT_NOT_FOUND",
+          );
+        const token = await seal.open({ ...scope, ref: connection.tokenRef });
+        if (token) await this.#options.oauth.revoke(token).catch(() => false);
+        const released = await store.removeSource({ ...scope, source: managed.name, accountKey });
+        if (released.length > 0) await seal.release({ ...scope, refs: released });
+        return { resultRef: `proactive-account-disconnected:${accountKey}`, replayed: false };
+      }
+      case "proactive.account.set_default": {
+        const { source, accountKey } = command.payload;
+        const managed = this.#registry.get(source);
+        if (managed === undefined || managed.name !== GMAIL_SOURCE.name)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.INVALID_OPERATION,
+            "PROACTIVE_SOURCE_NOT_REGISTERED",
+          );
+        const changed = await store.setDefaultConnection({
+          ...scope,
+          source: managed.name,
+          accountKey,
+          now: this.#options.clock.now(),
+        });
+        if (!changed)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.INVALID_OPERATION,
+            "PROACTIVE_ACCOUNT_NOT_FOUND",
+          );
+        return { resultRef: `proactive-account-default:${accountKey}`, replayed: false };
+      }
       case "proactive.source.manage": {
         const managed = this.#registry.get(command.payload.source);
         if (managed === undefined)
@@ -1063,6 +1138,10 @@ export class ProductionProactive {
         throw new Error("PROACTIVE_OPERATION_NOT_INSTALLED");
     }
   }
+}
+
+function newAccountKey(account: string): string {
+  return `a${createHash("sha256").update(account.toLowerCase()).digest("hex").slice(0, 12)}`;
 }
 
 function parsePendingAuthorization(text: string): PendingAuthorization | undefined {

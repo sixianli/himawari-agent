@@ -451,6 +451,55 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     await h.store.writeSettings({ ...scope, ...settings, enabled: true, now });
   }
 
+  it("[ACCT-6] lists every connected mailbox, changes the default one on command and disconnects one mailbox without touching the other", async () => {
+    const h = await setup();
+    await storeConnectedGmail(h);
+    const now = h.clock.now();
+    await h.store.saveConnection({
+      ...scope,
+      connection: {
+        source: GMAIL_SOURCE.name,
+        accountKey: "work1",
+        accountRef: await h.seal.seal({ ...scope, text: "andy@work.example", at: now }),
+        tokenRef: await h.seal.seal({ ...scope, text: "refresh-work", at: now }),
+        cursor: null,
+        status: "connected",
+        connectedAt: now,
+        updatedAt: now,
+      },
+    });
+    const accounts = async () =>
+      (await h.overview()).accounts.map(({ key, account, isDefault }) => [key, account, isDefault]);
+    expect(await accounts()).toEqual([
+      ["primary", "andy@example.com", true],
+      ["work1", "andy@work.example", false],
+    ]);
+    await h.command("proactive.account.set_default", { source: "gmail", accountKey: "work1" });
+    expect(await accounts()).toEqual([
+      ["work1", "andy@work.example", true],
+      ["primary", "andy@example.com", false],
+    ]);
+    await expect(
+      h.command("proactive.account.set_default", { source: "gmail", accountKey: "ghost" }),
+    ).rejects.toThrow("PROACTIVE_ACCOUNT_NOT_FOUND");
+    await expect(
+      h.command("proactive.account.disconnect", { source: "gmail", accountKey: "ghost" }),
+    ).rejects.toThrow("PROACTIVE_ACCOUNT_NOT_FOUND");
+    expect(h.google.calls.some(({ url }) => url === "https://oauth2.googleapis.com/revoke")).toBe(
+      false,
+    );
+
+    await h.command("proactive.account.disconnect", { source: "gmail", accountKey: "work1" });
+    const revoke = h.google.calls.find(({ url }) => url === "https://oauth2.googleapis.com/revoke");
+    expect(new URLSearchParams(revoke?.body).get("token")).toBe("refresh-work");
+    expect(await accounts()).toEqual([["primary", "andy@example.com", true]]);
+    expect((await h.overview()).connection).toMatchObject({
+      status: "connected",
+      account: "andy@example.com",
+    });
+    expect(h.failures).toEqual([]);
+  });
+
   it("[iOS-7] lists registered sources with their switch and caps, and a source switched off is not checked", async () => {
     const h = await setup();
     await storeConnectedGmail(h);
