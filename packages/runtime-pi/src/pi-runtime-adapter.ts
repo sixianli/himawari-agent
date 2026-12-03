@@ -96,6 +96,7 @@ import {
   sharedSummaryOptions,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
+import { promptCatalogVersion } from "./prompt-catalog-version.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
 import { gatewayPayload, observeGatewayFetch } from "./gateway-observation.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
@@ -1424,6 +1425,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           modelRef: request.modelRef,
           thinkingLevel: request.thinkingLevel ?? "off",
           answerLocale: projection.answerLocaleRef ?? null,
+          promptCatalogVersion: promptCatalogVersion(),
+          compactionId: projection.compaction?.firstKeptMessageId ?? null,
         },
         candidate: {
           systemPrompt: productSystemPrompt(projection.systemInstruction, frozenDefinitions),

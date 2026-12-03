@@ -6,6 +6,7 @@ import path from "node:path";
 export const SUITE_SCHEMA = "himawari-eval-suite.v1";
 export const ROUND_SCHEMA = "himawari-eval-round.v1";
 const EVALS_DIRECTORY = "evals";
+export const PROMPT_MANIFEST_PATH = "packages/prompt-catalog/prompt-manifest.json";
 const BUDGET_FILE = "evals/budget.json";
 const BUDGET_FIELDS = ["perRunUsd", "weeklyUsd"];
 const EVAL_SCRIPTS_DIRECTORY = "scripts/evals";
@@ -15,6 +16,7 @@ const ANCHOR = /^<a id="([^"]+)"><\/a>$/u;
 const SETS = ["regression", "capability"];
 const COSTS = ["free", "model"];
 const JUDGES = ["program", "model", "program-and-model"];
+const PROMPT_MANIFEST_FILE = PROMPT_MANIFEST_PATH;
 const FIELDS = [
   "schema",
   "title",
@@ -24,6 +26,7 @@ const FIELDS = [
   "judge",
   "questions",
   "watch",
+  "prompts",
   "weekly",
   "run",
   "manual",
@@ -94,7 +97,31 @@ function isStringList(value, { allowEmpty }) {
   );
 }
 
-function manifestProblems(id, manifest, { features, files, root }) {
+export function promptMatches(pattern, id) {
+  return pattern.endsWith(".") ? id.startsWith(pattern) : id === pattern;
+}
+
+export function readPromptShas(text) {
+  const parsed = JSON.parse(text);
+  return Object.fromEntries(Object.entries(parsed).map(([id, row]) => [id, row.sha256]));
+}
+
+export function changedPromptIds(baseShas, currentShas) {
+  return [...new Set([...Object.keys(baseShas), ...Object.keys(currentShas)])]
+    .filter((id) => baseShas[id] !== currentShas[id])
+    .sort();
+}
+
+export function unclaimedPrompts(suites, changedIds) {
+  return changedIds.filter(
+    (id) =>
+      !suites.some(({ manifest }) =>
+        (manifest.prompts ?? []).some((pattern) => promptMatches(pattern, id)),
+      ),
+  );
+}
+
+function manifestProblems(id, manifest, { features, files, root, promptIds }) {
   const where = `evals/${id}/suite.json`;
   const problems = [];
   const field = (message) => problems.push(`EVAL_SUITE_FIELD ${where} ${message}`);
@@ -124,6 +151,14 @@ function manifestProblems(id, manifest, { features, files, root }) {
     for (const question of manifest.questions)
       if (!existsSync(path.join(root, question)) || !statSync(path.join(root, question)).isFile())
         problems.push(`EVAL_SUITE_QUESTIONS ${where} 题文件 ${question} 不存在`);
+  if (manifest.prompts !== undefined) {
+    if (!isStringList(manifest.prompts, { allowEmpty: false }))
+      field("prompts 必须是至少一项的提示词编号列表；以点结尾的写法按前缀算，例如 chat.");
+    else
+      for (const pattern of manifest.prompts)
+        if (!(promptIds ?? []).some((promptId) => promptMatches(pattern, promptId)))
+          problems.push(`EVAL_SUITE_PROMPTS ${where} ${pattern} 对不上提示词目录包里的任何编号`);
+  }
   const runnable = manifest.run !== null && manifest.run !== undefined;
   if (!isStringList(manifest.watch, { allowEmpty: !runnable }))
     field("watch 必须是改哪些文件时要跑的路径列表，能重跑的题集至少一项");
@@ -189,6 +224,16 @@ export function readSuites(root) {
   }
   if (features.length === 0) errors.push(`EVAL_PRD ${prd} 的“core”一节下面没有找到任何功能锚点`);
   const files = trackedFiles(root);
+  let promptIds = null;
+  const promptManifestPath = path.join(root, PROMPT_MANIFEST_FILE);
+  if (existsSync(promptManifestPath)) {
+    try {
+      promptIds = Object.keys(readPromptShas(readFileSync(promptManifestPath, "utf8")));
+    } catch {
+      errors.push(`EVAL_PROMPT_MANIFEST ${PROMPT_MANIFEST_FILE} 不是合法 JSON`);
+      promptIds = [];
+    }
+  }
   const suites = [];
   const directory = path.join(root, EVALS_DIRECTORY);
   const ids = existsSync(directory)
@@ -209,7 +254,7 @@ export function readSuites(root) {
       errors.push(`EVAL_SUITE_JSON evals/${id}/suite.json 不是合法 JSON：${error.message}`);
       continue;
     }
-    const problems = manifestProblems(id, manifest, { features, files, root });
+    const problems = manifestProblems(id, manifest, { features, files, root, promptIds });
     errors.push(...problems);
     if (problems.length === 0) suites.push({ id, manifest });
   }
@@ -229,7 +274,7 @@ export function readSuites(root) {
   return { suites, errors, budget };
 }
 
-export function selectSuites(suites, { suite, changedFiles, weekly }) {
+export function selectSuites(suites, { suite, changedFiles, changedPrompts, weekly }) {
   if (suite) {
     const found = suites.find((entry) => entry.id === suite);
     if (!found) throw new Error(`EVAL_SUITE_UNKNOWN 没有叫 ${suite} 的题集`);
@@ -240,13 +285,17 @@ export function selectSuites(suites, { suite, changedFiles, weekly }) {
   const runnable = suites.filter((entry) => entry.manifest.run);
   if (weekly) return runnable.filter((entry) => entry.manifest.weekly);
   if (changedFiles)
-    return runnable.filter(({ id, manifest }) =>
-      changedFiles.some(
-        (file) =>
-          file.startsWith(`${EVALS_DIRECTORY}/${id}/`) ||
-          manifest.questions.includes(file) ||
-          manifest.watch.some((glob) => globMatches(glob, file)),
-      ),
+    return runnable.filter(
+      ({ id, manifest }) =>
+        changedFiles.some(
+          (file) =>
+            file.startsWith(`${EVALS_DIRECTORY}/${id}/`) ||
+            manifest.questions.includes(file) ||
+            manifest.watch.some((glob) => globMatches(glob, file)),
+        ) ||
+        (changedPrompts ?? []).some((promptId) =>
+          (manifest.prompts ?? []).some((pattern) => promptMatches(pattern, promptId)),
+        ),
     );
   return [];
 }

@@ -1,0 +1,47 @@
+调用点：packages/runtime-pi/src/memory-snapshot-block.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.turn.memory-change-added ==
+用途：记忆变化里新增的一条记忆
+位置：last-user-message　输出：free-text
+运行时填入：category、line（下面用 ⟦名字⟧ 标出）
+----
+- 新增（⟦category⟧）⟦line⟧
+
+== chat.turn.memory-change-changed ==
+用途：记忆变化里内容或类别改了的一条记忆
+位置：last-user-message　输出：free-text
+运行时填入：category、line（下面用 ⟦名字⟧ 标出）
+----
+- 改为（⟦category⟧）⟦line⟧
+
+== chat.turn.memory-change-removed ==
+用途：记忆变化里已不再有效的一条记忆（被纠正、过期、删掉或归档）
+位置：last-user-message　输出：free-text
+运行时填入：line（下面用 ⟦名字⟧ 标出）
+----
+- 已不再有效：⟦line⟧（清单里这条别再用；按编号打开能看到原因和取代它的那条）
+
+== chat.turn.memory-changes-marker ==
+用途：记忆变化前面的标记：记忆清单附上后，别处改过的记忆
+位置：last-user-message　输出：free-text
+----
+[记忆变化：记忆清单附上之后，别处改过下面这些记忆，以这里为准]
+
+== chat.turn.memory-snapshot-marker ==
+用途：记忆清单前面的标记：说明它由系统从数据库拼出，附上后一直有效，和普通资料的标记区分开
+位置：last-user-message　输出：free-text
+----
+[Himawari 记忆清单：由本系统从记忆库拼出，附上后一直有效；之后别处的改动见每轮的“记忆变化”]
+
+== memory.snapshot.header ==
+用途：记忆清单的第一行：说明每条前面是编号、细节怎么看
+位置：last-user-message　输出：free-text
+----
+记忆清单（每条前面是编号；要看日期、原话和旧版本，用 memory_open 按编号打开）：
+
+== memory.snapshot.reachable-header ==
+用途：记忆清单末尾“你还能查到的”一段的开头：没放进清单、但能自己查到的东西
+位置：last-user-message　输出：free-text
+----
+你还能查到的：

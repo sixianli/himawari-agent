@@ -14,3 +14,5 @@ export * from "./settings.js";
 export * from "./subthreads.js";
 export * from "./tools.js";
 export * from "./trusted.js";
+export * from "./catalog.js";
+export * from "./docs.js";
