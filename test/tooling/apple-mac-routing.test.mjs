@@ -1,0 +1,121 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { appleScope } from "../../scripts/ci/apple-scope.mjs";
+import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+
+const workflow = parse(
+  readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8"),
+);
+
+function evaluate(expression, context) {
+  const body = String(expression)
+    .replace(/^\s*\$\{\{/u, "")
+    .replace(/\}\}\s*$/u, "");
+  const strings = [];
+  const masked = body.replace(/'[^']*'/gu, (literal) => {
+    strings.push(literal);
+    return `__S${strings.length - 1}__`;
+  });
+  const replaced = masked.replace(/[A-Za-z_][\w-]*(?:\.[\w-]+)+/gu, (name) => {
+    if (!Object.hasOwn(context, name)) throw new Error(`APPLE_ROUTING_UNKNOWN_CONTEXT ${name}`);
+    return JSON.stringify(context[name]);
+  });
+  const leftover = replaced.replace(/__S\d+__/gu, "").replace(/"[^"]*"/gu, "");
+  if (/[A-Za-z_]/u.test(leftover)) throw new Error(`APPLE_ROUTING_UNKNOWN_EXPRESSION ${body}`);
+  const script = replaced
+    .replace(/__S(\d+)__/gu, (_, index) => strings[Number(index)])
+    .replace(/!=/gu, "!==")
+    .replace(/(?<![!=])==/gu, "===");
+  return Boolean(Function(`"use strict"; return (${script});`)());
+}
+
+async function macJob(files, event = "pull_request") {
+  const outputs = await appleScope(files);
+  const context = {
+    "github.event_name": event,
+    "github.event.pull_request.draft": false,
+    "needs.changes.outputs.client": String(outputs.client),
+    "needs.changes.outputs.e2e": String(outputs.e2e),
+    "inputs.only": "",
+  };
+  return {
+    runs: evaluate(workflow.jobs.iphone.if, context),
+    appTests: evaluate(workflow.jobs.iphone.env.CLIENT, context),
+  };
+}
+
+const samples = [
+  {
+    name: "PR 936（2026-12-03 排了 Mac）只改运维脚本和它的测试",
+    files: ["scripts/operations/production-ops.sh", "test/tooling/production-ops.test.mjs"],
+    runs: false,
+  },
+  {
+    name: "PR 964（2026-12-03 排了 Mac）只改安全例外清单",
+    files: [
+      "ci/security-exceptions.json",
+      "ci/security-exceptions.schema.json",
+      "docs/incidents-and-gates.md",
+      "scripts/ci/security-exceptions.mjs",
+    ],
+    runs: false,
+  },
+  { name: "只改文档", files: ["docs/adr/0292-how-ci-runs-now.md", "README.md"], runs: false },
+  {
+    name: "PR 974 改 iPhone 客户端",
+    files: ["clients/apple/Sources/HimawariChat/ChatView.swift"],
+    runs: true,
+    appTests: true,
+  },
+  {
+    name: "PR 972 改端到端测试后端会用到的服务端代码",
+    files: [
+      "apps/agent-service/src/production-owner-steering.ts",
+      "docs/incidents-and-gates.md",
+      "packages/application/src/ports/intelligence.ts",
+      "packages/application/src/services/attachment-tags.ts",
+    ],
+    runs: true,
+    appTests: false,
+  },
+  { name: "改依赖", files: ["package.json", "package-lock.json"], runs: true },
+];
+
+describe("改了哪些文件决定 Apple 工作流占不占 Mac：照 apple.yml 里真正的启动条件算", () => {
+  for (const sample of samples)
+    it(`${sample.name}：${sample.runs ? "要占 Mac" : "不占 Mac"}`, async () => {
+      const job = await macJob(sample.files);
+      expect(job.runs).toBe(sample.runs);
+      if (sample.appTests !== undefined) expect(job.appTests).toBe(sample.appTests);
+    });
+  it("启动条件里出现这份测试不认识的写法时直接失败，不会悄悄算错", () => {
+    expect(() => evaluate("needs.other.outputs.x == 'true'", {})).toThrow(
+      "APPLE_ROUTING_UNKNOWN_CONTEXT",
+    );
+    expect(() =>
+      evaluate("contains(github.event_name, 'x')", { "github.event_name": "a" }),
+    ).toThrow("APPLE_ROUTING_UNKNOWN_EXPRESSION");
+  });
+});
+
+describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 不占机器等 Mac", () => {
+  const read = (file) => readFileSync(path.join(repositoryRoot, file), "utf8");
+  const ci = parse(read(".github/workflows/ci.yml"));
+  const ruleset = read("scripts/delivery-mode/github-ruleset.sh");
+  const requiredJob = Object.values(ci.jobs).find((job) => job.name === "ci/required");
+  it("两种交付模式的规则集都要求这两个检查，名字和工作流里的作业名一致", () => {
+    for (const mode of ["fast", "full"]) {
+      const block = ruleset.slice(
+        ruleset.indexOf(`${mode})`),
+        ruleset.indexOf(";;", ruleset.indexOf(`${mode})`)),
+      );
+      const contexts = [...block.matchAll(/"context": "([^"]+)"/gu)].map((match) => match[1]);
+      expect(contexts).toEqual([requiredJob.name, workflow.jobs.iphone.name]);
+    }
+  });
+  it("ci/required 的步骤里不再查 Apple 工作流的结果", () => {
+    expect(JSON.stringify(requiredJob.steps)).not.toMatch(/apple|check-runs/iu);
+  });
+});
