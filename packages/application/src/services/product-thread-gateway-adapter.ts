@@ -123,6 +123,10 @@ export interface ProductThreadGatewayAdapterDependencies {
   };
   readonly backgroundWork?: {
     read(): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
+    stop?(input: {
+      readonly threadId: string;
+      readonly matter: string | null;
+    }): Promise<readonly string[]>;
   };
   readonly executionEnvironment?: {
     read(input: {
@@ -289,6 +293,36 @@ export class ProductThreadGatewayAdapter
             threadRevision: thread.revision,
             resultRef: command.payload.resultRef,
             replayed: run.status === "cancelled",
+            committedAt: this.#dependencies.clock.now(),
+          },
+        });
+      }
+      if (command.type === "thread.background.stop") {
+        const stop = this.#dependencies.backgroundWork?.stop;
+        if (!stop)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_BACKGROUND_WORK_NOT_INSTALLED",
+          );
+        const stopped = await stop({
+          threadId: command.payload.threadId,
+          matter: command.payload.matter,
+        });
+        const thread = await this.#dependencies.repository.read(
+          ownerId,
+          agentId,
+          createThreadId(command.payload.threadId),
+        );
+        if (!thread) throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_NOT_FOUND");
+        return parseResult({
+          ...responseEnvelope(command, "result", "thread.command_result"),
+          payload: {
+            commandType: command.type,
+            commandId: command.messageId,
+            threadId: thread.id,
+            threadRevision: thread.revision,
+            resultRef: command.payload.resultRef,
+            replayed: stopped.length === 0,
             committedAt: this.#dependencies.clock.now(),
           },
         });
@@ -884,6 +918,8 @@ export class ProductThreadGatewayAdapter
         });
       case "thread.run.cancel":
         throw new Error("RUN_CANCEL_DISPATCH_INVALID");
+      case "thread.background.stop":
+        throw new Error("BACKGROUND_STOP_DISPATCH_INVALID");
       case "thread.message.submit_configured":
       case "thread.message.submit":
         return this.#dependencies.commands.admitOwnerMessage({

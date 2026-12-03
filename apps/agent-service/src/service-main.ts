@@ -2014,6 +2014,9 @@ export async function startTenantRuntime(
             configuration.runPolicy?.inbox?.subthreadLayers
           );
         },
+        approvals: repository.authorizationStore(),
+        traces: repository.traceStore(),
+        toolActions,
         ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
         onTimerFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {

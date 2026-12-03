@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
   candidateTimeoutMs,
   createGithub,
@@ -21,6 +22,7 @@ import {
 import { REVIEW_NOT_COVERED_EXIT } from "../../scripts/model-review/exit-codes.mjs";
 
 const repository = "sixianli/himawari-agent";
+const expression = (body) => ["$", "{{ ", body, " }}"].join("");
 const identity = {
   GIT_AUTHOR_NAME: "t",
   GIT_AUTHOR_EMAIL: "t@example.com",
@@ -766,13 +768,36 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(text).toMatch(/group: merge-queue\n\s+cancel-in-progress: false/u);
   });
 
-  it("CI 门禁临时例外期间合并队列只能手动触发，不随 CI 结束或定时自动跑", () => {
-    const text = readFileSync(".github/workflows/merge-queue.yml", "utf8");
-    const triggers = text.slice(text.indexOf("on:"), text.indexOf("permissions:"));
-    expect(triggers).toContain("workflow_dispatch:");
-    expect(triggers).not.toMatch(/workflow_run:|schedule:|cron:/u);
-    expect(readFileSync("docs/adr/0292-how-ci-runs-now.md", "utf8")).toContain(
-      "工作流现在只能手动触发（`workflow_dispatch`），不再跟着 CI 跑完或定时触发",
+  it("队列跟着 CI 结束和每 10 分钟自动推进，用 App 令牌调用接口，好让它合并后 main 上的工作流照常触发", () => {
+    const workflow = parse(readFileSync(".github/workflows/merge-queue.yml", "utf8"));
+    expect(workflow.on.workflow_run).toEqual({ workflows: ["CI"], types: ["completed"] });
+    expect(workflow.on.schedule).toEqual([{ cron: "*/10 * * * *" }]);
+    expect(workflow.on.workflow_dispatch).toBeDefined();
+    const steps = workflow.jobs.queue.steps;
+    const token = steps.find((step) =>
+      String(step.uses ?? "").startsWith("actions/create-github-app-token@"),
     );
+    expect(token.with).toEqual({
+      "client-id": expression("vars.MERGE_QUEUE_APP_CLIENT_ID"),
+      "private-key": expression("secrets.MERGE_QUEUE_APP_PRIVATE_KEY"),
+    });
+    const advance = steps.find((step) => step.run === "node scripts/ci/merge-queue.mjs");
+    expect(advance.env.HIMAWARI_CI_GITHUB_TOKEN).toBe(
+      expression(`steps.${token.id}.outputs.token`),
+    );
+    expect(JSON.stringify(workflow)).not.toContain("github.token");
+  });
+
+  it("REVERSE: 没配 App 时队列不推进，并在运行摘要里写明缺什么", () => {
+    const workflow = parse(readFileSync(".github/workflows/merge-queue.yml", "utf8"));
+    const steps = workflow.jobs.queue.steps;
+    const gate = steps[0];
+    expect(gate.run).toContain("MQ_APP_MISSING");
+    expect(gate.env).toEqual({
+      MQ_APP_CLIENT_ID: expression("vars.MERGE_QUEUE_APP_CLIENT_ID"),
+      MQ_APP_KEY_SET: expression("secrets.MERGE_QUEUE_APP_PRIVATE_KEY != ''"),
+    });
+    for (const step of steps.slice(1))
+      expect(step.if).toBe(expression(`steps.${gate.id}.outputs.ready == 'true'`));
   });
 });

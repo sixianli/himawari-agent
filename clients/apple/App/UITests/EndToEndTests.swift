@@ -55,10 +55,10 @@ final class EndToEndTests: XCTestCase {
         }
         XCTAssertTrue(finished, "the answer to \"\(text)\" never finished on screen")
         XCTAssertNotNil(partial, "the answer only appeared once it was complete: the phone did not show it while it was streaming")
-        let shownAt = try XCTUnwrap(firstShown)
         let modelAt = try await backend.arrival(of: opening)
+        let shownAt = try XCTUnwrap(app.firstShown(containing: opening), "the app did not record when it first showed \"\(opening)\"")
         let latency = shownAt.timeIntervalSince(modelAt)
-        print("E2E_FIRST_TEXT_LATENCY_MS \(Int(latency * 1000))")
+        print("E2E_FIRST_TEXT_LATENCY_MS \(Int(latency * 1000)) probed=\(Int((firstShown?.timeIntervalSince(modelAt) ?? 0) * 1000))")
         XCTAssertLessThan(latency, Self.firstTextLatencyLimit, "the phone showed \"\(opening)\" \(Int(latency * 1000)) ms after the model wrote it")
     }
 
