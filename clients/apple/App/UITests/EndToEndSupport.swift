@@ -132,7 +132,19 @@ extension XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(AppStrings.language))", "-AppleLocale", "zh_CN"]
         app.launchEnvironment["HIMAWARI_VIRTUAL_PASSKEY_ORIGIN"] = passkeyOrigin
+        app.launchEnvironment["HIMAWARI_E2E_TIMING"] = "1"
         return app
+    }
+
+    func firstShown(containing text: String) -> Date? {
+        let probe = descendants(matching: .any).matching(identifier: "e2e.timing").firstMatch
+        guard probe.exists, let value = probe.value as? String else { return nil }
+        for line in value.split(separator: "\n") {
+            let parts = line.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, parts[1].contains(text), let ms = Double(parts[0]) else { continue }
+            return Date(timeIntervalSince1970: ms / 1000)
+        }
+        return nil
     }
 
     var composer: XCUIElement {
