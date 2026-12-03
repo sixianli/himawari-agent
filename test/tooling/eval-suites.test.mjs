@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { globMatches, prdFeatures, readSuites, selectSuites } from "../../scripts/evals/suites.mjs";
+import {
+  globMatches,
+  prdFeatures,
+  questionSha256,
+  readSuites,
+  selectSuites,
+} from "../../scripts/evals/suites.mjs";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const roots = [];
@@ -196,6 +202,15 @@ describe("suite manifests", () => {
   });
 });
 
+describe("question hashes", () => {
+  it("hash one question's content regardless of key order", () => {
+    expect(questionSha256({ id: "r1", text: "a" })).toBe(questionSha256({ text: "a", id: "r1" }));
+    expect(questionSha256({ id: "r1", text: "a" })).not.toBe(
+      questionSha256({ id: "r1", text: "b" }),
+    );
+  });
+});
+
 describe("selection", () => {
   const suites = [
     { id: "recall", manifest: suite() },
@@ -264,7 +279,7 @@ describe("npm run eval", () => {
     });
     const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
     expect(round).toMatchObject({
-      schema: "himawari-eval-round.v1",
+      schema: "himawari-eval-round.v2",
       suite: "recall",
       features: ["memory"],
       set: "regression",
@@ -274,6 +289,57 @@ describe("npm run eval", () => {
       trials: 1,
     });
     expect(round.questionsSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(round).toMatchObject({ score: null, questions: null });
+  });
+
+  const HASH = "a".repeat(64);
+  function reporting(result) {
+    return fixture({
+      files: {
+        "run.mjs": `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.EVAL_RESULT, ${JSON.stringify(JSON.stringify(result))});\n`,
+      },
+    });
+  }
+
+  it("records the score and each question the suite reports through EVAL_RESULT", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      metric: { name: "命中率", value: 0.5, higherIsBetter: true },
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, trials: 3, passes: 3 },
+        { id: "q2", sha256: HASH, ok: false, score: 0.2 },
+      ],
+    });
+    const result = run(root, "--suite", "recall", "--record");
+    expect(result.status, result.stderr).toBe(0);
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    expect(round.score).toEqual({
+      passed: 1,
+      total: 2,
+      metric: { name: "命中率", value: 0.5, higherIsBetter: true },
+    });
+    expect(round.questions.map((question) => [question.id, question.ok])).toEqual([
+      ["q1", true],
+      ["q2", false],
+    ]);
+  });
+
+  it("fails the round when the reported result is malformed or repeats a question id", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true },
+        { id: "q1", sha256: "short", ok: "yes", passes: 2 },
+      ],
+    });
+    const result = run(root, "--suite", "recall", "--record");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("EVAL_RESULT_INVALID recall questions[1].id q1 重复");
+    expect(result.stderr).toContain("questions[1].sha256");
+    expect(result.stderr).toContain("questions[1].ok");
+    expect(result.stderr).toContain("questions[1].trials");
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    expect(round).toMatchObject({ passed: false, exitCode: 0, score: null, questions: null });
   });
 
   it("skips a model suite unless spending is allowed, and passes its budget when it is", () => {

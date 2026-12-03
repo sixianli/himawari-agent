@@ -1,9 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { questionsSha256, ROUND_SCHEMA, readSuites, selectSuites } from "./suites.mjs";
+import {
+  questionsSha256,
+  ROUND_SCHEMA,
+  readSuites,
+  resultProblems,
+  scoreOfResult,
+  selectSuites,
+} from "./suites.mjs";
 
 const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const root = path.resolve(process.env.EVAL_REPOSITORY_ROOT ?? scriptRoot);
@@ -77,6 +85,18 @@ function record(entry, round) {
   appendFileSync(path.join(root, "evals", entry.id, "rounds.jsonl"), `${JSON.stringify(round)}\n`);
 }
 
+function readResult(file) {
+  if (!existsSync(file)) return { result: null, problems: [] };
+  let result;
+  try {
+    result = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    return { result: null, problems: [`结果文件不是合法 JSON：${error.message}`] };
+  }
+  const problems = resultProblems(result);
+  return problems.length === 0 ? { result, problems } : { result: null, problems };
+}
+
 const options = parse(process.argv.slice(2));
 const { suites, errors, budget } = readSuites(root);
 if (errors.length > 0) {
@@ -142,6 +162,8 @@ for (const entry of runnable) {
   const { run } = entry.manifest;
   console.log(`EVAL_START ${entry.id} ${run.command}`);
   const started = Date.now();
+  const resultDirectory = mkdtempSync(path.join(tmpdir(), "himawari-eval-result-"));
+  const resultFile = path.join(resultDirectory, "result.json");
   const result = spawnSync(run.command, {
     cwd: root,
     shell: true,
@@ -152,10 +174,15 @@ for (const entry of runnable) {
       EVAL_OUT: `evals/${entry.id}`,
       EVAL_RUNS: String(run.trials),
       EVAL_CONFIRM_COST: String(run.budgetUsd),
+      EVAL_RESULT: resultFile,
     },
   });
   const exitCode = result.status ?? 1;
-  const passed = exitCode === 0;
+  const outcome = readResult(resultFile);
+  rmSync(resultDirectory, { recursive: true, force: true });
+  for (const problem of outcome.problems)
+    console.error(`EVAL_RESULT_INVALID ${entry.id} ${problem}`);
+  const passed = exitCode === 0 && outcome.problems.length === 0;
   if (!passed) failed += 1;
   const round = {
     schema: ROUND_SCHEMA,
@@ -172,6 +199,8 @@ for (const entry of runnable) {
     budgetUsd: run.budgetUsd,
     exitCode,
     passed,
+    score: outcome.result ? scoreOfResult(outcome.result) : null,
+    questions: outcome.result ? outcome.result.questions : null,
     durationMs: Date.now() - started,
   };
   if (options.has("record")) record(entry, round);

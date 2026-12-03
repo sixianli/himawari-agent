@@ -4,7 +4,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 export const SUITE_SCHEMA = "himawari-eval-suite.v1";
-export const ROUND_SCHEMA = "himawari-eval-round.v1";
+export const ROUND_SCHEMA = "himawari-eval-round.v2";
+export const RESULT_SCHEMA = "himawari-eval-result.v1";
 const EVALS_DIRECTORY = "evals";
 const BUDGET_FILE = "evals/budget.json";
 const BUDGET_FIELDS = ["perRunUsd", "weeklyUsd"];
@@ -260,4 +261,98 @@ export function questionsSha256(root, manifest) {
     hash.update("\0");
   }
   return hash.digest("hex");
+}
+
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object")
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
+      .join(",")}}`;
+  return JSON.stringify(value);
+}
+
+export function questionSha256(question) {
+  return createHash("sha256").update(canonical(question)).digest("hex");
+}
+
+const SHA256 = /^[0-9a-f]{64}$/u;
+const RESULT_FIELDS = ["schema", "metric", "questions"];
+const METRIC_FIELDS = ["name", "value", "higherIsBetter"];
+const QUESTION_FIELDS = ["id", "sha256", "ok", "score", "trials", "passes"];
+
+function isCount(value) {
+  return Number.isInteger(value) && value >= 0;
+}
+
+export function resultProblems(result) {
+  if (result === null || typeof result !== "object" || Array.isArray(result))
+    return ["顶层必须是一个对象"];
+  const problems = [];
+  for (const key of Object.keys(result))
+    if (!RESULT_FIELDS.includes(key)) problems.push(`不认识的字段 ${key}`);
+  if (result.schema !== RESULT_SCHEMA) problems.push(`schema 必须是 ${RESULT_SCHEMA}`);
+  const { metric } = result;
+  if (metric !== undefined) {
+    if (metric === null || typeof metric !== "object" || Array.isArray(metric))
+      problems.push("metric 必须是对象");
+    else {
+      for (const key of Object.keys(metric))
+        if (!METRIC_FIELDS.includes(key)) problems.push(`metric 里不认识的字段 ${key}`);
+      if (typeof metric.name !== "string" || metric.name.trim() === "")
+        problems.push("metric.name 必须是非空字符串");
+      if (typeof metric.value !== "number" || !Number.isFinite(metric.value))
+        problems.push("metric.value 必须是数");
+      if (typeof metric.higherIsBetter !== "boolean")
+        problems.push("metric.higherIsBetter 必须是 true 或 false");
+    }
+  }
+  if (!Array.isArray(result.questions) || result.questions.length === 0) {
+    problems.push("questions 必须是至少一项的列表");
+    return problems;
+  }
+  const seen = new Set();
+  for (const [index, question] of result.questions.entries()) {
+    const where = `questions[${index}]`;
+    if (question === null || typeof question !== "object" || Array.isArray(question)) {
+      problems.push(`${where} 必须是对象`);
+      continue;
+    }
+    for (const key of Object.keys(question))
+      if (!QUESTION_FIELDS.includes(key)) problems.push(`${where} 不认识的字段 ${key}`);
+    if (typeof question.id !== "string" || question.id.trim() === "")
+      problems.push(`${where}.id 必须是非空字符串`);
+    else if (seen.has(question.id)) problems.push(`${where}.id ${question.id} 重复`);
+    else seen.add(question.id);
+    if (typeof question.sha256 !== "string" || !SHA256.test(question.sha256))
+      problems.push(`${where}.sha256 必须是 64 位十六进制`);
+    if (typeof question.ok !== "boolean") problems.push(`${where}.ok 必须是 true 或 false`);
+    if (
+      question.score !== undefined &&
+      (typeof question.score !== "number" || !Number.isFinite(question.score))
+    )
+      problems.push(`${where}.score 必须是数`);
+    const hasTrials = question.trials !== undefined || question.passes !== undefined;
+    if (
+      hasTrials &&
+      !(
+        isCount(question.trials) &&
+        question.trials >= 1 &&
+        isCount(question.passes) &&
+        question.passes <= question.trials
+      )
+    )
+      problems.push(`${where}.trials 和 passes 要一起写，passes 不超过 trials`);
+  }
+  return problems;
+}
+
+export function scoreOfResult(result) {
+  const passed = result.questions.filter((question) => question.ok).length;
+  return {
+    passed,
+    total: result.questions.length,
+    metric: result.metric ?? null,
+  };
 }
