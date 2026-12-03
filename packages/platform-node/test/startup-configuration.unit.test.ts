@@ -736,6 +736,23 @@ describe("strict product configuration", () => {
     const parsed = parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
     expect(parsed.http).toEqual(input["http"]);
     const http = input["http"] as Record<string, unknown>;
+    const { staticRoot: _removed, ...withoutStaticRoot } = http;
+    const withoutRoot = parseProductConfiguration(
+      { ...input, http: withoutStaticRoot },
+      "2026-08-27T00:00:00.000Z",
+    );
+    expect(withoutRoot.http).toEqual(withoutStaticRoot);
+    expect(withoutRoot.http?.staticRoot).toBeUndefined();
+    expect(() =>
+      parseProductConfiguration(
+        { ...input, http: { ...http, staticRoot: "relative/browser" } },
+        "2026-08-27T00:00:00.000Z",
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        details: expect.objectContaining({ field: "configuration.http.staticRoot" }),
+      }),
+    );
     expect(
       parseProductConfiguration(
         { ...input, http: { ...http, previewOrigin: "https://files.example.test" } },
