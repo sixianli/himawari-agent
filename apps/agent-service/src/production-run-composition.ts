@@ -104,6 +104,7 @@ export interface ProductionRunCompositionOptions {
     ProductionMemoryCaptureOptions,
     "product" | "approvals" | "onAudit" | "onFailure" | "timeZone"
   > & {
+    readonly extract?: boolean;
     readonly generate: (
       request: RuntimeRequest,
       prompt: string,
@@ -568,37 +569,38 @@ export function createProductionRunComposition(options: ProductionRunComposition
       })
     : undefined;
   const memoryCaptureOptions = options.memoryCapture;
-  const memoryCapture = memoryCaptureOptions
-    ? new ProductionMemoryCapture({
-        sources: repository.runExecutionSource(ownerId, agentId),
-        threads: repository.threadRepository(),
-        generations: repository.threadDistillationState(),
-        state: repository.productMemoryState(),
-        relevantMemoryIds: (runId) => recalled.get(runId) ?? [],
-        ...(options.externalContent
-          ? {
-              externalOrigins: runExternalOrigins(externalContent),
-            }
-          : {}),
-        product: memoryCaptureOptions.product,
-        approvals: memoryCaptureOptions.approvals,
-        reminders: repository.memoryReminders(),
-        book: repository.memoryBook(),
-        ledger: repository.decisionLedger(),
-        ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
-        payloads,
-        protector,
-        clock,
-        assertActive: () => authority.assertActive(),
-        externalTag: () => options.egress.externalTag(),
-        backlog: repository.memoryCaptureBacklog(),
-        unitOfWork: repository.unitOfWork(),
-        generate: (request, prompt, onAdmitted, call) =>
-          auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-capture", call),
-        onAudit: memoryCaptureOptions.onAudit,
-        onFailure: memoryCaptureOptions.onFailure,
-      })
-    : undefined;
+  const memoryCapture =
+    memoryCaptureOptions && memoryCaptureOptions.extract !== false
+      ? new ProductionMemoryCapture({
+          sources: repository.runExecutionSource(ownerId, agentId),
+          threads: repository.threadRepository(),
+          generations: repository.threadDistillationState(),
+          state: repository.productMemoryState(),
+          relevantMemoryIds: (runId) => recalled.get(runId) ?? [],
+          ...(options.externalContent
+            ? {
+                externalOrigins: runExternalOrigins(externalContent),
+              }
+            : {}),
+          product: memoryCaptureOptions.product,
+          approvals: memoryCaptureOptions.approvals,
+          reminders: repository.memoryReminders(),
+          book: repository.memoryBook(),
+          ledger: repository.decisionLedger(),
+          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          payloads,
+          protector,
+          clock,
+          assertActive: () => authority.assertActive(),
+          externalTag: () => options.egress.externalTag(),
+          backlog: repository.memoryCaptureBacklog(),
+          unitOfWork: repository.unitOfWork(),
+          generate: (request, prompt, onAdmitted, call) =>
+            auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-capture", call),
+          onAudit: memoryCaptureOptions.onAudit,
+          onFailure: memoryCaptureOptions.onFailure,
+        })
+      : undefined;
   const memoryEpisodeOptions = memoryCaptureOptions?.episodes;
   const memoryEpisodes = memoryEpisodeOptions
     ? new ProductionMemoryEpisodes({
