@@ -115,6 +115,15 @@ function overviewFixture(): ProactiveOverview {
       account: "andy@example.com",
       connectedAt: "2026-11-01T00:00:00.000Z",
     },
+    accounts: [
+      {
+        key: "primary",
+        account: "andy@example.com",
+        status: "connected",
+        isDefault: true,
+        connectedAt: "2026-11-01T00:00:00.000Z",
+      },
+    ],
     enabled: true,
     quietHours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
     importantSenders: ["@smbc.co.jp"],
