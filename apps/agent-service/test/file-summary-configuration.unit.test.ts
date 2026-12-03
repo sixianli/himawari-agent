@@ -240,7 +240,7 @@ describe("file summary qualification configuration", () => {
     expect(Buffer.byteLength(content)).toBeLessThan(4096);
     for (const fact of ["向日葵-海盐-4827", "37", "25", "12", "不采购新书"]) {
       expect(content).toContain(fact);
-      expect(config.runPolicy?.systemInstruction).not.toContain(fact);
+      expect(JSON.stringify(config.runPolicy)).not.toContain(fact);
     }
   });
 });

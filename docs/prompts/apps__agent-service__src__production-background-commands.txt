@@ -1,0 +1,116 @@
+调用点：apps/agent-service/src/production-background-commands.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== background.done.command ==
+用途：后台命令结束通知里的命令
+位置：appended-message　输出：free-text
+运行时填入：command（下面用 ⟦名字⟧ 标出）
+----
+命令：⟦command⟧
+
+== background.done.duration ==
+用途：后台命令结束通知里的用时
+位置：appended-message　输出：free-text
+运行时填入：seconds（下面用 ⟦名字⟧ 标出）
+----
+用时：⟦seconds⟧ 秒
+
+== background.done.output-header ==
+用途：后台命令结束通知里输出段的标题
+位置：appended-message　输出：free-text
+----
+输出：
+
+== background.done.output-truncated ==
+用途：输出被截断时告诉模型怎么读后面的部分
+位置：appended-message　输出：free-text
+运行时填入：characters（下面用 ⟦名字⟧ 标出）
+----
+输出较长，以上是前 ⟦characters⟧ 个字符；用 execution_task_output 并把 cursor 设为 "⟦characters⟧" 读取后面的部分。
+
+== background.done.result ==
+用途：后台命令结束通知里的结果
+位置：appended-message　输出：free-text
+运行时填入：outcome（下面用 ⟦名字⟧ 标出）
+----
+结果：⟦outcome⟧
+
+== background.done.title ==
+用途：后台命令结束通知的第一行
+位置：appended-message　输出：free-text
+运行时填入：taskRef（下面用 ⟦名字⟧ 标出）
+----
+后台命令已结束（任务编号 ⟦taskRef⟧）。
+
+== background.result.awaiting-approval ==
+用途：后台命令等待批准时的说法
+位置：appended-message　输出：free-text
+----
+等待批准，命令没有执行。
+
+== background.result.failed ==
+用途：后台命令失败时的说法
+位置：appended-message　输出：free-text
+运行时填入：errorCode（下面用 ⟦名字⟧ 标出）
+----
+失败（⟦errorCode⟧）
+
+== background.result.stop-requested ==
+用途：后台命令按要求停止时的结果说法
+位置：appended-message　输出：free-text
+----
+已按要求停止，命令可能只执行了一部分。
+
+== background.result.stop-run-ended ==
+用途：对话轮次结束时后台命令被停止的结果说法
+位置：appended-message　输出：free-text
+----
+已停止，命令可能只执行了一部分。
+
+== background.result.succeeded ==
+用途：后台命令成功时的说法
+位置：appended-message　输出：free-text
+----
+命令已运行结束
+
+== background.result.unknown ==
+用途：后台命令结果未知时的说法
+位置：appended-message　输出：free-text
+运行时填入：errorCode（下面用 ⟦名字⟧ 标出）
+----
+结果未知（⟦errorCode⟧），不要直接重复执行，先核实已经产生的效果。
+
+== tool-result.background-handoff.deadline ==
+用途：命令转入后台时告诉模型最晚运行到什么时候
+位置：tool-result　输出：free-text
+运行时填入：deadline（下面用 ⟦名字⟧ 标出）
+----
+这条命令最晚运行到 ⟦deadline⟧，到时还没结束会被停止。
+
+== tool-result.background-handoff.guidance ==
+用途：命令转入后台时，告诉模型不要轮询、结果会自动送达、可以用哪些工具
+位置：tool-result　输出：free-text
+----
+命令结束时系统会自动把结果发给你，不需要反复查询状态，也不要为了等它而拖住这一轮：可以直接回答用户，告诉他命令在后台运行、结束后会主动汇报。
+如果命令在你还在回答时结束，结果会马上插进来；如果在你答完之后结束，系统会在这个对话里开新的一轮把结果交给你。
+需要时用 execution_task_status 查看状态，用 execution_task_cancel 停止；命令结束后可用 execution_task_output 分页读取输出。
+
+== tool-result.background-handoff.started ==
+用途：命令转入后台时告诉模型等了多久
+位置：tool-result　输出：free-text
+运行时填入：seconds（下面用 ⟦名字⟧ 标出）
+----
+命令运行超过 ⟦seconds⟧ 秒还没结束，已转入后台继续运行，没有被停止。
+
+== tool-result.background-handoff.task ==
+用途：命令转入后台时给出任务编号
+位置：tool-result　输出：free-text
+运行时填入：taskRef（下面用 ⟦名字⟧ 标出）
+----
+任务编号：⟦taskRef⟧
+
+== tool-result.background-running ==
+用途：读取还在运行的后台命令输出时的说明
+位置：tool-result　输出：free-text
+----
+命令还在运行。输出要等命令结束后才能读取；结束时系统会自动把结果发给你。

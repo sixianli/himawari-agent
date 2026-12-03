@@ -1,0 +1,9 @@
+调用点：apps/agent-service/src/production-timer-control.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== subthreads.timer-schedule.yearly ==
+用途：定时清单里每年一次的提醒的时间说明
+位置：last-user-message　输出：free-text
+运行时填入：at（下面用 ⟦名字⟧ 标出）
+----
+每年 ⟦at⟧

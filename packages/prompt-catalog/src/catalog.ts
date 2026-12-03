@@ -1,0 +1,49 @@
+import type { PromptEntry } from "./entry.js";
+import * as activityEntries from "./activity.js";
+import * as appsEntries from "./apps.js";
+import * as authorizationEntries from "./authorization.js";
+import * as backgroundEntries from "./background.js";
+import * as chatEntries from "./chat.js";
+import * as evalEntries from "./eval.js";
+import * as inboxEntries from "./inbox.js";
+import * as memoryEntries from "./memory.js";
+import * as perceptionEntries from "./perception.js";
+import * as reviewEntries from "./review.js";
+import * as runtimeEntries from "./runtime.js";
+import * as settingsEntries from "./settings.js";
+import * as subthreadsEntries from "./subthreads.js";
+import * as toolsEntries from "./tools.js";
+
+function isPromptEntry(value: unknown): value is PromptEntry {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { id?: unknown }).id === "string" &&
+    Array.isArray((value as { segments?: unknown }).segments)
+  );
+}
+
+export function promptCatalogEntries(): readonly PromptEntry[] {
+  return Object.freeze(
+    (
+      [
+        ...Object.values(activityEntries),
+        ...Object.values(appsEntries),
+        ...Object.values(authorizationEntries),
+        ...Object.values(backgroundEntries),
+        ...Object.values(chatEntries),
+        ...Object.values(evalEntries),
+        ...Object.values(inboxEntries),
+        ...Object.values(memoryEntries),
+        ...Object.values(perceptionEntries),
+        ...Object.values(reviewEntries),
+        ...Object.values(runtimeEntries),
+        ...Object.values(settingsEntries),
+        ...Object.values(subthreadsEntries),
+        ...Object.values(toolsEntries),
+      ] as unknown[]
+    )
+      .filter(isPromptEntry)
+      .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
+  );
+}
