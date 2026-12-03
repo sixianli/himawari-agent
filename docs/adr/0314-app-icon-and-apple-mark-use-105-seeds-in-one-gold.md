@@ -38,7 +38,7 @@ verified_at: "1bc2b8886e7af7292d87642d057a78c8788860d7"
 ## 决定
 
 1. **App 图标用 105 粒、一色金。** iPhone 的浅色和深色外观都是深灰底 `#1e1d1d` 上一朵金色花盘，花盘占图标的 80%；着色外观是黑底上的灰度花盘，由系统染色；Mac 图标是带阴影的圆角方块，花盘占 64%；手表图标花盘占 88%。所有种子用向日葵金 `#f5b230`，最新的 6% 用浅金 `#ffecaa`。
-2. **生成脚本搬出网页端。** 图标由 `node clients/apple/scripts/make-app-icons.mjs` 生成（需要 Chromium，可用环境变量 `CHROMIUM_PATH` 指定），种子数学写在这个脚本自己里，不再从 `apps/control-center` 导入，网页端删掉时不受影响。`scripts/render-brand-assets.mjs` 只剩网页的标志、标签页图标和 PWA 图标。
+2. **生成脚本搬出网页端。** 图标由 `node clients/apple/scripts/make-app-icons.mjs` 生成（需要 Chromium，可用环境变量 `CHROMIUM_PATH` 指定），种子数学写在这个脚本自己里，不从网页端代码导入，网页端删掉时不受影响。网页已于 2026-12-03 删除，`scripts/render-brand-assets.mjs` 只剩生成 `v4` 历史标志的 SVG。
 3. **App 里的标志也改成一色金。** 深色主题种子用 `#f5b230`、最新几粒用 `#ffecaa`；浅色主题种子用琥珀色 `#d27c12`、最新几粒用深金 `#9a6200`。向日葵金放在浅色背景 `#fcfcfb` 上对比只有 1.9:1，看不清；`#d27c12` 是 3.08:1，达到 WCAG 2.1 对图形的 3:1 最低要求（[WCAG 1.4.11 非文字对比度](https://www.w3.org/WAI/WCAG21/Understanding/non-text-contrast.html)）。预览页上浅色用的是 `#d68014`，在 `#fcfcfb` 上只有 2.94:1，所以加深了一点。
 4. **大标志用 105 粒，小标志的分档不变。** 显示直径 28pt 及以下 21 粒、29 到 46pt 34 粒、47 到 56pt 55 粒，这三档保留 ADR 0308 的理由：小尺寸下点太多会挤成一片。原来 57 到 72pt 的 89 粒和更大的 144 粒合成一档，改为 105 粒。
 5. **主对话顶部毛玻璃小圆从 89 粒改为 105 粒。** 粒数仍写在设计 token `chat.puck.seeds`；忙时在七成和整朵之间来回，也就是 73.5 到 105 粒（画出 74 到 105 粒）。

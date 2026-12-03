@@ -10,7 +10,7 @@ import { parseProductConfiguration } from "@himawari-agent/platform-node";
 import { expect, it } from "vitest";
 import { configuredModelDisclosureIdentity } from "../../apps/agent-service/src/production-model-disclosure.js";
 import { PublicSearchAuthorization } from "../../apps/agent-service/src/public-search-authorization.js";
-import { commandMessage, queryMessage } from "../../apps/control-center/src/messages.js";
+import { commandMessage, queryMessage } from "../fixtures/gateway-v2-messages.js";
 import {
   AGENT_ID,
   OWNER_ID,

@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -13,6 +14,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -938,6 +940,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain(
       "OPS_DEPLOY_CONFIG_KEYS modelDescriptors modelDescriptors[].endpoint modelDescriptors[].ref runPolicy runPolicy.museIntake runPolicy.museIntake.enabled runPolicy.proactive runPolicy.proactive.demoInbox schemaVersion",
     );
+    expect(child.stdout).toContain("OPS_DEPLOY_SYSTEM_INSTRUCTION absent");
     expect(child.stdout).toContain(`OPS_DEPLOY_EVIDENCE ${attempt} files=2`);
     expect(child.stdout).toContain("OPS_DEPLOY_EVIDENCE first-20261129-evidence files=0");
     const failed = child.stdout
@@ -955,6 +958,28 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("HIDDEN-VALUE");
     expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
     expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  it("prints only the hash and length of the configured system instruction, never its text", () => {
+    const directory = temporary();
+    const state = path.join(directory, "var");
+    const config = path.join(directory, "etc", "config.json");
+    mkdirSync(path.dirname(config), { recursive: true });
+    mkdirSync(path.join(state, "state"), { recursive: true });
+    const instruction = "修改或删除文件前先确认路径和内容。INSTRUCTION-HIDDEN-TEXT";
+    writeFileSync(config, JSON.stringify({ runPolicy: { systemInstruction: instruction } }));
+    const { child } = run("deploy-host", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: config,
+      HIMAWARI_OPS_STATE_ROOT: state,
+      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_DEPLOY_SYSTEM_INSTRUCTION sha256=${createHash("sha256").update(instruction).digest("hex")} chars=${[...instruction].length}`,
+    );
+    expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
 
   it("probes two test users' computers end to end and passes only when each check holds", async () => {
@@ -1021,5 +1046,22 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const { child } = run("stop", directory);
     expect(child.status).toBe(64);
     expect(child.stderr).toContain("OPS_REFUSED ACTION_INVALID");
+  });
+
+  it("every shell step of the production-ops workflow is valid bash", () => {
+    const workflow = parse(
+      readFileSync(
+        path.resolve(import.meta.dirname, "../../.github/workflows/production-ops.yml"),
+        "utf8",
+      ),
+    );
+    const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
+    const scripts = steps.map((step) => step.run).filter((run) => typeof run === "string");
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const body of scripts) {
+      const checked = spawnSync("bash", ["-n"], { input: body, encoding: "utf8" });
+      expect(checked.stderr).toBe("");
+      expect(checked.status).toBe(0);
+    }
   });
 });

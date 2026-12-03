@@ -36,7 +36,11 @@ public final class ChatStore {
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
     private var sending: [String: OutgoingMessage] = [:]
-    public internal(set) var streaming: [String: StreamingReply] = [:]
+    public internal(set) var streaming: [String: StreamingReply] = [:] {
+        didSet { syncStreamingRuns() }
+    }
+    public private(set) var streamingRuns: [String: String] = [:]
+    public private(set) var streamingVisibleRuns: [String: String] = [:]
     public internal(set) var connection: ChatConnection = .offline {
         didSet { notice?.connectionChanged(online: connection == .online) }
     }
@@ -193,8 +197,28 @@ public final class ChatStore {
         queued.filter { $0.message.threadId == threadId }
     }
 
+    private func syncStreamingRuns() {
+        var all: [String: String] = [:]
+        var visible: [String: String] = [:]
+        for (threadId, reply) in streaming {
+            all[threadId] = reply.runId
+            if streamingVisibleRuns[threadId] == reply.runId || !reply.text.isEmpty { visible[threadId] = reply.runId }
+        }
+        if all != streamingRuns { streamingRuns = all }
+        if visible != streamingVisibleRuns { streamingVisibleRuns = visible }
+    }
+
+    private func isShown(runId: String?, in threadId: String) -> Bool {
+        guard let runId, let run = details[threadId]?.runs.first(where: { $0.runId == runId }) else { return false }
+        return !ProcessLine.terminalRunStatuses.contains(run.status)
+    }
+
+    public func showsStreaming(in threadId: String) -> Bool {
+        isShown(runId: streamingVisibleRuns[threadId], in: threadId)
+    }
+
     public func isBusy(in threadId: String) -> Bool {
-        streaming[threadId].map { $0.isShown(in: details[threadId]) } ?? false || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
+        isShown(runId: streamingRuns[threadId], in: threadId) || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
     }
 
     public func acceptedMessages(in threadId: String) -> [OutgoingMessage] {
@@ -202,7 +226,7 @@ public final class ChatStore {
     }
 
     public func awaitsReply(in threadId: String) -> Bool {
-        streamingText(in: threadId) == nil
+        !showsStreaming(in: threadId)
             && TranscriptLayout.awaitsReply(runs: details[threadId]?.runs ?? [], acceptedNotShown: !acceptedMessages(in: threadId).isEmpty)
     }
 

@@ -30,7 +30,6 @@ export async function build({
   const payload = path.join(work, "payload");
   const compiled = path.join(work, "compiled");
   const runtimeRoot = path.join(payload, "runtime");
-  const browserRoot = path.join(payload, "browser");
   await mkdir(payload, { recursive: true });
   const checks = [];
   const commandReports = [];
@@ -55,21 +54,6 @@ export async function build({
     checks.push("fresh-node-compile");
     await packageNodeRuntime({ root, buildRoot: compiled, runtimeRoot });
     checks.push("runtime-dependency-closure");
-    await command(
-      "compile-browser",
-      [path.join(root, "node_modules/vite/bin/vite.js"), "build", "--outDir", browserRoot],
-      path.join(root, "apps/control-center"),
-    );
-    checks.push("browser-build");
-    const budgetLog = await command("browser-budget", [
-      path.join(root, "scripts/check-control-center-build.mjs"),
-      "--output-root",
-      browserRoot,
-    ]);
-    const budget = JSON.parse((await readFile(budgetLog, "utf8")).split("\n")[0]);
-    const budgetPath = path.join(destination, "browser-budget.json");
-    await writeFile(budgetPath, `${JSON.stringify(budget, null, 2)}\n`);
-    checks.push("browser-budget");
     await command(
       "native-probe",
       [
@@ -100,7 +84,6 @@ export async function build({
       root,
       output: manifestPath,
       nodeRoot: runtimeRoot,
-      browserRoot,
       requireBuiltArtifacts: true,
     });
     const files = await collectArtifactFiles(payload);
@@ -163,7 +146,6 @@ export async function build({
         ...commandReports,
         { path: reportPath, kind: "json" },
         { path: manifestPath, kind: "json" },
-        { path: budgetPath, kind: "json" },
         { path: archive, kind: "artifact" },
       ],
       artifact: { path: archive, sha256, platform },

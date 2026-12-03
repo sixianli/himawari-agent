@@ -74,7 +74,6 @@ def production_facts(running='eleventh', date='2026-10-26', public_fetch=102400,
         'execStart': ['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/' + running + '-' + compact + '/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --worker-token-file /var/lib/himawari/state/secrets/worker-token.json'],
         'staticRoot': prefix + '/share/control-center',
         'modelCount': 1,
-        'primaryClassifications': [['public', 'private', 'sensitive']],
         'model': {'contextWindow': context_window, 'maxTokens': max_tokens},
         'publicFetchMaximumBytes': public_fetch,
         'budgetsPresent': False,
@@ -405,7 +404,7 @@ class CopyCheckTest(RenderedPacket):
         self.assertNotEqual(copied['stateRoot'], str(state))
         self.assertTrue(copied['memory']['storagePath'].startswith(copied['stateRoot'] + '/'))
         self.assertTrue(copied['runtimeDirectory'].startswith(copied['stateRoot'] + '/'))
-        self.assertEqual(copied['http']['staticRoot'], '/opt/himawari/releases/' + TWELFTH['DATE'] + '-' + TWELFTH['LABEL'] + '/share/control-center')
+        self.assertNotIn('staticRoot', copied['http'])
         self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
         self.assertEqual((state / 'data' / 'product.sqlite').read_bytes(), b'production rows')
 
@@ -509,14 +508,16 @@ class TemplateTest(RenderedPacket):
         for key in ('OLD_PREFIX', 'OLD_OPERATIONS', 'OLD_QUALIFICATION', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES'):
             self.assertEqual(derived[key], TWELFTH[key], key)
 
+    def test_discovery_accepts_a_production_config_whose_static_root_was_already_removed(self):
+        derived = packet_maker.interpret_discovery(production_facts(staticRoot=None), INSTANCE)
+        self.assertEqual(derived['OLD_PREFIX'], TWELFTH['OLD_PREFIX'])
+
     def test_discovery_refuses_a_production_state_the_template_does_not_fit(self):
         cases = [
             ({'active': 'failed'}, 'PACKET_SERVICE_NOT_ACTIVE'),
             ({'staticRoot': '/opt/himawari/releases/2026-10-20-tenth/share/control-center'}, 'PACKET_STATIC_ROOT_NOT_RUNNING_RELEASE'),
             ({'budgetsPresent': True}, 'PACKET_CONFIG_BUDGETS_PRESENT'),
             ({'model': None, 'modelCount': 0}, 'PACKET_CONFIG_MODEL_LIMITS_NOT_READABLE'),
-            ({'primaryClassifications': [['public', 'private']]}, 'PACKET_PRIMARY_MODEL_CANNOT_SEE_SENSITIVE'),
-            ({'primaryClassifications': []}, 'PACKET_PRIMARY_MODEL_CANNOT_SEE_SENSITIVE'),
             ({'newPathsExist': ['/opt/himawari/releases/2026-10-26-twelfth']}, 'PACKET_TARGET_PATHS_EXIST'),
             ({'execStart': ['ExecStart=/usr/bin/node /srv/other.mjs']}, 'PACKET_RUNNING_UNIT_NOT_RECOGNIZED'),
         ]
@@ -591,7 +592,7 @@ class TemplateTest(RenderedPacket):
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': 'cc8bb293f6a4c6b84d48644e344b7e5d7f08e6b795c7b7336d43404681ea4a42',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': '7adf7d400c875199735d3884020f11baf68d8dce0789e4bbfbabe209a5a4dba6',
+    'systemd/S7-switch-start-readback.py': '31206d3f2d7d8bc6c31f590e08fdb1b393feeaf12a3bc881e99643a5b141ac1f',
     }
 
     def render_first_tools(self):
@@ -893,7 +894,10 @@ class DerivedExpectationsTest(RenderedPacket):
                 packet = self.render(**{key: derived[key] for key in packet_maker.DISCOVERED_KEYS})
                 switched = static_root_configuration(packet)(production_config(TWELFTH['OLD_PREFIX'], public_fetch))
                 self.assertEqual(switched['runPolicy']['publicFetch']['maximumBytes'], INSTANCE['configTargets']['publicFetchMaximumBytes'])
-                self.assertEqual(switched['http']['staticRoot'], '/opt/himawari/releases/2026-10-26-twelfth/share/control-center')
+                self.assertNotIn('staticRoot', switched['http'])
+                without_static_root = production_config(TWELFTH['OLD_PREFIX'], public_fetch)
+                del without_static_root['http']['staticRoot']
+                self.assertEqual(static_root_configuration(packet)(without_static_root), switched)
                 fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
                 self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
 
@@ -933,7 +937,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertIn('return { ...binding, authority: sameHolderSinceFreeze(observed, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_AUTHORITY_CHANGED") };', maintenance)
 
     def test_p3_1_an_approved_embedding_switch_replaces_only_the_embedding_and_its_dimensions(self):
-        target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'allowedDataClassifications': ['public', 'private', 'sensitive'], 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
+        target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
         packet = self.render(TARGET_EMBEDDING_JSON=packet_maker.embedding_target(target))
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
         original['modelDescriptors'].append({'ref': 'qwen-embedding', 'role': 'embedding', 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'dimensions': 4096, 'secretRef': 'vercel-gateway'})
@@ -1081,7 +1085,7 @@ class DerivedExpectationsTest(RenderedPacket):
                 packet_maker.speech_target(candidate)
 
     def test_p3_1_an_embedding_target_outside_the_local_policy_is_refused(self):
-        valid = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'v', 'allowedDataClassifications': ['public', 'private'], 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'a' * 64}
+        valid = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'v', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'a' * 64}
         gateway = {**{key: value for key, value in valid.items() if key != 'artifactSha256'}, 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'disclosure': 'external_remote', 'secretRef': 'vercel-gateway', 'dimensions': 4096}
         self.assertEqual(packet_maker.embedding_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.embedding_target(valid)), valid)
@@ -1093,7 +1097,7 @@ class DerivedExpectationsTest(RenderedPacket):
             {**valid, 'unknown': 1}, {**valid, 'model': "it's"}, {**valid, 'model': 'unknown-model'}, missing_cost,
             {**valid, 'cost': {**valid['cost'], 'input': 1}}, {**valid, 'capabilities': ['text']},
             {**gateway, 'artifactSha256': 'a' * 64}, {**gateway, 'secretRef': None}, {**gateway, 'dimensions': 768},
-            {**valid, 'artifactSha256': int('1' * 64)}, {**valid, 'version': 'has space'}, {**valid, 'allowedDataClassifications': ['secret']},
+            {**valid, 'artifactSha256': int('1' * 64)}, {**valid, 'version': 'has space'},
             {**valid, 'capabilities': ['embedding', 3]}, {**gateway, 'cost': {**gateway['cost'], 'input': -1}}, {**gateway, 'cost': {**gateway['cost'], 'input': True}},
             {**gateway, 'disclosure': 'public'}, {**gateway, 'secretRef': 'bad ref'},
             {**valid, 'allowedDataClassifications': ['private', 'private']}, {**valid, 'capabilities': ['embedding', 'embedding']},

@@ -63,13 +63,6 @@ export default defineConfig({
       {
         test: {
           environment: "node",
-          include: ["apps/control-center/**/*.unit.test.ts"],
-          name: "browser",
-        },
-      },
-      {
-        test: {
-          environment: "node",
           include: ["apps/admin-cli/**/*.unit.test.ts"],
           name: "admin-cli",
         },

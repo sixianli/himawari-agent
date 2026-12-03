@@ -114,6 +114,7 @@ import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
 import { ContextExternalContent } from "./context-external-content.js";
+import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { OwnerAllowances } from "./owner-allowances.js";
@@ -183,6 +184,12 @@ import {
 import { ProductionMemoryOpen } from "./production-memory-open.js";
 import { ProductionMemoryRecall } from "./production-memory-recall.js";
 import { ProductionMemoryWorker } from "./production-memory-worker.js";
+import {
+  DEFAULT_MEMORY_WRITE_CHARACTERS,
+  DEFAULT_MEMORY_WRITES_PER_RUN,
+  ProductionMemoryWriter,
+  ProductionMemoryWriteTools,
+} from "./production-memory-write.js";
 import { ProductionMessageOptions } from "./production-message-options.js";
 import {
   createProductionModelCompositionFromConfiguration,
@@ -244,7 +251,6 @@ import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
-import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
 import {
   inspectSandboxCommands,
@@ -527,21 +533,6 @@ async function waitForWorkerBootBinding(input: {
     }
     await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
   }
-}
-
-const STATIC_FILE_PATHS = new Set([
-  "/",
-  "/sw.js",
-  "/manifest.webmanifest",
-  "/apple-touch-icon.png",
-]);
-
-function servesStaticFile(requestPath: string): boolean {
-  return (
-    STATIC_FILE_PATHS.has(requestPath) ||
-    requestPath.startsWith("/assets/") ||
-    requestPath.startsWith("/icons/")
-  );
 }
 
 function lossCode(error: unknown): string {
@@ -1703,6 +1694,32 @@ export async function startTenantRuntime(
         writer: reminderWriter,
         ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
       });
+      const memoryWriteSettings = configuration.memory.write;
+      const memoryWriteLimits = {
+        maximumCharacters:
+          memoryWriteSettings?.maximumCharacters ?? DEFAULT_MEMORY_WRITE_CHARACTERS,
+        maximumWritesPerRun:
+          memoryWriteSettings?.maximumWritesPerRun ?? DEFAULT_MEMORY_WRITES_PER_RUN,
+      };
+      const memoryWrite =
+        memoryWriteSettings?.enabled === false
+          ? undefined
+          : {
+              limits: memoryWriteLimits,
+              tools: new ProductionMemoryWriteTools({
+                writer: new ProductionMemoryWriter({
+                  configuration,
+                  memory: durableMemory,
+                  state: repository.productMemoryState(),
+                  book: repository.memoryBook(),
+                  threads: repository.threadRepository(),
+                  payloads,
+                  protector: recallProtector,
+                  clock: { now: () => clock.now() },
+                  limits: memoryWriteLimits,
+                }),
+              }),
+            };
       const ownerRuleWriter = new ProductionOwnerRuleWriter({
         configuration,
         rules: repository.ownerRules(),
@@ -2047,6 +2064,7 @@ export async function startTenantRuntime(
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
         reminders: reminderTools,
+        ...(memoryWrite ? { memoryWrite } : {}),
         ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
@@ -2430,6 +2448,7 @@ export async function startTenantRuntime(
         appConnections = new ProductionAppConnections({
           scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
           store: repository.appConnections(),
+          pending: repository.pendingAuthorizations(),
           seal: createProactiveSeal({
             payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
             protector,
@@ -2446,6 +2465,7 @@ export async function startTenantRuntime(
               reason: failure.reason,
             }),
         });
+        await appConnections.restore();
       }
       memoryImportDuplicates = productionImportDuplicateChecker(
         configuration,
@@ -2575,6 +2595,7 @@ export async function startTenantRuntime(
           store: proactiveStore,
           ownerRules: repository.ownerRules(),
           seal: proactiveSeal,
+          pending: repository.pendingAuthorizations(),
           oauth,
           reader: createGmailReader({ oauth }),
           sender: createGmailSender({ oauth }),
@@ -2694,6 +2715,12 @@ export async function startTenantRuntime(
               event: "proactive.failed",
               code: stableErrorCode(error),
             }),
+          onAuthorizationFailed: (reason) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "proactive.authorization_failed",
+              reason,
+            }),
           onReadFailed: ({ source, operation, attempts, error }) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -2704,6 +2731,7 @@ export async function startTenantRuntime(
               code: stableErrorCode(error),
             }),
         });
+        await proactive.restore();
       }
       const realEvalConfiguration = configuration.runPolicy?.realEval;
       const realEvalDescriptor = realEvalConfiguration
@@ -3874,7 +3902,6 @@ export async function startTenantRuntime(
           runs?.loop.state !== "running"
         )
           return reply.code(503).send({ error: "SERVICE_NOT_READY" });
-        if (servesStaticFile(requestPath)) return;
         try {
           await activeAuthority.assertActive();
         } catch {

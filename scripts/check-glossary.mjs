@@ -11,7 +11,7 @@ const SCANNED_FILES = ["AGENTS.md", "README.md", "CLAUDE.md"];
 const SCANNED_DIRECTORIES = [
   { directory: ".claude/rules", extensions: [".md"] },
   { directory: ".agents/instructions", extensions: [".md"] },
-  { directory: "apps/control-center/src/i18n/resources", extensions: [".ts"] },
+  { directory: "clients/apple", extensions: [".strings"] },
   { directory: "docs", extensions: [".md"] },
 ];
 const EXEMPT_PREFIXES = [
@@ -87,19 +87,19 @@ function occurrences(text, needle) {
   return spans;
 }
 
-const INTERFACE_DIRECTORY = "apps/control-center/src/i18n/resources/";
+const INTERFACE_FILE = /\.lproj\/[^/]+\.strings$/u;
 
 function replacementFor(entry, file) {
-  const preferred = file.endsWith("/en.ts")
+  const preferred = file.includes("/en.lproj/")
     ? entry.newNames.find((name) => /^[A-Za-z]/.test(name))
-    : file.endsWith("/ja.ts")
+    : file.includes("/ja.lproj/")
       ? entry.newNames.find((name) => /[\u3040-\u30ff]/.test(name))
       : undefined;
   return preferred ?? entry.newNames[0];
 }
 
 export function findOldTerms(text, entries, { file = "" } = {}) {
-  const inInterface = file.startsWith(INTERFACE_DIRECTORY);
+  const inInterface = INTERFACE_FILE.test(file);
   const newSpans = entries.flatMap((entry) =>
     entry.newNames.flatMap((name) => occurrences(text, name)),
   );

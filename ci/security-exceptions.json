@@ -285,31 +285,6 @@
     {
       "kind": "synthetic-secret",
       "id": "generic-api-key",
-      "path": "test/e2e/fixtures/control-center-browser-server.mjs",
-      "digest": "54de63182b89525185477f59d432092c5739f2b565ab31488c58f319e11c65d7",
-      "count": 2,
-      "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/commit/d8c4cc08e4b14e05cc7950c185102bde85b085b6",
-      "provenance": {
-        "classification": "idempotency-fixture",
-        "current": {
-          "sourceCommit": "3f865d2860301d86f33978e6534cfbba02c37a89",
-          "lines": [108],
-          "count": 1
-        },
-        "history": [
-          {
-            "sourceCommit": "d8c4cc08e4b14e05cc7950c185102bde85b085b6",
-            "lines": [107],
-            "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "kind": "synthetic-secret",
-      "id": "generic-api-key",
       "path": "test/integration/installable-node-services.test.ts",
       "digest": "3eb1bd439947eb762998e566ccc2e099c791118b2f40579cc4f7da2b5061b7f9",
       "count": 2,

@@ -235,7 +235,7 @@ describe("quality policy and dormant schedule", () => {
     [
       "job permission escalation",
       (value) => {
-        value.jobs.brands.permissions = { "id-token": "write" };
+        value.jobs.scale.permissions = { "id-token": "write" };
       },
     ],
     [

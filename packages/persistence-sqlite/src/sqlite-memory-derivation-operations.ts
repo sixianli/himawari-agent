@@ -1,10 +1,10 @@
+import type { ProductMemoryRecord } from "@himawari-agent/application";
 import {
   MEMORY_DERIVATION_MAX_BASIS,
   type MemoryDerivationQuery,
   type MemoryDerivationTree,
   type MemoryDerivationWrite,
 } from "@himawari-agent/application/memory-derivation";
-import type { ProductMemoryRecord } from "@himawari-agent/application";
 import type { MemoryId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -51,13 +51,7 @@ export function recordDerivations(
     )
     .get(saved.id, ...basisIds);
   if (cycle) fail("PORT_INVALID_OPERATION", "Memory derivation would make a cycle");
-  database
-    .prepare(
-      `UPDATE memory_derivations
-       SET valid_to = CASE WHEN valid_from > ? THEN valid_from ELSE ? END
-       WHERE downstream_memory_id = ? AND valid_to IS NULL AND downstream_revision <> ?`,
-    )
-    .run(at, at, saved.id, saved.revision);
+  closeDerivations(database, saved, at);
   const insert = database.prepare(
     `INSERT OR IGNORE INTO memory_derivations (
        owner_id, agent_id, downstream_memory_id, downstream_revision, upstream_memory_id,
@@ -75,6 +69,20 @@ export function recordDerivations(
       write.batchId,
       at,
     );
+}
+
+export function closeDerivations(
+  database: Database.Database,
+  saved: Pick<ProductMemoryRecord, "id" | "revision">,
+  at: string,
+): void {
+  database
+    .prepare(
+      `UPDATE memory_derivations
+       SET valid_to = CASE WHEN valid_from > ? THEN valid_from ELSE ? END
+       WHERE downstream_memory_id = ? AND valid_to IS NULL AND downstream_revision <> ?`,
+    )
+    .run(at, at, saved.id, saved.revision);
 }
 
 export function walkDerivations(

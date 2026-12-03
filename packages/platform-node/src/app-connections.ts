@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
-import type { AppConnectionScope, AppConnectionStorePort } from "@himawari-agent/application";
+import type {
+  AppConnectionScope,
+  AppConnectionStorePort,
+  PendingAuthorizationStorePort,
+} from "@himawari-agent/application";
 import {
   auth,
   Client,
@@ -28,6 +32,7 @@ export const APP_CONNECTION_CALLBACK_HOST = "connection-authorization";
 
 const STATE_TTL_MS = 10 * 60_000;
 const MAX_PENDING_STATES = 20;
+const PENDING_KIND = "app";
 const CLIENT_NAME = "Himawari";
 const MAX_TOOL_PAGES = 20;
 const ADDED_NAME_PREFIX = "app_";
@@ -120,6 +125,7 @@ interface ClientHolder {
 export interface ProductionAppConnectionsOptions {
   readonly scope: AppConnectionScope;
   readonly store: AppConnectionStorePort;
+  readonly pending?: PendingAuthorizationStorePort;
   readonly seal: AppConnectionSealPort;
   readonly definitions: readonly AppConnectionDefinition[];
   readonly publicOrigin: string;
@@ -133,12 +139,34 @@ export class ProductionAppConnections {
   readonly #options: ProductionAppConnectionsOptions;
   readonly #definitions: ReadonlyMap<string, AppConnectionDefinition>;
   readonly #states = new Map<string, Pending>();
+  #writes: Promise<void> = Promise.resolve();
 
   constructor(options: ProductionAppConnectionsOptions) {
     this.#options = options;
     this.#definitions = new Map(
       options.definitions.map((definition) => [definition.name, definition]),
     );
+  }
+
+  async restore(): Promise<number> {
+    const { pending: store, scope, seal, now } = this.#options;
+    if (!store) return 0;
+    const at = now();
+    const expired = await store.removeExpired({ ...scope, now: at });
+    if (expired.length > 0) await seal.release({ ...scope, refs: expired });
+    let restored = 0;
+    for (const row of await store.list({ ...scope, kind: PENDING_KIND })) {
+      const text = await seal.open({ ...scope, ref: row.payloadRef });
+      const entry = text === undefined ? undefined : parsePending(text);
+      if (!entry || Date.parse(row.expiresAt) <= Date.parse(at)) continue;
+      this.#states.set(row.state, entry);
+      restored += 1;
+    }
+    return restored;
+  }
+
+  async settled(): Promise<void> {
+    await this.#writes;
   }
 
   get callbackUrl(): string {
@@ -274,6 +302,7 @@ export class ProductionAppConnections {
       this.#states.delete(state);
       return undefined;
     }
+    await this.#persist(state);
     return { kind: "browser", authorizationUrl: authorizationUrl.href };
   }
 
@@ -293,7 +322,11 @@ export class ProductionAppConnections {
       pending.reply === undefined &&
       pending.expiresAt > Date.parse(this.#options.now())
     )
-      pending.reply = { code: input.code, error: input.error, iss: input.iss };
+      this.#remember(input.state as string, pending, {
+        code: input.code,
+        error: input.error,
+        iss: input.iss,
+      });
     const scheme = pending?.callbackScheme ?? deviceCallbackSchemeOf(input.state);
     if (!input.state || scheme === undefined) return undefined;
     return `${scheme}://${APP_CONNECTION_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
@@ -311,6 +344,7 @@ export class ProductionAppConnections {
     if (!pending) return fail("state_unknown");
     if (pending.deviceId !== input.deviceId) return fail("device_mismatch");
     this.#states.delete(input.state);
+    await this.#forget(input.state);
     const reply = pending.reply;
     if (!reply) return fail("no_callback_received");
     if (pending.expiresAt <= Date.parse(this.#options.now())) return fail("state_expired");
@@ -608,6 +642,50 @@ export class ProductionAppConnections {
     };
   }
 
+  #remember(state: string, pending: Pending, reply: NonNullable<Pending["reply"]>): void {
+    pending.reply = reply;
+    this.#writes = this.#writes.then(() => this.#persist(state));
+  }
+
+  async #persist(state: string): Promise<void> {
+    const { pending: store, scope, seal, now } = this.#options;
+    const entry = this.#states.get(state);
+    if (!store || !entry) return;
+    try {
+      const at = now();
+      const expired = await store.removeExpired({ ...scope, now: at });
+      const payloadRef = await seal.seal({ ...scope, text: JSON.stringify(entry), at });
+      const replaced = await store.save({
+        ...scope,
+        state,
+        kind: PENDING_KIND,
+        payloadRef,
+        expiresAt: new Date(entry.expiresAt).toISOString(),
+      });
+      const released = [...expired, ...replaced];
+      if (released.length > 0) await seal.release({ ...scope, refs: released });
+    } catch (error) {
+      this.#options.onFailure?.({
+        app: entry.name,
+        reason: `persist_failed:${exchangeErrorCode(error)}`,
+      });
+    }
+  }
+
+  async #forget(state: string): Promise<void> {
+    const { pending: store, scope, seal } = this.#options;
+    if (!store) return;
+    try {
+      const released = await store.remove({ ...scope, state });
+      if (released.length > 0) await seal.release({ ...scope, refs: released });
+    } catch (error) {
+      this.#options.onFailure?.({
+        app: null,
+        reason: `forget_failed:${exchangeErrorCode(error)}`,
+      });
+    }
+  }
+
   #issueState(pending: Omit<Pending, "expiresAt">): string {
     const now = Date.parse(this.#options.now());
     for (const [state, entry] of this.#states)
@@ -651,4 +729,20 @@ function exchangeErrorCode(error: unknown): string {
   const code = (error as { code?: unknown }).code;
   const kind = oauthToken(error.constructor.name);
   return typeof code === "string" ? `${kind}/${oauthToken(code)}` : kind;
+}
+
+function parsePending(text: string): Pending | undefined {
+  try {
+    const value = JSON.parse(text) as Partial<Pending>;
+    if (
+      typeof value.name !== "string" ||
+      typeof value.deviceId !== "string" ||
+      typeof value.callbackScheme !== "string" ||
+      typeof value.expiresAt !== "number"
+    )
+      return undefined;
+    return value as Pending;
+  } catch {
+    return undefined;
+  }
 }

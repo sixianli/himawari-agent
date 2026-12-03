@@ -6,11 +6,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const TAG = "[I-23]";
-const FILES = [
-  "apps/agent-service/test/production-model-composition.unit.test.ts",
-  "apps/control-center/test/chat-history.unit.test.ts",
-];
-const REQUIRED = 3;
+const FILES = ["apps/agent-service/test/production-model-composition.unit.test.ts"];
+const REQUIRED = 2;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const directory = mkdtempSync(path.join(tmpdir(), "himawari-memory-relevance-"));
