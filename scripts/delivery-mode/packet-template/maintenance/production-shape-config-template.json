@@ -32,7 +32,6 @@
   "http": {
     "listenHost": "127.0.0.1",
     "listenPort": 8400,
-    "staticRoot": "/opt/himawari/releases/2026-10-09-second/share/control-center",
     "sessionCookieName": "himawari_session",
     "maximumBodyBytes": 1048576,
     "maximumStaticAssetBytes": 8388608,

@@ -3,12 +3,10 @@ import {
   chmod,
   copyFile,
   lstat,
-  mkdir,
   mkdtemp,
   readFile,
   rm,
   stat,
-  writeFile,
 } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
@@ -111,9 +109,6 @@ async function fixture() {
   roots.push(root);
   const stateRoot = path.join(root, "state");
   const layout = await initializeStateRoot(stateRoot);
-  const staticRoot = path.join(root, "browser");
-  await mkdir(staticRoot);
-  await writeFile(path.join(staticRoot, "index.html"), "<!doctype html><title>Himawari</title>");
   const databasePath = path.join(layout.data, "product.sqlite");
   migratedTemplate ??= buildMigratedTemplate();
   await copyFile(await migratedTemplate, databasePath);
@@ -130,7 +125,7 @@ async function fixture() {
     )
     .run(DEPLOYMENT_ID, OWNER_ID, AGENT_ID, AUTHORITY.authorityEpoch, AUTHORITY.fencingToken);
   database.close();
-  return { stateRoot, staticRoot, databasePath };
+  return { stateRoot, databasePath };
 }
 
 function rawConfiguration(paths: Awaited<ReturnType<typeof fixture>>): Record<string, unknown> {
@@ -147,7 +142,6 @@ function rawConfiguration(paths: Awaited<ReturnType<typeof fixture>>): Record<st
     http: {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      staticRoot: paths.staticRoot,
       sessionCookieName: "himawari_session",
       maximumBodyBytes: 256 * 1024,
       maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -2201,15 +2195,6 @@ describe("production HTTP startup rejection contracts", () => {
       return { ...c, identity: { ...c.identity, [key]: value } };
     }, "PRODUCTION_HTTP_CONFIGURATION_INCOMPLETE");
   });
-  it.each(["relative", "/tmp/../tmp/browser", "/tmp/himawari-nonexistent-contract-root"])(
-    "requires a real normalized browser artifact %s",
-    async (staticRoot) => {
-      await rejectedConfiguration((c) => {
-        if (!c.http) throw new Error("Missing fixture HTTP configuration");
-        return { ...c, http: { ...c.http, staticRoot } };
-      }, "PRODUCTION_HTTP_STATIC_ROOT_INVALID");
-    },
-  );
   it.each([
     ["deploymentId", "deployment-other"],
     ["authorityEpoch", 0],

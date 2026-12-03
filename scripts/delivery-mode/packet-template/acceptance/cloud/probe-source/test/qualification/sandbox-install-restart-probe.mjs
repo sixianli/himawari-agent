@@ -575,8 +575,7 @@ async function runProbe(input) {
     secretDirectory = path.join(scratch, "k");
   const configurationPath = path.join(scratch, "c.json"),
     snapshotPath = path.join(scratch, "q.json");
-  const staticRoot = path.join(scratch, "web"),
-    auditDirectory = path.join(scratch, "audit");
+  const auditDirectory = path.join(scratch, "audit");
   for (const writablePath of [
     input.output,
     stateRoot,
@@ -585,7 +584,6 @@ async function runProbe(input) {
     secretDirectory,
     configurationPath,
     snapshotPath,
-    staticRoot,
     auditDirectory,
   ]) {
     const resolved =
@@ -693,11 +691,6 @@ async function runProbe(input) {
     };
     for (const directory of [jobsRoot, workspace, secretDirectory])
       await mkdir(directory, { mode: 0o700 });
-    await mkdir(staticRoot, { mode: 0o700 });
-    await writeFile(
-      path.join(staticRoot, "index.html"),
-      "<!doctype html><html lang=zh-CN><title>R2-L6</title></html>",
-    );
     const ownerId = "r2-l6-owner",
       agentId = "r2-l6-agent",
       deploymentId = "r2-l6-deployment",
@@ -791,7 +784,6 @@ async function runProbe(input) {
         http: {
           listenHost: "127.0.0.1",
           listenPort: port,
-          staticRoot,
           sessionCookieName: "himawari_session",
           maximumBodyBytes: 256 * 1024,
           maximumStaticAssetBytes: 8 * 1024 * 1024,

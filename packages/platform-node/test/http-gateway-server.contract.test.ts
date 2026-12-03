@@ -1,7 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import {
   AgentGatewayService,
   type AgentGatewayV2Port,
@@ -34,7 +31,7 @@ import {
   type TraceQuery,
   threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserThreadFiles } from "../src/browser-thread-files.js";
 import {
   buildHttpGatewayServer,
@@ -226,24 +223,6 @@ class Authentication implements HttpGatewayAuthenticationPort {
   }
 }
 
-let staticRoot: string;
-
-beforeAll(async () => {
-  staticRoot = await mkdtemp(path.join(tmpdir(), "himawari-http-gateway-"));
-  await mkdir(path.join(staticRoot, "assets"));
-  await writeFile(path.join(staticRoot, "index.html"), "<!doctype html><title>Himawari</title>");
-  await writeFile(path.join(staticRoot, "assets", "app.js"), "globalThis.__himawari = true;");
-  await writeFile(path.join(staticRoot, "assets", "worker.mjs"), "self.onmessage = () => {};");
-  await writeFile(
-    path.join(staticRoot, "assets", "brand.woff2"),
-    Buffer.from([0x77, 0x4f, 0x46, 0x32]),
-  );
-});
-
-afterAll(async () => {
-  await rm(staticRoot, { recursive: true, force: true });
-});
-
 function requestHeaders(idempotencyKey = "idempotency-01") {
   return {
     host: "agent.example.test",
@@ -277,7 +256,6 @@ function createFixture(
     | "previewOrigin"
     | "onSlowRequest"
   > = {},
-  withStaticRoot = true,
 ) {
   const access = new AccessPolicy();
   const controlPlane = new ControlPlane();
@@ -300,7 +278,6 @@ function createFixture(
       },
     },
     publicOrigin: ORIGIN,
-    ...(withStaticRoot ? { staticRoot } : {}),
     maximumBodyBytes: 2048,
     heartbeatMilliseconds: extensions.heartbeatMilliseconds ?? 20,
   });
@@ -408,7 +385,7 @@ describe("HTTP Gateway contract and security boundary", () => {
         headers: requestHeaders(),
       });
       expect(fallback.statusCode).toBe(404);
-      expect(slow.at(-1)).toMatchObject({ method: "GET", path: "/*", statusCode: 404 });
+      expect(slow.at(-1)).toMatchObject({ method: "GET", path: "(no route)", statusCode: 404 });
       const unmatched = await app.inject({
         method: "POST",
         url: `/api/mcp/v1/${key}/extra`,
@@ -564,96 +541,36 @@ describe("HTTP Gateway contract and security boundary", () => {
     return result;
   }
 
-  it("answers every web page path with 404 when no static root is configured, while the API still works", async () => {
-    const result = createFixture(undefined, undefined, {}, false);
-    fixtures.push(result);
-    const { app } = result;
-    for (const url of ["/", "/assets/app.js", "/sw.js", "/manifest.webmanifest", "/icons/a.png"]) {
+  it("answers every web page path with a 404 that keeps the security headers, while the API still works", async () => {
+    const { app } = fixture();
+    for (const url of [
+      "/",
+      "/assets/app.js",
+      "/sw.js",
+      "/manifest.webmanifest",
+      "/apple-touch-icon.png",
+      "/icons/icon-192.png",
+      "/threads/thread-01?cursor=cursor-01",
+    ]) {
       const response = await app.inject({
         method: "GET",
         url,
         headers: { host: "agent.example.test", accept: "text/html" },
       });
       expect(response.statusCode, url).toBe(404);
+      expect(response.json(), url).toEqual({ error: { code: "HTTP_GATEWAY_STATIC_NOT_FOUND" } });
+      expect(response.headers["x-content-type-options"], url).toBe("nosniff");
+      expect(response.headers["content-security-policy"], url).toContain("frame-ancestors 'none'");
     }
-    const deepLink = await app.inject({
+    const unknownApi = await app.inject({
       method: "GET",
-      url: "/settings",
-      headers: { host: "agent.example.test", accept: "text/html" },
+      url: "/api/not-defined",
+      headers: { accept: "text/html", host: "agent.example.test" },
     });
-    expect(deepLink.statusCode).toBe(404);
-  });
-
-  it("serves only same-origin static assets with restrictive browser headers", async () => {
-    const { app } = fixture();
-    const page = await app.inject({
-      method: "GET",
-      url: "/",
-      headers: { host: "agent.example.test" },
-    });
-    const asset = await app.inject({
-      method: "GET",
-      url: "/assets/app.js",
-      headers: { host: "agent.example.test" },
-    });
-
-    expect(page.statusCode).toBe(200);
-    expect(page.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
-    expect(page.headers["x-content-type-options"]).toBe("nosniff");
-    expect(page.headers["cache-control"]).toBe("no-cache");
-    expect(asset.headers["cache-control"]).toContain("immutable");
-    const worker = await app.inject({
-      method: "GET",
-      url: "/assets/worker.mjs",
-      headers: { host: "agent.example.test" },
-    });
-    expect(worker.headers["content-type"]).toBe("text/javascript; charset=utf-8");
-    const font = await app.inject({
-      method: "GET",
-      url: "/assets/brand.woff2",
-      headers: { host: "agent.example.test" },
-    });
-    expect(font.statusCode).toBe(200);
-    expect(font.headers["content-type"]).toBe("font/woff2");
-    expect(font.rawPayload).toEqual(Buffer.from([0x77, 0x4f, 0x46, 0x32]));
-    expect(page.headers["content-security-policy"]).toContain("font-src 'self'");
-  });
-
-  it("[WP-6] serves the home screen app files with their types and lets the page install a worker", async () => {
-    await mkdir(path.join(staticRoot, "icons"), { recursive: true });
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    for (const [file, contents] of [
-      ["sw.js", 'self.addEventListener("push", () => {});'],
-      ["manifest.webmanifest", JSON.stringify({ display: "standalone", start_url: "/" })],
-      ["apple-touch-icon.png", png],
-      ["icons/icon-192.png", png],
-    ] as const)
-      await writeFile(path.join(staticRoot, file), contents);
-    const { app } = fixture();
-    const get = (url: string) =>
-      app.inject({ method: "GET", url, headers: { accept: "*/*", host: "agent.example.test" } });
-    const worker = await get("/sw.js");
-    const manifest = await get("/manifest.webmanifest");
-    const touchIcon = await get("/apple-touch-icon.png");
-    const icon = await get("/icons/icon-192.png");
-    const missing = await get("/icons/missing.png");
-    const traversal = await get("/icons/..%2Findex.html");
-
-    expect(worker.statusCode).toBe(200);
-    expect(worker.headers["content-type"]).toContain("text/javascript");
-    expect(worker.headers["cache-control"]).toBe("no-cache");
-    expect(worker.body).toContain('addEventListener("push"');
-    expect(worker.body).not.toContain('addEventListener("fetch"');
-    expect(manifest.headers["content-type"]).toContain("application/manifest+json");
-    expect(JSON.parse(manifest.body)).toMatchObject({ display: "standalone", start_url: "/" });
-    expect(manifest.headers["cache-control"]).toBe("no-cache");
-    expect(touchIcon.headers["content-type"]).toBe("image/png");
-    expect(icon.statusCode).toBe(200);
-    expect(icon.headers["cache-control"]).toBe("public, max-age=86400");
-    expect(missing.statusCode).toBe(404);
-    expect(traversal.statusCode).toBe(404);
-    expect(worker.headers["content-security-policy"]).toContain("manifest-src 'self'");
-    expect(worker.headers["content-security-policy"]).toContain("worker-src 'self'");
+    expect(unknownApi.statusCode).toBe(404);
+    expect(unknownApi.headers["content-type"]).toContain("application/json");
+    const ready = await app.inject({ method: "GET", url: "/health/ready" });
+    expect(ready.statusCode).toBe(200);
   });
 
   it("does not expose legacy v1 routes when no legacy gateway is composed", async () => {
@@ -666,7 +583,6 @@ describe("HTTP Gateway contract and security boundary", () => {
         },
       },
       publicOrigin: ORIGIN,
-      staticRoot,
     });
     try {
       const response = await app.inject({
@@ -680,33 +596,6 @@ describe("HTTP Gateway contract and security boundary", () => {
     } finally {
       await app.close();
     }
-  });
-
-  it("serves the SPA shell for HTML deep links without masking API or asset failures", async () => {
-    const { app } = fixture();
-    const deepLink = await app.inject({
-      method: "GET",
-      url: "/threads/thread-01?cursor=cursor-01",
-      headers: { accept: "text/html", host: "agent.example.test" },
-    });
-    const unknownApi = await app.inject({
-      method: "GET",
-      url: "/api/not-defined",
-      headers: { accept: "text/html", host: "agent.example.test" },
-    });
-    const nonHtmlDeepLink = await app.inject({
-      method: "GET",
-      url: "/threads/thread-01",
-      headers: { accept: "application/json", host: "agent.example.test" },
-    });
-
-    expect(deepLink.statusCode).toBe(200);
-    expect(deepLink.headers["content-type"]).toContain("text/html");
-    expect(deepLink.headers["cache-control"]).toBe("no-cache");
-    expect(deepLink.body).toContain("<title>Himawari</title>");
-    expect(unknownApi.statusCode).toBe(404);
-    expect(unknownApi.headers["content-type"]).toContain("application/json");
-    expect(nonHtmlDeepLink.statusCode).toBe(404);
   });
 
   it("parses, authenticates, authorizes and replays idempotent commands", async () => {
@@ -904,7 +793,6 @@ describe("HTTP Gateway contract and security boundary", () => {
       authentication: new Authentication(),
       csrf: { verify: async () => true },
       publicOrigin: ORIGIN,
-      staticRoot,
       health,
       metrics,
     });

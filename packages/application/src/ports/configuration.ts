@@ -115,7 +115,6 @@ export interface DeadlineConfiguration {
 export interface HttpConfiguration {
   readonly listenHost: string;
   readonly listenPort: number;
-  readonly staticRoot?: string;
   readonly sessionCookieName: string;
   readonly maximumBodyBytes: number;
   readonly maximumStaticAssetBytes: number;

@@ -44,13 +44,13 @@ import { resolveReadOnlyToolchainPaths } from "@himawari-agent/testing/read-only
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import Database from "better-sqlite3";
 import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from "jose";
-import { ACCEPTANCE_SELECTABLE_MODELS } from "./release-acceptance-models.ts";
 import {
   buildProductPathConfiguration,
   PRODUCT_PATH_AUDIENCE,
   PRODUCT_PATH_CODING_TOOLS,
 } from "./product-path-configuration.ts";
 import { prepareProductPathTiming } from "./product-path-timing.ts";
+import { ACCEPTANCE_SELECTABLE_MODELS } from "./release-acceptance-models.ts";
 
 export const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const publicHost = "agent.example.test";
@@ -574,13 +574,12 @@ export async function installProductPath(options: {
   const testRoot = await realpath(await mkdtemp(productPathTemporaryPrefix()));
   const stateRoot = path.join(testRoot, "state");
   const runtimePrefix = path.join(testRoot, "prefix");
-  const staticRoot = path.join(testRoot, "browser");
   const secretDirectory = path.join(testRoot, "secrets");
   const workspace = path.join(testRoot, "workspace");
   const jobsRoot = path.join(testRoot, "jobs");
   const configurationPath = path.join(testRoot, "configuration.json");
   await mkdir(options.logDirectory, { recursive: true });
-  for (const directory of [stateRoot, secretDirectory, workspace, jobsRoot, staticRoot])
+  for (const directory of [stateRoot, secretDirectory, workspace, jobsRoot])
     await mkdir(directory, { recursive: true, mode: 0o700 });
   const recordHostIdentity = async (phase: string, generation: number) => {
     const encoded = await readFile(
@@ -1007,7 +1006,6 @@ export async function installProductPath(options: {
     stateRoot,
     runtimeDirectory: layout.runtime,
     publicOrigin,
-    staticRoot,
     issuer: issuer(),
     hostId,
     workerInstanceId,
