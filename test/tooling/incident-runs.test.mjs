@@ -50,7 +50,7 @@ const run = (id, name = "Deploy production", extra = {}) => ({
   ...extra,
 });
 
-async function github(runs) {
+async function github(runs, details = {}) {
   const requests = [];
   const server = createServer((request, response) => {
     requests.push(request.url);
@@ -60,6 +60,21 @@ async function github(runs) {
       response.end(JSON.stringify({ default_branch: "main" }));
     } else if (url.pathname === "/repos/owner/name/actions/runs") {
       response.end(JSON.stringify({ workflow_runs: runs }));
+    } else if (/^\/repos\/owner\/name\/actions\/runs\/\d+\/jobs$/.test(url.pathname)) {
+      const id = url.pathname.split("/").at(-2);
+      response.end(
+        JSON.stringify({
+          jobs: (details[id] ?? [{ id: Number(id), name: "job", conclusion: "failure" }]).map(
+            ({ id: jobId, name, conclusion }) => ({ id: jobId, name, conclusion }),
+          ),
+        }),
+      );
+    } else if (/^\/repos\/owner\/name\/check-runs\/\d+\/annotations$/.test(url.pathname)) {
+      const jobId = Number(url.pathname.split("/").at(-2));
+      const job = Object.values(details)
+        .flat()
+        .find((candidate) => candidate.id === jobId);
+      response.end(JSON.stringify(job?.annotations ?? []));
     } else {
       response.statusCode = 404;
       response.end("{}");
@@ -180,6 +195,67 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(result.stderr).toContain("INCIDENT_RUN_CLAIM_UNKNOWN run=11 I-77");
   });
 
+  it("lets a later commit move a pushed claim that named an incident the list no longer has", async () => {
+    const root = repository();
+    commit(root, "fix: x\n\nIncident: none\nIncident-run: 11 I-77");
+    const wrong = head(root);
+    const { api } = await github([run(11)]);
+    const before = await check(root, api);
+    expect(before.status).toBe(1);
+    expect(before.stderr).toContain("INCIDENT_RUN_CLAIM_UNKNOWN run=11 I-77");
+    commit(
+      root,
+      `docs: claim it where it belongs\n\nIncident: none\nIncident-amend: ${wrong.slice(0, 9)} Incident-run: 11 I-01`,
+    );
+    const after = await check(root, api);
+    expect(after.status).toBe(0);
+    expect(after.stdout).toContain("INCIDENT_RUNS passed");
+  });
+
+  it("does not count runs whose only problem was that GitHub never gave a job a machine", async () => {
+    const recorded = JSON.parse(
+      readFileSync("test/tooling/fixtures/capacity-runs/runs.json", "utf8"),
+    );
+    const capacityRuns = [
+      "46837866475",
+      "46881157906",
+      "46947537975",
+      "46954261434",
+      "46905777121",
+      "46913185639",
+    ];
+    const root = repository();
+    const { api } = await github(
+      capacityRuns.map((id) => run(Number(id))),
+      recorded,
+    );
+    const result = await check(root, api);
+    expect(result.stderr).not.toContain("INCIDENT_RUNS_UNCLAIMED");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `INCIDENT_RUNS_CAPACITY_CANCELLED runs=${capacityRuns.join(",")}`,
+    );
+  });
+
+  it("still counts a run where a test really failed, and one cancelled for another reason", async () => {
+    const recorded = JSON.parse(
+      readFileSync("test/tooling/fixtures/capacity-runs/runs.json", "utf8"),
+    );
+    const root = repository();
+    const { api } = await github([run(46815887316), run(46954261434)], {
+      ...recorded,
+      46954261434: recorded["46954261434"].map((job) => ({
+        ...job,
+        annotations: [{ message: "The run was canceled by a person." }],
+      })),
+    });
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'INCIDENT_RUNS_UNCLAIMED workflow="Deploy production" failures=2 runs=46815887316,46954261434',
+    );
+  });
+
   it("blocks only a PR that touches the failing workflow or the files it runs", async () => {
     const root = repository();
     deployWorkflow(root);
@@ -221,8 +297,21 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(result.status).toBe(0);
   });
 
+  it("counts a claim that is on origin/main even when the checked-out commit predates it", async () => {
+    const root = repository("2");
+    deployWorkflow(root);
+    const stale = head(root);
+    commit(root, "docs: claim\n\nIncident-run: 11 12 I-01\nIncident: I-01");
+    execFileSync("git", ["update-ref", "refs/remotes/origin/main", head(root)], { cwd: root });
+    execFileSync("git", ["checkout", "-q", "--detach", stale], { cwd: root });
+    const { api } = await github([run(11), run(12), run(13)]);
+    const result = await check(root, api);
+    expect(result.stderr).not.toContain("INCIDENT_RUNS_UNCLAIMED");
+    expect(result.status).toBe(0);
+  });
+
   it("lists unclaimed failures in report mode without failing", async () => {
-    const root = repository();
+    const root = repository("2");
     deployWorkflow(root);
     const { api } = await github([run(11), run(12), run(13)]);
     const result = await check(root, api, { args: ["--report"] });

@@ -52,6 +52,41 @@ private func ready(size: Int = 9, sha: String = archiveSha) -> String {
     status("ready", result: #"{"downloadPath":"/api/data-export/v1/archive?exportId=data-export:abcdefghijklmnopqrstuv","fileName":"himawari-export-2026-11-26.zip","sizeBytes":\#(size),"sha256":"\#(sha)","memories":12,"rules":3,"withheld":1,"expiresAt":"2026-11-26T00:10:00.000Z"}"#)
 }
 
+private actor ScriptedStatusServer: DeviceTransport {
+    private var replies: [Result<DeviceResponse, URLError>]
+
+    init(_ replies: [Result<DeviceResponse, URLError>]) {
+        self.replies = replies
+    }
+
+    nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
+        try await next().get()
+    }
+
+    private func next() -> Result<DeviceResponse, URLError> {
+        replies.isEmpty ? .failure(URLError(.cannotConnectToHost)) : replies.removeFirst()
+    }
+}
+
+private func statusReply(_ status: String) -> Result<DeviceResponse, URLError> {
+    .success(DeviceResponse(status: 200, body: Data(#"{"payload":{"live":true,"ready":true,"status":"\#(status)","dependencies":[],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-29T08:00:00.000Z"}}"#.utf8)))
+}
+
+private actor WaitLog {
+    private(set) var seconds: [Int] = []
+
+    func record(_ value: Int) -> Int {
+        seconds.append(value)
+        return seconds.count
+    }
+}
+
+private func freshDefaults(_ name: String) -> UserDefaults {
+    let defaults = UserDefaults(suiteName: name)!
+    defaults.removePersistentDomain(forName: name)
+    return defaults
+}
+
 @MainActor
 final class DataTransferTests: XCTestCase {
     func testExportStartsWithFaceIdWaitsUntilReadyAndDownloadsTheCheckedArchive() async {
@@ -163,21 +198,141 @@ final class DataTransferTests: XCTestCase {
         XCTAssertEqual(store.phase, .problem(.unreadable))
     }
 
-    func testServerStatusShowsOnlyRowsTheServerReportedEachWithADefinition() throws {
-        let full = try JSONDecoder().decode(
-            ServerStatus.self,
-            from: Data(#"{"live":true,"ready":false,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"blocked","reasonCode":"WORKER_STARTING"}],"release":{"commit":"25bf7041abc","installedAt":"2026-11-26T07:40:00.000Z"},"disk":{"availableBytes":21474836480,"totalBytes":50000000000},"generatedAt":"2026-11-26T08:00:00.000Z"}"#.utf8)
-        )
-        let rows = ServerStatusPage.rows(full)
-        XCTAssertEqual(rows.map(\.title), [M.statusOverall, M.statusWorker, M.statusVersion, M.statusDeployed, M.statusDisk])
-        XCTAssertTrue(rows.allSatisfy { !$0.definition.isEmpty })
-        XCTAssertEqual(rows[2].value, "25bf704")
-        XCTAssertEqual(rows[1].tone, .attention)
+    private func decodeStatus(_ json: String) throws -> ServerStatus {
+        try JSONDecoder().decode(ServerStatus.self, from: Data(json.utf8))
+    }
 
-        let bare = try JSONDecoder().decode(
-            ServerStatus.self,
-            from: Data(#"{"live":true,"ready":true,"status":"healthy","dependencies":[],"release":null,"disk":null,"generatedAt":"2026-11-26T08:00:00.000Z"}"#.utf8)
-        )
-        XCTAssertEqual(ServerStatusPage.rows(bare).map(\.title), [M.statusOverall])
+    private let statusHost = #""host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-30T03:41:03.000Z"}"#
+
+    func testServerStatusNamesTheBrokenPartAndShowsTheMachineAndTheRelease() throws {
+        let status = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_ROUTE_UNREACHABLE"},{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-30-fiftysecond","installedAt":"2026-11-30T03:40:00.000Z"},"#
+            + statusHost
+            + #","disk":{"availableBytes":141120000000,"totalBytes":206900000000},"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let report = ServerStatusReport(status, now: Date(timeIntervalSince1970: 1_795_237_200))
+        XCTAssertEqual(report.summary.level, .warning)
+        XCTAssertEqual(report.summary.title, M.statusPartsDown([M.statusPartName("model-provider")]))
+        XCTAssertEqual(report.services.map(\.title), ["service", "model-provider", "worker", "sqlite"].map(M.statusPartName))
+        XCTAssertEqual(report.services.map(\.level), [.good, .warning, .good, .good])
+        XCTAssertEqual(report.services[1].detail, M.statusReason("MODEL_ROUTE_UNREACHABLE"))
+        XCTAssertNotEqual(report.services[1].detail, "MODEL_ROUTE_UNREACHABLE")
+        XCTAssertEqual(report.hardware.map(\.title), [M.statusProcessor, M.statusMemory, M.statusDisk, M.statusUptime])
+        XCTAssertEqual(report.hardware.map(\.level), [.good, .good, .good, nil])
+        XCTAssertEqual(report.deployment.map(\.title), [M.statusDeployed])
+        XCTAssertEqual(report.deployment.first?.detail, "2026-11-30-fiftysecond")
+    }
+
+    func testServerStatusIsGreenOnlyWhenEveryPartIsNormalAndRedWhenARequiredPartIsDown() throws {
+        let healthy = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let good = ServerStatusReport(healthy)
+        XCTAssertEqual(good.summary.level, .good)
+        XCTAssertEqual(good.summary.title, M.statusAllNormal)
+        XCTAssertEqual(ServerStatusLevel.good.color, .green)
+        XCTAssertTrue(good.hardware.isEmpty)
+        XCTAssertTrue(good.deployment.isEmpty)
+
+        let workerDown = try decodeStatus(#"{"live":true,"ready":false,"status":"not_ready","dependencies":[{"name":"worker","required":true,"status":"blocked","reasonCode":"WORKER_STARTING"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let bad = ServerStatusReport(workerDown)
+        XCTAssertEqual(bad.summary.level, .bad)
+        XCTAssertEqual(bad.summary.detail, M.statusPartsDown([M.statusPartName("worker")]))
+        XCTAssertEqual(bad.services.first?.level, .bad)
+        XCTAssertEqual(ServerStatusLevel.bad.color, .red)
+    }
+
+    func testServerStatusDoesNotCallAPartBrokenWhenNothingCheckedIt() throws {
+        let unchecked = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"NOT_CHECKED"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let report = ServerStatusReport(unchecked)
+        XCTAssertEqual(report.services.first?.level, .unchecked)
+        XCTAssertEqual(report.services.first?.value, M.statusLevelValue(.unchecked))
+        XCTAssertEqual(report.summary.level, .good)
+    }
+
+    func testServerStatusTurnsYellowThenRedAsDiskOrMemoryRunsOut() {
+        XCTAssertEqual(ServerStatusReport.level(free: 50, total: 100), .good)
+        XCTAssertEqual(ServerStatusReport.level(free: 9, total: 100), .warning)
+        XCTAssertEqual(ServerStatusReport.level(free: 4, total: 100), .bad)
+        XCTAssertEqual(ServerStatusReport.level(free: 0, total: 0), .unchecked)
+    }
+
+    func testServerStatusSaysTheServerIsNotRespondingSinceWhenAndKeepsTheLastNormalTime() async {
+        let defaults = freshDefaults("server-status-not-responding")
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let server = ScriptedStatusServer([
+            statusReply("healthy"),
+            .success(DeviceResponse(status: 502, body: Data())),
+            .failure(URLError(.timedOut)),
+            statusReply("degraded"),
+        ])
+        let store = ServerStatusStore(gateway: ManageGateway(transport: server), defaults: defaults, now: { clock })
+
+        await store.load()
+        let healthyAt = clock
+        XCTAssertEqual(store.lastHealthyAt, healthyAt)
+        XCTAssertNil(store.unreachableSince)
+
+        clock = healthyAt.addingTimeInterval(120)
+        await store.load()
+        XCTAssertEqual(store.phase, .failed(.notResponding))
+        XCTAssertEqual(store.unreachableSince, healthyAt.addingTimeInterval(120))
+        XCTAssertEqual(store.lastHealthyAt, healthyAt)
+
+        clock = healthyAt.addingTimeInterval(130)
+        await store.load()
+        XCTAssertEqual(store.phase, .failed(.notResponding))
+        XCTAssertEqual(store.unreachableSince, healthyAt.addingTimeInterval(120))
+
+        clock = healthyAt.addingTimeInterval(140)
+        await store.load()
+        guard case .loaded(let status) = store.phase else { return XCTFail("expected a loaded status") }
+        XCTAssertEqual(status.status, "degraded")
+        XCTAssertNil(store.unreachableSince)
+        XCTAssertEqual(store.lastHealthyAt, healthyAt)
+
+        let reopened = ServerStatusStore(gateway: ManageGateway(transport: ScriptedStatusServer([])), defaults: defaults)
+        XCTAssertEqual(reopened.lastHealthyAt, healthyAt)
+    }
+
+    func testServerStatusBlamesTheDeviceWhenItIsOfflineAndNamesARefusal() async {
+        let offline = ServerStatusStore(
+            gateway: ManageGateway(transport: ScriptedStatusServer([.failure(URLError(.notConnectedToInternet))])),
+            defaults: freshDefaults("server-status-offline"))
+        await offline.load()
+        XCTAssertEqual(offline.phase, .failed(.offline))
+        XCTAssertNil(offline.unreachableSince)
+        XCTAssertNil(offline.lastHealthyAt)
+        XCTAssertNil(ServerStatusPage.lastHealthyLine(offline.lastHealthyAt))
+
+        let refused = ServerStatusStore(
+            gateway: ManageGateway(transport: ScriptedStatusServer([.success(DeviceResponse(status: 401, body: Data(#"{"error":{"code":"DEVICE_UNAUTHORIZED"}}"#.utf8)))])),
+            defaults: freshDefaults("server-status-refused"))
+        await refused.load()
+        XCTAssertEqual(refused.phase, .failed(.refused))
+
+        XCTAssertNotEqual(M.statusFailureTitle(.offline), M.statusFailureTitle(.notResponding))
+        XCTAssertNotEqual(M.statusFailureTitle(.refused), M.statusFailureTitle(.notResponding))
+    }
+
+    func testServerStatusRetriesAfterAFailureAndRefreshesEveryFewSecondsWhileReachable() async {
+        let waits = WaitLog()
+        let store = ServerStatusStore(
+            gateway: ManageGateway(transport: ScriptedStatusServer([
+                .success(DeviceResponse(status: 503, body: Data())),
+                statusReply("healthy"),
+            ])),
+            defaults: freshDefaults("server-status-refresh"),
+            sleep: { seconds in
+                if await waits.record(seconds) >= 2 { throw CancellationError() }
+            })
+        await store.keepFresh()
+        let recorded = await waits.seconds
+        XCTAssertEqual(recorded, [ServerStatusStore.retryAfterFailureSeconds, ServerStatusStore.refreshWhileReachableSeconds])
+        XCTAssertLessThanOrEqual(ServerStatusStore.refreshWhileReachableSeconds, 5)
+    }
+
+    func testServerStatusShowsTheLastNormalTimeWithADefinition() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let line = ServerStatusPage.lastHealthyLine(now.addingTimeInterval(-300), now: now)
+        XCTAssertEqual(line?.title, M.statusLastHealthy)
+        XCTAssertFalse(M.statusLastHealthyDefinition.isEmpty)
+        XCTAssertEqual(line?.value, now.addingTimeInterval(-300).formatted(date: .omitted, time: .shortened))
     }
 }

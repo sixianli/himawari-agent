@@ -1,6 +1,7 @@
 import Foundation
 import HimawariCore
 import Observation
+import os
 
 public enum SenseDayLoad: Equatable {
     case loading
@@ -28,6 +29,8 @@ public final class SensesModel {
 
     @ObservationIgnored let service: SensesService
     @ObservationIgnored private let switches: SenseSwitches
+
+    @ObservationIgnored public var authorizationChanged: (() -> Void)?
 
     public init(service: SensesService, store: LocalStore) {
         self.service = service
@@ -110,29 +113,57 @@ public final class SensesModel {
         status = try? await service.status()
     }
 
-    public func loadDay(_ item: SenseItem) async {
+    @discardableResult
+    public func loadDay(_ item: SenseItem) async -> Bool {
         guard !item.isMirror else {
             if let count = await service.mirrorCount(item) { mirrorCounts[item] = count }
-            return
+            return true
         }
-        if days[item] == nil { days[item] = .loading }
+        if days[item] == nil || days[item] == .failed { days[item] = .loading }
         do {
             days[item] = .loaded(try await service.day(item))
+            return true
         } catch {
+            if case .loaded = days[item] { return false }
             days[item] = .failed
+            return false
         }
     }
 
+    public func keepDayLoaded(_ item: SenseItem, wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async {
+        var failures = 0
+        while !Task.isCancelled {
+            if await loadDay(item) { return }
+            failures += 1
+            do {
+                try await wait(ReadRetry.onScreenDelay(afterFailures: failures))
+            } catch {
+                return
+            }
+        }
+    }
+
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
+
     public func turnOn(_ item: SenseItem) async {
+        Self.logger.notice("turnOn \(item.rawValue, privacy: .public) working=\(self.working?.rawValue ?? "none", privacy: .public)")
         guard working == nil else { return }
         working = item
-        defer { working = nil }
+        defer {
+            working = nil
+            Self.logger.notice("turnOn finished \(item.rawValue, privacy: .public) state=\(String(describing: self.state(item)), privacy: .public) authorization=\(self.authorizations[item]?.rawValue ?? "none", privacy: .public) on=\(self.switchStates[item]?.on ?? false)")
+        }
         var authorization = await service.authorization(item)
-        if authorization == .notAsked { authorization = await service.requestAuthorization(item) }
+        if authorization == .notAsked || authorization == .denied { authorization = await service.requestAuthorization(item) }
         update(item) { $0.introSeen = true }
+        let previous = authorizations[item]
         authorizations[item] = authorization
+        if previous != authorization { authorizationChanged?() }
         always[item] = service.alwaysAllowed(item)
-        guard authorization == .allowed || authorization == .limited else { return }
+        guard authorization == .allowed || authorization == .limited else {
+            if authorization == .notAsked { notice = L.format("detail.notOn.notAsked", item.name) }
+            return
+        }
         if let sense = item.serverSense, let server = service.server, !server.allows(item) {
             if status == nil { await reloadStatus() }
             guard let status else {
@@ -152,7 +183,6 @@ public final class SensesModel {
         }
         update(item) { $0.on = true }
         await reconcile(item)
-        await loadDay(item)
         if let reason = Self.notOnReason(state(item)) {
             notice = L.format(reason, item.name)
         }

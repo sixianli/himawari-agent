@@ -42,7 +42,7 @@ struct HerLinkLabel: View {
                 Label {
                     Text(title).foregroundStyle(Color.hmText)
                 } icon: {
-                    Icon(icon, size: DesignTokens.IconSize.listRow)
+                    RowIcon(icon)
                         .foregroundStyle(Color.hmGlyph)
                 }
             } else {
@@ -135,7 +135,6 @@ struct VoicePage: View {
     let listening: any HerListening
     let openListening: () -> Void
     let openVoiceprint: () -> Void
-    @AppStorage(AboutPage.developerModeKey) private var developerMode = false
     @State private var forgetVoiceprint = false
 
     var body: some View {
@@ -150,13 +149,6 @@ struct VoicePage: View {
                     if listening.hasVoiceprint { forgetVoiceprint = true } else { openVoiceprint() }
                 } label: {
                     HerButtonLabel(title: M.voiceprint, value: listening.hasVoiceprint ? M.voiceprintKept : M.voiceprintNone)
-                }
-            }
-            if developerMode {
-                Section {
-                    NavigationLink(value: HerPage.Page.talkTiming) {
-                        HerLinkLabel(title: M.talkTiming)
-                    }
                 }
             }
         }
@@ -184,36 +176,43 @@ struct DataAndAppsPage: View {
     var body: some View {
         List {
             if !local.isEmpty {
-                Section(M.onThisIPhone) {
+                Section {
                     ForEach(local, id: \.self) { entry in
                         row(entry)
                     }
+                } header: {
+                    Text(M.onThisIPhone).foregroundStyle(Color.hmMuted)
                 }
             }
             if let handover = senses?.handover {
                 handover
             }
             if connections.phase == .loaded {
-                Section(M.accountsAndApps) {
+                Section {
                     ForEach(connections.shown) { connection in
                         NavigationLink(value: connection.name == GmailStore.source ? HerPage.Page.gmail : HerPage.Page.app(connection.name)) {
-                            HerLinkLabel(title: connection.title, icon: connection.name == GmailStore.source ? .mail : .puzzle, value: Self.summary(connection))
+                            HerLinkLabel(title: connection.title, icon: connection.name == GmailStore.source ? .mail : .apps, value: Self.summary(connection))
                         }
                     }
                     NavigationLink(value: HerPage.Page.addApp) {
                         HerLinkLabel(title: M.connectionAdd, icon: .plus)
                     }
+                } header: {
+                    Text(M.accountsAndApps).foregroundStyle(Color.hmMuted)
                 }
             }
             if agents.phase == .loaded {
-                Section(M.otherAgents) {
-                    if agents.shown.isEmpty {
-                        Text(M.agentsEmpty).foregroundStyle(Color.hmMuted)
-                    }
+                Section {
                     ForEach(agents.shown) { agent in
                         NavigationLink(value: HerPage.Page.agent(agent.id)) {
                             HerLinkLabel(title: agent.name, icon: .affiliate)
                         }
+                    }
+                } header: {
+                    Text(M.otherAgents).foregroundStyle(Color.hmMuted)
+                } footer: {
+                    if agents.shown.isEmpty {
+                        Text(M.agentsEmpty).foregroundStyle(Color.hmMuted)
                     }
                 }
             }

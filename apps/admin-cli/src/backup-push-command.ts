@@ -1,0 +1,181 @@
+import { readFile } from "node:fs/promises";
+import type { ApplePushEnvironment, WebPushLocale } from "@himawari-agent/application";
+import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
+
+export const BACKUP_ALERT_PUSH_KIND = "backup_alert";
+const COLLAPSE_ID = "backup-alert";
+const LIFETIME_SECONDS = 24 * 3_600;
+const CODE = /^[A-Z][A-Z0-9_]{2,63}$/;
+const EVENT_FILE_MAXIMUM_BYTES = 1_024;
+
+function isoTime(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
+
+type BackupReason = "daily" | "pre-deploy" | "manual";
+
+export type BackupAlertEvent =
+  | {
+      readonly state: "failed";
+      readonly job: "backup";
+      readonly reason: BackupReason;
+      readonly code: string;
+      readonly at: string;
+    }
+  | {
+      readonly state: "failed";
+      readonly job: "drill" | "check";
+      readonly code: string;
+      readonly at: string;
+    }
+  | { readonly state: "stale"; readonly lastSuccessAt: string | null; readonly at: string };
+
+export const BACKUP_ALERT_TEXT = {
+  "zh-CN": {
+    backupTitle: "Himawari 备份没有成功",
+    backupBody: (reason: BackupReason, code: string) =>
+      `${{ daily: "每日", "pre-deploy": "上线前", manual: "手动" }[reason]}备份失败（${code}）。服务器上的数据不受影响，下一次备份会再试`,
+    drillTitle: "Himawari 恢复演练没有通过",
+    drillBody: (code: string) =>
+      `用最近一份备份试着恢复，没有成功（${code}）。这份备份可能恢复不出来，需要检查`,
+    checkTitle: "Himawari 查不到备份",
+    checkBody: (code: string) => `读不到机外备份的快照列表（${code}），需要检查`,
+    staleTitle: "Himawari 很久没有备份了",
+    staleBody: (hours: number | null) =>
+      hours === null ? "还没有一次成功的每日备份" : `已经 ${hours} 小时没有成功的每日备份`,
+  },
+  en: {
+    backupTitle: "Himawari's backup did not finish",
+    backupBody: (reason: BackupReason, code: string) =>
+      `The ${{ daily: "daily", "pre-deploy": "pre-deploy", manual: "manual" }[reason]} backup failed (${code}). Data on the server is not affected; the next backup will try again.`,
+    drillTitle: "Himawari's restore drill failed",
+    drillBody: (code: string) =>
+      `Restoring the latest backup did not work (${code}). That backup may not be restorable and needs a look.`,
+    checkTitle: "Himawari can't see its backups",
+    checkBody: (code: string) => `The off-site snapshot list could not be read (${code}).`,
+    staleTitle: "Himawari hasn't backed up in a while",
+    staleBody: (hours: number | null) =>
+      hours === null
+        ? "There is no successful daily backup yet."
+        : `No successful daily backup for ${hours} hours.`,
+  },
+  ja: {
+    backupTitle: "Himawari のバックアップが完了しませんでした",
+    backupBody: (reason: BackupReason, code: string) =>
+      `${{ daily: "毎日の", "pre-deploy": "リリース前の", manual: "手動の" }[reason]}バックアップが失敗しました（${code}）。サーバー上のデータには影響ありません。次回のバックアップで再試行します`,
+    drillTitle: "Himawari の復元テストが失敗しました",
+    drillBody: (code: string) =>
+      `最新のバックアップから復元できませんでした（${code}）。このバックアップは復元できない可能性があり、確認が必要です`,
+    checkTitle: "Himawari のバックアップを確認できません",
+    checkBody: (code: string) => `外部バックアップの一覧を読めませんでした（${code}）`,
+    staleTitle: "Himawari のバックアップがしばらく行われていません",
+    staleBody: (hours: number | null) =>
+      hours === null
+        ? "成功した毎日のバックアップがまだありません"
+        : `${hours} 時間、毎日のバックアップが成功していません`,
+  },
+} as const satisfies Record<WebPushLocale, unknown>;
+
+function invalid(): never {
+  throw new Error("PUSH_BACKUP_EVENT_INVALID");
+}
+
+export function parseBackupAlertEvent(text: string): BackupAlertEvent {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    invalid();
+  }
+  const event = value as Record<string, unknown> | null;
+  if (!event || typeof event !== "object" || event["schemaVersion"] !== 1 || !isoTime(event["at"]))
+    invalid();
+  const at = event["at"] as string;
+  if (event["state"] === "stale") {
+    const last = event["lastSuccessAt"];
+    if (last !== null && (!isoTime(last) || Date.parse(last) > Date.parse(at))) invalid();
+    return Object.freeze({ state: "stale", lastSuccessAt: last as string | null, at });
+  }
+  if (event["state"] !== "failed" || typeof event["code"] !== "string" || !CODE.test(event["code"]))
+    invalid();
+  const code = event["code"] as string;
+  if (event["job"] === "backup") {
+    const reason = event["reason"];
+    if (reason !== "daily" && reason !== "pre-deploy" && reason !== "manual") invalid();
+    return Object.freeze({ state: "failed", job: "backup", reason, code, at });
+  }
+  if (event["job"] === "drill" || event["job"] === "check")
+    return Object.freeze({ state: "failed", job: event["job"], code, at });
+  return invalid();
+}
+
+export function backupAlertPayload(event: BackupAlertEvent, locale: WebPushLocale): string {
+  const text = BACKUP_ALERT_TEXT[locale];
+  const alert =
+    event.state === "stale"
+      ? {
+          title: text.staleTitle,
+          body: text.staleBody(
+            event.lastSuccessAt === null
+              ? null
+              : Math.max(
+                  1,
+                  Math.floor((Date.parse(event.at) - Date.parse(event.lastSuccessAt)) / 3_600_000),
+                ),
+          ),
+        }
+      : event.job === "backup"
+        ? { title: text.backupTitle, body: text.backupBody(event.reason, event.code) }
+        : event.job === "drill"
+          ? { title: text.drillTitle, body: text.drillBody(event.code) }
+          : { title: text.checkTitle, body: text.checkBody(event.code) };
+  return JSON.stringify({
+    aps: {
+      alert,
+      sound: "default",
+      "thread-id": BACKUP_ALERT_PUSH_KIND,
+      "interruption-level": "active",
+      category: "himawari.plain",
+    },
+    himawari: {
+      v: 1,
+      tag: COLLAPSE_ID,
+      kind: BACKUP_ALERT_PUSH_KIND,
+      state: event.state,
+      navigate: "/",
+      actions: [],
+    },
+  });
+}
+
+export async function runBackupPush(
+  arguments_: readonly string[],
+  options: { readonly origins?: Readonly<Record<ApplePushEnvironment, string>> } = {},
+): Promise<unknown> {
+  if (arguments_.length !== 8 || arguments_[1] !== "backup")
+    throw new Error("PUSH_ARGUMENT_INVALID");
+  const configurationPath = absoluteOption(arguments_, "--config");
+  const secretDirectory = absoluteOption(arguments_, "--secret-dir");
+  const raw = await readFile(absoluteOption(arguments_, "--event-file"));
+  if (raw.byteLength > EVENT_FILE_MAXIMUM_BYTES) throw new Error("PUSH_BACKUP_EVENT_INVALID");
+  const event = parseBackupAlertEvent(raw.toString("utf8"));
+  const outcome = await broadcastAlert({
+    configurationPath,
+    secretDirectory,
+    collapseId: COLLAPSE_ID,
+    expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
+    payload: (locale) => backupAlertPayload(event, locale),
+    ...(options.origins ? { origins: options.origins } : {}),
+  });
+  const header = { outputSchemaVersion: 1, command: "push.backup", state: event.state };
+  if ("skipped" in outcome) return Object.freeze({ ...header, skipped: outcome.skipped });
+  if (outcome.retryable) throw new Error("PUSH_BACKUP_RETRY");
+  return Object.freeze({
+    ...header,
+    registrations: outcome.registrations,
+    sent: outcome.sent,
+    failures: outcome.failures,
+  });
+}

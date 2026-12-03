@@ -1,6 +1,7 @@
 import { chmod, chown, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { readUserComputerConfig } from "./config.ts";
+import { iptablesFirewall } from "./firewall.ts";
 import { UserComputerManager } from "./manager.ts";
 import { serveUserComputers } from "./protocol.ts";
 
@@ -19,7 +20,9 @@ if (config.socket.groupId !== null) await chown(socketDirectory, 0, config.socke
 await chmod(socketDirectory, config.socket.groupId === null ? 0o700 : 0o750);
 await rm(config.socket.path, { force: true });
 
-const manager = new UserComputerManager(config);
+const firewall = iptablesFirewall();
+await firewall.purge();
+const manager = new UserComputerManager(config, { firewall });
 const server = await serveUserComputers(manager, config.socket.path);
 if (config.socket.groupId !== null) await chown(config.socket.path, 0, config.socket.groupId);
 await chmod(config.socket.path, config.socket.groupId === null ? 0o600 : 0o660);

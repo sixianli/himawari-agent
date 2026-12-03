@@ -286,34 +286,23 @@ describe("strict product configuration", () => {
       expect(() => parseProductConfiguration(withRetrieval(invalid), at)).toThrow();
   });
 
-  it("accepts the retired voiceAddressee key and drops it from the run policy", () => {
-    const input = config(path.join(tmpdir(), "himawari-voice-addressee"));
-    input["runPolicy"] = {
-      version: "policy-voice-addressee",
-      systemInstruction: "test",
-      memoryLimit: 10,
-      voiceAddressee: {
-        model: "typesafe-ai/jev",
-        secretRef: "vercel-ai-gateway-api-key",
-        inputMicrosPerMillionTokens: 42_000,
-      },
-    };
-    const policy = parseProductConfiguration(input, "2026-11-26T00:00:00.000Z").runPolicy;
-    expect(policy?.retiredKeys).toEqual(["voiceAddressee"]);
-    expect(policy && "voiceAddressee" in policy).toBe(false);
-  });
-
-  it("accepts the retired deliveryTiming key and drops it from the run policy", () => {
-    const input = config(path.join(tmpdir(), "himawari-delivery-timing"));
-    input["runPolicy"] = {
-      version: "policy-delivery-timing",
-      systemInstruction: "test",
-      memoryLimit: 10,
-      deliveryTiming: { model: "typesafe-ai/jev", busyAtLeastPermille: 850 },
-    };
-    const policy = parseProductConfiguration(input, "2026-11-15T00:00:00.000Z").runPolicy;
-    expect(policy?.retiredKeys).toEqual(["deliveryTiming"]);
-    expect(policy && "deliveryTiming" in policy).toBe(false);
+  it("refuses the removed run policy keys as unknown fields", () => {
+    const input = config(path.join(tmpdir(), "himawari-removed-run-policy-keys"));
+    const policy = { version: "policy-removed", systemInstruction: "test", memoryLimit: 10 };
+    for (const [key, value] of [
+      ["voiceAddressee", { model: "typesafe-ai/jev" }],
+      ["deliveryTiming", { model: "typesafe-ai/jev", busyAtLeastPermille: 850 }],
+      ["maxSelectedMemories", 5],
+      ["mcpRead", { audience: "mcp-access-audience" }],
+    ] as const) {
+      input["runPolicy"] = { ...policy, [key]: value };
+      expect(() => parseProductConfiguration(input, "2026-11-30T00:00:00.000Z")).toThrow(
+        expect.objectContaining({
+          code: "CONFIGURATION_UNKNOWN_FIELD",
+          details: { field: `configuration.runPolicy.${key}` },
+        }),
+      );
+    }
   });
 
   it("accepts a Magpie primary on a loopback address without gateway routing", () => {
@@ -747,6 +736,23 @@ describe("strict product configuration", () => {
     const parsed = parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
     expect(parsed.http).toEqual(input["http"]);
     const http = input["http"] as Record<string, unknown>;
+    const { staticRoot: _removed, ...withoutStaticRoot } = http;
+    const withoutRoot = parseProductConfiguration(
+      { ...input, http: withoutStaticRoot },
+      "2026-08-27T00:00:00.000Z",
+    );
+    expect(withoutRoot.http).toEqual(withoutStaticRoot);
+    expect(withoutRoot.http?.staticRoot).toBeUndefined();
+    expect(() =>
+      parseProductConfiguration(
+        { ...input, http: { ...http, staticRoot: "relative/browser" } },
+        "2026-08-27T00:00:00.000Z",
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        details: expect.objectContaining({ field: "configuration.http.staticRoot" }),
+      }),
+    );
     expect(
       parseProductConfiguration(
         { ...input, http: { ...http, previewOrigin: "https://files.example.test" } },
@@ -1158,7 +1164,7 @@ describe("startup and drain coordinator", () => {
   );
 });
 
-it("validates the versioned Run policy and only records the retired related-memory count", () => {
+it("validates the versioned Run policy", () => {
   const raw = config("/tmp/himawari-policy-config");
   raw["runPolicy"] = {
     version: "policy-v1",
@@ -1167,10 +1173,6 @@ it("validates the versioned Run policy and only records the retired related-memo
   };
   expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.version).toBe(
     "policy-v1",
-  );
-  raw["runPolicy"] = { ...(raw["runPolicy"] as object), maxSelectedMemories: 11 };
-  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.retiredKeys).toEqual(
-    ["maxSelectedMemories"],
   );
   raw["runPolicy"] = {
     version: "policy-v1",
@@ -1245,7 +1247,7 @@ it("reads the search answer limits from runPolicy.searchAsk and rejects values o
   }
 });
 
-it("[RULE-memory-visible] accepts the retired maxMemoryClassification key without letting it limit Memory", () => {
+it("[RULE-memory-visible] refuses a maxMemoryClassification setting so no classification can limit Memory", () => {
   const raw = config("/tmp/himawari-policy-config");
   raw["runPolicy"] = {
     version: "policy-v1",
@@ -1253,9 +1255,9 @@ it("[RULE-memory-visible] accepts the retired maxMemoryClassification key withou
     memoryLimit: 10,
     maxMemoryClassification: "public",
   };
-  const policy = parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
-  expect(policy?.retiredKeys).toEqual(["maxMemoryClassification"]);
-  expect(policy && "maxMemoryClassification" in policy).toBe(false);
+  expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow(
+    expect.objectContaining({ code: "CONFIGURATION_UNKNOWN_FIELD" }),
+  );
 });
 
 it("parses private search without allowing a mixed directory grant", () => {
@@ -2061,9 +2063,7 @@ it("[P5-3] accepts the MCP entry only behind Cloudflare Access, with its own aud
   raw["runPolicy"] = { ...policy, ownerProposals: {} };
   expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
   raw["runPolicy"] = { ...policy, mcpRead: { audience: "mcp-access-audience" } };
-  const retired = parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
-  expect(retired?.retiredKeys).toEqual(["mcpRead"]);
-  expect(retired).not.toHaveProperty("mcpRead");
+  expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
 });
 
 it("refuses the removed Muse intake settings as an unknown runPolicy key", () => {

@@ -236,7 +236,6 @@ public enum DemoChatFixtures {
         )
     }
 
-    public static let talkHeard = "那天大阪会下雨吗"
 
     static let releaseQuestion = "新 iPhone 什么时候发售？"
     static let releaseAnswer = "苹果还没公布日期。往年都在 9 月第二周发布、隔一周的周五开卖，照这个算大概是 9 月 18 日。"
@@ -493,6 +492,40 @@ public extension DemoChatFixtures {
             ExecutionRecord(id: "s2c", sequence: 3, itemId: "calc", kind: .tool, phase: .started, name: "calc", occurredAt: late.addingTimeInterval(540), activity: "在算到酒店的时间", activityIcon: "calculator"),
         ]
         return state
+    }
+}
+#endif
+
+
+#if DEBUG
+public extension DemoChatFixtures {
+    @MainActor
+    static func sendStep(_ store: ChatStore, step: Int, streamingSteps: Int) {
+        guard let detail = store.details[osakaThreadId] else { return }
+        let last = detail.messages.last?.sequence ?? 0
+        let runId = "run:bench"
+        if step == 0 {
+            let owner: ThreadMessage = decode(message("bench-q", last + 1, role: "owner", at: Date()))
+            let run: ThreadRunSummary = decode(["runId": runId, "revision": 1, "status": "running"] as [String: Any])
+            store.texts["text:bench-q"] = question
+            store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [owner], runs: detail.runs + [run], nextSequence: nil)
+        } else if step <= streamingSteps {
+            let piece = Array(longAnswer)
+            let size = max(1, piece.count / streamingSteps)
+            let from = (step - 1) * size
+            let text = String(piece[from..<min(piece.count, from + size)])
+            var reply = store.streaming[osakaThreadId] ?? StreamingReply(runId: runId)
+            let offset = String(piece[0..<from]).utf16.count
+            let chunk: ExecutionText = decode(["threadId": osakaThreadId, "runId": runId, "itemId": "answer", "offset": offset, "text": text] as [String: Any])
+            reply.apply(chunk)
+            store.streaming[osakaThreadId] = reply
+        } else {
+            let agent: ThreadMessage = decode(message("bench-a", last + 1, role: "agent", runId: runId, at: Date()))
+            let done: ThreadRunSummary = decode(["runId": runId, "revision": 2, "status": "completed"] as [String: Any])
+            store.texts["text:bench-a"] = longAnswer
+            store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [agent], runs: detail.runs.filter { $0.runId != runId } + [done], nextSequence: nil)
+            store.streaming[osakaThreadId] = nil
+        }
     }
 }
 #endif

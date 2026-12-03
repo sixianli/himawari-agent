@@ -1,9 +1,17 @@
-import { flatMailReader, ProactiveSourceUnauthorizedError } from "@himawari-agent/application";
+import {
+  flatMailReader,
+  ProactiveMailPermissionError,
+  ProactiveSourceUnauthorizedError,
+} from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import {
+  buildMailMime,
   createGmailReader,
+  createGmailSender,
   createGoogleOAuth,
+  GMAIL_COMPOSE_SCOPE,
   GMAIL_READONLY_SCOPE,
+  GMAIL_SCOPES,
   gmailItem,
   readGmailAccount,
   senderAddress,
@@ -148,14 +156,14 @@ describe("[PG-11] Gmail read-only source", () => {
     expect(await reader.fetch(input("500"))).toEqual({ kind: "unauthorized" });
   });
 
-  it("[PG-11] asks for offline read-only access and revokes the token", async () => {
+  it("[PG-11] asks for offline read and compose access and revokes the token", async () => {
     const fake = fakeGoogle((url) =>
       url.pathname === "/revoke"
         ? json({})
         : json({
             refresh_token: "refresh-new",
             access_token: "access-new",
-            scope: GMAIL_READONLY_SCOPE,
+            scope: GMAIL_SCOPES,
           }),
     );
     const client = oauth(fake.fetch);
@@ -167,7 +175,7 @@ describe("[PG-11] Gmail read-only source", () => {
       access_type: "offline",
       prompt: "consent",
       state: "state-1",
-      scope: GMAIL_READONLY_SCOPE,
+      scope: `${GMAIL_READONLY_SCOPE} ${GMAIL_COMPOSE_SCOPE}`,
     });
     expect(await client.exchange("code-1")).toMatchObject({
       refreshToken: "refresh-new",
@@ -311,5 +319,130 @@ describe("[PG-11] Gmail read-only source", () => {
     expect(gmailItem(message("m6", ["CATEGORY_UPDATES"]))).toBeUndefined();
     expect(senderAddress('"区役所" <Info@City.Shinjuku.LG.JP>')).toBe("info@city.shinjuku.lg.jp");
     expect(senderAddress("plain@example.com")).toBe("plain@example.com");
+  });
+});
+
+describe("sending mail", () => {
+  const mail = {
+    to: ["tanaka@example.com"],
+    cc: [],
+    subject: "見積もりの件",
+    body: "田中様\n\nよろしくお願いします。",
+    threadId: null,
+  };
+  const sendFake = (options: { sendStatus?: number; sendBody?: unknown } = {}) =>
+    fakeGoogle((url, call) => {
+      if (url.href === "https://oauth2.googleapis.com/token")
+        return json({ access_token: "access-1", expires_in: 3600 });
+      if (call.authorization !== "Bearer access-1") return json({}, 401);
+      if (url.pathname.endsWith("/messages/send"))
+        return json(
+          options.sendBody ?? { id: "sent-1", threadId: "thread-9" },
+          options.sendStatus ?? 200,
+        );
+      if (url.pathname.endsWith("/threads/t-1"))
+        return json({
+          messages: [
+            { payload: { headers: [{ name: "Message-ID", value: "<a@x>" }] } },
+            {
+              payload: {
+                headers: [
+                  { name: "Message-ID", value: "<b@x>" },
+                  { name: "References", value: "<a@x>" },
+                ],
+              },
+            },
+          ],
+        });
+      return undefined;
+    });
+  const sender = (fake: ReturnType<typeof sendFake>) =>
+    createGmailSender({ oauth: oauth(fake.fetch), fetch: fake.fetch });
+  const sentRaw = (fake: ReturnType<typeof sendFake>) => {
+    const call = fake.calls.find(({ url }) => url.endsWith("/messages/send"));
+    return {
+      call,
+      body: JSON.parse(call?.body ?? "{}") as { raw: string; threadId?: string },
+    };
+  };
+
+  it("posts one base64url MIME message with UTF-8 subject and body and returns the Gmail ids", async () => {
+    const fake = sendFake();
+    const signal = new AbortController().signal;
+    expect(await sender(fake).send({ token: "refresh-1", mail, signal })).toEqual({
+      messageId: "sent-1",
+      threadId: "thread-9",
+    });
+    const { call, body } = sentRaw(fake);
+    expect(call?.method).toBe("POST");
+    expect(call?.authorization).toBe("Bearer access-1");
+    expect(body.threadId).toBeUndefined();
+    const mime = Buffer.from(body.raw, "base64url").toString("utf8");
+    const [head, ...rest] = mime.split("\r\n\r\n");
+    expect(head).toContain("To: tanaka@example.com");
+    expect(head).not.toContain("Cc:");
+    expect(head).toMatch(/Subject: =\?UTF-8\?B\?/u);
+    expect(head).not.toContain("In-Reply-To");
+    expect(Buffer.from(rest.join("").replace(/\s/gu, ""), "base64").toString("utf8")).toBe(
+      mail.body,
+    );
+  });
+
+  it("replies inside the thread with In-Reply-To and References taken from its last message", async () => {
+    const fake = sendFake({ sendBody: { id: "sent-2", threadId: "t-1" } });
+    const signal = new AbortController().signal;
+    await sender(fake).send({
+      token: "refresh-1",
+      mail: { ...mail, subject: "Re: hi", threadId: "t-1" },
+      signal,
+    });
+    const { body } = sentRaw(fake);
+    expect(body.threadId).toBe("t-1");
+    const head = Buffer.from(body.raw, "base64url").toString("utf8").split("\r\n\r\n")[0];
+    expect(head).toContain("In-Reply-To: <b@x>");
+    expect(head).toContain("References: <a@x> <b@x>");
+    expect(head).toContain("Subject: Re: hi");
+  });
+
+  it("[reverse] a read-only grant is reported as missing permission and never as a lost connection", async () => {
+    const fake = sendFake({
+      sendStatus: 403,
+      sendBody: {
+        error: {
+          code: 403,
+          message: "Request had insufficient authentication scopes.",
+          status: "PERMISSION_DENIED",
+        },
+      },
+    });
+    await expect(
+      sender(fake).send({ token: "refresh-1", mail, signal: new AbortController().signal }),
+    ).rejects.toBeInstanceOf(ProactiveMailPermissionError);
+  });
+
+  it("[reverse] a revoked token is unauthorized, and other failures are plain errors that are not retried", async () => {
+    const revoked = fakeGoogle(() => json({ error: "invalid_grant" }, 400));
+    await expect(
+      sender(revoked as never).send({
+        token: "refresh-1",
+        mail,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toBeInstanceOf(ProactiveSourceUnauthorizedError);
+    const broken = sendFake({ sendStatus: 500 });
+    await expect(
+      sender(broken).send({ token: "refresh-1", mail, signal: new AbortController().signal }),
+    ).rejects.not.toBeInstanceOf(ProactiveMailPermissionError);
+    expect(broken.calls.filter(({ url }) => url.endsWith("/messages/send"))).toHaveLength(1);
+  });
+
+  it("[reverse] refuses addresses and subjects that could inject headers before any request", () => {
+    for (const bad of [
+      { ...mail, to: ["a@b.com\r\nBcc: x@y.com"] },
+      { ...mail, to: ["a@b.com, c@d.com"] },
+      { ...mail, to: [] },
+      { ...mail, subject: "x\r\nBcc: y@z.com" },
+    ])
+      expect(() => buildMailMime(bad, null)).toThrow();
   });
 });

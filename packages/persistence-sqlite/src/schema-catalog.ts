@@ -706,6 +706,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its change or its Memory record",
   ),
   entry(
+    "memory_derivations",
+    "ProductMemoryStatePort",
+    "one arrow per Memory version and each Memory it was worked out from, with the batch that wrote it and when it stopped counting; the follow-the-arrows walk finds every Memory to change when a fact changes",
+    "metadata_only",
+    "cascade with its Memory records",
+  ),
+  entry(
     "authority_revision",
     "ProductStateRepositoryPort",
     "one counter raised by triggers on every grant, approval, authorization, capability and product state change",

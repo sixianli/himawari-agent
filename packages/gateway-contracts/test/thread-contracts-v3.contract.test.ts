@@ -322,9 +322,17 @@ describe("Thread Gateway v3 contracts", () => {
           label: "回复 田中：周四可以",
           reason: null,
           action: { tool: "mail_reply", summary: "给田中回邮件：周四可以" },
+          launch: null,
           state: "open",
         },
-        { optionId: "dismiss", label: "不用了", reason: null, action: null, state: "open" },
+        {
+          optionId: "dismiss",
+          label: "不用了",
+          reason: null,
+          action: null,
+          launch: null,
+          state: "open",
+        },
       ],
     };
     expect(messageOptionsV3Schema.parse(options).items).toHaveLength(2);
@@ -441,6 +449,7 @@ describe("Thread Gateway v3 contracts", () => {
               options: null,
               chosenFrom: null,
               spoken: false,
+              files: [],
             },
           ],
           runs: [

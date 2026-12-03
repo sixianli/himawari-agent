@@ -61,10 +61,13 @@ public final class ChatStore {
     @ObservationIgnored private var pendingTextRefs: Set<String> = []
     @ObservationIgnored private var executionLoads = ReloadGate<String>()
     @ObservationIgnored private var backgroundLoads = ReloadGate<String>()
+    @ObservationIgnored private var threadLoads = ReloadGate<String>()
+    @ObservationIgnored private var listLoads = ReloadGate<Bool>()
     @ObservationIgnored private let heartbeatSeconds: @Sendable () -> TimeInterval
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
     @ObservationIgnored private let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
+    @ObservationIgnored private var attachmentImages: [String: Data] = [:]
     @ObservationIgnored private var wantedThreadId: String?
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
@@ -191,7 +194,7 @@ public final class ChatStore {
     }
 
     public func isBusy(in threadId: String) -> Bool {
-        streaming[threadId].map { !$0.isSettled(in: details[threadId]) } ?? false || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
+        streaming[threadId].map { $0.isShown(in: details[threadId]) } ?? false || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
     }
 
     public func acceptedMessages(in threadId: String) -> [OutgoingMessage] {
@@ -208,7 +211,7 @@ public final class ChatStore {
     }
 
     public func streamingText(in threadId: String) -> String? {
-        guard let reply = streaming[threadId], !reply.isSettled(in: details[threadId]) else { return nil }
+        guard let reply = streaming[threadId], reply.isShown(in: details[threadId]) else { return nil }
         let text = reply.text
         return text.isEmpty ? nil : text
     }
@@ -240,7 +243,8 @@ public final class ChatStore {
         guard !frozen else { return false }
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
         do {
-            let detail = try await api.fullThread(threadId)
+            let fetched = try await api.fullThread(threadId)
+            let detail = HeldMessages.keeping(details[threadId], in: fetched)
             details[threadId] = detail
             accepted.removeAll { acceptedBefore.contains($0.messageId) }
             if let index = threads.firstIndex(where: { $0.threadId == threadId }) {
@@ -256,6 +260,25 @@ public final class ChatStore {
         } catch {
             await handle(error)
             return false
+        }
+    }
+
+    private func reload(_ threadId: String) async {
+        guard threadLoads.begin(threadId) else { return }
+        while true {
+            guard await load(threadId) else {
+                threadLoads.cancel(threadId)
+                return
+            }
+            if !threadLoads.finish(threadId) { return }
+        }
+    }
+
+    private func refreshThreadList() async {
+        guard listLoads.begin(true) else { return }
+        while true {
+            await refreshThreads()
+            if !listLoads.finish(true) { return }
         }
     }
 
@@ -365,7 +388,23 @@ public final class ChatStore {
             requestId: requestId,
             images: images
         )
+        let sentImages = attachments.compactMap { attachment -> Data? in
+            if case let .image(data, _) = attachment.content { data } else { nil }
+        }
+        let refs = MessageAttachments.shown(composed).attachments.filter { $0.kind == .image }.map(\.ref)
+        if refs.count == sentImages.count {
+            for (ref, data) in zip(refs, sentImages) { attachmentImages[ref] = data }
+        }
         await send(composed, in: threadId, spoken: spoken, messageId: messageId)
+    }
+
+    public func attachmentImage(_ ref: String) async -> Data? {
+        if let known = attachmentImages[ref] { return known }
+        guard let text = try? await api.texts(for: [ref])[ref], let comma = text.firstIndex(of: ","), text.hasPrefix("data:image/"),
+              let data = Data(base64Encoded: String(text[text.index(after: comma)...]))
+        else { return nil }
+        attachmentImages[ref] = data
+        return data
     }
 
     public func retry(_ messageId: String) async {
@@ -451,11 +490,14 @@ public final class ChatStore {
         case .disconnected:
             connection = .connecting
         case let .thread(threadEvent):
-            if details[threadEvent.threadId] != nil {
-                await load(threadEvent.threadId)
+            Task { [weak self] in
+                guard let self else { return }
+                if details[threadEvent.threadId] != nil {
+                    await reload(threadEvent.threadId)
+                }
+                await refreshThreadList()
+                await refreshBackgroundWork()
             }
-            await refreshThreads()
-            await refreshBackgroundWork()
         case let .executionText(chunk):
             guard !StreamingReply(runId: chunk.runId).isSettled(in: details[chunk.threadId]) else {
                 StreamingLog.received(chunk, kept: false, shown: 0, fresh: false)
@@ -467,13 +509,16 @@ public final class ChatStore {
             streaming[chunk.threadId] = reply
             StreamingLog.received(chunk, kept: true, shown: reply.text.count, fresh: existing == nil)
         case let .executionChanged(threadId, runId):
-            if details[threadId] != nil {
-                await load(threadId)
-                await loadExecution(runId, in: threadId)
-            } else if executions[runId] != nil {
-                await loadExecution(runId, in: threadId)
+            Task { [weak self] in
+                guard let self else { return }
+                if details[threadId] != nil {
+                    await reload(threadId)
+                    await loadExecution(runId, in: threadId)
+                } else if executions[runId] != nil {
+                    await loadExecution(runId, in: threadId)
+                }
+                await refreshBackgroundWork()
             }
-            await refreshBackgroundWork()
         case .notificationDeliver, .notificationWithdraw:
             onNotification?(event)
         case .unavailable:
@@ -486,6 +531,17 @@ public final class ChatStore {
             connection = .offline
             onSessionInvalid()
         }
+    }
+
+    public func localCopy(of file: MessageFile) async throws -> URL {
+        let data = try await api.http.send(DeviceRequest(method: "GET", path: "files/content/\(file.fileId)"))
+        return try LocalFileName.write(data, fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+    }
+
+    public func previewCopy(of file: MessageFile) async -> URL? {
+        let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        return try? await localCopy(of: file)
     }
 
     private func handle(_ error: Error) async {

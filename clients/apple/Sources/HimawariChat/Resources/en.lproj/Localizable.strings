@@ -7,6 +7,7 @@
 "chat.queued.discard" = "Discard";
 "common.ok" = "OK";
 "process.thinking" = "Thinking";
+"process.offline" = "Not connected. Will pick up once connected";
 "process.waiting" = "Needs your OK";
 "process.expand" = "Show each step";
 "process.didThings" = "Did %d things";
@@ -53,18 +54,8 @@
 "attach.problem.location" = "Could not get your location. Check that Location is on";
 "chat.dictate" = "Dictate";
 "chat.dictate.stop" = "Stop dictating";
-"chat.talk" = "Talk to Himawari";
 "chat.stop" = "Stop";
 "chat.stop.failed" = "Couldn’t stop it. Try again";
-"chat.talk.mute" = "Mute";
-"chat.talk.unmute" = "Unmute";
-"chat.talk.end" = "End";
-"chat.talk.starting" = "Getting ready";
-"chat.talk.listening" = "Listening";
-"chat.talk.herTurn" = "Himawari is talking · just speak to cut in";
-"chat.talk.muted" = "Muted";
-"chat.talk.failed" = "Couldn’t start talking. Try again";
-"chat.talk.voiceHint" = "Download a Premium voice in Settings > Accessibility > Spoken Content > Voices and Himawari will sound more natural";
 "chat.option.chosen" = "You chose";
 "chat.copyCode" = "Copy code";
 "chat.menu.reply" = "Reply";
@@ -120,3 +111,9 @@
 "background.readOnly" = "Read only. Talk to Himawari in the main chat and Himawari will pass it on.";
 "chat.bubble.her" = "Himawari said";
 "chat.bubble.owner" = "You said";
+"chat.file.openFailed" = "Couldn’t open the file. Try again";
+"chat.file.close" = "Close";
+"chat.file.share" = "Share";
+"chat.file.detail.play" = "%@ · Opens right here";
+"place.title" = "My Location";
+"place.open" = "Opens in Maps";

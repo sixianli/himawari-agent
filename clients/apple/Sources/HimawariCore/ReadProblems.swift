@@ -33,6 +33,14 @@ public enum ReadRetry {
         return min(longest, first * pow(2, Double(min(failures, 16) - 1)))
     }
 
+    public static let onScreenFirst: TimeInterval = 2
+    public static let onScreenLongest: TimeInterval = 30
+
+    public static func onScreenDelay(afterFailures failures: Int) -> TimeInterval {
+        guard failures > 0 else { return 0 }
+        return min(onScreenLongest, onScreenFirst * pow(2, Double(min(failures, 16) - 1)))
+    }
+
     public static func code(_ error: Error) -> String {
         if let error = error as? DeviceAPIError {
             switch error {

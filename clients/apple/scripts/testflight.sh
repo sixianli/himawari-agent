@@ -97,6 +97,7 @@ check_entitlements() {
     echo "TESTFLIGHT_ENTITLEMENTS_MISSING Himawari.app has no App Group in its signature" >&2
     exit 1
   }
+  "$here/check-no-virtual-passkeys.sh" "$app"
 }
 
 export_and_upload() {

@@ -24,29 +24,42 @@ import Testing
         }
     }
 
-    @Test func aPhotoAndALocationAreUploadedAndJoinedUnderTheText() async throws {
+    @Test func aPhotoIsUploadedButALocationGoesInTheMessageAsAPlaceNotAFile() async throws {
         let exchange = RecordingExchange([
             ok(config()),
             ok(#"{"ref":"payload:img"}"#, status: 201),
-            ok(#"{"ref":"payload:loc"}"#, status: 201),
         ])
+        let place = SharedPlace(latitude: 34.70251, longitude: 135.49594, accuracy: 12.4, address: "大阪市北区梅田一丁目")
         let composed = try await api(exchange).compose(
             text: "这是哪",
             attachments: [
                 ChatAttachment(name: "照片", content: .image(data: Data([1, 2, 3]), mimeType: "image/png")),
-                ChatAttachment(name: "我现在的位置", content: .text("大阪市北区梅田一丁目", kind: .text)),
+                ChatAttachment(name: "我现在的位置", content: .place(place)),
             ],
             requestId: "REQ",
             images: nil
         )
-        #expect(composed == "这是哪\n\n<file name=\"照片\" ref=\"payload:img\" bytes=\"3\" kind=\"image\"/>\n\n<file name=\"我现在的位置\" ref=\"payload:loc\" bytes=\"30\" kind=\"text\"/>")
+        #expect(composed == "这是哪\n\n<file name=\"照片\" ref=\"payload:img\" bytes=\"3\" kind=\"image\"/>\n\n<place lat=\"34.70251\" lon=\"135.49594\" accuracy=\"12\" address=\"大阪市北区梅田一丁目\"/>")
+        #expect(exchange.requests.count == 2)
         let first = try JSONSerialization.jsonObject(with: try #require(exchange.requests[1].httpBody)) as? [String: Any]
         #expect(first?["as"] as? String == "image")
-        #expect(first?["content"] as? String == "data:image/png;base64,AQID")
         #expect(first?["requestId"] as? String == "REQ-0")
-        let second = try JSONSerialization.jsonObject(with: try #require(exchange.requests[2].httpBody)) as? [String: Any]
-        #expect(second?["requestId"] as? String == "REQ-1")
-        #expect(second?["content"] as? String == "大阪市北区梅田一丁目")
+        let shown = MessageAttachments.shown(composed)
+        #expect(shown.text == "这是哪")
+        #expect(shown.attachments.map(\.name) == ["照片"])
+        #expect(MessageAttachments.places(composed) == [SharedPlace(latitude: 34.70251, longitude: 135.49594, accuracy: 12, address: "大阪市北区梅田一丁目")])
+    }
+
+    @Test func aLocationAloneNeedsNoServerCallAndReadsBackAsItsAddress() async throws {
+        let exchange = RecordingExchange([])
+        let place = SharedPlace(latitude: 35.75, longitude: 139.73, accuracy: -1, address: "北区\"豊島\"<8-4-1>\n東京都")
+        let composed = try await api(exchange).compose(text: "", attachments: [ChatAttachment(name: "位置", content: .place(place))], requestId: "R", images: nil)
+        #expect(exchange.requests.isEmpty)
+        #expect(composed == "<place lat=\"35.75000\" lon=\"139.73000\" address=\"北区豊島8-4-1 東京都\"/>")
+        #expect(MessageAttachments.shown(composed).text.isEmpty)
+        #expect(MessageAttachments.preview(composed) == "北区豊島8-4-1 東京都")
+        #expect(MessageAttachments.places("<place lat=\"91\" lon=\"0\"/>").isEmpty)
+        #expect(MessageAttachments.shown("看 <place lat=\"1\" lon=\"2\"/> 这里").text == "看 <place lat=\"1\" lon=\"2\"/> 这里")
     }
 
     @Test func aBigPhotoIsShrunkToTheServerBudgetOrRefused() async throws {
@@ -159,7 +172,7 @@ import Testing
         let text = "这是哪\n\n<file name=\"照片\" ref=\"payload:img\" bytes=\"26\" kind=\"image\"/>\n\n<file name=\"我现在的位置\" ref=\"payload:loc\" bytes=\"30\" kind=\"text\" truncated=\"1\"/>"
         let shown = MessageAttachments.shown(text)
         #expect(shown.text == "这是哪")
-        #expect(shown.attachments == [ShownAttachment(name: "照片", kind: .image), ShownAttachment(name: "我现在的位置", kind: .text)])
+        #expect(shown.attachments == [ShownAttachment(name: "照片", kind: .image, ref: "payload:img"), ShownAttachment(name: "我现在的位置", kind: .text, ref: "payload:loc")])
         #expect(MessageAttachments.shown("写 <file 标签 /> 的教程").attachments.isEmpty)
         #expect(MessageAttachments.shown("写 <file 标签 /> 的教程").text == "写 <file 标签 /> 的教程")
     }

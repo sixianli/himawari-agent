@@ -88,6 +88,21 @@ export function timeoutMinutesFor(checkId) {
   return ["build", "test", "node-floor", "browser"].includes(checkId) ? 90 : 60;
 }
 
+export const requiredWaitsForAppleMinutes = 120;
+
+export function acceptedTimeoutMinutesFor(checkId) {
+  return checkId === "required" ? requiredWaitsForAppleMinutes : timeoutMinutesFor(checkId);
+}
+
+export function upgradeRequiredWaitsForApple(policy) {
+  const required = policy?.checks?.find((check) => check.id === "required");
+  if (required?.timeoutMinutes !== timeoutMinutesFor("required")) return policy;
+  const upgraded = structuredClone(policy);
+  upgraded.checks.find((check) => check.id === "required").timeoutMinutes =
+    requiredWaitsForAppleMinutes;
+  return upgraded;
+}
+
 function hostedTimeoutMinutesFor(checkId) {
   if (checkId === "required") return 5;
   return ["build", "test", "node-floor", "browser"].includes(checkId) ? 30 : 15;
@@ -532,7 +547,10 @@ export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) 
     unique(check.projects, `${check.id} project`);
     unique(check.outputs, `${check.id} output`);
     assert(sameSet(check.needs, expectedNeeds[check.id]), `Unexpected policy DAG: ${check.id}`);
-    assert(check.timeoutMinutes === timeoutMinutesFor(check.id), `Unexpected timeout: ${check.id}`);
+    assert(
+      check.timeoutMinutes === acceptedTimeoutMinutesFor(check.id),
+      `Unexpected timeout: ${check.id}`,
+    );
     const requiredProjects =
       check.id === "tests"
         ? mainProjects.filter((id) => id !== "tooling")
@@ -1654,16 +1672,18 @@ export function resolvePolicySource({
     ? git(["show", `${baseSha}:${policyPath}`])
     : readFileSync(path.join(root, policyPath), "utf8");
   const policy = validatePolicy(
-    upgradeRetiredBrowserCheck(
-      upgradeSelfHostedRunners(
-        upgradeSplitTests(
-          upgradeCoverageToTests(
-            upgradeCoverageCollection(
-              upgradeArmRunnerPolicy(
-                upgradeGateRunnerPolicy(
-                  upgradeRetiredTestChecks(
-                    upgradeArtifactRetention(
-                      upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+    upgradeRequiredWaitsForApple(
+      upgradeRetiredBrowserCheck(
+        upgradeSelfHostedRunners(
+          upgradeSplitTests(
+            upgradeCoverageToTests(
+              upgradeCoverageCollection(
+                upgradeArmRunnerPolicy(
+                  upgradeGateRunnerPolicy(
+                    upgradeRetiredTestChecks(
+                      upgradeArtifactRetention(
+                        upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+                      ),
                     ),
                   ),
                 ),
@@ -1776,6 +1796,39 @@ export function admitNewQualificationTests(accepted, proposed, baseFiles) {
   return validatePolicy(widened);
 }
 
+export function retireDeletedQualificationTests(accepted, proposed, headFiles) {
+  const kept = new Set(proposed.registeredTests.map((entry) => entry.path));
+  const present = new Set(headFiles);
+  const proposedIntegration = proposed.testProjects.find((project) => project.id === "integration");
+  const retired = accepted.registeredTests
+    .filter(
+      (entry) =>
+        entry.kind === "qualification" &&
+        !kept.has(entry.path) &&
+        !present.has(entry.path) &&
+        !proposedIntegration?.exclude.includes(entry.path),
+    )
+    .map((entry) => entry.path);
+  if (!retired.length) return accepted;
+  const narrowed = structuredClone(accepted);
+  narrowed.registeredTests = narrowed.registeredTests.filter(
+    (entry) => !retired.includes(entry.path),
+  );
+  const integration = narrowed.testProjects.find((project) => project.id === "integration");
+  integration.exclude = integration.exclude.filter((entry) => !retired.includes(entry));
+  return validatePolicy(narrowed);
+}
+
+function headTrackedFiles(root) {
+  return execFileSync("git", ["ls-files", "-z"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split("\0")
+    .filter(Boolean);
+}
+
 function admitFromProposal(root, policyPath, accepted, baseSha) {
   let proposed;
   try {
@@ -1783,7 +1836,11 @@ function admitFromProposal(root, policyPath, accepted, baseSha) {
   } catch {
     return accepted;
   }
-  return admitNewQualificationTests(accepted, proposed, baseTrackedFiles(root, baseSha));
+  return retireDeletedQualificationTests(
+    admitNewQualificationTests(accepted, proposed, baseTrackedFiles(root, baseSha)),
+    proposed,
+    headTrackedFiles(root),
+  );
 }
 
 export function baseTrackedFiles(root, baseSha) {
@@ -1795,6 +1852,8 @@ export function baseTrackedFiles(root, baseSha) {
     .split("\0")
     .filter(Boolean);
 }
+
+export const VITEST_EXIT_TRACE = "scripts/ci/vitest-exit-trace.mjs";
 
 export function validateVitestProjects(policy, config) {
   validatePolicy(policy);
@@ -1818,7 +1877,9 @@ export function validateVitestProjects(policy, config) {
       `Vitest project can hide failure: ${test.name}`,
     );
     assert(
-      !test.testNamePattern && !test.only && !test.setupFiles?.length,
+      !test.testNamePattern &&
+        !test.only &&
+        (test.setupFiles ?? []).every((file) => file === VITEST_EXIT_TRACE),
       `Unexpected test selection or setup: ${test.name}`,
     );
     projects.set(test.name, test);

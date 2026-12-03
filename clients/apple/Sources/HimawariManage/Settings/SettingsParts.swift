@@ -56,19 +56,12 @@ struct SettingsGroup<Rows: View>: View {
 }
 
 struct SettingsRow: View {
-    enum Tone {
-        case muted
-        case attention
-        case good
-    }
-
     let icon: IconName?
     let title: String
     var detail: String? = nil
     var note: String? = nil
     var warning: String? = nil
     var value: String? = nil
-    var tone: Tone = .muted
     var chevron = false
     var switchState: Binding<Bool>? = nil
 
@@ -79,7 +72,7 @@ struct SettingsRow: View {
             HStack(spacing: SL.rowGap) {
                 LabeledContent {
                     if let value {
-                        Text(value).foregroundStyle(valueColor)
+                        Text(value).foregroundStyle(Color.hmMuted)
                     }
                 } label: {
                     label
@@ -88,7 +81,6 @@ struct SettingsRow: View {
                     Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
                 }
             }
-            .frame(minHeight: SL.rowMinHeight)
             .contentShape(Rectangle())
         }
     }
@@ -109,18 +101,10 @@ struct SettingsRow: View {
             }
         } icon: {
             if let icon {
-                Icon(icon, size: DesignTokens.IconSize.listRow).foregroundStyle(Color.hmGlyph)
+                RowIcon(icon).foregroundStyle(Color.hmGlyph)
             }
         }
         .labelStyle(SettingsRowLabelStyle(hasIcon: icon != nil))
-    }
-
-    private var valueColor: Color {
-        switch tone {
-        case .attention: Color.hmDanger
-        case .good: Color.hmSun
-        case .muted: Color.hmMuted
-        }
     }
 }
 
@@ -158,19 +142,47 @@ struct DestructiveRow: View {
 }
 
 struct SettingsPage<Content: View>: View {
+    var title: String? = nil
+    var close: (() -> Void)? = nil
     var systemBar = true
     @ViewBuilder let content: Content
+    @Environment(\.herInSidebar) private var inSidebar
 
     var body: some View {
         List { content }
             .scrollContentBackground(.hidden)
             .timersListStyle()
             .tint(Color.hmSun)
-            .environment(\.defaultMinListRowHeight, 0)
             .himawariScreenBackground()
+            .modifier(SettingsPageTitle(title: title, close: inSidebar ? nil : close))
             #if os(iOS)
             .toolbar(systemBar ? .visible : .hidden, for: .navigationBar)
             #endif
+    }
+}
+
+private struct SettingsPageTitle: ViewModifier {
+    let title: String?
+    let close: (() -> Void)?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let title {
+            content
+                .navigationTitle(title)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    if let close {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(M.close, action: close)
+                        }
+                    }
+                }
+        } else {
+            content
+        }
     }
 }
 

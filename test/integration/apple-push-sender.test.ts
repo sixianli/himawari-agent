@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { createServer } from "node:net";
+import { promisify } from "node:util";
 import type { ApplePushSendRequest } from "@himawari-agent/application";
 import {
   applePushTopic,
@@ -191,5 +193,30 @@ describe("[IOS-4] APNs sender", () => {
         requestTimeoutSeconds: 5,
       }),
     ).toThrow();
+  });
+  it("[IOS-4] keeps a one-shot command alive until Apple answers", async () => {
+    const apns: ApnsStub = await startApnsStub();
+    closers.push(() => apns.close());
+    const sender = new URL("../../packages/platform-node/src/apple-push-sender.ts", import.meta.url)
+      .href;
+    const script = `import { createApplePushSender } from ${JSON.stringify(sender)};
+const sender = createApplePushSender({ teamId: "TEAM123456", keyId: "KEY1234567", signingKey: Buffer.from(process.env.APNS_KEY), requestTimeoutSeconds: 5, origins: JSON.parse(process.env.APNS_ORIGINS) });
+process.stdout.write(JSON.stringify(await sender.send(JSON.parse(process.env.APNS_REQUEST))));
+sender.close();`;
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ["--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+      {
+        env: {
+          ...process.env,
+          APNS_KEY: Buffer.from(apns.signingKeyPem).toString(),
+          APNS_ORIGINS: JSON.stringify(apns.origins),
+          APNS_REQUEST: JSON.stringify(request),
+        },
+        timeout: 20_000,
+      },
+    );
+    expect(JSON.parse(stdout)).toEqual({ kind: "sent" });
+    expect(apns.requests).toHaveLength(1);
   });
 });

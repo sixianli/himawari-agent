@@ -7,38 +7,59 @@ struct AddAppConnectionPage: View {
     let back: () -> Void
     @State private var app = NewAppConnection()
     @State private var failure: String?
+    @State private var advanced = false
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.connectionAdd, leading: .back, action: back)
-            SettingsGroup(label: nil) {
-                VaultFieldRow(label: M.connectionAddAddress) {
-                    TextField("https://", text: $app.serverUrl)
+        SettingsPage(title: M.connectionAdd) {
+            Section {
+                LabeledContent(M.connectionAddAddress) {
+                    TextField(M.connectionAddAddress, text: $app.serverUrl, prompt: Text(verbatim: "https://"))
                         #if os(iOS)
                         .keyboardType(.URL)
                         .textContentType(.URL)
+                        .textInputAutocapitalization(.never)
                         #endif
+                        .autocorrectionDisabled()
                 }
-                VaultFieldRow(label: M.connectionAddName, note: M.connectionAddNameNote) {
-                    TextField("", text: $app.title)
+                LabeledContent(M.connectionAddName) {
+                    TextField(M.connectionAddName, text: $app.title, prompt: Text(M.connectionAddNamePrompt))
+                        .autocorrectionDisabled()
                 }
-            }
-            VaultNote(M.connectionAddWarning)
-            SettingsGroup(label: M.connectionAddAdvanced) {
-                VaultFieldRow(label: M.connectionAddClientId) { TextField("", text: $app.clientId) }
-                VaultSecretField(label: M.connectionAddClientSecret, value: $app.clientSecret)
-            }
-            VaultNote(M.connectionAddAdvancedNote)
-            if let failure { VaultNote(failure, tone: .danger) }
-            Button(action: add) {
-                HStack(spacing: VL.buttonGap) {
-                    if store.adding { ProgressView() }
-                    Text(M.connectionAdd)
+            } footer: {
+                if let failure {
+                    Text(failure).foregroundStyle(Color.hmDanger)
+                } else {
+                    Text(M.connectionAddWarning)
                 }
             }
-            .buttonStyle(CapsuleButtonStyle(.primary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
-            .disabled(!app.ready || store.adding)
-            .outsideRowCard()
+            Section {
+                DisclosureGroup(M.connectionAddAdvanced, isExpanded: $advanced) {
+                    LabeledContent(M.connectionAddClientId) {
+                        TextField(M.connectionAddClientId, text: $app.clientId, prompt: Text(M.connectionAddNamePrompt))
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                    }
+                    LabeledContent(M.connectionAddClientSecret) {
+                        SecureField(M.connectionAddClientSecret, text: $app.clientSecret, prompt: Text(M.connectionAddNamePrompt))
+                    }
+                }
+            } footer: {
+                if advanced {
+                    Text(M.connectionAddAdvancedNote)
+                }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                if store.adding {
+                    ProgressView()
+                } else {
+                    Button(M.connectionAddButton, action: add)
+                        .disabled(!app.ready)
+                }
+            }
         }
     }
 

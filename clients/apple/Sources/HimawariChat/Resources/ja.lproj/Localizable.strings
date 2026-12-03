@@ -7,6 +7,7 @@
 "chat.queued.discard" = "送らない";
 "common.ok" = "OK";
 "process.thinking" = "考え中";
+"process.offline" = "つながっていません。つながったら続きを返します";
 "process.waiting" = "同意待ち";
 "process.expand" = "各ステップを表示";
 "process.didThings" = "%d 件やりました";
@@ -53,18 +54,8 @@
 "attach.problem.location" = "位置を取得できませんでした。位置情報がオンか確認してください";
 "chat.dictate" = "音声入力";
 "chat.dictate.stop" = "音声入力を止める";
-"chat.talk" = "話しかける";
 "chat.stop" = "止める";
 "chat.stop.failed" = "止められませんでした。もう一度お試しください";
-"chat.talk.mute" = "ミュート";
-"chat.talk.unmute" = "マイクをオン";
-"chat.talk.end" = "終了";
-"chat.talk.starting" = "準備中";
-"chat.talk.listening" = "聞いています";
-"chat.talk.herTurn" = "話しています · 話しかければ止まります";
-"chat.talk.muted" = "ミュート中";
-"chat.talk.failed" = "音声で話せませんでした。もう一度お試しください";
-"chat.talk.voiceHint" = "設定 > アクセシビリティ > 読み上げコンテンツ > 声 で高品質の音声をダウンロードすると、Himawari の話し方がもっと自然になります";
 "chat.option.chosen" = "選んだ";
 "chat.copyCode" = "コードをコピー";
 "chat.menu.reply" = "返信";
@@ -120,3 +111,9 @@
 "background.readOnly" = "ここは見るだけです。話があればメインの会話でどうぞ。Himawari が伝えます。";
 "chat.bubble.her" = "Himawari";
 "chat.bubble.owner" = "あなた";
+"chat.file.openFailed" = "ファイルを開けませんでした。もう一度お試しください";
+"chat.file.close" = "閉じる";
+"chat.file.share" = "共有";
+"chat.file.detail.play" = "%@ · ここでそのまま開けます";
+"place.title" = "現在地";
+"place.open" = "“マップ”で開きます";

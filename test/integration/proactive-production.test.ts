@@ -769,6 +769,22 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     ).toEqual([]);
   });
 
+  it("[PG-12] sends the system sign-in window back to the app when the server restarted while the owner was at Google, and the app is told to try again", async () => {
+    const before = await setup();
+    const state = await appStart(before);
+    const after = await setup();
+    const back = await googleReturns(after, `state=${state}&code=code-1&scope=x`);
+    expect(back.statusCode).toBe(303);
+    expect(back.headers.location).toBe(`${APP_SCHEME}://gmail-authorization?state=${state}`);
+    expect(await after.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
+      "failed",
+    );
+    expect((await after.overview()).connection.status).toBe("disconnected");
+    expect(
+      after.google.calls.filter(({ url }) => url === "https://oauth2.googleapis.com/token"),
+    ).toEqual([]);
+  });
+
   const smbcRule = {
     type: "mail_must_notify",
     summary: "SMBC 的邮件一律提醒",

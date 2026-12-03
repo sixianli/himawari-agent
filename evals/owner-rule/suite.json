@@ -1,0 +1,25 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "主人规则：哪些话算规则、规则有没有照做",
+  "features": [
+    "proactive"
+  ],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    "scripts/evals/owner-rule-live.eval.ts"
+  ],
+  "watch": [
+    "apps/agent-service/src/production-owner-rules.ts",
+    "packages/application/src/rules/**",
+    "packages/application/src/services/proactive-rules.ts",
+    "packages/prompt-catalog/**"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/owner-rule-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  }
+}

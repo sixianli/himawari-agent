@@ -9,6 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -104,6 +105,96 @@ function run(action, directory, extra = {}, input = "") {
     },
   });
   return { child, privateKey };
+}
+
+function fakeComputers(directory, { leak = false } = {}) {
+  const socketPath = path.join(directory, "computers.sock");
+  const files = new Map();
+  const seen = [];
+  const reply = (result) => ({
+    ok: true,
+    result: {
+      exitCode: result.exitCode ?? 0,
+      stdout: Buffer.from(result.stdout ?? "").toString("base64"),
+      stderr: "",
+      truncated: false,
+    },
+  });
+  const handle = ({ ownerId, argv, stdin, allowedDomains }) => {
+    seen.push({ ownerId, argv, allowedDomains });
+    const script = argv[2] ?? "";
+    if (argv[0] === "himawari-browser") {
+      const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
+      const host = new URL(request.url).host;
+      const permitted = allowedDomains.includes(`${host}:443`);
+      return reply({
+        stdout: JSON.stringify(
+          permitted
+            ? {
+                ok: true,
+                page: { url: request.url, title: "Example Domain" },
+                text: "Example Domain",
+              }
+            : { ok: false, error: { code: "BROWSER_SITE_NOT_ALLOWED", detail: host } },
+        ),
+      });
+    }
+    if (argv[0] === "sh" && script.includes('> "$HOME/ops-probe.txt"')) {
+      files.set(ownerId, argv[4]);
+      return reply({ stdout: argv[4] });
+    }
+    if (argv[0] === "sh" && script.includes("dmesg"))
+      return reply({ stdout: "[    0.000000] Starting gVisor...\n4.4.0\n" });
+    if (argv[0] === "cat")
+      return reply({ stdout: files.get(ownerId) ?? "", exitCode: files.has(ownerId) ? 0 : 1 });
+    if (argv[0] === "sh" && script.includes("test ! -e")) {
+      const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
+      return reply({ exitCode: visible ? 1 : 0 });
+    }
+    if (argv[0] === "sh" && script.includes("curl"))
+      return reply({
+        stdout: allowedDomains?.length ? "http=200\nhttps=200" : "000\n000",
+      });
+    return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: argv.join(" ") } };
+  };
+  const server = createServer((socket) => {
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      if (!buffer.includes("\n")) return;
+      const request = JSON.parse(buffer.split("\n")[0]);
+      socket.end(`${JSON.stringify(handle(request.params))}\n`);
+    });
+  });
+  return new Promise((resolve) =>
+    server.listen(socketPath, () => resolve({ socketPath, seen, server })),
+  );
+}
+
+function runAsync(action, directory, extra) {
+  const { bin } = fakes(directory);
+  const { publicKey } = keys(directory);
+  return new Promise((resolve) => {
+    const child = spawn("bash", [script, action], {
+      env: {
+        PATH: process.env.PATH,
+        HIMAWARI_OPS_PUBLIC_KEY: publicKey,
+        HIMAWARI_OPS_SYSTEMCTL: path.join(bin, "systemctl"),
+        HIMAWARI_OPS_JOURNALCTL: path.join(bin, "journalctl"),
+        HIMAWARI_OPS_NODE: process.execPath,
+        ...extra,
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
 }
 
 describe("production-ops", () => {
@@ -340,6 +431,132 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
   });
 
+  it("sends the test push with the serving release as the service account and prints only counts", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-11-29-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho "cli PATH=$PATH $*" >> ${JSON.stringify(path.join(directory, "calls"))}\necho '{"outputSchemaVersion":1,"command":"push.test","registrations":1,"sent":1,"failures":[]}'\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const { child } = run("push-test", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
+      HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_PUSH_TEST \{"outputSchemaVersion":1,"command":"push.test","registrations":1,"sent":1,"failures":\[\]\}$/m,
+    );
+    const calls = readFileSync(path.join(directory, "calls"), "utf8");
+    expect(calls).toContain("runuser -u himawari-prod");
+    expect(calls).toContain(
+      "cli PATH=/opt/himawari/node/bin:/usr/bin push test --config /etc/himawari/config.json --secret-dir /var/lib/himawari/state/secrets",
+    );
+  });
+
+  it("keepalive-status reports the host and finishes without a stress-ng process", () => {
+    const directory = temporary();
+    const { child } = run("keepalive-status", directory, {});
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(/^OPS_KEEPALIVE_HOST cpus=\d+/m);
+    expect(child.stdout).toMatch(/^OPS_DONE /m);
+  }, 20000);
+
+  it("keepalive-install writes a low-priority unit, retires the old one and reads the load back", () => {
+    const directory = temporary();
+    const systemd = path.join(directory, "systemd");
+    mkdirSync(systemd);
+    const stress = path.join(directory, "stress-ng");
+    writeFileSync(stress, "#!/bin/bash\nexit 0\n");
+    chmodSync(stress, 0o755);
+    const { child } = run("keepalive-install", directory, {
+      HIMAWARI_OPS_STRESS_NG: stress,
+      HIMAWARI_OPS_SYSTEMD_DIR: systemd,
+      HIMAWARI_OPS_KEEPALIVE_SETTLE: "0",
+      HIMAWARI_OPS_KEEPALIVE_SAMPLE: "1",
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    const unit = readFileSync(path.join(systemd, "himawari-keepalive.service"), "utf8");
+    expect(unit).toContain(`ExecStart=${stress} --cpu 0 --cpu-load 28`);
+    expect(unit).toContain("CPUSchedulingPolicy=idle");
+    expect(unit).toContain("MemoryMax=256M");
+    const calls = readFileSync(path.join(directory, "calls"), "utf8");
+    expect(calls).toContain("systemctl disable --now oracle-keepalive.service");
+    expect(calls).toContain("systemctl enable --now himawari-keepalive.service");
+    expect(child.stdout).toMatch(/^OPS_KEEPALIVE_AFTER cpu_busy=\d+\.\d target=28 /m);
+  }, 60000);
+
+  it("keepalive-install refuses a load below Oracle's idle line", () => {
+    const directory = temporary();
+    const { child } = run("keepalive-install", directory, { HIMAWARI_OPS_KEEPALIVE_LOAD: "10" });
+    expect(child.status).toBe(64);
+    expect(child.stderr).toContain("OPS_REFUSED KEEPALIVE_LOAD_INVALID");
+  });
+
+  it("refuses the test push when the service unit names no release under the releases root", () => {
+    const directory = temporary();
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(unit, "[Service]\nEnvironment=PATH=/usr/bin\nExecStart=/somewhere/else\n");
+    const { child } = run("push-test", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: path.join(directory, "no-runuser"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED PUSH_TEST_RELEASE_UNKNOWN");
+  });
+
+  it("runs the connection probe as the service account and says so when the config has no github entry", () => {
+    const directory = temporary();
+    const config = path.join(directory, "config.json");
+    writeFileSync(config, JSON.stringify({ appConnections: [] }));
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const { child } = run("connection-probe", directory, {
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: config,
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("OPS_CONNECTION config github_entry_missing");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      "runuser -u himawari-prod",
+    );
+  });
+
+  it("refuses the connection probe when the server's node is missing", () => {
+    const directory = temporary();
+    const { child } = run("connection-probe", directory, {
+      HIMAWARI_OPS_NODE: path.join(directory, "no-node"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED CONNECTION_PROBE_NODE_MISSING");
+  });
+
   it("refuses a ping address that is not a Healthchecks ping and does not echo it", () => {
     const directory = temporary();
     const root = path.join(directory, "root");
@@ -419,6 +636,169 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_DONE");
   });
 
+  function backupTool(directory, behaviour) {
+    const settings = path.join(directory, "backup-settings.json");
+    writeFileSync(
+      settings,
+      JSON.stringify({ repository: "rclone:himawari-oci:secret-bucket/restic" }),
+    );
+    const tool = path.join(directory, "himawari-backup");
+    const calls = path.join(directory, "backup-calls");
+    writeFileSync(
+      tool,
+      `import sys, json\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n${behaviour}\n`,
+    );
+    return { settings, tool, calls };
+  }
+
+  const snapshots = [
+    { id: "a1", time: "2026-11-28T18:41:02Z", tags: ["daily", "auto-daily-20261128T184100000Z"] },
+    {
+      id: "b2",
+      time: "2026-11-29T07:58:11Z",
+      tags: ["pre-deploy", "auto-pre-deploy-20261129T075800000Z"],
+    },
+    { id: "c3", time: "2026-11-29T18:39:40Z", tags: ["daily", "auto-daily-20261129T183900000Z"] },
+    { id: "d4", time: "2026-11-29T19:20:00Z", tags: ["drill", "auto-drill-20261129T192000000Z"] },
+  ];
+
+  it("shows when each kind of backup last succeeded, the timers and the last results, without settings or journal text", () => {
+    const directory = temporary();
+    const { settings, tool, calls } = backupTool(
+      directory,
+      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
+    );
+    const { child } = run("backup-status", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toMatch(/OPS_BACKUP_TIMER himawari-backup\.timer ActiveState=active/);
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_TIMER himawari-backup-drill\.timer ActiveState=active/,
+    );
+    expect(child.stdout).toMatch(/OPS_BACKUP_SERVICE himawari-backup\.service ActiveState=active/);
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SERVICE himawari-backup-drill\.service ActiveState=active/,
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_LATEST count=4 daily=2026-11-29T18:39:40Z pre-deploy=2026-11-29T07:58:11Z manual=none drill=2026-11-29T19:20:00Z",
+    );
+    expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
+    expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
+    expect(child.stdout).not.toContain("secret-bucket");
+    expect(child.stdout).not.toContain("secret dinner");
+    expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
+    expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  it("names only the error code when the snapshot list cannot be read", () => {
+    const directory = temporary();
+    const { settings, tool } = backupTool(
+      directory,
+      'print("BACKUP_REPOSITORY_UNREACHABLE: Fatal: unable to open rclone:himawari-oci:secret-bucket/restic", file=sys.stderr)\nsys.exit(1)',
+    );
+    const { child } = run("backup-status", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+    });
+    expect(child.status).toBe(70);
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_LATEST unavailable code=BACKUP_REPOSITORY_UNREACHABLE exit=1",
+    );
+    expect(`${child.stdout}${child.stderr}`).not.toContain("secret-bucket");
+    expect(child.stderr).toContain("OPS_REFUSED BACKUP_STATUS_FAILED");
+  });
+
+  it("says the backup was never installed instead of failing on a missing settings file", () => {
+    const directory = temporary();
+    const { child } = run("backup-status", directory, {
+      HIMAWARI_OPS_BACKUP: path.join(directory, "absent-tool"),
+      HIMAWARI_OPS_BACKUP_SETTINGS: path.join(directory, "absent.json"),
+      HIMAWARI_OPS_PYTHON: "python3",
+    });
+    expect(child.status).toBe(70);
+    expect(child.stdout).toContain("OPS_BACKUP_NOT_INSTALLED");
+    expect(child.stderr).toContain("OPS_REFUSED BACKUP_NOT_INSTALLED");
+  });
+
+  it("backs up once by hand and reports the snapshot without table names or row counts", () => {
+    const directory = temporary();
+    const summary = {
+      result: "passed",
+      reason: "manual",
+      backupId: "auto-manual-20261129T090000000Z",
+      snapshot: "e5f6a7b8",
+      release: "2026-11-29-first",
+      rows: { totalRows: 12345, tables: 40, largest: { owner_secret_table: 9000 } },
+      localRemoved: ["auto-daily-20261120T183900000Z"],
+    };
+    const { settings, tool, calls } = backupTool(
+      directory,
+      `print("BACKUP_PASSED " + json.dumps(${JSON.stringify(summary)}))`,
+    );
+    const { child } = run("backup-run", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_RUN passed reason=manual snapshot=e5f6a7b8 release=2026-11-29-first backupId=auto-manual-20261129T090000000Z localRemoved=1",
+    );
+    expect(child.stdout).not.toContain("owner_secret_table");
+    expect(child.stdout).not.toContain("12345");
+    expect(readFileSync(calls, "utf8").split("\n")[0]).toBe(
+      `--settings ${settings} run --reason manual`,
+    );
+    expect(child.stdout).toContain("OPS_BACKUP_LATEST");
+  });
+
+  it("reports a failed hand backup by its code only and fails the run", () => {
+    const directory = temporary();
+    const { settings, tool } = backupTool(
+      directory,
+      'print("BACKUP_FAILED BACKUP_COMMAND_FAILED: restic backup --json --host exit=1 secret-bucket denied", file=sys.stderr)\nsys.exit(1)',
+    );
+    const { child } = run("backup-run", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stdout).toContain("OPS_BACKUP_RUN failed code=BACKUP_COMMAND_FAILED exit=1");
+    expect(`${child.stdout}${child.stderr}`).not.toContain("secret-bucket");
+    expect(child.stderr).toContain("OPS_REFUSED BACKUP_RUN_FAILED");
+  });
+
+  it("does not start a hand backup while a deploy holds the lock", async () => {
+    const directory = temporary();
+    const { settings, tool, calls } = backupTool(directory, 'print("BACKUP_PASSED {}")');
+    const lock = path.join(directory, "deploy.lock");
+    const holder = spawn("flock", [lock, "sleep", "20"], { stdio: "ignore" });
+    try {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (spawnSync("flock", ["-n", lock, "true"]).status !== 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const { child } = run("backup-run", directory, {
+        HIMAWARI_OPS_BACKUP: tool,
+        HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+        HIMAWARI_OPS_PYTHON: "python3",
+        HIMAWARI_OPS_LOCK: lock,
+      });
+      expect(child.status).toBe(75);
+      expect(child.stderr).toContain("OPS_REFUSED BUSY");
+      expect(existsSync(calls)).toBe(false);
+    } finally {
+      holder.kill();
+    }
+  });
+
   it("says plainly when the computers were never installed", () => {
     const directory = temporary();
     const config = path.join(directory, "config.json");
@@ -442,7 +822,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_COMPUTERS_CONTAINERS unavailable");
   });
 
-  it("[I-120] lists what each deploy step depends on and where the last failed deploy stopped, without configuration values", () => {
+  it("lists what each deploy step depends on and where the last failed deploy stopped, without configuration values", () => {
     const directory = temporary();
     const state = path.join(directory, "var");
     const install = path.join(directory, "opt");
@@ -540,6 +920,65 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("HIDDEN-VALUE");
     expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
     expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  it("probes two test users' computers end to end and passes only when each check holds", async () => {
+    const directory = temporary();
+    const { socketPath, seen, server } = await fakeComputers(directory);
+    try {
+      const child = await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+      });
+      expect(child.status, child.stdout + child.stderr).toBe(0);
+      for (const name of [
+        "computer_runs_commands",
+        "computer_runs_under_gvisor",
+        "computer_keeps_files_between_calls",
+        "other_user_cannot_see_files",
+        "network_closed_without_allowed_sites",
+        "proxy_allows_listed_site",
+        "browser_opens_allowed_site",
+        "browser_refuses_other_site",
+      ])
+        expect(child.stdout).toContain(`OPS_PROBE ${name} PASS`);
+      expect(child.stdout).toContain("OPS_PROBE_RESULT failed=0");
+      expect(new Set(seen.map((call) => call.ownerId))).toEqual(
+        new Set(["ops-probe-a", "ops-probe-b"]),
+      );
+      expect(
+        seen
+          .filter((call) => call.argv[0] !== "himawari-browser")
+          .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
+          .every((call) => call.allowedDomains.length === 0),
+      ).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("fails the probe when one user's file shows up for the other", async () => {
+    const directory = temporary();
+    const { socketPath, server } = await fakeComputers(directory, { leak: true });
+    try {
+      const child = await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+      });
+      expect(child.status).toBe(1);
+      expect(child.stdout).toContain("OPS_PROBE other_user_cannot_see_files FAIL");
+      expect(child.stdout).toContain("OPS_PROBE_RESULT failed=1");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("refuses to probe when the computers socket is missing", () => {
+    const directory = temporary();
+    const { child } = run("computers-probe", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_COMPUTERS_SOCKET: path.join(directory, "no-socket"),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED COMPUTERS_SOCKET_MISSING");
   });
 
   it("refuses anything but its own actions", () => {

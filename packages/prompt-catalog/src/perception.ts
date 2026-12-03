@@ -12,7 +12,7 @@ export const TOOL_DEVICE_ACTION = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "在主人自己的设备（手机、手表、电脑）上做一件事，例如建日程、建提醒事项、设闹钟、控制家里的设备。先用 action 填 describe 看现在连着哪些设备、每台能做哪些动作、每个动作要哪些参数，再按返回的名字和参数调用；不要猜动作名。结果里写的是设备一侧读回来的证据，照实告诉主人；结果是“不确定做没做”时不要再做一遍，告诉主人正在核实。涉及删除、对外发送、花钱、门锁的动作会先请主人确认。",
+  text: "在主人自己的设备（手机、手表、电脑）上做一件事，例如建日程、建提醒事项、设闹钟、控制家里的设备，也用来读设备此刻的状态：主人问现在在哪里、附近有什么、还有多少电、连着什么网、耳机连上没有，直接用它现读，不要去翻感知历史。先用 action 填 describe 看现在连着哪些设备、每台能做哪些动作、每个动作要哪些参数，再按返回的名字和参数调用；不要猜动作名。结果里写的是设备一侧读回来的证据，照实告诉主人；结果是“不确定做没做”时不要再做一遍，告诉主人正在核实。涉及删除、对外发送、花钱、门锁的动作会先请主人确认。",
 });
 
 export const TOOL_DEVICE_ACTION_ACTION = fixedPrompt({
@@ -111,7 +111,7 @@ export const TOOL_RESULT_PERCEPTION_READ_EMPTY = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "这段时间里没有符合条件的感知记录。known 里是服务器知道的事实：devices 是每台设备最后一次联系服务器的时间，lastRecordBefore 是这段时间之前 lookedBackDays 天里最后一条这种记录的时间（null 表示这几天里也没有）。只照这些事实告诉主人查到了什么、没查到什么。不要猜原因（例如手表没戴、权限被关、设备没开），也不要让主人去检查设置、设备或别的 App：主人已经授权的数据读不到，是 Himawari 这边要查的问题，不是主人的事。",
+  text: "这段时间里没有符合条件的感知记录。known 里是服务器知道的事实：devices 是每台设备最后一次联系服务器的时间，lastRecordBefore 是这段时间之前 lookedBackDays 天里最后一条这种记录的时间（null 表示这几天里也没有）。只照这些事实告诉主人查到了什么、没查到什么。不要猜原因（例如手表没戴、权限被关、设备没开），也不要让主人去检查设置、设备或别的 App：主人已经授权的数据读不到，是 Himawari 这边要查的问题，不是主人的事。主人问的是此刻在哪里、还有多少电、连着什么网时，历史记录答不了，先用 device_action 的 describe 看有没有 location.current 或 device.status，有就现读，没有就如实说这台设备现在读不了。",
 });
 
 export const TOOL_RESULT_PERCEPTION_READ_TRUNCATED = templatePrompt({
@@ -190,7 +190,7 @@ export const TOOL_RESULT_DEVICE_ACTION_DESCRIBE = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要主人确认。只能用这里列出的动作名和设备编号。",
+  text: "devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要主人确认。只能用这里列出的动作名和设备编号。这份清单会随主人在 iPhone 上授权或收回权限而变化：以前的 describe 结果可能已经过期，没看到想要的动作时先重新 describe 一次，不要凭旧结果说做不到。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_NO_DEVICE = fixedPrompt({
@@ -226,7 +226,7 @@ export const TOOL_RESULT_DEVICE_ACTION_UNSUPPORTED = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "这台设备不支持这个动作，什么都没有做。用 describe 看哪台设备支持，或者不填 device 让系统挑。",
+  text: "这台设备不支持这个动作，什么都没有做。用 describe 重新看哪台设备支持（清单会随主人的授权变化），或者不填 device 让系统挑。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_QUEUED = fixedPrompt({
@@ -461,7 +461,7 @@ export const TOOL_RESULT_DEVICE_ACTION_USAGE_LOCATION_CURRENT = fixedPrompt({
   usedBy: [REGISTRY_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "让这台设备现在定一次位，拿到主人此刻在哪。主人问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，而感知记录里最近的去过的地方不够新时使用；不用先问主人。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示主人只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。",
+  text: "让这台设备现在定一次位，拿到主人此刻在哪。主人问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问主人。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示主人只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_STATUS = fixedPrompt({

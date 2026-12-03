@@ -43,6 +43,7 @@ public final class AppModel {
 
     @ObservationIgnored public let api: DeviceAPI
     public var confirmKey: DeviceKeySigner { keys.signer(.confirm) }
+    public var passkeyCeremony: PasskeyCeremony? { passkeys }
     @ObservationIgnored public let vault: SharedVault
     @ObservationIgnored private let keys: SecureEnclaveKeyStore
     @ObservationIgnored private let keychain: KeychainValueStore
@@ -91,10 +92,15 @@ public final class AppModel {
 
     init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, restoring: Bool) {
         self.kind = kind
-        #if canImport(AuthenticationServices)
-        self.passkeys = passkeys ?? SystemPasskeys()
+        #if DEBUG
+        let given: PasskeyCeremony? = passkeys ?? VirtualPasskeys.launched()
         #else
-        self.passkeys = passkeys
+        let given: PasskeyCeremony? = passkeys
+        #endif
+        #if canImport(AuthenticationServices)
+        self.passkeys = given ?? SystemPasskeys()
+        #else
+        self.passkeys = given
         #endif
         bundledOrigin = ServerOrigin.bundled(bundle)
         settings = UserDefaults.standard
@@ -378,6 +384,7 @@ public final class AppModel {
                 refreshConfiguration: { [weak self] in await self?.refreshConfiguration() }
             )
             let senses = SensesModel(service: service, store: store)
+            senses.authorizationChanged = { [weak actions] in actions?.deviceActionsChanged() }
             self.senses = senses
             phase = .active
             chat.start()

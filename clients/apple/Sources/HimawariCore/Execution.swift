@@ -211,6 +211,10 @@ public enum ProcessLine: Sendable, Equatable {
                 ?? ProcessStep(id: latest.itemId, title: Self.present(latest.activity) ?? "", icon: ProcessIcon.chosen(latest.activityIcon), phase: .waiting, startedAt: latest.occurredAt, endedAt: latest.occurredAt)
             return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt))
         }
+        if runStatus == "awaiting_approval" {
+            let at = sorted.last?.occurredAt ?? Date()
+            return .waiting(ProcessStep(id: "approval", title: "", icon: ProcessIcon.chosen(nil), phase: .waiting, startedAt: at, endedAt: at))
+        }
         let latestUnknownStatus = sorted.last(where: { $0.kind == .status && $0.phase == .unrecognized })
         if let unknown = latestUnknownStatus, unknown == sorted.last || steps.isEmpty {
             return .working(current: ProcessStep(id: unknown.itemId, title: Self.present(unknown.activity) ?? unknown.name, icon: .puzzle, phase: .unrecognized, startedAt: unknown.occurredAt, endedAt: unknown.occurredAt), setback: nil)
@@ -228,6 +232,13 @@ public extension ProcessLine {
     var hasNothingToShow: Bool {
         if case let .finished(steps, _) = self { return steps.isEmpty }
         return false
+    }
+
+    public var isInProgress: Bool {
+        switch self {
+        case .thinking, .working: true
+        case .waiting, .finished, .failed, .stopped: false
+        }
     }
 
     public var showsInTranscript: Bool {

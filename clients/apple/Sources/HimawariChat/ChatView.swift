@@ -1,6 +1,11 @@
 import HimawariCore
 import HimawariDesign
 import SwiftUI
+#if os(iOS)
+import QuickLook
+#elseif os(macOS)
+import AppKit
+#endif
 
 public struct ChatView: View {
     private let store: ChatStore
@@ -9,6 +14,7 @@ public struct ChatView: View {
     private let threadId: String
     @State private var draft = ""
     @State private var uploading = false
+    @State private var uploadTask: Task<Void, Never>?
     @FocusState private var inputFocused: Bool
     @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
     @Environment(\.chatVoice) private var voice
@@ -20,15 +26,14 @@ public struct ChatView: View {
     @Environment(\.chatAttachLimits) private var attachLimits
     @Environment(\.chatStopRun) private var stopRun
     @Environment(\.chatChooseOption) private var chooseOption
+    @Environment(\.chatLaunchOption) private var launchOption
     @State private var explained: Set<String> = []
-    @Environment(\.chatTalk) private var talk
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
-    @Environment(\.chatOpensTalk) private var opensTalk
-    @State private var talking = false
-    @State private var talkStartedAfter: String?
+    @Environment(\.chatApprovalCard) private var approvalCard
     @State private var stopping = false
     @State private var attachments: [ChatAttachment] = []
     @State private var attachOpen = false
+    @State private var aboveComposerHeight: CGFloat = 0
     @State private var attachProblem: String?
     @State private var uploadFailed = false
     @State private var sendRequestId = OutgoingMessage.newId()
@@ -45,8 +50,12 @@ public struct ChatView: View {
     @State private var backgroundOpen = false
     @State private var screenWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var openingFile: String?
+    @State private var transcriptPosition = ScrollPosition(edge: .bottom)
     #if os(iOS)
     @State private var safari: SafariLink?
+    @State private var playing: OpenedFile?
+    @State private var previewing: URL?
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -67,21 +76,21 @@ public struct ChatView: View {
         _draft = State(initialValue: draft)
     }
 
-    private static let headerHeight = DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
     private static let transcriptEnd = "transcript.end"
 
     public var body: some View {
-        withTalkFeed
+        withFeed
     }
 
     private var layers: some View {
         ZStack {
             transcript
+                .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
+                .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
             if showsEmptyFlower {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
-            statusBarFade
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
         }
@@ -92,15 +101,6 @@ public struct ChatView: View {
             && store.transcript(in: threadId).isEmpty
             && store.queuedMessages(in: threadId).isEmpty
             && store.streamingText(in: threadId) == nil
-            && talkHeard.isEmpty
-    }
-
-    private var statusBarFade: some View {
-        GeometryReader { proxy in
-            EdgeFade(.top, height: proxy.safeAreaInsets.top, solid: 0)
-                .offset(y: -proxy.safeAreaInsets.top)
-        }
-        .allowsHitTesting(false)
     }
 
     private var chrome: some View {
@@ -119,21 +119,24 @@ public struct ChatView: View {
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
                     .transition(reduceMotion ? .identity : .opacity)
             }
-            #if os(iOS)
-            if !attachments.isEmpty {
-                AttachmentChips(attachments: attachments, retry: uploadFailed ? { deliver(draft, clearDraft: true) } : nil) { id in
-                    attachments.removeAll { $0.id == id }
-                    uploadFailed = false
+            VStack(spacing: 0) {
+                #if os(iOS)
+                if !attachments.isEmpty {
+                    AttachmentChips(attachments: attachments, retry: uploadFailed ? { deliver(draft, clearDraft: true) } : nil) { id in
+                        attachments.removeAll { $0.id == id }
+                        uploadFailed = false
+                    }
+                        .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                 }
-                    .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+                #endif
+                if let replyingTo {
+                    ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
+                        .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                        .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
             }
-            #endif
-            if let replyingTo, activeTalk == nil {
-                ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
-                    .padding(.horizontal, DesignTokens.Size.composerInsetX)
-                    .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-                    .transition(reduceMotion ? .identity : .opacity)
-            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveComposerHeight = $0 }
             composer
                 .padding(.horizontal, DesignTokens.Size.composerInsetX)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
@@ -141,55 +144,24 @@ public struct ChatView: View {
         }
     }
 
-    @ViewBuilder
     private var composer: some View {
-        if let activeTalk {
-            VStack(spacing: DesignTokens.Chat.listMarkerGap) {
-                if activeTalk.suggestsVoiceDownload {
-                    Text(L.text("chat.talk.voiceHint"))
-                        .font(.footnote)
-                        .foregroundStyle(Color.hmMuted)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                }
-                ChatTalkBar(talk: activeTalk, end: endTalk)
-            }
-            .transition(.opacity)
-        } else {
-            ChatInputBar(
-                text: $draft,
-                focused: $inputFocused,
-                sending: uploading,
-                hasAttachments: !attachments.isEmpty,
-                voice: voice != nil,
-                dictating: dictating,
-                offline: store.offlineShown,
-                openAttach: attachAction,
-                stop: stopAction,
-                startTalk: talkStarter,
-                toggleDictation: toggleDictation,
-                send: submit
-            )
-        }
-    }
-
-    private var activeTalk: (any ChatTalk)? {
-        talking ? talk : nil
-    }
-
-    private var talkStarter: (() -> Void)? {
-        guard talk != nil else { return nil }
-        return startTalk
-    }
-
-    private var talkHeard: String {
-        guard let activeTalk else { return "" }
-        return activeTalk.heard
+        ChatInputBar(
+            text: $draft,
+            focused: $inputFocused,
+            sending: uploading,
+            hasAttachments: !attachments.isEmpty,
+            voice: voice != nil,
+            dictating: dictating,
+            offline: store.offlineShown,
+            openAttach: attachAction,
+            stop: stopAction,
+            toggleDictation: toggleDictation,
+            send: submit
+        )
     }
 
     private var avatarBusy: Bool {
         if ownerAwaited { return true }
-        if let activeTalk, activeTalk.phase == .herTurn { return true }
         return store.isBusy(in: threadId)
     }
 
@@ -203,16 +175,17 @@ public struct ChatView: View {
 
     private var withLifecycle: some View {
         layers
+            .environment(\.processOffline, store.offlineShown)
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .himawariScreenBackground()
             .task(id: threadId) {
+                MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
             }
             .onDisappear {
                 store.unwatch()
                 Task { await voice?.cancel() }
-                if talking { endTalk() }
             }
             .onAppear {
                 if opensAttachSheet, attachLimits != nil { attachOpen = true }
@@ -221,7 +194,6 @@ public struct ChatView: View {
                 if let opensSelectText, let message = store.messages(in: threadId).first(where: { $0.messageId == opensSelectText }) {
                     selecting = SelectableMessage(id: message.messageId, text: store.texts[message.contentRef] ?? "", fromAgent: message.role == .agent)
                 }
-                if opensTalk, talk != nil { talking = true }
             }
     }
 
@@ -262,28 +234,12 @@ public struct ChatView: View {
     }
     #endif
 
-    private var streamingNow: String? {
-        store.streamingText(in: threadId)
-    }
-
     private var attachmentIds: [String] {
         attachments.map(\.id)
     }
 
-    private var withTalkFeed: some View {
+    private var withFeed: some View {
         withAlerts
-            .onChange(of: streamingNow) { _, text in
-                guard talking, let text else { return }
-                talk?.herReply(text, finished: false)
-            }
-            .onChange(of: lastAgentReply) { _, reply in
-                guard talking, let reply, reply.id != talkStartedAfter else { return }
-                talk?.herReply(reply.text, finished: true)
-            }
-            .onChange(of: talk?.running ?? false) { wasRunning, running in
-                guard wasRunning, !running, talking else { return }
-                withAnimation(.easeInOut(duration: 0.15)) { talking = false }
-            }
             .onChange(of: attachmentIds) { _, _ in
                 sendRequestId = OutgoingMessage.newId()
             }
@@ -306,6 +262,10 @@ public struct ChatView: View {
             .fullScreenCover(item: $safari) { link in
                 SafariView(url: link.url).ignoresSafeArea()
             }
+            .fullScreenCover(item: $playing) { opened in
+                FileViewer(opened: opened, closeTitle: L.text("chat.file.close"), shareTitle: L.text("chat.file.share")) { playing = nil }
+            }
+            .quickLookPreview($previewing)
             .environment(\.openURL, OpenURLAction { url in
                 guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
                 safari = SafariLink(url: url)
@@ -351,6 +311,13 @@ public struct ChatView: View {
     private func recalled(_ message: ThreadMessage) -> [RecalledConversation] {
         guard message.role == .agent, let runId = message.runId else { return [] }
         return store.recalledConversations(for: runId)
+    }
+
+    private func closeWhy(_ message: ThreadMessage) {
+        guard explained.contains(message.messageId) else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            _ = explained.remove(message.messageId)
+        }
     }
 
     private func toggleWhy(_ message: ThreadMessage) {
@@ -429,6 +396,11 @@ public struct ChatView: View {
         }
     }
 
+    private var headerHeight: CGFloat {
+        DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+            + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
+    }
+
     private var shownBackgroundWork: BackgroundWork? {
         guard close == nil, let work = store.backgroundWork, work.showsEntry else { return nil }
         return work
@@ -463,6 +435,7 @@ public struct ChatView: View {
 
     private func transcriptScroll(jump: @escaping (String) -> Void) -> some View {
         let rows = chatRows
+        MainThreadWatch.setContext("rows=\(rows.count)")
         let placed = BubbleLayout.place(rows.map(\.entry))
         let actions = rowActions(jump: jump)
         return ScrollView {
@@ -474,13 +447,14 @@ public struct ChatView: View {
                     }
                 }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
-                .padding(.top, Self.headerHeight + DesignTokens.Chat.puckContentGap + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight))
-                .padding(.bottom, 110)
+                .padding(.top, headerHeight + DesignTokens.Chat.puckContentGap)
+                .padding(.bottom, 110 + aboveComposerHeight)
                 Color.clear
                     .frame(height: .zero)
                     .id(Self.transcriptEnd)
             }
         }
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height - geometry.visibleRect.maxY > geometry.containerSize.height
@@ -488,8 +462,9 @@ public struct ChatView: View {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { farFromLatest = far }
         }
         .defaultScrollAnchor(.bottom, for: .alignment)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .scrollPosition($transcriptPosition)
+        .onAppear { transcriptPosition.scrollTo(edge: .bottom) }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
     }
@@ -510,7 +485,6 @@ public struct ChatView: View {
         if store.awaitsReply(in: threadId) { rows.append(.awaiting) }
         if let streaming = store.streamingText(in: threadId) { rows.append(.streaming(streaming)) }
         rows += store.queuedMessages(in: threadId).map(ChatRow.queued)
-        if !talkHeard.isEmpty { rows.append(.hearing(talkHeard)) }
         return rows
     }
 
@@ -528,9 +502,11 @@ public struct ChatView: View {
         var flashes = false
         var why = ChatRowWhy.none
         var usedConversations: [RecalledConversation] = []
+        var hasSteps = false
         switch row {
         case let .message(message):
             text = store.texts[message.contentRef]
+            hasSteps = finishedSteps(of: message) != nil
             if explains(message) {
                 why = explained.contains(message.messageId) ? .open : explainsSpoken(message) ? .closed : .none
             }
@@ -544,7 +520,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, hasSteps: hasSteps, openingFile: openingFile)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -558,8 +534,34 @@ public struct ChatView: View {
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
-            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil }
+            closeWhy: { closeWhy($0) },
+            openFile: { openFile($0) },
+            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
+            openApprovals: openHerPage,
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } }
         )
+    }
+
+    private func openFile(_ file: MessageFile) {
+        guard openingFile == nil else { return }
+        openingFile = file.fileId
+        Task {
+            defer { openingFile = nil }
+            do {
+                let url = try await store.localCopy(of: file)
+                #if os(iOS)
+                if file.playsInWebView {
+                    playing = OpenedFile(url: url, name: file.name)
+                } else {
+                    previewing = url
+                }
+                #elseif os(macOS)
+                NSWorkspace.shared.open(url)
+                #endif
+            } catch {
+                attachProblem = L.text("chat.file.openFailed")
+            }
+        }
     }
 
     private func copyCode(_ code: String) {
@@ -569,12 +571,21 @@ public struct ChatView: View {
     }
 
     private func choose(for message: ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)? {
-        guard let chooseOption else { return nil }
+        guard chooseOption != nil || launchOption != nil else { return nil }
         let threadId = threadId
-        return { item in try await chooseOption(threadId, message, item) }
+        let chooseOption = chooseOption
+        let launchOption = launchOption
+        return { item in
+            if let launch = item.launch {
+                try await launchOption?(launch)
+            } else {
+                try await chooseOption?(threadId, message, item)
+            }
+        }
     }
 
     private var stopAction: (() -> Void)? {
+        if uploading { return { uploadTask?.cancel() } }
         guard let stopRun, !stopping, let run = store.workingRun(in: threadId) else { return nil }
         return {
             Haptics.shared.report(.stopPressed)
@@ -589,37 +600,6 @@ public struct ChatView: View {
                 await store.load(threadId)
             }
         }
-    }
-
-    struct AgentReply: Equatable {
-        let id: String
-        let text: String
-    }
-
-    private var lastAgentReply: AgentReply? {
-        guard let message = store.messages(in: threadId).last(where: { $0.role == .agent }) else { return nil }
-        return AgentReply(id: message.messageId, text: store.texts[message.contentRef] ?? "")
-    }
-
-    private func startTalk() {
-        guard let talk else { return }
-        if dictating { stopDictation() }
-        inputFocused = false
-        talkStartedAfter = lastAgentReply?.id
-        withAnimation(.easeInOut(duration: 0.15)) { talking = true }
-        Task {
-            do {
-                try await talk.begin { said, messageId in deliver(said, clearDraft: false, spoken: true, messageId: messageId) }
-            } catch {
-                withAnimation(.easeInOut(duration: 0.15)) { talking = false }
-                attachProblem = L.text("chat.talk.failed")
-            }
-        }
-    }
-
-    private func endTalk() {
-        withAnimation(.easeInOut(duration: 0.15)) { talking = false }
-        Task { await talk?.end() }
     }
 
     private func submit() {
@@ -637,7 +617,7 @@ public struct ChatView: View {
         }
     }
 
-    private func deliver(_ text: String, clearDraft: Bool, spoken: Bool = false, messageId: String = OutgoingMessage.newId()) {
+    private func deliver(_ text: String, clearDraft: Bool, messageId: String = OutgoingMessage.newId()) {
         let carried = attachments
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty, !uploading else { return }
         Haptics.shared.report(.messageSent)
@@ -646,14 +626,22 @@ public struct ChatView: View {
         let text = MessageReply.compose(replyingTo: replyTo, text: text)
         if carried.isEmpty {
             if clearDraft { draft = "" }
-            Task { await store.send(text, in: threadId, spoken: spoken, messageId: messageId) }
+            Task { await store.send(text, in: threadId, messageId: messageId) }
             return
         }
         uploading = true
-        Task {
-            defer { uploading = false }
+        let watchdog = Task {
+            try? await Task.sleep(for: Self.uploadLimit)
+            uploadTask?.cancel()
+        }
+        uploadTask = Task {
+            defer {
+                watchdog.cancel()
+                uploading = false
+                uploadTask = nil
+            }
             do {
-                try await store.send(text, attachments: carried, requestId: sendRequestId, in: threadId, spoken: spoken, messageId: messageId)
+                try await store.send(text, attachments: carried, requestId: sendRequestId, in: threadId, messageId: messageId)
                 attachments.removeAll { item in carried.contains { $0.id == item.id } }
                 sendRequestId = OutgoingMessage.newId()
                 uploadFailed = false
@@ -667,6 +655,8 @@ public struct ChatView: View {
             }
         }
     }
+
+    static let uploadLimit: Duration = .seconds(90)
 
     static func describe(_ problem: ChatAttachmentProblem) -> String {
         switch problem {
@@ -728,6 +718,8 @@ struct ChatRowModel: Equatable {
     let online: Bool
     let why: ChatRowWhy
     let recalled: [RecalledConversation]
+    let hasSteps: Bool
+    var openingFile: String?
 }
 
 enum ChatRowWhy: Equatable {
@@ -746,7 +738,11 @@ struct ChatRowActions {
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let toggleWhy: (ThreadMessage) -> Void
+    let closeWhy: (ThreadMessage) -> Void
+    let openFile: (MessageFile) -> Void
     let explanation: (ThreadMessage) -> AnyView?
+    let openApprovals: (() -> Void)?
+    let approvalCard: ((String) -> AnyView)?
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -790,8 +786,7 @@ struct ChatRowView: View, @MainActor Equatable {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
         case let .process(runId, line, failed):
-            ProcessRowView(line: line, failed: failed)
-                .task(id: runId) { await actions.showExecution(runId) }
+            processRow(runId: runId, line: line, failed: failed)
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
@@ -804,9 +799,30 @@ struct ChatRowView: View, @MainActor Equatable {
             } discard: {
                 actions.discard(item.id)
             }
-        case let .hearing(text):
-            OwnerBubble(text: text, maxWidth: model.ownerWidth)
-                .opacity(DesignTokens.Chat.hearingBubbleOpacity)
+        }
+    }
+
+    @ViewBuilder
+    private func processRow(runId: String, line: ProcessLine, failed: Bool) -> some View {
+        if case .waiting = line, let card = actions.approvalCard {
+            VStack(alignment: .leading, spacing: 12) {
+                ProcessRowView(line: line, failed: failed)
+                card(runId)
+            }
+            .task(id: runId) { await actions.showExecution(runId) }
+        } else if case .waiting = line, let open = actions.openApprovals {
+            Button(action: open) {
+                ProcessRowView(line: line, failed: failed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(Color.hmSun)
+            .task(id: runId) { await actions.showExecution(runId) }
+        } else {
+            ProcessRowView(line: line, failed: failed)
+                .task(id: runId) { await actions.showExecution(runId) }
         }
     }
 
@@ -817,6 +833,10 @@ struct ChatRowView: View, @MainActor Equatable {
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message))
+                if !message.files.isEmpty {
+                    MessageFilesView(files: message.files, opening: model.openingFile, open: actions.openFile)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
+                }
                 if let options = message.options {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                 }
@@ -853,6 +873,7 @@ extension ChatRowView {
         .accessibilityValue(L.text(open ? "chat.why.open" : "chat.why.closed"))
         if open, let explanation = actions.explanation(message) {
             explanation
+                .environment(\.collapseExplanation, { actions.closeWhy(message) })
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
         if open, !model.recalled.isEmpty {
@@ -869,7 +890,6 @@ enum ChatRow: Identifiable, Equatable {
     case queued(OutboxItem)
     case sent(OutgoingMessage)
     case awaiting
-    case hearing(String)
 
     static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
 
@@ -881,7 +901,6 @@ enum ChatRow: Identifiable, Equatable {
         case let .queued(item): "queued:\(item.id)"
         case let .sent(message): "sent:\(message.messageId)"
         case .awaiting: "awaiting"
-        case .hearing: "hearing"
         }
     }
 
@@ -898,7 +917,7 @@ enum ChatRow: Identifiable, Equatable {
             return .step(id: id)
         case .streaming:
             return BubbleEntry(id: id, speaker: .her, at: nil)
-        case .queued, .sent, .hearing:
+        case .queued, .sent:
             return BubbleEntry(id: id, speaker: .owner, at: nil)
         }
     }
@@ -933,7 +952,18 @@ struct OwnerBubble: View {
     var body: some View {
         let shown = MessageAttachments.shown(text)
         VStack(alignment: .trailing, spacing: DesignTokens.Chat.listGap) {
-            ForEach(Array(shown.attachments.enumerated()), id: \.offset) { _, attachment in
+            let pictures = shown.attachments.filter { $0.kind == .image && !$0.ref.isEmpty }
+            if !pictures.isEmpty {
+                HStack(spacing: DesignTokens.Chat.listMarkerGap) {
+                    ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
+                        AttachmentThumbnail(attachment: picture, side: pictures.count == 1 ? maxWidth * 0.7 : maxWidth * 0.5 - DesignTokens.Chat.listMarkerGap)
+                    }
+                }
+            }
+            ForEach(Array(MessageAttachments.places(text).enumerated()), id: \.offset) { _, place in
+                PlaceCard(place: place, width: maxWidth * DesignTokens.Chat.placeCardShare)
+            }
+            ForEach(Array(shown.attachments.filter { !($0.kind == .image && !$0.ref.isEmpty) }.enumerated()), id: \.offset) { _, attachment in
                 Label {
                     Text(attachment.name).hmType(DesignTokens.TypeScale.secondary)
                 } icon: {

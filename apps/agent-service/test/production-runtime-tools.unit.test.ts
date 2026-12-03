@@ -2349,6 +2349,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "app_action",
     "browser",
     "device_action",
+    "mail_send",
     "offer_options",
     "open_subthread",
     "record_result",
@@ -2368,7 +2369,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "tell_owner",
     "wait_result",
   ]);
-  expect(builtin).toHaveLength(36);
+  expect(builtin).toHaveLength(37);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {
@@ -2381,7 +2382,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
   const tools = new ProductionRuntimeTools({
     ...f.options,
     tellOwner: { run: vi.fn() },
-    messageOptions: { offer: vi.fn() },
+    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn() },
     subthreads: {
       run: vi.fn(),
       conversation: async (runId) => {
@@ -2508,8 +2509,8 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "0e98e3a4bfcee0328e0c490801cff8ea9b5927a29d13aceb3f481b40c760e797";
+  "083f3a29b436e192a6f8702b8a63ce3b3e9e405f26ec1d9067bad898f0159785";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "c8a5e48be59506e72db461e16bf5d7f7e1fea2910fa00ec04db6874dcbecc90e";
+  "0d8734a3ce7e1915ea22971a1dc70dd411aad18bd51bfdde0402aca02f49f817";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "c1dbee20be4212f4fed7352edf6a6a71edd4785fd560953b488d47992b39998f";
+  "9dd5e5c822ac3efd2a1c0a07a12c04e2d61085b80914f7099eac60c9137cd781";

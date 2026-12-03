@@ -398,6 +398,7 @@ export const threadSummaryV3Schema = object({
 });
 
 export const MESSAGE_OPTION_DISMISS_ID = "dismiss" as const;
+export const MESSAGE_OPTION_LAUNCHES = ["connect_gmail"] as const;
 
 export const messageOptionsV3Schema = object({
   setId: machineString,
@@ -407,6 +408,7 @@ export const messageOptionsV3Schema = object({
       label: boundedString(200),
       reason: nullable(boundedString(500)),
       action: nullable(object({ tool: machineString, summary: boundedString(1000) })),
+      launch: nullable(enumeration(MESSAGE_OPTION_LAUNCHES)),
       state: enumeration(["open", "chosen", "stale"]),
     }),
   ),
@@ -414,6 +416,17 @@ export const messageOptionsV3Schema = object({
 export type MessageOptionsV3 = InferSchema<typeof messageOptionsV3Schema>;
 
 export const chosenOptionV3Schema = object({ setId: machineString, optionId: machineString });
+
+export const messageFileV3Schema = object({
+  fileId: machineString,
+  name: boundedString(256),
+  kind: enumeration(["document", "code", "web", "image", "pdf", "data", "other"]),
+  mediaType: boundedString(128),
+  sizeBytes: integer(0),
+});
+export type MessageFileV3 = InferSchema<typeof messageFileV3Schema>;
+
+export const MESSAGE_FILES_PER_MESSAGE = 20;
 
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
@@ -428,6 +441,7 @@ export const threadMessageSummaryV3Schema = object({
   options: nullable(messageOptionsV3Schema),
   chosenFrom: nullable(chosenOptionV3Schema),
   spoken: booleanValue,
+  files: array(messageFileV3Schema),
 });
 
 export const threadRunSummaryV3Schema = object({

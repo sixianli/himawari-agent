@@ -6,6 +6,14 @@ import Testing
 @testable import HimawariCore
 
 @Suite struct ProcessLineTests {
+    @Test func onlyAThinkingOrWorkingRunIsInProgress() {
+        #expect(ProcessLine.thinking.isInProgress)
+        #expect(ProcessLine.make(records: [record(1, "a", .started, at: 0)], runStatus: "running").isInProgress)
+        #expect(!ProcessLine.make(records: [record(1, "a", .completed, at: 0)], runStatus: "completed").isInProgress)
+        #expect(!ProcessLine.make(records: [], runStatus: "failed").isInProgress)
+        #expect(!ProcessLine.make(records: [], runStatus: "cancelled").isInProgress)
+    }
+
     private func record(_ sequence: Int, _ item: String, _ phase: ExecutionPhase, at second: TimeInterval, kind: ExecutionRecordKind = .tool, activity: String? = nil, icon: String? = nil) -> ExecutionRecord {
         ExecutionRecord(
             id: "r\(sequence)",
@@ -100,6 +108,14 @@ import Testing
     @Test func withoutASentenceTheStepNameIsShown() {
         let steps = ProcessLine.steps(from: [record(1, "a", .started, at: 0, activity: "  ")])
         #expect(steps.first?.title == "tool_a")
+    }
+
+    @Test func aRunAwaitingApprovalShowsWaitingEvenBeforeAnyRecordArrives() {
+        guard case .waiting = ProcessLine.make(records: [], runStatus: "awaiting_approval") else {
+            Issue.record("expected waiting")
+            return
+        }
+        #expect(!ProcessLine.terminalRunStatuses.contains("awaiting_approval"))
     }
 
     @Test func waitingShowsWhileItIsTheLatestRecord() {

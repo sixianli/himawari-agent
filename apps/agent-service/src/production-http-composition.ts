@@ -123,6 +123,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
+import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import type { ProductionApplePush } from "./production-apple-push.js";
 import { ProductionApprovalAnswers } from "./production-approval-answers.js";
@@ -181,6 +182,7 @@ import {
   ProductionMemorySearch,
   type ProductionMemorySearchOptions,
 } from "./production-memory-search.js";
+import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import {
   PRODUCTION_OBSERVATION_OPERATIONS,
@@ -219,8 +221,9 @@ import {
 import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   ProductionServerStatusControl,
+  readServerDeployment,
   readServerDisk,
-  readServerRelease,
+  readServerHost,
 } from "./production-server-status-control.js";
 import {
   type OwnerSettingsGatewayPort,
@@ -904,7 +907,7 @@ function routeOptions(
     recentAuthentication,
     csrf,
     publicOrigin: configuration.publicOrigin,
-    staticRoot: http.staticRoot,
+    ...(http.staticRoot === undefined ? {} : { staticRoot: http.staticRoot }),
     sessionCookieName: http.sessionCookieName,
     maximumBodyBytes: http.maximumBodyBytes,
     maximumStaticAssetBytes: http.maximumStaticAssetBytes,
@@ -989,7 +992,8 @@ export async function createProductionHttpComposition(
   assertProductionConfiguration(configuration);
   assertProductionSecretSource(secretSources.provider);
   assertProductionSecretSource(secretSources.keys);
-  await assertStaticArtifactRoot(httpConfiguration.staticRoot);
+  if (httpConfiguration.staticRoot !== undefined)
+    await assertStaticArtifactRoot(httpConfiguration.staticRoot);
   const authority = authorityForConfiguration(configuration, options.authority());
   const now = options.now ?? (() => new Date());
   const clock = () => now().toISOString();
@@ -1195,6 +1199,7 @@ export async function createProductionHttpComposition(
     ...(backgroundWork ? { backgroundWork: { read: () => backgroundWork.backgroundWork() } } : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
+    messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
       const descriptor = configuration.modelDescriptors.find(
@@ -1933,8 +1938,17 @@ export async function createProductionHttpComposition(
       configuration,
       health,
       clock: { now: clock },
-      release: () => readServerRelease(fileURLToPath(import.meta.url)),
+      deployment: () => readServerDeployment(fileURLToPath(import.meta.url)),
       disk: () => readServerDisk(configuration.stateRoot),
+      host: () => readServerHost(),
+      checkDependencies: async () => {
+        health.observe(
+          await probeModelRoute({
+            configuration,
+            resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
+          }),
+        );
+      },
     }),
     dataExportControl: new ProductionDataExportControl({
       configuration,
@@ -1944,6 +1958,10 @@ export async function createProductionHttpComposition(
     filesControl: new ProductionFilesControl({
       configuration,
       store: repository.threadArtifacts(),
+      contentSearch: {
+        payloads: () => repository.payloadStore(ownerId, agentId),
+        protector: payloadProtector,
+      },
       threadTitle: classifiedThreadTitleReader({
         configuration,
         threads,

@@ -101,10 +101,6 @@ extension M {
     }
 
     static var serverStatusTitle: String { text("服务器状态", ja: "サーバーの状態", en: "Server status") }
-    static var statusOverall: String { text("整体", ja: "全体", en: "Overall") }
-    static var statusOverallDefinition: String {
-        text("服务器自检：每个必需的部件都正常才算正常", ja: "サーバーの自己診断：必要な部品がすべて正常なときだけ正常です", en: "The server's self-check: normal only when every required part is")
-    }
     static func statusOverallValue(_ status: String) -> String {
         switch status {
         case "healthy": text("正常", ja: "正常", en: "Normal")
@@ -113,29 +109,131 @@ extension M {
         default: text("没在运行", ja: "停止中", en: "Not running")
         }
     }
-    static var statusWorker: String { text("后台执行程序", ja: "バックグラウンド実行プログラム", en: "Background runner") }
-    static var statusWorkerDefinition: String {
-        text("跑工具和后台任务的程序，看服务器最近一次自检", ja: "ツールやバックグラウンド作業を動かすプログラム。サーバーの直近の自己診断の結果です", en: "The program that runs tools and background work, from the server's latest self-check")
+    static var statusAllNormal: String { text("一切正常", ja: "すべて正常", en: "Everything is normal") }
+    static func statusPartsDown(_ names: [String]) -> String {
+        let joined = names.joined(separator: text("、", ja: "、", en: ", "))
+        return text("\(joined)不正常", ja: "\(joined)に問題があります", en: "\(joined) not working")
     }
-    static func statusWorkerValue(_ healthy: Bool) -> String { healthy ? text("正常", ja: "正常", en: "Normal") : text("不正常", ja: "問題あり", en: "Down") }
-    static var statusVersion: String { text("版本", ja: "バージョン", en: "Version") }
-    static var statusVersionDefinition: String {
-        text("服务器正在运行的代码对应的提交号", ja: "サーバーで動いているコードのコミット番号", en: "The commit of the code the server is running")
+    static var statusPartsDownDetail: String {
+        text("其他部件都正常，下面标了是哪一项", ja: "ほかの部品は正常です。下に該当の項目を示しています", en: "Everything else is normal; the affected part is marked below")
     }
-    static var statusDeployed: String { text("上次上线", ja: "前回のリリース", en: "Last deployed") }
-    static var statusDeployedDefinition: String {
-        text("这个版本装到服务器上的时间", ja: "このバージョンをサーバーに入れた時刻", en: "When this version was installed on the server")
+    static func statusHardwareTight(_ part: String) -> String {
+        text("\(part)快不够用了", ja: "\(part)の余裕が少なくなっています", en: "\(part) is running low")
     }
-    static var statusDisk: String { text("磁盘剩余", ja: "ディスクの空き", en: "Disk free") }
-    static var statusDiskDefinition: String {
-        text("存数据的那块磁盘上还能写入的空间，后面是总容量", ja: "データを置くディスクにまだ書き込める容量。後ろは全体の容量です", en: "Space still writable on the disk that holds the data, then its total size")
+    static var statusServicesHeader: String { text("服务", ja: "サービス", en: "Services") }
+    static var statusHardwareHeader: String { text("硬件", ja: "ハードウェア", en: "Hardware") }
+    static var statusHardwareFooter: String {
+        text(
+            "处理器用量到 90% 以上，或者内存、磁盘剩下不到 10%，会变黄；剩下不到 5% 会变红。",
+            ja: "プロセッサの使用率が 90% 以上、またはメモリやディスクの残りが 10% 未満で黄色、5% 未満で赤になります。",
+            en: "Turns yellow when the processor is 90% busy or more, or memory or disk has less than 10% left; red below 5%.")
     }
+    static var statusDeploymentHeader: String { text("版本", ja: "バージョン", en: "Version") }
+    static func statusPartName(_ name: String) -> String {
+        switch name {
+        case "service": text("主程序", ja: "メインプログラム", en: "Main program")
+        case "model-provider": text("模型连接", ja: "モデルへの接続", en: "Model connection")
+        case "worker": text("后台执行程序", ja: "バックグラウンド実行プログラム", en: "Background runner")
+        case "memory-embedding": text("记忆检索", ja: "記憶の検索", en: "Memory search")
+        case "memory-persistence": text("记忆存储", ja: "記憶の保存", en: "Memory storage")
+        case "sqlite": text("数据库", ja: "データベース", en: "Database")
+        case "schema": text("数据库结构", ja: "データベースの構造", en: "Database structure")
+        case "payload-keyring": text("加密钥匙", ja: "暗号鍵", en: "Encryption keys")
+        case "identity-trust": text("登录验证", ja: "サインインの確認", en: "Sign-in check")
+        case "recovery": text("中断恢复", ja: "中断からの復旧", en: "Recovery")
+        case "authority": text("运行权", ja: "実行権", en: "Run lock")
+        default: name
+        }
+    }
+    static func statusLevelValue(_ level: ServerStatusLevel) -> String {
+        switch level {
+        case .good: text("正常", ja: "正常", en: "Normal")
+        case .warning, .bad: text("不正常", ja: "問題あり", en: "Down")
+        case .unchecked: text("还没检查", ja: "未確認", en: "Not checked")
+        }
+    }
+    static func statusReason(_ code: String?) -> String? {
+        guard let code else { return nil }
+        switch code {
+        case "MODEL_ROUTE_UNREACHABLE": return text("连不上模型路由", ja: "モデルのルーターにつながりません", en: "Can't reach the model router")
+        case "MODEL_ROUTE_TIMEOUT": return text("模型路由 3 秒内没回应", ja: "モデルのルーターが 3 秒以内に応答しません", en: "The model router didn't answer within 3 seconds")
+        case "MODEL_ROUTE_KEY_NOT_CONFIGURED", "MODEL_ROUTE_KEY_EMPTY": return text("没配模型路由的密钥", ja: "モデルのルーターの鍵が設定されていません", en: "No key set for the model router")
+        case "MODEL_ROUTE_NOT_CONFIGURED": return text("没配模型路由", ja: "モデルのルーターが設定されていません", en: "No model router set up")
+        default:
+            if code.hasPrefix("MODEL_ROUTE_HTTP_") {
+                let status = code.dropFirst("MODEL_ROUTE_HTTP_".count)
+                return text("模型路由回了错误 \(status)", ja: "モデルのルーターがエラー \(status) を返しました", en: "The model router returned error \(status)")
+            }
+            return code
+        }
+    }
+    static func statusRunningFor(_ seconds: TimeInterval) -> String {
+        let duration = statusDuration(seconds)
+        return text("已运行 \(duration)", ja: "\(duration) 稼働中", en: "Up \(duration)")
+    }
+    static func statusDuration(_ seconds: TimeInterval) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = seconds >= 86_400 ? [.day, .hour] : [.hour, .minute]
+        formatter.unitsStyle = .short
+        formatter.maximumUnitCount = 2
+        return formatter.string(from: max(60, seconds)) ?? ""
+    }
+    static var statusProcessor: String { text("处理器", ja: "プロセッサ", en: "Processor") }
+    static func statusProcessorDetail(cores: Int, load: Double) -> String {
+        let average = load.formatted(.number.precision(.fractionLength(2)))
+        return text("\(cores) 核，近 1 分钟平均负载 \(average)", ja: "\(cores) コア、直近 1 分の平均負荷 \(average)", en: "\(cores) cores, 1-minute load average \(average)")
+    }
+    static func statusPercent(_ value: Double) -> String {
+        (value / 100).formatted(.percent.precision(.fractionLength(0)))
+    }
+    static var statusMemory: String { text("内存", ja: "メモリ", en: "Memory") }
+    static func statusMemoryValue(used: Int64, total: Int64) -> String {
+        let style = ByteCountFormatter.CountStyle.memory
+        let usedText = ByteCountFormatter.string(fromByteCount: used, countStyle: style)
+        let totalText = ByteCountFormatter.string(fromByteCount: total, countStyle: style)
+        return text("已用 \(usedText) / \(totalText)", ja: "\(usedText) 使用 / \(totalText)", en: "\(usedText) used of \(totalText)")
+    }
+    static var statusUptime: String { text("开机时长", ja: "起動からの時間", en: "Uptime") }
+    static var statusDeployed: String { text("上线时间", ja: "リリース日時", en: "Deployed") }
+    static var statusDisk: String { text("磁盘", ja: "ディスク", en: "Disk") }
     static func statusDiskValue(available: Int64, total: Int64) -> String {
         let style = ByteCountFormatter.CountStyle.file
-        return "\(ByteCountFormatter.string(fromByteCount: available, countStyle: style)) / \(ByteCountFormatter.string(fromByteCount: total, countStyle: style))"
+        let availableText = ByteCountFormatter.string(fromByteCount: available, countStyle: style)
+        let totalText = ByteCountFormatter.string(fromByteCount: total, countStyle: style)
+        return text("剩 \(availableText) / \(totalText)", ja: "残り \(availableText) / \(totalText)", en: "\(availableText) free of \(totalText)")
     }
-    static func statusCheckedAt(_ date: Date) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        return text("\(time) 查的，下拉刷新", ja: "\(time) に確認。引っ張って更新", en: "Checked at \(time). Pull to refresh")
+    static func statusFailureTitle(_ failure: ServerStatusStore.Failure) -> String {
+        switch failure {
+        case .offline: text("这台设备没联网", ja: "この端末がネットにつながっていません", en: "This device is offline")
+        case .notResponding: text("服务器没有响应", ja: "サーバーが応答していません", en: "The server isn't responding")
+        case .refused: text("服务器拒绝了这次读取", ja: "サーバーが読み取りを拒否しました", en: "The server refused this request")
+        }
+    }
+    static func statusFailureDetail(_ failure: ServerStatusStore.Failure, since: Date?, retrySeconds: Int) -> String {
+        switch failure {
+        case .offline:
+            return text("连上网络后会自动再查", ja: "ネットにつながると自動でもう一度確認します", en: "It checks again on its own once you're back online")
+        case .refused:
+            return text("可能需要重新登录。每 \(retrySeconds) 秒自动再查一次", ja: "サインインし直す必要があるかもしれません。\(retrySeconds) 秒ごとに自動で確認します", en: "You may need to sign in again. Checking again every \(retrySeconds) seconds")
+        case .notResponding:
+            guard let since else {
+                return text("每 \(retrySeconds) 秒自动再查一次", ja: "\(retrySeconds) 秒ごとに自動で確認します", en: "Checking again every \(retrySeconds) seconds")
+            }
+            let time = since.formatted(date: .omitted, time: .shortened)
+            return text("从 \(time) 起连不上，每 \(retrySeconds) 秒自动再查一次", ja: "\(time) からつながりません。\(retrySeconds) 秒ごとに自動で確認します", en: "Unreachable since \(time). Checking again every \(retrySeconds) seconds")
+        }
+    }
+    static var statusLastHealthy: String { text("最后一次正常", ja: "最後に正常だった時刻", en: "Last normal") }
+    static var statusLastHealthyDefinition: String {
+        text("这台设备最后一次读到服务器各部件都正常的时间", ja: "この端末がサーバーの部品すべての正常を最後に確認した時刻", en: "The last time this device saw every part of the server report normal")
+    }
+    static func statusMoment(_ date: Date, now: Date) -> String {
+        Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(date: .abbreviated, time: .shortened)
+    }
+    static func statusCheckedAt(_ date: Date, everySeconds: Int) -> String {
+        let time = date.formatted(date: .omitted, time: .standard)
+        return text("\(time) 查的，页面开着时每 \(everySeconds) 秒自动更新", ja: "\(time) に確認。開いている間 \(everySeconds) 秒ごとに更新", en: "Checked at \(time). Updates every \(everySeconds) seconds while open")
     }
 }

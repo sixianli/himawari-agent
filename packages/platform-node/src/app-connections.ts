@@ -14,10 +14,12 @@ import {
   type StoredOAuthTokens,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import type {
-  DeviceConnection,
-  DeviceConnectionAddOutcome,
-  DeviceConnectionAuthorizationStart,
+import {
+  type DeviceConnection,
+  type DeviceConnectionAddOutcome,
+  type DeviceConnectionAuthorizationStart,
+  deviceCallbackSchemeOf,
+  deviceCallbackState,
 } from "./device-api-routes.js";
 
 export const APP_CONNECTIONS_CALLBACK_PATH = "/api/connections/v1/callback";
@@ -124,6 +126,7 @@ export interface ProductionAppConnectionsOptions {
   readonly now: () => string;
   readonly fetch?: FetchLike;
   readonly serverUrlAllowed?: (url: URL) => boolean;
+  readonly onFailure?: (failure: { readonly app: string | null; readonly reason: string }) => void;
 }
 
 export class ProductionAppConnections {
@@ -285,10 +288,15 @@ export class ProductionAppConnections {
     readonly iss: string | null;
   }): string | undefined {
     const pending = input.state ? this.#states.get(input.state) : undefined;
-    if (!input.state || !pending) return undefined;
-    if (pending.reply === undefined && pending.expiresAt > Date.parse(this.#options.now()))
+    if (
+      pending &&
+      pending.reply === undefined &&
+      pending.expiresAt > Date.parse(this.#options.now())
+    )
       pending.reply = { code: input.code, error: input.error, iss: input.iss };
-    return `${pending.callbackScheme}://${APP_CONNECTION_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
+    const scheme = pending?.callbackScheme ?? deviceCallbackSchemeOf(input.state);
+    if (!input.state || scheme === undefined) return undefined;
+    return `${scheme}://${APP_CONNECTION_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
   }
 
   async complete(input: {
@@ -296,14 +304,21 @@ export class ProductionAppConnections {
     readonly state: string;
   }): Promise<AppConnectionOutcome> {
     const pending = this.#states.get(input.state);
-    if (!pending || pending.deviceId !== input.deviceId) return "failed";
+    const fail = (reason: string): "failed" => {
+      this.#options.onFailure?.({ app: pending?.name ?? null, reason });
+      return "failed";
+    };
+    if (!pending) return fail("state_unknown");
+    if (pending.deviceId !== input.deviceId) return fail("device_mismatch");
     this.#states.delete(input.state);
     const reply = pending.reply;
-    if (!reply || pending.expiresAt <= Date.parse(this.#options.now())) return "failed";
+    if (!reply) return fail("no_callback_received");
+    if (pending.expiresAt <= Date.parse(this.#options.now())) return fail("state_expired");
     if (reply.error === "access_denied") return "denied";
-    if (reply.error !== null || reply.code === null) return "failed";
+    if (reply.error !== null) return fail(`provider_error:${oauthToken(reply.error)}`);
+    if (reply.code === null) return fail("callback_without_code");
     const resolved = await this.#resolve(pending.name);
-    if (!resolved) return "failed";
+    if (!resolved) return fail("app_not_found");
     const { definition } = resolved;
     let granted: SavedGrant | undefined;
     const provider = this.#provider(definition, await this.#client(definition), {
@@ -320,9 +335,9 @@ export class ProductionAppConnections {
         ...(reply.iss === null ? {} : { iss: reply.iss }),
         ...(this.#options.fetch === undefined ? {} : { fetchFn: this.#options.fetch }),
       });
-      if (result !== "AUTHORIZED" || !granted) return "failed";
-    } catch {
-      return "failed";
+      if (result !== "AUTHORIZED" || !granted) return fail(`exchange_result:${result}`);
+    } catch (error) {
+      return fail(`exchange_threw:${exchangeErrorCode(error)}`);
     }
     await this.#saveGrant(definition.name, granted, "connect");
     return "connected";
@@ -602,7 +617,7 @@ export class ProductionAppConnections {
       if (oldest === undefined) break;
       this.#states.delete(oldest);
     }
-    const state = randomBytes(24).toString("base64url");
+    const state = deviceCallbackState(pending.callbackScheme);
     this.#states.set(state, { ...pending, expiresAt: now + STATE_TTL_MS });
     return state;
   }
@@ -625,4 +640,15 @@ function isRegistrationUnavailable(error: unknown): boolean {
 
 function typedClient(id: string, secret: string | undefined): StoredOAuthClientInformation {
   return { client_id: id, ...(secret === undefined ? {} : { client_secret: secret }) };
+}
+
+function oauthToken(value: string): string {
+  return /^[A-Za-z0-9_.-]{1,64}$/u.test(value) ? value : "other";
+}
+
+function exchangeErrorCode(error: unknown): string {
+  if (!(error instanceof Error)) return "non_error";
+  const code = (error as { code?: unknown }).code;
+  const kind = oauthToken(error.constructor.name);
+  return typeof code === "string" ? `${kind}/${oauthToken(code)}` : kind;
 }

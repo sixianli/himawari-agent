@@ -115,7 +115,7 @@ export interface DeadlineConfiguration {
 export interface HttpConfiguration {
   readonly listenHost: string;
   readonly listenPort: number;
-  readonly staticRoot: string;
+  readonly staticRoot?: string;
   readonly sessionCookieName: string;
   readonly maximumBodyBytes: number;
   readonly maximumStaticAssetBytes: number;
@@ -462,7 +462,6 @@ export interface RunPolicyConfiguration {
   readonly systemInstruction: string;
   readonly freezeThreadPrompts?: boolean;
   readonly memoryLimit: number;
-  readonly retiredKeys?: readonly string[];
 }
 
 export interface AutomaticReviewConfiguration {

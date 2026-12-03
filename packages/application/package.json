@@ -13,6 +13,7 @@
     "./thread-artifacts": "./src/ports/thread-artifacts.ts",
     "./thread-prompt-bundles": "./src/ports/thread-prompt-bundles.ts",
     "./sensitive-interceptions": "./src/ports/sensitive-interceptions.ts",
+    "./memory-derivation": "./src/ports/memory-derivation.ts",
     "./mcp-connections": "./src/ports/mcp-connections.ts",
     "./mcp-oauth": "./src/ports/mcp-oauth.ts",
     "./mcp-memory-sync": "./src/ports/mcp-memory-sync.ts",

@@ -11,7 +11,7 @@
       "scenes": ["04-chat", "16-chat-states-4-offline"],
       "checks": "打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testTypingTurnsTheTalkButtonIntoSend",
+        "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
         "HimawariUITests/ChatComposerTests/testLongPressingTheEmptyInputOffersPaste",
         "HimawariUITests/ChatComposerTests/testDismissingTheMessageMenuLeavesTheBubbleWhereItWas",
         "HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot"
@@ -27,7 +27,7 @@
         "16-chat-states-5-answering",
         "16-chat-states-6-steps"
       ],
-      "uncovered": "演示场景里发消息不会真发出去，进行中状态要连真服务器才能操作，等端到端测试接上登录后补"
+      "uncovered": "演示场景里发消息不会真发出去；发送中、回答中、发两次只发一条、断网后补发，由端到端测试 EndToEndTests 用设置码和通行密钥登录真测试服务器后覆盖，这几个演示场景只用来截图"
     },
     {
       "feature": "消息菜单：回复、复制、选择文字",
@@ -65,11 +65,6 @@
       "tests": [
         "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain"
       ]
-    },
-    {
-      "feature": "语音对话",
-      "scenes": ["next-2-chat-talk-listening", "next-2-chat-talk-her"],
-      "uncovered": "要真麦克风和语音识别，演示场景里的开始、停止钮不做事，等端到端测试接上真服务器后补"
     },
     {
       "feature": "记忆：列表、详情、编辑、历史版本、回收站",
@@ -143,7 +138,7 @@
     {
       "feature": "要你同意：点同意、点不用、面容 ID 同意",
       "scenes": ["17-today-more-3-detail-face-id"],
-      "uncovered": "演示场景里没有服务器，点同意、点不用不会改任何东西，要连真服务器才能操作，等端到端测试接上登录后补"
+      "uncovered": "演示场景里没有服务器，点同意、点不用不会改任何东西；端到端测试已能登录真测试服务器，但测试后端还没有会发起“要你同意”的工具，接上后补"
     },
     {
       "feature": "通知设置",
@@ -235,7 +230,7 @@
         "15-sign-in-5-no-passkey",
         "15-sign-in-6-removed"
       ],
-      "checks": "欢迎页两个按钮能点、设置码页和服务器页能打开能回来；没输设置码不能继续；设置码错或过期有提示、再输入就消失；没通行密钥、设备被移除时有说明（真系统通行密钥弹窗在演示里测不了）",
+      "checks": "欢迎页两个按钮能点、设置码页和服务器页能打开能回来；没输设置码不能继续；设置码错或过期有提示、再输入就消失；没通行密钥、设备被移除时有说明（真系统通行密钥弹窗在演示里测不了；真登录由端到端测试 EndToEndTests 每次开始时用设置码加 Debug 版才有的虚拟通行密钥验证器走一遍，服务器端照常验签）",
       "tests": [
         "HimawariUITests/SignInTests/testTheWelcomePageOpensTheSetupCodePageAndTheServerSheetAndComesBack",
         "HimawariUITests/SignInTests/testTheSetupCodePageWaitsForACodeBeforeItCanContinue",
@@ -258,6 +253,14 @@
       "checks": "感知页每一行点开都有页面、能回来",
       "tests": [
         "HimawariUITests/SensesPageTests/testEveryRowOnTheSensesPageOpensAPageYouCanGoBackFrom"
+      ]
+    },
+    {
+      "feature": "感知：日历开关（系统已允许时能打开）",
+      "scenes": ["19-senses-7-calendar-off"],
+      "checks": "系统已给完全访问时，点日历开关它变成开，没有弹窗",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar"
       ]
     },
     {

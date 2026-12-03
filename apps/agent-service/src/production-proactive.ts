@@ -22,7 +22,9 @@ import {
   type ProactiveConfiguration,
   type ProactiveDecision,
   ProactiveMailCheckService,
+  type ProactiveMailOutgoing,
   type ProactiveMailReader,
+  type ProactiveMailSender,
   type ProactiveMailReadFailure,
   type ProactiveModelInvoker,
   type ProactiveOverview,
@@ -56,7 +58,11 @@ import type {
   GatewayV2Query,
   GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
-import type { GoogleOAuth } from "@himawari-agent/platform-node";
+import {
+  deviceCallbackSchemeOf,
+  deviceCallbackState,
+  type GoogleOAuth,
+} from "@himawari-agent/platform-node";
 import type { ProactivePushSource } from "./production-web-push.js";
 
 export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
@@ -171,6 +177,7 @@ export interface ProductionProactiveOptions {
   readonly seal: ProactiveSealPort;
   readonly oauth: GoogleOAuth;
   readonly reader: ProactiveMailReader;
+  readonly sender?: ProactiveMailSender;
   readonly registry?: ProactiveSourceRegistry<ProactiveSource>;
   readonly runners?: readonly ProactiveSourceRunner[];
   readonly onLimit?: (hit: ProactiveSourceLimitHit) => void;
@@ -244,6 +251,7 @@ export class ProductionProactive {
         timeZone: options.timeZone,
         ...(options.onLimit ? { onLimit: options.onLimit } : {}),
       }),
+      ...(options.sender ? { sender: options.sender } : {}),
       inbox: {
         submit: (input) =>
           this.#inbox ? this.#inbox.submit(input) : Promise.resolve({ accepted: false }),
@@ -293,6 +301,10 @@ export class ProductionProactive {
 
   searchMail(query: string, limit: number, signal: AbortSignal) {
     return this.#mail.searchMail(query, limit, signal);
+  }
+
+  sendMail(mail: ProactiveMailOutgoing, signal: AbortSignal) {
+    return this.#mail.sendMail(mail, signal);
   }
 
   async #reviewSources() {
@@ -448,10 +460,11 @@ export class ProductionProactive {
     readonly error: string | null;
   }): string | undefined {
     const pending = input.state ? this.#states.get(input.state) : undefined;
-    if (!input.state || !pending?.app) return undefined;
-    if (pending.app.reply === undefined && pending.expiresAt > this.#now())
+    if (pending?.app && pending.app.reply === undefined && pending.expiresAt > this.#now())
       pending.app.reply = { code: input.code, error: input.error };
-    return `${pending.app.callbackScheme}://${PROACTIVE_APP_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
+    const scheme = pending ? pending.app?.callbackScheme : deviceCallbackSchemeOf(input.state);
+    if (!input.state || scheme === undefined) return undefined;
+    return `${scheme}://${PROACTIVE_APP_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
   }
 
   async completeAppAuthorization(input: {
@@ -497,7 +510,9 @@ export class ProductionProactive {
       if (oldest === undefined) break;
       this.#states.delete(oldest);
     }
-    const state = randomBytes(24).toString("base64url");
+    const state = pending.app
+      ? deviceCallbackState(pending.app.callbackScheme)
+      : randomBytes(24).toString("base64url");
     this.#states.set(state, { ...pending, expiresAt: now + STATE_TTL_MS });
     return this.#options.oauth.authorizationUrl(state);
   }

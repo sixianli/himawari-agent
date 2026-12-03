@@ -192,6 +192,32 @@ public enum MessageStatus: String, Codable, Sendable {
     case failed
 }
 
+public struct MessageFile: Codable, Sendable, Equatable, Identifiable {
+    public let fileId: String
+    public let name: String
+    public let kind: OwnerFile.Kind
+    public let mediaType: String
+    public let sizeBytes: Int
+    public var id: String { fileId }
+
+    public init(fileId: String, name: String, kind: OwnerFile.Kind, mediaType: String, sizeBytes: Int) {
+        self.fileId = fileId
+        self.name = name
+        self.kind = kind
+        self.mediaType = mediaType
+        self.sizeBytes = sizeBytes
+    }
+
+    public var playsInWebView: Bool { kind == .web && mediaType.lowercased().hasPrefix("text/html") }
+}
+
+extension OwnerFile.Kind: Encodable {
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public let messageId: String
     public let sequence: Int
@@ -204,6 +230,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var options: MessageOptions? = nil
     public var chosenFrom: ChosenOption? = nil
     public var spoken = false
+    public var files: [MessageFile] = []
     public var id: String { messageId }
 }
 
@@ -221,6 +248,7 @@ extension ThreadMessage {
         options = try? container.decodeIfPresent(MessageOptions.self, forKey: .options)
         chosenFrom = try? container.decodeIfPresent(ChosenOption.self, forKey: .chosenFrom)
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
+        files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
     }
 }
 
@@ -252,6 +280,7 @@ public struct MessageOptions: Codable, Sendable, Equatable {
         public let label: String
         public let reason: String?
         public let action: Action?
+        public let launch: String?
         public let state: State
         public var id: String { optionId }
         public var isDismiss: Bool { optionId == MessageOptions.dismissId }

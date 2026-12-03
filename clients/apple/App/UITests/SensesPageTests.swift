@@ -29,4 +29,20 @@ final class SensesPageTests: XCTestCase {
         let systemAlert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         XCTAssertFalse(systemAlert.exists, "the demo page asked the system for a permission")
     }
+
+    func testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar() {
+        let app = DemoApp.launch("19-senses-7-calendar-off")
+        let title = SourceText.zh("HimawariSenses", "item.calendar.headline")
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "the calendar page has no \(title) switch")
+        XCTAssertTrue(toggle.isEnabled, "the \(title) switch is greyed out")
+        XCTAssertEqual(toggle.value as? String, "0", "the \(title) switch starts on")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        Thread.sleep(forTimeInterval: 2)
+        if toggle.value as? String != "1" { toggle.tap() }
+        let turnedOn = NSPredicate(format: "value == %@", "1")
+        expectation(for: turnedOn, evaluatedWith: toggle)
+        waitForExpectations(timeout: 5)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "turning the calendar switch on raised an alert")
+    }
 }

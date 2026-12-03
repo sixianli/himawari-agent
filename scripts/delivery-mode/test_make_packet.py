@@ -25,9 +25,11 @@ TWELFTH = json.loads((FIXTURES / 'twelfth-parameters.json').read_text())
 TWELFTH_FROZEN = json.loads((FIXTURES / 'twelfth-frozen-sha256.json').read_text())
 TWELFTH_COMMIT = TWELFTH['COMMIT']
 MEMORY_PAGE_COMMIT = '4ca2d24c4af3dba5868a1d18ea882b371462845b'
-ADDED_FILES = {'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'measurement/verify-s6-report-contract.py', 'systemd/verify-startup-readiness-fixtures.mjs'}
+REMOVED_FILES = {'install/S9-clean-transport.py', 'install/S9-clean-transport.md', 'install/verify-s9-clean-transport-fixtures.py', 'measurement/S6-service-read.py', 'measurement/P11-single-read.md'}
+ADDED_FILES = {'maintenance/copy-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'systemd/verify-startup-readiness-fixtures.mjs'}
 RENAMED_FILES = {'systemd/fixtures/verify-doctor-fixtures.mjs': 'systemd/fixtures/verify-doctor.test.mjs'}
 INTENDED_CHANGES = {
+    'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/r2l6-source-manifest.json',
     'measurement/probe/read-driver.mjs', 'signing/verify-finalize-capability-check.py', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs',
     'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs',
     'acceptance/helpers/collect-installer-dependencies.mjs', 'install/collect-installer-dependencies.mjs', 'steps/transport-packet.py', 'steps/packet-common.py',
@@ -35,10 +37,10 @@ INTENDED_CHANGES = {
     'acceptance/OWNED-SHA256SUMS', 'acceptance/S6-limited-host-acceptance.sh', 'acceptance/cloud/adaptation-manifest.json',
     'acceptance/cloud/adapters/probe-authorized-network.mjs', 'acceptance/cloud/adapters/probe-foreground.mjs', 'acceptance/cloud/adapters/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-pi/scripts/probe-foreground.mjs', 'acceptance/cloud/cloud-inputs.draft.json',
     'acceptance/cloud/run-cloud-acceptance.sh', 'acceptance/cloud/run-stage-03.py', 'acceptance/cloud/run-question12-downloads.sh', 'inputs/bindings.draft.json',
-    'inputs/check-packet-consistency.py', 'inputs/verify-packet-consistency.py', 'inputs/finalize-bindings.py', 'install/twelfth-artifact-install.mjs', 'install/verify-s9-clean-transport-fixtures.py', 'install/P5-new-prefix.md', 'inputs/verify-finalize-bindings.py', 'maintenance/OWNED-SHA256SUMS', 'maintenance/P-readback-design.md', 'maintenance/S9-control-files.py', 'maintenance/maintenance-common.mjs',
+    'inputs/check-packet-consistency.py', 'inputs/verify-packet-consistency.py', 'inputs/finalize-bindings.py', 'install/twelfth-artifact-install.mjs', 'install/P5-new-prefix.md', 'install/P12-rollback.md', 'inputs/verify-finalize-bindings.py', 'maintenance/OWNED-SHA256SUMS', 'maintenance/P-readback-design.md', 'maintenance/S9-control-files.py', 'maintenance/maintenance-common.mjs',
     'maintenance/production-shape-config-template.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/verify-failure-scene-fixtures.py',
-    'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'measurement/probe/run-service-probe.py', 'install/S9-clean-transport.py', 'signing/finalize-binding-inputs.py', 'signing/workspace-grant-binding.py',
-    'maintenance/raw-copy-recovery.mjs', 'maintenance/run-maintenance.mjs', 'maintenance/verify-fixtures.mjs', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 's0-db/read-s0-db.mjs',
+    'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'measurement/probe/run-service-probe.py', 'signing/finalize-binding-inputs.py', 'signing/workspace-grant-binding.py',
+    'maintenance/raw-copy-recovery.mjs', 'maintenance/run-maintenance.mjs', 'maintenance/verify-fixtures.mjs', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/probe/bootstrap.mjs', 's0-db/read-s0-db.mjs',
     'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/publish-runtime-protection.mjs', 'steps/README.md', 'steps/run-local-step.py', 'steps/run-step.py', 'steps/verify-steps.py', 'systemd/OWNED-SHA256SUMS', 'systemd/P9-switch-start-readback.md',
     's0-db/verify-catalog-runtime-switch.mjs', 'signing/cloud-capability-manifest.mjs', 'signing/verify-capability-manifest.mjs',
     'systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py', 'systemd/verify-switch-config-fixtures.py',
@@ -305,31 +307,120 @@ class StartupPhaseTest(RenderedPacket):
         self.assertIn("'startupPhases': orchestration.get('startupPhases')", final)
 
 
-class ServiceReadReportContractTest(RenderedPacket):
-    TAG = '[PG-5]'
-
-    def contract(self, packet):
-        return subprocess.run([sys.executable, '-I', str(packet / 'measurement/verify-s6-report-contract.py')], capture_output=True, text=True, check=False)
-
-    def test_the_packet_checks_run_the_service_read_report_contract(self):
-        self.assertIn('measurement/verify-s6-report-contract.py', checks_runner.PYTHON_FIXTURES)
-
-    def test_every_field_the_switch_and_cleanup_read_is_written_on_every_path(self):
-        run = self.contract(self.render())
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn('S6_REPORT_CONTRACT passed', run.stdout)
-
-    def test_twentieth_incident_cgroup_readback_written_only_while_the_unit_runs_is_refused(self):
+class StopCheckTest(RenderedPacket):
+    def stop_step(self):
         packet = self.render()
-        producer = packet / 'measurement/S6-service-read.py'
-        source = producer.read_text()
-        written = "    record['cgroupReadback'] = "
-        self.assertIn(written, source)
-        producer.write_text(source.replace(written, "    if record.get('effectiveProperties', {}).get('ControlGroup'):\n        record['cgroupReadback'] = ", 1))
-        run = self.contract(packet)
-        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        self.assertIn("S6_REPORT_FIELD_NOT_ALWAYS_WRITTEN systemd/S7-switch-start-readback.py reads probe['cgroupReadback']", run.stdout)
-        self.assertIn("install/S9-clean-transport.py reads service_read['cgroupReadback']", run.stdout)
+        spec = importlib.util.spec_from_file_location('rendered_stop_step', packet / 'systemd/S2-stop-and-inspect.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def started(self, *command, cwd=None):
+        child = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.assertEqual(child.stdout.readline().strip(), 'ready')
+        return child
+
+    def test_I120_a_process_that_only_runs_files_from_the_old_release_does_not_block_the_stop(self):
+        stop = self.stop_step()
+        state = self.root / 'state'
+        state.mkdir()
+        old_release = Path(TWELFTH['OLD_PREFIX'])
+        other = self.started(sys.executable, '-c', 'import sys, time; print("ready", flush=True); time.sleep(60)', str(old_release / 'lib/himawari-agent/host-main.js'), cwd=self.root)
+        survey = stop.open_file_survey(roots=(state,))
+        self.assertEqual(survey['holders'], [])
+        self.assertIn(str(old_release), ' '.join(Path('/proc/' + str(other.pid) + '/cmdline').read_text().split('\0')))
+
+    def test_I120_a_process_holding_the_database_open_blocks_the_stop(self):
+        stop = self.stop_step()
+        state = self.root / 'state'
+        (state / 'data').mkdir(parents=True)
+        database = state / 'data' / 'product.sqlite'
+        database.write_bytes(b'')
+        holder = self.started(sys.executable, '-c', 'import sys, time; handle = open(sys.argv[1], "rb"); print("ready", flush=True); time.sleep(60)', str(database))
+        survey = stop.open_file_survey(roots=(state,))
+        self.assertIn({'pid': holder.pid, 'path': str(database)}, survey['holders'])
+
+    def test_the_stop_decision_reads_open_files_and_the_service_cgroup_only(self):
+        source = (HERE / 'packet-template' / 'systemd' / 'S2-stop-and-inspect.py').read_text()
+        decision = source[source.index('first = open_file_survey()'):source.index("report['passed'] = bool(processes_absent)")]
+        self.assertNotIn('process_survey()', decision)
+        self.assertIn("not group['processes']", decision)
+
+
+COPY_CHECK_DRIVER = """
+import { copyCheck } from "%s";
+import { copyFileSync } from "node:fs";
+const settings = JSON.parse(process.argv[2]);
+class Database {
+  constructor(filename, options) { this.filename = filename; this.options = options; }
+  async backup(target) { copyFileSync(this.filename, target); }
+  close() {}
+}
+try {
+  console.log(JSON.stringify(await copyCheck({ ...settings, driver: () => Database })));
+} catch (error) {
+  console.log(JSON.stringify({ failed: error.code ?? String(error) }));
+}
+"""
+
+
+class CopyCheckTest(RenderedPacket):
+    def check(self, migrated_sequence=None, quick_check='ok'):
+        packet = self.render()
+        target = TWELFTH['TARGET_SCHEMA']
+        state = self.root / 'state'
+        (state / 'data').mkdir(parents=True)
+        (state / 'data' / 'product.sqlite').write_bytes(b'production rows')
+        configuration = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        configuration['modelDescriptors'][0]['ref'] = TWELFTH['MODEL_REF']
+        configuration.update({'stateRoot': str(state), 'runtimeDirectory': str(state / 'runtime'), 'cacheDirectory': str(state / 'cache'), 'memory': {'storagePath': str(state / 'data' / 'memory')}})
+        config_path = self.root / 'config.json'
+        config_path.write_text(json.dumps(configuration))
+        prefix = self.root / 'release'
+        (prefix / 'bin').mkdir(parents=True)
+        seen = self.root / 'seen'
+        himawari = prefix / 'bin' / 'himawari'
+        himawari.write_text('#!/bin/bash\n' + 'config="$4"\n' + 'echo "$1 $2" >> ' + shlex.quote(str(seen)) + '\n' + 'cp "$config" ' + shlex.quote(str(self.root / 'copied-config.json')) + '\n' + 'cp "$(dirname "$config")/state/data/product.sqlite" ' + shlex.quote(str(self.root / 'copied.sqlite')) + '\n' + 'if [[ "$2" == migrate ]]; then echo \'{"currentSequence":' + str(migrated_sequence if migrated_sequence is not None else target) + ',"appliedSequences":[]}\'; else echo \'{"quickCheck":"' + quick_check + '","schemaSequence":' + str(target) + '}\'; fi\n')
+        himawari.chmod(0o755)
+        runuser = self.root / 'runuser'
+        runuser.write_text('#!/bin/bash\n[[ "$1" == -u && "$3" == -- ]] || exit 9\nshift 3\nexec "$@"\n')
+        runuser.chmod(0o755)
+        settings = {'configuration': str(config_path), 'stateRoot': str(state), 'database': str(state / 'data' / 'product.sqlite'), 'uid': os.getuid(), 'gid': os.getgid(), 'account': 'himawari-prod', 'prefix': str(prefix), 'node': shutil.which('node'), 'runuser': str(runuser), 'targetSchema': target}
+        driver = self.root / 'driver.mjs'
+        driver.write_text(COPY_CHECK_DRIVER % (packet / 'maintenance' / 'copy-check.mjs').as_uri())
+        child = subprocess.run(['node', str(driver), json.dumps(settings)], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        return json.loads(child.stdout.strip().splitlines()[-1]), seen, state
+
+    def test_I120_the_new_release_migrates_a_copy_of_the_database_with_the_switched_configuration(self):
+        result, seen, state = self.check()
+        self.assertEqual(result.get('passed'), True, result)
+        self.assertEqual(seen.read_text().split('\n')[:2], ['db migrate', 'db status'])
+        self.assertEqual((self.root / 'copied.sqlite').read_bytes(), b'production rows')
+        copied = json.loads((self.root / 'copied-config.json').read_text())
+        self.assertNotEqual(copied['stateRoot'], str(state))
+        self.assertTrue(copied['memory']['storagePath'].startswith(copied['stateRoot'] + '/'))
+        self.assertTrue(copied['runtimeDirectory'].startswith(copied['stateRoot'] + '/'))
+        self.assertEqual(copied['http']['staticRoot'], '/opt/himawari/releases/' + TWELFTH['DATE'] + '-' + TWELFTH['LABEL'] + '/share/control-center')
+        self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
+        self.assertEqual((state / 'data' / 'product.sqlite').read_bytes(), b'production rows')
+
+    def test_I120_a_migration_that_stops_short_fails_before_the_stop(self):
+        result, _, _ = self.check(migrated_sequence=TWELFTH['TARGET_SCHEMA'] - 1)
+        self.assertEqual(result, {'failed': 'COPY_CHECK_SCHEMA_NOT_REACHED'})
+        self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
+
+    def test_a_damaged_copy_fails(self):
+        result, _, _ = self.check(quick_check='corrupt')
+        self.assertEqual(result, {'failed': 'COPY_CHECK_DATABASE_UNHEALTHY'})
+
+    def test_the_copy_check_is_a_step_that_runs_before_the_stop(self):
+        self.assertIn("'S1_COPY_CHECK'", (HERE / 'packet-template' / 'steps' / 'verify-steps.py').read_text())
+        self.assertIn("if action not in {'S1_COPY_CHECK', 'S2_STOP',", (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text())
+        self.assertIn("'S1_COPY_CHECK': [node, '--no-global-search-paths', str(operations / 'maintenance/copy-check.mjs')]", (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text())
 
 
 class TemplateTest(RenderedPacket):
@@ -339,7 +430,7 @@ class TemplateTest(RenderedPacket):
         packet = self.render()
         packet_maker.regenerate_hashes(packet)
         rendered = {RENAMED_FILES.get(name, name): digest for name, digest in ((path.relative_to(packet).as_posix(), hashlib.sha256(path.read_bytes()).hexdigest()) for path in packet.rglob('*') if path.is_file())}
-        self.assertEqual(set(rendered), set(TWELFTH_FROZEN) | ADDED_FILES)
+        self.assertEqual(set(rendered), (set(TWELFTH_FROZEN) - REMOVED_FILES) | ADDED_FILES)
         self.assertEqual({name for name in rendered if name not in ADDED_FILES and rendered[name] != TWELFTH_FROZEN[name]}, INTENDED_CHANGES)
 
     def test_every_placeholder_is_filled(self):
@@ -439,6 +530,24 @@ class TemplateTest(RenderedPacket):
             with self.subTest(code=code), self.assertRaisesRegex(packet_maker.PacketError, code):
                 packet_maker.interpret_discovery(production_facts(**changes), INSTANCE)
 
+    def test_a_label_an_earlier_attempt_left_behind_is_skipped(self):
+        asked = []
+
+        def discover(instance, label, date):
+            asked.append(label)
+            taken = ['/opt/himawari/releases/' + date + '-' + label] if label == 'twelfth' else []
+            return production_facts(newPathsExist=taken)
+
+        with unittest.mock.patch.object(packet_maker, 'discover', discover):
+            derived = packet_maker.free_label(INSTANCE, '2026-10-26', 'twelfth')
+        self.assertEqual(asked, ['twelfth', 'thirteenth'])
+        self.assertEqual(derived['LABEL'], 'thirteenth')
+        self.assertEqual(derived['OLD_LABEL'], 'eleventh')
+
+    def test_a_free_label_is_used_as_derived(self):
+        with unittest.mock.patch.object(packet_maker, 'discover', lambda instance, label, date: production_facts()):
+            self.assertEqual(packet_maker.free_label(INSTANCE, '2026-10-26', 'twelfth')['LABEL'], 'twelfth')
+
     def test_machine_facts_come_from_the_target_not_the_instance_file(self):
         for key in ('serviceUid', 'serviceGid'):
             self.assertNotIn(key, INSTANCE['fixedByTemplate'])
@@ -475,12 +584,12 @@ class TemplateTest(RenderedPacket):
         self.assertEqual(json.loads(fresh['NEW_CAPABILITY_REFS_JSON']), ['himawari.pi-coding', 'himawari.public-search', 'himawari.public-fetch'])
 
     FIRST_TOOLS_REFS = ['himawari.pi-coding', 'himawari.public-fetch', 'himawari.public-search']
-    SWITCH_FILES = ('systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py', 'install/S9-clean-transport.py')
+    SWITCH_FILES = ('systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py')
     UPGRADE_SWITCH_SHA256 = {
-    'systemd/S2-stop-and-inspect.py': '9cbe8623fd17f45312d9e0eb6c0f4773072cf553128d4ccaa395803ba4181389',
+    'systemd/S2-stop-and-inspect.py': 'cc8bb293f6a4c6b84d48644e344b7e5d7f08e6b795c7b7336d43404681ea4a42',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': '9dd17b1c22645431ce7abf6053d5900029b3a73bc9ce45d152350e912b59af1a',
-    'install/S9-clean-transport.py': '235a7d2882edaa304097746315a4be7f5c5f467fea83cd1522a43a1e3b223533',    }
+    'systemd/S7-switch-start-readback.py': '7adf7d400c875199735d3884020f11baf68d8dce0789e4bbfbabe209a5a4dba6',
+    }
 
     def render_first_tools(self):
         return self.render(FIRST_TOOLS='1', NEW_CAPABILITY_REFS_JSON=json.dumps(self.FIRST_TOOLS_REFS, separators=(',', ':')))
@@ -503,11 +612,10 @@ class TemplateTest(RenderedPacket):
         self.assertIn("new_refs = sorted(" + json.dumps(self.FIRST_TOOLS_REFS, separators=(',', ':')) + ")", switch)
         self.assertNotIn("original_configuration['capabilityDeployment']", switch)
         self.assertIn('STARTUP_FIRST_TOOLS_SET_CHANGED', (packet / 'systemd/S7-startup-readback.mjs').read_text())
-        self.assertIn('TRANSPORT_FIRST_TOOLS_SET_CHANGED', (packet / 'install/S9-clean-transport.py').read_text())
         for name in self.SWITCH_FILES:
             self.assertNotEqual(hashlib.sha256((packet / name).read_bytes()).hexdigest(), self.UPGRADE_SWITCH_SHA256[name], name)
             self.assertNotIn('__PKT_', (packet / name).read_text())
-        for name in ('systemd/S2-stop-and-inspect.py', 'systemd/S7-switch-start-readback.py', 'install/S9-clean-transport.py'):
+        for name in ('systemd/S2-stop-and-inspect.py', 'systemd/S7-switch-start-readback.py'):
             compile((packet / name).read_text(), name, 'exec')
         node = subprocess.run(['node', '--check', str(packet / 'systemd/S7-startup-readback.mjs')], capture_output=True, text=True, check=False)
         self.assertEqual(node.returncode, 0, node.stderr)
@@ -543,6 +651,28 @@ class TemplateTest(RenderedPacket):
         packet_maker.regenerate_hashes(packet)
         problems = self.consistency_problems(packet)
         self.assertEqual([problem for problem in problems if not problem.startswith('CANDIDATE_ARCHIVE_MISSING')], [])
+
+    def test_the_packet_runs_no_web_walkthrough(self):
+        maker = Path(packet_maker.__file__).read_text()
+        builder = sorted(path.name for path in (Path(packet_maker.__file__).parent / 'hermes').iterdir())
+        self.assertNotRegex(maker, r'(?i)walkthrough|browser-acceptance')
+        self.assertFalse([name for name in builder if 'walkthrough' in name])
+
+    def test_the_stale_identity_cases_still_fire_whatever_label_the_release_gets(self):
+        source = (packet_maker.TEMPLATE / 'inputs' / 'verify-packet-consistency.py').read_text()
+        tree = ast.parse(source)
+        mutations = {}
+        exec(compile(ast.Module(body=[node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))], type_ignores=[]), 'verify-packet-consistency.py', 'exec'), mutations)
+        for label in ('second', 'third', 'twelfth'):
+            packet = self.render(LABEL=label)
+            packet_maker.regenerate_hashes(packet)
+            for mutation, field in (('previous_deployment_schema', 'schema'), ('previous_deployment_profile', 'profile'), ('previous_deployment_stage_path', 'candidate.artifact')):
+                with self.subTest(label=label, field=field):
+                    draft = packet / packet_maker.CLOUD_INPUTS
+                    original = draft.read_text()
+                    mutations[mutation](packet)
+                    self.assertTrue(any(problem.startswith('CLOUD_INPUT_IDENTITY_STALE ' + field) for problem in self.consistency_problems(packet)))
+                    draft.write_text(original)
 
     def test_the_bound_cleanup_helper_digest_follows_the_helper(self):
         packet = self.render()
@@ -734,11 +864,8 @@ class DerivedExpectationsTest(RenderedPacket):
         common = (packet / 'maintenance' / 'maintenance-common.mjs').read_text()
         for gone in ('compareHistoryRows', 'verifyHistoryAgainstRecoveryPoint', 'startupRecoveryColumns', 'historyComparison', 'HISTORY_COMPARISON'):
             self.assertNotIn(gone, runner + common)
-        s8 = runner[runner.index('action === "S8_READBACK"'):runner.index('action === "S9_SIDECAR_TIDY"')]
-        history_lines = [line.strip() for line in s8.splitlines() if 'istory' in line]
-        self.assertEqual(len(history_lines), 1, history_lines)
-        self.assertIn('jsonFile(`${evidenceRoot}/s3-copy-after', history_lines[0])
-        self.assertIn('s7-catalog-after', history_lines[0])
+        for gone in ('S7_DB_STATUS', 'S8_READBACK', 's8-database-readback'):
+            self.assertNotIn(gone, runner)
         switch = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
         self.assertIn("if upgraded_state['history'] != state['history']:", switch)
         self.assertNotIn('history_comparison', switch)
@@ -1216,7 +1343,7 @@ class ProductionRehearsalTest(unittest.TestCase):
             self.assertEqual(problems[0], 'PACKET_PRODUCTION_REHEARSAL_FAILED')
             for expected in ['G90_ZONED_TIMESTAMP_REQUIRED', 'ORIGINAL_CONFIGURATION_CHANGED', 'FIRST_TOOLS_WORKER_IDENTITY_REQUIRED', 'ORIGINAL_UNIT_CHANGED_BEFORE_SWITCH', 'staticRootConfiguration:TWELFTH_MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED', 'routeIdentity:TWELFTH_MAINTENANCE_ROUTE_IDENTITY_INVALID']:
                 self.assertIn(expected, problems)
-            self.assertTrue(any(problem.startswith('STOPPED_ORIGINAL_SERVICE_PROPERTIES_CHANGED:User=') for problem in problems), problems)
+            self.assertFalse(any(problem.startswith('STOPPED_ORIGINAL_SERVICE_PROPERTIES_CHANGED') for problem in problems), problems)
 
 
 class DeployScriptErrorLineTest(unittest.TestCase):
@@ -1372,15 +1499,6 @@ class HermesCommandTest(unittest.TestCase):
         finally:
             writer.join()
 
-    def test_a_walkthrough_preflight_failure_refuses_the_packet(self):
-        self.hermes.install_scripts()
-        uploaded = Path(self.hermes.scripts) / 'builder.json'
-        settings = json.loads(uploaded.read_text())
-        settings['hostname'] += '-elsewhere'
-        uploaded.write_text(json.dumps(settings))
-        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HERMES_PREFLIGHT_FAILED .*HERMES_WALKTHROUGH_FAILED HOST_UNEXPECTED'):
-            self.hermes.preflight()
-
     def test_an_upload_area_the_target_refuses_is_found_before_any_build(self):
         refusing = self.root / 'refusing-scp'
         refusing.write_text('#!/bin/bash\nremote="${@: -1}"; remote="${remote#*:}"; case "$remote" in ' + str(self.root / 'scripts') + '/*) exec ' + shlex.quote(str(self.scp)) + ' "$@" ;; *) echo "scp: $remote: Permission denied" >&2; exit 1 ;; esac\n')
@@ -1520,114 +1638,6 @@ class PacketChecksRunnerTest(unittest.TestCase):
         self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
         self.assertIn('PACKET_CHECKS_CI_PYTHON_REQUIRED', run.stdout)
         self.assertEqual([path.name for path in self.logs.iterdir()], [])
-
-
-class ReleaseWalkthroughTest(unittest.TestCase):
-    TAG = '[PG-4]'
-
-    def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        self.scripts = root / 'scripts'
-        self.scripts.mkdir()
-        shutil.copy(HERE / 'hermes' / 'run-release-walkthrough.sh', self.scripts)
-        self.tools = root / 'tools'
-        self.executable(self.tools / 'bin' / 'node', 'env > "$HIMAWARI_PRODUCT_PATH_OUTPUT.env"\nmkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/browser-acceptance.json"')
-        self.executable(self.tools / 'python/python/bin/python3', 'echo "Python 3.12.10"')
-        self.toolbin = root / 'pi-tools'
-        for name in ('fd', 'rg'):
-            self.executable(self.toolbin / name, 'exit 0')
-        (root / 'browsers').mkdir()
-        source = root / 'source'
-        source.mkdir()
-        (source / 'package.json').write_text('{}')
-        (source / 'ci').mkdir()
-        (source / 'ci/toolchain-lock.json').write_text(json.dumps({'python': {'version': '3.12.10'}}))
-        subprocess.run(['git', 'init', '-q', str(source)], check=True)
-        subprocess.run(['git', '-C', str(source), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
-        self.source = source
-        revision = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
-        self.work = root / 'work'
-        materials = self.work / 'walk-1' / 'materials'
-        materials.mkdir(parents=True)
-        (materials / ('linux-x64-abi127-' + revision + '-1-1.tar.gz')).write_bytes(b'x')
-        (materials / 'context.json').write_text(json.dumps({'testedSha': revision}))
-        hostname = subprocess.run(['hostname'], capture_output=True, text=True, check=True).stdout.strip()
-        (self.scripts / 'builder.json').write_text(json.dumps({'arch': 'x64', 'hostname': hostname, 'tools': str(self.tools), 'source': str(source), 'workRoot': str(self.work), 'browsers': str(root / 'browsers'), 'piToolBin': str(self.toolbin)}))
-
-    def tearDown(self):
-        self.directory.cleanup()
-
-    def executable(self, path, body):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('#!/bin/bash\n' + body + '\n')
-        path.chmod(0o755)
-
-    def walkthrough(self, argument):
-        return subprocess.run(['bash', str(self.scripts / 'run-release-walkthrough.sh'), argument], capture_output=True, text=True, check=False)
-
-    def test_the_walkthrough_gives_the_tests_the_locked_python_and_the_pi_tools(self):
-        run = self.walkthrough('walk-1')
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        seen = dict(line.split('=', 1) for line in (self.work / 'walk-1' / 'walkthrough' / 'product-path.env').read_text().splitlines() if '=' in line)
-        self.assertEqual(seen['HIMAWARI_CI_PYTHON'], str(self.tools / 'python/python/bin/python3'))
-        self.assertEqual(seen['HIMAWARI_CI_TOOLS'], str(self.tools))
-        self.assertEqual(seen['HIMAWARI_TEST_PI_TOOLBIN'], str(self.toolbin))
-
-    def failing_node(self, report):
-        self.executable(self.tools / 'bin' / 'node', 'for a in "$@"; do case "$a" in --outputFile=*) out="${a#--outputFile=}";; esac; done\n'
-                        'mkdir -p "$HIMAWARI_PRODUCT_PATH_OUTPUT"\necho "{}" > "$HIMAWARI_PRODUCT_PATH_OUTPUT/browser-acceptance.json"\n'
-                        'echo "vitest says the page never showed the reply"\n' + report + '\nexit 1')
-
-    def test_a_failed_walkthrough_names_the_failing_test_and_its_message(self):
-        report = {'testResults': [{'status': 'failed', 'message': '', 'assertionResults': [
-            {'status': 'passed', 'fullName': 'release acceptance in a real browser signs in', 'failureMessages': []},
-            {'status': 'failed', 'fullName': 'release acceptance in a real browser answers', 'failureMessages': ['AssertionError: expected\n  reply to be visible']}]}]}
-        self.failing_node('cat > "$out" <<\'JSON\'\n' + json.dumps(report) + '\nJSON')
-        run = self.walkthrough('walk-1')
-        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
-        self.assertIn('HERMES_WALKTHROUGH_TEST_FAILED release acceptance in a real browser answers :: AssertionError: expected reply to be visible', run.stderr)
-        self.assertNotIn('signs in', run.stderr)
-        self.assertIn('vitest says the page never showed the reply', run.stderr)
-        self.assertEqual(run.stderr.strip().splitlines()[-1], 'HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1')
-
-    def test_a_walkthrough_that_left_no_report_still_shows_the_end_of_the_vitest_output(self):
-        self.failing_node('true')
-        run = self.walkthrough('walk-1')
-        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
-        self.assertIn('HERMES_WALKTHROUGH_NO_TEST_REPORT', run.stderr)
-        self.assertIn('vitest says the page never showed the reply', run.stderr)
-        self.assertEqual(run.stderr.strip().splitlines()[-1], 'HERMES_WALKTHROUGH_FAILED VITEST_EXIT 1')
-
-    def test_a_missing_pi_tool_stops_the_preflight_before_any_test(self):
-        self.assertEqual(self.walkthrough('--preflight').stdout.strip(), 'HERMES_WALKTHROUGH_PREFLIGHT_OK')
-        (self.toolbin / 'fd').unlink()
-        for argument in ('--preflight', 'walk-1'):
-            run = self.walkthrough(argument)
-            self.assertEqual(run.returncode, 5)
-            self.assertIn('PI_TOOL_MISSING ' + str(self.toolbin / 'fd'), run.stderr)
-        self.assertFalse((self.work / 'walk-1' / 'walkthrough').exists())
-
-    def test_a_source_checkout_without_files_stops_the_preflight(self):
-        (self.source / 'package.json').unlink()
-        for argument in ('--preflight', 'walk-1'):
-            run = self.walkthrough(argument)
-            self.assertEqual(run.returncode, 3)
-            self.assertIn('SOURCE_TREE_EMPTY ' + str(self.source), run.stderr)
-        self.assertFalse((self.work / 'walk-1' / 'walkthrough').exists())
-
-    def test_a_python_that_is_not_the_locked_one_stops_the_preflight(self):
-        self.executable(self.tools / 'python/python/bin/python3', 'echo "Python 3.12.3"')
-        run = self.walkthrough('--preflight')
-        self.assertEqual(run.returncode, 5)
-        self.assertIn('LOCKED_PYTHON_MISSING', run.stderr)
-
-    def test_the_generator_runs_the_preflight_before_any_build(self):
-        source = (HERE / 'make-packet.py').read_text()
-        body = source[source.index('def prepare(arguments):'):]
-        self.assertLess(body.index('hermes.preflight()'), body.index("step('discover'"))
-        self.assertLess(body.index('hermes.preflight()'), body.index('hermes.build('))
-
 
 
 class HermesCleanupTest(unittest.TestCase):
@@ -2340,26 +2350,6 @@ class ScratchRegistrationPollTest(unittest.TestCase):
         self.assertIn('raise RuntimeError("P5_CLEANUP_PROCESS_IDENTITY_CHANGED")', source)
 
 
-class ServiceReadCgroupTest(unittest.TestCase):
-    def test_a_cgroup_file_removed_before_reading_means_no_remaining_processes(self):
-        relative = 'measurement/S6-service-read.py'
-        namespace = execute_definitions(relative, template_definitions(relative, {'cgroup_pids'}), {})
-        with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(namespace['cgroup_pids'](Path(directory) / 'cgroup.procs'), [])
-            present = Path(directory) / 'present.procs'
-            present.write_text('101\n102\n')
-            self.assertEqual(namespace['cgroup_pids'](present), ['101', '102'])
-        self.assertIn('remaining = cgroup_pids(pids)', (PACKET_TEMPLATE / relative).read_text())
-
-
-class ServiceReadPrivateJobsTest(unittest.TestCase):
-    def test_I120_the_read_unit_hides_the_private_jobs_root_without_requiring_it_to_exist(self):
-        source = (PACKET_TEMPLATE / 'measurement/S6-service-read.py').read_text()
-        self.assertIn("'InaccessiblePaths=/var/lib/himawari/state -/var/lib/himawari/jobs /etc/himawari'", source)
-        self.assertIn("{'/var/lib/himawari/state', '-/var/lib/himawari/jobs', '/etc/himawari'}", source)
-        self.assertNotIn(" /var/lib/himawari/jobs ", source)
-
-
 class MaintenanceFailureDetailTest(unittest.TestCase):
     def test_I261128_a_maintenance_step_that_fails_before_its_report_names_the_failed_condition(self):
         source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
@@ -2809,7 +2799,7 @@ class FirstToolsMaintenanceTest(RenderedPacket):
         upgrade = self.hashes(self.render())
         first = self.hashes(self.render(**FIRST_TOOLS_PARAMETERS))
         self.assertEqual(set(upgrade), set(first))
-        self.assertEqual({name for name in upgrade if upgrade[name] != first[name]}, {'signing/cloud-capability-manifest.mjs', 'signing/verify-capability-manifest.mjs', 'signing/finalize-binding-inputs.py', 'inputs/finalize-bindings.py', 'inputs/verify-finalize-bindings.py', 'systemd/S2-stop-and-inspect.py', 'systemd/S7-switch-start-readback.py', 'systemd/S7-startup-readback.mjs', 'install/S9-clean-transport.py'})
+        self.assertEqual({name for name in upgrade if upgrade[name] != first[name]}, {'signing/cloud-capability-manifest.mjs', 'signing/verify-capability-manifest.mjs', 'signing/finalize-binding-inputs.py', 'inputs/finalize-bindings.py', 'inputs/verify-finalize-bindings.py', 'systemd/S2-stop-and-inspect.py', 'systemd/S7-switch-start-readback.py', 'systemd/S7-startup-readback.mjs'})
 
     def test_maintenance_fixtures_pass_with_every_config_target_andy_production_sets(self):
         targets = INSTANCE['configTargets']
@@ -2826,7 +2816,7 @@ class FirstToolsMaintenanceTest(RenderedPacket):
 
     def test_I120_the_backup_step_first_merges_what_a_forced_stop_left_and_waits_out_its_lease(self):
         runner = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
-        backup = runner[runner.index('if (action === "S3_COPY51") {'):runner.index('} else if (action === "S7_DB_STATUS")')]
+        backup = runner[runner.index('if (action === "S3_COPY51") {'):runner.index('} else if (action === "S7_CONFIG_APPLY")')]
         self.assertLess(backup.index('await settleDatabaseAfterStop({'), backup.index('readMaintenanceState('))
         self.assertIn('requireStopInspection: () => requireFreshInspection({ mode: "stop" })', backup)
         self.assertIn('readLeaseExpiry: unreleasedLeaseExpiry', backup)

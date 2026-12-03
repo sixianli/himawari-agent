@@ -928,6 +928,8 @@ export class SqliteDurableAdapters {
       save: (memory, expectedRevision) =>
         this.context.write("memory.save", { memory, expectedRevision }),
       saveWithProjection: (input) => this.context.write("memory.saveWithProjection", input),
+      downstreamOf: (input) => this.context.read("memory.downstreamOf", input),
+      upstreamOf: (input) => this.context.read("memory.upstreamOf", input),
       listActive: (ownerId, agentId) =>
         this.context.read("memory.listActive", { ownerId, agentId }),
       markUsed: (memoryIds, usedAt) => this.context.write("memory.markUsed", { memoryIds, usedAt }),
@@ -1334,6 +1336,7 @@ export class SqliteDurableAdapters {
       listPasskeys: (input) => this.context.read("pairedDevices.listPasskeys", input),
       readPasskey: (credentialId) => this.context.read("pairedDevices.readPasskey", credentialId),
       signInDevice: (input) => this.context.write("pairedDevices.signInDevice", input),
+      addPasskey: (input) => this.context.write("pairedDevices.addPasskey", input),
       readDevice: (deviceId) => this.context.read("pairedDevices.readDevice", deviceId),
       listDevices: (input) => this.context.read("pairedDevices.listDevices", input),
       renameDevice: (input) => this.context.write("pairedDevices.renameDevice", input),

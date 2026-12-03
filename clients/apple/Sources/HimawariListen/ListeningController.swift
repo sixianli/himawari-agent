@@ -49,6 +49,10 @@ public final class ListeningController {
     @ObservationIgnored private var unsent: [SpeechUtteranceUpload] = []
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var enrollmentDraft: VoiceprintEnrollment?
+    @ObservationIgnored private var enrollmentSubmitted = 0
+    @ObservationIgnored private var enrollmentGeneration = 0
+    @ObservationIgnored private var enrollmentChain: Task<Void, Never>?
+    @ObservationIgnored private var speechEnd = SpeechEndDetector()
     @ObservationIgnored private let policy: ListeningPolicy
     @ObservationIgnored private var utteranceOpen = false
     @ObservationIgnored private var touchPending = false
@@ -188,6 +192,7 @@ public final class ListeningController {
 
     public func beginEnrollment() async {
         guard enrollment != .preparing else { return }
+        resetEnrollmentWork()
         enrollmentDraft = nil
         enrollment = .preparing
         #if os(iOS)
@@ -209,6 +214,7 @@ public final class ListeningController {
         }
         let draft = VoiceprintEnrollment(prompts: ListenText.enrollmentPrompts())
         enrollmentDraft = draft
+        speechEnd = SpeechEndDetector(startingAt: window.endTime)
         levels = VoiceLevels.resting
         enrollment = .recording(EnrollmentProgress(index: 0, total: draft.prompts.count, prompt: draft.prompts[0], levels: levels))
         #else
@@ -216,7 +222,15 @@ public final class ListeningController {
         #endif
     }
 
+    private func resetEnrollmentWork() {
+        enrollmentGeneration += 1
+        enrollmentChain?.cancel()
+        enrollmentChain = nil
+        enrollmentSubmitted = 0
+    }
+
     public func skipEnrollment() {
+        resetEnrollmentWork()
         enrollmentDraft = nil
         enrollment = .idle
         if microphoneForEnrollmentOnly { closeMicrophone() }
@@ -262,6 +276,7 @@ public final class ListeningController {
 
     private func tearDown() {
         if enrollmentDraft != nil || enrollment == .preparing {
+            resetEnrollmentWork()
             enrollmentDraft = nil
             enrollment = .idle
         }
@@ -344,6 +359,10 @@ public final class ListeningController {
             levels = Array((levels + [unit]).suffix(levels.count))
             if case let .recording(progress) = enrollment {
                 enrollment = .recording(EnrollmentProgress(index: progress.index, total: progress.total, prompt: progress.prompt, levels: levels))
+                let duration = Double(captured.buffer.frameLength) / captured.buffer.format.sampleRate
+                if let segment = speechEnd.feed(level: level, duration: duration) {
+                    submitEnrollment(segment)
+                }
             }
         }
     }
@@ -353,6 +372,7 @@ public final class ListeningController {
             switch event {
             case .interruptionBegan, .mediaServicesReset:
                 closeMicrophone()
+                resetEnrollmentWork()
                 enrollmentDraft = nil
                 enrollment = .failed(.interrupted)
             case .interruptionEnded, .routeChanged:
@@ -396,10 +416,7 @@ public final class ListeningController {
 
     private func receive(_ piece: TranscriptPiece) async {
         let now = Date()
-        if enrollmentDraft != nil {
-            if piece.isFinal { await enroll(start: piece.start, end: piece.end) }
-            return
-        }
+        if enrollmentDraft != nil { return }
         openUtterance(at: now)
         if !piece.isFinal {
             for step in flow.partial(piece.text, at: now) {
@@ -446,28 +463,40 @@ public final class ListeningController {
         }
     }
 
-    private func enroll(start: TimeInterval, end: TimeInterval) async {
-        guard var draft = enrollmentDraft else { return }
-        let samples = window.slice(from: start, to: end)
+    private func submitEnrollment(_ segment: SpeechEndDetector.Segment) {
+        guard let draft = enrollmentDraft, enrollmentSubmitted < draft.prompts.count, case let .recording(progress) = enrollment else { return }
+        let samples = window.slice(from: segment.start, to: segment.end)
+        guard Double(samples.count) >= FluidSpeakerEmbedder.minimumSeconds * FluidSpeakerEmbedder.sampleRate else {
+            enrollment = .recording(EnrollmentProgress(index: progress.index, total: progress.total, prompt: progress.prompt, levels: levels, tooShort: true))
+            return
+        }
+        enrollmentSubmitted += 1
+        if enrollmentSubmitted < draft.prompts.count {
+            enrollment = .recording(EnrollmentProgress(index: enrollmentSubmitted, total: draft.prompts.count, prompt: draft.prompts[enrollmentSubmitted], levels: levels))
+        } else {
+            enrollment = .preparing
+        }
+        let generation = enrollmentGeneration
+        let previous = enrollmentChain
+        enrollmentChain = Task { [weak self] in
+            await previous?.value
+            await self?.embedEnrollment(samples, generation: generation)
+        }
+    }
+
+    private func embedEnrollment(_ samples: [Float], generation: Int) async {
+        guard generation == enrollmentGeneration else { return }
         let embedding: [Float]
         do {
             embedding = try await embedder.embedding(samples: samples, sampleRate: FluidSpeakerEmbedder.sampleRate)
-        } catch FluidSpeakerEmbedder.Failure.tooShort {
-            if case let .recording(progress) = enrollment {
-                enrollment = .recording(EnrollmentProgress(index: progress.index, total: progress.total, prompt: progress.prompt, levels: levels, tooShort: true))
-            }
-            return
         } catch {
-            finishEnrollment(.failed(.model))
+            if generation == enrollmentGeneration { finishEnrollment(.failed(.model)) }
             return
         }
-        guard enrollmentDraft != nil else { return }
+        guard generation == enrollmentGeneration, var draft = enrollmentDraft else { return }
         draft.add(embedding)
-        if let next = draft.currentIndex {
-            enrollmentDraft = draft
-            enrollment = .recording(EnrollmentProgress(index: next, total: draft.prompts.count, prompt: draft.prompts[next], levels: levels))
-            return
-        }
+        enrollmentDraft = draft
+        guard draft.isComplete else { return }
         guard let made = draft.voiceprint(model: embedder.model, at: Date()) else {
             finishEnrollment(.failed(.model))
             return
@@ -483,6 +512,7 @@ public final class ListeningController {
     }
 
     private func finishEnrollment(_ state: EnrollmentState) {
+        resetEnrollmentWork()
         enrollmentDraft = nil
         enrollment = state
         if microphoneForEnrollmentOnly { closeMicrophone() }

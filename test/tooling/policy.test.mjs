@@ -23,33 +23,35 @@ import {
   planTestInventory,
   main as policyMain,
   REQUIRED_AFTER_ENTRY,
-  SHARE_AFTER_PUT,
-  SHARE_ROOT_COMMAND,
-  shareCacheKey,
-  sharePath,
   REQUIRED_CANCELLED,
   REQUIRED_DRAFT,
   REQUIRED_ENTRY_SCRIPT,
   REQUIRED_GATE_COMMAND,
   resolvePolicySource,
   resolveTestHygieneBaseline,
+  retireDeletedQualificationTests,
+  SHARE_AFTER_PUT,
+  SHARE_ROOT_COMMAND,
+  shareCacheKey,
+  sharePath,
   testsMembers,
   upgradeArmRunnerPolicy,
   upgradeCoverageToTests,
   upgradeGateRunnerPolicy,
   upgradeHostedRunnerPolicy,
+  upgradeRequiredWaitsForApple,
   upgradeRetiredBrowserCheck,
   upgradeRetiredTestChecks,
   upgradeRunnerLabel,
+  upgradeSelfHostedRunners,
   upgradeSplitTests,
+  validateHostedRunners,
   validatePolicy,
   validateTestFileSource,
   validateTestHygiene,
   validateTestInventory,
   validateTestPlacement,
   validateVitestProjects,
-  upgradeSelfHostedRunners,
-  validateHostedRunners,
   validateWorkflow,
 } from "../../scripts/ci/check-policy.mjs";
 import {
@@ -95,6 +97,7 @@ const withRetiredBrowser = (value) => {
   );
   const required = value.checks.find((check) => check.id === "required");
   required.needs.splice(required.needs.indexOf("build") + 1, 0, "browser");
+  required.timeoutMinutes = 15;
   return value;
 };
 const legacyClone = () => {
@@ -496,6 +499,45 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
     const integration = proposed.testProjects.find((entry) => entry.id === "integration");
     integration.exclude = integration.exclude.filter((entry) => entry !== added);
     expect(admitNewQualificationTests(accepted, proposed, [existing])).toBe(accepted);
+  });
+});
+
+describe("[ci-retired-qualification] accepted policy drops only qualification tests whose file is deleted", () => {
+  const retired = "test/integration/browser-vault.test.ts";
+  const withoutRetired = () => {
+    const value = clone();
+    value.registeredTests = value.registeredTests.filter((entry) => entry.path !== retired);
+    const integration = value.testProjects.find((entry) => entry.id === "integration");
+    integration.exclude = integration.exclude.filter((entry) => entry !== retired);
+    return value;
+  };
+  const tracked = () =>
+    policy.registeredTests.map((entry) => entry.path).filter((entry) => entry !== retired);
+
+  it("drops the registration and its integration exclusion when the file is gone", () => {
+    const proposed = withoutRetired();
+    const narrowed = retireDeletedQualificationTests(policy, proposed, tracked());
+    expect(narrowed.registeredTests.some((entry) => entry.path === retired)).toBe(false);
+    expect(narrowed.testProjects.find((entry) => entry.id === "integration").exclude).not.toContain(
+      retired,
+    );
+    expect(policy.registeredTests.some((entry) => entry.path === retired)).toBe(true);
+  });
+
+  it("REVERSE: keeps the registration while the file still exists", () => {
+    expect(retireDeletedQualificationTests(policy, withoutRetired(), [...tracked(), retired])).toBe(
+      policy,
+    );
+  });
+
+  it("REVERSE: keeps the registration when the proposal still lists it", () => {
+    expect(retireDeletedQualificationTests(policy, policy, tracked())).toBe(policy);
+  });
+
+  it("REVERSE: does not drop a registration that is not a qualification test", () => {
+    const accepted = clone();
+    accepted.registeredTests.find((entry) => entry.path === retired).kind = "type-check";
+    expect(retireDeletedQualificationTests(accepted, withoutRetired(), tracked())).toBe(accepted);
   });
 });
 
@@ -1140,7 +1182,9 @@ describe("CI policy contract", () => {
     expect(() => resolvePolicySource({ root, base: "f".repeat(40) })).toThrow();
   });
   it("[ADR-0309] 基准上还带三个浏览器作业的策略升级成去掉 browser 的七作业，别的写法照样被拒", () => {
-    expect(upgradeRetiredBrowserCheck(withRetiredBrowser(clone()))).toEqual(policy);
+    expect(
+      upgradeRequiredWaitsForApple(upgradeRetiredBrowserCheck(withRetiredBrowser(clone()))),
+    ).toEqual(policy);
     expect(upgradeRetiredBrowserCheck(policy)).toBe(policy);
     const twoEngines = withRetiredBrowser(clone());
     twoEngines.checks.find((check) => check.id === "browser").members.pop();
@@ -1242,10 +1286,12 @@ describe("CI policy contract", () => {
     expect(upgradeHostedRunnerPolicy(legacy)).not.toBe(legacy);
     expect(() =>
       validatePolicy(
-        upgradeRetiredBrowserCheck(
-          upgradeSelfHostedRunners(
-            toCurrentTests(
-              upgradeArmRunnerPolicy(upgradeGateRunnerPolicy(upgradeHostedRunnerPolicy(legacy))),
+        upgradeRequiredWaitsForApple(
+          upgradeRetiredBrowserCheck(
+            upgradeSelfHostedRunners(
+              toCurrentTests(
+                upgradeArmRunnerPolicy(upgradeGateRunnerPolicy(upgradeHostedRunnerPolicy(legacy))),
+              ),
             ),
           ),
         ),

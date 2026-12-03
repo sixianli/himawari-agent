@@ -69,10 +69,30 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
       protector: new DeterministicPayloadProtector(),
       ids: new DeterministicIdGenerator(),
     });
+    const restarted = () =>
+      new ProductionAppConnections({
+        scope,
+        store,
+        seal,
+        definitions: [
+          {
+            name: "github",
+            title: "GitHub",
+            serverUrl: `${app.origin}/mcp`,
+            clientId: CLIENT_ID,
+            clientSecret: SECRET,
+            trustsReadOnlyLabels: true,
+          },
+        ],
+        publicOrigin: ORIGIN,
+        now: () => clock.now(),
+      });
+    const failures: { app: string | null; reason: string }[] = [];
     const connections = new ProductionAppConnections({
       scope,
       store,
       seal,
+      onFailure: (failure) => failures.push(failure),
       definitions: [
         {
           name: "github",
@@ -99,7 +119,7 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
         iss: back.searchParams.get("iss"),
       });
     };
-    return { app, store, payloads, connections, clock, signIn };
+    return { app, store, payloads, connections, clock, signIn, restarted, failures };
   }
 
   it("signs in with PKCE and the resource parameter, keeps the tokens sealed, and calls the app's tools", async () => {
@@ -233,5 +253,38 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
 
     expect((await h.connections.list())[0]?.status).toBe("disconnected");
     expect(h.app.calls).toEqual([]);
+    expect(h.failures).toEqual([
+      { app: "github", reason: "device_mismatch" },
+      { app: null, reason: "state_unknown" },
+      { app: null, reason: "state_unknown" },
+      { app: "github", reason: "state_expired" },
+    ]);
+  });
+
+  it("sends the browser back to the app when the server restarted during sign-in, and the app is told it failed", async () => {
+    const h = await setup();
+    const started = await h.connections.begin({
+      deviceId: "device-a",
+      connection: "github",
+      callbackScheme: SCHEME,
+    });
+    const url = started?.kind === "browser" ? started.authorizationUrl : "";
+    const state = new URL(url).searchParams.get("state") ?? "";
+    const page = await fetch(url, { redirect: "manual" });
+    const back = new URL(page.headers.get("location") ?? "");
+    const after = h.restarted();
+    expect(
+      after.callback({
+        state: back.searchParams.get("state"),
+        code: back.searchParams.get("code"),
+        error: null,
+        iss: null,
+      }),
+    ).toBe(`${SCHEME}://${APP_CONNECTION_CALLBACK_HOST}?state=${state}`);
+    expect(await after.complete({ deviceId: "device-a", state })).toBe("failed");
+    expect((await after.list())[0]?.status).toBe("disconnected");
+    expect(
+      after.callback({ state: "forged.bm90IGEgc2NoZW1l", code: "x", error: null, iss: null }),
+    ).toBeUndefined();
   });
 });

@@ -3,6 +3,7 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSessionId } from "@himawari-agent/domain";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import {
   FileSetupCodeSource,
   hashSetupCode,
@@ -365,6 +366,105 @@ describe("[ADR-0309] signing in from the App with a passkey", () => {
     await stream.ended;
     await expect.poll(online).toEqual({ [phone.deviceId]: false, [mac.deviceId]: false });
     await h.app.close();
+    await h.repository.close();
+  });
+
+  it("lets a device signed in before passkeys add one, which then signs the next device in", async () => {
+    const h = await harness();
+    const phone = await pairAndConfirm(h, "Andy iPhone");
+    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    database.prepare("DELETE FROM owner_passkeys").run();
+    database.close();
+    const call = (client: PairedClient, method: "GET" | "POST", route: string, body?: unknown) =>
+      send(
+        h,
+        signedRequest(h, client, {
+          method,
+          path: `/api/device/v1/${route}`,
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      );
+
+    const before = await call(phone, "GET", "passkeys");
+    expect(before.statusCode).toBe(200);
+    expect(before.json()).toEqual({ created: false, createdAt: null });
+
+    const unsigned = await h.app.inject({
+      method: "POST",
+      url: "/api/device/v1/passkeys/options",
+      headers: { host: "himawari.example", "content-type": "application/json" },
+      payload: "{}",
+    });
+    expect(unsigned.statusCode).toBe(401);
+
+    const passkey = new SoftwarePasskey(h.origin);
+    const options = await call(phone, "POST", "passkeys/options", {});
+    expect(options.statusCode).toBe(200);
+    const started = options.json() as Started;
+    expect(started.publicKey.rp).toEqual({ id: "himawari.example", name: "Himawari" });
+    expect(started.publicKey.excludeCredentials).toEqual([]);
+    expect(started.publicKey.authenticatorSelection).toMatchObject({
+      residentKey: "required",
+      userVerification: "required",
+    });
+
+    passkey.userVerified = false;
+    const noFace = await call(phone, "POST", "passkeys/finish", {
+      flowId: started.flowId,
+      credential: passkey.create(started.publicKey),
+    });
+    expect(noFace.statusCode).toBe(401);
+    expect(noFace.json()).toMatchObject({ error: { code: "DEVICE_PASSKEY_REJECTED" } });
+    passkey.userVerified = true;
+
+    const retry = (await call(phone, "POST", "passkeys/options", {}).then((response) =>
+      response.json(),
+    )) as Started;
+    const created = await call(phone, "POST", "passkeys/finish", {
+      flowId: retry.flowId,
+      credential: passkey.create(retry.publicKey),
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({ created: true, createdAt: expect.any(String) });
+    const replay = await call(phone, "POST", "passkeys/finish", {
+      flowId: retry.flowId,
+      credential: passkey.create(retry.publicKey),
+    });
+    expect(replay.statusCode).toBe(410);
+    expect((await call(phone, "GET", "passkeys")).json()).toMatchObject({ created: true });
+    expect(h.signedIn).toEqual([phone.deviceId]);
+
+    const again = (await call(phone, "POST", "passkeys/options", {}).then((response) =>
+      response.json(),
+    )) as Started;
+    expect(again.publicKey.excludeCredentials.map((entry) => entry.id)).toEqual([
+      passkey.credentialId,
+    ]);
+
+    const mac = signInDevice("Andy Mac", "mac");
+    const signIn = (await signInRequest(h, "options", { device: mac.device })).json() as Started;
+    const signedIn = await signInRequest(h, "finish", {
+      flowId: signIn.flowId,
+      credential: passkey.get(signIn.publicKey),
+    });
+    expect(signedIn.statusCode).toBe(200);
+    const macId = (signedIn.json() as { device: { id: string } }).device.id;
+    const macClient: PairedClient = {
+      deviceId: macId,
+      keys: mac.keys,
+      confirmKeys: mac.confirmKeys,
+      revision: 0,
+    };
+
+    const stolen = (await call(phone, "POST", "passkeys/options", {}).then((response) =>
+      response.json(),
+    )) as Started;
+    const otherDevice = await call(macClient, "POST", "passkeys/finish", {
+      flowId: stolen.flowId,
+      credential: new SoftwarePasskey(h.origin).create(stolen.publicKey),
+    });
+    expect(otherDevice.statusCode).toBe(410);
+    expect(await h.repository.pairedDevices().listPasskeys({ ownerId, agentId })).toHaveLength(1);
     await h.repository.close();
   });
 
