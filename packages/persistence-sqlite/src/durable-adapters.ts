@@ -929,6 +929,8 @@ export class SqliteDurableAdapters {
       save: (memory, expectedRevision) =>
         this.context.write("memory.save", { memory, expectedRevision }),
       saveWithProjection: (input) => this.context.write("memory.saveWithProjection", input),
+      downstreamOf: (input) => this.context.read("memory.downstreamOf", input),
+      upstreamOf: (input) => this.context.read("memory.upstreamOf", input),
       listActive: (ownerId, agentId) =>
         this.context.read("memory.listActive", { ownerId, agentId }),
       markUsed: (memoryIds, usedAt) => this.context.write("memory.markUsed", { memoryIds, usedAt }),

@@ -10,6 +10,7 @@ import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { insertLedgerRow } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+import { recordDerivations } from "./sqlite-memory-derivation-operations.ts";
 import { insertObservationEvent } from "./sqlite-observation-operations.ts";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
@@ -135,6 +136,28 @@ export function insertConsolidationWrite(
   );
   for (const [position, memoryId] of basis.entries())
     insertBasis.run(change.id, position, memoryId);
+  if (change.action === "reflect") {
+    const revisions = database
+      .prepare(
+        `SELECT id, revision FROM memory_records WHERE id IN (${basis.map(() => "?").join(", ")})`,
+      )
+      .all(...basis) as { id: MemoryId; revision: number }[];
+    recordDerivations(
+      database,
+      {
+        id: change.memoryId,
+        ownerId: change.ownerId,
+        agentId: change.agentId,
+        revision: change.afterRevision,
+      },
+      {
+        batchId: change.consolidationId,
+        basis: revisions.map(({ id, revision }) => ({ memoryId: id, revision })),
+      },
+      change.createdAt,
+      fail,
+    );
+  }
   database
     .prepare("UPDATE memory_consolidation_runs SET change_count = change_count + 1 WHERE id = ?")
     .run(change.consolidationId);
