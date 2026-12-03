@@ -28,7 +28,6 @@ original = {
     'http': {'host': '127.0.0.1', 'port': 8787, 'staticRoot': old_static_root},
     'runPolicy': {
         'maxWallTimeMs': 1500,
-        'systemInstruction': '只在授权目录内工作。',
         'coding': {'hostId': 'host:one', 'workerInstanceId': 'worker:one', 'grantId': 'directory:himawari-prod-workspace-20261015', 'capabilityRef': 'himawari.pi-coding', 'capabilityVersion': '1.0.0', 'maximumBytes': 49152, 'enabledTools': ['read', 'write', 'edit', 'bash', 'find', 'grep', 'ls'], 'approval': 'workspace_auto'},
         'publicSearch': web_route('himawari.public-search', 4096),
         'publicFetch': web_route('himawari.public-fetch', __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__),

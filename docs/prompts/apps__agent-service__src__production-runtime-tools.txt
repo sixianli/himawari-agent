@@ -25,6 +25,18 @@
 ----
 这条记忆暂时打不开。不要编造，告诉主人现在查不了这条记忆的细节。
 
+== tool-result.memory-write-rejected ==
+用途：存、改、作废记忆被拒绝时工具结果里的说明
+位置：tool-result　输出：free-text
+----
+这次没有存成，原因见 error。不要对主人说已经记下或已经改了：内容太长就拆短或换个说法再存，原话对不上就照主人原话重抄，含密码密钥的不要存。主人没问起就不用提这次失败。
+
+== tool-result.memory-write-unavailable ==
+用途：记忆暂时写不进去时工具结果里的说明
+位置：tool-result　输出：free-text
+----
+现在存不了记忆。不要对主人说已经记下；主人没问起就不用提，每晚整理时会从原话里补上。
+
 == tool-result.recall-input-invalid ==
 用途：查记忆的参数不对时工具结果里的说明：告诉模型怎么改正后重查
 位置：tool-result　输出：free-text
