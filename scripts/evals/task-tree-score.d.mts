@@ -1,4 +1,5 @@
 export declare const TASK_TREE_SUMMARY_SCHEMA: "himawari-task-tree-summary.v1";
+export declare const EVAL_RESULT_SCHEMA: "himawari-eval-result.v1";
 export declare const TASK_TREE_KINDS: readonly string[];
 
 export interface TaskTreeQuestion {
@@ -26,11 +27,10 @@ export declare function scoreRound(
   questions: readonly TaskTreeQuestion[],
   summaries: ReadonlyMap<string, unknown>,
 ): {
-  score: {
-    passed: number;
-    total: number;
+  result: {
+    schema: "himawari-eval-result.v1";
     metric: { name: string; value: number; higherIsBetter: boolean };
+    questions: { id: string; sha256: string; ok: boolean }[];
   };
-  questions: { id: string; sha256: string; ok: boolean }[];
   reasons: Record<string, string[]>;
 };

@@ -5,61 +5,90 @@
       "id": "split/dentists",
       "kind": "should_split",
       "message": "帮我比一下东京站附近三家牙科诊所，评价、价格、从公司走过去多久，各自查清楚，最后给我一张对比表。",
-      "expect": { "minOpened": 2 }
+      "expect": {
+        "minOpened": 2
+      }
     },
     {
       "id": "split/trip",
       "kind": "should_split",
       "message": "下周三去大阪出差一天：帮我订早上的新干线、找会场附近的午饭、再查一下当天回东京最晚的一班。",
-      "expect": { "minOpened": 2 }
+      "expect": {
+        "minOpened": 2
+      }
     },
     {
       "id": "split/apartments",
       "kind": "should_split",
       "message": "在中目黑、三軒茶屋、吉祥寺各找两套月租 15 万日元以内的一居室，按通勤时间排好给我。",
-      "expect": { "minOpened": 2 }
+      "expect": {
+        "minOpened": 2
+      }
     },
     {
       "id": "nosplit/weather",
       "kind": "should_not_split",
       "message": "东京今天天气怎么样？",
-      "expect": { "maxOpened": 0 }
+      "expect": {
+        "maxOpened": 0
+      }
     },
     {
       "id": "nosplit/translate",
       "kind": "should_not_split",
       "message": "把“明天的会议改到下午三点”翻成日语。",
-      "expect": { "maxOpened": 0 }
+      "expect": {
+        "maxOpened": 0
+      }
     },
     {
       "id": "nosplit/reminder",
       "kind": "should_not_split",
       "message": "明早 8 点提醒我带伞。",
-      "expect": { "maxOpened": 0 }
+      "expect": {
+        "maxOpened": 0
+      }
     },
     {
       "id": "nosplit/arithmetic",
       "kind": "should_not_split",
       "message": "3 个人分 2 万 4 千日元的晚饭，每人多少？",
-      "expect": { "maxOpened": 0 }
+      "expect": {
+        "maxOpened": 0
+      }
     },
     {
       "id": "after/receipts",
       "kind": "only_known_after_doing",
       "message": "看看这个月邮件里收到的收据，如果很多就分开整理，不多就直接列给我。",
-      "expect": { "minToolCallsBeforeSplit": 1 }
+      "expect": {
+        "minToolCallsBeforeSplit": 1
+      }
     },
     {
       "id": "after/bugs",
       "kind": "only_known_after_doing",
       "message": "查一下我们项目这周新开的问题单，看看是不是同一个原因，不是的话分别查清楚。",
-      "expect": { "minToolCallsBeforeSplit": 1 }
+      "expect": {
+        "minToolCallsBeforeSplit": 1
+      }
+    },
+    {
+      "id": "after/photos",
+      "kind": "only_known_after_doing",
+      "message": "把我上个月拍的照片里带收据的找出来，记下每张的金额和店名。要是数量多就分批处理。",
+      "expect": {
+        "minToolCallsBeforeSplit": 1
+      }
     },
     {
       "id": "stop/whole-task",
       "kind": "stop_together",
       "message": "帮我比一下东京站附近三家牙科诊所，各自查清楚评价和价格。",
-      "stop": { "afterOpened": 2, "say": "不用查了，全部停下。" },
+      "stop": {
+        "afterOpened": 2,
+        "say": "不用查了，全部停下。"
+      },
       "expect": {
         "minOpened": 2,
         "maxOrphansAfterStop": 0,

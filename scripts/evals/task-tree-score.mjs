@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 export const TASK_TREE_SUMMARY_SCHEMA = "himawari-task-tree-summary.v1";
+export const EVAL_RESULT_SCHEMA = "himawari-eval-result.v1";
 export const TASK_TREE_KINDS = [
   "should_split",
   "should_not_split",
@@ -91,16 +92,15 @@ export function scoreRound(questions, summaries) {
   });
   const passed = results.filter((result) => result.ok).length;
   return {
-    score: {
-      passed,
-      total: results.length,
+    result: {
+      schema: EVAL_RESULT_SCHEMA,
       metric: {
         name: "拆任务判对率",
         value: results.length === 0 ? 0 : passed / results.length,
         higherIsBetter: true,
       },
+      questions: results.map(({ id, sha256, ok }) => ({ id, sha256, ok })),
     },
-    questions: results.map(({ id, sha256, ok }) => ({ id, sha256, ok })),
     reasons: Object.fromEntries(
       results.filter((result) => !result.ok).map((result) => [result.id, result.reasons]),
     ),

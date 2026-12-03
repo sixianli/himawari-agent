@@ -5,6 +5,7 @@ import { TASK_TREE_SUMMARY_SCHEMA as SERVICE_SCHEMA } from "../../apps/agent-ser
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
   datasetProblems,
+  EVAL_RESULT_SCHEMA,
   questionSha256,
   scoreQuestion,
   scoreRound,
@@ -130,15 +131,13 @@ describe("task tree scoring", () => {
     expect(scoreQuestion(byId.get("nosplit/weather"), undefined).ok).toBe(false);
   });
 
-  it("reports a round in the per-question score shape", () => {
+  it("reports a round as an eval result with only schema, metric and per-question outcomes", () => {
     const questions = [byId.get("nosplit/weather"), byId.get("split/dentists")];
     const round = scoreRound(questions, new Map([["nosplit/weather", summary()]]));
-    expect(round.score).toEqual({
-      passed: 1,
-      total: 2,
-      metric: { name: "拆任务判对率", value: 0.5, higherIsBetter: true },
-    });
-    expect(round.questions).toEqual([
+    expect(Object.keys(round.result).sort()).toEqual(["metric", "questions", "schema"]);
+    expect(round.result.schema).toBe(EVAL_RESULT_SCHEMA);
+    expect(round.result.metric).toEqual({ name: "拆任务判对率", value: 0.5, higherIsBetter: true });
+    expect(round.result.questions).toEqual([
       { id: "nosplit/weather", sha256: questionSha256(questions[0]), ok: true },
       { id: "split/dentists", sha256: questionSha256(questions[1]), ok: false },
     ]);
