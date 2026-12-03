@@ -154,6 +154,15 @@ export interface MemoryWriteInput {
   readonly externalOrigins?: readonly string[];
 }
 
+function withoutTentative(
+  attributes: NonNullable<ProductMemoryRecord["attributes"]>,
+): NonNullable<ProductMemoryRecord["attributes"]> {
+  const { tentative: _tentative, ...rest } = attributes as typeof attributes & {
+    readonly tentative?: boolean;
+  };
+  return rest;
+}
+
 function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 24);
 }
@@ -235,13 +244,16 @@ export class ProductionMemoryWriter {
     return payload.dataClassification;
   }
 
-  async #checked(input: MemoryWriteInput): Promise<{
+  async #checked(
+    input: MemoryWriteInput,
+    target?: MemoryId,
+  ): Promise<{
     readonly text: string;
     readonly quote: string | null;
     readonly derivation: MemoryDerivationWrite | undefined;
     readonly tentative: boolean;
   }> {
-    const text = input.text.normalize("NFKC").trim();
+    const text = input.text.trim();
     const quote = input.quote?.trim() ?? "";
     if (text.length === 0) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
     if ([...text].length > this.#options.limits.maximumCharacters)
@@ -262,6 +274,7 @@ export class ProductionMemoryWriter {
         const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
         if (
           !memoryId ||
+          memoryId === target ||
           !record ||
           record.status !== "active" ||
           record.ownerId !== this.#scope().ownerId ||
@@ -357,11 +370,11 @@ export class ProductionMemoryWriter {
   async update(
     input: MemoryWriteInput & { readonly number: number },
   ): Promise<{ number: number; replayed: boolean }> {
-    const checked = await this.#checked(input);
     const target = await this.#target(input.number);
     const key = hash(input.key);
     const contentRef = `memory-content:chat:${key}`;
     if (target.contentRef === contentRef) return { number: input.number, replayed: true };
+    const checked = await this.#checked(input, target.id);
     this.#countWrite(input.runId);
     const classification = await this.#writeText(contentRef, checked.text);
     const quoteRef = await this.#quoteRef(key, checked.quote);
@@ -381,15 +394,17 @@ export class ProductionMemoryWriter {
           confidencePermille: checked.quote === null ? 700 : 1000,
           policyVersion: MEMORY_WRITE_POLICY_VERSION,
           attributes: {
-            ...(target.attributes ?? {
-              category: "other",
-              importancePermille: 500,
-              entities: [],
-              validFrom: null,
-              validTo: null,
-              supersededBy: null,
-              evidenceVerified: false,
-            }),
+            ...withoutTentative(
+              target.attributes ?? {
+                category: "other",
+                importancePermille: 500,
+                entities: [],
+                validFrom: null,
+                validTo: null,
+                supersededBy: null,
+                evidenceVerified: false,
+              },
+            ),
             evidenceVerified: checked.quote !== null && !checked.tentative,
             ...(checked.tentative ? { tentative: true } : {}),
           },
@@ -413,6 +428,15 @@ export class ProductionMemoryWriter {
     readonly runId: string;
     readonly number: number;
   }): Promise<{ number: number }> {
+    const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number: input.number });
+    const existing = memoryId ? await this.#options.state.read(memoryId) : undefined;
+    if (
+      existing?.status === "trashed" &&
+      existing.ownerId === this.#scope().ownerId &&
+      existing.agentId === this.#scope().agentId &&
+      existing.attributes?.category !== "rule"
+    )
+      return { number: input.number };
     const target = await this.#target(input.number);
     this.#countWrite(input.runId);
     const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());

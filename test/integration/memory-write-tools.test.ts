@@ -290,4 +290,65 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
       ),
     ).toBe("MEMORY_WRITE_RUN_LIMIT");
   });
+
+  it("keeps the model's wording, confirms a tentative memory once the owner says it, refuses itself as its own basis, and a repeated forget still succeeds", async () => {
+    const { invoke, textOf, state } = await fixture();
+    const fullWidth = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "搬家时间：１２月（下个月）！",
+      quote: "我下个月搬到东京",
+    })) as { number: number };
+    expect((await textOf(fullWidth.number)).text).toBe("搬家时间：１２月（下个月）！");
+    const tentative = (await invoke(
+      MEMORY_SAVE_CAPABILITY_REF,
+      { text: "可能要搬去东京" },
+      { external: true, runId: "run-external" },
+    )) as { number: number };
+    await invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+      number: tentative.number,
+      text: "下个月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    const confirmed = (await textOf(tentative.number)).record?.attributes as
+      | Record<string, unknown>
+      | undefined;
+    expect(confirmed?.["evidenceVerified"]).toBe(true);
+    expect(confirmed?.["tentative"]).toBeUndefined();
+    expect(
+      await failureOf(
+        invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+          number: tentative.number,
+          text: "从自己推出自己",
+          basedOn: [tentative.number],
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_BASIS_INVALID");
+    await invoke(MEMORY_FORGET_CAPABILITY_REF, { number: fullWidth.number }, { toolCallId: "f" });
+    expect(
+      await invoke(MEMORY_FORGET_CAPABILITY_REF, { number: fullWidth.number }, { toolCallId: "f" }),
+    ).toMatchObject({ forgotten: true, number: fullWidth.number });
+    expect((await state.listActive(scope.ownerId, scope.agentId)).length).toBe(1);
+  });
+
+  it("restating a memory from the owner's own words drops the old arrow, so changing the old basis no longer reaches it", async () => {
+    const { invoke, state } = await fixture();
+    const base = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "住在大阪",
+      quote: "我下个月搬到东京",
+    })) as { number: number };
+    const inferred = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "周末常去心斋桥",
+      basedOn: [base.number],
+    })) as { number: number };
+    const baseId = await state.byNumber({ ...scope, number: base.number });
+    if (!baseId) throw new Error("memory missing");
+    const downstream = () =>
+      state.downstreamOf({ ...scope, memoryId: baseId, maxDepth: 8, maxNodes: 100 });
+    expect((await downstream()).nodes).toHaveLength(1);
+    await invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+      number: inferred.number,
+      text: "周末不去心斋桥了",
+      quote: "以后周末不去心斋桥了",
+    });
+    expect((await downstream()).nodes).toEqual([]);
+  });
 });
