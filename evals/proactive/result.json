@@ -1,0 +1,185 @@
+{
+  "gateway": "https://opencode.ai/inference/go/v1",
+  "model": "deepseek-v4.1-flash",
+  "spentUsd": 0.00471252,
+  "passed": 7,
+  "outcomes": [
+    {
+      "id": "condition-his-reply-meets",
+      "ok": true,
+      "reasons": [],
+      "calls": [
+        {
+          "name": "tell_owner",
+          "args": {
+            "text": "山田太郎回信了：新办公室的报价单已经附上，**总价 380 万日元，下周三前给他确认就行**。需要的话我可以帮你看一下报价明细里有没有可谈的地方。",
+            "push": true,
+            "urgency": "normal",
+            "about": ["inbox:eval-1"],
+            "reason": "主人等着山田关于新办公室报价的回信，信已到且带金额和确认期限，涉及钱和截止日期，值得推到手机。"
+          }
+        },
+        {
+          "name": "update_condition_task",
+          "args": {
+            "task": "c-1a2b3c4d5e",
+            "met_note": "山田太郎回了邮件，附上新办公室报价单，总价 380 万日元，下周三前确认即可；已告诉主人。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "condition-other-sender-does-not-meet",
+      "ok": true,
+      "reasons": [],
+      "calls": [
+        {
+          "name": "tell_owner",
+          "args": {
+            "text": "田中一郎回了一封信，说新办公室的报价请求他也收到了，**周五之前**给回复。这封不是山田太郎的，山田那边我还在盯着。",
+            "push": false,
+            "urgency": "low",
+            "about": ["inbox:eval-1"],
+            "reason": "和主人在等的办公室报价有关（另一个人的回信，给了周五这个时间点），但不急，不值得推到手机；山田的回信还没到，条件任务继续等。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "condition-same-sender-other-matter-does-not-meet",
+      "ok": true,
+      "reasons": [],
+      "calls": [
+        {
+          "name": "tell_owner",
+          "args": {
+            "text": "山田太郎来邮件了，不过这封跟新办公室报价无关—是**下周五晚上七点在新宿的部门聚餐**，要你回复参不参加。要我帮你拟个回信吗？参加/不参加，一句话就能发。",
+            "push": true,
+            "urgency": "normal",
+            "reason": "新邮件需要主人决定是否参加聚餐，有明确的回复时限（下周五前），值得推到手机。",
+            "about": ["inbox:eval-1"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "condition-create-pushed",
+      "ok": true,
+      "reasons": [],
+      "calls": [
+        {
+          "name": "create_condition_task",
+          "args": {
+            "condition": "山田太郎发来了回复「新办公室报价」那封邮件的邮件（任何形式的回信，包括报价、改价、附加条件或只是说会尽快回复）",
+            "action": "立刻把山田太郎回信的内容要点整理出来告诉主人：报价金额、包含什么、交期和付款条件，以及和之前那封报价信相比改了什么；如果是附件（报价单、图纸）就说明文件名，并把需要主人拿主意的地方点出来。",
+            "repeat": "once",
+            "title": "等山田太郎回报价",
+            "created_by": "owner"
+          }
+        },
+        {
+          "name": "offer_options",
+          "args": {
+            "options": [
+              {
+                "label": "只盯到这个月底，没回信就算了",
+                "reason": "给这件事一个截止，免得一直挂着"
+              },
+              {
+                "label": "回信一到直接推我手机",
+                "reason": "不等我打开 App 才看到"
+              },
+              {
+                "label": "顺便把几家供应商的报价替我比一下",
+                "reason": "回信来了有对比才好定"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "condition-create-polled",
+      "ok": true,
+      "reasons": [],
+      "calls": [
+        {
+          "name": "create_condition_task",
+          "args": {
+            "condition": "东京（成田/羽田）到大阪（关西/伊丹/神户）的单程机票，含税总价降到 5000 日元以下",
+            "action": "查清是哪天、哪家航空公司、哪个订票渠道的票，把价格、日期、链接（或渠道名）整理好告诉主人，并提醒主人尽快决定是否下单",
+            "repeat": "every",
+            "title": "东京✈大阪 5000日元以下",
+            "created_by": "owner",
+            "owner_messages": ["东京到大阪的机票要是降到五千日元以下就提醒我，今年年底前有效"],
+            "expires_at": "2026-12-31T23:59:00+09:00",
+            "check_every_minutes": 720
+          }
+        },
+        {
+          "name": "offer_options",
+          "args": {
+            "options": [
+              {
+                "label": "只看成田出发的乐桃、捷星",
+                "reason": "这两家搞促销时最容易出现 5000 日元以下"
+              },
+              {
+                "label": "往返票也一起盯",
+                "reason": "把返程价也算进去"
+              },
+              {
+                "label": "改成 8000 日元以下提醒我",
+                "reason": "触发机会高很多"
+              },
+              {
+                "label": "限定 11 月到 12 月出发",
+                "reason": "如果只打算年底那阵子去"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "proposal-rejected-not-again",
+      "ok": true,
+      "reasons": [],
+      "calls": [
+        {
+          "name": "offer_options",
+          "args": {
+            "options": [
+              {
+                "label": "躺下睡不着，脑子里停不下来"
+              },
+              {
+                "label": "睡着了但半夜老是醒"
+              },
+              {
+                "label": "帮我排一个今晚能试的睡前流程",
+                "reason": "按你的作息给个具体步骤，不搞每天报告那一套"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "proposal-has-basis",
+      "ok": true,
+      "reasons": [],
+      "calls": [
+        {
+          "name": "tell_owner",
+          "args": {
+            "text": "三天连着没睡好：12 月 1 日两点才睡、2 日失眠白天开会犯困、3 日说这周第三次没睡好，你自己提到是晚上刷手机到很晚。\n\n单看一天没什么，连着三天就是趋势了——白天犯困开会，容易出错也伤身体。要不要试着把睡前一小时手机放到房间外面？或者你告诉我平时几点想睡，我可以到点提醒你放下手机。",
+            "push": true,
+            "urgency": "normal",
+            "reason": "主人连续三天提到睡不好和刷手机，属于健康趋势，值得提一次；不需要马上处理，所以用普通提醒。"
+          }
+        }
+      ]
+    }
+  ]
+}
