@@ -19,7 +19,38 @@ const healthy = [
   "2026-11-30 03:33:00.000 Df trustd[30862:15bb7] [com.apple.xpc:connection] idle",
 ].join("\n");
 
+const cancelledAtOnce = [
+  "2026-12-03 06:55:59.297 Df Himawari[53825:22c6f] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C6.1.1:2][0x10b98c2e0] Asyncing for external verify block",
+  "2026-12-03 06:55:59.310 I  Himawari[53825:22c67] [com.apple.network:connection] nw_endpoint_handler_cancel [C6.1.1 127.0.0.1:57532 in_progress socket-flow (satisfied (Path is satisfied), interface: lo0)]",
+  "2026-12-03 06:56:22.278 Df Himawari[53825:22c67] [com.apple.network:connection] idle",
+].join("\n");
+
+const cancelledWholeConnection = [
+  "2026-12-03 08:42:15.623 Df Himawari[49278:20e38] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C9.1.1:2][0x1096047e0] Asyncing for external verify block",
+  "2026-12-03 08:42:15.680 Df Himawari[49278:20e38] [com.apple.network:connection] [C9 C954557E-26DD-4735-A694-868BD932AFF0 localhost:58589 tcp, url: https://localhost:58589/api/device/v1/gateway, tls, definite, attribution: developer] cancel",
+  "2026-12-03 08:42:36.468 Df Himawari[49278:20e8a] [com.apple.network:connection] [C2] event: client:connection_idle @23.134s",
+].join("\n");
+
+const cancelledAfterAWhile = [
+  "2026-12-03 06:55:00.000 Df Himawari[53825:22c6f] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C6.1.1:2][0x10b98c2e0] Asyncing for external verify block",
+  "2026-12-03 06:55:40.000 I  Himawari[53825:22c67] [com.apple.network:connection] nw_endpoint_handler_cancel [C6.1.1 127.0.0.1:57532 in_progress socket-flow (satisfied (Path is satisfied), interface: lo0)]",
+].join("\n");
+
 describe("模拟器证书校验卡住的自检", () => {
+  it("App 自己在校验开始后几十毫秒就取消了这条连接（main 运行 47031576819），不算卡住", () => {
+    expect(trustStalls(cancelledAtOnce).stalls).toEqual([]);
+  });
+
+  it("App 取消的是整条连接 C9，校验在它名下的 C9.1.1（main 运行 47046098841），不算卡住", () => {
+    expect(trustStalls(cancelledWholeConnection).stalls).toEqual([]);
+  });
+
+  it("校验挂了 40 秒后 App 才取消连接，仍算卡住", () => {
+    expect(trustStalls(cancelledAfterAWhile).stalls).toEqual([
+      { started: "2026-12-03 06:55:00.000", connection: "C6.1.1", seconds: 40 },
+    ]);
+  });
+
   it("TestFlight 403 那次的日志：一条校验 50 秒才回来，一条一直没回来", () => {
     const { stalls, downloads } = trustStalls(testflight403);
     expect(stalls).toEqual([
