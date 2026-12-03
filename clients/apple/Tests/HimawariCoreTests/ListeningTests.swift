@@ -305,3 +305,40 @@ import Testing
         #expect(session.handle(.power(batteryPercent: 5, charging: false, hot: true)).notice == nil)
     }
 }
+
+@Suite struct SpeechEndDetectorTests {
+    private func run(_ levels: [Double], step: TimeInterval = 0.1) -> [SpeechEndDetector.Segment] {
+        var detector = SpeechEndDetector()
+        return levels.compactMap { detector.feed(level: $0, duration: step) }
+    }
+
+    @Test func endsTheSentenceShortlyAfterTheVoiceStops() throws {
+        let quiet = [Double](repeating: -58, count: 10)
+        let speech = [Double](repeating: -25, count: 30)
+        let segments = run(quiet + speech + quiet)
+        let segment = try #require(segments.first)
+        #expect(segments.count == 1)
+        #expect(abs(segment.start - 0.8) < 0.15)
+        #expect(abs(segment.end - 4.1) < 0.15)
+    }
+
+    @Test func doesNotCutASentenceAtAShortBreath() {
+        let quiet = [Double](repeating: -58, count: 10)
+        let speech = [Double](repeating: -25, count: 15)
+        let breath = [Double](repeating: -58, count: 4)
+        let segments = run(quiet + speech + breath + speech + quiet)
+        #expect(segments.count == 1)
+    }
+
+    @Test func ignoresASilentRoomAndAShortClick() {
+        let quiet = [Double](repeating: -58, count: 40)
+        #expect(run(quiet).isEmpty)
+        #expect(run(quiet + [-20] + quiet).isEmpty)
+    }
+
+    @Test func aSentenceThatNeverPausesIsStillCutAtTheLimit() throws {
+        let segments = run([Double](repeating: -25, count: 150))
+        let segment = try #require(segments.first)
+        #expect(abs(segment.duration - SpeechEndDetector.longestSegment) < 0.2)
+    }
+}

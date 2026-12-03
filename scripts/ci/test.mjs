@@ -11,7 +11,7 @@ import { artifactPlatformKey } from "./platforms.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 import { zeroCounts } from "./test-scope.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
-import { workerExits } from "./vitest-exit-summary.mjs";
+import { workerDeathEvidence, workerExits } from "./vitest-exit-summary.mjs";
 
 export const parseVitestReport = vitestCounts;
 
@@ -140,7 +140,10 @@ export async function runTests({
       const died = workerExits(exits, root)
         .map((entry) => `${entry.file}=exit-${entry.exit}`)
         .join(",");
-      throw new Error(`${error.message} workers=${died || "unrecorded"}`);
+      const evidence = workerDeathEvidence(await readFile(log, "utf8").catch(() => ""));
+      throw new Error(
+        `${error.message} workers=${died || "unrecorded"} after=${Math.round(outcome.durationMs / 1000)}s log=${evidence || "none"}`,
+      );
     }
     if (outcome.exitCode === 0 && (counts.failed || counts.skipped))
       throw new Error(`CI_TEST_EXIT_CONTRADICTION:${id}`);

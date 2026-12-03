@@ -42,7 +42,7 @@ struct HerLinkLabel: View {
                 Label {
                     Text(title).foregroundStyle(Color.hmText)
                 } icon: {
-                    Icon.listRow(icon)
+                    RowIcon(icon)
                         .foregroundStyle(Color.hmGlyph)
                 }
             } else {
@@ -176,25 +176,29 @@ struct DataAndAppsPage: View {
     var body: some View {
         List {
             if !local.isEmpty {
-                Section(M.onThisIPhone) {
+                Section {
                     ForEach(local, id: \.self) { entry in
                         row(entry)
                     }
+                } header: {
+                    Text(M.onThisIPhone).foregroundStyle(Color.hmMuted)
                 }
             }
             if let handover = senses?.handover {
                 handover
             }
             if connections.phase == .loaded {
-                Section(M.accountsAndApps) {
+                Section {
                     ForEach(connections.shown) { connection in
                         NavigationLink(value: connection.name == GmailStore.source ? HerPage.Page.gmail : HerPage.Page.app(connection.name)) {
-                            HerLinkLabel(title: connection.title, icon: connection.name == GmailStore.source ? .mail : .puzzle, value: Self.summary(connection))
+                            HerLinkLabel(title: connection.title, icon: connection.name == GmailStore.source ? .mail : .apps, value: Self.summary(connection))
                         }
                     }
                     NavigationLink(value: HerPage.Page.addApp) {
                         HerLinkLabel(title: M.connectionAdd, icon: .plus)
                     }
+                } header: {
+                    Text(M.accountsAndApps).foregroundStyle(Color.hmMuted)
                 }
             }
             if agents.phase == .loaded {
@@ -205,10 +209,10 @@ struct DataAndAppsPage: View {
                         }
                     }
                 } header: {
-                    Text(M.otherAgents)
+                    Text(M.otherAgents).foregroundStyle(Color.hmMuted)
                 } footer: {
                     if agents.shown.isEmpty {
-                        Text(M.agentsEmpty)
+                        Text(M.agentsEmpty).foregroundStyle(Color.hmMuted)
                     }
                 }
             }

@@ -797,6 +797,11 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：每组选项最后的“不用了”"
   },
+  "options.launch.connect-gmail-label": {
+    "sha256": "a38e8105ecc7892548d15c46b91e8b7e64deabaa1a0a45721290eeab51666368",
+    "changedIn": "ADR 0311",
+    "reason": "发信缺发信权限时程序挂上授权按钮，按钮上的字"
+  },
   "perception.data-notice": {
     "sha256": "da76be06e6177f16d79d1d00289481149234b0e618e9c71b703dee79dba2eeb2",
     "changedIn": "ADR 0230",

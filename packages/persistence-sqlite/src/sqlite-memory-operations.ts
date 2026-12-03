@@ -2,6 +2,8 @@ import type {
   DecisionLedgerWrite,
   MemoryCategory,
   MemoryConsolidationWrite,
+  MemoryDerivationQuery,
+  MemoryDerivationWrite,
   MemoryEpisode,
   MemoryEpisodeCandidate,
   MemoryEpisodeDocument,
@@ -32,6 +34,7 @@ import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "./memory-s
 import { insertLedgerRow, validateLedgerWrite } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { insertConsolidationWrite } from "./sqlite-memory-consolidation-operations.ts";
+import { recordDerivations, walkDerivations } from "./sqlite-memory-derivation-operations.ts";
 
 interface MemoryRow {
   readonly id: string;
@@ -352,8 +355,13 @@ export class SqliteMemoryOperations {
             history?: MemoryHistoryNote;
             ledger?: DecisionLedgerWrite;
             consolidation?: MemoryConsolidationWrite;
+            derivation?: MemoryDerivationWrite;
           },
         );
+      case "memory.downstreamOf":
+        return walkDerivations(this.database, payload as MemoryDerivationQuery, "downstream");
+      case "memory.upstreamOf":
+        return walkDerivations(this.database, payload as MemoryDerivationQuery, "upstream");
       case "memory.listActive":
         return this.listActive(payload as { ownerId: OwnerId; agentId: AgentId });
       case "memory.markUsed":
@@ -737,6 +745,7 @@ export class SqliteMemoryOperations {
     history?: MemoryHistoryNote;
     ledger?: DecisionLedgerWrite;
     consolidation?: MemoryConsolidationWrite;
+    derivation?: MemoryDerivationWrite;
   }): ProductMemoryRecord {
     if (
       input.consolidation &&
@@ -764,6 +773,8 @@ export class SqliteMemoryOperations {
         if (input.ledger) insertLedgerRow(this.database, input.ledger);
         if (input.consolidation)
           insertConsolidationWrite(this.database, input.consolidation, this.fail);
+        if (input.derivation)
+          recordDerivations(this.database, saved, input.derivation, saved.updatedAt, this.fail);
         return saved;
       })
       .immediate();

@@ -147,6 +147,15 @@ export const OPTION_DISMISS_LABEL = fixedPrompt({
   text: "不用了",
 });
 
+export const OPTION_LAUNCH_CONNECT_GMAIL_LABEL = fixedPrompt({
+  id: "options.launch.connect-gmail-label",
+  purpose: "发信缺 Gmail 发信权限时，程序挂在消息下的按钮上的字，主人点了在 App 里走 Gmail 授权",
+  usedBy: ["apps/agent-service/src/production-message-options.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "授权发邮件",
+});
+
 export const TOOL_RESULT_RULE_ASK_OWNER = fixedPrompt({
   id: "tools.result.rule-set.ask-owner",
   purpose: "rule_set 不能直接生效时给她的说明：用消息下的选项问主人",
