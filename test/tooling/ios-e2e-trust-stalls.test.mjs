@@ -41,7 +41,20 @@ const apple47128558823 = [
   "2026-12-03 16:23:30.294 I  Himawari[19762:4bb4c] [com.apple.network:connection] nw_flow_passthrough_notify [C5.1.1 127.0.0.1:60842 ready socket-flow] received notification connection_idle",
 ].join("\n");
 
+const apple47139360441 = [
+  "2026-12-03 18:39:38.858 Df Himawari[57262:254ac] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C8.1.1:2][0x11fc782e0] Asyncing for external verify block",
+  "2026-12-03 18:39:38.946 Df Himawari[57262:254ac] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C9.1.1:2][0x11fc79960] Asyncing for external verify block",
+  "2026-12-03 18:39:39.021 Df Himawari[57262:254ad] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke_3(2148) [C8.1.1:2][0x11fc782e0] Returning from external verify block with result: true",
+  "2026-12-03 18:39:46.441 Df Himawari[57262:25500] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C10.1.1:2][0x11b9a8060] Asyncing for external verify block",
+  "2026-12-03 18:39:46.450 Df Himawari[57262:25500] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke_3(2148) [C10.1.1:2][0x11b9a8060] Returning from external verify block with result: true",
+  "2026-12-03 18:40:02.948 Df Himawari[57262:25602] [com.apple.network:connection] nw_protocol_socket_notify [C5.1.1:3] idle",
+].join("\n");
+
 describe("模拟器证书校验卡住的自检", () => {
+  it("PR 954 的运行 47139360441：C9.1.1 没回来，但 7 秒后开始的 C10.1.1 九毫秒就回来了，不报", () => {
+    expect(trustStalls(apple47139360441).stalls).toEqual([]);
+  });
+
   it("Apple 运行 47128558823：一条校验没有回来，但同一进程里它之后开始的校验都在几十毫秒内回来了，说明信任服务没卡，不报", () => {
     expect(trustStalls(apple47128558823).stalls).toEqual([]);
   });
