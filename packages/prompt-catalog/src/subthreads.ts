@@ -10,6 +10,34 @@ export const TOOL_OPEN_SUBTHREAD = fixedPrompt({
   text: "开一个子线程在后台办一件事。子线程是另一个对话，它看不到主对话的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，你验收后再告诉主人。什么时候开由你判断：一两步就能办完的自己办，不开；要查很多资料、跑很多步、会产生大量中间结果的，开一个，免得主对话变长；能拆成几块互不依赖的，开几个同时做；几块之间要共用大量上下文、互相依赖的，不拆；主人说“在后台慢慢弄”“别让我等”的，开。开完就结束这一趟，不要等它做完。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；owner_messages 填这件事出自主人哪几条消息的编号；matter 给这件大事起一个短名字，同一件大事拆出的几个子线程用同一个名字；title 给这个子线程起一个 20 字以内的短名字，说清它负责哪一块，例如“查航班”，主人在“后台在办”里看到的就是它；budget 是这个子线程最多能花多少美元，按事情大小定，不填用默认值，花到了它会停下并告诉你。回主人的话里只说你会去办，不说开了子线程、转给了谁这类内部过程。",
 });
 
+export const TOOL_OPEN_NESTED_SUBTHREAD = fixedPrompt({
+  id: "tools.open-nested-subthread",
+  purpose:
+    "子线程里的 open_subthread 工具的描述：子线程什么时候再开一个下层子线程、任务说明写哪几项，结果交给开它的这个子线程",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "在你这件事下面再开一个子线程，让它在后台办其中一块。它是另一个对话，看不到你的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，不交给主人。什么时候开由你判断：自己几步就能办完的不开；做到一半发现这一块要查很多资料、跑很多步、会产生大量中间结果的，开一个；能拆成几块互不依赖的，开几个同时做；已经做完的部分写进任务说明，不让它重做。开完就继续你自己的事，不要空等；你自己做完之前，下面开的子线程要先都结束，否则交不回结果。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；matter 沿用你这件事的名字；title 给它起一个 20 字以内的短名字，说清它负责哪一块；budget 是它最多能花多少美元，从你这件事剩下的预算里划，不填用默认值。",
+});
+
+export const SUBTHREAD_NESTED_NOTICE = fixedPrompt({
+  id: "subthreads.nested-notice",
+  purpose: "下层子线程的任务说明开头加的一段：它的上级是另一个子线程，不是主对话",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "注意：你是更深一层的子线程，开你的是上一层的子线程，不是主对话。下面和你的工具里写的“主对话”，都指开你的那个上级；你交回的结果、说的话都只到它那里。",
+});
+
+export const SUBTHREAD_NESTED_OWNER_WORDS = fixedPrompt({
+  id: "subthreads.nested-owner-words",
+  purpose: "下层子线程任务说明里“主人的原话”一栏：上级没有转来主人的原话",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（没有。主人的原话在主对话里，以上级写的任务说明为准。）",
+});
+
 export const TOOL_SEND_TO_SUBTHREAD = fixedPrompt({
   id: "tools.send-to-subthread",
   purpose: "send_to_subthread 工具的描述：把主人的新要求或你的回答转给一个子线程",

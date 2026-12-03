@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { globMatches, prdFeatures, readSuites, selectSuites } from "../../scripts/evals/suites.mjs";
+import {
+  changedPromptIds,
+  globMatches,
+  prdFeatures,
+  readSuites,
+  selectSuites,
+  unclaimedPrompts,
+} from "../../scripts/evals/suites.mjs";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const roots = [];
@@ -196,6 +203,68 @@ describe("suite manifests", () => {
   });
 });
 
+const PROMPT_MANIFEST_FILES = {
+  "packages/prompt-catalog/prompt-manifest.json": JSON.stringify({
+    "chat.identity": { sha256: "a".repeat(64) },
+    "chat.file-safety": { sha256: "b".repeat(64) },
+    "memory.capture": { sha256: "c".repeat(64) },
+  }),
+};
+
+describe("prompt claims", () => {
+  it("accepts exact ids and dot-ending prefixes that match the prompt manifest", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: { recall: suite({ prompts: ["chat.", "memory.capture"] }) },
+        files: PROMPT_MANIFEST_FILES,
+      }),
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it("REVERSE: rejects a claim that matches no prompt and an empty claim list", () => {
+    const missing = readSuites(
+      fixture({
+        suites: { recall: suite({ prompts: ["chat.gone", "tools."] }) },
+        files: PROMPT_MANIFEST_FILES,
+      }),
+    );
+    expect(codes(missing.errors)).toEqual(["EVAL_SUITE_PROMPTS", "EVAL_SUITE_PROMPTS"]);
+    const empty = readSuites(
+      fixture({ suites: { recall: suite({ prompts: [] }) }, files: PROMPT_MANIFEST_FILES }),
+    );
+    expect(codes(empty.errors)).toEqual(["EVAL_SUITE_FIELD"]);
+  });
+
+  it("finds changed, added and removed prompts from the two manifests' digests", () => {
+    expect(
+      changedPromptIds(
+        { "chat.identity": "a", "chat.old": "x", "memory.capture": "c" },
+        { "chat.identity": "z", "chat.new": "y", "memory.capture": "c" },
+      ),
+    ).toEqual(["chat.identity", "chat.new", "chat.old"]);
+  });
+
+  it("picks the suites that claim a changed prompt and lists the prompts nobody claims", () => {
+    const suites = [
+      { id: "talk", manifest: suite({ prompts: ["chat."], watch: ["src/talk/**"] }) },
+      { id: "recall", manifest: suite({ prompts: ["memory.capture"] }) },
+      { id: "plain", manifest: suite({ watch: ["src/plain/**"] }) },
+    ];
+    expect(
+      selectSuites(suites, { changedFiles: [], changedPrompts: ["chat.file-safety"] }).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["talk"]);
+    expect(selectSuites(suites, { changedFiles: [], changedPrompts: ["tools.recall"] })).toEqual(
+      [],
+    );
+    expect(unclaimedPrompts(suites, ["chat.file-safety", "tools.recall"])).toEqual([
+      "tools.recall",
+    ]);
+  });
+});
+
 describe("selection", () => {
   const suites = [
     { id: "recall", manifest: suite() },
@@ -274,6 +343,32 @@ describe("npm run eval", () => {
       trials: 1,
     });
     expect(round.questionsSha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("--changed picks suites by the prompts whose digest changed since the base", () => {
+    const root = fixture({
+      suites: { recall: suite({ prompts: ["chat."] }) },
+      files: PROMPT_MANIFEST_FILES,
+    });
+    const git = (...args) =>
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      });
+    git("add", "-A");
+    expect(git("commit", "-q", "-m", "base").status).toBe(0);
+    const unchanged = run(root, "--changed", "--base", "HEAD", "--dry-run");
+    expect(unchanged.stdout).toContain("EVAL_NOTHING_TO_RUN");
+    const manifestPath = join(root, "packages/prompt-catalog/prompt-manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest["chat.file-safety"].sha256 = "d".repeat(64);
+    manifest["memory.capture"].sha256 = "e".repeat(64);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const changed = run(root, "--changed", "--base", "HEAD", "--dry-run");
+    expect(changed.status, changed.stderr).toBe(0);
+    expect(changed.stdout).toContain("EVAL_WOULD_RUN recall");
+    expect(changed.stdout).toContain("EVAL_PROMPT_UNCLAIMED memory.capture");
+    expect(changed.stdout).not.toContain("EVAL_PROMPT_UNCLAIMED chat.file-safety");
   });
 
   it("skips a model suite unless spending is allowed, and passes its budget when it is", () => {

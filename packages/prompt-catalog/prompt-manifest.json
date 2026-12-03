@@ -174,10 +174,15 @@
       "reason": "说的是某项操作本身需要原值，不是强调语气"
     }
   },
+  "chat.file-safety": {
+    "sha256": "43dc71724e107899b30e950b0fc47ce67e560b40a17b871c48f69991efb53626",
+    "changedIn": "ADR 0321",
+    "reason": "新增：生产配置里的 systemInstruction（改动或删除文件前先确认）搬进目录，配置里不再有这个字段"
+  },
   "chat.identity": {
-    "sha256": "21c26ebe8c09891a2326c8f2e4573a09399107c62665f677cd03f39c9ac264be",
+    "sha256": "1f175008f54863d078f3ab8c9a516c594f31528a34a2bbfe183e2d1829a5fd3c",
     "changedIn": "ADR 0319",
-    "reason": "加一条：主动开口的门槛按后果轻重衡量，参考主人打过“不该做”的记录"
+    "reason": "加一条：主动开口的门槛按后果轻重衡量，参考主人打过“不该做”的记录（在 ADR 0321 去掉网页入口之后的版本上）"
   },
   "chat.owner-spoken-turn": {
     "sha256": "6ba93fa2d2ff017e694ebc913594c84e73fd59ea55dd214b295b7e6b9969151d",
@@ -1007,6 +1012,16 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
+  "subthreads.nested-notice": {
+    "sha256": "4bc4d0a9b984fa1462b1518e3ed070b9e2f7789acdf7c66f9efefa2ae91b4e99",
+    "changedIn": "ADR 0320",
+    "reason": "子线程能再开下层子线程：下层子线程的任务说明开头说清它的上级是另一个子线程，结果只交给上级；只出现在新开的下层线程第一条消息里，不改已冻结的内容"
+  },
+  "subthreads.nested-owner-words": {
+    "sha256": "e25539d7e48efce771906133b5cbea8de212e4ea4c20f6bdfeabc6720f37e4b6",
+    "changedIn": "ADR 0320",
+    "reason": "下层子线程任务说明里主人原话一栏的固定文字，原先写死在代码里；只出现在新开的下层线程第一条消息里"
+  },
   "subthreads.result-board.changed": {
     "sha256": "2dd18af7b99464255009882b62c134de5e226d159456659bdb99af28971acc8b",
     "changedIn": "ADR 0285",
@@ -1464,6 +1479,11 @@
     "sha256": "b811d379bf7fa2f48e6a00c078918ba189156d1bc83e7198eaf2e2fffa9e1d4f",
     "changedIn": "ADR 0319",
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "tools.open-nested-subthread": {
+    "sha256": "ef13c8cdff721853d8a426a3790f9f7134d5baf2124b4bc26342361cc216b349",
+    "changedIn": "ADR 0320",
+    "reason": "子线程在不是最后一层时多得到这个 open_subthread：不带 owner_messages，结果交给开它的子线程；只给新开的线程，已冻结的线程不变"
   },
   "tools.open-subthread": {
     "sha256": "f158e658507266c58f612a62c8ecd0bddf31616f2c8f0f876bb986a0cf030c58",

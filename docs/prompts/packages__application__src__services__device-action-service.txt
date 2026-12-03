@@ -1,0 +1,68 @@
+调用点：packages/application/src/services/device-action-service.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.result.device-action.reason.approval-not-connected ==
+用途：device_action 结果里的原因：这类动作的审批还没接上时的原因
+位置：tool-result　输出：free-text
+----
+这类动作要先请主人确认，而确认这一步的审批还没接上，所以现在做不了。照实告诉主人暂时做不了；读取类的动作不受影响。
+
+== tools.result.device-action.reason.denied ==
+用途：device_action 结果里的原因：权限规则不允许这个动作时的原因
+位置：tool-result　输出：free-text
+----
+权限规则不允许这个动作，所以没有做。照实告诉主人；需要放开时由主人自己改规则。
+
+== tools.result.device-action.reason.device-lost-record ==
+用途：device_action 结果里的原因：设备丢了本地记录时的原因
+位置：tool-result　输出：free-text
+----
+设备重装或清过数据，它不记得这个动作做没做；设备不会重做，只会读回核实。
+
+== tools.result.device-action.reason.device-policy ==
+用途：device_action 结果里的原因：主人关掉了这台设备上的这个动作时的原因
+位置：tool-result　输出：free-text
+----
+主人在这台设备的设置里关掉了这个动作，所以没有做。需要时请主人在设备上“它能替你做的”里打开。
+
+== tools.result.device-action.reason.device-revoked ==
+用途：device_action 结果里的原因：设备已被吊销时的原因
+位置：tool-result　输出：free-text
+----
+这台设备已经被主人取消配对，排着的动作全部作废；已经发给它的动作不确定做没做。
+
+== tools.result.device-action.reason.device-unsupported ==
+用途：device_action 结果里的原因：设备不支持这个动作时的原因
+位置：tool-result　输出：free-text
+----
+这台设备不支持这个动作，所以没有做。用 describe 看哪台设备支持。
+
+== tools.result.device-action.reason.not-delivered ==
+用途：device_action 结果里的原因：动作过期没送到时的原因
+位置：tool-result　输出：free-text
+----
+过了有效期还没有送到设备，这个动作已经作废，没有做。
+
+== tools.result.device-action.reason.owner-denied ==
+用途：device_action 结果里的原因：主人拒绝了这个动作时的原因
+位置：tool-result　输出：free-text
+----
+主人看过之后没有同意这个动作，所以没有做。不要再发起同样的动作，除非主人重新提出。
+
+== tools.result.device-action.reason.presence-unproven ==
+用途：device_action 结果里的原因：要主人本人在场而没有证明时的原因
+位置：tool-result　输出：free-text
+----
+这个动作要主人本人在设备上用面容或密码确认，这一次没有拿到这个确认，所以没有做。
+
+== tools.result.device-action.reason.report-missing ==
+用途：device_action 结果里的原因：设备没有回报结果时的原因
+位置：tool-result　输出：free-text
+----
+动作已经发给设备，但过了有效期还没有收到设备的回报，不确定做没做；设备下次上线时会读回核实。
+
+== tools.result.device-action.reason.target-unknown ==
+用途：device_action 结果里的原因：动作指向的东西在设备同步来的数据和最近读出的结果里都找不到时的说明
+位置：tool-result　输出：free-text
+----
+参数里的编号在这台设备同步来的数据和最近读出的结果里都找不到，什么都没有做。先读出这件东西现在的编号再试，不要猜编号。

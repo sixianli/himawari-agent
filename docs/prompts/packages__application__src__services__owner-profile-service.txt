@@ -1,0 +1,68 @@
+调用点：packages/application/src/services/owner-profile-service.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== memory.agenda.ending ==
+用途：近期安排里一条在这一天到期的记忆前面的日期标记
+位置：last-user-message　输出：free-text
+运行时填入：day（下面用 ⟦名字⟧ 标出）
+----
+⟦day⟧截止
+
+== memory.agenda.omitted ==
+用途：近期安排放不下时，告诉模型还有几项没有列出
+位置：last-user-message　输出：free-text
+运行时填入：count（下面用 ⟦名字⟧ 标出）
+----
+（另有 ⟦count⟧ 项因篇幅没有列出。）
+
+== memory.agenda.unreminded ==
+用途：近期安排里一条只有日期的记忆，在这 7 天的提醒已经全部读到、其中没有它时，日期标记后面加的说明
+位置：last-user-message　输出：free-text
+运行时填入：label（下面用 ⟦名字⟧ 标出）
+----
+⟦label⟧（这 7 天里没有提醒）
+
+== memory.snapshot.conversations ==
+用途：“你还能查到的”里旧对话的范围：从哪天到哪天、共几天有对话、每月几天
+位置：last-user-message　输出：free-text
+运行时填入：first、last、days、months（下面用 ⟦名字⟧ 标出）
+----
+- 旧对话：从 ⟦first⟧ 到 ⟦last⟧，共 ⟦days⟧ 天有对话（⟦months⟧），都能用 conversation_search 搜当时的原话。
+
+== memory.snapshot.header ==
+用途：记忆清单的第一行：说明每条前面是编号、细节怎么看
+位置：last-user-message　输出：free-text
+----
+记忆清单（每条前面是编号；要看日期、原话和旧版本，用 memory_open 按编号打开）：
+
+== memory.snapshot.month ==
+用途：旧对话范围里某个月有几天有对话
+位置：last-user-message　输出：free-text
+运行时填入：month、days（下面用 ⟦名字⟧ 标出）
+----
+⟦month⟧ ⟦days⟧ 天
+
+== memory.snapshot.omitted ==
+用途：记忆清单放不下时，告诉模型某一类还有几条没列出、可以搜
+位置：last-user-message　输出：free-text
+运行时填入：category、count（下面用 ⟦名字⟧ 标出）
+----
+- ⟦category⟧另有 ⟦count⟧ 条因篇幅没有列出，可以用 recall 搜。
+
+== memory.snapshot.reachable-details ==
+用途：“你还能查到的”第一条：清单每条只有一句话，细节按编号打开
+位置：last-user-message　输出：free-text
+----
+- 清单里每条只有一句话，日期、原话和旧版本没有放进来，用 memory_open 按编号打开。
+
+== memory.snapshot.reachable-header ==
+用途：记忆清单末尾“你还能查到的”一段的开头：没放进清单、但能自己查到的东西
+位置：last-user-message　输出：free-text
+----
+你还能查到的：
+
+== memory.snapshot.tentative ==
+用途：记忆清单里还没经主人确认的那一类的类别名
+位置：last-user-message　输出：free-text
+----
+待确认（主人还没确认过）
