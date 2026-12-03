@@ -1,0 +1,366 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DurableMemoryService, type RuntimeToolInvocation } from "@himawari-agent/application";
+import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
+import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
+import {
+  applyMigrations,
+  loadBundledMigrations,
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
+import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_SAVE_CAPABILITY_REF,
+  MEMORY_UPDATE_CAPABILITY_REF,
+  MemoryWriteError,
+  memoryWriteToolDescriptors,
+  ProductionMemoryWriter,
+  ProductionMemoryWriteTools,
+} from "../../apps/agent-service/src/production-memory-write.ts";
+import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
+
+const OWNER_ID = createOwnerId("owner-memory-write");
+const AGENT_ID = createAgentId("agent-memory-write");
+const THREAD_ID = createThreadId("thread-memory-write");
+const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+const NOW = "2026-12-03T01:00:00.000Z";
+const OWNER_SAID = "我下个月搬到东京，以后周末不去心斋桥了";
+
+const embedder: Embedder = {
+  model: "fixture-embedding",
+  dimensions: 2,
+  embedQuery: async () => new Float32Array([1, 0]),
+  embedDocument: async () => new Float32Array([1, 0]),
+};
+
+describe("[ADR-0286-step-3] the main model saves, updates and forgets memories itself", () => {
+  useSqliteContractExecution("direct");
+  const directories: string[] = [];
+  const closers: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    await Promise.all(closers.splice(0).map((close) => close()));
+    await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
+  });
+
+  async function fixture(maximumWritesPerRun = 50) {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-write-"));
+    directories.push(stateRoot);
+    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+    applyMigrations(database, await loadBundledMigrations());
+    database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
+    database
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+      .run(AGENT_ID, OWNER_ID);
+    database
+      .prepare(
+        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at, message_watermark)
+        VALUES (?, ?, ?, 1, 'open', ?, ?, 1)`,
+      )
+      .run(THREAD_ID, OWNER_ID, AGENT_ID, NOW, NOW);
+    const protector = createReferenceAdapterSet().payloadProtector;
+    database.close();
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot,
+      minimumFreeBytes: 0,
+      now: () => NOW,
+    });
+    closers.push(() => repository.close());
+    const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
+    const read = async (ref: string) => {
+      const payload = await payloads.get(ref as never);
+      if (!payload) return undefined;
+      return new TextDecoder().decode(await protector.unprotect({ ...scope, payload }));
+    };
+    await payloads.put(
+      await protector.protect({
+        ...scope,
+        ref: "message-owner-1" as never,
+        contentType: "text/plain",
+        dataClassification: "private",
+        plaintext: new TextEncoder().encode(OWNER_SAID),
+        createdAt: NOW,
+      }),
+    );
+    const direct = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+    direct
+      .prepare(
+        `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+          content_ref, classification, committed_at)
+        VALUES ('message-owner-1', ?, ?, ?, 1, 1, 'owner', 'message-owner-1', 'private', ?)`,
+      )
+      .run(OWNER_ID, AGENT_ID, THREAD_ID, NOW);
+    direct.close();
+    const provider = new HybridMemoryProvider({
+      index: repository.memoryIndex(),
+      embedder,
+      embeddableClassifications: ["public", "private", "sensitive"],
+      minimumSimilarity: 0.3,
+      now: () => NOW,
+    });
+    const memory = new DurableMemoryService({
+      state: repository.productMemoryState(),
+      jobs: repository.memoryProjectionJobs(),
+      provider,
+      content: { readText: async (ref) => (await read(ref)) ?? "" },
+      workerId: "memory-write-worker",
+      now: () => NOW,
+    });
+    const limits = { maximumCharacters: 300, maximumWritesPerRun };
+    const tools = new ProductionMemoryWriteTools({
+      writer: new ProductionMemoryWriter({
+        configuration: scope,
+        memory,
+        state: repository.productMemoryState(),
+        book: repository.memoryBook(),
+        threads: repository.threadRepository(),
+        payloads,
+        protector,
+        clock: { now: () => NOW },
+        limits,
+      }),
+    });
+    let call = 0;
+    const invoke = (
+      capabilityRef: string,
+      args: Record<string, unknown>,
+      options: { runId?: string; toolCallId?: string; external?: boolean } = {},
+    ) => {
+      call += 1;
+      const invocation = {
+        runId: createRunId(options.runId ?? "run-1"),
+        toolCallId: options.toolCallId ?? `call-${call}`,
+        capabilityRef,
+        capabilityHandleRef: null,
+        arguments: args,
+        dataClassification: "private",
+        context: { threadId: THREAD_ID },
+      } as unknown as RuntimeToolInvocation;
+      return tools.run(
+        invocation,
+        options.external ? { externalOrigins: ["web:https://example.com"] } : {},
+      );
+    };
+    const state = repository.productMemoryState();
+    const textOf = async (number: number) => {
+      const id = await state.byNumber({ ...scope, number });
+      const record = id ? await state.read(id) : undefined;
+      return { record, text: record ? await read(record.contentRef) : undefined };
+    };
+    return { invoke, state, textOf, repository };
+  }
+
+  async function failureOf(promise: Promise<unknown>): Promise<string> {
+    try {
+      await promise;
+    } catch (error) {
+      if (error instanceof MemoryWriteError) return error.code;
+      throw error;
+    }
+    throw new Error("expected the write to be refused");
+  }
+
+  it("saves a memory with the owner's own words as its source, and a replay does not save twice", async () => {
+    const { invoke, textOf, state } = await fixture();
+    const first = (await invoke(
+      MEMORY_SAVE_CAPABILITY_REF,
+      { text: "2026年12月搬到东京", category: "event", quote: "我下个月搬到东京" },
+      { toolCallId: "save-1" },
+    )) as { saved: boolean; number: number; replayed?: boolean };
+    expect(first).toMatchObject({ saved: true });
+    const stored = await textOf(first.number);
+    expect(stored.text).toBe("2026年12月搬到东京");
+    expect(stored.record?.attributes).toMatchObject({ category: "event", evidenceVerified: true });
+    expect(stored.record?.inference).toBe(false);
+    const again = (await invoke(
+      MEMORY_SAVE_CAPABILITY_REF,
+      { text: "2026年12月搬到东京", category: "event", quote: "我下个月搬到东京" },
+      { toolCallId: "save-1" },
+    )) as { number: number; replayed?: boolean };
+    expect(again).toMatchObject({ number: first.number, replayed: true });
+    expect((await state.listActive(scope.ownerId, scope.agentId)).length).toBe(1);
+  });
+
+  it("refuses what is not safe or not the owner's: a made-up quote, a secret, a long text, no evidence, a rule", async () => {
+    const { invoke, state } = await fixture();
+    expect(
+      await failureOf(
+        invoke(MEMORY_SAVE_CAPABILITY_REF, {
+          text: "主人在东京上班",
+          quote: "我在东京的公司上班已经三年了",
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_QUOTE_NOT_OWNER");
+    expect(
+      await failureOf(
+        invoke(MEMORY_SAVE_CAPABILITY_REF, {
+          text: "邮箱密码是 hunter2-Zq81xkPw",
+          quote: "我下个月搬到东京",
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_SECRET");
+    expect(
+      await failureOf(
+        invoke(MEMORY_SAVE_CAPABILITY_REF, { text: "搬".repeat(301), quote: "我下个月搬到东京" }),
+      ),
+    ).toBe("MEMORY_WRITE_TOO_LONG");
+    expect(await failureOf(invoke(MEMORY_SAVE_CAPABILITY_REF, { text: "主人喜欢拿铁" }))).toBe(
+      "MEMORY_WRITE_EVIDENCE_MISSING",
+    );
+    expect(
+      await failureOf(
+        invoke(MEMORY_SAVE_CAPABILITY_REF, {
+          text: "主人要求回答先给结论",
+          category: "rule",
+          quote: "我下个月搬到东京",
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_RULE_CATEGORY");
+    expect(await failureOf(invoke(MEMORY_SAVE_CAPABILITY_REF, { text: "x", extra: 1 }))).toBe(
+      "MEMORY_WRITE_INPUT_INVALID",
+    );
+    expect((await state.listActive(scope.ownerId, scope.agentId)).length).toBe(0);
+  });
+
+  it("an inferred memory records what it was worked out from, and changing that fact finds it", async () => {
+    const { invoke, state } = await fixture();
+    const base = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "住在大阪",
+      quote: "我下个月搬到东京",
+    })) as { number: number };
+    const inferred = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "周末常去心斋桥",
+      basedOn: [base.number],
+    })) as { number: number };
+    const baseId = await state.byNumber({ ...scope, number: base.number });
+    const inferredId = await state.byNumber({ ...scope, number: inferred.number });
+    if (!baseId || !inferredId) throw new Error("memories missing");
+    const down = await state.downstreamOf({
+      ...scope,
+      memoryId: baseId,
+      maxDepth: 8,
+      maxNodes: 100,
+    });
+    expect(down.nodes.map(({ memoryId }) => memoryId)).toEqual([inferredId]);
+    expect((await state.read(inferredId))?.inference).toBe(true);
+    expect(
+      await failureOf(invoke(MEMORY_SAVE_CAPABILITY_REF, { text: "错的依据", basedOn: [9999] })),
+    ).toBe("MEMORY_WRITE_BASIS_INVALID");
+  });
+
+  it("updates a memory into a new version and forgets one into the trash", async () => {
+    const { invoke, textOf } = await fixture();
+    const saved = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "住在大阪",
+      quote: "我下个月搬到东京",
+    })) as { number: number };
+    await invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+      number: saved.number,
+      text: "2026年12月起住在东京",
+      quote: "我下个月搬到东京",
+    });
+    const updated = await textOf(saved.number);
+    expect(updated.text).toBe("2026年12月起住在东京");
+    expect(updated.record?.revision).toBe(2);
+    await invoke(MEMORY_FORGET_CAPABILITY_REF, { number: saved.number });
+    expect((await textOf(saved.number)).record?.status).toBe("trashed");
+    expect(await failureOf(invoke(MEMORY_FORGET_CAPABILITY_REF, { number: 4242 }))).toBe(
+      "MEMORY_WRITE_NOT_FOUND",
+    );
+  });
+
+  it("a memory saved after reading outside content is only tentative, and one run cannot loop forever", async () => {
+    const { invoke, textOf } = await fixture(2);
+    const external = (await invoke(
+      MEMORY_SAVE_CAPABILITY_REF,
+      { text: "主人喜欢京都的抹茶" },
+      { external: true, runId: "run-external" },
+    )) as { number: number };
+    expect((await textOf(external.number)).record?.attributes).toMatchObject({
+      tentative: true,
+      evidenceVerified: false,
+    });
+    await invoke(MEMORY_SAVE_CAPABILITY_REF, { text: "第二条", quote: "我下个月搬到东京" });
+    await invoke(MEMORY_SAVE_CAPABILITY_REF, { text: "第三条", quote: "我下个月搬到东京" });
+    expect(
+      await failureOf(
+        invoke(MEMORY_SAVE_CAPABILITY_REF, { text: "第四条", quote: "我下个月搬到东京" }),
+      ),
+    ).toBe("MEMORY_WRITE_RUN_LIMIT");
+  });
+
+  it("keeps the model's wording, confirms a tentative memory once the owner says it, refuses itself as its own basis, and a repeated forget still succeeds", async () => {
+    const { invoke, textOf, state } = await fixture();
+    const fullWidth = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "搬家时间：１２月（下个月）！",
+      quote: "我下个月搬到东京",
+    })) as { number: number };
+    expect((await textOf(fullWidth.number)).text).toBe("搬家时间：１２月（下个月）！");
+    const tentative = (await invoke(
+      MEMORY_SAVE_CAPABILITY_REF,
+      { text: "可能要搬去东京" },
+      { external: true, runId: "run-external" },
+    )) as { number: number };
+    await invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+      number: tentative.number,
+      text: "下个月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    const confirmed = (await textOf(tentative.number)).record?.attributes as
+      | Record<string, unknown>
+      | undefined;
+    expect(confirmed?.["evidenceVerified"]).toBe(true);
+    expect(confirmed?.["tentative"]).toBeUndefined();
+    expect(
+      await failureOf(
+        invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+          number: tentative.number,
+          text: "从自己推出自己",
+          basedOn: [tentative.number],
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_BASIS_INVALID");
+    await invoke(MEMORY_FORGET_CAPABILITY_REF, { number: fullWidth.number }, { toolCallId: "f" });
+    expect(
+      await invoke(MEMORY_FORGET_CAPABILITY_REF, { number: fullWidth.number }, { toolCallId: "f" }),
+    ).toMatchObject({ forgotten: true, number: fullWidth.number });
+    expect((await state.listActive(scope.ownerId, scope.agentId)).length).toBe(1);
+  });
+
+  it("restating a memory from the owner's own words drops the old arrow, so changing the old basis no longer reaches it", async () => {
+    const { invoke, state } = await fixture();
+    const base = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "住在大阪",
+      quote: "我下个月搬到东京",
+    })) as { number: number };
+    const inferred = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "周末常去心斋桥",
+      basedOn: [base.number],
+    })) as { number: number };
+    const baseId = await state.byNumber({ ...scope, number: base.number });
+    if (!baseId) throw new Error("memory missing");
+    const downstream = () =>
+      state.downstreamOf({ ...scope, memoryId: baseId, maxDepth: 8, maxNodes: 100 });
+    expect((await downstream()).nodes).toHaveLength(1);
+    await invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+      number: inferred.number,
+      text: "周末不去心斋桥了",
+      quote: "以后周末不去心斋桥了",
+    });
+    expect((await downstream()).nodes).toEqual([]);
+  });
+
+  it("gives the model a description for each write tool that says how to quote the owner and how to name the basis", () => {
+    const [save, update, forget] = memoryWriteToolDescriptors({
+      maximumCharacters: 300,
+      maximumWritesPerRun: 50,
+    }).map((descriptor) => ("description" in descriptor ? descriptor.description : ""));
+    expect(save).toContain("quote");
+    expect(save).toContain("basedOn");
+    expect(update).toContain("basedOn");
+    expect(forget).toContain("回收站");
+  });
+});

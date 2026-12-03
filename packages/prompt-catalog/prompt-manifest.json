@@ -997,6 +997,11 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：状态板多 over_budget 和 waiting_approval 两种状态"
   },
+  "subthreads.stopped-by-owner": {
+    "sha256": "2ce56254f41800a67f7f9197ed8dd894b0b3dfd2caca523200e8242ad49f889e",
+    "changedIn": "ADR 0320 PR 2",
+    "reason": "整棵树一起停：停子线程连带下级、撤回同意卡片，返回撤不回的动作；主人在 App 里叫停时告诉上级"
+  },
   "subthreads.timer-brief": {
     "sha256": "fdb577e2144ec4b9688b40ca8e792c5342a4316238b55666be82b3c70b5028e6",
     "changedIn": "ADR 0285",
@@ -1126,6 +1131,16 @@
     "sha256": "30bcedd8b5b898c18cf78a2fffcf0abd8160c1577c9b364e9e078eb10821273b",
     "changedIn": "ADR 0286",
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
+  },
+  "tool-result.memory-write-rejected": {
+    "sha256": "a7768320e352f407a641a6b599e2e446f64190a1c9526a522b2ae59db165b0cc",
+    "changedIn": "ADR 0286 step 3",
+    "reason": "主模型自己存、改、作废记忆的写工具及其拒绝说明（ADR 0286 第 3 步）"
+  },
+  "tool-result.memory-write-unavailable": {
+    "sha256": "ec3a557ae742c23e4d320ad8745146437dbd18d4ec50f27267944cf67d3f158c",
+    "changedIn": "ADR 0286 step 3",
+    "reason": "主模型自己存、改、作废记忆的写工具及其拒绝说明（ADR 0286 第 3 步）"
   },
   "tool-result.recall-empty": {
     "sha256": "090780a7a4f47147438eca475d03271fc4684b3197681040cc36078e3c9e8cf0",
@@ -1392,10 +1407,25 @@
     "changedIn": "ADR 0311",
     "reason": "新增 mail_send 工具：让 Himawari 经主人确认后用 Gmail 发信或回信"
   },
+  "tools.memory-forget": {
+    "sha256": "4e2af2cfca004b01c3bf3d6dce8ad672a497191ce2c073774e2bd05678384f3e",
+    "changedIn": "ADR 0286 step 3",
+    "reason": "主模型自己存、改、作废记忆的写工具及其拒绝说明（ADR 0286 第 3 步）"
+  },
   "tools.memory-open": {
     "sha256": "06f505a9fdabbf8065acd951f9657a3d4f644add9e637365cdc41906bd602140",
     "changedIn": "ADR 0286",
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
+  },
+  "tools.memory-save": {
+    "sha256": "694546bee91ac33d93d617673f8addc4c61ab25a5813a8f263b69f6a529a4aae",
+    "changedIn": "ADR 0286 step 3",
+    "reason": "写工具说明去掉级联还没上线时的承诺"
+  },
+  "tools.memory-update": {
+    "sha256": "bff2a16cfa2a9bc6d4f2debb94b107db80b17a87373b97e61b18420f0b564d54",
+    "changedIn": "ADR 0286 step 3",
+    "reason": "写工具说明去掉级联还没上线时的承诺"
   },
   "tools.move-directory": {
     "sha256": "d8f94421f7ec0dacf4c53d77757ddace3d4edbe9ada61d8aa0fd04bc542bc9c2",
@@ -1961,9 +1991,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.stop-subthread": {
-    "sha256": "d56c3adec94ff2c6af6f8fca11e8722346edb8a03d9c7155ab6b1b8e25fe7578",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
+    "sha256": "1420053c4cc8b2e97a865b96a5d72834192da7c716973c0928a5673cf6b3b2d1",
+    "changedIn": "ADR 0320 PR 2",
+    "reason": "整棵树一起停：停子线程连带下级、撤回同意卡片，返回撤不回的动作；主人在 App 里叫停时告诉上级"
   },
   "tools.task-create": {
     "sha256": "c0ac94cbaaefe81bbd667b9d67f7e3b8466ad4c1810d97e6c462cb70bb2d5474",

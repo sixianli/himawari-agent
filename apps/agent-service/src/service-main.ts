@@ -114,6 +114,7 @@ import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
 import { ContextExternalContent } from "./context-external-content.js";
+import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { OwnerAllowances } from "./owner-allowances.js";
@@ -183,6 +184,12 @@ import {
 import { ProductionMemoryOpen } from "./production-memory-open.js";
 import { ProductionMemoryRecall } from "./production-memory-recall.js";
 import { ProductionMemoryWorker } from "./production-memory-worker.js";
+import {
+  DEFAULT_MEMORY_WRITE_CHARACTERS,
+  DEFAULT_MEMORY_WRITES_PER_RUN,
+  ProductionMemoryWriter,
+  ProductionMemoryWriteTools,
+} from "./production-memory-write.js";
 import { ProductionMessageOptions } from "./production-message-options.js";
 import {
   createProductionModelCompositionFromConfiguration,
@@ -244,7 +251,6 @@ import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
-import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
 import {
   inspectSandboxCommands,
@@ -1703,6 +1709,32 @@ export async function startTenantRuntime(
         writer: reminderWriter,
         ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
       });
+      const memoryWriteSettings = configuration.memory.write;
+      const memoryWriteLimits = {
+        maximumCharacters:
+          memoryWriteSettings?.maximumCharacters ?? DEFAULT_MEMORY_WRITE_CHARACTERS,
+        maximumWritesPerRun:
+          memoryWriteSettings?.maximumWritesPerRun ?? DEFAULT_MEMORY_WRITES_PER_RUN,
+      };
+      const memoryWrite =
+        memoryWriteSettings?.enabled === false
+          ? undefined
+          : {
+              limits: memoryWriteLimits,
+              tools: new ProductionMemoryWriteTools({
+                writer: new ProductionMemoryWriter({
+                  configuration,
+                  memory: durableMemory,
+                  state: repository.productMemoryState(),
+                  book: repository.memoryBook(),
+                  threads: repository.threadRepository(),
+                  payloads,
+                  protector: recallProtector,
+                  clock: { now: () => clock.now() },
+                  limits: memoryWriteLimits,
+                }),
+              }),
+            };
       const ownerRuleWriter = new ProductionOwnerRuleWriter({
         configuration,
         rules: repository.ownerRules(),
@@ -1982,6 +2014,9 @@ export async function startTenantRuntime(
             configuration.runPolicy?.inbox?.subthreadLayers
           );
         },
+        approvals: repository.authorizationStore(),
+        traces: repository.traceStore(),
+        toolActions,
         ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
         onTimerFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
@@ -2044,6 +2079,7 @@ export async function startTenantRuntime(
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
         reminders: reminderTools,
+        ...(memoryWrite ? { memoryWrite } : {}),
         ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
