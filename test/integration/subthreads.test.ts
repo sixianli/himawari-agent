@@ -567,7 +567,7 @@ describe("subthreads opened by the main conversation", () => {
 
   it("[ADR-0320] tells the model the budget covers the whole tree and a lower layer only gets a cap carved from what is left", () => {
     const describe = (tools: ReturnType<typeof mainSubthreadDescriptors>, name: string) =>
-      tools.find((tool) => tool.name === name)?.description ?? "";
+      tools.flatMap((tool) => (tool.name === name && "description" in tool ? [tool.description] : []))[0] ?? "";
     expect(describe(mainSubthreadDescriptors(), "open_subthread")).toContain("合起来算");
     const nested = describe(childSubthreadDescriptors(), "open_subthread");
     expect(nested).toContain("不能超过你这件事还剩的预算");
