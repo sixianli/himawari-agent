@@ -79,7 +79,7 @@
 "background.capsule" = "バックグラウンドで進行中 · %d 件";
 "background.capsule.over" = "%d 件が予算オーバー";
 "background.title" = "バックグラウンドで進行中";
-"background.subtitle" = "頼んだ大きな用事を、Himawari がいくつかのサブスレッドに分けて進めています。話があればメインの会話でどうぞ。Himawari が伝えます。";
+"background.subtitle" = "頼んだ大きな用事を、Himawari がいくつかのサブスレッドに分けて進めています。下の階層は字下げして表示します。左にスワイプすると用事全体やひとつのサブスレッドを止められます。話があればメインの会話でどうぞ。Himawari が伝えます。";
 "background.dollars" = "%@ ドル";
 "background.dollars.tiny" = "0.01 ドル未満";
 "background.spent" = "%@ 使用";
@@ -94,6 +94,9 @@
 "background.tag.overBudget" = "予算オーバー";
 "background.tag.done" = "完了";
 "background.tag.stopped" = "停止";
+"background.tag.waitingApproval" = "承認待ち";
+"background.stop" = "停止";
+"background.stopFailed" = "止められませんでした。もう一度お試しください。";
 "background.plan" = "計画";
 "background.latest" = "最近の報告";
 "background.process" = "経過";

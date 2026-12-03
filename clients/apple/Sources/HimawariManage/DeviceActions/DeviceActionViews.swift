@@ -295,7 +295,11 @@ public struct ApprovalDetailView: View {
 
     @ViewBuilder
     private func originRow(_ origin: PendingApproval.Origin) -> some View {
-        let text = origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed")
+        let text = [
+            origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed"),
+            origin.task.map { L.format("approval.from.task", $0) },
+            origin.subthread.map { L.format("approval.from.subthread", $0) },
+        ].compactMap { $0 }.joined(separator: " · ")
         if let openThread {
             Button { openThread(origin.threadId) } label: {
                 infoRow(L.text("approval.from"), text, chevron: true)

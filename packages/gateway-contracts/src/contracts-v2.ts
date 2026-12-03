@@ -3439,6 +3439,8 @@ const approvalDisplaySchema = object({
     object({
       threadId: machineString,
       threadTitle: nullable(approvalDisplayText(121)),
+      task: nullable(approvalDisplayText(129)),
+      subthread: nullable(approvalDisplayText(21)),
     }),
   ),
 });

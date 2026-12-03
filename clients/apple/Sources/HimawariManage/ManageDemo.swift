@@ -38,6 +38,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
+    case herWorkSettings = "next-12-her-work-settings"
+    case herWorkSetting = "next-12-her-work-setting"
 }
 
 public struct ManageDemoView: View {
@@ -115,6 +117,10 @@ public struct ManageDemoView: View {
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
             her([.about, .serverStatus])
+        case .herWorkSettings:
+            her([.personalization, .workSettings], personal: true)
+        case .herWorkSetting:
+            her([.personalization, .workSettings, .workSetting("subthreadLayers")], personal: true)
         case .herAllowanceDays:
             AllowanceDaysSheet(days: 7) { _ in }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -218,11 +224,29 @@ enum ManageDemo {
         case "memory.search.read": searchHits
         case "memory.rules.read": allowances ? rules : #"{"payload":{"rules":[],"allowances":[],"allowanceDays":7}}"#
         case "server.status.read": serverStatus
+        case "think.settings.read": workSettings
         case "memory.import.preview.read": importPreview
         case "quiet_hours.read": #"{"payload":{"version":"v1","editable":true,"enabled":true,"start":"23:00","end":"07:00","classes":["scheduled_reminder","run_result","mail_reminder","her_words"],"rules":[{"ruleId":"rule-quiet","summary":"晚上 11 点到早上 7 点别推"}]}}"#
         default: "{}"
         }
     }
+
+    static let workSettings = #"""
+    {"payload":{"revision":2,"enabled":true,"generatedAt":"2026-12-03T03:00:00Z","items":[
+      {"key":"runTimeoutMinutes","value":10,"defaultValue":10,"minimum":1,"maximum":120,"unit":"minutes","kind":"duration","storageUnit":"min","overridden":false,
+       "label":{"zh-CN":"一次最长时间","en":"Time limit per run","ja":"1 回の最大時間"},
+       "description":{"zh-CN":"一次运行超过这么多分钟还没结束，就停下，这批事回到收件箱重试。","en":"A run still going after this many minutes is stopped and its events go back to the inbox to be tried again.","ja":"1 回の実行がこの時間を過ぎても終わらなければ止め、その件は受信箱に戻して試し直します。"},
+       "unitLabel":{"zh-CN":"分钟","en":"minutes","ja":"分"}},
+      {"key":"subthreadLayers","value":3,"defaultValue":3,"minimum":2,"maximum":10,"unit":"layers","kind":"count","storageUnit":"count","overridden":false,
+       "label":{"zh-CN":"任务最多几层","en":"Task layers","ja":"タスクの最大階層"},
+       "description":{"zh-CN":"主对话算第 1 层，后台子线程还能再开子线程，最多到这么多层。到了最后一层的子线程不再开子线程；改了只影响以后新开的子线程。","en":"The main conversation counts as layer 1, and background subthreads may open subthreads of their own, down to this many layers. A subthread on the last layer cannot open more. A change affects only subthreads opened afterwards.","ja":"メイン会話を第 1 階層と数え、バックグラウンドのサブスレッドがさらにサブスレッドを開けるのはこの階層までです。最後の階層のサブスレッドはこれ以上開けません。変更はこれから開くサブスレッドにだけ効きます。"},
+       "unitLabel":{"zh-CN":"层","en":"layers","ja":"階層"}},
+      {"key":"subthreadTreeBudgetDollars","value":2,"defaultValue":1,"minimum":1,"maximum":100,"unit":"dollars","kind":"count","storageUnit":"count","overridden":true,
+       "label":{"zh-CN":"一件后台任务最多花多少钱","en":"Budget per background task","ja":"バックグラウンドタスク 1 件の予算"},
+       "description":{"zh-CN":"主对话开一个子线程去办一件事时，这个子线程和它下面开的全部子线程合起来最多花这么多，花到就整件事停下，等你决定加钱还是不做了。改了只影响以后新开的任务。","en":"When the main conversation opens a subthread for a task, that subthread and every subthread below it may spend this much in total. Once reached, the whole task pauses until you decide to add money or drop it. A change affects only tasks opened afterwards.","ja":"メイン会話がサブスレッドを開いて 1 件のタスクを任せるとき、そのサブスレッドと配下のサブスレッドを合わせてこの金額まで使えます。達するとタスク全体が止まり、予算を足すかやめるかをあなたが決めます。変更はこれから開くタスクにだけ効きます。"},
+       "unitLabel":{"zh-CN":"美元","en":"US dollars","ja":"米ドル"}}
+    ]}}
+    """#
 
     static let searchHits = #"{"payload":{"query":"过敏","results":[{"kind":"memory","memoryId":"m3","ruleId":null,"text":"对花生过敏","category":"health","tentative":false,"updatedAt":"2026-10-21T03:00:00Z"},{"kind":"rule","memoryId":"m6","ruleId":"r1","text":"给没发过邮件的人发信，先问我","category":"rule","tentative":false,"updatedAt":"2026-10-20T03:00:00Z"}],"generatedAt":"2026-11-26T03:00:00Z"}}"#
 

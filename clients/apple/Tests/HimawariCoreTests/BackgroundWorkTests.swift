@@ -97,6 +97,25 @@ import Testing
         #expect(sub(.open, .idle).tag == nil)
     }
 
+    @Test func lowerSubthreadsSitUnderTheirParentAndOnlyTheTopRowCarriesTheTaskSpend() throws {
+        let json = """
+        {"matter":"找牙医","subthreads":[
+          {"subthreadId":"a","status":"open","activity":"running","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:00:00.000Z","progress":null,"progressAt":null,"runCount":1,"spentMicros":600000,"budgetMicros":1000000,"title":"比牙医","runs":[],"exchanges":[],"tasks":[],"parentSubthreadId":null,"layer":2,"waitingApproval":true},
+          {"subthreadId":"b","status":"open","activity":"running","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:00:00.000Z","progress":null,"progressAt":null,"runCount":1,"spentMicros":400000,"budgetMicros":1000000,"title":"查评价","runs":[],"exchanges":[],"tasks":[],"parentSubthreadId":"a","layer":3,"waitingApproval":true},
+          {"subthreadId":"c","status":"open","activity":"queued","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:00:00.000Z","progress":null,"progressAt":null,"runCount":0,"spentMicros":0,"budgetMicros":1000000,"title":"查价格","runs":[],"exchanges":[],"tasks":[],"parentSubthreadId":"b","layer":4,"waitingApproval":false}
+        ]}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
+        let matter = try decoder.decode(BackgroundWork.Matter.self, from: Data(json.utf8))
+        #expect(matter.spentMicros == 600_000)
+        #expect(matter.subthreads.map { matter.depth(of: $0) } == [0, 1, 2])
+        #expect(matter.subthreads.map(\.tag) == [.waitingApproval, .waitingApproval, .working])
+        let old = try decoded().matters[0]
+        #expect(old.subthreads.allSatisfy { $0.isTaskRoot && old.depth(of: $0) == 0 })
+        #expect(old.spentMicros == 570_000)
+    }
+
     @Test func progressIsUsedWhenNoTaskIsInProgress() {
         let now = Date()
         let sub = BackgroundWork.Subthread(subthreadId: "s", status: .open, activity: .running, openedAt: now, updatedAt: now, progress: "  查好了  ", budgetMicros: 1, tasks: [.init(number: 1, status: .completed, subject: "查")])

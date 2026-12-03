@@ -115,6 +115,7 @@ struct MainShell: View {
                 ChatView(store: chat, threadId: threadId, draft: draft.text, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
                     .id(draft.nonce)
                     .environment(\.chatStopRun, stopRun)
+                    .environment(\.chatStopBackground, stopBackground)
                     .environment(\.chatChooseOption, chooseOption)
                     .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
                     .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
@@ -210,6 +211,11 @@ struct MainShell: View {
     private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
         let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
         return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
+    }
+
+    private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
+        let stopper = BackgroundWorkStopper(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, matter in try await stopper.stop(threadId: threadId, matter: matter) }
     }
 
     private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {

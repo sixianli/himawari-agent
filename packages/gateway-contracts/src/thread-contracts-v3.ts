@@ -797,6 +797,9 @@ export const threadBackgroundWorkSchema = object({
       subthreads: array(
         object({
           subthreadId: machineString,
+          parentSubthreadId: nullable(machineString),
+          layer: integer(2),
+          waitingApproval: booleanValue,
           status: enumeration(["open", "returned", "stopped"]),
           activity: enumeration([
             "queued",

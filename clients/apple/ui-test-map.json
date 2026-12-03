@@ -193,11 +193,23 @@
         "next-8-background-subthread",
         "next-8-background-exchanges"
       ],
-      "checks": "有后台事时聊天顶上出现胶囊、没有时不出现，点开能关；列表里每个子线程点开都有页面、能回来；往来记录点一下展开、再点收起",
+      "checks": "有后台事时聊天顶上出现胶囊、没有时不出现，点开能关；列表里每个子线程（含缩进的下层）点开都有页面、能回来；左滑停一个子线程，它和它下面的一起停，上级和同级不停；往来记录点一下展开、再点收起",
       "tests": [
         "HimawariUITests/BackgroundWorkTests/testTheCapsuleOpensBackgroundWorkAndShowsOnlyWhenThereIsSome",
         "HimawariUITests/BackgroundWorkTests/testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom",
+        "HimawariUITests/BackgroundWorkTests/testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove",
         "HimawariUITests/BackgroundWorkTests/testTheExchangesOpenAndClose"
+      ]
+    },
+    {
+      "feature": "后台办事设置：任务最多几层、一件后台任务最多花多少钱",
+      "scenes": ["next-12-her-work-settings", "next-12-her-work-setting"],
+      "checks": "列表照服务器给的项目列出层数和预算，每一行点开都有页面、能回来；填超出服务器范围的数“完成”按不了；最大字号下能滑到最后一行（真正保存到服务器还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheBackgroundWorkSettingsListTheLayersAndTheBudgetTheServerSends",
+        "HimawariUITests/SettingsPagesTests/testALayerCountOutsideTheServerRangeCannotBeSaved",
+        "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
     {

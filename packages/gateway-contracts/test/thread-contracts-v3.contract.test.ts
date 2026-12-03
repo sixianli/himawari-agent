@@ -128,6 +128,9 @@ describe("Thread Gateway v3 contracts", () => {
     ).toThrow();
     const subthread = {
       subthreadId: "thread:subthread:abc",
+      parentSubthreadId: null,
+      layer: 2,
+      waitingApproval: false,
       status: "open",
       activity: "running",
       openedAt: "2026-11-25T00:00:00.000Z",
@@ -179,6 +182,9 @@ describe("Thread Gateway v3 contracts", () => {
         ],
       },
       { brief: "任务说明原文" },
+      { layer: 1 },
+      { waitingApproval: "yes" },
+      { parentSubthreadId: undefined },
     ])
       expect(() =>
         threadBackgroundWorkSchema.parse({

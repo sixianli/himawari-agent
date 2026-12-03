@@ -102,6 +102,9 @@ struct PersonalizationPage: View {
                 NavigationLink(value: HerPage.Page.memory) {
                     HerLinkLabel(title: M.memoryTitle)
                 }
+                NavigationLink(value: HerPage.Page.workSettings) {
+                    HerLinkLabel(title: M.workSettingsTitle)
+                }
             }
         }
         .herList(M.personalizationTitle)

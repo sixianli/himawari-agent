@@ -18,8 +18,20 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         }
 
         public var isOpen: Bool { subthreads.contains { $0.status == .open } }
-        public var spentMicros: Int { subthreads.reduce(0) { $0 + $1.spentMicros } }
+        public var spentMicros: Int { subthreads.filter(\.isTaskRoot).reduce(0) { $0 + $1.spentMicros } }
         public var updatedAt: Date { subthreads.map(\.updatedAt).max() ?? .distantPast }
+
+        public func depth(of subthread: Subthread) -> Int {
+            var depth = 0
+            var parent = subthread.parentSubthreadId
+            var seen: Set<String> = [subthread.subthreadId]
+            while let id = parent, !seen.contains(id), let above = subthreads.first(where: { $0.subthreadId == id }) {
+                seen.insert(id)
+                depth += 1
+                parent = above.parentSubthreadId
+            }
+            return depth
+        }
     }
 
     public struct Subthread: Decodable, Sendable, Equatable, Identifiable {
@@ -45,6 +57,9 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public let runs: [Run]
         public let exchanges: [Exchange]
         public let tasks: [TaskItem]
+        public let parentSubthreadId: String?
+        public let layer: Int?
+        public let waitingApproval: Bool?
         public var id: String { subthreadId }
 
         public init(
@@ -61,7 +76,10 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             title: String? = nil,
             runs: [Run] = [],
             exchanges: [Exchange] = [],
-            tasks: [TaskItem] = []
+            tasks: [TaskItem] = [],
+            parentSubthreadId: String? = nil,
+            layer: Int? = nil,
+            waitingApproval: Bool? = nil
         ) {
             self.subthreadId = subthreadId
             self.status = status
@@ -77,6 +95,9 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.runs = runs
             self.exchanges = exchanges
             self.tasks = tasks
+            self.parentSubthreadId = parentSubthreadId
+            self.layer = layer
+            self.waitingApproval = waitingApproval
         }
     }
 
@@ -142,6 +163,7 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
 }
 
 public enum BackgroundWorkTag: Equatable, Sendable {
+    case waitingApproval
     case working
     case waitingAnswer
     case waitingResult
@@ -179,6 +201,7 @@ public extension BackgroundWork.Subthread {
         case .stopped: return .stopped
         case .open: break
         }
+        if waitingApproval == true { return .waitingApproval }
         switch activity {
         case .running, .queued: return .working
         case .waitingAnswer: return .waitingAnswer
@@ -202,6 +225,8 @@ public extension BackgroundWork.Subthread {
         }
         return Self.present(progress)
     }
+
+    var isTaskRoot: Bool { parentSubthreadId == nil }
 
     var nearBudget: Bool { spentMicros * 10 > budgetMicros * 8 }
 

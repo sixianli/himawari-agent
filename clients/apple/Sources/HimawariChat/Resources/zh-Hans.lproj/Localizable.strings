@@ -79,7 +79,7 @@
 "background.capsule" = "后台在办 · %d 件";
 "background.capsule.over" = "%d 件超预算";
 "background.title" = "后台在办";
-"background.subtitle" = "你交代的大事，Himawari 分给几个子线程在办。有话在主对话里说，Himawari 会转过去。";
+"background.subtitle" = "你交代的大事，Himawari 分给几个子线程在办，下一层缩进显示。左滑可以停下一件事或其中一个子线程。有话在主对话里说，Himawari 会转过去。";
 "background.dollars" = "%@ 美元";
 "background.dollars.tiny" = "不到 0.01 美元";
 "background.spent" = "花了 %@";
@@ -94,6 +94,9 @@
 "background.tag.overBudget" = "超预算";
 "background.tag.done" = "做完了";
 "background.tag.stopped" = "停了";
+"background.tag.waitingApproval" = "等你同意";
+"background.stop" = "停止";
+"background.stopFailed" = "没停下来，再试一次。";
 "background.plan" = "计划";
 "background.latest" = "Himawari 最近说";
 "background.process" = "过程";

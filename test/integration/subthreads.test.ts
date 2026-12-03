@@ -33,6 +33,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
@@ -2442,6 +2443,74 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.query("SELECT status FROM subthreads WHERE thread_id = ?", child)).toEqual([
       { status: "returned" },
     ]);
+  });
+
+  it("[ADR-0320] lists lower subthreads under their parent with their layer, and marks every layer above one that waits for the owner", async () => {
+    const { f, main, upper, sibling, child, childRun, grandchild } = await threeLayers();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare("UPDATE runs SET status = 'awaiting_approval' WHERE id = ?")
+        .run(childRun.runId);
+    } finally {
+      handle.close();
+    }
+    const work = await f.subthreads.backgroundWork();
+    expect(
+      work.matters.flatMap((matter) =>
+        matter.subthreads.map(
+          ({ subthreadId, parentSubthreadId, layer, waitingApproval, activity }) => ({
+            subthreadId,
+            parentSubthreadId,
+            layer,
+            waitingApproval,
+            activity,
+          }),
+        ),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          subthreadId: upper,
+          parentSubthreadId: null,
+          layer: 2,
+          waitingApproval: true,
+        }),
+        expect.objectContaining({
+          subthreadId: child,
+          parentSubthreadId: upper,
+          layer: 3,
+          waitingApproval: true,
+          activity: "running",
+        }),
+        expect.objectContaining({
+          subthreadId: grandchild,
+          parentSubthreadId: child,
+          layer: 4,
+          waitingApproval: false,
+        }),
+        expect.objectContaining({
+          subthreadId: sibling,
+          parentSubthreadId: null,
+          layer: 2,
+          waitingApproval: false,
+        }),
+      ]),
+    );
+    const rows = work.matters.flatMap((matter) => matter.subthreads.map((row) => row.subthreadId));
+    expect(rows.indexOf(child)).toBe(rows.indexOf(upper) + 1);
+    expect(rows.indexOf(grandchild)).toBe(rows.indexOf(child) + 1);
+    expect(
+      backgroundWorkEntries(work)
+        .map((entry) => entry.subthread.subthreadId)
+        .sort(),
+    ).toEqual([upper, sibling].sort());
+    expect(await f.subthreads.origin(grandchild)).toEqual({
+      mainThreadId: main,
+      matter: "找牙医",
+      title: "查价格",
+    });
+    expect(await f.subthreads.origin(main)).toBeUndefined();
   });
 
   it("[ADR-0320] finds subthreads left going under a finished one and stops them, and the patrol leaves a healthy tree alone", async () => {

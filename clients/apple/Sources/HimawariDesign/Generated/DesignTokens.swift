@@ -313,6 +313,7 @@ public enum DesignTokens {
         public static let backgroundCardGap: CGFloat = 16
         public static let backgroundCardHeaderPaddingY: CGFloat = 14
         public static let backgroundCardPaddingY: CGFloat = 6
+        public static let backgroundLayerIndent: CGFloat = 20
         public static let backgroundPageGap: CGFloat = 20
         public static let backgroundRowLineGap: CGFloat = 3
         public static let backgroundRowPaddingY: CGFloat = 12
