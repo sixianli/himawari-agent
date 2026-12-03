@@ -1,5 +1,5 @@
 {
-  "source": "apps/control-center/src/draft-attachments.ts joinDraft",
+  "source": "clients/apple/scripts/draft-attachments.ts joinDraft",
   "vectors": [
     {
       "text": "这段为什么配对超时后会崩",

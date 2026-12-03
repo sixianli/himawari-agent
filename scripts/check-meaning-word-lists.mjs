@@ -11,7 +11,7 @@ export const REMOVAL_KIND = "待删除";
 
 const SOURCE_EXTENSIONS = /\.(?:ts|tsx|mjs|swift)$/u;
 const SKIPPED_DIRECTORIES = new Set(["node_modules", "dist", ".build", "test", "Tests"]);
-const SKIPPED_PATHS = ["packages/prompt-catalog/", "apps/control-center/src/i18n/"];
+const SKIPPED_PATHS = ["packages/prompt-catalog/"];
 const SKIPPED_FILE = /\.test\./u;
 
 const NATURAL = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;

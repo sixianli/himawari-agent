@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   allowedInternalDependencies,
-  isBrowserImportAllowed,
   isExactExternalVersion,
   isInternalDependencyAllowed,
   isNodeImportAllowed,
+  isRetiredWebInterfacePackage,
   isSandboxImportAllowed,
   piDependencyOwner,
   srtDependencyOwner,
@@ -33,7 +33,6 @@ describe("runtime-specific import negative probes", () => {
     "@himawari-agent/application",
     "@himawari-agent/gateway-contracts",
     "@himawari-agent/execution-contracts",
-    "@himawari-agent/control-center",
   ])("rejects node: imports from %s", (workspace) => {
     expect(isNodeImportAllowed(workspace)).toBe(false);
   });
@@ -42,25 +41,15 @@ describe("runtime-specific import negative probes", () => {
     expect(isNodeImportAllowed("@himawari-agent/platform-node")).toBe(true);
   });
 
-  it.each(["fastify", "better-sqlite3", "node:fs", "@himawari-agent/application"])(
-    "rejects %s from the browser-only workspace",
-    (specifier) => {
-      expect(
-        isBrowserImportAllowed("@himawari-agent/control-center", specifier, workspaceNames),
-      ).toBe(false);
+  it.each(["react", "react-dom", "vite", "@vitejs/plugin-react"])(
+    "rejects the web interface package %s now that the web is removed",
+    (dependency) => {
+      expect(isRetiredWebInterfacePackage(dependency)).toBe(true);
     },
   );
 
-  it.each([
-    "react",
-    "react-dom/client",
-    "react-intl",
-    "marked",
-    "@himawari-agent/gateway-contracts",
-  ])("allows %s in the browser-only workspace", (specifier) => {
-    expect(
-      isBrowserImportAllowed("@himawari-agent/control-center", specifier, workspaceNames),
-    ).toBe(true);
+  it.each(["marked", "fastify", "better-sqlite3"])("allows %s", (dependency) => {
+    expect(isRetiredWebInterfacePackage(dependency)).toBe(false);
   });
 
   it("keeps SRT dependencies owned by runtime-sandbox", () => {

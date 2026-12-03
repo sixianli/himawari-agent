@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0095-silent-session-exchange-behind-cloudflare-access.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0087-chat-ui-v6-process-timeline.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0090-chat-ui-v6-answer-and-composer.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0091-chat-ui-v6-file-preview-and-sidebar.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0096-phone-chat-page-safe-area-and-quiet-answer-line.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0100-conversation-more-panel-files-and-background-commands.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0105-ui-batch-2026-10-28-show-what-the-owner-needs.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0110-ui-batch-2026-10-29-check-it-before-the-owner-does.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0114-file-preview-pdf-word-excel-in-browser.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0137-rounded-icons-and-components.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0283-sunflower-mark-keeps-55-seeds-and-apps-get-icons.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "apps/control-center/src/execution-timeline.ts, apps/control-center/src/spreadsheet-model.ts, apps/control-center/src/components/glyphs.tsx, apps/control-center/src/rounded.css, apps/control-center/src/quiet-scrollbars.ts, packages/platform-node/src/http-gateway-server.ts, packages/platform-node/src/browser-thread-files.ts, packages/persistence-sqlite/src/sqlite-thread-artifact-operations.ts, scripts/check-layout-audit.mjs, scripts/check-control-center-build.mjs, scripts/render-brand-assets.mjs, docs/ui-ux-design-guide.md"
+covers: "packages/platform-node/src/http-gateway-server.ts, packages/platform-node/src/browser-thread-files.ts, packages/persistence-sqlite/src/sqlite-thread-artifact-operations.ts, scripts/render-brand-assets.mjs, docs/ui-ux-design-guide.md"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -33,7 +33,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## 背景
 
-网页对话界面（`apps/control-center`）的决定原来分散在十份 ADR 里：对话界面 v6 三期（0087、0090、0091）、手机页（0096）、“更多”栏（0100）、10-28 和 10-29 两批修改（0105、0110）、文件预览（0114）、圆润造型（0137）和 55 粒种子的标志（0283），后面的又改了前面的不少条。界面上的规则、Andy 批准过的设计和踩过的坑，已经逐条写在 [网页设计规范](../ui-ux-design-guide.md)；这份 ADR 只留下规范里没写、但会约束代码结构的决定，并把被改掉的部分去掉。旧文全文和当时的截图、原型说明在 `supersedes` 列的固定提交链接里。
+网页对话界面（apps/control-center）的决定原来分散在十份 ADR 里：对话界面 v6 三期（0087、0090、0091）、手机页（0096）、“更多”栏（0100）、10-28 和 10-29 两批修改（0105、0110）、文件预览（0114）、圆润造型（0137）和 55 粒种子的标志（0283），后面的又改了前面的不少条。界面上的规则、Andy 批准过的设计和踩过的坑，已经逐条写在 [网页设计规范](../ui-ux-design-guide.md)；这份 ADR 只留下规范里没写、但会约束代码结构的决定，并把被改掉的部分去掉。旧文全文和当时的截图、原型说明在 `supersedes` 列的固定提交链接里。
 
 2026-11-16 起客户端只专心做 iPhone，网页仍在用，改网页前照旧先读设计规范。
 
@@ -48,7 +48,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ### 过程区和回答下方
 
 - 过程区收起时一句话说做了什么和总用时，展开后每步只写这一步的耗时，最下面一行是 token 总数和“缓存命中 N%”（缓存读取 ÷（普通输入 + 缓存读取 + 缓存写入）），不显示费用。只有有内容可看的步骤才能展开。
-- 时间由前端纯函数 `execution-timeline.ts` 从执行记录算出，服务端不另存一份。所有时刻用服务端记下的 `occurredAt`，不用浏览器收到事件的时间；Pi 适配器不把 `text_start`、`toolcall_start` 和其他增量合并，以便知道开始输出的准确时刻。
+- 时间由前端纯函数 [`execution-timeline.ts`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 从执行记录算出，服务端不另存一份。所有时刻用服务端记下的 `occurredAt`，不用浏览器收到事件的时间；Pi 适配器不把 `text_start`、`toolcall_start` 和其他增量合并，以便知道开始输出的准确时刻。
 - token 数来自执行记录在每次模型调用结束时投影的 `runtime.usage`，不改执行记录合同。
 - 步骤文字不由模型生成：每类步骤一个固定说法，后面跟真实数据（搜索词、文件名、条数）。
 - 回答下方只放操作（复制、分出新对话），时刻悬停才显示，不显示模型名。复制只复制回答正文的 Markdown 原文。
@@ -77,7 +77,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ### 文件预览
 
-- 预览在浏览器里画，不在服务器上装 LibreOffice：PDF 用 pdf.js 逐页画到画布并叠文字层，Word 用 docx-preview，Excel 用 ExcelJS 读出后由 `spreadsheet-model.ts` 画成表格（最多 2000 行、100 列）。三个库都按需加载，文件只从本站读文件接口读取。依据[产品愿景](../product-vision.md)的“自有优先、数据自持”：文件不出 Andy 自己的服务器和浏览器。
+- 预览在浏览器里画，不在服务器上装 LibreOffice：PDF 用 pdf.js 逐页画到画布并叠文字层，Word 用 docx-preview，Excel 用 ExcelJS 读出后由 [`spreadsheet-model.ts`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 画成表格（最多 2000 行、100 列）。三个库都按需加载，文件只从本站读文件接口读取。依据[产品愿景](../product-vision.md)的“自有优先、数据自持”：文件不出 Andy 自己的服务器和浏览器。
 - Markdown 排版显示并带目录，CSV 显示成表格并给数字列合计，代码带行号，改过的文件多一个逐行“改动”页。超过 25 MB 或渲染失败时提示下载。
 
 <a id="settings"></a>
@@ -92,13 +92,13 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ### 手机
 
 - `viewport` 带 `viewport-fit=cover`，用 `env(safe-area-inset-*)` 避开刘海和底部横条；对话区 `overflow-x: hidden`，宽内容各自在自己的框里横向滚动。
-- 滚动条平时透明，正在滚动的区域临时加 `data-scrolling` 属性才上色（`quiet-scrollbars.ts`）。
+- 滚动条平时透明，正在滚动的区域临时加 `data-scrolling` 属性才上色（[`quiet-scrollbars.ts`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)）。
 
 <a id="look"></a>
 
 ### 造型和标志
 
-- 全站一套“圆润”造型：图标是半透明底形加实心细节的双色图标，全部放在 `glyphs.tsx` 一个文件里，每层填色写在图标自己身上；组件不描边，靠底色和阴影分层，按钮是胶囊形；圆角等尺寸写成 `rounded.css` 里的变量。新图标照同样画法放进同一个文件。
+- 全站一套“圆润”造型：图标是半透明底形加实心细节的双色图标，全部放在 [`glyphs.tsx`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 一个文件里，每层填色写在图标自己身上；组件不描边，靠底色和阴影分层，按钮是胶囊形；圆角等尺寸写成 `rounded.css` 里的变量。新图标照同样画法放进同一个文件。
 - 标志是按黄金角排列的种子，种子数按显示大小取（小图点少、大图点多，见 [ADR 0308](https://github.com/sixianli/himawari-agent/blob/1bc2b8886e7af7292d87642d057a78c8788860d7/docs/adr/0308-sunflower-mark-seed-count-follows-its-size-except-the-chat-puck.md)）；首页大图和正在回答的标志会长新种子，系统开了“减少动态效果”时一律静止。网页标志、PWA 图标和苹果端的桌面图标都由 `render-brand-assets.mjs` 从同一份种子数学生成。
 - 界面文字一律有中文、英文、日文三份。
 
@@ -114,7 +114,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ### 自动检查
 
-- `npm run check:layout`（`check-layout-audit.mjs`）在真浏览器里把各页面按三种语言、两种宽度、浅色深色打开，发现横向滚动、元素超出屏幕、按钮被挡、文字被挤成竖排、浏览器原生下拉框、描边控件、图标不是来自 `glyphs.tsx` 等问题就失败，每次先用一页故意做坏的页面自检。
+- [npm run check:layout](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)（[`check-layout-audit.mjs`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)）在真浏览器里把各页面按三种语言、两种宽度、浅色深色打开，发现横向滚动、元素超出屏幕、按钮被挡、文字被挤成竖排、浏览器原生下拉框、描边控件、图标不是来自 [`glyphs.tsx`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 等问题就失败，每次先用一页故意做坏的页面自检。
 - `check-control-center-build.mjs` 不限前端体积，只报告；其余检查（不带调试映射、语言包分包、不许内联脚本和样式、不许 `eval`）保留。
 
 <a id="rejected"></a>

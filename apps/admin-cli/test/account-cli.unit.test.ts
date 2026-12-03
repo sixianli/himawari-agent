@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
@@ -38,7 +38,6 @@ it(
         http: {
           listenHost: "127.0.0.1",
           listenPort: 8787,
-          staticRoot: path.join(root, "browser"),
           sessionCookieName: "himawari_session",
           maximumBodyBytes: 262144,
           maximumStaticAssetBytes: 8388608,

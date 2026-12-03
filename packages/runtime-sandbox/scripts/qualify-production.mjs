@@ -75,15 +75,7 @@ try {
       process.argv.includes("--revoke-directory"),
       browser,
     );
-  const browserOutput = process.argv.indexOf("--browser-output");
-  if (browserOutput !== -1 && (!process.argv[browserOutput + 1] || process.platform !== "darwin"))
-    throw new Error("SANDBOX_BROWSER_OUTPUT_AND_MAC_REQUIRED");
-  const result =
-    browserOutput === -1
-      ? await execute()
-      : await (
-          await import("../../../test/qualification/sandbox-production-browser.mjs")
-        ).qualifySandboxBrowser(execute, path.resolve(process.argv[browserOutput + 1]));
+  const result = await execute();
   process.stdout.write(
     `${JSON.stringify({ ...result, installedRuntime: installed, installedModules: [...resolvedModules].sort() })}\n`,
   );

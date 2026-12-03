@@ -20,7 +20,6 @@ const runtimeRoot = required("HIMAWARI_TEST_RUNTIME_ROOT");
 const configurationPath = required("HIMAWARI_TEST_CONFIGURATION");
 const stateRoot = required("HIMAWARI_TEST_STATE_ROOT");
 const databasePath = required("HIMAWARI_TEST_DATABASE");
-const staticRoot = required("HIMAWARI_TEST_STATIC_ROOT");
 const secretDirectory = required("HIMAWARI_TEST_SECRET_DIRECTORY");
 const authority = JSON.parse(required("HIMAWARI_TEST_AUTHORITY"));
 
@@ -34,11 +33,7 @@ try {
     JSON.parse(await readFile(configurationPath, "utf8")),
     new Date().toISOString(),
   );
-  if (
-    configuration.stateRoot !== stateRoot ||
-    configuration.http?.staticRoot !== staticRoot ||
-    configuration.publicMode !== true
-  ) {
+  if (configuration.stateRoot !== stateRoot || configuration.publicMode !== true) {
     throw new Error("Child configuration did not retain the expected production paths");
   }
 

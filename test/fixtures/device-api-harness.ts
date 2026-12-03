@@ -180,7 +180,6 @@ export interface Harness {
 export async function harness(
   options: {
     readonly origin?: string;
-    readonly staticRoot?: string;
     readonly actionRegistry?: DeviceActionRegistry;
     readonly applePush?: ApplePushConfiguration;
     readonly revokeHookFails?: "prepare" | "wipe";
@@ -548,7 +547,6 @@ export async function harness(
   const queryEmbedder = prefetchingEmbedder(fixtureEmbedder, prefetch);
   const app = buildHttpGatewayServer({
     publicOrigin,
-    staticRoot: options.staticRoot ?? stateRoot,
     authentication: {
       authenticate: async (input) => {
         if (!input.sessionToken) throw new Error("missing session");

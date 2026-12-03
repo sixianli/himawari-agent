@@ -23,8 +23,6 @@ const state = vi.hoisted(() => ({
   version: "",
   installError: false,
   skip: false,
-  browserError: false,
-  browserOutcome: {},
   rejectRun: false,
   event: "workflow_dispatch",
 }));
@@ -124,20 +122,6 @@ vi.mock("../../scripts/ci/check-security.mjs", () => ({
     return { status: state.security, checks: [] };
   },
 }));
-vi.mock("../../scripts/ci/browser.mjs", () => ({
-  runBrowser: async (options) => {
-    state.calls.push({ name: "browser", env: { ...process.env }, ...options });
-    if (state.browserError) throw new Error("controlled browser failure");
-    for (const report of state.browserOutcome.reports ?? [])
-      write(report.path, { fixture: true, exitCode: state.browserOutcome.exitCode });
-    return {
-      engine: options.engine,
-      exitCode: 0,
-      counts: { files: 1, executed: 1, passed: 1, failed: 0, skipped: 0 },
-      ...state.browserOutcome,
-    };
-  },
-}));
 vi.mock("../../scripts/ci/run.mjs", () => ({
   runCheck: async (options) => {
     state.calls.push({ name: "check", ...options });
@@ -175,8 +159,6 @@ beforeEach(() => {
   state.security = "passed";
   state.installError = false;
   state.skip = false;
-  state.browserError = false;
-  state.browserOutcome = {};
   state.rejectRun = false;
   state.event = "workflow_dispatch";
   mkdirSync(path.join(state.root, "ci"));
@@ -231,7 +213,7 @@ describe("periodic quality policy and evidence", () => {
     expect(existsSync(child.env.TMPDIR)).toBe(false);
   });
 
-  it("keeps enabled manual observation usable and preserves scheduled identity across brand isolation", async () => {
+  it("keeps enabled manual observation usable and preserves scheduled identity", async () => {
     const filename = path.join(state.root, "ci/quality-policy.json");
     const policy = JSON.parse(readFileSync(filename));
     policy.schedule.enabled = true;
@@ -247,8 +229,7 @@ describe("periodic quality policy and evidence", () => {
       GITHUB_RUN_ATTEMPT: "1",
       GITHUB_EVENT_PATH: "/fixture/event.json",
     };
-    const result = await runQuality("brands", {
-      artifact: "/fixture/runtime.tar.gz",
+    const result = await runQuality("dependencies", {
       env,
       base: identity().testedSha,
     });
@@ -256,15 +237,11 @@ describe("periodic quality policy and evidence", () => {
     expect(result.context.event).toBe("schedule");
     expect(result.qualityPolicySha256).toBe(fileSha256(filename));
     const persisted = JSON.parse(
-      readFileSync(path.join(state.root, ".ci-output/brands/quality.json")),
+      readFileSync(path.join(state.root, ".ci-output/dependencies/quality.json")),
     );
     expect(persisted.context).toEqual(result.context);
     expect(persisted.qualityPolicySha256).toBe(result.qualityPolicySha256);
-    for (const call of state.calls.filter((entry) => entry.name === "browser")) {
-      expect(call.context.event).toBe("schedule");
-      expect(call.env).toMatchObject(env);
-      expect(call.env).not.toHaveProperty("OPENAI_API_KEY");
-    }
+    expect(state.calls.find((entry) => entry.name === "security").context.event).toBe("schedule");
     expect(
       readFileSync(path.join(state.root, "docs/execution/evidence/historical.json"), "utf8"),
     ).toBe("immutable historical evidence\n");
@@ -287,9 +264,6 @@ describe("periodic quality policy and evidence", () => {
       },
       (p) => {
         p.checks.pop();
-      },
-      (p) => {
-        p.brands.reverse();
       },
       (p) => {
         p.retentionDays.reports = 90;
@@ -419,75 +393,6 @@ describe("periodic quality policy and evidence", () => {
     expect(call.context.baseSha).toBe("b".repeat(40));
     expect(call.outputDirectory).toContain(".ci-output");
   });
-  it("uses the same artifact for Chrome and Edge and restores process environment after failures", async () => {
-    expect((await runQuality("brands")).error).toContain("ARTIFACT_REQUIRED");
-    const original = process.env;
-    const report = await runQuality("brands", {
-      output: ".ci-output/brands-pass",
-      artifact: "/fixture/runtime.tar.gz",
-      env: {
-        GITHUB_ACTIONS: "true",
-        GITHUB_REF: "refs/heads/main",
-        GITHUB_RUN_ID: "123",
-        PLAYWRIGHT_BROWSERS_PATH: "/fixture/browsers",
-      },
-    });
-    expect(report.status).toBe("passed");
-    const calls = state.calls.filter((entry) => entry.name === "browser");
-    expect(calls.map((entry) => entry.engine)).toEqual(["chrome", "edge"]);
-    expect(
-      calls.every((entry) => entry.artifact === "/fixture/runtime.tar.gz" && entry.port === 0),
-    ).toBe(true);
-    expect(calls[0].env.GITHUB_RUN_ID).toBe("123");
-    expect(calls[0].env.GITHUB_REF).toBe("refs/heads/main");
-    expect(calls[0].env).not.toHaveProperty("OPENAI_API_KEY");
-    expect(process.env).toBe(original);
-    state.browserError = true;
-    const failure = await runQuality("brands", {
-      output: ".ci-output/brands-fail",
-      artifact: "/fixture/runtime.tar.gz",
-    });
-    expect(failure.status).toBe("failed");
-    expect(process.env).toBe(original);
-  });
-  it("retains browser failure evidence and rejects nonzero, absent or contradictory outcomes", async () => {
-    const counts = { files: 1, executed: 1, passed: 1, failed: 0, skipped: 0 };
-    const failures = [
-      { exitCode: 9, counts: { ...counts, passed: 0, failed: 1 } },
-      { exitCode: 7, counts },
-      { exitCode: undefined, counts },
-      { exitCode: 0, counts: { ...counts, skipped: 1 } },
-      { exitCode: 0, counts: { ...counts, executed: 2 } },
-      { exitCode: 0, counts: { ...counts, files: 0 } },
-      { exitCode: 0, counts: undefined },
-    ];
-    const original = process.env;
-    for (const [index, failure] of failures.entries()) {
-      const output = `.ci-output/browser-outcome-${index}`;
-      const evidence = [{ path: path.join(state.root, output, "browser.json"), kind: "json" }];
-      state.browserOutcome = { ...failure, reports: evidence };
-      const report = await qualityMain([
-        "--check",
-        "brands",
-        "--output",
-        output,
-        "--tools",
-        path.join(state.root, "tools"),
-        "--artifact",
-        "/fixture/runtime.tar.gz",
-      ]);
-      expect(report.status).toBe("failed");
-      expect(process.exitCode).toBe(1);
-      expect(report.error).toBe("CI_QUALITY_BROWSER_FAILED:chrome");
-      expect(report.observations).toEqual([{ engine: "chrome", ...failure, reports: evidence }]);
-      const persisted = JSON.parse(readFileSync(path.join(state.root, output, "quality.json")));
-      expect(persisted.status).toBe("failed");
-      expect(persisted.observations[0].exitCode).toBe(failure.exitCode);
-      expect(persisted.observations[0].reports).toEqual(evidence);
-      expect(existsSync(evidence[0].path)).toBe(true);
-      expect(process.env).toBe(original);
-    }
-  });
   it("observes a fixed Node distribution without asserting product or SQLite ABI qualification", async () => {
     const report = await runQuality("node-observation");
     expect(report.status).toBe("passed");
@@ -496,10 +401,9 @@ describe("periodic quality policy and evidence", () => {
       "extract",
       "version",
       "node-typecheck",
-      "node-browser-typecheck",
       "node-tooling",
     ]);
-    for (const name of ["node-typecheck", "node-browser-typecheck"])
+    for (const name of ["node-typecheck"])
       expect(state.calls.find((entry) => entry.name === name).args[0]).toBe(
         "--max-old-space-size=4096",
       );
@@ -520,26 +424,20 @@ describe("periodic quality policy and evidence", () => {
       (await runQuality("node-observation", { output: ".ci-output/node-unsupported" })).error,
     ).toContain("PLATFORM_UNAVAILABLE");
   });
-  it("CLI requires explicit output and an unambiguous archive set", async () => {
+  it("CLI requires explicit output and maps the outcome to the exit code", async () => {
     await expect(qualityMain([])).rejects.toThrow("ARGUMENTS_REQUIRED");
-    const args = [
-      "--check",
-      "brands",
-      "--output",
-      ".ci-output/cli",
-      "--tools",
-      path.join(state.root, "tools"),
-    ];
-    const archives = path.join(state.root, "archives");
-    mkdirSync(archives);
-    await expect(
-      qualityMain([...args, "--artifact", "a", "--artifact-directory", archives]),
-    ).rejects.toThrow("AMBIGUOUS");
-    await expect(qualityMain([...args, "--artifact-directory", archives])).rejects.toThrow(
-      "SET_INVALID",
-    );
-    write(path.join(archives, "runtime.tar.gz"), "fixture");
-    expect((await qualityMain([...args, "--artifact-directory", archives])).status).toBe("passed");
+    expect(
+      (
+        await qualityMain([
+          "--check",
+          "dependencies",
+          "--output",
+          ".ci-output/cli",
+          "--tools",
+          path.join(state.root, "tools"),
+        ])
+      ).status,
+    ).toBe("passed");
     expect(process.exitCode).toBe(0);
     state.fail = "scale";
     expect(

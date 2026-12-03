@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { resolveBuildInfo } from "../../apps/control-center/build-info.mjs";
+import { resolveBuildInfo } from "../../scripts/build-info.mjs";
 
 const directories = [];
 afterEach(() => {
