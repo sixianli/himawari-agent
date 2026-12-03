@@ -34,6 +34,12 @@ describe("SQLite product schema contract", () => {
     expect(new Set(schemaCatalog.map(({ table }) => table)).size).toBe(schemaCatalog.length);
   });
 
+  it("catalogues the sign-ins still in progress with their working data sealed in a payload", () => {
+    const pending = schemaCatalog.find(({ table }) => table === "pending_authorizations");
+    expect(pending?.productPort).toBe("PendingAuthorizationStorePort");
+    expect(pending?.encryption).toBe("payload_reference");
+  });
+
   it("enforces command idempotency, authority fence, outbox, Payload ownership and tombstones", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-sqlite-schema-"));
     temporaryDirectories.push(directory);
