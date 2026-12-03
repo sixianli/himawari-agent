@@ -42,7 +42,7 @@ struct HerLinkLabel: View {
                 Label {
                     Text(title).foregroundStyle(Color.hmText)
                 } icon: {
-                    Icon.listRow(icon)
+                    RowIcon(icon)
                         .foregroundStyle(Color.hmGlyph)
                 }
             } else {
@@ -191,7 +191,7 @@ struct DataAndAppsPage: View {
                 Section {
                     ForEach(connections.shown) { connection in
                         NavigationLink(value: connection.name == GmailStore.source ? HerPage.Page.gmail : HerPage.Page.app(connection.name)) {
-                            HerLinkLabel(title: connection.title, icon: connection.name == GmailStore.source ? .mail : .puzzle, value: Self.summary(connection))
+                            HerLinkLabel(title: connection.title, icon: connection.name == GmailStore.source ? .mail : .apps, value: Self.summary(connection))
                         }
                     }
                     NavigationLink(value: HerPage.Page.addApp) {
