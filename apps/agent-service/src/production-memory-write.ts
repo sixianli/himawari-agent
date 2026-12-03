@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import {
   type ClockPort,
+  type DecisionLedgerPort,
   type DurableMemoryService,
   MEMORY_CATEGORIES,
   MEMORY_DERIVATION_MAX_BASIS,
   type MemoryBookStorePort,
   type MemoryCategory,
   type MemoryDerivationWrite,
+  type MemoryPersonMention,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type ProductConfiguration,
@@ -41,8 +43,11 @@ const QUOTE_LIMIT = 500;
 const OWNER_MESSAGES_CHECKED = 6;
 const MESSAGES_SCANNED = 200;
 const TRACKED_RUNS = 256;
-const SAVE_ARGUMENTS = ["text", "category", "quote", "basedOn"];
-const UPDATE_ARGUMENTS = ["number", "text", "quote", "basedOn"];
+const PEOPLE_LIMIT = 8;
+const NAME_LIMIT = 64;
+const RELATION_LIMIT = 32;
+const SAVE_ARGUMENTS = ["text", "category", "quote", "basedOn", "people"];
+const UPDATE_ARGUMENTS = ["number", "text", "quote", "basedOn", "people"];
 const FORGET_ARGUMENTS = ["number"];
 const CATEGORY_SET: ReadonlySet<string> = new Set(MEMORY_CATEGORIES);
 
@@ -57,6 +62,7 @@ export type MemoryWriteErrorCode =
   | "MEMORY_WRITE_RULE_CATEGORY"
   | "MEMORY_WRITE_RUN_LIMIT"
   | "MEMORY_WRITE_CHANGED"
+  | "MEMORY_WRITE_PAUSED"
   | "MEMORY_WRITE_UNAVAILABLE";
 
 export class MemoryWriteError extends Error {
@@ -83,6 +89,19 @@ export function memoryWriteToolDescriptors(
     minItems: 1,
     maxItems: MEMORY_DERIVATION_MAX_BASIS,
   } as const;
+  const people = {
+    type: "array",
+    maxItems: PEOPLE_LIMIT,
+    items: {
+      type: "object",
+      properties: {
+        name: { type: "string", minLength: 1, maxLength: NAME_LIMIT },
+        relation: { type: "string", minLength: 1, maxLength: RELATION_LIMIT },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+  } as const;
   return [
     {
       name: "memory_save",
@@ -96,6 +115,7 @@ export function memoryWriteToolDescriptors(
           category: { type: "string", enum: MEMORY_CATEGORIES.filter((name) => name !== "rule") },
           quote,
           basedOn,
+          people,
         },
         required: ["text"],
         additionalProperties: false,
@@ -108,7 +128,7 @@ export function memoryWriteToolDescriptors(
       description: TOOL_MEMORY_UPDATE.text,
       parameters: {
         type: "object",
-        properties: { number: { type: "integer", minimum: 1 }, text, quote, basedOn },
+        properties: { number: { type: "integer", minimum: 1 }, text, quote, basedOn, people },
         required: ["number", "text"],
         additionalProperties: false,
       },
@@ -135,7 +155,8 @@ export interface ProductionMemoryWriterOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly memory: Pick<DurableMemoryService, "applyProposal" | "trash">;
   readonly state: Pick<ProductMemoryStatePort, "read" | "byNumber" | "numbers">;
-  readonly book: Pick<MemoryBookStorePort, "directGeneration">;
+  readonly book: Pick<MemoryBookStorePort, "directGeneration" | "readSettings" | "recordPeople">;
+  readonly ledger?: Pick<DecisionLedgerPort, "append">;
   readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages">;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
@@ -151,7 +172,22 @@ export interface MemoryWriteInput {
   readonly category?: MemoryCategory;
   readonly quote?: string;
   readonly basedOn?: readonly number[];
+  readonly people?: readonly MemoryWritePerson[];
   readonly externalOrigins?: readonly string[];
+}
+
+export interface MemoryWritePerson {
+  readonly name: string;
+  readonly relation?: string;
+}
+
+export type MemoryWriteAction = "save" | "update" | "forget";
+
+export interface MemoryWriteAuditRecord {
+  readonly action: MemoryWriteAction;
+  readonly outcome: "written" | "replayed" | "rejected";
+  readonly code: string | null;
+  readonly runId: string;
 }
 
 function withoutTentative(
@@ -288,6 +324,49 @@ export class ProductionMemoryWriter {
     return { text, quote: quote.length === 0 ? null : quote, derivation, tentative: external };
   }
 
+  async #assertCapturing(): Promise<void> {
+    if ((await this.#options.book.readSettings(this.#scope())).capturePaused)
+      throw new MemoryWriteError("MEMORY_WRITE_PAUSED");
+  }
+
+  async #afterWrite(
+    action: "save" | "update",
+    input: MemoryWriteInput,
+    memoryId: MemoryId,
+    contentRef: string,
+    category: MemoryCategory | null,
+    inferred: boolean,
+  ): Promise<void> {
+    const now = this.#options.clock.now();
+    const people: MemoryPersonMention[] = (input.people ?? []).map((person) => ({
+      name: person.name.trim(),
+      aliases: [],
+      relation: person.relation?.trim() || null,
+      reverseRelation: null,
+      personId: null,
+      maybeSameAs: null,
+    }));
+    if (people.length > 0)
+      await this.#options.book.recordPeople({ ...this.#scope(), memoryId, people, links: [], now });
+    await this.#options.ledger?.append({
+      id: `ledger:${hash(`memory-write:${action}:${input.key}`)}`,
+      ...this.#scope(),
+      kind: "memory_candidate",
+      decidedAt: now,
+      outcome: "kept",
+      reasonCode: `memory_write_${action}`,
+      subjectRef: memoryId,
+      inputs: { memoryIds: [memoryId], ruleIds: [] },
+      reasonRef: null,
+      contentRef,
+      costMicros: 0,
+      durationMs: 0,
+      category,
+      confidencePermille: inferred ? 700 : 1000,
+      inferred,
+    });
+  }
+
   async #numberOf(memoryId: MemoryId): Promise<number> {
     const [row] = await this.#options.state.numbers({ ...this.#scope(), memoryIds: [memoryId] });
     if (!row) throw new MemoryWriteError("MEMORY_WRITE_UNAVAILABLE");
@@ -310,6 +389,7 @@ export class ProductionMemoryWriter {
     const memoryId = `memory:chat:${key}` as MemoryId;
     const existing = await this.#options.state.read(memoryId);
     if (existing) return { number: await this.#numberOf(memoryId), replayed: true };
+    await this.#assertCapturing();
     this.#countWrite(input.runId);
     const contentRef = `memory-content:chat:${key}`;
     const classification = await this.#writeText(contentRef, checked.text);
@@ -349,6 +429,7 @@ export class ProductionMemoryWriter {
       undefined,
       checked.derivation,
     );
+    await this.#afterWrite("save", input, memoryId, contentRef, category, checked.quote === null);
     return { number: await this.#numberOf(memoryId), replayed: false };
   }
 
@@ -374,6 +455,7 @@ export class ProductionMemoryWriter {
     const key = hash(input.key);
     const contentRef = `memory-content:chat:${key}`;
     if (target.contentRef === contentRef) return { number: input.number, replayed: true };
+    await this.#assertCapturing();
     const checked = await this.#checked(input, target.id);
     this.#countWrite(input.runId);
     const classification = await this.#writeText(contentRef, checked.text);
@@ -421,6 +503,14 @@ export class ProductionMemoryWriter {
         throw new MemoryWriteError("MEMORY_WRITE_CHANGED");
       throw error;
     }
+    await this.#afterWrite(
+      "update",
+      input,
+      target.id,
+      contentRef,
+      target.attributes?.category ?? null,
+      checked.quote === null,
+    );
     return { number: input.number, replayed: false };
   }
 
@@ -447,6 +537,7 @@ export class ProductionMemoryWriter {
 
 export interface ProductionMemoryWriteToolsOptions {
   readonly writer: Pick<ProductionMemoryWriter, "save" | "update" | "forget">;
+  readonly onAudit?: (record: MemoryWriteAuditRecord) => void;
 }
 
 function onlyKnown(args: Record<string, unknown>, allowed: readonly string[]): void {
@@ -473,6 +564,29 @@ function basedOnOf(value: unknown): readonly number[] | undefined {
   return value as number[];
 }
 
+function peopleOf(value: unknown): readonly MemoryWritePerson[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > PEOPLE_LIMIT)
+    throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+  return value.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item))
+      throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+    const person = item as Record<string, unknown>;
+    onlyKnown(person, ["name", "relation"]);
+    const name = optionalText(person["name"], NAME_LIMIT);
+    const relation = optionalText(person["relation"], RELATION_LIMIT);
+    if (name === undefined || name.trim().length === 0)
+      throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+    return relation === undefined || relation.trim().length === 0 ? { name } : { name, relation };
+  });
+}
+
+function actionOf(capabilityRef: string): MemoryWriteAction {
+  if (capabilityRef === MEMORY_FORGET_CAPABILITY_REF) return "forget";
+  if (capabilityRef === MEMORY_UPDATE_CAPABILITY_REF) return "update";
+  return "save";
+}
+
 function wholeNumber(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
     throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
@@ -481,14 +595,42 @@ function wholeNumber(value: unknown): number {
 
 export class ProductionMemoryWriteTools {
   readonly #writer: ProductionMemoryWriteToolsOptions["writer"];
+  readonly #onAudit: ProductionMemoryWriteToolsOptions["onAudit"];
 
   constructor(options: ProductionMemoryWriteToolsOptions) {
     this.#writer = options.writer;
+    this.#onAudit = options.onAudit;
   }
 
   async run(
     invocation: RuntimeToolInvocation,
     provenance: { readonly externalOrigins?: readonly string[] } = {},
+  ): Promise<unknown> {
+    const action = actionOf(String(invocation.capabilityRef));
+    const runId = String(invocation.runId);
+    try {
+      const result = await this.#run(invocation, provenance);
+      this.#onAudit?.({
+        action,
+        outcome: (result as { replayed?: boolean }).replayed === true ? "replayed" : "written",
+        code: null,
+        runId,
+      });
+      return result;
+    } catch (error) {
+      this.#onAudit?.({
+        action,
+        outcome: "rejected",
+        code: error instanceof MemoryWriteError ? error.code : "MEMORY_WRITE_FAILED",
+        runId,
+      });
+      throw error;
+    }
+  }
+
+  async #run(
+    invocation: RuntimeToolInvocation,
+    provenance: { readonly externalOrigins?: readonly string[] },
   ): Promise<unknown> {
     const args = invocation.arguments as Record<string, unknown>;
     const runId = String(invocation.runId);
@@ -509,9 +651,11 @@ export class ProductionMemoryWriteTools {
     if (typeof text !== "string") throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
     const quote = optionalText(args["quote"], QUOTE_LIMIT);
     const basedOn = basedOnOf(args["basedOn"]);
+    const people = peopleOf(args["people"]);
     const optional = {
       ...(quote === undefined ? {} : { quote }),
       ...(basedOn === undefined ? {} : { basedOn }),
+      ...(people === undefined ? {} : { people }),
     };
     if (invocation.capabilityRef === MEMORY_UPDATE_CAPABILITY_REF) {
       onlyKnown(args, UPDATE_ARGUMENTS);
