@@ -71,28 +71,6 @@
           "pct": 81.365367
         }
       },
-      "apps/control-center": {
-        "lines": {
-          "total": 2169,
-          "covered": 1871,
-          "pct": 86.260949
-        },
-        "branches": {
-          "total": 2494,
-          "covered": 1986,
-          "pct": 79.631114
-        },
-        "functions": {
-          "total": 579,
-          "covered": 450,
-          "pct": 77.720207
-        },
-        "statements": {
-          "total": 2407,
-          "covered": 1997,
-          "pct": 82.966348
-        }
-      },
       "apps/execution-worker": {
         "lines": {
           "total": 970,

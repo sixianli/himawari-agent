@@ -16,5 +16,6 @@
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-conversation-review-live.eval.ts",
     "trials": 3,
     "budgetUsd": 0.5
-  }
+  },
+  "judges": ["scripts/evals/memory-conversation-review-live.eval.ts"]
 }

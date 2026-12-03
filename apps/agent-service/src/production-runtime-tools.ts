@@ -63,6 +63,8 @@ import {
   TOOL_RESULT_MAIL_SEND_REJECTED,
   TOOL_RESULT_MEMORY_OPEN_INPUT_INVALID,
   TOOL_RESULT_MEMORY_OPEN_UNAVAILABLE,
+  TOOL_RESULT_MEMORY_WRITE_REJECTED,
+  TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
   TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
@@ -155,6 +157,12 @@ import {
 } from "./production-memory-open.js";
 import { memoryRecallDescriptor, type ProductionMemoryRecall } from "./production-memory-recall.js";
 import {
+  MemoryWriteError,
+  type MemoryWriteLimits,
+  memoryWriteToolDescriptors,
+  type ProductionMemoryWriteTools,
+} from "./production-memory-write.js";
+import {
   OfferOptionsInputError,
   offerOptionsDescriptor,
   type ProductionMessageOptions,
@@ -246,6 +254,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-conversation": { prefix: "conversation", reasonCode: "CONVERSATION_OWNER_SCOPE" },
   "owner-memory-record": { prefix: "memory-open", reasonCode: "MEMORY_OPEN_OWNER_SCOPE" },
   "owner-reminder": { prefix: "reminder", reasonCode: "REMINDER_OWNER_SCOPE" },
+  "owner-memory-write": { prefix: "memory-write", reasonCode: "MEMORY_WRITE_OWNER_SCOPE" },
   "owner-message": { prefix: "tell-owner", reasonCode: "TELL_OWNER_OWNER_SCOPE" },
   "owner-mail": { prefix: "mail-read", reasonCode: "MAIL_READ_OWNER_SCOPE" },
   "owner-options": { prefix: "offer-options", reasonCode: "OFFER_OPTIONS_OWNER_SCOPE" },
@@ -531,6 +540,10 @@ export interface ProductionRuntimeToolsOptions {
   readonly conversations?: Pick<ProductionConversationTools, "run">;
   readonly memoryOpen?: Pick<ProductionMemoryOpen, "open">;
   readonly reminders?: Pick<ProductionReminderTools, "run">;
+  readonly memoryWrite?: {
+    readonly tools: Pick<ProductionMemoryWriteTools, "run">;
+    readonly limits: MemoryWriteLimits;
+  };
   readonly tellOwner?: Pick<ProductionTellOwner, "run">;
   readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
@@ -804,6 +817,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     }
     if (this.#options.memoryRecall) descriptors.push(memoryRecallDescriptor());
     if (this.#options.reminders) descriptors.push(...reminderToolDescriptors());
+    if (this.#options.memoryWrite)
+      descriptors.push(...memoryWriteToolDescriptors(this.#options.memoryWrite.limits));
     const conversation = this.#options.subthreads
       ? await this.#options.subthreads.conversation(runId)
       : undefined;
@@ -916,6 +931,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#memoryOpen(invocation, gate);
     if (row.targetType === "owner-reminder" && this.#options.reminders)
       return (invocation, gate) => this.#reminder(invocation, gate);
+    if (row.targetType === "owner-memory-write" && this.#options.memoryWrite)
+      return (invocation, gate) => this.#memoryWrite(invocation, gate);
     if (row.targetType === "owner-message" && this.#options.tellOwner)
       return (invocation, gate) => this.#tellOwner(invocation, gate);
     if (row.targetType === "owner-mail" && this.#options.mailRead)
@@ -1299,6 +1316,33 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       },
     );
   }
+  async #memoryWrite(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const memoryWrite = this.#options.memoryWrite;
+    return this.#ownerScoped(
+      invocation,
+      "memory-write",
+      gate,
+      memoryWrite
+        ? async (call) => ({
+            value: await memoryWrite.tools.run(call, await this.#provenance(call)),
+          })
+        : undefined,
+      (error) => {
+        const errorCode =
+          error instanceof MemoryWriteError ? error.code : "MEMORY_WRITE_UNAVAILABLE";
+        return {
+          errorCode,
+          note:
+            errorCode === "MEMORY_WRITE_UNAVAILABLE"
+              ? TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE.text
+              : TOOL_RESULT_MEMORY_WRITE_REJECTED.text,
+        };
+      },
+    );
+  }
   async #tellOwner(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1453,6 +1497,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "vault"
       | "app"
       | "browser"
+      | "memory-write"
       | "settings",
     gate: OwnerScopeGate,
     run:
@@ -1496,6 +1541,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "vault"
       | "app"
       | "browser"
+      | "memory-write"
       | "settings",
     gate: OwnerScopeGate,
     run: (call: RuntimeToolInvocation) => Promise<{

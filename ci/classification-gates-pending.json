@@ -6,16 +6,6 @@
       "reason": "记忆仍按“敏感”分流，第二个 PR 删"
     },
     {
-      "path": "apps/control-center/src/components/external-proposals.tsx",
-      "count": 1,
-      "reason": "记忆仍按“敏感”分流，第二个 PR 删"
-    },
-    {
-      "path": "apps/control-center/src/components/memory-page.tsx",
-      "count": 2,
-      "reason": "记忆仍按“敏感”分流，第二个 PR 删"
-    },
-    {
       "path": "packages/application/src/services/automatic-memory-service.ts",
       "count": 4,
       "reason": "记忆仍按“敏感”分流，第二个 PR 删"

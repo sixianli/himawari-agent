@@ -8,6 +8,8 @@ import {
   changedPromptIds,
   globMatches,
   prdFeatures,
+  questionEntries,
+  questionSha256,
   readSuites,
   selectSuites,
   unclaimedPrompts,
@@ -203,6 +205,15 @@ describe("suite manifests", () => {
   });
 });
 
+describe("question hashes", () => {
+  it("hash one question's content regardless of key order", () => {
+    expect(questionSha256({ id: "r1", text: "a" })).toBe(questionSha256({ text: "a", id: "r1" }));
+    expect(questionSha256({ id: "r1", text: "a" })).not.toBe(
+      questionSha256({ id: "r1", text: "b" }),
+    );
+  });
+});
+
 const PROMPT_MANIFEST_FILES = {
   "packages/prompt-catalog/prompt-manifest.json": JSON.stringify({
     "chat.identity": { sha256: "a".repeat(64) },
@@ -308,6 +319,86 @@ describe("selection", () => {
   });
 });
 
+describe("question sources, judges and gates", () => {
+  const CASES = JSON.stringify({
+    today: "2026-12-01",
+    data: {
+      cases: [
+        { id: "a", ask: "x" },
+        { id: "b", ask: "y" },
+      ],
+    },
+  });
+
+  it("splits a question file into one hash per question plus one for what they share", () => {
+    const root = fixture({ files: { "evals/recall/cases.json": CASES } });
+    const entries = questionEntries(root, {
+      file: "evals/recall/cases.json",
+      list: "data.cases",
+      id: "id",
+    });
+    expect(entries.map((entry) => entry.id)).toEqual([
+      "evals/recall/cases.json#a",
+      "evals/recall/cases.json#b",
+      "evals/recall/cases.json#shared",
+    ]);
+    expect(entries[0].sha256).toBe(questionSha256({ ask: "x", id: "a" }));
+    expect(questionEntries(root, "evals/recall/cases.json")).toEqual([
+      { id: "evals/recall/cases.json", sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    ]);
+  });
+
+  it("accepts question sources, judges and gates that point at real things", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({
+            questions: [{ file: "evals/recall/cases.json", list: "data.cases", id: "id" }],
+            judges: ["run.mjs"],
+            gate: [{ metric: "命中率", threshold: 0.8, higherIsBetter: true }],
+          }),
+        },
+        files: { "evals/recall/cases.json": CASES },
+      }),
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it("REVERSE: rejects a wrong list, repeated ids, judges that match nothing and malformed gates", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({
+            questions: [
+              { file: "evals/recall/cases.json", list: "cases", id: "id" },
+              { file: "evals/recall/twice.json", id: "id" },
+              { file: "evals/recall/cases.json", id: "id", extra: 1 },
+            ],
+            judges: ["judges/**"],
+            gate: [
+              { metric: "命中率", threshold: "high", higherIsBetter: true },
+              { metric: "命中率", threshold: 1, higherIsBetter: true },
+              { metric: "命中率", threshold: 1, higherIsBetter: true },
+            ],
+          }),
+        },
+        files: {
+          "evals/recall/cases.json": CASES,
+          "evals/recall/twice.json": JSON.stringify([{ id: "a" }, { id: "a" }]),
+        },
+      }),
+    );
+    expect(codes(errors).sort()).toEqual([
+      "EVAL_SUITE_FIELD",
+      "EVAL_SUITE_GATE",
+      "EVAL_SUITE_GATE",
+      "EVAL_SUITE_JUDGES",
+      "EVAL_SUITE_QUESTIONS",
+      "EVAL_SUITE_QUESTIONS",
+    ]);
+  });
+});
+
 describe("npm run eval", () => {
   function run(root, ...args) {
     return spawnSync(process.execPath, [join(repositoryRoot, "scripts/evals/eval.mjs"), ...args], {
@@ -333,7 +424,7 @@ describe("npm run eval", () => {
     });
     const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
     expect(round).toMatchObject({
-      schema: "himawari-eval-round.v1",
+      schema: "himawari-eval-round.v2",
       suite: "recall",
       features: ["memory"],
       set: "regression",
@@ -343,6 +434,81 @@ describe("npm run eval", () => {
       trials: 1,
     });
     expect(round.questionsSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(round).toMatchObject({ score: null, questions: null });
+  });
+
+  const HASH = "a".repeat(64);
+  function reporting(result) {
+    return fixture({
+      files: {
+        "run.mjs": `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.EVAL_RESULT, ${JSON.stringify(JSON.stringify(result))});\n`,
+      },
+    });
+  }
+
+  it("records the score and each question the suite reports through EVAL_RESULT", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      metric: { name: "命中率", value: 0.5, higherIsBetter: true },
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, trials: 3, passes: 3 },
+        { id: "q2", sha256: HASH, ok: false, score: 0.2 },
+      ],
+    });
+    const result = run(root, "--suite", "recall", "--record");
+    expect(result.status, result.stderr).toBe(0);
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    expect(round.score).toEqual({
+      passed: 1,
+      total: 2,
+      metric: { name: "命中率", value: 0.5, higherIsBetter: true },
+    });
+    expect(round.questions.map((question) => [question.id, question.ok])).toEqual([
+      ["q1", true],
+      ["q2", false],
+    ]);
+  });
+
+  it("fails the round when the reported metric misses the gate or is not reported", () => {
+    const root = fixture({
+      suites: {
+        recall: suite({ gate: [{ metric: "命中率", threshold: 0.8, higherIsBetter: true }] }),
+      },
+      files: {
+        "run.mjs": `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.EVAL_RESULT, ${JSON.stringify(
+          JSON.stringify({
+            schema: "himawari-eval-result.v1",
+            metric: { name: "命中率", value: 0.5, higherIsBetter: true },
+            questions: [{ id: "q1", sha256: HASH, ok: true }],
+          }),
+        )});\n`,
+      },
+    });
+    const missed = run(root, "--suite", "recall");
+    expect(missed.status).toBe(1);
+    expect(missed.stderr).toContain("EVAL_GATE_FAILED recall 命中率 是 0.5，门槛 ≥ 0.8");
+    writeFileSync(join(root, "run.mjs"), "process.exit(0);\n");
+    const silent = run(root, "--suite", "recall");
+    expect(silent.status).toBe(1);
+    expect(silent.stderr).toContain("EVAL_GATE_UNREPORTED recall");
+  });
+
+  it("fails the round when the reported result is malformed or repeats a question id", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true },
+        { id: "q1", sha256: "short", ok: "yes", passes: 2 },
+      ],
+    });
+    const result = run(root, "--suite", "recall", "--record");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("EVAL_RESULT_INVALID recall questions[1].id q1 重复");
+    expect(result.stderr).toContain("questions[1].sha256");
+    expect(result.stderr).toContain("questions[1].ok");
+    expect(result.stderr).toContain("questions[1].trials");
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    expect(round).toMatchObject({ passed: false, exitCode: 0, score: null, questions: null });
   });
 
   it("--changed picks suites by the prompts whose digest changed since the base", () => {

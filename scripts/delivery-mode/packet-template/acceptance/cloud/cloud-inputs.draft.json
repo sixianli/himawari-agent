@@ -104,7 +104,7 @@
     "probe-source/test/qualification/sandbox-install-restart-controller.py": "d5051c9afa0e71e9fcf9adeb49189a88fe532d99aace0c94b4dbc8a3f6d5e7d3",
     "probe-source/test/qualification/sandbox-install-restart-http.mjs": "2c4db57b58d870a7a208836268c0bcfdd35dc827ea5b4372f9f0591ae8352492",
     "probe-source/test/qualification/sandbox-install-restart-model.mjs": "a7d5756845e61711a42bfbd28f59266334b3b5b35cc936522b4855babe529dc8",
-    "probe-source/test/qualification/sandbox-install-restart-probe.mjs": "aa060c716e62337692fe6fa5f31fd75e28a1e99e14d5cd8545a73603ff8d25fb",
+    "probe-source/test/qualification/sandbox-install-restart-probe.mjs": "a21901aa1f81f1d1c4addf39912bc24bab90c3589a7e6304ea08577f2d96bc43",
     "question-12-inputs.json": "a4006e26946ab2d536df893563e5dca61b7245cc1959e074467da1fdffb64f37",
     "r2l6-source-manifest.json": "3c7a4feb1172533c9516f2bbe02bb6205be1c190d18b19ea552a3b6afd53c00b",
     "run-cloud-acceptance.sh": "68ddc319c49446d13778ba3b84609d489a64eddafc8e4654f40f120ce795c3f5",

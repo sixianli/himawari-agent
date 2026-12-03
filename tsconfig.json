@@ -9,6 +9,5 @@
     "packages/**/*.ts",
     "test/**/*.ts",
     "vitest.workspace.ts"
-  ],
-  "exclude": ["apps/control-center/**"]
+  ]
 }

@@ -18,6 +18,7 @@ export function trustStalls(text, limitSeconds = 5) {
   const open = new Map();
   const stalls = [];
   const downloads = [];
+  const answeredStart = new Map();
   let last = 0;
   for (const line of text.split("\n")) {
     const time = stamp.exec(line);
@@ -42,6 +43,7 @@ export function trustStalls(text, limitSeconds = 5) {
     const begun = open.get(key);
     if (!begun) continue;
     open.delete(key);
+    answeredStart.set(pid, Math.max(answeredStart.get(pid) ?? 0, begun.at));
     if (at - begun.at > limitSeconds) {
       stalls.push({
         started: begun.started,
@@ -51,6 +53,7 @@ export function trustStalls(text, limitSeconds = 5) {
     }
   }
   for (const begun of open.values()) {
+    if ((answeredStart.get(begun.pid) ?? 0) > begun.at) continue;
     if (last - begun.at > limitSeconds) {
       stalls.push({ started: begun.started, connection: begun.connection, seconds: null });
     }
