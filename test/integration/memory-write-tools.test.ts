@@ -357,10 +357,10 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     const [save, update, forget] = memoryWriteToolDescriptors({
       maximumCharacters: 300,
       maximumWritesPerRun: 50,
-    });
-    expect(save?.description).toContain("quote");
-    expect(save?.description).toContain("basedOn");
-    expect(update?.description).toContain("basedOn");
-    expect(forget?.description).toContain("回收站");
+    }).map((descriptor) => ("description" in descriptor ? descriptor.description : ""));
+    expect(save).toContain("quote");
+    expect(save).toContain("basedOn");
+    expect(update).toContain("basedOn");
+    expect(forget).toContain("回收站");
   });
 });
