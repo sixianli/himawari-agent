@@ -217,6 +217,33 @@ describe("production-ops", () => {
     expect(opened.stdout).toContain("owner said: my secret dinner plans");
   });
 
+  it("seals the retired system instruction from the live config and the latest deploy evidence, never in the clear", () => {
+    const directory = temporary();
+    const live = path.join(directory, "config.json");
+    writeFileSync(live, JSON.stringify({ runPolicy: { version: "v2" } }));
+    mkdirSync(path.join(directory, "state", "first-20261203-evidence"), { recursive: true });
+    writeFileSync(
+      path.join(directory, "state", "first-20261203-evidence", "original-config.json"),
+      JSON.stringify({ runPolicy: { version: "v1", systemInstruction: "删文件前先问清楚" } }),
+    );
+    const { child, privateKey } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: live,
+      HIMAWARI_OPS_STATE_ROOT: path.join(directory, "state"),
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).not.toContain("删文件前先问清楚");
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, privateKey], { encoding: "utf8" });
+    expect(opened.status).toBe(0);
+    const section = opened.stdout.slice(
+      opened.stdout.indexOf("== retired runPolicy.systemInstruction"),
+    );
+    expect(section).toContain(`-- ${live}\nabsent`);
+    expect(section).toContain('original-config.json\n"删文件前先问清楚"');
+  });
+
   it("seals who runs each busy process, what started it, the timers and the logins", async () => {
     const directory = temporary();
     const journal = path.join(directory, "journal");
