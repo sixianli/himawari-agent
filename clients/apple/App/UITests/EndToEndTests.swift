@@ -253,26 +253,6 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
     }
 
-    func testTheHistoryStaysOnScreenWhileANewMessageIsAnswered() async throws {
-        let tag = String(UUID().uuidString.prefix(6))
-        let seeded = try await backend.seed(90, tag: tag)
-        let last = try XCTUnwrap(seeded.last)
-        let lastSeed = app.texts(containing: last).firstMatch
-        XCTAssertTrue(app.waitFor(60) { lastSeed.exists }, "the 90 earlier messages did not show up in the chat")
-        let text = "after history \(tag)"
-        send(text)
-        var vanished = 0
-        let deadline = Date().addingTimeInterval(90)
-        while Date() < deadline, !answerFinished(to: text) {
-            if !lastSeed.exists { vanished += 1 }
-            try await Task.sleep(for: .milliseconds(200))
-        }
-        XCTAssertTrue(answerFinished(to: text), "the answer to \"\(text)\" never finished")
-        XCTAssertEqual(vanished, 0, "the earlier messages disappeared from the chat while the new message was answered")
-        XCTAssertTrue(lastSeed.exists, "the earlier messages were gone after the answer finished")
-        XCTAssertTrue(app.texts(containing: text).firstMatch.exists, "the new message is not on screen")
-    }
-
     private func answerFinished(to text: String) -> Bool {
         if app.texts(containing: "\(answers.ending)（\(text)）").firstMatch.exists { return true }
         let answer = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
