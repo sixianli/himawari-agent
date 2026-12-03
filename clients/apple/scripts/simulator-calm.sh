@@ -7,7 +7,7 @@ simulator_load() {
 }
 
 busiest_processes() {
-  ps -A -o ppid=,pid=,%cpu=,comm= | awk -v parent="$simulator_launchd" '$1 == parent { $1 = ""; print }' | sort -k2 -rn | head -5 | sed 's/^ */UI_REVIEW_BUSY /' >&2
+  ps -A -o ppid=,pid=,%cpu=,comm= | awk -v parent="$simulator_launchd" '$1 == parent { $1 = ""; print }' | sort -k2 -rn | awk 'NR <= 5' | sed 's/^ */UI_REVIEW_BUSY /' >&2
 }
 
 calm() {
