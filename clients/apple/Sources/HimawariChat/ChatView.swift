@@ -421,9 +421,13 @@ public struct ChatView: View {
                     withAnimation(.easeInOut(duration: 3)) { proxy.scrollTo(first.id, anchor: .top) }
                 }
                 .onChange(of: latestJumps) { _, _ in
+                    let collapses = olderSteps > 0 || showsWholeHistory
                     olderSteps = 0
                     showsWholeHistory = false
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(Self.transcriptEnd, anchor: .bottom) }
+                    Task {
+                        if collapses { try? await Task.sleep(for: .milliseconds(80)) }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(Self.transcriptEnd, anchor: .bottom) }
+                    }
                 }
         }
     }
