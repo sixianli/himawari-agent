@@ -249,7 +249,7 @@ host=${origin#*://}
 host=${host%%/*}
 port=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["http"]["listenPort"])' "$config")
 for attempt in $(seq 1 45); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$port/" || true)
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$port/health/ready" || true)
   if [[ "$code" == 200 ]]; then
     echo "FIRST_INSTALL_OK revision=$full_revision prefix=$prefix"
     exit 0
