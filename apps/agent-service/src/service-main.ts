@@ -1732,7 +1732,17 @@ export async function startTenantRuntime(
                   protector: recallProtector,
                   clock: { now: () => clock.now() },
                   limits: memoryWriteLimits,
+                  ledger: repository.decisionLedger(),
                 }),
+                onAudit: (record) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "memory-write.audit",
+                    action: record.action,
+                    outcome: record.outcome,
+                    code: record.code ?? "none",
+                    runId: record.runId,
+                  }),
               }),
             };
       const ownerRuleWriter = new ProductionOwnerRuleWriter({
@@ -3463,6 +3473,7 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateText
           ? {
               memoryCapture: {
+                extract: configuration.memory.write?.enabled === false,
                 product: durableMemory,
                 approvals: repository.sensitiveMemoryApprovals(),
                 ...(configuration.runPolicy?.timeZone

@@ -10,12 +10,14 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
+  type MemoryWriteAuditRecord,
   MemoryWriteError,
   memoryWriteToolDescriptors,
   ProductionMemoryWriter,
@@ -110,7 +112,9 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
       now: () => NOW,
     });
     const limits = { maximumCharacters: 300, maximumWritesPerRun };
+    const audits: MemoryWriteAuditRecord[] = [];
     const tools = new ProductionMemoryWriteTools({
+      onAudit: (record) => audits.push(record),
       writer: new ProductionMemoryWriter({
         configuration: scope,
         memory,
@@ -121,6 +125,7 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
         protector,
         clock: { now: () => NOW },
         limits,
+        ledger: repository.decisionLedger(),
       }),
     });
     let call = 0;
@@ -150,7 +155,7 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
       const record = id ? await state.read(id) : undefined;
       return { record, text: record ? await read(record.contentRef) : undefined };
     };
-    return { invoke, state, textOf, repository };
+    return { invoke, state, textOf, repository, audits };
   }
 
   async function failureOf(promise: Promise<unknown>): Promise<string> {
@@ -360,7 +365,77 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     }).map((descriptor) => ("description" in descriptor ? descriptor.description : ""));
     expect(save).toContain("quote");
     expect(save).toContain("basedOn");
+    expect(save).toContain("people");
     expect(update).toContain("basedOn");
+    expect(update).toContain("people");
     expect(forget).toContain("回收站");
+    expect(CHAT_IDENTITY.text).toContain("自己用 memory_save 存进长期记忆");
+    expect(CHAT_IDENTITY.text).not.toContain("系统会在本轮回答后尝试整理进长期记忆");
+  });
+
+  it("records who a memory is about, lists it for the daily review, and logs every attempt", async () => {
+    const { invoke, repository, audits } = await fixture();
+    const saved = (await invoke(
+      MEMORY_SAVE_CAPABILITY_REF,
+      {
+        text: "2026年12月搬到东京，和妹妹 Mika 住得近了",
+        category: "event",
+        quote: "我下个月搬到东京",
+        people: [{ name: "Mika", relation: "妹妹" }],
+      },
+      { toolCallId: "save-people" },
+    )) as { number: number };
+    const memoryId = await repository.productMemoryState().byNumber({
+      ...scope,
+      number: saved.number,
+    });
+    const people = await repository.memoryBook().listPeople(scope);
+    expect(people.map(({ name, relation }) => ({ name, relation }))).toEqual([
+      { name: "Mika", relation: "妹妹" },
+    ]);
+    expect(people[0]?.memoryIds).toEqual([memoryId]);
+    const ledger = await repository
+      .decisionLedger()
+      .list({ ...scope, kind: "memory_candidate", since: "2026-01-01T00:00:00.000Z", limit: 10 });
+    expect(
+      ledger.map(({ outcome, reasonCode, subjectRef }) => ({ outcome, reasonCode, subjectRef })),
+    ).toEqual([{ outcome: "kept", reasonCode: "memory_write_save", subjectRef: memoryId }]);
+    await failureOf(
+      invoke(MEMORY_SAVE_CAPABILITY_REF, { text: "主人在东京上班", quote: "我在东京上班三年了" }),
+    );
+    expect(audits.map(({ action, outcome, code }) => ({ action, outcome, code }))).toEqual([
+      { action: "save", outcome: "written", code: null },
+      { action: "save", outcome: "rejected", code: "MEMORY_WRITE_QUOTE_NOT_OWNER" },
+    ]);
+  });
+
+  it("saves and changes nothing while the owner has paused memory, but still forgets on request", async () => {
+    const { invoke, repository, state } = await fixture();
+    const saved = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+    })) as { number: number };
+    await repository.memoryBook().writeSettings({ ...scope, capturePaused: true, updatedAt: NOW });
+    expect(
+      await failureOf(
+        invoke(MEMORY_SAVE_CAPABILITY_REF, {
+          text: "周末不去心斋桥",
+          quote: "以后周末不去心斋桥了",
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_PAUSED");
+    expect(
+      await failureOf(
+        invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+          number: saved.number,
+          text: "下个月搬到东京",
+          quote: "我下个月搬到东京",
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_PAUSED");
+    expect(await invoke(MEMORY_FORGET_CAPABILITY_REF, { number: saved.number })).toMatchObject({
+      forgotten: true,
+    });
+    expect(await state.listActive(scope.ownerId, scope.agentId)).toHaveLength(0);
   });
 });
