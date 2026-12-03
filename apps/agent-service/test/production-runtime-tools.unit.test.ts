@@ -2376,7 +2376,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "update_condition_task",
     "wait_result",
   ]);
-  expect(builtin).toHaveLength(41);
+  expect(builtin).toHaveLength(44);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {
