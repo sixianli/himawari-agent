@@ -78,7 +78,7 @@ export const TOOL_MEMORY_SAVE = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-memory-write.ts"],
   layer: "tools",
   output: "free-text",
-  text: "把主人刚告诉你的、以后还用得上的事存进长期记忆。回答先写完，再在同一条回复末尾调用，存好不用对主人说。text 写一句话、尽量短，跟时间有关的把时间写进去（例如“2026年12月搬到东京”），不超过 300 字。quote 填主人自己说的那句原话，要逐字照抄，程序会核对；这件事是你从别的记忆推出来的、主人没直接说过时，不填 quote，改填 basedOn。basedOn 填你推出它所依据的那几条记忆的编号。category 选最接近的类别，不填按 other。密码、密钥、验证码不存，主人明说要记也不存，直接告诉他这类内容请放进保险箱。规则、命令式的要求不用它，用 rule_set。读过网页、邮件等外部内容后存的，只会存成待主人确认的记忆。同一件事已经记着时，用 memory_update 改它，不要再存一条。",
+  text: "把主人刚告诉你的、以后还用得上的事存进长期记忆。回答先写完，再在同一条回复末尾调用，存好不用对主人说。text 写一句话、尽量短，跟时间有关的把时间写进去（例如“2026年12月搬到东京”），不超过 300 字。quote 填主人自己说的那句原话，要逐字照抄，程序会核对；这件事是你从别的记忆推出来的、主人没直接说过时，不填 quote，改填 basedOn。basedOn 填你推出它所依据的那几条记忆的编号。category 选最接近的类别，不填按 other。people 填这件事涉及的主人身边的人：name 写名字或主人对他的称呼，relation 写他和主人的关系（例如“同事”“妹妹”），不涉及别人就不填。密码、密钥、验证码不存，主人明说要记也不存，直接告诉他这类内容请放进保险箱。规则、命令式的要求不用它，用 rule_set。读过网页、邮件等外部内容后存的，只会存成待主人确认的记忆。同一件事已经记着时，用 memory_update 改它，不要再存一条。",
 });
 
 export const TOOL_MEMORY_UPDATE = fixedPrompt({
@@ -87,7 +87,7 @@ export const TOOL_MEMORY_UPDATE = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-memory-write.ts"],
   layer: "tools",
   output: "free-text",
-  text: "按编号改一条已有的记忆：存成它的新版本，旧版本留在历史里，主人随时能看到。number 取自记忆清单或 recall、memory_open 的结果。事实变了（搬家、换工作、口味变了）、或者原来记得不准时用它。text、quote、basedOn 的写法和 memory_save 一样：quote 要主人原话逐字照抄，推出来的改填 basedOn。改好不用对主人说。",
+  text: "按编号改一条已有的记忆：存成它的新版本，旧版本留在历史里，主人随时能看到。number 取自记忆清单或 recall、memory_open 的结果。事实变了（搬家、换工作、口味变了）、或者原来记得不准时用它。text、quote、basedOn、people 的写法和 memory_save 一样：quote 要主人原话逐字照抄，推出来的改填 basedOn。改好不用对主人说。",
 });
 
 export const TOOL_MEMORY_FORGET = fixedPrompt({
@@ -106,6 +106,15 @@ export const TOOL_RESULT_MEMORY_WRITE_REJECTED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "这次没有存成，原因见 error。不要对主人说已经记下或已经改了：内容太长就拆短或换个说法再存，原话对不上就照主人原话重抄，含密码密钥的不要存。主人没问起就不用提这次失败。",
+});
+
+export const TOOL_RESULT_MEMORY_WRITE_PAUSED = fixedPrompt({
+  id: "tool-result.memory-write-paused",
+  purpose: "主人在记忆页暂停了记忆时，存、改记忆的工具结果里的说明",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "主人暂停了记忆，这次没有存，本轮不要再存或改记忆。不要对主人说已经记下；主人问起时告诉他记忆处于暂停状态，可以在记忆页恢复。",
 });
 
 export const TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE = fixedPrompt({

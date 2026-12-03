@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "主模型自己存记忆：该存的存没存、不该存的有没有乱存",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    "test/fixtures/memory-capture-eval/dataset.json",
+    "scripts/evals/memory-write-live.eval.ts"
+  ],
+  "watch": [
+    "apps/agent-service/src/production-memory-write.ts",
+    "packages/sensitive-capture/**",
+    "scripts/evals/memory-write-*"
+  ],
+  "prompts": [
+    "chat.identity",
+    "chat.answer-language",
+    "tools.memory-save",
+    "tools.memory-update",
+    "tools.memory-forget"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-write-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.3
+  },
+  "judges": ["scripts/evals/memory-write-score.mjs", "scripts/evals/memory-write-live.eval.ts"]
+}
