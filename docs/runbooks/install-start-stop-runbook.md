@@ -86,7 +86,7 @@ df -h / /opt /var/lib
    bash first-install.sh <提交号> /root/seed [--public-origin https://<域名>]
    ```
 
-   它装 git、构建工具和 bubblewrap，建服务账号 `himawari-prod` 和构建账号 `himawari-build`，按 `ci/toolchain-lock.json` 下载并核对 Node，在构建账号里构建，安装到 `/opt/himawari/releases/<日期>-<提交前 8 位>/`，写配置、初始化数据库、搬密钥、生成新的 Worker 令牌，写 `himawari-prod.service` 并启动，最后对本机首页请求 90 秒，拿到 200 打印 `FIRST_INSTALL_OK`。
+   它装 git、构建工具和 bubblewrap，建服务账号 `himawari-prod` 和构建账号 `himawari-build`，按 `ci/toolchain-lock.json` 下载并核对 Node，在构建账号里构建，安装到 `/opt/himawari/releases/<日期>-<提交前 8 位>/`，写配置、初始化数据库、搬密钥、生成新的 Worker 令牌，写 `himawari-prod.service` 并启动，最后对本机 `/health/ready` 请求 90 秒，拿到 200 打印 `FIRST_INSTALL_OK`（网页删除后首页是 404，不能拿来判断服务起来没有）。
 2. 以 root 运行 `bash prepare-host-tools.sh <同一提交号>`。它装 socat、ripgrep 等沙箱工具，下载并核对 bubblewrap 0.11.2 装到 `/usr/local/libexec/bubblewrap-0.11.2/`，给 `/usr/bin/bwrap` 和它各写一条 AppArmor 规则（Ubuntu 24.04 默认限制普通程序用用户命名空间，没有规则沙箱建不起来），为 arm64 上线准备构建账号的工具，生成主机资格签名钥匙。结束打印 `PREPARE_HOST_OK`。
 3. 在能以 root SSH 到这台机器、并已登录 `gh` 的地方，运行 `HIMAWARI_PACKET_HOST=<地址> bash scripts/operations/install-deploy-key.sh`。之后合进 `main` 的提交会自动上线到这台机器。
 4. 按[机外备份 Runbook 的安装](production-offsite-backup-runbook.md#install)装备份。
