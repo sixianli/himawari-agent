@@ -21,17 +21,12 @@ import type {
   RuntimeProjectionPort,
   RuntimeProjectionRequest,
 } from "../runtime-port.js";
+import { ATTACHMENT_TAG, expandAttachmentTags, IMAGE_CONTENT_TYPE } from "./attachment-tags.js";
 import { highestClassification, modelVisibleCeiling } from "./model-visibility.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 
 const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
 
-const ATTACHMENT_CONTENT_TYPE = "text/x-himawari-attachment";
-const ATTACHMENT_TAG = /<file name="([^"<>\n]*)" ref="([^"<>\s]+)"(?: [a-z]+="[^"<>\n]*")*\/>/g;
-const UNREADABLE_ATTACHMENT = "[附件无法读取]";
-const IMAGE_CONTENT_TYPE = "text/x-himawari-image";
-const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/;
-const IMAGE_KIND = / kind="image"/;
 const REPLY_TAG = /^<reply to="([A-Za-z0-9_.:-]+)"\/>\n?/;
 const REPLY_TAGS = /<reply to="[^"<>\n]*"\/>\n?/g;
 const REPLY_QUOTE_LIMIT = 1000;
@@ -568,54 +563,30 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     attachments: { count: number },
     images?: { readonly mimeType: string; readonly data: string }[],
   ): Promise<string> {
-    const tags = [...text.matchAll(ATTACHMENT_TAG)];
-    if (!tags.length) return text;
-    attachments.count += tags.length;
-    const expanded = await Promise.all(
-      tags.map(async ([tag, name, ref]) => {
-        const payload = ref ? await this.#dependencies.payloads.get(ref as PayloadRef) : null;
-        const read = async (label: string) => {
-          const text = await this.readText(
+    const expanded = await expandAttachmentTags(
+      text,
+      async (ref, contentType) => {
+        const payload = await this.#dependencies.payloads.get(ref as PayloadRef);
+        if (payload?.contentType !== contentType) return null;
+        try {
+          const content = await this.readText(
             input,
             ref as PayloadRef,
-            label,
+            contentType === IMAGE_CONTENT_TYPE ? "image" : "attachment",
             undefined,
             modelVisibleCeiling(),
           );
-          if (payload) classifications.push(payload.dataClassification);
-          return text;
-        };
-        if (IMAGE_KIND.test(tag)) {
-          if (!images) return `<image name="${name}"/>`;
-          const image =
-            payload?.contentType === IMAGE_CONTENT_TYPE
-              ? IMAGE_DATA_URL.exec(
-                  await read("image").catch((error: unknown) => {
-                    if (error instanceof ApplicationPortError) return "";
-                    throw error;
-                  }),
-                )
-              : null;
-          if (!image) return `<image name="${name}">${UNREADABLE_ATTACHMENT}</image>`;
-          return { name, mimeType: image[1] as string, data: image[2] as string };
+          classifications.push(payload.dataClassification);
+          return content;
+        } catch (error) {
+          if (error instanceof ApplicationPortError) return null;
+          throw error;
         }
-        const content =
-          payload?.contentType === ATTACHMENT_CONTENT_TYPE
-            ? await read("attachment").catch((error: unknown) => {
-                if (error instanceof ApplicationPortError) return UNREADABLE_ATTACHMENT;
-                throw error;
-              })
-            : UNREADABLE_ATTACHMENT;
-        return `<file name="${name}">\n${content}\n</file>`;
-      }),
+      },
+      images,
     );
-    let index = 0;
-    return text.replace(ATTACHMENT_TAG, () => {
-      const item = expanded[index++];
-      if (typeof item !== "object") return item ?? "";
-      images?.push({ mimeType: item.mimeType, data: item.data });
-      return `<image name="${item.name}" index="${images?.length ?? 0}"/>`;
-    });
+    attachments.count += expanded.tagCount;
+    return expanded.text;
   }
 
   private async readText(

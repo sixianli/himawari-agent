@@ -5251,9 +5251,13 @@ class SteeringRuntimeTools extends RecordingRuntimeTools {
     };
   }
 
-  say(text: string) {
+  say(text: string, images?: RuntimeSteerNote["images"]) {
     this.delivered.push(
-      this.listener?.({ ref: "owner-follow-up:test", modelContent: text }) ?? false,
+      this.listener?.({
+        ref: "owner-follow-up:test",
+        modelContent: text,
+        ...(images ? { images } : {}),
+      }) ?? false,
     );
   }
 }
@@ -5300,6 +5304,57 @@ it("puts the owner's added words into the running answer before its next model c
   expect(messageText(model.observed.at(-1))).toContain("只要周六开门的");
   tools.say("太晚了");
   expect(tools.delivered).toEqual([true, false]);
+});
+
+it("hands a photo the owner adds while the answer is running to the next model call as an image", async () => {
+  const model = await createFauxModelFixture("这是东京", {
+    name: "restaurant_search",
+    id: "photo-search",
+    arguments: { query: "俄罗斯方块" },
+  });
+  const tools = new SteeringRuntimeTools();
+  tools.execute.mockImplementation(async () => {
+    tools.say(
+      '<owner-message id="m2">\n这是哪里\n\n<image name="照片" index="1"/>\n</owner-message>',
+      [{ mimeType: "image/jpeg", data: "/9j/4AAQ" }],
+    );
+    return {
+      outcome: "succeeded" as const,
+      resultRef: "payload-photo-search",
+      errorCode: null,
+      externalActionId: null,
+      modelContent: "找到了",
+    };
+  });
+  const adapter = new PiAgentRuntimeAdapter({
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => new Date().toISOString(),
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `steer-photo:${ordinal}`,
+  });
+  const events = await collect(
+    adapter.run({
+      ...request,
+      modelRef: model.descriptor.ref,
+      executionDeadlineAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  );
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(tools.delivered).toEqual([true]);
+  const last = (model.observed.at(-1) as { messages: { role: string; content: unknown }[] })
+    .messages;
+  expect(last.at(-1)?.content).toEqual([
+    {
+      type: "text",
+      text: '<owner-message id="m2">\n这是哪里\n\n<image name="照片" index="1"/>\n</owner-message>',
+    },
+    { type: "image", mimeType: "image/jpeg", data: "/9j/4AAQ" },
+  ]);
+  expect(messageText(model.observed.at(0))).not.toContain("/9j/4AAQ");
 });
 
 it("keeps the answer already written when the owner's next messages arrive while it is being written", async () => {
