@@ -262,6 +262,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   notOnPhone("thread-v3", "thread.message.submit", "command", VIA_DEVICE_MESSAGES),
   notOnPhone("thread-v3", "thread.message.submit_configured", "command", VIA_DEVICE_MESSAGES),
   tighten("thread-v3", "thread.run.cancel"),
+  tighten("thread-v3", "thread.background.stop"),
   notOnPhone("thread-v3", "thread.message.commit_assistant", "command", INTERNAL_ONLY),
   routine("thread-v3", "thread.rename"),
   routine("thread-v3", "thread.pin"),
