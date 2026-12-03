@@ -1,0 +1,60 @@
+调用点：apps/agent-service/src/production-proposals.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== proposals.board.header ==
+用途：主对话最后一条消息里的提案记录开头：说明下面是她以前提过但主人没点头的事
+位置：last-user-message　输出：free-text
+----
+【提案记录】程序记下的、你以前向主人提过且主人没有点头的事（主人答应了的已经变成任务，不在这里；主人看不到这一块，回主人时不要提）。每行：方括号里是提案编号，后面是日期、你当时提了什么、凭什么，最后是主人的回应。你要提新的事之前先对照这里：是不是同一件事由你判断；主人拒绝过的一般不再提，除非他的情况明显变了；没回应的隔多久再提由你定。
+
+== proposals.board.line ==
+用途：提案记录里的一行：编号、日期、提案、依据、主人的回应
+位置：last-user-message　输出：free-text
+运行时填入：id、date、summary、basis、state（下面用 ⟦名字⟧ 标出）
+----
+- [⟦id⟧] ⟦date⟧ 提议：“⟦summary⟧”，依据：“⟦basis⟧”。⟦state⟧
+
+== proposals.board.omitted ==
+用途：提案记录放不下时的一行：还有几条更早的没列出
+位置：last-user-message　输出：free-text
+运行时填入：count（下面用 ⟦名字⟧ 标出）
+----
+- 还有 ⟦count⟧ 条更早的提案没有列在这里。
+
+== proposals.board.state.chose ==
+用途：提案记录：主人点了一个没有动作的选项，程序不判断这是同意还是别的
+位置：last-user-message　输出：free-text
+运行时填入：label（下面用 ⟦名字⟧ 标出）
+----
+主人点了选项“⟦label⟧”，还没有定论。
+
+== proposals.board.state.dismissed ==
+用途：提案记录：主人点了“不用了”
+位置：last-user-message　输出：free-text
+----
+主人点了“不用了”，算拒绝。
+
+== proposals.board.state.rejected ==
+用途：提案记录：她根据主人的文字回应记下的拒绝，附她当时写的说明
+位置：last-user-message　输出：free-text
+运行时填入：note（下面用 ⟦名字⟧ 标出）
+----
+主人用文字拒绝了（你当时记的：⟦note⟧）。
+
+== proposals.board.state.unanswered ==
+用途：提案记录：主人没有回应这个提案
+位置：last-user-message　输出：free-text
+----
+主人没有回应。
+
+== tools.record-proposal-outcome ==
+用途：record_proposal_outcome 工具的描述：主人用文字回应了她以前的提案时，由她把结果记下
+位置：tools　输出：free-text
+----
+记下主人对你以前一个提案的回应。主人点按钮的结果程序已经自动记了；只有主人没点按钮、用文字回应时才用它。proposal 填提案编号（最后一条消息“提案记录”里每行开头方括号里的编号）；outcome 填 rejected（主人不要这件事）或 accepted（主人答应了）；主人只是推迟、没有定论就不要记。note 写一句主人是怎么说的，以及你怎么理解的，之后每次提案前你都会看到这一句。程序不替你判断主人的意思，所以只记你确信的。
+
+== tools.result.record-proposal-outcome.rejected ==
+用途：record_proposal_outcome 被拒绝时给模型的说明
+位置：tools　输出：free-text
+----
+没有记下：proposal 要照抄“提案记录”里的编号，outcome 只能是 rejected 或 accepted；主人已经点过按钮的提案不能再改。
