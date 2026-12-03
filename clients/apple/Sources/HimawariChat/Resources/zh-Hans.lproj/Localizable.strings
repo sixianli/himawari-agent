@@ -112,8 +112,6 @@
 "chat.bubble.her" = "Himawari 说";
 "chat.bubble.owner" = "你说";
 "chat.file.openFailed" = "没能打开文件，再试一次";
-"chat.file.close" = "关闭";
-"chat.file.share" = "分享";
 "chat.file.detail.play" = "%@ · 点开直接用";
 "place.title" = "我的位置";
 "place.open" = "在“地图”中打开";

@@ -538,6 +538,12 @@ public final class ChatStore {
         return try LocalFileName.write(data, fileId: file.fileId, name: file.name, mediaType: file.mediaType)
     }
 
+    public func openCopy(of file: MessageFile) async throws -> URL {
+        let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        return try await localCopy(of: file)
+    }
+
     public func previewCopy(of file: MessageFile) async -> URL? {
         let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
         if FileManager.default.fileExists(atPath: kept.path) { return kept }
