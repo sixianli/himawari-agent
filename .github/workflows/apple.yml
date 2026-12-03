@@ -114,6 +114,10 @@ jobs:
           fi
       - name: 等模拟器开机完成
         run: xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+      - name: 后台盯着 App：主线程连续忙超过 15 秒就抓一次调用栈，留给事故排查
+        if: ${{ env.CLIENT == 'true' }}
+        run: |
+          nohup clients/apple/scripts/sample-busy-app.sh "$RUNNER_TEMP/busy-samples" >/dev/null 2>&1 &
       - name: 在示例场景里真点、真滑、真打字的 UI 测试（聊天输入框、断连提示、Himawari 页和设置各页、位置一直允许开关、删除感知记录、后台在办、分享给 Himawari、消息菜单、消息里的选项、发附件、等你同意）
         if: ${{ env.CLIENT == 'true' }}
         run: >-
@@ -157,7 +161,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: feature-ui-tests
-          path: feature-ui-tests.xcresult
+          path: |
+            feature-ui-tests.xcresult
+            ${{ runner.temp }}/busy-samples
           retention-days: 7
           if-no-files-found: ignore
       - name: 不签名编译原生 Mac App
