@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { RecentAuthenticationGuard } from "@himawari-agent/application";
@@ -175,19 +175,12 @@ describe.each(["worker", "direct"] as const)("built-in-identity through %s", (ex
           code: "IDENTITY_LOGIN_REJECTED",
         });
 
-        const staticRoot = path.join(root, "browser");
-        await mkdir(staticRoot);
-        await writeFile(
-          path.join(staticRoot, "index.html"),
-          "<!doctype html><title>auth fixture</title>",
-        );
         const csrf = new SessionBoundCsrfService({
           key: new Uint8Array(32).fill(9),
           now: () => now,
         });
         const app = buildHttpGatewayServer({
           publicOrigin: "https://agent.example.test",
-          staticRoot,
           authentication: auth,
           csrf,
         });

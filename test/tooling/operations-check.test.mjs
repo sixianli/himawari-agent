@@ -38,7 +38,7 @@ function tree(files, ledger = {}, notInstalled = {}) {
 
 const complete = {
   "apps/agent-service/src/handler.ts": `if (m.type === "demo.read") {}\nif (m.type === "demo.write") {}`,
-  "apps/control-center/src/page.ts": `send("demo.read"); send("demo.write");`,
+  "scripts/page.mjs": `send("demo.read"); send("demo.write");`,
   "apps/agent-service/test/handler.test.ts": `"demo.read"; "demo.write";`,
 };
 
@@ -60,18 +60,8 @@ const service = { installedOperations: [ ...(options.${option} ? ${list} : []) ]
 `;
 }
 const composition = `const browser = { installedGatewayV2Operations: [ ...PRODUCTION_DEMO_OPERATIONS ] };`;
-const baseInventory = `export function isSurfaceInstalled(surface) { return surface.id === "threads"; }
-export const CONTROL_CENTER_SURFACE_INVENTORY = [
-  {
-    id: "demo",
-    queries: ["demo.read"],
-    mutations: ["demo.write"],
-  },
-];`;
-const inventoryFile = "apps/control-center/src/app/control-center-inventory.ts";
 const wired = {
   ...complete,
-  [inventoryFile]: baseInventory,
   "apps/agent-service/src/production-demo.ts": demoList,
   [gatewayFile]: gateway(),
   [compositionFile]: composition,
@@ -102,8 +92,7 @@ describe("operations check", () => {
   it("[P1-4] does not count a label of the same name or the contract itself as a caller", () => {
     const files = {
       ...complete,
-      "apps/control-center/src/page.ts": `send("demo.read"); label(message("demo.write"));`,
-      "apps/control-center/src/i18n/resources/zh.ts": `"demo.write": "写"`,
+      "scripts/page.mjs": `send("demo.read"); label(message("demo.write"));`,
     };
     expect(checkOperations(tree(files)).errors).toEqual([
       "OPERATION_INCOMPLETE demo.write 缺：调用方",
@@ -111,7 +100,7 @@ describe("operations check", () => {
   });
 
   it("[第11批] counts a Swift call as a caller but not generated or demo Swift", () => {
-    const withoutCaller = { ...complete, "apps/control-center/src/page.ts": `send("demo.read");` };
+    const withoutCaller = { ...complete, "scripts/page.mjs": `send("demo.read");` };
     const swift = (file, text) => ({ ...withoutCaller, [file]: text });
     expect(checkOperations(tree(withoutCaller)).errors).toEqual([
       "OPERATION_INCOMPLETE demo.write 缺：调用方",
@@ -141,7 +130,7 @@ describe("operations check", () => {
       ...complete,
       "apps/agent-service/test/handler.test.ts": `"demo.read";`,
       "packages/gateway-contracts/test/gateway-v2.fixture.ts": `"demo.write"`,
-      "apps/control-center/test/fixtures/messages.json": `"demo.write"`,
+      "apps/admin-cli/test/fixtures/messages.json": `"demo.write"`,
     };
     expect(checkOperations(tree(files)).errors).toEqual([
       "OPERATION_INCOMPLETE demo.write 缺：测试",
@@ -149,7 +138,7 @@ describe("operations check", () => {
   });
 
   it("[P1-4] accepts a pending operation with a reason and rejects one that has become complete", () => {
-    const missing = { ...complete, "apps/control-center/src/page.ts": `send("demo.read");` };
+    const missing = { ...complete, "scripts/page.mjs": `send("demo.read");` };
     const reason = "后端已实现，前端还没有页面";
     expect(checkOperations(tree(missing, { "demo.write": reason })).errors).toEqual([]);
     expect(checkOperations(tree(complete, { "demo.write": reason })).errors).toEqual([
@@ -158,7 +147,7 @@ describe("operations check", () => {
   });
 
   it("[P1-4] rejects a pending entry without a reason or for an unknown operation", () => {
-    const missing = { ...complete, "apps/control-center/src/page.ts": `send("demo.read");` };
+    const missing = { ...complete, "scripts/page.mjs": `send("demo.read");` };
     expect(
       checkOperations(tree(missing, { "demo.write": "x", "demo.gone": "已经不在约定里的操作" }))
         .errors,
@@ -174,10 +163,8 @@ describe("operations check", () => {
       "apps/agent-service/src/production-demo.ts": `export const PRODUCTION_DEMO_OPERATIONS = Object.freeze(["demo.read", "demo.ghost"] as const);`,
       [gatewayFile]: gateway(),
       [compositionFile]: composition,
-      [inventoryFile]: baseInventory,
     };
     expect(checkOperations(tree(files)).errors).toEqual([
-      "OPERATION_DECLARED_NOT_INSTALLED demo.write (demo)",
       "OPERATION_INSTALLED_NOT_IN_CONTRACT demo.ghost (PRODUCTION_DEMO_OPERATIONS in apps/agent-service/src/production-demo.ts)",
     ]);
   });
@@ -189,11 +176,9 @@ describe("operations check", () => {
       "apps/agent-service/src/production-demo.ts": `export const PRODUCTION_DEMO_OPERATIONS = Object.freeze(["demo.write"] as const);`,
       [gatewayFile]: gateway(),
       [compositionFile]: composition,
-      [inventoryFile]: baseInventory,
     };
     expect(checkOperations(tree(files)).errors).toEqual([
       "OPERATION_HANDLER_MISSING demo.write (apps/agent-service/src/production-demo.ts 里没有处理它的代码)",
-      "OPERATION_DECLARED_NOT_INSTALLED demo.read (demo)",
       "OPERATION_INCOMPLETE demo.write 缺：后端实现",
     ]);
   });
@@ -218,7 +203,7 @@ describe("operations check", () => {
     expect(
       checkOperations(
         withFile(
-          "apps/control-center/src/app/label.ts",
+          "scripts/app/label.mjs",
           `message("${name}"); timings.measure(id, "${name}", run);`,
         ),
       ).errors,
@@ -317,11 +302,7 @@ describe("operations check", () => {
 
   it("[四处一致] reports a list with no gateway at all", () => {
     const files = { ...wired, [gatewayFile]: null, [compositionFile]: null };
-    expect(checkOperations(tree(files)).errors).toEqual([
-      "OPERATIONS_GATEWAY_MISSING",
-      "OPERATION_DECLARED_NOT_INSTALLED demo.read (demo)",
-      "OPERATION_DECLARED_NOT_INSTALLED demo.write (demo)",
-    ]);
+    expect(checkOperations(tree(files)).errors).toEqual(["OPERATIONS_GATEWAY_MISSING"]);
   });
 
   it("[四处一致] reports a list the browser configuration advertises but the gateway does not install", () => {
@@ -335,16 +316,10 @@ describe("operations check", () => {
     ]);
   });
 
-  it("[四处一致] reports a missing advertising array, a missing inventory and an unparsable inventory", () => {
+  it("[四处一致] reports a missing advertising array", () => {
     expect(
       checkOperations(tree({ ...wired, [compositionFile]: "const browser = {};" })).errors,
     ).toEqual(["OPERATIONS_ADVERTISING_MISSING"]);
-    expect(checkOperations(tree({ ...wired, [inventoryFile]: null })).errors).toEqual([
-      "OPERATIONS_INVENTORY_MISSING",
-    ]);
-    expect(
-      checkOperations(tree({ ...wired, [inventoryFile]: "export const nothing = [];" })).errors,
-    ).toEqual(["OPERATIONS_INVENTORY_UNPARSED"]);
   });
 
   it("[四处一致] matches an exact route written with ===", () => {
@@ -386,38 +361,18 @@ const service = { installedOperations: [ ...PRODUCTION_DEMO_OPERATIONS ] };`,
     ]);
   });
 
-  const inventory = `export function isSurfaceInstalled(surface) { return surface.id === "threads"; }
-export const CONTROL_CENTER_SURFACE_INVENTORY = [
-  {
-    id: "threads",
-    queries: ["thread.list"],
-    mutations: [],
-  },
-  {
-    id: "demo",
-    queries: ["demo.read"],
-    mutations: ["demo.write", "demo.later"],
-  },
-];`;
   const laterContract = contract
     .replace('"demo.snapshot",', '"demo.snapshot",\n  "demo.later",')
     .concat('const d = object({ ...commandEnvelope("demo.later") });\n');
   const later = {
     ...wired,
     "packages/gateway-contracts/src/contracts-v2.ts": laterContract,
-    [inventoryFile]: inventory,
     "apps/agent-service/src/later.ts": `if (m.type === "demo.later") {}`,
-    "apps/control-center/src/later.ts": `send("demo.later");`,
+    "scripts/later.mjs": `send("demo.later");`,
     "apps/agent-service/test/later.test.ts": `"demo.later";`,
   };
 
-  it("[四处一致] reports an operation the inventory declares but nothing installs", () => {
-    expect(checkOperations(tree(later)).errors).toEqual([
-      "OPERATION_DECLARED_NOT_INSTALLED demo.later (demo)",
-    ]);
-  });
-
-  it("[四处一致] accepts a declared but uninstalled operation with a reason in notInstalled", () => {
+  it("[四处一致] accepts an uninstalled operation with a reason in notInstalled", () => {
     const reason = "契约和页面已有，生产还没装配";
     expect(checkOperations(tree(later, {}, { "demo.later": reason })).errors).toEqual([]);
   });
@@ -437,12 +392,7 @@ export const CONTROL_CENTER_SURFACE_INVENTORY = [
     ]);
   });
 
-  it("[四处一致] reads an inventory entry written inline and an assignment-style array", () => {
-    const inline = `export function isSurfaceInstalled(surface) { return surface.id === "threads"; }
-export const CONTROL_CENTER_SURFACE_INVENTORY = [{ id: "demo", queries: ["demo.read"], mutations: ["demo.write", "demo.later"] }];`;
-    expect(checkOperations(tree({ ...later, [inventoryFile]: inline })).errors).toEqual([
-      "OPERATION_DECLARED_NOT_INSTALLED demo.later (demo)",
-    ]);
+  it("[四处一致] reads an assignment-style array", () => {
     const assigned = {
       ...wired,
       [compositionFile]: "installedGatewayV2Operations = [ ...PRODUCTION_DEMO_OPERATIONS ];",
@@ -462,10 +412,9 @@ ${gateway()}`,
     ]);
   });
 
-  it("[四处一致] rejects a notInstalled entry nobody declares and one listed in both sections", () => {
+  it("[四处一致] rejects a notInstalled entry outside the contract and one listed in both sections", () => {
     const reason = "契约和页面已有，生产还没装配";
     expect(checkOperations(tree(wired, {}, { "demo.snapshot": reason })).errors).toEqual([
-      "OPERATION_NOT_INSTALLED_NOT_DECLARED demo.snapshot 控制中心清单没有声明它",
       "OPERATION_PENDING_NOT_IN_CONTRACT demo.snapshot",
     ]);
     expect(

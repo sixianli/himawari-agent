@@ -115,10 +115,6 @@ export const allowedInternalDependencies = new Map([
     ]),
   ],
   [
-    "@himawari-agent/control-center",
-    new Set(["@himawari-agent/gateway-contracts", "@himawari-agent/sensitive-capture"]),
-  ],
-  [
     "@himawari-agent/admin-cli",
     new Set([
       "@himawari-agent/application",
@@ -141,26 +137,18 @@ export const nodeImportAllowedPackages = new Set([
   "@himawari-agent/admin-cli",
 ]);
 
-export const browserOnlyPackages = new Set(["@himawari-agent/control-center"]);
-export const browserExternalPackages = new Set([
-  "@types/react",
-  "@types/react-dom",
-  "@vitejs/plugin-react",
+export const piDependencyOwner = "@himawari-agent/runtime-pi";
+
+export const retiredWebInterfacePackages = new Set([
   "react",
   "react-dom",
-  "react-intl",
-  "marked",
-  "pdfjs-dist",
-  "qrcode-generator",
-  "docx-preview",
-  "exceljs",
-  "fflate",
-  "tldts",
   "vite",
-  "vitest",
+  "@vitejs/plugin-react",
 ]);
 
-export const piDependencyOwner = "@himawari-agent/runtime-pi";
+export function isRetiredWebInterfacePackage(dependency) {
+  return retiredWebInterfacePackages.has(dependency);
+}
 
 export function packageSpecifier(specifier) {
   if (!specifier.startsWith("@")) return specifier.split("/", 1)[0];
@@ -177,17 +165,6 @@ export function isInternalDependencyAllowed(packageName, dependency) {
 
 export function isNodeImportAllowed(packageName) {
   return nodeImportAllowedPackages.has(packageName);
-}
-
-export function isBrowserImportAllowed(packageName, specifier, workspaceNames) {
-  if (!browserOnlyPackages.has(packageName) || specifier.startsWith(".")) return true;
-  if (specifier.startsWith("node:")) return false;
-
-  const dependency = packageSpecifier(specifier);
-  if (workspaceNames.has(dependency)) {
-    return isInternalDependencyAllowed(packageName, dependency);
-  }
-  return browserExternalPackages.has(dependency);
 }
 
 export const srtDependencyOwner = "@himawari-agent/runtime-sandbox";

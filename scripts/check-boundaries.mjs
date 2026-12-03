@@ -4,10 +4,9 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   allowedInternalDependencies,
-  browserOnlyPackages,
-  isBrowserImportAllowed,
   isExactExternalVersion,
   isNodeImportAllowed,
+  isRetiredWebInterfacePackage,
   isSandboxImportAllowed,
   packageSpecifier,
   piDependencyOwner,
@@ -73,6 +72,11 @@ function checkExactExternalDependencies(manifest, manifestLabel, workspaceNames)
     if (dependency === "@anthropic-ai/sandbox-runtime" && manifest.name !== srtDependencyOwner) {
       errors.push(`${manifestLabel}: SRT dependency is only allowed in ${srtDependencyOwner}`);
     }
+    if (isRetiredWebInterfacePackage(dependency)) {
+      errors.push(
+        `${manifestLabel}: ${dependency} builds a web interface, and the web was removed (ADR 0309)`,
+      );
+    }
     if (!workspaceNames.has(dependency) && !isExactExternalVersion(version)) {
       errors.push(
         `${manifestLabel}: direct external dependency ${dependency} must use an exact version, found ${version}`,
@@ -108,7 +112,6 @@ function detectCycles(graph) {
   return errors;
 }
 
-const approvedBuildTimeFile = path.join("apps/control-center", "vite-pdfjs-assets.ts");
 const workspacePackages = await readWorkspacePackages();
 const workspaceNames = new Set(workspacePackages.map(({ manifest }) => manifest.name));
 const graph = new Map();
@@ -153,9 +156,6 @@ for (const { directory, manifest, manifestPath } of workspacePackages) {
   for (const file of files) {
     const source = await readFile(file, "utf8");
     const fileLabel = path.relative(repositoryRoot, file);
-    // This Vite build plugin runs in Node while building the browser bundle and
-    // is never shipped to the browser. Keep this exception to the exact file.
-    if (fileLabel === approvedBuildTimeFile) continue;
     for (const match of source.matchAll(importPattern)) {
       const specifier = match[1] ?? match[2];
       if (!specifier) continue;
@@ -163,16 +163,7 @@ for (const { directory, manifest, manifestPath } of workspacePackages) {
       if (specifier.startsWith(".")) {
         const resolvedImport = path.resolve(path.dirname(file), specifier);
         const relativeImport = path.relative(directory, resolvedImport);
-        // The approved brand image is repository-owned build data, not another
-        // workspace's code. Keep this exception exact; all other escapes fail.
-        const approvedBrandAsset =
-          packageName === "@himawari-agent/control-center" &&
-          resolvedImport ===
-            path.join(repositoryRoot, "assets/brand/himawari/v1/logo-symbol-light.png");
-        if (
-          !approvedBrandAsset &&
-          (relativeImport === ".." || relativeImport.startsWith(`..${path.sep}`))
-        ) {
+        if (relativeImport === ".." || relativeImport.startsWith(`..${path.sep}`)) {
           errors.push(
             `${fileLabel}: relative import ${specifier} escapes workspace ${packageName}`,
           );
@@ -195,11 +186,6 @@ for (const { directory, manifest, manifestPath } of workspacePackages) {
       }
       if (specifier.startsWith("node:") && !isNodeImportAllowed(packageName)) {
         errors.push(`${fileLabel}: Node.js import ${specifier} is not allowed in ${packageName}`);
-      }
-      if (!isBrowserImportAllowed(packageName, specifier, workspaceNames)) {
-        errors.push(
-          `${fileLabel}: browser-only workspace ${packageName} must not import ${specifier}`,
-        );
       }
       if (
         workspaceNames.has(importedPackage) &&
@@ -226,20 +212,6 @@ for (const { directory, manifest, manifestPath } of workspacePackages) {
           `${fileLabel}: runtime-pi may import only @himawari-agent/application/runtime-port`,
         );
       }
-    }
-  }
-}
-
-for (const { manifest, manifestPath } of workspacePackages) {
-  if (!browserOnlyPackages.has(manifest.name)) continue;
-  for (const dependency of Object.keys(dependenciesOf(manifest))) {
-    if (
-      !workspaceNames.has(dependency) &&
-      !isBrowserImportAllowed(manifest.name, dependency, workspaceNames)
-    ) {
-      errors.push(
-        `${path.relative(repositoryRoot, manifestPath)}: browser-only workspace ${manifest.name} must not declare ${dependency}`,
-      );
     }
   }
 }

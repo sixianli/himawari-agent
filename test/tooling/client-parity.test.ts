@@ -2,7 +2,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CONTROL_CENTER_SURFACE_INVENTORY } from "../../apps/control-center/src/app/control-center-inventory.ts";
 import {
   APPROVAL_ALLOWANCE_DAYS_MAXIMUM,
   APPROVAL_ALLOWANCE_DAYS_MINIMUM,
@@ -167,27 +166,7 @@ ${capabilities.map(capabilityLine).join("\n")}
 `;
 }
 
-describe("[第11批] check:client-parity 网页和手机不能悄悄不一致", () => {
-  it("网页的每个页面在手机上有对应的原生页，或写明手机上不做的原因", () => {
-    const web = CONTROL_CENTER_SURFACE_INVENTORY.map((surface) => surface.id).sort();
-    const table = CLIENT_PAGE_TABLE.map((page) => page.webPage);
-    expect(new Set(table).size).toBe(table.length);
-    expect([...table].sort()).toEqual(web);
-    for (const page of CLIENT_PAGE_TABLE) {
-      if ("notOnPhone" in page) expect(page.notOnPhone.length).toBeGreaterThan(0);
-      else expect(page.nativePage).toMatch(/^[a-z]+(\.[a-z]+)*$/u);
-    }
-  });
-
-  it("网页页面用到的每种查询和命令都在客户端能力表里", () => {
-    const registered = new Set(CLIENT_CAPABILITY_TABLE.map((entry) => entry.type));
-    const used = CONTROL_CENTER_SURFACE_INVENTORY.flatMap((surface) => [
-      ...surface.queries,
-      ...surface.mutations,
-    ]);
-    expect(used.filter((type) => !registered.has(type))).toEqual([]);
-  });
-
+describe("[第11批] check:client-parity 客户端能力表和合约、Swift 生成文件一致", () => {
   it("能力表只登记合约里的查询和命令，对话那份和旧的那份重名只算一次", () => {
     const contract = new Set(
       CLIENT_GATEWAYS.flatMap((gateway) =>
@@ -199,27 +178,6 @@ describe("[第11批] check:client-parity 网页和手机不能悄悄不一致", 
     const table = new Set(CLIENT_CAPABILITY_TABLE.map((entry) => entry.type));
     expect([...table].filter((type) => !contract.has(type))).toEqual([]);
     expect([...contract].filter((type) => !table.has(type))).toEqual([]);
-  });
-
-  it("每个原生页面在能力表里至少对上一种类型，对不上的要写明原因", () => {
-    const registered = new Set(
-      CLIENT_CAPABILITY_TABLE.filter((entry) => entry.tier !== "not_on_phone").map(
-        (entry) => entry.type,
-      ),
-    );
-    for (const page of CLIENT_PAGE_TABLE) {
-      if (!("nativePage" in page)) continue;
-      const surface = CONTROL_CENTER_SURFACE_INVENTORY.find((item) => item.id === page.webPage);
-      const types = [...(surface?.queries ?? []), ...(surface?.mutations ?? [])].filter((type) =>
-        registered.has(type),
-      );
-      if (page.noGatewayTypes === undefined)
-        expect(types.length, page.nativePage).toBeGreaterThan(0);
-      else {
-        expect(page.noGatewayTypes.length).toBeGreaterThan(0);
-        expect(types, page.nativePage).toEqual([]);
-      }
-    }
   });
 
   it("Swift 的消息清单和原生页清单由能力表生成，没有手改", () => {

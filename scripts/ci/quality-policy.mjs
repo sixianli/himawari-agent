@@ -10,11 +10,10 @@ const object = (properties) => ({
   additionalProperties: false,
 });
 const constant = (value) => ({ const: value });
-const checks = ["scale", "thread-scale", "brands", "dependencies", "node-observation", "container"];
+const checks = ["scale", "thread-scale", "dependencies", "node-observation", "container"];
 const timeouts = {
   scale: 60,
   "thread-scale": 60,
-  brands: 30,
   dependencies: 15,
   "node-observation": 15,
   container: 30,
@@ -39,7 +38,6 @@ const validate = ajv.compile(
       timezone: constant("UTC"),
     }),
     checks: constant(checks),
-    brands: constant(["chrome", "edge"]),
     timeoutsMinutes: constant(timeouts),
     retentionDays: constant({ reports: 1, diagnostics: 1 }),
     securityFreshnessHours: constant(24),
@@ -117,17 +115,6 @@ export function validateQualityWorkflow(policy, source, toolchain) {
         "timeout-minutes": policy.timeoutsMinutes[check],
         steps: [
           ...installation(),
-          ...(check === "brands"
-            ? [
-                run(
-                  `${node} scripts/ci/context.mjs --base "$CI_BASE" --output .ci-output/context.json`,
-                ),
-                run(
-                  `${node} scripts/ci/build.mjs --context .ci-output/context.json --output .ci-output/build`,
-                ),
-                run(`${node} node_modules/playwright/cli.js install --with-deps chrome msedge`),
-              ]
-            : []),
           ...(check === "container"
             ? [
                 run(policy.container.images.map((image) => `docker pull ${image}`).join("\n")),
@@ -137,7 +124,7 @@ export function validateQualityWorkflow(policy, source, toolchain) {
               ]
             : []),
           run(
-            `${node} scripts/ci/quality.mjs --check ${check} --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/quality${check === "brands" ? " --artifact-directory .ci-output/build" : ""}`,
+            `${node} scripts/ci/quality.mjs --check ${check} --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/quality`,
             check === "container" ? { env: CONTAINER_RUNTIME } : {},
           ),
           run(

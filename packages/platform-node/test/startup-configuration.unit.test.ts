@@ -700,7 +700,6 @@ describe("strict product configuration", () => {
     input["http"] = {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      staticRoot: path.join(stateRoot, "browser"),
       sessionCookieName: "himawari_session",
       maximumBodyBytes: 262_144,
       maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -737,16 +736,9 @@ describe("strict product configuration", () => {
     const parsed = parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
     expect(parsed.http).toEqual(input["http"]);
     const http = input["http"] as Record<string, unknown>;
-    const { staticRoot: _removed, ...withoutStaticRoot } = http;
-    const withoutRoot = parseProductConfiguration(
-      { ...input, http: withoutStaticRoot },
-      "2026-08-27T00:00:00.000Z",
-    );
-    expect(withoutRoot.http).toEqual(withoutStaticRoot);
-    expect(withoutRoot.http?.staticRoot).toBeUndefined();
     expect(() =>
       parseProductConfiguration(
-        { ...input, http: { ...http, staticRoot: "relative/browser" } },
+        { ...input, http: { ...http, staticRoot: path.join(stateRoot, "browser") } },
         "2026-08-27T00:00:00.000Z",
       ),
     ).toThrowError(
@@ -797,7 +789,6 @@ describe("strict product configuration", () => {
     input["http"] = {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      staticRoot: path.join(stateRoot, "browser"),
       sessionCookieName: "himawari_session",
       maximumBodyBytes: 262144,
       maximumStaticAssetBytes: 8388608,
@@ -832,7 +823,6 @@ describe("strict product configuration", () => {
     input["http"] = {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      staticRoot: path.join(stateRoot, "browser"),
       sessionCookieName: "himawari_session",
       maximumBodyBytes: 262_144,
       maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -908,7 +898,6 @@ describe("strict product configuration", () => {
       http: {
         listenHost: "127.0.0.1",
         listenPort: 8787,
-        staticRoot: path.join(stateRoot, "browser"),
         sessionCookieName: "himawari_session",
         maximumBodyBytes: 262_144,
         maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -1996,7 +1985,6 @@ it("[P5-3] accepts the MCP entry only behind Cloudflare Access, with its own aud
   raw["http"] = {
     listenHost: "127.0.0.1",
     listenPort: 8787,
-    staticRoot: path.join("/tmp/himawari-mcp-access-config", "browser"),
     sessionCookieName: "himawari_session",
     maximumBodyBytes: 262_144,
     maximumStaticAssetBytes: 8 * 1024 * 1024,
