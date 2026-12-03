@@ -511,9 +511,30 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const repository = process.env.GITHUB_REPOSITORY;
     const token = process.env.GH_TOKEN;
     const number = argument("--pr");
-    if (!repository || !token || !number) {
-      console.error("EVAL_INTEGRITY_USAGE 需要 GITHUB_REPOSITORY、GH_TOKEN 和 --pr");
+    if (!repository || !token || (!number && !process.argv.includes("--sweep"))) {
+      console.error("EVAL_INTEGRITY_USAGE 需要 GITHUB_REPOSITORY、GH_TOKEN，以及 --pr 或 --sweep");
       process.exit(2);
+    }
+    if (process.argv.includes("--sweep")) {
+      let failed = 0;
+      for (let page = 1; ; page += 1) {
+        const pulls = await api(
+          token,
+          "GET",
+          `/repos/${repository}/pulls?state=open&per_page=100&page=${page}`,
+        );
+        for (const pull of pulls) {
+          if (pull.draft || pull.head.repo?.full_name !== repository) continue;
+          try {
+            await runOnGitHub({ root, repository, number: pull.number, baseRef, token });
+          } catch (error) {
+            failed += 1;
+            console.error(`EVAL_INTEGRITY_SWEEP_FAILED pr=${pull.number} ${error.message}`);
+          }
+        }
+        if (pulls.length < 100) break;
+      }
+      process.exit(failed === 0 ? 0 : 1);
     }
     await runOnGitHub({ root, repository, number, baseRef, token });
   } else {

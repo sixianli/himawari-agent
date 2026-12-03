@@ -14,7 +14,8 @@ case "${1:-}" in
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           {"context": "ci/required", "integration_id": 15368},
-          {"context": "apple/iphone", "integration_id": 15368}
+          {"context": "apple/iphone", "integration_id": 15368},
+          {"context": "eval-integrity", "integration_id": 15368}
         ]
       }}
     ]'
@@ -38,7 +39,8 @@ case "${1:-}" in
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           {"context": "ci/required", "integration_id": 15368},
-          {"context": "apple/iphone", "integration_id": 15368}
+          {"context": "apple/iphone", "integration_id": 15368},
+          {"context": "eval-integrity", "integration_id": 15368}
         ]
       }}
     ]'

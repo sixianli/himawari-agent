@@ -2,9 +2,14 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   APPROVAL_COMMAND,
+  SELF_FILES,
+  STATUS_CONTEXT,
   checkRefs,
   decide,
   noticeBody,
@@ -288,5 +293,34 @@ describe("评测保护：同意只认 Andy 本人", () => {
       reply(`${APPROVAL_COMMAND} 但先别合`, "2026-12-03T10:06:00Z"),
     ];
     expect(decide({ items, fingerprint: "f1", comments, owner: "sixianli" }).state).toBe("failure");
+  });
+});
+
+describe("评测保护：工作流、规则集和脚本对得上", () => {
+  const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const read = (file) => readFileSync(join(repositoryRoot, file), "utf8");
+  const workflow = parse(read(".github/workflows/eval-integrity.yml"));
+
+  it("脚本写的状态名就是工作流的作业名，也在两种模式的规则集必过项里", () => {
+    expect(workflow.jobs.check.name).toBe(STATUS_CONTEXT);
+    const ruleset = read("scripts/delivery-mode/github-ruleset.sh");
+    for (const mode of ["fast", "full"]) {
+      const start = ruleset.indexOf(`${mode})`);
+      const block = ruleset.slice(start, ruleset.indexOf(";;", start));
+      expect(block).toContain(`{"context": "${STATUS_CONTEXT}", "integration_id": 15368}`);
+    }
+  });
+
+  it("工作流只用 main 上的代码，不检出 PR 的代码来跑", () => {
+    const checkout = workflow.jobs.check.steps.find((step) =>
+      String(step.uses).startsWith("actions/checkout"),
+    );
+    expect(checkout.with.ref).toBe("main");
+    expect(Object.keys(workflow.on)).not.toContain("pull_request");
+    expect(Object.keys(workflow.on)).not.toContain("pull_request_target");
+  });
+
+  it("检查自己的文件都存在，改它们要同意", () => {
+    for (const file of SELF_FILES) expect(() => read(file)).not.toThrow();
   });
 });
