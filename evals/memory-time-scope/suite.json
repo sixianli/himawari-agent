@@ -6,7 +6,17 @@
   "cost": "model",
   "judge": "program",
   "questions": ["scripts/evals/memory-time-scope-live.eval.ts"],
-  "watch": ["apps/agent-service/src/production-memory-recall.ts", "packages/prompt-catalog/**"],
+  "watch": ["apps/agent-service/src/production-memory-recall.ts"],
+  "prompts": [
+    "chat.identity",
+    "chat.answer-language",
+    "chat.turn.context-preface",
+    "chat.turn.time",
+    "tools.recall",
+    "tool-result.recall-empty",
+    "tool-result.recall-history",
+    "tool-result.recall-tentative"
+  ],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-time-scope-live.eval.ts",

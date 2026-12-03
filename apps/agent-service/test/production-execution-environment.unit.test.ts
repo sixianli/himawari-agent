@@ -12,7 +12,6 @@ const route = (capabilityRef: string) => ({
 });
 const policy = (patch: Partial<RunPolicyConfiguration>): RunPolicyConfiguration => ({
   version: "policy-v1",
-  systemInstruction: "instruction",
   memoryLimit: 1,
   ...patch,
 });

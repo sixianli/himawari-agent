@@ -1,0 +1,9 @@
+调用点：apps/agent-service/src/production-perception-inbox.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.perception-episode ==
+用途：手机感知到的一段经历整理好时送进主对话的那件事的正文：编号、起止时间、记录种类；感知内容不放在这里，要看用 perception_read 取回
+位置：last-user-message　输出：free-text
+运行时填入：episodeId、from、to、kinds（下面用 ⟦名字⟧ 标出）
+----
+手机感知到一段经历：编号 ⟦episodeId⟧，从 ⟦from⟧ 到 ⟦to⟧（主人当地时间），记录种类：⟦kinds⟧。内容没有写在这里，要看就用 perception_read，from 和 to 填这两个时间。看完和你知道的主人的事对一对，有主人现在该知道或该处理的再开口；没有就不出声。

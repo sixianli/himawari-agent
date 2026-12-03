@@ -468,7 +468,6 @@ export interface RunPolicyConfiguration {
   readonly fileRead?: FileReadRouteConfiguration;
   readonly automaticReview?: AutomaticReviewConfiguration;
   readonly version: string;
-  readonly systemInstruction: string;
   readonly freezeThreadPrompts?: boolean;
   readonly memoryLimit: number;
 }

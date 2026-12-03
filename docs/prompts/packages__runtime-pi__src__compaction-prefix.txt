@@ -1,0 +1,41 @@
+调用点：packages/runtime-pi/src/compaction-prefix.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== runtime.compaction.summary-instruction ==
+用途：压缩摘要请求末尾追加的一条用户消息：请求前面沿用原对话的工具、系统提示和历史，只靠这条消息说明要写结构化摘要、不要调用工具
+位置：appended-message　输出：free-text
+----
+The conversation above is being compacted. Do NOT continue it and do NOT call any tools. Reply with ONLY a structured context checkpoint summary that another LLM will use to continue the work.
+
+If the conversation starts with an earlier summary, keep all of its information, add the new progress, decisions and context, move finished items from "In Progress" to "Done", and update "Next Steps".
+
+Use this EXACT format:
+
+## Goal
+[What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]
+
+## Constraints & Preferences
+- [Any constraints, preferences, or requirements mentioned by user]
+- [Or "(none)" if none were mentioned]
+
+## Progress
+### Done
+- [x] [Completed tasks/changes]
+
+### In Progress
+- [ ] [Current work]
+
+### Blocked
+- [Issues preventing progress, if any]
+
+## Key Decisions
+- **[Decision]**: [Brief rationale]
+
+## Next Steps
+1. [Ordered list of what should happen next]
+
+## Critical Context
+- [Any data, examples, or references needed to continue]
+- [Or "(none)" if not applicable]
+
+Keep each section concise. Preserve exact file paths, function names, and error messages.

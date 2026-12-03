@@ -11,6 +11,7 @@
     "test/fixtures/jarvis-test/**",
     "scripts/jarvis-test/**"
   ],
+  "prompts": ["chat.", "tools."],
   "weekly": true,
   "run": {
     "command": "npm run eval:jarvis",

@@ -24,6 +24,8 @@ export interface ThreadPromptBundleIdentity {
   readonly thinkingLevel: string;
   readonly answerLocale: string | null;
   readonly redactionRuleset?: number;
+  readonly promptCatalogVersion?: string;
+  readonly compactionId?: string | null;
 }
 
 export interface ThreadPromptBundleScope {
@@ -89,6 +91,7 @@ export interface RuntimePromptBundleCandidate {
 export interface RuntimePromptBundle extends RuntimePromptBundleCandidate {
   readonly generation: number;
   readonly redactionRuleset?: number;
+  readonly promptCatalogVersion?: string;
 }
 
 export interface RuntimePromptBundleResolveInput {

@@ -1,0 +1,30 @@
+调用点：packages/application/src/embedding-profiles.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== memory.embedding-document.jina-v5 ==
+用途：jina v5 向量模型算记忆和对话片段向量时加的前缀；改它要重算全部向量
+位置：embedding　输出：free-text
+运行时填入：text（下面用 ⟦名字⟧ 标出）
+----
+Document: ⟦text⟧
+
+== memory.embedding-query-instruction ==
+用途：向量检索时加在查询前面的指令；改它会让已存的向量和新查询对不上
+位置：embedding　输出：free-text
+----
+Given a question from the owner of a personal assistant, retrieve the remembered facts about the owner that help answer it
+
+== memory.embedding-query.jina-v5 ==
+用途：jina v5 向量模型算查询向量时加的前缀；改它会让已存的向量和新查询对不上
+位置：embedding　输出：free-text
+运行时填入：query（下面用 ⟦名字⟧ 标出）
+----
+Query: ⟦query⟧
+
+== memory.embedding-query.qwen3 ==
+用途：Qwen3 向量模型算查询向量时的输入格式；改它会让已存的向量和新查询对不上
+位置：embedding　输出：free-text
+运行时填入：query（下面用 ⟦名字⟧ 标出）
+----
+Instruct: Given a question from the owner of a personal assistant, retrieve the remembered facts about the owner that help answer it
+Query:⟦query⟧
