@@ -80,6 +80,13 @@ export interface ConfiguredMemoryDescriptor {
   readonly toolResultShare?: number;
   readonly retrieval?: ConfiguredMemoryRetrieval;
   readonly conversationReview?: ConfiguredConversationReview;
+  readonly write?: ConfiguredMemoryWrite;
+}
+
+export interface ConfiguredMemoryWrite {
+  readonly enabled?: boolean;
+  readonly maximumCharacters?: number;
+  readonly maximumWritesPerRun?: number;
 }
 
 export interface ConfiguredConversationReview {

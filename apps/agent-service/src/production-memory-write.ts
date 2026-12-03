@@ -1,0 +1,523 @@
+import { createHash } from "node:crypto";
+import {
+  type ClockPort,
+  type DurableMemoryService,
+  MEMORY_CATEGORIES,
+  MEMORY_DERIVATION_MAX_BASIS,
+  type MemoryBookStorePort,
+  type MemoryCategory,
+  type MemoryDerivationWrite,
+  type PayloadProtectorPort,
+  type PayloadStorePort,
+  type ProductConfiguration,
+  type ProductMemoryRecord,
+  type ProductMemoryStatePort,
+  type RuntimeToolDescriptor,
+  type RuntimeToolInvocation,
+  type ThreadRepositoryPort,
+} from "@himawari-agent/application";
+import {
+  TOOL_MEMORY_FORGET,
+  TOOL_MEMORY_SAVE,
+  TOOL_MEMORY_UPDATE,
+} from "@himawari-agent/prompt-catalog";
+import { containsCredential, scanMachineSecrets } from "@himawari-agent/sensitive-capture";
+import { externalContentSourceRefs } from "./context-external-content.js";
+import { quoteFromOwnerMessage } from "./production-memory-capture.js";
+
+export const MEMORY_SAVE_CAPABILITY_REF = "memory.save";
+export const MEMORY_UPDATE_CAPABILITY_REF = "memory.update";
+export const MEMORY_FORGET_CAPABILITY_REF = "memory.forget";
+export const MEMORY_WRITE_CAPABILITY_REFS: readonly string[] = [
+  MEMORY_SAVE_CAPABILITY_REF,
+  MEMORY_UPDATE_CAPABILITY_REF,
+  MEMORY_FORGET_CAPABILITY_REF,
+];
+
+export const MEMORY_WRITE_POLICY_VERSION = "memory-write:v1";
+export const DEFAULT_MEMORY_WRITE_CHARACTERS = 300;
+export const DEFAULT_MEMORY_WRITES_PER_RUN = 50;
+const QUOTE_LIMIT = 500;
+const OWNER_MESSAGES_CHECKED = 6;
+const MESSAGES_SCANNED = 200;
+const TRACKED_RUNS = 256;
+const SAVE_ARGUMENTS = ["text", "category", "quote", "basedOn"];
+const UPDATE_ARGUMENTS = ["number", "text", "quote", "basedOn"];
+const FORGET_ARGUMENTS = ["number"];
+const CATEGORY_SET: ReadonlySet<string> = new Set(MEMORY_CATEGORIES);
+
+export type MemoryWriteErrorCode =
+  | "MEMORY_WRITE_INPUT_INVALID"
+  | "MEMORY_WRITE_TOO_LONG"
+  | "MEMORY_WRITE_SECRET"
+  | "MEMORY_WRITE_EVIDENCE_MISSING"
+  | "MEMORY_WRITE_QUOTE_NOT_OWNER"
+  | "MEMORY_WRITE_BASIS_INVALID"
+  | "MEMORY_WRITE_NOT_FOUND"
+  | "MEMORY_WRITE_RULE_CATEGORY"
+  | "MEMORY_WRITE_RUN_LIMIT"
+  | "MEMORY_WRITE_CHANGED"
+  | "MEMORY_WRITE_UNAVAILABLE";
+
+export class MemoryWriteError extends Error {
+  readonly code: MemoryWriteErrorCode;
+  constructor(code: MemoryWriteErrorCode) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export interface MemoryWriteLimits {
+  readonly maximumCharacters: number;
+  readonly maximumWritesPerRun: number;
+}
+
+export function memoryWriteToolDescriptors(
+  limits: MemoryWriteLimits,
+): readonly RuntimeToolDescriptor[] {
+  const text = { type: "string", minLength: 1, maxLength: limits.maximumCharacters } as const;
+  const quote = { type: "string", minLength: 1, maxLength: QUOTE_LIMIT } as const;
+  const basedOn = {
+    type: "array",
+    items: { type: "integer", minimum: 1 },
+    minItems: 1,
+    maxItems: MEMORY_DERIVATION_MAX_BASIS,
+  } as const;
+  return [
+    {
+      name: "memory_save",
+      capabilityRef: MEMORY_SAVE_CAPABILITY_REF,
+      capabilityHandleRef: null,
+      description: TOOL_MEMORY_SAVE.text,
+      parameters: {
+        type: "object",
+        properties: {
+          text,
+          category: { type: "string", enum: MEMORY_CATEGORIES.filter((name) => name !== "rule") },
+          quote,
+          basedOn,
+        },
+        required: ["text"],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "memory_update",
+      capabilityRef: MEMORY_UPDATE_CAPABILITY_REF,
+      capabilityHandleRef: null,
+      description: TOOL_MEMORY_UPDATE.text,
+      parameters: {
+        type: "object",
+        properties: { number: { type: "integer", minimum: 1 }, text, quote, basedOn },
+        required: ["number", "text"],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "memory_forget",
+      capabilityRef: MEMORY_FORGET_CAPABILITY_REF,
+      capabilityHandleRef: null,
+      description: TOOL_MEMORY_FORGET.text,
+      parameters: {
+        type: "object",
+        properties: { number: { type: "integer", minimum: 1 } },
+        required: ["number"],
+        additionalProperties: false,
+      },
+    },
+  ];
+}
+
+type MemoryId = ProductMemoryRecord["id"];
+type GenerationId = Parameters<DurableMemoryService["delete"]>[1];
+
+export interface ProductionMemoryWriterOptions {
+  readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
+  readonly memory: Pick<DurableMemoryService, "applyProposal" | "trash">;
+  readonly state: Pick<ProductMemoryStatePort, "read" | "byNumber" | "numbers">;
+  readonly book: Pick<MemoryBookStorePort, "directGeneration">;
+  readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages">;
+  readonly payloads: PayloadStorePort;
+  readonly protector: PayloadProtectorPort;
+  readonly clock: ClockPort;
+  readonly limits: MemoryWriteLimits;
+}
+
+export interface MemoryWriteInput {
+  readonly key: string;
+  readonly runId: string;
+  readonly threadId: string | null;
+  readonly text: string;
+  readonly category?: MemoryCategory;
+  readonly quote?: string;
+  readonly basedOn?: readonly number[];
+  readonly externalOrigins?: readonly string[];
+}
+
+function hash(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 24);
+}
+
+export class ProductionMemoryWriter {
+  readonly #options: ProductionMemoryWriterOptions;
+  readonly #writesPerRun = new Map<string, number>();
+
+  constructor(options: ProductionMemoryWriterOptions) {
+    this.#options = options;
+  }
+
+  #scope() {
+    const { ownerId, agentId } = this.#options.configuration;
+    return { ownerId, agentId };
+  }
+
+  async #readText(ref: string): Promise<string | undefined> {
+    const payload = await this.#options.payloads.get(ref);
+    if (!payload) return undefined;
+    return new TextDecoder("utf-8", { fatal: false }).decode(
+      await this.#options.protector.unprotect({ ...this.#scope(), payload }),
+    );
+  }
+
+  #countWrite(runId: string): void {
+    const used = this.#writesPerRun.get(runId) ?? 0;
+    if (used >= this.#options.limits.maximumWritesPerRun)
+      throw new MemoryWriteError("MEMORY_WRITE_RUN_LIMIT");
+    this.#writesPerRun.delete(runId);
+    this.#writesPerRun.set(runId, used + 1);
+    for (const stale of this.#writesPerRun.keys()) {
+      if (this.#writesPerRun.size <= TRACKED_RUNS) break;
+      this.#writesPerRun.delete(stale);
+    }
+  }
+
+  async #ownerSaid(threadId: string | null, quote: string): Promise<boolean> {
+    if (threadId === null) return false;
+    const { ownerId, agentId } = this.#scope();
+    const thread = await this.#options.threads.read(
+      ownerId,
+      agentId,
+      threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
+    );
+    if (!thread) return false;
+    const messages = await this.#options.threads.listMessages(
+      ownerId,
+      agentId,
+      threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
+      Math.max(0, thread.messageWatermark - MESSAGES_SCANNED),
+      MESSAGES_SCANNED,
+    );
+    const owners = messages
+      .filter(({ role, status }) => role === "owner" && status === "committed")
+      .slice(-OWNER_MESSAGES_CHECKED);
+    for (const message of owners) {
+      const text = await this.#readText(message.contentRef);
+      if (text !== undefined && quoteFromOwnerMessage(quote, text)) return true;
+    }
+    return false;
+  }
+
+  async #writeText(ref: string, text: string): Promise<ProductMemoryRecord["dataClassification"]> {
+    if (!(await this.#options.payloads.get(ref)))
+      await this.#options.payloads.put(
+        await this.#options.protector.protect({
+          ...this.#scope(),
+          ref,
+          contentType: "text/plain",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: this.#options.clock.now(),
+        }),
+      );
+    const payload = await this.#options.payloads.get(ref);
+    if (!payload || payload.dataClassification === "restricted")
+      throw new MemoryWriteError("MEMORY_WRITE_UNAVAILABLE");
+    return payload.dataClassification;
+  }
+
+  async #checked(input: MemoryWriteInput): Promise<{
+    readonly text: string;
+    readonly quote: string | null;
+    readonly derivation: MemoryDerivationWrite | undefined;
+    readonly tentative: boolean;
+  }> {
+    const text = input.text.normalize("NFKC").trim();
+    const quote = input.quote?.trim() ?? "";
+    if (text.length === 0) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+    if ([...text].length > this.#options.limits.maximumCharacters)
+      throw new MemoryWriteError("MEMORY_WRITE_TOO_LONG");
+    if (
+      containsCredential(text) ||
+      containsCredential(quote) ||
+      scanMachineSecrets(text).length > 0 ||
+      scanMachineSecrets(quote).length > 0
+    )
+      throw new MemoryWriteError("MEMORY_WRITE_SECRET");
+    const basedOn = input.basedOn ?? [];
+    const external = (input.externalOrigins?.length ?? 0) > 0;
+    if (quote.length === 0 && basedOn.length === 0 && !external)
+      throw new MemoryWriteError("MEMORY_WRITE_EVIDENCE_MISSING");
+    if (quote.length > 0 && !external && !(await this.#ownerSaid(input.threadId, quote)))
+      throw new MemoryWriteError("MEMORY_WRITE_QUOTE_NOT_OWNER");
+    let derivation: MemoryDerivationWrite | undefined;
+    if (basedOn.length > 0) {
+      const basis: { memoryId: MemoryId; revision: number }[] = [];
+      for (const number of new Set(basedOn)) {
+        const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
+        const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
+        if (
+          !memoryId ||
+          !record ||
+          record.status !== "active" ||
+          record.ownerId !== this.#scope().ownerId ||
+          record.agentId !== this.#scope().agentId
+        )
+          throw new MemoryWriteError("MEMORY_WRITE_BASIS_INVALID");
+        basis.push({ memoryId, revision: record.revision });
+      }
+      derivation = { batchId: `write:${input.runId}`, basis };
+    }
+    return { text, quote: quote.length === 0 ? null : quote, derivation, tentative: external };
+  }
+
+  async #numberOf(memoryId: MemoryId): Promise<number> {
+    const [row] = await this.#options.state.numbers({ ...this.#scope(), memoryIds: [memoryId] });
+    if (!row) throw new MemoryWriteError("MEMORY_WRITE_UNAVAILABLE");
+    return row.number;
+  }
+
+  async #quoteRef(key: string, quote: string | null): Promise<string | null> {
+    if (quote === null) return null;
+    const ref = `memory-quote:chat:${key}`;
+    await this.#writeText(ref, quote);
+    return ref;
+  }
+
+  async save(input: MemoryWriteInput): Promise<{ number: number; replayed: boolean }> {
+    const category = input.category ?? "other";
+    if (category === "rule") throw new MemoryWriteError("MEMORY_WRITE_RULE_CATEGORY");
+    if (!CATEGORY_SET.has(category)) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+    const checked = await this.#checked(input);
+    const key = hash(input.key);
+    const memoryId = `memory:chat:${key}` as MemoryId;
+    const existing = await this.#options.state.read(memoryId);
+    if (existing) return { number: await this.#numberOf(memoryId), replayed: true };
+    this.#countWrite(input.runId);
+    const contentRef = `memory-content:chat:${key}`;
+    const classification = await this.#writeText(contentRef, checked.text);
+    const quoteRef = await this.#quoteRef(key, checked.quote);
+    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+    await this.#options.memory.applyProposal(
+      {
+        decision: "create",
+        memory: {
+          id: memoryId,
+          ...this.#scope(),
+          contentRef,
+          dataClassification: classification,
+          sourceThreadId: input.threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
+          sourceRefs: [
+            contentRef,
+            ...externalContentSourceRefs(memoryId, input.externalOrigins ?? []),
+          ],
+          inference: checked.quote === null,
+          confidencePermille: checked.quote === null ? 700 : 1000,
+          policyVersion: MEMORY_WRITE_POLICY_VERSION,
+          attributes: {
+            category,
+            importancePermille: 500,
+            entities: [],
+            validFrom: null,
+            validTo: null,
+            supersededBy: null,
+            evidenceVerified: checked.quote !== null && !checked.tentative,
+            ...(checked.tentative ? { tentative: true } : {}),
+          },
+        },
+        ...(quoteRef ? { quoteRef } : {}),
+      },
+      generation,
+      undefined,
+      undefined,
+      checked.derivation,
+    );
+    return { number: await this.#numberOf(memoryId), replayed: false };
+  }
+
+  async #target(number: number): Promise<ProductMemoryRecord> {
+    const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
+    const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
+    if (
+      !record ||
+      record.status !== "active" ||
+      record.ownerId !== this.#scope().ownerId ||
+      record.agentId !== this.#scope().agentId
+    )
+      throw new MemoryWriteError("MEMORY_WRITE_NOT_FOUND");
+    if (record.attributes?.category === "rule")
+      throw new MemoryWriteError("MEMORY_WRITE_RULE_CATEGORY");
+    return record;
+  }
+
+  async update(
+    input: MemoryWriteInput & { readonly number: number },
+  ): Promise<{ number: number; replayed: boolean }> {
+    const checked = await this.#checked(input);
+    const target = await this.#target(input.number);
+    const key = hash(input.key);
+    const contentRef = `memory-content:chat:${key}`;
+    if (target.contentRef === contentRef) return { number: input.number, replayed: true };
+    this.#countWrite(input.runId);
+    const classification = await this.#writeText(contentRef, checked.text);
+    const quoteRef = await this.#quoteRef(key, checked.quote);
+    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+    try {
+      await this.#options.memory.applyProposal(
+        {
+          decision: "update",
+          memoryId: target.id,
+          contentRef,
+          sourceRefs: [
+            contentRef,
+            ...externalContentSourceRefs(target.id, input.externalOrigins ?? []),
+          ],
+          dataClassification: classification,
+          inference: checked.quote === null,
+          confidencePermille: checked.quote === null ? 700 : 1000,
+          policyVersion: MEMORY_WRITE_POLICY_VERSION,
+          attributes: {
+            ...(target.attributes ?? {
+              category: "other",
+              importancePermille: 500,
+              entities: [],
+              validFrom: null,
+              validTo: null,
+              supersededBy: null,
+              evidenceVerified: false,
+            }),
+            evidenceVerified: checked.quote !== null && !checked.tentative,
+            ...(checked.tentative ? { tentative: true } : {}),
+          },
+          ...(quoteRef ? { quoteRef } : {}),
+          sourceThreadId: input.threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
+        },
+        generation,
+        undefined,
+        undefined,
+        checked.derivation,
+      );
+    } catch (error) {
+      if ((error as { code?: string }).code === "PORT_CONFLICT")
+        throw new MemoryWriteError("MEMORY_WRITE_CHANGED");
+      throw error;
+    }
+    return { number: input.number, replayed: false };
+  }
+
+  async forget(input: {
+    readonly runId: string;
+    readonly number: number;
+  }): Promise<{ number: number }> {
+    const target = await this.#target(input.number);
+    this.#countWrite(input.runId);
+    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+    await this.#options.memory.trash(target.id, generation);
+    return { number: input.number };
+  }
+}
+
+export interface ProductionMemoryWriteToolsOptions {
+  readonly writer: Pick<ProductionMemoryWriter, "save" | "update" | "forget">;
+}
+
+function onlyKnown(args: Record<string, unknown>, allowed: readonly string[]): void {
+  if (Object.keys(args).some((name) => !allowed.includes(name)))
+    throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+}
+
+function optionalText(value: unknown, limit: number): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length === 0 || value.length > limit)
+    throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+  return value;
+}
+
+function basedOnOf(value: unknown): readonly number[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.length > MEMORY_DERIVATION_MAX_BASIS ||
+    value.some((item) => typeof item !== "number" || !Number.isSafeInteger(item) || item < 1)
+  )
+    throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+  return value as number[];
+}
+
+function wholeNumber(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
+    throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+  return value;
+}
+
+export class ProductionMemoryWriteTools {
+  readonly #writer: ProductionMemoryWriteToolsOptions["writer"];
+
+  constructor(options: ProductionMemoryWriteToolsOptions) {
+    this.#writer = options.writer;
+  }
+
+  async run(
+    invocation: RuntimeToolInvocation,
+    provenance: { readonly externalOrigins?: readonly string[] } = {},
+  ): Promise<unknown> {
+    const args = invocation.arguments as Record<string, unknown>;
+    const runId = String(invocation.runId);
+    const common = {
+      key: `${invocation.runId}:${invocation.toolCallId}`,
+      runId,
+      threadId: invocation.context?.threadId ?? null,
+      ...(provenance.externalOrigins?.length
+        ? { externalOrigins: provenance.externalOrigins }
+        : {}),
+    };
+    if (invocation.capabilityRef === MEMORY_FORGET_CAPABILITY_REF) {
+      onlyKnown(args, FORGET_ARGUMENTS);
+      const forgotten = await this.#writer.forget({ runId, number: wholeNumber(args["number"]) });
+      return { forgotten: true, number: forgotten.number };
+    }
+    const text = args["text"];
+    if (typeof text !== "string") throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+    const quote = optionalText(args["quote"], QUOTE_LIMIT);
+    const basedOn = basedOnOf(args["basedOn"]);
+    const optional = {
+      ...(quote === undefined ? {} : { quote }),
+      ...(basedOn === undefined ? {} : { basedOn }),
+    };
+    if (invocation.capabilityRef === MEMORY_UPDATE_CAPABILITY_REF) {
+      onlyKnown(args, UPDATE_ARGUMENTS);
+      const updated = await this.#writer.update({
+        ...common,
+        ...optional,
+        text,
+        number: wholeNumber(args["number"]),
+      });
+      return {
+        updated: true,
+        number: updated.number,
+        ...(updated.replayed ? { replayed: true } : {}),
+      };
+    }
+    onlyKnown(args, SAVE_ARGUMENTS);
+    const category = args["category"];
+    if (category !== undefined && (typeof category !== "string" || !CATEGORY_SET.has(category)))
+      throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+    const saved = await this.#writer.save({
+      ...common,
+      ...optional,
+      text,
+      ...(category === undefined ? {} : { category: category as MemoryCategory }),
+    });
+    return { saved: true, number: saved.number, ...(saved.replayed ? { replayed: true } : {}) };
+  }
+}

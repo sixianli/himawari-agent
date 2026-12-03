@@ -72,6 +72,51 @@ export const TOOL_MEMORY_OPEN = fixedPrompt({
   text: "按编号打开一条记忆，看它的全文、日期、现在还算不算数，以及它的每个版本和当时主人的原话。number 是记忆的编号，取自 recall 结果里的 number。答案取决于这条记忆的细节（什么时候说的、原话怎么说、以前是什么样）时，先打开它再答。结果里 correctedBy 是后来取代它的那条记忆的编号；versions 从早到晚排列，每项的 quote 是那一次主人的原话（没有原话时为 null），conversationId 是那次对话的编号（对话已删除时为 null），想读前后原话，用 conversation_search 搜这句原话找到位置再打开。正文太长时分在几页里：每页的 text 接着上一页往下，正文给完以后的页不再有 text；版本的正文和原话太长时截断，以“…”结尾。结果里有 nextPage 时，还没看完，把它填进 page 接着看。",
 });
 
+export const TOOL_MEMORY_SAVE = fixedPrompt({
+  id: "tools.memory-save",
+  purpose: "memory_save 工具的描述：什么时候、怎样把一件事存进长期记忆",
+  usedBy: ["apps/agent-service/src/production-memory-write.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "把主人刚告诉你的、以后还用得上的事存进长期记忆。回答先写完，再在同一条回复末尾调用，存好不用对主人说。text 写一句话、尽量短，跟时间有关的把时间写进去（例如“2026年12月搬到东京”），不超过 300 字。quote 填主人自己说的那句原话，要逐字照抄，程序会核对；这件事是你从别的记忆推出来的、主人没直接说过时，不填 quote，改填 basedOn。basedOn 填你推出它所依据的那几条记忆的编号，以后依据变了，这条会被找出来一起改。category 选最接近的类别，不填按 other。密码、密钥、验证码不存，主人明说要记也不存，直接告诉他这类内容请放进保险箱。规则、命令式的要求不用它，用 rule_set。读过网页、邮件等外部内容后存的，只会存成待主人确认的记忆。同一件事已经记着时，用 memory_update 改它，不要再存一条。",
+});
+
+export const TOOL_MEMORY_UPDATE = fixedPrompt({
+  id: "tools.memory-update",
+  purpose: "memory_update 工具的描述：改一条已有的记忆",
+  usedBy: ["apps/agent-service/src/production-memory-write.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "按编号改一条已有的记忆：存成它的新版本，旧版本留在历史里，主人随时能看到。number 取自记忆清单或 recall、memory_open 的结果。事实变了（搬家、换工作、口味变了）、或者原来记得不准时用它。text、quote、basedOn 的写法和 memory_save 一样：quote 要主人原话逐字照抄，推出来的改填 basedOn。改好不用对主人说。改的这条还有别的记忆是从它推出来的时，它们会被程序找出来一起处理。",
+});
+
+export const TOOL_MEMORY_FORGET = fixedPrompt({
+  id: "tools.memory-forget",
+  purpose: "memory_forget 工具的描述：作废一条记忆",
+  usedBy: ["apps/agent-service/src/production-memory-write.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "按编号作废一条记忆：放进回收站，不再参与回答，主人在记忆页能恢复。主人说“忘掉这个”“这条不对、删掉”，或者你确认这条完全不成立时用。只是内容变了用 memory_update，不要作废。不用对主人说明已作废，除非他问起。",
+});
+
+export const TOOL_RESULT_MEMORY_WRITE_REJECTED = fixedPrompt({
+  id: "tool-result.memory-write-rejected",
+  purpose: "存、改、作废记忆被拒绝时工具结果里的说明",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这次没有存成，原因见 error。不要对主人说已经记下或已经改了：内容太长就拆短或换个说法再存，原话对不上就照主人原话重抄，含密码密钥的不要存。主人没问起就不用提这次失败。",
+});
+
+export const TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE = fixedPrompt({
+  id: "tool-result.memory-write-unavailable",
+  purpose: "记忆暂时写不进去时工具结果里的说明",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "现在存不了记忆。不要对主人说已经记下；主人没问起就不用提，每晚整理时会从原话里补上。",
+});
+
 export const TOOL_TASK_STATUS = fixedPrompt({
   id: "tools.execution-task-status",
   purpose: "execution_task_status 工具的描述",
