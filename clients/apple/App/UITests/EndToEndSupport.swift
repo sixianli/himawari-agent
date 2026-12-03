@@ -141,7 +141,7 @@ extension XCUIApplication {
         guard probe.exists, let value = probe.value as? String else { return nil }
         for line in value.split(separator: "\n") {
             let parts = line.split(separator: "|", maxSplits: 1).map(String.init)
-            guard parts.count == 2, parts[1].contains(text), let ms = Double(parts[0]) else { continue }
+            guard parts.count == 2, let data = Data(base64Encoded: parts[1]), String(decoding: data, as: UTF8.self).contains(text), let ms = Double(parts[0]) else { continue }
             return Date(timeIntervalSince1970: ms / 1000)
         }
         return nil
