@@ -164,6 +164,14 @@ regexTarget = "secret"
 regexes = ['''^(?:OJcMhbm3WDiSpM1vIJuD1qnNNVIJ0hTf75YUIS9f/c6Qo98Y9w4CnxSW0UGHkewWlVHlFpwsGvui/nsG|tByJMmanrteJYrzRyAz6eC7I\+9mY5n5XMjMmS01n940gxxayiFeZE/6q|XGIcgad/HQpwhhB3ypIea5eB2sEm5ufBGncMjFIZKSwR44rKumK8mSkH|uZP0fC70wm4e\+scCIDFNsUTSMXyWlwzXpo70DxbK9KJ6kd4XjfSuZN9OQSvjdn9coV0ImLS4JBvMBl2U)$''']
 
 [[allowlists]]
+description = "已删除的网页走查夹具里的固定 idempotencyKey（测试请求去重用，不做身份验证；提交 d8c4cc08、3f865d28，已随 PR 992 删除），只限该文件的历史"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(?:^|/)test/e2e/fixtures/control-center-browser-server\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^intent-publish-01$''']
+
+[[allowlists]]
 description = "安全例外清单里 arm64 onnxruntime 原生库那条的旧版审阅说明（PR 737 的一个提交），原文引了 OpenSSL 内置的 PEM 开头、结尾标记常量，两两相连，中间没有密钥内容；只认这一个文件里这一段原文，现行文件已改成不含标记的说法"
 condition = "AND"
 targetRules = ["private-key"]
