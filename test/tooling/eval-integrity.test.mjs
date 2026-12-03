@@ -1,20 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parse } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
   APPROVAL_COMMAND,
-  SELF_FILES,
-  STATUS_CONTEXT,
   checkRefs,
   decide,
   noticeBody,
+  questionMap,
   questionSha256,
+  SELF_FILES,
+  STATUS_CONTEXT,
 } from "../../scripts/evals/integrity.mjs";
+import {
+  questionEntries,
+  readSuites,
+  questionSha256 as suitesQuestionSha256,
+} from "../../scripts/evals/suites.mjs";
 
 const roots = [];
 afterEach(() => {
@@ -322,5 +327,36 @@ describe("评测保护：工作流、规则集和脚本对得上", () => {
 
   it("检查自己的文件都存在，改它们要同意", () => {
     for (const file of SELF_FILES) expect(() => read(file)).not.toThrow();
+  });
+});
+
+describe("评测保护：单题哈希和评测成绩用的算法一致", () => {
+  const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const suites = readSuites(repositoryRoot).suites;
+  const sources = suites.flatMap(({ manifest }) =>
+    manifest.questions.filter((source) => typeof source === "object"),
+  );
+
+  it("仓库里至少有一个按题号写的题文件可以对照", () => {
+    expect(sources.length).toBeGreaterThan(0);
+  });
+
+  it("每个按题号写的题文件，两边算出的题号和哈希完全相同", () => {
+    for (const source of sources) {
+      const text = readFileSync(join(repositoryRoot, source.file), "utf8");
+      const mine = questionMap(text, source.file, source);
+      const theirs = new Map(
+        questionEntries(repositoryRoot, source).map(({ id, sha256 }) => [
+          id.endsWith("#shared") ? "#shared" : id.slice(source.file.length + 1),
+          sha256,
+        ]),
+      );
+      expect(mine).toEqual(theirs);
+    }
+  });
+
+  it("同一道题两边的哈希一致", () => {
+    const question = { id: "q1", text: "我住哪", expected: ["m1"] };
+    expect(questionSha256(question)).toBe(suitesQuestionSha256(question));
   });
 });

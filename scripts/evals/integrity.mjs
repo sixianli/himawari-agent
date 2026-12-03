@@ -112,14 +112,15 @@ function withoutList(value, list) {
   return copy;
 }
 
-function questionMap(text, file, locator) {
+export function questionMap(text, file, locator) {
   if (text === null) return null;
   const parsed = parseQuestionFile(text, file);
   if (!parsed.ok) return null;
   const list = listAt(parsed.value, locator.list);
   if (!Array.isArray(list)) return null;
   const map = new Map();
-  map.set("#shared", questionSha256(withoutList(parsed.value, locator.list)));
+  const shared = withoutList(parsed.value, locator.list);
+  if (shared !== null) map.set("#shared", questionSha256(shared));
   for (const question of list) {
     if (question === null || typeof question !== "object") return null;
     const id = question[locator.id];
