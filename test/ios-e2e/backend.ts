@@ -505,7 +505,10 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });
       return reply(404, { error: "not_found" });
-    })().catch((error) => reply(500, { error: String(error) }));
+    })().catch((error) => {
+      note(`CONTROL_ERROR ${route} ${String(error)}`);
+      reply(500, { error: String(error) });
+    });
   });
   await new Promise<void>((resolve) => control.listen(controlPort, "127.0.0.1", () => resolve()));
   return {
