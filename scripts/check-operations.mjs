@@ -7,12 +7,6 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 export const CONTRACT_FILE = "packages/gateway-contracts/src/contracts-v2.ts";
 export const PENDING_LEDGER = "ci/operations-pending.json";
 export const REMOVED_LEDGER = "ci/operations-removed.json";
-const FRONTEND_ROOT = "apps/control-center/src";
-export const INVENTORY_FILE = `${FRONTEND_ROOT}/app/control-center-inventory.ts`;
-const FRONTEND_EXCLUDED = [
-  `${FRONTEND_ROOT}/app/control-center-inventory.ts`,
-  `${FRONTEND_ROOT}/i18n/`,
-];
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs"];
 const SWIFT_ROOT = "clients/apple/Sources";
 const SWIFT_EXCLUDED_SEGMENTS = ["/Generated/", "/Demo", "Demo.swift"];
@@ -180,24 +174,6 @@ function routeMatches(predicate, kind, name) {
   );
 }
 
-export function readInventoryOperations(text) {
-  const exemptIds = new Set(
-    [...text.matchAll(/surface\.id\s*===\s*"([^"]+)"/g)].map((match) => match[1]),
-  );
-  const declared = [];
-  const parts = text.split(/(?<![\w.])id:\s*"/).slice(1);
-  for (const part of parts) {
-    const id = part.slice(0, part.indexOf('"'));
-    if (exemptIds.has(id)) continue;
-    for (const field of ["queries", "mutations"]) {
-      const block = new RegExp(`\\b${field}:\\s*\\[([\\s\\S]*?)\\]`).exec(part);
-      if (!block) continue;
-      for (const item of block[1].matchAll(/"([^"]+)"/g)) declared.push({ id, name: item[1] });
-    }
-  }
-  return declared;
-}
-
 function checkInstalledRouting({ root, files, lists, contractKinds, backendTexts }) {
   const errors = [];
   const cache = new Map();
@@ -293,7 +269,7 @@ export function checkOperations(root = repositoryRoot) {
   const read = (file) => readFileSync(path.join(root, file), "utf8");
   const backendFiles = [
     ...packageDirectories(root, "apps").flatMap((directory) =>
-      directory.endsWith("/control-center") ? [] : walk(root, `${directory}/src`, () => true),
+      walk(root, `${directory}/src`, () => true),
     ),
     ...packageDirectories(root, "packages")
       .filter((directory) => directory !== "packages/gateway-contracts")
@@ -313,11 +289,6 @@ export function checkOperations(root = repositoryRoot) {
   backendTexts = backendTexts.filter((text) => text.length > 0);
 
   const frontendTexts = [
-    ...walk(
-      root,
-      FRONTEND_ROOT,
-      (file) => !FRONTEND_EXCLUDED.some((skip) => file.startsWith(skip)),
-    ),
     ...walk(root, "scripts", () => true),
     ...walk(root, "apps/admin-cli/src", () => true),
     ...walk(
@@ -391,28 +362,12 @@ export function checkOperations(root = repositoryRoot) {
     backendTexts,
   });
   errors.push(...routing.errors);
-  const notInstalled = new Set();
-  const inventoryPath = path.join(root, INVENTORY_FILE);
-  const declaredNames = new Set();
-  if (lists.length > 0 && !existsSync(inventoryPath)) errors.push("OPERATIONS_INVENTORY_MISSING");
-  else if (lists.length > 0) {
-    const declared = readInventoryOperations(readFileSync(inventoryPath, "utf8"));
-    if (declared.length === 0) errors.push("OPERATIONS_INVENTORY_UNPARSED");
-    for (const { id, name } of declared) {
-      declaredNames.add(name);
-      if (routing.installedNames.has(name)) continue;
-      notInstalled.add(name);
-      if (!Object.hasOwn(pending, name) && !Object.hasOwn(undeployed, name))
-        errors.push(`OPERATION_DECLARED_NOT_INSTALLED ${name} (${id})`);
-    }
-  }
+  const notInstalled = new Set(Object.keys(undeployed));
   for (const name of Object.keys(undeployed)) {
     if (routing.installedNames.has(name))
       errors.push(
         `OPERATION_NOT_INSTALLED_BUT_INSTALLED ${name} 已安装，从 ${PENDING_LEDGER} 的 notInstalled 移除`,
       );
-    else if (declaredNames.size > 0 && !declaredNames.has(name))
-      errors.push(`OPERATION_NOT_INSTALLED_NOT_DECLARED ${name} 控制中心清单没有声明它`);
     if (Object.hasOwn(pending, name)) errors.push(`OPERATION_LEDGER_BOTH_SECTIONS ${name}`);
   }
 

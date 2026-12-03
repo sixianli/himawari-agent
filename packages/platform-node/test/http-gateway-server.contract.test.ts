@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -620,15 +620,15 @@ describe("HTTP Gateway contract and security boundary", () => {
   });
 
   it("[WP-6] serves the home screen app files with their types and lets the page install a worker", async () => {
-    const shell = new URL("../../../apps/control-center/public/", import.meta.url);
     await mkdir(path.join(staticRoot, "icons"), { recursive: true });
-    for (const file of [
-      "sw.js",
-      "manifest.webmanifest",
-      "apple-touch-icon.png",
-      "icons/icon-192.png",
-    ])
-      await writeFile(path.join(staticRoot, file), await readFile(new URL(file, shell)));
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (const [file, contents] of [
+      ["sw.js", 'self.addEventListener("push", () => {});'],
+      ["manifest.webmanifest", JSON.stringify({ display: "standalone", start_url: "/" })],
+      ["apple-touch-icon.png", png],
+      ["icons/icon-192.png", png],
+    ] as const)
+      await writeFile(path.join(staticRoot, file), contents);
     const { app } = fixture();
     const get = (url: string) =>
       app.inject({ method: "GET", url, headers: { accept: "*/*", host: "agent.example.test" } });

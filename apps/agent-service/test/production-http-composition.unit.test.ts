@@ -2739,15 +2739,7 @@ describe("[P1-1] device management through gateway v2", () => {
 });
 
 describe("[P1-1] device limit keys", () => {
-  it("lists the same keys in the application, the gateway contract and the settings page", async () => {
-    const page = await readFile(
-      new URL("../../control-center/src/components/device-settings.tsx", import.meta.url),
-      "utf8",
-    );
-    const listed =
-      /export const DEVICE_LIMIT_KEYS = \[([\s\S]*?)\] as const/u.exec(page)?.[1] ?? "";
-    const pageKeys = [...listed.matchAll(/"([^"]+)"/gu)].map((match) => match[1]);
-    expect(pageKeys).toEqual([...DEVICE_HARD_LIMIT_KEYS]);
+  it("lists the same keys in the application and the gateway contract", () => {
     expect([...DEVICE_LIMIT_KEYS]).toEqual([...DEVICE_HARD_LIMIT_KEYS]);
   });
 });
