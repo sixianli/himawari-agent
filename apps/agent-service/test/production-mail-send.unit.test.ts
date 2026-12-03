@@ -151,8 +151,9 @@ describe("mail_send writes and sends one email for her", () => {
     expect("parameters" in descriptor && descriptor.parameters).toMatchObject({
       required: ["to", "subject", "body"],
     });
-    expect(descriptor.description).toContain("unknown_account");
-    expect(descriptor.description).toContain("account");
+    const description = "description" in descriptor ? descriptor.description : "";
+    expect(description).toContain("unknown_account");
+    expect(description).toContain("account");
     const row = productionToolActionRegistry().forTool("mail_send");
     expect(row).toMatchObject({
       authorization: "owner_scope",
