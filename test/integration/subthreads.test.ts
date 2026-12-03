@@ -624,6 +624,8 @@ describe("subthreads opened by the main conversation", () => {
         runBudgetMicros: 500_000,
         lastResult: null,
         createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
       },
       {
         timerId: rent.id,
@@ -641,6 +643,8 @@ describe("subthreads opened by the main conversation", () => {
         runBudgetMicros: null,
         lastResult: null,
         createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
       },
     ]);
     await expect(change("pause", "owner", rent.id)).rejects.toThrow("TIMER_ACTION_NOT_SUPPORTED");
@@ -1920,5 +1924,102 @@ describe("subthreads opened by the main conversation", () => {
     expect(conditions(f)[0]?.status).toBe("done");
     expect(timers(f)[0]?.status).toBe("cancelled");
     expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+  });
+
+  it("[ADR-0319] lists condition tasks with the timed ones for the App, without the timer that checks them, and lets the owner stop one", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays("both", "山田回信了告诉我，机票降价也告诉我");
+    await f.call(said.runId, "schedule_task", {
+      task: "查东京明天会不会下雨",
+      schedule: { daily_at: "21:00" },
+      created_by: "owner",
+      matter: "带伞",
+      title: "查明天带伞",
+    });
+    const pushed = (
+      (await f.call(said.runId, "create_condition_task", {
+        condition: "山田回了报价的信",
+        action: "告诉主人",
+        repeat: "once",
+        title: "等山田回信",
+        created_by: "owner",
+        owner_messages: [said.messageId],
+      })) as { value: { task: string } }
+    ).value.task;
+    const polled = (
+      (await f.call(said.runId, "create_condition_task", {
+        condition: "机票降到五千以下",
+        action: "告诉主人价格",
+        repeat: "every",
+        title: "盯机票",
+        created_by: "agreed",
+        check_every_minutes: 30,
+      })) as { value: { task: string } }
+    ).value.task;
+    await f.call(said.runId, "update_condition_task", { task: polled, met_note: "降到 4800" });
+    const control = new ProductionTimerControl({
+      subthreads: f.subthreads,
+      scope,
+      clock: { now: () => START },
+    });
+    const read = async () => {
+      const snapshot = await control.query({
+        kind: "query",
+        type: "timers.read",
+        payload: {},
+      } as never);
+      return (
+        gatewayV2MessageSchema.parseJson(
+          gatewayV2MessageSchema.serialize(
+            contractFixture("snapshot", "timers.snapshot", snapshot.payload) as never,
+          ),
+        ) as unknown as { payload: { timers: Record<string, unknown>[] } }
+      ).payload.timers;
+    };
+    const rows = await read();
+    expect(rows.map(({ kind, title }) => `${kind}:${title}`).sort()).toEqual([
+      "condition:盯机票",
+      "condition:等山田回信",
+      "recurring:查明天带伞",
+    ]);
+    expect(rows.find(({ timerId }) => timerId === pushed)).toMatchObject({
+      status: "active",
+      condition: "山田回了报价的信",
+      task: "告诉主人",
+      ownerWords: "- 山田回信了告诉我，机票降价也告诉我",
+      createdBy: "owner",
+      checkEveryMinutes: null,
+      runCount: 0,
+      lastResult: null,
+    });
+    expect(rows.find(({ timerId }) => timerId === polled)).toMatchObject({
+      createdBy: "agreed",
+      checkEveryMinutes: 30,
+      runCount: 1,
+      lastResult: { text: "降到 4800" },
+      nextAt: "2026-11-25T00:30:00.000Z",
+    });
+    const change = (timerId: string, action: "cancel" | "pause") =>
+      control.execute({
+        kind: "command",
+        type: "timers.change",
+        actor: { actorType: "owner", actorId: OWNER_ID },
+        scope,
+        payload: { timerId, action },
+      } as never);
+    await expect(change(polled, "pause")).rejects.toMatchObject({
+      message: expect.stringContaining("TIMER_ACTION_NOT_SUPPORTED"),
+    });
+    await change(polled, "cancel");
+    const after = await read();
+    expect(after.find(({ timerId }) => timerId === polled)?.["status"]).toBe("cancelled");
+    expect(
+      timers(f)
+        .map(({ status }) => status)
+        .sort(),
+    ).toEqual(["active", "cancelled"]);
+    await expect(change("c-0000000000", "cancel")).rejects.toMatchObject({
+      message: expect.stringContaining("TIMER_NOT_FOUND"),
+    });
   });
 });

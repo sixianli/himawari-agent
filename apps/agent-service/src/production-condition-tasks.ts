@@ -89,6 +89,7 @@ export interface ConditionTaskView {
   readonly condition: string;
   readonly action: string;
   readonly ownerWords: string | null;
+  readonly lastMet: { readonly text: string; readonly at: string } | null;
   readonly timer: SubthreadTimerRecord | null;
 }
 
@@ -244,6 +245,10 @@ export class ProductionConditionTasks {
         condition: (await this.#text(task.conditionRef)) ?? "",
         action: (await this.#text(task.actionRef)) ?? "",
         ownerWords: task.ownerWordsRef ? ((await this.#text(task.ownerWordsRef)) ?? null) : null,
+        lastMet:
+          task.lastMetRef && task.lastMetAt
+            ? { text: (await this.#text(task.lastMetRef)) ?? "", at: task.lastMetAt }
+            : null,
         timer: await this.#timer(task),
       });
     return views;
