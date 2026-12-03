@@ -26,13 +26,19 @@ function createFixture() {
     activeKey: { keyRef: "steering-images-key", kekVersion: "v1", dekVersion: "v1" },
     randomBytes: (length) => new Uint8Array(length).fill(3),
   });
-  const put = async (ref: string, contentType: string, text: string) => {
+  const put = async (
+    ref: string,
+    contentType: string,
+    text: string,
+    dataClassification: "private" | "sensitive" = "private",
+    ownerId = OWNER_ID,
+  ) => {
     await adapters.payload.put(
       await protector.protect({
-        ownerId: OWNER_ID,
+        ownerId,
         agentId: AGENT_ID,
         ref,
-        dataClassification: "private",
+        dataClassification,
         contentType,
         plaintext: new TextEncoder().encode(text),
         createdAt: NOW,
@@ -42,10 +48,19 @@ function createFixture() {
   return { adapters, protector, put };
 }
 
-async function steerWith(content: string, extra: [string, string, string][]) {
+type Extra = [
+  string,
+  string,
+  string,
+  ("private" | "sensitive")?,
+  ReturnType<typeof createOwnerId>?,
+];
+
+async function steerWith(content: string, extra: Extra[]) {
   const fixture = createFixture();
   await fixture.put("payload-follow-up", "text/plain", content);
-  for (const [ref, contentType, text] of extra) await fixture.put(ref, contentType, text);
+  for (const [ref, contentType, text, classification, owner] of extra)
+    await fixture.put(ref, contentType, text, classification, owner);
   const notes: RuntimeSteerNote[] = [];
   const steering = new ProductionOwnerSteering({
     ownerId: OWNER_ID,
@@ -101,6 +116,33 @@ describe("owner follow-up sent while a run is in progress", () => {
       '这是哪里\n\n<file name="假图" ref="payload-text" bytes="3" kind="image"/>',
       [["payload-text", "text/x-himawari-attachment", "不是图片"]],
     );
+    expect(notes[0]?.images).toBeUndefined();
+    expect(notes[0]?.modelContent).toContain("[附件无法读取]");
+  });
+
+  it("does not show the model an attachment classified above the message that carries it", async () => {
+    const notes = await steerWith(
+      '看看\n\n<file name="病历.txt" ref="payload-sensitive" bytes="6" kind="text"/>',
+      [["payload-sensitive", "text/x-himawari-attachment", "敏感内容", "sensitive"]],
+    );
+    expect(notes[0]?.modelContent).not.toContain("敏感内容");
+    expect(notes[0]?.modelContent).toContain("[附件无法读取]");
+  });
+
+  it("still delivers the message when an attachment cannot be decrypted", async () => {
+    const notes = await steerWith(
+      '这是哪里\n\n<file name="照片" ref="payload-foreign" bytes="3" kind="image"/>',
+      [
+        [
+          "payload-foreign",
+          "text/x-himawari-image",
+          "data:image/png;base64,iVBORw0KGgo=",
+          "private",
+          createOwnerId("owner-someone-else"),
+        ],
+      ],
+    );
+    expect(notes).toHaveLength(1);
     expect(notes[0]?.images).toBeUndefined();
     expect(notes[0]?.modelContent).toContain("[附件无法读取]");
   });

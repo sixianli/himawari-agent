@@ -1,8 +1,11 @@
 import {
   type AttachmentImage,
   type ClockPort,
+  classificationRank,
+  type DataClassification,
   expandAttachmentTags,
-  modelVisibleClassifications,
+  highestClassification,
+  isModelVisible,
   ownerMessagesPrompt,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -93,9 +96,13 @@ export class ProductionOwnerSteering {
           viaTalk: message.viaTalk === true,
         });
       const images: AttachmentImage[] = [];
+      const ceiling = highestClassification(
+        "public",
+        folded.map(({ dataClassification }) => dataClassification),
+      );
       const expanded = await expandAttachmentTags(
         ownerMessagesPrompt(parts),
-        (ref, contentType) => this.#attachment(ref, contentType),
+        (ref, contentType) => this.#attachment(ref, contentType, ceiling),
         images,
       );
       delivered =
@@ -112,22 +119,31 @@ export class ProductionOwnerSteering {
     }
   }
 
-  async #attachment(ref: string, contentType: string): Promise<string | null> {
+  async #attachment(
+    ref: string,
+    contentType: string,
+    ceiling: DataClassification,
+  ): Promise<string | null> {
     const payload = await this.#options.payloads.get(ref as never);
     if (
       !payload ||
       payload.contentType !== contentType ||
-      !modelVisibleClassifications().includes(payload.dataClassification)
+      !isModelVisible(payload.dataClassification) ||
+      classificationRank(payload.dataClassification) > classificationRank(ceiling)
     )
       return null;
-    const text = new TextDecoder("utf-8", { fatal: false }).decode(
-      await this.#options.protector.unprotect({
-        ownerId: this.#options.ownerId,
-        agentId: this.#options.agentId,
-        payload,
-      }),
-    );
-    return text.trim().length === 0 ? null : text;
+    try {
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(
+        await this.#options.protector.unprotect({
+          ownerId: this.#options.ownerId,
+          agentId: this.#options.agentId,
+          payload,
+        }),
+      );
+      return text.trim().length === 0 ? null : text;
+    } catch {
+      return null;
+    }
   }
 
   async #text(ref: string): Promise<string> {
