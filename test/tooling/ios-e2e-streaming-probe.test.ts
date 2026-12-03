@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function source(relative: string): string {
   return readFileSync(path.join(repositoryRoot, relative), "utf8");
