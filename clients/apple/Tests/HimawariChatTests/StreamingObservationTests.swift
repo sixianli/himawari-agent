@@ -4,6 +4,10 @@ import Observation
 import Testing
 @testable import HimawariChat
 
+private final class Woke: @unchecked Sendable {
+    var value = false
+}
+
 @MainActor
 struct StreamingObservationTests {
     private func chunk(_ offset: Int, _ text: String) throws -> ExecutionText {
@@ -22,21 +26,21 @@ struct StreamingObservationTests {
         var reply = StreamingReply(runId: "r")
         try reply.apply(chunk(0, "ab"))
         store.streaming["t"] = reply
-        var woke = false
-        withObservationTracking { readTranscriptState(store) } onChange: { woke = true }
+        let woke = Woke()
+        withObservationTracking { readTranscriptState(store) } onChange: { woke.value = true }
         try reply.apply(chunk(2, "cd"))
         store.streaming["t"] = reply
-        #expect(!woke)
+        #expect(!woke.value)
         #expect(store.streamingText(in: "t") == nil)
     }
 
     @Test func theFirstTextOfAReplyDoesWakeIt() throws {
         let store = ChatStore.demo(DemoChatState())
-        var woke = false
-        withObservationTracking { readTranscriptState(store) } onChange: { woke = true }
+        let woke = Woke()
+        withObservationTracking { readTranscriptState(store) } onChange: { woke.value = true }
         var reply = StreamingReply(runId: "r")
         try reply.apply(chunk(0, "ab"))
         store.streaming["t"] = reply
-        #expect(woke)
+        #expect(woke.value)
     }
 }
