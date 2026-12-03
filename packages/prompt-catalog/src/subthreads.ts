@@ -53,7 +53,7 @@ export const TOOL_STOP_SUBTHREAD = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "叫停一个子线程：它正在做的这一步会被中断，之后不再接着做。主人说不要了、或者这件事已经不需要了时用。subthread 填子线程编号，reason 写一句为什么停。",
+  text: "叫停一个子线程，连同它下面开的全部子线程：正在做的这一步会被中断，之后不再接着做，还在等主人同意的卡片会撤回。主人说不要了、或者这件事已经不需要了时用。subthread 填子线程编号，reason 写一句为什么停。返回里 stopped_subthreads 是停下的子线程，withdrawn_approvals 是撤回了几张同意卡片，actions 是这棵树里已经对外做过的动作：state 为 done 的已经做完、撤不回，failed 的做的时候出了错、不一定生效，running 的叫停时还在跑、跑完的结果会丢弃。把撤不回的动作照实告诉主人。",
 });
 
 export const TOOL_VIEW_SUBTHREAD = fixedPrompt({
@@ -350,6 +350,21 @@ export const SUBTHREAD_BUDGET_REACHED = templatePrompt({
     text(
       " 条。它在你决定之前不再花钱。你来定：值得接着做就用 send_to_subthread 加预算，方向不对就改要求，不需要了就叫停，拿不准就问主人。",
     ),
+  ],
+});
+
+export const SUBTHREAD_STOPPED_BY_OWNER = templatePrompt({
+  id: "subthreads.stopped-by-owner",
+  purpose:
+    "主人在 App 里叫停一个子线程后发给它上级的那件事的正文：停了哪些、撤回几张卡片、哪些动作撤不回",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "主人在 App 里叫停了它和它下面的全部子线程，它们不会再接着做。下面是停止报告：stopped_subthreads 是停下的子线程，withdrawn_approvals 是撤回了几张同意卡片，actions 是已经对外做过的动作，state 为 done 的已经做完、撤不回，failed 的做的时候出了错、不一定生效，running 的叫停时还在跑、跑完的结果会丢弃。用一两句话告诉主人停了什么、哪些撤不回；同一件事里别的子线程照常在做，要不要调整由你决定。\n",
+    ),
+    slot("report"),
   ],
 });
 
