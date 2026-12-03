@@ -30,6 +30,11 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
+import {
+  parseProposal,
+  ProductionProposals,
+  RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
+} from "./production-proposals.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
 type OwnerId = Admission["ownerId"];
@@ -83,6 +88,15 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
     parameters: {
       type: "object",
       properties: {
+        proposal: {
+          type: "object",
+          properties: {
+            summary: { type: "string", minLength: 1, maxLength: 300 },
+            basis: { type: "string", minLength: 1, maxLength: 500 },
+          },
+          required: ["summary", "basis"],
+          additionalProperties: false,
+        },
         options: {
           type: "array",
           minItems: 1,
@@ -168,6 +182,7 @@ export interface ProductionMessageOptionsOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
+  readonly mainThread: { readonly read: () => Promise<string | undefined> };
 }
 
 function clip(text: string, limit: number): string {
@@ -191,6 +206,7 @@ export function optionActionAllowed(row: ToolActionRow | undefined): row is Tool
     row.authorization === "owner_scope" &&
     row.actionKind !== "READ" &&
     row.capabilityRef !== OFFER_OPTIONS_CAPABILITY_REF &&
+    row.capabilityRef !== RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF &&
     row.targetType !== "owner-message"
   );
 }
@@ -206,15 +222,28 @@ function stale(): never {
 export class ProductionMessageOptions {
   readonly #options: ProductionMessageOptionsOptions;
 
+  readonly #proposals: ProductionProposals;
+
   constructor(options: ProductionMessageOptionsOptions) {
     this.#options = options;
+    this.#proposals = new ProductionProposals(options);
+  }
+
+  async proposalBoard(threadId: string): Promise<string | undefined> {
+    return (await this.#options.mainThread.read()) === threadId
+      ? this.#proposals.board()
+      : undefined;
+  }
+
+  recordProposalOutcome(invocation: RuntimeToolInvocation): Promise<unknown> {
+    return this.#proposals.recordOutcome(invocation);
   }
 
   async offer(invocation: RuntimeToolInvocation): Promise<unknown> {
     const args = invocation.arguments;
     const listed = args["options"];
     if (
-      Object.keys(args).some((name) => name !== "options") ||
+      Object.keys(args).some((name) => name !== "options" && name !== "proposal") ||
       !Array.isArray(listed) ||
       listed.length === 0 ||
       listed.length > OPTION_LIMIT
@@ -223,6 +252,7 @@ export class ProductionMessageOptions {
     const threadId = invocation.context?.threadId;
     if (!threadId) throw new OfferOptionsInputError("OFFER_OPTIONS_NOT_AVAILABLE");
     const items = listed.map((entry, index) => this.#item(entry, index));
+    const proposal = parseProposal(args["proposal"]);
     const setId = `set:${digest([invocation.runId, invocation.toolCallId], 24)}`;
     const value: StoredSet = {
       setId,
@@ -233,8 +263,15 @@ export class ProductionMessageOptions {
     };
     await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
     await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
+    const proposalId = await this.#proposals.record({
+      setId,
+      runId: invocation.runId,
+      threadId,
+      proposal,
+    });
     return {
       offered: true,
+      ...(proposalId ? { proposal: proposalId } : {}),
       setId,
       options: [
         ...items.map(({ optionId, label, action }) => ({
@@ -395,6 +432,12 @@ export class ProductionMessageOptions {
     await this.#writeOnce(`${CHOICE_PREFIX}${ownerMessageId}`, {
       setId: set.setId,
       optionId: input.optionId,
+    });
+    await this.#proposals.chose({
+      setId: set.setId,
+      dismissed: dismiss,
+      accepted: action !== null,
+      label,
     });
     if (action)
       await this.#writeOnce(`${GRANT_PREFIX}${runId}`, {

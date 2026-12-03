@@ -104,6 +104,7 @@ async function setup(
     })),
     messageOptions: {
       offer: async () => ({}),
+      recordProposalOutcome: async () => ({}),
       offerLaunch: async (_call, launch) => {
         launches.push(launch);
         return true;

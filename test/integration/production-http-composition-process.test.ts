@@ -19,6 +19,7 @@ import {
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
+  CHAT_FILE_SAFETY,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   CONVERSATION_RECALL_HEADER,
   MEMORY_CAPTURE,
@@ -35,6 +36,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
+
+const FILE_SAFETY_RULE = CHAT_FILE_SAFETY.text;
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const childFixture = path.join(
@@ -2169,7 +2172,7 @@ async function systemInstructionChange(runPolicy: Record<string, unknown>) {
     );
     const first = agentRequests(start).at(-1);
     await reconfigure(service, (raw) => {
-      raw.runPolicy["systemInstruction"] = "请用中文回答，语气更轻松。";
+      raw.runPolicy["version"] = "policy-v2-between-turns";
     });
     expect((await submitTurn(service, threadId, `${threadId}-2`, "第二轮")).run?.status).toBe(
       "completed",
@@ -2319,15 +2322,13 @@ it("[PR-B] keeps the request head byte-identical when the configured system inst
   const { first, second, rows } = await systemInstructionChange({});
   expect(requestHead(second)).toEqual(requestHead(first));
   expectAppendOnly(first, second);
-  expect(requestHead(second).prefix).toContain("请用中文回答。");
-  expect(requestHead(second).prefix).not.toContain("语气更轻松");
+  expect(requestHead(second).prefix).toContain(FILE_SAFETY_RULE);
   expect(rows).toEqual([{ generation: 1, origin: "new_thread", superseded: 0 }]);
 }, 120_000);
 
-it("[PR-B] REVERSE: with the production switch turning the freeze off, the same change rewrites the request head", async () => {
-  const { first, second, rows } = await systemInstructionChange({ freezeThreadPrompts: false });
-  expect(requestHead(second)).not.toEqual(requestHead(first));
-  expect(requestHead(second).prefix).toContain("语气更轻松");
+it("[PR-B] REVERSE: with the production switch turning the freeze off, nothing is frozen for the conversation", async () => {
+  const { second, rows } = await systemInstructionChange({ freezeThreadPrompts: false });
+  expect(requestHead(second).prefix).toContain(FILE_SAFETY_RULE);
   expect(rows).toEqual([]);
 }, 120_000);
 

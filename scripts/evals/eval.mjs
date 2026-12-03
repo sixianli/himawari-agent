@@ -5,12 +5,16 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  changedPromptIds,
+  PROMPT_MANIFEST_PATH,
   questionsSha256,
   ROUND_SCHEMA,
+  readPromptShas,
   readSuites,
   resultProblems,
   scoreOfResult,
   selectSuites,
+  unclaimedPrompts,
 } from "./suites.mjs";
 
 const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -64,6 +68,16 @@ function changedFiles(base) {
   return [...new Set(`${committed}\n${working}\n${untracked}`.split("\n").filter(Boolean))];
 }
 
+function promptChanges(base) {
+  const before = git("show", `${base}:${PROMPT_MANIFEST_PATH}`);
+  const currentPath = path.join(root, PROMPT_MANIFEST_PATH);
+  const current = existsSync(currentPath) ? readFileSync(currentPath, "utf8") : null;
+  return changedPromptIds(
+    before === null ? {} : readPromptShas(before),
+    current === null ? {} : readPromptShas(current),
+  );
+}
+
 function list(suites) {
   for (const { id, manifest } of suites)
     console.log(
@@ -112,19 +126,26 @@ if (options.has("list")) {
 }
 
 let selected;
+let changedPrompts = [];
 try {
+  if (options.has("changed")) changedPrompts = promptChanges(options.get("base") ?? "origin/main");
   selected = selectSuites(suites, {
     suite: options.get("suite"),
     weekly: options.has("weekly"),
     changedFiles: options.has("changed")
       ? changedFiles(options.get("base") ?? "origin/main")
       : undefined,
+    changedPrompts,
   });
 } catch (error) {
   console.error(error.message);
   process.exit(2);
 }
 
+for (const promptId of unclaimedPrompts(suites, changedPrompts))
+  console.log(
+    `EVAL_PROMPT_UNCLAIMED ${promptId} 改了，但没有任何题集在 suite.json 的 prompts 里认领它`,
+  );
 const allowCost = options.has("allow-cost");
 const runnable = [];
 for (const entry of selected) {
