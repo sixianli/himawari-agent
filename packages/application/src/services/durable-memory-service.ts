@@ -7,6 +7,7 @@ import {
   type MemoryCategory,
   type MemoryConsolidationWrite,
   type MemoryContentPort,
+  type MemoryDerivationWrite,
   type MemoryHistoryNote,
   type MemoryProjectionJob,
   type MemoryProjectionJobStatePort,
@@ -103,6 +104,7 @@ export class DurableMemoryService {
     generationId: MemoryGenerationId,
     ledger?: DecisionLedgerWrite,
     consolidation?: ConsolidationWriteFor,
+    derivation?: MemoryDerivationWrite,
   ): Promise<ProductMemoryRecord> {
     if (proposal.decision === "unchanged") {
       const current = requireRecord(
@@ -163,6 +165,7 @@ export class DurableMemoryService {
         historyNote("created", proposal),
         ledger,
         consolidation,
+        derivation,
       );
       if (proposal.supersedes) await this.supersede(proposal.supersedes, saved, generationId);
       return saved;
@@ -208,6 +211,7 @@ export class DurableMemoryService {
       historyNote("updated", proposal),
       ledger,
       consolidation,
+      derivation,
     );
     return saved;
   }
@@ -627,6 +631,7 @@ export class DurableMemoryService {
     history?: MemoryHistoryNote,
     ledger?: DecisionLedgerWrite,
     consolidation?: ConsolidationWriteFor,
+    derivation?: MemoryDerivationWrite,
   ) {
     return this.options.state.saveWithProjection({
       memory,
@@ -635,6 +640,7 @@ export class DurableMemoryService {
       ...(history ? { history } : {}),
       ...(ledger ? { ledger } : {}),
       ...(consolidation ? { consolidation: consolidation(memory) } : {}),
+      ...(derivation ? { derivation } : {}),
     });
   }
 
