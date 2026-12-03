@@ -115,7 +115,7 @@ export interface DeadlineConfiguration {
 export interface HttpConfiguration {
   readonly listenHost: string;
   readonly listenPort: number;
-  readonly staticRoot: string;
+  readonly staticRoot?: string;
   readonly sessionCookieName: string;
   readonly maximumBodyBytes: number;
   readonly maximumStaticAssetBytes: number;
@@ -368,9 +368,17 @@ export interface InboxConfiguration {
   readonly idleSeconds?: number;
   readonly runTimeoutMinutes?: number;
   readonly eventsPerRun?: number;
+  readonly subthreadLayers?: number;
 }
 
-export const INBOX_SETTING_UNITS = ["count", "times", "minutes", "characters", "seconds"] as const;
+export const INBOX_SETTING_UNITS = [
+  "count",
+  "times",
+  "minutes",
+  "characters",
+  "seconds",
+  "layers",
+] as const;
 
 export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   { key: "eventsPerRun", unit: "count", minimum: 1, maximum: 200, defaultValue: 20 },
@@ -385,6 +393,7 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   },
   { key: "idleSeconds", unit: "seconds", minimum: 5, maximum: 86400, defaultValue: 60 },
   { key: "runTimeoutMinutes", unit: "minutes", minimum: 1, maximum: 120, defaultValue: 10 },
+  { key: "subthreadLayers", unit: "layers", minimum: 2, maximum: 10, defaultValue: 3 },
 ] as const satisfies readonly {
   readonly key: string;
   readonly unit: (typeof INBOX_SETTING_UNITS)[number];

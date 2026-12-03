@@ -602,6 +602,18 @@ describe.each(["worker", "direct"] as const)("memory consolidation through %s", 
       });
       expect(reflectChain.basis.map(({ memoryId }) => memoryId).sort()).toEqual(["run-a", "run-b"]);
       expect(reflectChain.ledgerId).toBe(byOutcome.get("reflect")?.id);
+      for (const upstream of ["run-a", "run-b"]) {
+        const downstream = await resource.repository.productMemoryState().downstreamOf({
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          memoryId: createMemoryId(upstream),
+          maxDepth: 8,
+          maxNodes: 100,
+        });
+        expect(downstream.nodes.map(({ memoryId }) => memoryId)).toEqual([
+          `${result?.id}:insight:0`,
+        ]);
+      }
       expect(resource.prompts[0]).toContain("青霉素");
       expect(resource.labels[0]).toBe("sensitive");
       expect((await resource.read("onigiri"))?.status).toBe("active");
