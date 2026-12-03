@@ -175,6 +175,7 @@ export function validateToolchainLock(lock) {
   const expectedActions = [
     "actions/cache",
     "actions/checkout",
+    "actions/create-github-app-token",
     "actions/setup-node",
     "actions/setup-python",
   ].sort();
