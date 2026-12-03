@@ -67,7 +67,7 @@ describe("subthreads opened by the main conversation", () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function fixture(options: { readonly layers?: number } = {}) {
+  async function fixture(options: { readonly layers?: { current: number } } = {}) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-subthreads-"));
     directories.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"));
@@ -152,7 +152,7 @@ describe("subthreads opened by the main conversation", () => {
       payloads,
       protector,
       clock: { now },
-      ...(options.layers === undefined ? {} : { layers: async () => options.layers }),
+      ...(options.layers === undefined ? {} : { layers: async () => options.layers?.current }),
     });
     const query = <T>(sql: string, ...parameters: unknown[]) => {
       const handle = openQualifiedDatabase(file);
@@ -753,7 +753,7 @@ describe("subthreads opened by the main conversation", () => {
   });
 
   const nestedBrief = { ...BRIEF, matter: "找牙医", title: "查评价" };
-  const openChild = async (layers?: number) => {
+  const openChild = async (layers?: { current: number }) => {
     const f = await fixture(layers === undefined ? {} : { layers });
     const { subthread: upper, runId: ownerRun } = await f.open();
     await f.finish(await f.mainThread.ensure(), ownerRun);
@@ -812,12 +812,51 @@ describe("subthreads opened by the main conversation", () => {
   });
 
   it("[ADR-0320] reads the number of layers from the setting: two layers is today's one-level behaviour", async () => {
-    const { f, upper, first } = await openChild(2);
+    const { f, upper, first } = await openChild({ current: 2 });
     expect(await f.subthreads.canOpenSubthreads(upper)).toBe(false);
     await expect(f.call(first.runId, "open_subthread", nestedBrief)).rejects.toMatchObject({
       code: "TOO_DEEP",
     });
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 1 }]);
+  });
+
+  it("REVERSE: a retried open after the layers were lowered returns the subthread it already opened", async () => {
+    const layers = { current: 3 };
+    const { f, first } = await openChild(layers);
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief, "same-call")) as {
+      value: { subthread: string };
+    };
+    layers.current = 2;
+    const retried = (await f.call(first.runId, "open_subthread", nestedBrief, "same-call")) as {
+      value: { subthread: string };
+    };
+    expect(retried.value.subthread).toBe(opened.value.subthread);
+    await expect(
+      f.call(first.runId, "open_subthread", { ...nestedBrief, title: "另一块" }),
+    ).rejects.toMatchObject({ code: "TOO_DEEP" });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 2 }]);
+  });
+
+  it("[ADR-0320] shows a subthread the board of the subthreads it opened and lets it read what they recorded", async () => {
+    const { f, upper, first } = await openChild();
+    expect(await f.subthreads.statusBoard(upper, "private")).toBeUndefined();
+    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+      value: { subthread: string };
+    };
+    const lower = opened.value.subthread;
+    const board = (await f.subthreads.statusBoard(upper, "private")) ?? "";
+    expect(board).toContain(`subthread ${lower}`);
+    const lowest = await f.started(lower);
+    await f.call(lowest.runId, "record_result", {
+      name: "评分表",
+      summary: "三家评分",
+      body: "A 4.5，B 4.2，C 4.0",
+    });
+    const read = (await f.call(first.runId, "view_results", {
+      subthread: lower,
+      name: "评分表",
+    })) as { value: { body: string } };
+    expect(read.value.body).toBe("A 4.5，B 4.2，C 4.0");
   });
 
   it("[ADR-0320] sends what a lower subthread says and returns to the subthread above it, not to the main conversation", async () => {

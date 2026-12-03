@@ -2,9 +2,7 @@ import type { OwnerRuleScope } from "./owner-rules.js";
 
 export type SubthreadStatus = "open" | "returned" | "stopped";
 
-export const MAIN_LAYER = 1;
-export const SUBTHREAD_LAYERS_MINIMUM = 2;
-export const SUBTHREAD_LAYERS_MAXIMUM = 21;
+const MAIN_LAYER = 1;
 
 export function subthreadLayer(subthread: Pick<SubthreadRecord, "depth">): number {
   return MAIN_LAYER + subthread.depth;

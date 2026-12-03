@@ -917,6 +917,11 @@
     "changedIn": "ADR 0320",
     "reason": "子线程能再开下层子线程：下层子线程的任务说明开头说清它的上级是另一个子线程，结果只交给上级；只出现在新开的下层线程第一条消息里，不改已冻结的内容"
   },
+  "subthreads.nested-owner-words": {
+    "sha256": "e25539d7e48efce771906133b5cbea8de212e4ea4c20f6bdfeabc6720f37e4b6",
+    "changedIn": "ADR 0320",
+    "reason": "下层子线程任务说明里主人原话一栏的固定文字，原先写死在代码里；只出现在新开的下层线程第一条消息里"
+  },
   "subthreads.result-board.changed": {
     "sha256": "2dd18af7b99464255009882b62c134de5e226d159456659bdb99af28971acc8b",
     "changedIn": "ADR 0285",

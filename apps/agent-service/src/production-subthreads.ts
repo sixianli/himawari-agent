@@ -45,6 +45,7 @@ import {
   SUBTHREAD_EVENT,
   SUBTHREAD_MESSAGES_PREFACE,
   SUBTHREAD_NESTED_NOTICE,
+  SUBTHREAD_NESTED_OWNER_WORDS,
   SUBTHREAD_STATUS_BOARD_HEADER,
   TIMER_BRIEF,
   TIMER_DUE,
@@ -892,7 +893,6 @@ export class ProductionSubthreads {
   }
 
   async statusBoard(threadId: string, ceiling: DataClassification): Promise<string | undefined> {
-    if ((await this.#options.mainThread.read()) !== threadId) return undefined;
     const open = (await this.#options.store.list({ ...this.#scope, parentThreadId: threadId }))
       .filter((subthread) => subthread.status === "open")
       .slice(-BOARD_SUBTHREADS);
@@ -1168,6 +1168,9 @@ export class ProductionSubthreads {
       "budget",
       "title",
     ]);
+    const openKey = digest([invocation.runId, invocation.toolCallId]);
+    const existing = await this.#options.store.readByOpenKey({ ...this.#scope, openKey });
+    if (existing) return { value: { subthread: existing.threadId, matter: existing.matter } };
     const layers = await this.#layers();
     const above = nested
       ? await this.#options.store.read({ ...this.#scope, threadId: parent })
@@ -1199,10 +1202,9 @@ export class ProductionSubthreads {
         new Set(ids).size !== ids.length)
     )
       throw new SubthreadToolError("INPUT_INVALID");
-    const openKey = digest([invocation.runId, invocation.toolCallId]);
-    const existing = await this.#options.store.readByOpenKey({ ...this.#scope, openKey });
-    if (existing) return { value: { subthread: existing.threadId, matter: existing.matter } };
-    const ownerWords = nested ? "（无）" : await this.#ownerWords(parent, ids as string[]);
+    const ownerWords = nested
+      ? SUBTHREAD_NESTED_OWNER_WORDS.text
+      : await this.#ownerWords(parent, ids as string[]);
     const threadId = `thread:subthread:${openKey}`;
     const briefRef = `subthread-brief:${openKey}`;
     const briefText = `${nested ? `${SUBTHREAD_NESTED_NOTICE.text}\n\n` : ""}${renderPrompt(SUBTHREAD_BRIEF, { ...brief, ownerWords })}`;
@@ -1906,16 +1908,24 @@ export class ProductionSubthreads {
     args: Readonly<Record<string, unknown>>,
   ): Promise<Result> {
     onlyArguments(args, ["matter", "subthread", "name"]);
-    const board = await this.#board(conversation, args);
     if (args["name"] !== undefined && args["subthread"] === undefined)
       throw new SubthreadToolError("INPUT_INVALID");
+    if (args["subthread"] !== undefined && typeof args["subthread"] !== "string")
+      throw new SubthreadToolError("INPUT_INVALID");
+    const named =
+      typeof args["subthread"] === "string"
+        ? await this.#options.store.read({ ...this.#scope, threadId: args["subthread"] })
+        : undefined;
+    const ownChild =
+      conversation.kind === "subthread" && named?.parentThreadId === conversation.threadId;
+    const board = ownChild
+      ? { parentThreadId: conversation.threadId, matter: (named as SubthreadRecord).matter }
+      : await this.#board(conversation, args);
     let writer: string | null = null;
     if (args["subthread"] !== undefined) {
-      if (typeof args["subthread"] !== "string") throw new SubthreadToolError("INPUT_INVALID");
-      const found = await this.#options.store.read({ ...this.#scope, threadId: args["subthread"] });
-      if (!found || found.parentThreadId !== board.parentThreadId || found.matter !== board.matter)
+      if (!named || named.parentThreadId !== board.parentThreadId || named.matter !== board.matter)
         throw new SubthreadToolError("OTHER_MATTER");
-      writer = found.threadId;
+      writer = named.threadId;
     }
     if (writer !== null && args["name"] !== undefined) {
       const name = nameArgument(args["name"]);

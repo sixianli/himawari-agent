@@ -29,6 +29,15 @@ export const SUBTHREAD_NESTED_NOTICE = fixedPrompt({
   text: "注意：你是更深一层的子线程，开你的是上一层的子线程，不是主对话。下面和你的工具里写的“主对话”，都指开你的那个上级；你交回的结果、说的话都只到它那里。",
 });
 
+export const SUBTHREAD_NESTED_OWNER_WORDS = fixedPrompt({
+  id: "subthreads.nested-owner-words",
+  purpose: "下层子线程任务说明里“主人的原话”一栏：上级没有转来主人的原话",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（没有。主人的原话在主对话里，以上级写的任务说明为准。）",
+});
+
 export const TOOL_SEND_TO_SUBTHREAD = fixedPrompt({
   id: "tools.send-to-subthread",
   purpose: "send_to_subthread 工具的描述：把主人的新要求或你的回答转给一个子线程",
