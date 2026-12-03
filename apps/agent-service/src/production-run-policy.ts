@@ -30,6 +30,7 @@ import {
   CHAT_CAPABILITIES_WORKSPACE,
   CHAT_CAPABILITIES_WORKSPACE_COMMANDS,
   CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS,
+  CHAT_FILE_SAFETY,
   CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW,
   CHAT_RUNTIME_ENVIRONMENT_DOCUMENT_SKILL,
@@ -122,8 +123,8 @@ export function createProductionRunPolicy(options: {
     const identity = {
       runId: source.runId,
       purpose: "context" as const,
-      operationKey: `run-system-instruction:v6:${createHash("sha256")
-        .update(JSON.stringify([HIMAWARI_IDENTITY, policy.systemInstruction, capabilities]))
+      operationKey: `run-system-instruction:v7:${createHash("sha256")
+        .update(JSON.stringify([HIMAWARI_IDENTITY, FILE_SAFETY_RULE, capabilities]))
         .digest("hex")}`,
     };
     let instruction = await options.artifacts.lookup(identity);
@@ -132,9 +133,7 @@ export function createProductionRunPolicy(options: {
         ownerId: source.ownerId,
         agentId: source.agentId,
         ref: options.ids.next("run-system-instruction"),
-        plaintext: new TextEncoder().encode(
-          `${HIMAWARI_IDENTITY}\n\n${policy.systemInstruction}\n\n${ANSWER_LANGUAGE_RULE}\n\n${capabilities}`,
-        ),
+        plaintext: new TextEncoder().encode(mainSystemInstruction(capabilities)),
         dataClassification: source.dataClassification,
         contentType: "text/plain",
         createdAt: options.clock.now(),
@@ -179,7 +178,13 @@ export function createProductionRunPolicy(options: {
 
 export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
 
+export const FILE_SAFETY_RULE = CHAT_FILE_SAFETY.text;
+
 export const ANSWER_LANGUAGE_RULE = CHAT_ANSWER_LANGUAGE.text;
+
+export function mainSystemInstruction(capabilities: string): string {
+  return `${HIMAWARI_IDENTITY}\n\n${FILE_SAFETY_RULE}\n\n${ANSWER_LANGUAGE_RULE}\n\n${capabilities}`;
+}
 
 export const DOCUMENT_SKILL_DIRECTORY = fileURLToPath(
   new URL("./document-skill/", import.meta.url),

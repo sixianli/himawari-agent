@@ -1,5 +1,11 @@
 import {
+  type AttachmentImage,
   type ClockPort,
+  classificationRank,
+  type DataClassification,
+  expandAttachmentTags,
+  highestClassification,
+  isModelVisible,
   ownerMessagesPrompt,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -89,16 +95,54 @@ export class ProductionOwnerSteering {
           viaPhoneVoice: message.viaPhoneVoice === true,
           viaTalk: message.viaTalk === true,
         });
+      const images: AttachmentImage[] = [];
+      const ceiling = highestClassification(
+        "public",
+        folded.map(({ dataClassification }) => dataClassification),
+      );
+      const expanded = await expandAttachmentTags(
+        ownerMessagesPrompt(parts),
+        (ref, contentType) => this.#attachment(ref, contentType, ceiling),
+        images,
+      );
       delivered =
         this.#listeners.get(runId) === listener &&
         listener({
           ref: `owner-follow-up:${runId}:${first.position}`,
-          modelContent: ownerMessagesPrompt(parts),
+          modelContent: expanded.text,
+          ...(images.length ? { images } : {}),
         });
     } finally {
       if (!delivered)
         for (const message of folded)
           await threads.unfoldOwnerRun({ ownerId, agentId, runId, foldedRunId: message.runId });
+    }
+  }
+
+  async #attachment(
+    ref: string,
+    contentType: string,
+    ceiling: DataClassification,
+  ): Promise<string | null> {
+    const payload = await this.#options.payloads.get(ref as never);
+    if (
+      !payload ||
+      payload.contentType !== contentType ||
+      !isModelVisible(payload.dataClassification) ||
+      classificationRank(payload.dataClassification) > classificationRank(ceiling)
+    )
+      return null;
+    try {
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(
+        await this.#options.protector.unprotect({
+          ownerId: this.#options.ownerId,
+          agentId: this.#options.agentId,
+          payload,
+        }),
+      );
+      return text.trim().length === 0 ? null : text;
+    } catch {
+      return null;
     }
   }
 
