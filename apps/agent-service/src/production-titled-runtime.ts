@@ -46,9 +46,8 @@ export function createProductionTitledRuntime(
         if (!requested && event.type === "runtime.message" && event.role === "assistant") {
           requested = true;
           titleAdmission = titles?.start(request);
-          if (memoryCapture)
-            memoryAdmission = memoryCapture
-              .start(request)
+          if (memoryCapture || memoryEpisodes || memoryConsolidation || memoryConversationReview)
+            memoryAdmission = (memoryCapture ? memoryCapture.start(request) : Promise.resolve())
               .then(() => memoryPaused())
               .then(async (paused) => {
                 if (paused) return;
