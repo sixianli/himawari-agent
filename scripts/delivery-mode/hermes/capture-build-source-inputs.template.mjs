@@ -13,7 +13,7 @@ const output = path.join(evidence, "source-build-inputs.json");
 const revision = "__REVISION__";
 const expectedDigest = "__EXPECTED_DIGEST__";
 const parentKeys = ["device", "inode", "uid", "gid", "mode", "type"];
-const entrypoints = ["scripts/ci/build.mjs", "scripts/package-node-runtime.mjs", "scripts/generate-artifact-manifest.mjs", "scripts/check-control-center-build.mjs"];
+const entrypoints = ["scripts/ci/build.mjs", "scripts/package-node-runtime.mjs", "scripts/generate-artifact-manifest.mjs"];
 const report = { schema: "himawari-p5-build-source-inputs-capture.v1", passed: false, startedAt: new Date().toISOString(), hostname: os.hostname(), uid: process.getuid(), gid: process.getgid(), node: process.version, source, sourceHead: revision, expectedSourceTreeSha256: expectedDigest, output, stage: "environment", records: [], inputReadbacks: [], modules: [], error: null, sourceWritesPerformed: false, permissionChangesPerformed: false, artifactVerificationPerformed: false };
 let outputHandle;
 let outputCreated;

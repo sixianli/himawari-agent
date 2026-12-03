@@ -205,7 +205,7 @@ describe("npm run check", () => {
 
   it("gives every tsc run in the typecheck step a fixed heap limit above the 2.5 GB it needs", () => {
     const runs = manifest.scripts.typecheck.split(" && ");
-    expect(runs).toHaveLength(2);
+    expect(runs).toHaveLength(1);
     for (const run of runs)
       expect(run).toMatch(
         /^node --max-old-space-size=4096 node_modules\/typescript\/bin\/tsc -p \S+$/,

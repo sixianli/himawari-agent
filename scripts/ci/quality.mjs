@@ -1,10 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
-import { runBrowser } from "./browser.mjs";
 import { runSecurityChecks } from "./check-security.mjs";
 import { createContext, outputPath } from "./context.mjs";
 import { fileSha256, parseArguments, readJson, repositoryRoot } from "./contracts.mjs";
@@ -25,7 +24,6 @@ export async function quality({
   output,
   toolsDirectory,
   base,
-  artifact,
   root = repositoryRoot,
   env = process.env,
 }) {
@@ -141,37 +139,6 @@ export async function quality({
         reports: [{ path: security.reportPath, kind: "json", sha256: security.reportSha256 }],
       });
       if (security.status !== "passed") throw new Error("CI_QUALITY_SECURITY_FAILED");
-    } else if (check === "brands") {
-      if (!artifact) throw new Error("CI_QUALITY_ARTIFACT_REQUIRED");
-      const previous = process.env;
-      process.env = isolated;
-      try {
-        for (const engine of policy.brands) {
-          const outcome = await runBrowser({
-            root,
-            context,
-            artifact,
-            output: path.join(directory, engine),
-            engine,
-            port: 0,
-          });
-          report.observations.push(outcome);
-          const counts = outcome.counts;
-          if (
-            outcome.exitCode !== 0 ||
-            !counts ||
-            ["files", "executed", "passed"].some(
-              (field) => !Number.isSafeInteger(counts[field]) || counts[field] < 1,
-            ) ||
-            counts.passed !== counts.executed ||
-            counts.failed !== 0 ||
-            counts.skipped !== 0
-          )
-            throw new Error(`CI_QUALITY_BROWSER_FAILED:${engine}`);
-        }
-      } finally {
-        process.env = previous;
-      }
     } else {
       const observation = policy.nodeObservation;
       const platform = hostPlatform();
@@ -193,12 +160,6 @@ export async function quality({
         "node_modules/typescript/bin/tsc",
         "-p",
         "tsconfig.json",
-      ]);
-      await run("node-browser-typecheck", executable, [
-        "--max-old-space-size=4096",
-        "node_modules/typescript/bin/tsc",
-        "-p",
-        "apps/control-center/tsconfig.json",
       ]);
       const tests = path.join(directory, "tests.json");
       await run("node-tooling", executable, [
@@ -270,30 +231,14 @@ function qualificationEnvironment(check, evidence, env) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
-  const args = parseArguments(argv, [
-    "--check",
-    "--output",
-    "--tools",
-    "--base",
-    "--artifact",
-    "--artifact-directory",
-  ]);
+  const args = parseArguments(argv, ["--check", "--output", "--tools", "--base"]);
   if (!args["--check"] || !args["--output"] || !args["--tools"])
     throw new Error("CI_QUALITY_ARGUMENTS_REQUIRED");
-  let artifact = args["--artifact"];
-  if (args["--artifact-directory"]) {
-    if (artifact) throw new Error("CI_QUALITY_ARTIFACT_AMBIGUOUS");
-    const directory = path.resolve(args["--artifact-directory"]);
-    const archives = readdirSync(directory).filter((name) => name.endsWith(".tar.gz"));
-    if (archives.length !== 1) throw new Error("CI_QUALITY_ARTIFACT_SET_INVALID");
-    artifact = path.join(directory, archives[0]);
-  }
   const report = await quality({
     check: args["--check"],
     output: args["--output"],
     toolsDirectory: path.resolve(args["--tools"]),
     base: args["--base"],
-    artifact,
   });
   process.stdout.write(`${report.check}: ${report.status}\n`);
   process.exitCode = report.status === "passed" ? 0 : 1;

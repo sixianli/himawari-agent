@@ -761,6 +761,8 @@ try {
   walk(configuration, "", 0);
   const listed = [...paths].sort();
   for (let index = 0; index < listed.length && index < 1200; index += 40) console.log(`OPS_DEPLOY_CONFIG_KEYS ${listed.slice(index, index + 40).join(" ")}`);
+  const instruction = configuration?.runPolicy?.systemInstruction;
+  console.log(typeof instruction === "string" ? `OPS_DEPLOY_SYSTEM_INSTRUCTION sha256=${require("node:crypto").createHash("sha256").update(instruction).digest("hex")} chars=${[...instruction].length}` : "OPS_DEPLOY_SYSTEM_INSTRUCTION absent");
 } catch (error) {
   console.log(`OPS_DEPLOY_CONFIG_SHAPE unavailable ${error.code ?? error.name}`);
 }

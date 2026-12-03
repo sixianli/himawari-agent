@@ -69,7 +69,6 @@ function writeConfiguration(value) {
   template.runtimeDirectory = path.join(value.stateRoot, "runtime");
   template.cacheDirectory = path.join(value.stateRoot, "cache");
   template.memory.storagePath = path.join(value.stateRoot, "data/memory");
-  template.http.staticRoot = path.join(prefix, "share/control-center");
   template.runPolicy.coding.grantId = "directory:fixture-migrate";
   template.capabilityDeployment = { snapshotPath: path.join(deployment, "capability-deployment.json"), sha256: "sha256:" + "a".repeat(64) };
   writeFileSync(configurationPath, JSON.stringify(template, null, 2) + "\n", { mode: 0o600 });
