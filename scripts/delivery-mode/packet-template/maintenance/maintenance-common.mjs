@@ -216,7 +216,7 @@ export function readCatalogState(binding, { prepared = false, upgraded = false, 
   assert.equal(safeFile(fixed.configuration, [fixed.uid]).mode & 0o777, 0o600, "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_MODE_INVALID");
   const configurationBytes = readFileSync(fixed.configuration);
   const configuration = JSON.parse(configurationBytes);
-  const stage = configurationStage(readOriginalConfiguration(binding), configuration);
+  const stage = configurationStageOfBytes(readOriginalConfiguration(binding), configurationBytes);
   if (!prepared) assert(stage === "original" ? sha(configurationBytes) === binding.service.oldConfigSha256 : stage === "static-root" && sha(configurationBytes) === staticRootConfigurationSha256(binding), "__PKT_LABEL_UPPER___MAINTENANCE_UNPREPARED_CONFIG_REQUIRED");
   else assert.equal(stage, "prepared", "__PKT_LABEL_UPPER___MAINTENANCE_PREPARED_CONFIG_REQUIRED");
   assert.equal(configuration.runPolicy?.coding?.grantId, plan.grantId, "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_GRANT_CHANGED");
@@ -449,6 +449,11 @@ export function configurationStage(original, current) {
   return JSON.stringify(currentCapabilityDeployment) === JSON.stringify(expectedCapabilityDeployment) ? "static-root" : "prepared";
 }
 
+export function configurationStageOfBytes(original, bytes) {
+  if (sha(bytes) === sha(staticRootConfigurationBytes(original))) return "static-root";
+  return configurationStage(original, JSON.parse(bytes));
+}
+
 export function readOriginalConfiguration(binding) {
   const originalPath = `${evidenceRoot}/original-config.json`;
   safeFile(originalPath, [fixed.uid]);
@@ -459,7 +464,7 @@ export function readOriginalConfiguration(binding) {
 
 export function currentConfigurationStage(binding) {
   assert.equal(safeFile(fixed.configuration, [fixed.uid]).mode & 0o777, 0o600, "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_MODE_INVALID");
-  return configurationStage(readOriginalConfiguration(binding), JSON.parse(readFileSync(fixed.configuration)));
+  return configurationStageOfBytes(readOriginalConfiguration(binding), readFileSync(fixed.configuration));
 }
 
 export function staticRootConfigurationSha256(binding) {
@@ -532,7 +537,7 @@ export function loadBinding(requireStartupReport = true) {
   assert.equal(safeFile(fixed.configuration, [fixed.uid]).mode & 0o777, 0o600, "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_MODE_INVALID");
   const configurationBytes = readFileSync(fixed.configuration);
   const configuration = JSON.parse(configurationBytes);
-  const stage = configurationStage(readOriginalConfiguration(binding), configuration);
+  const stage = configurationStageOfBytes(readOriginalConfiguration(binding), configurationBytes);
   if (stage === "original") assert.equal(sha(configurationBytes), binding.service.oldConfigSha256, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_CONFIG_CHANGED");
   if (stage === "static-root") assert.equal(sha(configurationBytes), staticRootConfigurationSha256(binding), "__PKT_LABEL_UPPER___MAINTENANCE_STATIC_ROOT_CONFIG_BYTES_CHANGED");
   if (stage === "prepared") verifyPreparedConfiguration(configuration, configurationBytes, binding, requireStartupReport);

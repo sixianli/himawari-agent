@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { readGrantsWithoutSnapshot, historyDigests, historyRow, readS0State, unresolvedQuery, readRouteAuthorization, readExistingWorkspace, historyTables, catalogRegistrationPrefix } from "../s0-db/read-s0-db.mjs";
-import { oldPrefix, newPrefix, spaceSamplingWarnings, cli as maintenanceCli, strictCapabilityKeys, verifyHistoryUnchanged, configurationStage, staticRootConfiguration, staticRootConfigurationBytes, approvedEmbeddingDescriptor, approvedSpeech, approvedRunPolicyAdditions, approvedSecretReferences, oldStaticRoot, newStaticRoot, verifyStartupAuthority, sameHolderSinceFreeze, verifyAuthorizationUsable, readCatalogRecords, verifyCatalogRecordsAtS0, catalogStrictView, verifyUpgradedCatalog as verifyUpgradedCatalogWith, verifyUpgradePlan, verifyPreparedCapabilities, verifyPendingCapabilities as verifyPendingCapabilitiesWith, upgradeResultExpectation as upgradeResultExpectationWith, isFirstTools, routeIdentity, definitionsForLedger, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger } from "./maintenance-common.mjs";
+import { oldPrefix, newPrefix, spaceSamplingWarnings, cli as maintenanceCli, strictCapabilityKeys, verifyHistoryUnchanged, configurationStage, configurationStageOfBytes, staticRootConfiguration, staticRootConfigurationBytes, approvedEmbeddingDescriptor, approvedSpeech, approvedRunPolicyAdditions, approvedSecretReferences, oldStaticRoot, newStaticRoot, verifyStartupAuthority, sameHolderSinceFreeze, verifyAuthorizationUsable, readCatalogRecords, verifyCatalogRecordsAtS0, catalogStrictView, verifyUpgradedCatalog as verifyUpgradedCatalogWith, verifyUpgradePlan, verifyPreparedCapabilities, verifyPendingCapabilities as verifyPendingCapabilitiesWith, upgradeResultExpectation as upgradeResultExpectationWith, isFirstTools, routeIdentity, definitionsForLedger, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger } from "./maintenance-common.mjs";
 import { validateWorkspacePlan, verifyExistingGrant, verifyWorkspaceIdentity } from "./workspace-grant.mjs";
 
 const verifyUpgradedCatalog = (current, previousAudit, newRefs = []) => verifyUpgradedCatalogWith(current, previousAudit, newRefs);
@@ -73,6 +73,13 @@ const preparedConfiguration = { ...structuredClone(staticConfiguration), capabil
 assert.equal(configurationStage(original, structuredClone(original)), "original");
 assert.equal(configurationStage(original, structuredClone(staticConfiguration)), "static-root");
 assert.equal(configurationStage(original, preparedConfiguration), "prepared");
+assert.equal(configurationStageOfBytes(original, Buffer.from(JSON.stringify(original))), "original", "CONFIGURATION_BYTES_ORIGINAL_NOT_ORIGINAL");
+assert.equal(configurationStageOfBytes(original, staticRootConfigurationBytes(original)), "static-root", "CONFIGURATION_BYTES_STATIC_ROOT_NOT_STATIC_ROOT");
+assert.equal(configurationStageOfBytes(original, Buffer.from(JSON.stringify(preparedConfiguration))), "prepared", "CONFIGURATION_BYTES_PREPARED_NOT_PREPARED");
+const settledOriginal = structuredClone(staticConfiguration);
+assert.deepEqual(staticRootConfiguration(settledOriginal), settledOriginal, "SETTLED_ORIGINAL_FIXTURE_NOT_SETTLED");
+assert.equal(configurationStageOfBytes(settledOriginal, Buffer.from(JSON.stringify(settledOriginal))), "original", "SETTLED_CONFIGURATION_BEFORE_APPLY_NOT_ORIGINAL");
+assert.equal(configurationStageOfBytes(settledOriginal, staticRootConfigurationBytes(settledOriginal)), "static-root", "SETTLED_CONFIGURATION_APPLIED_NOT_STATIC_ROOT");
 assert.equal(JSON.stringify(original), originalBefore, "CONFIGURATION_CHECK_MUTATED_ORIGINAL");
 count("configurationAccepted");
 rejectAll("configurationRejections", preparedConfiguration, [
