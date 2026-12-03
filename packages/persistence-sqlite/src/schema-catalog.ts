@@ -1371,6 +1371,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "removed with its payload when the owner removes the app or the issuer changes",
   ),
   entry(
+    "pending_authorizations",
+    "PendingAuthorizationStorePort",
+    "one row per sign-in the owner has started with an app or Gmail and not finished: the state value, which kind it is and when it expires; the verifier, the answer Google or the app's server sent back and the other working data live only in a protected payload",
+    "payload_reference",
+    "removed with its payload when the sign-in finishes, expires or the service restores it after a restart",
+  ),
+  entry(
     "decision_ledger",
     "ProactiveStorePort, DecisionLedgerPort",
     "one row per model gate decision (proactive check, memory candidate, consolidation change, context truncation, retrieval degrade, external read, hard rule review, failed memory capture): inputs as ids, cost and the owner's rating; text only as protected payload references",
