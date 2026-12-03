@@ -8,6 +8,7 @@ import {
   changedPromptIds,
   globMatches,
   prdFeatures,
+  questionEntries,
   questionSha256,
   readSuites,
   selectSuites,
@@ -318,6 +319,86 @@ describe("selection", () => {
   });
 });
 
+describe("question sources, judges and gates", () => {
+  const CASES = JSON.stringify({
+    today: "2026-12-01",
+    data: {
+      cases: [
+        { id: "a", ask: "x" },
+        { id: "b", ask: "y" },
+      ],
+    },
+  });
+
+  it("splits a question file into one hash per question plus one for what they share", () => {
+    const root = fixture({ files: { "evals/recall/cases.json": CASES } });
+    const entries = questionEntries(root, {
+      file: "evals/recall/cases.json",
+      list: "data.cases",
+      id: "id",
+    });
+    expect(entries.map((entry) => entry.id)).toEqual([
+      "evals/recall/cases.json#a",
+      "evals/recall/cases.json#b",
+      "evals/recall/cases.json#shared",
+    ]);
+    expect(entries[0].sha256).toBe(questionSha256({ ask: "x", id: "a" }));
+    expect(questionEntries(root, "evals/recall/cases.json")).toEqual([
+      { id: "evals/recall/cases.json", sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    ]);
+  });
+
+  it("accepts question sources, judges and gates that point at real things", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({
+            questions: [{ file: "evals/recall/cases.json", list: "data.cases", id: "id" }],
+            judges: ["run.mjs"],
+            gate: [{ metric: "命中率", threshold: 0.8, higherIsBetter: true }],
+          }),
+        },
+        files: { "evals/recall/cases.json": CASES },
+      }),
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it("REVERSE: rejects a wrong list, repeated ids, judges that match nothing and malformed gates", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({
+            questions: [
+              { file: "evals/recall/cases.json", list: "cases", id: "id" },
+              { file: "evals/recall/twice.json", id: "id" },
+              { file: "evals/recall/cases.json", id: "id", extra: 1 },
+            ],
+            judges: ["judges/**"],
+            gate: [
+              { metric: "命中率", threshold: "high", higherIsBetter: true },
+              { metric: "命中率", threshold: 1, higherIsBetter: true },
+              { metric: "命中率", threshold: 1, higherIsBetter: true },
+            ],
+          }),
+        },
+        files: {
+          "evals/recall/cases.json": CASES,
+          "evals/recall/twice.json": JSON.stringify([{ id: "a" }, { id: "a" }]),
+        },
+      }),
+    );
+    expect(codes(errors).sort()).toEqual([
+      "EVAL_SUITE_FIELD",
+      "EVAL_SUITE_GATE",
+      "EVAL_SUITE_GATE",
+      "EVAL_SUITE_JUDGES",
+      "EVAL_SUITE_QUESTIONS",
+      "EVAL_SUITE_QUESTIONS",
+    ]);
+  });
+});
+
 describe("npm run eval", () => {
   function run(root, ...args) {
     return spawnSync(process.execPath, [join(repositoryRoot, "scripts/evals/eval.mjs"), ...args], {
@@ -386,6 +467,30 @@ describe("npm run eval", () => {
       ["q1", true],
       ["q2", false],
     ]);
+  });
+
+  it("fails the round when the reported metric misses the gate or is not reported", () => {
+    const root = fixture({
+      suites: {
+        recall: suite({ gate: [{ metric: "命中率", threshold: 0.8, higherIsBetter: true }] }),
+      },
+      files: {
+        "run.mjs": `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.EVAL_RESULT, ${JSON.stringify(
+          JSON.stringify({
+            schema: "himawari-eval-result.v1",
+            metric: { name: "命中率", value: 0.5, higherIsBetter: true },
+            questions: [{ id: "q1", sha256: HASH, ok: true }],
+          }),
+        )});\n`,
+      },
+    });
+    const missed = run(root, "--suite", "recall");
+    expect(missed.status).toBe(1);
+    expect(missed.stderr).toContain("EVAL_GATE_FAILED recall 命中率 是 0.5，门槛 ≥ 0.8");
+    writeFileSync(join(root, "run.mjs"), "process.exit(0);\n");
+    const silent = run(root, "--suite", "recall");
+    expect(silent.status).toBe(1);
+    expect(silent.stderr).toContain("EVAL_GATE_UNREPORTED recall");
   });
 
   it("fails the round when the reported result is malformed or repeats a question id", () => {

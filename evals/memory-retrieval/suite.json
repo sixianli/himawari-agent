@@ -6,9 +6,21 @@
   "cost": "free",
   "judge": "program",
   "questions": [
-    "evals/memory-retrieval/dataset.json",
-    "evals/memory-retrieval/holdout.json",
-    "evals/memory-retrieval/long-mail.json"
+    {
+      "file": "evals/memory-retrieval/dataset.json",
+      "list": "queries",
+      "id": "id"
+    },
+    {
+      "file": "evals/memory-retrieval/holdout.json",
+      "list": "queries",
+      "id": "id"
+    },
+    {
+      "file": "evals/memory-retrieval/long-mail.json",
+      "list": "queries",
+      "id": "id"
+    }
   ],
   "watch": [
     "packages/memory-engine/**",
@@ -21,5 +33,10 @@
     "command": "npm run eval:memory-gate",
     "trials": 1,
     "budgetUsd": 0
-  }
+  },
+  "judges": [
+    "evals/memory-retrieval/baseline.json",
+    "test/integration/memory-retrieval-eval/gate.ts",
+    "scripts/memory-retrieval-eval/score.mjs"
+  ]
 }

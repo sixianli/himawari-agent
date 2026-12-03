@@ -27,11 +27,78 @@ const FIELDS = [
   "questions",
   "watch",
   "prompts",
+  "judges",
+  "gate",
   "weekly",
   "run",
   "manual",
 ];
 const RUN_FIELDS = ["command", "trials", "budgetUsd"];
+const QUESTION_SOURCE_FIELDS = ["file", "list", "id"];
+const GATE_FIELDS = ["metric", "threshold", "higherIsBetter"];
+
+export function questionFile(source) {
+  return typeof source === "string" ? source : source?.file;
+}
+
+export function questionFiles(manifest) {
+  return (manifest.questions ?? []).map(questionFile);
+}
+
+function listAt(value, list) {
+  if (list === undefined) return value;
+  let current = value;
+  for (const key of list.split("."))
+    current = current !== null && typeof current === "object" ? current[key] : undefined;
+  return current;
+}
+
+function withoutList(value, list) {
+  if (list === undefined) return null;
+  const keys = list.split(".");
+  const copy = structuredClone(value);
+  let parent = copy;
+  for (const key of keys.slice(0, -1)) parent = parent[key];
+  delete parent[keys.at(-1)];
+  return copy;
+}
+
+export function questionEntries(root, source) {
+  const file = questionFile(source);
+  const raw = readFileSync(path.join(root, file));
+  if (typeof source === "string")
+    return [{ id: file, sha256: createHash("sha256").update(raw).digest("hex") }];
+  const parsed = JSON.parse(raw.toString("utf8"));
+  const items = listAt(parsed, source.list);
+  if (!Array.isArray(items)) throw new Error(`${file} 里 ${source.list ?? "顶层"} 不是列表`);
+  const entries = items.map((item, index) => {
+    const id = item?.[source.id];
+    if (typeof id !== "string" || id.trim() === "")
+      throw new Error(`${file} 第 ${index + 1} 题的 ${source.id} 不是非空字符串`);
+    return { id: `${file}#${id}`, sha256: questionSha256(item) };
+  });
+  const ids = new Set();
+  for (const { id } of entries) {
+    if (ids.has(id)) throw new Error(`${file} 题号 ${id.split("#").at(-1)} 重复`);
+    ids.add(id);
+  }
+  const shared = withoutList(parsed, source.list);
+  if (shared !== null) entries.push({ id: `${file}#shared`, sha256: questionSha256(shared) });
+  return entries;
+}
+
+function questionSourceProblem(source) {
+  if (typeof source === "string") return source.trim() === "" ? "题文件路径不能是空的" : null;
+  if (source === null || typeof source !== "object" || Array.isArray(source))
+    return "每一项要么是路径，要么是 {file, list, id}";
+  for (const key of Object.keys(source))
+    if (!QUESTION_SOURCE_FIELDS.includes(key)) return `不认识的字段 ${key}`;
+  if (typeof source.file !== "string" || source.file.trim() === "") return "file 必须是路径";
+  if (source.list !== undefined && (typeof source.list !== "string" || source.list.trim() === ""))
+    return "list 必须是题目列表所在的字段名，例如 queries 或 data.cases";
+  if (typeof source.id !== "string" || source.id.trim() === "") return "id 必须是题号所在的字段名";
+  return null;
+}
 
 export function prdFeatures(root) {
   const directory = path.join(root, "docs");
@@ -145,12 +212,59 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
         problems.push(
           `EVAL_SUITE_FEATURE ${where} ${feature} 不是 PRD 核心功能，可用的有：${features.join("、")}`,
         );
-  if (!isStringList(manifest.questions, { allowEmpty: false }))
-    field("questions 必须是至少一项的题文件路径列表");
+  if (!Array.isArray(manifest.questions) || manifest.questions.length === 0)
+    field("questions 必须是至少一项的列表，每项是题文件路径或 {file, list, id}");
   else
-    for (const question of manifest.questions)
-      if (!existsSync(path.join(root, question)) || !statSync(path.join(root, question)).isFile())
-        problems.push(`EVAL_SUITE_QUESTIONS ${where} 题文件 ${question} 不存在`);
+    for (const source of manifest.questions) {
+      const problem = questionSourceProblem(source);
+      if (problem) {
+        field(`questions 里 ${JSON.stringify(source)}：${problem}`);
+        continue;
+      }
+      const file = questionFile(source);
+      if (!existsSync(path.join(root, file)) || !statSync(path.join(root, file)).isFile()) {
+        problems.push(`EVAL_SUITE_QUESTIONS ${where} 题文件 ${file} 不存在`);
+        continue;
+      }
+      try {
+        questionEntries(root, source);
+      } catch (error) {
+        problems.push(`EVAL_SUITE_QUESTIONS ${where} ${error.message}`);
+      }
+    }
+  if (manifest.judges !== undefined) {
+    if (!isStringList(manifest.judges, { allowEmpty: false }))
+      field("judges 必须是至少一项的路径列表：裁判提示词、判分代码、存门槛数字的文件");
+    else
+      for (const glob of manifest.judges)
+        if (!files.some((file) => globMatches(glob, file)))
+          problems.push(`EVAL_SUITE_JUDGES ${where} ${glob} 对不上仓库里任何文件`);
+  }
+  if (manifest.gate !== undefined) {
+    if (!Array.isArray(manifest.gate) || manifest.gate.length === 0)
+      field("gate 必须是至少一项的列表，每项 {metric, threshold, higherIsBetter}");
+    else {
+      const metrics = new Set();
+      for (const gate of manifest.gate) {
+        const problem =
+          gate === null || typeof gate !== "object" || Array.isArray(gate)
+            ? "必须是对象"
+            : Object.keys(gate).find((key) => !GATE_FIELDS.includes(key))
+              ? `不认识的字段 ${Object.keys(gate).find((key) => !GATE_FIELDS.includes(key))}`
+              : typeof gate.metric !== "string" || gate.metric.trim() === ""
+                ? "metric 必须是结果文件里 metric.name 的那个名字"
+                : typeof gate.threshold !== "number" || !Number.isFinite(gate.threshold)
+                  ? "threshold 必须是数"
+                  : typeof gate.higherIsBetter !== "boolean"
+                    ? "higherIsBetter 必须是 true 或 false"
+                    : metrics.has(gate.metric)
+                      ? `metric ${gate.metric} 重复`
+                      : null;
+        if (problem) problems.push(`EVAL_SUITE_GATE ${where} ${JSON.stringify(gate)}：${problem}`);
+        else metrics.add(gate.metric);
+      }
+    }
+  }
   if (manifest.prompts !== undefined) {
     if (!isStringList(manifest.prompts, { allowEmpty: false }))
       field("prompts 必须是至少一项的提示词编号列表；以点结尾的写法按前缀算，例如 chat.");
@@ -264,7 +378,7 @@ export function readSuites(root) {
   for (const script of scripts) {
     const used = suites.some(
       ({ manifest }) =>
-        (manifest.run?.command ?? "").includes(script) || manifest.questions.includes(script),
+        (manifest.run?.command ?? "").includes(script) || questionFiles(manifest).includes(script),
     );
     if (!used)
       errors.push(
@@ -290,7 +404,7 @@ export function selectSuites(suites, { suite, changedFiles, changedPrompts, week
         changedFiles.some(
           (file) =>
             file.startsWith(`${EVALS_DIRECTORY}/${id}/`) ||
-            manifest.questions.includes(file) ||
+            questionFiles(manifest).includes(file) ||
             manifest.watch.some((glob) => globMatches(glob, file)),
         ) ||
         (changedPrompts ?? []).some((promptId) =>
@@ -302,7 +416,7 @@ export function selectSuites(suites, { suite, changedFiles, changedPrompts, week
 
 export function questionsSha256(root, manifest) {
   const hash = createHash("sha256");
-  for (const question of [...manifest.questions].sort()) {
+  for (const question of [...questionFiles(manifest)].sort()) {
     hash.update(question);
     hash.update("\0");
     hash.update(readFileSync(path.join(root, question)));
@@ -403,4 +517,23 @@ export function scoreOfResult(result) {
     total: result.questions.length,
     metric: result.metric ?? null,
   };
+}
+
+export function gateFailures(manifest, result) {
+  const failures = [];
+  for (const gate of manifest.gate ?? []) {
+    const metric = result?.metric;
+    if (!metric || metric.name !== gate.metric) {
+      failures.push(`EVAL_GATE_UNREPORTED 结果里没有门槛要的指标 ${gate.metric}`);
+      continue;
+    }
+    const met = gate.higherIsBetter
+      ? metric.value >= gate.threshold
+      : metric.value <= gate.threshold;
+    if (!met)
+      failures.push(
+        `EVAL_GATE_FAILED ${gate.metric} 是 ${metric.value}，门槛 ${gate.higherIsBetter ? "≥" : "≤"} ${gate.threshold}`,
+      );
+  }
+  return failures;
 }

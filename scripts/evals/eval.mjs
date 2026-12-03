@@ -6,6 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   changedPromptIds,
+  gateFailures,
   PROMPT_MANIFEST_PATH,
   questionsSha256,
   ROUND_SCHEMA,
@@ -203,7 +204,12 @@ for (const entry of runnable) {
   rmSync(resultDirectory, { recursive: true, force: true });
   for (const problem of outcome.problems)
     console.error(`EVAL_RESULT_INVALID ${entry.id} ${problem}`);
-  const passed = exitCode === 0 && outcome.problems.length === 0;
+  const gates = outcome.problems.length === 0 ? gateFailures(entry.manifest, outcome.result) : [];
+  for (const failure of gates)
+    console.error(
+      `${failure.split(" ")[0]} ${entry.id} ${failure.slice(failure.indexOf(" ") + 1)}`,
+    );
+  const passed = exitCode === 0 && outcome.problems.length === 0 && gates.length === 0;
   if (!passed) failed += 1;
   const round = {
     schema: ROUND_SCHEMA,

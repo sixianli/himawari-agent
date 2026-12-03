@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { questionSha256, RESULT_SCHEMA } from "../evals/suites.mjs";
+import { questionFile, questionSha256, RESULT_SCHEMA } from "../evals/suites.mjs";
 
 const options = new Map(
   process.argv.slice(2).map((argument) => {
@@ -48,24 +48,25 @@ function datasetsBySha256() {
     readFileSync(path.join(repo, "evals/memory-retrieval/suite.json"), "utf8"),
   );
   const found = new Map();
-  for (const question of manifest.questions) {
-    const raw = readFileSync(path.join(repo, question));
-    found.set(createHash("sha256").update(raw).digest("hex"), JSON.parse(raw));
+  for (const source of manifest.questions) {
+    const file = questionFile(source);
+    const raw = readFileSync(path.join(repo, file));
+    found.set(createHash("sha256").update(raw).digest("hex"), { file, dataset: JSON.parse(raw) });
   }
   return found;
 }
 
 function questionResults(round, datasets) {
-  const dataset = datasets.get(round.datasetSha256);
-  if (!dataset) {
+  const found = datasets.get(round.datasetSha256);
+  if (!found) {
     console.error(
       `MEMORY_SCORE_DATASET_UNKNOWN：${round.dataset} 的题文件不在 suite.json 的 questions 里`,
     );
     process.exit(2);
   }
-  const queries = new Map(dataset.queries.map((query) => [query.id, query]));
+  const queries = new Map(found.dataset.queries.map((query) => [query.id, query]));
   return round.questions.map((question) => ({
-    id: `${round.dataset}/${question.id}`,
+    id: `${found.file}#${question.id}`,
     sha256: questionSha256(queries.get(question.id)),
     ok: question.hit === null ? question.returned.length === 0 : question.hit,
   }));
