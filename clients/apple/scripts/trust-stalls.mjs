@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const evaluation =
-  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):\w+\].*\[(C[\d.]+):\d+\]\[(0x[0-9a-f]+)\] (Asyncing for external verify block|Returning from external verify block)/u;
-const cancellation =
-  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):\w+\].*(?:nw_endpoint_handler_cancel \[(C[\d.]+) |\[(C[\d.]+) [^\]]*\] cancel(?:led)?\s*$)/u;
+  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):(\w+)\].*\[(C[\d.]+):\d+\]\[(0x[0-9a-f]+)\] (Asyncing for external verify block|Returning from external verify block|Cancelled during verify block)/u;
+const anonymousCancel =
+  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):(\w+)\].*\[0x0\] Cancelled during verify block/u;
 const stamp = /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) /u;
 const trustStoreDownload =
   /trustd\[\d+:\w+\].*(Got notification about a new PKITrustSupplementals asset|\[com\.apple\.securityd:validupdate\] download started)/u;
@@ -23,33 +23,20 @@ export function trustStalls(text, limitSeconds = 5) {
     const time = stamp.exec(line);
     if (time) last = seconds(time[1], time[2], time[3]);
     if (trustStoreDownload.test(line)) downloads.push(line.slice(0, 23));
-    const cancelled = cancellation.exec(line);
+    const cancelled = anonymousCancel.exec(line);
     if (cancelled) {
-      const [, hours, minutes, rest, pid, endpoint, whole] = cancelled;
-      const connection = endpoint ?? whole;
-      const at = seconds(hours, minutes, rest);
-      for (const [key, begun] of open) {
-        const sameConnection =
-          begun.connection === connection || begun.connection.startsWith(`${connection}.`);
-        if (!key.startsWith(`${pid} `) || !sameConnection) continue;
-        open.delete(key);
-        if (at - begun.at > limitSeconds) {
-          stalls.push({
-            started: begun.started,
-            connection: begun.connection,
-            seconds: Number((at - begun.at).toFixed(2)),
-          });
-        }
-      }
+      const [, , , , pid, thread] = cancelled;
+      for (const [key, begun] of open)
+        if (begun.pid === pid && begun.thread === thread) open.delete(key);
       continue;
     }
     const match = evaluation.exec(line);
     if (!match) continue;
-    const [, hours, minutes, rest, pid, connection, pointer, kind] = match;
+    const [, hours, minutes, rest, pid, thread, connection, pointer, kind] = match;
     const key = `${pid} ${connection} ${pointer}`;
     const at = seconds(hours, minutes, rest);
     if (kind.startsWith("Asyncing")) {
-      open.set(key, { at, started: line.slice(0, 23), connection });
+      open.set(key, { at, started: line.slice(0, 23), connection, pid, thread });
       continue;
     }
     const begun = open.get(key);

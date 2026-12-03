@@ -19,38 +19,20 @@ const healthy = [
   "2026-11-30 03:33:00.000 Df trustd[30862:15bb7] [com.apple.xpc:connection] idle",
 ].join("\n");
 
-const cancelledAtOnce = [
-  "2026-12-03 06:55:59.297 Df Himawari[53825:22c6f] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C6.1.1:2][0x10b98c2e0] Asyncing for external verify block",
-  "2026-12-03 06:55:59.310 I  Himawari[53825:22c67] [com.apple.network:connection] nw_endpoint_handler_cancel [C6.1.1 127.0.0.1:57532 in_progress socket-flow (satisfied (Path is satisfied), interface: lo0)]",
-  "2026-12-03 06:56:22.278 Df Himawari[53825:22c67] [com.apple.network:connection] idle",
+const testflight418 = [
+  "2026-12-03 02:06:03.968 Df Himawari[36270:1896b] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C6.1.1:2][0x10d55afe0] Asyncing for external verify block",
+  "2026-12-03 02:06:04.006 I  Himawari[36270:1896b] [com.apple.network:connection] nw_endpoint_handler_cancel [C6.1.1 127.0.0.1:51772 in_progress socket-flow (satisfied (Path is satisfied), interface: lo0)]",
+  "2026-12-03 02:06:04.018 Df Himawari[36270:1896b] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke(2222) [C6.1.1:2][0x10d55afe0] Cancelled during verify block",
+  "2026-12-03 02:06:43.832 A  trustd[1862:93c5] (Security) SecKeyVerifySignature",
 ].join("\n");
 
-const cancelledWholeConnection = [
+const mainApple47046098841 = [
   "2026-12-03 08:42:15.623 Df Himawari[49278:20e38] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C9.1.1:2][0x1096047e0] Asyncing for external verify block",
-  "2026-12-03 08:42:15.680 Df Himawari[49278:20e38] [com.apple.network:connection] [C9 C954557E-26DD-4735-A694-868BD932AFF0 localhost:58589 tcp, url: https://localhost:58589/api/device/v1/gateway, tls, definite, attribution: developer] cancel",
-  "2026-12-03 08:42:36.468 Df Himawari[49278:20e8a] [com.apple.network:connection] [C2] event: client:connection_idle @23.134s",
-].join("\n");
-
-const cancelledAfterAWhile = [
-  "2026-12-03 06:55:00.000 Df Himawari[53825:22c6f] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C6.1.1:2][0x10b98c2e0] Asyncing for external verify block",
-  "2026-12-03 06:55:40.000 I  Himawari[53825:22c67] [com.apple.network:connection] nw_endpoint_handler_cancel [C6.1.1 127.0.0.1:57532 in_progress socket-flow (satisfied (Path is satisfied), interface: lo0)]",
+  "2026-12-03 08:42:15.696 Df Himawari[49278:20e38] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke(2222) [0x0] Cancelled during verify block",
+  "2026-12-03 08:43:00.000 A  trustd[1862:93c5] (Security) SecKeyVerifySignature",
 ].join("\n");
 
 describe("模拟器证书校验卡住的自检", () => {
-  it("App 自己在校验开始后几十毫秒就取消了这条连接（main 运行 47031576819），不算卡住", () => {
-    expect(trustStalls(cancelledAtOnce).stalls).toEqual([]);
-  });
-
-  it("App 取消的是整条连接 C9，校验在它名下的 C9.1.1（main 运行 47046098841），不算卡住", () => {
-    expect(trustStalls(cancelledWholeConnection).stalls).toEqual([]);
-  });
-
-  it("校验挂了 40 秒后 App 才取消连接，仍算卡住", () => {
-    expect(trustStalls(cancelledAfterAWhile).stalls).toEqual([
-      { started: "2026-12-03 06:55:00.000", connection: "C6.1.1", seconds: 40 },
-    ]);
-  });
-
   it("TestFlight 403 那次的日志：一条校验 50 秒才回来，一条一直没回来", () => {
     const { stalls, downloads } = trustStalls(testflight403);
     expect(stalls).toEqual([
@@ -58,6 +40,24 @@ describe("模拟器证书校验卡住的自检", () => {
       { started: "2026-11-30 03:21:27.682", connection: "C16.1.1.2", seconds: null },
     ]);
     expect(downloads).toEqual(["2026-11-30 03:18:47.846"]);
+  });
+
+  it("TestFlight 418 那次的日志：App 自己取消了握手中的连接，校验没卡住，不报", () => {
+    expect(trustStalls(testflight418)).toEqual({ stalls: [], downloads: [] });
+  });
+
+  it("main 的运行 47046098841：取消那一行不带连接编号（[0x0]），按同一线程认出是哪条校验结束了", () => {
+    expect(trustStalls(mainApple47046098841)).toEqual({ stalls: [], downloads: [] });
+  });
+
+  it("别的线程的取消不会结束这条校验", () => {
+    const other = mainApple47046098841.replace(
+      "Himawari[49278:20e38] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke",
+      "Himawari[49278:20e39] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke",
+    );
+    expect(trustStalls(other).stalls).toEqual([
+      { started: "2026-12-03 08:42:15.623", connection: "C9.1.1", seconds: null },
+    ]);
   });
 
   it("校验几毫秒就回来的日志不报", () => {
