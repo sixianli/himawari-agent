@@ -134,7 +134,7 @@ if 'thinkInbox' in policy:
 if isinstance(policy.get('inbox'), dict):
     policy['inbox'].pop('worth', None)
 config.pop('capabilityDeployment', None)
-config['http']['staticRoot'] = prefix + '/share/control-center'
+config['http'].pop('staticRoot', None)
 if origin:
     config['publicOrigin'] = origin
 with open(target, 'w') as handle:

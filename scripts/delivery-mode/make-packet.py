@@ -379,7 +379,7 @@ def interpret_discovery(facts, instance, label=None):
     if len(starts) != 1 or starts[0] is None:
         refuse('PACKET_RUNNING_UNIT_NOT_RECOGNIZED', facts.get('execStart'))
     operations, running_label, prefix = starts[0].group('operations'), starts[0].group('label') or FIRST_INSTALL_LABEL, starts[0].group('prefix')
-    if facts.get('staticRoot') != prefix + '/share/control-center':
+    if facts.get('staticRoot') not in (None, prefix + '/share/control-center'):
         refuse('PACKET_STATIC_ROOT_NOT_RUNNING_RELEASE', facts.get('staticRoot'))
     if facts.get('budgetsPresent') is not False:
         refuse('PACKET_CONFIG_BUDGETS_PRESENT')
