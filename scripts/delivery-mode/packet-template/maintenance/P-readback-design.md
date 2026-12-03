@@ -56,7 +56,7 @@
 ## S7 到 S9 的衔接
 
 - `S7_DB_STATUS` 在配置仍是原件、服务停着时运行（详见 [S7 说明](../systemd/P9-switch-start-readback.md#前置门槛)）：数据库已经是 Schema 56，它读取升级前的授权和能力登记，要求配置 SHA 等于 S0、授权和工作目录逐字等于 S0 冻结读回。
-- `S7_CONFIG_APPLY` 随后把配置里的 `http.staticRoot` 改到第十二次的安装目录，并改主模型窗口、输出长度和六个预算额度（见 [S7 说明](../systemd/P9-switch-start-readback.md#网页静态文件目录配置)）。
+- `S7_CONFIG_APPLY` 随后把配置里的 `http.staticRoot` 去掉（网页已删除），并改主模型窗口、输出长度和六个预算额度（见 [S7 说明](../systemd/P9-switch-start-readback.md#网页静态文件目录配置)）。
 - `S7_CATALOG_UPGRADE` 要求数据库是 56、配置已改好静态目录。它升级后不再运行 `db status`，不会留下 `-wal`/`-shm` 附属文件，见 [能力升级与配置切换](../systemd/P9-switch-start-readback.md#能力升级与配置切换)。
 - `S8_READBACK` 在服务启动后运行：要求当前租约、S7 root 启动报告和两份启动绑定一致，Schema 56，历史表不再和 S3 副本比较（见[历史不变的比较链](#历史不变的比较链)第 5 条），三个能力的登记按严格检查等于快照声明且与升级后读回相同，授权在切换后的真实配置下仍有效，S3 的 Schema 56 恢复点（`__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema56`）仍可核验。它有[用户备用包装](run-user-maintenance.sh)，命令是该脚本加同名动作。
 - S9 恢复只在用户具体批准后手动执行，见 [S9 恢复说明](S9-rollback.md)：它读取已停止的当前状态（Schema 56），要求同一 epoch、fencing token 不小于 S0，先把当前数据原样保存一份，再按 S3 的 Schema 56 恢复点恢复，恢复后与 S3 读回比较，能力登记随之回到 S0 的样子（三个能力都回到第十一次的登记）。回退前若数据库旁留有 `-wal`/`-shm`，先用生产账号运行 `S9_SIDECAR_TIDY` 整理，它用宽松只读前读和严格后读、以 SQLite checkpoint 收尾，不删文件、不改内容；整理失败即停。S9 恢复不能当作 S8 启动验收。

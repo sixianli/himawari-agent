@@ -189,12 +189,28 @@ extension XCUIApplication {
     }
 
     func waitFor(_ timeout: TimeInterval, poll: TimeInterval = 0.2, _ condition: () -> Bool) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
+        let started = Date()
+        let deadline = started.addingTimeInterval(timeout)
+        var evaluations = 0
+        var slowest: TimeInterval = 0
+        func evaluate() -> Bool {
+            let begun = Date()
+            let result = condition()
+            let took = Date().timeIntervalSince(begun)
+            evaluations += 1
+            slowest = max(slowest, took)
+            if took > 3 {
+                print("UI_QUERY_SLOW seconds=\(Int(took)) after=\(Int(begun.timeIntervalSince(started)))s timeout=\(Int(timeout))s")
+            }
+            return result
+        }
         while Date() < deadline {
-            if condition() { return true }
+            if evaluate() { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(poll))
         }
-        return condition()
+        if evaluate() { return true }
+        print("UI_WAIT_TIMEOUT timeout=\(Int(timeout))s evaluations=\(evaluations) slowest=\(Int(slowest * 1000))ms elapsed=\(Int(Date().timeIntervalSince(started)))s")
+        return false
     }
 }
 

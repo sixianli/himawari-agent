@@ -10,12 +10,12 @@ import type {
   MemoryEpisodeSearchResult,
   MemoryEpisodeThreadWatermark,
   MemoryHistoryEvent,
-  MemoryNumber,
   MemoryHistoryNote,
   MemoryIndexCandidate,
   MemoryIndexDocument,
   MemoryIndexEmbedding,
   MemoryIndexSearchResult,
+  MemoryNumber,
   MemoryProjectionJob,
   MemorySourceType,
   ProductMemoryAttributes,
@@ -34,7 +34,11 @@ import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "./memory-s
 import { insertLedgerRow, validateLedgerWrite } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { insertConsolidationWrite } from "./sqlite-memory-consolidation-operations.ts";
-import { recordDerivations, walkDerivations } from "./sqlite-memory-derivation-operations.ts";
+import {
+  closeDerivations,
+  recordDerivations,
+  walkDerivations,
+} from "./sqlite-memory-derivation-operations.ts";
 
 interface MemoryRow {
   readonly id: string;
@@ -768,7 +772,12 @@ export class SqliteMemoryOperations {
     }
     return this.database
       .transaction(() => {
+        const previous = this.database
+          .prepare("SELECT content_ref FROM memory_records WHERE id = ?")
+          .get(input.memory.id) as { content_ref: string } | undefined;
         const saved = this.save(input);
+        if (!input.derivation && previous && previous.content_ref !== saved.contentRef)
+          closeDerivations(this.database, saved, saved.updatedAt);
         this.proposeJob({ job: input.job, requeueCompleted: false });
         if (input.ledger) insertLedgerRow(this.database, input.ledger);
         if (input.consolidation)
