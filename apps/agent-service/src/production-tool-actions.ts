@@ -21,6 +21,11 @@ import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
 import { MANAGED_TASK_ACTIONS } from "./production-managed-tasks.js";
 import { MEMORY_OPEN_CAPABILITY_REF } from "./production-memory-open.js";
 import { MEMORY_RECALL_CAPABILITY_REF } from "./production-memory-recall.js";
+import {
+  MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_SAVE_CAPABILITY_REF,
+  MEMORY_UPDATE_CAPABILITY_REF,
+} from "./production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
@@ -571,6 +576,34 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
     detail: detail({ zh: "看待办", en: "View to-do", ja: "ToDo を見る" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "memory_save",
+    himawariSideOnly: true,
+    capabilityRef: MEMORY_SAVE_CAPABILITY_REF,
+    operation: "save",
+    targetType: "owner-memory-write",
+    standingRuleChange: false,
+    detail: detail({ zh: "存一条记忆", en: "Save a memory", ja: "記憶を保存" }, "text"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "memory_update",
+    capabilityRef: MEMORY_UPDATE_CAPABILITY_REF,
+    operation: "update",
+    targetType: "owner-memory-write",
+    standingRuleChange: false,
+    detail: detail({ zh: "改一条记忆", en: "Update a memory", ja: "記憶を更新" }, "text"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "memory_forget",
+    capabilityRef: MEMORY_FORGET_CAPABILITY_REF,
+    operation: "forget",
+    targetType: "owner-memory-write",
+    standingRuleChange: false,
+    detail: detail({ zh: "作废一条记忆", en: "Forget a memory", ja: "記憶を無効化" }, "number"),
   },
   {
     ...OWNER_WRITE_DEFAULTS,

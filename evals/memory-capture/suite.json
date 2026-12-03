@@ -20,5 +20,9 @@
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-capture-live.eval.ts",
     "trials": 3,
     "budgetUsd": 0.5
-  }
+  },
+  "judges": [
+    "scripts/evals/memory-capture-score.mjs",
+    "scripts/evals/memory-capture-live.eval.ts"
+  ]
 }

@@ -4,8 +4,8 @@ import { CHAT_ANSWER_LANGUAGE, CHAT_IDENTITY } from "@himawari-agent/prompt-cata
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import {
-  quotesWholeClauses,
   ownerRuleToolDescriptors,
+  quotesWholeClauses,
 } from "../../apps/agent-service/src/production-owner-rules.ts";
 import { ownerRuleRecord } from "../../packages/application/src/rules/rule-types.ts";
 import {

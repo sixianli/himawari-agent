@@ -28,7 +28,6 @@ original = {
     'http': {'host': '127.0.0.1', 'port': 8787, 'staticRoot': old_static_root},
     'runPolicy': {
         'maxWallTimeMs': 1500,
-        'systemInstruction': '只在授权目录内工作。',
         'coding': {'hostId': 'host:one', 'workerInstanceId': 'worker:one', 'grantId': 'directory:himawari-prod-workspace-20261015', 'capabilityRef': 'himawari.pi-coding', 'capabilityVersion': '1.0.0', 'maximumBytes': 49152, 'enabledTools': ['read', 'write', 'edit', 'bash', 'find', 'grep', 'ls'], 'approval': 'workspace_auto'},
         'publicSearch': web_route('himawari.public-search', 4096),
         'publicFetch': web_route('himawari.public-fetch', __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__),
@@ -43,7 +42,7 @@ failures = []
 before = json.dumps(original, sort_keys=True)
 accepted = static_root_configuration(copy.deepcopy(original))
 wanted = copy.deepcopy(original)
-wanted['http']['staticRoot'] = new_static_root
+del wanted['http']['staticRoot']
 wanted['modelDescriptors'][0].update(contextWindow=__PKT_TARGET_CONTEXT_WINDOW__, maxTokens=__PKT_TARGET_MAX_TOKENS__)
 wanted['runPolicy']['publicFetch']['maximumBytes'] = __PKT_TARGET_PUBLIC_FETCH_BYTES__
 approved_embedding = json.loads('__PKT_TARGET_EMBEDDING_JSON__')
@@ -59,6 +58,10 @@ for secret in json.loads('__PKT_TARGET_SECRET_REFERENCES_JSON__'):
     wanted['secretReferences'] = [entry for entry in wanted['secretReferences'] if entry['ref'] != secret['ref']] + [secret]
 if accepted != wanted:
     failures.append('SWITCH_EXPECTED_CONFIG_NOT_ONLY_APPROVED_FIELDS')
+already_removed = copy.deepcopy(original)
+del already_removed['http']['staticRoot']
+if static_root_configuration(already_removed) != wanted:
+    failures.append('SWITCH_STATIC_ROOT_ALREADY_REMOVED_NOT_ACCEPTED')
 if json.dumps(original, sort_keys=True) != before:
     failures.append('SWITCH_EXPECTED_CONFIG_MUTATED_ORIGINAL')
 
