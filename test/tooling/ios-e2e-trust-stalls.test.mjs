@@ -32,7 +32,28 @@ const mainApple47046098841 = [
   "2026-12-03 08:43:00.000 A  trustd[1862:93c5] (Security) SecKeyVerifySignature",
 ].join("\n");
 
+const apple47128558823 = [
+  "2026-12-03 16:23:11.934 Df Himawari[19762:4ba6e] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C2.1.1:2][0x10c4107e0] Asyncing for external verify block",
+  "2026-12-03 16:23:11.944 Df Himawari[19762:4ba6e] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C6.1.1:2][0x10c5c0560] Asyncing for external verify block",
+  "2026-12-03 16:23:11.989 Df Himawari[19762:4ba6e] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke_3(2148) [C2.1.1:2][0x10c4107e0] Returning from external verify block with result: true",
+  "2026-12-03 16:23:12.071 Df Himawari[19762:4ba73] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C7.1.1:2][0x10c5c2860] Asyncing for external verify block",
+  "2026-12-03 16:23:12.093 Df Himawari[19762:4ba5a] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke_3(2148) [C7.1.1:2][0x10c5c2860] Returning from external verify block with result: true",
+  "2026-12-03 16:23:30.294 I  Himawari[19762:4bb4c] [com.apple.network:connection] nw_flow_passthrough_notify [C5.1.1 127.0.0.1:60842 ready socket-flow] received notification connection_idle",
+].join("\n");
+
 describe("模拟器证书校验卡住的自检", () => {
+  it("Apple 运行 47128558823：一条校验没有回来，但同一进程里它之后开始的校验都在几十毫秒内回来了，说明信任服务没卡，不报", () => {
+    expect(trustStalls(apple47128558823).stalls).toEqual([]);
+  });
+
+  it("同一份日志去掉它之后开始的那条已返回的校验，这条没回来的校验仍然报", () => {
+    const withoutLater = apple47128558823
+      .split("\n")
+      .filter((line) => !line.includes("[C7.1.1:2]"))
+      .join("\n");
+    expect(trustStalls(withoutLater).stalls).toHaveLength(1);
+  });
+
   it("TestFlight 403 那次的日志：一条校验 50 秒才回来，一条一直没回来", () => {
     const { stalls, downloads } = trustStalls(testflight403);
     expect(stalls).toEqual([
