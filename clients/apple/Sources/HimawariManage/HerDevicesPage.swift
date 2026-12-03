@@ -117,10 +117,10 @@ struct DeviceKindIcon: View {
     var body: some View {
         Group {
             switch kind {
-            case "iphone": Icon.listRow(.deviceMobilePlain)
-            case "mac": Icon.listRow(.deviceLaptop)
-            case "watch": Icon.listRow(.deviceWatch)
-            default: Icon.listRow(.infoCircle)
+            case "iphone": RowIcon(.deviceMobilePlain)
+            case "mac": RowIcon(.deviceLaptop)
+            case "watch": RowIcon(.deviceWatch)
+            default: RowIcon(.infoCircle)
             }
         }
         .foregroundStyle(Color.hmSun)

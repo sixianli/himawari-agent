@@ -84,7 +84,7 @@ struct SenseFact: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Size.rowGap) {
-            Icon(icon, size: DesignTokens.IconSize.processRow)
+            RowIcon(icon)
                 .foregroundStyle(Color.hmMuted)
             VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
                 Text(label)
