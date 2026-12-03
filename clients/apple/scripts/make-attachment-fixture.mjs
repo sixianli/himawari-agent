@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { joinDraft, splitDraft } from "../../../apps/control-center/src/draft-attachments.ts";
+import { joinDraft, splitDraft } from "./draft-attachments.ts";
 
 const output = process.argv[2];
 if (!output) {
@@ -33,5 +33,5 @@ const vectors = cases.map(({ text, files }) => {
 });
 writeFileSync(
   output,
-  `${JSON.stringify({ source: "apps/control-center/src/draft-attachments.ts joinDraft", vectors }, null, 2)}\n`,
+  `${JSON.stringify({ source: "clients/apple/scripts/draft-attachments.ts joinDraft", vectors }, null, 2)}\n`,
 );

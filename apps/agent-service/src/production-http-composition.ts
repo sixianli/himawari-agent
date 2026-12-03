@@ -263,7 +263,6 @@ type ProductAuthorityFence = ThreadCreateInput["authority"];
 export const PRODUCTION_HTTP_COMPOSITION_ERROR_CODES = Object.freeze({
   CONFIGURATION_INCOMPLETE: "PRODUCTION_HTTP_CONFIGURATION_INCOMPLETE",
   AUTHORITY_INVALID: "PRODUCTION_HTTP_AUTHORITY_INVALID",
-  STATIC_ROOT_INVALID: "PRODUCTION_HTTP_STATIC_ROOT_INVALID",
   SECRET_REFERENCE_INVALID: "PRODUCTION_HTTP_SECRET_REFERENCE_INVALID",
   SECRET_MATERIAL_INVALID: "PRODUCTION_HTTP_SECRET_MATERIAL_INVALID",
   SESSION_INVALID: "PRODUCTION_HTTP_SESSION_INVALID",
@@ -450,12 +449,6 @@ function soleSecret(
   return matches[0];
 }
 
-function assertAbsoluteDirectoryPath(value: string): void {
-  if (!path.isAbsolute(value) || path.normalize(value) !== value) {
-    compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.STATIC_ROOT_INVALID);
-  }
-}
-
 function assertProductionConfiguration(configuration: ProductConfiguration): void {
   const http = configuration.http;
   const identity = configuration.identity;
@@ -520,15 +513,6 @@ function assertProductionConfiguration(configuration: ProductConfiguration): voi
     jwksUrl.href !== new URL("/cdn-cgi/access/certs", issuer.origin).href
   ) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-  }
-}
-
-async function assertStaticArtifactRoot(staticRoot: string): Promise<void> {
-  assertAbsoluteDirectoryPath(staticRoot);
-  const root = await lstat(staticRoot).catch(() => undefined);
-  const index = await lstat(path.join(staticRoot, "index.html")).catch(() => undefined);
-  if (!root?.isDirectory() || root.isSymbolicLink() || !index?.isFile() || index.isSymbolicLink()) {
-    compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.STATIC_ROOT_INVALID);
   }
 }
 
@@ -907,10 +891,8 @@ function routeOptions(
     recentAuthentication,
     csrf,
     publicOrigin: configuration.publicOrigin,
-    ...(http.staticRoot === undefined ? {} : { staticRoot: http.staticRoot }),
     sessionCookieName: http.sessionCookieName,
     maximumBodyBytes: http.maximumBodyBytes,
-    maximumStaticAssetBytes: http.maximumStaticAssetBytes,
     heartbeatMilliseconds: http.heartbeatMilliseconds,
     health,
     metrics,
@@ -992,8 +974,6 @@ export async function createProductionHttpComposition(
   assertProductionConfiguration(configuration);
   assertProductionSecretSource(secretSources.provider);
   assertProductionSecretSource(secretSources.keys);
-  if (httpConfiguration.staticRoot !== undefined)
-    await assertStaticArtifactRoot(httpConfiguration.staticRoot);
   const authority = authorityForConfiguration(configuration, options.authority());
   const now = options.now ?? (() => new Date());
   const clock = () => now().toISOString();

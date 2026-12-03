@@ -45,6 +45,20 @@ struct EndToEndBackend: Sendable {
         return listed.messages
     }
 
+    func seedMainThread(messages count: Int) async throws -> Int {
+        struct Seeded: Decodable { let messages: Int }
+        var components = URLComponents(url: control.appendingPathComponent("seed"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "count", value: String(count))]
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(Seeded.self, from: data).messages
+    }
+
     func goOffline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "offline")
@@ -55,28 +69,18 @@ struct EndToEndBackend: Sendable {
         let _: State = try await call("POST", "online")
     }
 
-    func seed(_ count: Int, tag: String) async throws -> [String] {
-        struct Seeded: Decodable { let texts: [String] }
-        let seeded: Seeded = try await call(
-            "POST", "seed",
-            query: [URLQueryItem(name: "count", value: String(count)), URLQueryItem(name: "tag", value: tag)],
-            timeout: 600
-        )
-        return seeded.texts
-    }
-
     func arrival(of text: String) async throws -> Date {
         struct Arrival: Decodable { let at: Double }
         let arrival: Arrival = try await call("GET", "arrival", query: [URLQueryItem(name: "text", value: text)])
         return Date(timeIntervalSince1970: arrival.at / 1000)
     }
 
-    private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], timeout: TimeInterval = 20) async throws -> T {
+    private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = []) async throws -> T {
         var components = URLComponents(url: control.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
-        request.timeoutInterval = timeout
+        request.timeoutInterval = 20
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
             throw URLError(.badServerResponse)

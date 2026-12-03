@@ -45,7 +45,6 @@ vi.mock("../../scripts/generate-artifact-manifest.mjs", () => ({
 }));
 
 import { digestFile } from "../../scripts/ci/artifact-files.mjs";
-import { browserMain, runBrowser } from "../../scripts/ci/browser.mjs";
 import { build, buildMain } from "../../scripts/ci/build.mjs";
 import { runTests, testMain } from "../../scripts/ci/test.mjs";
 
@@ -67,22 +66,6 @@ const runtime = {
   entrypoints: { himawari: "cli.js", agentService: "service.js", executionWorker: "worker.js" },
   externalDependencyClosure: {},
 };
-const browserReport = (engine) => ({
-  status: "passed",
-  scope: "fixture-only",
-  engine,
-  profile: engine,
-  browserVersion: "123.0",
-  locales: ["zh-CN", "en", "ja"],
-  keyboard: ["visible-focus", "settings-keyboard-navigation"],
-  axeViolations: 0,
-  keyboardFocus: { visible: true, accessibleName: "Settings" },
-  journeys: ["workspace"],
-  routeStates: ["loading"],
-  sse: ["reconnect"],
-  responsive: ["desktop"],
-  surfaces: ["settings"],
-});
 async function put(filename, content) {
   await mkdir(path.dirname(filename), { recursive: true });
   await writeFile(filename, content);
@@ -99,7 +82,7 @@ async function fixture() {
   await put(artifact, "immutable artifact");
   const sha256 = await digestFile(artifact);
   mocks.verify.mockImplementation(async ({ extractTo }) => {
-    if (extractTo) await put(path.join(extractTo, "browser/index.html"), "fixture");
+    if (extractTo) await put(path.join(extractTo, "runtime/runtime-manifest.json"), "{}");
     return { sha256, manifest: { platform: { os: process.platform } } };
   });
   mocks.source.mockResolvedValue("f".repeat(64));
@@ -155,11 +138,6 @@ async function fixture() {
       );
       await put(junit, "<testsuites/>");
     }
-    if (args[0].endsWith("qualify-control-center-browser.mjs"))
-      await put(
-        path.join(args[args.indexOf("--report-directory") + 1], "browser.json"),
-        JSON.stringify(browserReport(args[1])),
-      );
     return { exitCode: 0, durationMs: 1 };
   });
   return { root, artifact, context, output: ".ci-output/check", projects: ids };
@@ -175,7 +153,6 @@ describe("build process contract", () => {
   it.each([
     ["build", buildMain],
     ["test", testMain],
-    ["browser", browserMain],
   ])("validates %s command arguments and serializes the actual outcome", async (name, main) => {
     const options = await fixture();
     const contextFile = path.join(options.root, "context.json");
@@ -190,7 +167,6 @@ describe("build process contract", () => {
     const args = ["--context", contextFile, "--output", options.output];
     if (name !== "build") args.push("--artifact", options.artifact);
     if (name === "test") args.push("--projects", ids.join(","));
-    if (name === "browser") args.push("--engine", "chromium", "--port", "0");
     expect(await main(args, environment)).toBe(0);
     const result = JSON.parse(stdout.write.mock.calls[0][0]);
     expect(result.exitCode).toBe(0);
@@ -200,7 +176,7 @@ describe("build process contract", () => {
     const options = await fixture();
     const result = await build(options);
     expect(result.exitCode).toBe(0);
-    expect(result.counts).toMatchObject({ executed: 8, passed: 8, failed: 0, skipped: 0 });
+    expect(result.counts).toMatchObject({ executed: 6, passed: 6, failed: 0, skipped: 0 });
     expect(result.sha256).toBe(await digestFile(result.archive));
     expect(existsSync(path.join(options.root, options.output, "work"))).toBe(false);
     expect(mocks.execute.mock.calls[0][1].slice(-2)).toEqual([
@@ -216,7 +192,7 @@ describe("build process contract", () => {
     expect(result.reports.filter((entry) => entry.kind === "artifact")).toHaveLength(1);
     await expect(build(options)).rejects.toThrow(/EEXIST/u);
   });
-  it.each(["compile-node", "compile-browser", "browser-budget", "native-probe"])(
+  it.each(["compile-node", "native-probe"])(
     "rejects %s failure and cleans temporary compilation",
     async (name) => {
       const options = await fixture();
@@ -481,70 +457,4 @@ describe("five-project execution contract", () => {
       );
     },
   );
-});
-
-describe("browser process contract", () => {
-  it("cleans extracted content when archive verification or copying fails", async () => {
-    const options = await fixture();
-    const original = mocks.verify.getMockImplementation();
-    mocks.verify.mockImplementation(async (...args) => ({
-      ...(await original(...args)),
-      sha256: "0".repeat(64),
-    }));
-    await expect(runBrowser({ ...options, engine: "chromium" })).rejects.toThrow(
-      "CI_BROWSER_ARTIFACT_COPY_CHANGED",
-    );
-    expect(existsSync(path.join(options.root, options.output, "payload"))).toBe(false);
-    expect(mocks.execute).not.toHaveBeenCalled();
-  });
-  it.each(["chromium", "firefox", "webkit"])(
-    "consumes the same artifact for %s and cleans extracted payload",
-    async (engine) => {
-      const options = await fixture();
-      const result = await runBrowser({ ...options, engine });
-      expect(result.exitCode).toBe(0);
-      expect(result.counts.executed).toBe(10);
-      expect(result.artifact.sha256).toBe(await digestFile(options.artifact));
-      expect(existsSync(path.join(options.root, options.output, "payload"))).toBe(false);
-      const args = mocks.execute.mock.calls[0][1];
-      expect(args[args.indexOf("--static-root") + 1]).toContain("payload/browser");
-    },
-  );
-  it("retains failed report and diagnostics with failed counts", async () => {
-    const options = await fixture();
-    const original = mocks.execute.getMockImplementation();
-    mocks.execute.mockImplementation(async (...args) => {
-      await original(...args);
-      const reportDir = args[1][args[1].indexOf("--report-directory") + 1];
-      await put(path.join(reportDir, "browser.json"), JSON.stringify({ status: "failed" }));
-      await put(path.join(reportDir, "failure.png"), "image");
-      return { exitCode: 1, durationMs: 1 };
-    });
-    const result = await runBrowser({ ...options, engine: "chromium" });
-    expect(result.counts.failed).toBe(1);
-    expect(result.exitCode).toBe(1);
-    expect(result.reports.some((entry) => entry.path.endsWith("failure.png"))).toBe(true);
-  });
-  it.each(["bad-engine", "executable-override", "mutated-archive"])("rejects %s", async (fault) => {
-    const options = await fixture();
-    if (fault === "executable-override")
-      vi.stubEnv("HIMAWARI_FIREFOX_EXECUTABLE", "/unlocked/firefox");
-    if (fault === "mutated-archive") {
-      const original = mocks.execute.getMockImplementation();
-      mocks.execute.mockImplementation(async (...args) => {
-        const result = await original(...args);
-        await put(options.artifact, "changed");
-        return result;
-      });
-    }
-    await expect(
-      runBrowser({ ...options, engine: fault === "bad-engine" ? "unknown" : "chromium" }),
-    ).rejects.toThrow(
-      {
-        "bad-engine": "CI_BROWSER_ENGINE_UNSUPPORTED",
-        "executable-override": "CI_BROWSER_EXECUTABLE_OVERRIDE_FORBIDDEN",
-        "mutated-archive": "CI_BROWSER_ARCHIVE_CHANGED",
-      }[fault],
-    );
-  });
 });

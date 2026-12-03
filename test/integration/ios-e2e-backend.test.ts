@@ -9,7 +9,7 @@ import {
   SoftwarePasskey,
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ANSWER_ENDING, ANSWER_OPENING, SEED_ANSWER, SEED_REQUEST } from "../ios-e2e/answers.ts";
+import { ANSWER_ENDING, ANSWER_OPENING } from "../ios-e2e/answers.ts";
 import { type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
@@ -202,21 +202,6 @@ describe("iPhone end-to-end backend", () => {
       messages: { role: string; text: string }[];
     };
     expect(listed.messages.filter((entry) => entry.text === "你好")).toHaveLength(1);
-  }, 120_000);
-
-  it("seeds a long history into the main chat, each message with its short answer", async () => {
-    const seeded = await call(`${backend.controlOrigin}/seed?count=3&tag=t1`, { method: "POST" });
-    expect(seeded.status, seeded.text).toBe(200);
-    const { texts } = JSON.parse(seeded.text) as { texts: string[] };
-    expect(texts).toEqual([1, 2, 3].map((index) => `${SEED_REQUEST} ${index} 条 t1`));
-    const listed = JSON.parse((await call(`${backend.controlOrigin}/messages`)).text) as {
-      messages: { role: string; text: string }[];
-    };
-    for (const text of texts) {
-      const at = listed.messages.findIndex((entry) => entry.text === text);
-      expect(at).toBeGreaterThanOrEqual(0);
-      expect(listed.messages[at + 1]?.text).toBe(SEED_ANSWER);
-    }
   }, 120_000);
 
   it("refuses connections while offline and accepts them again once back online", async () => {

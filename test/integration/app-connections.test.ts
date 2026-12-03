@@ -69,10 +69,12 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
       protector: new DeterministicPayloadProtector(),
       ids: new DeterministicIdGenerator(),
     });
-    const restarted = () =>
-      new ProductionAppConnections({
+    const pending = repository.pendingAuthorizations();
+    const restarted = async () => {
+      const next = new ProductionAppConnections({
         scope,
         store,
+        pending,
         seal,
         definitions: [
           {
@@ -87,10 +89,14 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
         publicOrigin: ORIGIN,
         now: () => clock.now(),
       });
+      await next.restore();
+      return next;
+    };
     const failures: { app: string | null; reason: string }[] = [];
     const connections = new ProductionAppConnections({
       scope,
       store,
+      pending,
       seal,
       onFailure: (failure) => failures.push(failure),
       definitions: [
@@ -261,7 +267,53 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     ]);
   });
 
-  it("sends the browser back to the app when the server restarted during sign-in, and the app is told it failed", async () => {
+  it("still connects when the server restarted during sign-in, whether GitHub had answered yet or not", async () => {
+    const h = await setup();
+    const begin = async () => {
+      const started = await h.connections.begin({
+        deviceId: "device-a",
+        connection: "github",
+        callbackScheme: SCHEME,
+      });
+      const url = started?.kind === "browser" ? started.authorizationUrl : "";
+      return { url, state: new URL(url).searchParams.get("state") ?? "" };
+    };
+    const early = await begin();
+    const late = await begin();
+    const page = await fetch(late.url, { redirect: "manual" });
+    const back = new URL(page.headers.get("location") ?? "");
+    h.connections.callback({
+      state: late.state,
+      code: back.searchParams.get("code"),
+      error: null,
+      iss: back.searchParams.get("iss"),
+    });
+    await h.connections.settled();
+    const after = await h.restarted();
+    expect(after.owns(early.state)).toBe(true);
+    expect(after.owns(late.state)).toBe(true);
+    const earlyPage = await fetch(early.url, { redirect: "manual" });
+    const earlyBack = new URL(earlyPage.headers.get("location") ?? "");
+    expect(
+      after.callback({
+        state: earlyBack.searchParams.get("state"),
+        code: earlyBack.searchParams.get("code"),
+        error: null,
+        iss: earlyBack.searchParams.get("iss"),
+      }),
+    ).toBe(`${SCHEME}://${APP_CONNECTION_CALLBACK_HOST}?state=${early.state}`);
+    await after.settled();
+    expect(await after.complete({ deviceId: "device-a", state: late.state })).toBe("connected");
+    const again = await h.restarted();
+    expect(again.owns(late.state)).toBe(false);
+    expect(await again.complete({ deviceId: "device-a", state: early.state })).toBe("connected");
+    expect(await again.complete({ deviceId: "device-a", state: early.state })).toBe("failed");
+    expect(
+      again.callback({ state: "forged.bm90IGEgc2NoZW1l", code: "x", error: null, iss: null }),
+    ).toBeUndefined();
+  });
+
+  it("[reverse] a sign-in restored after a restart is dropped once it expired and cannot be finished by another device", async () => {
     const h = await setup();
     const started = await h.connections.begin({
       deviceId: "device-a",
@@ -272,19 +324,19 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     const state = new URL(url).searchParams.get("state") ?? "";
     const page = await fetch(url, { redirect: "manual" });
     const back = new URL(page.headers.get("location") ?? "");
-    const after = h.restarted();
-    expect(
-      after.callback({
-        state: back.searchParams.get("state"),
-        code: back.searchParams.get("code"),
-        error: null,
-        iss: null,
-      }),
-    ).toBe(`${SCHEME}://${APP_CONNECTION_CALLBACK_HOST}?state=${state}`);
-    expect(await after.complete({ deviceId: "device-a", state })).toBe("failed");
-    expect((await after.list())[0]?.status).toBe("disconnected");
-    expect(
-      after.callback({ state: "forged.bm90IGEgc2NoZW1l", code: "x", error: null, iss: null }),
-    ).toBeUndefined();
+    h.connections.callback({
+      state,
+      code: back.searchParams.get("code"),
+      error: null,
+      iss: back.searchParams.get("iss"),
+    });
+    await h.connections.settled();
+    const after = await h.restarted();
+    expect(await after.complete({ deviceId: "device-b", state })).toBe("failed");
+    h.clock.advance(11 * 60_000);
+    const later = await h.restarted();
+    expect(later.owns(state)).toBe(false);
+    expect(await later.complete({ deviceId: "device-a", state })).toBe("failed");
+    expect((await later.list())[0]?.status).toBe("disconnected");
   });
 });

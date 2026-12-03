@@ -18,7 +18,6 @@ export interface ProductPathConfigurationInput {
   readonly stateRoot: string;
   readonly runtimeDirectory: string;
   readonly publicOrigin: string;
-  readonly staticRoot: string;
   readonly issuer: string;
   readonly hostId: string;
   readonly workerInstanceId: string;
@@ -36,7 +35,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
     agentId,
     stateRoot,
     publicOrigin,
-    staticRoot,
     hostId,
     workerInstanceId,
     grantId,
@@ -88,7 +86,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
     http: {
       listenHost: "127.0.0.1",
       listenPort: 0,
-      staticRoot,
       sessionCookieName: "himawari_session",
       maximumBodyBytes: 256 * 1024,
       maximumStaticAssetBytes: 8 * 1024 * 1024,

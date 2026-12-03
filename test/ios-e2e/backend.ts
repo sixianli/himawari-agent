@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect } from "node:tls";
 import { ExecutionLiveFeed } from "@himawari-agent/application";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
@@ -24,19 +25,9 @@ import {
   harness,
   issueSetupCode,
   ownerId,
-  type PairedClient,
-  pairAndConfirm,
-  send,
-  signedRequest,
+  protectPayload,
 } from "../fixtures/device-api-harness.ts";
-import {
-  ANSWER_ENDING,
-  ANSWER_OPENING,
-  e2eAnswer,
-  LONG_REQUEST,
-  SEED_ANSWER,
-  SEED_REQUEST,
-} from "./answers.ts";
+import { ANSWER_ENDING, ANSWER_OPENING, e2eAnswer, LONG_REQUEST } from "./answers.ts";
 
 class LiveClock extends ManualClock {
   override now(): string {
@@ -294,12 +285,11 @@ class SwitchableFront {
   }
 }
 
-async function ownerMessages(h: Harness, last?: number) {
+async function ownerMessages(h: Harness) {
   const threads = h.repository.threadRepository();
   const main = await threads.readMain(ownerId, agentId);
   if (!main) return [];
-  const listed = await threads.listMessages(ownerId, agentId, main, 0, 1000);
-  const messages = last === undefined ? listed : listed.slice(-last);
+  const messages = await threads.listMessages(ownerId, agentId, main, 0, 1000);
   return Promise.all(
     messages.map(async (message) => ({
       role: message.role,
@@ -308,57 +298,85 @@ async function ownerMessages(h: Harness, last?: number) {
   );
 }
 
-async function seedHistory(h: Harness, seeder: PairedClient, count: number, tag: string) {
-  const gateway = async (body: unknown) => {
-    const reply = await send(
-      h,
-      signedRequest(h, seeder, {
-        method: "POST",
-        path: "/api/device/v1/gateway",
-        body: JSON.stringify(body),
-      }),
-    );
-    if (reply.statusCode !== 200) throw new Error(`IOS_E2E_SEED_GATEWAY ${reply.statusCode}`);
-    return reply.json() as { payload: { thread: { threadId: string; revision: number } } };
-  };
-  const texts: string[] = [];
-  for (let index = 1; index <= count; index += 1) {
-    const { thread } = (
-      await gateway({
-        gateway: "thread-v3",
+function seedText(index: number): string {
+  const kind = index % 8;
+  const label = `seed ${index}`;
+  if (kind === 0) return `${label} 在吗`;
+  if (kind === 1) return `${label} ${"这是一段比较长的回答，说明了做法和原因。".repeat(12)}`;
+  if (kind === 2)
+    return `${label}\n\n- 第一点：${"内容".repeat(20)}\n- 第二点：${"内容".repeat(30)}\n- 第三点：${"内容".repeat(10)}`;
+  if (kind === 3)
+    return `${label}\n\n| 名称 | 数量 | 说明 |\n| --- | --- | --- |\n| 向日葵 | 3 | ${"很长的说明".repeat(8)} |\n| 玫瑰 | 5 | 短 |`;
+  if (kind === 4)
+    return `${label}\n\n\`\`\`swift\nlet value = ${index}\nprint(value)\n\`\`\`\n\n再加一行文字 \`inline\` 代码。`;
+  if (kind === 5) return `${label} ${"English words and 中文混排 ".repeat(25)}`;
+  if (kind === 6)
+    return `${label}\n\n1. 步骤一 ${"文".repeat(40)}\n2. 步骤二\n3. 步骤三 ${"文".repeat(60)}`;
+  return `${label} 好的`;
+}
+
+async function seedMainThread(h: Harness, stateRoot: string, count: number): Promise<number> {
+  const threads = h.repository.threadRepository();
+  if (!(await threads.readMain(ownerId, agentId))) {
+    const ensured = await h.app.inject({
+      method: "POST",
+      url: "/api/gateway/thread/v3/queries",
+      headers: await h.webHeaders(),
+      payload: JSON.stringify({
+        schemaVersion: "gateway.thread.v3",
+        kind: "query",
         type: "thread.main",
-        messageId: `device-seed-main-${tag}-${index}`,
+        messageId: "message:seed-main",
+        correlationId: "correlation:seed-main",
+        causationId: null,
+        scope: { ownerId, agentId },
+        authority,
+        actor: { actorType: "owner", actorId: ownerId },
         payload: {},
-      })
-    ).payload;
-    const text = `${SEED_REQUEST} ${index} 条 ${tag}`;
-    const posted = await send(
-      h,
-      signedRequest(h, seeder, {
-        method: "POST",
-        path: "/api/device/v1/messages",
-        body: JSON.stringify({
-          messageId: `device-seed-${tag}-${index}-message`,
-          threadId: thread.threadId,
-          expectedRevision: thread.revision,
-          text,
-        }),
       }),
-    );
-    if (posted.statusCode !== 200)
-      throw new Error(`IOS_E2E_SEED_MESSAGE ${posted.statusCode} ${posted.body}`);
-    const deadline = Date.now() + 30_000;
-    while (
-      !(await ownerMessages(h, 2)).some(
-        (message, at, all) => message.text === text && all[at + 1]?.text === SEED_ANSWER,
-      )
-    ) {
-      if (Date.now() > deadline) throw new Error(`IOS_E2E_SEED_TIMEOUT ${index}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    texts.push(text);
+    });
+    if (ensured.statusCode !== 200) throw new Error(`SEED_MAIN_FAILED ${ensured.body}`);
   }
-  return texts;
+  const main = await threads.readMain(ownerId, agentId);
+  if (!main) throw new Error("SEED_NO_MAIN_THREAD");
+  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+  try {
+    const last = database
+      .prepare("SELECT COALESCE(MAX(sequence), 0) AS last FROM thread_messages WHERE thread_id = ?")
+      .get(main) as { last: number };
+    const insert = database.prepare(
+      `INSERT INTO thread_messages (
+        id, owner_id, agent_id, thread_id, revision, sequence, role,
+        content_ref, classification, committed_at, message_status
+      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'private', ?, 'committed')`,
+    );
+    const rows: { sequence: number; ref: string }[] = [];
+    for (let offset = 1; offset <= count; offset += 1) {
+      const sequence = last.last + offset;
+      const ref = await protectPayload(h, `seed:${main}:${sequence}`, seedText(sequence));
+      rows.push({ sequence, ref });
+    }
+    database.transaction(() => {
+      for (const { sequence, ref } of rows) {
+        insert.run(
+          `seed-${main}-${sequence}`,
+          ownerId,
+          agentId,
+          main,
+          sequence,
+          sequence % 2 === 1 ? "owner" : "agent",
+          ref,
+          new Date(Date.now() - (count - sequence) * 1000).toISOString(),
+        );
+      }
+      database
+        .prepare("UPDATE threads SET message_watermark = ? WHERE id = ?")
+        .run(last.last + count, main);
+    })();
+    return last.last + count;
+  } finally {
+    database.close();
+  }
 }
 
 export async function startE2eBackend(): Promise<E2eBackend> {
@@ -396,7 +414,6 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     arrivals.set(event.runId, run);
   });
   h.configuration.current = { ...h.configuration.current, heartbeatSeconds: 15 };
-  const seeder = await pairAndConfirm(h, "E2E seeder");
   await h.app.listen({ host: "127.0.0.1", port: appPort });
   const payloads = h.repository.payloadStore(ownerId, agentId);
   await payloads.put(
@@ -473,7 +490,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       response.end(JSON.stringify(body));
     };
     const url = new URL(request.url ?? "/", "http://control");
-    const route = `${request.method} ${url.pathname}${["/arrival", "/seed"].includes(url.pathname) ? "" : url.search}`;
+    const route = `${request.method} ${url.pathname}${url.pathname === "/arrival" ? "" : url.search}`;
     note(`CONTROL ${route}`);
     (async () => {
       if (route === "POST /setup-code") return reply(201, { code: await issueSetupCode(h) });
@@ -491,10 +508,9 @@ export async function startE2eBackend(): Promise<E2eBackend> {
           ending: ANSWER_ENDING,
           longRequest: LONG_REQUEST,
         });
-      if (route === "POST /seed") {
-        const count = Math.min(Number(url.searchParams.get("count") ?? "0"), 200);
-        const tag = url.searchParams.get("tag") ?? randomUUID().slice(0, 6);
-        return reply(200, { texts: await seedHistory(h, seeder, count, tag) });
+      if (route.startsWith("POST /seed?count=")) {
+        const count = Number(route.split("=")[1]);
+        return reply(200, { messages: await seedMainThread(h, h.stateRoot, count) });
       }
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
@@ -505,10 +521,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });
       return reply(404, { error: "not_found" });
-    })().catch((error) => {
-      note(`CONTROL_ERROR ${route} ${String(error)}`);
-      reply(500, { error: String(error) });
-    });
+    })().catch((error) => reply(500, { error: String(error) }));
   });
   await new Promise<void>((resolve) => control.listen(controlPort, "127.0.0.1", () => resolve()));
   return {

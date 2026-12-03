@@ -2,12 +2,10 @@
   "schemaVersion": 1,
   "defaultBranch": "main",
   "schedule": { "enabled": false, "cron": "23 3 * * *", "timezone": "UTC" },
-  "checks": ["scale", "thread-scale", "brands", "dependencies", "node-observation", "container"],
-  "brands": ["chrome", "edge"],
+  "checks": ["scale", "thread-scale", "dependencies", "node-observation", "container"],
   "timeoutsMinutes": {
     "scale": 60,
     "thread-scale": 60,
-    "brands": 30,
     "dependencies": 15,
     "node-observation": 15,
     "container": 30

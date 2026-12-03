@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0229-native-apple-clients-and-device-api.md"
 date: "2026-11-12"
-covers: "apps/control-center/src/app/control-center-inventory.ts, packages/gateway-contracts/src/contracts-v2.ts, packages/gateway-contracts/src/contracts.ts, packages/gateway-contracts/src/thread-contracts-v3.ts"
+covers: "packages/gateway-contracts/src/contracts-v2.ts, packages/gateway-contracts/src/contracts.ts, packages/gateway-contracts/src/thread-contracts-v3.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -48,7 +48,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ## 前提
 
 1. 网关合约把消息类型列成三个数组（最早的一份、现在网页主要用的一份、对话用的一份），里面有查询和命令，也有服务器发的事件和快照。来源 `packages/gateway-contracts/src/contracts.ts:18` 原话：`export const GATEWAY_MESSAGE_TYPES = [`； `packages/gateway-contracts/src/contracts-v2.ts:24` 原话：`export const GATEWAY_V2_MESSAGE_TYPES = [`；`packages/gateway-contracts/src/thread-contracts-v3.ts:19` 原话：`export const THREAD_GATEWAY_MESSAGE_TYPES = [`。
-2. 网页有一份页面清单，16 个页面，每个页面有 `queries` 和 `mutations` 两栏，有的是空的，列了的也不全。来源 `apps/control-center/src/app/control-center-inventory.ts:23` 起的 `id` 联合类型（`"threads"` 到 `"health-deployment"`）；`memory` 一项只列了 `queries: ["memory.overview.read"]`、`mutations: ["memory.mutate"]`（同文件第 184、185 行），没有 `memory.settings.set`。
+2. 网页有一份页面清单，16 个页面，每个页面有 `queries` 和 `mutations` 两栏，有的是空的，列了的也不全。来源 apps/control-center/src/app/control-center-inventory.ts:23 起的 `id` 联合类型（`"threads"` 到 `"health-deployment"`）；`memory` 一项只列了 `queries: ["memory.overview.read"]`、`mutations: ["memory.mutate"]`（同文件第 184、185 行），没有 `memory.settings.set`。
 3. 同一个开关命令管两个方向。来源 `packages/gateway-contracts/src/contracts-v2.ts:2780` 起，`memory.settings.set` 的正文是 `payload: object({ capturePaused: booleanValue })`。
 4. 每台设备有两把密钥，确认密钥每次使用都要面容或解锁。来源 ADR 0229 决定第 4 条原话：“设备密钥（平时签请求）和确认密钥（每次用都要面容或解锁……）”。
 5. 设备密钥本来就能发消息。来源 ADR 0229 决定第 4 条原话：“设备能调用的命令是一张白名单（发消息、回答审批、提交感知记录、回报动作结果等）”。

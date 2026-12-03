@@ -68,7 +68,6 @@ let runtimePrefix = "";
 let installation: TestNodeRuntime | undefined;
 let stateRoot = "";
 let databasePath = "";
-let staticRoot = "";
 let secretDirectory = "";
 let configurationPath = "";
 let caCertificatePath = "";
@@ -387,7 +386,6 @@ function rawConfiguration(): Record<string, unknown> {
     http: {
       listenHost: "127.0.0.1",
       listenPort: 0,
-      staticRoot,
       sessionCookieName: cookieName,
       maximumBodyBytes: 256 * 1024,
       maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -687,7 +685,6 @@ async function startChild(caPath: string): Promise<{
       HIMAWARI_TEST_CONFIGURATION: configurationPath,
       HIMAWARI_TEST_STATE_ROOT: stateRoot,
       HIMAWARI_TEST_DATABASE: databasePath,
-      HIMAWARI_TEST_STATIC_ROOT: staticRoot,
       HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
       HIMAWARI_TEST_AUTHORITY: JSON.stringify(authority),
       NODE_PATH: "",
@@ -766,15 +763,10 @@ beforeAll(async () => {
   cleanupRoots.push(testRoot);
   stateRoot = await mkdtemp(`${testTemporaryRoot()}/hma-http-state-`);
   cleanupRoots.push(stateRoot);
-  staticRoot = path.join(testRoot, "browser");
   secretDirectory = path.join(testRoot, "secrets");
   configurationPath = path.join(testRoot, "configuration.json");
   caCertificatePath = path.join(testRoot, "ca.pem");
-  await mkdir(staticRoot, { mode: 0o700 });
   await mkdir(secretDirectory, { mode: 0o700 });
-  await writeFile(path.join(staticRoot, "index.html"), "<!doctype html><title>Himawari</title>", {
-    mode: 0o600,
-  });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), payloadKey, { mode: 0o600 });
   await writeFile(path.join(secretDirectory, "identity-csrf.v1"), csrfSecret, { mode: 0o600 });
   await writeFile(path.join(secretDirectory, "identity-bootstrap.v1"), bootstrapToken, {
