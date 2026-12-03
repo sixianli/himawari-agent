@@ -48,7 +48,7 @@
     "check:vault-contract": "vitest run --config vitest.workspace.ts --project integration test/integration/vault-contract.test.ts",
     "check:vault-approval": "vitest run --config vitest.workspace.ts --project integration test/integration/vault-approval.test.ts test/integration/vault-device-api.test.ts -t vault-approval",
     "check:vault-recovery": "vitest run --config vitest.workspace.ts --project integration test/integration/vault-recovery.test.ts test/integration/vault-device-api.test.ts -t vault-recovery",
-    "check:eval-suites": "node scripts/check-eval-suites.mjs && vitest run --config vitest.workspace.ts --project tooling test/tooling/eval-suites.test.mjs",
+    "check:eval-suites": "node scripts/check-eval-suites.mjs && vitest run --config vitest.workspace.ts --project tooling test/tooling/eval-suites.test.mjs test/tooling/eval-integrity.test.mjs",
     "check:adr-numbers": "node scripts/check-adr-numbers.mjs && vitest run --config vitest.workspace.ts --project tooling test/tooling/adr-numbers.test.mjs",
     "check:real-admission": "node scripts/check-real-admission-tests.mjs",
     "check:audit-schema-range": "node scripts/check-audit-schema-range.mjs",

@@ -1,0 +1,67 @@
+name: Eval integrity
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - requested
+  issue_comment:
+    types:
+      - created
+permissions:
+  contents: read
+  statuses: write
+  issues: write
+  pull-requests: read
+concurrency:
+  group: eval-integrity-${{ github.event.workflow_run.head_sha || github.event.issue.number }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  check:
+    name: eval-integrity
+    if: >-
+      ${{ github.repository == 'sixianli/himawari-agent' && (
+        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '/eval-ok'))
+      ) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 找出 PR 编号
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$EVENT_NAME" = "issue_comment" ]; then
+            number="$ISSUE_NUMBER"
+          else
+            number="$(printf '%s' "$RUN_PRS" | jq -r '.[0].number // empty')"
+            if [ -z "$number" ]; then
+              number="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RUN_HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')"
+            fi
+          fi
+          if [ -z "$number" ]; then
+            echo "EVAL_INTEGRITY_NO_PR"
+            exit 0
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - name: 检查这个 PR 有没有删减或放宽评测
+        if: ${{ steps.pr.outputs.number != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/evals/integrity.mjs --github --pr "${{ steps.pr.outputs.number }}" --base origin/main
