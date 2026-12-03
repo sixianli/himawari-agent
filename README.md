@@ -14,10 +14,10 @@ Himawari（向日葵）是 Andy 给自己做的个人 AI agent：一个长期记
 
 下面每一项都已经在 `main` 的代码里，并有自动测试守着。
 
-- **对话**：网页控制中心（`apps/control-center`）和 iPhone App（`clients/apple`）连同一个服务。回答边写边推给客户端；每轮的工具调用、用时、token 和 KV 缓存命中都记下来。
+- **对话**：iPhone App 和 Mac App（`clients/apple`）连同一个服务；网页已删除（[ADR 0309](docs/adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）。回答边写边推给客户端；每轮的工具调用、用时、token 和 KV 缓存命中都记下来。
 - **工具**：联网搜索和读网页；在沙箱里读写授权目录的文件、跑命令（长命令转后台）；设、查、取消提醒；查、立、撤长期规则；翻记忆。
 - **长期记忆**：自研记忆引擎（`packages/memory-engine`），数据和索引都在 SQLite 主库里；检索是向量、全文、实体三路，用倒数排名融合（RRF，把几路排名合成一个排名的算法）合并，再按相关度门槛截断。每条记忆的每次变化都有历史，能恢复到任何一版，能跳回记下它的那句原话。
-- **系统主动提醒**：只读检查 Gmail，带上相关记忆和同一件事的往来邮件，由模型判断要不要提醒；提醒经网页推送和 iPhone 推送送达，安静时段由规则管。
+- **系统主动提醒**：只读检查 Gmail，带上相关记忆和同一件事的往来邮件，由模型判断要不要提醒；提醒经 iPhone 推送送达，安静时段由规则管。
 - **规则**：Andy 说一句“以后……”就变成一条长期规则，规则用 CEL 表达式（Google 的一种安全表达式语言）写成、由程序执行，每条有该命中和不该命中的回归例子。
 - **办事先问**：所有有后果的工具调用走同一个授权出口。读过网页、邮件这类外来内容之后，改外面的东西、往外发、删东西都要 Andy 点头。
 - **判断可解释**：每次模型替 Andy 做的判断（提醒不提醒、记不记）都写一条决策记录，能看到依据的全链条；每周出一份校准报告。
@@ -28,7 +28,7 @@ Himawari（向日葵）是 Andy 给自己做的个人 AI agent：一个长期记
 ## 架构
 
 ```text
-iPhone App / 网页控制中心
+iPhone App / Mac App
         │  HTTPS（Cloudflare Access 或内置账号登录）
         ▼
 Agent Service ── 网关（HTTP 接口、事件流）
@@ -62,7 +62,6 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 | `apps/agent-service` | 主服务：网关、运行调度、把各个包组装起来 |
 | `apps/execution-worker` | 执行工具的独立进程，管理沙箱 |
 | `apps/admin-cli` | 管理命令：建库和迁移、备份恢复、换机器迁移、诊断 |
-| `apps/control-center` | 网页控制中心（React + Vite） |
 | `packages/domain` | 领域对象和不变量 |
 | `packages/gateway-contracts`、`packages/execution-contracts` | 客户端协议和 Worker 协议 |
 | `packages/application` | 产品端口和应用服务：运行、授权、记忆、提醒、规则、决策记录 |
@@ -88,7 +87,7 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 
 ```bash
 npm ci
-npm run build          # 构建全部包和网页
+npm run build          # 构建全部包和上线用的构建产物
 npm run check          # 格式、lint、类型和几十项仓库检查
 npm test               # unit、contracts、integration、e2e、Pi 兼容测试
 npm run test:tooling   # 脚本和 CI 工具的测试

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -106,18 +106,6 @@ const manifestText = readFileSync(path.join(uiVerified, "artifact-record.json"),
 const { assertArtifactRecord } = await import(pathToFileURL(path.join(checkout, "scripts/ci/verify-artifact.mjs")));
 const manifest = assertArtifactRecord(JSON.parse(manifestText));
 const installationFiles = manifest.files.filter((item) => item.path.startsWith("runtime/")).map((item) => ({ ...item, path: `lib/himawari-agent/${item.path.slice(8)}` }));
-const browserFiles = manifest.files.filter((item) => item.path.startsWith("browser/"));
-fail(browserFiles.length > 0, "P5_BROWSER_MISSING");
-const ui = path.join(prefix, "share/control-center");
-mkdirSync(path.join(prefix, "share"), { mode: 0o755 });
-cpSync(path.join(uiVerified, "browser"), ui, { recursive: true, errorOnExist: true, force: false });
-for (const file of browserFiles) {
-  const relative = file.path.slice(8), filename = path.join(ui, relative), info = lstatSync(filename);
-  fail(info.isFile() && !info.isSymbolicLink() && info.size === file.bytes && hash(readFileSync(filename)) === file.sha256, `P5_BROWSER_READBACK_FAILED:${relative}`);
-  chmodSync(filename, 0o644);
-  installationFiles.push({ ...file, path: `share/control-center/${relative}`, mode: 0o644 });
-}
-writeFileSync(path.join(evidence, "browser-readback.json"), JSON.stringify({ staticRoot: ui, files: browserFiles.length, sourceArchiveSha256: expected["candidate.tar.gz"], contentSha256: hash(JSON.stringify(browserFiles)), copiedOnlyAfterCompleteVerifier: true }, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 for (const command of ["himawari", "himawari-agent-service", "himawari-execution-worker"]) {
   const filename = path.join(prefix, "bin", command), info = lstatSync(filename), bytes = readFileSync(filename);
   fail(info.isFile() && !info.isSymbolicLink() && (info.mode & 0o777) === 0o755, `P5_WRAPPER_UNSAFE:${command}`);

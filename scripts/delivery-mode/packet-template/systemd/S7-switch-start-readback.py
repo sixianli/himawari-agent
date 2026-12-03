@@ -150,7 +150,7 @@ if 'configurationChange' in binding or sha(original_configuration_bytes) != bind
 original_configuration = json.loads(original_configuration_bytes)
 current_configuration = json.loads(configuration_bytes)
 def static_root_configuration(original):
-    if original.get('http', {}).get('staticRoot') != '__PKT_OLD_PREFIX__/share/control-center':
+    if not isinstance(original.get('http'), dict) or original['http'].get('staticRoot', '__PKT_OLD_PREFIX__/share/control-center') != '__PKT_OLD_PREFIX__/share/control-center':
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_STATIC_ROOT_CHANGED')
     models = [entry for entry in original.get('modelDescriptors') or [] if isinstance(entry, dict) and entry.get('ref') == '__PKT_MODEL_REF__']
     if len(models) != 1 or any(type(models[0].get(key)) is not int or models[0][key] != value for key, value in (('contextWindow', __PKT_ORIGINAL_CONTEXT_WINDOW__), ('maxTokens', __PKT_ORIGINAL_MAX_TOKENS__))):
@@ -161,6 +161,7 @@ def static_root_configuration(original):
     if not isinstance(public_fetch, dict) or type(public_fetch.get('maximumBytes')) is not int or public_fetch['maximumBytes'] != __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED')
     expected = copy.deepcopy(original)
+    expected['http'].pop('staticRoot', None)
     for path, keys in json.loads('__PKT_RETIRED_CONFIGURATION_JSON__').items():
         section = expected
         for part in path.split('.'):
@@ -168,7 +169,6 @@ def static_root_configuration(original):
         if isinstance(section, dict):
             for key in keys:
                 section.pop(key, None)
-    expected['http']['staticRoot'] = '/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__/share/control-center'
     next(entry for entry in expected['modelDescriptors'] if isinstance(entry, dict) and entry.get('ref') == '__PKT_MODEL_REF__').update(contextWindow=__PKT_TARGET_CONTEXT_WINDOW__, maxTokens=__PKT_TARGET_MAX_TOKENS__)
     expected['runPolicy']['publicFetch']['maximumBytes'] = __PKT_TARGET_PUBLIC_FETCH_BYTES__
     approved_embedding = json.loads('__PKT_TARGET_EMBEDDING_JSON__')

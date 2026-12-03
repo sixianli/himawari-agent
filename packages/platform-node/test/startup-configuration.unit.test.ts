@@ -699,7 +699,6 @@ describe("strict product configuration", () => {
     input["http"] = {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      staticRoot: path.join(stateRoot, "browser"),
       sessionCookieName: "himawari_session",
       maximumBodyBytes: 262_144,
       maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -736,16 +735,9 @@ describe("strict product configuration", () => {
     const parsed = parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
     expect(parsed.http).toEqual(input["http"]);
     const http = input["http"] as Record<string, unknown>;
-    const { staticRoot: _removed, ...withoutStaticRoot } = http;
-    const withoutRoot = parseProductConfiguration(
-      { ...input, http: withoutStaticRoot },
-      "2026-08-27T00:00:00.000Z",
-    );
-    expect(withoutRoot.http).toEqual(withoutStaticRoot);
-    expect(withoutRoot.http?.staticRoot).toBeUndefined();
     expect(() =>
       parseProductConfiguration(
-        { ...input, http: { ...http, staticRoot: "relative/browser" } },
+        { ...input, http: { ...http, staticRoot: path.join(stateRoot, "browser") } },
         "2026-08-27T00:00:00.000Z",
       ),
     ).toThrowError(
@@ -796,7 +788,6 @@ describe("strict product configuration", () => {
     input["http"] = {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      staticRoot: path.join(stateRoot, "browser"),
       sessionCookieName: "himawari_session",
       maximumBodyBytes: 262144,
       maximumStaticAssetBytes: 8388608,
@@ -831,7 +822,6 @@ describe("strict product configuration", () => {
     input["http"] = {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      staticRoot: path.join(stateRoot, "browser"),
       sessionCookieName: "himawari_session",
       maximumBodyBytes: 262_144,
       maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -907,7 +897,6 @@ describe("strict product configuration", () => {
       http: {
         listenHost: "127.0.0.1",
         listenPort: 8787,
-        staticRoot: path.join(stateRoot, "browser"),
         sessionCookieName: "himawari_session",
         maximumBodyBytes: 262_144,
         maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -1168,12 +1157,21 @@ it("validates the versioned Run policy", () => {
   const raw = config("/tmp/himawari-policy-config");
   raw["runPolicy"] = {
     version: "policy-v1",
-    systemInstruction: "可信指令",
     memoryLimit: 10,
   };
   expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.version).toBe(
     "policy-v1",
   );
+  raw["runPolicy"] = {
+    version: "policy-v1",
+    systemInstruction: "旧配置里留着的指令",
+    memoryLimit: 10,
+  };
+  const legacy = parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
+  expect(legacy?.version).toBe("policy-v1");
+  expect(JSON.stringify(legacy)).not.toContain("旧配置里留着的指令");
+  raw["runPolicy"] = { version: "policy-v1", systemInstruction: 7, memoryLimit: 10 };
+  expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
   raw["runPolicy"] = {
     version: "policy-v1",
     systemInstruction: "可信指令",
@@ -2016,7 +2014,6 @@ it("[P5-3] accepts the MCP entry only behind Cloudflare Access, with its own aud
   raw["http"] = {
     listenHost: "127.0.0.1",
     listenPort: 8787,
-    staticRoot: path.join("/tmp/himawari-mcp-access-config", "browser"),
     sessionCookieName: "himawari_session",
     maximumBodyBytes: 262_144,
     maximumStaticAssetBytes: 8 * 1024 * 1024,

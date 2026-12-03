@@ -49,6 +49,10 @@ public struct ChatView: View {
     @State private var flashing: String?
     @State private var backgroundOpen = false
     @State private var screenWidth: CGFloat = 0
+    @State private var screenHeight: CGFloat = 1000
+    @State private var olderSteps = 0
+    @State private var showsWholeHistory = false
+    @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var transcriptPosition = ScrollPosition(edge: .bottom)
     #if os(iOS)
@@ -91,6 +95,10 @@ public struct ChatView: View {
             }
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
+            #if DEBUG
+            E2ETimingProbe()
+                .allowsHitTesting(false)
+            #endif
         }
     }
 
@@ -98,7 +106,7 @@ public struct ChatView: View {
         close == nil
             && store.transcript(in: threadId).isEmpty
             && store.queuedMessages(in: threadId).isEmpty
-            && store.streamingText(in: threadId) == nil
+            && !store.showsStreaming(in: threadId)
     }
 
     private var chrome: some View {
@@ -177,6 +185,8 @@ public struct ChatView: View {
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .himawariScreenBackground()
             .task(id: threadId) {
+                olderSteps = 0
+                showsWholeHistory = false
                 MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
@@ -405,17 +415,46 @@ public struct ChatView: View {
         ScrollViewReader { proxy in
             transcriptScroll(jump: { target in jump(to: target, with: proxy) })
                 .task {
-                    guard let scrollToTopAfter, let first = store.transcript(in: threadId).first else { return }
+                    guard let scrollToTopAfter else { return }
                     try? await Task.sleep(for: .seconds(scrollToTopAfter))
+                    guard let first = transcriptWindow.shown(chatRows).first else { return }
                     withAnimation(.easeInOut(duration: 3)) { proxy.scrollTo(first.id, anchor: .top) }
                 }
                 .onChange(of: latestJumps) { _, _ in
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(Self.transcriptEnd, anchor: .bottom) }
+                    let collapses = olderSteps > 0 || showsWholeHistory
+                    olderSteps = 0
+                    showsWholeHistory = false
+                    Task {
+                        for delay in collapses ? [80, 400, 1000] : [0] {
+                            if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(Self.transcriptEnd, anchor: .bottom) }
+                        }
+                    }
                 }
         }
     }
 
+    private var transcriptWindow: TranscriptWindow {
+        var window = TranscriptWindow(screenHeight: screenHeight, minRowHeight: minRowHeight)
+        window.steps = olderSteps
+        window.showsAll = showsWholeHistory
+        return window
+    }
+
     private func jump(to messageId: String, with proxy: ScrollViewProxy) {
+        let target = TranscriptItem.id(ofMessage: messageId)
+        if !transcriptWindow.shown(chatRows).contains(where: { $0.id == target }) {
+            showsWholeHistory = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(80))
+                scrollTo(messageId, with: proxy)
+            }
+            return
+        }
+        scrollTo(messageId, with: proxy)
+    }
+
+    private func scrollTo(_ messageId: String, with proxy: ScrollViewProxy) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
             proxy.scrollTo(TranscriptItem.id(ofMessage: messageId), anchor: .center)
         }
@@ -429,8 +468,10 @@ public struct ChatView: View {
     }
 
     private func transcriptScroll(jump: @escaping (String) -> Void) -> some View {
-        let rows = chatRows
-        MainThreadWatch.setContext("rows=\(rows.count)")
+        let allRows = chatRows
+        let window = transcriptWindow
+        let rows = Array(window.shown(allRows))
+        MainThreadWatch.setContext("rows=\(rows.count)/\(allRows.count)")
         let placed = BubbleLayout.place(rows.map(\.entry))
         let actions = rowActions(jump: jump)
         return ScrollView {
@@ -451,17 +492,27 @@ public struct ChatView: View {
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
+        .onScrollGeometryChange(for: NearTop.self) { geometry in
+            NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)
+        } action: { _, top in
+            if top.isNear, window.hidesRows(of: allRows.count) { olderSteps += 1 }
+        }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height - geometry.visibleRect.maxY > geometry.containerSize.height
         } action: { _, far in
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { farFromLatest = far }
         }
         .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .scrollPosition($transcriptPosition)
-        .onAppear { transcriptPosition.scrollTo(edge: .bottom) }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
+    }
+
+    private struct NearTop: Equatable {
+        let isNear: Bool
+        let contentHeight: CGFloat
     }
 
     private var chatRows: [ChatRow] {
@@ -478,7 +529,7 @@ public struct ChatView: View {
         }
         rows += store.acceptedMessages(in: threadId).map(ChatRow.sent)
         if store.awaitsReply(in: threadId) { rows.append(.awaiting) }
-        if let streaming = store.streamingText(in: threadId) { rows.append(.streaming(streaming)) }
+        if store.showsStreaming(in: threadId) { rows.append(.streaming) }
         rows += store.queuedMessages(in: threadId).map(ChatRow.queued)
         return rows
     }
@@ -533,7 +584,8 @@ public struct ChatView: View {
             openFile: { openFile($0, in: $1) },
             explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
             openApprovals: openHerPage,
-            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } }
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
+            streamingBubble: { [store, threadId] width in AnyView(StreamingBubble(store: store, threadId: threadId, maxWidth: width)) }
         )
     }
 
@@ -734,6 +786,7 @@ struct ChatRowActions {
     let explanation: (ThreadMessage) -> AnyView?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
+    let streamingBubble: (CGFloat) -> AnyView
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -782,8 +835,8 @@ struct ChatRowView: View, @MainActor Equatable {
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
             ProcessRowView(line: .thinking, failed: false)
-        case let .streaming(text):
-            HerBubble(text: text, streaming: true, maxWidth: model.herWidth)
+        case .streaming:
+            actions.streamingBubble(model.herWidth)
         case let .queued(item):
             QueuedMessageRow(item: item, online: model.online, quote: model.quote, maxWidth: model.ownerWidth) {
                 actions.retry(item.id)
@@ -877,7 +930,7 @@ extension ChatRowView {
 enum ChatRow: Identifiable, Equatable {
     case message(ThreadMessage)
     case process(runId: String, line: ProcessLine, failed: Bool)
-    case streaming(String)
+    case streaming
     case queued(OutboxItem)
     case sent(OutgoingMessage)
     case awaiting
@@ -911,6 +964,21 @@ enum ChatRow: Identifiable, Equatable {
         case .queued, .sent:
             return BubbleEntry(id: id, speaker: .owner, at: nil)
         }
+    }
+}
+
+struct StreamingBubble: View {
+    let store: ChatStore
+    let threadId: String
+    let maxWidth: CGFloat
+
+    var body: some View {
+        let text = store.streamingText(in: threadId) ?? ""
+        HerBubble(text: text, streaming: true, maxWidth: maxWidth)
+            #if DEBUG
+            .onAppear { E2ETiming.shared.streamed(text) }
+            .onChange(of: text) { _, new in E2ETiming.shared.streamed(new) }
+            #endif
     }
 }
 

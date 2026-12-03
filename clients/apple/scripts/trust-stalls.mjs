@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const evaluation =
-  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):\w+\].*\[(C[\d.]+):\d+\]\[(0x[0-9a-f]+)\] (Asyncing for external verify block|Returning from external verify block)/u;
+  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):(\w+)\].*\[(C[\d.]+):\d+\]\[(0x[0-9a-f]+)\] (Asyncing for external verify block|Returning from external verify block|Cancelled during verify block)/u;
+const anonymousCancel =
+  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):(\w+)\].*\[0x0\] Cancelled during verify block/u;
 const stamp = /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) /u;
 const trustStoreDownload =
   /trustd\[\d+:\w+\].*(Got notification about a new PKITrustSupplementals asset|\[com\.apple\.securityd:validupdate\] download started)/u;
@@ -16,23 +18,32 @@ export function trustStalls(text, limitSeconds = 5) {
   const open = new Map();
   const stalls = [];
   const downloads = [];
+  const answeredStart = new Map();
   let last = 0;
   for (const line of text.split("\n")) {
     const time = stamp.exec(line);
     if (time) last = seconds(time[1], time[2], time[3]);
     if (trustStoreDownload.test(line)) downloads.push(line.slice(0, 23));
+    const cancelled = anonymousCancel.exec(line);
+    if (cancelled) {
+      const [, , , , pid, thread] = cancelled;
+      for (const [key, begun] of open)
+        if (begun.pid === pid && begun.thread === thread) open.delete(key);
+      continue;
+    }
     const match = evaluation.exec(line);
     if (!match) continue;
-    const [, hours, minutes, rest, pid, connection, pointer, kind] = match;
+    const [, hours, minutes, rest, pid, thread, connection, pointer, kind] = match;
     const key = `${pid} ${connection} ${pointer}`;
     const at = seconds(hours, minutes, rest);
     if (kind.startsWith("Asyncing")) {
-      open.set(key, { at, started: line.slice(0, 23), connection });
+      open.set(key, { at, started: line.slice(0, 23), connection, pid, thread });
       continue;
     }
     const begun = open.get(key);
     if (!begun) continue;
     open.delete(key);
+    answeredStart.set(pid, Math.max(answeredStart.get(pid) ?? 0, begun.at));
     if (at - begun.at > limitSeconds) {
       stalls.push({
         started: begun.started,
@@ -42,6 +53,7 @@ export function trustStalls(text, limitSeconds = 5) {
     }
   }
   for (const begun of open.values()) {
+    if ((answeredStart.get(begun.pid) ?? 0) > begun.at) continue;
     if (last - begun.at > limitSeconds) {
       stalls.push({ started: begun.started, connection: begun.connection, seconds: null });
     }

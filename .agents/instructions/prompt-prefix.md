@@ -33,15 +33,16 @@ KV 缓存，也叫提示缓存（prompt cache），指模型服务方把“请�
 <a id="append-only"></a>
 ## 二、已经发出的内容
 
-4. **已经发给过模型的内容，不得改动、重排或删除，只能在末尾追加。**这包括系统提示、工具定义、历史里的每一条消息（用户的话、回答、工具调用、工具结果）。例外只有六种：第 6 条列出的换新；第 7 条那类只因执行句柄出现的工具，它们出现或消失的那一轮请求开头会变；第 12 条那种有 ADR 依据的、成批的压缩（Pi 在上下文溢出或回答被截断时追加的 `context_edit`，即把失败的那次回答从上下文里拿掉；Pi 的自动重试也会追加它，但 Himawari 关着自动重试，所以它只和压缩一起发生，算在压缩里，见 [ADR 0294](../../docs/adr/0294-building-on-pi.md)），以及第 14 条那种按 [ADR 0285](../../docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md) 做的成批清理旧工具结果；开发用的模型复核经 Magpie 调 CodeBuddy 时，CodeBuddy 以 11128 拒绝某段系统提示后，插件给它加逗号或挪进第一条用户消息再发（[ADR 0178](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0178-review-model-calls-through-a-local-magpie.md#prompt-prefix-exception)，只影响复核脚本，不影响 Himawari）；[ADR 0300](../../docs/adr/0300-how-memory-works-now.md) 上线后的第一轮，老对话里以前因分级被挡掉的 sensitive 历史消息会出现在历史中间，那个对话的请求开头变一次（Andy 2026-11-09 同意不顾旧聊天记录，只此一次）。
+4. **已经发给过模型的内容，不得改动、重排或删除，只能在末尾追加。**这包括系统提示、工具定义、历史里的每一条消息（用户的话、回答、工具调用、工具结果）。例外只有六种：第 6 条列出的换新（含压缩之后第一轮按目录包版本换新）；第 7 条那类只因执行句柄出现的工具，它们出现或消失的那一轮请求开头会变；第 12 条那种有 ADR 依据的、成批的压缩（Pi 在上下文溢出或回答被截断时追加的 `context_edit`，即把失败的那次回答从上下文里拿掉；Pi 的自动重试也会追加它，但 Himawari 关着自动重试，所以它只和压缩一起发生，算在压缩里，见 [ADR 0294](../../docs/adr/0294-building-on-pi.md)），以及第 14 条那种按 [ADR 0285](../../docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md) 做的成批清理旧工具结果；开发用的模型复核经 Magpie 调 CodeBuddy 时，CodeBuddy 以 11128 拒绝某段系统提示后，插件给它加逗号或挪进第一条用户消息再发（[ADR 0178](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0178-review-model-calls-through-a-local-magpie.md#prompt-prefix-exception)，只影响复核脚本，不影响 Himawari）；[ADR 0300](../../docs/adr/0300-how-memory-works-now.md) 上线后的第一轮，老对话里以前因分级被挡掉的 sensitive 历史消息会出现在历史中间，那个对话的请求开头变一次（Andy 2026-11-09 同意不顾旧聊天记录，只此一次）。
 5. **存历史时存实际发出去的那一条。**不得在存之前把它换成别的版本，例如去掉资料块、换回原话、缩短搜索结果。出口遮盖是唯一的例外：历史里存的是遮盖前的内容，每次发送时按确定的规则重新遮盖。遮盖密钥不变、前面的历史不变时，同一段内容每次遮出的字节相同。
 
 <a id="stable"></a>
 ## 三、同一对话里保持不变的东西
 
-6. **系统提示和工具按对话冻结**（[ADR 0303](../../docs/adr/0303-what-the-model-is-sent.md)）。同一对话一直沿用第一次发出时的字节。只有下面这些情况才换新一次，并且每次都留记录：工具集合变了（工具名，或者去掉说明文字后的参数结构）、冻结的工具找不到了、模型变了、推理强度变了、回答语言变了、数据分类变低了，或者手动执行了 `thread prompt rebuild`。
+6. **系统提示和工具按对话冻结**（[ADR 0303](../../docs/adr/0303-what-the-model-is-sent.md)）。同一对话一直沿用第一次发出时的字节。只有下面这些情况才换新一次，并且每次都留记录：工具集合变了（工具名，或者去掉说明文字后的参数结构）、冻结的工具找不到了、模型变了、推理强度变了、回答语言变了、数据分类变低了，或者手动执行了 `thread prompt rebuild`，或者对话压缩过之后的第一轮（见下面第二个要点）。
    - 是否换新只在一轮运行开始时判断，一轮运行中途不换新。
-   - 改了提示词文字，**只对新对话生效**。要让老对话也用上，必须手动换新。
+   - 改了提示词文字，**只对新对话生效**；老对话在它下一次压缩之后的第一轮用上（[ADR 0321](../../docs/adr/0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md)）：冻结记录里写着冻结时的提示词目录包版本（`promptCatalogVersion`，是目录里全部提示词编号和哈希的摘要）和当时的压缩位置（`compactionId`），一轮运行开始时发现压缩位置变了，就换新一代，系统提示和工具说明按当时的目录一起换，历史本来就因压缩而整段变了，所以只多重算一次系统提示和工具。没压缩过的对话不换，也不会因为目录包改了就在两次压缩之间换。要让老对话立刻用上，手动换新。
+   - 压缩之后那一代即使目录包没变也会新写一代（字节相同），用来记下这次压缩的位置；只有字节真的变了才记“换新”的追踪事件。每轮运行开始时写一条 `prompt.bundle.used`，带冻结代数和目录包版本。
 7. **工具集合尽量不变。**业界的首选是让工具一直在列表里，不能用的时候由执行端拒绝，而不是把工具删掉或加进来（[Claude Code](https://claude.dev/blog/lessons-from-building-claude-code-prompt-caching-is-everything/)、[OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching)、[Manus](https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus)）。本项目目前的取舍：工具集合变了就换新一次；只有手里有执行句柄才会出现的工具不冻结，接在冻结工具的后面，并记日志统计它们出现的频率。工具定义在请求最前面，所以这类工具出现或消失的那一轮，冻结工具之后的系统提示和全部历史都要重算一次（ADR 0165 已写明这个代价）。要改变这个取舍，先出方案。
    - `device_action`、`perception_read` 两个工具的定义是提示词目录里的固定文字，不随有没有配对设备、设备支持哪些动作而变；现在能做什么，由 `device_action` 的 `describe` 结果告诉模型。给设备加动作不得改这两个工具的定义。
    - `app_action` 的定义同样是固定文字，不随连接了哪些应用、应用有哪些工具而变；现在能用什么，由 `app_action` 的 `describe` 结果告诉模型。接新应用不得改它的定义，也不得把应用的工具直接加进工具列表（[ADR 0311](../../docs/adr/0311-connecting-apps-through-remote-mcp.md)）。

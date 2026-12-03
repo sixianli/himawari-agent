@@ -80,6 +80,13 @@ export interface ConfiguredMemoryDescriptor {
   readonly toolResultShare?: number;
   readonly retrieval?: ConfiguredMemoryRetrieval;
   readonly conversationReview?: ConfiguredConversationReview;
+  readonly write?: ConfiguredMemoryWrite;
+}
+
+export interface ConfiguredMemoryWrite {
+  readonly enabled?: boolean;
+  readonly maximumCharacters?: number;
+  readonly maximumWritesPerRun?: number;
 }
 
 export interface ConfiguredConversationReview {
@@ -115,7 +122,6 @@ export interface DeadlineConfiguration {
 export interface HttpConfiguration {
   readonly listenHost: string;
   readonly listenPort: number;
-  readonly staticRoot?: string;
   readonly sessionCookieName: string;
   readonly maximumBodyBytes: number;
   readonly maximumStaticAssetBytes: number;
@@ -468,7 +474,6 @@ export interface RunPolicyConfiguration {
   readonly fileRead?: FileReadRouteConfiguration;
   readonly automaticReview?: AutomaticReviewConfiguration;
   readonly version: string;
-  readonly systemInstruction: string;
   readonly freezeThreadPrompts?: boolean;
   readonly memoryLimit: number;
 }

@@ -158,6 +158,11 @@ export class SqliteThreadPromptBundleOperations {
       (input.identity.redactionRuleset !== undefined &&
         (!Number.isSafeInteger(input.identity.redactionRuleset) ||
           input.identity.redactionRuleset < 1)) ||
+      (input.identity.promptCatalogVersion !== undefined &&
+        !/^[0-9a-f]{64}$/.test(input.identity.promptCatalogVersion)) ||
+      (input.identity.compactionId !== undefined &&
+        input.identity.compactionId !== null &&
+        !validText(input.identity.compactionId, 256)) ||
       (input.expectedLatestGeneration !== null &&
         (!Number.isSafeInteger(input.expectedLatestGeneration) ||
           input.expectedLatestGeneration < 1))
@@ -214,6 +219,12 @@ export class SqliteThreadPromptBundleOperations {
               ...(input.identity.redactionRuleset === undefined
                 ? {}
                 : { redactionRuleset: input.identity.redactionRuleset }),
+              ...(input.identity.promptCatalogVersion === undefined
+                ? {}
+                : { promptCatalogVersion: input.identity.promptCatalogVersion }),
+              ...(input.identity.compactionId === undefined
+                ? {}
+                : { compactionId: input.identity.compactionId }),
             }),
             systemPrompt.ref,
             tools.ref,

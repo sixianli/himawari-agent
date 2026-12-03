@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { joinDraft, splitDraft } from "../../apps/control-center/src/draft-attachments.ts";
+import { joinDraft, splitDraft } from "../../clients/apple/scripts/draft-attachments.ts";
 
 const fixture = JSON.parse(
   readFileSync(

@@ -1,5 +1,6 @@
 import type {
   AppConnectionStorePort,
+  PendingAuthorizationStorePort,
   ApplePushStorePort,
   AttentionStatePort,
   AuditLedgerPort,
@@ -1099,6 +1100,7 @@ export class SqliteDurableAdapters {
       readByOpenKey: (input) => this.context.read("subthread.readByOpenKey", input),
       list: (input) => this.context.read("subthread.list", input),
       settle: (input) => this.context.write("subthread.settle", input),
+      stopTree: (input) => this.context.write("subthread.stopTree", input),
       createTask: (input) => this.context.write("subthread.createTask", input),
       updateTask: (input) => this.context.write("subthread.updateTask", input),
       listTasks: (input) => this.context.read("subthread.listTasks", input),
@@ -1251,6 +1253,14 @@ export class SqliteDurableAdapters {
       removeApp: (input) => this.context.write("appConnections.removeApp", input),
       readClient: (input) => this.context.read("appConnections.readClient", input),
       saveClient: (input) => this.context.write("appConnections.saveClient", input),
+    });
+  }
+  pendingAuthorizations(): PendingAuthorizationStorePort {
+    return Object.freeze<PendingAuthorizationStorePort>({
+      save: (input) => this.context.write("pendingAuthorizations.save", input),
+      list: (input) => this.context.read("pendingAuthorizations.list", input),
+      remove: (input) => this.context.write("pendingAuthorizations.remove", input),
+      removeExpired: (input) => this.context.write("pendingAuthorizations.removeExpired", input),
     });
   }
   ownerPreferences(): OwnerPreferencesStorePort {

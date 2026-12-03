@@ -16,7 +16,6 @@ const input = (
   stateRoot: path.join(root, "state"),
   runtimeDirectory: path.join(root, "state", "runtime"),
   publicOrigin: "https://himawari.example.test",
-  staticRoot: path.join(root, "browser"),
   issuer: "https://127.0.0.1:9443",
   hostId: "host-product-path",
   workerInstanceId: "worker-product-path",

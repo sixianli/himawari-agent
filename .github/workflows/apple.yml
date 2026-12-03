@@ -41,7 +41,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: 看这次改动有没有碰苹果客户端（iPhone 和 Mac），只改文档时不跑端到端测试，两样都不用跑就不占 Mac 机器；main 上从这些检查上次全部通过的提交算起，凌晨审计从上次审计过的提交算起
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 装依赖，用来算端到端测试的后端实际引用到哪些文件
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: 看这次改动有没有碰苹果客户端（iPhone 和 Mac）和端到端测试的后端实际引用到的文件，都没碰就不占 Mac 机器；main 上从这些检查上次全部通过的提交算起，凌晨审计从上次审计过的提交算起
         id: scope
         env:
           BASE: ${{ github.event_name == 'push' && '--since-green' || github.event_name == 'schedule' && '--since-audit' || github.event.pull_request.base.sha || '' }}
@@ -114,6 +119,10 @@ jobs:
           fi
       - name: 等模拟器开机完成
         run: xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+      - name: 后台盯着 App：主线程连续忙超过 15 秒就抓一次调用栈，留给事故排查
+        if: ${{ env.CLIENT == 'true' }}
+        run: |
+          nohup clients/apple/scripts/sample-busy-app.sh "$RUNNER_TEMP/busy-samples" >/dev/null 2>&1 &
       - name: 在示例场景里真点、真滑、真打字的 UI 测试（聊天输入框、断连提示、Himawari 页和设置各页、位置一直允许开关、删除感知记录、后台在办、分享给 Himawari、消息菜单、消息里的选项、发附件、等你同意）
         if: ${{ env.CLIENT == 'true' }}
         run: >-
@@ -157,7 +166,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: feature-ui-tests
-          path: feature-ui-tests.xcresult
+          path: |
+            feature-ui-tests.xcresult
+            ${{ runner.temp }}/busy-samples
           retention-days: 7
           if-no-files-found: ignore
       - name: 不签名编译原生 Mac App

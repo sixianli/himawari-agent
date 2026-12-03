@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -13,6 +14,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -214,6 +216,41 @@ describe("production-ops", () => {
     });
     expect(opened.status).toBe(0);
     expect(opened.stdout).toContain("owner said: my secret dinner plans");
+  });
+
+  it("seals who runs each busy process, what started it, the timers and the logins", async () => {
+    const directory = temporary();
+    const journal = path.join(directory, "journal");
+    writeFileSync(
+      journal,
+      `#!/bin/bash\necho "Accepted publickey for andy from 203.0.113.9 port 50122 ssh2: ED25519 SHA256:abc"\necho "Accepted publickey for andy from 203.0.113.9 port 50123 ssh2: ED25519 SHA256:abc"\necho "Invalid user admin from 198.51.100.4 port 4242"\n`,
+    );
+    chmodSync(journal, 0o755);
+    const busy = spawn(process.execPath, ["-e", "for(;;){}", "himawari-busy-marker"], {
+      stdio: "ignore",
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const { child, privateKey } = run("diagnose", directory, {
+        HIMAWARI_OPS_JOURNALCTL: journal,
+        HIMAWARI_OPS_DOCKER: path.join(directory, "no-docker"),
+      });
+      expect(child.status).toBe(0);
+      expect(child.stdout).not.toContain("203.0.113.9");
+      expect(child.stdout).not.toContain("himawari-busy-marker");
+      const log = path.join(directory, "ops.log");
+      writeFileSync(log, child.stdout);
+      const opened = spawnSync("bash", [opener, log, privateKey], { encoding: "utf8" });
+      expect(opened.status).toBe(0);
+      expect(opened.stdout).toContain(`-- pid ${busy.pid}`);
+      expect(opened.stdout).toMatch(new RegExp(`${busy.pid} .*himawari-busy-marker`));
+      expect(opened.stdout).toContain("== timers");
+      expect(opened.stdout).toContain("== stress tools in the package logs");
+      expect(opened.stdout).toMatch(/2 accepted andy 203\.0\.113\.9 publickey ED25519 SHA256:abc/);
+      expect(opened.stdout).toContain("failed or invalid user attempts in 30 days: 1");
+    } finally {
+      busy.kill("SIGKILL");
+    }
   });
 
   it("names which model each recent call used and what the configured models allow, without their secrets", () => {
@@ -903,6 +940,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain(
       "OPS_DEPLOY_CONFIG_KEYS modelDescriptors modelDescriptors[].endpoint modelDescriptors[].ref runPolicy runPolicy.museIntake runPolicy.museIntake.enabled runPolicy.proactive runPolicy.proactive.demoInbox schemaVersion",
     );
+    expect(child.stdout).toContain("OPS_DEPLOY_SYSTEM_INSTRUCTION absent");
     expect(child.stdout).toContain(`OPS_DEPLOY_EVIDENCE ${attempt} files=2`);
     expect(child.stdout).toContain("OPS_DEPLOY_EVIDENCE first-20261129-evidence files=0");
     const failed = child.stdout
@@ -920,6 +958,28 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("HIDDEN-VALUE");
     expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
     expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  it("prints only the hash and length of the configured system instruction, never its text", () => {
+    const directory = temporary();
+    const state = path.join(directory, "var");
+    const config = path.join(directory, "etc", "config.json");
+    mkdirSync(path.dirname(config), { recursive: true });
+    mkdirSync(path.join(state, "state"), { recursive: true });
+    const instruction = "修改或删除文件前先确认路径和内容。INSTRUCTION-HIDDEN-TEXT";
+    writeFileSync(config, JSON.stringify({ runPolicy: { systemInstruction: instruction } }));
+    const { child } = run("deploy-host", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: config,
+      HIMAWARI_OPS_STATE_ROOT: state,
+      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_DEPLOY_SYSTEM_INSTRUCTION sha256=${createHash("sha256").update(instruction).digest("hex")} chars=${[...instruction].length}`,
+    );
+    expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
 
   it("probes two test users' computers end to end and passes only when each check holds", async () => {
@@ -986,5 +1046,22 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const { child } = run("stop", directory);
     expect(child.status).toBe(64);
     expect(child.stderr).toContain("OPS_REFUSED ACTION_INVALID");
+  });
+
+  it("every shell step of the production-ops workflow is valid bash", () => {
+    const workflow = parse(
+      readFileSync(
+        path.resolve(import.meta.dirname, "../../.github/workflows/production-ops.yml"),
+        "utf8",
+      ),
+    );
+    const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
+    const scripts = steps.map((step) => step.run).filter((run) => typeof run === "string");
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const body of scripts) {
+      const checked = spawnSync("bash", ["-n"], { input: body, encoding: "utf8" });
+      expect(checked.stderr).toBe("");
+      expect(checked.status).toBe(0);
+    }
   });
 });

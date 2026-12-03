@@ -92,7 +92,7 @@ echo "FIRST_INSTALL_NODE $("$node_prefix/bin/node" --version) sha256=$node_sha_i
 
 step build
 build_env=(env -i HOME="$build_home" PATH="$node_prefix/bin:/usr/bin:/bin" LANG=C.UTF-8)
-runuser -u "$build_user" -- "${build_env[@]}" bash -c "cd '$source_dir' && npm ci --ignore-scripts && npm rebuild better-sqlite3 && npm run build:node && npm run build:browser"
+runuser -u "$build_user" -- "${build_env[@]}" bash -c "cd '$source_dir' && npm ci --ignore-scripts && npm rebuild better-sqlite3 && npm run build:node"
 
 step install
 date_stamp=$(date -u +%Y-%m-%d)
@@ -101,14 +101,6 @@ if [[ ! -d "$prefix/lib" ]]; then
   mkdir -p "$install_root/releases"
   (cd "$source_dir" && env PATH="$node_prefix/bin:/usr/bin:/bin" node scripts/install-node-runtime.mjs --prefix "$prefix")
 fi
-if [[ ! -f "$prefix/share/control-center/index.html" ]]; then
-  mkdir -p "$prefix/share"
-  rm -rf "$prefix/share/control-center"
-  cp -r "$source_dir/apps/control-center/dist" "$prefix/share/control-center"
-  find "$prefix/share/control-center" -type d -exec chmod 0755 {} +
-  find "$prefix/share/control-center" -type f -exec chmod 0644 {} +
-fi
-[[ -f "$prefix/share/control-center/index.html" ]] || { echo "FIRST_INSTALL_CONTROL_CENTER_MISSING $prefix" >&2; exit 1; }
 operations=$install_root/operations/first-install
 mkdir -p "$operations"
 install -m 0644 "$source_dir/scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs" "$operations/pair-supervisor.mjs"
@@ -134,7 +126,7 @@ if 'thinkInbox' in policy:
 if isinstance(policy.get('inbox'), dict):
     policy['inbox'].pop('worth', None)
 config.pop('capabilityDeployment', None)
-config['http']['staticRoot'] = prefix + '/share/control-center'
+config['http'].pop('staticRoot', None)
 if origin:
     config['publicOrigin'] = origin
 with open(target, 'w') as handle:
@@ -249,7 +241,7 @@ host=${origin#*://}
 host=${host%%/*}
 port=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["http"]["listenPort"])' "$config")
 for attempt in $(seq 1 45); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$port/" || true)
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$port/health/ready" || true)
   if [[ "$code" == 200 ]]; then
     echo "FIRST_INSTALL_OK revision=$full_revision prefix=$prefix"
     exit 0

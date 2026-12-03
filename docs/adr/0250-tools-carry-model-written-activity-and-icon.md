@@ -6,7 +6,7 @@ supersedes: ""
 amends: ""
 superseded_by: ""
 date: "2026-11-12"
-covers: ".agents/instructions/prompt-prefix.md, apps/control-center/src/step-summary.ts, apps/control-center/test/step-summary.unit.test.ts, packages/application/src/services/thread-prompt-bundle-service.ts, packages/gateway-contracts/src/process-step.ts, packages/gateway-contracts/src/validation.ts, packages/prompt-catalog/src/activity.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/test/fixtures/d4-golden-requests.json, packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts, test/integration/thread-run-lifecycle.test.ts"
+covers: ".agents/instructions/prompt-prefix.md, packages/application/src/services/thread-prompt-bundle-service.ts, packages/gateway-contracts/src/process-step.ts, packages/gateway-contracts/src/validation.ts, packages/prompt-catalog/src/activity.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/test/fixtures/d4-golden-requests.json, packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts, test/integration/thread-run-lifecycle.test.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -28,7 +28,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## 背景
 
-对话里有一行“它正在做什么”，叫过程行（手机和网页上显示 Himawari 这一步在做的事）。现在这句话是网页按工具名套模板拼出来的（`apps/control-center/src/step-summary.ts`），图标也是网页按工具名查表。Andy 2026-11-12 批准了过程行用的 40 个图标，并同意“图标由 himawari 自己从这 40 个里面挑”。苹果客户端的详细设计里讲这件事的那一段还没合进 main，在 PR 405 的提交 f7cbbf01 上（[“过程行的那句话和图标由 Himawari 自己给”一段](https://github.com/sixianli/himawari-agent/blob/f7cbbf01ce61df6c3927e99c0e8407bc0a59fbe0/docs/execution/specs/2026-11-11-apple-device-body-design.md#process-row-icons)，下文简称“详细设计”），它定了做法：每个工具加两个可选参数，执行前取走，随过程事件发给网页和设备。本 ADR 记下服务器端怎样实现。
+对话里有一行“它正在做什么”，叫过程行（手机和网页上显示 Himawari 这一步在做的事）。现在这句话是网页按工具名套模板拼出来的（[apps/control-center/src/step-summary.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/step-summary.ts)），图标也是网页按工具名查表。Andy 2026-11-12 批准了过程行用的 40 个图标，并同意“图标由 himawari 自己从这 40 个里面挑”。苹果客户端的详细设计里讲这件事的那一段还没合进 main，在 PR 405 的提交 f7cbbf01 上（[“过程行的那句话和图标由 Himawari 自己给”一段](https://github.com/sixianli/himawari-agent/blob/f7cbbf01ce61df6c3927e99c0e8407bc0a59fbe0/docs/execution/specs/2026-11-11-apple-device-body-design.md#process-row-icons)，下文简称“详细设计”），它定了做法：每个工具加两个可选参数，执行前取走，随过程事件发给网页和设备。本 ADR 记下服务器端怎样实现。
 
 [返回阅读导航](#contents)
 
@@ -55,7 +55,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 2. **图标表在系统提示里只列一次。**按[详细设计](https://github.com/sixianli/himawari-agent/blob/f7cbbf01ce61df6c3927e99c0e8407bc0a59fbe0/docs/execution/specs/2026-11-11-apple-device-body-design.md#process-row-icons)，40 个图标里“结果”那 4 个（`hand-stop`、`alert-circle`、`player-stop`、`check`）是服务器知道的状态，不给模型挑；其余 36 个（Andy 2026-11-12 下午改了三个名字：待办 `checklist` 改 `clipboard-list`，别的工具 `tools` 改 `puzzle`，健康数据 `heart-rate-monitor` 改 `heartbeat`，经设计线程转来）连同每个名字的意思写成系统提示里的“过程图标”一节，只要有一个工具带这两个参数就加上。参数说明里只写“从系统提示‘过程图标’一节挑”，不在每个工具里重复列 36 个名字。参数类型是字符串，不用枚举：名字不在表里时不让工具调用失败，由服务器换成 `puzzle`（“别的工具”）。
 3. **执行前取走。**在已有的隐藏扩展 `himawari-tool-outcomes` 的 `tool_call` 钩子里，对加过这两个参数的工具，从 `event.input` 删掉它们（前提 2）。所以权限判断（`preflight`）、审批、工具本身和“工具循环停止”的判断看到的都是去掉后的参数。这是 Pi 官方写法，不新增偏离。
 4. **随过程记录发出。**`ThreadExecutionProjection` 生成 `kind` 为 `tool` 的过程记录时，从模型的参数里取出这两项：`activity` 把换行、控制字符和双向控制符换成空格，连续空白并成一个，去掉首尾空白，最多 80 个字符（参数说明里请模型写 30 个字以内，80 是服务器的硬上限）；`activityIcon` 在 36 个名字之内就原样给，否则给 `puzzle`。记录的 `input` 里不再有这两项。网关契约 `threadExecutionRecordSchema` 加这两个字段。网页按 `itemId` 合并同一步的多条记录时，空值不覆盖已有的值；执行结束的那条记录两个字段为空字符串。
-5. **退回。**模型没给 `activity` 时，服务器按这个对话的回答语言（`thread.answerLocale`）用模板补一句，例如“搜索网页”。模板和“工具名对到哪一类”的表放在 `packages/gateway-contracts/src/process-step.ts`，三种语言一份，手机和服务器共用，手机不再看到 `web_search` 这类工具名。网页的过程区仍从自己的 i18n 文字表取同样的句子，`apps/control-center/test/step-summary.unit.test.ts` 的 `[ICON-3]` 锁住网页那几条和共享表逐字相同；网页按工具名分类也改用共享表的 `processStepKind`。
+5. **退回。**模型没给 `activity` 时，服务器按这个对话的回答语言（`thread.answerLocale`）用模板补一句，例如“搜索网页”。模板和“工具名对到哪一类”的表放在 `packages/gateway-contracts/src/process-step.ts`，三种语言一份，手机和服务器共用，手机不再看到 `web_search` 这类工具名。网页的过程区仍从自己的 i18n 文字表取同样的句子，[apps/control-center/test/step-summary.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/step-summary.unit.test.ts) 的 `[ICON-3]` 锁住网页那几条和共享表逐字相同；网页按工具名分类也改用共享表的 `processStepKind`。（2026-12-03 网页代码已整体删除，见 [ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)；这里讲网页的部分只是历史，链接指向删除前的版本。）
 
 [返回阅读导航](#contents)
 

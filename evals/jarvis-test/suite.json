@@ -5,16 +5,32 @@
   "set": "regression",
   "cost": "free",
   "judge": "program",
-  "questions": ["test/fixtures/jarvis-test/cases.json"],
+  "questions": [
+    {
+      "file": "test/fixtures/jarvis-test/cases.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
   "watch": [
-    "test/integration/jarvis-test/**",
+    "test/integration/jarvis-test/graders.ts",
+    "test/integration/jarvis-test/judge.ts",
+    "test/integration/jarvis-test/gateway-judges.ts",
+    "test/integration/jarvis-test/grade.ts",
     "test/fixtures/jarvis-test/**",
     "scripts/jarvis-test/**"
   ],
+  "prompts": ["chat.", "tools."],
   "weekly": true,
   "run": {
     "command": "npm run eval:jarvis",
     "trials": 1,
     "budgetUsd": 0
-  }
+  },
+  "judges": [
+    "test/integration/jarvis-test/graders.ts",
+    "test/integration/jarvis-test/judge.ts",
+    "test/integration/jarvis-test/gateway-judges.ts",
+    "test/integration/jarvis-test/grade.ts"
+  ]
 }

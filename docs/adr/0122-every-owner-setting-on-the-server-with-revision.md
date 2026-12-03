@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0110-ui-batch-2026-10-29-check-it-before-the-owner-does.md"
 date: "2026-10-30"
-covers: "apps/agent-service/test/production-http-composition.unit.test.ts, apps/control-center/test/app-interactions.unit.test.ts, test/integration/owner-settings-sync.test.ts"
+covers: "apps/agent-service/test/production-http-composition.unit.test.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -68,8 +68,8 @@ Andy 在 2026-10-30 09:49（日本时间）的选择卡上选了方案 A。
 2. **旧设备不能覆盖新值。** 网页记下上次和服务器对齐时的版本号。断线时改的设置在重新连上后：服务器版本号没变，就补发；服务器版本号已经变了（别的设备改过），就以服务器为准，丢掉这次断线时的改动。在线时改设置撞上别的设备刚改过，网页重读服务器，把自己这次改的那几项放在服务器最新值上面再存一次，两边改的不同项都保留。
 3. **切回前台就重读。** 网页在 `visibilitychange`（页面从后台回到前台时浏览器发的事件）时重读一次服务器设置，所以拿起手机就能看到电脑上刚改的值，不需要新的推送通道。
 4. **门槛（事故 I-16 第二次）。**
-   - `test/integration/owner-settings-sync.test.ts`：网页源码里只有 `app.tsx` 能碰浏览器存储；`browser-storage.ts` 里每个存储键都必须在“设备状态”或“服务器设置的缓存”白名单里；网页的每一项设置都必须在 `SHARED_OWNER_PREFERENCE_FIELDS` 里，服务器协议必须接收并返回其中每一项。以后谁加一个只存本地的设置，这个测试就失败。
-   - `apps/control-center/test/app-interactions.unit.test.ts` 的五条 `[I-16]`：第一台设备改称呼、强调色、主题和模型后，清空本地存储再打开必须看到同样的值；断线设备的旧改动不能盖掉服务器上更新的值；没送到的改动在服务器没变时补发；两台设备同时改不同项都保留；切回前台读到别的设备的改动。
+   - [test/integration/owner-settings-sync.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/test/integration/owner-settings-sync.test.ts)：网页源码里只有 [`app.tsx`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 能碰浏览器存储；[`browser-storage.ts`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 里每个存储键都必须在“设备状态”或“服务器设置的缓存”白名单里；网页的每一项设置都必须在 [SHARED_OWNER_PREFERENCE_FIELDS](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 里，服务器协议必须接收并返回其中每一项。以后谁加一个只存本地的设置，这个测试就失败。
+   - [apps/control-center/test/app-interactions.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/app-interactions.unit.test.ts) 的五条 `[I-16]`：第一台设备改称呼、强调色、主题和模型后，清空本地存储再打开必须看到同样的值；断线设备的旧改动不能盖掉服务器上更新的值；没送到的改动在服务器没变时补发；两台设备同时改不同项都保留；切回前台读到别的设备的改动。（2026-12-03 网页代码已整体删除，见 [ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)；这里讲网页的部分只是历史，链接指向删除前的版本。）
    - `apps/agent-service/test/production-http-composition.unit.test.ts` 的 `[I-16] keeps every owner setting when the model configuration changes`：经真实 HTTP 入口存下六项设置，换一套主模型配置重启服务，再读回来必须一字不差。
 
 [↑ 返回阅读导航](#contents)
