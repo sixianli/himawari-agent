@@ -21,7 +21,7 @@ import {
   TOOL_MEMORY_SAVE,
   TOOL_MEMORY_UPDATE,
 } from "@himawari-agent/prompt-catalog";
-import { containsCredential, scanMachineSecrets } from "@himawari-agent/sensitive-capture";
+import { containsCredential } from "@himawari-agent/sensitive-capture";
 import { externalContentSourceRefs } from "./context-external-content.js";
 import { quoteFromOwnerMessage } from "./production-memory-capture.js";
 
@@ -246,12 +246,7 @@ export class ProductionMemoryWriter {
     if (text.length === 0) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
     if ([...text].length > this.#options.limits.maximumCharacters)
       throw new MemoryWriteError("MEMORY_WRITE_TOO_LONG");
-    if (
-      containsCredential(text) ||
-      containsCredential(quote) ||
-      scanMachineSecrets(text).length > 0 ||
-      scanMachineSecrets(quote).length > 0
-    )
+    if (containsCredential(text) || containsCredential(quote))
       throw new MemoryWriteError("MEMORY_WRITE_SECRET");
     const basedOn = input.basedOn ?? [];
     const external = (input.externalOrigins?.length ?? 0) > 0;
