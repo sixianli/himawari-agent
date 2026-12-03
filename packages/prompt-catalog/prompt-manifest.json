@@ -174,10 +174,15 @@
       "reason": "说的是某项操作本身需要原值，不是强调语气"
     }
   },
+  "chat.file-safety": {
+    "sha256": "43dc71724e107899b30e950b0fc47ce67e560b40a17b871c48f69991efb53626",
+    "changedIn": "ADR 0321",
+    "reason": "新增：生产配置里的 systemInstruction（改动或删除文件前先确认）搬进目录，配置里不再有这个字段"
+  },
   "chat.identity": {
-    "sha256": "d6289ade6b0d6430a1e7ff484c3c4f171d212adc0dbca3e3b59cf26b03a31943",
-    "changedIn": "ADR 0286",
-    "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
+    "sha256": "294f2431778f6056dc078ce7953c76939d3339df50aedfe146ccfb5bf1fbc727",
+    "changedIn": "ADR 0321",
+    "reason": "去掉已删除的网页入口：主人在手机、电脑还是语音里找你"
   },
   "chat.owner-spoken-turn": {
     "sha256": "6ba93fa2d2ff017e694ebc913594c84e73fd59ea55dd214b295b7e6b9969151d",

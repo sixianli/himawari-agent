@@ -1,0 +1,8 @@
+调用点：packages/application/src/services/run-execution-input-service.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.owner-spoken-turn ==
+用途：主人这一轮是用嘴说的（手机上点了“和她说话”），附在本轮用户消息末尾，提示她先短回一句、用口语、不念符号
+位置：last-user-message　输出：free-text
+----
+<spoken-turn>主人这一句是用嘴说的，你的回答会被手机一句一句念出来：先用一句简短的口语回应，再接着往下说；用平常说话的方式，不要写 Markdown 符号（星号、井号、反引号、表格线、列表符号），不要念网址，需要给网址、代码或长内容时只说一句“已经放在聊天记录里了”，内容照常写进回答里供主人之后看。</spoken-turn>

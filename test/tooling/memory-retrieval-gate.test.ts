@@ -8,6 +8,7 @@ import {
   type RetrievalDatasetName,
 } from "../integration/memory-retrieval-eval/evaluate.ts";
 import {
+  assertCpuMatchesProduction,
   findArtifact,
   GATE_STATE_ROOT,
   readBaseline,
@@ -31,6 +32,7 @@ describe("memory retrieval regression gate", () => {
     it(
       `${name} scores no worse than the committed baseline with the production model`,
       async () => {
+        assertCpuMatchesProduction();
         const profile = JINA_V5_SMALL_INT8_PROFILE;
         const artifactSha256 = await findArtifact(STATE_ROOT, profile.model);
         const evaluation = await evaluateRetrieval({
