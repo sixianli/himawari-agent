@@ -2638,6 +2638,34 @@ describe("subthreads opened by the main conversation", () => {
     );
   });
 
+  it("[ADR-0320] gives the App one main conversation round's task tree in the background work row shape, even after it finished", async () => {
+    const { f, ownerRun, upper, sibling, child, grandchild } = await threeLayers();
+    const tree = await f.subthreads.taskTree(ownerRun);
+    const rows = tree.matters.flatMap((matter) => matter.subthreads);
+    expect(rows.map((row) => [row.subthreadId, row.parentSubthreadId, row.layer])).toEqual([
+      [upper, null, 2],
+      [child, upper, 3],
+      [grandchild, child, 4],
+    ]);
+    expect(rows.map((row) => row.subthreadId)).not.toContain(sibling);
+    const live = (await f.subthreads.backgroundWork()).matters.flatMap(
+      (matter) => matter.subthreads,
+    );
+    expect(rows).toEqual(
+      live.filter((row) => rows.some((mine) => mine.subthreadId === row.subthreadId)),
+    );
+    await f.call(ownerRun, "stop_subthread", { subthread: upper, reason: "不找了" });
+    const stopped = (await f.subthreads.taskTree(ownerRun)).matters.flatMap(
+      (matter) => matter.subthreads,
+    );
+    expect(stopped.map((row) => [row.subthreadId, row.status])).toEqual([
+      [upper, "stopped"],
+      [child, "stopped"],
+      [grandchild, "stopped"],
+    ]);
+    expect(await f.subthreads.taskTree("run:missing")).toEqual({ matters: [] });
+  });
+
   it("[ADR-0320] REVERSE: a run that opened no first-layer subthread sums up to an empty tree, and an unknown run to nothing", async () => {
     const { f, childRun } = await threeLayers();
     expect(await f.subthreads.taskTreeSummary(childRun.runId)).toMatchObject({

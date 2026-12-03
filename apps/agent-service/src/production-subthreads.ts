@@ -1122,6 +1122,20 @@ export class ProductionSubthreads {
     const roots = (await this.#options.store.list({ ...this.#scope, parentThreadId: main })).slice(
       -BACKGROUND_SUBTHREADS,
     );
+    return this.#matters(roots, main);
+  }
+
+  async taskTree(runId: string): Promise<ThreadBackgroundWork> {
+    const main = await this.#options.mainThread.read();
+    if (!main) return { matters: [] };
+    const { nodes } = await this.#options.store.taskTreeFacts({ ...this.#scope, runId });
+    return this.#matters(
+      nodes.filter((node) => node.parentThreadId === main),
+      main,
+    );
+  }
+
+  async #matters(roots: readonly SubthreadRecord[], main: string): Promise<ThreadBackgroundWork> {
     const matters = new Map<
       string,
       ThreadBackgroundWork["matters"][number]["subthreads"][number][]

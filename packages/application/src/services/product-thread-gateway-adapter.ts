@@ -123,6 +123,9 @@ export interface ProductThreadGatewayAdapterDependencies {
   };
   readonly backgroundWork?: {
     read(): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
+    taskTree?(
+      runId: string,
+    ): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
     stop?(input: {
       readonly threadId: string;
       readonly matter: string | null;
@@ -441,6 +444,19 @@ export class ProductThreadGatewayAdapter
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.background_work_snapshot"),
           payload: { work, generatedAt },
+        });
+      }
+      case "thread.task_tree": {
+        const taskTree = this.#dependencies.backgroundWork?.taskTree;
+        if (!taskTree)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_TASK_TREE_NOT_INSTALLED",
+          );
+        const work = await taskTree(query.payload.runId);
+        return parseResult({
+          ...responseEnvelope(query, "snapshot", "thread.task_tree_snapshot"),
+          payload: { runId: query.payload.runId, work, generatedAt },
         });
       }
       case "thread.execution_environment": {
