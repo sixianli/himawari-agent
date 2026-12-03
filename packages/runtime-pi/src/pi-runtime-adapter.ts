@@ -1876,7 +1876,16 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           .sendCustomMessage(
             {
               customType: OWNER_FOLLOW_UP_MESSAGE_TYPE,
-              content: note.modelContent,
+              content: note.images?.length
+                ? [
+                    { type: "text" as const, text: note.modelContent },
+                    ...note.images.map(({ mimeType, data }) => ({
+                      type: "image" as const,
+                      mimeType,
+                      data,
+                    })),
+                  ]
+                : note.modelContent,
               display: false,
               details: { ref: note.ref },
             },
