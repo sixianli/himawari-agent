@@ -49,7 +49,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .personalization: .user
         case .notifications: .bell
         case .voice: .microphone
-        case .dataAndApps: .puzzle
+        case .dataAndApps: .apps
         case .passwords: .key
         case .noMoreAsking: .shieldCheck
         case .yourData: .download
