@@ -191,4 +191,46 @@ describe("ProductionFilesControl", () => {
       expect(await run(control, "不存在的词")).toEqual([]);
     });
   });
+
+  it("leaves a location the old app sent as a file out of the list but keeps a real file of the same name", async () => {
+    const upload = (id: string, sizeBytes: number) => ({
+      id,
+      threadId: "t1",
+      path: "我现在的位置",
+      kind: "document",
+      source: "upload",
+      mediaType: "text/plain",
+      sizeBytes,
+      copyRef: `ref-${id}`,
+      deletedAt: null,
+    });
+    const contents: Record<string, string> = {
+      "ref-place": "Tokyo\nlat 35.68123, lon 139.76712 (±12 m)\n2026-11-29T08:15:02Z",
+      "ref-note": "我现在的位置是公司三楼",
+    };
+    const control = new ProductionFilesControl({
+      configuration: { ownerId: "o1", agentId: "a1" } as never,
+      store: {
+        list: async () => ({
+          items: [upload("place", 64), upload("note", 30)],
+          nextCursor: null,
+        }),
+      } as never,
+      contentSearch: {
+        payloads: () => ({ get: async (ref: string) => ({ ref }) }) as never,
+        protector: {
+          unprotect: async ({ payload }: { payload: { ref: string } }) =>
+            new TextEncoder().encode(contents[payload.ref] ?? ""),
+        } as never,
+      },
+      threadTitle: async () => null,
+      clock: { now: () => "2026-11-30T00:00:00.000Z" },
+    });
+    const snapshot = await control.query(
+      { type: "files.list.read", scope: { ownerId: "o1", agentId: "a1" }, payload: {} } as never,
+      { authentication: { ownerId: "o1" } } as never,
+    );
+    if (snapshot.type !== "files.list.snapshot") throw new Error(snapshot.type);
+    expect(snapshot.payload.files.map(({ fileId }) => fileId)).toEqual(["note"]);
+  });
 });

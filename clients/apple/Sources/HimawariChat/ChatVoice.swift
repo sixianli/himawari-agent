@@ -17,10 +17,12 @@ extension EnvironmentValues {
     @Entry public var chatShowsCopied = false
     @Entry public var chatStartsReplyTo: String? = nil
     @Entry public var chatAttachLimits: AttachmentLimits? = nil
+    @Entry public var chatFilePreview: (@MainActor @Sendable (_ file: MessageFile) async -> URL?)? = nil
     @Entry public var chatAttachmentImage: (@MainActor @Sendable (_ ref: String) async -> Data?)? = nil
     @Entry public var chatOwnerAwaited = false
     @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void) -> AnyView)? = nil
     @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String, _ run: ThreadRunSummary) async throws -> Void)? = nil
+    @Entry public var chatLaunchOption: (@MainActor @Sendable (_ launch: String) async throws -> Void)? = nil
     @Entry public var chatChooseOption: (@MainActor @Sendable (_ threadId: String, _ message: ThreadMessage, _ item: MessageOptions.Item) async throws -> Void)? = nil
 }
 

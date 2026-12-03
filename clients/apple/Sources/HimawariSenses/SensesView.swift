@@ -87,8 +87,8 @@ public struct SenseRow: View {
 
     public var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            Icon(icon, size: DesignTokens.IconSize.listRow)
-                .foregroundStyle(Color.hmText)
+            RowIcon(icon)
+                .foregroundStyle(Color.hmGlyph)
             VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
                 Text(title)
                     .hmType(DesignTokens.TypeScale.body)

@@ -1,0 +1,264 @@
+import HimawariDesign
+import SwiftUI
+
+enum ServerStatusLevel: Equatable {
+    case good
+    case warning
+    case bad
+    case unchecked
+
+    var color: Color {
+        switch self {
+        case .good: .green
+        case .warning: .yellow
+        case .bad: .red
+        case .unchecked: .secondary
+        }
+    }
+}
+
+struct ServerStatusReport: Equatable {
+    struct Summary: Equatable {
+        let level: ServerStatusLevel
+        let title: String
+        let detail: String?
+
+        var icon: IconName {
+            switch level {
+            case .good: .circleCheck
+            case .warning, .unchecked: .alertTriangle
+            case .bad: .alertCircle
+            }
+        }
+    }
+
+    struct Line: Equatable {
+        let title: String
+        let detail: String?
+        let value: String
+        let level: ServerStatusLevel?
+    }
+
+    static let warnBelowFreeShare = 0.10
+    static let alarmBelowFreeShare = 0.05
+    static let warnAboveProcessorPercent = 90.0
+
+    static let serviceOrder = [
+        "model-provider", "worker", "memory-embedding", "memory-persistence", "sqlite", "schema",
+        "payload-keyring", "identity-trust", "recovery", "authority",
+    ]
+
+    let summary: Summary
+    let services: [Line]
+    let hardware: [Line]
+    let deployment: [Line]
+
+    init(_ status: ServerStatus, now: Date = Date()) {
+        let dependencies = status.dependencies.sorted { Self.rank($0.name) < Self.rank($1.name) }
+        var services: [Line] = []
+        if let host = status.host, let started = Timestamp.parse(host.serviceStartedAt) {
+            services.append(Line(
+                title: M.statusPartName("service"),
+                detail: nil,
+                value: M.statusRunningFor(now.timeIntervalSince(started)),
+                level: status.live ? .good : .bad))
+        }
+        services += dependencies.map { dependency in
+            let level = Self.level(dependency)
+            return Line(
+                title: M.statusPartName(dependency.name),
+                detail: level == .good || level == .unchecked ? nil : M.statusReason(dependency.reasonCode),
+                value: M.statusLevelValue(level),
+                level: level)
+        }
+        self.services = services
+
+        var hardware: [Line] = []
+        if let host = status.host {
+            hardware.append(Line(
+                title: M.statusProcessor,
+                detail: M.statusProcessorDetail(cores: host.cpuCores, load: host.loadAverage),
+                value: M.statusPercent(host.cpuUsedPercent),
+                level: host.cpuUsedPercent >= Self.warnAboveProcessorPercent ? .warning : .good))
+            hardware.append(Line(
+                title: M.statusMemory,
+                detail: nil,
+                value: M.statusMemoryValue(used: host.memoryTotalBytes - host.memoryAvailableBytes, total: host.memoryTotalBytes),
+                level: Self.level(free: host.memoryAvailableBytes, total: host.memoryTotalBytes)))
+        }
+        if let disk = status.disk {
+            hardware.append(Line(
+                title: M.statusDisk,
+                detail: nil,
+                value: M.statusDiskValue(available: disk.availableBytes, total: disk.totalBytes),
+                level: Self.level(free: disk.availableBytes, total: disk.totalBytes)))
+        }
+        if let host = status.host {
+            hardware.append(Line(title: M.statusUptime, detail: nil, value: M.statusDuration(TimeInterval(host.uptimeSeconds)), level: nil))
+        }
+        self.hardware = hardware
+
+        if let deployment = status.deployment, let installed = deployment.installedAt.flatMap(Timestamp.parse) {
+            self.deployment = [Line(title: M.statusDeployed, detail: deployment.name, value: M.statusMoment(installed, now: now), level: nil)]
+        } else {
+            self.deployment = []
+        }
+
+        let broken = dependencies.filter { Self.level($0) == .bad || Self.level($0) == .warning }
+        let names = broken.map { M.statusPartName($0.name) }
+        if !status.live || !status.ready {
+            summary = Summary(level: .bad, title: M.statusOverallValue(status.status), detail: names.isEmpty ? nil : M.statusPartsDown(names))
+        } else if !names.isEmpty {
+            summary = Summary(level: .warning, title: M.statusPartsDown(names), detail: M.statusPartsDownDetail)
+        } else if let busy = hardware.first(where: { $0.level == .warning || $0.level == .bad }) {
+            summary = Summary(level: busy.level ?? .warning, title: M.statusHardwareTight(busy.title), detail: nil)
+        } else {
+            summary = Summary(level: .good, title: M.statusAllNormal, detail: nil)
+        }
+    }
+
+    static func rank(_ name: String) -> Int {
+        serviceOrder.firstIndex(of: name) ?? serviceOrder.count
+    }
+
+    static func level(_ dependency: ServerStatus.Dependency) -> ServerStatusLevel {
+        if dependency.status == "healthy" { return .good }
+        if dependency.reasonCode == "NOT_CHECKED" { return .unchecked }
+        return dependency.required ? .bad : .warning
+    }
+
+    static func level(free: Int64, total: Int64) -> ServerStatusLevel {
+        guard total > 0 else { return .unchecked }
+        let share = Double(free) / Double(total)
+        if share < alarmBelowFreeShare { return .bad }
+        if share < warnBelowFreeShare { return .warning }
+        return .good
+    }
+}
+
+struct ServerStatusPage: View {
+    let store: ServerStatusStore
+    let back: () -> Void
+
+    var body: some View {
+        SettingsPage(title: M.serverStatusTitle) {
+            switch store.phase {
+            case .loading:
+                ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+            case .failed(let failure):
+                ContentUnavailableView {
+                    Label(M.statusFailureTitle(failure), systemImage: Self.failureSymbol(failure))
+                } description: {
+                    Text(M.statusFailureDetail(failure, since: store.unreachableSince, retrySeconds: ServerStatusStore.retryAfterFailureSeconds))
+                } actions: {
+                    Button(M.tryAgain) { Task { await store.load() } }
+                        .buttonStyle(.bordered)
+                }
+                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                lastHealthy
+            case .loaded(let status):
+                loaded(status, report: ServerStatusReport(status))
+            }
+        }
+        .refreshable { await store.load() }
+        .task { await store.keepFresh() }
+    }
+
+    @ViewBuilder private func loaded(_ status: ServerStatus, report: ServerStatusReport) -> some View {
+        Section {
+            ServerStatusSummaryRow(summary: report.summary)
+        } footer: {
+            if let checked = Timestamp.parse(status.generatedAt) {
+                Text(M.statusCheckedAt(checked, everySeconds: ServerStatusStore.refreshWhileReachableSeconds)).foregroundStyle(Color.hmMuted)
+            }
+        }
+        Section {
+            ForEach(report.services, id: \.title) { ServerStatusLineRow(line: $0) }
+        } header: {
+            Text(M.statusServicesHeader).foregroundStyle(Color.hmMuted)
+        }
+        if !report.hardware.isEmpty {
+            Section {
+                ForEach(report.hardware, id: \.title) { ServerStatusLineRow(line: $0) }
+            } header: {
+                Text(M.statusHardwareHeader).foregroundStyle(Color.hmMuted)
+            } footer: {
+                Text(M.statusHardwareFooter).foregroundStyle(Color.hmMuted)
+            }
+        }
+        if !report.deployment.isEmpty {
+            Section {
+                ForEach(report.deployment, id: \.title) { ServerStatusLineRow(line: $0) }
+            } header: {
+                Text(M.statusDeploymentHeader).foregroundStyle(Color.hmMuted)
+            }
+        }
+        if status.status != "healthy" { lastHealthy }
+    }
+
+    @ViewBuilder private var lastHealthy: some View {
+        if let line = Self.lastHealthyLine(store.lastHealthyAt) {
+            Section {
+                ServerStatusLineRow(line: line)
+            } footer: {
+                Text(M.statusLastHealthyDefinition).foregroundStyle(Color.hmMuted)
+            }
+        }
+    }
+
+    static func failureSymbol(_ failure: ServerStatusStore.Failure) -> String {
+        switch failure {
+        case .offline: "wifi.slash"
+        case .notResponding: "exclamationmark.icloud"
+        case .refused: "lock.icloud"
+        }
+    }
+
+    static func lastHealthyLine(_ date: Date?, now: Date = Date()) -> ServerStatusReport.Line? {
+        guard let date else { return nil }
+        return ServerStatusReport.Line(title: M.statusLastHealthy, detail: nil, value: M.statusMoment(date, now: now), level: nil)
+    }
+}
+
+private struct ServerStatusSummaryRow: View {
+    let summary: ServerStatusReport.Summary
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RowIcon(summary.icon)
+                .foregroundStyle(summary.level.color)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(summary.title).font(.headline)
+                if let detail = summary.detail {
+                    Text(detail).font(.subheadline).foregroundStyle(Color.hmMuted)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ServerStatusLineRow: View {
+    let line: ServerStatusReport.Line
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 6) {
+                if let level = line.level {
+                    Icon(.point, size: DesignTokens.IconSize.chevron)
+                        .foregroundStyle(level.color)
+                        .accessibilityHidden(true)
+                }
+                Text(line.value).monospacedDigit().foregroundStyle(Color.hmMuted)
+            }
+        } label: {
+            Text(line.title)
+            if let detail = line.detail {
+                Text(detail).foregroundStyle(Color.hmMuted)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

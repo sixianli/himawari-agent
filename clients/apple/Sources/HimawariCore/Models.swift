@@ -280,6 +280,7 @@ public struct MessageOptions: Codable, Sendable, Equatable {
         public let label: String
         public let reason: String?
         public let action: Action?
+        public let launch: String?
         public let state: State
         public var id: String { optionId }
         public var isDismiss: Bool { optionId == MessageOptions.dismissId }

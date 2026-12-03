@@ -26,6 +26,18 @@ import Testing
         #expect(options.items.map(\.isOpen) == [true, true, true])
     }
 
+    @Test func readsALaunchOptionAndTreatsAMissingLaunchAsNone() throws {
+        let message = try decode("""
+        {\(base),"options":{"setId":"s1","items":[
+          {"optionId":"launch:connect_gmail","label":"授权发邮件","reason":null,"action":null,"launch":"connect_gmail","state":"open"},
+          {"optionId":"o2","label":"先记进日历","reason":null,"action":null,"state":"open"},
+          {"optionId":"dismiss","label":"不用了","reason":null,"action":null,"launch":null,"state":"open"}]}}
+        """)
+        let options = try #require(message.options)
+        #expect(options.items.map(\.launch) == ["connect_gmail", nil, nil])
+        #expect(options.choiceKey(threadId: "t", messageId: "m1", item: options.items[0]) == nil)
+    }
+
     @Test func onlyTheChosenOrStaleOptionStopsBeingTappable() throws {
         for state in ["chosen", "stale", "something-new"] {
             let message = try decode("""

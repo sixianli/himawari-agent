@@ -48,7 +48,6 @@ public enum ManageLayout {
         public static let groupGap: CGFloat = 10
         public static let groupLabelPadding: CGFloat = 4
         public static let rowsPaddingHorizontal: CGFloat = 20
-        public static let rowMinHeight: CGFloat = 60
         public static let rowPaddingVertical: CGFloat = 11
         public static let rowGap: CGFloat = 14
         public static let rowTextGap: CGFloat = 2
@@ -64,7 +63,6 @@ public enum ManageLayout {
         public static let tagPaddingVertical: CGFloat = 2
         public static let tile: CGFloat = 44
         public static let tileRadius: CGFloat = 12
-        public static let tileIcon: CGFloat = 22
         public static let warningIcon: CGFloat = 56
         public static let warningTop: CGFloat = 24
         public static let fieldMinHeight: CGFloat = 52

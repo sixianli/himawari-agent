@@ -427,3 +427,7 @@ extension View {
         #endif
     }
 }
+
+extension EnvironmentValues {
+    @Entry public var collapseExplanation: (@MainActor () -> Void)? = nil
+}

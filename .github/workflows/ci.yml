@@ -382,6 +382,12 @@ jobs:
             .ci-output/browsers
           key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
           restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的记忆评测用本机向量模型
+        id: embedding-model
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .ci-output/embedding-state
+          key: embedding-model-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/embedding-models/build-artifact.py') }}
       - name: 安装并核验固定工具
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
@@ -390,6 +396,9 @@ jobs:
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
       - name: 安装工具测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install --only-shell chromium
+      - name: 缓存里没有时现做记忆评测用的本机向量模型
+        if: ${{ steps.embedding-model.outputs.cache-hit != 'true' }}
+        run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check tooling --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
       - name: 核验公开输出白名单
@@ -491,7 +500,7 @@ jobs:
       - tests
       - tooling
       - security
-    timeout-minutes: 15
+    timeout-minutes: 120
     permissions:
       contents: read
       pull-requests: read
@@ -530,6 +539,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-pr-safety.mjs; fi
+      - name: 改了代码的 PR 要等 iPhone 真服务器端到端测试（apple/iphone）在这次提交上成功
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/ci/require-apple-e2e.mjs; fi
       - name: 把本次运行的共享目录指到本机临时目录
         run: mkdir -p "$RUNNER_TEMP/ci-share" && echo "HIMAWARI_CI_SHARE=$RUNNER_TEMP/ci-share" >> "$GITHUB_ENV"
       - name: 算出本周的缓存周号

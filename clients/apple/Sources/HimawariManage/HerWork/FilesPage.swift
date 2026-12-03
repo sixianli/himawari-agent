@@ -14,6 +14,9 @@ struct SharedFile: Identifiable {
 struct FilesPage: View {
     @Bindable var store: OwnerFilesStore
     @State private var previewing: URL?
+    #if os(iOS)
+    @State private var playing: OpenedFile?
+    #endif
     @State private var sharing: SharedFile?
     @State private var opening: String?
     @State private var openFailed = false
@@ -70,6 +73,9 @@ struct FilesPage: View {
         }
         #if os(iOS)
         .quickLookPreview($previewing)
+        .fullScreenCover(item: $playing) { opened in
+            FileViewer(opened: opened, closeTitle: M.filesClose, shareTitle: M.filesShare) { playing = nil }
+        }
         .sheet(item: $sharing) { file in
             ActivitySheet(items: [file.url])
                 .presentationDetents([.medium, .large])
@@ -85,10 +91,18 @@ struct FilesPage: View {
 
     private func row(_ file: OwnerFile) -> some View {
         Button {
-            open(file) { previewing = $0 }
+            open(file) { url in
+                #if os(iOS)
+                if file.playsInWebView {
+                    playing = OpenedFile(url: url, name: file.name)
+                    return
+                }
+                #endif
+                previewing = url
+            }
         } label: {
             HStack(spacing: 12) {
-                Icon(M.fileIcon(file.kind), size: DesignTokens.IconSize.listRow)
+                RowIcon(M.fileIcon(file.kind))
                     .foregroundStyle(Color.hmSun)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name)

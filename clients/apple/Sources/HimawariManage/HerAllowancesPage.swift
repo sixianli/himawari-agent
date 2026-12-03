@@ -9,38 +9,30 @@ struct HerAllowancesPage: View {
     @State private var choosingDays = false
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.allowancesTitle, leading: .back, action: back)
-            if memory.allowances.isEmpty {
-                Text(M.allowancesEmpty)
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, DesignTokens.Allowance.footInset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .outsideRowCard()
-            } else {
-                SettingsGroup(label: nil) {
-                    ForEach(memory.allowances) { allowance in
-                        AllowanceRow(allowance: allowance) { revoke(allowance) }
-                    }
+        SettingsPage(title: M.allowancesTitle) {
+            Section {
+                ForEach(memory.allowances) { allowance in
+                    AllowanceRow(allowance: allowance) { revoke(allowance) }
+                }
+            } footer: {
+                if memory.allowances.isEmpty {
+                    Text(M.allowancesEmpty).foregroundStyle(Color.hmMuted)
                 }
             }
             if let days = memory.allowanceDays {
-                SettingsGroup(label: nil) {
+                Section {
                     Button { choosingDays = true } label: {
                         SettingsRow(icon: nil, title: M.allowanceDaysTitle, value: M.allowanceDaysValue(days), chevron: true)
                     }
                     .buttonStyle(.pressable)
+                } footer: {
+                    Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
+                }
+            } else {
+                Section {} footer: {
+                    Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
                 }
             }
-            Text(M.allowancesFoot)
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, DesignTokens.Allowance.footInset)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .outsideRowCard()
         }
         .alert(M.revokeFailed, isPresented: $failed) {}
         .sheet(isPresented: $choosingDays) {
@@ -85,7 +77,6 @@ struct AllowanceRow: View {
                 }
                 .buttonStyle(.pressable)
         }
-        .frame(minHeight: SL.rowMinHeight)
     }
 }
 

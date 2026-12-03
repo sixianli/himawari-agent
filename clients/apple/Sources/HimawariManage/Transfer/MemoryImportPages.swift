@@ -15,8 +15,7 @@ struct MemoryImportPastePage: View {
     @State private var copied = false
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.importSource(.assistant), leading: .back, action: back)
+        SettingsPage(title: M.importSource(.assistant)) {
             SettingsGroup(label: M.aiStep1) {
                 Text(M.aiPrompt)
                     .hmType(DesignTokens.TypeScale.body)
@@ -67,8 +66,7 @@ struct MemoryImportPreviewPage: View {
     @State private var failed = false
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.importGroup, leading: .back, action: back)
+        SettingsPage(title: M.importGroup) {
             content
         }
         .toolbar {
@@ -147,116 +145,15 @@ struct ImportItemRow: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Icon(.check, size: DesignTokens.IconSize.listRow)
+                    RowIcon(.check)
                         .foregroundStyle(Color.hmSun)
                         .opacity(item.checked && item.selectable ? 1 : 0)
             }
-            .frame(minHeight: SL.rowMinHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
         .disabled(!item.selectable)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(item.checked && item.selectable ? .isSelected : [])
-    }
-}
-
-struct ServerStatusPage: View {
-    let store: ServerStatusStore
-    let back: () -> Void
-
-    var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.serverStatusTitle, leading: .back, action: back)
-            switch store.phase {
-            case .loading:
-                ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
-            case .failed(let failure):
-                ContentUnavailableView {
-                    Label(M.statusFailureTitle(failure), systemImage: Self.failureSymbol(failure))
-                } description: {
-                    Text(M.statusFailureDetail(failure, since: store.unreachableSince, retrySeconds: ServerStatusStore.retryAfterFailureSeconds))
-                } actions: {
-                    Button(M.tryAgain) { Task { await store.load() } }
-                        .buttonStyle(.bordered)
-                }
-                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-                lastHealthy
-            case .loaded(let status):
-                SettingsGroup(label: nil) {
-                    ForEach(Array(Self.rows(status).enumerated()), id: \.offset) { _, row in
-                        SettingsRow(
-                            icon: nil,
-                            title: row.title,
-                            detail: row.definition,
-                            value: row.value,
-                            tone: row.tone)
-                    }
-                }
-                if status.status != "healthy" { lastHealthy }
-                if let checked = Timestamp.parse(status.generatedAt) {
-                    Text(M.statusCheckedAt(checked))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .padding(.horizontal, SL.groupLabelPadding)
-                        .outsideRowCard()
-                }
-            }
-        }
-        .refreshable { await store.load() }
-        .task { await store.keepFresh() }
-    }
-
-    @ViewBuilder private var lastHealthy: some View {
-        if let row = Self.lastHealthyRow(store.lastHealthyAt) {
-            SettingsGroup(label: nil) {
-                SettingsRow(icon: nil, title: row.title, detail: row.definition, value: row.value, tone: row.tone)
-            }
-        }
-    }
-
-    static func failureSymbol(_ failure: ServerStatusStore.Failure) -> String {
-        switch failure {
-        case .offline: "wifi.slash"
-        case .notResponding: "exclamationmark.icloud"
-        case .refused: "lock.icloud"
-        }
-    }
-
-    static func lastHealthyRow(_ date: Date?, now: Date = Date()) -> Row? {
-        guard let date else { return nil }
-        return Row(title: M.statusLastHealthy, definition: M.statusLastHealthyDefinition, value: M.statusMoment(date, now: now), tone: .muted)
-    }
-
-    struct Row {
-        let title: String
-        let definition: String
-        let value: String
-        let tone: SettingsRow.Tone
-    }
-
-    static func rows(_ status: ServerStatus) -> [Row] {
-        var rows = [
-            Row(
-                title: M.statusOverall,
-                definition: M.statusOverallDefinition,
-                value: M.statusOverallValue(status.status),
-                tone: status.status == "healthy" ? .good : .attention
-            ),
-        ]
-        if let worker = status.worker {
-            let healthy = worker.status == "healthy"
-            rows.append(Row(title: M.statusWorker, definition: M.statusWorkerDefinition, value: M.statusWorkerValue(healthy), tone: healthy ? .good : .attention))
-        }
-        if let release = status.release {
-            rows.append(Row(title: M.statusVersion, definition: M.statusVersionDefinition, value: String(release.commit.prefix(7)), tone: .muted))
-            if let installed = release.installedAt.flatMap(Timestamp.parse) {
-                rows.append(Row(title: M.statusDeployed, definition: M.statusDeployedDefinition, value: installed.formatted(date: .abbreviated, time: .shortened), tone: .muted))
-            }
-        }
-        if let disk = status.disk {
-            rows.append(Row(title: M.statusDisk, definition: M.statusDiskDefinition, value: M.statusDiskValue(available: disk.availableBytes, total: disk.totalBytes), tone: .muted))
-        }
-        return rows
     }
 }

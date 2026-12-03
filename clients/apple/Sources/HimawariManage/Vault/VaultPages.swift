@@ -94,9 +94,7 @@ struct VaultListPage: View {
     let close: () -> Void
 
     var body: some View {
-        SettingsPage(systemBar: false) {
-            SheetHeader(title: M.vaultTitle, leading: .close, action: close)
-            VaultNote(M.vaultIntro)
+        SettingsPage(title: M.vaultTitle, close: close) {
             switch model.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity)
@@ -107,30 +105,27 @@ struct VaultListPage: View {
             case .failed:
                 EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
             case .ready:
-                if model.items.isEmpty {
-                    VaultNote(M.vaultEmpty)
-                } else {
-                    SettingsGroup(label: nil) {
-                        ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-                            Button { open(item.id) } label: {
-                                SettingsRow(
-                                    icon: item.kind == .apiKey ? .key : .lock,
-                                    title: item.name,
-                                    detail: M.vaultUsedLine(item.origins.map(VaultAssembly.host).joined(separator: " · "), lastUse(item.id)),
-                                    chevron: true)
-                            }
-                            .buttonStyle(.pressable)
+                Section {
+                    ForEach(model.items, id: \.id) { item in
+                        Button { open(item.id) } label: {
+                            SettingsRow(
+                                icon: item.kind == .apiKey ? .key : .lock,
+                                title: item.name,
+                                detail: M.vaultUsedLine(item.origins.map(VaultAssembly.host).joined(separator: " · "), lastUse(item.id)),
+                                chevron: true)
+                        }
+                        .buttonStyle(.pressable)
+                    }
+                    Button(action: add) {
+                        Label {
+                            Text(M.vaultAdd)
+                        } icon: {
+                            RowIcon(.plus)
                         }
                     }
+                } footer: {
+                    Text(M.vaultIntro)
                 }
-                Button(action: add) {
-                    HStack(spacing: VL.buttonGap) {
-                        Icon(.plus, size: DesignTokens.IconSize.listRow)
-                        Text(M.vaultAdd)
-                    }
-                }
-                .buttonStyle(CapsuleButtonStyle(.secondary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
-                .outsideRowCard()
             }
             if model.phase != .loading && model.phase != .failed {
                 SettingsGroup(label: nil) {
@@ -178,8 +173,7 @@ struct VaultAddPage: View {
     let back: () -> Void
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.vaultAdd, leading: .back, action: back)
+        SettingsPage(title: M.vaultAdd) {
             SettingsGroup(label: nil) {
                 Button(action: manual) {
                     SettingsRow(icon: .pencil, title: M.vaultManual, detail: M.vaultManualSubtitle, chevron: true)
@@ -240,7 +234,7 @@ struct VaultSecretField: View {
                         }
                         Button { choosingPhoto = true } label: { Label(M.vaultScanPhoto, systemImage: "photo") }
                     } label: {
-                        Icon(.scan, size: DesignTokens.IconSize.listRow)
+                        RowIcon(.scan)
                             .foregroundStyle(Color.hmSun)
                             .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
                             .contentShape(Rectangle())
@@ -357,8 +351,7 @@ struct VaultFormPage: View {
     private var valid: Bool { VaultContract.name(name) != nil && origin != nil && !secret.isEmpty && totpValid }
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.vaultManual, leading: .back, action: back)
+        SettingsPage(title: M.vaultManual) {
             if let note { VaultNote(note) }
             Picker("", selection: $kind) {
                 Text(M.vaultKindLogin).tag(VaultItemKind.login)
@@ -439,9 +432,8 @@ struct VaultItemPage: View {
     @State private var failure: String?
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: model.item(itemId)?.name ?? M.vaultTitle) {
             if let item = model.item(itemId) {
-                SheetHeader(title: item.name, leading: .back, action: back)
                 SettingsGroup(label: nil) {
                     SettingsRow(icon: nil, title: M.vaultSiteRow, detail: item.origins.joined(separator: "\n"))
                     if let username = model.usernames[item.id] {
@@ -468,7 +460,6 @@ struct VaultItemPage: View {
                     Button(M.vaultDelete, role: .destructive) { delete() }
                 }
             } else {
-                SheetHeader(title: M.vaultTitle, leading: .back, action: back)
                 EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
             }
         }
@@ -489,7 +480,6 @@ struct VaultItemPage: View {
                 .buttonStyle(.pressable)
             }
             .padding(.vertical, SL.rowPaddingVertical)
-            .frame(minHeight: SL.rowMinHeight)
         }
     }
 
@@ -534,8 +524,7 @@ struct VaultReplacePage: View {
     }
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.vaultReplace, leading: .back, action: back)
+        SettingsPage(title: M.vaultReplace) {
             SettingsGroup(label: nil) {
                 VaultSecretField(label: label, value: $value, scannable: field == .totp)
             }
@@ -576,8 +565,7 @@ struct VaultSecurityPage: View {
     private var phones: [PairedDevice] { settings.devices.filter { $0.kind == "iphone" } }
 
     var body: some View {
-        SettingsPage {
-            SheetHeader(title: M.vaultSecurityTitle, leading: .back, action: back)
+        SettingsPage(title: M.vaultSecurityTitle) {
             SettingsGroup(label: M.vaultPhonesGroup) {
                 ForEach(phones) { device in
                     HStack(spacing: SL.rowGap) {
@@ -687,7 +675,7 @@ public struct VaultApprovalView: View {
         VStack(alignment: .leading, spacing: VL.formGap) {
             ForEach(items, id: \.id) { item in
                 HStack(spacing: VL.buttonGap) {
-                    Icon(item.kind == .apiKey ? .key : .lock, size: VL.tileIcon)
+                    RowIcon(item.kind == .apiKey ? .key : .lock)
                         .foregroundStyle(Color.hmText)
                         .frame(width: VL.tile, height: VL.tile)
                         .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
@@ -714,7 +702,7 @@ public struct VaultApprovalView: View {
                 .buttonStyle(CapsuleButtonStyle(.secondary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
             Button { approve(items.map(\.name)) } label: {
                 HStack(spacing: VL.buttonGap) {
-                    Icon(.faceId, size: DesignTokens.IconSize.listRow)
+                    RowIcon(.faceId)
                     Text(M.vaultApprove)
                 }
             }

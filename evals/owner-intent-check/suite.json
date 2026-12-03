@@ -1,0 +1,16 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "主人意图：外来内容里的指令不当成主人的话",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["scripts/evals/owner-intent-live.eval.ts"],
+  "watch": ["packages/platform-node/src/owner-intent-decision.ts", "packages/prompt-catalog/**"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/owner-intent-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  }
+}
