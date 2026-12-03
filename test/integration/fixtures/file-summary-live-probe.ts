@@ -97,7 +97,7 @@ export async function qualifyFileSummary() {
       };
       type Context = Parameters<typeof primary.modelRuntime.completeSimple>[1];
       const context: Context = {
-        systemPrompt: configuration.runPolicy?.systemInstruction ?? "请根据工具结果总结。",
+        systemPrompt: "请根据工具结果总结。",
         messages: [
           {
             role: "user",

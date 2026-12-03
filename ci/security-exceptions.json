@@ -4,7 +4,7 @@
     "status": "proposed_owner_review_required",
     "proposedAt": "2026-11-04T00:00:00Z",
     "owner": "sixianli",
-    "reviewEvidence": "本次 GitHub CI Task 8 初始化实现中，主代理逐条核对 28 条 Gitleaks 命中的源码上下文与既有 machine baseline，确认 18 个请求去重 ID、6 个重复十六进制合成启动 token、2 个公开认证标签和 2 个既有 JWT fixture。此为代码审阅后提交给 Owner 的精确例外提案；尚无 Owner 对这些独立例外的合入审阅证据。reviewReference 仅指向原始源码提交，不表示例外已获 Owner 审阅。 同次主代理核验官方 npm 缓存来源闭包，并逐项审阅干净构建中 39 个原样发布文件、48 个合成或非凭据字面量的用途，形成 published-synthetic-fixture 精确提案；公开来源本身不是豁免依据，仍待 Owner 合入审阅。 2026-10-03 Owner sixianli 曾逐条查看这 52 条并要求全部续期（记录于 .agents/tasks/round2-tool-execution/goal.md 的 G25），但该续期只提交在 claude/isolated-tool-execution 分支，main 上于 2026-10-03 过期。2026-10-24 主代理在 claude/isolated-tool-execution@44600517 上逐条复核：13 条合成字面量当前文件与历史仍被 gitleaks 8.30.0 命中（gateway-v2.contract.test.ts 一条仅剩历史命中，因 schema 要求 current 范围非空而保持原样），39 条依赖文件的锁路径、版本与 integrity 均未变化；Owner sixianli 在 Claude 项目对话中确认全部按复核建议续期。据此把提案日期改为 2026-10-24、全部到期日改为 2026-11-23，路径、摘要、数量和来源证明不变。 2026-11-04 Owner sixianli 在 Claude 项目对话中批准“51 条按现状续期 30 天”（消息 cmsg_01EE1hey9cboYNfwFnBv5dgrFc9SXu13zEM9rUxVEZ9B1R）；据此把提案日期改为 2026-11-04、已有 51 条的到期日改为 2026-12-04，路径、摘要、数量和来源证明不变。同日新增 13 条 synthetic-boot-token 例外，覆盖 gitleaks 8.30.0 在 main 上对同一合成 token（摘要 3eb1bd43…）的其余命中，每条逐行核对了 tokenValue 与 16 位十六进制重复的格式。2026-11-07：PR 248 新增的 13 条 synthetic-boot-token 例外里，有 10 条和 .github/security-review-manifest.json 重复登记，已从本文件删除，改由那份 Owner 复核清单覆盖。 2026-11-10 云端线程把 Pi 升级到 1.5.0（PR 338）后，在与 CI 相同的构建路径（tsc 编译加 packageNodeRuntime）生成运行时依赖闭包，用 findBuildSecrets 扫描，新增 42 个成员命中（来自 @earendil-works/pi-ai、@earendil-works/pi-coding-agent、@google/genai、openai、@aws-sdk/nested-clients），Pi 打包出的 pi-coding-main 分块文件无命中。逐条读了命中行：AWS 官方文档示例密钥、your-api-key 与 GEMINI_API_KEY 占位、$ACME_API_KEY 这类环境变量名引用、命令行帮助文本、bearer 认证说明文字，都不是真实凭据。每个成员对应的官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；此为提案，仍待 Owner 合入审阅，reviewReference 指向引入这些依赖版本的 PR 338。 2026-11-12 Owner sixianli 在项目线程里同意新增 8 条 published-synthetic-fixture：@modelcontextprotocol/server 的 6 个 dist 文件和它自带 zod 的 string.test.ts（PR 372 引入），以及 onnxruntime-node 的 libonnxruntime.so.1（PR 381 引入）；逐条读过命中内容，都是文档示例、测试用固定值或二进制里碰巧像密钥的字节，不是真实凭据。 2026-11-12 公开输出扫描（scripts/ci/security-source.mjs）改为：整个值只是环境变量名引用（$NAME 或 ${NAME}，名字只含大写字母和下划线，和 gitleaks 默认配置的全局放行规则一致）时不算 credential-literal。据此删除 5 条只登记了这类引用的 published-synthetic-fixture（@earendil-works/pi-coding-agent 的 docs/custom-provider.md、docs/extensions.md、docs/mcp.md 和两个 examples/extensions/*/index.ts），改后它们扫描结果为空；其余条目的命中不变，由 test/tooling/security-published.test.mjs 用真实台账和已安装的依赖文件逐条核对。 2026-11-27 上线线程为东京生产机（arm64）出包新增 1 条 published-synthetic-fixture：onnxruntime-node 1.30.0 的 linux/arm64 libonnxruntime.so.1，是已同意的 x64 版同一个包同一版本的另一个平台文件；命中是 HTTP 授权头格式模板和 OpenSSL 的 PEM 起止标记常量，不是真实凭据。同时改为只要求本机平台会打进产物的原生库登记（按 scripts/package-node-runtime.mjs 的 keepsNativeBinary 判断）。此为提案，待 Owner 确认，reviewReference 指向 PR 737。"
+    "reviewEvidence": "本次 GitHub CI Task 8 初始化实现中，主代理逐条核对 28 条 Gitleaks 命中的源码上下文与既有 machine baseline，确认 18 个请求去重 ID、6 个重复十六进制合成启动 token、2 个公开认证标签和 2 个既有 JWT fixture。此为代码审阅后提交给 Owner 的精确例外提案；尚无 Owner 对这些独立例外的合入审阅证据。reviewReference 仅指向原始源码提交，不表示例外已获 Owner 审阅。 同次主代理核验官方 npm 缓存来源闭包，并逐项审阅干净构建中 39 个原样发布文件、48 个合成或非凭据字面量的用途，形成 published-synthetic-fixture 精确提案；公开来源本身不是豁免依据，仍待 Owner 合入审阅。 2026-10-03 Owner sixianli 曾逐条查看这 52 条并要求全部续期（记录于 .agents/tasks/round2-tool-execution/goal.md 的 G25），但该续期只提交在 claude/isolated-tool-execution 分支，main 上于 2026-10-03 过期。2026-10-24 主代理在 claude/isolated-tool-execution@44600517 上逐条复核：13 条合成字面量当前文件与历史仍被 gitleaks 8.30.0 命中（gateway-v2.contract.test.ts 一条仅剩历史命中，因 schema 要求 current 范围非空而保持原样），39 条依赖文件的锁路径、版本与 integrity 均未变化；Owner sixianli 在 Claude 项目对话中确认全部按复核建议续期。据此把提案日期改为 2026-10-24、全部到期日改为 2026-11-23，路径、摘要、数量和来源证明不变。 2026-11-04 Owner sixianli 在 Claude 项目对话中批准“51 条按现状续期 30 天”（消息 cmsg_01EE1hey9cboYNfwFnBv5dgrFc9SXu13zEM9rUxVEZ9B1R）；据此把提案日期改为 2026-11-04、已有 51 条的到期日改为 2026-12-04，路径、摘要、数量和来源证明不变。同日新增 13 条 synthetic-boot-token 例外，覆盖 gitleaks 8.30.0 在 main 上对同一合成 token（摘要 3eb1bd43…）的其余命中，每条逐行核对了 tokenValue 与 16 位十六进制重复的格式。2026-11-07：PR 248 新增的 13 条 synthetic-boot-token 例外里，有 10 条和 .github/security-review-manifest.json 重复登记，已从本文件删除，改由那份 Owner 复核清单覆盖。 2026-11-10 云端线程把 Pi 升级到 1.5.0（PR 338）后，在与 CI 相同的构建路径（tsc 编译加 packageNodeRuntime）生成运行时依赖闭包，用 findBuildSecrets 扫描，新增 42 个成员命中（来自 @earendil-works/pi-ai、@earendil-works/pi-coding-agent、@google/genai、openai、@aws-sdk/nested-clients），Pi 打包出的 pi-coding-main 分块文件无命中。逐条读了命中行：AWS 官方文档示例密钥、your-api-key 与 GEMINI_API_KEY 占位、$ACME_API_KEY 这类环境变量名引用、命令行帮助文本、bearer 认证说明文字，都不是真实凭据。每个成员对应的官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；此为提案，仍待 Owner 合入审阅，reviewReference 指向引入这些依赖版本的 PR 338。 2026-11-12 Owner sixianli 在项目线程里同意新增 8 条 published-synthetic-fixture：@modelcontextprotocol/server 的 6 个 dist 文件和它自带 zod 的 string.test.ts（PR 372 引入），以及 onnxruntime-node 的 libonnxruntime.so.1（PR 381 引入）；逐条读过命中内容，都是文档示例、测试用固定值或二进制里碰巧像密钥的字节，不是真实凭据。 2026-11-12 公开输出扫描（scripts/ci/security-source.mjs）改为：整个值只是环境变量名引用（$NAME 或 ${NAME}，名字只含大写字母和下划线，和 gitleaks 默认配置的全局放行规则一致）时不算 credential-literal。据此删除 5 条只登记了这类引用的 published-synthetic-fixture（@earendil-works/pi-coding-agent 的 docs/custom-provider.md、docs/extensions.md、docs/mcp.md 和两个 examples/extensions/*/index.ts），改后它们扫描结果为空；其余条目的命中不变，由 test/tooling/security-published.test.mjs 用真实台账和已安装的依赖文件逐条核对。 2026-11-27 上线线程为东京生产机（arm64）出包新增 1 条 published-synthetic-fixture：onnxruntime-node 1.30.0 的 linux/arm64 libonnxruntime.so.1，是已同意的 x64 版同一个包同一版本的另一个平台文件；命中是 HTTP 授权头格式模板和 OpenSSL 的 PEM 起止标记常量，不是真实凭据。同时改为只要求本机平台会打进产物的原生库登记（按 scripts/package-node-runtime.mjs 的 keepsNativeBinary 判断）。此为提案，待 Owner 确认，reviewReference 指向 PR 737。 2026-12-03 Owner sixianli 同意（消息 cmsg_01EE1hey9cboYNfwFnBv5dgrS5aqLUUTMSC4ku9epufwvg）：synthetic-secret 与 published-synthetic-fixture 例外按内容摘要、锁文件 integrity 和文件 sha256 绑定，不再设到期日；只有 advisory 和 semgrep 例外仍会到期。新增或改动条目仍要走 PR 和 Owner 审阅。"
   },
   "exceptions": [
     {
@@ -16,7 +16,6 @@
       "reason": "现有 machine-secret-scan-baseline 已列出的固定 JWT 测试字面量；精确摘要映射。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/8f3cddb335dfd721bff9c27a9cb303d38fa8dd6e",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "machine-baseline-fixture",
         "current": {
@@ -42,7 +41,6 @@
       "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/d3a43c8187f550e2c159e81e43bce33a430fb860",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "idempotency-fixture",
         "current": {
@@ -68,7 +66,6 @@
       "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/9744bd3058a878a04184a445c64043fa020386b7",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "idempotency-fixture",
         "current": {
@@ -94,7 +91,6 @@
       "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/d8c4cc08e4b14e05cc7950c185102bde85b085b6",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "idempotency-fixture",
         "current": {
@@ -120,7 +116,6 @@
       "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/6f18b051f70ed596c86ffc4dd5af9f65aa599d42",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "idempotency-fixture",
         "current": {
@@ -146,7 +141,6 @@
       "reason": "测试 worker 启动协议的重复十六进制合成 tokenValue；不关联真实凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/e625a091e8eef815059c82056cb3a1e8ecd4da25",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "synthetic-boot-token",
         "current": {
@@ -172,7 +166,6 @@
       "reason": "确定性加密测试的公开 wrapAuthenticationTag，属于认证标签而非私密密钥。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/8f3cddb335dfd721bff9c27a9cb303d38fa8dd6e",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "public-authentication-tag",
         "current": {
@@ -198,7 +191,6 @@
       "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/9019c5ddf2b12cadc6ff21c2fa86f5f932aafccd",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "idempotency-fixture",
         "current": {
@@ -224,7 +216,6 @@
       "reason": "测试 worker 启动协议的重复十六进制合成 tokenValue；不关联真实凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/e625a091e8eef815059c82056cb3a1e8ecd4da25",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "synthetic-boot-token",
         "current": {
@@ -250,7 +241,6 @@
       "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/d3a43c8187f550e2c159e81e43bce33a430fb860",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "idempotency-fixture",
         "current": {
@@ -276,7 +266,6 @@
       "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/d3a43c8187f550e2c159e81e43bce33a430fb860",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "idempotency-fixture",
         "current": {
@@ -302,7 +291,6 @@
       "reason": "测试请求的固定 idempotencyKey，仅用于幂等去重，不承担身份验证。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/d8c4cc08e4b14e05cc7950c185102bde85b085b6",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "idempotency-fixture",
         "current": {
@@ -328,7 +316,6 @@
       "reason": "测试 worker 启动协议的重复十六进制合成 tokenValue；不关联真实凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/e403d89c5cf608cb5e423c010d205dbfef350404",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "synthetic-boot-token",
         "current": {
@@ -366,7 +353,6 @@
       "reason": "字符串解析测试：固定 JWT 输入及解析结果断言。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -391,7 +377,6 @@
       "reason": "字符串解析测试：固定 JWT 输入及解析结果断言。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -426,7 +411,6 @@
       "reason": "README 认证 API 调用或响应示例：文档中固定的 client secret、访问/刷新 token。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -456,7 +440,6 @@
       "reason": "README 认证 API 调用或响应示例：文档中固定的 client secret、访问/刷新 token。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -481,7 +464,6 @@
       "reason": "README 认证 API 调用或响应示例：文档中固定的 client secret、访问/刷新 token。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -516,7 +498,6 @@
       "reason": "README 认证 API 调用或响应示例：文档中固定的 client secret、访问/刷新 token。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -551,7 +532,6 @@
       "reason": "README 认证 API 调用或响应示例：文档中固定的 client secret、访问/刷新 token。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -581,7 +561,6 @@
       "reason": "README 认证 API 调用或响应示例：文档中固定的 client secret、访问/刷新 token。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -626,7 +605,6 @@
       "reason": "脱敏器测试：嵌套 password 字段与 Bearer 值用作脱敏输入及断言。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -686,7 +664,6 @@
       "reason": "脱敏器测试：嵌套 password 字段与 Bearer 值用作脱敏输入及断言。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -711,7 +688,6 @@
       "reason": "运行时代码哑值：expiry_date=1 的初始 refresh_token，首次调用前触发真实凭据刷新。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -736,7 +712,6 @@
       "reason": "运行时代码哑值：expiry_date=1 的初始 refresh_token，首次调用前触发真实凭据刷新。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -761,7 +736,6 @@
       "reason": "运行时代码哑值：expiry_date=1 的初始 refresh_token，首次调用前触发真实凭据刷新。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -786,7 +760,6 @@
       "reason": "运行时代码哑值：expiry_date=1 的初始 refresh_token，首次调用前触发真实凭据刷新。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -811,7 +784,6 @@
       "reason": "CloudWatch 传输文档 auth 示例的 your-* 密码占位值。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -841,7 +813,6 @@
       "reason": "已发布包自身测试：固定 PKCS#1/PKCS#8 私钥与确定性 JWT，用于签名格式和相等性断言。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -881,7 +852,6 @@
       "reason": "已发布包自身测试：固定 PKCS#1/PKCS#8 私钥与确定性 JWT，用于签名格式和相等性断言。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -906,7 +876,6 @@
       "reason": "字符串解析测试：固定 JWT 输入及解析结果断言。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
@@ -919,7 +888,6 @@
       "reason": "测试 worker 启动协议的重复十六进制合成 tokenValue；不关联真实凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/a4f43ddddc52beb1ac3dacab9e25993117d0019b",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "synthetic-boot-token",
         "current": {
@@ -945,7 +913,6 @@
       "reason": "测试 worker 启动协议的重复十六进制合成 tokenValue；不关联真实凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/23ba4aa384859c96ce75c0a1787c5838e9db5682",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "synthetic-boot-token",
         "current": {
@@ -971,7 +938,6 @@
       "reason": "测试 worker 启动协议的重复十六进制合成 tokenValue；不关联真实凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/commit/32cb658a0a8c9e0912743acc83b2c853d993e5fe",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "provenance": {
         "classification": "synthetic-boot-token",
         "current": {
@@ -1009,7 +975,6 @@
       "reason": "AWS 官方文档里公开的示例访问密钥（AKIA 开头），出现在类型声明的用法注释中。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "d7278308eb95a76f393e98ec151107069fcb5b5024bc8c12cc634bddaeaabaf3",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1034,7 +999,6 @@
       "reason": "AWS 官方文档里公开的示例访问密钥（AKIA 开头），出现在类型声明的用法注释中。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "d7278308eb95a76f393e98ec151107069fcb5b5024bc8c12cc634bddaeaabaf3",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1059,7 +1023,6 @@
       "reason": "README 示例代码里的 your-api-key 占位值。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "e320fe7bd2b927782ba9a37d356fe5837f1aa96a46432610e1b3b9ccb748ea5c",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1084,7 +1047,6 @@
       "reason": "文档里提到 ANTHROPIC_AUTH_TOKEN 等变量名和 bearer 认证方式的说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "5bfb66848a4c4b81c637ce8d2136be01945b70aac8e8556b091cb02241b385df",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1109,7 +1071,6 @@
       "reason": "命令行帮助文本：auth print-api-key 的用法说明，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "5bfb66848a4c4b81c637ce8d2136be01945b70aac8e8556b091cb02241b385df",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1144,7 +1105,6 @@
       "reason": "打包进来的第三方库源码：compute-placeholder、jwt-placeholder 等占位值和错误提示文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "5bfb66848a4c4b81c637ce8d2136be01945b70aac8e8556b091cb02241b385df",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1169,7 +1129,6 @@
       "reason": "命令行帮助文本：auth print-api-key 的用法说明，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "5bfb66848a4c4b81c637ce8d2136be01945b70aac8e8556b091cb02241b385df",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1194,7 +1153,6 @@
       "reason": "命令行帮助文本：auth print-api-key 的用法说明，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "5bfb66848a4c4b81c637ce8d2136be01945b70aac8e8556b091cb02241b385df",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1219,7 +1177,6 @@
       "reason": "文档里提到 ANTHROPIC_AUTH_TOKEN 等变量名和 bearer 认证方式的说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "5bfb66848a4c4b81c637ce8d2136be01945b70aac8e8556b091cb02241b385df",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1244,7 +1201,6 @@
       "reason": "README 示例代码里的 GEMINI_API_KEY 占位字符串。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "859e07d3fee1453ced3d60c2d48ce1b88894d2785b23f3cbd850c062bca1dfc6",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1269,7 +1225,6 @@
       "reason": "类型声明注释里说明 OAuth 访问令牌以 bearer-Authorization 头发送的文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "859e07d3fee1453ced3d60c2d48ce1b88894d2785b23f3cbd850c062bca1dfc6",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1294,7 +1249,6 @@
       "reason": "类型声明注释里说明 OAuth 访问令牌以 bearer-Authorization 头发送的文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "859e07d3fee1453ced3d60c2d48ce1b88894d2785b23f3cbd850c062bca1dfc6",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1319,7 +1273,6 @@
       "reason": "类型声明注释里说明 OAuth 访问令牌以 bearer-Authorization 头发送的文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "859e07d3fee1453ced3d60c2d48ce1b88894d2785b23f3cbd850c062bca1dfc6",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1344,7 +1297,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1369,7 +1321,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1394,7 +1345,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1419,7 +1369,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1444,7 +1393,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1469,7 +1417,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1494,7 +1441,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1519,7 +1465,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1549,7 +1494,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1579,7 +1523,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1604,7 +1547,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1629,7 +1571,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1659,7 +1600,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1689,7 +1629,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1714,7 +1653,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1739,7 +1677,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1764,7 +1701,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1789,7 +1725,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1814,7 +1749,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1839,7 +1773,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1864,7 +1797,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1894,7 +1826,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1924,7 +1855,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1949,7 +1879,6 @@
       "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "597532dcb9051ee8aa5edadedb57b798b42add68cc5aec1d67e994d0cfad07f1",
       "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
     },
@@ -1974,7 +1903,6 @@
       "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
       "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
     },
@@ -1999,7 +1927,6 @@
       "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
       "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
     },
@@ -2024,7 +1951,6 @@
       "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
       "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
     },
@@ -2049,7 +1975,6 @@
       "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
       "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
     },
@@ -2074,7 +1999,6 @@
       "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
       "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
     },
@@ -2099,7 +2023,6 @@
       "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
       "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
     },
@@ -2124,7 +2047,6 @@
       "reason": "字符串解析测试：固定 JWT 输入及解析结果断言（与 @modelcontextprotocol/client 自带的同版本 zod 是同一个文件）。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "ee38f17f533fd500610685a483ae2f413c26f4eb33a51684314563c8d60f279c",
       "sourceReview": "2026-11-12 线程核对：文件字节与已接受的 client 下 zod 4.4.3 同名文件相同，命中的是测试里的固定 JWT 示例。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入它的 PR 372。"
     },
@@ -2149,7 +2071,6 @@
       "reason": "ONNX Runtime 动态库里拼 HTTP 授权请求头的格式字符串，令牌位置是运行时才填的 %s 占位，不是令牌。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/381",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "6e3390d6b783e7be946fad629292799da28d0b42f84856e50d2c1b0383291e75",
       "sourceReview": "2026-11-12 线程用 strings 读了命中位置，是 HTTP 请求头的格式模板和错误提示文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 onnxruntime-node 的 PR 381。"
     },
@@ -2184,7 +2105,6 @@
       "reason": "ONNX Runtime 动态库（linux/arm64 版）的字符串表：拼 HTTP 授权请求头的格式模板（令牌位置是运行时才填的 %s），以及 OpenSSL 内置的 PEM 起止标记常量紧挨着排在一起，扫描规则把相邻的 BEGIN 和 END 标记当成一段私钥；两段匹配之间没有任何密钥内容。",
       "owner": "sixianli",
       "reviewReference": "https://github.com/sixianli/himawari-agent/pull/737",
-      "expiresAt": "2026-12-04T00:00:00Z",
       "sourceProofSha256": "6e3390d6b783e7be946fad629292799da28d0b42f84856e50d2c1b0383291e75",
       "sourceReview": "2026-11-27 上线线程核对：官方 npm tarball onnxruntime-node-1.30.0.tgz 的 sha512 等于锁文件 integrity，sha256 等于 sourceProofSha256；tarball 成员字节等于构建出的成员。逐段读了命中：private-key 两处是 OpenSSL 的 PEM 标记常量：RSA 私钥开头标记紧挨 EC 私钥结尾标记、EC 私钥开头标记紧挨通用私钥结尾标记，两对之间只隔一两个字节的分隔符，没有任何密钥内容；bearer-token 是 \"Authorization: Bearer %s\" 模板，和已同意的 x64 版同一处。只在 arm64 产物里出现，x64 产物打包时会剪掉这个文件。"
     }

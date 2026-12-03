@@ -1,0 +1,30 @@
+调用点：packages/application/src/ports/memory-dates.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== memory.date.ongoing ==
+用途：自动带入和档案里每条记忆后面的日期：有生效时间段、到现在仍成立
+位置：last-user-message　输出：free-text
+运行时填入：from（下面用 ⟦名字⟧ 标出）
+----
+（⟦from⟧ 至今）
+
+== memory.date.range ==
+用途：自动带入和档案里每条记忆后面的日期：有生效时间段且已写明结束日期
+位置：last-user-message　输出：free-text
+运行时填入：from、to（下面用 ⟦名字⟧ 标出）
+----
+（⟦from⟧ 至 ⟦to⟧）
+
+== memory.date.recorded ==
+用途：自动带入和档案里每条记忆后面的日期：没有生效时间段时写这条记忆是哪天记下的
+位置：last-user-message　输出：free-text
+运行时填入：date（下面用 ⟦名字⟧ 标出）
+----
+（记于 ⟦date⟧）
+
+== memory.date.upcoming ==
+用途：自动带入和档案里每条记忆后面的日期：记下时还没开始、没有结束日期
+位置：last-user-message　输出：free-text
+运行时填入：from（下面用 ⟦名字⟧ 标出）
+----
+（⟦from⟧ 起）

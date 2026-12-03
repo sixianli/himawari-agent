@@ -33,6 +33,7 @@ function storedRuleset(record: ThreadPromptBundleRecord): number {
 
 export const THREAD_PROMPT_BUNDLE_PIN_KEY = "thread-prompt-bundle-pin:v1";
 export const PROMPT_BUNDLE_INVALIDATED_EVENT = "prompt.bundle.invalidated";
+export const PROMPT_BUNDLE_USED_EVENT = "prompt.bundle.used";
 
 const CLASSIFICATION_RANK: Readonly<Record<DataClassification, number>> = {
   public: 0,
@@ -96,6 +97,13 @@ export function promptBundleChange(
   if (record.identity.thinkingLevel !== identity.thinkingLevel) return "thinking_level_changed";
   if (record.identity.answerLocale !== identity.answerLocale) return "answer_locale_changed";
   return undefined;
+}
+
+export function compactedSinceFrozen(
+  record: ThreadPromptBundleRecord,
+  identity: ThreadPromptBundleIdentity,
+): boolean {
+  return (record.identity.compactionId ?? null) !== (identity.compactionId ?? null);
 }
 
 function parsedTools(
@@ -189,6 +197,7 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
     if (request.continuationRef !== undefined) return undefined;
     const opened = await this.#current(input, scope);
     await this.#writePin(input, opened.generation);
+    await this.#traceUsed(input, opened);
     return opened;
   }
 
@@ -198,6 +207,7 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
   ): Promise<RuntimePromptBundle> {
     let latest = await this.#dependencies.store.latest(scope);
     for (let attempt = 0; attempt < MAXIMUM_CREATE_ATTEMPTS; attempt += 1) {
+      let compactionRefresh = false;
       let origin: ThreadPromptBundleOrigin | undefined = latest
         ? promptBundleChange(latest, input.identity, input.request.dataClassification)
         : input.hasHistory
@@ -208,11 +218,20 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
         if (!this.#toolsAvailable(opened, input.identity)) origin = "tool_missing";
         else if (toolSchemaChanged(opened.tools, input.candidate.tools))
           origin = "tool_schema_changed";
-        else return opened;
+        else if (compactedSinceFrozen(latest, input.identity)) {
+          origin = "rollout";
+          compactionRefresh = true;
+        } else return opened;
       }
       const result = await this.#create(input, scope, latest, origin as ThreadPromptBundleOrigin);
       if (result.created) {
-        if (latest) await this.#traceInvalidated(input, latest, result.record);
+        if (
+          latest &&
+          (!compactionRefresh ||
+            result.record.systemPromptSha256 !== latest.systemPromptSha256 ||
+            result.record.toolsSha256 !== latest.toolsSha256)
+        )
+          await this.#traceInvalidated(input, latest, result.record);
         return this.#open(result.record);
       }
       latest = result.record;
@@ -293,6 +312,9 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
       systemPrompt,
       tools,
       redactionRuleset: storedRuleset(record),
+      ...(record.identity.promptCatalogVersion === undefined
+        ? {}
+        : { promptCatalogVersion: record.identity.promptCatalogVersion }),
     });
   }
 
@@ -363,6 +385,37 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
     previous: ThreadPromptBundleRecord,
     next: ThreadPromptBundleRecord,
   ): Promise<void> {
+    await this.#trace(input, PROMPT_BUNDLE_INVALIDATED_EVENT, {
+      reason: next.origin,
+      previousGeneration: previous.generation,
+      generation: next.generation,
+      ...(previous.identity.promptCatalogVersion === next.identity.promptCatalogVersion
+        ? {}
+        : {
+            previousPromptCatalogVersion: previous.identity.promptCatalogVersion ?? null,
+            promptCatalogVersion: next.identity.promptCatalogVersion ?? null,
+          }),
+      ...(next.origin === "rebuild_requested"
+        ? { rebuildReason: previous.rebuildReason, rebuildOperator: previous.rebuildOperator }
+        : {}),
+    });
+  }
+
+  async #traceUsed(
+    input: RuntimePromptBundleResolveInput,
+    bundle: RuntimePromptBundle,
+  ): Promise<void> {
+    await this.#trace(input, PROMPT_BUNDLE_USED_EVENT, {
+      generation: bundle.generation,
+      promptCatalogVersion: bundle.promptCatalogVersion ?? null,
+    });
+  }
+
+  async #trace(
+    input: RuntimePromptBundleResolveInput,
+    eventType: string,
+    payload: Readonly<Record<string, unknown>>,
+  ): Promise<void> {
     const { request } = input;
     await this.#dependencies.trace({
       ownerId: request.ownerId,
@@ -376,15 +429,8 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
       correlationId: request.correlationId,
       actorId: "agent-service",
       dataClassification: request.dataClassification,
-      eventType: PROMPT_BUNDLE_INVALIDATED_EVENT,
-      payload: {
-        reason: next.origin,
-        previousGeneration: previous.generation,
-        generation: next.generation,
-        ...(next.origin === "rebuild_requested"
-          ? { rebuildReason: previous.rebuildReason, rebuildOperator: previous.rebuildOperator }
-          : {}),
-      },
+      eventType,
+      payload,
     });
   }
 }

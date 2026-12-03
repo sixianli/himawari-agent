@@ -5,7 +5,10 @@ import type { RunExecutionSource } from "@himawari-agent/application";
 import { createRunId, createSessionId } from "@himawari-agent/domain";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { createProductionRunPolicy } from "../../../apps/agent-service/src/production-run-policy.js";
+import {
+  createProductionRunPolicy,
+  FILE_SAFETY_RULE,
+} from "../../../apps/agent-service/src/production-run-policy.js";
 import { createAiGatewayLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
 import { useSqliteContractExecution } from "../sqlite-contract-execution.fixture.ts";
 import { loadDataset } from "./cases.ts";
@@ -89,7 +92,6 @@ describe("Jarvis Test fixed today", () => {
         runPolicy: {
           version: "jarvis-test-policy-v1",
           timeZone: dataset.timeZone,
-          systemInstruction: "可信系统指令",
           memoryLimit: MEMORY_LIMIT,
         },
       };
@@ -116,7 +118,7 @@ describe("Jarvis Test fixed today", () => {
         ids: adapters.ids,
       })(source);
       const instruction = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
-      expect(instruction).toContain("可信系统指令");
+      expect(instruction).toContain(FILE_SAFETY_RULE);
       expect(instruction).not.toContain("本轮请求时间");
       expect(instruction.match(/\d{4}-\d{2}-\d{2}/gu) ?? []).toEqual([]);
     } finally {
