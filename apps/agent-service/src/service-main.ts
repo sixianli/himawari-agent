@@ -529,21 +529,6 @@ async function waitForWorkerBootBinding(input: {
   }
 }
 
-const STATIC_FILE_PATHS = new Set([
-  "/",
-  "/sw.js",
-  "/manifest.webmanifest",
-  "/apple-touch-icon.png",
-]);
-
-function servesStaticFile(requestPath: string): boolean {
-  return (
-    STATIC_FILE_PATHS.has(requestPath) ||
-    requestPath.startsWith("/assets/") ||
-    requestPath.startsWith("/icons/")
-  );
-}
-
 function lossCode(error: unknown): string {
   const code = stableErrorCode(error);
   return code === SERVICE_RUNTIME_ERROR_CODES.STARTUP_FAILED ? "AUTHORITY_LOSS_CODE_UNKNOWN" : code;
@@ -3874,7 +3859,6 @@ export async function startTenantRuntime(
           runs?.loop.state !== "running"
         )
           return reply.code(503).send({ error: "SERVICE_NOT_READY" });
-        if (servesStaticFile(requestPath)) return;
         try {
           await activeAuthority.assertActive();
         } catch {
