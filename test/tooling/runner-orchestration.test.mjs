@@ -226,18 +226,6 @@ vi.mock("../../scripts/ci/test.mjs", () => ({
     };
   },
 }));
-vi.mock("../../scripts/ci/browser.mjs", () => ({
-  runBrowser: async ({ output, artifact, engine }) => {
-    const report = path.join(output, "browser.json");
-    write(report, { engine });
-    return {
-      artifact: { path: artifact },
-      exitCode: state.pipelineExitCode,
-      counts: counts(),
-      reports: [{ path: report, kind: "json" }],
-    };
-  },
-}));
 vi.mock("../../scripts/ci/check-security.mjs", () => ({
   runSecurityChecks: async ({ outputDirectory }) => {
     const reportPath = path.join(outputDirectory, "security-report.json");

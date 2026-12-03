@@ -455,7 +455,10 @@ describe("publication admission is atomic and workflow-bound", { timeout: 30000 
     expect(existsSync(path.join(state.root, ".ci-output/bad-mode"))).toBe(false);
   });
   it("every public job summary in both workflows requires successful admission and explicit tool identity", () => {
-    for (const name of ["ci.yml", "quality.yml"]) {
+    for (const [name, expected] of [
+      ["ci.yml", 6],
+      ["quality.yml", 5],
+    ]) {
       const workflow = parse(
         readFileSync(path.join(originalRoot, ".github/workflows", name), "utf8"),
       );
@@ -473,7 +476,7 @@ describe("publication admission is atomic and workflow-bound", { timeout: 30000 
         for (const step of summaries)
           expect(step.if).toBe(githubExpression("always() && steps.publish.outcome == 'success'"));
       }
-      expect(publishers).toBe(6);
+      expect(publishers).toBe(expected);
     }
   });
 });

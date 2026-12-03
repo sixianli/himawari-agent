@@ -420,14 +420,14 @@ export function withoutRetiredConfiguration(configuration) {
 }
 
 export function staticRootConfiguration(original) {
-  assert(original.http && typeof original.http === "object" && original.http.staticRoot === oldStaticRoot, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED");
+  assert(original.http && typeof original.http === "object" && (original.http.staticRoot ?? oldStaticRoot) === oldStaticRoot, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED");
   const models = Array.isArray(original.modelDescriptors) ? original.modelDescriptors.filter((entry) => entry?.ref === approvedModelRef) : [];
   assert(models.length === 1 && Object.entries(originalModelLimits).every(([key, value]) => models[0][key] === value), "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_MODEL_DESCRIPTOR_CHANGED");
   assert(!Object.hasOwn(original, "budgets"), "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_BUDGETS_PRESENT");
   assert.equal(original.runPolicy?.publicFetch?.maximumBytes, originalPublicFetchBytes, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_PUBLIC_FETCH_CHANGED");
   const configuration = structuredClone(original);
   withoutRetiredConfiguration(configuration);
-  configuration.http.staticRoot = newStaticRoot;
+  delete configuration.http.staticRoot;
   Object.assign(configuration.modelDescriptors.find((entry) => entry?.ref === approvedModelRef), approvedModelLimits);
   configuration.runPolicy.publicFetch.maximumBytes = approvedPublicFetchBytes;
   applyApprovedEmbedding(configuration);

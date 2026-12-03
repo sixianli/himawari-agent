@@ -33,6 +33,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.delete_permanently",
   "thread.task.resolve",
   "thread.option.choose",
+  "thread.background.stop",
   "thread.deletion_impact",
   "thread.events",
   "thread.execution_events",
@@ -101,6 +102,7 @@ const threadCommandTypeSchema = enumeration([
   "thread.delete_permanently",
   "thread.task.resolve",
   "thread.option.choose",
+  "thread.background.stop",
 ]);
 const runStatusSchema = enumeration([
   "accepted",
@@ -167,6 +169,15 @@ export const chooseThreadOptionV3CommandSchema = object({
     messageId: machineString,
     setId: machineString,
     optionId: machineString,
+  }),
+});
+
+export const stopBackgroundWorkV3CommandSchema = object({
+  ...commandEnvelope("thread.background.stop"),
+  payload: object({
+    threadId: machineString,
+    matter: nullable(boundedString(128)),
+    resultRef: machineString,
   }),
 });
 
@@ -885,6 +896,7 @@ const schemasByType = {
   "thread.delete_permanently": deleteThreadPermanentlyV3CommandSchema,
   "thread.task.resolve": resolveThreadTaskV3CommandSchema,
   "thread.option.choose": chooseThreadOptionV3CommandSchema,
+  "thread.background.stop": stopBackgroundWorkV3CommandSchema,
   "thread.deletion_impact": threadDeletionImpactV3QuerySchema,
   "thread.events": threadEventsV3SubscriptionSchema,
   "thread.execution_events": threadExecutionEventsSubscriptionSchema,

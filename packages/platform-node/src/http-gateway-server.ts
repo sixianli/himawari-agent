@@ -1,6 +1,3 @@
-import type { DeviceSignInService } from "./device-sign-in.js";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { Readable } from "node:stream";
 import {
   type AgentGatewayPort,
@@ -54,6 +51,7 @@ import {
 import { type DeviceGatewayAuditFailure, DeviceGatewayError } from "./device-gateway.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
+import type { DeviceSignInService } from "./device-sign-in.js";
 import {
   PAIRED_DEVICE_ERROR_CODES,
   PairedDeviceError,
@@ -136,10 +134,8 @@ export interface HttpGatewayServerOptions {
   readonly recentAuthentication?: RecentAuthenticationGuardPort;
   readonly csrf: HttpGatewayCsrfPort;
   readonly publicOrigin: string;
-  readonly staticRoot?: string;
   readonly sessionCookieName?: string;
   readonly maximumBodyBytes?: number;
-  readonly maximumStaticAssetBytes?: number;
   readonly heartbeatMilliseconds?: number;
   readonly devices?: {
     readonly service: PairedDeviceService;
@@ -249,7 +245,6 @@ export interface HttpGatewayThreadSearchPort {
 const JSON_CONTENT_TYPE = "application/json";
 const SSE_CONTENT_TYPE = "text/event-stream; charset=utf-8";
 const DEFAULT_BODY_LIMIT = 256 * 1024;
-const DEFAULT_ASSET_LIMIT = 8 * 1024 * 1024;
 const ATTACHMENT_BODY_LIMIT = 2 * 1024 * 1024;
 const DEFAULT_HEARTBEAT_MILLISECONDS = 15_000;
 const SLOW_REQUEST_MILLISECONDS = 2_000;
@@ -802,53 +797,6 @@ async function authenticate(
     });
   } catch {
     throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.AUTHENTICATION_REQUIRED, 401);
-  }
-}
-
-function safeAssetPath(staticRoot: string | undefined, requestedPath: string): string {
-  if (staticRoot === undefined) {
-    throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-  }
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(requestedPath);
-  } catch {
-    throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-  }
-  const relative = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
-  const root = path.resolve(staticRoot);
-  const target = path.resolve(root, relative);
-  if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
-    throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-  }
-  return target;
-}
-
-function staticContentType(target: string): string {
-  switch (path.extname(target)) {
-    case ".css":
-      return "text/css; charset=utf-8";
-    case ".js":
-    case ".mjs":
-      return "text/javascript; charset=utf-8";
-    case ".json":
-      return "application/json; charset=utf-8";
-    case ".svg":
-      return "image/svg+xml";
-    case ".png":
-      return "image/png";
-    case ".woff2":
-      return "font/woff2";
-    case ".bcmap":
-    case ".pfb":
-    case ".ttf":
-      return "application/octet-stream";
-    case ".wasm":
-      return "application/wasm";
-    case ".webmanifest":
-      return "application/manifest+json";
-    default:
-      return "text/html; charset=utf-8";
   }
 }
 
@@ -1740,82 +1688,9 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     });
   }
 
-  app.get("/", async (request, reply) => {
-    assertPublicHost(request, publicOrigin);
-    const target = safeAssetPath(options.staticRoot, "/");
-    const content = await readFile(target).catch(() => null);
-    if (!content || content.byteLength > (options.maximumStaticAssetBytes ?? DEFAULT_ASSET_LIMIT)) {
-      throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-    }
-    return reply.header("cache-control", "no-cache").type(staticContentType(target)).send(content);
-  });
-
-  app.get<{ Params: { readonly "*": string } }>("/assets/*", async (request, reply) => {
-    assertPublicHost(request, publicOrigin);
-    const target = safeAssetPath(options.staticRoot, `/assets/${request.params["*"]}`);
-    const content = await readFile(target).catch(() => null);
-    if (!content || content.byteLength > (options.maximumStaticAssetBytes ?? DEFAULT_ASSET_LIMIT)) {
-      throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-    }
-    return reply
-      .header("cache-control", "public, max-age=31536000, immutable")
-      .type(staticContentType(target))
-      .send(content);
-  });
-
-  const sendHomeScreenFile = async (
-    request: FastifyRequest,
-    reply: FastifyReply,
-    relative: string,
-    cacheControl: string,
-  ) => {
-    assertPublicHost(request, publicOrigin);
-    const target = safeAssetPath(options.staticRoot, relative);
-    const content = await readFile(target).catch(() => null);
-    if (!content || content.byteLength > (options.maximumStaticAssetBytes ?? DEFAULT_ASSET_LIMIT)) {
-      throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-    }
-    return reply
-      .header("cache-control", cacheControl)
-      .type(staticContentType(target))
-      .send(content);
-  };
-  for (const file of ["/sw.js", "/manifest.webmanifest"])
-    app.get(file, (request, reply) => sendHomeScreenFile(request, reply, file, "no-cache"));
-  app.get("/apple-touch-icon.png", (request, reply) =>
-    sendHomeScreenFile(request, reply, "/apple-touch-icon.png", "public, max-age=86400"),
+  app.setNotFoundHandler((_request, reply) =>
+    sendJson(reply, 404, { error: { code: HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND } }),
   );
-  app.get<{ Params: { readonly "*": string } }>("/icons/*", (request, reply) => {
-    if (!/^[a-z0-9-]+\.png$/.test(request.params["*"]))
-      throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-    return sendHomeScreenFile(
-      request,
-      reply,
-      `/icons/${request.params["*"]}`,
-      "public, max-age=86400",
-    );
-  });
-
-  app.get<{ Params: { readonly "*": string } }>("/*", async (request, reply) => {
-    assertPublicHost(request, publicOrigin);
-    const requestedPath = requestPath(request);
-    const accept = header(request, "accept") ?? "";
-    if (
-      requestedPath === "/api" ||
-      requestedPath.startsWith("/api/") ||
-      requestedPath === "/assets" ||
-      requestedPath.startsWith("/assets/") ||
-      !accept.split(",").some((value) => value.trim().startsWith("text/html"))
-    ) {
-      throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-    }
-    const target = safeAssetPath(options.staticRoot, "/");
-    const content = await readFile(target).catch(() => null);
-    if (!content || content.byteLength > (options.maximumStaticAssetBytes ?? DEFAULT_ASSET_LIMIT)) {
-      throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.STATIC_NOT_FOUND, 404);
-    }
-    return reply.header("cache-control", "no-cache").type(staticContentType(target)).send(content);
-  });
 
   return app;
 }

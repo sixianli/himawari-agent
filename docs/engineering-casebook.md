@@ -998,7 +998,7 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 
 读代码确认是三个问题叠在一起：
 
-1. **把“一段文字说完了”误当成“这一轮完成了”。** 模型调用工具前会先说一句过渡话，这句话和两个工具调用在同一条模型消息里。消息一结束，服务端把这段文字记成 `completed`（`thread-execution-projection.ts`）。前端 `chat-history.tsx` 把“最后一段文字”直接当作回答预览放在步骤列表下面，并原样显示它的状态，于是出现“上面正在执行、下面已完成”。两个状态说的是不同对象，但摆在一起像是在说同一件事。
+1. **把“一段文字说完了”误当成“这一轮完成了”。** 模型调用工具前会先说一句过渡话，这句话和两个工具调用在同一条模型消息里。消息一结束，服务端把这段文字记成 `completed`（`thread-execution-projection.ts`）。前端 [`chat-history.tsx`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 把“最后一段文字”直接当作回答预览放在步骤列表下面，并原样显示它的状态，于是出现“上面正在执行、下面已完成”。两个状态说的是不同对象，但摆在一起像是在说同一件事。
 2. **英文过渡话。** Pi 自带的系统提示词全是英文（`pi-coding-agent` 的 `buildSystemPrompt`，开头是 “You are an expert coding assistant…”），我们追加的产品指令里没有“用用户提问的语言回答”这条，模型就顺着英文说了。产品需求文档早就定了“模型根据用户提问选择回答语言”，只是没写进指令。
 3. **状态文案说的不是实情。** 生产版的工具一个接一个执行，第二个搜索其实在排队等第一个结束，服务端只能看到“还没开始”，统一显示成“正在准备”。第一个搜索的“结果未确认”，对应执行环境超过约定时间没有回报（原因码 `RESOURCE_OBSERVATION_EXPIRED` 或 `RESOURCE_STATE_UNCONFIRMED`），页面却用了和“这一轮已经结束但结果不明”一样的字眼。为什么没回报，由耗时优化线程查生产日志，本案例不下结论。
 
@@ -1351,7 +1351,7 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 这是一个设计问题，不是缺陷。关键是先分清“手机端缺的到底是什么”。读代码（`main` 提交 `8f1783d`）发现，网页早已按手机屏幕适配过，缺的是三件和“App”无关的事：
 
 - 连不上：生产只监听 `127.0.0.1:8400`。
-- 叫不到：提醒用浏览器 `new Notification()`，只在网页标签页开着时弹（`apps/control-center/src/components/memory-panel.tsx`）。另外，到期记忆提醒经 Bark（一个开源 iOS 推送 App）加密推送的代码在 10 月 25 日已经写好并进了生产（提交 `f73b0b7`），但没配置，所以一直没开。评估初稿漏看了这段代码，把 Bark 写成“内容经第三方服务器、有隐私问题”，核对代码后当场更正。
+- 叫不到：提醒用浏览器 `new Notification()`，只在网页标签页开着时弹（[apps/control-center/src/components/memory-panel.tsx](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/components/memory-panel.tsx)）。另外，到期记忆提醒经 Bark（一个开源 iOS 推送 App）加密推送的代码在 10 月 25 日已经写好并进了生产（提交 `f73b0b7`），但没配置，所以一直没开。评估初稿漏看了这段代码，把 Bark 写成“内容经第三方服务器、有隐私问题”，核对代码后当场更正。
 - 不能说话：代码里没有录音、语音转文字和朗读。
 
 **我们的方案**
@@ -1526,7 +1526,7 @@ Andy 决定不用 Bark 过渡，所有推送只走网页推送，并定下生产
 
 - 生产记录（2026-10-26 只读脚本，`run:bafb641b`）：提炼出的记忆 1 条，按问题选中 0 条，档案带入 1 条（含“蓝”）；思考段 0、思考 token 0、输出 14 token。对照轮 `run:61268ba2`：思考段 334 和 1383 个字符，思考 token 96 和 618。
 - 测试：新增集成测试走真实的上下文组装和真实 SQLite 运行记录，在旧代码上失败、新代码上通过；网页单元测试 1 个；真实浏览器（Chromium）12 个场景通过，其中 4 个聊天场景（中文 1280、320，日文 393，英文 430）检查两条记忆步骤、图标、文案和展开后的原文，刷新后仍在。相关 74 个测试文件 1320 项通过，`npm run check`、`npm run build` 通过（云端容器）。
-- 前端 gzip 总体积 195773 → 195832 字节（上限 196608），主文件 152056 字节（上限 153600），来自本次 `npm run build:browser` 输出。
+- 前端 gzip 总体积 195773 → 195832 字节（上限 196608），主文件 152056 字节（上限 153600），来自本次 [npm run build:browser](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 输出。
 - 上线后 Andy 是否觉得看得懂：未测量，随第十三版上线后实测。
 
 **相关 ADR/PR**
@@ -1717,7 +1717,7 @@ Himawari 单机部署，每次上线用一个操作包：约 146 个固定脚本
 
 **我们的方案**
 
-1. 新增前端纯函数 `executionTimeline(records, run, now)`（`apps/control-center/src/execution-timeline.ts`）：起点是运行的 `createdAt`，终点是结束时的 `updatedAt`，中间每个时刻都用服务端记下的 `occurredAt`。步骤分为找记忆、读档案、思考、写回答、等你确认、工具调用（再拆成排队和执行两段）。
+1. 新增前端纯函数 `executionTimeline(records, run, now)`（[apps/control-center/src/execution-timeline.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/execution-timeline.ts)）：起点是运行的 `createdAt`，终点是结束时的 `updatedAt`，中间每个时刻都用服务端记下的 `occurredAt`。步骤分为找记忆、读档案、思考、写回答、等你确认、工具调用（再拆成排队和执行两段）。
 2. 每一毫秒只归一类，同一时刻有多步时按“等你确认 > 工具 > 模型 > 准备与衔接”取一类，没被任何步骤覆盖的空档算“准备与衔接”。所以四类相加一定等于总用时，并行的两次搜索只算一次。
 3. Pi 适配器不再把 `thinking_start`/`thinking_end`、`text_start`/`toolcall_start` 合并进增量，并在内容里带上 `outputBoundary`；执行记录投影把它变成 `runtime.text.started`、`runtime.tool_call.started` 两种记录。复用 Pi 的流式事件类型和执行循环，不改 Pi；合并策略、投影和展示是 Himawari 自己的。
 4. 界面：一轮结束后收成一行“用时 + 四色细条 + 最久一步”，展开后每步一条对齐到同一时间轴的时间条，底部列出四类用时和合计。运行中每 0.1 秒刷新。所有文字有中、英、日三种语言。
@@ -1741,7 +1741,7 @@ DevTools 和 LangSmith 的瀑布图让并行的步骤各自画满，总和可以
 
 **结果数据**
 
-- 测试用 2026-10-26 生产新闻那一轮（run `61268ba2`，只取事件时间）做的夹具：总用时 27.1 秒，模型 9.3 秒、工具 2.9 秒、等你确认 8.4 秒、准备与衔接 6.4 秒，四项相加等于总用时（`apps/control-center/test/execution-timeline.unit.test.ts`）。
+- 测试用 2026-10-26 生产新闻那一轮（run `61268ba2`，只取事件时间）做的夹具：总用时 27.1 秒，模型 9.3 秒、工具 2.9 秒、等你确认 8.4 秒、准备与衔接 6.4 秒，四项相加等于总用时（[apps/control-center/test/execution-timeline.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/execution-timeline.unit.test.ts)）。
 - 测试：时间线 12 个、过程区 7 个（含中英日三语各渲染一次）、Pi 适配器边界 1 个，浏览器执行链测试 12 项通过；控制中心单元测试 422 个全部通过。
 - 已知偏差：执行记录里还没有“点了允许”的时刻，“等你确认”会多算约 1–2 秒恢复运行（[BL-20261026-009](backlog/BL-20261026-009-approval-click-time.md)）。
 - 上线后真实对话的显示效果：未上线，未测量。
@@ -2070,17 +2070,17 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 **根因**
 
 - Himawari 有自己的登录凭据：浏览器里的会话 Cookie（`himawari_session`，网站存在浏览器里的登录凭据）。过了 Cloudflare 之后，每个请求都带着 Cloudflare 签发的身份令牌（请求头 `cf-access-jwt-assertion`），服务器的 `POST /api/identity/v1/sessions` 用这个令牌就能换出 Himawari 会话，只检查请求来自本站和令牌有效，不需要用户做任何事（代码证据：`packages/platform-node/src/identity-gateway.ts` 里这条路由）。
-- 多出的一步在网页：`apps/control-center/src/app.tsx` 读配置收到 401/403 时，只摆出一个按钮，用户点了才调用换取接口；同时把内部错误码原样显示出来。服务器端没有问题。确认方式是读代码，没有在生产上复现。
+- 多出的一步在网页：[apps/control-center/src/app.tsx](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/app.tsx) 读配置收到 401/403 时，只摆出一个按钮，用户点了才调用换取接口；同时把内部错误码原样显示出来。服务器端没有问题。确认方式是读代码，没有在生产上复现。
 
 **我们的方案**
 
-- 新增 `apps/control-center/src/browser-entry.ts`：读配置失败时，先用 `redirect: "manual"`（不跟随跳转）请求一次公开的 `/api/identity/v1/method`。
+- 新增 [apps/control-center/src/browser-entry.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/browser-entry.ts)：读配置失败时，先用 `redirect: "manual"`（不跟随跳转）请求一次公开的 `/api/identity/v1/method`。
   - 被 Cloudflare 跳转（浏览器返回 `opaqueredirect`）或被拒 → Cloudflare 登录过期，显示“需要重新验证邮箱”，点按钮重新加载整页，交给 Cloudflare 的验证码页面。
   - 请求不通 → “Himawari 暂时连不上”，5 秒后自动重试。
   - 登录方式是 `cloudflare-access` 且配置被 401/403 拒绝 → 自动换取一次会话，成功后重新读配置，直接进对话。
   - 登录方式是 `built-in`（自带用户名密码） → 原来的登录表单不变。
 - 每次进入只自动换取一次；换取后仍被拒就停下来给“重试”按钮，不会无限循环。
-- 新页面 `components/browser-entry-screen.tsx` 只显示葵盘标志和一两句话，不显示错误码，中英日三语。
+- 新页面 [`components/browser-entry-screen.tsx`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 只显示葵盘标志和一两句话，不显示错误码，中英日三语。
 - 和 Pi（Himawari 依赖的开源 Agent 框架）无关；全部是 Himawari 自己的身份和网页代码。决定记在 [ADR 0095](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0095-silent-session-exchange-behind-cloudflare-access.md)。
 
 **方案讨论与备选**
@@ -2106,7 +2106,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **结果数据**
 
-- 单元测试：`apps/control-center` 全部 485 项通过，其中新增的 `browser-entry.unit.test.ts`（4 组）和 `app-interactions.unit.test.ts` 里的进入流程（自动换取、登录过期、连不上自动重试、只换一次）。
+- 单元测试：apps/control-center 全部 485 项通过，其中新增的 `browser-entry.unit.test.ts`（4 组）和 `app-interactions.unit.test.ts` 里的进入流程（自动换取、登录过期、连不上自动重试、只换一次）。
 - 上线后从输完验证码到进入对话的时间：未测量（要等生产上线后在 iPhone 上实测）。
 - `npm run check` 和 `npm run build` 通过；发布走查测试 `product-path-browser` 已去掉点按钮的步骤，云端容器里跳过，未运行。
 
@@ -2130,7 +2130,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **根因**
 
-- **贴底（代码确认）。** `apps/control-center/index.html` 的 `viewport` 没写 `viewport-fit=cover`，CSS 也没用 `env(safe-area-inset-bottom)`（浏览器提供的“底部被横条挡住多高”）。手机样式给输入框的下边距 `margin: 0 12px 12px`（`chat-layout.css`）又被后加载的 `review-v4.css` 里 `.composer { margin: 12px auto 0; }` 盖掉，实际下边距是 0。
+- **贴底（代码确认）。** [apps/control-center/index.html](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/index.html) 的 `viewport` 没写 `viewport-fit=cover`，CSS 也没用 `env(safe-area-inset-bottom)`（浏览器提供的“底部被横条挡住多高”）。手机样式给输入框的下边距 `margin: 0 12px 12px`（[`chat-layout.css`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)）又被后加载的 [`review-v4.css`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 里 `.composer { margin: 12px auto 0; }` 盖掉，实际下边距是 0。
 - **灰色横条（推断，没有在 iOS 内核上复现）。** 横条位置正好在对话区底边，宽度和对话区一样，样子和 iOS 滚动条一致。对话区只写了 `overflow-y: auto`；CSS 规定另一个方向写 `visible` 时会被算成 `auto`，所以对话区可以横向滚动。回答下面那一行比屏幕宽一点（Chromium 里测到 399px，屏幕 390px），用户上下滑动时 iOS 就显示了几乎和屏幕一样长的横向滚动条。云端容器只有 Chromium，没有 Safari 内核，所以只能推断。
 - **“复制”竖排（代码确认）。** 复制按钮是可以被压缩的弹性布局子元素，回答下面那一行太长时它被压窄，两个字只好竖排。
 
@@ -2164,7 +2164,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **结果数据**
 
-- 单元测试：`apps/control-center` 全部 485 项通过（含改写的 `answer-footer.unit.test.ts` 和 `memory-interactions.unit.test.ts` 记忆跳转用例）。
+- 单元测试：apps/control-center 全部 485 项通过（含改写的 `answer-footer.unit.test.ts` 和 `memory-interactions.unit.test.ts` 记忆跳转用例）。
 - Chromium 390×844 手机视口、模拟上 47px 下 34px 安全区：对话区 `scrollWidth` 等于 `clientWidth`（390），没有元素超出屏幕；改前 token 数右边到 399px。截图在 [2026-10-27-v7](https://github.com/sixianli/himawari-agent/blob/794124398468fd3977891e4baee0c582f0ca1e5d/docs/assets/control-center/2026-10-27-v7/SHA256SUMS)。
 - iPhone 真机效果：未测量（等第十五版上线后看）。
 
@@ -2383,7 +2383,7 @@ Andy 定后台命令最长 30 分钟（原话“30 分钟”），随后要求�
 
 **根因**
 
-这是一个设计问题，不是故障。两类信息都是“这一轮做了什么”的附属结果，本来就该从主界面退到次要位置；如果各自设计一个入口，界面上会出现两个按钮、两种侧栏，同一轮里“命令”和“命令写出的文件”也连不起来。文件交付的缺口由代码确认：`apps/control-center/src/turn-files.ts` 只读 `write`、`edit` 的输入；命令的改动记录（ADR 0097）只存加密的过程记录，不留文件副本，也不发给浏览器；`packages/platform-node/src/http-gateway-server.ts` 里没有返回文件字节的路由，安全策略是 `default-src 'none'`、`frame-ancestors 'none'`。
+这是一个设计问题，不是故障。两类信息都是“这一轮做了什么”的附属结果，本来就该从主界面退到次要位置；如果各自设计一个入口，界面上会出现两个按钮、两种侧栏，同一轮里“命令”和“命令写出的文件”也连不起来。文件交付的缺口由代码确认：[apps/control-center/src/turn-files.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/turn-files.ts) 只读 `write`、`edit` 的输入；命令的改动记录（ADR 0097）只存加密的过程记录，不留文件副本，也不发给浏览器；`packages/platform-node/src/http-gateway-server.ts` 里没有返回文件字节的路由，安全策略是 `default-src 'none'`、`frame-ancestors 'none'`。
 
 **我们的方案**
 
@@ -2445,7 +2445,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
 
 - 回答下方的文件卡片、“更多”栏的产物页、命令详情里的“改动的文件”和新的跨对话“文件”页，都改为读同一份登记表；登记表里没有的旧文件仍从过程记录出卡片。一轮超过 3 张卡片时折叠成“还有 N 个文件”。
 - 难点一：后台命令做出的文件应该算在哪一轮。命令在第 2 轮启动、第 4 轮汇报，原型把它的文件放在“第 4 轮 · 后台命令 npm test”下面。做法：登记时在文件上记下后台命令的编号（`commandKey`），网页用它找到这条命令的汇报轮次（`noticeRunId`）再分组，不另存轮次。
-- 难点二：网页接口客户端（`gateway-client.ts`）也被后端的类型检查引用，新代码让它连带引入了只能在浏览器里用的附件解析代码，后端类型检查报“找不到 `document`”。把登记表的数据结构和解析单独放进 `registered-files.ts`，客户端只引用它。
+- 难点二：网页接口客户端（[`gateway-client.ts`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)）也被后端的类型检查引用，新代码让它连带引入了只能在浏览器里用的附件解析代码，后端类型检查报“找不到 `document`”。把登记表的数据结构和解析单独放进 [`registered-files.ts`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)，客户端只引用它。
 - 预览按类型选显示方式：图片直接显示，PDF 用浏览器自带的阅读器，网页和 SVG 只在单独的预览域名上用隔离框运行（没配时说明并给下载），文本超过 2 MiB 只给下载；多版本时可切换版本，并能回到“来自「对话名」第 N 轮”。
 - 测试（云端容器）：网页新增 6 项（分组和合并、卡片折叠、5 种预览方式、版本和下载、文件页只留最新版和日期），网页 34 个测试文件 500 项全部通过；后端相关 3 个文件 101 项通过；`npm run check`、`npm run build` 通过。真浏览器端到端未跑，留到出包时补。
 
@@ -2707,7 +2707,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
 
 **根因**
 
-读了发送链路的代码（`apps/control-center/src/thread-control-center.tsx` 的 `submitDraft` 和 `performIntent`），再用真浏览器把每个请求的发出时间记下来，确认原因是：网页要等服务器把消息存好、再把整段对话重新读回来，才把消息画出来。中间是六个一个接一个的请求：
+读了发送链路的代码（[apps/control-center/src/thread-control-center.tsx](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/thread-control-center.tsx) 的 [`submitDraft`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 和 [`performIntent`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)），再用真浏览器把每个请求的发出时间记下来，确认原因是：网页要等服务器把消息存好、再把整段对话重新读回来，才把消息画出来。中间是六个一个接一个的请求：
 
 1. 上传“结果存放位置”占位文字（`/api/payload/v1/text`）；
 2. 上传消息正文（同一个接口，要等第 1 个回来才发，其实两者互不依赖）；
@@ -2732,7 +2732,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
 
 - **只减少请求次数**：把六次压成三四次，消息还是要等服务器回来才出现，网络差时照样卡。只能治一半，所以和“先上屏”一起做。
 - **服务端合并接口**（一个请求里同时上传正文和发命令）：往返最少，但要改网关协议和幂等规则，改动大；先上屏后，剩下的往返只影响“发送中”变成“已送达”的时间，不再影响手感。
-- **用 React 19 的 `useOptimistic`**：适合“动作结束就丢弃临时状态”的场景；但这里服务器确认后还要等对话读回来才能替换，中间不能闪，所以用普通状态加“按消息编号对上再删”的规则。
+- **用 React 19 的 [`useOptimistic`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)**：适合“动作结束就丢弃临时状态”的场景；但这里服务器确认后还要等对话读回来才能替换，中间不能闪，所以用普通状态加“按消息编号对上再删”的规则。
 - **失败时把文字退回输入框**：会和“重试”按钮各留一份，用户不知道该点哪个；改成消息留在原位标出“没发出去”并给“重试”。只有连对话都没建成（没有待发记录）时，才把文字退回输入框。
 - **立刻改掉每次请求都问 Cloudflare 的身份接口**：可能是每次往返里最大的一块，但它关系到删除对话等高风险操作的“最近登录”校验，没有生产数据就改，违反“先量再改”，放进 Backlog。
 
@@ -2740,7 +2740,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
 
 - ✅ Vercel AI SDK（[`packages/ai/src/ui/chat.ts`](https://github.com/vercel/ai/blob/main/packages/ai/src/ui/chat.ts)，useChat 背后的实现）：`sendMessage` 先执行 `this.state.pushMessage({ role: uiMessage.role ?? 'user', ...})` 把用户消息放进列表，再 `this.setStatus({ status: 'submitted', ... })`，最后才 `await this.transport.sendMessages(...)` 发请求。文档（[useChat 参考](https://ai-sdk.dev/docs/reference/ai-sdk-ui/use-chat)）里状态的含义是 `"submitted" (request sent)`。
 - ✅ Open WebUI（[`src/lib/components/chat/Chat.svelte`](https://github.com/open-webui/open-webui/blob/main/src/lib/components/chat/Chat.svelte)）：submitPrompt 里先建 `userMessage`，再 `history.messages[userMessageId] = userMessage;`，之后才调用 `sendMessage` 去请求模型。
-- ✅ React 官方文档（[useOptimistic](https://react.dev/reference/react/useOptimistic)）：“`useOptimistic` is a React Hook that lets you optimistically update the UI.”；列表例子里每个临时条目带 `pending: true`，界面显示“(Adding...)”。
+- ✅ React 官方文档（[useOptimistic](https://react.dev/reference/react/useOptimistic)）：“[`useOptimistic`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) is a React Hook that lets you optimistically update the UI.”；列表例子里每个临时条目带 `pending: true`，界面显示“(Adding...)”。
 
 **对比与取舍**
 
@@ -2752,7 +2752,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
   - 改前：两次上传 13 毫秒和 233 毫秒发出，发命令 441 毫秒，读列表 653 毫秒，读对话 861 毫秒，之后还要读回正文，消息最早约 1.3 秒才出现（六次请求 × 约 210 毫秒）。
   - 改后：按回车到消息出现 37–47 毫秒（中文、英文、日文、手机宽度各一次，含 Playwright 自身的检测开销）；两次上传同时在 24–32 毫秒发出，发命令提前到约 240 毫秒，读回正文这次请求没有了。
 - 服务端单个请求的本地耗时 2.7–7.5 毫秒（见根因）。生产里每次往返的实际耗时未测量；按 Andy 感受到的约 2 秒反推，每次往返约 300 毫秒。
-- 测试：新增一条组件测试，在两次上传都还没返回时就断言消息已显示、输入框已清空、两次上传都已发出；服务器确认后只剩一份、且没有读回正文。改写一条旧测试：发送失败时消息留在原位标“没发出去”，点重试会用原来的编号再发一次。`apps/control-center/test/` 下 34 个文件 502 个测试全部通过。
+- 测试：新增一条组件测试，在两次上传都还没返回时就断言消息已显示、输入框已清空、两次上传都已发出；服务器确认后只剩一份、且没有读回正文。改写一条旧测试：发送失败时消息留在原位标“没发出去”，点重试会用原来的编号再发一次。apps/control-center/test/ 下 34 个文件 502 个测试全部通过。
 
 **相关 ADR/PR**
 
@@ -2936,7 +2936,7 @@ PR #82（2026-10-28 合并）。只改了返回格式、没改模型和数据，
 
 逐条对照代码后，问题不是某一个组件写错，而是三条设计习惯：
 
-1. **按“我们手里有什么数据”来摆界面，而不是按“主人想知道什么”。** 执行记录里有每步的起止时间、分类合计、费用，界面就全部摆出来（`execution-process.tsx` 的 [StepTiming](https://github.com/sixianli/himawari-agent/blob/ea31fd7e7e8cbe1b3b17ca6afcbce49d2a763eae/apps/control-center/src/components/execution-process.tsx)、[CategoryBar](https://github.com/sixianli/himawari-agent/blob/ea31fd7e7e8cbe1b3b17ca6afcbce49d2a763eae/apps/control-center/src/components/execution-process.tsx)、[TimeLedger](https://github.com/sixianli/himawari-agent/blob/ea31fd7e7e8cbe1b3b17ca6afcbce49d2a763eae/apps/control-center/src/components/execution-process.tsx)，`turn-summary.ts` 的 `cost`）。同一个耗时在收起行、明细和分类合计里出现三次。
+1. **按“我们手里有什么数据”来摆界面，而不是按“主人想知道什么”。** 执行记录里有每步的起止时间、分类合计、费用，界面就全部摆出来（[`execution-process.tsx`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 的 [StepTiming](https://github.com/sixianli/himawari-agent/blob/ea31fd7e7e8cbe1b3b17ca6afcbce49d2a763eae/apps/control-center/src/components/execution-process.tsx)、[CategoryBar](https://github.com/sixianli/himawari-agent/blob/ea31fd7e7e8cbe1b3b17ca6afcbce49d2a763eae/apps/control-center/src/components/execution-process.tsx)、[TimeLedger](https://github.com/sixianli/himawari-agent/blob/ea31fd7e7e8cbe1b3b17ca6afcbce49d2a763eae/apps/control-center/src/components/execution-process.tsx)，[`turn-summary.ts`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 的 `cost`）。同一个耗时在收起行、明细和分类合计里出现三次。
 2. **按代码模块而不是按主人的心智归类。** 提醒在数据上挂在记忆下面（提醒记录只存 `memoryId`），界面就把它做成记忆页的一个标签。
 3. **能点不能点没有区分。** 每个步骤都做成按钮，没有内容的步骤点开是空的。
 
@@ -2975,7 +2975,7 @@ PR #82（2026-10-28 合并）。只改了返回格式、没改模型和数据，
 
 **结果数据**
 
-- 测试：`apps/control-center/test/` 下 35 个文件 516 个测试全部通过（合并 main 之后，含本批改写的过程区、回答底栏、设置、欢迎语、文件筛选测试）；`npm run check` 和 `npm run build` 通过。
+- 测试：apps/control-center/test/ 下 35 个文件 516 个测试全部通过（合并 main 之后，含本批改写的过程区、回答底栏、设置、欢迎语、文件筛选测试）；`npm run check` 和 `npm run build` 通过。
 - 三语排版：改过的过程区、设置、文件页、侧栏在中英日三种语言、电脑和手机两种宽度、亮暗两种主题下截图检查，截图存为基线 [docs/assets/control-center/2026-10-28-v9](https://github.com/sixianli/himawari-agent/tree/794124398468fd3977891e4baee0c582f0ca1e5d/docs/assets/control-center/2026-10-28-v9)。
 - 页面加载和渲染耗时：未测量。加粗规则的效果：未在生产回答上测量，也没有用评测集实测。
 
@@ -3077,7 +3077,7 @@ PR #82（2026-10-28 合并）。只改了返回格式、没改模型和数据，
 - 做法：（1）每批最多 8 封，“不用管”的邮件只写 id 和结论，输出变短；（2）答案被截断或读不懂时把这批对半拆小再问，拆到单封还不行才记失败；（3）答出多少收多少，漏掉的下次再看，截断的答案也把已经完整的条目取出来；（4）模型调用失败、没答完、答案被截断、答案读不懂分成四个原因码，决策记录三种语言按原因显示不同的话。
 - 放弃或暂缓的做法：把输出额度从 4096 提高到 16384：只是让模型想得更久，每次更慢更贵，没解决根因。给邮件判断单独换成不思考的模型或路由，需要改生产模型配置，交给 Andy 决定。
 - 业界做法：分类、抽取这类任务一般不开长思考或限制思考预算，批量调用时批量要小，把“被长度截断”当作单独的失败类型处理，并校验每一条结果而不是整批通过或整批失败。这几条是我对常见做法的总结，没有逐条核对一手文档，所以不标来源。
-- 验证：[test/integration/proactive-mail-check.test.ts](https://github.com/sixianli/himawari-agent/blob/9a395ec730b7c96519309bf1199355a04d8199aa/test/integration/proactive-mail-check.test.ts) 的四个 `[PG-16]` 测试在修改前全部失败、修改后通过；`apps/control-center/test/proactive-interactions.unit.test.ts` 核对三种失败原因的中文显示。用真实模型确认答案不再被截断：未测量，要等修复上线后看决策记录。
+- 验证：[test/integration/proactive-mail-check.test.ts](https://github.com/sixianli/himawari-agent/blob/9a395ec730b7c96519309bf1199355a04d8199aa/test/integration/proactive-mail-check.test.ts) 的四个 `[PG-16]` 测试在修改前全部失败、修改后通过；[apps/control-center/test/proactive-interactions.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/proactive-interactions.unit.test.ts) 核对三种失败原因的中文显示。用真实模型确认答案不再被截断：未测量，要等修复上线后看决策记录。
 
 **跟进（2026-11-07，判断前先读同一件事以前的邮件，PA-1）**
 
@@ -3271,7 +3271,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 不是模型，也不是 Markdown 渲染，是样式表里的字重（font-weight，字的粗细，400 是常规、700 是粗体）。
 
-1. 提交 `13cf0d6`（2026-10-26）在 `apps/control-center/src/review-v4.css` 里给整个页面加了 `.app-shell { font-weight: 430; }`，想让字比常规略重一点。对拉丁字母的可变字体（例如 SF Pro，粗细可以连续变化）这确实只重一点。
+1. 提交 `13cf0d6`（2026-10-26）在 [apps/control-center/src/review-v4.css](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/review-v4.css) 里给整个页面加了 `.app-shell { font-weight: 430; }`，想让字比常规略重一点。对拉丁字母的可变字体（例如 SF Pro，粗细可以连续变化）这确实只重一点。
 2. Mac 上的中文字体苹方（PingFang SC）不是可变字体，只有 Ultralight、Thin、Light、Regular、Medium、Semibold 六个固定字形，对应 100–600。页面又设了 `font-synthesis: none`（不允许浏览器自己“描粗”）。浏览器按 CSS 字体匹配规则找最接近的字形：430 在 400 和 500 之间，规则是先往上找到 500，所以全部中文用的是 Medium（中粗）。
 3. 模型真正加粗的地方 `<strong>` 默认是 700，苹方最粗只有 Semibold 600。于是普通文字 500、加粗文字 600，只差一档，肉眼几乎分不出，看起来就是整段粗体。
 
@@ -3285,7 +3285,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 1. 删掉 `.app-shell` 的 430，正文回到常规 400；加粗 700 在苹方上落到 Semibold 600，和正文差两档，一眼能看出来。
 2. 顺手把同类的非整百字重改成整百：标题的 650、680 改为 600，旧样式里的 750 改为 700。这些在苹方上本来就落到 600，中文显示不变，只是拉丁字母略有变化。
-3. 自动检查 `test/tooling/answer-font-weight.test.mjs`，进了 `npm run check`（命令 `npm run check:answer-weight`，约 0.1 秒；放在 `test/tooling/` 下，因为网页的类型配置里没有 Node 的文件读取接口）：样式里不许出现非整百字重；回答所在的那一串容器（`.app-shell`、`.chat-turn`、`.thread-message`、`.assistant-markdown` 等）不许设 400 以外的字重。
+3. 自动检查 [test/tooling/answer-font-weight.test.mjs](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/test/tooling/answer-font-weight.test.mjs)，进了 `npm run check`（命令 [npm run check:answer-weight](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)，约 0.1 秒；放在 `test/tooling/` 下，因为网页的类型配置里没有 Node 的文件读取接口）：样式里不许出现非整百字重；回答所在的那一串容器（`.app-shell`、`.chat-turn`、`.thread-message`、`.assistant-markdown` 等）不许设 400 以外的字重。
 
 这次只改网页样式，不涉及 Pi（Himawari 所基于的开源智能体框架）的任何模块。
 
@@ -3364,8 +3364,8 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 **结果数据**
 
-- 新门槛测试在修复前的代码上失败：时间线报“整理 0 点开有 1 条”，全部记忆报“在用 7 点开只看到 3 条”，加载中报标签里出现“全部记忆0”；修复后通过（`apps/control-center/test/memory-interactions.unit.test.ts`，本线程云端容器运行）。
-- `apps/control-center/test/` 全部 38 个测试文件、535 个测试通过（本线程运行）。
+- 新门槛测试在修复前的代码上失败：时间线报“整理 0 点开有 1 条”，全部记忆报“在用 7 点开只看到 3 条”，加载中报标签里出现“全部记忆0”；修复后通过（[apps/control-center/test/memory-interactions.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/memory-interactions.unit.test.ts)，本线程云端容器运行）。
+- apps/control-center/test/ 全部 38 个测试文件、535 个测试通过（本线程运行）。
 - 上线后真实页面：未测量，等下一版上线后按发布走查确认。
 
 **相关 ADR/PR**
@@ -3398,7 +3398,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 - 手机上（`pointer: coarse` 或宽度不超过 560px）所有文字输入框、文本框和下拉框统一 `font-size: 16px !important`。用 `!important` 是为了不管哪条更具体的规则（包括 `:focus`）都压不过它，这正是对话框出问题的方式。
 - 弹窗高度改成 `100dvh` 减上下安全区（`env(safe-area-inset-top/bottom)`，系统告诉网页状态栏和底部横条各占多高）再减 2rem，位置也让开安全区；弹窗本身不滚，标题栏固定，内容放进新的 `.dialog-body` 里单独滚动；手机上设置的分类标签吸顶。
 - 记忆详情块左右边距改为 0，和上面的卡片对齐。
-- 两道门槛：每次提交跑的 `scripts/check-phone-layout.mjs`（`npm run check:phone-layout`），以及上线前真实浏览器走查新增必过项 `accept-phone-layout`。
+- 两道门槛：每次提交跑的 [scripts/check-phone-layout.mjs](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/scripts/check-phone-layout.mjs)（[npm run check:phone-layout](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)），以及上线前真实浏览器走查新增必过项 `accept-phone-layout`。
 
 **方案讨论与备选**
 
@@ -3418,9 +3418,9 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 **结果数据**
 
-- 复现（本线程云端 Chromium，393×852，`isMobile`）：第十八版构建对话框聚焦后 14px，称呼框 14px，语言下拉框 14px；修复后都是 16px。全部页面 `scrollWidth` 等于 393，没有横向溢出。
+- 复现（本线程云端 Chromium，393×852，[`isMobile`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)）：第十八版构建对话框聚焦后 14px，称呼框 14px，语言下拉框 14px；修复后都是 16px。全部页面 `scrollWidth` 等于 393，没有横向溢出。
 - 设置弹窗（把安全区按 iPhone 的 59pt/34pt 代入）：修前弹窗顶端 14px、关闭按钮 27–63px，整个在状态栏下；修后弹窗顶端 73px、关闭按钮 86–122px。
-- 门槛自证：`check-phone-layout.mjs` 对修复前的代码报 5 项错误，修复后通过；`accept-phone-layout` 的步骤对第十八版构建报 “textarea focused at 14px” 失败，对修复后的构建通过（均在本线程用夹具服务器跑）。
+- 门槛自证：[`check-phone-layout.mjs`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 对修复前的代码报 5 项错误，修复后通过；`accept-phone-layout` 的步骤对第十八版构建报 “textarea focused at 14px” 失败，对修复后的构建通过（均在本线程用夹具服务器跑）。
 - 真机效果：未测量，等 Andy 在 iPhone 上确认。
 
 **相关 ADR/PR**
@@ -3443,13 +3443,13 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 **根因**
 
-- **低级错误漏到主人手里**：交付前只靠人看截图，而 3 种语言 × 2 种宽度 × 2 种主题 × 10 个页面就是 120 张图，人看不过来，也没有一项规则说“看到什么算错”。仓库里已有的手机检查（[案例 51](#case-phone-input-zoom) 的 `check-phone-layout.mjs`）只读 CSS 文本，看不到页面真正排出来的样子。
+- **低级错误漏到主人手里**：交付前只靠人看截图，而 3 种语言 × 2 种宽度 × 2 种主题 × 10 个页面就是 120 张图，人看不过来，也没有一项规则说“看到什么算错”。仓库里已有的手机检查（[案例 51](#case-phone-input-zoom) 的 [`check-phone-layout.mjs`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)）只读 CSS 文本，看不到页面真正排出来的样子。
 - **分出的对话是空的（I-17）**：真实服务器分出新对话时只记下“来自哪个对话、到第几条消息为止”（`ProductThread.lineage`），不复制消息；网页从来不读这条来源记录。测试用的假服务器反而把原消息复制进了新对话，所以所有测试都看到“有内容”。这是用复现确认的：把假服务器改成和真实服务器一样之后，新写的测试在旧代码上失败，报 “expected '' to contain 'source-content-1'”。
 - **称呼不跨设备**：[ADR 0105](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0105-ui-batch-2026-10-28-show-what-the-owner-needs.md) 当时决定称呼只存在浏览器本地存储里，换一台设备自然是空的。
 
 **我们的方案**
 
-- **每次提交都跑的真浏览器检查** `scripts/check-layout-audit.mjs`（`npm run check:layout`，当时是 `npm run check` 的一步；2026-11-27 网页决定删除后移出）：先用 vite 把网页构建到临时目录，用假服务器开起来，再用 Playwright（浏览器自动化工具）的 Chromium 打开 10 个页面（欢迎页、对话、执行过程、分出的对话、设置三个标签、记忆、提醒、文件），在中英日 × 1280/390 宽 × 浅色深色下逐个检查：横向滚动、元素超出屏幕、按钮被别的元素盖住、文字被挤成竖排、截断没有省略号、浏览器原生下拉框、没点过就有焦点描边、中日界面里的英文月份星期和 AM/PM。每次运行先在一页故意做坏的页面和一页干净的页面上自检，坏页面查不出问题就直接失败，避免检查本身悄悄失效。
+- **每次提交都跑的真浏览器检查** [scripts/check-layout-audit.mjs](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/scripts/check-layout-audit.mjs)（[npm run check:layout](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)，当时是 `npm run check` 的一步；2026-11-27 网页决定删除后移出）：先用 vite 把网页构建到临时目录，用假服务器开起来，再用 Playwright（浏览器自动化工具）的 Chromium 打开 10 个页面（欢迎页、对话、执行过程、分出的对话、设置三个标签、记忆、提醒、文件），在中英日 × 1280/390 宽 × 浅色深色下逐个检查：横向滚动、元素超出屏幕、按钮被别的元素盖住、文字被挤成竖排、截断没有省略号、浏览器原生下拉框、没点过就有焦点描边、中日界面里的英文月份星期和 AM/PM。每次运行先在一页故意做坏的页面和一页干净的页面上自检，坏页面查不出问题就直接失败，避免检查本身悄悄失效。
 - **分出的对话显示来源**：对话摘要加上 `sourceThreadId` 和 `sourceWatermark` 两个字段；网页按来源记录分页读原对话，把到分出那一轮为止的消息颜色稍淡地显示在分隔线上方，顶部写“从「原标题」第 N 轮分出 · 打开原对话”，原对话被删时写明“原对话已删除”。假服务器的分出行为改成和真实服务器一样。
 - **设置存在服务器上**：称呼、界面语言、主题色进新表 `owner_preferences`（迁移 0063），没送到服务器的本地改动下次打开先补发。
 - **其余按 Andy 的批注做**：顶栏改成左右两组彼此分开的悬浮圆按钮（防误触），设置挪到侧栏底部；“运行命令”只显示成没成功，命令本身收进“命令详情”；联网搜索说明列出配置里真正会收到数据的网址，不写厂商名，换厂商时不用改文字；上传的文件进文件页（迁移 0064）；页面自己画下拉菜单；没发过消息的空对话不进侧栏。
@@ -3477,7 +3477,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 **结果数据**
 
 - 布局检查：120 种组合全部通过，耗时 76.2 秒（提交 `456aac5` 的说明，本线程云端容器）。
-- 检查会失败的证据：把设置弹窗换回改原生下拉框之前的版本（`0dc5bc7^`），`settingsGeneral` 场景报 NATIVE_SELECT “Interface language”，12 个页面组合失败（提交 `456aac5` 的说明）。
+- 检查会失败的证据：把设置弹窗换回改原生下拉框之前的版本（`0dc5bc7^`），[`settingsGeneral`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 场景报 NATIVE_SELECT “Interface language”，12 个页面组合失败（提交 `456aac5` 的说明）。
 - I-17 测试在修复前失败（“expected '' to contain 'source-content-1'”），修复后通过（提交 `900f901` 的说明）。
 - 网页测试：548 条通过（提交 `597c49e` 的说明）。
 - 真 iPhone 上的顶栏和分出的对话：未测量，等 Andy 确认。
@@ -3610,7 +3610,7 @@ Claude 让用户按主题看、改、删记忆，但没有告诉用户每轮实�
 
 **结果数据**
 
-- 测试（本线程云端容器）：`npx vitest run --config vitest.workspace.ts apps/control-center/test` 共 76 个文件 1074 条通过；新增的 `[MEM-PIN]` 测试覆盖开关、放不下的条目、上次打开以来新记住的条数、45 条分页、手动添加的主题和开关。
+- 测试（本线程云端容器）：npx vitest run --config vitest.workspace.ts apps/control-center/test 共 76 个文件 1074 条通过；新增的 `[MEM-PIN]` 测试覆盖开关、放不下的条目、上次打开以来新记住的条数、45 条分页、手动添加的主题和开关。
 - 事故 I-21 的门槛：没猜中关键词时归“其他”的测试在修复前的代码上失败（`expected { category: 'identity' } to deeply equal { category: 'other' }`），修复后通过。
 - 截图核对：中英日三语、电脑 1280 像素和手机 390 像素共 21 张，无横向滚动、无页面报错（脚本输出 NO_PROBLEMS），存为基线 [docs/assets/control-center/2026-10-29-v12](https://github.com/sixianli/himawari-agent/tree/794124398468fd3977891e4baee0c582f0ca1e5d/docs/assets/control-center/2026-10-29-v12)。
 - 记忆页脚本体积（`npm run build` 输出）：50.88 kB，gzip 后 13.46 kB；改动前的体积未测量。
@@ -3672,7 +3672,7 @@ Claude 让用户按主题看、改、删记忆，但没有告诉用户每轮实�
 **结果数据**
 
 - 生产只读查询：这条记忆的替换链有 3 版，修复前页面显示 2 版；当天只有 5 次提取写入（10:20、10:39、12:07、12:09–12:10 批准、12:10 JST，来自生产日志 `memory-capture.audit`）。
-- 门槛自证：`apps/control-center/test/memory-interactions.unit.test.ts` 里四个标了 [MH-2]/[MH-3]/[MH-4] 的测试，在修复前的记忆页代码上全部失败，修复后通过。真实入口测试 [MH-1] 连续五轮加手动改和换回，每一步都留下节点（`test/integration/production-memory-capture.test.ts`）。
+- 门槛自证：[apps/control-center/test/memory-interactions.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/memory-interactions.unit.test.ts) 里四个标了 [MH-2]/[MH-3]/[MH-4] 的测试，在修复前的记忆页代码上全部失败，修复后通过。真实入口测试 [MH-1] 连续五轮加手动改和换回，每一步都留下节点（`test/integration/production-memory-capture.test.ts`）。
 - 相关测试共 2139 个，修复后除两个与本改动无关、在 main 上同样超时或缺构建产物的套件外全部通过。`npm run check`、`npm run build` 通过。
 - 线上效果：未测量，等上线后 Andy 在真实页面上看。
 
@@ -3862,8 +3862,8 @@ Claude 让用户按主题看、改、删记忆，但没有告诉用户每轮实�
 **结果数据**
 
 - 演示页实测（2026-10-29，云端容器 Chrome，九个方案同时开跑）：各方案渲染耗时数百毫秒到约 1 秒，只作参考；LibreOffice 转一份两页 Word 实测 1.43、1.27、1.31 秒。出处：本线程演示页和命令输出。
-- 构建实测（`npm run build:browser` 的体积报告）：首页脚本压缩后 306,735 → 312,232 字节；按需加载的 docx-preview 48,738 字节、ExcelJS 255,576 字节、pdf.js 128,205 字节（另有 worker）。
-- 浏览器测试 `scripts/test-file-preview-browser.mjs`：套用生产安全策略，Chromium 和 WebKit 各 6 组（中英日 × 1280/390 宽）全部通过，无策略拒绝、无横向滚动。
+- 构建实测（[npm run build:browser](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 的体积报告）：首页脚本压缩后 306,735 → 312,232 字节；按需加载的 docx-preview 48,738 字节、ExcelJS 255,576 字节、pdf.js 128,205 字节（另有 worker）。
+- 浏览器测试 [scripts/test-file-preview-browser.mjs](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/scripts/test-file-preview-browser.mjs)：套用生产安全策略，Chromium 和 WebKit 各 6 组（中英日 × 1280/390 宽）全部通过，无策略拒绝、无横向滚动。
 - 单元测试：表格模型 4 条、预览面板 33 条（含新增 Word、Excel、过大文件、PowerPoint 分支和 Excel 真文件渲染、坏文件提示）通过。
 - 真 iPhone 上的效果：未测量，等下一次完整版本上线后 Andy 看。
 
@@ -4111,8 +4111,8 @@ Andy 先要一个“隐私最好、价格最低”的方案。调研比较了 12
 
 - 生产时间线（运行 `b9029700`）：两次批准相隔 15.8 秒；第二次批准后 14 秒回答写完；网页从第二次批准到 Andy 切走对话约 65 秒没有任何一次读取成功。
 - 读执行状态的服务器耗时（生产只读实测）：45–404 毫秒（本次对话的三轮），最大 1,860 毫秒（397 条事件、解密 4.2 MB）。
-- 复现测试：`apps/control-center/test/thread-interactions.unit.test.ts` 两条，修改前失败、修改后通过；服务器只读新增事件的测试在 `packages/application/test/thread-execution-state.unit.test.ts`。
-- 本地真浏览器验收（`scripts/test-run-approval-browser.mjs`，Chromium，393 宽，假后台，2026-10-30）：两个搜索出一张卡片，点允许后 0.17 秒两个审批都放行，0.41 秒回答出现；一个搜索 0.33 秒出回答；拒绝后两个审批都是“已拒绝”、没有回答；一次读请求永远不回时 15.4 秒后回答出现（15 秒时限后重试）。同一脚本跑旧版网页：两个搜索时没有合并的卡片，读请求不回时 25 秒内回答都没出现。
+- 复现测试：[apps/control-center/test/thread-interactions.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/thread-interactions.unit.test.ts) 两条，修改前失败、修改后通过；服务器只读新增事件的测试在 `packages/application/test/thread-execution-state.unit.test.ts`。
+- 本地真浏览器验收（[scripts/test-run-approval-browser.mjs](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/scripts/test-run-approval-browser.mjs)，Chromium，393 宽，假后台，2026-10-30）：两个搜索出一张卡片，点允许后 0.17 秒两个审批都放行，0.41 秒回答出现；一个搜索 0.33 秒出回答；拒绝后两个审批都是“已拒绝”、没有回答；一次读请求永远不回时 15.4 秒后回答出现（15 秒时限后重试）。同一脚本跑旧版网页：两个搜索时没有合并的卡片，读请求不回时 25 秒内回答都没出现。
 - 改后在真实网页上的效果：未测量，等上线后 Andy 在 iPhone 上重试，以及上线走查 `accept-search-approval` 的结果。
 
 **相关 ADR/PR**
@@ -4393,7 +4393,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 **结果数据**
 
 - 盘点：13 项设置，改前 8 项在服务器，主题 1 项只在本地，模型选择不存；改后账户级 6 项都在服务器。
-- 故意改坏验证（本线程云端容器）：改回“本地没送到就推”时“断线旧改动不盖新值”失败；不把主题和模型发给服务器时三条两设备测试失败；从共享字段表删掉主题、或在本地存储加一个 `sidebarCollapsed` 键时存储白名单测试失败；改回后全部通过。
+- 故意改坏验证（本线程云端容器）：改回“本地没送到就推”时“断线旧改动不盖新值”失败；不把主题和模型发给服务器时三条两设备测试失败；从共享字段表删掉主题、或在本地存储加一个 [`sidebarCollapsed`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 键时存储白名单测试失败；改回后全部通过。
 - 相关测试 45 个文件 1225 条通过（含迁移 0067 的全部迁移测试）。
 - 真设备上手机和电脑同时开着的效果：未测量，等上线后 Andy 实际试。
 
@@ -4475,7 +4475,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 **第三次后续（2026-10-31，日本时间 01:50）：6cba685 出包，写文件进度通过，但“执行状态慢 4 秒”的场景失败**
 
-按 6cba685 出包后，`accept-file-writing-progress` 通过，`accept-progress-without-state` 失败：把执行状态查询故意拖慢 4 秒（SLOW_EXECUTION_STATE_MS），“已写 N 行”在流开始后 4293 毫秒才出现，上限 3000 毫秒（Mac 线程只读走查结果）。根因：网页读“执行记录”和读“执行状态”共用同一个“正在读”标志（`apps/control-center/src/thread-control-center.tsx` 的 `refreshExecutionLatest`），状态查询慢 4 秒，期间新到的推送只能排队，下一次读记录也被拖 4 秒。改法：记录读完就释放标志，状态单独排队读（同一时间最多一个状态读，期间来的新请求合并到下一轮）。新增测试 `[I-38] reads new execution records while an earlier state read is still waiting`：状态读挂起时再来一次推送，必须再读一次记录且不重复读状态；在 main 上失败，改后通过。业界：这与 ChatGPT/Claude 类产品“先显示已到的内容，慢的附加信息后补”的做法一致，但未取得一手来源，不作为依据。上线后的真实效果：未测量。
+按 6cba685 出包后，`accept-file-writing-progress` 通过，`accept-progress-without-state` 失败：把执行状态查询故意拖慢 4 秒（SLOW_EXECUTION_STATE_MS），“已写 N 行”在流开始后 4293 毫秒才出现，上限 3000 毫秒（Mac 线程只读走查结果）。根因：网页读“执行记录”和读“执行状态”共用同一个“正在读”标志（[apps/control-center/src/thread-control-center.tsx](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/thread-control-center.tsx) 的 [`refreshExecutionLatest`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)），状态查询慢 4 秒，期间新到的推送只能排队，下一次读记录也被拖 4 秒。改法：记录读完就释放标志，状态单独排队读（同一时间最多一个状态读，期间来的新请求合并到下一轮）。新增测试 `[I-38] reads new execution records while an earlier state read is still waiting`：状态读挂起时再来一次推送，必须再读一次记录且不重复读状态；在 main 上失败，改后通过。业界：这与 ChatGPT/Claude 类产品“先显示已到的内容，慢的附加信息后补”的做法一致，但未取得一手来源，不作为依据。上线后的真实效果：未测量。
 <a id="case-push-ready-hang"></a>
 
 ## 案例 68：通知设置点了没反应：页面在等一个永远不会返回的浏览器接口
@@ -4488,11 +4488,11 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 在 Andy 的 Chrome 里打开 himawari.siyi.win 实测（生产第二十一版）：通知权限已是“允许”，`/sw.js` 返回 200，但该站点下没有任何后台程序（service worker，浏览器里负责在页面关闭时接收推送的后台脚本）注册记录。后台程序只在点“开启通知”时才注册，这台电脑从没走到这一步，而权限已被授予。
 
-页面读本机订阅用的是 `navigator.serviceWorker.ready`。MDN 写明它“will never reject, and which waits indefinitely until the ServiceWorkerRegistration associated with the current page has an active worker”；实测 5 秒仍在等。于是状态读取永远不结束，开关和按钮因“状态还没读到”一直禁用，也不报错。手机端装过后台程序，所以正常。单元测试的假浏览器让 `ready` 立刻成功，从没覆盖“权限已允许、从没注册”。
+页面读本机订阅用的是 navigator.serviceWorker.ready。MDN 写明它“will never reject, and which waits indefinitely until the ServiceWorkerRegistration associated with the current page has an active worker”；实测 5 秒仍在等。于是状态读取永远不结束，开关和按钮因“状态还没读到”一直禁用，也不报错。手机端装过后台程序，所以正常。单元测试的假浏览器让 `ready` 立刻成功，从没覆盖“权限已允许、从没注册”。
 
 **我们的方案**
 
-读订阅改用 `getRegistration("/")`：没注册时立刻返回“没有”，页面马上显示可点的“开启通知”。点击后先 `register`，再等 `ready`（此时一定会完成）。测试把假浏览器的 `ready` 改成注册前一直挂起，新增 `[I-38]` 用例；改前该例失败，改后通过。见事故 [I-39](incidents-and-gates.md#incidents) 与 UI 规范第 33 条。
+读订阅改用 getRegistration("/")：没注册时立刻返回“没有”，页面马上显示可点的“开启通知”。点击后先 `register`，再等 `ready`（此时一定会完成）。测试把假浏览器的 `ready` 改成注册前一直挂起，新增 `[I-38]` 用例；改前该例失败，改后通过。见事故 [I-39](incidents-and-gates.md#incidents) 与 UI 规范第 33 条。
 
 **方案讨论与备选**
 
@@ -4502,11 +4502,11 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 **业界主流做法**
 
 - ✅ MDN `ServiceWorkerContainer.ready`（[原文](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/ready)）：promise “will never reject” 且无限等待，需要自己处理“没有”的情况。
-- ✅ MDN `getRegistration`（[原文](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/getRegistration)）：没有匹配的注册时 “resolves to … undefined”，用 `if (registration)` 判断。
+- ✅ MDN getRegistration（[原文](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/getRegistration)）：没有匹配的注册时 “resolves to … undefined”，用 `if (registration)` 判断。
 
 **对比与取舍**
 
-用 `getRegistration` 把“不存在”变成一个正常结果，比给不会失败的接口加超时更直接；代价是需要保证订阅前有注册，所以 `enable` 里保留注册后再等 `ready`（订阅要求后台程序已激活）。
+用 getRegistration 把“不存在”变成一个正常结果，比给不会失败的接口加超时更直接；代价是需要保证订阅前有注册，所以 `enable` 里保留注册后再等 `ready`（订阅要求后台程序已激活）。
 
 **结果数据**
 
@@ -4518,7 +4518,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 **面试 30 秒版**
 
-“用户说通知设置点了没反应。我在他的浏览器里实测，发现权限已授予但后台程序从没注册，而页面用的 `serviceWorker.ready` 在这种情况下永远不返回，所有控件就一直灰着。改成先查有没有注册，没有就立刻可用，再补了一条‘权限已允许但从没注册’的回归测试，并让测试里的假浏览器和真实行为一致。”
+“用户说通知设置点了没反应。我在他的浏览器里实测，发现权限已授予但后台程序从没注册，而页面用的 serviceWorker.ready 在这种情况下永远不返回，所有控件就一直灰着。改成先查有没有注册，没有就立刻可用，再补了一条‘权限已允许但从没注册’的回归测试，并让测试里的假浏览器和真实行为一致。”
 
 [返回目录](#contents)
 
@@ -4537,7 +4537,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 **我们的方案**
 
 1. 种子数学抽成纯函数 `seedsAt(detail, growth)`（`brand-seeds.ts`）：第 n 颗种子在 `spacing × √age` 处、角度 `n × 137.508°`，颜色和大小按年龄变化。大图 233 颗，小图 89 颗（都是斐波那契数，小图点放大 25%）。
-2. 全页只有一个 `requestAnimationFrame` 计时器（`joinGrowth`），只有两类标志加入：正在回答的标志（每秒长 7 颗种子）和首页大图（每秒 0.35 颗）；已完成回答、侧栏、登录页都是静止的一张画。没有标志在动时，计时器一帧都不跑。
+2. 全页只有一个 `requestAnimationFrame` 计时器（[`joinGrowth`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34)），只有两类标志加入：正在回答的标志（每秒长 7 颗种子）和首页大图（每秒 0.35 颗）；已完成回答、侧栏、登录页都是静止的一张画。没有标志在动时，计时器一帧都不跑。
 3. 系统开启“减少动态效果”时，任何标志都不加入计时器。
 4. 同一份种子数学还生成 `assets/brand/himawari/v3/logo-sunflower-disc.svg` 和 4 张 PWA 图标，`npm run check:brand` 检查 SVG 和代码一致。
 
@@ -4560,7 +4560,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 **结果数据**
 
-真实网页验收（Chromium，假后端，1280 和 390 宽，`reducedMotion` 两种设置）：首页大图 233 个可见点，3.5 秒内位置变化；侧栏标志 89 个可见点，1.5 秒内位置不变；已完成回答的标志不动且没有忙碌标记；减少动态效果下首页大图也不动。单元测试覆盖逐帧位置变化和计时器数量；把“减少动态效果”判断拿掉、或让所有标志都加入计时器，对应测试失败。真机（iPhone）帧率和耗电：未测量。
+真实网页验收（Chromium，假后端，1280 和 390 宽，[`reducedMotion`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 两种设置）：首页大图 233 个可见点，3.5 秒内位置变化；侧栏标志 89 个可见点，1.5 秒内位置不变；已完成回答的标志不动且没有忙碌标记；减少动态效果下首页大图也不动。单元测试覆盖逐帧位置变化和计时器数量；把“减少动态效果”判断拿掉、或让所有标志都加入计时器，对应测试失败。真机（iPhone）帧率和耗电：未测量。
 
 **相关 ADR/PR**
 

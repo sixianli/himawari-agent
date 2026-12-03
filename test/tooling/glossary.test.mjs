@@ -30,7 +30,7 @@ function fixture(files) {
   return root;
 }
 
-const INTERFACE = "apps/control-center/src/i18n/resources/zh-CN.ts";
+const INTERFACE = "clients/apple/Sources/HimawariChat/Resources/zh-Hans.lproj/Localizable.strings";
 
 describe("glossary check", () => {
   it("reads the old and new names from the glossary table", () => {
@@ -49,7 +49,7 @@ describe("glossary check", () => {
       [INTERFACE]: '"chat.reason": "候选未发布"\n',
     });
     expect(checkGlossary({ root }).errors).toEqual([
-      "GLOSSARY_OLD_TERM apps/control-center/src/i18n/resources/zh-CN.ts:1 旧叫法“候选未发布”应改为“草稿未发布”（词表第 3 条）",
+      "GLOSSARY_OLD_TERM clients/apple/Sources/HimawariChat/Resources/zh-Hans.lproj/Localizable.strings:1 旧叫法“候选未发布”应改为“草稿未发布”（词表第 3 条）",
       "GLOSSARY_OLD_TERM docs/design.md:2 旧叫法“主动提醒”应改为“系统主动提醒”（词表第 1 条）",
     ]);
   });
@@ -70,11 +70,13 @@ describe("glossary check", () => {
 
   it("[reverse case] checks interface-only terms in the Japanese and English files too", () => {
     const root = fixture({
-      "apps/control-center/src/i18n/resources/ja.ts": '"x": "候选未发布"\n',
-      "apps/control-center/src/i18n/resources/en.ts": '"x": "草稿未发布"\n',
+      "clients/apple/Sources/HimawariChat/Resources/ja.lproj/Localizable.strings":
+        '"x": "候选未发布"\n',
+      "clients/apple/Sources/HimawariChat/Resources/en.lproj/Localizable.strings":
+        '"x": "草稿未发布"\n',
     });
     expect(checkGlossary({ root }).errors).toEqual([
-      "GLOSSARY_OLD_TERM apps/control-center/src/i18n/resources/ja.ts:1 旧叫法“候选未发布”应改为“草稿未发布”（词表第 3 条）",
+      "GLOSSARY_OLD_TERM clients/apple/Sources/HimawariChat/Resources/ja.lproj/Localizable.strings:1 旧叫法“候选未发布”应改为“草稿未发布”（词表第 3 条）",
     ]);
   });
 
@@ -104,12 +106,14 @@ describe("glossary check", () => {
     const text = "已审样本内漏报";
     expect(findOldTerms(text, entries)).toHaveLength(1);
     expect(
-      findOldTerms(text, entries, { file: "apps/control-center/src/i18n/resources/ja.ts" })[0]
-        .replacement,
+      findOldTerms(text, entries, {
+        file: "clients/apple/Sources/HimawariChat/Resources/ja.lproj/Localizable.strings",
+      })[0].replacement,
     ).toBe("見逃し");
     expect(
-      findOldTerms(text, entries, { file: "apps/control-center/src/i18n/resources/en.ts" })[0]
-        .replacement,
+      findOldTerms(text, entries, {
+        file: "clients/apple/Sources/HimawariChat/Resources/en.lproj/Localizable.strings",
+      })[0].replacement,
     ).toBe("Missed");
   });
 
