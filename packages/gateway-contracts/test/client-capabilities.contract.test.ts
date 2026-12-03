@@ -61,6 +61,7 @@ describe("[第11批] 客户端能力表", () => {
     expect(findClientCapability("thread-v3", "thread.pin")?.tier).toBe("routine");
     expect(findClientCapability("thread-v3", "thread.trash")?.tier).toBe("routine");
     expect(findClientCapability("thread-v3", "thread.run.cancel")?.tier).toBe("tighten");
+    expect(findClientCapability("thread-v3", "thread.background.stop")?.tier).toBe("tighten");
     expect(findClientCapability("thread-v3", "thread.message.submit")?.tier).toBe("not_on_phone");
     expect(findClientCapability("thread-v3", "thread.delete_permanently")?.tier).toBe("change");
   });

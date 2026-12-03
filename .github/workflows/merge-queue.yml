@@ -1,5 +1,10 @@
 name: Merge queue
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       resume:
@@ -24,15 +29,37 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: 没配好合并队列的 App 时不推进
+        id: app-ready
+        env:
+          MQ_APP_CLIENT_ID: ${{ vars.MERGE_QUEUE_APP_CLIENT_ID }}
+          MQ_APP_KEY_SET: ${{ secrets.MERGE_QUEUE_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ -z "$MQ_APP_CLIENT_ID" ] || [ "$MQ_APP_KEY_SET" != true ]; then
+            echo "MQ_APP_MISSING 仓库变量 MERGE_QUEUE_APP_CLIENT_ID 或密钥 MERGE_QUEUE_APP_PRIVATE_KEY 没配，队列不推进" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 换取合并队列 App 的令牌
+        id: app
+        if: ${{ steps.app-ready.outputs.ready == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MERGE_QUEUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_QUEUE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: ${{ steps.app-ready.outputs.ready == 'true' }}
         with:
           ref: main
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: ${{ steps.app-ready.outputs.ready == 'true' }}
         with:
           node-version: 22.22.3
       - name: 推进合并队列
+        if: ${{ steps.app-ready.outputs.ready == 'true' }}
         env:
-          HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
+          HIMAWARI_CI_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
           MQ_RESUME: ${{ inputs.resume || false }}
         run: node scripts/ci/merge-queue.mjs
