@@ -75,7 +75,6 @@ import type {
 } from "@himawari-agent/gateway-contracts";
 import type Database from "better-sqlite3";
 import { SqliteAppConnectionOperations } from "./sqlite-app-connection-operations.ts";
-import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
 import {
   disablePushForRevokedDevices,
   SqliteApplePushOperations,
@@ -95,10 +94,11 @@ import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
 import { SqliteMcpConnectionOperations } from "./sqlite-mcp-connection-operations.ts";
-import { SqliteMcpOAuthOperations } from "./sqlite-mcp-oauth-operations.ts";
 import { SqliteMcpMemorySyncOperations } from "./sqlite-mcp-memory-sync-operations.ts";
+import { SqliteMcpOAuthOperations } from "./sqlite-mcp-oauth-operations.ts";
 import { SqliteMemoryBookOperations } from "./sqlite-memory-book-operations.ts";
 import { SqliteMemoryCaptureBacklogOperations } from "./sqlite-memory-capture-backlog-operations.ts";
+import { SqliteMemoryChangeBatchOperations } from "./sqlite-memory-change-batch-operations.ts";
 import { SqliteMemoryCheckupOperations } from "./sqlite-memory-checkup-operations.ts";
 import { SqliteMemoryConsolidationOperations } from "./sqlite-memory-consolidation-operations.ts";
 import { SqliteMemoryConversationReviewOperations } from "./sqlite-memory-conversation-review-operations.ts";
@@ -111,6 +111,7 @@ import { SqliteLedgerObservationOperations } from "./sqlite-observation-operatio
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqlitePairedDeviceOperations } from "./sqlite-paired-device-operations.ts";
+import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
 import { SqlitePerceptionOperations } from "./sqlite-perception-operations.ts";
 import {
   SqliteProactiveOperations,
@@ -394,6 +395,7 @@ export class SqliteDurableOperations {
   private readonly correctionReview: SqliteCorrectionReviewOperations;
   private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
   private readonly memoryCheckup: SqliteMemoryCheckupOperations;
+  private readonly memoryChangeBatch: SqliteMemoryChangeBatchOperations;
   private readonly memoryConversationReview: SqliteMemoryConversationReviewOperations;
   private readonly reviewPrereview: SqliteReviewPrereviewOperations;
   private readonly externalMemoryProposals: SqliteExternalMemoryProposalOperations;
@@ -506,6 +508,11 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.memoryCheckup = new SqliteMemoryCheckupOperations(database, fail, assertDiskHeadroom);
+    this.memoryChangeBatch = new SqliteMemoryChangeBatchOperations(
+      database,
+      fail,
+      assertDiskHeadroom,
+    );
     this.memoryConversationReview = new SqliteMemoryConversationReviewOperations(
       database,
       fail,
@@ -714,6 +721,8 @@ export class SqliteDurableOperations {
       return this.memoryCaptureBacklog.execute(operation, payload);
     if (operation.startsWith("memoryCheckup."))
       return this.memoryCheckup.execute(operation, payload);
+    if (operation.startsWith("memoryChangeBatch."))
+      return this.memoryChangeBatch.execute(operation, payload);
     if (operation.startsWith("memoryConversationReview."))
       return this.memoryConversationReview.execute(operation, payload);
     if (operation.startsWith("reviewPrereview."))

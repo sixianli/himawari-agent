@@ -177,6 +177,7 @@ import {
 import { quoteRefOfMemory } from "./production-memory-consolidation.js";
 import { expandMemoryReviews, findSourceMessageIds } from "./production-memory-control.js";
 import { DEFAULT_CONVERSATION_REVIEW_SETTINGS } from "./production-memory-conversation-review.js";
+import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
 import {
   importDuplicateFailureCode,
   productionImportDuplicateChecker,
@@ -1701,24 +1702,25 @@ export async function startTenantRuntime(
         maximumWritesPerRun:
           memoryWriteSettings?.maximumWritesPerRun ?? DEFAULT_MEMORY_WRITES_PER_RUN,
       };
+      const memoryWriter = new ProductionMemoryWriter({
+        configuration,
+        memory: durableMemory,
+        state: repository.productMemoryState(),
+        book: repository.memoryBook(),
+        threads: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        limits: memoryWriteLimits,
+        ledger: repository.decisionLedger(),
+      });
       const memoryWrite =
         memoryWriteSettings?.enabled === false
           ? undefined
           : {
               limits: memoryWriteLimits,
               tools: new ProductionMemoryWriteTools({
-                writer: new ProductionMemoryWriter({
-                  configuration,
-                  memory: durableMemory,
-                  state: repository.productMemoryState(),
-                  book: repository.memoryBook(),
-                  threads: repository.threadRepository(),
-                  payloads,
-                  protector: recallProtector,
-                  clock: { now: () => clock.now() },
-                  limits: memoryWriteLimits,
-                  ledger: repository.decisionLedger(),
-                }),
+                writer: memoryWriter,
                 onAudit: (record) =>
                   writeServiceDiagnostic(errorOutput, {
                     component: "agent-service",
@@ -3521,6 +3523,43 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
+                ...(memoryWrite && configuration.memory.dream?.enabled !== false
+                  ? {
+                      dream: {
+                        settings: () => ({
+                          ...DEFAULT_DREAM_SETTINGS,
+                          ...configuration.memory.dream,
+                        }),
+                        contextWindow:
+                          primaryModel && "contextWindow" in primaryModel
+                            ? primaryModel.contextWindow
+                            : undefined,
+                        writer: memoryWriter,
+                        onResult: (result) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-dream.completed",
+                            batchId: result.batchId,
+                            created: result.written.created,
+                            updated: result.written.updated,
+                            trashed: result.written.trashed,
+                            ...Object.fromEntries(
+                              Object.entries(result.skipped).map(([code, count]) => [
+                                `skipped_${code}`,
+                                count,
+                              ]),
+                            ),
+                          }),
+                        onFailure: (error) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-dream.failed",
+                            code: stableErrorCode(error),
+                            ...siteField(error),
+                          }),
+                      },
+                    }
+                  : {}),
                 conversationReview: {
                   settings: () => ({
                     ...DEFAULT_CONVERSATION_REVIEW_SETTINGS,
@@ -3569,7 +3608,7 @@ export async function startTenantRuntime(
                     maxOutputTokens: call?.maxOutputTokens ?? 1024,
                     reasoningOutputTokens: 4096,
                     disableThinking: true,
-                    requestTimeoutMs: 45000,
+                    requestTimeoutMs: call?.requestTimeoutMs ?? 45000,
                     errorPrefix: "MEMORY_CAPTURE",
                   });
                 },

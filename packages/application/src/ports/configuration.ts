@@ -81,6 +81,15 @@ export interface ConfiguredMemoryDescriptor {
   readonly retrieval?: ConfiguredMemoryRetrieval;
   readonly conversationReview?: ConfiguredConversationReview;
   readonly write?: ConfiguredMemoryWrite;
+  readonly dream?: ConfiguredMemoryDream;
+}
+
+export interface ConfiguredMemoryDream {
+  readonly enabled?: boolean;
+  readonly windowShare?: number;
+  readonly extraDreamOwnerMessages?: number;
+  readonly maximumOutputTokens?: number;
+  readonly requestTimeoutMs?: number;
 }
 
 export interface ConfiguredMemoryWrite {

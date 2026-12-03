@@ -1,6 +1,5 @@
 import type {
   AppConnectionStorePort,
-  PendingAuthorizationStorePort,
   ApplePushStorePort,
   AttentionStatePort,
   AuditLedgerPort,
@@ -28,6 +27,7 @@ import type {
   McpOAuthStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
+  MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryConsolidationStorePort,
   MemoryConversationReviewStorePort,
@@ -44,6 +44,7 @@ import type {
   OwnerRuleStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
+  PendingAuthorizationStorePort,
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
@@ -1173,6 +1174,24 @@ export class SqliteDurableAdapters {
       recordAttempt: (input) => this.context.write("memoryCaptureBacklog.recordAttempt", input),
       has: (generationId) => this.context.read("memoryCaptureBacklog.has", { generationId }),
       remove: (generationId) => this.context.write("memoryCaptureBacklog.remove", { generationId }),
+    });
+  }
+
+  memoryChangeBatches(): MemoryChangeBatchStorePort {
+    return Object.freeze<MemoryChangeBatchStorePort>({
+      position: (input) => this.context.read("memoryChangeBatch.position", input),
+      lastFinishedAt: (input) => this.context.read("memoryChangeBatch.lastFinishedAt", input),
+      sourceMessagesAfter: (input) =>
+        this.context.read("memoryChangeBatch.sourceMessagesAfter", input),
+      begin: (input) => this.context.write("memoryChangeBatch.begin", input),
+      attachOutput: (input) => this.context.write("memoryChangeBatch.attachOutput", input),
+      recordItem: (item) => this.context.write("memoryChangeBatch.recordItem", { item }),
+      finish: (input) => this.context.write("memoryChangeBatch.finish", input),
+      read: (id) => this.context.read("memoryChangeBatch.read", { id }),
+      listItems: (batchId) => this.context.read("memoryChangeBatch.listItems", { batchId }),
+      list: (input) => this.context.read("memoryChangeBatch.list", input),
+      markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
+      markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
     });
   }
 
