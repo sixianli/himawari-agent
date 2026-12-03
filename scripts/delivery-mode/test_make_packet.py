@@ -591,7 +591,7 @@ class TemplateTest(RenderedPacket):
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': 'cc8bb293f6a4c6b84d48644e344b7e5d7f08e6b795c7b7336d43404681ea4a42',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': '7adf7d400c875199735d3884020f11baf68d8dce0789e4bbfbabe209a5a4dba6',
+    'systemd/S7-switch-start-readback.py': '76e48e32fee1767bff9fa4383b1629b264df18d1a4da636a57eabc838a5ae73f',
     }
 
     def render_first_tools(self):
