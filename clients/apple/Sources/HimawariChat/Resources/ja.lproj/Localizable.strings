@@ -62,9 +62,8 @@
 "chat.menu.copy" = "コピー";
 "chat.menu.select" = "テキストを選択";
 "chat.menu.why" = "なぜ伝えたか";
-"chat.menu.steps" = "Himawari がしたことを見る";
+"chat.menu.steps" = "手順を見る";
 "chat.jumpLatest" = "最新へ";
-"chat.steps.view" = "手順を見る";
 "chat.why" = "なぜ";
 "chat.why.hide" = "閉じる";
 "chat.why.open" = "表示中";

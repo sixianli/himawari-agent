@@ -62,9 +62,8 @@
 "chat.menu.copy" = "Copy";
 "chat.menu.select" = "Select Text";
 "chat.menu.why" = "Why Himawari Said This";
-"chat.menu.steps" = "See What Himawari Did";
+"chat.menu.steps" = "View Steps";
 "chat.jumpLatest" = "Jump to Latest";
-"chat.steps.view" = "View steps";
 "chat.why" = "Why";
 "chat.why.hide" = "Hide";
 "chat.why.open" = "Shown";
