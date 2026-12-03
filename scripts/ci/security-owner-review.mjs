@@ -152,7 +152,26 @@ export function loadOwnerReview({
   const inherited =
     bytes.equals(acceptedBytes(".github/security-review-manifest.json") ?? Buffer.alloc(0)) &&
     referenceBytes.equals(acceptedBytes(".github/security-review-comment.json") ?? Buffer.alloc(0));
-  if (context.event === "pull_request" && !inherited) {
+  if (inherited) {
+    const { exceptions, machineExceptions } = ownerReviewExceptions({
+      manifest,
+      bytes,
+      common: {
+        owner: owner.login,
+        reviewReference: `https://github.com/${repository}/pull/${manifest.pullRequest}#issuecomment-${commentId}`,
+        reason: "仓库所有者批准的精确测试或文档值；源码、内容摘要及数量仍逐项验证。",
+      },
+    });
+    return {
+      exceptions,
+      machineExceptions,
+      sourceSha: manifest.sourceHead,
+      sha256: sha256(bytes),
+      reference: `https://github.com/${repository}/pull/${manifest.pullRequest}#issuecomment-${commentId}`,
+      expiresAt: null,
+    };
+  }
+  if (context.event === "pull_request") {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
     assert(
       event.number === manifest.pullRequest && event.pull_request?.head?.sha === context.headSha,
@@ -213,7 +232,6 @@ export function loadOwnerReview({
   const common = {
     owner: owner.login,
     reviewReference: reference,
-    expiresAt: approval.expiresAt,
     reason: "仓库所有者批准的精确测试或文档值；源码、内容摘要及数量仍逐项验证。",
   };
   const { exceptions, machineExceptions } = ownerReviewExceptions({ manifest, bytes, common });

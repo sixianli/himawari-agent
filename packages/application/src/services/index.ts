@@ -15,6 +15,7 @@ export * from "./command-execution-service.js";
 export * from "./command-profile-service.js";
 export * from "./commit-gate-service.js";
 export * from "./context-formation-service.js";
+export * from "./attachment-tags.js";
 export * from "./context-projection-service.js";
 export * from "./daily-review.js";
 export * from "./delegation-service.js";
