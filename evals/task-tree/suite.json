@@ -1,0 +1,19 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "拆任务和任务树：该拆、不该拆、做了才知道、一起停",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/task-tree-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-subthreads.ts",
+    "apps/agent-service/src/production-task-tree-summary.ts",
+    "packages/prompt-catalog/src/subthreads.ts",
+    "scripts/evals/task-tree-score.*",
+    "test/fixtures/task-tree-eval/**"
+  ],
+  "weekly": false,
+  "run": null,
+  "manual": "每道题要在产品路径上真跑一次主对话（真模型、真子线程），跑完用 taskTreeSummary 读出 himawari-task-tree-summary.v1 汇总，再交 scripts/evals/task-tree-score.mjs 判分。产品路径上的跑题脚本由评测体系线程在第 3 步接上，接上后改成 run 命令。"
+}
