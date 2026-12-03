@@ -159,7 +159,7 @@ def prepare(plan):
 def homepage_target(config_path):
     configuration = json.loads(Path(config_path).read_text())
     http = configuration['http']
-    return {'url': 'http://' + http['listenHost'] + ':' + str(http['listenPort']) + '/', 'host': urllib.parse.urlsplit(configuration['publicOrigin']).netloc}
+    return {'url': 'http://' + http['listenHost'] + ':' + str(http['listenPort']) + '/health/ready', 'host': urllib.parse.urlsplit(configuration['publicOrigin']).netloc}
 
 
 def homepage_status(target):

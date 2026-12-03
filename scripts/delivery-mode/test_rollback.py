@@ -336,7 +336,7 @@ class HomepageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / 'config.json'
             config.write_text(json.dumps({'publicOrigin': 'https://himawari.siyi.win', 'http': {'listenHost': '127.0.0.1', 'listenPort': 8400}}))
-            self.assertEqual(remote.homepage_target(config), {'url': 'http://127.0.0.1:8400/', 'host': 'himawari.siyi.win'})
+            self.assertEqual(remote.homepage_target(config), {'url': 'http://127.0.0.1:8400/health/ready', 'host': 'himawari.siyi.win'})
 
     def test_homepage_is_asked_for_under_the_public_host_the_service_accepts(self):
         seen = []

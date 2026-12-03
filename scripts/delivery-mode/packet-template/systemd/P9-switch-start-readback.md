@@ -2,7 +2,7 @@
 
 本目录是第十二次变更（R2-L13）操作包的一部分，包还没有冻结，也没有在生产执行。冻结后由 Andy 运行 `scripts/delivery-mode/deploy.sh`，按[步骤入口](../steps/README.md)的顺序执行。第十二次的数据库结构版本（Schema，数据库表结构的编号）从头到尾都是 56，没有迁移。S7 分三步（原先单独的 `S7_DB_STATUS` 已删掉，它的读取并进 `S7_CONFIG_APPLY` 开头；本文下面写到 `S7_DB_STATUS` 的地方都指 `S7_CONFIG_APPLY` 开头那次读取）：
 
-1. `S7_CONFIG_APPLY`：先只读核对数据库（Schema 56）、授权和能力登记，配置仍是原件；然后把正式配置文件 `/etc/himawari/config.json` 里的 `http.staticRoot`（网页静态文件目录）改到第十二次的安装目录，数据库不升级（见[网页静态文件目录配置](#网页静态文件目录配置)和包的 [README](../README.md#数据库不升级)）。
+1. `S7_CONFIG_APPLY`：先只读核对数据库（Schema 56）、授权和能力登记，配置仍是原件；然后把正式配置文件 `/etc/himawari/config.json` 里的 `http.staticRoot`（网页静态文件目录，网页已删除）去掉，数据库不升级（见[网页静态文件目录配置](#网页静态文件目录配置)和包的 [README](../README.md#数据库不升级)）。
 2. `S7_CATALOG_UPGRADE`：服务停着时准备新快照，并用升级命令更新三个能力的登记。
 3. `S7_SWITCH_START`：发布新 unit（systemd 系统服务定义文件）并正式启动一次。
 
@@ -30,7 +30,7 @@ umask 022
 S7 切换脚本（`S7_SWITCH_START`）在替换 unit 之前还要求：
 
 - 服务 `inactive`、MainPID 0，unit 文件仍是 S0 读到的原件，Node 是锁定版本；
-- 正式配置已经由 `S7_CONFIG_APPLY` 和 `S7_CATALOG_UPGRADE` 改过：与 S2 保存的 `original-config.json` 相比，只改了 `http.staticRoot`，并且 `capabilityDeployment` 已指向新快照，其他字段逐字相同；原配置 SHA 等于 S0 读到的摘要；绑定里没有 `configurationChange`；
+- 正式配置已经由 `S7_CONFIG_APPLY` 和 `S7_CATALOG_UPGRADE` 改过：与 S2 保存的 `original-config.json` 相比，只去掉了 `http.staticRoot`（原配置里没有它时不变），并且 `capabilityDeployment` 已指向新快照，其他字段逐字相同；原配置 SHA 等于 S0 读到的摘要；绑定里没有 `configurationChange`；
 - `S7_DB_STATUS`、`S7_CONFIG_APPLY` 和 `S7_CATALOG_UPGRADE` 三份报告都 passed、绑定 SHA 一致，报告引用的每份证据文件 SHA 不变；
 - `s7-config-apply.json` 记录的配置前后 SHA 和字节数，与脚本自己按原配置算出的新配置一致；`s7-static-root-authorization.json` 里的授权等于 S0 冻结读回；
 - 授权计划固定为 G90 的 `directory:himawari-prod-workspace-20261015`（目录 `/var/lib/himawari/workspace`，子目录 `files`、`repos`），原配置的编码路由指向它；目录当前的 device/inode、属主 __PKT_SERVICE_UID__:__PKT_SERVICE_GID__ 和权限 0700 等于 S0 冻结读回；
@@ -51,14 +51,14 @@ umask 022
 /usr/sbin/runuser -u himawari-prod -- /usr/bin/env -i HOME=/var/lib/himawari/state PATH=/opt/himawari/node/bin:/usr/bin:/bin LANG=C.UTF-8 /opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/maintenance/run-maintenance.mjs S7_CONFIG_APPLY
 ```
 
-它要求（缺一即停，不改配置）：`S7_DB_STATUS` 报告 passed、服务停着、当前配置的 SHA 等于 S0 读到的原配置、原配置里的 `http.staticRoot` 正是第十一次的 `/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__/share/control-center`、旁边没有 `config.json.next` 残留、新目录 `/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__/share/control-center/index.html` 是普通文件。
+它要求（缺一即停，不改配置）：`S7_DB_STATUS` 报告 passed、服务停着、当前配置的 SHA 等于 S0 读到的原配置、原配置里的 `http.staticRoot` 要么没有、要么正是上一次的 `__PKT_OLD_PREFIX__/share/control-center`、旁边没有 `config.json.next` 残留。
 
 动作依次：
 
-1. 在原配置上把 `http.staticRoot` 改成 `/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__/share/control-center`，其余字段和键的顺序不变，得到唯一允许的新配置。原配置里 `deepseek-primary` 不是正好一项、或窗口和输出长度不是 1000000 和 32768，以 `__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_MODEL_DESCRIPTOR_CHANGED` 停止；原配置带 `budgets`，以 `__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_BUDGETS_PRESENT` 停止；读网页上限不是 102400，以 `__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_PUBLIC_FETCH_CHANGED` 停止；字节要等于绑定能算出的 SHA，否则以 `__PKT_LABEL_UPPER___MAINTENANCE_STATIC_ROOT_CONFIG_BYTES_CHANGED` 停止；
+1. 在原配置上去掉 `http.staticRoot`，其余字段和键的顺序不变，得到唯一允许的新配置。原配置里 `deepseek-primary` 不是正好一项、或窗口和输出长度不是 1000000 和 32768，以 `__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_MODEL_DESCRIPTOR_CHANGED` 停止；原配置带 `budgets`，以 `__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_BUDGETS_PRESENT` 停止；读网页上限不是 102400，以 `__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_PUBLIC_FETCH_CHANGED` 停止；字节要等于绑定能算出的 SHA，否则以 `__PKT_LABEL_UPPER___MAINTENANCE_STATIC_ROOT_CONFIG_BYTES_CHANGED` 停止；
 2. 以独占方式写 `/etc/himawari/config.json.next`（生产账号所有、权限 0600），读回字节一致；
-3. 用新安装前缀里的配置解析器 `JsonFileConfigurationPort` 加载它，要求读出的 `http.staticRoot` 是新目录、主模型的窗口和输出长度仍是 1000000 和 32768、解析结果里没有 `budgets` 且读网页上限仍是 102400，否则分别以 `__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_STATIC_ROOT`、`__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_MODEL_LIMITS`、`__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_PUBLIC_FETCH` 停止并删掉 `.next`；
-4. 通过后一次改名替换正式配置，再读回属主、权限 0600 和 SHA，并确认配置阶段是“静态目录已改、`capabilityDeployment` 未变”；
+3. 用新安装前缀里的配置解析器 `JsonFileConfigurationPort` 加载它，要求读出的配置里没有 `http.staticRoot`、主模型的窗口和输出长度仍是 1000000 和 32768、解析结果里没有 `budgets` 且读网页上限仍是 102400，否则分别以 `__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_KEPT_STATIC_ROOT`、`__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_MODEL_LIMITS`、`__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_PUBLIC_FETCH` 停止并删掉 `.next`；
+4. 通过后一次改名替换正式配置，再读回属主、权限 0600 和 SHA，并确认配置阶段是“静态目录已去掉、`capabilityDeployment` 未变”；
 5. 再读一次升级前的授权和能力登记，要求其中的配置 SHA 等于新配置 SHA，保存为 `s7-static-root-authorization.json`；改动记录（路径、前后 SHA、字节数）保存为 `s7-config-apply.json`。
 6. 数据库不升级（见包的 [README](../README.md#数据库不升级)），换配置后再读一次数据库，保存为 `s7-config-apply-after56.json`。
 

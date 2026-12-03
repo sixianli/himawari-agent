@@ -405,7 +405,7 @@ class CopyCheckTest(RenderedPacket):
         self.assertNotEqual(copied['stateRoot'], str(state))
         self.assertTrue(copied['memory']['storagePath'].startswith(copied['stateRoot'] + '/'))
         self.assertTrue(copied['runtimeDirectory'].startswith(copied['stateRoot'] + '/'))
-        self.assertEqual(copied['http']['staticRoot'], '/opt/himawari/releases/' + TWELFTH['DATE'] + '-' + TWELFTH['LABEL'] + '/share/control-center')
+        self.assertNotIn('staticRoot', copied['http'])
         self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
         self.assertEqual((state / 'data' / 'product.sqlite').read_bytes(), b'production rows')
 
@@ -509,6 +509,10 @@ class TemplateTest(RenderedPacket):
         for key in ('OLD_PREFIX', 'OLD_OPERATIONS', 'OLD_QUALIFICATION', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES'):
             self.assertEqual(derived[key], TWELFTH[key], key)
 
+    def test_discovery_accepts_a_production_config_whose_static_root_was_already_removed(self):
+        derived = packet_maker.interpret_discovery(production_facts(staticRoot=None), INSTANCE)
+        self.assertEqual(derived['OLD_PREFIX'], TWELFTH['OLD_PREFIX'])
+
     def test_discovery_refuses_a_production_state_the_template_does_not_fit(self):
         cases = [
             ({'active': 'failed'}, 'PACKET_SERVICE_NOT_ACTIVE'),
@@ -591,7 +595,7 @@ class TemplateTest(RenderedPacket):
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': 'cc8bb293f6a4c6b84d48644e344b7e5d7f08e6b795c7b7336d43404681ea4a42',
     'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': '76e48e32fee1767bff9fa4383b1629b264df18d1a4da636a57eabc838a5ae73f',
+    'systemd/S7-switch-start-readback.py': '31206d3f2d7d8bc6c31f590e08fdb1b393feeaf12a3bc881e99643a5b141ac1f',
     }
 
     def render_first_tools(self):
@@ -893,7 +897,10 @@ class DerivedExpectationsTest(RenderedPacket):
                 packet = self.render(**{key: derived[key] for key in packet_maker.DISCOVERED_KEYS})
                 switched = static_root_configuration(packet)(production_config(TWELFTH['OLD_PREFIX'], public_fetch))
                 self.assertEqual(switched['runPolicy']['publicFetch']['maximumBytes'], INSTANCE['configTargets']['publicFetchMaximumBytes'])
-                self.assertEqual(switched['http']['staticRoot'], '/opt/himawari/releases/2026-10-26-twelfth/share/control-center')
+                self.assertNotIn('staticRoot', switched['http'])
+                without_static_root = production_config(TWELFTH['OLD_PREFIX'], public_fetch)
+                del without_static_root['http']['staticRoot']
+                self.assertEqual(static_root_configuration(packet)(without_static_root), switched)
                 fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
                 self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
 

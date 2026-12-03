@@ -10,7 +10,7 @@ import {
   readRollbackApproval, requireFreshInspection,
   readPreUpgradeAuthorization, readCatalogState, runPrepare, verifyUpgradePlan, verifyUpgradedCatalog, verifyCatalogRecordsAtS0, readCatalogResume,
   readRestoredCatalog, evidenceRoot, oldPrefix, newPrefix, operations, sha,
-  currentConfigurationStage, readOriginalConfiguration, staticRootConfigurationBytes, staticRootConfigurationSha256, newStaticRoot, verifyPendingCapabilities, verifyPreparedCapabilities, upgradeResultExpectation,
+  currentConfigurationStage, readOriginalConfiguration, staticRootConfigurationBytes, staticRootConfigurationSha256, verifyPendingCapabilities, verifyPreparedCapabilities, upgradeResultExpectation,
   approvedModelRef, approvedModelLimits, approvedPublicFetchBytes, approvedEmbeddingDescriptor, approvedSpeech, currentSchema, targetSchema,
   migrateDatabase, readMigrationContent, describeMigrationSnapshot,
 } from "./maintenance-common.mjs";
@@ -68,8 +68,6 @@ async function applyStaticRootConfiguration(binding) {
   const nextPath = `${configPath}.next`;
   assert.equal(sha(readFileSync(configPath)), binding.service.oldConfigSha256, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_CONFIG_REQUIRED");
   assert.throws(() => lstatSync(nextPath), { code: "ENOENT" }, "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_NEXT_PRESENT");
-  const index = lstatSync(`${newStaticRoot}/index.html`);
-  assert(index.isFile() && !index.isSymbolicLink(), "__PKT_LABEL_UPPER___MAINTENANCE_NEW_STATIC_ROOT_INDEX_MISSING");
   const bytes = staticRootConfigurationBytes(readOriginalConfiguration(binding));
   assert.equal(sha(bytes), staticRootConfigurationSha256(binding), "__PKT_LABEL_UPPER___MAINTENANCE_STATIC_ROOT_CONFIG_BYTES_CHANGED");
   writeFileSync(nextPath, bytes, { flag: "wx", mode: 0o600 });
@@ -78,7 +76,7 @@ async function applyStaticRootConfiguration(binding) {
     assert(nextInfo.isFile() && nextInfo.uid === process.getuid() && (nextInfo.mode & 0o777) === 0o600 && sha(readFileSync(nextPath)) === sha(bytes), "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_NEXT_READBACK_FAILED");
     const platform = await import(pathToFileURL(`${newPrefix}/lib/himawari-agent/node_modules/@himawari-agent/platform-node/dist/index.js`).href);
     const loaded = await new platform.JsonFileConfigurationPort(nextPath).load();
-    assert.equal(loaded.http?.staticRoot, newStaticRoot, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_STATIC_ROOT");
+    assert(loaded.http !== undefined && !Object.hasOwn(loaded.http, "staticRoot"), "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_KEPT_STATIC_ROOT");
     const model = loaded.modelDescriptors?.find((entry) => entry.ref === approvedModelRef);
     assert(model && model.contextWindow === approvedModelLimits.contextWindow && model.maxTokens === approvedModelLimits.maxTokens, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_MODEL_LIMITS");
     assert(!Object.hasOwn(loaded, "budgets") && loaded.runPolicy?.publicFetch?.maximumBytes === approvedPublicFetchBytes, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_PUBLIC_FETCH");
