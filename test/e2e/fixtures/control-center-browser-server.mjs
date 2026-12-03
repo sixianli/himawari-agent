@@ -1546,6 +1546,19 @@ function handleOperationsQuery(message, request) {
               )
                 ? { status: "connected", account: "andy@example.com", connectedAt: now }
                 : { status: "disconnected", account: null, connectedAt: null },
+              accounts: /(^|;\s*)himawari-fixture-decisions=on(;|$)/.test(
+                request.headers.cookie ?? "",
+              )
+                ? [
+                    {
+                      key: "primary",
+                      account: "andy@example.com",
+                      status: "connected",
+                      isDefault: true,
+                      connectedAt: now,
+                    },
+                  ]
+                : [],
               enabled: true,
               quietHours: [],
               importantSenders: [],
