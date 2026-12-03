@@ -3,6 +3,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type {
   AppConnectionStorePort,
+  PendingAuthorizationStorePort,
   ApplePushStorePort,
   AttentionStatePort,
   AuditLedgerPort,
@@ -709,6 +710,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   appConnections(): AppConnectionStorePort {
     return this.durable.appConnections();
+  }
+
+  pendingAuthorizations(): PendingAuthorizationStorePort {
+    return this.durable.pendingAuthorizations();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {
