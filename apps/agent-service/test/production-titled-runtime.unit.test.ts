@@ -100,3 +100,19 @@ it("still holds the Run until every background model call is admitted under its 
   expect(seen).toEqual(["runtime.message", "runtime.completed"]);
   expect(order).toEqual(["memory", "episodes", "consolidation", "title"]);
 });
+
+it("keeps the memory chain after a turn running when the main model saves memories itself and extraction is off", async () => {
+  const order: string[] = [];
+  const runtime = createProductionTitledRuntime({
+    runtime: runtimeOf(events),
+    memoryEpisodes: { start: async () => void order.push("episodes") },
+    memoryConsolidation: { start: async () => void order.push("consolidation") },
+    memoryConversationReview: { start: async () => void order.push("review") },
+    memoryPaused: async () => false,
+  });
+
+  const seen = await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
+
+  expect(seen).toEqual(["runtime.message", "runtime.completed"]);
+  expect(order).toEqual(["episodes", "consolidation", "review"]);
+});
