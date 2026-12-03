@@ -341,7 +341,7 @@ describe("评测保护：单题哈希和评测成绩用的算法一致", () => {
     expect(sources.length).toBeGreaterThan(0);
   });
 
-  it("每个按题号写的题文件，两边算出的题号和哈希完全相同", () => {
+  it("每个按题号写的题文件，两边算出的题号和哈希完全相同（用 where 只取一部分题的，只比它取到的那些）", () => {
     for (const source of sources) {
       const text = readFileSync(join(repositoryRoot, source.file), "utf8");
       const mine = questionMap(text, source.file, source);
@@ -351,7 +351,8 @@ describe("评测保护：单题哈希和评测成绩用的算法一致", () => {
           sha256,
         ]),
       );
-      expect(mine).toEqual(theirs);
+      for (const [id, sha256] of theirs) expect([id, mine.get(id)]).toEqual([id, sha256]);
+      if (source.where === undefined) expect(mine.size).toBe(theirs.size);
     }
   });
 
