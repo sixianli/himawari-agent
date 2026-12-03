@@ -96,11 +96,11 @@ import {
   sharedSummaryOptions,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
-import { promptCatalogVersion } from "./prompt-catalog-version.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
 import { gatewayPayload, observeGatewayFetch } from "./gateway-observation.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
+import { lastSummaryId } from "./history-kept-since.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
@@ -115,6 +115,7 @@ import {
   type PiToolProgressState,
   type PiToolRefusalLimits,
 } from "./pi-tool-progress-guard.js";
+import { promptCatalogVersion } from "./prompt-catalog-version.js";
 import {
   observeProviderRejections,
   type ProviderRejection,
@@ -1426,7 +1427,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           thinkingLevel: request.thinkingLevel ?? "off",
           answerLocale: projection.answerLocaleRef ?? null,
           promptCatalogVersion: promptCatalogVersion(),
-          compactionId: projection.compaction?.firstKeptMessageId ?? null,
+          compactionId: projection.nativeHistory
+            ? lastSummaryId(projection.nativeHistory.messages)
+            : (projection.compaction?.firstKeptMessageId ?? null),
         },
         candidate: {
           systemPrompt: productSystemPrompt(projection.systemInstruction, frozenDefinitions),

@@ -16,7 +16,6 @@ const ANCHOR = /^<a id="([^"]+)"><\/a>$/u;
 const SETS = ["regression", "capability"];
 const COSTS = ["free", "model"];
 const JUDGES = ["program", "model", "program-and-model"];
-const PROMPT_MANIFEST_FILE = PROMPT_MANIFEST_PATH;
 const FIELDS = [
   "schema",
   "title",
@@ -225,12 +224,12 @@ export function readSuites(root) {
   if (features.length === 0) errors.push(`EVAL_PRD ${prd} 的“core”一节下面没有找到任何功能锚点`);
   const files = trackedFiles(root);
   let promptIds = null;
-  const promptManifestPath = path.join(root, PROMPT_MANIFEST_FILE);
+  const promptManifestPath = path.join(root, PROMPT_MANIFEST_PATH);
   if (existsSync(promptManifestPath)) {
     try {
       promptIds = Object.keys(readPromptShas(readFileSync(promptManifestPath, "utf8")));
     } catch {
-      errors.push(`EVAL_PROMPT_MANIFEST ${PROMPT_MANIFEST_FILE} 不是合法 JSON`);
+      errors.push(`EVAL_PROMPT_MANIFEST ${PROMPT_MANIFEST_PATH} 不是合法 JSON`);
       promptIds = [];
     }
   }
