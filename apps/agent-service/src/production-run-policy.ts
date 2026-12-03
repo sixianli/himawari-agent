@@ -60,7 +60,7 @@ export function createProductionRunPolicy(options: {
     readonly threadId: string;
     readonly dataClassification: DataClassification;
   }) => Promise<string | undefined>;
-  readonly proposalBoard?: () => Promise<string | undefined>;
+  readonly proposalBoard?: (threadId: string) => Promise<string | undefined>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
   const policy = configuration.runPolicy;
@@ -115,7 +115,9 @@ export function createProductionRunPolicy(options: {
         : {}),
     });
     const proposals =
-      source.threadId && options.proposalBoard ? await options.proposalBoard() : undefined;
+      source.threadId && options.proposalBoard
+        ? await options.proposalBoard(source.threadId)
+        : undefined;
     const environment = [notice, board, proposals].filter(Boolean).join("\n\n");
     const identity = {
       runId: source.runId,

@@ -1762,6 +1762,12 @@ export async function startTenantRuntime(
         payloads,
         protector,
         clock: { now: () => clock.now() },
+        mainThread: {
+          read: () =>
+            requireValue(repository)
+              .threadRepository()
+              .readMain(configuration.ownerId, configuration.agentId),
+        },
       });
       const ownerScope = new OwnerScopeAuthorization({
         configuration,
@@ -3603,7 +3609,7 @@ export async function startTenantRuntime(
           sandboxCommands: sandboxCommandInventory,
           statusBoard: ({ threadId, dataClassification }) =>
             subthreads.statusBoard(threadId, dataClassification),
-          proposalBoard: () => messageOptions.proposalBoard(),
+          proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
         }),
         clock,
         ids,

@@ -182,6 +182,7 @@ export interface ProductionMessageOptionsOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
+  readonly mainThread: { readonly read: () => Promise<string | undefined> };
 }
 
 function clip(text: string, limit: number): string {
@@ -228,8 +229,10 @@ export class ProductionMessageOptions {
     this.#proposals = new ProductionProposals(options);
   }
 
-  proposalBoard(): Promise<string | undefined> {
-    return this.#proposals.board();
+  async proposalBoard(threadId: string): Promise<string | undefined> {
+    return (await this.#options.mainThread.read()) === threadId
+      ? this.#proposals.board()
+      : undefined;
   }
 
   recordProposalOutcome(invocation: RuntimeToolInvocation): Promise<unknown> {

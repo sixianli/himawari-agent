@@ -112,6 +112,7 @@ async function fixture() {
   });
   const lease = () => ({ leaseId: LEASE_ID, fencingToken: 1 });
   const registry = productionToolActionRegistry();
+  let mainId: string | undefined;
   const options = new ProductionMessageOptions({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -123,6 +124,7 @@ async function fixture() {
     payloads,
     protector,
     clock: { now },
+    mainThread: { read: async () => mainId },
   });
   let sequence = 0;
   const externalContent = new ContextExternalContent({
@@ -186,6 +188,7 @@ async function fixture() {
     );
   };
   const main = await mainThread.ensure();
+  mainId = main;
   const revision = async () => (await threads.read(OWNER_ID, AGENT_ID, main))?.revision ?? 0;
   let said = 0;
   const ownerSays = async (words: string) => {
@@ -333,7 +336,7 @@ async function fixture() {
   return {
     chose,
     recordOutcome,
-    board: () => options.proposalBoard(),
+    board: (threadId: string = main) => options.proposalBoard(threadId),
     externalContent,
     main,
     ownerSays,
@@ -568,6 +571,7 @@ describe("options under her messages", () => {
     expect(board).toContain(`[${offered.proposal}] 2026-11-25 提议：“${SLEEP.summary}”`);
     expect(board).toContain(`依据：“${SLEEP.basis}”`);
     expect(board).toContain("主人没有回应。");
+    expect(await f.board("thread:subthread-elsewhere")).toBeUndefined();
   });
 
   it("[PROPOSAL-2] refuses a proposal with no basis and keeps the offer and the record empty", async () => {
