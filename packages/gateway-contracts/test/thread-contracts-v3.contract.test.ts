@@ -187,6 +187,28 @@ describe("Thread Gateway v3 contracts", () => {
       ).toThrow();
   });
 
+  it("[ADR-0320] lets the App stop one subthread or every subthread of a task", () => {
+    const stop = {
+      ...envelope,
+      kind: "command",
+      type: "thread.background.stop",
+      idempotencyKey: "stop-s2",
+      payload: { threadId: "thread:subthread:abc", matter: null, resultRef: "payload:stop" },
+    };
+    expect(threadGatewayMessageSchema.parse(stop)).toEqual(stop);
+    const task = {
+      ...stop,
+      payload: { ...stop.payload, threadId: "thread-main", matter: "大阪出差" },
+    };
+    expect(threadGatewayMessageSchema.parse(task)).toEqual(task);
+    for (const payload of [
+      { threadId: "thread:subthread:abc", resultRef: "payload:stop" },
+      { ...stop.payload, matter: "一".repeat(129) },
+      { ...stop.payload, reason: "不要了" },
+    ])
+      expect(() => threadGatewayMessageSchema.parse({ ...stop, payload })).toThrow();
+  });
+
   it("rejects invented phases, timing and unknown action commands in execution state", () => {
     const state = {
       runRevision: 1,
