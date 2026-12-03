@@ -17,11 +17,11 @@ import {
   createSessionId,
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
+import { THREAD_GATEWAY_SCHEMA_VERSION } from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { THREAD_GATEWAY_SCHEMA_VERSION } from "@himawari-agent/gateway-contracts";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
@@ -670,5 +670,37 @@ describe("options under her messages", () => {
     expect(board).not.toContain(SLEEP.summary);
     await f.offer(run, [{ label: "好" }], "call-3");
     expect(await f.board()).toBeUndefined();
+  });
+
+  it("[PROPOSAL-8] brings a proposal back on the record when the owner takes back a yes", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("我又没睡好");
+    const offered = await f.offer(run, [{ label: "好" }], "call-1", SLEEP);
+    await f.answer(run, "要不要我每天早上发睡眠报告？");
+    const yes = await f.ownerSays("好啊");
+    await f.recordOutcome(yes, {
+      proposal: offered.proposal,
+      outcome: "accepted",
+      note: "主人说好",
+    });
+    expect(await f.board()).toBeUndefined();
+    const no = await f.ownerSays("算了，还是不要了");
+    await f.recordOutcome(no, {
+      proposal: offered.proposal,
+      outcome: "rejected",
+      note: "主人反悔",
+    });
+    expect(await f.board()).toContain("主人用文字拒绝了（你当时记的：主人反悔）。");
+  });
+
+  it("[PROPOSAL-7] keeps a proposal on the record when the same offer is replayed after a restart", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("我又没睡好");
+    const first = await f.offer(run, [{ label: "好" }], "call-1", SLEEP);
+    const replayed = await f.offer(run, [{ label: "好" }], "call-1", SLEEP);
+    expect(replayed.proposal).toBe(first.proposal);
+    const board = await f.board();
+    expect(board).toContain(SLEEP.summary);
+    expect(board).toContain("主人没有回应。");
   });
 });

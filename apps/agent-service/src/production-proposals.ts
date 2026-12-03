@@ -147,9 +147,9 @@ export class ProductionProposals {
     readonly threadId: string;
     readonly proposal: ProposalInput | undefined;
   }): Promise<string | undefined> {
-    await this.#supersedeRun(input.runId);
-    if (!input.proposal) return undefined;
     const id = proposalId(input.setId);
+    await this.#supersedeRun(input.runId, input.proposal ? id : undefined);
+    if (!input.proposal) return undefined;
     const value: StoredProposal = {
       id,
       setId: input.setId,
@@ -163,10 +163,7 @@ export class ProductionProposals {
     };
     if (!(await this.#read(`${RECORD_PREFIX}${id}`)))
       await this.#write(`${RECORD_PREFIX}${id}`, () => value);
-    await this.#write(INDEX_KEY, (current) => {
-      const ids = this.#ids(current);
-      return ids.includes(id) ? { ids } : { ids: [...ids, id] };
-    });
+    await this.#index(id);
     await this.#write(`${RUN_PREFIX}${input.runId}`, () => ({ id }));
     return id;
   }
@@ -197,6 +194,8 @@ export class ProductionProposals {
         },
       } as unknown as JsonObject;
     });
+    const settled = (await this.#read(key))?.value as unknown as StoredProposal | undefined;
+    if (settled?.outcome?.kind === "accepted") await this.#unindex(settled.id);
   }
 
   async recordOutcome(invocation: RuntimeToolInvocation): Promise<unknown> {
@@ -227,6 +226,8 @@ export class ProductionProposals {
         },
       } as unknown as JsonObject;
     });
+    if (outcome === "accepted") await this.#unindex(id);
+    else await this.#index(id);
     return { recorded: true, proposal: id, outcome };
   }
 
@@ -269,18 +270,33 @@ export class ProductionProposals {
     return renderPrompt(PROPOSAL_STATE_REJECTED, { note: outcome.note ?? "" });
   }
 
-  async #supersedeRun(runId: string): Promise<void> {
+  async #supersedeRun(runId: string, next: string | undefined): Promise<void> {
     const pointer = await this.#read(`${RUN_PREFIX}${runId}`);
     const earlier = pointer?.value["id"];
-    if (typeof earlier !== "string") return;
+    if (typeof earlier !== "string" || earlier === next) return;
     const key = `${RECORD_PREFIX}${earlier}`;
-    if (!(await this.#read(key))) return;
+    const record = await this.#read(key);
+    if (!record || (record.value as unknown as StoredProposal).outcome !== null) return;
     await this.#write(key, (current) => {
       const proposal = current as unknown as StoredProposal;
       return proposal.outcome === null
         ? ({ ...proposal, superseded: true } as unknown as JsonObject)
         : proposal;
     });
+    await this.#unindex(earlier);
+  }
+
+  async #index(id: string): Promise<void> {
+    await this.#write(INDEX_KEY, (current) => {
+      const ids = this.#ids(current);
+      return ids.includes(id) ? { ids } : { ids: [...ids, id] };
+    });
+  }
+
+  async #unindex(id: string): Promise<void> {
+    await this.#write(INDEX_KEY, (current) => ({
+      ids: this.#ids(current).filter((listed) => listed !== id),
+    }));
   }
 
   #ids(value: unknown): string[] {
