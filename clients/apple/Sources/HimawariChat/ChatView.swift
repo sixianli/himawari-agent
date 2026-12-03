@@ -96,6 +96,10 @@ public struct ChatView: View {
             }
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
+            #if DEBUG
+            E2ETimingProbe()
+                .allowsHitTesting(false)
+            #endif
         }
     }
 
@@ -425,8 +429,10 @@ public struct ChatView: View {
                     olderSteps = 0
                     showsWholeHistory = false
                     Task {
-                        if collapses { try? await Task.sleep(for: .milliseconds(80)) }
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(Self.transcriptEnd, anchor: .bottom) }
+                        for delay in collapses ? [80, 400, 1000] : [0] {
+                            if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(Self.transcriptEnd, anchor: .bottom) }
+                        }
                     }
                 }
         }
@@ -975,7 +981,12 @@ struct StreamingBubble: View {
     let maxWidth: CGFloat
 
     var body: some View {
-        HerBubble(text: store.streamingText(in: threadId) ?? "", streaming: true, maxWidth: maxWidth)
+        let text = store.streamingText(in: threadId) ?? ""
+        HerBubble(text: text, streaming: true, maxWidth: maxWidth)
+            #if DEBUG
+            .onAppear { E2ETiming.shared.streamed(text) }
+            .onChange(of: text) { _, new in E2ETiming.shared.streamed(new) }
+            #endif
     }
 }
 
