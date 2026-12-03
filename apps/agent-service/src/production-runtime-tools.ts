@@ -64,6 +64,7 @@ import {
   TOOL_RESULT_MEMORY_OPEN_INPUT_INVALID,
   TOOL_RESULT_MEMORY_OPEN_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
+  TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
   TOOL_RESULT_REMINDER_MEMORY_NOT_READY,
@@ -222,6 +223,11 @@ import {
 } from "./production-vault-tools.js";
 import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
+import {
+  ProposalInputError,
+  RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
+  recordProposalOutcomeDescriptor,
+} from "./production-proposals.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
 
 type ExecuteRequest = Extract<ExecutionV2Request, { type: "work.execute" }>;
@@ -526,7 +532,10 @@ export interface ProductionRuntimeToolsOptions {
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
-  readonly messageOptions?: Pick<ProductionMessageOptions, "offer" | "offerLaunch">;
+  readonly messageOptions?: Pick<
+    ProductionMessageOptions,
+    "offer" | "offerLaunch" | "recordProposalOutcome"
+  >;
   readonly ownerRules?: Pick<ProductionOwnerRuleTools, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
@@ -798,7 +807,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
     if (this.#options.messageOptions && kind !== "subthread")
-      descriptors.push(offerOptionsDescriptor());
+      descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
     if (this.#options.subthreads && kind === "subthread")
@@ -910,7 +919,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-plan" && this.#options.threadTasks)
       return (invocation, gate) => this.#threadTask(invocation, gate);
     if (row.targetType === "owner-options" && this.#options.messageOptions)
-      return (invocation, gate) => this.#offerOptions(invocation, gate);
+      return (invocation, gate) =>
+        invocation.capabilityRef === RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF
+          ? this.#recordProposalOutcome(invocation, gate)
+          : this.#offerOptions(invocation, gate);
     if (row.targetType === "owner-rule" && this.#options.ownerRules)
       return (invocation, gate) => this.#ownerRule(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
@@ -1390,8 +1402,29 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       messageOptions ? async (call) => ({ value: await messageOptions.offer(call) }) : undefined,
       (error) => ({
         errorCode:
-          error instanceof OfferOptionsInputError ? error.code : "OFFER_OPTIONS_UNAVAILABLE",
+          error instanceof OfferOptionsInputError || error instanceof ProposalInputError
+            ? error.code
+            : "OFFER_OPTIONS_UNAVAILABLE",
         note: TOOL_RESULT_OFFER_OPTIONS_REJECTED.text,
+      }),
+    );
+  }
+  async #recordProposalOutcome(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const messageOptions = this.#options.messageOptions;
+    return this.#ownerScoped(
+      invocation,
+      "options",
+      gate,
+      messageOptions
+        ? async (call) => ({ value: await messageOptions.recordProposalOutcome(call) })
+        : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ProposalInputError ? error.code : "PROPOSAL_OUTCOME_UNAVAILABLE",
+        note: TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED.text,
       }),
     );
   }

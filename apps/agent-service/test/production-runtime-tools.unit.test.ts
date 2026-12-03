@@ -2352,6 +2352,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "mail_send",
     "offer_options",
     "open_subthread",
+    "record_proposal_outcome",
     "record_result",
     "reminder_cancel",
     "reminder_set",
@@ -2369,7 +2370,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "tell_owner",
     "wait_result",
   ]);
-  expect(builtin).toHaveLength(37);
+  expect(builtin).toHaveLength(38);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {
@@ -2382,7 +2383,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
   const tools = new ProductionRuntimeTools({
     ...f.options,
     tellOwner: { run: vi.fn() },
-    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn() },
+    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
       conversation: async (runId) => {
@@ -2402,6 +2403,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     expect.arrayContaining([
       "tell_owner",
       "offer_options",
+      "record_proposal_outcome",
       "open_subthread",
       "send_to_subthread",
       "stop_subthread",
@@ -2422,7 +2424,13 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       ...plan,
     ]),
   );
-  for (const name of ["tell_owner", "offer_options", "open_subthread", "send_to_subthread"])
+  for (const name of [
+    "tell_owner",
+    "offer_options",
+    "record_proposal_outcome",
+    "open_subthread",
+    "send_to_subthread",
+  ])
     expect(sub).not.toContain(name);
   for (const name of ["open_subthread", "tell_main", "view_results", ...plan])
     expect(other).not.toContain(name);

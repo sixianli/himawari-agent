@@ -3603,6 +3603,7 @@ export async function startTenantRuntime(
           sandboxCommands: sandboxCommandInventory,
           statusBoard: ({ threadId, dataClassification }) =>
             subthreads.statusBoard(threadId, dataClassification),
+          proposalBoard: () => messageOptions.proposalBoard(),
         }),
         clock,
         ids,

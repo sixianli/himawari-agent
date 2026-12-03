@@ -223,16 +223,39 @@ async function fixture() {
       resultRef: `answer:${runId}` as never,
     });
   };
-  const offer = (runId: ReturnType<typeof createRunId>, listed: unknown, call = "call-1") =>
+  const offer = (
+    runId: ReturnType<typeof createRunId>,
+    listed: unknown,
+    call = "call-1",
+    proposal?: unknown,
+  ) =>
     options.offer({
       runId,
       toolCallId: call,
       capabilityRef: "owner.options.offer",
       capabilityHandleRef: null,
-      arguments: { options: listed } as never,
+      arguments: { options: listed, ...(proposal === undefined ? {} : { proposal }) } as never,
       dataClassification: "private",
       context: { threadId: main } as never,
-    }) as Promise<{ setId: string; options: { optionId: string; label: string }[] }>;
+    }) as Promise<{
+      setId: string;
+      proposal?: string;
+      options: { optionId: string; label: string }[];
+    }>;
+  const recordOutcome = (
+    runId: ReturnType<typeof createRunId>,
+    args: Record<string, unknown>,
+    call = "call-outcome",
+  ) =>
+    options.recordProposalOutcome({
+      runId,
+      toolCallId: call,
+      capabilityRef: "owner.options.record-proposal-outcome",
+      capabilityHandleRef: null,
+      arguments: args as never,
+      dataClassification: "private",
+      context: { threadId: main } as never,
+    });
   const detail = async () => {
     const result = await adapter.query({
       authentication: phone,
@@ -309,6 +332,8 @@ async function fixture() {
     );
   return {
     chose,
+    recordOutcome,
+    board: () => options.proposalBoard(),
     externalContent,
     main,
     ownerSays,
@@ -523,5 +548,123 @@ describe("options under her messages", () => {
     expect(await f.chose(chosenRun, { ...shown, type: "soft" })).toBe(false);
     expect(await f.chose(chosenRun, shown, "reminder_set")).toBe(false);
     expect(await f.chose(run, shown)).toBe(false);
+  });
+
+  const SLEEP = {
+    summary: "每天早上给你发一份睡眠报告",
+    basis: "你这周三次说睡不好，睡眠数据也接上了",
+  };
+
+  it("[PROPOSAL-1] records a proposal, shows it as unanswered and keeps an offer without a proposal out of the record", async () => {
+    const f: Fixture = await fixture();
+    expect(await f.board()).toBeUndefined();
+    const plain = await f.ownerSays("新 iPhone 什么时候发售");
+    await f.offer(plain, [{ label: "查哪家最便宜" }]);
+    expect(await f.board()).toBeUndefined();
+    const run = await f.ownerSays("我又没睡好");
+    const offered = await f.offer(run, [{ label: "好" }], "call-2", SLEEP);
+    expect(offered.proposal).toMatch(/^p-[0-9a-f]{10}$/u);
+    const board = await f.board();
+    expect(board).toContain(`[${offered.proposal}] 2026-11-25 提议：“${SLEEP.summary}”`);
+    expect(board).toContain(`依据：“${SLEEP.basis}”`);
+    expect(board).toContain("主人没有回应。");
+  });
+
+  it("[PROPOSAL-2] refuses a proposal with no basis and keeps the offer and the record empty", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("我又没睡好");
+    await expect(
+      f.offer(run, [{ label: "好" }], "call-1", { summary: SLEEP.summary, basis: "  " }),
+    ).rejects.toMatchObject({ code: "PROPOSAL_INPUT_INVALID" });
+    await expect(
+      f.offer(run, [{ label: "好" }], "call-2", { summary: SLEEP.summary }),
+    ).rejects.toMatchObject({ code: "PROPOSAL_INPUT_INVALID" });
+    expect(await f.board()).toBeUndefined();
+  });
+
+  it("[PROPOSAL-3] records a tap on the dismiss button as a rejection by the program", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("我又没睡好");
+    const offered = await f.offer(run, [{ label: "好" }], "call-1", SLEEP);
+    await f.answer(run, "要不要我每天早上发睡眠报告？");
+    const message = await f.agentMessage(run);
+    await f.choose(message.messageId, offered.setId, "dismiss");
+    const board = await f.board();
+    expect(board).toContain("主人点了“不用了”，算拒绝。");
+    expect(board).not.toContain("主人没有回应。");
+  });
+
+  it("[PROPOSAL-4] drops an accepted proposal from the record and keeps one whose plain option has no verdict", async () => {
+    const f: Fixture = await fixture();
+    const first = await f.ownerSays("我又没睡好");
+    const sleep = await f.offer(first, [{ label: "换个时间" }], "call-1", SLEEP);
+    await f.answer(first, "要不要我每天早上发睡眠报告？");
+    await f.choose((await f.agentMessage(first)).messageId, sleep.setId, "o1");
+    const board = await f.board();
+    expect(board).toContain("主人点了选项“换个时间”，还没有定论。");
+    const second = await f.ownerSays("晚上八点吧");
+    const evening = await f.offer(
+      second,
+      [
+        {
+          label: "好",
+          action: { tool: "rule_set", arguments: { text: "每晚八点发睡眠报告" } },
+        },
+      ],
+      "call-2",
+      { summary: "每晚八点发睡眠报告", basis: "你说晚上八点" },
+    );
+    await f.answer(second, "那就每晚八点？");
+    await f.choose((await f.agentMessage(second)).messageId, evening.setId, "o1");
+    const after = await f.board();
+    expect(after).not.toContain("每晚八点发睡眠报告");
+    expect(after).toContain(SLEEP.summary);
+  });
+
+  it("[PROPOSAL-5] lets the model record a rejection from the owner's words, but not overrule a button", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("我又没睡好");
+    const offered = await f.offer(run, [{ label: "好" }], "call-1", SLEEP);
+    await f.answer(run, "要不要我每天早上发睡眠报告？");
+    const next = await f.ownerSays("不用，我不想被打扰");
+    await f.recordOutcome(next, {
+      proposal: offered.proposal,
+      outcome: "rejected",
+      note: "主人说不想被打扰",
+    });
+    expect(await f.board()).toContain("主人用文字拒绝了（你当时记的：主人说不想被打扰）。");
+    await expect(
+      f.recordOutcome(next, { proposal: "p-0000000000", outcome: "rejected", note: "x" }, "call-x"),
+    ).rejects.toMatchObject({ code: "PROPOSAL_OUTCOME_INVALID" });
+    await expect(
+      f.recordOutcome(next, { proposal: offered.proposal, outcome: "later", note: "x" }, "call-y"),
+    ).rejects.toMatchObject({ code: "PROPOSAL_OUTCOME_INVALID" });
+    const other = await f.ownerSays("我又没睡好");
+    const second = await f.offer(other, [{ label: "好" }], "call-3", {
+      summary: "提醒你早睡",
+      basis: "你又没睡好",
+    });
+    await f.answer(other, "要不要提醒你早睡？");
+    await f.choose((await f.agentMessage(other)).messageId, second.setId, "dismiss");
+    await expect(
+      f.recordOutcome(
+        other,
+        { proposal: second.proposal, outcome: "accepted", note: "主人答应了" },
+        "call-z",
+      ),
+    ).rejects.toMatchObject({ code: "PROPOSAL_OUTCOME_INVALID" });
+    expect(await f.board()).toContain("主人点了“不用了”，算拒绝。");
+  });
+
+  it("[PROPOSAL-6] leaves a proposal replaced in the same run off the record", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("我又没睡好");
+    await f.offer(run, [{ label: "好" }], "call-1", SLEEP);
+    await f.offer(run, [{ label: "好" }], "call-2", { summary: "提醒你早睡", basis: "你又没睡好" });
+    const board = await f.board();
+    expect(board).toContain("提醒你早睡");
+    expect(board).not.toContain(SLEEP.summary);
+    await f.offer(run, [{ label: "好" }], "call-3");
+    expect(await f.board()).toBeUndefined();
   });
 });
