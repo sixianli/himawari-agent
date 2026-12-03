@@ -19,6 +19,13 @@ const healthy = [
   "2026-11-30 03:33:00.000 Df trustd[30862:15bb7] [com.apple.xpc:connection] idle",
 ].join("\n");
 
+const testflight418 = [
+  "2026-12-03 02:06:03.968 Df Himawari[36270:1896b] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C6.1.1:2][0x10d55afe0] Asyncing for external verify block",
+  "2026-12-03 02:06:04.006 I  Himawari[36270:1896b] [com.apple.network:connection] nw_endpoint_handler_cancel [C6.1.1 127.0.0.1:51772 in_progress socket-flow (satisfied (Path is satisfied), interface: lo0)]",
+  "2026-12-03 02:06:04.018 Df Himawari[36270:1896b] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke(2222) [C6.1.1:2][0x10d55afe0] Cancelled during verify block",
+  "2026-12-03 02:06:43.832 A  trustd[1862:93c5] (Security) SecKeyVerifySignature",
+].join("\n");
+
 describe("模拟器证书校验卡住的自检", () => {
   it("TestFlight 403 那次的日志：一条校验 50 秒才回来，一条一直没回来", () => {
     const { stalls, downloads } = trustStalls(testflight403);
@@ -27,6 +34,10 @@ describe("模拟器证书校验卡住的自检", () => {
       { started: "2026-11-30 03:21:27.682", connection: "C16.1.1.2", seconds: null },
     ]);
     expect(downloads).toEqual(["2026-11-30 03:18:47.846"]);
+  });
+
+  it("TestFlight 418 那次的日志：App 自己取消了握手中的连接，校验没卡住，不报", () => {
+    expect(trustStalls(testflight418)).toEqual({ stalls: [], downloads: [] });
   });
 
   it("校验几毫秒就回来的日志不报", () => {

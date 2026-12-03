@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const evaluation =
-  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):\w+\].*\[(C[\d.]+):\d+\]\[(0x[0-9a-f]+)\] (Asyncing for external verify block|Returning from external verify block)/u;
+  /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) \S+\s+Himawari\[(\d+):\w+\].*\[(C[\d.]+):\d+\]\[(0x[0-9a-f]+)\] (Asyncing for external verify block|Returning from external verify block|Cancelled during verify block)/u;
 const stamp = /^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):(\d{2}\.\d+) /u;
 const trustStoreDownload =
   /trustd\[\d+:\w+\].*(Got notification about a new PKITrustSupplementals asset|\[com\.apple\.securityd:validupdate\] download started)/u;
