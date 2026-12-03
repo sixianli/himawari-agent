@@ -1972,6 +1972,16 @@ export async function startTenantRuntime(
         payloads,
         protector,
         clock: { now: () => clock.now() },
+        layers: async () => {
+          const settings = await requireValue(repository)
+            .inbox()
+            .readSettings({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+            .catch(() => undefined);
+          return (
+            settings?.overrides["subthreadLayers"] ??
+            configuration.runPolicy?.inbox?.subthreadLayers
+          );
+        },
         ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
         onTimerFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
