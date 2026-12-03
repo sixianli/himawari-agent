@@ -1794,6 +1794,12 @@ export async function startTenantRuntime(
         payloads,
         protector,
         clock: { now: () => clock.now() },
+        mainThread: {
+          read: () =>
+            requireValue(repository)
+              .threadRepository()
+              .readMain(configuration.ownerId, configuration.agentId),
+        },
       });
       const ownerScope = new OwnerScopeAuthorization({
         configuration,
@@ -1998,6 +2004,16 @@ export async function startTenantRuntime(
         payloads,
         protector,
         clock: { now: () => clock.now() },
+        layers: async () => {
+          const settings = await requireValue(repository)
+            .inbox()
+            .readSettings({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+            .catch(() => undefined);
+          return (
+            settings?.overrides["subthreadLayers"] ??
+            configuration.runPolicy?.inbox?.subthreadLayers
+          );
+        },
         ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
         onTimerFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
@@ -3636,6 +3652,7 @@ export async function startTenantRuntime(
           sandboxCommands: sandboxCommandInventory,
           statusBoard: ({ threadId, dataClassification }) =>
             subthreads.statusBoard(threadId, dataClassification),
+          proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
         }),
         clock,
         ids,

@@ -2355,6 +2355,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "memory_update",
     "offer_options",
     "open_subthread",
+    "record_proposal_outcome",
     "record_result",
     "reminder_cancel",
     "reminder_set",
@@ -2372,7 +2373,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "tell_owner",
     "wait_result",
   ]);
-  expect(builtin).toHaveLength(40);
+  expect(builtin).toHaveLength(41);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {
@@ -2380,18 +2381,20 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
   const kinds: Readonly<Record<string, "main" | "subthread" | "other">> = {
     "run:main": "main",
     "run:sub": "subthread",
+    "run:mid": "subthread",
     "run:other": "other",
   };
   const tools = new ProductionRuntimeTools({
     ...f.options,
     tellOwner: { run: vi.fn() },
-    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn() },
+    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
       conversation: async (runId) => {
         const kind = kinds[runId];
         return kind ? { threadId: `thread:${runId}`, kind } : undefined;
       },
+      canOpenSubthreads: async (threadId) => threadId === "thread:run:mid",
     },
     threadTasks: { run: vi.fn() },
   });
@@ -2399,12 +2402,14 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     (await tools.listAuthorized(runId as never, [])).map(({ name }) => name);
   const main = await names("run:main");
   const sub = await names("run:sub");
+  const mid = await names("run:mid");
   const other = await names("run:other");
   const plan = ["task_create", "task_update", "task_list", "task_get"];
   expect(main).toEqual(
     expect.arrayContaining([
       "tell_owner",
       "offer_options",
+      "record_proposal_outcome",
       "open_subthread",
       "send_to_subthread",
       "stop_subthread",
@@ -2425,12 +2430,36 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       ...plan,
     ]),
   );
-  for (const name of ["tell_owner", "offer_options", "open_subthread", "send_to_subthread"])
+  for (const name of [
+    "tell_owner",
+    "offer_options",
+    "record_proposal_outcome",
+    "open_subthread",
+    "send_to_subthread",
+  ])
     expect(sub).not.toContain(name);
   for (const name of ["open_subthread", "tell_main", "view_results", ...plan])
     expect(other).not.toContain(name);
   expect(other).toContain("tell_owner");
   expect(await names("run:main")).toEqual(main);
+  expect(mid).toEqual(
+    expect.arrayContaining([
+      "tell_main",
+      "return_result",
+      "open_subthread",
+      "send_to_subthread",
+      "stop_subthread",
+      "view_subthread",
+      "view_results",
+    ]),
+  );
+  expect(mid.filter((name) => name === "view_results")).toHaveLength(1);
+  expect(mid.filter((name) => name === "open_subthread")).toHaveLength(1);
+  expect(mid).not.toContain("schedule_task");
+  const opener = (await tools.listAuthorized("run:mid" as never, [])).find(
+    ({ name }) => name === "open_subthread",
+  );
+  expect(JSON.stringify(opener)).not.toContain("owner_messages");
 });
 
 it("[ADR-0257] runs a tool with consequences only after the exit allows it, and never asks the exit for a read", async () => {

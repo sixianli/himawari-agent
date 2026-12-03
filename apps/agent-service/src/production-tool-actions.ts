@@ -27,6 +27,7 @@ import {
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
+import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   RULE_LIST_CAPABILITY_REF,
   RULE_SET_CAPABILITY_REF,
@@ -379,6 +380,20 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-options",
     standingRuleChange: false,
     detail: detail({ zh: "给你选项", en: "Offer you choices", ja: "選択肢を出す" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "record_proposal_outcome",
+    himawariSideOnly: true,
+    capabilityRef: RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
+    operation: "record",
+    targetType: "owner-options",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "记下你对提案的回应",
+      en: "Record your answer to a proposal",
+      ja: "提案への返事を記録する",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,

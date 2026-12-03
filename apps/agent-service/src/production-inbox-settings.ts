@@ -79,6 +79,15 @@ export const INBOX_SETTING_TEXT: Readonly<
       ja: "1 回の実行がこの時間を過ぎても終わらなければ止め、その件は受信箱に戻して試し直します。",
     },
   },
+  subthreadLayers: {
+    label: { "zh-CN": "任务最多几层", en: "Task layers", ja: "タスクの最大階層" },
+    description: {
+      "zh-CN":
+        "主对话算第 1 层，后台子线程还能再开子线程，最多到这么多层。到了最后一层的子线程不再开子线程；改了只影响以后新开的子线程。",
+      en: "The main conversation counts as layer 1, and background subthreads may open subthreads of their own, down to this many layers. A subthread on the last layer cannot open more. A change affects only subthreads opened afterwards.",
+      ja: "メイン会話を第 1 階層と数え、バックグラウンドのサブスレッドがさらにサブスレッドを開けるのはこの階層までです。最後の階層のサブスレッドはこれ以上開けません。変更はこれから開くサブスレッドにだけ効きます。",
+    },
+  },
 });
 
 export const INBOX_SETTING_UNIT_TEXT: Readonly<Record<InboxSettingUnit, InboxSettingText>> =
@@ -88,6 +97,7 @@ export const INBOX_SETTING_UNIT_TEXT: Readonly<Record<InboxSettingUnit, InboxSet
     minutes: { "zh-CN": "分钟", en: "minutes", ja: "分" },
     characters: { "zh-CN": "字", en: "characters", ja: "文字" },
     seconds: { "zh-CN": "秒", en: "seconds", ja: "秒" },
+    layers: { "zh-CN": "层", en: "layers", ja: "階層" },
   });
 
 export const INBOX_SETTING_UNIT_VALUE: Readonly<
@@ -104,6 +114,7 @@ export const INBOX_SETTING_UNIT_VALUE: Readonly<
   minutes: { kind: "duration", storageUnit: "min" },
   characters: { kind: "count", storageUnit: "count" },
   seconds: { kind: "duration", storageUnit: "s" },
+  layers: { kind: "count", storageUnit: "count" },
 });
 
 export const PRODUCTION_INBOX_OPERATIONS = Object.freeze([

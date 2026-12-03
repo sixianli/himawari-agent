@@ -704,7 +704,9 @@ function parseHttpConfiguration(value: unknown): HttpConfiguration {
   return Object.freeze({
     listenHost,
     listenPort: integer(input["listenPort"], "configuration.http.listenPort", 0, 65_535),
-    staticRoot: absolutePath(input["staticRoot"], "configuration.http.staticRoot"),
+    ...(input["staticRoot"] === undefined
+      ? {}
+      : { staticRoot: absolutePath(input["staticRoot"], "configuration.http.staticRoot") }),
     sessionCookieName,
     maximumBodyBytes: integer(
       input["maximumBodyBytes"],
