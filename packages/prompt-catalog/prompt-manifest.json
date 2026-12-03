@@ -1057,6 +1057,11 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：状态板多 over_budget 和 waiting_approval 两种状态"
   },
+  "subthreads.stopped-by-owner": {
+    "sha256": "2ce56254f41800a67f7f9197ed8dd894b0b3dfd2caca523200e8242ad49f889e",
+    "changedIn": "ADR 0320 PR 2",
+    "reason": "整棵树一起停：停子线程连带下级、撤回同意卡片，返回撤不回的动作；主人在 App 里叫停时告诉上级"
+  },
   "subthreads.timer-brief": {
     "sha256": "fdb577e2144ec4b9688b40ca8e792c5342a4316238b55666be82b3c70b5028e6",
     "changedIn": "ADR 0285",
@@ -2031,9 +2036,9 @@
     "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
   },
   "tools.stop-subthread": {
-    "sha256": "d56c3adec94ff2c6af6f8fca11e8722346edb8a03d9c7155ab6b1b8e25fe7578",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
+    "sha256": "1420053c4cc8b2e97a865b96a5d72834192da7c716973c0928a5673cf6b3b2d1",
+    "changedIn": "ADR 0320 PR 2",
+    "reason": "整棵树一起停：停子线程连带下级、撤回同意卡片，返回撤不回的动作；主人在 App 里叫停时告诉上级"
   },
   "tools.task-create": {
     "sha256": "c0ac94cbaaefe81bbd667b9d67f7e3b8466ad4c1810d97e6c462cb70bb2d5474",

@@ -141,6 +141,8 @@ export class SqliteSubthreadOperations {
         return this.list(payload as Input<"list">);
       case "subthread.settle":
         return this.settle(payload as Input<"settle">);
+      case "subthread.stopTree":
+        return this.stopTree(payload as Input<"stopTree">);
       case "subthread.createTask":
         return this.createTask(payload as Input<"createTask">);
       case "subthread.updateTask":
@@ -323,6 +325,41 @@ export class SqliteSubthreadOperations {
       if (settled && settled.status !== "open")
         this.releaseWaits(input, input.threadId, settled.status as ResultGoneReason, input.now);
       return settled;
+    })();
+  }
+
+  private stopTree(input: Input<"stopTree">): readonly SubthreadRecord[] {
+    if (!text(input.threadId, 256) || !validTime(input.now))
+      this.invalid("Subthread tree stop is invalid");
+    return this.database.transaction(() => {
+      const ids = (
+        this.database
+          .prepare(
+            `WITH RECURSIVE tree(thread_id, hops) AS (
+               SELECT thread_id, 0 FROM subthreads
+               WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+               UNION ALL
+               SELECT s.thread_id, tree.hops + 1 FROM subthreads s
+               JOIN tree ON s.parent_thread_id = tree.thread_id
+               WHERE s.owner_id = ? AND s.agent_id = ?
+             )
+             SELECT thread_id AS threadId FROM tree ORDER BY hops, thread_id`,
+          )
+          .all(input.ownerId, input.agentId, input.threadId, input.ownerId, input.agentId) as {
+          threadId: string;
+        }[]
+      ).map((row) => row.threadId);
+      const stop = this.database.prepare(
+        `UPDATE subthreads SET status = 'stopped', updated_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND status = 'open'`,
+      );
+      for (const threadId of ids)
+        if (stop.run(input.now, input.ownerId, input.agentId, threadId).changes > 0)
+          this.releaseWaits(input, threadId, "stopped", input.now);
+      return ids.flatMap((threadId) => {
+        const record = this.read({ ...input, threadId });
+        return record ? [record] : [];
+      });
     })();
   }
 
