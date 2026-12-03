@@ -101,7 +101,7 @@ struct SettingsRow: View {
             }
         } icon: {
             if let icon {
-                Icon.listRow(icon).foregroundStyle(Color.hmGlyph)
+                RowIcon(icon).foregroundStyle(Color.hmGlyph)
             }
         }
         .labelStyle(SettingsRowLabelStyle(hasIcon: icon != nil))

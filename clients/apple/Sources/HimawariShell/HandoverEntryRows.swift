@@ -33,7 +33,7 @@ struct HandoverEntryRows: View {
                         Label {
                             Text(entry.title).foregroundStyle(Color.hmText)
                         } icon: {
-                            Icon.listRow(icon(entry)).foregroundStyle(Color.hmGlyph)
+                            RowIcon(icon(entry)).foregroundStyle(Color.hmGlyph)
                         }
                     }
                 }
