@@ -102,7 +102,7 @@ struct FilesPage: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Icon.listRow(M.fileIcon(file.kind))
+                RowIcon(M.fileIcon(file.kind))
                     .foregroundStyle(Color.hmSun)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name)

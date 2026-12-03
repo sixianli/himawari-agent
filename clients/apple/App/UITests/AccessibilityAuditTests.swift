@@ -23,10 +23,9 @@ final class AccessibilityAuditTests: XCTestCase {
             var brightness: [String: Double] = [:]
             for mode in modes {
                 XCUIDevice.shared.appearance = mode.appearance
-                let app = launch(scene, appearance: mode.name)
-                brightness[mode.name] = Self.brightness(of: app)
-                found += audit(app, scene: scene, mode: mode.name, types: mode.types)
-                app.terminate()
+                let measured = audit(scene, mode: mode)
+                brightness[mode.name] = measured.brightness
+                found += measured.found
             }
             let light = brightness["light"] ?? .nan
             let dark = brightness["dark"] ?? .nan
@@ -55,25 +54,27 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private func audit(
-        _ app: XCUIApplication,
-        scene: String,
-        mode: String,
-        types: XCUIAccessibilityAuditType
-    ) -> [AuditFinding] {
+        _ scene: String,
+        mode: (name: String, appearance: XCUIDevice.Appearance, types: XCUIAccessibilityAuditType)
+    ) -> (found: [AuditFinding], brightness: Double) {
         var lastFailure: Error?
+        var brightness = Double.nan
         for _ in 0..<Self.auditAttempts {
+            let app = launch(scene, appearance: mode.name)
+            defer { app.terminate() }
+            brightness = Self.brightness(of: app)
             var found: [AuditFinding] = []
             do {
-                try app.performAccessibilityAudit(for: types) { issue in
-                    found.append(AuditFinding(scene: scene, mode: mode, issue: issue))
+                try app.performAccessibilityAudit(for: mode.types) { issue in
+                    found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
                     return true
                 }
-                return found
+                return (found, brightness)
             } catch {
                 lastFailure = error
             }
         }
-        return lastFailure.map { [AuditFinding(scene: scene, mode: mode, failure: $0)] } ?? []
+        return (lastFailure.map { [AuditFinding(scene: scene, mode: mode.name, failure: $0)] } ?? [], brightness)
     }
 
     private static let auditAttempts = 2
