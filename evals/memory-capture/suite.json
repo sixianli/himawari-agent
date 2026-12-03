@@ -1,6 +1,6 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "记忆抽取：该记的记没记",
+  "title": "后台记忆抽取（已关，只在 memory.write.enabled=false 退回时用）：该记的记没记",
   "features": [
     "memory"
   ],
@@ -15,7 +15,7 @@
     "packages/sensitive-capture/**",
     "scripts/evals/memory-capture-*"
   ],
-  "weekly": true,
+  "weekly": false,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-capture-live.eval.ts",
     "trials": 3,
