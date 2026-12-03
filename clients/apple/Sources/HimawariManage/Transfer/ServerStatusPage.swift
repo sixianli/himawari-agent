@@ -225,7 +225,7 @@ private struct ServerStatusSummaryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Icon.listRow(summary.icon)
+            RowIcon(summary.icon)
                 .foregroundStyle(summary.level.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

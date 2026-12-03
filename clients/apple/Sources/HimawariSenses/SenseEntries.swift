@@ -19,7 +19,7 @@ public struct SenseEntryLabel: View {
             Label {
                 Text(item.name)
             } icon: {
-                Icon.listRow(item.icon)
+                RowIcon(item.icon)
                     .foregroundStyle(Color.hmGlyph)
             }
         }
