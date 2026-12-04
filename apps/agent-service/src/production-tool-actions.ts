@@ -137,6 +137,7 @@ function codingWrite(tool: "write" | "edit" | "move_directory", wording: Wording
     actionKind: "CREATE_OR_UPDATE",
     reversible: true,
     sideEffect: "reversible",
+    undo: "not_listed",
     targetType: "workspace-file",
     resultOrigin: "owner_data",
     executor: "coding_workflow",
@@ -160,6 +161,7 @@ function taskManagement(action: (typeof MANAGED_TASK_ACTIONS)[number]): ToolActi
     actionKind: action === "cancel" ? "CREATE_OR_UPDATE" : "READ",
     reversible: action !== "cancel",
     sideEffect: action === "cancel" ? "irreversible" : "none",
+    ...(action === "cancel" ? { undo: "not_listed" as const } : {}),
     disclosure: "none",
     targetType: "managed-task",
     resultOrigin: action === "cancel" ? "owner_data" : "external",
@@ -181,6 +183,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...GOVERNED_DEFAULTS,
     tool: "bash",
+    undo: "not_listed",
     family: "coding",
     operation: "bash",
     actionKind: "INSTALL_OR_EXECUTE_CODE",
@@ -195,6 +198,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...GOVERNED_DEFAULTS,
     tool: "save_copy",
+    undo: "not_listed",
     family: "coding",
     operation: "save_copy",
     actionKind: "DELETE",
@@ -240,6 +244,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...GOVERNED_DEFAULTS,
     tool: "authorized_",
+    undo: "not_listed",
     toolIsPrefix: true,
     family: "authorized_handle",
     operation: "invoke",
@@ -259,6 +264,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...GOVERNED_DEFAULTS,
     tool: "execution_task_start",
+    undo: "not_listed",
     family: "task_management",
     capabilityRef: "execution.task.start",
     operation: "start",
@@ -345,6 +351,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     tool: "mail_send",
+    undo: "none",
     family: "builtin",
     capabilityRef: MAIL_SEND_CAPABILITY_REF,
     operation: "send",
@@ -365,6 +372,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "tell_owner",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: TELL_OWNER_CAPABILITY_REF,
     operation: "tell",
@@ -375,6 +383,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "offer_options",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: OFFER_OPTIONS_CAPABILITY_REF,
     operation: "offer",
@@ -385,6 +394,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "record_proposal_outcome",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
     operation: "record",
@@ -399,6 +409,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "open_subthread",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}open_subthread`,
     operation: "open",
@@ -416,6 +427,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "send_to_subthread",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}send_to_subthread`,
     operation: "send",
@@ -430,6 +442,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "stop_subthread",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}stop_subthread`,
     operation: "stop",
@@ -444,6 +457,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "schedule_task",
+    undo: "program",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}schedule_task`,
     operation: "schedule",
@@ -478,6 +492,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "tell_main",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}tell_main`,
     operation: "tell",
@@ -488,6 +503,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "return_result",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}return_result`,
     operation: "return",
@@ -498,6 +514,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "record_result",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}record_result`,
     operation: "record",
@@ -525,6 +542,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "wait_result",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}wait_result`,
     operation: "wait",
@@ -535,6 +553,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "task_create",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${THREAD_TASK_CAPABILITY_PREFIX}task_create`,
     operation: "create",
@@ -545,6 +564,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "task_update",
+    undo: "not_listed",
     himawariSideOnly: true,
     capabilityRef: `${THREAD_TASK_CAPABILITY_PREFIX}task_update`,
     operation: "update",
@@ -581,6 +601,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "memory_save",
+    undo: "program",
     himawariSideOnly: true,
     capabilityRef: MEMORY_SAVE_CAPABILITY_REF,
     operation: "save",
@@ -591,6 +612,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "memory_update",
+    undo: "program",
     capabilityRef: MEMORY_UPDATE_CAPABILITY_REF,
     operation: "update",
     targetType: "owner-memory-write",
@@ -600,6 +622,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "memory_forget",
+    undo: "program",
     capabilityRef: MEMORY_FORGET_CAPABILITY_REF,
     operation: "forget",
     targetType: "owner-memory-write",
@@ -609,6 +632,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "reminder_set",
+    undo: "program",
     himawariSideOnly: true,
     capabilityRef: REMINDER_SET_CAPABILITY_REF,
     operation: "set",
@@ -632,6 +656,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "reminder_cancel",
+    undo: "program",
     capabilityRef: REMINDER_CANCEL_CAPABILITY_REF,
     operation: "cancel",
     targetType: "owner-reminder",
@@ -644,6 +669,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "rule_set",
+    undo: "program",
     capabilityRef: RULE_SET_CAPABILITY_REF,
     operation: "set",
     targetType: "owner-rule",
@@ -666,6 +692,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "rule_undo",
+    undo: "program",
     capabilityRef: RULE_UNDO_CAPABILITY_REF,
     operation: "undo",
     targetType: "owner-rule",
@@ -711,6 +738,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "device_action",
+    undo: "program",
     capabilityRef: DEVICE_ACTION_CAPABILITY_REF,
     operation: "act",
     targetType: "owner-perception",
@@ -722,6 +750,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     tool: "app_action",
+    undo: "assisted",
     family: "builtin",
     capabilityRef: APP_ACTION_CAPABILITY_REF,
     operation: "call",
@@ -761,6 +790,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "settings_change",
+    undo: "program",
     himawariSideOnly: true,
     capabilityRef: SETTINGS_CHANGE_CAPABILITY_REF,
     operation: "change",
@@ -774,6 +804,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "settings_undo",
+    undo: "program",
     himawariSideOnly: true,
     capabilityRef: SETTINGS_UNDO_CAPABILITY_REF,
     operation: "undo",
@@ -813,6 +844,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...GOVERNED_DEFAULTS,
     tool: "browser",
+    undo: "assisted",
     family: "builtin",
     capabilityRef: BROWSER_CAPABILITY_REF,
     operation: "use_site",
