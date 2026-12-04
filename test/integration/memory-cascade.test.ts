@@ -240,6 +240,32 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     };
   }
 
+  it("may rewrite a related memory that holds the owner's own words, which a guess in chat may not", async () => {
+    const world = await fixture();
+    const { osaka, school } = world.memories;
+    expect(
+      await world.writer
+        .update({
+          runId: "run-chat",
+          threadId: null,
+          key: "chat-guess",
+          number: school.number,
+          text: "主人的女儿在东京上小学",
+          basedOn: [osaka.number],
+          source: "inferred",
+        })
+        .catch((error: { code?: string }) => error.code),
+    ).toBe("MEMORY_WRITE_OWNER_WORDS_KEPT");
+    world.setSearch([school.memoryId]);
+    world.setAnswer({
+      changes: [{ number: school.number, action: "update", text: "主人的女儿可能要转学到东京" }],
+    });
+    await world.moveToTokyo();
+    const [result] = await world.cascade.runPending(world.request);
+    expect(result).toMatchObject({ updated: 1 });
+    expect((await world.textOf(school.number)).text).toBe("主人的女儿可能要转学到东京");
+  });
+
   it("rewrites what was derived along the derivation edges, asks about related memories, and leaves the rest", async () => {
     const world = await fixture();
     const { osaka, route, errands, school, unrelated } = world.memories;
