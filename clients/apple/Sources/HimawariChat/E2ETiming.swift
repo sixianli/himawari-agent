@@ -17,7 +17,7 @@ final class E2ETiming {
     func streamed(_ text: String) {
         guard Self.enabled, !text.isEmpty, shown.count < Self.limit else { return }
         let at = Int(Date().timeIntervalSince1970 * 1000)
-        shown.append("\(at)|\(Data(String(text.prefix(Self.prefixLength)).utf8).base64EncodedString())")
+        shown.append("\(at)|\(text.count)|\(Data(String(text.prefix(Self.prefixLength)).utf8).base64EncodedString())")
     }
 
     var summary: String { shown.joined(separator: "\n") }
