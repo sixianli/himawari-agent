@@ -55,6 +55,13 @@ describe("iPhone 端到端：流式显示和登录判断不靠慢查询的采样
     expect(streaming).toContain("zip(steps, steps.dropFirst())");
   });
 
+  it("读探针时等它出现并有内容，不因一次慢查询没找到就当作 App 一次文字更新都没记", () => {
+    const probe = body(support, "func timingProbeValue", "func shownSteps");
+    expect(probe).toContain("waitFor(20)");
+    expect(probe).toContain("!text.isEmpty");
+    expect(body(support, "func shownSteps", "func firstShown")).toContain("timingProbeValue()");
+  });
+
   it("判断已登录还是欢迎页，一次等待里同时看两种，不先用 8 秒等聊天框再掉进登录", () => {
     const signIn = body(tests, "private func signInIfNeeded", "address.tap()");
     expect(signIn).not.toContain("waitForExistence(timeout: 8)");
