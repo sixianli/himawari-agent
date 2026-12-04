@@ -52,6 +52,7 @@ public struct ChatView: View {
     @State private var screenHeight: CGFloat = 1000
     @State private var olderSteps = 0
     @State private var showsWholeHistory = false
+    @State private var settledAtLatest = false
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var transcriptPosition = ScrollPosition(edge: .bottom)
@@ -187,6 +188,7 @@ public struct ChatView: View {
             .task(id: threadId) {
                 olderSteps = 0
                 showsWholeHistory = false
+                settledAtLatest = false
                 MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
@@ -494,9 +496,14 @@ public struct ChatView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         .onScrollGeometryChange(for: NearTop.self) { geometry in
-            NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)
+            NearTop(
+                isNear: geometry.visibleRect.minY < geometry.containerSize.height,
+                atLatest: geometry.contentSize.height - geometry.visibleRect.maxY < geometry.containerSize.height,
+                contentHeight: geometry.contentSize.height
+            )
         } action: { _, top in
-            if top.isNear, window.hidesRows(of: allRows.count) { olderSteps += 1 }
+            if top.atLatest { settledAtLatest = true }
+            if settledAtLatest, top.isNear, window.hidesRows(of: allRows.count) { olderSteps += 1 }
         }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height - geometry.visibleRect.maxY > geometry.containerSize.height
@@ -512,6 +519,7 @@ public struct ChatView: View {
 
     private struct NearTop: Equatable {
         let isNear: Bool
+        let atLatest: Bool
         let contentHeight: CGFloat
     }
 
