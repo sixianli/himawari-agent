@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  ActionLedgerSettledState,
   JsonObject,
   ProductConfiguration,
   RuntimeToolDescriptor,
@@ -60,6 +61,10 @@ export interface AppActionHooks {
   readonly markExternalContent: () => Promise<void>;
   readonly recall?: (key: string) => Promise<unknown>;
   readonly record?: (key: string, value: unknown) => Promise<void>;
+  readonly settle?: (
+    outcome: { readonly state: ActionLedgerSettledState; readonly errorCode: string | null },
+    step?: string,
+  ) => Promise<void>;
 }
 
 export interface AppCodeComputerResult {
@@ -319,19 +324,31 @@ export class ProductionAppTools {
     hooks: AppActionHooks,
     step?: string,
   ) {
-    if (this.#asksOwner(definition, tool))
+    const asked = this.#asksOwner(definition, tool);
+    if (asked)
       await hooks.authorize(
         { app: definition.name, title: definition.title, tool: tool.name, arguments: values },
         step,
       );
+    const settle = async (state: ActionLedgerSettledState, errorCode: string | null) => {
+      if (asked) await hooks.settle?.({ state, errorCode }, step);
+    };
     await hooks.markExternalContent();
     let result: Awaited<ReturnType<AppConnectionsForTools["call"]>>;
     try {
       result = await this.#connections.call(definition.name, tool.name, values);
     } catch {
+      await settle("unknown", "APP_ACTION_FAILED");
       throw failed();
     }
-    if (!result) throw notConnected();
+    if (!result) {
+      await settle("not_done", "APP_NOT_CONNECTED");
+      throw notConnected();
+    }
+    await settle(
+      result.isError ? "not_done" : "done",
+      result.isError ? "APP_REPORTED_ERROR" : null,
+    );
     return result;
   }
 

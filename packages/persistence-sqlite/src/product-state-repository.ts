@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type {
+  ActionLedgerStorePort,
   AppConnectionStorePort,
   PendingAuthorizationStorePort,
   ApplePushStorePort,
@@ -714,6 +715,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   pendingAuthorizations(): PendingAuthorizationStorePort {
     return this.durable.pendingAuthorizations();
+  }
+
+  actionLedger(): ActionLedgerStorePort {
+    return this.durable.actionLedger();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {
