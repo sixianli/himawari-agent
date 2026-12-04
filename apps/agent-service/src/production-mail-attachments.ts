@@ -1,8 +1,8 @@
-import {
-  type PayloadProtectorPort,
-  type PayloadStorePort,
-  type ThreadArtifactScope,
-  type ThreadArtifactStorePort,
+import type {
+  PayloadProtectorPort,
+  PayloadStorePort,
+  ThreadArtifactScope,
+  ThreadArtifactStorePort,
 } from "@himawari-agent/application";
 import {
   MAIL_ATTACHMENT_TOTAL_BYTES,
