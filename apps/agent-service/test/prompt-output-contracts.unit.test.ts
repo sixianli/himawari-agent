@@ -101,13 +101,24 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
   it("dream: accepts the example JSON the prompt shows, also inside a Markdown fence, and rejects plain text", () => {
     const example = catalog.MEMORY_DREAM.text.match(/(\{"changes":\[\{.*?\}\]\})。/u)?.[1];
     expect(example).toBeDefined();
-    const parsed = dream.parseDream({ output: example ?? "", numbers: new Set([3, 5]) });
-    expect(parsed.changes.map(({ action }) => action)).toEqual(["save", "update", "forget"]);
+    const shown = { numbers: new Set([3, 5, 7]), checks: new Set([7]) };
+    const parsed = dream.parseDream({ output: example ?? "", ...shown });
+    expect(parsed.changes.map(({ action }) => action)).toEqual([
+      "check",
+      "save",
+      "update",
+      "forget",
+    ]);
     expect(parsed.invalid).toBe(0);
     expect(
-      dream.parseDream({ output: `\`\`\`json\n${example}\n\`\`\``, numbers: new Set([3, 5]) })
-        .changes,
-    ).toHaveLength(3);
+      dream.parseDream({ output: `\`\`\`json\n${example}\n\`\`\``, ...shown }).changes,
+    ).toHaveLength(4);
+    expect(
+      dream.parseDream({
+        output: JSON.stringify({ changes: [{ action: "check", number: 3, supported: true }] }),
+        ...shown,
+      }),
+    ).toMatchObject({ changes: [], invalid: 1 });
     expect(dream.parseDream({ output: '{"changes":[]}', numbers: new Set() }).changes).toEqual([]);
     expect(() => dream.parseDream({ output: "好的，整理完了。", numbers: new Set() })).toThrow(
       "MEMORY_DREAM_RESPONSE_INVALID",

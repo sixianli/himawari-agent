@@ -134,7 +134,7 @@ export interface ProductionRunCompositionOptions {
     >;
     readonly dream?: Pick<
       ProductionMemoryDreamOptions,
-      "settings" | "contextWindow" | "writer" | "onResult" | "onFailure"
+      "settings" | "contextWindow" | "writer" | "memory" | "search" | "onResult" | "onFailure"
     >;
     readonly cascade?: Pick<
       ProductionMemoryCascadeOptions,

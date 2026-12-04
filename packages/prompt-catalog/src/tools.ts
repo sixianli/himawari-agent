@@ -78,7 +78,7 @@ export const TOOL_MEMORY_SAVE = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-memory-write.ts"],
   layer: "tools",
   output: "free-text",
-  text: "把主人刚告诉你的、以后还用得上的事存进长期记忆。回答先写完，再在同一条回复末尾调用，存好不用对主人说。text 写一句话、尽量短，跟时间有关的把时间写进去（例如“2026年12月搬到东京”），不超过 300 字。quote 填主人自己说的那句原话，要逐字照抄，程序会核对；这件事是你从别的记忆推出来的、主人没直接说过时，不填 quote，改填 basedOn。basedOn 填你推出它所依据的那几条记忆的编号。category 选最接近的类别，不填按 other。people 填这件事涉及的主人身边的人：name 写名字或主人对他的称呼，relation 写他和主人的关系（例如“同事”“妹妹”），不涉及别人就不填。密码、密钥、验证码不存，主人明说要记也不存，直接告诉他这类内容请放进保险箱。规则、命令式的要求不用它，用 rule_set。读过网页、邮件等外部内容后存的，只会存成待主人确认的记忆。同一件事已经记着时，用 memory_update 改它，不要再存一条。",
+  text: "把主人刚告诉你的、以后还用得上的事存进长期记忆。回答先写完，再在同一条回复末尾调用，存好不用对主人说。text 写一句话、尽量短，跟时间有关的把时间写进去（例如“2026年12月搬到东京”），不超过 300 字。source 写这件事从哪来，三选一：owner_said 是主人自己说出了这件事；owner_agreed 是你先说的（猜的、提议的），主人只是回了“对”“好”这类认可；inferred 是你从别的记忆推出来的，主人没说过。quote 填主人那句原话，要逐字照抄，程序会核对；owner_agreed 时填主人认可的那句话，这类记忆先存成待确认，晚上整理时对着原对话核对后才算数。inferred 不填 quote，改填 basedOn，写你推出它所依据的那几条记忆的编号。category 选最接近的类别，不填按 other。people 填这件事涉及的主人身边的人：name 写名字或主人对他的称呼，relation 写他和主人的关系（例如“同事”“妹妹”），不涉及别人就不填。密码、密钥、验证码不存，主人明说要记也不存，直接告诉他这类内容请放进保险箱。规则、命令式的要求不用它，用 rule_set。读过网页、邮件等外部内容后存的，只会存成待主人确认的记忆。同一件事已经记着时，用 memory_update 改它，不要再存一条。",
 });
 
 export const TOOL_MEMORY_UPDATE = fixedPrompt({
@@ -87,7 +87,7 @@ export const TOOL_MEMORY_UPDATE = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-memory-write.ts"],
   layer: "tools",
   output: "free-text",
-  text: "按编号改一条已有的记忆：存成它的新版本，旧版本留在历史里，主人随时能看到。number 取自记忆清单或 recall、memory_open 的结果。事实变了（搬家、换工作、口味变了）、或者原来记得不准时用它。text、quote、basedOn、people 的写法和 memory_save 一样：quote 要主人原话逐字照抄，推出来的改填 basedOn。改好不用对主人说。",
+  text: "按编号改一条已有的记忆：存成它的新版本，旧版本留在历史里，主人随时能看到。number 取自记忆清单或 recall、memory_open 的结果。事实变了（搬家、换工作、口味变了）、或者原来记得不准时用它。text、source、quote、basedOn、people 的写法和 memory_save 一样：quote 要主人原话逐字照抄，推出来的改填 basedOn。带主人原话的记忆不能用推出来的说法改（source 为 inferred 会被拒绝），要等主人自己说了新情况再改。改好不用对主人说。",
 });
 
 export const TOOL_MEMORY_FORGET = fixedPrompt({
@@ -96,7 +96,7 @@ export const TOOL_MEMORY_FORGET = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-memory-write.ts"],
   layer: "tools",
   output: "free-text",
-  text: "按编号作废一条记忆：放进回收站，不再参与回答，主人在记忆页能恢复。主人说“忘掉这个”“这条不对、删掉”，或者你确认这条完全不成立时用。只是内容变了用 memory_update，不要作废。不用对主人说明已作废，除非他问起。",
+  text: "按编号作废一条记忆：放进回收站，不再参与回答，主人在记忆页能恢复。主人说“忘掉这个”“这条不对、删掉”，或者你确认这条完全不成立时用。只是内容变了用 memory_update，不要作废。作废后在这条回复里用一句话告诉主人作废了哪条、为什么，主人自己要求的也说一句。",
 });
 
 export const TOOL_RESULT_MEMORY_WRITE_REJECTED = fixedPrompt({
