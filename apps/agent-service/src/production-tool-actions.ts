@@ -474,6 +474,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "create_condition_task",
+    undo: "program",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}create_condition_task`,
     operation: "create",
@@ -488,6 +489,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "update_condition_task",
+    undo: "program",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}update_condition_task`,
     operation: "update",
@@ -502,6 +504,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   {
     ...OWNER_WRITE_DEFAULTS,
     tool: "stop_condition_task",
+    undo: "program",
     himawariSideOnly: true,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}stop_condition_task`,
     operation: "stop",
