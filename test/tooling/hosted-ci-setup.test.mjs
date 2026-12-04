@@ -91,6 +91,22 @@ describe("托管机器的准备脚本", () => {
       expect(line).toMatch(/-o Acquire::http::Timeout=\d+ -o Acquire::https::Timeout=\d+/u);
     }
   });
+  it("装浏览器系统依赖时自带的 apt 也有总时限，卡住就重试，几次都不行才失败", () => {
+    const text = readFileSync(script, "utf8");
+    const lines = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes("install-deps chromium"));
+    expect(lines.length).toBe(1);
+    const limit = /^timeout -k \d+ (\d+) "\$node_bin" node_modules\/playwright\/cli\.js install-deps chromium && break$/u.exec(
+      lines[0],
+    );
+    expect(limit, lines[0]).not.toBeNull();
+    expect(Number(limit[1])).toBeLessThanOrEqual(600);
+    expect(text).toMatch(/for attempt in 1 2 3; do\n\s+timeout .*install-deps chromium/u);
+    expect(text).toContain("CI_HOSTED_PREPARE_BROWSER_DEPS_FAILED");
+    expect(text).toMatch(/Acquire::https?::Timeout "\d+";/u);
+  });
 });
 
 describe("Mac 安装包发布工作流", () => {

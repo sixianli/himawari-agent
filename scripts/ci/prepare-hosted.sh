@@ -13,6 +13,7 @@ for source in /etc/apt/sources.list.d/*; do
   [ -f "$source" ] || continue
   grep -qE 'archive\.ubuntu\.com|security\.ubuntu\.com|ports\.ubuntu\.com|apt-mirrors\.txt' "$source" || mv "$source" "$set_aside/"
 done
+printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' > /etc/apt/apt.conf.d/99-ci-timeouts
 for attempt in 1 2 3 4; do
   timeout -k 10 300 apt-get update -q -o Acquire::Languages=none -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 && break
   [ "$attempt" = 4 ] && { echo "CI_HOSTED_PREPARE_APT_UPDATE_FAILED after $attempt attempts" >&2; exit 100; }
@@ -34,7 +35,11 @@ if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || ec
   apparmor_parser -r "$profile"
 fi
 
-"$node_bin" node_modules/playwright/cli.js install-deps chromium
+for attempt in 1 2 3; do
+  timeout -k 10 600 "$node_bin" node_modules/playwright/cli.js install-deps chromium && break
+  [ "$attempt" = 3 ] && { echo "CI_HOSTED_PREPARE_BROWSER_DEPS_FAILED after $attempt attempts" >&2; exit 100; }
+  sleep $((attempt * 30))
+done
 
 printf 'CI_HOSTED_PREPARED bwrap=%s userns_restrict=%s\n' \
   "$(/usr/bin/bwrap --version | awk '{print $2}')" \
