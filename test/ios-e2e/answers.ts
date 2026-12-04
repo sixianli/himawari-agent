@@ -1,6 +1,9 @@
 export const ANSWER_OPENING = "好的，我收到了";
 export const ANSWER_ENDING = "这就是全部回答。";
 export const LONG_REQUEST = "请写长回答";
+export const TOOL_REQUEST = "请先查一下";
+export const TOOL_NAME = "e2e_lookup";
+export const TOOL_ACTIVITY = "在查资料";
 
 const DEFAULT_BODY = [
   "我先把要点说清楚。",
