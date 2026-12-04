@@ -7,6 +7,7 @@ import Ajv from "ajv";
 import { collectArtifactFiles, contentDigest, digestFile, jsonFile } from "./artifact-files.mjs";
 import {
   fileSha256,
+  identityDiffers,
   parseArguments,
   readJson,
   repositoryRoot,
@@ -149,7 +150,7 @@ export async function verifyExtractedArtifact(
   validateRecord("Context", context);
   const record = assertArtifactRecord(await jsonFile(path.join(directory, "artifact-record.json")));
   for (const field of Object.keys(context))
-    if (record.context[field] !== context[field])
+    if (identityDiffers(record.context, context, field))
       throw new Error(`ARTIFACT_CONTEXT_MISMATCH:${field}`);
   for (const field of ["os", "arch", "abi"])
     if (record.platform[field] !== expectedPlatform[field])
