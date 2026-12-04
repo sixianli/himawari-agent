@@ -9,7 +9,7 @@ import {
   SoftwarePasskey,
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ANSWER_ENDING, ANSWER_OPENING } from "../ios-e2e/answers.ts";
+import { ANSWER_ENDING, ANSWER_OPENING, TOOL_ACTIVITY, TOOL_REQUEST } from "../ios-e2e/answers.ts";
 import { type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
@@ -202,6 +202,55 @@ describe("iPhone end-to-end backend", () => {
       messages: { role: string; text: string }[];
     };
     expect(listed.messages.filter((entry) => entry.text === "你好")).toHaveLength(1);
+  }, 120_000);
+
+  it("answers a tool request after one tool step whose activity the phone can show", async () => {
+    const device = await signIn();
+    const thread = await mainThread(device);
+    const text = `${TOOL_REQUEST} 工具`;
+    const message = signed(device, "POST", "/api/device/v1/messages", {
+      messageId: "device-message-e2e-tool",
+      threadId: thread.threadId,
+      expectedRevision: thread.revision,
+      text,
+    });
+    const sent = await call(message.url, message.init);
+    expect(sent.status, sent.text).toBe(200);
+    let runId: string | undefined;
+    for (let attempt = 0; attempt < 600 && !runId; attempt += 1) {
+      const detail = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`);
+      const reply = JSON.parse((await call(detail.url, detail.init)).text) as {
+        payload: {
+          messages: { role: string; runId: string | null }[];
+          runs: { runId: string; status: string }[];
+        };
+      };
+      const owner = reply.payload.messages.findLast((entry) => entry.role === "owner");
+      const run = reply.payload.runs.find((entry) => entry.runId === owner?.runId);
+      if (run?.status === "completed") runId = run.runId;
+      else await delay(100);
+    }
+    if (!runId) throw new Error("IOS_E2E_TOOL_RUN_NOT_FINISHED");
+    const execution = signed(
+      device,
+      "GET",
+      `/api/device/v1/threads/${thread.threadId}/runs/${runId}/execution?after=0`,
+    );
+    const reply = await call(execution.url, execution.init);
+    expect(reply.status, reply.text).toBe(200);
+    const records = (
+      JSON.parse(reply.text) as {
+        payload: { records: { kind: string; activity: string; activityIcon: string }[] };
+      }
+    ).payload.records;
+    expect(
+      records.some(
+        (record) =>
+          record.kind === "tool" &&
+          record.activity === TOOL_ACTIVITY &&
+          record.activityIcon === "world-search",
+      ),
+    ).toBe(true);
   }, 120_000);
 
   it("refuses connections while offline and accepts them again once back online", async () => {

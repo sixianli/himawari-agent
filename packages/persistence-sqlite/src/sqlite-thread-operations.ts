@@ -2126,9 +2126,19 @@ export class SqliteThreadOperations {
         LEFT JOIN run_background_holds h ON h.run_id = r.id AND h.owner_id = r.owner_id
           AND h.agent_id = r.agent_id AND h.released_at IS NULL
         WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
-          AND NOT EXISTS (
-            SELECT 1 FROM triggers t JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
-            WHERE t.id = r.trigger_id AND m.internal = 1
+          AND (
+            NOT EXISTS (
+              SELECT 1 FROM triggers t JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
+              WHERE t.id = r.trigger_id AND m.internal = 1
+            )
+            OR (
+              r.status IN ('completed', 'failed', 'cancelled')
+              AND EXISTS (
+                SELECT 1 FROM thread_messages said
+                WHERE said.run_id = r.id AND said.owner_id = r.owner_id AND said.agent_id = r.agent_id
+                  AND said.role = 'agent' AND said.internal = 0
+              )
+            )
           )
         GROUP BY r.id
         ORDER BY r.created_at, r.id`,

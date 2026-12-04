@@ -119,34 +119,38 @@ final class EndToEndTests: XCTestCase {
             app.waitFor(60) { answerFinished(to: text) },
             "no finished answer for \"\(text)\""
         )
-        if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
-        }
-        if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
-        }
-        XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
         let bubble = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        _ = app.waitFor(10) {
-            if app.shows(bubble) { return true }
-            app.swipeUp(velocity: .slow)
-            return false
-        }
-        var lastFrame = CGRect.null
-        let settled = app.waitFor(15, poll: 0.5) {
-            guard app.shows(bubble), let frame = try? bubble.snapshot().frame else { return false }
-            defer { lastFrame = frame }
-            return frame == lastFrame
-        }
-        XCTAssertTrue(settled, "the sent message did not stay still on screen long enough to press")
-        bubble.press(forDuration: 1.0)
+        pressWhenStill(bubble)
         let copy = app.buttons[AppStrings.text("chat.menu.copy")]
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
         attachScreenshot("message menu", app: app)
         XCTAssertTrue(app.buttons[AppStrings.text("chat.menu.reply")].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(app.waitFor(5) { !copy.exists }, "the message menu did not close")
+    }
+
+    func testLongPressOnAnAnswerThatUsedAToolOpensItsSteps() async throws {
+        let text = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        pressWhenStill(answer(to: text))
+        let steps = app.buttons[AppStrings.text("chat.menu.steps")]
+        XCTAssertTrue(steps.waitForExistence(timeout: 5), "the menu of an answer that used a tool has no steps item")
+        attachScreenshot("menu of an answer that used a tool", app: app)
+        steps.tap()
+        XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the steps sheet does not show the tool step")
+        attachScreenshot("steps of an answer that used a tool", app: app)
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(app.waitFor(5) { !app.texts(containing: answers.toolActivity).firstMatch.exists }, "the steps sheet did not close")
+
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        pressWhenStill(answer(to: plain))
+        let copy = app.buttons[AppStrings.text("chat.menu.copy")]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
+        XCTAssertFalse(app.buttons[AppStrings.text("chat.menu.steps")].exists, "an answer that used no tool offers steps")
+        attachScreenshot("menu of an answer that used no tool", app: app)
     }
 
     func testALongConversationScrollsToItsStartAndBack() async throws {
@@ -278,6 +282,34 @@ final class EndToEndTests: XCTestCase {
             app.waitFor(5) { (search.value as? String)?.contains("e2e") == true },
             "the memory search field did not take typing"
         )
+    }
+
+    private func pressWhenStill(_ bubble: XCUIElement) {
+        if app.keyboards.firstMatch.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
+        }
+        if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
+        }
+        XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
+        _ = app.waitFor(10) {
+            if app.shows(bubble) { return true }
+            app.swipeUp(velocity: .slow)
+            return false
+        }
+        var lastFrame = CGRect.null
+        let settled = app.waitFor(15, poll: 0.5) {
+            guard app.shows(bubble), let frame = try? bubble.snapshot().frame else { return false }
+            defer { lastFrame = frame }
+            return frame == lastFrame
+        }
+        XCTAssertTrue(settled, "the message did not stay still on screen long enough to press")
+        bubble.press(forDuration: 1.0)
+    }
+
+    private func answer(to text: String) -> XCUIElement {
+        app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
     }
 
     private func answerFinished(to text: String) -> Bool {

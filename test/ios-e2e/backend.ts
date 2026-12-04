@@ -27,7 +27,15 @@ import {
   ownerId,
   protectPayload,
 } from "../fixtures/device-api-harness.ts";
-import { ANSWER_ENDING, ANSWER_OPENING, e2eAnswer, LONG_REQUEST } from "./answers.ts";
+import {
+  ANSWER_ENDING,
+  ANSWER_OPENING,
+  e2eAnswer,
+  LONG_REQUEST,
+  TOOL_ACTIVITY,
+  TOOL_NAME,
+  TOOL_REQUEST,
+} from "./answers.ts";
 
 class LiveClock extends ManualClock {
   override now(): string {
@@ -148,14 +156,28 @@ async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: ne
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
     };
-    fauxAssistantMessage(content: unknown): unknown;
+    fauxAssistantMessage(content: unknown, options?: unknown): unknown;
+    fauxToolCall(name: string, input: unknown, options?: unknown): unknown;
   };
   const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
   const faux = ai.fauxProvider({
     tokensPerSecond: ANSWER_TOKENS_PER_SECOND,
     tokenSize: { min: 1, max: 2 },
   });
-  const respond = (context: unknown) => ai.fauxAssistantMessage(e2eAnswer(lastOwnerText(context)));
+  const respond = (context: unknown) => {
+    const owner = lastOwnerText(context);
+    if (owner.trim().startsWith(TOOL_REQUEST) && !toolAnsweredSinceOwner(context)) {
+      return ai.fauxAssistantMessage(
+        ai.fauxToolCall(
+          TOOL_NAME,
+          { activity: TOOL_ACTIVITY, activityIcon: "world-search" },
+          { id: `e2e-tool-${randomUUID()}` },
+        ),
+        { stopReason: "toolUse" },
+      );
+    }
+    return ai.fauxAssistantMessage(e2eAnswer(owner));
+  };
   const refill = () => faux.setResponses(Array.from({ length: 500 }, () => respond));
   refill();
   setInterval(refill, 600_000).unref();
@@ -191,6 +213,12 @@ async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: ne
     },
   };
   return { models, descriptor: descriptor as never };
+}
+
+function toolAnsweredSinceOwner(context: unknown): boolean {
+  const messages = (context as { messages?: readonly { role?: string }[] }).messages ?? [];
+  const owner = messages.map((message) => message.role).lastIndexOf("user");
+  return messages.slice(owner + 1).some((message) => message.role === "toolResult");
 }
 
 export function lastOwnerText(context: unknown): string {
@@ -452,13 +480,27 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     protector: h.protector,
     memory: adapters.memory,
     tools: {
-      listAuthorized: async () => [],
-      preflight: async () => {
-        throw new Error("IOS_E2E_NO_TOOLS");
-      },
-      execute: async () => {
-        throw new Error("IOS_E2E_NO_TOOLS");
-      },
+      listAuthorized: async () => [
+        {
+          name: TOOL_NAME,
+          capabilityRef: "ios-e2e-lookup",
+          capabilityHandleRef: "ios-e2e-handle",
+          description: "Look something up for the end-to-end test.",
+          parameters: { type: "object", properties: {} },
+        },
+      ],
+      preflight: async () => ({
+        allowed: true,
+        permissionDecisionRef: "ios-e2e-policy",
+        reasonCode: "ios_e2e",
+      }),
+      execute: async () => ({
+        outcome: "succeeded",
+        resultRef: null,
+        errorCode: null,
+        externalActionId: null,
+        modelContent: "查到了。",
+      }),
     },
     workers: new ScriptedWorkerRunPort(),
     live,
@@ -468,7 +510,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       policyVersion: "ios-e2e-policy",
       policies: [],
       capabilities: [],
-      capabilityHandleRefs: [],
+      capabilityHandleRefs: ["ios-e2e-handle"],
       memoryLimit: 5,
     }),
     clock,
@@ -507,6 +549,8 @@ export async function startE2eBackend(): Promise<E2eBackend> {
           opening: ANSWER_OPENING,
           ending: ANSWER_ENDING,
           longRequest: LONG_REQUEST,
+          toolRequest: TOOL_REQUEST,
+          toolActivity: TOOL_ACTIVITY,
         });
       if (route.startsWith("POST /seed?count=")) {
         const count = Number(route.split("=")[1]);
