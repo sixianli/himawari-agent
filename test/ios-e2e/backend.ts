@@ -289,6 +289,10 @@ class SwitchableFront {
       ),
     );
     server.on("error", (error) => note(`FRONT_ERROR ${error.message}`));
+    server.on("connection", (raw: Socket) => {
+      this.#sockets.add(raw);
+      raw.on("close", () => this.#sockets.delete(raw));
+    });
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(this.#port, "127.0.0.1", () => resolve());
@@ -307,9 +311,11 @@ class SwitchableFront {
     this.#online = false;
     const server = this.#server;
     this.#server = undefined;
+    const open = this.#sockets.size;
     for (const socket of this.#sockets) socket.destroy();
     this.#sockets.clear();
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    note(`FRONT_STOPPED sockets=${open}`);
   }
 }
 

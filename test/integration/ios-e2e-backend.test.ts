@@ -44,9 +44,7 @@ function call(
         response.on("error", reject);
       },
     );
-    request.on("error", (error) => {
-      if (!request.destroyed) reject(error);
-    });
+    request.on("error", reject);
     if (init.body) request.write(init.body);
     request.end();
   });
