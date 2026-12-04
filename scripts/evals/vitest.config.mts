@@ -11,6 +11,7 @@ export default defineConfig({
       "scripts/evals/memory-time-scope-live.eval.ts",
       "scripts/evals/memory-write-live.eval.ts",
       "scripts/evals/tool-use-live.eval.ts",
+      "scripts/evals/memory-dream-live.eval.ts",
     ],
     testTimeout: 3_600_000,
     fileParallelism: false,

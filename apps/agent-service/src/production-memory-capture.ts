@@ -681,6 +681,7 @@ export interface MemoryCaptureCall {
   readonly invocationId: string;
   readonly retryToolCall: boolean;
   readonly maxOutputTokens?: number;
+  readonly requestTimeoutMs?: number;
 }
 
 export interface ProductionMemoryCaptureOptions {

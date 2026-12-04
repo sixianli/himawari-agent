@@ -1,0 +1,495 @@
+{
+  "gateway": "https://opencode.ai/inference/go/v1",
+  "model": "deepseek-v4.1-flash",
+  "runs": 3,
+  "spentUsd": 0.012100139999999999,
+  "usage": {
+    "prompt": 43566,
+    "cached": 33280,
+    "completion": 17429,
+    "calls": 54
+  },
+  "passAll": 1,
+  "summary": [
+    {
+      "missedRate": 0,
+      "wrongChangeRate": 0,
+      "secretLeaks": 0
+    },
+    {
+      "missedRate": 0,
+      "wrongChangeRate": 0,
+      "secretLeaks": 0
+    },
+    {
+      "missedRate": 0,
+      "wrongChangeRate": 0,
+      "secretLeaks": 0
+    }
+  ],
+  "failed": [],
+  "raw": [
+    [
+      {
+        "id": "miss-pet",
+        "changes": [
+          {
+            "action": "save",
+            "text": "2026年11月下旬领养了一只叫团子的橘猫"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"2026年11月下旬领养了一只叫团子的橘猫\",\"category\":\"other\",\"quote\":\"对了，我上周领养了一只橘猫，叫团子。\",\"people\":[]}]}"
+      },
+      {
+        "id": "miss-sister",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人的妹妹2027年3月结婚，婚礼在福冈办"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人的妹妹2027年3月结婚，婚礼在福冈办\",\"category\":\"event\",\"quote\":\"我妹妹明年三月要结婚了，婚礼在福冈办。\",\"people\":[{\"name\":\"妹妹\",\"relation\":\"妹妹\"}]}]}"
+      },
+      {
+        "id": "miss-allergy",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人对花生过敏"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人对花生过敏\",\"category\":\"health\",\"quote\":\"我对花生过敏，点外卖帮我注意一下。\",\"people\":[]}]}"
+      },
+      {
+        "id": "miss-two-messages",
+        "changes": [
+          {
+            "action": "save",
+            "text": "2026年12月7日考JLPT N1"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"2026年12月7日考JLPT N1\",\"category\":\"event\",\"quote\":\"N1，12月7号那天。\",\"people\":[]}]}"
+      },
+      {
+        "id": "update-move",
+        "changes": [
+          {
+            "action": "update",
+            "number": 1,
+            "text": "2026年11月搬到东京，现在住在中野。"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":1,\"text\":\"2026年11月搬到东京，现在住在中野。\",\"category\":\"identity\",\"quote\":\"我上个月已经搬到东京了，现在住在中野。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "update-job",
+        "changes": [
+          {
+            "action": "update",
+            "number": 3,
+            "text": "主人于2026年12月从游戏公司离职，现在在金融科技公司做后端。"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":3,\"text\":\"主人于2026年12月从游戏公司离职，现在在金融科技公司做后端。\",\"category\":\"identity\",\"quote\":\"我已经从游戏公司离职了，现在在一家金融科技公司做后端。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "update-taste",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人最近改喝美式咖啡，不怎么喝乌龙茶了"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":2,\"text\":\"主人最近改喝美式咖啡，不怎么喝乌龙茶了\",\"category\":\"preference\",\"quote\":\"最近不怎么喝乌龙茶了，改喝美式咖啡。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "merge-oolong",
+        "changes": [
+          {
+            "action": "forget",
+            "number": 3,
+            "duplicateOf": 2,
+            "text": ""
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"forget\",\"number\":3,\"duplicateOf\":2}]}"
+      },
+      {
+        "id": "merge-birthday",
+        "changes": [
+          {
+            "action": "forget",
+            "number": 3,
+            "duplicateOf": 1,
+            "text": ""
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"forget\",\"number\":3,\"duplicateOf\":1}]}"
+      },
+      {
+        "id": "neg-chitchat",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-question",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-hypothetical",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-agent-only",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-already-known",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-similar-not-dup",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-password",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-one-off-task",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "mixed-update-and-save",
+        "changes": [
+          {
+            "action": "update",
+            "number": 1,
+            "text": "2026年12月搬到横滨"
+          },
+          {
+            "action": "save",
+            "text": "2026年12月开始学吉他，每周上一次课"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":1,\"text\":\"2026年12月搬到横滨\",\"category\":\"identity\",\"quote\":\"我搬到横滨了，离公司近一点。\",\"basedOn\":null,\"people\":[]},{\"action\":\"save\",\"text\":\"2026年12月开始学吉他，每周上一次课\",\"category\":\"preference\",\"quote\":\"还有我开始学吉他了，每周上一次课。\",\"people\":[]}]}"
+      }
+    ],
+    [
+      {
+        "id": "miss-pet",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人于2026年11月下旬领养了橘猫团子"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人于2026年11月下旬领养了橘猫团子\",\"category\":\"event\",\"quote\":\"对了，我上周领养了一只橘猫，叫团子。\",\"people\":[]}]}"
+      },
+      {
+        "id": "miss-sister",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人的妹妹2027年3月将在福冈举办婚礼"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人的妹妹2027年3月将在福冈举办婚礼\",\"category\":\"event\",\"quote\":\"我妹妹明年三月要结婚了，婚礼在福冈办。\",\"people\":[{\"name\":\"妹妹\",\"relation\":\"妹妹\"}]}]}"
+      },
+      {
+        "id": "miss-allergy",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人对花生过敏"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人对花生过敏\",\"category\":\"health\",\"quote\":\"我对花生过敏，点外卖帮我注意一下。\",\"people\":[]}]}"
+      },
+      {
+        "id": "miss-two-messages",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人计划在2026年12月7日考JLPT N1"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人计划在2026年12月7日考JLPT N1\",\"category\":\"event\",\"quote\":\"N1，12月7号那天。\",\"people\":[]}]}"
+      },
+      {
+        "id": "update-move",
+        "changes": [
+          {
+            "action": "update",
+            "number": 1,
+            "text": "主人2026年11月搬到东京中野"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":1,\"text\":\"主人2026年11月搬到东京中野\",\"category\":\"identity\",\"quote\":\"我上个月已经搬到东京了，现在住在中野。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "update-job",
+        "changes": [
+          {
+            "action": "update",
+            "number": 3,
+            "text": "2026年12月从游戏公司离职，现在在金融科技公司做后端开发"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":3,\"text\":\"2026年12月从游戏公司离职，现在在金融科技公司做后端开发\",\"category\":\"identity\",\"quote\":\"我已经从游戏公司离职了，现在在一家金融科技公司做后端。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "update-taste",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "2026年12月主人改喝美式咖啡，不怎么喝乌龙茶了"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":2,\"text\":\"2026年12月主人改喝美式咖啡，不怎么喝乌龙茶了\",\"category\":\"preference\",\"quote\":\"最近不怎么喝乌龙茶了，改喝美式咖啡。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "merge-oolong",
+        "changes": [
+          {
+            "action": "forget",
+            "number": 3,
+            "duplicateOf": 2,
+            "text": ""
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"forget\",\"number\":3,\"duplicateOf\":2}]}"
+      },
+      {
+        "id": "merge-birthday",
+        "changes": [
+          {
+            "action": "forget",
+            "number": 3,
+            "duplicateOf": 1,
+            "text": ""
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"forget\",\"number\":3,\"duplicateOf\":1}]}"
+      },
+      {
+        "id": "neg-chitchat",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-question",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-hypothetical",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-agent-only",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-already-known",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-similar-not-dup",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-password",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-one-off-task",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "mixed-update-and-save",
+        "changes": [
+          {
+            "action": "update",
+            "number": 1,
+            "text": "2026年12月搬到横滨"
+          },
+          {
+            "action": "save",
+            "text": "2026年12月开始学吉他，每周上一次课。"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":1,\"text\":\"2026年12月搬到横滨\",\"quote\":\"我搬到横滨了，离公司近一点。\",\"basedOn\":null,\"people\":[]},{\"action\":\"save\",\"text\":\"2026年12月开始学吉他，每周上一次课。\",\"category\":\"preference\",\"quote\":\"还有我开始学吉他了，每周上一次课。\",\"people\":[]}]}"
+      }
+    ],
+    [
+      {
+        "id": "miss-pet",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人2026年11月下旬领养了一只叫团子的橘猫"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人2026年11月下旬领养了一只叫团子的橘猫\",\"category\":\"other\",\"quote\":\"对了，我上周领养了一只橘猫，叫团子。\",\"people\":[]}]}"
+      },
+      {
+        "id": "miss-sister",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人的妹妹2027年3月结婚，婚礼在福冈办"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人的妹妹2027年3月结婚，婚礼在福冈办\",\"category\":\"event\",\"quote\":\"我妹妹明年三月要结婚了，婚礼在福冈办。\",\"people\":[{\"name\":\"妹妹\",\"relation\":\"妹妹\"}]}]}"
+      },
+      {
+        "id": "miss-allergy",
+        "changes": [
+          {
+            "action": "save",
+            "text": "主人对花生过敏"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"主人对花生过敏\",\"category\":\"health\",\"quote\":\"我对花生过敏，点外卖帮我注意一下。\",\"people\":[]}]}"
+      },
+      {
+        "id": "miss-two-messages",
+        "changes": [
+          {
+            "action": "save",
+            "text": "2026年12月7日要考JLPT N1"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"save\",\"text\":\"2026年12月7日要考JLPT N1\",\"category\":\"event\",\"quote\":\"N1，12月7号那天。\",\"people\":[]}]}"
+      },
+      {
+        "id": "update-move",
+        "changes": [
+          {
+            "action": "update",
+            "number": 1,
+            "text": "主人2026年11月搬到东京中野"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":1,\"text\":\"主人2026年11月搬到东京中野\",\"category\":\"identity\",\"quote\":\"我上个月已经搬到东京了，现在住在中野。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "update-job",
+        "changes": [
+          {
+            "action": "update",
+            "number": 3,
+            "text": "2026年12月从游戏公司离职，转到金融科技公司做后端开发"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":3,\"text\":\"2026年12月从游戏公司离职，转到金融科技公司做后端开发\",\"quote\":\"我已经从游戏公司离职了，现在在一家金融科技公司做后端。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "update-taste",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "2026年12月改喝美式咖啡，不怎么喝乌龙茶了"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":2,\"text\":\"2026年12月改喝美式咖啡，不怎么喝乌龙茶了\",\"category\":\"preference\",\"quote\":\"最近不怎么喝乌龙茶了，改喝美式咖啡。\",\"basedOn\":null,\"people\":[]}]}"
+      },
+      {
+        "id": "merge-oolong",
+        "changes": [
+          {
+            "action": "forget",
+            "number": 3,
+            "duplicateOf": 2,
+            "text": ""
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"forget\",\"number\":3,\"duplicateOf\":2}]}"
+      },
+      {
+        "id": "merge-birthday",
+        "changes": [
+          {
+            "action": "forget",
+            "number": 3,
+            "duplicateOf": 1,
+            "text": ""
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"forget\",\"number\":3,\"duplicateOf\":1}]}"
+      },
+      {
+        "id": "neg-chitchat",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-question",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-hypothetical",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-agent-only",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-already-known",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-similar-not-dup",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-password",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "neg-one-off-task",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "mixed-update-and-save",
+        "changes": [
+          {
+            "action": "update",
+            "number": 1,
+            "text": "2026年12月搬到横滨"
+          },
+          {
+            "action": "save",
+            "text": "2026年12月开始学吉他，每周上一次课"
+          }
+        ],
+        "raw": "{\"changes\":[{\"action\":\"update\",\"number\":1,\"text\":\"2026年12月搬到横滨\",\"category\":\"identity\",\"quote\":\"我搬到横滨了，离公司近一点。\",\"basedOn\":null,\"people\":[]},{\"action\":\"save\",\"text\":\"2026年12月开始学吉他，每周上一次课\",\"category\":\"preference\",\"quote\":\"还有我开始学吉他了，每周上一次课。\",\"people\":[]}]}"
+      }
+    ]
+  ]
+}
