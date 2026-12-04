@@ -212,6 +212,9 @@ function labelExists(body) {
   }
 }
 
+const getAttempts = 5;
+const getRetryBaseMs = 2000;
+
 export function createGithub({ token, repository, request = fetch, sleep }) {
   assert(token, "MQ_TOKEN_REQUIRED");
   assert(/^[\w.-]+\/[\w.-]+$/u.test(repository ?? ""), "MQ_REPOSITORY_REQUIRED");
@@ -236,7 +239,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       );
     return { status: response.status, data: text ? JSON.parse(text) : null };
   };
-  const get = async (route) => (await call("GET", route)).data;
+  const get = async (route) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return (await call("GET", route)).data;
+      } catch (error) {
+        const transient = error.status === undefined || error.status >= 500;
+        if (!transient || attempt >= getAttempts) throw error;
+        await wait(getRetryBaseMs * 2 ** (attempt - 1));
+      }
+    }
+  };
   return {
     repository,
     async listQueued() {
