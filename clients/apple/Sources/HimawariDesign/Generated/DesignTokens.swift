@@ -361,9 +361,9 @@ public enum DesignTokens {
         public static let puckBusySpeed: CGFloat = 3
         public static let puckContentGap: CGFloat = 12
         public static let puckLine: CGFloat = 0.5
-        public static let puckMark: CGFloat = 69
+        public static let puckMark: CGFloat = 55
         public static let puckSeeds: CGFloat = 105
-        public static let puckSize: CGFloat = 84
+        public static let puckSize: CGFloat = 67
         public static let puckTop: CGFloat = 6
         public static let quoteBar: CGFloat = 3
         public static let quoteGap: CGFloat = 10
