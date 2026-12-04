@@ -1,0 +1,130 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
+import { describe, expect, it } from "vitest";
+import { OPENCODE_GO_COST } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+import {
+  loadToolUseQuestions,
+  QUESTIONS_FILE,
+  type ToolUseQuestion,
+} from "../../test/integration/tool-use/questions.ts";
+import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import { runToolUseTrial } from "../../test/integration/tool-use/trial.ts";
+import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
+
+const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
+const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
+const SPLIT = process.env["EVAL_SPLIT"] ?? "dev";
+const ONLY = process.env["EVAL_ONLY"]?.split(",").filter(Boolean);
+const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
+const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? `.ci-output/tool-use-${SPLIT}`;
+
+function spentUsd(usage: { inputTokens: number; outputTokens: number }): number {
+  return (
+    (usage.inputTokens * OPENCODE_GO_COST.input + usage.outputTokens * OPENCODE_GO_COST.output) /
+    1_000_000
+  );
+}
+
+describe.skipIf(!(CAP_USD > 0))(
+  "工具评测：主模型该用工具时用对、不该用时不用（真实模型，会花钱）",
+  () => {
+    it("每道题走真实 Agent 循环和生产主线程工具清单，按最后的结果判分", async () => {
+      const dispatcher =
+        process.env["HTTPS_PROXY"] || process.env["https_proxy"]
+          ? new EnvHttpProxyAgent()
+          : undefined;
+      const relay = await startModelRelay({
+        upstream: UPSTREAM,
+        apiKey: API_KEY,
+        fetch: (url, init) =>
+          proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
+      });
+      const file = loadToolUseQuestions();
+      const questions = file.questions.filter(
+        (question) => question.split === SPLIT && (!ONLY || ONLY.includes(question.id)),
+      );
+      const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0, costReported: false };
+      const overLimit = () => spentUsd(usage) >= CAP_USD;
+      const root = mkdtempSync(path.join(tmpdir(), "tool-use-eval-"));
+      const outcomes: {
+        question: ToolUseQuestion;
+        trials: {
+          passed: boolean;
+          failures: readonly string[];
+          outcome: string;
+          errorCode: string | null;
+          steps: readonly unknown[];
+        }[];
+      }[] = [];
+      try {
+        for (const question of questions) {
+          const trials = [];
+          for (let trial = 1; trial <= RUNS && !overLimit(); trial += 1) {
+            const result = await runToolUseTrial({
+              file,
+              question,
+              trial,
+              root,
+              modelBaseUrl: relay.baseUrl,
+              secret: async () => API_KEY,
+              usage,
+              overLimit,
+            });
+            trials.push({
+              passed: result.verdict.passed,
+              failures: result.verdict.failures,
+              outcome: result.outcome,
+              errorCode: result.errorCode,
+              steps: result.steps,
+            });
+            console.log(
+              `${question.id} 第 ${trial} 次 ${result.verdict.passed ? "过" : `不过 ${result.verdict.failures.join(" ")}`}（${result.outcome}${result.errorCode ? ` ${result.errorCode}` : ""}）`,
+            );
+          }
+          outcomes.push({ question, trials });
+        }
+      } finally {
+        await relay.close();
+        rmSync(root, { recursive: true, force: true });
+      }
+      const totalTrials = outcomes.reduce((sum, { trials }) => sum + trials.length, 0);
+      const totalPasses = outcomes.reduce(
+        (sum, { trials }) => sum + trials.filter(({ passed }) => passed).length,
+        0,
+      );
+      mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
+      writeFileSync(
+        path.join(OUTPUT_DIRECTORY, `${stamp}.json`),
+        `${JSON.stringify({ upstream: UPSTREAM, split: SPLIT, runs: RUNS, usage, spentUsd: spentUsd(usage), outcomes }, null, 1)}\n`,
+      );
+      if (process.env["EVAL_RESULT"])
+        writeFileSync(
+          process.env["EVAL_RESULT"],
+          `${JSON.stringify({
+            schema: RESULT_SCHEMA,
+            metric: {
+              name: "平均通过率",
+              value: totalTrials === 0 ? 0 : totalPasses / totalTrials,
+              higherIsBetter: true,
+            },
+            questions: outcomes.map(({ question, trials }) => ({
+              id: `${QUESTIONS_FILE}#${question.id}`,
+              sha256: questionSha256(question),
+              ok: trials.length > 0 && trials.every(({ passed }) => passed),
+              ...(trials.length > 0
+                ? { trials: trials.length, passes: trials.filter(({ passed }) => passed).length }
+                : {}),
+            })),
+          })}\n`,
+        );
+      console.log(
+        `花费约 ${spentUsd(usage).toFixed(4)} 美元，${totalPasses}/${totalTrials} 次通过，过程在 ${OUTPUT_DIRECTORY}`,
+      );
+      expect(outcomes.length).toBe(questions.length);
+    });
+  },
+);
