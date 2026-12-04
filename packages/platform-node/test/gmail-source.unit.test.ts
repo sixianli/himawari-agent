@@ -445,4 +445,41 @@ describe("sending mail", () => {
     ])
       expect(() => buildMailMime(bad, null)).toThrow();
   });
+
+  it("builds multipart/mixed with the exact bytes and an encoded non-ASCII file name", () => {
+    const bytes = Uint8Array.from([0, 1, 2, 250, 251, 252, 253, 254, 255]);
+    const raw = buildMailMime(
+      {
+        ...mail,
+        attachments: [{ name: "見積書.pdf", mediaType: "application/pdf", bytes }],
+      },
+      null,
+    );
+    const text = raw;
+    const boundary = /boundary="([^"]+)"/u.exec(text)?.[1];
+    expect(text).toContain("Content-Type: multipart/mixed");
+    expect(boundary).toBeTruthy();
+    expect(text).toContain("Content-Type: text/plain; charset=UTF-8");
+    expect(text).toContain("Content-Type: application/pdf");
+    expect(text).toContain("filename*=UTF-8''%E8%A6%8B%E7%A9%8D%E6%9B%B8.pdf");
+    expect(text).toContain("Content-Transfer-Encoding: base64");
+    expect(text).toContain(Buffer.from(bytes).toString("base64"));
+    expect(text.trimEnd().endsWith(`--${boundary}--`)).toBe(true);
+  });
+
+  it("[reverse] a mail without attachments stays single-part and a bad media type is refused", () => {
+    const plain = buildMailMime(mail, null);
+    expect(plain).not.toContain("multipart");
+    expect(() =>
+      buildMailMime(
+        {
+          ...mail,
+          attachments: [
+            { name: "a.txt", mediaType: "text/plain\r\nBcc: x@y.com", bytes: new Uint8Array(1) },
+          ],
+        },
+        null,
+      ),
+    ).toThrow();
+  });
 });

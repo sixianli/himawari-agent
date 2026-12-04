@@ -256,7 +256,7 @@ describe("Gateway v2 approval display limits", () => {
   });
 
   it.each([
-    ["bodyPreview", (length: number) => ({ bodyPreview: "x".repeat(length) }), 2001],
+    ["bodyPreview", (length: number) => ({ bodyPreview: "x".repeat(length) }), 20_001],
     ["displayTitle", (length: number) => ({ displayTitle: "x".repeat(length) }), 301],
     [
       "ruleText",

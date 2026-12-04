@@ -152,6 +152,7 @@ import {
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
 import { ProductionMailRead } from "./production-mail-read.js";
+import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
 import { ProductionMailSend } from "./production-mail-send.js";
 import {
   acceptableRedirectUri,
@@ -2103,7 +2104,16 @@ export async function startTenantRuntime(
         subthreads,
         threadTasks,
         mailRead: new ProductionMailRead(() => proactive),
-        mailSend: new ProductionMailSend(() => proactive),
+        mailSend: new ProductionMailSend(
+          () => proactive,
+          productionMailAttachmentFiles({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            artifacts: requireValue(repository).threadArtifacts(),
+            payloads,
+            protector,
+          }),
+        ),
         messageOptions,
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
