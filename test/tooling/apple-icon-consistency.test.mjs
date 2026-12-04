@@ -109,8 +109,14 @@ function settingsIconProblems(root = apple) {
       problems.push(
         "RowIcon: the size that follows the text size must be read inside the view capped at xxxLarge, or the icon keeps growing and pushes the row text out",
       );
-    if (!/RowIconGlyph\(name: name\)\s*\.dynamicTypeSize\(\.\.\.DynamicTypeSize\.xxxLarge\)/u.test(outer))
-      problems.push("RowIcon: must draw RowIconGlyph under .dynamicTypeSize(...DynamicTypeSize.xxxLarge)");
+    if (
+      !/RowIconGlyph\(name: name\)\s*\.dynamicTypeSize\(\.\.\.DynamicTypeSize\.xxxLarge\)/u.test(
+        outer,
+      )
+    )
+      problems.push(
+        "RowIcon: must draw RowIconGlyph under .dynamicTypeSize(...DynamicTypeSize.xxxLarge)",
+      );
     const glyphStart = icon.indexOf("struct RowIconGlyph");
     const body = glyphStart < 0 ? outer : icon.slice(glyphStart, icon.indexOf("\n}\n", glyphStart));
     if (
