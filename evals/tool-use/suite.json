@@ -1,0 +1,35 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "工具使用：该用工具时用对、不该用时不用（调优用的题）",
+  "features": ["conversation", "apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/tool-use/questions.json",
+      "list": "questions",
+      "id": "id",
+      "where": {
+        "split": ["dev"]
+      }
+    }
+  ],
+  "watch": [
+    "apps/agent-service/src/production-runtime-tools.ts",
+    "apps/agent-service/src/production-reminder-writer.ts",
+    "apps/agent-service/src/production-mail-read.ts",
+    "apps/agent-service/src/production-mail-send.ts",
+    "apps/agent-service/src/production-run-policy.ts",
+    "test/integration/tool-use/**",
+    "scripts/evals/tool-use-live.eval.ts"
+  ],
+  "prompts": ["chat.", "tools."],
+  "weekly": true,
+  "run": {
+    "command": "EVAL_SPLIT=dev npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/tool-use-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.6
+  },
+  "judges": ["test/integration/tool-use/grade.ts"]
+}

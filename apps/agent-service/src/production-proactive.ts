@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { PendingAuthorizationStorePort } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -24,8 +25,8 @@ import {
   ProactiveMailCheckService,
   type ProactiveMailOutgoing,
   type ProactiveMailReader,
-  type ProactiveMailSender,
   type ProactiveMailReadFailure,
+  type ProactiveMailSender,
   type ProactiveModelInvoker,
   type ProactiveOverview,
   type ProactiveProgramEntry,
@@ -53,7 +54,6 @@ import {
   startOfZonedDay,
   type WebPushFeedback,
 } from "@himawari-agent/application";
-import type { PendingAuthorizationStorePort } from "@himawari-agent/application";
 import type {
   GatewayV2Command,
   GatewayV2Query,
@@ -206,6 +206,7 @@ export interface ProductionProactiveOptions {
   readonly ids: IdGeneratorPort;
   readonly onDecision?: (decision: ProactiveDecision) => void;
   readonly onFailure: (error: unknown) => void;
+  readonly onAccessGranted?: (accessToken: string) => void;
   readonly onAuthorizationFailed?: (reason: string) => void;
   readonly onReadFailed?: (failure: ProactiveMailReadFailure) => void;
 }
@@ -599,6 +600,7 @@ export class ProductionProactive {
     try {
       const granted = await oauth.exchange(code);
       const account = await this.#options.readAccount(granted.accessToken);
+      this.#options.onAccessGranted?.(granted.accessToken);
       const now = this.#options.clock.now();
       const existing = await store.readConnection({ ...scope, source: GMAIL_SOURCE.name });
       const sameAccount =

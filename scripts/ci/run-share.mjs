@@ -33,8 +33,7 @@ export function shareRoot(env) {
 
 export function runName(env) {
   if (!/^[1-9][0-9]*$/u.test(env.GITHUB_RUN_ID ?? "")) fail("RUN_ID_INVALID");
-  if (!/^[1-9][0-9]*$/u.test(env.GITHUB_RUN_ATTEMPT ?? "")) fail("RUN_ATTEMPT_INVALID");
-  return `${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`;
+  return env.GITHUB_RUN_ID;
 }
 
 const sharedDirectory = (directory) => {
