@@ -110,7 +110,9 @@ export function testMailbox(mails: readonly ProactiveMail[]): MailThreadReader {
   return {
     readMailThread: async (threadId) => {
       const thread = mails.filter((mail) => mail.threadId === threadId);
-      return thread.length > 0 ? { kind: "thread", mails: thread, account: "andy@gmail.com" } : { kind: "not_found" };
+      return thread.length > 0
+        ? { kind: "thread", mails: thread, account: "andy@gmail.com" }
+        : { kind: "not_found" };
     },
     searchMail: async (query, limit) => ({
       kind: "found",
