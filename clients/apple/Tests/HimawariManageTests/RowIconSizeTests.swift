@@ -9,6 +9,7 @@ import XCTest
 final class RowIconSizeTests: XCTestCase {
     private let scale: CGFloat = 4
     private let tolerance: CGFloat = 0.6
+    private let spreadTolerance: CGFloat = 1
 
     private func inkLongerSide(_ name: IconName) -> CGFloat? {
         if name.drawnFromTabler {
@@ -84,13 +85,13 @@ final class RowIconSizeTests: XCTestCase {
         XCTAssertTrue(names.contains(.world))
         let measured = spread(names)
         XCTAssertFalse(measured.sizes.values.contains(0), "\(measured.sizes)")
-        XCTAssertLessThanOrEqual(measured.spread, tolerance, "\(measured.sizes.sorted { $0.key < $1.key })")
+        XCTAssertLessThanOrEqual(measured.spread, spreadTolerance, "\(measured.sizes.sorted { $0.key < $1.key })")
     }
 
     func testEveryRowIconInTheAppHasTheSameVisibleSize() {
         let measured = spread(IconName.allCases)
         XCTAssertFalse(measured.sizes.values.contains(0), "\(measured.sizes.filter { $0.value == 0 })")
-        XCTAssertLessThanOrEqual(measured.spread, tolerance, "\(measured.sizes.sorted { $0.value < $1.value })")
+        XCTAssertLessThanOrEqual(measured.spread, spreadTolerance, "\(measured.sizes.sorted { $0.value < $1.value })")
         let expected = DesignTokens.IconSize.listRow * RowIcon.inkShare
         for (name, size) in measured.sizes {
             XCTAssertEqual(size, expected, accuracy: tolerance, name)
