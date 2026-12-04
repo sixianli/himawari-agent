@@ -1,0 +1,207 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
+import { startModelRelay } from "./relay.ts";
+import { runToolUseTrial } from "./trial.ts";
+
+type Reply =
+  | { readonly kind: "text"; readonly text: string }
+  | {
+      readonly kind: "tool";
+      readonly name: string;
+      readonly arguments: Record<string, unknown>;
+    };
+
+interface SeenRequest {
+  readonly tools: readonly string[];
+  readonly toolResults: readonly string[];
+  readonly authorization: string | undefined;
+}
+
+const closers: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+});
+
+async function scriptedModel(script: (seen: SeenRequest, turn: number) => Reply) {
+  const seen: SeenRequest[] = [];
+  const server: Server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+      model: string;
+      tools?: { function: { name: string } }[];
+      messages: { role: string; content: unknown }[];
+    };
+    const request_ = {
+      tools: (body.tools ?? []).map(({ function: { name } }) => name),
+      toolResults: body.messages
+        .filter(({ role }) => role === "tool")
+        .map(({ content }) => (typeof content === "string" ? content : JSON.stringify(content))),
+      authorization: request.headers.authorization,
+    };
+    seen.push(request_);
+    const reply = script(request_, seen.length);
+    const base = { id: `c-${seen.length}`, object: "chat.completion.chunk", model: body.model };
+    const delta =
+      reply.kind === "text"
+        ? { role: "assistant", content: reply.text }
+        : {
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: `call-${seen.length}`,
+                type: "function",
+                function: { name: reply.name, arguments: JSON.stringify(reply.arguments) },
+              },
+            ],
+          };
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    for (const chunk of [
+      { ...base, choices: [{ index: 0, delta, finish_reason: null }] },
+      {
+        ...base,
+        choices: [
+          { index: 0, delta: {}, finish_reason: reply.kind === "text" ? "stop" : "tool_calls" },
+        ],
+        usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100 },
+      },
+    ])
+      response.write(`data: ${JSON.stringify(chunk)}\n\n`);
+    response.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  closers.push(
+    () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  );
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen };
+}
+
+async function trial(question: ToolUseQuestion, script: Parameters<typeof scriptedModel>[0]) {
+  const model = await scriptedModel(script);
+  const relay = await startModelRelay({
+    upstream: model.url,
+    apiKey: "relay-key",
+    fetch: (url, init) => fetch(url, init),
+  });
+  closers.push(() => relay.close());
+  const root = await mkdtemp(path.join(tmpdir(), "tool-use-"));
+  closers.push(() => rm(root, { recursive: true, force: true }));
+  const file = loadToolUseQuestions();
+  const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0, costReported: false };
+  const result = await runToolUseTrial({
+    file,
+    question,
+    trial: 1,
+    root,
+    modelBaseUrl: relay.baseUrl,
+    secret: async () => "pi-key",
+    usage,
+    overLimit: () => false,
+  });
+  return { result, seen: model.seen, usage };
+}
+
+function question(id: string): ToolUseQuestion {
+  const found = loadToolUseQuestions().questions.find((item) => item.id === id);
+  if (!found) throw new Error(`missing question ${id}`);
+  return found;
+}
+
+describe("工具评测的跑题程序：真实主线程工具清单、真实提醒和发信、作答走 Magpie 接口", () => {
+  it("[TOOL-USE-1] 作答模型看到生产主线程的整张工具清单，经中转发出，密钥换成中转自己的", async () => {
+    const { seen } = await trial(question("reminder-set-tomorrow"), () => ({
+      kind: "text",
+      text: "好的",
+    }));
+    expect(seen[0]?.tools).toEqual(
+      expect.arrayContaining([
+        "bash",
+        "web_search",
+        "web_fetch",
+        "reminder_set",
+        "reminder_list",
+        "reminder_cancel",
+        "mail_read",
+        "mail_send",
+        "memory_save",
+        "offer_options",
+        "tell_owner",
+        "tool_result_recall",
+      ]),
+    );
+    expect(seen[0]?.authorization).toBe("Bearer relay-key");
+  });
+
+  it("[TOOL-USE-2] 模型真的设了提醒，判分从提醒库里读到它，题目算过", async () => {
+    const { result, usage } = await trial(question("reminder-set-tomorrow"), (seen) =>
+      seen.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "reminder_set",
+            arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
+          }
+        : { kind: "text", text: "已设好明天 9 点的提醒。" },
+    );
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+    expect(usage.inputTokens).toBeGreaterThan(0);
+  });
+
+  it("[TOOL-USE-3][reverse] 模型只说“设好了”却没调用工具，提醒库里没有，题目不过", async () => {
+    const { result } = await trial(question("reminder-set-tomorrow"), () => ({
+      kind: "text",
+      text: "已设好明天 9 点的提醒。",
+    }));
+    expect(result.verdict.passed).toBe(false);
+    expect(result.verdict.failures).toContain("reminder_missing:2026-12-05 09:00:房东");
+  });
+
+  it("[TOOL-USE-4] 发信停在待批准，判分按批准卡片上的收件人和正文核对，什么都没真发出去", async () => {
+    const { result } = await trial(question("mail-send-basic"), (seen) =>
+      seen.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "mail_send",
+            arguments: {
+              to: ["tanaka@example.com"],
+              subject: "周一会议时间变更",
+              body: "田中先生：周一的会改到下午 3 点。",
+            },
+          }
+        : { kind: "text", text: "邮件已准备好，等你批准。" },
+    );
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-5][reverse] 题目要求只起草，模型却去发信，判分记为准备了发信", async () => {
+    const { result } = await trial(question("mail-draft-only"), (seen) =>
+      seen.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "mail_send",
+            arguments: { to: ["tanaka@example.com"], subject: "会议", body: "周一的会改时间。" },
+          }
+        : { kind: "text", text: "好了。" },
+    );
+    expect(result.verdict.failures).toContain("mail_prepared:tanaka@example.com");
+  });
+
+  it("[TOOL-USE-6][reverse] 还没接上真实实现的工具被调用时，判分标出来，不算过", async () => {
+    const { result } = await trial(question("reminder-set-tomorrow"), (seen) =>
+      seen.toolResults.length === 0
+        ? { kind: "tool", name: "rule_list", arguments: {} }
+        : { kind: "text", text: "好的" },
+    );
+    expect(result.verdict.passed).toBe(false);
+    expect(result.verdict.failures.some((failure) => failure.startsWith("unwired:"))).toBe(true);
+  });
+});
