@@ -368,6 +368,17 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     expect(world.prompts).toHaveLength(2);
   });
 
+  it("waits for the night when everything the owner said so far was said today", async () => {
+    const world = await fixture();
+    await world.addMessage("owner", NEW_WORDS, "2026-12-03T00:30:00.000Z");
+    expect(await world.dream.runDue(world.request)).toBeUndefined();
+    expect(world.prompts).toHaveLength(0);
+    world.setNow("2026-12-03T15:30:00.000Z");
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(1);
+    expect(world.prompts[0]).toContain(NEW_WORDS);
+  });
+
   it("dreams again the same day once the configured number of owner messages has piled up", async () => {
     const world = await fixture({ extraDreamOwnerMessages: 2 });
     await world.addMessage("owner", NEW_WORDS, LAST_NIGHT);

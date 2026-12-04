@@ -394,12 +394,14 @@ export class ProductionMemoryDream {
     const visible = listed.filter(({ dataClassification }) => isModelVisible(dataClassification));
     const ownerCount = visible.filter(({ role }) => role === "owner").length;
     if (ownerCount === 0) return undefined;
-    const lastFinishedAt = await this.#options.store.lastFinishedAt(scope);
     const now = this.#options.clock.now();
+    const today = localDay(now, this.#timeZone());
     if (
-      lastFinishedAt !== null &&
-      localDay(lastFinishedAt, this.#timeZone()) === localDay(now, this.#timeZone()) &&
-      ownerCount < settings.extraDreamOwnerMessages
+      ownerCount < settings.extraDreamOwnerMessages &&
+      !visible.some(
+        ({ role, committedAt }) =>
+          role === "owner" && localDay(committedAt, this.#timeZone()) < today,
+      )
     )
       return undefined;
     await this.#options.assertActive();

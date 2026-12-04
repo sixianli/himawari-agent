@@ -79,8 +79,6 @@ export class SqliteMemoryChangeBatchOperations {
     switch (operation) {
       case "memoryChangeBatch.position":
         return this.position(payload as Scope & { kind: string });
-      case "memoryChangeBatch.lastFinishedAt":
-        return this.lastFinishedAt(payload as Scope & { kind: string });
       case "memoryChangeBatch.sourceMessagesAfter":
         return this.sourceMessagesAfter(
           payload as Scope & { after: MemoryChangeBatchPosition | null; limit: number },
@@ -131,16 +129,6 @@ export class SqliteMemoryChangeBatchOperations {
       )
       .get(input.ownerId, input.agentId, input.kind) as MemoryChangeBatchPosition | undefined;
     return row ? Object.freeze({ ...row }) : null;
-  }
-
-  private lastFinishedAt(input: Scope & { kind: string }): string | null {
-    const row = this.database
-      .prepare(
-        `SELECT max(finished_at) AS finishedAt FROM memory_change_batches
-        WHERE owner_id = ? AND agent_id = ? AND kind = ? AND status IN ('completed', 'gave_up')`,
-      )
-      .get(input.ownerId, input.agentId, input.kind) as { finishedAt: string | null };
-    return row.finishedAt;
   }
 
   private sourceMessagesAfter(

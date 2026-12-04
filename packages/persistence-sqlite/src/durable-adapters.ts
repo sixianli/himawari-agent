@@ -1180,7 +1180,6 @@ export class SqliteDurableAdapters {
   memoryChangeBatches(): MemoryChangeBatchStorePort {
     return Object.freeze<MemoryChangeBatchStorePort>({
       position: (input) => this.context.read("memoryChangeBatch.position", input),
-      lastFinishedAt: (input) => this.context.read("memoryChangeBatch.lastFinishedAt", input),
       sourceMessagesAfter: (input) =>
         this.context.read("memoryChangeBatch.sourceMessagesAfter", input),
       begin: (input) => this.context.write("memoryChangeBatch.begin", input),

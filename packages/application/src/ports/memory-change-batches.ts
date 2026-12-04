@@ -60,9 +60,6 @@ export interface MemoryChangeBatchStorePort {
   position(
     input: MemoryChangeBatchScope & { readonly kind: MemoryChangeBatchKind },
   ): Promise<MemoryChangeBatchPosition | null>;
-  lastFinishedAt(
-    input: MemoryChangeBatchScope & { readonly kind: MemoryChangeBatchKind },
-  ): Promise<string | null>;
   sourceMessagesAfter(
     input: MemoryChangeBatchScope & {
       readonly after: MemoryChangeBatchPosition | null;
