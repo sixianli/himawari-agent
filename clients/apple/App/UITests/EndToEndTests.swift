@@ -55,6 +55,10 @@ final class EndToEndTests: XCTestCase {
         let steps = app.shownSteps(containing: opening)
         XCTAssertGreaterThan(steps.count, 1, "the app recorded \(steps.count) text updates for the answer: it was not shown while it was streaming")
         XCTAssertLessThan(steps.first?.length ?? 0, steps.last?.length ?? 0, "the answer was already complete the first time the app showed it")
+        let gaps = zip(steps, steps.dropFirst()).map { $1.at.timeIntervalSince($0.at) }.sorted()
+        if let longest = gaps.last {
+            print("E2E_OUTPUT_INTERVAL_MS max=\(Int(longest * 1000)) median=\(Int(gaps[gaps.count / 2] * 1000)) updates=\(steps.count)")
+        }
         let modelAt = try await backend.firstCharacterArrival(of: opening)
         let shownAt = try XCTUnwrap(app.firstShown(startingWith: opening), "the app did not record when it first showed the start of \"\(opening)\"")
         let latency = shownAt.timeIntervalSince(modelAt)

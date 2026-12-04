@@ -45,6 +45,16 @@ describe("iPhone 端到端：流式显示和登录判断不靠慢查询的采样
     expect(streaming).not.toContain("backend.arrival(of:");
   });
 
+  it("流式测试把出字间隔（相邻两次文字更新之间的最长和中位间隔）打印出来", () => {
+    const streaming = body(
+      tests,
+      "func testSendingShowsTheAnswerWhileItIsStillArriving",
+      "static let firstTextLatencyLimit",
+    );
+    expect(streaming).toContain("E2E_OUTPUT_INTERVAL_MS");
+    expect(streaming).toContain("zip(steps, steps.dropFirst())");
+  });
+
   it("判断已登录还是欢迎页，一次等待里同时看两种，不先用 8 秒等聊天框再掉进登录", () => {
     const signIn = body(tests, "private func signInIfNeeded", "address.tap()");
     expect(signIn).not.toContain("waitForExistence(timeout: 8)");
