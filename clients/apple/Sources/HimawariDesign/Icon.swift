@@ -385,7 +385,7 @@ public enum GlyphRaster {
     }
 
     static func symbol(_ symbol: String, point: CGFloat) -> Drawn? {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         let configuration = UIImage.SymbolConfiguration(pointSize: point, weight: .regular)
         guard let image = UIImage(systemName: symbol, withConfiguration: configuration) else { return nil }
         return draw(image, size: image.size)
@@ -399,7 +399,7 @@ public enum GlyphRaster {
     }
 
     static func tabler(_ name: String, side: CGFloat) -> Drawn? {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         guard let image = UIImage(named: name, in: .module, with: nil) else { return nil }
         return draw(image, size: CGSize(width: side, height: side))
         #elseif canImport(AppKit)
@@ -410,7 +410,7 @@ public enum GlyphRaster {
         #endif
     }
 
-    #if canImport(UIKit)
+    #if canImport(UIKit) && !os(watchOS)
     private static func draw(_ image: UIImage, size: CGSize) -> Drawn? {
         guard size.width > 0, size.height > 0 else { return nil }
         let format = UIGraphicsImageRendererFormat()
