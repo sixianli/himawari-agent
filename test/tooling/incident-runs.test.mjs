@@ -274,6 +274,9 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(unrelated.stdout).toContain(
       'INCIDENT_RUNS_UNCLAIMED_ELSEWHERE workflow="Deploy production" failures=3 runs=11,12,13',
     );
+    expect(unrelated.stdout).toContain(
+      "runs GitHub never gave a machine are not filtered out here",
+    );
     writeFileSync(join(root, "scripts/deploy/run.sh"), "echo fixed\n");
     commit(root, "fix: deploy\n\nIncident: none");
     const related = await check(root, api, { event: pullRequest(root, base) });

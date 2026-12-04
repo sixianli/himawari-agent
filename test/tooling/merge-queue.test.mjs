@@ -759,6 +759,66 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(run).toMatchObject({ id: 7, attempt: 2, status: "in_progress" });
   });
 
+  it("GitHub 接口：读取遇 502 Server Error 或断网时退避重试，4xx 和写操作不重试（main 运行 47240555767 等三次）", async () => {
+    const seen = [];
+    const waits = [];
+    let failures = 2;
+    let status = 502;
+    const request = async (url, init) => {
+      seen.push([init.method, url.replace(/^.*\/repos\/[^/]+\/[^/]+/u, "")]);
+      if (init.method === "GET" && failures > 0) {
+        failures -= 1;
+        if (status === "network") throw new TypeError("fetch failed");
+        return {
+          ok: false,
+          status,
+          text: async () => JSON.stringify({ message: "Server Error" }),
+        };
+      }
+      if (init.method === "POST" && url.endsWith("/comments"))
+        return { ok: false, status: 502, text: async () => "{}" };
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            jobs: [{ name: "ci/required", status: "completed", conclusion: "success" }],
+          }),
+      };
+    };
+    const github = createGithub({
+      token: "t",
+      repository,
+      request,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const run = { id: 47233175850, attempt: 1 };
+    expect(await github.requiredJobConclusion(run)).toBe("success");
+    expect(seen).toHaveLength(3);
+    expect(waits).toEqual([2000, 4000]);
+    failures = 1;
+    status = "network";
+    expect(await github.requiredJobConclusion(run)).toBe("success");
+    failures = 99;
+    status = 502;
+    seen.length = 0;
+    await expect(github.requiredJobConclusion(run)).rejects.toThrow(
+      /^MQ_GITHUB_502 GET \/actions\/runs\/47233175850\/attempts\/1\/jobs/u,
+    );
+    expect(seen).toHaveLength(5);
+    failures = 99;
+    status = 404;
+    seen.length = 0;
+    await expect(github.requiredJobConclusion(run)).rejects.toThrow(/^MQ_GITHUB_404/u);
+    expect(seen).toHaveLength(1);
+    failures = 0;
+    seen.length = 0;
+    await expect(github.comment(7, "x")).rejects.toThrow(/^MQ_GITHUB_502 POST/u);
+    expect(seen).toHaveLength(1);
+  });
+
   it("工作流只在 main 的检出上运行队列脚本，不检出 PR 代码，不用 pull_request_target", () => {
     const text = readFileSync(".github/workflows/merge-queue.yml", "utf8");
     expect(text).not.toContain("pull_request_target");
