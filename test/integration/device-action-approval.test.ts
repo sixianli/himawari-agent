@@ -26,7 +26,7 @@ import {
 const DEADLINE = new Date(Date.parse(T1) + 600_000).toISOString();
 const DEVICE_ID = "dev_approvalfixture0000000";
 
-async function setup() {
+async function setup(holdSeconds?: number) {
   const resource = await openRepository();
   const { repository } = resource;
   const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
@@ -41,7 +41,11 @@ async function setup() {
     .run(OWNER_ID, AGENT_ID, T1, RUN_ID);
   database.close();
   const store = repository.authorizationStore();
-  const clock = { now: () => T1 };
+  let now = T1;
+  const clock = { now: () => now };
+  const advance = (milliseconds: number) => {
+    now = new Date(Date.parse(now) + milliseconds).toISOString();
+  };
   let sequence = 0;
   const ids = { next: (scope: string) => `${scope}:device:${++sequence}` };
   const registry = productionToolActionRegistry();
@@ -71,6 +75,7 @@ async function setup() {
     installedCapabilities: { inspect: async () => undefined },
     registry,
     ledger: repository.actionLedger(),
+    ...(holdSeconds === undefined ? {} : { hold: { seconds: async () => holdSeconds } }),
     clock,
     ids,
     intentLifetimeMs: 600_000,
@@ -136,9 +141,13 @@ async function setup() {
   };
   const ledger = (id: string) =>
     repository.actionLedger().get({ ownerId: OWNER_ID, agentId: AGENT_ID, id });
+  const withdraw = (id: string) =>
+    repository.actionLedger().withdraw({ ownerId: OWNER_ID, agentId: AGENT_ID, id, at: now });
   return {
     authorization,
     ledger,
+    withdraw,
+    advance,
     allowances,
     externalContent,
     setRunStatus,
@@ -389,6 +398,39 @@ it("[ADR-0322] a device action approved later is written down as asked, then sta
       state: "started",
       basis: "approved",
       basisRef: reversible.id,
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] an irreversible device action approved by the owner waits out the hold window, and taking it back inside the window stops it", async () => {
+  const s = await setup(10);
+  try {
+    await s.externalContent.mark(RUN_ID, "perception_read");
+    for (const toolCallId of ["call:device-held", "call:device-taken-back"])
+      await s.authorization.authorize(
+        intent({ ...ASKED, reversible: false, toolCallId, actionId: toolCallId }),
+      );
+    const pending = await s.approvals();
+    expect(pending).toHaveLength(2);
+    for (const approval of pending) await s.respond(approval, "approved");
+    const [first, second] = pending;
+    if (!first || !second) throw new Error("approvals expected");
+    expect(await s.authorization.resolve?.(first.id)).toEqual({ decision: "pending" });
+    expect(await s.authorization.resolve?.(second.id)).toEqual({ decision: "pending" });
+    expect(await s.withdraw(second.intentId)).toMatchObject({
+      state: "not_done",
+      errorCode: "OWNER_WITHDREW",
+    });
+    s.advance(10_000);
+    expect(await s.authorization.resolve?.(first.id)).toEqual({
+      decision: "allow",
+      ownerPresent: false,
+    });
+    expect(await s.authorization.resolve?.(second.id)).toEqual({
+      decision: "deny",
+      reasonCode: "owner_denied",
     });
   } finally {
     await s.close();

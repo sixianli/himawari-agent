@@ -73,6 +73,10 @@ import {
   type ProductionMemoryConversationReviewOptions,
 } from "./production-memory-conversation-review.js";
 import {
+  ProductionMemoryDream,
+  type ProductionMemoryDreamOptions,
+} from "./production-memory-dream.js";
+import {
   ProductionMemoryEpisodes,
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
@@ -123,6 +127,10 @@ export interface ProductionRunCompositionOptions {
     readonly conversationReview?: Pick<
       ProductionMemoryConversationReviewOptions,
       "settings" | "search" | "onResult" | "onFailure"
+    >;
+    readonly dream?: Pick<
+      ProductionMemoryDreamOptions,
+      "settings" | "contextWindow" | "writer" | "onResult" | "onFailure"
     >;
   };
   readonly recoverMissingToolResult?: (
@@ -628,9 +636,27 @@ export function createProductionRunComposition(options: ProductionRunComposition
         now: () => options.clock.now(),
       })
     : undefined;
+  const dreamOptions = memoryCaptureOptions?.dream;
+  const memoryDream =
+    memoryCaptureOptions && dreamOptions
+      ? new ProductionMemoryDream({
+          ...dreamOptions,
+          store: repository.memoryChangeBatches(),
+          state: repository.productMemoryState(),
+          book: repository.memoryBook(),
+          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          payloads,
+          protector,
+          clock,
+          assertActive: () => authority.assertActive(),
+          externalTag: () => options.egress.externalTag(),
+          generate: (request, prompt, onAdmitted, call) =>
+            auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-consolidation", call),
+        })
+      : undefined;
   const conversationReviewOptions = memoryCaptureOptions?.conversationReview;
   const memoryConversationReview =
-    memoryCaptureOptions && conversationReviewOptions
+    memoryCaptureOptions && conversationReviewOptions && !memoryDream
       ? new ProductionMemoryConversationReview({
           ...conversationReviewOptions,
           episodes: repository.memoryEpisodes(),
@@ -726,6 +752,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(memoryEpisodes ? { memoryEpisodes } : {}),
     ...(memoryConsolidation ? { memoryConsolidation } : {}),
     ...(memoryConversationReview ? { memoryConversationReview } : {}),
+    ...(memoryDream ? { memoryDream } : {}),
     memoryPaused,
   });
   const runLifecycle = repository.runLifecycle(ownerId, agentId, fence);

@@ -116,3 +116,21 @@ it("keeps the memory chain after a turn running when the main model saves memori
   expect(seen).toEqual(["runtime.message", "runtime.completed"]);
   expect(order).toEqual(["episodes", "consolidation", "review"]);
 });
+
+it("dreams after the rest of the memory chain, and not while memory is paused", async () => {
+  const order: string[] = [];
+  let paused = false;
+  const runtime = createProductionTitledRuntime({
+    runtime: runtimeOf(events),
+    memoryEpisodes: { start: async () => void order.push("episodes") },
+    memoryDream: { start: async () => void order.push("dream") },
+    memoryPaused: async () => paused,
+  });
+
+  await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
+  expect(order).toEqual(["episodes", "dream"]);
+
+  paused = true;
+  await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
+  expect(order).toEqual(["episodes", "dream"]);
+});
