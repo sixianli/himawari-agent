@@ -390,7 +390,7 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     expect((await downstream()).nodes).toEqual([]);
   });
 
-  it("gives the model a description for each write tool that says how to quote the owner and how to name the basis", () => {
+  it("gives the model a description for each write tool that says where a memory came from, how to quote the owner, and to tell the owner what was forgotten", () => {
     const [save, update, forget] = memoryWriteToolDescriptors({
       maximumCharacters: 300,
       maximumWritesPerRun: 50,
@@ -401,6 +401,11 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     expect(update).toContain("basedOn");
     expect(update).toContain("people");
     expect(forget).toContain("回收站");
+    for (const source of ["owner_said", "owner_agreed", "inferred"]) expect(save).toContain(source);
+    expect(update).toContain("source");
+    expect(update).toContain("带主人原话的记忆不能用推出来的说法改");
+    expect(forget).toContain("一句话告诉主人");
+    expect(forget).not.toContain("不用对主人说明已作废");
     expect(CHAT_IDENTITY.text).toContain("自己用 memory_save 存进长期记忆");
     expect(CHAT_IDENTITY.text).not.toContain("系统会在本轮回答后尝试整理进长期记忆");
   });
