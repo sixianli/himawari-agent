@@ -14,7 +14,7 @@ const PREVIEW_LIMIT = 2_000;
 const THREAD_ID_LIMIT = 256;
 const SEND_TIMEOUT_MS = 30_000;
 const ADDRESS = /^[^\s<>"',;()\\@]+@[^\s<>"',;()\\@]+$/u;
-const ARGUMENT_NAMES = ["to", "cc", "subject", "body", "threadId"] as const;
+const ARGUMENT_NAMES = ["to", "cc", "subject", "body", "threadId", "account"] as const;
 
 export class MailSendInputError extends Error {
   readonly code = "MAIL_SEND_INPUT_INVALID";
@@ -30,17 +30,30 @@ export type MailSendOutcome =
       readonly kind: "sent";
       readonly messageId: string;
       readonly threadId: string;
+      readonly account: string;
     }
   | {
       readonly kind: "not_connected" | "unsupported" | "needs_permission" | "failed";
-    };
+    }
+  | { readonly kind: "unknown_account"; readonly available: readonly string[] };
+
+export type MailSenderAccount =
+  | { readonly kind: "account"; readonly email: string; readonly isDefault: boolean }
+  | { readonly kind: "not_connected" }
+  | { readonly kind: "unknown_account"; readonly available: readonly string[] };
 
 export interface MailSender {
-  sendMail(mail: ProactiveMailOutgoing, signal: AbortSignal): Promise<MailSendOutcome>;
+  senderAccount(account?: string): Promise<MailSenderAccount>;
+  sendMail(
+    mail: ProactiveMailOutgoing,
+    signal: AbortSignal,
+    account?: string,
+  ): Promise<MailSendOutcome>;
 }
 
 export interface MailSendAccess {
   readonly mail: ProactiveMailOutgoing;
+  readonly account: string;
 }
 
 export interface MailSendHooks {
@@ -66,6 +79,7 @@ export function mailSendDescriptor(): RuntimeToolDescriptor {
         subject: { type: "string", minLength: 1, maxLength: SUBJECT_LIMIT },
         body: { type: "string", minLength: 1, maxLength: BODY_LIMIT },
         threadId: { type: "string", minLength: 1, maxLength: THREAD_ID_LIMIT },
+        account: { type: "string", minLength: 3, maxLength: ADDRESS_LIMIT },
       },
       required: ["to", "subject", "body"],
       additionalProperties: false,
@@ -93,8 +107,10 @@ function addressList(value: unknown, required: boolean): readonly string[] {
 
 export function mailPreviewText(
   mail: Pick<ProactiveMailOutgoing, "to" | "cc" | "subject" | "body">,
+  from?: string,
 ): string {
   return [
+    ...(from === undefined ? [] : [`发件账号：${from}`]),
     `收件人：${mail.to.join("、")}`,
     ...(mail.cc.length > 0 ? [`抄送：${mail.cc.join("、")}`] : []),
     `主题：${mail.subject}`,
@@ -135,8 +151,18 @@ export function parseMailSend(args: Readonly<Record<string, unknown>>): Proactiv
     body,
     threadId: typeof threadId === "string" ? threadId.trim() : null,
   };
-  if ([...mailPreviewText(mail)].length > PREVIEW_LIMIT) throw new MailSendInputError();
+  if ([...mailPreviewText(mail, "x".repeat(ADDRESS_LIMIT))].length > PREVIEW_LIMIT)
+    throw new MailSendInputError();
   return mail;
+}
+
+export function parseMailSendAccount(args: Readonly<Record<string, unknown>>): string | undefined {
+  const account = args["account"];
+  if (account === undefined) return undefined;
+  if (typeof account !== "string") throw new MailSendInputError();
+  const address = account.trim();
+  if (address.length > ADDRESS_LIMIT || !ADDRESS.test(address)) throw new MailSendInputError();
+  return address;
 }
 
 export class ProductionMailSend {
@@ -151,15 +177,23 @@ export class ProductionMailSend {
     hooks: MailSendHooks,
   ): Promise<Record<string, unknown>> {
     const mail = parseMailSend(invocation.arguments);
-    await hooks.authorize({ mail });
+    const requested = parseMailSendAccount(invocation.arguments);
     const sender = this.#sender();
     if (!sender) return { status: "unsupported" };
-    const sent = await sender.sendMail(mail, AbortSignal.timeout(SEND_TIMEOUT_MS));
+    const from = await sender.senderAccount(requested);
+    if (from.kind === "unknown_account")
+      return { status: "unknown_account", accounts: from.available };
+    if (from.kind !== "account") return { status: from.kind };
+    await hooks.authorize({ mail, account: from.email });
+    const sent = await sender.sendMail(mail, AbortSignal.timeout(SEND_TIMEOUT_MS), from.email);
+    if (sent.kind === "unknown_account")
+      return { status: "unknown_account", accounts: sent.available };
     if (sent.kind !== "sent") return { status: sent.kind };
     return {
       status: "sent",
       messageId: sent.messageId,
       threadId: sent.threadId,
+      from: sent.account,
       to: mail.to,
       subject: mail.subject,
     };

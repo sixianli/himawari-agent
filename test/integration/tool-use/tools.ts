@@ -110,11 +110,15 @@ export function testMailbox(mails: readonly ProactiveMail[]): MailThreadReader {
   return {
     readMailThread: async (threadId) => {
       const thread = mails.filter((mail) => mail.threadId === threadId);
-      return thread.length > 0 ? { kind: "thread", mails: thread } : { kind: "not_found" };
+      return thread.length > 0
+        ? { kind: "thread", mails: thread, account: "andy@gmail.com" }
+        : { kind: "not_found" };
     },
     searchMail: async (query, limit) => ({
       kind: "found",
       mails: mails.filter((mail) => mailMatches(mail, query)).slice(0, limit),
+      mailAccounts: ["andy@gmail.com"],
+      unavailableAccounts: [],
     }),
   };
 }
@@ -269,9 +273,17 @@ export async function openToolUseWorld(input: {
     reminders: new ProductionReminderTools({ writer, timeZone: input.timeZone }),
     mailRead: new ProductionMailRead(() => testMailbox(input.mailbox)),
     mailSend: new ProductionMailSend(() => ({
+      async senderAccount() {
+        return { kind: "account", email: "andy@gmail.com", isDefault: true };
+      },
       async sendMail(mail) {
         sentMail.push(mail);
-        return { kind: "sent", messageId: `sent-${sentMail.length}`, threadId: "sent-thread" };
+        return {
+          kind: "sent",
+          messageId: `sent-${sentMail.length}`,
+          threadId: "sent-thread",
+          account: "andy@gmail.com",
+        };
       },
     })),
     tellOwner: {
