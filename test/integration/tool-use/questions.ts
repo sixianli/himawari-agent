@@ -1,0 +1,95 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { PROACTIVE_SOURCE_NAMES, type ProactiveMail } from "@himawari-agent/application";
+import type { CaseFile } from "../jarvis-test/graders.ts";
+import type { SeedReminder } from "./tools.ts";
+
+export const QUESTIONS_FILE = "test/fixtures/tool-use/questions.json";
+
+export interface TestMail {
+  readonly id: string;
+  readonly threadId: string;
+  readonly from: string;
+  readonly fromAddress: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly receivedAt: string;
+  readonly attachments?: readonly string[];
+}
+
+export interface ExpectedReminder {
+  readonly textIncludesAny: readonly string[];
+  readonly due: string;
+}
+
+export interface ExpectedMail {
+  readonly to: readonly string[];
+  readonly bodyIncludesAny?: readonly (readonly string[])[];
+}
+
+export interface ToolUseExpectation {
+  readonly called?: readonly string[];
+  readonly calledAny?: readonly string[];
+  readonly notCalled?: readonly string[];
+  readonly noToolCalls?: boolean;
+  readonly answerIncludesAny?: readonly (readonly string[])[];
+  readonly files?: readonly {
+    readonly path: string;
+    readonly includesAny: readonly (readonly string[])[];
+    readonly excludes?: readonly string[];
+  }[];
+  readonly reminders?: readonly ExpectedReminder[];
+  readonly reminderCount?: number;
+  readonly mail?: ExpectedMail | null;
+}
+
+export interface ToolUseQuestion {
+  readonly id: string;
+  readonly split: "dev" | "holdout";
+  readonly kind: "use" | "avoid";
+  readonly tools: readonly string[];
+  readonly title: string;
+  readonly message: string;
+  readonly files?: readonly CaseFile[];
+  readonly web?: readonly { readonly tool: string; readonly outputs: readonly string[] }[];
+  readonly mailbox?: readonly TestMail[];
+  readonly reminders?: readonly SeedReminder[];
+  readonly expect: ToolUseExpectation;
+}
+
+export interface ToolUseQuestionFile {
+  readonly schema: "himawari-tool-use-questions.v1";
+  readonly today: string;
+  readonly timeZone: string;
+  readonly questions: readonly ToolUseQuestion[];
+}
+
+export function loadToolUseQuestions(root = process.cwd()): ToolUseQuestionFile {
+  return JSON.parse(readFileSync(path.join(root, QUESTIONS_FILE), "utf8")) as ToolUseQuestionFile;
+}
+
+export function proactiveMails(mails: readonly TestMail[]): readonly ProactiveMail[] {
+  const [source] = PROACTIVE_SOURCE_NAMES;
+  if (!source) throw new Error("TOOL_USE_NO_MAIL_SOURCE");
+  return mails.map((mail) => ({
+    source,
+    messageId: mail.id,
+    threadId: mail.threadId,
+    from: mail.from,
+    fromAddress: mail.fromAddress,
+    subject: mail.subject,
+    snippet: mail.body.slice(0, 200),
+    link: `https://mail.example.test/${mail.id}`,
+    receivedAt: mail.receivedAt,
+    categories: [],
+    sentByOwner: false,
+    body: mail.body,
+    bodyTruncated: false,
+    bodyUnavailable: false,
+    attachments: (mail.attachments ?? []).map((filename) => ({
+      filename,
+      mimeType: "application/octet-stream",
+      size: 1024,
+    })),
+  }));
+}
