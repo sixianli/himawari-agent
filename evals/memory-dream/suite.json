@@ -1,0 +1,25 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "做梦：漏记的补上没有、过时的改了没有、重复的合并没有、不该动的有没有乱动",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    "test/fixtures/memory-dream-eval/dataset.json",
+    "scripts/evals/memory-dream-live.eval.ts"
+  ],
+  "watch": [
+    "apps/agent-service/src/production-memory-dream.ts",
+    "apps/agent-service/src/production-memory-write.ts",
+    "scripts/evals/memory-dream-*"
+  ],
+  "prompts": ["memory.dream", "memory.dream.now"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-dream-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  },
+  "judges": ["scripts/evals/memory-dream-score.mjs", "scripts/evals/memory-dream-live.eval.ts"]
+}

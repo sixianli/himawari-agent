@@ -706,6 +706,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its change or its Memory record",
   ),
   entry(
+    "memory_change_batch_kinds",
+    "MemoryChangeBatchStorePort",
+    "one row per kind of batch that changes many Memories at once, such as a nightly dream",
+    "none",
+    "never deleted; reference rows",
+  ),
+  entry(
+    "memory_change_batches",
+    "MemoryChangeBatchStorePort",
+    "one run that changed many Memories together, with how far into the conversation it read, undone at most once",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "memory_change_batch_items",
+    "MemoryChangeBatchStorePort",
+    "one change a batch made to a Memory, with the version before and after so the whole batch can be undone",
+    "metadata_only",
+    "cascade with its batch or its Memory record",
+  ),
+  entry(
     "memory_derivations",
     "ProductMemoryStatePort",
     "one arrow per Memory version and each Memory it was worked out from, with the batch that wrote it and when it stopped counting; the follow-the-arrows walk finds every Memory to change when a fact changes",
@@ -1376,6 +1397,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per sign-in the owner has started with an app or Gmail and not finished: the state value, which kind it is and when it expires; the verifier, the answer Google or the app's server sent back and the other working data live only in a protected payload",
     "payload_reference",
     "removed with its payload when the sign-in finishes, expires or the service restores it after a restart",
+  ),
+  entry(
+    "action_ledger",
+    "ActionLedgerStorePort",
+    "one row per consequential action Himawari was asked to do or did for the owner: run, tool call and Code Mode step, tool, the plain-language description in three languages, how it can be undone, why it was allowed and how it ended; rows only move forward",
+    "none",
+    "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward",
   ),
   entry(
     "decision_ledger",

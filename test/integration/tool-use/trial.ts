@@ -1,0 +1,100 @@
+import { createMagpieLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
+import type { JarvisCase, JarvisDataset } from "../jarvis-test/cases.ts";
+import { liveConfiguration, runTrial, type TrialUsage } from "../jarvis-test/live-harness.ts";
+import { gradeToolUse, type ToolUseVerdict } from "./grade.ts";
+import { proactiveMails, type ToolUseQuestion, type ToolUseQuestionFile } from "./questions.ts";
+import { openToolUseWorld, TOOL_USE_RUN_ID, type ToolUseWorld } from "./tools.ts";
+
+export interface ToolUseTrial {
+  readonly verdict: ToolUseVerdict;
+  readonly outcome: string;
+  readonly errorCode: string | null;
+  readonly steps: readonly unknown[];
+}
+
+function asCase(question: ToolUseQuestion): JarvisCase {
+  return {
+    id: question.id,
+    scenario: "state_discipline",
+    title: question.title,
+    prompt: question.message,
+    ...(question.files ? { files: question.files } : {}),
+    ...(question.web ? { toolResults: question.web } : {}),
+    answer: {} as JarvisCase["answer"],
+    judgeRules: [],
+  };
+}
+
+function asDataset(file: ToolUseQuestionFile): JarvisDataset {
+  return {
+    schemaVersion: 1,
+    datasetVersion: "tool-use",
+    today: file.today,
+    timeZone: file.timeZone,
+    sharedMemories: [],
+    judgeRules: [],
+    cases: [],
+  };
+}
+
+export async function runToolUseTrial(input: {
+  readonly file: ToolUseQuestionFile;
+  readonly question: ToolUseQuestion;
+  readonly trial: number;
+  readonly root: string;
+  readonly modelBaseUrl: string;
+  readonly secret: () => Promise<string>;
+  readonly usage: TrialUsage;
+  readonly overLimit: () => boolean;
+}): Promise<ToolUseTrial> {
+  const { file, question } = input;
+  let world: ToolUseWorld | undefined;
+  try {
+    const result = await runTrial({
+      dataset: asDataset(file),
+      item: asCase(question),
+      root: input.root,
+      trial: input.trial,
+      secret: input.secret,
+      usage: input.usage,
+      overLimit: input.overLimit,
+      runId: TOOL_USE_RUN_ID,
+      configuration: (stateRoot, timeZone) =>
+        liveConfiguration(
+          stateRoot,
+          timeZone,
+          createMagpieLiveConfiguration(stateRoot, input.modelBaseUrl),
+        ),
+      tools: async ({ configuration, steps, fixture }) => {
+        world = await openToolUseWorld({
+          configuration,
+          steps,
+          fixture: fixture(),
+          now: file.today,
+          timeZone: file.timeZone,
+          mailbox: proactiveMails(question.mailbox ?? []),
+          reminders: question.reminders ?? [],
+          ownerMessage: question.message,
+        });
+        return world.tools;
+      },
+    });
+    if (!world) throw new Error("TOOL_USE_WORLD_NOT_OPENED");
+    const verdict = await gradeToolUse(question, {
+      transcript: result.transcript,
+      workspaceRoot: result.workspaceRoot,
+      reminders: await world.reminders(),
+      mail: [...world.sentMail, ...(await world.mailApprovals())],
+      unwiredCalls: world.unwiredCalls,
+      timeZone: file.timeZone,
+    });
+    return {
+      verdict,
+      outcome: result.outcome,
+      errorCode: result.errorCode,
+      steps: result.transcript.steps,
+    };
+  } finally {
+    await world?.close();
+  }
+}
