@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
 import {
   ACTION_KIND_RISK_BASELINE,
+  ACTION_HOLD_DEFAULT_SECONDS,
+  ACTION_HOLD_MAXIMUM_SECONDS,
+  ACTION_HOLD_SETTING_KEY,
   ACTION_LEDGER_LOCALES,
+  ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerBasis,
+  type ActionLedgerEntry,
   type ActionLedgerStorePort,
   ACTION_RULE_IDS,
   type ApprovalAskedBecause,
@@ -96,8 +101,47 @@ export interface OwnerScopeAuthorizationOptions {
   readonly ownerIntent?: Pick<OwnerIntentGate, "confirm">;
   readonly allowances?: Pick<OwnerAllowances, "match">;
   readonly optionGrants?: Pick<ProductionMessageOptions, "claimGrant">;
-  readonly ledger?: Pick<ActionLedgerStorePort, "record" | "start">;
+  readonly ledger?: Pick<ActionLedgerStorePort, "record" | "start" | "get">;
+  readonly hold?: {
+    readonly seconds: () => Promise<number>;
+    readonly sleep?: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
+  };
 }
+
+const HOLD_POLL_MS = 250;
+
+export function ownerActionHoldSeconds(
+  state: Pick<SqliteProductStateRepository, "readScopedState">,
+  configuration: Pick<ProductConfiguration, "ownerId" | "agentId">,
+): () => Promise<number> {
+  return async () => {
+    const record = await state.readScopedState(
+      configuration.ownerId,
+      configuration.agentId,
+      ACTION_HOLD_SETTING_KEY,
+    );
+    const seconds = record?.value["seconds"];
+    return typeof seconds === "number" ? seconds : ACTION_HOLD_DEFAULT_SECONDS;
+  };
+}
+
+function sleepFor(milliseconds: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, milliseconds);
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
+const withdrawn = (entry: ActionLedgerEntry | undefined) =>
+  entry?.state === "not_done" && entry.errorCode === ACTION_WITHDRAWN_ERROR_CODE;
 
 interface DecisionBasis {
   readonly basis: ActionLedgerBasis;
@@ -263,14 +307,88 @@ export class OwnerScopeAuthorization {
       intent.capabilityRef !== row.capabilityRef
     )
       return denied("intent_identity_changed");
+    const resumed = await this.#resumeHeld(intent, signal);
+    if (resumed) return resumed;
     const { permission, basis } = await this.#evaluate(intent, source.sourceType, signal, {
       tool: row.tool,
       parameterFingerprint: parameterFingerprint(invocation.arguments),
       externalSources,
       ...(extras.display ? { display: extras.display } : {}),
     });
-    await this.#record(intent, row, invocation, extras, permission, basis);
+    const entry = await this.#record(intent, row, invocation, extras, permission, basis);
+    if (permission.decision === "ALLOW" && entry && !(await this.#held(entry, signal)))
+      return Object.freeze({
+        decision: "DENY",
+        reasonCode: "owner_withdrew",
+        alternativesAllowed: false,
+      });
     return permission;
+  }
+
+  async #resumeHeld(
+    intent: GovernedActionIntent,
+    signal?: AbortSignal,
+  ): Promise<PermissionDecision | undefined> {
+    const entry = await this.#options.ledger?.get({
+      ownerId: intent.ownerId,
+      agentId: intent.agentId,
+      id: intent.id,
+    });
+    if (
+      entry?.state !== "started" ||
+      entry.holdUntil === null ||
+      this.#options.clock.now() >= entry.holdUntil
+    )
+      return undefined;
+    if (!(await this.#held(entry, signal)))
+      return Object.freeze({
+        decision: "DENY",
+        reasonCode: "owner_withdrew",
+        alternativesAllowed: false,
+      });
+    return Object.freeze({
+      decision: "ALLOW",
+      basis: Object.freeze({ type: "grant", ref: entry.basisRef ?? entry.id }),
+      executionScope: Object.freeze({
+        capabilityRef: intent.capabilityRef,
+        operations: Object.freeze([intent.operation]),
+        exactResourceRef: intent.resourceRef,
+        resourcePrefixes: Object.freeze([]),
+        maxDataClassification: intent.dataClassification,
+        sideEffects: Object.freeze([intent.sideEffect]),
+        maxCostMicrosPerUse: intent.estimatedCostMicros,
+        maxFrequency: Object.freeze({ ...intent.frequency }),
+      }),
+    });
+  }
+
+  async #holdUntil(sideEffect: GovernedActionIntent["sideEffect"]): Promise<string | null> {
+    const hold = this.#options.hold;
+    if (!hold || sideEffect !== "irreversible") return null;
+    const asked = await hold.seconds();
+    const seconds = Number.isFinite(asked)
+      ? Math.min(Math.max(Math.trunc(asked), 0), ACTION_HOLD_MAXIMUM_SECONDS)
+      : 0;
+    if (seconds === 0) return null;
+    return new Date(Date.parse(this.#options.clock.now()) + seconds * 1000).toISOString();
+  }
+
+  async #held(entry: ActionLedgerEntry, signal?: AbortSignal): Promise<boolean> {
+    const ledger = this.#options.ledger;
+    const { clock } = this.#options;
+    const sleep = this.#options.hold?.sleep ?? sleepFor;
+    let current: ActionLedgerEntry | undefined = entry;
+    while (current?.state === "started" && current.holdUntil !== null) {
+      const remaining = Date.parse(current.holdUntil) - Date.parse(clock.now());
+      if (remaining > 0) await sleep(Math.min(remaining, HOLD_POLL_MS), signal);
+      current = await ledger?.get({
+        ownerId: entry.ownerId,
+        agentId: entry.agentId,
+        id: entry.id,
+      });
+      if (remaining <= 0) break;
+    }
+    return !withdrawn(current);
   }
 
   async #record(
@@ -280,10 +398,10 @@ export class OwnerScopeAuthorization {
     extras: OwnerScopeIntentExtras,
     permission: PermissionDecision,
     basis: DecisionBasis | null,
-  ): Promise<void> {
+  ): Promise<ActionLedgerEntry | undefined> {
     const ledger = this.#options.ledger;
-    if (!ledger || row.undo === undefined || row.undo === "not_listed") return;
-    if (permission.decision === "DENY") return;
+    if (!ledger || row.undo === undefined || row.undo === "not_listed") return undefined;
+    if (permission.decision === "DENY") return undefined;
     const display = extras.display ? await extras.display() : undefined;
     const detail = Object.fromEntries(
       ACTION_LEDGER_LOCALES.map((locale) => [
@@ -307,13 +425,14 @@ export class OwnerScopeAuthorization {
       undo: row.undo,
       createdAt: this.#options.clock.now(),
     };
-    await ledger.record(
+    return ledger.record(
       permission.decision === "ALLOW"
         ? {
             ...common,
             state: "started",
             basis: basis?.basis ?? "policy",
             basisRef: bounded(basis?.ref, 300),
+            holdUntil: await this.#holdUntil(intent.sideEffect),
           }
         : { ...common, state: "asked" },
     );
@@ -365,14 +484,26 @@ export class OwnerScopeAuthorization {
         kind: "refused",
         reasonCode: decision.decision === "DENY" ? decision.reasonCode : "approval_pending",
       };
-    await this.#options.ledger?.start({
-      ownerId: approval.ownerId,
-      agentId: approval.agentId,
-      id: approval.intentId,
-      basis: "approved",
-      basisRef: bounded(approvalId, 300),
-      at: clock.now(),
-    });
+    const ledger = this.#options.ledger;
+    if (ledger) {
+      const scope = { ownerId: approval.ownerId, agentId: approval.agentId, id: approval.intentId };
+      let entry = await ledger.get(scope);
+      if (entry?.state === "asked")
+        entry = await ledger.start({
+          ...scope,
+          basis: "approved",
+          basisRef: bounded(approvalId, 300),
+          holdUntil: await this.#holdUntil(
+            (approval.intentSnapshot as GovernedActionIntent).sideEffect,
+          ),
+          at: clock.now(),
+        });
+      if (withdrawn(entry)) return { kind: "denied" };
+      if (entry?.state === "started" && entry.holdUntil !== null) {
+        if (clock.now() < entry.holdUntil) return { kind: "pending" };
+        if (withdrawn(await ledger.get(scope))) return { kind: "denied" };
+      }
+    }
     const governed = approval as ApprovalRequest & {
       readonly recentAuthenticationRef?: string | null;
     };

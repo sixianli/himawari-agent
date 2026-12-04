@@ -118,7 +118,7 @@ import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { OwnerAllowances } from "./owner-allowances.js";
-import { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
+import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionApplePush } from "./production-apple-push.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
@@ -1817,6 +1817,7 @@ export async function startTenantRuntime(
         },
         registry: toolActions,
         ledger: repository.actionLedger(),
+        hold: { seconds: ownerActionHoldSeconds(repository, configuration) },
         clock,
         ids,
         intentLifetimeMs: configuration.deadlines.workerRequestMs,

@@ -1624,7 +1624,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return replayed;
     }
     const stopped = await gate?.();
-    if (stopped) return stopped;
+    if (stopped) return this.#stopped(invocation, marker, stopped);
     let result: RuntimeToolExecutionResult;
     let recorded = invocation.dataClassification;
     try {
@@ -1650,7 +1650,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         ...(recorded === invocation.dataClassification ? {} : { contentClassification: recorded }),
       };
     } catch (error) {
-      if (error instanceof OwnerScopeStop) return error.result;
+      if (error instanceof OwnerScopeStop) return this.#stopped(invocation, marker, error.result);
       await this.#options.assertRunActive(invocation.runId);
       const { errorCode, note } = failure(error);
       result = {
@@ -1666,6 +1666,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const settled = (await this.#readJson(committed.ref)) as RuntimeToolExecutionResult;
     await this.#settleCall(invocation, marker, settled);
     return settled;
+  }
+  async #stopped(
+    invocation: RuntimeToolInvocation,
+    marker: string,
+    result: RuntimeToolExecutionResult,
+  ): Promise<RuntimeToolExecutionResult> {
+    if (result.outcome === "failed") await this.#settleCall(invocation, marker, result);
+    return result;
   }
   async #settleCall(
     invocation: RuntimeToolInvocation,

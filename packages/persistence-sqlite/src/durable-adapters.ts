@@ -1263,6 +1263,7 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("actionLedger.record", input),
       start: (input) => this.context.write("actionLedger.start", input),
       settle: (input) => this.context.write("actionLedger.settle", input),
+      withdraw: (input) => this.context.write("actionLedger.withdraw", input),
       get: (input) => this.context.read("actionLedger.get", input),
       list: (input) => this.context.read("actionLedger.list", input),
     });
