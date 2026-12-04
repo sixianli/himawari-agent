@@ -98,9 +98,10 @@ describe("托管机器的准备脚本", () => {
       .map((line) => line.trim())
       .filter((line) => line.includes("install-deps chromium"));
     expect(lines.length).toBe(1);
-    const limit = /^timeout -k \d+ (\d+) "\$node_bin" node_modules\/playwright\/cli\.js install-deps chromium && break$/u.exec(
-      lines[0],
-    );
+    const limit =
+      /^timeout -k \d+ (\d+) "\$node_bin" node_modules\/playwright\/cli\.js install-deps chromium && break$/u.exec(
+        lines[0],
+      );
     expect(limit, lines[0]).not.toBeNull();
     expect(Number(limit[1])).toBeLessThanOrEqual(600);
     expect(text).toMatch(/for attempt in 1 2 3; do\n\s+timeout .*install-deps chromium/u);
