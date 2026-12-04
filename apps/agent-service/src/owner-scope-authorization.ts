@@ -66,10 +66,28 @@ export interface OwnerScopeDecisionContext {
   readonly display?: () => Promise<ApprovalDisplayInput>;
 }
 
+export interface OwnerScopeCoveredStep {
+  readonly step: string;
+  readonly title: string | null;
+  readonly preview: string | null;
+}
+
 export interface OwnerScopeIntentExtras {
   readonly targets?: readonly { readonly type: string; readonly ref: string }[];
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly step?: string;
+  readonly covers?: readonly OwnerScopeCoveredStep[];
+  readonly coveredBy?: string;
+}
+
+function intentIdFor(invocation: RuntimeToolInvocation, step: string | undefined): string {
+  return `${APPROVAL_ALLOWANCE_INTENT_PREFIX}${digest([
+    invocation.runId,
+    invocation.toolCallId,
+    invocation.capabilityRef,
+    digest(invocation.arguments),
+    ...(step === undefined ? [] : [step]),
+  ])}`;
 }
 
 const ASKED_BECAUSE_SOURCES = 5;
@@ -137,6 +155,33 @@ function sleepFor(milliseconds: number, signal?: AbortSignal): Promise<void> {
       reject(signal?.reason);
     };
     signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
+export const OWNER_WITHDREW_REASON = "owner_withdrew";
+
+function withdrawnDecision(): PermissionDecision {
+  return Object.freeze({
+    decision: "DENY",
+    reasonCode: OWNER_WITHDREW_REASON,
+    alternativesAllowed: false,
+  });
+}
+
+function allowedAs(intent: GovernedActionIntent, entry: ActionLedgerEntry): PermissionDecision {
+  return Object.freeze({
+    decision: "ALLOW",
+    basis: Object.freeze({ type: "grant", ref: entry.basisRef ?? entry.id }),
+    executionScope: Object.freeze({
+      capabilityRef: intent.capabilityRef,
+      operations: Object.freeze([intent.operation]),
+      exactResourceRef: intent.resourceRef,
+      resourcePrefixes: Object.freeze([]),
+      maxDataClassification: intent.dataClassification,
+      sideEffects: Object.freeze([intent.sideEffect]),
+      maxCostMicrosPerUse: intent.estimatedCostMicros,
+      maxFrequency: Object.freeze({ ...intent.frequency }),
+    }),
   });
 }
 
@@ -230,13 +275,7 @@ export class OwnerScopeAuthorization {
         : Date.parse(now) + this.#options.intentLifetimeMs,
     ).toISOString();
     const inputDigest = digest(invocation.arguments);
-    const id = `${APPROVAL_ALLOWANCE_INTENT_PREFIX}${digest([
-      invocation.runId,
-      invocation.toolCallId,
-      invocation.capabilityRef,
-      inputDigest,
-      ...(extras.step === undefined ? [] : [extras.step]),
-    ])}`;
+    const id = intentIdFor(invocation, extras.step);
     const externalSources = await this.#externalSources(invocation, source);
     const factCodes: PolicyFactCode[] = [RUN_SOURCE_FACT[source.sourceType]];
     if (externalSources.length > 0) factCodes.push(POLICY_FACT_CODES.contextExternalContent);
@@ -307,7 +346,9 @@ export class OwnerScopeAuthorization {
       intent.capabilityRef !== row.capabilityRef
     )
       return denied("intent_identity_changed");
-    const resumed = await this.#resumeHeld(intent, signal);
+    const resumed =
+      (await this.#covered(intent, invocation, extras, signal)) ??
+      (await this.#resumeHeld(intent, signal));
     if (resumed) return resumed;
     const { permission, basis } = await this.#evaluate(intent, source.sourceType, signal, {
       tool: row.tool,
@@ -315,14 +356,74 @@ export class OwnerScopeAuthorization {
       externalSources,
       ...(extras.display ? { display: extras.display } : {}),
     });
+    if (extras.covers !== undefined) {
+      if (permission.decision === "ALLOW")
+        await this.#recordCovered(intent, row, invocation, extras.covers, basis);
+      return permission;
+    }
     const entry = await this.#record(intent, row, invocation, extras, permission, basis);
     if (permission.decision === "ALLOW" && entry && !(await this.#held(entry, signal)))
-      return Object.freeze({
-        decision: "DENY",
-        reasonCode: "owner_withdrew",
-        alternativesAllowed: false,
-      });
+      return withdrawnDecision();
     return permission;
+  }
+
+  async #covered(
+    intent: GovernedActionIntent,
+    invocation: RuntimeToolInvocation,
+    extras: OwnerScopeIntentExtras,
+    signal?: AbortSignal,
+  ): Promise<PermissionDecision | undefined> {
+    if (extras.coveredBy === undefined) return undefined;
+    const entry = await this.#options.ledger?.get({
+      ownerId: intent.ownerId,
+      agentId: intent.agentId,
+      id: intent.id,
+    });
+    if (!entry || entry.basisRef !== intentIdFor(invocation, extras.coveredBy)) return undefined;
+    if (withdrawn(entry)) return withdrawnDecision();
+    if (entry.state !== "started") return undefined;
+    if (!(await this.#held(entry, signal))) return withdrawnDecision();
+    return allowedAs(intent, entry);
+  }
+
+  async #recordCovered(
+    batch: GovernedActionIntent,
+    row: ToolActionRow,
+    invocation: RuntimeToolInvocation,
+    covers: readonly OwnerScopeCoveredStep[],
+    basis: DecisionBasis | null,
+  ): Promise<void> {
+    const ledger = this.#options.ledger;
+    if (!ledger || row.undo === undefined || row.undo === "not_listed") return;
+    const holdUntil = await this.#holdUntil(row.sideEffect);
+    const createdAt = this.#options.clock.now();
+    const detail = Object.fromEntries(
+      ACTION_LEDGER_LOCALES.map((locale) => [
+        locale,
+        bounded(row.detail(invocation.arguments, locale), LEDGER_DETAIL_CHARACTERS) ?? row.tool,
+      ]),
+    ) as Record<(typeof ACTION_LEDGER_LOCALES)[number], string>;
+    for (const covered of covers)
+      await ledger.record({
+        id: intentIdFor(invocation, covered.step),
+        ownerId: batch.ownerId,
+        agentId: batch.agentId,
+        runId: batch.runId,
+        toolCallId: invocation.toolCallId,
+        step: covered.step,
+        threadId: batch.threadId,
+        tool: row.tool,
+        capabilityRef: batch.capabilityRef,
+        detail,
+        title: bounded(covered.title, LEDGER_TITLE_CHARACTERS),
+        preview: bounded(covered.preview, LEDGER_PREVIEW_CHARACTERS),
+        undo: row.undo,
+        createdAt,
+        state: "started",
+        basis: basis?.basis ?? "policy",
+        basisRef: batch.id,
+        holdUntil,
+      });
   }
 
   async #resumeHeld(
@@ -340,26 +441,8 @@ export class OwnerScopeAuthorization {
       this.#options.clock.now() >= entry.holdUntil
     )
       return undefined;
-    if (!(await this.#held(entry, signal)))
-      return Object.freeze({
-        decision: "DENY",
-        reasonCode: "owner_withdrew",
-        alternativesAllowed: false,
-      });
-    return Object.freeze({
-      decision: "ALLOW",
-      basis: Object.freeze({ type: "grant", ref: entry.basisRef ?? entry.id }),
-      executionScope: Object.freeze({
-        capabilityRef: intent.capabilityRef,
-        operations: Object.freeze([intent.operation]),
-        exactResourceRef: intent.resourceRef,
-        resourcePrefixes: Object.freeze([]),
-        maxDataClassification: intent.dataClassification,
-        sideEffects: Object.freeze([intent.sideEffect]),
-        maxCostMicrosPerUse: intent.estimatedCostMicros,
-        maxFrequency: Object.freeze({ ...intent.frequency }),
-      }),
-    });
+    if (!(await this.#held(entry, signal))) return withdrawnDecision();
+    return allowedAs(intent, entry);
   }
 
   async #holdUntil(sideEffect: GovernedActionIntent["sideEffect"]): Promise<string | null> {

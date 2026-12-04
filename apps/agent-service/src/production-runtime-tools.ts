@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerSettledState,
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
@@ -95,13 +96,15 @@ import {
   RECALLED_EXTERNAL_CONVERSATION_ORIGIN,
   RECALLED_EXTERNAL_RECORD_ORIGIN,
 } from "./context-external-content.js";
-import type {
-  OwnerScopeAuthorization,
-  OwnerScopeIntentExtras,
+import {
+  OWNER_WITHDREW_REASON,
+  type OwnerScopeAuthorization,
+  type OwnerScopeIntentExtras,
 } from "./owner-scope-authorization.js";
 import {
   APP_ACTION_EXTERNAL_ORIGIN,
   type AppCallAccess,
+  type AppCodeBatchRow,
   AppToolError,
   appToolDescriptors,
   type ProductionAppTools,
@@ -407,9 +410,38 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
     ],
     display: async () => ({
       displayTitle: `${access.title} · ${access.tool}`,
+      bodyPreview: appCallPreview(access),
+      origin: null,
+    }),
+  };
+}
+
+function appCallPreview(access: AppCallAccess): string | null {
+  return approvalBodyPreview(
+    JSON.stringify(access.arguments),
+    APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
+  );
+}
+
+function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): OwnerScopeIntentExtras {
+  return {
+    step: batch,
+    targets: rows.map(({ step }) => ({ type: "app-code-call", ref: step })),
+    covers: rows.map(({ step, access }) => ({
+      step,
+      title: `${access.title} · ${access.tool}`,
+      preview: appCallPreview(access),
+    })),
+    display: async () => ({
+      displayTitle: `要做 ${rows.length} 件事`,
       bodyPreview: approvalBodyPreview(
-        JSON.stringify(access.arguments),
-        APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
+        rows
+          .map(
+            ({ access }, index) =>
+              `${index + 1}. ${access.title} · ${access.tool} · ${JSON.stringify(access.arguments)}`,
+          )
+          .join("\n"),
+        APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
     }),
@@ -1107,9 +1139,19 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       apps
         ? async (call) => ({
             value: await apps.run(call, {
-              authorize: async (access, step) => {
+              authorize: async (access, step, batch) => {
                 if (!gate) reject();
-                const stopped = await gate(appApproval(access, step));
+                const stopped = await gate({
+                  ...appApproval(access, step),
+                  ...(batch === undefined ? {} : { coveredBy: batch }),
+                });
+                if (stopped && batch !== undefined && stopped.errorCode === OWNER_WITHDREW_REASON)
+                  throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              authorizeBatch: async (batch, rows) => {
+                if (!gate) reject();
+                const stopped = await gate(appBatchApproval(batch, rows));
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
               markExternalContent: async () => {

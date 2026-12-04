@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import type {
-  ActionLedgerSettledState,
-  JsonObject,
-  ProductConfiguration,
-  RuntimeToolDescriptor,
-  RuntimeToolInvocation,
+import {
+  ACTION_WITHDRAWN_ERROR_CODE,
+  type ActionLedgerSettledState,
+  type JsonObject,
+  type ProductConfiguration,
+  type RuntimeToolDescriptor,
+  type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import type { AppTool, ProductionAppConnections } from "@himawari-agent/platform-node";
 import {
@@ -29,6 +30,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import {
+  APP_CODE_PLANNED_TEXT,
   APP_CODE_RUNNER_ARGV,
   type AppCodeRecordedCall,
   type AppCodeRunnerAnswer,
@@ -56,8 +58,14 @@ export interface AppCallAccess {
   readonly arguments: JsonObject;
 }
 
+export interface AppCodeBatchRow {
+  readonly step: string;
+  readonly access: AppCallAccess;
+}
+
 export interface AppActionHooks {
-  readonly authorize: (access: AppCallAccess, step?: string) => Promise<void>;
+  readonly authorize: (access: AppCallAccess, step?: string, batch?: string) => Promise<void>;
+  readonly authorizeBatch?: (batch: string, rows: readonly AppCodeBatchRow[]) => Promise<void>;
   readonly markExternalContent: () => Promise<void>;
   readonly recall?: (key: string) => Promise<unknown>;
   readonly record?: (key: string, value: unknown) => Promise<void>;
@@ -96,6 +104,7 @@ export class AppToolError extends Error {
   }
 }
 
+type AppCallResult = NonNullable<Awaited<ReturnType<AppConnectionsForTools["call"]>>>;
 const invalid = () => new AppToolError("APP_ACTION_INVALID", TOOL_RESULT_APP_ACTION_INVALID.text);
 const unknown = () => new AppToolError("APP_ACTION_UNKNOWN", TOOL_RESULT_APP_ACTION_UNKNOWN.text);
 const notConnected = () =>
@@ -323,12 +332,14 @@ export class ProductionAppTools {
     values: JsonObject,
     hooks: AppActionHooks,
     step?: string,
+    batch?: string,
   ) {
     const asked = this.#asksOwner(definition, tool);
     if (asked)
       await hooks.authorize(
         { app: definition.name, title: definition.title, tool: tool.name, arguments: values },
         step,
+        batch,
       );
     const settle = async (state: ActionLedgerSettledState, errorCode: string | null) => {
       if (asked) await hooks.settle?.({ state, errorCode }, step);
@@ -359,29 +370,17 @@ export class ProductionAppTools {
       throw new AppToolError("APP_CODE_UNAVAILABLE", TOOL_RESULT_APP_CODE_UNAVAILABLE.text);
     const deadlineAt = call.executionDeadlineAt;
     if (deadlineAt === undefined) throw timedOut();
+    const planned = hooks.authorizeBatch ? await this.#batch(call, code, hooks) : undefined;
+    if (planned && "result" in planned) return planned.result;
+    const batch = planned;
     const calls: AppCodeRecordedCall[] = [];
-    const summary = () =>
-      calls.map(({ app, tool, error }) => ({ app, tool, isError: error !== undefined }));
     for (;;) {
       const answer = await this.#execute(runner, { code, calls, logLimit: TEXT_LIMIT }, deadlineAt);
-      if (answer.status === "done")
-        return {
-          note: TOOL_RESULT_APP_CODE_RESULT.text,
-          value: clipValue(answer.value),
-          logs: clipLogs(answer.logs),
-          calls: summary(),
-        };
-      if (answer.status === "error")
-        return {
-          note: TOOL_RESULT_APP_CODE_ERROR.text,
-          error: clip(answer.message, SUMMARY_LIMIT * 4),
-          logs: clipLogs(answer.logs),
-          calls: summary(),
-        };
-      if (answer.status === "not_repeatable")
-        throw new AppToolError("APP_CODE_NOT_REPEATABLE", TOOL_RESULT_APP_CODE_NOT_REPEATABLE.text);
+      const finished = finishedRun(answer, calls);
+      if (finished) return finished;
+      if (answer.status !== "call") throw failed();
       if (answer.seq !== calls.length) throw failed();
-      const step = `app-code:${call.toolCallId}:${answer.seq}:${stepDigest(answer)}`;
+      const step = codeStep(call, answer);
       const recorded = (await recall(step)) as AppCodeRecordedCall | undefined;
       if (recorded) {
         calls.push(recorded);
@@ -389,10 +388,82 @@ export class ProductionAppTools {
       }
       const started = `${step}:started`;
       if ((await recall(started)) !== undefined) throw failed();
-      const outcome = await this.#codeCall(answer, hooks, step, () => record(started, true));
+      const outcome = await this.#codeCall(answer, hooks, step, () => record(started, true), {
+        batch: batch?.steps.has(step) ? batch.key : undefined,
+      });
+      if (outcome === "planned") throw failed();
       await record(step, outcome);
       calls.push(outcome);
     }
+  }
+
+  async #batch(
+    call: RuntimeToolInvocation,
+    code: string,
+    hooks: AppActionHooks,
+  ): Promise<
+    | { readonly key: string; readonly steps: ReadonlySet<string> }
+    | { readonly result: unknown }
+    | undefined
+  > {
+    const { recall, record, authorizeBatch } = hooks;
+    const runner = this.#code;
+    const deadlineAt = call.executionDeadlineAt;
+    if (!runner || !recall || !record || !authorizeBatch || deadlineAt === undefined)
+      return undefined;
+    const planKey = `app-code-batch:${call.toolCallId}`;
+    let rows = (await recall(planKey)) as readonly AppCodeBatchRow[] | undefined;
+    if (rows === undefined) {
+      const planned: AppCodeBatchRow[] = [];
+      const calls: AppCodeRecordedCall[] = [];
+      for (;;) {
+        const answer = await this.#execute(
+          runner,
+          { code, calls, logLimit: TEXT_LIMIT },
+          deadlineAt,
+        );
+        const finished = finishedRun(answer, calls);
+        if (finished && planned.length === 0) return { result: finished };
+        if (finished) break;
+        if (answer.status !== "call" || answer.seq !== calls.length) throw failed();
+        const step = codeStep(call, answer);
+        const recorded = (await recall(step)) as AppCodeRecordedCall | undefined;
+        if (recorded) {
+          calls.push(recorded);
+          continue;
+        }
+        const started = `${step}:started`;
+        if ((await recall(started)) !== undefined) break;
+        const outcome = await this.#codeCall(answer, hooks, step, () => record(started, true), {
+          plan: planned,
+        });
+        if (outcome === "planned") {
+          calls.push({
+            app: answer.app,
+            tool: answer.tool,
+            arguments: answer.arguments,
+            text: APP_CODE_PLANNED_TEXT,
+          });
+          continue;
+        }
+        await record(step, outcome);
+        calls.push(outcome);
+      }
+      rows = planned;
+      await record(planKey, rows);
+      rows = ((await recall(planKey)) as readonly AppCodeBatchRow[] | undefined) ?? rows;
+    }
+    if (rows.length === 0) return undefined;
+    const key = `app-code-batch:${call.toolCallId}:${createHash("sha256")
+      .update(JSON.stringify(rows.map(({ step }) => step)))
+      .digest("hex")
+      .slice(0, 32)}`;
+    const allowedKey = `${key}:allowed`;
+    if ((await recall(allowedKey)) === undefined) {
+      await authorizeBatch(key, rows);
+      await record(allowedKey, true);
+    }
+    return { key, steps: new Set(rows.map(({ step }) => step)) };
   }
 
   async #codeCall(
@@ -400,7 +471,8 @@ export class ProductionAppTools {
     hooks: AppActionHooks,
     step: string,
     starting: () => Promise<void>,
-  ): Promise<AppCodeRecordedCall> {
+    mode: { readonly plan?: AppCodeBatchRow[]; readonly batch?: string | undefined } = {},
+  ): Promise<AppCodeRecordedCall | "planned"> {
     const base = { app: answer.app, tool: answer.tool, arguments: answer.arguments };
     let found: { readonly definition: AppDefinition; readonly tool: AppTool };
     try {
@@ -416,7 +488,33 @@ export class ProductionAppTools {
         await starting();
       },
     };
-    const result = await this.#invoke(found.definition, found.tool, answer.arguments, gated, step);
+    if (mode.plan && this.#asksOwner(found.definition, found.tool)) {
+      mode.plan.push({
+        step,
+        access: {
+          app: found.definition.name,
+          title: found.definition.title,
+          tool: found.tool.name,
+          arguments: answer.arguments,
+        },
+      });
+      return "planned";
+    }
+    let result: AppCallResult;
+    try {
+      result = await this.#invoke(
+        found.definition,
+        found.tool,
+        answer.arguments,
+        gated,
+        step,
+        mode.batch,
+      );
+    } catch (error) {
+      if (error instanceof AppToolError && error.code === ACTION_WITHDRAWN_ERROR_CODE)
+        return { ...base, error: `${error.code}: ${error.note}` };
+      throw error;
+    }
     const text = joinedText(result.content);
     return result.isError
       ? { ...base, error: text || "the app reported an error" }
@@ -459,6 +557,46 @@ export class ProductionAppTools {
 const TIMEOUT_EXIT_CODE = 124;
 
 const timedOut = () => new AppToolError("APP_CODE_TIMEOUT", TOOL_RESULT_APP_CODE_TIMEOUT.text);
+
+function finishedRun(
+  answer: AppCodeRunnerAnswer,
+  calls: readonly AppCodeRecordedCall[],
+): Record<string, unknown> | undefined {
+  const summary = calls.map(({ app, tool, error }) => ({
+    app,
+    tool,
+    isError: error !== undefined,
+  }));
+  if (answer.status === "done")
+    return {
+      note: TOOL_RESULT_APP_CODE_RESULT.text,
+      value: clipValue(answer.value),
+      logs: clipLogs(answer.logs),
+      calls: summary,
+    };
+  if (answer.status === "error")
+    return {
+      note: TOOL_RESULT_APP_CODE_ERROR.text,
+      error: clip(answer.message, SUMMARY_LIMIT * 4),
+      logs: clipLogs(answer.logs),
+      calls: summary,
+    };
+  if (answer.status === "not_repeatable")
+    throw new AppToolError("APP_CODE_NOT_REPEATABLE", TOOL_RESULT_APP_CODE_NOT_REPEATABLE.text);
+  return undefined;
+}
+
+function codeStep(
+  call: RuntimeToolInvocation,
+  answer: {
+    readonly seq: number;
+    readonly app: string;
+    readonly tool: string;
+    readonly arguments: JsonObject;
+  },
+): string {
+  return `app-code:${call.toolCallId}:${answer.seq}:${stepDigest(answer)}`;
+}
 
 function stepDigest(answer: {
   readonly app: string;
