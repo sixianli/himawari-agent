@@ -110,11 +110,11 @@ export const TOOL_RESULT_MEMORY_WRITE_REJECTED = fixedPrompt({
 
 export const TOOL_RESULT_MEMORY_WRITE_PAUSED = fixedPrompt({
   id: "tool-result.memory-write-paused",
-  purpose: "主人在记忆页暂停了记忆时，存、改记忆的工具结果里的说明",
+  purpose: "主人在记忆页暂停了记忆时，存、改、作废记忆的工具结果里的说明",
   usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "主人暂停了记忆，这次没有存，本轮不要再存或改记忆。不要对主人说已经记下；主人问起时告诉他记忆处于暂停状态，可以在记忆页恢复。",
+  text: "主人暂停了记忆，这次没有存、改或作废，本轮不要再存、改或作废记忆。不要对主人说已经记下或已经删了；主人问起时说明记忆处于暂停状态，可以在记忆页恢复，也可以在记忆页自己删。",
 });
 
 export const TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE = fixedPrompt({

@@ -135,6 +135,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     });
     const prompts: string[] = [];
     let answer = '{"changes":[]}';
+    let failures = 0;
     const dream = new ProductionMemoryDream({
       settings: () => ({ ...DEFAULT_DREAM_SETTINGS, ...settings }),
       contextWindow: 200_000,
@@ -151,6 +152,10 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       generate: async (_request, prompt, onAdmitted) => {
         prompts.push(prompt);
         onAdmitted();
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error("MODEL_REQUEST_FAILED");
+        }
         return answer;
       },
       onFailure: (error) => {
@@ -189,6 +194,9 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       prompts,
       setAnswer: (value: object) => {
         answer = JSON.stringify(value);
+      },
+      failNext: (count: number) => {
+        failures = count;
       },
       setNow: (value: string) => {
         now = value;
@@ -366,6 +374,39 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     expect(world.prompts[1]).not.toContain(NEW_WORDS);
     await world.dream.runDue(world.request);
     expect(world.prompts).toHaveLength(2);
+  });
+
+  it("retries a failed dream over the same messages it first saw, and leaves later messages to the next dream", async () => {
+    const world = await withOldMemories();
+    world.failNext(1);
+    await expect(world.dream.runDue(world.request)).rejects.toThrow("MODEL_REQUEST_FAILED");
+    expect(world.prompts[0]).toContain(NEW_WORDS);
+    const later = "我昨晚把车也卖了";
+    await world.addMessage("owner", later, "2026-12-02T12:30:00.000Z");
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(2);
+    expect(world.prompts[1]).toContain(NEW_WORDS);
+    expect(world.prompts[1]).not.toContain(later);
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(3);
+    expect(world.prompts[2]).toContain(later);
+    expect(world.prompts[2]).not.toContain(NEW_WORDS);
+  });
+
+  it("gives up on a dream that keeps failing without skipping messages it never saw", async () => {
+    const world = await withOldMemories();
+    world.failNext(1000);
+    await expect(world.dream.runDue(world.request)).rejects.toThrow("MODEL_REQUEST_FAILED");
+    const later = "我昨晚把车也卖了";
+    await world.addMessage("owner", later, "2026-12-02T12:30:00.000Z");
+    for (let attempt = 0; attempt < 20; attempt += 1)
+      await world.dream.runDue(world.request).catch(() => undefined);
+    world.failNext(0);
+    await world.dream.runDue(world.request);
+    expect(
+      world.prompts.filter((prompt) => prompt.includes(NEW_WORDS) && prompt.includes(later)),
+    ).toEqual([]);
+    expect(world.prompts.at(-1)).toContain(later);
   });
 
   it("waits for the night when everything the owner said so far was said today", async () => {

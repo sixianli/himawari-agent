@@ -537,6 +537,7 @@ export class ProductionMemoryWriter {
       existing.attributes?.category !== "rule"
     )
       return { number: input.number, memoryId: existing.id, replayed: true };
+    await this.#assertCapturing();
     const target = await this.#target(input.number);
     this.#countWrite(input.runId);
     const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());

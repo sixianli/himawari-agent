@@ -301,6 +301,13 @@ interface DreamPlan {
   readonly prompt: string;
 }
 
+function notAfter(message: MemoryBatchSourceMessage, through: MemoryChangeBatchPosition): boolean {
+  return (
+    message.committedAt < through.at ||
+    (message.committedAt === through.at && message.id <= through.messageId)
+  );
+}
+
 function digest(...parts: readonly string[]): string {
   return createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 32);
 }
@@ -405,8 +412,8 @@ export class ProductionMemoryDream {
     )
       return undefined;
     await this.#options.assertActive();
-    const plan = await this.#plan(request, from, visible, settings);
-    if (!plan) return undefined;
+    const firstPlan = await this.#plan(request, from, visible, settings);
+    if (!firstPlan) return undefined;
     const batch = await this.#options.store.begin({
       ownerId,
       agentId,
@@ -415,6 +422,20 @@ export class ProductionMemoryDream {
       startedAt: now,
     });
     if (batch.status === "completed" || batch.status === "gave_up") return undefined;
+    const planned = batch.sourceThrough;
+    const plan =
+      planned === null
+        ? firstPlan
+        : await this.#plan(
+            request,
+            from,
+            visible.filter((message) => notAfter(message, planned)),
+            settings,
+          );
+    if (!plan) {
+      await this.#finish(batch, "gave_up", planned, "MEMORY_DREAM_SOURCE_GONE");
+      return undefined;
+    }
     if (batch.attempts > MEMORY_CHANGE_BATCH_MAX_ATTEMPTS) {
       await this.#finish(batch, "gave_up", plan.through, batch.errorCode);
       return undefined;
@@ -428,7 +449,7 @@ export class ProductionMemoryDream {
       await this.#finish(
         batch,
         batch.attempts >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS ? "gave_up" : "failed",
-        batch.attempts >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS ? plan.through : null,
+        plan.through,
         captureErrorCode(error),
       ).catch(this.#options.onFailure);
       throw error;

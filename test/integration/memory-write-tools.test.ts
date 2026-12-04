@@ -409,7 +409,7 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     ]);
   });
 
-  it("saves and changes nothing while the owner has paused memory, but still forgets on request", async () => {
+  it("saves, changes and forgets nothing while the owner has paused memory", async () => {
     const { invoke, repository, state } = await fixture();
     const saved = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
       text: "2026年12月搬到东京",
@@ -433,9 +433,9 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
         }),
       ),
     ).toBe("MEMORY_WRITE_PAUSED");
-    expect(await invoke(MEMORY_FORGET_CAPABILITY_REF, { number: saved.number })).toMatchObject({
-      forgotten: true,
-    });
-    expect(await state.listActive(scope.ownerId, scope.agentId)).toHaveLength(0);
+    expect(await failureOf(invoke(MEMORY_FORGET_CAPABILITY_REF, { number: saved.number }))).toBe(
+      "MEMORY_WRITE_PAUSED",
+    );
+    expect(await state.listActive(scope.ownerId, scope.agentId)).toHaveLength(1);
   });
 });

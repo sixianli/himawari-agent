@@ -634,7 +634,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         onFailure: memoryEpisodeOptions.onFailure,
       })
     : undefined;
-  const memoryConsolidationOptions = memoryCaptureOptions?.consolidation;
+  const memoryConsolidationOptions = memoryCaptureOptions?.dream
+    ? undefined
+    : memoryCaptureOptions?.consolidation;
   const memoryConsolidation = memoryConsolidationOptions
     ? new ProductionMemoryConsolidation({
         ...memoryConsolidationOptions,

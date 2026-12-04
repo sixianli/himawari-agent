@@ -1148,9 +1148,9 @@
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
   },
   "tool-result.memory-write-paused": {
-    "sha256": "bfd216bbae6e912bcc7eb153e481b24bc547d75bf3e2d495248f21e75a809a71",
-    "changedIn": "claude/project-thread-wgqidk",
-    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
+    "sha256": "51ca707c117844bed9591ac1fc34fc7897f6ca807302b622b16597dcc3b02655",
+    "changedIn": "memory fixes 4-5-7-8",
+    "reason": "记忆暂停时也不许作废记忆，暂停说明补上“作废”"
   },
   "tool-result.memory-write-rejected": {
     "sha256": "a7768320e352f407a641a6b599e2e446f64190a1c9526a522b2ae59db165b0cc",
