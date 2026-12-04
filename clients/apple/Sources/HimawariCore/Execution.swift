@@ -59,18 +59,46 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct RecalledConversation: Sendable, Equatable, Identifiable, Decodable {
+    public struct File: Sendable, Equatable, Decodable {
+        public let name: String
+        public let kind: String
+
+        public init(name: String, kind: String) {
+            self.name = name
+            self.kind = kind
+        }
+
+        public var isImage: Bool { kind == AttachmentKind.image.rawValue }
+        public var isPlace: Bool { kind == "place" }
+    }
+
     public let day: String
     public let conversationId: String
     public let sequence: Int
     public let preview: String
+    public let files: [File]
 
     public var id: String { "\(conversationId):\(sequence)" }
 
-    public init(day: String, conversationId: String, sequence: Int, preview: String) {
+    public init(day: String, conversationId: String, sequence: Int, preview: String, files: [File] = []) {
         self.day = day
         self.conversationId = conversationId
         self.sequence = sequence
         self.preview = preview
+        self.files = files
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case day, conversationId, sequence, preview, files
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        day = try container.decode(String.self, forKey: .day)
+        conversationId = try container.decode(String.self, forKey: .conversationId)
+        sequence = try container.decode(Int.self, forKey: .sequence)
+        preview = try container.decode(String.self, forKey: .preview)
+        files = try container.decodeIfPresent([File].self, forKey: .files) ?? []
     }
 
     public static let recordName = "conversation.recall"

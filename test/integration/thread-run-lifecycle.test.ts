@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import {
   type AgentRuntimePort,
   ContextFormationService,
@@ -62,6 +61,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
+import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import {
   createReferenceAdapterSet,
   ManualClock,
@@ -3351,6 +3351,14 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
               startedAt: "2026-11-18T01:00:00.000Z",
               preview: "推荐一本好看的科幻小说",
             },
+            {
+              conversationId: "thread-main",
+              sequence: 41,
+              day: "2026-11-30",
+              startedAt: "2026-11-30T06:00:00.000Z",
+              preview:
+                '这个不是吗？ <file name="スクリーンショット 2026-11-30 15.00.46.png" ref="payload:http:0131bb0…',
+            },
           ],
         }),
       },
@@ -3410,13 +3418,23 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(records.find((record) => record.name === "conversation.recall")).toMatchObject({
       kind: "status",
       phase: "completed",
-      text: "1",
-      output: JSON.stringify({
-        day: "2026-11-18",
-        conversationId: "thread-books",
-        sequence: 3,
-        preview: "推荐一本好看的科幻小说",
-      }),
+      text: "2",
+      output: [
+        JSON.stringify({
+          day: "2026-11-18",
+          conversationId: "thread-books",
+          sequence: 3,
+          preview: "推荐一本好看的科幻小说",
+          files: [],
+        }),
+        JSON.stringify({
+          day: "2026-11-30",
+          conversationId: "thread-main",
+          sequence: 41,
+          preview: "这个不是吗？",
+          files: [{ name: "スクリーンショット 2026-11-30 15.00.46.png", kind: "file" }],
+        }),
+      ].join("\n"),
     });
     expect(reads).toEqual([["memory-tea"], ["memory-color", "memory-city", "memory-health"]]);
     expect(JSON.stringify(records)).not.toContain("PRIVATE_");

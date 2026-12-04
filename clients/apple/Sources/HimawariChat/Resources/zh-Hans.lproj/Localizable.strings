@@ -69,13 +69,12 @@
 "chat.why.open" = "已展开";
 "chat.why.closed" = "已收起";
 "chat.why.conversations" = "参考了以前的这些对话";
+"chat.why.conversations.open" = "跳到对话里的那条消息";
 "chat.reply.toAgent" = "回复 Himawari";
 "chat.reply.toOwner" = "回复你自己";
 "chat.reply.missing" = "原消息已不在";
 "chat.reply.cancel" = "取消回复";
 "chat.copied" = "已复制";
-"chat.select.title" = "选择文字";
-"chat.select.done" = "完成";
 "background.capsule" = "后台在办 · %d 件";
 "background.capsule.over" = "%d 件超预算";
 "background.title" = "后台在办";

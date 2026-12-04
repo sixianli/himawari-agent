@@ -33,14 +33,17 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { ((field.value as? String) ?? "").contains("8:50 出门") }, "pasting after copying did not put the answer into the chat input, it reads \((field.value as? String) ?? "nothing")")
     }
 
-    func testSelectingTextOpensAPageThatDoneCloses() {
+    func testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt() {
         let app = DemoApp.launch("04-chat")
         choose("chat.menu.select", fromTheMenuOf: "8:50 出门", in: app)
-        let done = app.buttons[SourceText.zh(module, "chat.select.done")].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 5), "choosing select text did not open the select text page")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "8:50 出门", "8:50 出门")).firstMatch.exists, "the select text page does not show the answer")
-        done.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !done.exists }, "done did not close the select text page")
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "choosing select text did not make the answer selectable where it is")
+        XCTAssertTrue(((inPlace.value as? String) ?? "").contains("8:50 出门"), "the selectable text is not the answer, it reads \((inPlace.value as? String) ?? "nothing")")
+        XCTAssertFalse(app.navigationBars.firstMatch.buttons.matching(NSPredicate(format: "label IN %@", ["完成", "Done"])).firstMatch.exists, "select text still opens a separate page")
+        let input = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5), "the chat has no input")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !inPlace.exists }, "tapping elsewhere did not end selecting")
     }
 
     private func choose(_ key: String, fromTheMenuOf text: String, in app: XCUIApplication) {
