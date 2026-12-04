@@ -5,7 +5,7 @@
 用途：子线程和待办工具被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 view_subthread 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 task_list 查；TASK_CHANGED 是这条待办刚被改过，先用 task_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 view_results 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多。
+这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 view_subthread 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 task_list 查；TASK_CHANGED 是这条待办刚被改过，先用 task_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 view_results 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了主人设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回。
 
 == tools.task-create ==
 用途：task_create 工具的描述：建一条待办（照 Claude Code 的 TaskCreate）

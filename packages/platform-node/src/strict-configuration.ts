@@ -1711,7 +1711,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "approvalBodyPreviewCharacters",
       "toolRefusals",
       "ownerIntentCheck",
-      "systemInstruction",
       "freezeThreadPrompts",
       "memoryLimit",
       "fileRead",
@@ -1735,8 +1734,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ],
     "configuration.runPolicy",
   );
-  if (input["systemInstruction"] !== undefined)
-    string(input["systemInstruction"], "configuration.runPolicy.systemInstruction");
   const memoryLimit = integer(input["memoryLimit"], "configuration.runPolicy.memoryLimit", 1, 1000);
   const timeZone =
     input["timeZone"] === undefined

@@ -288,8 +288,9 @@ describe("strict product configuration", () => {
 
   it("refuses the removed run policy keys as unknown fields", () => {
     const input = config(path.join(tmpdir(), "himawari-removed-run-policy-keys"));
-    const policy = { version: "policy-removed", systemInstruction: "test", memoryLimit: 10 };
+    const policy = { version: "policy-removed", memoryLimit: 10 };
     for (const [key, value] of [
+      ["systemInstruction", "旧配置里留着的指令"],
       ["voiceAddressee", { model: "typesafe-ai/jev" }],
       ["deliveryTiming", { model: "typesafe-ai/jev", busyAtLeastPermille: 850 }],
       ["maxSelectedMemories", 5],
@@ -1164,17 +1165,6 @@ it("validates the versioned Run policy", () => {
   );
   raw["runPolicy"] = {
     version: "policy-v1",
-    systemInstruction: "旧配置里留着的指令",
-    memoryLimit: 10,
-  };
-  const legacy = parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
-  expect(legacy?.version).toBe("policy-v1");
-  expect(JSON.stringify(legacy)).not.toContain("旧配置里留着的指令");
-  raw["runPolicy"] = { version: "policy-v1", systemInstruction: 7, memoryLimit: 10 };
-  expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
-  raw["runPolicy"] = {
-    version: "policy-v1",
-    systemInstruction: "可信指令",
     memoryLimit: 10,
     allowUntrustedTools: true,
   };
@@ -1185,7 +1175,6 @@ it("[HOME-settings] fills home feed settings from the defaults and rejects value
   const raw = config("/tmp/himawari-home-feed-config");
   const policy = {
     version: "policy-v1",
-    systemInstruction: "可信指令",
     memoryLimit: 10,
   };
   raw["runPolicy"] = policy;
@@ -1214,7 +1203,6 @@ it("reads the search answer limits from runPolicy.searchAsk and rejects values o
   const raw = config("/tmp/himawari-policy-config");
   const policy = {
     version: "policy-v1",
-    systemInstruction: "可信指令",
     memoryLimit: 10,
   };
   raw["runPolicy"] = policy;
@@ -1249,7 +1237,6 @@ it("[RULE-memory-visible] refuses a maxMemoryClassification setting so no classi
   const raw = config("/tmp/himawari-policy-config");
   raw["runPolicy"] = {
     version: "policy-v1",
-    systemInstruction: "可信指令",
     memoryLimit: 10,
     maxMemoryClassification: "public",
   };
@@ -1270,7 +1257,6 @@ it("parses private search without allowing a mixed directory grant", () => {
   };
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
     publicSearch: route,
   };
@@ -1299,7 +1285,6 @@ it("parses ordered web providers and a fetch route without accepting unregistere
   };
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   raw["runPolicy"] = {
@@ -1334,7 +1319,6 @@ it("[NL-11] lets a page fetch return up to 100 KiB while search keeps its own li
   };
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   raw["runPolicy"] = { ...policy, publicFetch: route };
@@ -1360,7 +1344,6 @@ it("requires a configured web-provider secret for each provider that needs one",
   };
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const references = raw["secretReferences"] as unknown[];
@@ -1409,7 +1392,6 @@ it("accepts a dedicated review model and rejects one the router could also selec
   };
   const policy = {
     version: "policy-v1",
-    systemInstruction: "可信指令",
     memoryLimit: 10,
     automaticReview: review,
   };
@@ -1466,7 +1448,6 @@ it("accepts a TypeSafe decision model as the configured reviewer and rejects its
   };
   const policy = {
     version: "policy-v1",
-    systemInstruction: "可信指令",
     memoryLimit: 10,
     automaticReview: review,
   };
@@ -1525,7 +1506,6 @@ describe("[R2-T2] coding route approval mode", () => {
     const raw = config(path.join(tmpdir(), "himawari-coding-approval"));
     raw["runPolicy"] = {
       version: "policy-v1",
-      systemInstruction: "test",
       memoryLimit: 10,
       coding: {
         hostId: "host",
@@ -1570,7 +1550,6 @@ describe("每人一台电脑的配置", () => {
     const raw = config(path.join(tmpdir(), "himawari-user-computers"));
     raw["runPolicy"] = {
       version: "policy-v1",
-      systemInstruction: "test",
       memoryLimit: 10,
       userComputers,
       coding: {
@@ -1640,7 +1619,6 @@ it("[WP-7] accepts web push only with a web-push secret and an https or mailto s
   const raw = config("/tmp/himawari-web-push-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const references = raw["secretReferences"] as unknown[];
@@ -1681,7 +1659,6 @@ it("[P3] parses every perception setting with its default and rejects unknown or
   const raw = config("/tmp/himawari-perception-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const parse = (perception: unknown) => {
@@ -1705,7 +1682,6 @@ it("[IOS-4] accepts Apple push only with an apple-push secret, web push, Apple i
   const raw = config("/tmp/himawari-apple-push-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
     webPush: { secretRef: "web-push-vapid", subject: "https://himawari.siyi.win" },
   };
@@ -1771,7 +1747,6 @@ it("[P1-1] parses the ten device hard limits with defaults and rejects unknown o
   const raw = config("/tmp/himawari-device-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const parse = (device: unknown) => {
@@ -1800,7 +1775,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
   const raw = config("/tmp/himawari-proactive-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const references = raw["secretReferences"] as unknown[];
@@ -1938,7 +1912,6 @@ it("[PG-12][reverse] rejects a proactive model that the mail check cannot call, 
   ];
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const gmail = { clientId: "123-abc.apps.googleusercontent.com", clientSecretRef: "google-oauth" };
@@ -1956,7 +1929,6 @@ it("requires the proactive check to name a Gmail client and rejects the removed 
   const raw = config("/tmp/himawari-proactive-gmail-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const references = raw["secretReferences"] as unknown[];
@@ -1985,7 +1957,6 @@ it("[P5-3] accepts the MCP entry only behind Cloudflare Access, with its own aud
   const raw = config("/tmp/himawari-mcp-access-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const accessIdentity = {
@@ -2065,7 +2036,7 @@ it("[P5-3] accepts the MCP entry only behind Cloudflare Access, with its own aud
 
 it("refuses the removed Muse intake settings as an unknown runPolicy key", () => {
   const raw = config("/tmp/himawari-muse-intake-config");
-  const policy = { version: "1", systemInstruction: "test", memoryLimit: 10 };
+  const policy = { version: "1", memoryLimit: 10 };
   raw["runPolicy"] = { ...policy };
   expect(parseProductConfiguration(raw, "2026-11-26T00:00:00.000Z").runPolicy).not.toHaveProperty(
     "museIntake",
@@ -2076,13 +2047,12 @@ it("refuses the removed Muse intake settings as an unknown runPolicy key", () =>
 
 it("refuses the removed home urgency scoring settings as an unknown runPolicy key", () => {
   const raw = config("/tmp/himawari-home-urgency-config");
-  raw["runPolicy"] = { version: "1", systemInstruction: "test", memoryLimit: 10 };
+  raw["runPolicy"] = { version: "1", memoryLimit: 10 };
   expect(parseProductConfiguration(raw, "2026-11-12T00:00:00.000Z").runPolicy).not.toHaveProperty(
     "homeUrgency",
   );
   raw["runPolicy"] = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
     homeUrgency: { enabled: true },
   };
@@ -2093,7 +2063,6 @@ it("[A4] accepts a duplicate-judgement route that names a model-auth secret, fil
   const raw = config("/tmp/himawari-import-duplicates-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const secrets = raw["secretReferences"] as Record<string, unknown>[];
@@ -2138,7 +2107,6 @@ it("[P4-5][I-129] accepts a real memory eval on any generation model with a week
   primary["allowedDataClassifications"] = ["public", "private", "sensitive"];
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   const realEval = {
@@ -2236,7 +2204,6 @@ it("accepts the approval preview length only from 1 to 2000 characters and leave
   const raw = config("/tmp/himawari-approval-preview-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   raw["runPolicy"] = { ...policy };
@@ -2267,7 +2234,6 @@ it("[ADR-0257] reads the owner intent check settings and rejects values out of r
   const raw = config("/tmp/himawari-owner-intent-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   raw["runPolicy"] = { ...policy };
@@ -2309,7 +2275,6 @@ it("[ADR-0257] reads the tool refusal limits from the run policy and rejects val
   const raw = config("/tmp/himawari-tool-refusals-config");
   const policy = {
     version: "1",
-    systemInstruction: "test",
     memoryLimit: 10,
   };
   raw["runPolicy"] = { ...policy };
