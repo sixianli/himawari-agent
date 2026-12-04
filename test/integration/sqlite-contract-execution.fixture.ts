@@ -7,9 +7,9 @@ import { SqliteExecutionContext } from "../../packages/persistence-sqlite/src/sq
 /** Component contracts use real SQL and production operations; Worker transport
  * and host disk/crash qualification remain covered by the separate worker mode. */
 export function useSqliteContractExecution(execution: "worker" | "direct") {
+  const startWorker = SqliteExecutionContext.start.bind(SqliteExecutionContext);
   beforeEach(() => {
     if (execution !== "direct") return;
-    const startWorker = SqliteExecutionContext.start.bind(SqliteExecutionContext);
     vi.spyOn(SqliteExecutionContext, "start").mockImplementation(async (configuration) => {
       if (configuration.qualification || configuration.minimumFreeBytes !== 0) {
         throw new Error("Direct SQL contracts do not model Worker or disk qualifications");
