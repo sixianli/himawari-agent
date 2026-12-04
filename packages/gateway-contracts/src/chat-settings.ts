@@ -119,6 +119,16 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     },
     [{ when: { action: "clear_records" }, tier: 4 }],
   ),
+  setting("proactive.account.disconnect", "proactive.overview.read", 3, {
+    zh: "断开一个邮箱账号",
+    en: "Disconnect one mailbox account",
+    ja: "メールアカウントを1つ切断",
+  }),
+  setting("proactive.account.set_default", "proactive.overview.read", 2, {
+    zh: "更改默认发信邮箱",
+    en: "Change the default sending mailbox",
+    ja: "既定の送信メールアカウントを変更",
+  }),
   setting("proactive.source.settings.set", "proactive.sources.read", 2, {
     zh: "提醒来源的开关和每天条数",
     en: "Reminder source switch and daily limits",

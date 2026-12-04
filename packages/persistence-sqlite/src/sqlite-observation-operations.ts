@@ -243,7 +243,8 @@ export class SqliteLedgerObservationOperations {
     const connection = this.database
       .prepare(
         `SELECT status FROM proactive_connections
-         WHERE owner_id = ? AND agent_id = ? AND source = '${GMAIL_SOURCE.name}'`,
+         WHERE owner_id = ? AND agent_id = ? AND source = '${GMAIL_SOURCE.name}'
+         ORDER BY CASE status WHEN 'needs_reconnect' THEN 0 ELSE 1 END`,
       )
       .get(input.ownerId, input.agentId) as { status: "connected" | "needs_reconnect" } | undefined;
     const memory = this.database

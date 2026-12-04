@@ -142,6 +142,8 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "proactive.review.rate"),
   change("v2", "proactive.review.checkup"),
   change("v2", "proactive.source.manage"),
+  change("v2", "proactive.account.disconnect"),
+  change("v2", "proactive.account.set_default"),
   query("v2", "proactive.sources.read"),
   change("v2", "proactive.source.settings.set"),
   tighten("v2", "proactive.source.switch_off"),
