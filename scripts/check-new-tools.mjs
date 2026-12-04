@@ -126,7 +126,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   for (const error of errors) process.stderr.write(`${error}\n`);
   if (errors.some((error) => /^NEW_TOOL_(REASON|NOT_NAMED|WHY|CONFUSABLE)/.test(error)))
     process.stderr.write(
-      `NEW_TOOL_HELP this PR adds a tool to ${TOOL_LIST_FILE}: add a "## 新增工具" section to the PR description that names each new tool in backticks, a line "并不进现有工具的原因：…" and a line "容易混的工具：…" naming in backticks the existing tool it is easiest to confuse with and how the descriptions tell them apart, then re-run the failed ci/required job; see docs/adr/0322-one-skill-tool-reads-skills-written-per-kind-of-task.md\n`,
+      `NEW_TOOL_HELP this PR adds a tool to ${TOOL_LIST_FILE}: add a "## 新增工具" section to the PR description that names each new tool in backticks, a line "并不进现有工具的原因：…" and a line "容易混的工具：…" naming in backticks the existing tool it is easiest to confuse with and how the descriptions tell them apart, then re-run the failed ci/required job; see docs/adr/0323-one-skill-tool-reads-skills-written-per-kind-of-task.md\n`,
     );
   process.stdout.write(
     `NEW_TOOL ${errors.length === 0 ? "passed" : "failed"} errors=${errors.length}\n`,

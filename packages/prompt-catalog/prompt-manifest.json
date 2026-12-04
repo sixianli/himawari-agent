@@ -116,7 +116,7 @@
   },
   "chat.capabilities.runtime-environment": {
     "sha256": "e19369c7beaa718687345ef47b24aa539af4d932e3fb6346574aa4b5d6dd594b",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：技能全文改由 skill 工具读，不再让模型 cat 文档技能目录"
   },
   "chat.capabilities.sandbox-commands": {
@@ -136,7 +136,7 @@
   },
   "chat.capabilities.skills": {
     "sha256": "b9ed7ec59c9da5d53b5882d9a3863ff990ce5ca70e54185320a8cb94babfd9a6",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "chat.capabilities.workspace": {
@@ -1194,17 +1194,17 @@
   },
   "tool-result.skill-invalid": {
     "sha256": "c19fa1c38d84619288ef2272979163f20bf35ff24e85b80b1e70a09a53f1a153",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tool-result.skill-no-commands": {
     "sha256": "9153309a448aec3b3dcd32f2bd5732c440b3ae1c1d2072988d93730d55121578",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tool-result.skill-unknown": {
     "sha256": "e143054624f7a72f44413d197c07e87e11fea823bfe7924888a42365c333cf0f",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tool-result.vault-unavailable": {
@@ -1334,7 +1334,7 @@
   },
   "tools.builtin.read-guideline": {
     "sha256": "7f0148327e7733f3de7c3d738947ca5efc7a99d07ddcf854d8c0f89a951e2c2a",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：技能全文改由 skill 工具读，不再让模型 cat 文档技能目录"
   },
   "tools.builtin.readonly-suffix": {
@@ -2007,17 +2007,17 @@
   },
   "tools.skill": {
     "sha256": "1d80a8e701b3539821f08f1a27ab9737564cc3cda1e2fea1d62cae6dbff0387f",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tools.skill-action": {
     "sha256": "ac9ae8f5b44d3e15324cb51905569611a84260f8ed0ed24a701693383ce09f2a",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tools.skill-name": {
     "sha256": "13783bb57381a694dd5d771ef9c06c7e0384d52eb4c3962fdb69fbdf56880180",
-    "changedIn": "ADR 0322",
+    "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tools.stop-subthread": {

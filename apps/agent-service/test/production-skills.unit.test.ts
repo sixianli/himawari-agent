@@ -31,7 +31,7 @@ afterEach(() => {
   for (const directory of temporary.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-describe("[ADR-0322] the skill catalog is read from the skills directory, not written in code", () => {
+describe("[ADR-0323] the skill catalog is read from the skills directory, not written in code", () => {
   it("loads the repository skills sorted by name, each named after its directory", () => {
     const catalog = loadSkillCatalog();
     expect(catalog.map(({ name }) => name)).toContain("documents");
@@ -76,7 +76,7 @@ describe("[ADR-0322] the skill catalog is read from the skills directory, not wr
   });
 });
 
-describe("[ADR-0322] skill directories are named as the owner's computer sees them", () => {
+describe("[ADR-0323] skill directories are named as the owner's computer sees them", () => {
   it("maps a directory under the mounted runtime to /opt/himawari", () => {
     const root = "/opt/himawari/releases/r1/lib/himawari-agent";
     expect(

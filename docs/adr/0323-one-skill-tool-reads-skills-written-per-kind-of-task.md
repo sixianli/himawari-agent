@@ -9,7 +9,7 @@ covers: "apps/agent-service/src/production-skills.ts, apps/agent-service/src/ski
 verified_at: "8abf611c"
 ---
 
-# ADR 0322：技能按一类事情写，由一个定义固定的 skill 工具读
+# ADR 0323：技能按一类事情写，由一个定义固定的 skill 工具读
 
 <a id="contents"></a>
 

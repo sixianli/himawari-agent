@@ -6,7 +6,7 @@ import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-describe("[ADR-0322] the new-tool check reads every tool name the registry offers", () => {
+describe("[ADR-0323] the new-tool check reads every tool name the registry offers", () => {
   it("finds each registered tool name in the tool list source, literally or through its template", async () => {
     const script = path.join(repositoryRoot, "scripts/check-new-tools.mjs");
     const { toolNames, TOOL_LIST_FILE } = (await import(script)) as {

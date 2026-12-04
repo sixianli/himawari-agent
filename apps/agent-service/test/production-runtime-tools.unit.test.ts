@@ -2549,7 +2549,7 @@ const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
   "9dd5e5c822ac3efd2a1c0a07a12c04e2d61085b80914f7099eac60c9137cd781";
 
-describe("[ADR-0322] the skill tool lists and reads skills without the authorization exit", () => {
+describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
     new ProductionSkillTools({ catalog: loadSkillCatalog(), commandPath });
 

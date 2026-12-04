@@ -110,7 +110,7 @@ function check(root, api, base, head) {
   });
 }
 
-describe("[ADR-0322] a PR that adds a tool says why it is not folded into an existing one", () => {
+describe("[ADR-0323] a PR that adds a tool says why it is not folded into an existing one", () => {
   it("finds the three settings tools the real settings PR added", () => {
     expect(addedTools(real(`${SETTINGS_COMMIT}^`), real(SETTINGS_COMMIT))).toEqual([
       "settings_change",
