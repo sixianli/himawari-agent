@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import {
   type ClockPort,
   HOST_READ_ONLY_ERROR_CODES,
@@ -48,6 +50,7 @@ export interface ProductionComputerToolResult {
 
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
+  computerPath?(hostPath: string): string | null;
   readonly files?: ProductionComputerFiles;
 }
 
@@ -195,6 +198,15 @@ export function createProductionComputerFiles(options: {
   };
 }
 
+export function computerRuntimePath(runtimeRoot: string, hostPath: string): string | null {
+  const root = path.resolve(runtimeRoot);
+  const target = path.resolve(hostPath);
+  const relative = path.relative(root, target);
+  if (relative === "") return COMPUTER_RUNTIME;
+  if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  return path.posix.join(COMPUTER_RUNTIME, ...relative.split(path.sep));
+}
+
 export function createProductionComputerTools(options: {
   readonly computers: UserComputers & UserComputerWorkspaces;
   readonly runtimeRoot: () => string;
@@ -216,6 +228,16 @@ export function createProductionComputerTools(options: {
   };
   return {
     files,
+    computerPath(hostPath) {
+      const root = options.runtimeRoot();
+      let resolved = root;
+      try {
+        resolved = realpathSync(root);
+      } catch {
+        resolved = root;
+      }
+      return computerRuntimePath(resolved, hostPath);
+    },
     async execute(input) {
       try {
         await seed(input.ownerId, input.grant);

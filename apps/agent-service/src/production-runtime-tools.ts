@@ -77,6 +77,7 @@ import {
   TOOL_RESULT_SETTINGS_REJECTED,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
+  TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_VAULT_UNAVAILABLE,
   TOOL_SAVE_COPY,
   TOOL_SAVE_COPY_EXPECTED_HASH,
@@ -208,6 +209,11 @@ import {
   SettingsToolError,
   settingsToolDescriptors,
 } from "./production-settings-tools.js";
+import {
+  type ProductionSkillTools,
+  SkillToolError,
+  skillToolDescriptors,
+} from "./production-skills.js";
 import { type StageTiming, stageTiming } from "./production-stage-timing.js";
 import {
   childSubthreadDescriptors,
@@ -264,6 +270,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-rule": { prefix: "owner-rule", reasonCode: "OWNER_RULE_OWNER_SCOPE" },
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
+  "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
   "conversation-context": { prefix: "context-recall", reasonCode: "CONTEXT_RECALL_RUNTIME" },
 });
 const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
@@ -557,6 +564,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
+  readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
@@ -841,6 +849,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.apps) descriptors.push(...appToolDescriptors());
     if (this.#options.browser) descriptors.push(...browserToolDescriptors());
     if (this.#options.settings) descriptors.push(...settingsToolDescriptors());
+    if (this.#options.skills) descriptors.push(...skillToolDescriptors());
     this.#exposed.set(runId, new Set(refs));
     const readOnly = (await this.#options.readOnlyRun?.(runId)) === true;
     const offered = this.#registry.offer(descriptors, { readOnly });
@@ -958,6 +967,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#browser(invocation, gate);
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
+    if (row.targetType === "himawari-skill" && this.#options.skills)
+      return (invocation, gate) => this.#skill(invocation, gate);
     return undefined;
   }
   #ownerScopeGate(
@@ -1203,6 +1214,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               note: TOOL_RESULT_RECALL_INPUT_INVALID.text,
             }
           : { errorCode: "MEMORY_RECALL_UNAVAILABLE", note: TOOL_RESULT_RECALL_UNAVAILABLE.text },
+    );
+  }
+  async #skill(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const skills = this.#options.skills;
+    return this.#ownerScoped(
+      invocation,
+      "skill",
+      gate,
+      skills ? async (call) => ({ value: await skills.run(call) }) : undefined,
+      (error) =>
+        error instanceof SkillToolError
+          ? { errorCode: error.code, note: error.note }
+          : { errorCode: "SKILL_INPUT_INVALID", note: TOOL_RESULT_SKILL_INVALID.text },
     );
   }
   async #vault(
@@ -1498,7 +1525,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "app"
       | "browser"
       | "memory-write"
-      | "settings",
+      | "settings"
+      | "skill",
     gate: OwnerScopeGate,
     run:
       | ((call: RuntimeToolInvocation) => Promise<{
@@ -1542,7 +1570,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "app"
       | "browser"
       | "memory-write"
-      | "settings",
+      | "settings"
+      | "skill",
     gate: OwnerScopeGate,
     run: (call: RuntimeToolInvocation) => Promise<{
       readonly value: unknown;

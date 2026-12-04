@@ -23,6 +23,7 @@ import {
   type ProductionRuntimeToolsOptions,
 } from "../src/production-runtime-tools.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
+import { loadSkillCatalog, ProductionSkillTools } from "../src/production-skills.js";
 import {
   runtimeToolFixture as fixture,
   identities,
@@ -2319,7 +2320,7 @@ it("[ADR-0257] throws instead of reporting a failed check when the run has stopp
   ).toEqual([]);
 });
 
-it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault and settings read tools skip the authorization exit among the built-in tools", () => {
+it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, settings and skill read tools skip the authorization exit among the built-in tools", () => {
   const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(({ family }) => family === "builtin");
   expect(
     builtin.filter(({ authorization }) => authorization === "read").map(({ tool }) => tool),
@@ -2338,6 +2339,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "tool_result_recall",
     "perception_read",
     "settings_list",
+    "skill",
     "vault_list",
   ]);
   expect(
@@ -2373,7 +2375,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault a
     "tell_owner",
     "wait_result",
   ]);
-  expect(builtin).toHaveLength(41);
+  expect(builtin).toHaveLength(42);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {
@@ -2546,3 +2548,78 @@ const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
   "0d8734a3ce7e1915ea22971a1dc70dd411aad18bd51bfdde0402aca02f49f817";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
   "9dd5e5c822ac3efd2a1c0a07a12c04e2d61085b80914f7099eac60c9137cd781";
+
+describe("[ADR-0322] the skill tool lists and reads skills without the authorization exit", () => {
+  const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
+    new ProductionSkillTools({ catalog: loadSkillCatalog(), commandPath });
+
+  it("offers one fixed skill tool, describes every skill and returns the full text with the directory as commands see it", async () => {
+    const f = fixture();
+    const authorize = vi.fn(async () => OWNER_SCOPE_ALLOW);
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      skills: skillTools(async () => "/opt/himawari/skills/documents"),
+      ownerScope: { authorize } as unknown as NonNullable<
+        ProductionRuntimeToolsOptions["ownerScope"]
+      >,
+    });
+    const offered = await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
+    const skill = offered.filter((descriptor) => descriptor.name === "skill");
+    expect(skill).toHaveLength(1);
+    expect(JSON.stringify(skill)).not.toContain("documents");
+    const call = { ...invocation, capabilityRef: "skill.read", capabilityHandleRef: null };
+    const described = await tools.execute({
+      ...call,
+      toolCallId: "d",
+      arguments: { action: "describe" },
+    });
+    expect(described.outcome).toBe("succeeded");
+    expect(JSON.parse(described.modelContent).skills).toEqual(
+      loadSkillCatalog().map(({ name, description }) => ({ name, description })),
+    );
+    const read = await tools.execute({
+      ...call,
+      toolCallId: "r",
+      arguments: { action: "read", name: "documents" },
+    });
+    const body = JSON.parse(read.modelContent);
+    expect(body.directory).toBe("/opt/himawari/skills/documents");
+    expect(body.files).toEqual(["a4.css", "make_pdf.py", "reference.docx"]);
+    expect(body.content).toContain("技能目录/make_pdf.py");
+    expect(body.note).toBeUndefined();
+    expect(authorize).not.toHaveBeenCalled();
+  });
+
+  it("REVERSE: an unknown name, a stray argument and a run without commands are told apart", async () => {
+    const f = fixture();
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      skills: skillTools(async () => null),
+    });
+    await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
+    const call = { ...invocation, capabilityRef: "skill.read", capabilityHandleRef: null };
+    const unknown = await tools.execute({
+      ...call,
+      toolCallId: "u",
+      arguments: { action: "read", name: "booking" },
+    });
+    expect(unknown).toMatchObject({ outcome: "failed", errorCode: "SKILL_UNKNOWN" });
+    const stray = await tools.execute({
+      ...call,
+      toolCallId: "s",
+      arguments: { action: "describe", name: "documents" },
+    });
+    expect(stray).toMatchObject({ outcome: "failed", errorCode: "SKILL_INPUT_INVALID" });
+    const plain = JSON.parse(
+      (
+        await tools.execute({
+          ...call,
+          toolCallId: "p",
+          arguments: { action: "read", name: "documents" },
+        })
+      ).modelContent,
+    );
+    expect(plain.directory).toBeNull();
+    expect(plain.note).toContain("本轮不能运行命令");
+  });
+});
