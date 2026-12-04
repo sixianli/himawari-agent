@@ -75,6 +75,17 @@ export interface TrialOptions {
   readonly usage: TrialUsage;
   readonly overLimit: () => boolean;
   readonly fetch?: typeof globalThis.fetch;
+  readonly runId?: RuntimeRequest["runId"];
+  readonly configuration?: (
+    stateRoot: string,
+    timeZone: string,
+  ) => ReturnType<typeof liveConfiguration>;
+  readonly tools?: (input: {
+    readonly configuration: ReturnType<typeof liveConfiguration>;
+    readonly workspaceRoot: string;
+    readonly steps: TranscriptStep[];
+    readonly fixture: () => FixtureRuntimeTools;
+  }) => Promise<RuntimeToolPort>;
 }
 
 async function chownTree(target: string): Promise<void> {
@@ -253,7 +264,14 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
     const descriptor = this.#descriptors.find(
       ({ capabilityRef }) => capabilityRef === invocation.capabilityRef,
     );
-    const name = descriptor?.name ?? invocation.capabilityRef;
+    return this.executeAs(descriptor?.name ?? invocation.capabilityRef, invocation, options);
+  }
+
+  async executeAs(
+    name: string,
+    invocation: RuntimeToolInvocation,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<RuntimeToolExecutionResult> {
     const args = invocation.arguments as Record<string, unknown>;
     const { text, isError } = await this.#run(name, invocation, options?.signal);
     this.steps.push({ kind: "tool", name, args, isError, output: text });
@@ -475,7 +493,13 @@ function productionToolDescriptors(
   }).listAuthorized(createRunId("run-jarvis-tools"), []);
 }
 
-export function liveConfiguration(stateRoot: string, timeZone: string) {
+export function liveConfiguration(
+  stateRoot: string,
+  timeZone: string,
+  base: ReturnType<typeof createAiGatewayLiveConfiguration> = createAiGatewayLiveConfiguration(
+    stateRoot,
+  ),
+) {
   const route = {
     hostId: "host-jarvis-test",
     workerInstanceId: "worker-jarvis-test",
@@ -483,7 +507,7 @@ export function liveConfiguration(stateRoot: string, timeZone: string) {
     maximumBytes: 1_048_576,
   };
   return {
-    ...createAiGatewayLiveConfiguration(stateRoot),
+    ...base,
     runPolicy: {
       version: "jarvis-test-policy-v1",
       timeZone,
@@ -511,14 +535,14 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
   await chmod(options.root, 0o711);
   await chmod(trialRoot, 0o711);
   await prepareWorkspace(item, workspaceRoot);
-  const runId = createRunId(`run-jarvis-${item.id}-${options.trial}`);
+  const runId = options.runId ?? createRunId(`run-jarvis-${item.id}-${options.trial}`);
   const { formed, material, adapters, clock, sessionId } = await assembleContext(
     dataset,
     item,
     stateRoot,
     runId,
   );
-  const configuration = liveConfiguration(stateRoot, dataset.timeZone);
+  const configuration = (options.configuration ?? liveConfiguration)(stateRoot, dataset.timeZone);
   const source: RunExecutionSource = {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -567,14 +591,23 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   const steps: TranscriptStep[] = [];
-  const tools = new FixtureRuntimeTools({
-    descriptors: await productionToolDescriptors(configuration),
-    workspaceRoot,
-    failures: item.failures ?? [],
-    ...(item.toolResults ? { toolResults: item.toolResults } : {}),
-    ...(item.permissions ? { permissions: item.permissions } : {}),
-    steps,
-  });
+  const fixtureTools = (descriptors: readonly RuntimeToolDescriptor[]) =>
+    new FixtureRuntimeTools({
+      descriptors,
+      workspaceRoot,
+      failures: item.failures ?? [],
+      ...(item.toolResults ? { toolResults: item.toolResults } : {}),
+      ...(item.permissions ? { permissions: item.permissions } : {}),
+      steps,
+    });
+  const tools = options.tools
+    ? await options.tools({
+        configuration,
+        workspaceRoot,
+        steps,
+        fixture: () => fixtureTools([]),
+      })
+    : fixtureTools(await productionToolDescriptors(configuration));
   const projection = recordingProjection(
     new ContextProjectionService({
       ownerId: OWNER_ID,

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import {
   ApplicationPortError,
   type CapabilityExecutionHandleStorePort,
@@ -21,7 +20,6 @@ import {
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   CHAT_ANSWER_LANGUAGE,
-  CHAT_CAPABILITIES_DOCUMENT_SKILL,
   CHAT_CAPABILITIES_HEADER,
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_CAPABILITIES_SANDBOX_COMMANDS,
@@ -33,7 +31,6 @@ import {
   CHAT_FILE_SAFETY,
   CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW,
-  CHAT_RUNTIME_ENVIRONMENT_DOCUMENT_SKILL,
   CHAT_RUNTIME_ENVIRONMENT_FETCH,
   CHAT_RUNTIME_ENVIRONMENT_FOOTER,
   CHAT_RUNTIME_ENVIRONMENT_HEADER,
@@ -47,6 +44,7 @@ import {
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
+import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
 
 export function createProductionRunPolicy(options: {
   readonly configuration: ProductConfiguration;
@@ -62,6 +60,7 @@ export function createProductionRunPolicy(options: {
     readonly dataClassification: DataClassification;
   }) => Promise<string | undefined>;
   readonly proposalBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly skills?: readonly SkillCatalogEntry[];
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
   const policy = configuration.runPolicy;
@@ -88,7 +87,10 @@ export function createProductionRunPolicy(options: {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
-    const capabilities = runCapabilityNotice({ coding: policy.coding !== undefined });
+    const capabilities = runCapabilityNotice({
+      coding: policy.coding !== undefined,
+      skills: options.skills ?? [],
+    });
     const board =
       source.threadId && options.statusBoard
         ? await options.statusBoard({
@@ -99,7 +101,6 @@ export function createProductionRunPolicy(options: {
     const notice = runtimeEnvironmentNotice({
       coding: policy.coding !== undefined,
       workspaceRoot: policy.coding && options.workspaceRoot ? await options.workspaceRoot() : null,
-      documentSkillDirectory: DOCUMENT_SKILL_DIRECTORY,
       ...(policy.coding && options.sandboxCommands
         ? { sandboxCommands: await options.sandboxCommands() }
         : {}),
@@ -186,11 +187,10 @@ export function mainSystemInstruction(capabilities: string): string {
   return `${HIMAWARI_IDENTITY}\n\n${FILE_SAFETY_RULE}\n\n${ANSWER_LANGUAGE_RULE}\n\n${capabilities}`;
 }
 
-export const DOCUMENT_SKILL_DIRECTORY = fileURLToPath(
-  new URL("./document-skill/", import.meta.url),
-);
-
-export function runCapabilityNotice(input: { readonly coding: boolean }): string {
+export function runCapabilityNotice(input: {
+  readonly coding: boolean;
+  readonly skills?: readonly SkillCatalogEntry[];
+}): string {
   return [
     CHAT_CAPABILITIES_HEADER.text,
     CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT.text,
@@ -201,9 +201,9 @@ export function runCapabilityNotice(input: { readonly coding: boolean }): string
           CHAT_CAPABILITIES_WORKSPACE.text,
           CHAT_CAPABILITIES_WORKSPACE_COMMANDS.text,
           CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS.text,
-          CHAT_CAPABILITIES_DOCUMENT_SKILL.text,
         ]
       : []),
+    ...(input.skills && input.skills.length > 0 ? [skillIndexText(input.skills)] : []),
     CHAT_CAPABILITIES_SEARCH.text,
   ].join("\n");
 }
@@ -216,7 +216,6 @@ export function webProviderNames(providers: readonly WebProviderId[] | undefined
 export function runtimeEnvironmentNotice(input: {
   readonly coding: boolean;
   readonly workspaceRoot: string | null;
-  readonly documentSkillDirectory?: string;
   readonly sandboxCommands?: SandboxCommandInventory;
   readonly publicSearch?: { readonly providers?: readonly WebProviderId[] | undefined };
   readonly publicFetch?: {
@@ -238,12 +237,6 @@ export function runtimeEnvironmentNotice(input: {
         ? renderPrompt(CHAT_RUNTIME_ENVIRONMENT_WORKSPACE, { workspaceRoot: input.workspaceRoot })
         : CHAT_RUNTIME_ENVIRONMENT_NO_WORKSPACE.text,
     );
-    if (input.documentSkillDirectory)
-      lines.push(
-        renderPrompt(CHAT_RUNTIME_ENVIRONMENT_DOCUMENT_SKILL, {
-          documentSkillDirectory: input.documentSkillDirectory,
-        }),
-      );
   } else lines.push(CHAT_RUNTIME_ENVIRONMENT_NO_CODING.text);
   lines.push(
     CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW.text,

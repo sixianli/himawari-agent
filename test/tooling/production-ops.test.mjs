@@ -218,6 +218,33 @@ describe("production-ops", () => {
     expect(opened.stdout).toContain("owner said: my secret dinner plans");
   });
 
+  it("seals the retired system instruction from the live config and the latest deploy evidence, never in the clear", () => {
+    const directory = temporary();
+    const live = path.join(directory, "config.json");
+    writeFileSync(live, JSON.stringify({ runPolicy: { version: "v2" } }));
+    mkdirSync(path.join(directory, "state", "first-20261203-evidence"), { recursive: true });
+    writeFileSync(
+      path.join(directory, "state", "first-20261203-evidence", "original-config.json"),
+      JSON.stringify({ runPolicy: { version: "v1", systemInstruction: "删文件前先问清楚" } }),
+    );
+    const { child, privateKey } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: live,
+      HIMAWARI_OPS_STATE_ROOT: path.join(directory, "state"),
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).not.toContain("删文件前先问清楚");
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, privateKey], { encoding: "utf8" });
+    expect(opened.status).toBe(0);
+    const section = opened.stdout.slice(
+      opened.stdout.indexOf("== retired runPolicy.systemInstruction"),
+    );
+    expect(section).toContain(`-- ${live}\nabsent`);
+    expect(section).toContain('original-config.json\n"删文件前先问清楚"');
+  });
+
   it("seals who runs each busy process, what started it, the timers and the logins", async () => {
     const directory = temporary();
     const journal = path.join(directory, "journal");
@@ -507,6 +534,150 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(calls).toContain(
       "cli PATH=/opt/himawari/node/bin:/usr/bin push test --config /etc/himawari/config.json --secret-dir /var/lib/himawari/state/secrets",
     );
+  });
+
+  it("eval-chats exports chats read-only as the service account and prints them only sealed to the eval key", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-04-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho "cli $*" >> ${JSON.stringify(path.join(directory, "calls"))}\nwhile [[ $# -gt 0 ]]; do [[ "$1" == --out ]] && out="$2"; shift; done\nmkdir -p "$out"\necho "owner: 下周三和佐藤吃饭" > "$out/CHATS.md"\necho '{"command":"data.export-chats","counts":{"threads":1,"messages":2},"withheld":{"messages":0},"sealed":false}'\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    mkdirSync(path.join(directory, "eval-keys-dir"));
+    const evalKeys = keys(path.join(directory, "eval-keys-dir"));
+    const mirror = path.join(directory, "eval-mirror");
+    mkdirSync(path.join(mirror, "scripts", "operations"), { recursive: true });
+    cpSync(evalKeys.publicKey, path.join(mirror, "scripts", "operations", "eval-export.pub.pem"));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const { child } = run("eval-chats", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_MIRROR: mirror,
+      HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
+      HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain('OPS_EVAL_CHATS "counts":{"threads":1,"messages":2}');
+    expect(child.stdout).not.toContain("佐藤");
+    const calls = readFileSync(path.join(directory, "calls"), "utf8");
+    expect(calls).toContain("runuser -u himawari-prod");
+    expect(calls).toMatch(
+      /cli data export-chats --live --allow-unsealed --config \/etc\/himawari\/config.json --secret-dir \/var\/lib\/himawari\/state\/secrets --out \S+\/chats --operator eval-chats/,
+    );
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, evalKeys.privateKey]);
+    expect(opened.status).toBe(0);
+    const unpacked = path.join(directory, "unpacked");
+    mkdirSync(unpacked);
+    expect(spawnSync("tar", ["-xz", "-C", unpacked], { input: opened.stdout }).status).toBe(0);
+    expect(readFileSync(path.join(unpacked, "chats", "CHATS.md"), "utf8")).toContain(
+      "下周三和佐藤吃饭",
+    );
+    mkdirSync(path.join(directory, "wrong-keys"));
+    const wrongKey = keys(path.join(directory, "wrong-keys"));
+    expect(spawnSync("bash", [opener, log, wrongKey.privateKey]).status).not.toBe(0);
+  });
+
+  it("eval-chats names the export error code without printing what the export wrote", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-04-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho '{"event":"export.plan","note":"下周三和佐藤吃饭"}'\necho '{"error":{"code":"SQLITE_CANTOPEN"}}' >&2\nexit 1\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    mkdirSync(path.join(directory, "eval-keys-dir"));
+    const evalKeys = keys(path.join(directory, "eval-keys-dir"));
+    const mirror = path.join(directory, "eval-mirror");
+    mkdirSync(path.join(mirror, "scripts", "operations"), { recursive: true });
+    cpSync(evalKeys.publicKey, path.join(mirror, "scripts", "operations", "eval-export.pub.pem"));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const { child } = run("eval-chats", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_MIRROR: mirror,
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain(
+      "OPS_REFUSED EVAL_CHATS_EXPORT_FAILED: the release CLI exited 1 code=SQLITE_CANTOPEN",
+    );
+    expect(`${child.stdout}${child.stderr}`).not.toContain("佐藤");
+  });
+
+  it("eval-chats refuses when main has no eval key and never runs the export", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-04-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho "cli $*" >> ${JSON.stringify(path.join(directory, "calls"))}\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const { child } = run("eval-chats", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: path.join(directory, "no-runuser"),
+      HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED EVAL_CHATS_KEY_MISSING");
+    expect(
+      existsSync(path.join(directory, "calls")) &&
+        readFileSync(path.join(directory, "calls"), "utf8"),
+    ).not.toContain("cli ");
   });
 
   it("keepalive-status reports the host and finishes without a stress-ng process", () => {

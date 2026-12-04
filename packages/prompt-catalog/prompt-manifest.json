@@ -109,20 +109,15 @@
     "changedIn": "ADR 0166",
     "reason": "W-12、W-14：回答语言按“本轮明确指定 > 主人的要求 > 本轮提问的语言 > 简体中文”排（Andy 2026-11-05 定 D3）；“用户”改“主人”；复核第 1 轮补一句“只是换了一种语言提问，不算明确指定”，消掉和“本轮另有说法时以本轮为准”的两种读法"
   },
-  "chat.capabilities.document-skill": {
-    "sha256": "445a934f4ca3cc70f31185f86113713b792fd5a08b87eb42519cc447b2ae34e9",
-    "changedIn": "ADR 0166",
-    "reason": "W-02：写明 SKILL.md 在工作目录之外、read 读不到，和 read 的新用法规则一致"
-  },
   "chat.capabilities.header": {
     "sha256": "8f69855499b05a4728776e1c0c5c8c8f4603436287f3d8ebed00bf32987da02f",
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "chat.capabilities.runtime-environment": {
-    "sha256": "b4918aa562c86dc4d02a8170585c9e2c5849df39e98aa228a8e850060330b619",
-    "changedIn": "ADR 0164",
-    "reason": "复核第 3 轮：内容没变时本轮不附运行环境说明，能力边界里“见最后一条消息”改成“见最近附上的运行环境说明”，免得模型在本轮消息里找不到时犹豫"
+    "sha256": "e19369c7beaa718687345ef47b24aa539af4d932e3fb6346574aa4b5d6dd594b",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：技能全文改由 skill 工具读，不再让模型 cat 文档技能目录"
   },
   "chat.capabilities.sandbox-commands": {
     "sha256": "f2f7b0ff50516e08b90ac64ee75acf95febe5043cc10d00e5e5bb3d0b7bbaf2f",
@@ -138,6 +133,11 @@
     "sha256": "b1dc8f9919470664abe109f7fe172e23d7e639e8eb1c84b047ed3053b3edf187",
     "changedIn": "ADR 0166",
     "reason": "W-10、W-14：联网搜索默认打开、不逐次询问（ADR 0121），删掉“首次使用可能要等用户打开”；“用户”改“主人”"
+  },
+  "chat.capabilities.skills": {
+    "sha256": "b9ed7ec59c9da5d53b5882d9a3863ff990ce5ca70e54185320a8cb94babfd9a6",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "chat.capabilities.workspace": {
     "sha256": "8f798d739f5c75151d20c02fac9cba88333710e68f7e859b3eee1c0a196d3ecf",
@@ -198,11 +198,6 @@
     "sha256": "e4d43d057bee18a1fac7ddeee0fa141a3600143a75c26472d5a197afe99dd6f3",
     "changedIn": "PR 873 后续",
     "reason": "此刻位置电量现读的指引放进运行环境说明（追加层）"
-  },
-  "chat.runtime-environment.document-skill": {
-    "sha256": "1267983f39421d48fa7a9a5680a1c2a7224d13084a16fe64e1bed0d9ec57a805",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -633,6 +628,16 @@
       "reason": "解析函数的硬要求：非 create 的候选没有有效的 existingMemoryId 整条作废；非 unchanged、非 restricted 的候选 quote 对不上原话会被拒。“unchanged 也要填”是给模型的统一要求，代码对 unchanged 和 restricted 不拦"
     }
   },
+  "memory.cascade": {
+    "sha256": "635a5ae1f1c89b8b216bb228a7c3289e4429bce03c6a479eaf93dcd57fccd339",
+    "changedIn": "ADR 0318",
+    "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
+  },
+  "memory.cascade.now": {
+    "sha256": "293e54d5307c4dfdaf5626771b0929d430d25ff028f90e985a3fa689800810a6",
+    "changedIn": "ADR 0318",
+    "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
+  },
   "memory.classification": {
     "sha256": "bcf2bbf04bff7e23b8be62f6c6de299a909f1ae71b77170241a4996d078cc05f",
     "changedIn": "I-129",
@@ -726,6 +731,16 @@
     "sha256": "ba91256903657b4eb7e7a44d9e30a3c51b847cc4a1caaedb1dbff42a927abdd5",
     "changedIn": "ADR 0199",
     "reason": "记下时还没开始的记忆写“起”，不写“至今”"
+  },
+  "memory.dream": {
+    "sha256": "83174e5660b429ae04960471bf21ac565821d31667989c7681dddcfbc48b7ed5",
+    "changedIn": "ADR 0286",
+    "reason": "ADR 0286 第 3 条：做梦取代每日回看，每晚带着全部记忆和新对话原话补漏记、改过时、合并重复"
+  },
+  "memory.dream.now": {
+    "sha256": "293e54d5307c4dfdaf5626771b0929d430d25ff028f90e985a3fa689800810a6",
+    "changedIn": "ADR 0286",
+    "reason": "ADR 0286 第 3 条：做梦取代每日回看，每晚带着全部记忆和新对话原话补漏记、改过时、合并重复"
   },
   "memory.embedding-document.jina-v5": {
     "sha256": "b76d0ffb97fd0a2de4bcfe50ef28eaaf68eeb14a4a7acf30a1941bce082dd60a",
@@ -1197,6 +1212,21 @@
     "changedIn": "ADR 0213",
     "reason": "P2-3 新增：主人一句话变成长期规则的工具（rule_set/rule_list/rule_undo）和失败结果"
   },
+  "tool-result.skill-invalid": {
+    "sha256": "c19fa1c38d84619288ef2272979163f20bf35ff24e85b80b1e70a09a53f1a153",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tool-result.skill-no-commands": {
+    "sha256": "9153309a448aec3b3dcd32f2bd5732c440b3ae1c1d2072988d93730d55121578",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tool-result.skill-unknown": {
+    "sha256": "e143054624f7a72f44413d197c07e87e11fea823bfe7924888a42365c333cf0f",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
   "tool-result.vault-unavailable": {
     "sha256": "1c84cde2411e30977da1aa104bcd3803682b54bb9cce4ed7ed8edfd72356ac33",
     "changedIn": "ADR 0288",
@@ -1323,9 +1353,9 @@
     "reason": "W-03、Q1：替换 Pi 原文里“能读图片”的错话，用 Andy 2026-11-05 定的原句；复核第 1 轮补上前提：本轮模型不能看图时图片会被略过（pi-ai transform-messages 按 model.input 去掉图片）"
   },
   "tools.builtin.read-guideline": {
-    "sha256": "12b9547f89964afcb31530f3fbb180cce7d62d4254cb990cc12385947b8b10a8",
-    "changedIn": "ADR 0166",
-    "reason": "W-02、Q1：替换 Pi 原文“用 read 别用 cat”，用 Andy 2026-11-05 定的原句写明 SKILL.md 用 bash cat 读"
+    "sha256": "7f0148327e7733f3de7c3d738947ca5efc7a99d07ddcf854d8c0f89a951e2c2a",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：技能全文改由 skill 工具读，不再让模型 cat 文档技能目录"
   },
   "tools.builtin.readonly-suffix": {
     "sha256": "eaa271cea7ca50f5cf3c16fc31f2439bf02accf6f7f0adaf514ce1bb02470144",
@@ -1451,14 +1481,14 @@
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "tools.open-nested-subthread": {
-    "sha256": "ef13c8cdff721853d8a426a3790f9f7134d5baf2124b4bc26342361cc216b349",
-    "changedIn": "ADR 0320",
-    "reason": "子线程在不是最后一层时多得到这个 open_subthread：不带 owner_messages，结果交给开它的子线程；只给新开的线程，已冻结的线程不变"
+    "sha256": "377d929709411e7b1ec0394a646301ba9fab77666241219b174bcd8343d84891",
+    "changedIn": "ADR 0320 PR 3",
+    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.open-subthread": {
-    "sha256": "f158e658507266c58f612a62c8ecd0bddf31616f2c8f0f876bb986a0cf030c58",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：开子线程时可给一笔预算（美元），并给子线程起一个 20 字以内的短名字，主人在“后台在办”里看到的就是它"
+    "sha256": "a72ffd3742b3e71724c892d1e3989e5641567f255660d45b9a0e1f336cd07b77",
+    "changedIn": "ADR 0320 PR 3",
+    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.perception-read": {
     "sha256": "52a384947d102d95e7b068169bdbc4f0363417cab34ae51f7e557de61ad7e3a1",
@@ -1896,9 +1926,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.subthread.rejected": {
-    "sha256": "d5f4faec0854387c47bf21103455845ab763c923275e5dc68a759cd81a476817",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：子线程工具新增两种拒绝：OVER_BUDGET（花到预算）和 BUDGET_TOO_LOW（新预算不比已花的多）"
+    "sha256": "8ffb93f60daa819390b3fcbf6d6cd6c3020cae15002b6ad6be0a0e3148f6e5e7",
+    "changedIn": "ADR 0320 PR 3",
+    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.result.tell-owner.rejected": {
     "sha256": "e00c2075b9c218e50fdaa2ade29d00fa5a946a34f72a85bff8c131a8a84a6f0f",
@@ -1911,9 +1941,9 @@
     "reason": "新增：tool_result_recall 找不到编号时的结果；不让模型重做有后果的操作"
   },
   "tools.return-result": {
-    "sha256": "62c781b357344ad44510dc1ab773f58a58abcf0af07dd4efe74ef2007c99f2d1",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
+    "sha256": "d50e49fd4150e1d9eb4194bb34b73b3e7849e73abf409db110b20f4b223ad851",
+    "changedIn": "ADR 0320 PR 3",
+    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.rule-list": {
     "sha256": "48d1f94df986c4b6321a1979dfb9907b32a17c0e0602bb56ef319c62011883e9",
@@ -1956,9 +1986,9 @@
     "reason": "Always On 第 4 步：主对话定一个跟进或周期任务，到点叫醒一个专门的子线程去做，做完告诉主对话"
   },
   "tools.send-to-subthread": {
-    "sha256": "b1f5ad63cbd23dec3ce89e9b5e646831c17c6758de83b1385361d8d9ce6067fd",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：子线程花到预算停下后，主对话发话时填更高的总预算才能让它接着做"
+    "sha256": "9b303b241fff391c2260305abfce91997cd099ca0aabf78c6a7c4d2de1c41b8a",
+    "changedIn": "ADR 0320 PR 3",
+    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.settings-change": {
     "sha256": "4e0f5bb1ff76e81d4285c97bd87b7eb5f5ffc4bf35f9a3c789baf19aaf57df8b",
@@ -1994,6 +2024,21 @@
     "sha256": "af891603fff973e2584a2a2cfec90418169d89527caf22b4414471c3f831205d",
     "changedIn": "ADR 0315",
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+  },
+  "tools.skill": {
+    "sha256": "1d80a8e701b3539821f08f1a27ab9737564cc3cda1e2fea1d62cae6dbff0387f",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tools.skill-action": {
+    "sha256": "ac9ae8f5b44d3e15324cb51905569611a84260f8ed0ed24a701693383ce09f2a",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tools.skill-name": {
+    "sha256": "13783bb57381a694dd5d771ef9c06c7e0384d52eb4c3962fdb69fbdf56880180",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tools.stop-subthread": {
     "sha256": "1420053c4cc8b2e97a865b96a5d72834192da7c716973c0928a5673cf6b3b2d1",

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import type {
   CapabilityManifest,
@@ -89,6 +90,7 @@ import {
   ProductionAppConnections,
   parseServiceArguments,
   portErrorSite,
+  probeGmailMcp,
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
@@ -118,7 +120,7 @@ import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { OwnerAllowances } from "./owner-allowances.js";
-import { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
+import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionApplePush } from "./production-apple-push.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
@@ -163,6 +165,7 @@ import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
+import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
   MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
@@ -177,6 +180,7 @@ import {
 import { quoteRefOfMemory } from "./production-memory-consolidation.js";
 import { expandMemoryReviews, findSourceMessageIds } from "./production-memory-control.js";
 import { DEFAULT_CONVERSATION_REVIEW_SETTINGS } from "./production-memory-conversation-review.js";
+import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
 import {
   importDuplicateFailureCode,
   productionImportDuplicateChecker,
@@ -244,6 +248,7 @@ import {
   ProductionSettingsTools,
   scopedSettingsChangeRecords,
 } from "./production-settings-tools.js";
+import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
@@ -1184,6 +1189,15 @@ export async function startTenantRuntime(
     });
     const hostReadOnlyPort = new DescriptorRelativeReadOnly();
     const computer = await createConfiguredComputerTools(configuration, clock);
+    const skillCatalog = loadSkillCatalog();
+    const skillTools = new ProductionSkillTools({
+      catalog: skillCatalog,
+      commandPath: async (directory) => {
+        if (!configuration.runPolicy?.coding) return null;
+        const real = await realpath(directory);
+        return computer?.computerPath ? computer.computerPath(real) : real;
+      },
+    });
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     const fileReadServices = createProductionFileReadServices({
@@ -1701,24 +1715,25 @@ export async function startTenantRuntime(
         maximumWritesPerRun:
           memoryWriteSettings?.maximumWritesPerRun ?? DEFAULT_MEMORY_WRITES_PER_RUN,
       };
+      const memoryWriter = new ProductionMemoryWriter({
+        configuration,
+        memory: durableMemory,
+        state: repository.productMemoryState(),
+        book: repository.memoryBook(),
+        threads: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        limits: memoryWriteLimits,
+        ledger: repository.decisionLedger(),
+      });
       const memoryWrite =
         memoryWriteSettings?.enabled === false
           ? undefined
           : {
               limits: memoryWriteLimits,
               tools: new ProductionMemoryWriteTools({
-                writer: new ProductionMemoryWriter({
-                  configuration,
-                  memory: durableMemory,
-                  state: repository.productMemoryState(),
-                  book: repository.memoryBook(),
-                  threads: repository.threadRepository(),
-                  payloads,
-                  protector: recallProtector,
-                  clock: { now: () => clock.now() },
-                  limits: memoryWriteLimits,
-                  ledger: repository.decisionLedger(),
-                }),
+                writer: memoryWriter,
                 onAudit: (record) =>
                   writeServiceDiagnostic(errorOutput, {
                     component: "agent-service",
@@ -1816,6 +1831,8 @@ export async function startTenantRuntime(
           },
         },
         registry: toolActions,
+        ledger: repository.actionLedger(),
+        hold: { seconds: ownerActionHoldSeconds(repository, configuration) },
         clock,
         ids,
         intentLifetimeMs: configuration.deadlines.workerRequestMs,
@@ -2009,6 +2026,23 @@ export async function startTenantRuntime(
             configuration.runPolicy?.inbox?.subthreadLayers
           );
         },
+        treeBudgetDollars: async () => {
+          const settings = await requireValue(repository)
+            .inbox()
+            .readSettings({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+            .catch(() => undefined);
+          return (
+            settings?.overrides["subthreadTreeBudgetDollars"] ??
+            configuration.runPolicy?.inbox?.subthreadTreeBudgetDollars
+          );
+        },
+        onOrphans: (threadIds) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "subthread_orphans.stopped",
+            code: "SUBTHREAD_ORPHANS",
+            count: threadIds.length,
+          }),
         approvals: repository.authorizationStore(),
         traces: repository.traceStore(),
         toolActions,
@@ -2078,6 +2112,7 @@ export async function startTenantRuntime(
         ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
+        ledger: repository.actionLedger(),
         externalContent,
         perception: perceptionTools,
         apps: new ProductionAppTools({
@@ -2089,6 +2124,7 @@ export async function startTenantRuntime(
           },
           ...(appCode === undefined ? {} : { code: appCode }),
         }),
+        skills: skillTools,
         vault: new ProductionVaultTools({
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
@@ -2725,6 +2761,21 @@ export async function startTenantRuntime(
               event: "proactive.failed",
               code: stableErrorCode(error),
             }),
+          onAccessGranted: (accessToken) => {
+            void probeGmailMcp({ accessToken, signal: AbortSignal.timeout(20_000) }).then(
+              (result) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "gmail.mcp_probe",
+                  step: result.step,
+                  status: result.status ?? 0,
+                  outcome: result.outcome,
+                  errorWord: result.errorWord ?? "none",
+                  toolCount: result.toolCount ?? -1,
+                  canSend: result.canSend ?? false,
+                }),
+            );
+          },
           onAuthorizationFailed: (reason) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -3521,6 +3572,91 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
+                ...(memoryWrite && configuration.memory.dream?.enabled !== false
+                  ? {
+                      dream: {
+                        settings: () => ({
+                          ...DEFAULT_DREAM_SETTINGS,
+                          ...configuration.memory.dream,
+                        }),
+                        contextWindow:
+                          primaryModel && "contextWindow" in primaryModel
+                            ? primaryModel.contextWindow
+                            : undefined,
+                        writer: memoryWriter,
+                        onResult: (result) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-dream.completed",
+                            batchId: result.batchId,
+                            created: result.written.created,
+                            updated: result.written.updated,
+                            trashed: result.written.trashed,
+                            ...Object.fromEntries(
+                              Object.entries(result.skipped).map(([code, count]) => [
+                                `skipped_${code}`,
+                                count,
+                              ]),
+                            ),
+                          }),
+                        onFailure: (error) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-dream.failed",
+                            code: stableErrorCode(error),
+                            ...siteField(error),
+                          }),
+                      },
+                    }
+                  : {}),
+                ...(memoryWrite && configuration.memory.cascade?.enabled !== false
+                  ? {
+                      cascade: {
+                        settings: () => ({
+                          ...DEFAULT_CASCADE_SETTINGS,
+                          ...configuration.memory.cascade,
+                        }),
+                        writer: memoryWriter,
+                        search: (request, query, limit) =>
+                          embedWithin(
+                            request,
+                            `memory-cascade-search:${request.runId}`,
+                            () =>
+                              consolidationProjection.search({
+                                ownerId: request.ownerId,
+                                agentId: request.agentId,
+                                query,
+                                limit,
+                                relevanceCutoff: true,
+                                includeTentative: true,
+                              }),
+                            request.dataClassification,
+                          ),
+                        onResult: (result) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-cascade.completed",
+                            batchId: result.batchId,
+                            updated: result.updated,
+                            stale: result.stale,
+                            unsure: result.unsure,
+                            ...Object.fromEntries(
+                              Object.entries(result.skipped).map(([code, count]) => [
+                                `skipped_${code}`,
+                                count,
+                              ]),
+                            ),
+                          }),
+                        onFailure: (error) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-cascade.failed",
+                            code: stableErrorCode(error),
+                            ...siteField(error),
+                          }),
+                      },
+                    }
+                  : {}),
                 conversationReview: {
                   settings: () => ({
                     ...DEFAULT_CONVERSATION_REVIEW_SETTINGS,
@@ -3569,7 +3705,7 @@ export async function startTenantRuntime(
                     maxOutputTokens: call?.maxOutputTokens ?? 1024,
                     reasoningOutputTokens: 4096,
                     disableThinking: true,
-                    requestTimeoutMs: 45000,
+                    requestTimeoutMs: call?.requestTimeoutMs ?? 45000,
                     errorPrefix: "MEMORY_CAPTURE",
                   });
                 },
@@ -3662,6 +3798,7 @@ export async function startTenantRuntime(
           statusBoard: ({ threadId, dataClassification }) =>
             subthreads.statusBoard(threadId, dataClassification),
           proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
+          skills: skillCatalog,
         }),
         clock,
         ids,

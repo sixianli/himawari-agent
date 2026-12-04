@@ -1,52 +1,185 @@
+import HimawariCore
 import SwiftUI
-
-public struct OpenedFile: Identifiable {
-    public let url: URL
-    public let name: String
-    public var id: String { url.absoluteString }
-
-    public init(url: URL, name: String) {
-        self.url = url
-        self.name = name
-    }
-}
 
 #if os(iOS)
 import UIKit
 import WebKit
 
 public struct FileViewer: View {
-    let opened: OpenedFile
-    let closeTitle: String
-    let shareTitle: String
-    let close: () -> Void
+    let session: FileViewerSession
 
-    public init(opened: OpenedFile, closeTitle: String, shareTitle: String, close: @escaping () -> Void) {
-        self.opened = opened
-        self.closeTitle = closeTitle
-        self.shareTitle = shareTitle
-        self.close = close
+    @Environment(\.dismiss) private var dismiss
+    @State private var index: Int
+    @State private var chromeHidden = false
+    @State private var urls: [String: URL] = [:]
+    @State private var sourceIDs: Set<String> = []
+    @State private var find = FileFindHandle()
+    @State private var opener = OpenInHandle()
+
+    public init(session: FileViewerSession) {
+        self.session = session
+        _index = State(initialValue: session.startIndex)
+    }
+
+    private var current: FileViewerItem { session.items[index] }
+    private var currentURL: URL? { urls[current.id] }
+    private var showsSource: Bool { sourceIDs.contains(current.id) }
+
+    private var subtitle: String {
+        var parts = [current.subtitle].filter { !$0.isEmpty }
+        if session.items.count > 1 {
+            parts.append(FileViewerText.format("position", index + 1, session.items.count))
+        }
+        return parts.joined(separator: " · ")
     }
 
     public var body: some View {
         NavigationStack {
-            LocalWebView(url: opened.url)
-                .ignoresSafeArea(edges: .bottom)
-                .navigationTitle(opened.name)
+            pages
+                .background(OpenInAnchor(handle: opener))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(closeTitle, action: close)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        ShareLink(item: opened.url) {
-                            Label(shareTitle, systemImage: "square.and.arrow.up")
-                        }
-                    }
+                .toolbar { toolbar }
+                .toolbarVisibility(chromeHidden ? .hidden : .visible, for: .navigationBar)
+                .safeAreaInset(edge: .bottom) { modePicker }
+                .animation(.default, value: chromeHidden)
+        }
+        .onChange(of: index) { _, _ in chromeHidden = false }
+    }
+
+    @ViewBuilder
+    private var pages: some View {
+        if session.items.count == 1 {
+            page(session.items[0], offset: 0)
+        } else {
+            TabView(selection: $index) {
+                ForEach(Array(session.items.enumerated()), id: \.element.id) { offset, item in
+                    page(item, offset: offset)
+                        .tag(offset)
                 }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea(edges: .bottom)
         }
     }
+
+    private func page(_ item: FileViewerItem, offset: Int) -> some View {
+        FileViewerPage(
+            item: item,
+            showsSource: sourceIDs.contains(item.id),
+            isCurrent: offset == index,
+            opensSystemPreview: offset == session.startIndex,
+            find: find,
+            opener: opener,
+            toggleChrome: { chromeHidden.toggle() },
+            loaded: { urls[item.id] = $0 }
+        )
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(FileViewerText.text("close")) { dismiss() }
+        }
+        ToolbarItem(placement: .principal) {
+            VStack(spacing: 0) {
+                Text(current.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if let currentURL {
+                ShareLink(item: currentURL) {
+                    Label(FileViewerText.text("share"), systemImage: "square.and.arrow.up")
+                }
+            } else {
+                Button {} label: {
+                    Label(FileViewerText.text("share"), systemImage: "square.and.arrow.up")
+                }
+                .disabled(true)
+            }
+            Menu {
+                Button {
+                    startFind()
+                } label: {
+                    Label(FileViewerText.text("find"), systemImage: "magnifyingglass")
+                }
+                .disabled(currentURL == nil || !(current.kind.findsInPlace || current.kind == .markdown))
+                Button {
+                    copyAll()
+                } label: {
+                    Label(FileViewerText.text("copyAll"), systemImage: "doc.on.doc")
+                }
+                .disabled(currentURL == nil || !current.kind.canCopyText)
+                Button {
+                    if let currentURL { opener.present(currentURL) }
+                } label: {
+                    Label(FileViewerText.text("openElsewhere"), systemImage: "arrow.up.forward.app")
+                }
+                .disabled(currentURL == nil)
+            } label: {
+                Label(FileViewerText.text("more"), systemImage: "ellipsis")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var modePicker: some View {
+        if current.kind.hasSourceToggle, currentURL != nil, !chromeHidden {
+            Picker(FileViewerText.text("viewMode"), selection: Binding(
+                get: { showsSource },
+                set: { setsSource in
+                    if setsSource { sourceIDs.insert(current.id) } else { sourceIDs.remove(current.id) }
+                }
+            )) {
+                Text(FileViewerText.text("preview")).tag(false)
+                Text(FileViewerText.text("source")).tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+
+    private func startFind() {
+        let id = current.id
+        if current.kind == .markdown, !sourceIDs.contains(id) {
+            sourceIDs.insert(id)
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                find.present(id)
+            }
+        } else {
+            find.present(id)
+        }
+    }
+
+    private func copyAll() {
+        guard let url = currentURL else { return }
+        Task {
+            let phase = await FileTextReader.read(url, limit: copyLimit)
+            if case let .ready(result) = phase { UIPasteboard.general.string = result.text }
+        }
+    }
+
+    private var copyLimit: Int { FileViewKind.textPreviewLimitBytes * 8 }
 }
+
+public extension View {
+    func fileViewer(_ session: Binding<FileViewerSession?>) -> some View {
+        sheet(item: session) { FileViewer(session: $0) }
+    }
+}
+
 
 struct LocalWebView: UIViewRepresentable {
     static let ensureViewport = """
@@ -59,6 +192,8 @@ struct LocalWebView: UIViewRepresentable {
     """
 
     let url: URL
+    var find: FileFindHandle?
+    var findID = ""
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -73,6 +208,8 @@ struct LocalWebView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.scrollView.contentInsetAdjustmentBehavior = .automatic
+        view.isFindInteractionEnabled = true
+        find?.register(findID) { [weak view] in presentFind(view?.findInteraction) }
         view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         return view
     }

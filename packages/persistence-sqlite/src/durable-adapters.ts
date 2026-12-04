@@ -1,6 +1,6 @@
 import type {
+  ActionLedgerStorePort,
   AppConnectionStorePort,
-  PendingAuthorizationStorePort,
   ApplePushStorePort,
   AttentionStatePort,
   AuditLedgerPort,
@@ -28,6 +28,7 @@ import type {
   McpOAuthStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
+  MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryConsolidationStorePort,
   MemoryConversationReviewStorePort,
@@ -44,6 +45,7 @@ import type {
   OwnerRuleStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
+  PendingAuthorizationStorePort,
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
@@ -1101,6 +1103,8 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("subthread.list", input),
       settle: (input) => this.context.write("subthread.settle", input),
       stopTree: (input) => this.context.write("subthread.stopTree", input),
+      branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
+      listOrphans: (input) => this.context.read("subthread.listOrphans", input),
       createTask: (input) => this.context.write("subthread.createTask", input),
       updateTask: (input) => this.context.write("subthread.updateTask", input),
       listTasks: (input) => this.context.read("subthread.listTasks", input),
@@ -1173,6 +1177,28 @@ export class SqliteDurableAdapters {
       recordAttempt: (input) => this.context.write("memoryCaptureBacklog.recordAttempt", input),
       has: (generationId) => this.context.read("memoryCaptureBacklog.has", { generationId }),
       remove: (generationId) => this.context.write("memoryCaptureBacklog.remove", { generationId }),
+    });
+  }
+
+  memoryChangeBatches(): MemoryChangeBatchStorePort {
+    return Object.freeze<MemoryChangeBatchStorePort>({
+      position: (input) => this.context.read("memoryChangeBatch.position", input),
+      sourceMessagesAfter: (input) =>
+        this.context.read("memoryChangeBatch.sourceMessagesAfter", input),
+      begin: (input) => this.context.write("memoryChangeBatch.begin", input),
+      attachOutput: (input) => this.context.write("memoryChangeBatch.attachOutput", input),
+      recordItem: (item) => this.context.write("memoryChangeBatch.recordItem", { item }),
+      finish: (input) => this.context.write("memoryChangeBatch.finish", input),
+      read: (id) => this.context.read("memoryChangeBatch.read", { id }),
+      listItems: (batchId) => this.context.read("memoryChangeBatch.listItems", { batchId }),
+      list: (input) => this.context.read("memoryChangeBatch.list", input),
+      markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
+      markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
+      pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
+      finishCascade: (input) => this.context.write("memoryChangeBatch.finishCascade", input),
+      writtenByBatch: (input) => this.context.read("memoryChangeBatch.writtenByBatch", input),
+      recordFlag: (input) => this.context.write("memoryChangeBatch.recordFlag", input),
+      listFlags: (batchId) => this.context.read("memoryChangeBatch.listFlags", { batchId }),
     });
   }
 
@@ -1253,6 +1279,16 @@ export class SqliteDurableAdapters {
       removeApp: (input) => this.context.write("appConnections.removeApp", input),
       readClient: (input) => this.context.read("appConnections.readClient", input),
       saveClient: (input) => this.context.write("appConnections.saveClient", input),
+    });
+  }
+  actionLedger(): ActionLedgerStorePort {
+    return Object.freeze<ActionLedgerStorePort>({
+      record: (input) => this.context.write("actionLedger.record", input),
+      start: (input) => this.context.write("actionLedger.start", input),
+      settle: (input) => this.context.write("actionLedger.settle", input),
+      withdraw: (input) => this.context.write("actionLedger.withdraw", input),
+      get: (input) => this.context.read("actionLedger.get", input),
+      list: (input) => this.context.read("actionLedger.list", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {

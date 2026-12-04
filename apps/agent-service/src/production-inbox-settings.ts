@@ -88,6 +88,19 @@ export const INBOX_SETTING_TEXT: Readonly<
       ja: "メイン会話を第 1 階層と数え、バックグラウンドのサブスレッドがさらにサブスレッドを開けるのはこの階層までです。最後の階層のサブスレッドはこれ以上開けません。変更はこれから開くサブスレッドにだけ効きます。",
     },
   },
+  subthreadTreeBudgetDollars: {
+    label: {
+      "zh-CN": "一件后台任务最多花多少钱",
+      en: "Budget per background task",
+      ja: "バックグラウンドタスク 1 件の予算",
+    },
+    description: {
+      "zh-CN":
+        "主对话开一个子线程去办一件事时，这个子线程和它下面开的全部子线程合起来最多花这么多，花到就整件事停下，等你决定加钱还是不做了。改了只影响以后新开的任务。",
+      en: "When the main conversation opens a subthread for a task, that subthread and every subthread below it may spend this much in total. Once reached, the whole task pauses until you decide to add money or drop it. A change affects only tasks opened afterwards.",
+      ja: "メイン会話がサブスレッドを開いて 1 件のタスクを任せるとき、そのサブスレッドと配下のサブスレッドを合わせてこの金額まで使えます。達するとタスク全体が止まり、予算を足すかやめるかをあなたが決めます。変更はこれから開くタスクにだけ効きます。",
+    },
+  },
 });
 
 export const INBOX_SETTING_UNIT_TEXT: Readonly<Record<InboxSettingUnit, InboxSettingText>> =
@@ -98,6 +111,7 @@ export const INBOX_SETTING_UNIT_TEXT: Readonly<Record<InboxSettingUnit, InboxSet
     characters: { "zh-CN": "字", en: "characters", ja: "文字" },
     seconds: { "zh-CN": "秒", en: "seconds", ja: "秒" },
     layers: { "zh-CN": "层", en: "layers", ja: "階層" },
+    dollars: { "zh-CN": "美元", en: "US dollars", ja: "米ドル" },
   });
 
 export const INBOX_SETTING_UNIT_VALUE: Readonly<
@@ -115,6 +129,7 @@ export const INBOX_SETTING_UNIT_VALUE: Readonly<
   characters: { kind: "count", storageUnit: "count" },
   seconds: { kind: "duration", storageUnit: "s" },
   layers: { kind: "count", storageUnit: "count" },
+  dollars: { kind: "count", storageUnit: "count" },
 });
 
 export const PRODUCTION_INBOX_OPERATIONS = Object.freeze([

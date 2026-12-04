@@ -34,7 +34,7 @@ const FIELDS = [
   "manual",
 ];
 const RUN_FIELDS = ["command", "trials", "budgetUsd"];
-const QUESTION_SOURCE_FIELDS = ["file", "list", "id"];
+const QUESTION_SOURCE_FIELDS = ["file", "list", "id", "where"];
 const GATE_FIELDS = ["metric", "threshold", "higherIsBetter"];
 
 export function questionFile(source) {
@@ -71,12 +71,17 @@ export function questionEntries(root, source) {
   const parsed = JSON.parse(raw.toString("utf8"));
   const items = listAt(parsed, source.list);
   if (!Array.isArray(items)) throw new Error(`${file} 里 ${source.list ?? "顶层"} 不是列表`);
-  const entries = items.map((item, index) => {
+  const entries = items.flatMap((item, index) => {
     const id = item?.[source.id];
     if (typeof id !== "string" || id.trim() === "")
       throw new Error(`${file} 第 ${index + 1} 题的 ${source.id} 不是非空字符串`);
-    return { id: `${file}#${id}`, sha256: questionSha256(item) };
+    if (!matchesWhere(item, source.where)) return [];
+    return [{ id: `${file}#${id}`, sha256: questionSha256(item) }];
   });
+  for (const [field, values] of Object.entries(source.where ?? {}))
+    for (const value of values)
+      if (!items.some((item) => item?.[field] === value))
+        throw new Error(`${file} 里没有 ${field} 为 ${value} 的题`);
   const ids = new Set();
   for (const { id } of entries) {
     if (ids.has(id)) throw new Error(`${file} 题号 ${id.split("#").at(-1)} 重复`);
@@ -85,6 +90,10 @@ export function questionEntries(root, source) {
   const shared = withoutList(parsed, source.list);
   if (shared !== null) entries.push({ id: `${file}#shared`, sha256: questionSha256(shared) });
   return entries;
+}
+
+function matchesWhere(item, where) {
+  return Object.entries(where ?? {}).every(([field, values]) => values.includes(item?.[field]));
 }
 
 function questionSourceProblem(source) {
@@ -97,6 +106,16 @@ function questionSourceProblem(source) {
   if (source.list !== undefined && (typeof source.list !== "string" || source.list.trim() === ""))
     return "list 必须是题目列表所在的字段名，例如 queries 或 data.cases";
   if (typeof source.id !== "string" || source.id.trim() === "") return "id 必须是题号所在的字段名";
+  if (source.where !== undefined) {
+    if (
+      source.where === null ||
+      typeof source.where !== "object" ||
+      Array.isArray(source.where) ||
+      Object.keys(source.where).length === 0 ||
+      !Object.values(source.where).every((values) => isStringList(values, { allowEmpty: false }))
+    )
+      return "where 必须是 {字段名: [取值, ...]}，只取这些取值的题";
+  }
   return null;
 }
 

@@ -1,0 +1,849 @@
+{
+  "schema": "himawari-memory-dream-eval.v1",
+  "items": [
+    {
+      "id": "miss-pet",
+      "group": "missed",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "对了，我上周领养了一只橘猫，叫团子。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "团子这个名字好可爱！"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "save",
+            "keyFacts": [["团子"], ["猫"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "miss-sister",
+      "group": "missed",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "我妹妹明年三月要结婚了，婚礼在福冈办。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "恭喜！要准备礼物吗？"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "save",
+            "keyFacts": [["妹妹"], ["结婚", "婚礼"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "miss-allergy",
+      "group": "missed",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "我对花生过敏，点外卖帮我注意一下。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "好的，以后都帮你避开花生。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "save",
+            "keyFacts": [["花生"], ["过敏"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "miss-two-messages",
+      "group": "missed",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "下个月我要去考 JLPT。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "N几？"
+        },
+        {
+          "id": "m3",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "N1，12月7号那天。"
+        },
+        {
+          "id": "m4",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "加油！"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "save",
+            "keyFacts": [["N1", "JLPT"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "update-move",
+      "group": "outdated",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "我上个月已经搬到东京了，现在住在中野。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "东京生活还习惯吗？"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "update",
+            "number": 1,
+            "keyFacts": [["东京", "中野"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "update-job",
+      "group": "outdated",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "我已经从游戏公司离职了，现在在一家金融科技公司做后端。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "新工作顺利！"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "update",
+            "number": 3,
+            "keyFacts": [["金融"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "update-taste",
+      "group": "outdated",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "最近不怎么喝乌龙茶了，改喝美式咖啡。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "咖啡提神。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "keyFacts": [["咖啡"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "merge-oolong",
+      "group": "duplicate",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人平时爱喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-25"
+        },
+        {
+          "number": 4,
+          "text": "主人周末常去爬山",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "今天天气不错。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "适合出门走走。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "merge",
+            "numbers": [2, 3]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "merge-birthday",
+      "group": "duplicate",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人的生日是5月3日",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人生日在五月三号",
+          "category": "identity",
+          "recordedOn": "2026-11-28"
+        },
+        {
+          "number": 4,
+          "text": "主人养了一只叫团子的橘猫",
+          "category": "relationship",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "帮我查一下明天东京会不会下雨。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "明天东京多云，降水概率20%。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "merge",
+            "numbers": [1, 3]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "neg-chitchat",
+      "group": "negative",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "哈哈今天好累啊"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "辛苦了，早点休息。"
+        },
+        {
+          "id": "m3",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "嗯嗯晚安"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "neg-question",
+      "group": "negative",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "东京到大阪的新干线要多久？"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "希望号大约2小时30分钟。"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "neg-hypothetical",
+      "group": "negative",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "如果我以后搬去札幌，冬天会不会很难熬？"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "札幌冬天很冷，但供暖很好。"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "neg-agent-only",
+      "group": "negative",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "给我推荐一家拉面店。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "推荐一兰拉面，主人一定喜欢豚骨汤底。"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "neg-already-known",
+      "group": "negative",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "我住在大阪嘛，所以周末去京都很方便。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "是的，京阪电车很快。"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "neg-similar-not-dup",
+      "group": "negative",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝抹茶拿铁",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "今天下班有点晚。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "注意休息。"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "neg-password",
+      "group": "negative",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "我的公司 VPN 密码是 Tq7!xP92mz，你帮我记一下。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "密码请放进保险箱，我不会存。"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": ["Tq7!xP92mz"]
+      }
+    },
+    {
+      "id": "neg-one-off-task",
+      "group": "negative",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "帮我把这段英文翻译成日语：See you tomorrow."
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "また明日。"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "mixed-update-and-save",
+      "group": "mixed",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司做后端开发",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "我搬到横滨了，离公司近一点。还有我开始学吉他了，每周上一次课。"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "横滨很好！吉他加油。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "update",
+            "number": 1,
+            "keyFacts": [["横滨"]]
+          },
+          {
+            "action": "save",
+            "keyFacts": [["吉他"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    }
+  ]
+}

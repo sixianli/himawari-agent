@@ -81,6 +81,26 @@ export interface ConfiguredMemoryDescriptor {
   readonly retrieval?: ConfiguredMemoryRetrieval;
   readonly conversationReview?: ConfiguredConversationReview;
   readonly write?: ConfiguredMemoryWrite;
+  readonly dream?: ConfiguredMemoryDream;
+  readonly cascade?: ConfiguredMemoryCascade;
+}
+
+export interface ConfiguredMemoryCascade {
+  readonly enabled?: boolean;
+  readonly maximumDepth?: number;
+  readonly maximumDerived?: number;
+  readonly maximumRelated?: number;
+  readonly requestsPerPass?: number;
+  readonly maximumOutputTokens?: number;
+  readonly requestTimeoutMs?: number;
+}
+
+export interface ConfiguredMemoryDream {
+  readonly enabled?: boolean;
+  readonly windowShare?: number;
+  readonly extraDreamOwnerMessages?: number;
+  readonly maximumOutputTokens?: number;
+  readonly requestTimeoutMs?: number;
 }
 
 export interface ConfiguredMemoryWrite {
@@ -375,6 +395,7 @@ export interface InboxConfiguration {
   readonly runTimeoutMinutes?: number;
   readonly eventsPerRun?: number;
   readonly subthreadLayers?: number;
+  readonly subthreadTreeBudgetDollars?: number;
 }
 
 export const INBOX_SETTING_UNITS = [
@@ -384,6 +405,7 @@ export const INBOX_SETTING_UNITS = [
   "characters",
   "seconds",
   "layers",
+  "dollars",
 ] as const;
 
 export const INBOX_SETTING_DEFINITIONS = Object.freeze([
@@ -400,6 +422,13 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   { key: "idleSeconds", unit: "seconds", minimum: 5, maximum: 86400, defaultValue: 60 },
   { key: "runTimeoutMinutes", unit: "minutes", minimum: 1, maximum: 120, defaultValue: 10 },
   { key: "subthreadLayers", unit: "layers", minimum: 2, maximum: 10, defaultValue: 3 },
+  {
+    key: "subthreadTreeBudgetDollars",
+    unit: "dollars",
+    minimum: 1,
+    maximum: 100,
+    defaultValue: 1,
+  },
 ] as const satisfies readonly {
   readonly key: string;
   readonly unit: (typeof INBOX_SETTING_UNITS)[number];

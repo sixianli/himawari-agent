@@ -1247,7 +1247,6 @@ async function openInstalledMain(
   raw["runPolicy"] = {
     ...options.runPolicy,
     version: "installed-policy-v1",
-    systemInstruction: "请用中文回答。",
     memoryLimit: 10,
     ...(options.coding
       ? {

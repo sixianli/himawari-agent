@@ -9,8 +9,8 @@ import {
   SoftwarePasskey,
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ANSWER_ENDING, ANSWER_OPENING } from "../ios-e2e/answers.ts";
-import { type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
+import { ANSWER_ENDING, ANSWER_OPENING, TOOL_ACTIVITY, TOOL_REQUEST } from "../ios-e2e/answers.ts";
+import { arrivalTime, type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
 let ca: Buffer;
@@ -44,9 +44,7 @@ function call(
         response.on("error", reject);
       },
     );
-    request.on("error", (error) => {
-      if (!request.destroyed) reject(error);
-    });
+    request.on("error", reject);
     if (init.body) request.write(init.body);
     request.end();
   });
@@ -204,10 +202,83 @@ describe("iPhone end-to-end backend", () => {
     expect(listed.messages.filter((entry) => entry.text === "你好")).toHaveLength(1);
   }, 120_000);
 
+  it("answers a tool request after one tool step whose activity the phone can show", async () => {
+    const device = await signIn();
+    const thread = await mainThread(device);
+    const text = `${TOOL_REQUEST} 工具`;
+    const message = signed(device, "POST", "/api/device/v1/messages", {
+      messageId: "device-message-e2e-tool",
+      threadId: thread.threadId,
+      expectedRevision: thread.revision,
+      text,
+    });
+    const sent = await call(message.url, message.init);
+    expect(sent.status, sent.text).toBe(200);
+    let runId: string | undefined;
+    for (let attempt = 0; attempt < 600 && !runId; attempt += 1) {
+      const detail = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`);
+      const reply = JSON.parse((await call(detail.url, detail.init)).text) as {
+        payload: {
+          messages: { role: string; runId: string | null }[];
+          runs: { runId: string; status: string }[];
+        };
+      };
+      const owner = reply.payload.messages.findLast((entry) => entry.role === "owner");
+      const run = reply.payload.runs.find((entry) => entry.runId === owner?.runId);
+      if (run?.status === "completed") runId = run.runId;
+      else await delay(100);
+    }
+    if (!runId) throw new Error("IOS_E2E_TOOL_RUN_NOT_FINISHED");
+    const execution = signed(
+      device,
+      "GET",
+      `/api/device/v1/threads/${thread.threadId}/runs/${runId}/execution?after=0`,
+    );
+    const reply = await call(execution.url, execution.init);
+    expect(reply.status, reply.text).toBe(200);
+    const records = (
+      JSON.parse(reply.text) as {
+        payload: { records: { kind: string; activity: string; activityIcon: string }[] };
+      }
+    ).payload.records;
+    expect(
+      records.some(
+        (record) =>
+          record.kind === "tool" &&
+          record.activity === TOOL_ACTIVITY &&
+          record.activityIcon === "world-search",
+      ),
+    ).toBe(true);
+  }, 120_000);
+
   it("refuses connections while offline and accepts them again once back online", async () => {
     await call(`${backend.controlOrigin}/offline`, { method: "POST" });
     await expect(call(`${backend.origin}/api/device/v1/config`)).rejects.toThrow();
     await call(`${backend.controlOrigin}/online`, { method: "POST" });
     expect((await call(`${backend.origin}/api/device/v1/config`)).status).toBe(401);
+  });
+});
+
+describe("iPhone end-to-end backend arrival times", () => {
+  const run = {
+    text: "好的，我收到了“s1”。第二句",
+    steps: [
+      { at: 1000, length: 4 },
+      { at: 1900, length: 12 },
+      { at: 4200, length: 16 },
+    ],
+  };
+
+  it("by default gives the time the whole text had arrived", () => {
+    expect(arrivalTime([run], "好的，我收到了“s1”")).toBe(1900);
+  });
+
+  it("with the start edge gives the time its first character arrived, not when it was complete", () => {
+    expect(arrivalTime([run], "好的，我收到了“s1”", "start")).toBe(1000);
+    expect(arrivalTime([run], "第二句", "start")).toBe(4200);
+  });
+
+  it("gives nothing for text the run never produced", () => {
+    expect(arrivalTime([run], "没有这句", "start")).toBeNull();
   });
 });

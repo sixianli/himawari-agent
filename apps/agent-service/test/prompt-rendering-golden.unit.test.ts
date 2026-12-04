@@ -17,7 +17,9 @@ import {
 import { describe, expect, it } from "vitest";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
 import { memoryCapturePrompt } from "../src/production-memory-capture.js";
+import { cascadePrompt } from "../src/production-memory-cascade.js";
 import { conversationReviewPrompt } from "../src/production-memory-conversation-review.js";
+import { dreamPrompt } from "../src/production-memory-dream.js";
 import { memoryRecallDescriptor } from "../src/production-memory-recall.js";
 import { reminderToolDescriptors } from "../src/production-reminder-writer.js";
 import {
@@ -27,6 +29,7 @@ import {
   runCapabilityNotice,
   runtimeEnvironmentNotice,
 } from "../src/production-run-policy.js";
+import { loadSkillCatalog } from "../src/production-skills.js";
 
 const GOLDEN_DIRECTORY = fileURLToPath(new URL("./__prompt_golden__/", import.meta.url));
 
@@ -43,8 +46,10 @@ const GOLDEN_NAMES = [
   "chat.runtime-environment.plain",
   "chat.runtime-environment.search",
   "memory.capture",
+  "memory.cascade",
   "memory.consolidation",
   "memory.conversation-review",
+  "memory.dream",
   "memory.embedding-query-instruction",
   "memory.episode-summary",
   "tools.definitions",
@@ -94,12 +99,12 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
   });
 
   it("keeps every capability notice variant", async () => {
-    await expect(runCapabilityNotice({ coding: false })).toMatchFileSnapshot(
-      golden("chat.capabilities.plain"),
-    );
-    await expect(runCapabilityNotice({ coding: true })).toMatchFileSnapshot(
-      golden("chat.capabilities.coding"),
-    );
+    await expect(
+      runCapabilityNotice({ coding: false, skills: loadSkillCatalog() }),
+    ).toMatchFileSnapshot(golden("chat.capabilities.plain"));
+    await expect(
+      runCapabilityNotice({ coding: true, skills: loadSkillCatalog() }),
+    ).toMatchFileSnapshot(golden("chat.capabilities.coding"));
   });
 
   it("keeps every runtime environment variant", async () => {
@@ -118,7 +123,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
       runtimeEnvironmentNotice({
         coding: true,
         workspaceRoot: null,
-        documentSkillDirectory: "/opt/himawari/document-skill/",
         sandboxCommands: SANDBOX,
       }),
     ).toMatchFileSnapshot(golden("chat.runtime-environment.coding-without-workspace"));
@@ -126,7 +130,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
       runtimeEnvironmentNotice({
         coding: true,
         workspaceRoot: "/home/andy/projects/demo",
-        documentSkillDirectory: "/opt/himawari/document-skill/",
         sandboxCommands: SANDBOX,
       }),
     ).toMatchFileSnapshot(golden("chat.runtime-environment.coding-full"));
@@ -216,6 +219,43 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
         day: "2026-11-11",
       }),
     ).toMatchFileSnapshot(golden("memory.conversation-review"));
+    await expect(
+      dreamPrompt({
+        memories: [
+          { number: 1, text: "主人住在大阪", category: "identity", recordedOn: "2026-11-03" },
+          { number: 2, text: "主人喜欢喝咖啡", category: "preference", recordedOn: "2026-11-03" },
+          { number: 3, text: "主人平时爱喝咖啡", category: "preference", recordedOn: "2026-11-05" },
+        ],
+        messages: [
+          {
+            id: "message-1",
+            role: "owner",
+            sentAt: "2026-11-10T01:01:00.000Z",
+            text: "我下个月搬到东京了，还养了一只叫Mika的猫。",
+          },
+          {
+            id: "message-2",
+            role: "agent",
+            sentAt: "2026-11-10T01:02:00.000Z",
+            text: "恭喜！Mika 一定很可爱。",
+          },
+        ],
+        now: "2026-11-11T00:00:00.000Z",
+        timeZone: "Asia/Tokyo",
+      }),
+    ).toMatchFileSnapshot(golden("memory.dream"));
+    await expect(
+      cascadePrompt({
+        changed: { number: 1, before: "主人住在大阪", after: "主人2026年12月搬到东京" },
+        derived: [
+          { number: 4, text: "适合主人的周末跑步路线在大阪城公园一带", from: 1 },
+          { number: 6, text: "主人的周末安排要避开大阪城公园附近的跑步时间", from: 4 },
+        ],
+        related: [{ number: 5, text: "主人的女儿在大阪上小学" }],
+        now: "2026-12-04T03:00:00.000Z",
+        timeZone: "Asia/Tokyo",
+      }),
+    ).toMatchFileSnapshot(golden("memory.cascade"));
     await expect(
       episodeSummaryPrompt({
         ownerId: "owner-1",

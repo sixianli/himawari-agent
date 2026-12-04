@@ -1,0 +1,394 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DurableMemoryService, type RuntimeRequest } from "@himawari-agent/application";
+import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
+import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
+import {
+  applyMigrations,
+  loadBundledMigrations,
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
+import { MEMORY_DREAM } from "@himawari-agent/prompt-catalog";
+import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  DEFAULT_DREAM_SETTINGS,
+  type DreamSettings,
+  ProductionMemoryDream,
+  undoMemoryChangeBatch,
+} from "../../apps/agent-service/src/production-memory-dream.ts";
+import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
+import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
+
+const OWNER_ID = createOwnerId("owner-memory-dream");
+const AGENT_ID = createAgentId("agent-memory-dream");
+const THREAD_ID = createThreadId("thread-memory-dream");
+const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+const TIME_ZONE = "Asia/Tokyo";
+const EARLIER = "2026-12-01T01:00:00.000Z";
+const LAST_NIGHT = "2026-12-02T12:00:00.000Z";
+const NOW = "2026-12-03T01:00:00.000Z";
+const OLD_WORDS = "我一直住在大阪的天王寺区。我平时每天早上都喜欢喝一杯咖啡";
+const NEW_WORDS = "我下个月搬到东京了，还有我养了一只叫Mika的猫";
+
+const embedder: Embedder = {
+  model: "fixture-embedding",
+  dimensions: 2,
+  embedQuery: async () => new Float32Array([1, 0]),
+  embedDocument: async () => new Float32Array([1, 0]),
+};
+
+describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as one undoable batch", () => {
+  useSqliteContractExecution("direct");
+  const directories: string[] = [];
+  const closers: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    await Promise.all(closers.splice(0).map((close) => close()));
+    await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
+  });
+
+  async function fixture(settings: Partial<DreamSettings> = {}) {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-dream-"));
+    directories.push(stateRoot);
+    const databasePath = path.join(stateRoot, "product.sqlite");
+    const database = openQualifiedDatabase(databasePath);
+    applyMigrations(database, await loadBundledMigrations());
+    database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
+    database
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+      .run(AGENT_ID, OWNER_ID);
+    database
+      .prepare(
+        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at, message_watermark)
+        VALUES (?, ?, ?, 1, 'open', ?, ?, 1)`,
+      )
+      .run(THREAD_ID, OWNER_ID, AGENT_ID, EARLIER, EARLIER);
+    database.close();
+    let now = NOW;
+    const clock = { now: () => now };
+    const protector = createReferenceAdapterSet().payloadProtector;
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot,
+      minimumFreeBytes: 0,
+      now: () => now,
+    });
+    closers.push(() => repository.close());
+    const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
+    const read = async (ref: string) => {
+      const payload = await payloads.get(ref as never);
+      if (!payload) return undefined;
+      return new TextDecoder().decode(await protector.unprotect({ ...scope, payload }));
+    };
+    let sequence = 0;
+    const addMessage = async (role: "owner" | "agent", text: string, at: string) => {
+      sequence += 1;
+      const id = `message-${sequence}`;
+      await payloads.put(
+        await protector.protect({
+          ...scope,
+          ref: id as never,
+          contentType: "text/plain",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: at,
+        }),
+      );
+      const direct = openQualifiedDatabase(databasePath);
+      direct
+        .prepare(
+          `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+            content_ref, classification, committed_at)
+          VALUES (?, ?, ?, ?, 1, ?, ?, ?, 'private', ?)`,
+        )
+        .run(id, OWNER_ID, AGENT_ID, THREAD_ID, sequence, role, id, at);
+      direct.close();
+      return id;
+    };
+    const provider = new HybridMemoryProvider({
+      index: repository.memoryIndex(),
+      embedder,
+      embeddableClassifications: ["public", "private", "sensitive"],
+      minimumSimilarity: 0.3,
+      now: () => now,
+    });
+    const memory = new DurableMemoryService({
+      state: repository.productMemoryState(),
+      jobs: repository.memoryProjectionJobs(),
+      provider,
+      content: { readText: async (ref) => (await read(ref)) ?? "" },
+      workerId: "memory-dream-worker",
+      now: () => now,
+    });
+    const writer = new ProductionMemoryWriter({
+      configuration: scope,
+      memory,
+      state: repository.productMemoryState(),
+      book: repository.memoryBook(),
+      threads: repository.threadRepository(),
+      payloads,
+      protector,
+      clock,
+      limits: { maximumCharacters: 300, maximumWritesPerRun: 50 },
+      ledger: repository.decisionLedger(),
+    });
+    const prompts: string[] = [];
+    let answer = '{"changes":[]}';
+    const dream = new ProductionMemoryDream({
+      settings: () => ({ ...DEFAULT_DREAM_SETTINGS, ...settings }),
+      contextWindow: 200_000,
+      store: repository.memoryChangeBatches(),
+      state: repository.productMemoryState(),
+      writer,
+      book: repository.memoryBook(),
+      payloads,
+      protector,
+      clock,
+      timeZone: TIME_ZONE,
+      assertActive: async () => {},
+      externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
+      generate: async (_request, prompt, onAdmitted) => {
+        prompts.push(prompt);
+        onAdmitted();
+        return answer;
+      },
+      onFailure: (error) => {
+        throw error;
+      },
+    });
+    const state = repository.productMemoryState();
+    const textOf = async (number: number) => {
+      const id = await state.byNumber({ ...scope, number });
+      const record = id ? await state.read(id) : undefined;
+      return { record, text: record ? await read(record.contentRef) : undefined };
+    };
+    const request = {
+      ...scope,
+      runId: createRunId("run-dream"),
+      threadId: THREAD_ID,
+      modelRef: "fixture-model",
+      dataClassification: "private",
+    } as unknown as RuntimeRequest;
+    const undo = (batchId: string) =>
+      undoMemoryChangeBatch(
+        {
+          store: repository.memoryChangeBatches(),
+          state,
+          memory,
+          book: repository.memoryBook(),
+          clock,
+        },
+        scope,
+        batchId,
+      );
+    return {
+      addMessage,
+      writer,
+      dream,
+      prompts,
+      setAnswer: (value: object) => {
+        answer = JSON.stringify(value);
+      },
+      setNow: (value: string) => {
+        now = value;
+      },
+      textOf,
+      state,
+      request,
+      undo,
+      batches: repository.memoryChangeBatches(),
+      book: repository.memoryBook(),
+    };
+  }
+
+  async function withOldMemories() {
+    const world = await fixture();
+    await world.addMessage("owner", OLD_WORDS, EARLIER);
+    const seed = { runId: "run-seed", threadId: THREAD_ID, ownerTexts: [OLD_WORDS] };
+    const osaka = await world.writer.save({
+      ...seed,
+      key: "seed-osaka",
+      text: "主人住在大阪",
+      category: "identity",
+      quote: "我一直住在大阪的天王寺区",
+    });
+    const coffee = await world.writer.save({
+      ...seed,
+      key: "seed-coffee",
+      text: "主人喜欢喝咖啡",
+      category: "preference",
+      quote: "我平时每天早上都喜欢喝一杯咖啡",
+    });
+    const coffeeAgain = await world.writer.save({
+      ...seed,
+      key: "seed-coffee-again",
+      text: "主人平时爱喝咖啡",
+      category: "preference",
+      quote: "我平时每天早上都喜欢喝一杯咖啡",
+    });
+    await world.addMessage("owner", NEW_WORDS, LAST_NIGHT);
+    await world.addMessage(
+      "agent",
+      "好的，搬家顺利！Mika 一定很可爱。",
+      LAST_NIGHT.replace("00.000", "05.000"),
+    );
+    return { ...world, osaka, coffee, coffeeAgain };
+  }
+
+  it("fills a missed memory, updates an outdated one and merges a duplicate, checking every quote against the owner's words", async () => {
+    const world = await withOldMemories();
+    world.setAnswer({
+      changes: [
+        {
+          action: "update",
+          number: world.osaka.number,
+          text: "主人2026年12月搬到东京",
+          quote: "我下个月搬到东京了",
+        },
+        {
+          action: "save",
+          text: "主人养了一只叫Mika的猫",
+          category: "relationship",
+          quote: "我养了一只叫Mika的猫",
+          people: [{ name: "Mika", relation: "猫" }],
+        },
+        { action: "forget", number: world.coffeeAgain.number, duplicateOf: world.coffee.number },
+        { action: "save", text: "主人在京都上班", category: "identity", quote: "我在京都上班" },
+        { action: "save", text: "Mika 很可爱", category: "other", quote: "Mika 一定很可爱" },
+        { action: "forget", number: 999, duplicateOf: world.coffee.number },
+      ],
+    });
+    const result = await world.dream.runDue(world.request);
+    expect(result?.written).toEqual({ created: 1, updated: 1, trashed: 1 });
+    expect(result?.skipped).toEqual({ INVALID: 1, MEMORY_WRITE_QUOTE_NOT_OWNER: 2 });
+    const [prompt] = world.prompts;
+    expect(prompt?.startsWith(MEMORY_DREAM.text)).toBe(true);
+    expect(prompt).toContain(NEW_WORDS);
+    expect(prompt).not.toContain(OLD_WORDS);
+    expect(prompt).toContain("主人平时爱喝咖啡");
+    expect(prompt?.split("\n").at(-1)).toContain(TIME_ZONE);
+    expect((await world.textOf(world.osaka.number)).text).toBe("主人2026年12月搬到东京");
+    expect((await world.textOf(world.coffeeAgain.number)).record?.status).toBe("trashed");
+    const active = await world.state.listActive(OWNER_ID, AGENT_ID);
+    expect(active).toHaveLength(3);
+    const batch = await world.batches.read(result?.batchId ?? "");
+    expect(batch).toMatchObject({ kind: "dream", status: "completed" });
+    expect(batch?.sourceThrough?.messageId).toBe("message-3");
+    const items = await world.batches.listItems(result?.batchId ?? "");
+    expect(items.map(({ action }) => action)).toEqual(["updated", "created", "trashed"]);
+  });
+
+  it("undoes the whole batch, and skips a memory the owner changed after the dream", async () => {
+    const world = await withOldMemories();
+    world.setAnswer({
+      changes: [
+        {
+          action: "update",
+          number: world.osaka.number,
+          text: "主人2026年12月搬到东京",
+          quote: "我下个月搬到东京了",
+        },
+        {
+          action: "save",
+          text: "主人养了一只叫Mika的猫",
+          category: "relationship",
+          quote: "我养了一只叫Mika的猫",
+        },
+        { action: "forget", number: world.coffeeAgain.number, duplicateOf: world.coffee.number },
+      ],
+    });
+    const result = await world.dream.runDue(world.request);
+    const batchId = result?.batchId ?? "";
+    const created = (await world.batches.listItems(batchId)).find(
+      ({ action }) => action === "created",
+    );
+    const undone = await world.undo(batchId);
+    expect(undone).toEqual({ undone: 3, skipped: [] });
+    expect((await world.textOf(world.osaka.number)).text).toBe("主人住在大阪");
+    expect((await world.textOf(world.coffeeAgain.number)).record?.status).toBe("active");
+    expect((await world.state.read(created?.memoryId as never))?.status).toBe("trashed");
+    expect((await world.batches.read(batchId))?.undoneAt).toBe(NOW);
+
+    const again = await withOldMemories();
+    again.setAnswer({
+      changes: [
+        {
+          action: "update",
+          number: again.osaka.number,
+          text: "主人2026年12月搬到东京",
+          quote: "我下个月搬到东京了",
+        },
+        { action: "forget", number: again.coffeeAgain.number, duplicateOf: again.coffee.number },
+      ],
+    });
+    const second = await again.dream.runDue(again.request);
+    await again.writer.update({
+      key: "owner-fix",
+      runId: "run-owner",
+      threadId: THREAD_ID,
+      ownerTexts: [NEW_WORDS],
+      number: again.osaka.number,
+      text: "主人下个月搬到东京",
+      quote: "我下个月搬到东京了",
+    });
+    const partial = await again.undo(second?.batchId ?? "");
+    expect(partial.undone).toBe(1);
+    expect(partial.skipped).toEqual([again.osaka.memoryId]);
+    expect((await again.textOf(again.osaka.number)).text).toBe("主人下个月搬到东京");
+    expect((await again.textOf(again.coffeeAgain.number)).record?.status).toBe("active");
+  });
+
+  it("dreams once a night, again only when enough new owner messages piled up, and not while memory is paused", async () => {
+    const world = await withOldMemories();
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(1);
+    await world.addMessage("owner", "今天中午吃了拉面", "2026-12-03T00:50:00.000Z");
+    world.setNow("2026-12-03T02:00:00.000Z");
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(1);
+    world.setNow("2026-12-03T16:00:00.000Z");
+    await world.book.writeSettings({
+      ...scope,
+      capturePaused: true,
+      updatedAt: "2026-12-03T16:00:00.000Z",
+    });
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(1);
+    await world.book.writeSettings({
+      ...scope,
+      capturePaused: false,
+      updatedAt: "2026-12-03T16:00:00.000Z",
+    });
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(2);
+    expect(world.prompts[1]).toContain("今天中午吃了拉面");
+    expect(world.prompts[1]).not.toContain(NEW_WORDS);
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(2);
+  });
+
+  it("waits for the night when everything the owner said so far was said today", async () => {
+    const world = await fixture();
+    await world.addMessage("owner", NEW_WORDS, "2026-12-03T00:30:00.000Z");
+    expect(await world.dream.runDue(world.request)).toBeUndefined();
+    expect(world.prompts).toHaveLength(0);
+    world.setNow("2026-12-03T15:30:00.000Z");
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(1);
+    expect(world.prompts[0]).toContain(NEW_WORDS);
+  });
+
+  it("dreams again the same day once the configured number of owner messages has piled up", async () => {
+    const world = await fixture({ extraDreamOwnerMessages: 2 });
+    await world.addMessage("owner", NEW_WORDS, LAST_NIGHT);
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(1);
+    await world.addMessage("owner", "今天中午吃了拉面", "2026-12-03T00:50:00.000Z");
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(1);
+    await world.addMessage("owner", "晚上去看了电影", "2026-12-03T00:55:00.000Z");
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(2);
+  });
+});

@@ -50,13 +50,19 @@ const run = (id, name = "Deploy production", extra = {}) => ({
   ...extra,
 });
 
-async function github(runs, details = {}) {
+async function github(runs, details = {}, { failures = () => 0, pulls = {} } = {}) {
   const requests = [];
+  const seen = new Map();
   const server = createServer((request, response) => {
     requests.push(request.url);
     const url = new URL(request.url, "http://127.0.0.1");
     response.setHeader("content-type", "application/json");
-    if (url.pathname === "/repos/owner/name") {
+    const attempt = (seen.get(request.url) ?? 0) + 1;
+    seen.set(request.url, attempt);
+    if (attempt <= failures(url.pathname)) {
+      response.statusCode = 502;
+      response.end(JSON.stringify({ message: "Server Error" }));
+    } else if (url.pathname === "/repos/owner/name") {
       response.end(JSON.stringify({ default_branch: "main" }));
     } else if (url.pathname === "/repos/owner/name/actions/runs") {
       response.end(JSON.stringify({ workflow_runs: runs }));
@@ -68,6 +74,15 @@ async function github(runs, details = {}) {
             ({ id: jobId, name, conclusion }) => ({ id: jobId, name, conclusion }),
           ),
         }),
+      );
+    } else if (url.pathname === "/repos/owner/name/pulls") {
+      response.end(
+        JSON.stringify(Object.keys(pulls).map((number) => ({ number: Number(number) }))),
+      );
+    } else if (/^\/repos\/owner\/name\/pulls\/\d+\/commits$/.test(url.pathname)) {
+      const number = url.pathname.split("/").at(-2);
+      response.end(
+        JSON.stringify((pulls[number] ?? []).map((message) => ({ commit: { message } }))),
       );
     } else if (/^\/repos\/owner\/name\/check-runs\/\d+\/annotations$/.test(url.pathname)) {
       const jobId = Number(url.pathname.split("/").at(-2));
@@ -119,6 +134,7 @@ function check(root, api, { event = "", args = [] } = {}) {
         GITHUB_EVENT_PATH: event,
         GITHUB_STEP_SUMMARY: "",
         GH_TOKEN: "",
+        INCIDENT_RUNS_RETRY_DELAYS_MS: "1,1,1,1",
       },
     });
     let stdout = "";
@@ -267,6 +283,9 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(unrelated.stdout).toContain(
       'INCIDENT_RUNS_UNCLAIMED_ELSEWHERE workflow="Deploy production" failures=3 runs=11,12,13',
     );
+    expect(unrelated.stdout).toContain(
+      "runs GitHub never gave a machine are not filtered out here",
+    );
     writeFileSync(join(root, "scripts/deploy/run.sh"), "echo fixed\n");
     commit(root, "fix: deploy\n\nIncident: none");
     const related = await check(root, api, { event: pullRequest(root, base) });
@@ -310,6 +329,21 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(result.status).toBe(0);
   });
 
+  it("reads incident counts from origin/main too, so a PR behind main is not failed by main's own claim (PR 981 run 47254094646)", async () => {
+    const root = repository("1");
+    deployWorkflow(root);
+    const stale = head(root);
+    writeFileSync(join(root, INCIDENT_LIST), `# 清单\n\n${header}\n${row("2")}\n`);
+    commit(root, "docs: claim\n\nIncident-run: 11 12 I-01\nIncident: I-01");
+    execFileSync("git", ["update-ref", "refs/remotes/origin/main", head(root)], { cwd: root });
+    execFileSync("git", ["checkout", "-q", "--detach", stale], { cwd: root });
+    const { api } = await github([run(11), run(12)]);
+    const result = await check(root, api);
+    expect(result.stderr).not.toContain("INCIDENT_COUNT_BELOW_RUNS");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("INCIDENT_RUNS passed");
+  });
+
   it("lists unclaimed failures in report mode without failing", async () => {
     const root = repository("2");
     deployWorkflow(root);
@@ -319,6 +353,131 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(result.stdout).toContain(
       'INCIDENT_RUNS_UNCLAIMED_ELSEWHERE workflow="Deploy production"',
     );
+  });
+
+  it("rides out GitHub answering 502 Server Error a few times on every route, as on PR 981", async () => {
+    const root = repository();
+    const { api, requests } = await github([run(11), run(12)], {}, { failures: () => 2 });
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain("INCIDENT_RUNS_UNAVAILABLE");
+    expect(result.stderr).toContain(
+      'INCIDENT_RUNS_UNCLAIMED workflow="Deploy production" failures=2 runs=11,12',
+    );
+    expect(requests.filter((url) => url === "/repos/owner/name/actions/runs/11/jobs")).toHaveLength(
+      3,
+    );
+  });
+
+  it("still fails closed when GitHub keeps answering 502, and does not retry a 404", async () => {
+    const root = repository();
+    const { api, requests } = await github(
+      [run(11), run(12)],
+      {},
+      {
+        failures: (route) => (route.endsWith("/jobs") ? 99 : 0),
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "INCIDENT_RUNS_UNAVAILABLE /repos/owner/name/actions/runs/11/jobs status=502 attempts=5",
+    );
+    expect(requests.filter((url) => url.endsWith("/jobs"))).toHaveLength(5);
+    const missing = await github([]);
+    const gone = await check(root, missing.api.replace(/$/, "/nowhere"));
+    expect(gone.status).toBe(1);
+    expect(gone.stderr).toContain("status=404 attempts=1");
+    expect(missing.requests).toHaveLength(1);
+  });
+
+  it("asks GitHub about jobs only for workflows that could block this PR", async () => {
+    const root = repository();
+    deployWorkflow(root);
+    const base = head(root);
+    commit(root, "docs: unrelated\n\nIncident: none");
+    const failing = [
+      run(11),
+      run(12),
+      run(13),
+      run(14, "CI", { path: ".github/workflows/ci.yml" }),
+    ];
+    const { api, requests } = await github(failing);
+    const unrelated = await check(root, api, { event: pullRequest(root, base) });
+    expect(unrelated.status).toBe(0);
+    expect(requests.filter((url) => url.includes("/jobs"))).toEqual([]);
+    writeFileSync(join(root, "scripts/deploy/run.sh"), "echo fixed\n");
+    commit(root, "fix: deploy\n\nIncident: none");
+    const touched = await github(failing);
+    const related = await check(root, touched.api, { event: pullRequest(root, base) });
+    expect(related.status).toBe(1);
+    expect(touched.requests.filter((url) => url.includes("/jobs")).sort()).toEqual([
+      "/repos/owner/name/actions/runs/11/jobs",
+      "/repos/owner/name/actions/runs/12/jobs",
+      "/repos/owner/name/actions/runs/13/jobs",
+    ]);
+  });
+
+  it("counts a claim pushed in an open pull request, so one stuck claim no longer blocks every other PR (PR 1017 waited on 1014 and 1015)", async () => {
+    const root = repository();
+    const { api, requests } = await github(
+      [run(11), run(12)],
+      {},
+      {
+        pulls: {
+          1015: [
+            "fix: x\n\nIncident: none",
+            "docs: claim\n\nIncident: I-01\nIncident-run: 11 12 I-01",
+          ],
+          1020: ["feat: other\n\nIncident: none"],
+        },
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("INCIDENT_RUNS_CLAIMED_IN_OPEN_PR run=11");
+    expect(result.stdout).toContain("pr=1015 I-01");
+    expect(requests.some((url) => url.startsWith("/repos/owner/name/pulls/1015/commits"))).toBe(
+      true,
+    );
+  });
+
+  it("still blocks when open pull requests claim only part of the failures", async () => {
+    const root = repository();
+    const { api } = await github(
+      [run(11), run(12), run(13)],
+      {},
+      {
+        pulls: { 1015: ["docs: claim\n\nIncident: I-01\nIncident-run: 11 I-01"] },
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'INCIDENT_RUNS_UNCLAIMED workflow="Deploy production" failures=2 runs=12,13',
+    );
+  });
+
+  it("asks GitHub about open pull requests only when something would block", async () => {
+    const root = repository();
+    const { api, requests } = await github([run(11)]);
+    const result = await check(root, api);
+    expect(result.status).toBe(0);
+    expect(requests.some((url) => url.startsWith("/repos/owner/name/pulls"))).toBe(false);
+  });
+
+  it("fails closed when the open pull requests cannot be read", async () => {
+    const root = repository();
+    const { api } = await github(
+      [run(11), run(12)],
+      {},
+      {
+        failures: (pathname) => (pathname === "/repos/owner/name/pulls" ? 99 : 0),
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("INCIDENT_RUNS_UNAVAILABLE /repos/owner/name/pulls");
   });
 
   it("fails closed when GitHub cannot be read", async () => {
@@ -342,15 +501,19 @@ describe("failed runs on the default branch are counted without anyone rememberi
     ]);
   });
 
-  it("CI runs this check in ci/required on pull requests with read access to Actions", () => {
+  it("CI runs this check in ci/required on pull requests with read access to Actions and pull requests", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
     expect(workflow).toContain(
       'run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-incident-runs.mjs; fi',
     );
     expect(workflow).toMatch(/name: ci\/required[\s\S]*?permissions:[\s\S]*?actions: read/);
+    expect(workflow).toMatch(/name: ci\/required[\s\S]*?permissions:[\s\S]*?pull-requests: read/);
     const report = readFileSync(".github/workflows/incident-runs-report.yml", "utf8");
     expect(report).toMatch(/schedule:\n\s+- cron:/);
     expect(report).toContain("run: node scripts/check-incident-runs.mjs --report");
     expect(report).toMatch(/permissions:[\s\S]*?actions: read/);
+    expect(report).toMatch(/permissions:[\s\S]*?pull-requests: read/);
+    const paperwork = readFileSync(".github/workflows/pr-paperwork.yml", "utf8");
+    expect(paperwork).toMatch(/permissions:[\s\S]*?pull-requests: read/);
   });
 });

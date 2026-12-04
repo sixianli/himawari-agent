@@ -13,6 +13,8 @@ export interface ProductionTitledRuntimeOptions {
   readonly memoryEpisodes?: BackgroundStart;
   readonly memoryConsolidation?: BackgroundStart;
   readonly memoryConversationReview?: BackgroundStart;
+  readonly memoryDream?: BackgroundStart;
+  readonly memoryCascade?: BackgroundStart;
   readonly memoryPaused: () => Promise<boolean>;
 }
 
@@ -32,6 +34,8 @@ export function createProductionTitledRuntime(
     memoryEpisodes,
     memoryConsolidation,
     memoryConversationReview,
+    memoryDream,
+    memoryCascade,
     memoryPaused,
   } = options;
   return {
@@ -46,7 +50,14 @@ export function createProductionTitledRuntime(
         if (!requested && event.type === "runtime.message" && event.role === "assistant") {
           requested = true;
           titleAdmission = titles?.start(request);
-          if (memoryCapture || memoryEpisodes || memoryConsolidation || memoryConversationReview)
+          if (
+            memoryCapture ||
+            memoryEpisodes ||
+            memoryConsolidation ||
+            memoryConversationReview ||
+            memoryDream ||
+            memoryCascade
+          )
             memoryAdmission = (memoryCapture ? memoryCapture.start(request) : Promise.resolve())
               .then(() => memoryPaused())
               .then(async (paused) => {
@@ -54,6 +65,8 @@ export function createProductionTitledRuntime(
                 await memoryEpisodes?.start(request);
                 await memoryConsolidation?.start(request);
                 await memoryConversationReview?.start(request);
+                await memoryDream?.start(request);
+                await memoryCascade?.start(request);
               });
         }
         if (ADMISSION_BARRIER_EVENTS.has(event.type)) {

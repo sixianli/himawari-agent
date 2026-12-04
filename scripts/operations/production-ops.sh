@@ -41,7 +41,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -176,6 +176,16 @@ origin_report() {
   echo "failed or invalid user attempts in 30 days: $("$journalctl_bin" -u ssh -u sshd --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -cE 'Failed (password|publickey)|Invalid user')"
 }
 
+retired_instruction_report() {
+  echo "== retired runPolicy.systemInstruction"
+  local file
+  for file in "$config" $(ls -1dt "$state_root"/*-evidence/original-config.json 2>/dev/null | head -5); do
+    [[ -f "$file" ]] || continue
+    echo "-- $file"
+    "$node_bin" --no-warnings -e 'const value = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).runPolicy?.systemInstruction; console.log(value === undefined ? "absent" : JSON.stringify(value));' "$file" 2>&1 | head -5
+  done
+}
+
 sealed() {
   local work
   work="$(mktemp -d)"
@@ -190,6 +200,7 @@ sealed() {
     echo "== processes"
     ps -eo pid,ppid,user,etimes,pcpu,pmem,stat,comm --sort=-pcpu 2>&1 | head -40
     origin_report
+    retired_instruction_report
     echo "== established connections by process"
     ss -tnpH state established 2>&1 | grep -oE 'users:\(\("[^"]+"' | sort | uniq -c | sort -rn | head -20
   } > "$work/plain" 2>&1
@@ -283,6 +294,41 @@ if [[ "$action" == heartbeat-install ]]; then
   git -C "$mirror" archive main scripts/operations/heartbeat "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$heartbeat" 2> /dev/null || refuse HEARTBEAT_SCRIPT_MISSING "main in $mirror has no scripts/operations/heartbeat or instance $instance" 70
   HEARTBEAT_SYSTEMCTL="$systemctl_bin" bash "$heartbeat/scripts/operations/heartbeat/install-heartbeat.sh" install --instance "$heartbeat/scripts/delivery-mode/instances/$instance.json" > /dev/null || refuse HEARTBEAT_INSTALL_FAILED "the ping address read from standard input was refused or the units could not be installed; see the HEARTBEAT_ line above" 70
   echo "OPS_HEARTBEAT_INSTALLED timer=$("$systemctl_bin" is-active himawari-heartbeat.timer 2>&1)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == eval-chats ]]; then
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse EVAL_CHATS_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases" 70
+  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
+  [[ -n "$serving_path" ]] || refuse EVAL_CHATS_ENVIRONMENT_UNKNOWN "$unit_path sets no PATH" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" show main:scripts/operations/eval-export.pub.pem > "$work/eval.pub.pem" 2> /dev/null && [[ -s "$work/eval.pub.pem" ]] || refuse EVAL_CHATS_KEY_MISSING "main in $mirror has no scripts/operations/eval-export.pub.pem" 70
+  staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse EVAL_CHATS_STAGING_FAILED "the service account could not make a temporary directory" 70
+  cleanup_staging() { "$runuser_bin" -u "$service_account" -- rm -rf "$staging"; }
+  outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-chats --live --allow-unsealed --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator eval-chats 2>&1)"
+  status=$?
+  echo "OPS_EVAL_CHATS $(printf '%s' "$outcome" | tail -1 | grep -oE '"counts":\{[^}]*\}|"withheld":\{[^}]*\}' | tr '\n' ' ')"
+  if [[ "$status" -ne 0 ]]; then
+    cleanup_staging
+    code="$(printf '%s' "$outcome" | grep -oE '"error":\{"code":"[A-Z][A-Z0-9_]{0,63}"' | tail -1 | cut -d'"' -f6)"
+    refuse EVAL_CHATS_EXPORT_FAILED "the release CLI exited $status code=${code:-none}" 70
+  fi
+  "$runuser_bin" -u "$service_account" -- tar -C "$staging" -czf - chats > "$work/plain"
+  status=$?
+  cleanup_staging
+  [[ "$status" -eq 0 && -s "$work/plain" ]] || refuse EVAL_CHATS_ARCHIVE_FAILED "tar exited $status" 70
+  head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$work/key"
+  openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:$work/key" -in "$work/plain" -out "$work/body" \
+    && openssl pkeyutl -encrypt -pubin -inkey "$work/eval.pub.pem" -pkeyopt rsa_padding_mode:oaep -in "$work/key" -out "$work/key.sealed" \
+    || refuse EVAL_CHATS_SEAL_FAILED "openssl could not seal the export" 70
+  echo "OPS_SEALED_KEY $(base64 -w0 "$work/key.sealed")"
+  echo "OPS_SEALED_BEGIN"
+  gzip -c "$work/body" | base64 -w 76
+  echo "OPS_SEALED_END bytes=$(wc -c < "$work/plain")"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

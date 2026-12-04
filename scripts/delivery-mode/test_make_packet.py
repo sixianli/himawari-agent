@@ -2901,3 +2901,20 @@ class FirstToolsMaintenanceTest(RenderedPacket):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CompositionContractTest(unittest.TestCase):
+    def test_I261204_84b4_the_composition_contract_is_computed_from_the_commit_not_pinned(self):
+        contract = (packet_maker.COMPOSITION_DIRECTORY / 'composition-source-contract.json').read_text()
+        self.assertEqual(re.findall(r'"[0-9a-f]{64}"', contract), [])
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=packet_maker.REPO, text=True).strip()
+        values = packet_maker.composition_contract(commit)
+        entry = subprocess.check_output(['git', 'show', commit + ':packages/runtime-sandbox/scripts/qualify-production.mjs'], cwd=packet_maker.REPO)
+        fixture = subprocess.check_output(['git', 'show', commit + ':test/qualification/sandbox-production-mac-probe.ts'], cwd=packet_maker.REPO)
+        self.assertEqual(values['COMPOSITION_ENTRY_SHA256'], hashlib.sha256(entry).hexdigest())
+        self.assertEqual(values['COMPOSITION_ORIGINAL_FIXTURE_SHA256'], hashlib.sha256(fixture).hexdigest())
+        self.assertEqual(set(values), {'COMPOSITION_ORIGINAL_FIXTURE_SHA256', 'COMPOSITION_ADAPTED_FIXTURE_SHA256', 'COMPOSITION_PATCH_SHA256', 'COMPOSITION_ENTRY_SHA256'})
+
+    def test_I261204_84b4_the_contract_matches_the_frozen_twelfth_values_for_the_twelfth_commit(self):
+        values = packet_maker.composition_contract(TWELFTH_COMMIT)
+        self.assertEqual(values, {key: TWELFTH[key] for key in values})

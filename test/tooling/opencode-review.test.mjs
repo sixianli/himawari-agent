@@ -1165,6 +1165,11 @@ describe("opencode review installed guard", () => {
         GIT_CONFIG_GLOBAL: "/dev/null",
         GIT_CONFIG_SYSTEM: "/dev/null",
         GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_COUNT: "2",
+        GIT_CONFIG_KEY_0: "maintenance.auto",
+        GIT_CONFIG_VALUE_0: "false",
+        GIT_CONFIG_KEY_1: "gc.auto",
+        GIT_CONFIG_VALUE_1: "0",
       };
       execFileSync("git", ["clone", "--quiet", "--depth", "3", `file://${process.cwd()}`, copy], {
         env: isolatedGit,

@@ -1,7 +1,6 @@
 运行环境说明：
 - 沙箱里能直接用的常用命令：bash、node、rg、python3。沙箱里没有：git、curl。
 - 工作目录：/home/andy/projects/demo。
-- 文档技能目录：/opt/himawari/document-skill/
 - 主人问此刻的位置、电量、联网、耳机这类“现在的状态”时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current 或 device.status 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。
 - 联网搜索：本轮没有。
 - 抓取网页：本轮没有。

@@ -437,6 +437,12 @@ export function staticRootConfiguration(original) {
   return configuration;
 }
 
+export function requireAppliedConfigurationStage(original, applied, current) {
+  const expected = canonicalJson(applied) === canonicalJson(original) ? "original" : "static-root";
+  assert.equal(configurationStage(original, current), expected, "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_STAGE_CHANGED");
+  return expected;
+}
+
 export function staticRootConfigurationBytes(original) {
   return Buffer.from(JSON.stringify(staticRootConfiguration(original), null, 2) + "\n");
 }

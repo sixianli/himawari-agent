@@ -7,8 +7,10 @@ import {
   amendedMessage,
   checkIncidentGates,
   INCIDENT_ID,
+  INCIDENT_LIST,
   REPEAT_LIMIT,
   readAmendments,
+  readIncidents,
 } from "./check-incident-gates.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -94,16 +96,44 @@ export function readHistory(root) {
   return { since, claims, errors };
 }
 
-export async function getJson(api, token, route) {
-  const response = await fetch(`${api}${route}`, {
-    headers: {
-      accept: "application/vnd.github+json",
-      "x-github-api-version": "2022-11-28",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-  });
-  if (!response.ok) throw new Error(`INCIDENT_RUNS_UNAVAILABLE ${route} status=${response.status}`);
-  return response.json();
+export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
+
+function retryDelays() {
+  const configured = process.env.INCIDENT_RUNS_RETRY_DELAYS_MS;
+  if (configured === undefined || configured === "") return RETRY_DELAYS_MS;
+  return configured.split(",").map((value) => Number.parseInt(value, 10));
+}
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+export async function getJson(api, token, route, delays = retryDelays()) {
+  for (let attempt = 0; ; attempt += 1) {
+    const last = attempt >= delays.length;
+    let response;
+    try {
+      response = await fetch(`${api}${route}`, {
+        headers: {
+          accept: "application/vnd.github+json",
+          "x-github-api-version": "2022-11-28",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+      });
+    } catch (error) {
+      if (last)
+        throw new Error(
+          `INCIDENT_RUNS_UNAVAILABLE ${route} error=${error.cause?.code ?? error.message} attempts=${attempt + 1}`,
+        );
+      await pause(delays[attempt]);
+      continue;
+    }
+    if (response.ok) return response.json();
+    if (response.status < 500 || last)
+      throw new Error(
+        `INCIDENT_RUNS_UNAVAILABLE ${route} status=${response.status} attempts=${attempt + 1}`,
+      );
+    await response.body?.cancel();
+    await pause(delays[attempt]);
+  }
 }
 
 export async function failedRuns({ api, token, repository, since }) {
@@ -146,27 +176,42 @@ export function isCapacityCancel(jobs) {
   );
 }
 
-export async function withoutCapacityCancels({ api, token, repository, runs, claims }) {
+export async function isCapacityCancelledRun({ api, token, repository, run }) {
+  const { jobs } = await getJson(api, token, `/repos/${repository}/actions/runs/${run.id}/jobs`);
+  const bad = jobs.filter((job) => !["success", "skipped"].includes(job.conclusion));
+  if (bad.length === 0 || bad.some((job) => job.conclusion !== "cancelled")) return false;
+  const detailed = [];
+  for (const job of bad) {
+    const annotations = await getJson(
+      api,
+      token,
+      `/repos/${repository}/check-runs/${job.id}/annotations`,
+    );
+    detailed.push({
+      conclusion: job.conclusion,
+      annotations: annotations.map((annotation) => ({ message: annotation.message ?? "" })),
+    });
+  }
+  return isCapacityCancel(detailed);
+}
+
+export async function withoutCapacityCancels({
+  api,
+  token,
+  repository,
+  runs,
+  claims,
+  matters = () => true,
+}) {
   const kept = [];
   const dropped = [];
   for (const run of runs) {
-    if (claims.has(run.id)) {
+    if (claims.has(run.id) || !matters(run)) {
       kept.push(run);
       continue;
     }
-    const { jobs } = await getJson(api, token, `/repos/${repository}/actions/runs/${run.id}/jobs`);
-    const detailed = [];
-    for (const job of jobs) {
-      const bad = !["success", "skipped"].includes(job.conclusion);
-      const annotations = bad
-        ? await getJson(api, token, `/repos/${repository}/check-runs/${job.id}/annotations`)
-        : [];
-      detailed.push({
-        conclusion: job.conclusion,
-        annotations: annotations.map((annotation) => ({ message: annotation.message ?? "" })),
-      });
-    }
-    (isCapacityCancel(detailed) ? dropped : kept).push(run);
+    const capacity = await isCapacityCancelledRun({ api, token, repository, run });
+    (capacity ? dropped : kept).push(run);
   }
   return { kept, dropped };
 }
@@ -203,7 +248,50 @@ export function changedFiles(root, eventPath) {
     .filter(Boolean);
 }
 
-export function judgeRuns({ runs, claims, incidents, related = () => true }) {
+export function withMainCounts(root, incidents) {
+  let text;
+  try {
+    text = git(root, ["show", `refs/remotes/origin/main:${INCIDENT_LIST}`]);
+  } catch {
+    return incidents;
+  }
+  const merged = new Map(incidents.map((incident) => [incident.id, incident]));
+  for (const incident of readIncidents(text).incidents) {
+    const own = merged.get(incident.id);
+    const count = (value) => Number.parseInt(value ?? "", 10) || 0;
+    if (!own) merged.set(incident.id, incident);
+    else if (count(incident.count) > count(own.count))
+      merged.set(incident.id, { ...own, count: incident.count });
+  }
+  return [...merged.values()];
+}
+
+export async function openPullClaims({ api, token, repository }) {
+  const owned = new Map();
+  for (let page = 1; ; page += 1) {
+    const pulls = await getJson(
+      api,
+      token,
+      `/repos/${repository}/pulls?state=open&per_page=${PAGE_SIZE}&page=${page}`,
+    );
+    for (const pull of pulls)
+      for (let commitPage = 1; ; commitPage += 1) {
+        const commits = await getJson(
+          api,
+          token,
+          `/repos/${repository}/pulls/${pull.number}/commits?per_page=${PAGE_SIZE}&page=${commitPage}`,
+        );
+        for (const commit of commits)
+          for (const { run, incident } of readRunClaims(commit.commit?.message ?? "").claims)
+            if (!owned.has(run)) owned.set(run, { incident, pull: pull.number });
+        if (commits.length < PAGE_SIZE) break;
+      }
+    if (pulls.length < PAGE_SIZE) break;
+  }
+  return owned;
+}
+
+export function judgeRuns({ runs, claims, incidents, related = () => true, pending = new Map() }) {
   const errors = [];
   const table = new Map(
     incidents.map((incident) => [incident.id, Number.parseInt(incident.count ?? "", 10)]),
@@ -222,10 +310,18 @@ export function judgeRuns({ runs, claims, incidents, related = () => true }) {
         `INCIDENT_COUNT_BELOW_RUNS ${incident} table=${table.get(incident)} claimedRuns=${claimed}`,
       );
   const unclaimed = new Map();
-  for (const run of runs)
-    if (!claims.has(run.id))
-      unclaimed.set(run.workflow, [...(unclaimed.get(run.workflow) ?? []), run]);
   const notices = [];
+  for (const run of runs) {
+    if (claims.has(run.id)) continue;
+    const owner = pending.get(run.id);
+    if (owner) {
+      notices.push(
+        `INCIDENT_RUNS_CLAIMED_IN_OPEN_PR run=${run.id} workflow="${run.workflow}" pr=${owner.pull} ${owner.incident} counted as claimed while that pull request stays open; its count is checked when it merges`,
+      );
+      continue;
+    }
+    unclaimed.set(run.workflow, [...(unclaimed.get(run.workflow) ?? []), run]);
+  }
   for (const [workflow, list] of [...unclaimed].sort(([a], [b]) => a.localeCompare(b))) {
     const ids = list.map((run) => run.id).join(",");
     if (list.length >= REPEAT_LIMIT && related(list[0]))
@@ -274,20 +370,6 @@ export async function checkIncidentRuns({
   } catch (error) {
     return { errors: [...history.errors, error.message], notices: [] };
   }
-  let capacity = [];
-  try {
-    const split = await withoutCapacityCancels({
-      api,
-      token,
-      repository,
-      runs,
-      claims: history.claims,
-    });
-    runs = split.kept;
-    capacity = split.dropped;
-  } catch (error) {
-    return { errors: [...history.errors, error.message], notices: [] };
-  }
   let changed;
   try {
     changed = report ? [] : changedFiles(root, eventPath);
@@ -299,7 +381,48 @@ export async function checkIncidentRuns({
   }
   const related = (run) =>
     changed === undefined || touchesScope(changed, workflowScope(root, run.path));
-  const judged = judgeRuns({ runs, claims: history.claims, incidents, related });
+  const perWorkflow = (owned) => {
+    const counts = new Map();
+    for (const run of runs)
+      if (!history.claims.has(run.id) && !owned.has(run.id))
+        counts.set(run.workflow, (counts.get(run.workflow) ?? 0) + 1);
+    return counts;
+  };
+  const blocking = (counts) => (run) =>
+    !history.claims.has(run.id) &&
+    counts.get(run.workflow) >= REPEAT_LIMIT &&
+    (report || related(run));
+  let pending = new Map();
+  if (runs.some(blocking(perWorkflow(pending))))
+    try {
+      pending = await openPullClaims({ api, token, repository });
+    } catch (error) {
+      return { errors: [...history.errors, error.message], notices: [] };
+    }
+  const unclaimedPerWorkflow = perWorkflow(pending);
+  const matters = (run) => !pending.has(run.id) && blocking(unclaimedPerWorkflow)(run);
+  let capacity = [];
+  try {
+    const split = await withoutCapacityCancels({
+      api,
+      token,
+      repository,
+      runs,
+      claims: history.claims,
+      matters,
+    });
+    runs = split.kept;
+    capacity = split.dropped;
+  } catch (error) {
+    return { errors: [...history.errors, error.message], notices: [] };
+  }
+  const judged = judgeRuns({
+    runs,
+    claims: history.claims,
+    incidents: withMainCounts(root, incidents),
+    related,
+    pending,
+  });
   return {
     errors: [...history.errors, ...judged.errors],
     notices: [
@@ -309,7 +432,11 @@ export async function checkIncidentRuns({
             `INCIDENT_RUNS_CAPACITY_CANCELLED runs=${capacity.map((run) => run.id).join(",")} not counted: GitHub never gave the job a machine`,
           ]
         : []),
-      ...judged.notices,
+      ...judged.notices.map((notice) =>
+        !report && notice.startsWith("INCIDENT_RUNS_UNCLAIMED_ELSEWHERE")
+          ? `${notice}; runs GitHub never gave a machine are not filtered out here, see the daily report`
+          : notice,
+      ),
     ],
   };
 }

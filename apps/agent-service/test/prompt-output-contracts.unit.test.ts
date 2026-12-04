@@ -3,8 +3,10 @@ import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import * as capture from "../src/production-memory-capture.js";
+import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
 import * as review from "../src/production-memory-conversation-review.js";
+import * as dream from "../src/production-memory-dream.js";
 
 const message = "我下周三要去大阪出差，记得提醒我前一天订酒店。";
 const memory = {
@@ -39,6 +41,8 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseSupportVerdict: capture.parseSupportVerdict,
   parseMemoryClassifications: classification.parseMemoryClassifications,
   parseConversationReview: review.parseConversationReview,
+  parseCascade: cascade.parseCascade,
+  parseDream: dream.parseDream,
   parseImportDuplicateAnswers: application.parseImportDuplicateAnswers,
   parseOwnerIntentDecision: application.parseOwnerIntentDecision,
   parseAutomaticReviewDecision: application.parseAutomaticReviewDecision,
@@ -79,17 +83,77 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
         "memory.capture",
+        "memory.cascade",
         "perception.extract",
         "perception.image.understand",
         "memory.classification",
         "memory.confirmation-judge",
         "memory.conversation-review",
+        "memory.dream",
         "memory.import-duplicate-question",
         "review.prereview",
         "review.typesafe-questions",
         "rule.review",
       ].sort(),
     );
+  });
+
+  it("dream: accepts the example JSON the prompt shows, also inside a Markdown fence, and rejects plain text", () => {
+    const example = catalog.MEMORY_DREAM.text.match(/(\{"changes":\[\{.*?\}\]\})。/u)?.[1];
+    expect(example).toBeDefined();
+    const parsed = dream.parseDream({ output: example ?? "", numbers: new Set([3, 5]) });
+    expect(parsed.changes.map(({ action }) => action)).toEqual(["save", "update", "forget"]);
+    expect(parsed.invalid).toBe(0);
+    expect(
+      dream.parseDream({ output: `\`\`\`json\n${example}\n\`\`\``, numbers: new Set([3, 5]) })
+        .changes,
+    ).toHaveLength(3);
+    expect(dream.parseDream({ output: '{"changes":[]}', numbers: new Set() }).changes).toEqual([]);
+    expect(() => dream.parseDream({ output: "好的，整理完了。", numbers: new Set() })).toThrow(
+      "MEMORY_DREAM_RESPONSE_INVALID",
+    );
+    expect(
+      dream.parseDream({
+        output: JSON.stringify({
+          changes: [
+            { action: "forget", number: 3, duplicateOf: 5 },
+            { action: "forget", number: 5, duplicateOf: 3 },
+            { action: "update", number: 9, text: "x", quote: "主人说的原话" },
+          ],
+        }),
+        numbers: new Set([3, 5]),
+      }),
+    ).toMatchObject({ changes: [], invalid: 3 });
+  });
+
+  it("cascade: accepts the example JSON the prompt shows, keeps each action to its kind of memory, and rejects plain text", () => {
+    const example = catalog.MEMORY_CASCADE.text.match(/(\{"changes":\[\{.*?\}\]\})。/u)?.[1];
+    expect(example).toBeDefined();
+    const sets = { derived: new Set([7, 9]), related: new Set([12]) };
+    const parsed = cascade.parseCascade({ output: example ?? "", ...sets });
+    expect(parsed.changes.map(({ action }) => action)).toEqual(["update", "stale", "unsure"]);
+    expect(parsed.invalid).toBe(0);
+    expect(
+      cascade.parseCascade({ output: `\`\`\`json\n${example}\n\`\`\``, ...sets }).changes,
+    ).toHaveLength(3);
+    expect(() => cascade.parseCascade({ output: "都不用改。", ...sets })).toThrow(
+      "MEMORY_CASCADE_RESPONSE_INVALID",
+    );
+    expect(
+      cascade.parseCascade({
+        output: JSON.stringify({
+          changes: [
+            { number: 12, action: "stale" },
+            { number: 9, action: "unsure" },
+            { number: 7, action: "update", text: " " },
+            { number: 3, action: "update", text: "x" },
+            { number: 9, action: "stale" },
+            { number: 9, action: "stale" },
+          ],
+        }),
+        ...sets,
+      }),
+    ).toMatchObject({ changes: [{ number: 9, action: "stale" }], invalid: 5 });
   });
 
   it("memory capture: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {
