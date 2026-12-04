@@ -1,3 +1,4 @@
+import { ACTION_UNDO_MODES, type ActionUndoMode } from "../ports/action-ledger.js";
 import type { ActionKind, ActionSideEffect, DisclosureMode } from "../ports/authorization.js";
 import type { JsonObject } from "../ports/common.js";
 import type { RuntimeToolDescriptor } from "../ports/intelligence.js";
@@ -42,6 +43,7 @@ export interface ToolActionRow {
   readonly actionKind: ActionKind;
   readonly reversible: boolean;
   readonly sideEffect: ActionSideEffect;
+  readonly undo?: ActionUndoMode;
   readonly targetType: string;
   readonly disclosure: DisclosureMode;
   readonly ownerPresenceRequired: boolean;
@@ -80,6 +82,11 @@ function assertRow(row: ToolActionRow): void {
   if (row.authorization === "owner_scope" && row.capabilityRef === null)
     fail("走统一出口的工具必须写明能力名");
   if (row.reversible !== (row.sideEffect !== "irreversible")) fail("能否撤销和后果对不上");
+  if (!consequential && row.undo !== undefined) fail("只读的工具不进做过的事，不能写撤回方式");
+  if (consequential && (row.undo === undefined || !ACTION_UNDO_MODES.includes(row.undo)))
+    fail("有后果却没写撤回方式");
+  if (row.sideEffect === "irreversible" && row.undo === "program")
+    fail("撤不回的动作不能登记成一键撤回");
   if (
     row.himawariSideOnly &&
     (row.authorization !== "owner_scope" ||

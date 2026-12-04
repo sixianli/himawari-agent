@@ -76,6 +76,7 @@ import type {
 import type Database from "better-sqlite3";
 import { SqliteAppConnectionOperations } from "./sqlite-app-connection-operations.ts";
 import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
+import { SqliteActionLedgerOperations } from "./sqlite-action-ledger-operations.ts";
 import {
   disablePushForRevokedDevices,
   SqliteApplePushOperations,
@@ -404,6 +405,7 @@ export class SqliteDurableOperations {
   private readonly proactive: SqliteProactiveOperations;
   private readonly appConnections: SqliteAppConnectionOperations;
   private readonly pendingAuthorizations: SqlitePendingAuthorizationOperations;
+  private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
   private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
@@ -533,6 +535,7 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
     this.ledgerObservation = new SqliteLedgerObservationOperations(
       database,
@@ -731,6 +734,7 @@ export class SqliteDurableOperations {
       return this.appConnections.execute(operation, payload);
     if (operation.startsWith("pendingAuthorizations."))
       return this.pendingAuthorizations.execute(operation, payload);
+    if (operation.startsWith("actionLedger.")) return this.actionLedger.execute(operation, payload);
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
