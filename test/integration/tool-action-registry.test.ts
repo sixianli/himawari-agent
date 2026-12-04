@@ -161,6 +161,7 @@ async function setup(
       source,
       installedCapabilities: { inspect: async () => undefined },
       registry,
+      ledger: repository.actionLedger(),
       clock,
       ids,
       intentLifetimeMs: 600_000,
@@ -197,17 +198,18 @@ async function setup(
       ownerRules: { run: rules },
       memoryRecall: { recallWithClassification: recall },
       ownerScope,
+      ledger: repository.actionLedger(),
       externalContent,
       managedTasks: { execute: managedTasks },
       toolActions: registry,
       clock,
     });
-    return { tools, externalContent };
+    return { tools, externalContent, ownerScope };
   };
-  let { tools, externalContent } = build();
+  let { tools, externalContent, ownerScope } = build();
   await tools.listAuthorized(RUN_ID, []);
   const restart = async () => {
-    ({ tools, externalContent } = build());
+    ({ tools, externalContent, ownerScope } = build());
     await tools.listAuthorized(RUN_ID, []);
   };
   const call = (
@@ -232,6 +234,11 @@ async function setup(
     get externalContent() {
       return externalContent;
     },
+    get ownerScope() {
+      return ownerScope;
+    },
+    registry,
+    stateRoot: resource.stateRoot,
     restart,
     allowances,
     markFaults,
@@ -1834,4 +1841,143 @@ it("[ADR-0285] a take-back that lands while the same yes is being saved again le
   expect(takeBackDuringRead).toBeNull();
   expect(await allowances.list()).toEqual([]);
   expect(await allowances.match(intent as never)).toBeUndefined();
+});
+
+it("[ADR-0322] writes what Himawari is about to do before it runs and how it ended after, and leaves reads out", async () => {
+  const s = await setup();
+  try {
+    const ledger = s.repository.actionLedger();
+    let seenBeforeRun: unknown;
+    s.reminders.mockImplementationOnce(async () => {
+      seenBeforeRun = await ledger.list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 10 });
+      return { created: true, reminderId: "reminder:a" };
+    });
+    const set = s.call("reminder.set", "call:ledger", { text: "交周报", due: "2026-11-13T15:00" });
+    expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
+    expect(seenBeforeRun).toMatchObject([{ state: "started", toolCallId: "call:ledger" }]);
+    await s.tools.execute(set);
+    await s.tools.execute(s.call("reminder.list", "call:list", {}));
+    const entries = await ledger.list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 10 });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      runId: RUN_ID,
+      toolCallId: "call:ledger",
+      step: null,
+      tool: "reminder_set",
+      threadId: "thread-capability-invocation",
+      undo: "program",
+      state: "done",
+      basis: "rule",
+      basisRef: ACTION_RULE_IDS.preauthorizeOwnerData,
+      errorCode: null,
+      detail: {
+        zh: "建提醒: 交周报",
+        en: "Set reminder: 交周报",
+        ja: "リマインダーを作成: 交周报",
+      },
+    });
+    expect(entries[0]?.startedAt).not.toBeNull();
+    expect(entries[0]?.settledAt).not.toBeNull();
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] an action waiting for the owner stays out of the list until it is approved, then shows who allowed it", async () => {
+  const s = await setup({ rules: [] });
+  try {
+    const ledger = s.repository.actionLedger();
+    const set = s.call("reminder.set", "call:wait", { text: "交周报", due: "2026-11-13T15:00" });
+    expect(await s.tools.execute(set)).toMatchObject({ outcome: "awaiting_approval" });
+    expect(await ledger.list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 10 })).toEqual([]);
+    const [pending] = await s.approvals();
+    const id = (pending?.intentSnapshot as GovernedActionIntent).id;
+    expect(await ledger.get({ ownerId: OWNER_ID, agentId: AGENT_ID, id })).toMatchObject({
+      state: "asked",
+      basis: null,
+    });
+    await approve(s, pending);
+    expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
+    const [entry] = await ledger.list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 10 });
+    expect(entry).toMatchObject({ id, state: "done", basis: "approved" });
+    expect(entry?.basisRef).toEqual(expect.any(String));
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] a failed action is written down as not done with its error", async () => {
+  const s = await setup();
+  try {
+    s.reminders.mockImplementationOnce(async () => {
+      throw new Error("REMINDER_DOWN");
+    });
+    const set = s.call("reminder.set", "call:fail", { text: "交周报", due: "2026-11-13T15:00" });
+    expect(await s.tools.execute(set)).toMatchObject({ outcome: "failed" });
+    const [entry] = await s.repository
+      .actionLedger()
+      .list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 10 });
+    expect(entry).toMatchObject({ state: "not_done", errorCode: expect.any(String) });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] every registered action with consequences gets exactly one entry at the exit, and nothing else does", async () => {
+  const s = await setup({ rules: [] });
+  try {
+    const ledger = s.repository.actionLedger();
+    const listed = s.registry.rows.filter(
+      (row) =>
+        row.authorization === "owner_scope" &&
+        row.capabilityRef !== null &&
+        row.undo !== undefined &&
+        row.undo !== "not_listed",
+    );
+    expect(listed.length).toBeGreaterThan(0);
+    for (const row of s.registry.rows) {
+      if (row.authorization !== "owner_scope" || row.capabilityRef === null) continue;
+      const toolCallId = `call:every:${row.tool}`;
+      const invocation = s.call(row.capabilityRef, toolCallId, {});
+      await s.ownerScope.authorize(invocation, row, async (_key, value) => value);
+      await s.ownerScope.authorize(invocation, row, async (_key, value) => value);
+      const database = openQualifiedDatabase(path.join(s.stateRoot, "product.sqlite"));
+      const rows = database
+        .prepare("SELECT state, undo, tool FROM action_ledger WHERE tool_call_id = ?")
+        .all(toolCallId) as { state: string; undo: string; tool: string }[];
+      database.close();
+      if (listed.includes(row)) {
+        expect(rows, row.tool).toEqual([{ state: "asked", undo: row.undo, tool: row.tool }]);
+      } else expect(rows, row.tool).toEqual([]);
+    }
+    expect(await ledger.list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 200 })).toEqual([]);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] the list cannot be deleted or rewritten, only moved forward", async () => {
+  const s = await setup();
+  try {
+    const set = s.call("reminder.set", "call:locked", { text: "交周报", due: "2026-11-13T15:00" });
+    await s.tools.execute(set);
+    const database = openQualifiedDatabase(path.join(s.stateRoot, "product.sqlite"));
+    try {
+      expect(() => database.prepare("DELETE FROM action_ledger").run()).toThrow(
+        "ACTION_LEDGER_APPEND_ONLY",
+      );
+      expect(() =>
+        database.prepare("UPDATE action_ledger SET state = 'started', settled_at = NULL").run(),
+      ).toThrow("ACTION_LEDGER_APPEND_ONLY");
+      expect(() =>
+        database
+          .prepare('UPDATE action_ledger SET detail = \'{"zh":"a","en":"a","ja":"a"}\'')
+          .run(),
+      ).toThrow("ACTION_LEDGER_APPEND_ONLY");
+    } finally {
+      database.close();
+    }
+  } finally {
+    await s.close();
+  }
 });

@@ -70,6 +70,7 @@ async function setup() {
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     installedCapabilities: { inspect: async () => undefined },
     registry,
+    ledger: repository.actionLedger(),
     clock,
     ids,
     intentLifetimeMs: 600_000,
@@ -133,8 +134,11 @@ async function setup() {
       .run(RUN_ID);
     handle.close();
   };
+  const ledger = (id: string) =>
+    repository.actionLedger().get({ ownerId: OWNER_ID, agentId: AGENT_ID, id });
   return {
     authorization,
+    ledger,
     allowances,
     externalContent,
     setRunStatus,
@@ -352,6 +356,40 @@ it("[ADR-0285] after an outside email, a yes for this task lets the next calenda
         ["this_task", "添加日程"],
       ]),
     );
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] a device action approved later is written down as asked, then started by the owner's yes, with its own way to undo", async () => {
+  const s = await setup();
+  try {
+    await s.externalContent.mark(RUN_ID, "perception_read");
+    await s.authorization.authorize(intent(ASKED));
+    await s.authorization.authorize(
+      intent({ ...ASKED, reversible: false, toolCallId: "call:device-gone", actionId: "action:2" }),
+    );
+    const pending = await s.approvals();
+    const reversible = pending.find(
+      ({ intentSnapshot }) => (intentSnapshot as GovernedActionIntent).reversible,
+    );
+    const gone = pending.find(
+      ({ intentSnapshot }) => !(intentSnapshot as GovernedActionIntent).reversible,
+    );
+    if (!reversible || !gone) throw new Error("approvals expected");
+    expect(await s.ledger(reversible.intentId)).toMatchObject({
+      state: "asked",
+      undo: "program",
+      title: "添加日程",
+    });
+    expect(await s.ledger(gone.intentId)).toMatchObject({ state: "asked", undo: "none" });
+    await s.respond(reversible, "approved");
+    await s.authorization.resolve?.(reversible.id);
+    expect(await s.ledger(reversible.intentId)).toMatchObject({
+      state: "started",
+      basis: "approved",
+      basisRef: reversible.id,
+    });
   } finally {
     await s.close();
   }
