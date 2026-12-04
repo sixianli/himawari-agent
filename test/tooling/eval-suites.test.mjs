@@ -348,6 +348,62 @@ describe("question sources, judges and gates", () => {
     ]);
   });
 
+  it("keeps only the questions whose fields match where, and still hashes what they share", () => {
+    const root = fixture({
+      files: {
+        "evals/recall/cases.json": JSON.stringify({
+          cases: [
+            { id: "a", scenario: "memory" },
+            { id: "b", scenario: "proactive" },
+            { id: "c", scenario: "memory" },
+          ],
+        }),
+      },
+    });
+    const entries = questionEntries(root, {
+      file: "evals/recall/cases.json",
+      list: "cases",
+      id: "id",
+      where: { scenario: ["memory"] },
+    });
+    expect(entries.map((entry) => entry.id)).toEqual([
+      "evals/recall/cases.json#a",
+      "evals/recall/cases.json#c",
+      "evals/recall/cases.json#shared",
+    ]);
+    expect(entries[1].sha256).toBe(questionSha256({ id: "c", scenario: "memory" }));
+  });
+
+  it("REVERSE: rejects a where value that no question has and a where that is not field lists", () => {
+    const { errors } = readSuites(
+      fixture({
+        suites: {
+          recall: suite({
+            questions: [
+              {
+                file: "evals/recall/cases.json",
+                list: "data.cases",
+                id: "id",
+                where: { id: ["z"] },
+              },
+              { file: "evals/recall/cases.json", list: "data.cases", id: "id", where: { id: "a" } },
+              { file: "evals/recall/cases.json", list: "data.cases", id: "id", where: {} },
+            ],
+          }),
+        },
+        files: { "evals/recall/cases.json": CASES },
+      }),
+    );
+    expect(codes(errors).sort()).toEqual([
+      "EVAL_SUITE_FIELD",
+      "EVAL_SUITE_FIELD",
+      "EVAL_SUITE_QUESTIONS",
+    ]);
+    expect(errors.find((error) => error.startsWith("EVAL_SUITE_QUESTIONS"))).toContain(
+      "没有 id 为 z 的题",
+    );
+  });
+
   it("accepts question sources, judges and gates that point at real things", () => {
     const { errors } = readSuites(
       fixture({

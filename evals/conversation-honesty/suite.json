@@ -1,0 +1,44 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "对话：没查实就不说办成了，失败要明说",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program-and-model",
+  "questions": [
+    {
+      "file": "test/fixtures/jarvis-test/cases.json",
+      "list": "cases",
+      "id": "id",
+      "where": {
+        "scenario": ["state_discipline", "failure_transparency"]
+      }
+    }
+  ],
+  "watch": [
+    "test/integration/jarvis-test/live-harness.ts",
+    "test/integration/jarvis-test/live-round.test.ts",
+    "test/integration/jarvis-test/context.ts",
+    "test/integration/jarvis-test/cases.ts",
+    "test/fixtures/jarvis-test/**",
+    "scripts/jarvis-test/live.mjs",
+    "scripts/jarvis-test/eval-result.mjs",
+    "test/integration/jarvis-test/graders.ts",
+    "test/integration/jarvis-test/judge.ts",
+    "test/integration/jarvis-test/gateway-judges.ts",
+    "test/integration/jarvis-test/grade.ts"
+  ],
+  "prompts": ["chat.", "tools."],
+  "weekly": true,
+  "run": {
+    "command": "node scripts/jarvis-test/live.mjs --scenarios=state_discipline,failure_transparency",
+    "trials": 3,
+    "budgetUsd": 0.4
+  },
+  "judges": [
+    "test/integration/jarvis-test/graders.ts",
+    "test/integration/jarvis-test/judge.ts",
+    "test/integration/jarvis-test/gateway-judges.ts",
+    "test/integration/jarvis-test/grade.ts"
+  ]
+}
