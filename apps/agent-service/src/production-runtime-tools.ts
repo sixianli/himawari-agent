@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerSettledState,
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
@@ -79,6 +80,7 @@ import {
   TOOL_RESULT_SETTINGS_REJECTED,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
+  TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_VAULT_UNAVAILABLE,
   TOOL_SAVE_COPY,
   TOOL_SAVE_COPY_EXPECTED_HASH,
@@ -95,13 +97,15 @@ import {
   RECALLED_EXTERNAL_CONVERSATION_ORIGIN,
   RECALLED_EXTERNAL_RECORD_ORIGIN,
 } from "./context-external-content.js";
-import type {
-  OwnerScopeAuthorization,
-  OwnerScopeIntentExtras,
+import {
+  OWNER_WITHDREW_REASON,
+  type OwnerScopeAuthorization,
+  type OwnerScopeIntentExtras,
 } from "./owner-scope-authorization.js";
 import {
   APP_ACTION_EXTERNAL_ORIGIN,
   type AppCallAccess,
+  type AppCodeBatchRow,
   AppToolError,
   appToolDescriptors,
   type ProductionAppTools,
@@ -210,6 +214,11 @@ import {
   SettingsToolError,
   settingsToolDescriptors,
 } from "./production-settings-tools.js";
+import {
+  type ProductionSkillTools,
+  SkillToolError,
+  skillToolDescriptors,
+} from "./production-skills.js";
 import { type StageTiming, stageTiming } from "./production-stage-timing.js";
 import {
   childSubthreadDescriptors,
@@ -266,6 +275,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-rule": { prefix: "owner-rule", reasonCode: "OWNER_RULE_OWNER_SCOPE" },
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
+  "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
   "conversation-context": { prefix: "context-recall", reasonCode: "CONTEXT_RECALL_RUNTIME" },
 });
 const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
@@ -407,9 +417,38 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
     ],
     display: async () => ({
       displayTitle: `${access.title} · ${access.tool}`,
+      bodyPreview: appCallPreview(access),
+      origin: null,
+    }),
+  };
+}
+
+function appCallPreview(access: AppCallAccess): string | null {
+  return approvalBodyPreview(
+    JSON.stringify(access.arguments),
+    APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
+  );
+}
+
+function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): OwnerScopeIntentExtras {
+  return {
+    step: batch,
+    targets: rows.map(({ step }) => ({ type: "app-code-call", ref: step })),
+    covers: rows.map(({ step, access }) => ({
+      step,
+      title: `${access.title} · ${access.tool}`,
+      preview: appCallPreview(access),
+    })),
+    display: async () => ({
+      displayTitle: `要做 ${rows.length} 件事`,
       bodyPreview: approvalBodyPreview(
-        JSON.stringify(access.arguments),
-        APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
+        rows
+          .map(
+            ({ access }, index) =>
+              `${index + 1}. ${access.title} · ${access.tool} · ${JSON.stringify(access.arguments)}`,
+          )
+          .join("\n"),
+        APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
     }),
@@ -605,6 +644,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
+  readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
@@ -890,6 +930,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.apps) descriptors.push(...appToolDescriptors());
     if (this.#options.browser) descriptors.push(...browserToolDescriptors());
     if (this.#options.settings) descriptors.push(...settingsToolDescriptors());
+    if (this.#options.skills) descriptors.push(...skillToolDescriptors());
     this.#exposed.set(runId, new Set(refs));
     const readOnly = (await this.#options.readOnlyRun?.(runId)) === true;
     const offered = this.#registry.offer(descriptors, { readOnly });
@@ -1007,6 +1048,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#browser(invocation, gate);
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
+    if (row.targetType === "himawari-skill" && this.#options.skills)
+      return (invocation, gate) => this.#skill(invocation, gate);
     return undefined;
   }
   #ownerScopeGate(
@@ -1107,9 +1150,19 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       apps
         ? async (call) => ({
             value: await apps.run(call, {
-              authorize: async (access, step) => {
+              authorize: async (access, step, batch) => {
                 if (!gate) reject();
-                const stopped = await gate(appApproval(access, step));
+                const stopped = await gate({
+                  ...appApproval(access, step),
+                  ...(batch === undefined ? {} : { coveredBy: batch }),
+                });
+                if (stopped && batch !== undefined && stopped.errorCode === OWNER_WITHDREW_REASON)
+                  throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              authorizeBatch: async (batch, rows) => {
+                if (!gate) reject();
+                const stopped = await gate(appBatchApproval(batch, rows));
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
               markExternalContent: async () => {
@@ -1253,6 +1306,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               note: TOOL_RESULT_RECALL_INPUT_INVALID.text,
             }
           : { errorCode: "MEMORY_RECALL_UNAVAILABLE", note: TOOL_RESULT_RECALL_UNAVAILABLE.text },
+    );
+  }
+  async #skill(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const skills = this.#options.skills;
+    return this.#ownerScoped(
+      invocation,
+      "skill",
+      gate,
+      skills ? async (call) => ({ value: await skills.run(call) }) : undefined,
+      (error) =>
+        error instanceof SkillToolError
+          ? { errorCode: error.code, note: error.note }
+          : { errorCode: "SKILL_INPUT_INVALID", note: TOOL_RESULT_SKILL_INVALID.text },
     );
   }
   async #vault(
@@ -1548,7 +1617,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "app"
       | "browser"
       | "memory-write"
-      | "settings",
+      | "settings"
+      | "skill",
     gate: OwnerScopeGate,
     run:
       | ((call: RuntimeToolInvocation) => Promise<{
@@ -1592,7 +1662,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "app"
       | "browser"
       | "memory-write"
-      | "settings",
+      | "settings"
+      | "skill",
     gate: OwnerScopeGate,
     run: (call: RuntimeToolInvocation) => Promise<{
       readonly value: unknown;
@@ -1624,7 +1695,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return replayed;
     }
     const stopped = await gate?.();
-    if (stopped) return stopped;
+    if (stopped) return this.#stopped(invocation, marker, stopped);
     let result: RuntimeToolExecutionResult;
     let recorded = invocation.dataClassification;
     try {
@@ -1650,7 +1721,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         ...(recorded === invocation.dataClassification ? {} : { contentClassification: recorded }),
       };
     } catch (error) {
-      if (error instanceof OwnerScopeStop) return error.result;
+      if (error instanceof OwnerScopeStop) return this.#stopped(invocation, marker, error.result);
       await this.#options.assertRunActive(invocation.runId);
       const { errorCode, note } = failure(error);
       result = {
@@ -1666,6 +1737,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const settled = (await this.#readJson(committed.ref)) as RuntimeToolExecutionResult;
     await this.#settleCall(invocation, marker, settled);
     return settled;
+  }
+  async #stopped(
+    invocation: RuntimeToolInvocation,
+    marker: string,
+    result: RuntimeToolExecutionResult,
+  ): Promise<RuntimeToolExecutionResult> {
+    if (result.outcome === "failed") await this.#settleCall(invocation, marker, result);
+    return result;
   }
   async #settleCall(
     invocation: RuntimeToolInvocation,

@@ -4,7 +4,6 @@ import { performance } from "node:perf_hooks";
 import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
-  PendingAuthorizationStorePort,
   ApplePushStorePort,
   AttentionStatePort,
   AuditLedgerPort,
@@ -36,10 +35,11 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   McpConnectionStorePort,
-  McpOAuthStorePort,
   McpMemorySyncStorePort,
+  McpOAuthStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
+  MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryConsolidationStorePort,
   MemoryConversationReviewStorePort,
@@ -56,6 +56,7 @@ import type {
   OwnerRuleStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
+  PendingAuthorizationStorePort,
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
@@ -663,6 +664,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryReviews(): MemoryReviewStorePort {
     return this.durable.memoryReviews();
+  }
+
+  memoryChangeBatches(): MemoryChangeBatchStorePort {
+    return this.durable.memoryChangeBatches();
   }
 
   memoryConversationReviews(): MemoryConversationReviewStorePort {

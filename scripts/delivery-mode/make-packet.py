@@ -1,4 +1,5 @@
 import argparse
+import ast
 import base64
 from collections import Counter
 import concurrent.futures
@@ -601,6 +602,45 @@ def material_cache(instance):
     return json.dumps(setting, sort_keys=True, separators=(',', ':'))
 
 
+COMPOSITION_DIRECTORY = TEMPLATE / 'acceptance' / 'cloud'
+
+
+def composition_replacements():
+    script = ast.parse((COMPOSITION_DIRECTORY / 'prepare-composition-source.py').read_text())
+    found = [node.value for node in ast.walk(script) if isinstance(node, ast.Assign) and [getattr(target, 'id', None) for target in node.targets] == ['replacements']]
+    if len(found) != 1:
+        refuse('PACKET_COMPOSITION_REPLACEMENTS_UNREADABLE')
+    return ast.literal_eval(found[0])
+
+
+def composition_contract(commit):
+    contract = json.loads((COMPOSITION_DIRECTORY / 'composition-source-contract.json').read_text())
+    replacements = composition_replacements()
+    fixture, entry = contract['fixture'], contract['entry']
+    original = git('show', commit + ':' + fixture, binary=True)
+    text = original.decode()
+    for before, after in replacements.items():
+        if text.count(before) != 1:
+            refuse('PACKET_COMPOSITION_SCRATCH_PATH_CHANGED', before)
+        text = text.replace(before, after)
+    adapted = text.encode()
+    with tempfile.TemporaryDirectory() as scratch:
+        worktree = Path(scratch) / 'source'
+        git('worktree', 'add', '--quiet', '--detach', '--no-checkout', str(worktree), commit)
+        try:
+            subprocess.run(['git', '-C', str(worktree), 'checkout', '--quiet', commit, '--', fixture], capture_output=True, check=True)
+            (worktree / fixture).write_bytes(adapted)
+            patch = subprocess.run(['git', '-C', str(worktree), 'diff', '--no-ext-diff', '--full-index', 'HEAD', '--', fixture], capture_output=True, check=True).stdout
+        finally:
+            git('worktree', 'remove', '--force', str(worktree))
+    return {
+        'COMPOSITION_ORIGINAL_FIXTURE_SHA256': sha(original),
+        'COMPOSITION_ADAPTED_FIXTURE_SHA256': sha(adapted),
+        'COMPOSITION_PATCH_SHA256': sha(patch),
+        'COMPOSITION_ENTRY_SHA256': sha(git('show', commit + ':' + entry, binary=True)),
+    }
+
+
 def base_parameters(instance, commit, date, discovered):
     targets = instance['configTargets']
     label = discovered['LABEL']
@@ -630,6 +670,7 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush')),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),
         'STARTUP_PHASE_BASELINE_MS': startup_phase_baseline(instance),
+        **composition_contract(commit),
     }
 
 

@@ -617,9 +617,9 @@ describe("same-artifact verification", () => {
       runnerSource,
       'process.env.FIXTURE_ORDER = "configured";\nconst { read } = await import("outer-fixture");\nprocess.stdout.write(read());\n',
     );
-    const documentSkill = path.join(temporary, "apps/agent-service/src/document-skill");
-    await mkdir(documentSkill, { recursive: true });
-    await writeFile(path.join(documentSkill, "SKILL.md"), "# fixture skill\n");
+    const skills = path.join(temporary, "apps/agent-service/src/skills/fixture");
+    await mkdir(skills, { recursive: true });
+    await writeFile(path.join(skills, "SKILL.md"), "# fixture skill\n");
     const nativeSource = "packages/platform-node/src/files/rename-native.c";
     await mkdir(path.join(temporary, path.dirname(nativeSource)), { recursive: true });
     await cp(path.join(repositoryRoot, nativeSource), path.join(temporary, nativeSource));
@@ -682,7 +682,7 @@ describe("same-artifact verification", () => {
       await readFile(
         path.join(
           output,
-          "node_modules/@himawari-agent/agent-service/dist/document-skill/SKILL.md",
+          "node_modules/@himawari-agent/agent-service/dist/skills/fixture/SKILL.md",
         ),
         "utf8",
       ),

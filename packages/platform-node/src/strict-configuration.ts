@@ -14,6 +14,7 @@ import {
   type ConfiguredCompletionsGenerationModelDescriptor,
   type ConfiguredConversationReview,
   type ConfiguredEmbeddingModelDescriptor,
+  type ConfiguredMemoryDream,
   type ConfiguredMemoryRetrieval,
   type ConfiguredMemoryWrite,
   type ConfiguredModelDescriptor,
@@ -217,6 +218,53 @@ function memoryWrite(value: unknown): ConfiguredMemoryWrite | undefined {
     parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
   }
   return Object.freeze(parsed) as ConfiguredMemoryWrite;
+}
+
+function memoryDream(value: unknown): ConfiguredMemoryDream | undefined {
+  if (value === undefined) return undefined;
+  const field = "configuration.memory.dream";
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    [
+      "enabled",
+      "windowShare",
+      "extraDreamOwnerMessages",
+      "maximumOutputTokens",
+      "requestTimeoutMs",
+    ],
+    field,
+  );
+  const parsed: Record<string, number | boolean> = {};
+  if (input["enabled"] !== undefined)
+    parsed["enabled"] = boolean(input["enabled"], `${field}.enabled`);
+  if (input["windowShare"] !== undefined) {
+    const share = unitInterval(input["windowShare"], `${field}.windowShare`);
+    if (share <= 0) throw invalid(`${field}.windowShare`, "must be greater than 0");
+    parsed["windowShare"] = share;
+  }
+  if (input["extraDreamOwnerMessages"] !== undefined)
+    parsed["extraDreamOwnerMessages"] = integer(
+      input["extraDreamOwnerMessages"],
+      `${field}.extraDreamOwnerMessages`,
+      1,
+      10000,
+    );
+  if (input["maximumOutputTokens"] !== undefined)
+    parsed["maximumOutputTokens"] = integer(
+      input["maximumOutputTokens"],
+      `${field}.maximumOutputTokens`,
+      256,
+      65536,
+    );
+  if (input["requestTimeoutMs"] !== undefined)
+    parsed["requestTimeoutMs"] = integer(
+      input["requestTimeoutMs"],
+      `${field}.requestTimeoutMs`,
+      10000,
+      1800000,
+    );
+  return Object.freeze(parsed) as ConfiguredMemoryDream;
 }
 
 function unitInterval(value: unknown, field: string): number {
@@ -1893,12 +1941,14 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "retrieval",
       "conversationReview",
       "write",
+      "dream",
     ],
     "configuration.memory",
   );
   const retrieval = memoryRetrieval(memory["retrieval"]);
   const conversationReviewSettings = conversationReview(memory["conversationReview"]);
   const memoryWriteSettings = memoryWrite(memory["write"]);
+  const memoryDreamSettings = memoryDream(memory["dream"]);
   const minimumSimilarity =
     memory["minimumSimilarity"] === undefined
       ? undefined
@@ -2139,6 +2189,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
         ? {}
         : { conversationReview: conversationReviewSettings }),
       ...(memoryWriteSettings === undefined ? {} : { write: memoryWriteSettings }),
+      ...(memoryDreamSettings === undefined ? {} : { dream: memoryDreamSettings }),
     }),
     repositoryAllowlistRefs: stringArray(
       input["repositoryAllowlistRefs"],

@@ -67,6 +67,8 @@ export const APP_CODE_RUNNER_ARGV = Object.freeze([
   ].join("\n"),
 ]);
 
+export const APP_CODE_PLANNED_TEXT = "(not done yet: waiting for the owner to approve this call)";
+
 export interface AppCodeRecordedCall {
   readonly app: string;
   readonly tool: string;
