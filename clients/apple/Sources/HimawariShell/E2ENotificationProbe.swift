@@ -1,5 +1,6 @@
 #if os(iOS)
 import Foundation
+import HimawariCore
 @preconcurrency import UserNotifications
 
 enum E2ENotificationProbe {
