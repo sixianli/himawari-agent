@@ -90,6 +90,7 @@ import {
   ProductionAppConnections,
   parseServiceArguments,
   portErrorSite,
+  probeGmailMcp,
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
@@ -2759,6 +2760,21 @@ export async function startTenantRuntime(
               event: "proactive.failed",
               code: stableErrorCode(error),
             }),
+          onAccessGranted: (accessToken) => {
+            void probeGmailMcp({ accessToken, signal: AbortSignal.timeout(20_000) }).then(
+              (result) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "gmail.mcp_probe",
+                  step: result.step,
+                  status: result.status ?? 0,
+                  outcome: result.outcome,
+                  errorWord: result.errorWord ?? "none",
+                  toolCount: result.toolCount ?? -1,
+                  canSend: result.canSend ?? false,
+                }),
+            );
+          },
           onAuthorizationFailed: (reason) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
