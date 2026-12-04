@@ -25,3 +25,11 @@ node "$root/scripts/check-conflict-markers.mjs" >&2 || {
   echo "PUSH_CONFLICT_MARKERS_FAILED npm run check:conflict-markers 失败或脚本缺失，推送被拦下" >&2
   exit 1
 }
+node "$root/scripts/check-prompt-docs.mjs" >&2 || {
+  echo "PUSH_PROMPT_DOCS_STALE docs/prompts 下的提示词副本和代码对不上或脚本缺失，先运行 npm run docs:prompts 再推送" >&2
+  exit 1
+}
+node "$root/scripts/check-incident-gates.mjs" >&2 || {
+  echo "PUSH_INCIDENT_GATES_FAILED 事故清单检查失败（浅克隆先运行 git fetch --unshallow origin），推送被拦下" >&2
+  exit 1
+}

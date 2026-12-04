@@ -14,7 +14,7 @@ PINNED_NODE = 'v22.22.3'
 
 
 def git(root, *arguments):
-    return subprocess.run(['git', '-C', str(root), *arguments], check=True, capture_output=True, text=True, env={**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.invalid', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid', 'GIT_CONFIG_GLOBAL': '/dev/null'}).stdout.strip()
+    return subprocess.run(['git', '-C', str(root), *arguments], check=True, capture_output=True, text=True, env={**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.invalid', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid', 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_COUNT': '2', 'GIT_CONFIG_KEY_0': 'maintenance.auto', 'GIT_CONFIG_VALUE_0': 'false', 'GIT_CONFIG_KEY_1': 'gc.auto', 'GIT_CONFIG_VALUE_1': '0'}).stdout.strip()
 
 
 class CollectedDependenciesTest(unittest.TestCase):

@@ -89,7 +89,7 @@ export const CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-run-policy.ts"],
   layer: "system",
   output: "free-text",
-  text: "- 工作目录、可用命令、文档技能目录、联网能力见最近附上的运行环境说明（附在某一轮最后一条消息里，内容没变时不重复附上）。那份说明由本系统生成，和本规则一样约束本轮的工具使用。它只在对话第一轮、内容有变化时和压缩之后附上，最近附上的那份一直有效。",
+  text: "- 工作目录、可用命令、联网能力见最近附上的运行环境说明（附在某一轮最后一条消息里，内容没变时不重复附上）。那份说明由本系统生成，和本规则一样约束本轮的工具使用。它只在对话第一轮、内容有变化时和压缩之后附上，最近附上的那份一直有效。",
 });
 
 export const CHAT_CAPABILITIES_SANDBOX_COMMANDS = fixedPrompt({
@@ -128,13 +128,18 @@ export const CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS = fixedPrompt({
   text: "- 你在工作目录里写出或改动的文件，界面会自动在回答下方显示文件卡片，主人点开就能预览和下载。回答里提到这些文件时只写文件名，不要写服务器上的完整路径，也不要让主人自己去服务器上找。",
 });
 
-export const CHAT_CAPABILITIES_DOCUMENT_SKILL = fixedPrompt({
-  id: "chat.capabilities.document-skill",
-  purpose: "告诉模型做文档前先读文档技能说明（目录见运行环境说明）",
+export const CHAT_CAPABILITIES_SKILLS = templatePrompt({
+  id: "chat.capabilities.skills",
+  purpose: "列出现有技能的名字和一行简介，告诉模型做这类事前先用 skill 读全文",
   usedBy: ["apps/agent-service/src/production-run-policy.ts"],
   layer: "system",
   output: "free-text",
-  text: "- 做 Word、Excel、PDF 文档或读 PDF 时，先用 bash 运行 cat 读运行环境说明里文档技能目录下的 SKILL.md（它在工作目录之外，read 读不到），读完并照做：需要的库和中日文字体都已装好，不要探测或安装，也不要手写文件格式。",
+  segments: [
+    text(
+      "- 技能是某一类事情的做法：要点、容易踩的坑，有的还带写好的脚本。要做下面某一类事时，先用 skill 的 read 读那个技能的全文，读完再动手；和手上的事无关的技能不要读。下面是对话开始时的技能（名字：什么时候用），之后新加的用 skill 的 describe 看：\n",
+    ),
+    slot("skills"),
+  ],
 });
 
 export const CHAT_CAPABILITIES_SEARCH = fixedPrompt({
@@ -204,15 +209,6 @@ export const CHAT_RUNTIME_ENVIRONMENT_NO_WORKSPACE = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "- 工作目录：本轮没有。目录授权不存在、已撤销或已过期，不能读写工作目录里的文件；需要时告诉主人目录授权不可用。",
-});
-
-export const CHAT_RUNTIME_ENVIRONMENT_DOCUMENT_SKILL = templatePrompt({
-  id: "chat.runtime-environment.document-skill",
-  purpose: "运行环境说明：文档技能目录",
-  usedBy: ["apps/agent-service/src/production-run-policy.ts"],
-  layer: "last-user-message",
-  output: "free-text",
-  segments: [text("- 文档技能目录："), slot("documentSkillDirectory")],
 });
 
 export const CHAT_RUNTIME_ENVIRONMENT_SEARCH = templatePrompt({

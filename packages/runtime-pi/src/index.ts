@@ -55,3 +55,8 @@ export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
 export { historyKeptSince } from "./history-kept-since.js";
+export {
+  loadPiSkillDirectory,
+  type PiSkillDirectory,
+  type PiSkillEntry,
+} from "./skill-directory.js";

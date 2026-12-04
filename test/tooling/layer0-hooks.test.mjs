@@ -71,6 +71,11 @@ function fixture() {
     "scripts/check-incident-gates.mjs",
     "console.error('INCIDENT_STUB_RAN');\nprocess.exit(0);\n",
   );
+  write(
+    root,
+    "scripts/check-prompt-docs.mjs",
+    "console.error('PROMPT_DOCS_STUB_RAN');\nprocess.exit(0);\n",
+  );
   write(root, "DELIVERY_MODE", "fast\n");
   write(
     root,
@@ -176,6 +181,8 @@ describe("Layer 0 hooks from the repository", () => {
     expect(pushed.stderr).toContain("FORMAT_STUB_RAN");
     expect(pushed.stderr).toContain("LINT_STUB_RAN");
     expect(pushed.stderr).toContain("SECRETS_STUB_RAN");
+    expect(pushed.stderr).toContain("PROMPT_DOCS_STUB_RAN");
+    expect(pushed.stderr).toContain("INCIDENT_STUB_RAN");
   });
 
   it("runs the same format, lint and secret checks at push as the npm scripts", () => {
@@ -252,6 +259,8 @@ describe("Layer 0 hooks from the repository", () => {
     ["scripts/check-lint.mjs", "PUSH_LINT_CHECK_FAILED"],
     ["scripts/scan-machine-secrets.mjs", "PUSH_SECRET_SCAN_FAILED"],
     ["scripts/check-conflict-markers.mjs", "PUSH_CONFLICT_MARKERS_FAILED"],
+    ["scripts/check-prompt-docs.mjs", "PUSH_PROMPT_DOCS_STALE"],
+    ["scripts/check-incident-gates.mjs", "PUSH_INCIDENT_GATES_FAILED"],
   ]) {
     it(`refuses at push when ${script} fails or is missing`, () => {
       const failing = fixture();

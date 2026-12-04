@@ -496,7 +496,7 @@ public struct ChatView: View {
         let actions = rowActions(jump: jump)
         return ScrollView {
             VStack(spacing: 0) {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
                         ChatRowView(model: model(of: row, placed: placed[row.id] ?? ChatRow.lone, answered: answered), actions: actions)
                             .equatable()
@@ -514,7 +514,6 @@ public struct ChatView: View {
                     .id(Self.transcriptEnd)
             }
         }
-        .id(allRows.isEmpty)
         .scrollEdgeEffectStyle(.soft, for: .top)
         #if os(iOS)
         .gesture(TimeRevealGesture(reveal: timeReveal, width: timeRevealWidth, reduceMotion: reduceMotion))
