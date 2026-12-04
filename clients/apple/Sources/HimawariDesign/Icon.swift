@@ -273,15 +273,27 @@ public struct RowIcon: View {
     public static let weight = Font.Weight.regular
 
     private let name: IconName
-    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
 
     public init(_ name: IconName) {
         self.name = name
     }
 
     public var body: some View {
-        let box = Self.size * unit
-        let point = box * Self.pointShare
+        RowIconGlyph(name: name)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityHidden(true)
+    }
+}
+
+struct RowIconGlyph: View {
+    static let weight = RowIcon.weight
+
+    let name: IconName
+    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+
+    var body: some View {
+        let box = RowIcon.size * unit
+        let point = box * RowIcon.pointShare
         Group {
             if name.drawnFromTabler {
                 let side = SymbolMatchedTabler.side(point: point)
@@ -296,8 +308,6 @@ public struct RowIcon: View {
             }
         }
         .frame(width: box, height: box)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityHidden(true)
     }
 }
 
