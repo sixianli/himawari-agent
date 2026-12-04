@@ -1,9 +1,10 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
 supersedes: ""
 superseded_by: ""
+amends: "docs/adr/0313-app-code-mode.md"
 date: "2026-12-04"
 covers: ""
 verified_at: "8abf611ca22099bfc4f96aebe9652a6d6110241c"
@@ -133,4 +134,5 @@ implementation: in_progress
 
 - 好处：做过的事只在一处看全，漏记会被关卡拦下；发信等撤不回的事多了一个反悔窗口；20 封信只点一次。
 - 代价：撤不回的动作都晚 N 秒才真正发出（主人可设 0）；Code Mode 多预演一遍；新增一张表和一次迁移。
-- 改动范围：权限出口、登记表、Code Mode 运行器、发信、iPhone 的 Himawari 页和对话底部横条。Andy 同意后：ADR 0313 决定 7 改成指向本 ADR，再开编码 PR。
+- 改动范围：权限出口、登记表、Code Mode 运行器、发信、iPhone 的 Himawari 页和对话底部横条。
+- Andy 2026-12-04 11:49 JST 在决策卡上选“同意，开工编码”；ADR 0313 决定 7 已改成指向本 ADR。
