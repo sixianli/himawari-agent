@@ -79,6 +79,18 @@
 ----
 这次没有记成规则，原因见 error。不要说已记下或已撤销，如实告诉主人；参数不对时改正后可以再试一次。
 
+== tool-result.skill-invalid ==
+用途：skill 工具参数不对
+位置：tool-result　输出：free-text
+----
+参数不对：action 只能是 describe 或 read，read 时要写 name，不要带别的参数。改好再调一次。
+
+== tool-result.skill-unknown ==
+用途：skill read 的技能名不存在
+位置：tool-result　输出：free-text
+----
+没有这个技能。先用 skill 的 describe 看现在有哪些技能，再用准确的名字 read；没有合适的技能就按你自己的判断做。
+
 == tool-result.vault-unavailable ==
 用途：查保险箱失败：保险箱暂时不可用或参数不对
 位置：tool-result　输出：free-text

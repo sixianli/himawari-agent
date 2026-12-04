@@ -28,6 +28,7 @@ import {
   runCapabilityNotice,
   runtimeEnvironmentNotice,
 } from "../src/production-run-policy.js";
+import { loadSkillCatalog } from "../src/production-skills.js";
 
 const GOLDEN_DIRECTORY = fileURLToPath(new URL("./__prompt_golden__/", import.meta.url));
 
@@ -96,12 +97,12 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
   });
 
   it("keeps every capability notice variant", async () => {
-    await expect(runCapabilityNotice({ coding: false })).toMatchFileSnapshot(
-      golden("chat.capabilities.plain"),
-    );
-    await expect(runCapabilityNotice({ coding: true })).toMatchFileSnapshot(
-      golden("chat.capabilities.coding"),
-    );
+    await expect(
+      runCapabilityNotice({ coding: false, skills: loadSkillCatalog() }),
+    ).toMatchFileSnapshot(golden("chat.capabilities.plain"));
+    await expect(
+      runCapabilityNotice({ coding: true, skills: loadSkillCatalog() }),
+    ).toMatchFileSnapshot(golden("chat.capabilities.coding"));
   });
 
   it("keeps every runtime environment variant", async () => {
@@ -120,7 +121,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
       runtimeEnvironmentNotice({
         coding: true,
         workspaceRoot: null,
-        documentSkillDirectory: "/opt/himawari/document-skill/",
         sandboxCommands: SANDBOX,
       }),
     ).toMatchFileSnapshot(golden("chat.runtime-environment.coding-without-workspace"));
@@ -128,7 +128,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
       runtimeEnvironmentNotice({
         coding: true,
         workspaceRoot: "/home/andy/projects/demo",
-        documentSkillDirectory: "/opt/himawari/document-skill/",
         sandboxCommands: SANDBOX,
       }),
     ).toMatchFileSnapshot(golden("chat.runtime-environment.coding-full"));

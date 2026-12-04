@@ -1040,3 +1040,57 @@ export const TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY = fixedPrompt({
   output: "free-text",
   text: "截图已经拍了，但现在用的模型看不了图片。改用 read 读页面文字。",
 });
+
+export const TOOL_SKILL = fixedPrompt({
+  id: "tools.skill",
+  purpose: "skill 工具的描述：先 describe 看有哪些技能，做某类事前 read 读全文",
+  usedBy: ["apps/agent-service/src/production-skills.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "读 Himawari 的技能。技能是某一类事情的做法（例如做 Word、Excel、PDF 文档）：要点、容易踩的坑，有的还带写好的脚本，不是固定步骤，按手上的事灵活用。action 填 describe 列出现有技能的名字和什么时候用；填 read 并在 name 写技能名，读那个技能的全文，结果里还有技能目录（脚本和模板就在那里，用 bash 按这个路径运行）和目录里的文件。要做某一类事、又有对应的技能时，先 read 再动手；只是闲聊、查一句话、和技能无关的事不要读。只读，不会改任何东西。",
+});
+
+export const TOOL_SKILL_ACTION = fixedPrompt({
+  id: "tools.skill-action",
+  purpose: "skill 工具的 action 参数说明",
+  usedBy: ["apps/agent-service/src/production-skills.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "describe 列出现有技能；read 读 name 指定的技能全文。",
+});
+
+export const TOOL_SKILL_NAME = fixedPrompt({
+  id: "tools.skill-name",
+  purpose: "skill 工具的 name 参数说明",
+  usedBy: ["apps/agent-service/src/production-skills.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "技能名，取自 describe 的结果或能力说明里的技能列表；action 为 read 时必填，不要猜。",
+});
+
+export const TOOL_RESULT_SKILL_UNKNOWN = fixedPrompt({
+  id: "tool-result.skill-unknown",
+  purpose: "skill read 的技能名不存在",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "没有这个技能。先用 skill 的 describe 看现在有哪些技能，再用准确的名字 read；没有合适的技能就按你自己的判断做。",
+});
+
+export const TOOL_RESULT_SKILL_INVALID = fixedPrompt({
+  id: "tool-result.skill-invalid",
+  purpose: "skill 工具参数不对",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "参数不对：action 只能是 describe 或 read，read 时要写 name，不要带别的参数。改好再调一次。",
+});
+
+export const TOOL_RESULT_SKILL_NO_COMMANDS = fixedPrompt({
+  id: "tool-result.skill-no-commands",
+  purpose: "skill read 的结果附注：本轮不能运行命令，技能目录里的脚本用不了",
+  usedBy: ["apps/agent-service/src/production-skills.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "本轮不能运行命令，技能目录里的脚本和模板用不了；只按全文里的做法要点做，做不到的如实告诉主人。",
+});

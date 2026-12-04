@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
+import { realpath } from "node:fs/promises";
 import type {
   CapabilityManifest,
   ModelInvocationAdmissionResolver,
@@ -234,6 +235,7 @@ import {
   embeddingAdmissionDescriptor,
 } from "./production-run-memory.js";
 import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
+import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
 import { ProductionRuntimeTools } from "./production-runtime-tools.js";
 import {
@@ -1185,6 +1187,15 @@ export async function startTenantRuntime(
     });
     const hostReadOnlyPort = new DescriptorRelativeReadOnly();
     const computer = await createConfiguredComputerTools(configuration, clock);
+    const skillCatalog = loadSkillCatalog();
+    const skillTools = new ProductionSkillTools({
+      catalog: skillCatalog,
+      commandPath: async (directory) => {
+        if (!configuration.runPolicy?.coding) return null;
+        const real = await realpath(directory);
+        return computer?.computerPath ? computer.computerPath(real) : real;
+      },
+    });
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     const fileReadServices = createProductionFileReadServices({
@@ -2111,6 +2122,7 @@ export async function startTenantRuntime(
           },
           ...(appCode === undefined ? {} : { code: appCode }),
         }),
+        skills: skillTools,
         vault: new ProductionVaultTools({
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
@@ -3721,6 +3733,7 @@ export async function startTenantRuntime(
           statusBoard: ({ threadId, dataClassification }) =>
             subthreads.statusBoard(threadId, dataClassification),
           proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
+          skills: skillCatalog,
         }),
         clock,
         ids,

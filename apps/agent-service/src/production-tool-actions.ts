@@ -47,6 +47,7 @@ import {
   SETTINGS_LIST_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
 } from "./production-settings-tools.js";
+import { SKILL_CAPABILITY_REF } from "./production-skills.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
 import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
@@ -813,6 +814,19 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       { zh: "撤销改过的设置", en: "Undo a settings change", ja: "設定の変更を取り消す" },
       "changeId",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "skill",
+    family: "builtin",
+    capabilityRef: SKILL_CAPABILITY_REF,
+    operation: "read",
+    targetType: "himawari-skill",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({ zh: "读技能", en: "Read a skill", ja: "スキルを読む" }, "name"),
   },
   {
     ...READ_DEFAULTS,
