@@ -72,6 +72,16 @@ function mailMatches(mail: ProactiveMail, query: string): boolean {
     any: `${mail.from} ${mail.fromAddress} ${mail.subject} ${mail.snippet} ${mail.body ?? ""}`,
   };
   return query
+    .split(/\s+OR\s+/u)
+    .some((alternative) => allTermsMatch(fields, alternative));
+}
+
+function allTermsMatch(
+  fields: { readonly from: string; readonly subject: string; readonly any: string },
+  query: string,
+): boolean {
+  return query
+    .replace(/[()]/gu, " ")
     .split(/\s+/u)
     .filter((term) => term.length > 0)
     .every((term) => {
