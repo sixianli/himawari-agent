@@ -60,18 +60,37 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
         return []
     }
 
-    public nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        let content = notification.request.content
-        let push = HimawariPush(userInfo: content.userInfo)
-        let category = content.categoryIdentifier
-        let onScreen = await MainActor.run {
-            if push?.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
-            return mainChatOnScreen
+    public nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        nonisolated(unsafe) let notification = notification
+        Task { @MainActor in
+            completionHandler(self.presentation(for: notification))
         }
-        return Self.presentation(category: category, push: push, mainChatOnScreen: onScreen)
     }
 
-    public nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    public nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
+        nonisolated(unsafe) let response = response
+        Task { @MainActor in
+            await self.respond(to: response)
+            completionHandler()
+        }
+    }
+
+    private func presentation(for notification: UNNotification) -> UNNotificationPresentationOptions {
+        let content = notification.request.content
+        let push = HimawariPush(userInfo: content.userInfo)
+        if push?.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
+        return Self.presentation(category: content.categoryIdentifier, push: push, mainChatOnScreen: mainChatOnScreen)
+    }
+
+    private func respond(to response: UNNotificationResponse) async {
         let content = response.notification.request.content
         let category = content.categoryIdentifier
         let actionIdentifier = response.actionIdentifier

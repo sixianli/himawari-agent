@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import {
   ACTION_KIND_RISK_BASELINE,
+  ACTION_LEDGER_LOCALES,
+  type ActionLedgerBasis,
+  type ActionLedgerStorePort,
   ACTION_RULE_IDS,
   type ApprovalAskedBecause,
   type ApprovalDisplayInput,
@@ -93,6 +96,22 @@ export interface OwnerScopeAuthorizationOptions {
   readonly ownerIntent?: Pick<OwnerIntentGate, "confirm">;
   readonly allowances?: Pick<OwnerAllowances, "match">;
   readonly optionGrants?: Pick<ProductionMessageOptions, "claimGrant">;
+  readonly ledger?: Pick<ActionLedgerStorePort, "record" | "start">;
+}
+
+interface DecisionBasis {
+  readonly basis: ActionLedgerBasis;
+  readonly ref: string | null;
+}
+
+const LEDGER_DETAIL_CHARACTERS = 600;
+const LEDGER_TITLE_CHARACTERS = 300;
+const LEDGER_PREVIEW_CHARACTERS = 2000;
+
+function bounded(value: string | null | undefined, limit: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = Array.from(value.trim()).slice(0, limit).join("");
+  return trimmed.length === 0 ? null : trimmed;
 }
 
 export interface OwnerScopeFreeze {
@@ -244,12 +263,60 @@ export class OwnerScopeAuthorization {
       intent.capabilityRef !== row.capabilityRef
     )
       return denied("intent_identity_changed");
-    return this.decide(intent, source.sourceType, signal, {
+    const { permission, basis } = await this.#evaluate(intent, source.sourceType, signal, {
       tool: row.tool,
       parameterFingerprint: parameterFingerprint(invocation.arguments),
       externalSources,
       ...(extras.display ? { display: extras.display } : {}),
     });
+    await this.#record(intent, row, invocation, extras, permission, basis);
+    return permission;
+  }
+
+  async #record(
+    intent: GovernedActionIntent,
+    row: ToolActionRow,
+    invocation: RuntimeToolInvocation,
+    extras: OwnerScopeIntentExtras,
+    permission: PermissionDecision,
+    basis: DecisionBasis | null,
+  ): Promise<void> {
+    const ledger = this.#options.ledger;
+    if (!ledger || row.undo === undefined || row.undo === "not_listed") return;
+    if (permission.decision === "DENY") return;
+    const display = extras.display ? await extras.display() : undefined;
+    const detail = Object.fromEntries(
+      ACTION_LEDGER_LOCALES.map((locale) => [
+        locale,
+        bounded(row.detail(invocation.arguments, locale), LEDGER_DETAIL_CHARACTERS) ?? row.tool,
+      ]),
+    ) as Record<(typeof ACTION_LEDGER_LOCALES)[number], string>;
+    const common = {
+      id: intent.id,
+      ownerId: intent.ownerId,
+      agentId: intent.agentId,
+      runId: intent.runId,
+      toolCallId: invocation.toolCallId,
+      step: extras.step ?? null,
+      threadId: intent.threadId,
+      tool: row.tool,
+      capabilityRef: intent.capabilityRef,
+      detail,
+      title: bounded(display?.displayTitle, LEDGER_TITLE_CHARACTERS),
+      preview: bounded(display?.bodyPreview, LEDGER_PREVIEW_CHARACTERS),
+      undo: row.undo,
+      createdAt: this.#options.clock.now(),
+    };
+    await ledger.record(
+      permission.decision === "ALLOW"
+        ? {
+            ...common,
+            state: "started",
+            basis: basis?.basis ?? "policy",
+            basisRef: bounded(basis?.ref, 300),
+          }
+        : { ...common, state: "asked" },
+    );
   }
 
   async #externalSources(
@@ -298,6 +365,14 @@ export class OwnerScopeAuthorization {
         kind: "refused",
         reasonCode: decision.decision === "DENY" ? decision.reasonCode : "approval_pending",
       };
+    await this.#options.ledger?.start({
+      ownerId: approval.ownerId,
+      agentId: approval.agentId,
+      id: approval.intentId,
+      basis: "approved",
+      basisRef: bounded(approvalId, 300),
+      at: clock.now(),
+    });
     const governed = approval as ApprovalRequest & {
       readonly recentAuthenticationRef?: string | null;
     };
@@ -315,6 +390,15 @@ export class OwnerScopeAuthorization {
     signal?: AbortSignal,
     context?: OwnerScopeDecisionContext,
   ): Promise<PermissionDecision> {
+    return (await this.#evaluate(intent, sourceType, signal, context)).permission;
+  }
+
+  async #evaluate(
+    intent: GovernedActionIntent,
+    sourceType: RunExecutionSource["sourceType"],
+    signal?: AbortSignal,
+    context?: OwnerScopeDecisionContext,
+  ): Promise<{ readonly permission: PermissionDecision; readonly basis: DecisionBasis | null }> {
     const { clock } = this.#options;
     const id = intent.id;
     signal?.throwIfAborted();
@@ -325,11 +409,14 @@ export class OwnerScopeAuthorization {
     );
     if (rule.outcome === "refuse") {
       await this.#audit(intent, rule.hit, sourceType, context);
-      return Object.freeze({
-        decision: "DENY",
-        reasonCode: "action_rule_refused",
-        alternativesAllowed: true,
-      });
+      return {
+        permission: Object.freeze({
+          decision: "DENY",
+          reasonCode: "action_rule_refused",
+          alternativesAllowed: true,
+        }),
+        basis: null,
+      };
     }
     const standing =
       rule.outcome === "allow_preauthorized" && rule.hit
@@ -383,7 +470,7 @@ export class OwnerScopeAuthorization {
         appendAudit: (record) => appendAuditRecord(this.#options.audit, record),
       });
     }
-    return this.#policy.evaluate(intent, {
+    const permission = await this.#policy.evaluate(intent, {
       uiAvailable: true,
       approvalExpiresAt: intent.expiresAt,
       ...(context?.display ? { display: context.display } : {}),
@@ -392,6 +479,18 @@ export class OwnerScopeAuthorization {
         : {}),
       ...(signal ? { signal } : {}),
     });
+    if (permission.decision !== "ALLOW") return { permission, basis: null };
+    const basis: DecisionBasis =
+      standing && rule.hit
+        ? { basis: "rule", ref: rule.hit.id }
+        : allowance
+          ? { basis: "allowance", ref: allowance.key }
+          : chosen
+            ? { basis: "option", ref: chosen.key }
+            : permission.basis.type === "grant"
+              ? { basis: "approved", ref: permission.basis.ref }
+              : { basis: "policy", ref: permission.basis.ref };
+    return { permission, basis };
   }
 
   async #standingAuthorization(
