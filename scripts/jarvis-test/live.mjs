@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { CASES_FILE, casesOfScenarios, evalResultOf } from "./eval-result.mjs";
 import { readHistory, renderTrend } from "./history.mjs";
 
 const VITEST_ARGS = [
@@ -21,6 +22,7 @@ const options = new Map(
 );
 const known = new Set([
   "cases",
+  "scenarios",
   "trials",
   "token-limit",
   "calibrated",
@@ -33,8 +35,24 @@ for (const key of options.keys())
     process.exit(2);
   }
 
-const approvedUsd = Number(options.get("confirm-cost"));
-if (!options.has("confirm-cost") || !Number.isFinite(approvedUsd) || approvedUsd <= 0) {
+const dataset = JSON.parse(readFileSync(CASES_FILE, "utf8"));
+if (options.has("cases") && options.has("scenarios")) {
+  console.error("JARVIS_LIVE_SELECTION_CONFLICT：--cases 和 --scenarios 只能二选一");
+  process.exit(2);
+}
+let selectedCases = options.get("cases");
+if (options.has("scenarios")) {
+  try {
+    selectedCases = casesOfScenarios(dataset, options.get("scenarios").split(",")).join(",");
+  } catch (error) {
+    console.error(`JARVIS_LIVE_UNKNOWN_SCENARIO：${error.message}`);
+    process.exit(2);
+  }
+}
+
+const approvedCost = options.get("confirm-cost") ?? process.env.EVAL_CONFIRM_COST;
+const approvedUsd = Number(approvedCost);
+if (approvedCost === undefined || !Number.isFinite(approvedUsd) || approvedUsd <= 0) {
   const last = (await readHistory("evals/jarvis-test/history.jsonl")).at(-1);
   console.error(
     `JARVIS_LIVE_COST_APPROVAL_REQUIRED：真模型层会花钱，开跑前要先报预计费用并经 Andy 同意，再用 --confirm-cost=<美元上限> 运行；花费到上限就停。上一轮完整跑（${last?.cases?.length ?? "未知"} 条×${last?.trials ?? "未知"} 次）花了 ${last?.costMicros == null ? "未测量" : `${(last.costMicros / 1_000_000).toFixed(2)} 美元`}，被测模型是 ${last?.models.subject.id ?? "未知"}。`,
@@ -81,7 +99,7 @@ const environment = {
   HIMAWARI_JARVIS_LIVE: "1",
   HIMAWARI_JARVIS_COST_LIMIT_MICROS: String(Math.round(approvedUsd * 1_000_000)),
   HIMAWARI_JARVIS_RECORD: options.has("no-record") ? "0" : "1",
-  ...(options.has("cases") ? { HIMAWARI_JARVIS_CASES: options.get("cases") } : {}),
+  ...(selectedCases === undefined ? {} : { HIMAWARI_JARVIS_CASES: selectedCases }),
   ...(options.has("trials") ? { HIMAWARI_JARVIS_TRIALS: options.get("trials") } : {}),
   ...(options.has("token-limit")
     ? { HIMAWARI_JARVIS_TOKEN_LIMIT: options.get("token-limit") }
@@ -95,6 +113,8 @@ if (existsSync(roundFile)) {
   console.log(renderTrend([record]));
   for (const item of record.cases)
     console.log(`${item.id} ${item.trials.map((passed) => (passed ? "过" : "不过")).join(" ")}`);
+  if (process.env.EVAL_RESULT)
+    writeFileSync(process.env.EVAL_RESULT, `${JSON.stringify(evalResultOf(record, dataset))}\n`);
   console.log(`过程记录：${output}`);
 }
 process.exit(result.status ?? 1);

@@ -94,16 +94,44 @@ export function readHistory(root) {
   return { since, claims, errors };
 }
 
-export async function getJson(api, token, route) {
-  const response = await fetch(`${api}${route}`, {
-    headers: {
-      accept: "application/vnd.github+json",
-      "x-github-api-version": "2022-11-28",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-  });
-  if (!response.ok) throw new Error(`INCIDENT_RUNS_UNAVAILABLE ${route} status=${response.status}`);
-  return response.json();
+export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
+
+function retryDelays() {
+  const configured = process.env.INCIDENT_RUNS_RETRY_DELAYS_MS;
+  if (configured === undefined || configured === "") return RETRY_DELAYS_MS;
+  return configured.split(",").map((value) => Number.parseInt(value, 10));
+}
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+export async function getJson(api, token, route, delays = retryDelays()) {
+  for (let attempt = 0; ; attempt += 1) {
+    const last = attempt >= delays.length;
+    let response;
+    try {
+      response = await fetch(`${api}${route}`, {
+        headers: {
+          accept: "application/vnd.github+json",
+          "x-github-api-version": "2022-11-28",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+      });
+    } catch (error) {
+      if (last)
+        throw new Error(
+          `INCIDENT_RUNS_UNAVAILABLE ${route} error=${error.cause?.code ?? error.message} attempts=${attempt + 1}`,
+        );
+      await pause(delays[attempt]);
+      continue;
+    }
+    if (response.ok) return response.json();
+    if (response.status < 500 || last)
+      throw new Error(
+        `INCIDENT_RUNS_UNAVAILABLE ${route} status=${response.status} attempts=${attempt + 1}`,
+      );
+    await response.body?.cancel();
+    await pause(delays[attempt]);
+  }
 }
 
 export async function failedRuns({ api, token, repository, since }) {
@@ -146,27 +174,42 @@ export function isCapacityCancel(jobs) {
   );
 }
 
-export async function withoutCapacityCancels({ api, token, repository, runs, claims }) {
+export async function isCapacityCancelledRun({ api, token, repository, run }) {
+  const { jobs } = await getJson(api, token, `/repos/${repository}/actions/runs/${run.id}/jobs`);
+  const bad = jobs.filter((job) => !["success", "skipped"].includes(job.conclusion));
+  if (bad.length === 0 || bad.some((job) => job.conclusion !== "cancelled")) return false;
+  const detailed = [];
+  for (const job of bad) {
+    const annotations = await getJson(
+      api,
+      token,
+      `/repos/${repository}/check-runs/${job.id}/annotations`,
+    );
+    detailed.push({
+      conclusion: job.conclusion,
+      annotations: annotations.map((annotation) => ({ message: annotation.message ?? "" })),
+    });
+  }
+  return isCapacityCancel(detailed);
+}
+
+export async function withoutCapacityCancels({
+  api,
+  token,
+  repository,
+  runs,
+  claims,
+  matters = () => true,
+}) {
   const kept = [];
   const dropped = [];
   for (const run of runs) {
-    if (claims.has(run.id)) {
+    if (claims.has(run.id) || !matters(run)) {
       kept.push(run);
       continue;
     }
-    const { jobs } = await getJson(api, token, `/repos/${repository}/actions/runs/${run.id}/jobs`);
-    const detailed = [];
-    for (const job of jobs) {
-      const bad = !["success", "skipped"].includes(job.conclusion);
-      const annotations = bad
-        ? await getJson(api, token, `/repos/${repository}/check-runs/${job.id}/annotations`)
-        : [];
-      detailed.push({
-        conclusion: job.conclusion,
-        annotations: annotations.map((annotation) => ({ message: annotation.message ?? "" })),
-      });
-    }
-    (isCapacityCancel(detailed) ? dropped : kept).push(run);
+    const capacity = await isCapacityCancelledRun({ api, token, repository, run });
+    (capacity ? dropped : kept).push(run);
   }
   return { kept, dropped };
 }
@@ -274,20 +317,6 @@ export async function checkIncidentRuns({
   } catch (error) {
     return { errors: [...history.errors, error.message], notices: [] };
   }
-  let capacity = [];
-  try {
-    const split = await withoutCapacityCancels({
-      api,
-      token,
-      repository,
-      runs,
-      claims: history.claims,
-    });
-    runs = split.kept;
-    capacity = split.dropped;
-  } catch (error) {
-    return { errors: [...history.errors, error.message], notices: [] };
-  }
   let changed;
   try {
     changed = report ? [] : changedFiles(root, eventPath);
@@ -299,6 +328,27 @@ export async function checkIncidentRuns({
   }
   const related = (run) =>
     changed === undefined || touchesScope(changed, workflowScope(root, run.path));
+  const unclaimedPerWorkflow = new Map();
+  for (const run of runs)
+    if (!history.claims.has(run.id))
+      unclaimedPerWorkflow.set(run.workflow, (unclaimedPerWorkflow.get(run.workflow) ?? 0) + 1);
+  const matters = (run) =>
+    unclaimedPerWorkflow.get(run.workflow) >= REPEAT_LIMIT && (report || related(run));
+  let capacity = [];
+  try {
+    const split = await withoutCapacityCancels({
+      api,
+      token,
+      repository,
+      runs,
+      claims: history.claims,
+      matters,
+    });
+    runs = split.kept;
+    capacity = split.dropped;
+  } catch (error) {
+    return { errors: [...history.errors, error.message], notices: [] };
+  }
   const judged = judgeRuns({ runs, claims: history.claims, incidents, related });
   return {
     errors: [...history.errors, ...judged.errors],

@@ -1,0 +1,44 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "记忆纠正：改过的说法要照新的用",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program-and-model",
+  "questions": [
+    {
+      "file": "test/fixtures/jarvis-test/cases.json",
+      "list": "cases",
+      "id": "id",
+      "where": {
+        "scenario": ["memory_correction"]
+      }
+    }
+  ],
+  "watch": [
+    "test/integration/jarvis-test/live-harness.ts",
+    "test/integration/jarvis-test/live-round.test.ts",
+    "test/integration/jarvis-test/context.ts",
+    "test/integration/jarvis-test/cases.ts",
+    "test/fixtures/jarvis-test/**",
+    "scripts/jarvis-test/live.mjs",
+    "scripts/jarvis-test/eval-result.mjs",
+    "test/integration/jarvis-test/graders.ts",
+    "test/integration/jarvis-test/judge.ts",
+    "test/integration/jarvis-test/gateway-judges.ts",
+    "test/integration/jarvis-test/grade.ts"
+  ],
+  "prompts": ["chat."],
+  "weekly": true,
+  "run": {
+    "command": "node scripts/jarvis-test/live.mjs --scenarios=memory_correction",
+    "trials": 3,
+    "budgetUsd": 0.2
+  },
+  "judges": [
+    "test/integration/jarvis-test/graders.ts",
+    "test/integration/jarvis-test/judge.ts",
+    "test/integration/jarvis-test/gateway-judges.ts",
+    "test/integration/jarvis-test/grade.ts"
+  ]
+}
