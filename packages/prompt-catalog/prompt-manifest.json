@@ -727,6 +727,16 @@
     "changedIn": "ADR 0199",
     "reason": "记下时还没开始的记忆写“起”，不写“至今”"
   },
+  "memory.dream": {
+    "sha256": "83174e5660b429ae04960471bf21ac565821d31667989c7681dddcfbc48b7ed5",
+    "changedIn": "ADR 0286",
+    "reason": "ADR 0286 第 3 条：做梦取代每日回看，每晚带着全部记忆和新对话原话补漏记、改过时、合并重复"
+  },
+  "memory.dream.now": {
+    "sha256": "293e54d5307c4dfdaf5626771b0929d430d25ff028f90e985a3fa689800810a6",
+    "changedIn": "ADR 0286",
+    "reason": "ADR 0286 第 3 条：做梦取代每日回看，每晚带着全部记忆和新对话原话补漏记、改过时、合并重复"
+  },
   "memory.embedding-document.jina-v5": {
     "sha256": "b76d0ffb97fd0a2de4bcfe50ef28eaaf68eeb14a4a7acf30a1941bce082dd60a",
     "changedIn": "ADR 0224",
