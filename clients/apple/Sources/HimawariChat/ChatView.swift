@@ -103,6 +103,9 @@ public struct ChatView: View {
                 .allowsHitTesting(false)
             #endif
         }
+        #if os(iOS)
+        .simultaneousGesture(TapGesture().onEnded { selecting = nil }, including: selecting == nil ? .subviews : .all)
+        #endif
     }
 
     private var showsEmptyFlower: Bool {
@@ -515,7 +518,6 @@ public struct ChatView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         #if os(iOS)
         .gesture(TimeRevealGesture(reveal: timeReveal, width: timeRevealWidth, reduceMotion: reduceMotion))
-        .simultaneousGesture(TapGesture().onEnded { selecting = nil }, including: selecting == nil ? .subviews : .all)
         #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
