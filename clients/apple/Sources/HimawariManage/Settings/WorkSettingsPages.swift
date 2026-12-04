@@ -74,7 +74,8 @@ struct WorkSettingPage: View {
                 }
             }
         }
-        .onAppear {
+        .task {
+            if store.item(key) == nil { await store.load() }
             draft = store.item(key).map { String($0.value) } ?? ""
             focused = true
         }
