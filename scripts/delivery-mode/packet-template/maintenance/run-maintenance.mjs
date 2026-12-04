@@ -10,7 +10,7 @@ import {
   readRollbackApproval, requireFreshInspection,
   readPreUpgradeAuthorization, readCatalogState, runPrepare, verifyUpgradePlan, verifyUpgradedCatalog, verifyCatalogRecordsAtS0, readCatalogResume,
   readRestoredCatalog, evidenceRoot, oldPrefix, newPrefix, operations, sha,
-  currentConfigurationStage, readOriginalConfiguration, staticRootConfigurationBytes, staticRootConfigurationSha256, verifyPendingCapabilities, verifyPreparedCapabilities, upgradeResultExpectation,
+  currentConfigurationStage, readOriginalConfiguration, staticRootConfiguration, staticRootConfigurationBytes, configurationStage, requireAppliedConfigurationStage, staticRootConfigurationSha256, verifyPendingCapabilities, verifyPreparedCapabilities, upgradeResultExpectation,
   approvedModelRef, approvedModelLimits, approvedPublicFetchBytes, approvedEmbeddingDescriptor, approvedSpeech, currentSchema, targetSchema,
   migrateDatabase, readMigrationContent, describeMigrationSnapshot,
 } from "./maintenance-common.mjs";
@@ -68,8 +68,11 @@ async function applyStaticRootConfiguration(binding) {
   const nextPath = `${configPath}.next`;
   assert.equal(sha(readFileSync(configPath)), binding.service.oldConfigSha256, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_CONFIG_REQUIRED");
   assert.throws(() => lstatSync(nextPath), { code: "ENOENT" }, "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_NEXT_PRESENT");
-  const bytes = staticRootConfigurationBytes(readOriginalConfiguration(binding));
+  const original = readOriginalConfiguration(binding);
+  const bytes = staticRootConfigurationBytes(original);
   assert.equal(sha(bytes), staticRootConfigurationSha256(binding), "__PKT_LABEL_UPPER___MAINTENANCE_STATIC_ROOT_CONFIG_BYTES_CHANGED");
+  const applied = staticRootConfiguration(original);
+  if (configurationStage(original, applied) === "original") assert.equal(sha(bytes), binding.service.oldConfigSha256, "__PKT_LABEL_UPPER___MAINTENANCE_UNCHANGED_CONFIG_BYTES_DIFFER");
   writeFileSync(nextPath, bytes, { flag: "wx", mode: 0o600 });
   try {
     const nextInfo = lstatSync(nextPath);
@@ -93,7 +96,7 @@ async function applyStaticRootConfiguration(binding) {
   renameSync(nextPath, configPath);
   const info = lstatSync(configPath);
   assert(info.isFile() && info.uid === process.getuid() && (info.mode & 0o777) === 0o600 && sha(readFileSync(configPath)) === sha(bytes), "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_READBACK_FAILED");
-  assert.equal(currentConfigurationStage(binding), "static-root", "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_STAGE_CHANGED");
+  requireAppliedConfigurationStage(original, applied, JSON.parse(readFileSync(fixed.configuration)));
   return { path: configPath, beforeSha256: binding.service.oldConfigSha256, afterSha256: sha(bytes), bytes: bytes.length };
 }
 
