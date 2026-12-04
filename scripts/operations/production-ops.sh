@@ -314,7 +314,8 @@ if [[ "$action" == eval-chats ]]; then
   echo "OPS_EVAL_CHATS $(printf '%s' "$outcome" | tail -1 | grep -oE '"counts":\{[^}]*\}|"withheld":\{[^}]*\}' | tr '\n' ' ')"
   if [[ "$status" -ne 0 ]]; then
     cleanup_staging
-    refuse EVAL_CHATS_EXPORT_FAILED "the release CLI exited $status" 70
+    code="$(printf '%s' "$outcome" | grep -oE '"error":\{"code":"[A-Z][A-Z0-9_]{0,63}"' | tail -1 | cut -d'"' -f6)"
+    refuse EVAL_CHATS_EXPORT_FAILED "the release CLI exited $status code=${code:-none}" 70
   fi
   "$runuser_bin" -u "$service_account" -- tar -C "$staging" -czf - chats > "$work/plain"
   status=$?

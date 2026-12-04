@@ -112,8 +112,6 @@
 "chat.bubble.her" = "Himawari said";
 "chat.bubble.owner" = "You said";
 "chat.file.openFailed" = "Couldn’t open the file. Try again";
-"chat.file.close" = "Close";
-"chat.file.share" = "Share";
 "chat.file.detail.play" = "%@ · Opens right here";
 "place.title" = "My Location";
 "place.open" = "Opens in Maps";
