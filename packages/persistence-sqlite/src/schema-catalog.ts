@@ -1378,6 +1378,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "removed with its payload when the sign-in finishes, expires or the service restores it after a restart",
   ),
   entry(
+    "action_ledger",
+    "ActionLedgerStorePort",
+    "one row per consequential action Himawari was asked to do or did for the owner: run, tool call and Code Mode step, tool, the plain-language description in three languages, how it can be undone, why it was allowed and how it ended; rows only move forward",
+    "none",
+    "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward",
+  ),
+  entry(
     "decision_ledger",
     "ProactiveStorePort, DecisionLedgerPort",
     "one row per model gate decision (proactive check, memory candidate, consolidation change, context truncation, retrieval degrade, external read, hard rule review, failed memory capture): inputs as ids, cost and the owner's rating; text only as protected payload references",
