@@ -1,9 +1,9 @@
 import {
   type PayloadProtectorPort,
   type PayloadStorePort,
+  type ThreadArtifactScope,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
-import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import {
   MAIL_ATTACHMENT_TOTAL_BYTES,
   type MailAttachmentFiles,
@@ -11,8 +11,8 @@ import {
 } from "./production-mail-send.js";
 
 export interface ProductionMailAttachmentFilesOptions {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
+  readonly ownerId: ThreadArtifactScope["ownerId"];
+  readonly agentId: ThreadArtifactScope["agentId"];
   readonly artifacts: Pick<ThreadArtifactStorePort, "latest">;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: Pick<PayloadProtectorPort, "unprotect">;
