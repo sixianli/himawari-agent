@@ -1,7 +1,9 @@
 import type { AgentId, MemoryId, OwnerId, ThreadId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
 
-export type MemoryChangeBatchKind = "dream";
+export type MemoryChangeBatchKind = "dream" | "cascade";
+
+export type MemoryChangeFlag = "stale" | "unsure";
 
 export type MemoryChangeBatchStatus = "running" | "completed" | "failed" | "gave_up";
 
@@ -51,6 +53,23 @@ export interface MemoryBatchSourceMessage {
   readonly committedAt: string;
 }
 
+export interface MemoryCascadeRequest {
+  readonly id: number;
+  readonly memoryId: MemoryId;
+  readonly beforeRevision: number;
+  readonly beforeContentRef: string;
+  readonly afterRevision: number;
+  readonly trashed: boolean;
+  readonly requestedAt: string;
+}
+
+export interface MemoryChangeBatchFlagRecord {
+  readonly batchId: string;
+  readonly memoryId: MemoryId;
+  readonly flag: MemoryChangeFlag;
+  readonly flaggedAt: string;
+}
+
 export interface MemoryChangeBatchScope {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -93,4 +112,19 @@ export interface MemoryChangeBatchStorePort {
     readonly undoneRevision: number;
   }): Promise<void>;
   markUndone(input: { readonly id: string; readonly undoneAt: string }): Promise<boolean>;
+  pendingCascades(
+    input: MemoryChangeBatchScope & { readonly limit: number },
+  ): Promise<readonly MemoryCascadeRequest[]>;
+  finishCascade(input: {
+    readonly id: number;
+    readonly batchId: string | null;
+    readonly outcome: "cascaded" | "skipped";
+    readonly doneAt: string;
+  }): Promise<void>;
+  writtenByBatch(input: {
+    readonly memoryId: MemoryId;
+    readonly revision: number;
+  }): Promise<boolean>;
+  recordFlag(input: MemoryChangeBatchFlagRecord): Promise<void>;
+  listFlags(batchId: string): Promise<readonly MemoryChangeBatchFlagRecord[]>;
 }

@@ -65,6 +65,10 @@ type ProductionMemoryCaptureRecall = NonNullable<
 >[number];
 
 import {
+  ProductionMemoryCascade,
+  type ProductionMemoryCascadeOptions,
+} from "./production-memory-cascade.js";
+import {
   ProductionMemoryConsolidation,
   type ProductionMemoryConsolidationOptions,
 } from "./production-memory-consolidation.js";
@@ -131,6 +135,10 @@ export interface ProductionRunCompositionOptions {
     readonly dream?: Pick<
       ProductionMemoryDreamOptions,
       "settings" | "contextWindow" | "writer" | "onResult" | "onFailure"
+    >;
+    readonly cascade?: Pick<
+      ProductionMemoryCascadeOptions,
+      "settings" | "writer" | "search" | "onResult" | "onFailure"
     >;
   };
   readonly recoverMissingToolResult?: (
@@ -654,6 +662,24 @@ export function createProductionRunComposition(options: ProductionRunComposition
             auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-consolidation", call),
         })
       : undefined;
+  const cascadeOptions = memoryCaptureOptions?.cascade;
+  const memoryCascade =
+    memoryCaptureOptions && cascadeOptions
+      ? new ProductionMemoryCascade({
+          ...cascadeOptions,
+          store: repository.memoryChangeBatches(),
+          state: repository.productMemoryState(),
+          book: repository.memoryBook(),
+          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          payloads,
+          protector,
+          clock,
+          assertActive: () => authority.assertActive(),
+          externalTag: () => options.egress.externalTag(),
+          generate: (request, prompt, onAdmitted, call) =>
+            auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-consolidation", call),
+        })
+      : undefined;
   const conversationReviewOptions = memoryCaptureOptions?.conversationReview;
   const memoryConversationReview =
     memoryCaptureOptions && conversationReviewOptions && !memoryDream
@@ -753,6 +779,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(memoryConsolidation ? { memoryConsolidation } : {}),
     ...(memoryConversationReview ? { memoryConversationReview } : {}),
     ...(memoryDream ? { memoryDream } : {}),
+    ...(memoryCascade ? { memoryCascade } : {}),
     memoryPaused,
   });
   const runLifecycle = repository.runLifecycle(ownerId, agentId, fence);

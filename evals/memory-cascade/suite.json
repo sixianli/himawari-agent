@@ -1,0 +1,24 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "级联修改：该跟着改的改了没有、该列给主人的列了没有、不该动的有没有乱动",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    "test/fixtures/memory-cascade-eval/dataset.json",
+    "scripts/evals/memory-cascade-live.eval.ts"
+  ],
+  "watch": [
+    "apps/agent-service/src/production-memory-cascade.ts",
+    "scripts/evals/memory-cascade-*"
+  ],
+  "prompts": ["memory.cascade", "memory.cascade.now"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-cascade-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  },
+  "judges": ["scripts/evals/memory-cascade-score.mjs", "scripts/evals/memory-cascade-live.eval.ts"]
+}

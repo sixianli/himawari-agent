@@ -727,6 +727,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its batch or its Memory record",
   ),
   entry(
+    "memory_cascade_requests",
+    "MemoryChangeBatchStorePort",
+    "one row each time a Memory's text changed or it went to the trash, waiting until the Memories worked out from it or related to it have been followed up",
+    "metadata_only",
+    "cascade with Owner, Agent or its Memory record",
+  ),
+  entry(
+    "memory_change_flag_kinds",
+    "MemoryChangeBatchStorePort",
+    "one row per kind of note a batch leaves on a Memory it did not change, such as out of date or not sure",
+    "none",
+    "never deleted; reference rows",
+  ),
+  entry(
+    "memory_change_batch_flags",
+    "MemoryChangeBatchStorePort",
+    "one Memory a batch left unchanged but marked out of date or not sure, for the Owner to look at",
+    "metadata_only",
+    "cascade with its batch or its Memory record",
+  ),
+  entry(
     "memory_derivations",
     "ProductMemoryStatePort",
     "one arrow per Memory version and each Memory it was worked out from, with the batch that wrote it and when it stopped counting; the follow-the-arrows walk finds every Memory to change when a fact changes",
