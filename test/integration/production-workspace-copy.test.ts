@@ -104,7 +104,6 @@ it("persists Owner copy selection and rejects changed source authority through t
     modelDescriptors: [f.model],
     runPolicy: {
       version: "copy-test",
-      systemInstruction: "",
       memoryLimit: 1,
       coding: {
         hostId: f.fileBinding.hostId,
