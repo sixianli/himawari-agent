@@ -34,6 +34,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
     outputs:
       client: ${{ steps.scope.outputs.client }}
       e2e: ${{ steps.scope.outputs.e2e }}
@@ -46,12 +47,20 @@ jobs:
           node-version: 22.22.3
       - name: 装依赖，用来算端到端测试的后端实际引用到哪些文件
         run: npm ci --no-audit --no-fund --ignore-scripts
-      - name: 看这次改动有没有碰苹果客户端（iPhone 和 Mac）和端到端测试的后端实际引用到的文件，都没碰就不占 Mac 机器；main 上从这些检查上次全部通过的提交算起，凌晨审计从上次审计过的提交算起
+      - name: 记下这次运行测的是哪个提交，之后同一个 PR 的运行拿它比对改了什么
+        run: echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"
+      - name: 看这次改动有没有碰苹果客户端（iPhone 和 Mac）和端到端测试的后端实际引用到的文件，都没碰就不占 Mac 机器；PR 上再和同一个 PR 上次通过的运行测的提交比，之后没再碰就不重跑；main 上从这些检查上次全部通过的提交算起，凌晨审计从上次审计过的提交算起
         id: scope
         env:
-          BASE: ${{ github.event_name == 'push' && '--since-green' || github.event_name == 'schedule' && '--since-audit' || github.event.pull_request.base.sha || '' }}
+          BASE: ${{ github.event_name == 'push' && '--since-green' || github.event_name == 'schedule' && '--since-audit' || '' }}
+          PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci/apple-scope.mjs "$BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            node scripts/ci/apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          else
+            node scripts/ci/apple-scope.mjs "$BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
   iphone:
     name: apple/iphone
     needs: changes
