@@ -32,6 +32,13 @@ async function migrated() {
      VALUES (?, ?, ?, 2, 'active', ?, 'private', 0, 800, 'p', ?, ?)`,
   );
   record.run("m-fact", OWNER, AGENT, "payload-fact", T0, "identity");
+  database
+    .prepare(
+      `INSERT INTO memory_records (id, owner_id, agent_id, revision, status, content_ref,
+        classification, inference, confidence_permille, policy_version, updated_at, category)
+       VALUES ('m-new', ?, ?, 0, 'active', ?, 'private', 0, 800, 'p', ?, 'other')`,
+    )
+    .run(OWNER, AGENT, "x".repeat(600), T0);
   record.run("m-rule", OWNER, AGENT, "payload-rule", T0, "rule");
   database.pragma("foreign_keys = ON");
   return database;
@@ -83,6 +90,27 @@ describe("memory cascades migration", () => {
         beforeContentRef: "payload-fact-2",
         afterRevision: 5,
         trashed: 1,
+      },
+    ]);
+    database.close();
+  });
+
+  it("never blocks a write the memory table itself allows, such as the first revision or a long content reference", async () => {
+    const database = await migrated();
+    database.pragma("foreign_keys = OFF");
+    database
+      .prepare(
+        "UPDATE memory_records SET revision = 1, content_ref = 'payload-new' WHERE id = 'm-new'",
+      )
+      .run();
+    database.pragma("foreign_keys = ON");
+    expect(requests(database)).toEqual([
+      {
+        memoryId: "m-new",
+        beforeRevision: 0,
+        beforeContentRef: "x".repeat(600),
+        afterRevision: 1,
+        trashed: 0,
       },
     ]);
     database.close();
