@@ -23,12 +23,12 @@ describe("[GMCP-1] the Gmail MCP access probe", () => {
   ) {
     const seen: string[] = [];
     const server = createServer((request, response) => {
-      let text = "";
-      request.on("data", (chunk) => {
-        text += String(chunk);
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
       });
       request.on("end", () => {
-        const body = JSON.parse(text) as Record<string, unknown>;
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
         seen.push(`${String(body["method"])}:${request.headers.authorization ?? ""}`);
         const answer = handler(body, request);
         const payload = JSON.stringify(answer.json);
