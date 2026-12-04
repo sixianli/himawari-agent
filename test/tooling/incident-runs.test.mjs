@@ -320,6 +320,21 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(result.status).toBe(0);
   });
 
+  it("reads incident counts from origin/main too, so a PR behind main is not failed by main's own claim (PR 981 run 47254094646)", async () => {
+    const root = repository("1");
+    deployWorkflow(root);
+    const stale = head(root);
+    writeFileSync(join(root, INCIDENT_LIST), `# 清单\n\n${header}\n${row("2")}\n`);
+    commit(root, "docs: claim\n\nIncident-run: 11 12 I-01\nIncident: I-01");
+    execFileSync("git", ["update-ref", "refs/remotes/origin/main", head(root)], { cwd: root });
+    execFileSync("git", ["checkout", "-q", "--detach", stale], { cwd: root });
+    const { api } = await github([run(11), run(12)]);
+    const result = await check(root, api);
+    expect(result.stderr).not.toContain("INCIDENT_COUNT_BELOW_RUNS");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("INCIDENT_RUNS passed");
+  });
+
   it("lists unclaimed failures in report mode without failing", async () => {
     const root = repository("2");
     deployWorkflow(root);
