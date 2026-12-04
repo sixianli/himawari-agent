@@ -424,6 +424,14 @@ public struct ChatView: View {
                     guard let first = transcriptWindow.shown(chatRows).first else { return }
                     withAnimation(.easeInOut(duration: 3)) { proxy.scrollTo(first.id, anchor: .top) }
                 }
+                .task(id: threadId) {
+                    guard scrollToTopAfter == nil else { return }
+                    for delay in [60, 300, 800, 1500] {
+                        try? await Task.sleep(for: .milliseconds(delay))
+                        guard !Task.isCancelled else { return }
+                        proxy.scrollTo(Self.transcriptEnd, anchor: .bottom)
+                    }
+                }
                 .onChange(of: latestJumps) { _, _ in
                     let collapses = olderSteps > 0 || showsWholeHistory
                     olderSteps = 0
