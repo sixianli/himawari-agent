@@ -14,15 +14,31 @@ final class RowIconSizeTests: XCTestCase {
         if name.drawnFromTabler {
             guard let svg = GlyphRaster.uncompiledTabler(name.rawValue) else { return nil }
             let side = RowIconInk.tablerSide(name.rawValue, ink: DesignTokens.IconSize.listRow * RowIcon.inkShare)
-            return inkLongerSide(of: Image(nsImage: svg).renderingMode(.template).resizable().frame(width: side, height: side))
+            let pixels = Int((side * scale).rounded(.up))
+            guard let context = CGContext(
+                data: nil,
+                width: pixels,
+                height: pixels,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return nil }
+            context.scaleBy(x: scale, y: scale)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            svg.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+            NSGraphicsContext.restoreGraphicsState()
+            guard let image = context.makeImage() else { return nil }
+            return inkLongerSide(of: image)
         }
-        return inkLongerSide(of: RowIcon(name))
-    }
-
-    private func inkLongerSide(of view: some View) -> CGFloat? {
-        let renderer = ImageRenderer(content: view.foregroundStyle(Color.black).environment(\.dynamicTypeSize, .large))
+        let renderer = ImageRenderer(content: RowIcon(name).foregroundStyle(Color.black).environment(\.dynamicTypeSize, .large))
         renderer.scale = scale
         guard let image = renderer.cgImage else { return nil }
+        return inkLongerSide(of: image)
+    }
+
+    private func inkLongerSide(of image: CGImage) -> CGFloat? {
         let width = image.width
         let height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
