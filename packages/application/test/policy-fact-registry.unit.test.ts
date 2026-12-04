@@ -247,6 +247,7 @@ describe("tool action registry", () => {
     actionKind: "CREATE_OR_UPDATE",
     reversible: true,
     sideEffect: "reversible",
+    undo: "program",
     targetType: "owner-reminder",
     disclosure: "none",
     ownerPresenceRequired: false,
@@ -304,6 +305,10 @@ describe("tool action registry", () => {
       [{ ...row, capabilityRef: null }],
       [{ ...row, sideEffect: "irreversible" }],
       [{ ...device, device: undefined }],
+      [{ ...row, undo: undefined }],
+      [{ ...row, undo: "later" }],
+      [{ ...row, reversible: false, sideEffect: "irreversible", undo: "program" }],
+      [{ ...row, actionKind: "READ", sideEffect: "none", authorization: "read", undo: "none" }],
       [{ ...row, device: device.device }],
       [
         row,
@@ -319,6 +324,24 @@ describe("tool action registry", () => {
       expect(() => new ToolActionRegistry(rows as ToolActionRow[])).toThrow(
         ToolActionRegistryError,
       );
+  });
+
+  it("[ADR-0322] accepts every way to undo that the action allows and leaves reads out", () => {
+    for (const undo of ["program", "assisted", "none", "not_listed"] as const)
+      expect(new ToolActionRegistry([{ ...row, undo }]).forTool("reminder_set")?.undo).toBe(undo);
+    for (const undo of ["assisted", "none", "not_listed"] as const)
+      expect(
+        new ToolActionRegistry([{ ...row, reversible: false, sideEffect: "irreversible", undo }])
+          .rows,
+      ).toHaveLength(1);
+    const { undo: _undo, ...rest } = row;
+    const read: ToolActionRow = {
+      ...rest,
+      actionKind: "READ",
+      sideEffect: "none",
+      authorization: "read",
+    };
+    expect(new ToolActionRegistry([read]).forTool("reminder_set")?.undo).toBeUndefined();
   });
 
   it("[ADR-0257] does not offer an unregistered tool or a parallel tool that has consequences", () => {
