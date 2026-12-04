@@ -269,7 +269,9 @@ public struct Icon: View {
 
 public struct RowIcon: View {
     public static let size = DesignTokens.IconSize.listRow
-    public static let inkShare: CGFloat = 0.82
+    public static let glyphShare: CGFloat = 0.62
+    public static let cornerShare: CGFloat = 0.225
+    public static let glyphFitShare: CGFloat = 0.8
     public static let weight = Font.Weight.regular
 
     private let name: IconName
@@ -292,164 +294,59 @@ struct RowIconGlyph: View {
     @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
 
     var body: some View {
-        let box = RowIcon.size * unit
-        let ink = box * RowIcon.inkShare
+        let plate = RowIcon.size * unit
+        let point = plate * RowIcon.glyphShare
         Group {
             if name.drawnFromTabler {
-                let side = RowIconInk.tablerSide(name.rawValue, ink: ink)
+                let side = SymbolMatchedTabler.side(point: point)
                 Image(name.rawValue, bundle: .module)
                     .renderingMode(.template)
                     .resizable()
                     .frame(width: side, height: side)
             } else {
                 Image(systemName: name.symbol)
-                    .font(.system(size: RowIconInk.symbolPoint(name.symbol, ink: ink), weight: Self.weight))
+                    .font(.system(size: SymbolFit.point(name.symbol, point: point, box: plate * RowIcon.glyphFitShare), weight: Self.weight))
                     .symbolRenderingMode(.monochrome)
             }
         }
-        .frame(width: box, height: box)
+        .foregroundStyle(DesignTokens.Colors.onRowIconPlate.color)
+        .frame(width: plate, height: plate)
+        .background(DesignTokens.Colors.rowIconPlate.color, in: RoundedRectangle(cornerRadius: plate * RowIcon.cornerShare, style: .continuous))
     }
 }
 
-@MainActor
-public enum RowIconInk {
-    static let probe: CGFloat = 96
-    private static var shares: [String: CGFloat] = [:]
-
-    public static func symbolPoint(_ symbol: String, ink: CGFloat) -> CGFloat {
-        guard let share = share("symbol:" + symbol, measure: { GlyphRaster.symbol(symbol, point: probe) }) else { return ink }
-        return ink / share
+public enum SymbolFit {
+    public static func point(_ symbol: String, point: CGFloat, box: CGFloat) -> CGFloat {
+        guard let size = naturalSize(symbol, point: point), size.width > 0, size.height > 0 else { return point }
+        return point * min(1, box / size.width, box / size.height)
     }
 
-    public static func tablerSide(_ name: String, ink: CGFloat) -> CGFloat {
-        guard let share = share("tabler:" + name, measure: { GlyphRaster.tabler(name, side: probe) }) else { return ink }
-        return ink / share
-    }
-
-    private static func share(_ key: String, measure: () -> GlyphRaster.Drawn?) -> CGFloat? {
-        if let known = shares[key] { return known }
-        guard let drawn = measure(), let longer = GlyphInk.longerSide(drawn.image), longer > 0 else { return nil }
-        let measured = longer / drawn.pixelsPerPoint / probe
-        shares[key] = measured
-        return measured
-    }
-}
-
-public enum GlyphInk {
-    public static func longerSide(_ image: CGImage, threshold: UInt8 = 16) -> CGFloat? {
-        guard let bounds = bounds(image, threshold: threshold) else { return nil }
-        return max(bounds.width, bounds.height)
-    }
-
-    public static func bounds(_ image: CGImage, threshold: UInt8 = 16) -> CGRect? {
-        let width = image.width
-        let height = image.height
-        guard width > 0, height > 0 else { return nil }
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(
-                data: buffer.baseAddress,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        guard drawn else { return nil }
-        var minX = width
-        var minY = height
-        var maxX = -1
-        var maxY = -1
-        for y in 0..<height {
-            for x in 0..<width where pixels[(y * width + x) * 4 + 3] > threshold {
-                minX = min(minX, x)
-                maxX = max(maxX, x)
-                minY = min(minY, y)
-                maxY = max(maxY, y)
-            }
-        }
-        guard maxX >= 0 else { return nil }
-        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-    }
-}
-
-@MainActor
-public enum GlyphRaster {
-    struct Drawn {
-        let image: CGImage
-        let pixelsPerPoint: CGFloat
-    }
-
-    static func symbol(_ symbol: String, point: CGFloat) -> Drawn? {
-        #if canImport(UIKit) && !os(watchOS)
+    public static func naturalSize(_ symbol: String, point: CGFloat) -> CGSize? {
+        #if canImport(UIKit)
         let configuration = UIImage.SymbolConfiguration(pointSize: point, weight: .regular)
-        guard let image = UIImage(systemName: symbol, withConfiguration: configuration) else { return nil }
-        return draw(image, size: image.size)
+        return UIImage(systemName: symbol, withConfiguration: configuration)?.size
         #elseif canImport(AppKit)
         let configuration = NSImage.SymbolConfiguration(pointSize: point, weight: .regular)
-        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) else { return nil }
-        return draw(image, size: image.size)
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)?.size
         #else
         return nil
         #endif
     }
+}
 
-    static func tabler(_ name: String, side: CGFloat) -> Drawn? {
-        #if canImport(UIKit) && !os(watchOS)
-        guard let image = UIImage(named: name, in: .module, with: nil) else { return nil }
-        return draw(image, size: CGSize(width: side, height: side))
-        #elseif canImport(AppKit)
-        guard let image = Bundle.module.image(forResource: name) ?? uncompiledTabler(name) else { return nil }
-        return draw(image, size: CGSize(width: side, height: side))
-        #else
-        return nil
-        #endif
+public enum SymbolMatchedTabler {
+    public static let reference = "square"
+    public static let tablerGrid: CGFloat = 24
+    public static let tablerFrame: CGFloat = 18
+
+    public static func side(point: CGFloat) -> CGFloat {
+        referenceSide(point: point) * tablerGrid / tablerFrame
     }
 
-    #if canImport(UIKit) && !os(watchOS)
-    private static func draw(_ image: UIImage, size: CGSize) -> Drawn? {
-        guard size.width > 0, size.height > 0 else { return nil }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
-        format.opaque = false
-        let rendered = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        guard let cgImage = rendered.cgImage else { return nil }
-        return Drawn(image: cgImage, pixelsPerPoint: CGFloat(cgImage.width) / size.width)
+    public static func referenceSide(point: CGFloat) -> CGFloat {
+        guard let size = SymbolFit.naturalSize(reference, point: point), size.height > 0 else { return point }
+        return size.height
     }
-    #elseif canImport(AppKit)
-    public static func uncompiledTabler(_ name: String) -> NSImage? {
-        guard let url = Bundle.module.url(forResource: name, withExtension: "svg", subdirectory: "Icons.xcassets/\(name).imageset") else { return nil }
-        return NSImage(contentsOf: url)
-    }
-
-    private static func draw(_ image: NSImage, size: CGSize) -> Drawn? {
-        guard size.width > 0, size.height > 0 else { return nil }
-        let pixelWidth = Int((size.width * 2).rounded(.up))
-        let pixelHeight = Int((size.height * 2).rounded(.up))
-        guard let context = CGContext(
-            data: nil,
-            width: pixelWidth,
-            height: pixelHeight,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.scaleBy(x: 2, y: 2)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        image.draw(in: CGRect(origin: .zero, size: size))
-        NSGraphicsContext.restoreGraphicsState()
-        guard let cgImage = context.makeImage() else { return nil }
-        return Drawn(image: cgImage, pixelsPerPoint: 2)
-    }
-    #endif
 }
 
 struct ScaledTablerIcon: View {

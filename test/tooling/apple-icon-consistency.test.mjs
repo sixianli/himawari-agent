@@ -120,17 +120,27 @@ function settingsIconProblems(root = apple) {
     const glyphStart = icon.indexOf("struct RowIconGlyph");
     const body = glyphStart < 0 ? outer : icon.slice(glyphStart, icon.indexOf("\n}\n", glyphStart));
     if (
-      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: RowIconInk\.symbolPoint\(name\.symbol, ink: ink\), weight: Self\.weight\)\)/u.test(
+      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: SymbolFit\.point\(name\.symbol, point: point, box: plate \* RowIcon\.glyphFitShare\), weight: Self\.weight\)\)/u.test(
         body,
       )
     ) {
       problems.push(
-        "RowIcon: SF Symbols must be drawn at one weight, at the point size that makes their visible ink the same size, not stretched into a box",
+        "RowIcon: SF Symbols must be drawn at one point size and weight, as Apple sizes them, not stretched into a box",
       );
     }
-    if (!body.includes("RowIconInk.tablerSide(name.rawValue, ink: ink)")) {
+    if (!body.includes("SymbolMatchedTabler.side(point: point)")) {
       problems.push(
-        "RowIcon: Tabler images must be sized so their visible ink matches the SF Symbols",
+        "RowIcon: Tabler images must be sized to match an SF Symbol at the same point size",
+      );
+    }
+    if (
+      !/\.background\(DesignTokens\.Colors\.rowIconPlate\.color, in: RoundedRectangle\(cornerRadius: plate \* RowIcon\.cornerShare, style: \.continuous\)\)/u.test(
+        body,
+      ) ||
+      !body.includes(".frame(width: plate, height: plate)")
+    ) {
+      problems.push(
+        "RowIcon: every row icon sits on the same solid rounded plate, as in Apple's Settings app",
       );
     }
     for (const banned of [
@@ -193,5 +203,14 @@ it("catches the build 408 settings page, where row icons were stretched SF Symbo
   );
   expect(problems).toContain(
     "Sources/HimawariManage/HerHubPages.swift:45: row icons go through RowIcon, not Icon.listRow",
+  );
+});
+
+it("catches the photos and files page after PR 1005, where row icons were scaled by their outline with no plate and still looked different sizes", () => {
+  const inkOnly = fileURLToPath(
+    new URL("./fixtures/settings-icons-files-page-ink/", import.meta.url),
+  );
+  expect(settingsIconProblems(inkOnly)).toContain(
+    "RowIcon: every row icon sits on the same solid rounded plate, as in Apple's Settings app",
   );
 });
