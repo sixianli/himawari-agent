@@ -127,6 +127,12 @@
       ]
     },
     {
+      "feature": "点通知：点横幅打开 App 不闪退",
+      "scenes": [],
+      "checks": "App 自己发一条本地通知，在系统横幅上点一下，App 仍在前台、有窗口、没有退出",
+      "tests": ["HimawariUITests/NotificationTapTests/testTappingANotificationBannerKeepsTheAppRunning"]
+    },
+    {
       "feature": "要你同意：列表、详情",
       "scenes": ["17-today-more-1-approvals", "17-today-more-2-detail"],
       "checks": "列表能在“等你同意”和“处理过的”之间切；从 Himawari 页进去点开一条，能看到为什么问你",
