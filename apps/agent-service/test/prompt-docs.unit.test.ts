@@ -8,6 +8,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { mainSystemInstruction, runCapabilityNotice } from "../src/production-run-policy.js";
+import { loadSkillCatalog } from "../src/production-skills.js";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = path.join(repositoryRoot, PROMPT_DOCS_DIRECTORY);
@@ -20,10 +21,10 @@ function mainSystemPrompt(): string {
     "这个文件由 npm run docs:prompts 生成，不要手改。工具定义和每轮变化的运行环境说明不在这里。",
     "",
     "== 没有工作目录的版本 ==",
-    mainSystemInstruction(runCapabilityNotice({ coding: false })),
+    mainSystemInstruction(runCapabilityNotice({ coding: false, skills: loadSkillCatalog() })),
     "",
     "== 有工作目录和命令的版本 ==",
-    mainSystemInstruction(runCapabilityNotice({ coding: true })),
+    mainSystemInstruction(runCapabilityNotice({ coding: true, skills: loadSkillCatalog() })),
     "",
   ].join("\n");
 }
