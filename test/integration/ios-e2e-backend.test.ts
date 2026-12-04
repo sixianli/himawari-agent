@@ -10,7 +10,7 @@ import {
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ANSWER_ENDING, ANSWER_OPENING, TOOL_ACTIVITY, TOOL_REQUEST } from "../ios-e2e/answers.ts";
-import { type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
+import { arrivalTime, type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
 let ca: Buffer;
@@ -256,5 +256,29 @@ describe("iPhone end-to-end backend", () => {
     await expect(call(`${backend.origin}/api/device/v1/config`)).rejects.toThrow();
     await call(`${backend.controlOrigin}/online`, { method: "POST" });
     expect((await call(`${backend.origin}/api/device/v1/config`)).status).toBe(401);
+  });
+});
+
+describe("iPhone end-to-end backend arrival times", () => {
+  const run = {
+    text: "好的，我收到了“s1”。第二句",
+    steps: [
+      { at: 1000, length: 4 },
+      { at: 1900, length: 12 },
+      { at: 4200, length: 16 },
+    ],
+  };
+
+  it("by default gives the time the whole text had arrived", () => {
+    expect(arrivalTime([run], "好的，我收到了“s1”")).toBe(1900);
+  });
+
+  it("with the start edge gives the time its first character arrived, not when it was complete", () => {
+    expect(arrivalTime([run], "好的，我收到了“s1”", "start")).toBe(1000);
+    expect(arrivalTime([run], "第二句", "start")).toBe(4200);
+  });
+
+  it("gives nothing for text the run never produced", () => {
+    expect(arrivalTime([run], "没有这句", "start")).toBeNull();
   });
 });

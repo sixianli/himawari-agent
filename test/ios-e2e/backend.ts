@@ -564,7 +564,11 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       }
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
-        const at = arrivalTime(arrivals.values(), url.searchParams.get("text") ?? "");
+        const at = arrivalTime(
+          arrivals.values(),
+          url.searchParams.get("text") ?? "",
+          url.searchParams.get("edge") === "start" ? "start" : "end",
+        );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
@@ -590,13 +594,14 @@ export async function startE2eBackend(): Promise<E2eBackend> {
 export function arrivalTime(
   runs: Iterable<{ text: string; steps: readonly { at: number; length: number }[] }>,
   text: string,
+  edge: "start" | "end" = "end",
 ): number | null {
   if (!text) return null;
   for (const run of runs) {
     const start = run.text.indexOf(text);
     if (start < 0) continue;
-    const end = start + text.length;
-    const step = run.steps.find((candidate) => candidate.length >= end);
+    const reached = edge === "start" ? start + 1 : start + text.length;
+    const step = run.steps.find((candidate) => candidate.length >= reached);
     if (step) return step.at;
   }
   return null;
