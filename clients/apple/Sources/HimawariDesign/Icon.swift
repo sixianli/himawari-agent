@@ -1,10 +1,5 @@
 import Foundation
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
 public enum IconName: String, CaseIterable, Sendable {
     case addressBook = "address-book"
@@ -116,11 +111,11 @@ public enum IconName: String, CaseIterable, Sendable {
     case worldSearch = "world-search"
     case x
 
-    public static let tabler: Set<IconName> = [
-        .affiliate, .bulb, .calendar, .calendarLarge, .creditCard, .deviceMobile, .deviceMobilePlain,
-        .heartbeat, .heartbeatLarge, .hourglass, .mapPin, .mapPinLarge, .photo, .photoLarge,
-        .plane, .train, .walk, .worldSearch,
+    public static let systemGlyphs: Set<IconName> = [
+        .arrowUp, .chevronDown, .chevronLeft, .chevronRight, .playerPause, .playerStop, .point, .send, .stop, .working, .x,
     ]
+
+    public static let tabler: Set<IconName> = Set(allCases).subtracting(systemGlyphs)
 
     public var drawnFromTabler: Bool { Self.tabler.contains(self) }
 
@@ -269,83 +264,38 @@ public struct Icon: View {
 
 public struct RowIcon: View {
     public static let size = DesignTokens.IconSize.listRow
-    public static let glyphShare: CGFloat = 0.62
-    public static let cornerShare: CGFloat = 0.225
-    public static let glyphFitShare: CGFloat = 0.8
-    public static let weight = Font.Weight.regular
 
     private let name: IconName
+    private let color: Color
 
     public init(_ name: IconName) {
+        self.init(name, statusColor: DesignTokens.Colors.rowIcon.color)
+    }
+
+    public init(_ name: IconName, statusColor: Color) {
         self.name = name
+        color = statusColor
     }
 
     public var body: some View {
-        RowIconGlyph(name: name)
+        RowIconGlyph(name: name, color: color)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .accessibilityHidden(true)
     }
 }
 
 struct RowIconGlyph: View {
-    static let weight = RowIcon.weight
-
     let name: IconName
+    let color: Color
     @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
 
     var body: some View {
-        let plate = RowIcon.size * unit
-        let point = plate * RowIcon.glyphShare
-        Group {
-            if name.drawnFromTabler {
-                let side = SymbolMatchedTabler.side(point: point)
-                Image(name.rawValue, bundle: .module)
-                    .renderingMode(.template)
-                    .resizable()
-                    .frame(width: side, height: side)
-            } else {
-                Image(systemName: name.symbol)
-                    .font(.system(size: SymbolFit.point(name.symbol, point: point, box: plate * RowIcon.glyphFitShare), weight: Self.weight))
-                    .symbolRenderingMode(.monochrome)
-            }
-        }
-        .foregroundStyle(DesignTokens.Colors.onRowIconPlate.color)
-        .frame(width: plate, height: plate)
-        .background(DesignTokens.Colors.rowIconPlate.color, in: RoundedRectangle(cornerRadius: plate * RowIcon.cornerShare, style: .continuous))
-    }
-}
-
-public enum SymbolFit {
-    public static func point(_ symbol: String, point: CGFloat, box: CGFloat) -> CGFloat {
-        guard let size = naturalSize(symbol, point: point), size.width > 0, size.height > 0 else { return point }
-        return point * min(1, box / size.width, box / size.height)
-    }
-
-    public static func naturalSize(_ symbol: String, point: CGFloat) -> CGSize? {
-        #if canImport(UIKit)
-        let configuration = UIImage.SymbolConfiguration(pointSize: point, weight: .regular)
-        return UIImage(systemName: symbol, withConfiguration: configuration)?.size
-        #elseif canImport(AppKit)
-        let configuration = NSImage.SymbolConfiguration(pointSize: point, weight: .regular)
-        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)?.size
-        #else
-        return nil
-        #endif
-    }
-}
-
-public enum SymbolMatchedTabler {
-    public static let reference = "square"
-    public static let tablerGrid: CGFloat = 24
-    public static let tablerFrame: CGFloat = 18
-
-    public static func side(point: CGFloat) -> CGFloat {
-        referenceSide(point: point) * tablerGrid / tablerFrame
-    }
-
-    public static func referenceSide(point: CGFloat) -> CGFloat {
-        guard let size = SymbolFit.naturalSize(reference, point: point), size.height > 0 else { return point }
-        return size.height
+        let side = RowIcon.size * unit
+        Image(name.rawValue, bundle: .module)
+            .renderingMode(.template)
+            .resizable()
+            .frame(width: side, height: side)
+            .foregroundStyle(color)
     }
 }
 

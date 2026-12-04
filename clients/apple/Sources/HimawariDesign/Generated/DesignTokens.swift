@@ -35,9 +35,8 @@ public enum DesignTokens {
         public static let codeType = glyph
         public static let iconTile = highlight
         public static let link = sun
-        public static let onRowIconPlate = onBubbleOwner
         public static let replyBar = sun
-        public static let rowIconPlate = bubbleOwner
+        public static let rowIcon = text
         public static let streamingDot = sunBright
     }
 
