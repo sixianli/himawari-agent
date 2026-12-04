@@ -434,3 +434,23 @@ describe("草稿和被取消的运行不占 runner", () => {
     else expect(result.stdout).toBe("");
   });
 });
+
+it("PR 手续的提前提醒只提示不拦，红了也不算进 PR 复盘的次数", () => {
+  const workflow = parse(
+    readFileSync(
+      path.join(import.meta.dirname, "../../.github/workflows/pr-paperwork.yml"),
+      "utf8",
+    ),
+  );
+  expect(Object.keys(workflow.on)).toEqual(["pull_request"]);
+  const jobs = Object.values(workflow.jobs);
+  expect(jobs.length).toBeGreaterThan(0);
+  for (const job of jobs) expect(job["continue-on-error"]).toBe(true);
+  const ci = readFileSync(path.join(import.meta.dirname, "../../.github/workflows/ci.yml"), "utf8");
+  for (const script of [
+    "scripts/check-incident-runs.mjs",
+    "scripts/check-pr-reflection.mjs",
+    "scripts/check-pr-safety.mjs",
+  ])
+    expect(ci).toContain(script);
+});
