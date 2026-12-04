@@ -1,11 +1,11 @@
 ---
-name: document-skill
+name: documents
 description: 做 Word、Excel、PDF 文档或读 PDF 时使用：库和中日文字体已装好，给出命令、A4 模板和检查脚本。
 ---
 
 # 做文档：Word、Excel、PDF
 
-服务器已经装好下面这些库和字体，直接用。不要先探测有没有，不要 pip 或 apt 安装，也不要手写 docx、xlsx、PDF 的内部格式。本文件所在的目录记作 `技能目录`。
+服务器已经装好下面这些库和字体，直接用。不要先探测有没有，不要 pip 或 apt 安装，也不要手写 docx、xlsx、PDF 的内部格式。skill 的 read 结果里的 directory 记作 `技能目录`（脚本和模板都在那里）。
 
 | 要做的事 | 用什么 |
 | --- | --- |

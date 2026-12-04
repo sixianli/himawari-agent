@@ -43,7 +43,7 @@
       }
     },
     {
-      "includes": ["apps/agent-service/src/document-skill/a4.css"],
+      "includes": ["apps/agent-service/src/skills/documents/a4.css"],
       "linter": {
         "rules": {
           "correctness": {

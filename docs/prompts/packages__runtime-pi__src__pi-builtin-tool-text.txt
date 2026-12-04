@@ -26,10 +26,10 @@
 读工作目录里的文本文件。read 只能读文本文件，读不了图片。主人在对话里发的图片会直接附在消息里给你，不用 read 去读；本轮模型不能看图时，图片会被略过。文件太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。目录之外的路径会被拒绝。
 
 == tools.builtin.read-guideline ==
-用途：替换 Pi 自带 read 工具的用法规则（Pi 原文让模型别用 cat，和文档技能要用 bash cat 读 SKILL.md 打架）
+用途：替换 Pi 自带 read 工具的用法规则（Pi 原文让模型别用 cat；技能全文改由 skill 工具读）
 位置：system　输出：free-text
 ----
-读工作目录里的文件用 read（会自动分段，大文件不会整个读进来）；文档技能说明很短，在工作目录之外，用 bash 运行 cat 读。
+读工作目录里的文件用 read（会自动分段，大文件不会整个读进来）；技能的全文用 skill 工具读，不用 read 或 cat。
 
 == tools.builtin.readonly-suffix ==
 用途：追加在 Pi 自带 ls、find、grep 工具描述后面的说明
