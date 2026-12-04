@@ -50,7 +50,7 @@ public struct HerPage: View {
 
     @State private var settings: SettingsStore
     @State private var heroScrolledAway = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var heroScroll = HeroScroll()
     @State private var memory: MemoryStore
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
@@ -177,12 +177,7 @@ public struct HerPage: View {
         NavigationStack(path: $path) {
             List {
                 Section {
-                    HerHero()
-                        .scrollTransition(.interactive, axis: .vertical) { hero, phase in
-                            hero
-                                .scaleEffect(phase.value < 0 ? 1 + phase.value / 2 : 1, anchor: .top)
-                                .opacity(phase.value < 0 ? 1 + phase.value : 1)
-                        }
+                    HerHero(scroll: heroScroll)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                 }
@@ -204,17 +199,18 @@ public struct HerPage: View {
                     }
                 }
             }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top > DesignTokens.Her.heroPaddingTop + DesignTokens.Her.heroAvatar
-            } action: { _, away in
-                withAnimation(reduceMotion ? nil : .easeInOut) { heroScrolledAway = away }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                HeroScroll.progress(scrolled: geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, progress in
+                heroScroll.progress = progress
+                let away = progress >= 1
+                if away != heroScrolledAway { heroScrolledAway = away }
             }
             .refreshable { await load() }
             .herList(M.herPage)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    HerTitle()
-                        .opacity(heroScrolledAway ? 1 : 0)
+                    HerTitle(scroll: heroScroll)
                         .accessibilityHidden(!heroScrolledAway)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -372,19 +368,49 @@ public struct HerPage: View {
     }
 }
 
+@MainActor @Observable
+final class HeroScroll {
+    var progress: CGFloat = 0
+
+    static var distance: CGFloat {
+        DesignTokens.Her.heroPaddingTop + DesignTokens.Her.heroAvatar + DesignTokens.Her.heroGap + DesignTokens.Her.heroWordmarkSize
+    }
+
+    static func progress(scrolled: CGFloat) -> CGFloat {
+        min(1, max(0, scrolled / distance))
+    }
+
+    var heroOpacity: CGFloat {
+        let start = DesignTokens.Her.heroFadeStart
+        return progress <= start ? 1 : max(0, 1 - (progress - start) / (1 - start))
+    }
+
+    var titleOpacity: CGFloat {
+        let start = DesignTokens.Her.heroFadeStart
+        return progress <= start ? 0 : min(1, (progress - start) / (1 - start))
+    }
+
+    var heroScale: CGFloat {
+        1 - (1 - DesignTokens.Her.titleAvatar / DesignTokens.Her.heroAvatar) * progress
+    }
+
+    var titleScale: CGFloat {
+        let grown = DesignTokens.Her.heroAvatar / DesignTokens.Her.titleAvatar
+        return 1 + (grown - 1) * (1 - titleOpacity) * 0.25
+    }
+}
+
 struct HerHero: View {
+    let scroll: HeroScroll
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(spacing: DesignTokens.Her.heroGap) {
-            ZStack {
-                Circle()
-                    .fill(Color.hmSpeak)
-                    .frame(width: DesignTokens.Her.heroAvatar, height: DesignTokens.Her.heroAvatar)
-                SunflowerMark()
-                    .frame(width: DesignTokens.Her.heroMark, height: DesignTokens.Her.heroMark)
-                    .environment(\.colorScheme, .dark)
-            }
+            GlassMark(side: DesignTokens.Her.heroAvatar, mark: DesignTokens.Her.heroMark, seeds: Int(DesignTokens.Chat.puckSeeds))
             Wordmark(size: DesignTokens.Her.heroWordmarkSize)
         }
+        .scaleEffect(reduceMotion ? 1 : scroll.heroScale, anchor: .top)
+        .opacity(scroll.heroOpacity)
         .frame(maxWidth: .infinity)
         .padding(.top, DesignTokens.Her.heroPaddingTop)
         .padding(.bottom, DesignTokens.Her.heroPaddingBottom)
@@ -392,12 +418,16 @@ struct HerHero: View {
 }
 
 struct HerTitle: View {
+    let scroll: HeroScroll
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: DesignTokens.Her.heroGap) {
-            SunflowerMark()
-                .frame(width: DesignTokens.IconSize.listRow, height: DesignTokens.IconSize.listRow)
+            GlassMark(side: DesignTokens.Her.titleAvatar, mark: DesignTokens.Her.titleMark)
             Wordmark(size: DesignTokens.TypeScale.navTitle.size)
         }
+        .scaleEffect(reduceMotion ? 1 : scroll.titleScale)
+        .opacity(scroll.titleOpacity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(M.herPage))
         .accessibilityAddTraits(.isHeader)

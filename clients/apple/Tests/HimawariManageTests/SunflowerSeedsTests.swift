@@ -108,6 +108,16 @@ final class SunflowerSeedsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(contrast(amber, luminance(252, 252, 251)), 3)
     }
 
+    func testABeadIsLitAtTheTopLeftAndDarkensToItsRimAroundTheSeedsOwnColour() {
+        let stops = SunflowerSeeds.beadStops(red: 245 / 255, green: 178 / 255, blue: 48 / 255)
+        XCTAssertEqual(stops.map(\.location), [0, 0.18, 0.45, 0.8, 1])
+        let brightness = stops.map { luminance($0.red * 255, $0.green * 255, $0.blue * 255) }
+        XCTAssertEqual(brightness, brightness.sorted(by: >))
+        XCTAssertEqual([stops[2].red, stops[2].green, stops[2].blue].map { ($0 * 255).rounded() }, [245, 178, 48])
+        XCTAssertGreaterThan(stops[0].blue, stops[2].blue)
+        XCTAssertEqual(SunflowerSeeds.beadLight, CGPoint(x: 0.34, y: 0.28))
+    }
+
     private func luminance(_ r: Double, _ g: Double, _ b: Double) -> Double {
         let channel = { (value: Double) -> Double in
             let c = value / 255
