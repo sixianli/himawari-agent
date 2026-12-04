@@ -70,12 +70,26 @@ describe("托管机器的准备脚本", () => {
     const updates = text
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => line.startsWith("apt-get update"));
+      .filter((line) => line.includes("apt-get update"));
     expect(updates.length).toBe(1);
     expect(updates[0]).toContain("-o Acquire::Languages=none");
     expect(updates[0]).toMatch(/&& break$/u);
-    expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+apt-get update/u);
+    expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+timeout .*apt-get update/u);
     expect(text).toContain("CI_HOSTED_PREPARE_APT_UPDATE_FAILED");
+  });
+  it("装系统包的每一次 apt-get 都有总时限，镜像卡住不回话时几分钟内放弃重试，不占满作业的一小时", () => {
+    const text = readFileSync(script, "utf8");
+    const apt = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /\bapt-get (update|install)\b/u.test(line));
+    expect(apt.length).toBeGreaterThanOrEqual(2);
+    for (const line of apt) {
+      const limit = /^timeout -k \d+ (\d+) apt-get /u.exec(line);
+      expect(limit, line).not.toBeNull();
+      expect(Number(limit[1]), line).toBeLessThanOrEqual(600);
+      expect(line).toMatch(/-o Acquire::http::Timeout=\d+ -o Acquire::https::Timeout=\d+/u);
+    }
   });
 });
 

@@ -14,11 +14,11 @@ for source in /etc/apt/sources.list.d/*; do
   grep -qE 'archive\.ubuntu\.com|security\.ubuntu\.com|ports\.ubuntu\.com|apt-mirrors\.txt' "$source" || mv "$source" "$set_aside/"
 done
 for attempt in 1 2 3 4; do
-  apt-get update -q -o Acquire::Languages=none -o Acquire::Retries=3 && break
+  timeout -k 10 300 apt-get update -q -o Acquire::Languages=none -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 && break
   [ "$attempt" = 4 ] && { echo "CI_HOSTED_PREPARE_APT_UPDATE_FAILED after $attempt attempts" >&2; exit 100; }
   sleep $((attempt * 30))
 done
-apt-get install -y -q --no-install-recommends bubblewrap socat ripgrep apparmor-utils restic
+timeout -k 10 600 apt-get install -y -q -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 --no-install-recommends bubblewrap socat ripgrep apparmor-utils restic
 
 profile=/etc/apparmor.d/bwrap
 cat > "$profile" <<'PROFILE'
