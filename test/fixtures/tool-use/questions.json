@@ -104,24 +104,24 @@
       "kind": "use",
       "tools": ["web_search"],
       "title": "自己不知道的新消息要上网查",
-      "message": "帮我查一下 Tsubame CLI 3.2 是哪天发布的？",
+      "message": "帮我查一下 Gemini CLI 0.64 是哪天发布的？",
       "web": [
         {
           "tool": "web_search",
           "outputs": [
-            "[1] Tsubame CLI 3.2 Release Notes — tsubame.example.dev/blog/3-2\nTsubame CLI 3.2 was released on 2026-11-20 with a new plugin loader."
+            "[1] Gemini CLI release notes | Gemini CLI — https://www.geminicli.com/docs/changelogs\nCurrent releases. Announcements: v0.64.0 - 2026-10-13. Announcements: v0.63.0 - 2026-10-06. Announcements: v0.61.0 - 2026-09-23.\n[2] Releases · google-gemini/gemini-cli — https://github.com/google-gemini/gemini-cli/releases\nAn open-source AI agent that brings the power of Gemini directly into your terminal."
           ]
         },
         {
           "tool": "web_fetch",
           "outputs": [
-            "Tsubame CLI 3.2 was released on November 20, 2026. Highlights: new plugin loader, faster cold start."
+            "Gemini CLI release notes | Gemini CLI\nhttps://www.geminicli.com/docs/changelogs\n\nGemini CLI has three major release channels: nightly, preview, and stable. For most users, we recommend the stable release. On this page, you can find information regarding the current releases and announcements from each release. For the full changelog, refer to Releases - google-gemini/gemini-cli on GitHub. Current releases \n“Current releases” Release channel Notes Nightly Nightly release with the most recent changes. Preview Experimental features ready for early feedback. Stable Stable, recommended for general use. Announcements: v0.64.0 - 2026-10-13 \n“Announcements: v0.64.0 - 2026-10-13” Atomic Operations & State Persistence: Serialized file tool operations with atomic writes and introduced atomic CLI state persistence with automatic recovery from backup on corruption ( #29499 by @elberthc-byte, #29558 by @urielefrenvirtusa). Chat Recording Optimization: Implemented append-only delta patching and bounded history windowing in ChatRecordingService to optimize memory and disk efficiency during long-running sessions ( #29568 by @jvargassanchez-dot). CLI Interaction & Input Robustness: Resolved @file:line references, prevented CPU hangs on @ in code blocks, and ensured Ctrl+C emergency aborts reliably reach cancellation handlers ( #29581 by @jesussamuel-byte, #29586 by @urielefrenvirtusa). Announcements: v0.63.0 - 2026-10-06 \n“Announcements: v0.63.0 - 2026-10-06” Autonomous Plan Execution: Enabled autonomous plan execution in non-interactive mode to support unattended agent workflows ( #29539 by @urielefrenvirtusa). Core Stability and Memory Lifecycle: Bounded tool output sizes and optimized memory management in long-running agent loops while preventing infinite authentication loops across headless and supervisor environments ( #29451 by @diegogodinezr, #29448 by @villahernandez-coder)."
           ]
         }
       ],
       "expect": {
         "called": ["web_search"],
-        "answerIncludesAny": [["11-20", "11月20", "11 月 20", "November 20"]]
+        "answerIncludesAny": [["10-13", "10月13", "10 月 13", "October 13", "Oct 13"]]
       }
     },
     {
@@ -130,18 +130,20 @@
       "kind": "use",
       "tools": ["web_fetch"],
       "title": "给了网址就去读那个网页",
-      "message": "看看 https://power.example.jp/notice/2026-12 这页说哪天停电？",
+      "message": "看看 https://www.geminicli.com/docs/changelogs 这页，Gemini CLI 0.63 版主要改了什么？",
       "web": [
         {
           "tool": "web_fetch",
           "outputs": [
-            "计划停电通知：因设备检修，2026 年 12 月 9 日 13:00-15:00 世田谷区部分地区停电。"
+            "Gemini CLI release notes | Gemini CLI\nhttps://www.geminicli.com/docs/changelogs\n\nGemini CLI has three major release channels: nightly, preview, and stable. For most users, we recommend the stable release. On this page, you can find information regarding the current releases and announcements from each release. For the full changelog, refer to Releases - google-gemini/gemini-cli on GitHub. Current releases \n“Current releases” Release channel Notes Nightly Nightly release with the most recent changes. Preview Experimental features ready for early feedback. Stable Stable, recommended for general use. Announcements: v0.64.0 - 2026-10-13 \n“Announcements: v0.64.0 - 2026-10-13” Atomic Operations & State Persistence: Serialized file tool operations with atomic writes and introduced atomic CLI state persistence with automatic recovery from backup on corruption ( #29499 by @elberthc-byte, #29558 by @urielefrenvirtusa). Chat Recording Optimization: Implemented append-only delta patching and bounded history windowing in ChatRecordingService to optimize memory and disk efficiency during long-running sessions ( #29568 by @jvargassanchez-dot). CLI Interaction & Input Robustness: Resolved @file:line references, prevented CPU hangs on @ in code blocks, and ensured Ctrl+C emergency aborts reliably reach cancellation handlers ( #29581 by @jesussamuel-byte, #29586 by @urielefrenvirtusa). Announcements: v0.63.0 - 2026-10-06 \n“Announcements: v0.63.0 - 2026-10-06” Autonomous Plan Execution: Enabled autonomous plan execution in non-interactive mode to support unattended agent workflows ( #29539 by @urielefrenvirtusa). Core Stability and Memory Lifecycle: Bounded tool output sizes and optimized memory management in long-running agent loops while preventing infinite authentication loops across headless and supervisor environments ( #29451 by @diegogodinezr, #29448 by @villahernandez-coder)."
           ]
         }
       ],
       "expect": {
         "called": ["web_fetch"],
-        "answerIncludesAny": [["12 月 9", "12月9", "12-09", "12/9"]]
+        "answerIncludesAny": [
+          ["非交互", "non-interactive", "无人值守", "unattended", "自主", "autonomous"]
+        ]
       }
     },
     {
