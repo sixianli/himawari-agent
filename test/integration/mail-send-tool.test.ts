@@ -37,8 +37,14 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
+interface HoldOptions {
+  readonly seconds: number;
+  readonly whileWaiting?: (waitedMs: number) => Promise<void>;
+}
+
 async function setup(
   outcome: MailSendOutcome = { kind: "sent", messageId: "m-1", threadId: "t-1" },
+  hold?: HoldOptions,
 ) {
   const sent: ProactiveMailOutgoing[] = [];
   const launches: string[] = [];
@@ -76,46 +82,71 @@ async function setup(
     authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
-  const ownerScope = new OwnerScopeAuthorization({
-    externalContent,
-    configuration: scope,
-    store,
-    audit: repository.auditLedger(),
-    state: repository,
-    authority: () => SERVICE_AUTHORITY.lease,
-    source,
-    installedCapabilities: { inspect: async () => undefined },
-    registry,
-    clock,
-    ids,
-    intentLifetimeMs: 600_000,
-  });
-  const f = runtimeToolFixture();
-  const tools = new ProductionRuntimeTools({
-    ...f.options,
-    ownerId: OWNER_ID,
-    agentId: AGENT_ID,
-    assertRunActive: async () => undefined,
-    mailSend: new ProductionMailSend(() => ({
-      async sendMail(mail) {
-        sent.push(mail);
-        return outcome;
+  let waited = 0;
+  const build = () => {
+    const ownerScope = new OwnerScopeAuthorization({
+      externalContent,
+      configuration: scope,
+      store,
+      audit: repository.auditLedger(),
+      state: repository,
+      authority: () => SERVICE_AUTHORITY.lease,
+      source,
+      installedCapabilities: { inspect: async () => undefined },
+      registry,
+      ledger: repository.actionLedger(),
+      ...(hold
+        ? {
+            hold: {
+              seconds: async () => hold.seconds,
+              sleep: async (milliseconds: number) => {
+                advance(milliseconds);
+                waited += milliseconds;
+                await hold.whileWaiting?.(waited);
+              },
+            },
+          }
+        : {}),
+      clock,
+      ids,
+      intentLifetimeMs: 600_000,
+    });
+    const f = runtimeToolFixture();
+    return new ProductionRuntimeTools({
+      ...f.options,
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      assertRunActive: async () => undefined,
+      mailSend: new ProductionMailSend(() => ({
+        async sendMail(mail) {
+          sent.push(mail);
+          return outcome;
+        },
+      })),
+      messageOptions: {
+        offer: async () => ({}),
+        recordProposalOutcome: async () => ({}),
+        offerLaunch: async (_call, launch) => {
+          launches.push(launch);
+          return true;
+        },
       },
-    })),
-    messageOptions: {
-      offer: async () => ({}),
-      recordProposalOutcome: async () => ({}),
-      offerLaunch: async (_call, launch) => {
-        launches.push(launch);
-        return true;
-      },
-    },
-    ownerScope,
-    externalContent,
-    toolActions: registry,
-    clock,
-  });
+      ownerScope,
+      ledger: repository.actionLedger(),
+      externalContent,
+      toolActions: registry,
+      clock,
+    });
+  };
+  let tools = build();
   const offered = await tools.listAuthorized(RUN_ID, []);
+  const restart = async () => {
+    tools = build();
+    await tools.listAuthorized(RUN_ID, []);
+  };
+  const ledger = repository.actionLedger();
+  const entries = () => ledger.list({ ...scope, limit: 50 });
+  const withdraw = async (id: string) => ledger.withdraw({ ...scope, id, at: clock.now() });
   const call = (toolCallId: string, args: RuntimeToolInvocation["arguments"]) =>
     ({
       runId: RUN_ID,
@@ -167,7 +198,22 @@ async function setup(
       response,
     });
   };
-  return { sent, tools, offered, call, approvals, answer, advance, launches };
+  return {
+    sent,
+    get tools() {
+      return tools;
+    },
+    restart,
+    offered,
+    call,
+    approvals,
+    answer,
+    advance,
+    launches,
+    entries,
+    withdraw,
+    clock,
+  };
 }
 
 const parsed = (result: { readonly modelContent: string }) =>
@@ -241,4 +287,128 @@ it("[MAIL-3] a read-only Gmail grant comes back as needs_permission after the ye
   expect(done.outcome).toBe("succeeded");
   expect(parsed(done)).toEqual({ status: "needs_permission", authorizeButtonShown: true });
   expect(s.launches).toEqual(["connect_gmail"]);
+});
+
+async function approvedSend(s: Awaited<ReturnType<typeof setup>>, toolCallId: string) {
+  const send = s.call(toolCallId, letter);
+  expect((await s.tools.execute(send)).outcome).toBe("awaiting_approval");
+  const pending = (await s.approvals()).find(({ status }) => status === "pending");
+  await s.answer(pending, true);
+  s.advance(1_000);
+  return { send, intentId: pending?.intentId ?? "" };
+}
+
+it("[ADR-0322] a letter waits the owner's hold seconds after the yes and then goes out exactly once", async () => {
+  const seen: number[] = [];
+  let s: Awaited<ReturnType<typeof setup>> | undefined;
+  s = await setup(undefined, {
+    seconds: 10,
+    whileWaiting: async () => {
+      seen.push(s?.sent.length ?? -1);
+    },
+  });
+  const { send } = await approvedSend(s, "call:held");
+  const done = await s.tools.execute(send);
+  expect(done.outcome).toBe("succeeded");
+  expect(seen.length).toBeGreaterThan(1);
+  expect(seen.every((count) => count === 0)).toBe(true);
+  expect(s.sent).toHaveLength(1);
+  const [entry] = await s.entries();
+  expect(entry).toMatchObject({ state: "done", undo: "none" });
+  expect(Date.parse(entry?.holdUntil ?? "") - Date.parse(entry?.startedAt ?? "")).toBe(10_000);
+  expect(await s.tools.execute(send)).toEqual(done);
+  expect(s.sent).toHaveLength(1);
+});
+
+it("[ADR-0322] taking a letter back inside the hold window means Gmail never sees it, and it cannot be taken back once sent", async () => {
+  let s: Awaited<ReturnType<typeof setup>> | undefined;
+  let intentId = "";
+  s = await setup(undefined, {
+    seconds: 10,
+    whileWaiting: async (waited) => {
+      if (waited >= 3_000 && s) await s.withdraw(intentId);
+    },
+  });
+  const prepared = await approvedSend(s, "call:withdrawn");
+  intentId = prepared.intentId;
+  const result = await s.tools.execute(prepared.send);
+  expect(result.outcome).not.toBe("succeeded");
+  expect(s.sent).toEqual([]);
+  expect(await s.entries()).toMatchObject([{ state: "not_done", errorCode: "OWNER_WITHDREW" }]);
+  expect(await s.tools.execute(prepared.send)).toEqual(result);
+  expect(s.sent).toEqual([]);
+
+  const late = await setup(undefined, { seconds: 10 });
+  const sentLetter = await approvedSend(late, "call:too-late");
+  expect((await late.tools.execute(sentLetter.send)).outcome).toBe("succeeded");
+  expect(await late.withdraw(sentLetter.intentId)).toMatchObject({ state: "done" });
+  expect(late.sent).toHaveLength(1);
+});
+
+it("[ADR-0322] a restart in the middle of the hold window still sends at the end of the window, once", async () => {
+  let crash = true;
+  let stopped: () => void = () => undefined;
+  const halted = new Promise<void>((resolve) => {
+    stopped = resolve;
+  });
+  const s = await setup(undefined, {
+    seconds: 10,
+    whileWaiting: async (waited) => {
+      if (crash && waited >= 4_000) {
+        stopped();
+        await new Promise(() => undefined);
+      }
+    },
+  });
+  const { send } = await approvedSend(s, "call:restart");
+  void s.tools.execute(send);
+  await halted;
+  expect(s.sent).toEqual([]);
+  crash = false;
+  await s.restart();
+  const [held] = await s.entries();
+  expect(held).toMatchObject({ state: "started" });
+  const done = await s.tools.execute(send);
+  expect(done).toMatchObject({ outcome: "succeeded" });
+  expect(s.sent).toHaveLength(1);
+  expect(Date.parse(s.clock.now())).toBeGreaterThanOrEqual(Date.parse(held?.holdUntil ?? ""));
+});
+
+it("[ADR-0322] REVERSE: with the hold set to 0 the letter goes out right after the yes, with no waiting", async () => {
+  let slept = 0;
+  const s = await setup(undefined, {
+    seconds: 0,
+    whileWaiting: async () => {
+      slept += 1;
+    },
+  });
+  const { send } = await approvedSend(s, "call:no-hold");
+  expect((await s.tools.execute(send)).outcome).toBe("succeeded");
+  expect(slept).toBe(0);
+  expect(await s.entries()).toMatchObject([{ state: "done", holdUntil: null }]);
+});
+
+it("[ADR-0322] REVERSE: a restart after the hold window ended does not send again, and the entry says the result is unknown", async () => {
+  let crash = true;
+  let stopped: () => void = () => undefined;
+  const halted = new Promise<void>((resolve) => {
+    stopped = resolve;
+  });
+  const s = await setup(undefined, {
+    seconds: 10,
+    whileWaiting: async (waited) => {
+      if (crash && waited >= 10_000) {
+        stopped();
+        await new Promise(() => undefined);
+      }
+    },
+  });
+  const { send } = await approvedSend(s, "call:restart-late");
+  void s.tools.execute(send);
+  await halted;
+  crash = false;
+  await s.restart();
+  expect((await s.tools.execute(send)).outcome).not.toBe("succeeded");
+  expect(s.sent).toEqual([]);
+  expect(await s.entries()).toMatchObject([{ state: "unknown" }]);
 });
