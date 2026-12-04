@@ -1,6 +1,7 @@
 import {
   ACTION_LEDGER_BASES,
   ACTION_LEDGER_LOCALES,
+  ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerEntry,
   type ActionLedgerStorePort,
 } from "@himawari-agent/application/action-ledger";
@@ -35,6 +36,7 @@ interface Row {
   readonly created_at: string;
   readonly started_at: string | null;
   readonly settled_at: string | null;
+  readonly hold_until: string | null;
 }
 
 function entry(row: Row): ActionLedgerEntry {
@@ -59,6 +61,7 @@ function entry(row: Row): ActionLedgerEntry {
     createdAt: row.created_at,
     startedAt: row.started_at,
     settledAt: row.settled_at,
+    holdUntil: row.hold_until,
   });
 }
 
@@ -85,6 +88,8 @@ export class SqliteActionLedgerOperations {
         return this.start(payload as Input<"start">);
       case "actionLedger.settle":
         return this.settle(payload as Input<"settle">);
+      case "actionLedger.withdraw":
+        return this.withdraw(payload as Input<"withdraw">);
       case "actionLedger.get":
         return this.get(payload as Input<"get">);
       case "actionLedger.list":
@@ -123,6 +128,7 @@ export class SqliteActionLedgerOperations {
     const started = input.state === "started";
     if (started && !ACTION_LEDGER_BASES.includes(input.basis))
       this.invalid("Action ledger basis is invalid");
+    const holdUntil = started && input.holdUntil !== null ? this.time(input.holdUntil) : null;
     if (input.state !== "asked" && !started) this.invalid("Action ledger state is invalid");
     return this.database.transaction(() => {
       const found = this.read(input.ownerId, input.agentId, input.id);
@@ -130,10 +136,19 @@ export class SqliteActionLedgerOperations {
         if (started && found.state === "asked")
           this.database
             .prepare(
-              `UPDATE action_ledger SET state = 'started', basis = ?, basis_ref = ?, started_at = ?
+              `UPDATE action_ledger
+               SET state = 'started', basis = ?, basis_ref = ?, started_at = ?, hold_until = ?
                WHERE owner_id = ? AND agent_id = ? AND id = ?`,
             )
-            .run(input.basis, input.basisRef, createdAt, input.ownerId, input.agentId, input.id);
+            .run(
+              input.basis,
+              input.basisRef,
+              createdAt,
+              holdUntil,
+              input.ownerId,
+              input.agentId,
+              input.id,
+            );
         return this.read(input.ownerId, input.agentId, input.id) as ActionLedgerEntry;
       }
       this.database
@@ -141,8 +156,8 @@ export class SqliteActionLedgerOperations {
           `INSERT INTO action_ledger (
              id, owner_id, agent_id, run_id, tool_call_id, step, thread_id, tool, capability_ref,
              detail, title, preview, undo, state, basis, basis_ref, error_code, created_at,
-             started_at, settled_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)`,
+             started_at, settled_at, hold_until
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?)`,
         )
         .run(
           input.id,
@@ -163,6 +178,7 @@ export class SqliteActionLedgerOperations {
           started ? input.basisRef : null,
           createdAt,
           started ? createdAt : null,
+          holdUntil,
         );
       return this.read(input.ownerId, input.agentId, input.id) as ActionLedgerEntry;
     })();
@@ -172,13 +188,15 @@ export class SqliteActionLedgerOperations {
     this.assertDiskHeadroom();
     const at = this.time(input.at);
     if (!ACTION_LEDGER_BASES.includes(input.basis)) this.invalid("Action ledger basis is invalid");
+    const holdUntil = input.holdUntil === null ? null : this.time(input.holdUntil);
     return this.database.transaction(() => {
       this.database
         .prepare(
-          `UPDATE action_ledger SET state = 'started', basis = ?, basis_ref = ?, started_at = ?
+          `UPDATE action_ledger
+           SET state = 'started', basis = ?, basis_ref = ?, started_at = ?, hold_until = ?
            WHERE owner_id = ? AND agent_id = ? AND id = ? AND state = 'asked'`,
         )
-        .run(input.basis, input.basisRef, at, input.ownerId, input.agentId, input.id);
+        .run(input.basis, input.basisRef, at, holdUntil, input.ownerId, input.agentId, input.id);
       return this.read(input.ownerId, input.agentId, input.id);
     })();
   }
@@ -209,6 +227,21 @@ export class SqliteActionLedgerOperations {
         step,
       ) as Row[];
     return Object.freeze(rows.map(entry));
+  }
+
+  private withdraw(input: Input<"withdraw">): ActionLedgerEntry | undefined {
+    this.assertDiskHeadroom();
+    const at = this.time(input.at);
+    return this.database.transaction(() => {
+      this.database
+        .prepare(
+          `UPDATE action_ledger SET state = 'not_done', error_code = ?, settled_at = ?
+           WHERE owner_id = ? AND agent_id = ? AND id = ? AND state = 'started'
+             AND hold_until IS NOT NULL AND hold_until > ?`,
+        )
+        .run(ACTION_WITHDRAWN_ERROR_CODE, at, input.ownerId, input.agentId, input.id, at);
+      return this.read(input.ownerId, input.agentId, input.id);
+    })();
   }
 
   private get(input: Input<"get">): ActionLedgerEntry | undefined {

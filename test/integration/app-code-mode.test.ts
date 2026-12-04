@@ -73,7 +73,16 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
-async function setup(options: { readonly computer?: boolean } = {}) {
+async function setup(
+  options: {
+    readonly computer?: boolean;
+    readonly hold?: {
+      readonly seconds: number;
+      readonly whileWaiting: (waitedMs: number) => Promise<void>;
+    };
+  } = {},
+) {
+  let waited = 0;
   const resource = await openRepository();
   const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
   database
@@ -172,6 +181,18 @@ async function setup(options: { readonly computer?: boolean } = {}) {
     installedCapabilities: { inspect: async () => undefined },
     registry,
     ledger: repository.actionLedger(),
+    ...(options.hold
+      ? {
+          hold: {
+            seconds: async () => options.hold?.seconds ?? 0,
+            sleep: async (milliseconds: number) => {
+              advance(milliseconds);
+              waited += milliseconds;
+              await options.hold?.whileWaiting(waited);
+            },
+          },
+        }
+      : {}),
     clock,
     ids,
     intentLifetimeMs: 600_000,
@@ -250,7 +271,9 @@ async function setup(options: { readonly computer?: boolean } = {}) {
   const run = (toolCallId: string, code: string) => call(toolCallId, { action: "run", code });
   const ledger = () =>
     repository.actionLedger().list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 50 });
-  return { app, tools, call, run, approvals, answer, advance, execs, marks, ledger };
+  const withdraw = (id: string) =>
+    repository.actionLedger().withdraw({ ...scope, id, at: clock.now() });
+  return { app, tools, call, run, approvals, answer, advance, execs, marks, ledger, withdraw };
 }
 
 const parsed = (result: { readonly modelContent: string }) =>
@@ -264,31 +287,26 @@ const CHAIN = [
   "return { me, issues: [first, second] };",
 ].join("\n");
 
-it("[CODE-1] runs model-written code in the computer with no network, stops at each call that asks, and after each yes replays without repeating earlier calls", async () => {
+it("[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once", async () => {
   const s = await setup();
   const job = s.run("call:code-chain", CHAIN);
 
   const first = await s.tools.execute(job);
   expect(first.outcome).toBe("awaiting_approval");
   expect(s.app.calls).toEqual(["get_me"]);
-  const [card] = await s.approvals();
-  expect(card?.display?.displayTitle).toBe("GitHub · create_issue");
+  const cards = await s.approvals();
+  expect(cards).toHaveLength(1);
+  const [card] = cards;
+  expect(card?.display?.displayTitle).toBe("要做 2 件事");
   expect(card?.display?.bodyPreview).toContain("Fix login for andy");
+  expect(card?.display?.bodyPreview).toContain("Fix logout for andy");
+  expect(await s.ledger()).toEqual([]);
   await s.answer(card, true);
-  s.advance(1_000);
-
-  const second = await s.tools.execute(job);
-  expect(second.outcome).toBe("awaiting_approval");
-  expect(s.app.calls).toEqual(["get_me", "create_issue:Fix login for andy"]);
-  const pending = (await s.approvals()).filter(({ status }) => status === "pending");
-  expect(pending).toHaveLength(1);
-  expect(pending[0]?.id).not.toBe(card?.id);
-  expect(pending[0]?.display?.bodyPreview).toContain("Fix logout for andy");
-  await s.answer(pending[0], true);
   s.advance(1_000);
 
   const done = await s.tools.execute(job);
   expect(done.outcome).toBe("succeeded");
+  expect(await s.approvals()).toHaveLength(1);
   expect(parsed(done)).toMatchObject({
     value: { me: "andy", issues: ["issue #7", "issue #7"] },
     logs: ["made issue #7 issue #7"],
@@ -313,20 +331,42 @@ it("[CODE-1] runs model-written code in the computer with no network, stops at e
   ).toBe(true);
 });
 
-it("[CODE-2][reverse] a no from the owner ends the code at that step, sends nothing after it and does not repeat what was already done", async () => {
+it("[CODE-2][reverse] a no on the card sends none of the listed calls and does not repeat the reads already done", async () => {
   const s = await setup();
   const job = s.run("call:code-denied", CHAIN);
   await s.tools.execute(job);
-  await s.answer((await s.approvals())[0], true);
-  s.advance(1_000);
-  await s.tools.execute(job);
-  const pending = (await s.approvals()).find(({ status }) => status === "pending");
-  await s.answer(pending, false);
+  await s.answer((await s.approvals())[0], false);
   s.advance(1_000);
   const ended = await s.tools.execute(job);
   expect(ended.outcome).not.toBe("succeeded");
   expect(ended.outcome).not.toBe("awaiting_approval");
-  expect(s.app.calls).toEqual(["get_me", "create_issue:Fix login for andy"]);
+  expect(s.app.calls).toEqual(["get_me"]);
+});
+
+it("[ADR-0322] a call whose arguments only become known after an earlier listed call does not ride on the card: it stops and asks on its own card", async () => {
+  const s = await setup();
+  const job = s.run(
+    "call:code-depends",
+    [
+      'const first = await apps.github.create_issue({ title: "Fix login" });',
+      'return await apps.github.create_issue({ title: "Follow up " + first });',
+    ].join("\n"),
+  );
+  await s.tools.execute(job);
+  const [card] = await s.approvals();
+  expect(card?.display?.displayTitle).toBe("要做 2 件事");
+  await s.answer(card, true);
+  s.advance(1_000);
+  const second = await s.tools.execute(job);
+  expect(second.outcome).toBe("awaiting_approval");
+  expect(s.app.calls).toEqual(["create_issue:Fix login"]);
+  const pending = (await s.approvals()).filter(({ status }) => status === "pending");
+  expect(pending).toHaveLength(1);
+  expect(pending[0]?.display?.bodyPreview).toContain("Follow up issue #7");
+  await s.answer(pending[0], true);
+  s.advance(1_000);
+  expect((await s.tools.execute(job)).outcome).toBe("succeeded");
+  expect(s.app.calls).toEqual(["create_issue:Fix login", "create_issue:Follow up issue #7"]);
 });
 
 it("[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes", async () => {
@@ -402,16 +442,11 @@ it("[CODE-5] describe gives each tool's code signature from the server's own sch
   expect(s.execs).toEqual([]);
 });
 
-it("[ADR-0322] each call the code makes that has consequences is its own entry under the same code run, and a refused one never shows", async () => {
+it("[ADR-0322] each listed call is its own entry under the same code run, written down when the card is approved, and a refused card leaves none", async () => {
   const s = await setup();
   const job = s.run("call:code-ledger", CHAIN);
   await s.tools.execute(job);
   await s.answer((await s.approvals())[0], true);
-  s.advance(1_000);
-  await s.tools.execute(job);
-  expect(await s.ledger()).toMatchObject([{ state: "done", tool: "app_action" }]);
-  const pending = (await s.approvals()).find(({ status }) => status === "pending");
-  await s.answer(pending, true);
   s.advance(1_000);
   expect((await s.tools.execute(job)).outcome).toBe("succeeded");
   const entries = await s.ledger();
@@ -426,6 +461,7 @@ it("[ADR-0322] each call the code makes that has consequences is its own entry u
     ),
   ).toBe(true);
   expect(new Set(entries.map(({ step }) => step)).size).toBe(2);
+  expect(new Set(entries.map(({ basisRef }) => basisRef)).size).toBe(1);
   expect(entries.map(({ preview }) => preview).join("\n")).toContain("Fix logout for andy");
 
   const refused = s.run("call:code-ledger-no", CHAIN);
@@ -439,4 +475,40 @@ it("[ADR-0322] each call the code makes that has consequences is its own entry u
   expect(
     (await s.ledger()).filter(({ toolCallId }) => toolCallId === "call:code-ledger-no"),
   ).toEqual([]);
+});
+
+it("[ADR-0322] the approved calls wait out one hold window together, and taking one back inside it keeps only that one from going out", async () => {
+  let s: Awaited<ReturnType<typeof setup>> | undefined;
+  let seenDuringWait: readonly string[] = [];
+  s = await setup({
+    hold: {
+      seconds: 10,
+      whileWaiting: async (waited) => {
+        if (!s || waited < 3_000 || seenDuringWait.length > 0) return;
+        seenDuringWait = [...s.app.calls];
+        const logout = (await s.ledger()).find(({ preview }) => preview?.includes("logout"));
+        if (logout) await s.withdraw(logout.id);
+      },
+    },
+  });
+  const job = s.run("call:code-held", CHAIN);
+  await s.tools.execute(job);
+  await s.answer((await s.approvals())[0], true);
+  s.advance(1_000);
+  const entries = await s.ledger();
+  expect(entries).toEqual([]);
+  const done = await s.tools.execute(job);
+  expect(seenDuringWait).toEqual(["get_me"]);
+  expect(s.app.calls).toEqual(["get_me", "create_issue:Fix login for andy"]);
+  expect(parsed(done)["calls"]).toEqual([
+    { app: "github", tool: "get_me", isError: false },
+    { app: "github", tool: "create_issue", isError: false },
+    { app: "github", tool: "create_issue", isError: true },
+  ]);
+  const settled = await s.ledger();
+  expect(new Set(settled.map(({ holdUntil }) => holdUntil)).size).toBe(1);
+  expect(settled.map(({ state, errorCode }) => [state, errorCode]).sort()).toEqual([
+    ["done", null],
+    ["not_done", "OWNER_WITHDREW"],
+  ]);
 });
