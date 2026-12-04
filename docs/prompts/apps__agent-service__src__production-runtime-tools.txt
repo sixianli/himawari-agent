@@ -25,6 +25,12 @@
 ----
 这条记忆暂时打不开。不要编造，告诉主人现在查不了这条记忆的细节。
 
+== tool-result.memory-write-paused ==
+用途：主人在记忆页暂停了记忆时，存、改记忆的工具结果里的说明
+位置：tool-result　输出：free-text
+----
+主人暂停了记忆，这次没有存，本轮不要再存或改记忆。不要对主人说已经记下；主人问起时告诉他记忆处于暂停状态，可以在记忆页恢复。
+
 == tool-result.memory-write-rejected ==
 用途：存、改、作废记忆被拒绝时工具结果里的说明
 位置：tool-result　输出：free-text

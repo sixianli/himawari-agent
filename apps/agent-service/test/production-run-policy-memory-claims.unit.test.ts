@@ -3,10 +3,11 @@ import { reminderToolDescriptors } from "../src/production-reminder-writer.js";
 import { HIMAWARI_IDENTITY } from "../src/production-run-policy.js";
 
 describe("HIMAWARI_IDENTITY memory and reminder claims", () => {
-  it("does not promise that memory is saved automatically", () => {
+  it("does not promise that memory is saved automatically, and claims a save only after the tool succeeded", () => {
     expect(HIMAWARI_IDENTITY).not.toContain("自动记进长期记忆");
-    expect(HIMAWARI_IDENTITY).toContain("整理可能失败");
-    expect(HIMAWARI_IDENTITY).toContain("不要说“已经记住了”");
+    expect(HIMAWARI_IDENTITY).not.toContain("系统会在本轮回答后尝试整理");
+    expect(HIMAWARI_IDENTITY).toContain("用 memory_save 存进长期记忆");
+    expect(HIMAWARI_IDENTITY).toContain("工具返回成功之前，不要说“已经记住了”");
   });
 
   it("does not deny the reminder tools that production gives the model", () => {
