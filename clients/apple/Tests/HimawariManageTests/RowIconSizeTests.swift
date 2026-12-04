@@ -1,3 +1,4 @@
+#if canImport(AppKit)
 import HimawariCore
 import HimawariDesign
 @testable import HimawariManage
@@ -10,7 +11,16 @@ final class RowIconSizeTests: XCTestCase {
     private let tolerance: CGFloat = 0.6
 
     private func inkLongerSide(_ name: IconName) -> CGFloat? {
-        let renderer = ImageRenderer(content: RowIcon(name).foregroundStyle(Color.black).environment(\.dynamicTypeSize, .large))
+        if name.drawnFromTabler {
+            guard let svg = GlyphRaster.uncompiledTabler(name.rawValue) else { return nil }
+            let side = RowIconInk.tablerSide(name.rawValue, ink: DesignTokens.IconSize.listRow * RowIcon.inkShare)
+            return inkLongerSide(of: Image(nsImage: svg).renderingMode(.template).resizable().frame(width: side, height: side))
+        }
+        return inkLongerSide(of: RowIcon(name))
+    }
+
+    private func inkLongerSide(of view: some View) -> CGFloat? {
+        let renderer = ImageRenderer(content: view.foregroundStyle(Color.black).environment(\.dynamicTypeSize, .large))
         renderer.scale = scale
         guard let image = renderer.cgImage else { return nil }
         let width = image.width
@@ -65,5 +75,10 @@ final class RowIconSizeTests: XCTestCase {
         let measured = spread(IconName.allCases)
         XCTAssertFalse(measured.sizes.values.contains(0), "\(measured.sizes.filter { $0.value == 0 })")
         XCTAssertLessThanOrEqual(measured.spread, tolerance, "\(measured.sizes.sorted { $0.value < $1.value })")
+        let expected = DesignTokens.IconSize.listRow * RowIcon.inkShare
+        for (name, size) in measured.sizes {
+            XCTAssertEqual(size, expected, accuracy: tolerance, name)
+        }
     }
 }
+#endif

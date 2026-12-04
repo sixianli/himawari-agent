@@ -120,17 +120,17 @@ function settingsIconProblems(root = apple) {
     const glyphStart = icon.indexOf("struct RowIconGlyph");
     const body = glyphStart < 0 ? outer : icon.slice(glyphStart, icon.indexOf("\n}\n", glyphStart));
     if (
-      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: SymbolFit\.point\(name\.symbol, point: point, box: box\), weight: Self\.weight\)\)/u.test(
+      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: RowIconInk\.symbolPoint\(name\.symbol, ink: ink\), weight: Self\.weight\)\)/u.test(
         body,
       )
     ) {
       problems.push(
-        "RowIcon: SF Symbols must be drawn at one point size and weight, not stretched into a box",
+        "RowIcon: SF Symbols must be drawn at one weight, at the point size that makes their visible ink the same size, not stretched into a box",
       );
     }
-    if (!body.includes("SymbolMatchedTabler.side(point: point)")) {
+    if (!body.includes("RowIconInk.tablerSide(name.rawValue, ink: ink)")) {
       problems.push(
-        "RowIcon: Tabler images must be sized to match an SF Symbol at the same point size",
+        "RowIcon: Tabler images must be sized so their visible ink matches the SF Symbols",
       );
     }
     for (const banned of [
