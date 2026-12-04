@@ -14,6 +14,7 @@ import {
   type ConfiguredCompletionsGenerationModelDescriptor,
   type ConfiguredConversationReview,
   type ConfiguredEmbeddingModelDescriptor,
+  type ConfiguredMemoryCascade,
   type ConfiguredMemoryDream,
   type ConfiguredMemoryRetrieval,
   type ConfiguredMemoryWrite,
@@ -218,6 +219,30 @@ function memoryWrite(value: unknown): ConfiguredMemoryWrite | undefined {
     parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
   }
   return Object.freeze(parsed) as ConfiguredMemoryWrite;
+}
+
+const MEMORY_CASCADE_LIMITS: Readonly<Record<string, readonly [number, number]>> = Object.freeze({
+  maximumDepth: [1, 16],
+  maximumDerived: [1, 200],
+  maximumRelated: [0, 100],
+  requestsPerPass: [1, 100],
+  maximumOutputTokens: [256, 65536],
+  requestTimeoutMs: [10000, 1800000],
+});
+
+function memoryCascade(value: unknown): ConfiguredMemoryCascade | undefined {
+  if (value === undefined) return undefined;
+  const field = "configuration.memory.cascade";
+  const input = record(value, field);
+  rejectUnknown(input, ["enabled", ...Object.keys(MEMORY_CASCADE_LIMITS)], field);
+  const parsed: Record<string, number | boolean> = {};
+  if (input["enabled"] !== undefined)
+    parsed["enabled"] = boolean(input["enabled"], `${field}.enabled`);
+  for (const [key, [minimum, maximum]] of Object.entries(MEMORY_CASCADE_LIMITS)) {
+    if (input[key] === undefined) continue;
+    parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
+  }
+  return Object.freeze(parsed) as ConfiguredMemoryCascade;
 }
 
 function memoryDream(value: unknown): ConfiguredMemoryDream | undefined {
@@ -1942,6 +1967,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "conversationReview",
       "write",
       "dream",
+      "cascade",
     ],
     "configuration.memory",
   );
@@ -1949,6 +1975,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const conversationReviewSettings = conversationReview(memory["conversationReview"]);
   const memoryWriteSettings = memoryWrite(memory["write"]);
   const memoryDreamSettings = memoryDream(memory["dream"]);
+  const memoryCascadeSettings = memoryCascade(memory["cascade"]);
   const minimumSimilarity =
     memory["minimumSimilarity"] === undefined
       ? undefined
@@ -2190,6 +2217,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
         : { conversationReview: conversationReviewSettings }),
       ...(memoryWriteSettings === undefined ? {} : { write: memoryWriteSettings }),
       ...(memoryDreamSettings === undefined ? {} : { dream: memoryDreamSettings }),
+      ...(memoryCascadeSettings === undefined ? {} : { cascade: memoryCascadeSettings }),
     }),
     repositoryAllowlistRefs: stringArray(
       input["repositoryAllowlistRefs"],

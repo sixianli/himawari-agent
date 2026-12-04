@@ -1,6 +1,8 @@
 import type {
   MemoryBatchSourceMessage,
+  MemoryCascadeRequest,
   MemoryChangeBatch,
+  MemoryChangeBatchFlagRecord,
   MemoryChangeBatchItem,
   MemoryChangeBatchPosition,
   MemoryChangeBatchStatus,
@@ -12,6 +14,7 @@ import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,127}$/u;
 const FINISHED = new Set(["completed", "failed", "gave_up"]);
 const ACTIONS = new Set(["created", "updated", "trashed"]);
+const OUTCOMES = new Set(["cascaded", "skipped"]);
 
 const batchColumns = `id, owner_id AS ownerId, agent_id AS agentId, kind, status, attempts,
   source_through_at AS sourceThroughAt, source_through_message_id AS sourceThroughMessageId,
@@ -113,6 +116,23 @@ export class SqliteMemoryChangeBatchOperations {
         );
       case "memoryChangeBatch.markUndone":
         return this.markUndone(payload as { id: string; undoneAt: string });
+      case "memoryChangeBatch.pendingCascades":
+        return this.pendingCascades(payload as Scope & { limit: number });
+      case "memoryChangeBatch.finishCascade":
+        return this.finishCascade(
+          payload as {
+            id: number;
+            batchId: string | null;
+            outcome: "cascaded" | "skipped";
+            doneAt: string;
+          },
+        );
+      case "memoryChangeBatch.writtenByBatch":
+        return this.writtenByBatch(payload as { memoryId: MemoryId; revision: number });
+      case "memoryChangeBatch.recordFlag":
+        return this.recordFlag(payload as MemoryChangeBatchFlagRecord);
+      case "memoryChangeBatch.listFlags":
+        return this.listFlags((payload as { batchId: string }).batchId);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown memory batch operation ${operation}`);
     }
@@ -314,7 +334,10 @@ export class SqliteMemoryChangeBatchOperations {
         .prepare(
           `SELECT ${batchColumns} FROM memory_change_batches b
           WHERE owner_id = ? AND agent_id = ? AND status IN ('completed', 'gave_up')
-            AND EXISTS (SELECT 1 FROM memory_change_batch_items i WHERE i.batch_id = b.id)
+            AND (
+              EXISTS (SELECT 1 FROM memory_change_batch_items i WHERE i.batch_id = b.id)
+              OR EXISTS (SELECT 1 FROM memory_change_batch_flags f WHERE f.batch_id = b.id)
+            )
           ORDER BY coalesce(finished_at, started_at) DESC, id ASC LIMIT ?`,
         )
         .all(input.ownerId, input.agentId, input.limit) as BatchRow[]
@@ -344,5 +367,93 @@ export class SqliteMemoryChangeBatchOperations {
         )
         .run(input.undoneAt, input.id).changes === 1
     );
+  }
+
+  private pendingCascades(input: Scope & { limit: number }): readonly MemoryCascadeRequest[] {
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 200)
+      this.fail("PORT_INVALID_OPERATION", "Memory cascade listing is invalid");
+    return (
+      this.database
+        .prepare(
+          `SELECT id, memory_id AS memoryId, before_revision AS beforeRevision,
+            before_content_ref AS beforeContentRef, after_revision AS afterRevision, trashed,
+            requested_at AS requestedAt
+          FROM memory_cascade_requests
+          WHERE owner_id = ? AND agent_id = ? AND done_at IS NULL
+          ORDER BY id ASC LIMIT ?`,
+        )
+        .all(input.ownerId, input.agentId, input.limit) as (Omit<
+        MemoryCascadeRequest,
+        "trashed"
+      > & { trashed: number })[]
+    ).map((row) => Object.freeze({ ...row, trashed: row.trashed === 1 }));
+  }
+
+  private finishCascade(input: {
+    id: number;
+    batchId: string | null;
+    outcome: "cascaded" | "skipped";
+    doneAt: string;
+  }): void {
+    this.assertDiskHeadroom();
+    if (
+      !Number.isSafeInteger(input.id) ||
+      !OUTCOMES.has(input.outcome) ||
+      !validTime(input.doneAt) ||
+      (input.batchId !== null && !text(input.batchId, 128))
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory cascade finish is invalid");
+    this.database
+      .prepare(
+        `UPDATE memory_cascade_requests SET batch_id = ?, outcome = ?, done_at = ?
+        WHERE id = ? AND done_at IS NULL`,
+      )
+      .run(input.batchId, input.outcome, input.doneAt, input.id);
+  }
+
+  private writtenByBatch(input: { memoryId: MemoryId; revision: number }): boolean {
+    if (!text(input.memoryId, 256) || !Number.isSafeInteger(input.revision))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch lookup is invalid");
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 FROM memory_change_batch_items i
+          JOIN memory_change_batches b ON b.id = i.batch_id
+          WHERE i.memory_id = ?
+            AND ((b.kind = 'cascade' AND i.after_revision = ?) OR i.undone_revision = ?)
+          LIMIT 1`,
+        )
+        .get(input.memoryId, input.revision, input.revision) !== undefined
+    );
+  }
+
+  private recordFlag(input: MemoryChangeBatchFlagRecord): void {
+    this.assertDiskHeadroom();
+    if (!text(input.batchId, 128) || !text(input.flag, 40) || !validTime(input.flaggedAt))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch flag is invalid");
+    const batch = this.read(input.batchId);
+    const memory = this.database
+      .prepare("SELECT owner_id AS ownerId, agent_id AS agentId FROM memory_records WHERE id = ?")
+      .get(input.memoryId) as { ownerId: string; agentId: string } | undefined;
+    if (!batch || !memory || memory.ownerId !== batch.ownerId || memory.agentId !== batch.agentId)
+      this.fail("PORT_NOT_FOUND", "Memory batch flag scope not found");
+    this.database
+      .prepare(
+        `INSERT INTO memory_change_batch_flags (batch_id, memory_id, flag, flagged_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT (batch_id, memory_id) DO NOTHING`,
+      )
+      .run(input.batchId, input.memoryId, input.flag, input.flaggedAt);
+  }
+
+  private listFlags(batchId: string): readonly MemoryChangeBatchFlagRecord[] {
+    return (
+      this.database
+        .prepare(
+          `SELECT batch_id AS batchId, memory_id AS memoryId, flag, flagged_at AS flaggedAt
+          FROM memory_change_batch_flags WHERE batch_id = ? ORDER BY flagged_at, memory_id`,
+        )
+        .all(batchId) as MemoryChangeBatchFlagRecord[]
+    ).map((row) => Object.freeze({ ...row }));
   }
 }

@@ -1194,6 +1194,11 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("memoryChangeBatch.list", input),
       markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
+      pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
+      finishCascade: (input) => this.context.write("memoryChangeBatch.finishCascade", input),
+      writtenByBatch: (input) => this.context.read("memoryChangeBatch.writtenByBatch", input),
+      recordFlag: (input) => this.context.write("memoryChangeBatch.recordFlag", input),
+      listFlags: (batchId) => this.context.read("memoryChangeBatch.listFlags", { batchId }),
     });
   }
 
@@ -1235,6 +1240,8 @@ export class SqliteDurableAdapters {
       writeSettings: (input) => this.context.write("proactive.writeSettings", input),
       setEnabled: (input) => this.context.write("proactive.setEnabled", input),
       readConnection: (input) => this.context.read("proactive.readConnection", input),
+      listConnections: (input) => this.context.read("proactive.listConnections", input),
+      setDefaultConnection: (input) => this.context.write("proactive.setDefaultConnection", input),
       saveConnection: (input) => this.context.write("proactive.saveConnection", input),
       markConnection: (input) => this.context.write("proactive.markConnection", input),
       removeSource: (input) => this.context.write("proactive.removeSource", input),

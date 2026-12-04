@@ -82,6 +82,17 @@ export interface ConfiguredMemoryDescriptor {
   readonly conversationReview?: ConfiguredConversationReview;
   readonly write?: ConfiguredMemoryWrite;
   readonly dream?: ConfiguredMemoryDream;
+  readonly cascade?: ConfiguredMemoryCascade;
+}
+
+export interface ConfiguredMemoryCascade {
+  readonly enabled?: boolean;
+  readonly maximumDepth?: number;
+  readonly maximumDerived?: number;
+  readonly maximumRelated?: number;
+  readonly requestsPerPass?: number;
+  readonly maximumOutputTokens?: number;
+  readonly requestTimeoutMs?: number;
 }
 
 export interface ConfiguredMemoryDream {

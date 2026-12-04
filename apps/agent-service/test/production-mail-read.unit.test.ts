@@ -41,7 +41,10 @@ const call = (args: Record<string, unknown>) =>
     dataClassification: "private",
   }) as unknown as RuntimeToolInvocation;
 
-const reading = (result: MailThreadRead, found: MailSearch = { kind: "found", mails: [] }) => {
+const reading = (
+  result: MailThreadRead,
+  found: MailSearch = { kind: "found", mails: [], mailAccounts: [], unavailableAccounts: [] },
+) => {
   const asked: string[] = [];
   const searched: { query: string; limit: number }[] = [];
   const tool = new ProductionMailRead(() => ({
@@ -61,6 +64,7 @@ describe("mail_read reads one whole mail thread for her", () => {
   it("returns every mail of the thread from earliest to latest, with the owner's own replies and what was not read in full", async () => {
     const { tool, asked } = reading({
       kind: "thread",
+      account: "andy@gmail.com",
       mails: [
         mail("m-3", "2026-11-03T00:00:00.000Z", { sentByOwner: true }),
         mail("m-1", "2026-11-01T00:00:00.000Z", {
@@ -97,7 +101,7 @@ describe("mail_read reads one whole mail thread for her", () => {
     const mails = Array.from({ length: 33 }, (_, index) =>
       mail(`m-${index}`, new Date(Date.UTC(2026, 10, 1, index)).toISOString()),
     );
-    const { tool } = reading({ kind: "thread", mails });
+    const { tool } = reading({ kind: "thread", mails, account: "andy@gmail.com" });
     const result = (await tool.run(call({ threadId: "thread-1" }))) as {
       omittedEarlier: number;
       mails: { id: string }[];
@@ -118,7 +122,7 @@ describe("mail_read reads one whole mail thread for her", () => {
   });
 
   it("[reverse] rejects a missing, blank or extra argument without reading the mailbox", async () => {
-    const { tool, asked } = reading({ kind: "thread", mails: [] });
+    const { tool, asked } = reading({ kind: "thread", mails: [], account: "andy@gmail.com" });
     for (const args of [
       {},
       { threadId: "  " },
@@ -133,13 +137,15 @@ describe("mail_read reads one whole mail thread for her", () => {
 
   it("searches the mailbox by a Gmail query and lists the newest matches with their thread ids", async () => {
     const { tool, searched } = reading(
-      { kind: "thread", mails: [] },
+      { kind: "thread", mails: [], account: "andy@gmail.com" },
       {
         kind: "found",
         mails: [
           mail("m-1", "2026-11-01T00:00:00.000Z"),
           mail("m-2", "2026-11-05T00:00:00.000Z", { threadId: "thread-2" }),
         ],
+        mailAccounts: ["andy@gmail.com", "andy@gmail.com"],
+        unavailableAccounts: [],
       },
     );
     const result = (await tool.run(call({ query: " from:tanaka@example.com " }))) as {
@@ -158,11 +164,15 @@ describe("mail_read reads one whole mail thread for her", () => {
 
   it("[reverse] a search that matches nothing returns an empty list, and a mailbox that is not connected says so", async () => {
     expect(
-      await reading({ kind: "thread", mails: [] }).tool.run(call({ query: "nothing" })),
+      await reading({ kind: "thread", mails: [], account: "andy@gmail.com" }).tool.run(
+        call({ query: "nothing" }),
+      ),
     ).toEqual({ status: "found", query: "nothing", mails: [] });
     for (const kind of ["not_connected", "failed", "unsupported"] as const)
       expect(
-        await reading({ kind: "thread", mails: [] }, { kind }).tool.run(call({ query: "x" })),
+        await reading({ kind: "thread", mails: [], account: "andy@gmail.com" }, { kind }).tool.run(
+          call({ query: "x" }),
+        ),
       ).toEqual({ status: kind });
   });
 
