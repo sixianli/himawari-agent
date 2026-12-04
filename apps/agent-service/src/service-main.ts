@@ -1816,6 +1816,7 @@ export async function startTenantRuntime(
           },
         },
         registry: toolActions,
+        ledger: repository.actionLedger(),
         clock,
         ids,
         intentLifetimeMs: configuration.deadlines.workerRequestMs,
@@ -2009,6 +2010,23 @@ export async function startTenantRuntime(
             configuration.runPolicy?.inbox?.subthreadLayers
           );
         },
+        treeBudgetDollars: async () => {
+          const settings = await requireValue(repository)
+            .inbox()
+            .readSettings({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+            .catch(() => undefined);
+          return (
+            settings?.overrides["subthreadTreeBudgetDollars"] ??
+            configuration.runPolicy?.inbox?.subthreadTreeBudgetDollars
+          );
+        },
+        onOrphans: (threadIds) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "subthread_orphans.stopped",
+            code: "SUBTHREAD_ORPHANS",
+            count: threadIds.length,
+          }),
         approvals: repository.authorizationStore(),
         traces: repository.traceStore(),
         toolActions,
@@ -2078,6 +2096,7 @@ export async function startTenantRuntime(
         ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
+        ledger: repository.actionLedger(),
         externalContent,
         perception: perceptionTools,
         apps: new ProductionAppTools({

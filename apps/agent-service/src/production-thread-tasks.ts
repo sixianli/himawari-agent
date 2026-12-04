@@ -40,6 +40,8 @@ export class SubthreadToolError extends Error {
     | "SUBTHREAD_CLOSED"
     | "OVER_BUDGET"
     | "BUDGET_TOO_LOW"
+    | "BUDGET_TOO_HIGH"
+    | "CHILDREN_OPEN"
     | "UNKNOWN_TASK"
     | "TASK_CHANGED"
     | "TASK_CYCLE"
