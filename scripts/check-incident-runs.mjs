@@ -359,7 +359,11 @@ export async function checkIncidentRuns({
             `INCIDENT_RUNS_CAPACITY_CANCELLED runs=${capacity.map((run) => run.id).join(",")} not counted: GitHub never gave the job a machine`,
           ]
         : []),
-      ...judged.notices,
+      ...judged.notices.map((notice) =>
+        !report && notice.startsWith("INCIDENT_RUNS_UNCLAIMED_ELSEWHERE")
+          ? `${notice}; runs GitHub never gave a machine are not filtered out here, see the daily report`
+          : notice,
+      ),
     ],
   };
 }
