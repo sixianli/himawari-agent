@@ -62,7 +62,11 @@ print(build["manifest"]["sourceTreeSha256"])
 EOF
 ) || fail BUILD_RECORD_MISMATCH 8
 mkdir -m 700 "$capture"
-sed -e "s/__EXPECTED_DIGEST__/$digest/" -e "s/__REVISION__/$revision/" -e "s|/sixth-source-inputs-01|/sixth-source-inputs-$run|g" -e "s|__BUILDER_SOURCE__|$source|g" -e "s|__BUILDER_EVIDENCE_ROOT__|$(setting evidenceRoot)|g" -e "s|__BUILDER_HOME__|$HOME|g" -e "s/__BUILDER_UID__/$(id -u)/g" -e "s/__BUILDER_ARCH__/$arch/g" -e "s/__BUILDER_HOSTNAME__/$(setting hostname)/g" "$(helper captureTemplate)" > "$capture/capture-build-source-inputs.mjs"
+module_sha() { git -C "$source" show "$revision:$1" | sha256sum | cut -d' ' -f1; }
+verify_artifact_sha=$(module_sha scripts/ci/verify-artifact.mjs)
+source_inputs_sha=$(module_sha scripts/ci/source-inputs.mjs)
+[[ "$verify_artifact_sha" =~ ^[0-9a-f]{64}$ && "$source_inputs_sha" =~ ^[0-9a-f]{64}$ ]] || fail MODULE_HASH_UNAVAILABLE 2
+sed -e "s/__EXPECTED_DIGEST__/$digest/" -e "s/__REVISION__/$revision/" -e "s|/sixth-source-inputs-01|/sixth-source-inputs-$run|g" -e "s|__BUILDER_SOURCE__|$source|g" -e "s|__BUILDER_EVIDENCE_ROOT__|$(setting evidenceRoot)|g" -e "s|__BUILDER_HOME__|$HOME|g" -e "s/__BUILDER_UID__/$(id -u)/g" -e "s/__BUILDER_ARCH__/$arch/g" -e "s/__BUILDER_HOSTNAME__/$(setting hostname)/g" -e "s/__BUILDER_VERIFY_ARTIFACT_SHA256__/$verify_artifact_sha/g" -e "s/__BUILDER_SOURCE_INPUTS_SHA256__/$source_inputs_sha/g" "$(helper captureTemplate)" > "$capture/capture-build-source-inputs.mjs"
 grep -q "const tool = \"$capture/capture-build-source-inputs.mjs\";" "$capture/capture-build-source-inputs.mjs" || fail CAPTURE_TOOL_PATH_MISMATCH 2
 sed -e "s/__PKT_COMMIT__/$revision/" -e "s/__PKT_NODE_ARCH__/$arch/" "$(helper installerDependencyCollector)" > "$out/collect-installer-dependencies.mjs"
 ! grep -q "__REVISION__\|__EXPECTED_DIGEST__\|__BUILDER_\|__PKT_\|sixth-source-inputs-01" "$capture/capture-build-source-inputs.mjs" "$out/collect-installer-dependencies.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
