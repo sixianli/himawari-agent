@@ -1,0 +1,767 @@
+import { createHash } from "node:crypto";
+import {
+  type ClockPort,
+  type DataClassification,
+  type DurableMemoryService,
+  highestClassification,
+  isModelVisible,
+  MEMORY_CHANGE_BATCH_MAX_ATTEMPTS,
+  type MemoryBatchSourceMessage,
+  type MemoryBookStorePort,
+  type MemoryCategory,
+  type MemoryChangeBatch,
+  type MemoryChangeBatchAction,
+  type MemoryChangeBatchPosition,
+  type MemoryChangeBatchStorePort,
+  type PayloadProtectorPort,
+  type PayloadStorePort,
+  type ProductMemoryRecord,
+  type ProductMemoryStatePort,
+  type RuntimeRequest,
+} from "@himawari-agent/application";
+import { localDay, localDayStart, statedAt } from "@himawari-agent/memory-engine";
+import {
+  MEMORY_DREAM,
+  MEMORY_DREAM_NOW,
+  renderPrompt,
+  TRUSTED_PROMPT_TEXTS,
+} from "@himawari-agent/prompt-catalog";
+import {
+  type EgressPlaceholderKind,
+  placeholderTable,
+  restorePlaceholders,
+} from "@himawari-agent/sensitive-capture";
+import { toolResultCharacters } from "./production-conversation-tools.js";
+import {
+  captureErrorCode,
+  type MemoryCaptureCall,
+  quoteFromOwnerMessage,
+} from "./production-memory-capture.js";
+import type {
+  MemoryWriteInput,
+  MemoryWritePerson,
+  ProductionMemoryWriter,
+} from "./production-memory-write.js";
+
+type MemoryId = ProductMemoryRecord["id"];
+
+export const DREAM_KIND = "dream" as const;
+const ATTEMPT_INTERVAL_MS = 10 * 60_000;
+const SOURCE_LISTING_LIMIT = 2000;
+const AGENT_MESSAGE_CHARACTERS = 1500;
+const MEMORY_NUMBER_BATCH = 10_000;
+const PROMPT_OVERHEAD_CHARACTERS = 400;
+const DREAM_CATEGORIES: ReadonlySet<string> = new Set([
+  "identity",
+  "preference",
+  "relationship",
+  "goal",
+  "project",
+  "health",
+  "finance",
+  "event",
+  "other",
+]);
+
+export interface DreamSettings {
+  readonly enabled: boolean;
+  readonly windowShare: number;
+  readonly extraDreamOwnerMessages: number;
+  readonly maximumOutputTokens: number;
+  readonly requestTimeoutMs: number;
+}
+
+export const DEFAULT_DREAM_SETTINGS: DreamSettings = Object.freeze({
+  enabled: true,
+  windowShare: 0.5,
+  extraDreamOwnerMessages: 40,
+  maximumOutputTokens: 8192,
+  requestTimeoutMs: 300_000,
+});
+
+export interface DreamMemory {
+  readonly number: number;
+  readonly text: string;
+  readonly category: string;
+  readonly recordedOn: string;
+}
+
+export interface DreamMessage {
+  readonly id: string;
+  readonly role: "owner" | "agent";
+  readonly sentAt: string;
+  readonly text: string;
+}
+
+export function dreamPrompt(input: {
+  readonly memories: readonly DreamMemory[];
+  readonly messages: readonly DreamMessage[];
+  readonly now: string;
+  readonly timeZone: string;
+}): string {
+  return [
+    MEMORY_DREAM.text,
+    JSON.stringify({ memories: input.memories, messages: input.messages }),
+    renderPrompt(MEMORY_DREAM_NOW, { now: input.now, timeZone: input.timeZone }),
+  ].join("\n");
+}
+
+export type DreamChange =
+  | {
+      readonly action: "save";
+      readonly text: string;
+      readonly category: MemoryCategory;
+      readonly quote: string;
+      readonly people: readonly MemoryWritePerson[];
+    }
+  | {
+      readonly action: "update";
+      readonly number: number;
+      readonly text: string;
+      readonly quote: string | null;
+      readonly basedOn: readonly number[] | null;
+      readonly people: readonly MemoryWritePerson[];
+    }
+  | { readonly action: "forget"; readonly number: number; readonly duplicateOf: number };
+
+export interface ParsedDream {
+  readonly changes: readonly DreamChange[];
+  readonly invalid: number;
+}
+
+function jsonObject(output: string): unknown {
+  const start = output.indexOf("{");
+  const end = output.lastIndexOf("}");
+  if (start < 0 || end <= start) return undefined;
+  try {
+    return JSON.parse(output.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
+}
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function peopleOf(value: unknown): readonly MemoryWritePerson[] | undefined {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return undefined;
+  const people: MemoryWritePerson[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return undefined;
+    const name = nonEmpty((item as Record<string, unknown>)["name"]);
+    if (!name) return undefined;
+    const relation = nonEmpty((item as Record<string, unknown>)["relation"]);
+    people.push(relation ? { name, relation } : { name });
+  }
+  return people;
+}
+
+function wholeNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 ? value : undefined;
+}
+
+export function parseDream(input: {
+  readonly output: string;
+  readonly numbers: ReadonlySet<number>;
+  readonly restore?: (text: string) => string;
+}): ParsedDream {
+  const restore = input.restore ?? ((text: string) => text);
+  const parsed = jsonObject(input.output) as { changes?: unknown } | undefined;
+  if (!parsed || !Array.isArray(parsed.changes)) throw new Error("MEMORY_DREAM_RESPONSE_INVALID");
+  const writes: DreamChange[] = [];
+  const forgets: { number: number; duplicateOf: number }[] = [];
+  const touched = new Set<number>();
+  let invalid = 0;
+  for (const raw of parsed.changes) {
+    const change = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    const action = change["action"];
+    if (action === "forget") {
+      const number = wholeNumber(change["number"]);
+      const duplicateOf = wholeNumber(change["duplicateOf"]);
+      if (
+        number === undefined ||
+        duplicateOf === undefined ||
+        number === duplicateOf ||
+        !input.numbers.has(number) ||
+        !input.numbers.has(duplicateOf)
+      ) {
+        invalid += 1;
+        continue;
+      }
+      forgets.push({ number, duplicateOf });
+      continue;
+    }
+    const text = nonEmpty(change["text"]);
+    const quote = nonEmpty(change["quote"]);
+    const people = peopleOf(change["people"]);
+    if (!text || people === undefined) {
+      invalid += 1;
+      continue;
+    }
+    if (action === "save") {
+      const category = typeof change["category"] === "string" ? change["category"] : "other";
+      if (!quote || !DREAM_CATEGORIES.has(category)) {
+        invalid += 1;
+        continue;
+      }
+      writes.push({
+        action: "save",
+        text: restore(text),
+        category: category as MemoryCategory,
+        quote: restore(quote),
+        people,
+      });
+      continue;
+    }
+    if (action === "update") {
+      const number = wholeNumber(change["number"]);
+      const basedOnRaw = change["basedOn"];
+      const basedOn =
+        Array.isArray(basedOnRaw) && basedOnRaw.length > 0
+          ? basedOnRaw.map(wholeNumber)
+          : undefined;
+      if (
+        number === undefined ||
+        !input.numbers.has(number) ||
+        touched.has(number) ||
+        basedOn?.some((value) => value === undefined || value === number) ||
+        (!quote && basedOn === undefined)
+      ) {
+        invalid += 1;
+        continue;
+      }
+      touched.add(number);
+      writes.push({
+        action: "update",
+        number,
+        text: restore(text),
+        quote: quote ? restore(quote) : null,
+        basedOn: (basedOn as number[] | undefined) ?? null,
+        people,
+      });
+      continue;
+    }
+    invalid += 1;
+  }
+  const forgotten = new Set(forgets.map(({ number }) => number));
+  const kept: DreamChange[] = [];
+  for (const forget of forgets) {
+    if (forgotten.has(forget.duplicateOf) || touched.has(forget.number)) {
+      invalid += 1;
+      continue;
+    }
+    touched.add(forget.number);
+    kept.push({ action: "forget", ...forget });
+  }
+  return { changes: [...writes, ...kept], invalid };
+}
+
+export interface DreamResult {
+  readonly batchId: string;
+  readonly written: Readonly<Record<MemoryChangeBatchAction, number>>;
+  readonly skipped: Readonly<Record<string, number>>;
+}
+
+export interface ProductionMemoryDreamOptions {
+  readonly settings: () => DreamSettings;
+  readonly contextWindow: number | undefined;
+  readonly store: MemoryChangeBatchStorePort;
+  readonly state: Pick<ProductMemoryStatePort, "listActive" | "numbers" | "byNumber" | "read">;
+  readonly writer: Pick<ProductionMemoryWriter, "save" | "update" | "forget">;
+  readonly book: Pick<MemoryBookStorePort, "readSettings">;
+  readonly payloads: PayloadStorePort;
+  readonly protector: PayloadProtectorPort;
+  readonly clock: ClockPort;
+  readonly timeZone?: string;
+  readonly assertActive: () => Promise<void>;
+  readonly externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
+  readonly generate: (
+    request: RuntimeRequest,
+    prompt: string,
+    onAdmitted: () => void,
+    call: MemoryCaptureCall,
+  ) => Promise<string>;
+  readonly onResult?: (result: DreamResult) => void;
+  readonly onFailure: (error: unknown) => void;
+}
+
+interface SourceText {
+  readonly message: MemoryBatchSourceMessage;
+  readonly text: string;
+}
+
+interface DreamPlan {
+  readonly request: RuntimeRequest;
+  readonly from: MemoryChangeBatchPosition;
+  readonly through: MemoryChangeBatchPosition;
+  readonly owners: readonly SourceText[];
+  readonly numbers: ReadonlySet<number>;
+  readonly prompt: string;
+}
+
+function digest(...parts: readonly string[]): string {
+  return createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 32);
+}
+
+export class ProductionMemoryDream {
+  readonly #options: ProductionMemoryDreamOptions;
+  readonly #pending = new Map<string, Promise<void>>();
+  #attemptedAt = Number.NEGATIVE_INFINITY;
+  #stopping = false;
+
+  constructor(options: ProductionMemoryDreamOptions) {
+    this.#options = options;
+  }
+
+  start(request: RuntimeRequest): Promise<void> {
+    const now = Date.parse(this.#options.clock.now());
+    if (
+      this.#stopping ||
+      !this.#options.settings().enabled ||
+      !request.threadId ||
+      request.continuationRef ||
+      request.knownToolResult ||
+      this.#pending.size > 0 ||
+      now - this.#attemptedAt < ATTEMPT_INTERVAL_MS
+    )
+      return Promise.resolve();
+    this.#attemptedAt = now;
+    let onAdmitted = () => {};
+    const admitted = new Promise<void>((resolve) => {
+      onAdmitted = resolve;
+    });
+    const work = this.runDue(request, onAdmitted)
+      .then(() => undefined)
+      .catch(this.#options.onFailure)
+      .finally(() => {
+        onAdmitted();
+        this.#pending.delete(request.runId);
+      });
+    this.#pending.set(request.runId, work);
+    return admitted;
+  }
+
+  async stop(): Promise<void> {
+    this.#stopping = true;
+    await Promise.allSettled([...this.#pending.values()]);
+  }
+
+  #timeZone(): string {
+    return this.#options.timeZone ?? "UTC";
+  }
+
+  async #readText(request: RuntimeRequest, ref: string): Promise<string | undefined> {
+    const payload = await this.#options.payloads.get(ref);
+    if (!payload || payload.contentType !== "text/plain") return undefined;
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      await this.#options.protector.unprotect({
+        ownerId: request.ownerId,
+        agentId: request.agentId,
+        payload,
+      }),
+    );
+  }
+
+  #initialPosition(): MemoryChangeBatchPosition {
+    const now = this.#options.clock.now();
+    const today = localDay(now, this.#timeZone());
+    const yesterday = localDay(
+      new Date(Date.parse(localDayStart(today, this.#timeZone()) ?? now) - 1).toISOString(),
+      this.#timeZone(),
+    );
+    return { at: localDayStart(yesterday, this.#timeZone()) ?? now, messageId: "" };
+  }
+
+  async runDue(
+    request: RuntimeRequest,
+    onAdmitted: () => void = () => {},
+  ): Promise<DreamResult | undefined> {
+    const settings = this.#options.settings();
+    if (!settings.enabled || this.#stopping) return undefined;
+    const { ownerId, agentId } = request;
+    const scope = { ownerId, agentId, kind: DREAM_KIND };
+    if ((await this.#options.book.readSettings({ ownerId, agentId })).capturePaused)
+      return undefined;
+    const from = (await this.#options.store.position(scope)) ?? this.#initialPosition();
+    const listed = await this.#options.store.sourceMessagesAfter({
+      ownerId,
+      agentId,
+      after: from,
+      limit: SOURCE_LISTING_LIMIT,
+    });
+    const visible = listed.filter(({ dataClassification }) => isModelVisible(dataClassification));
+    const ownerCount = visible.filter(({ role }) => role === "owner").length;
+    if (ownerCount === 0) return undefined;
+    const now = this.#options.clock.now();
+    const today = localDay(now, this.#timeZone());
+    if (
+      ownerCount < settings.extraDreamOwnerMessages &&
+      !visible.some(
+        ({ role, committedAt }) =>
+          role === "owner" && localDay(committedAt, this.#timeZone()) < today,
+      )
+    )
+      return undefined;
+    await this.#options.assertActive();
+    const plan = await this.#plan(request, from, visible, settings);
+    if (!plan) return undefined;
+    const batch = await this.#options.store.begin({
+      ownerId,
+      agentId,
+      kind: DREAM_KIND,
+      id: `dream:${digest(ownerId, agentId, from.at, from.messageId)}`,
+      startedAt: now,
+    });
+    if (batch.status === "completed" || batch.status === "gave_up") return undefined;
+    if (batch.attempts > MEMORY_CHANGE_BATCH_MAX_ATTEMPTS) {
+      await this.#finish(batch, "gave_up", plan.through, batch.errorCode);
+      return undefined;
+    }
+    try {
+      const result = await this.#dream(plan, batch, settings, onAdmitted);
+      await this.#finish(batch, "completed", plan.through, null);
+      this.#options.onResult?.(result);
+      return result;
+    } catch (error) {
+      await this.#finish(
+        batch,
+        batch.attempts >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS ? "gave_up" : "failed",
+        batch.attempts >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS ? plan.through : null,
+        captureErrorCode(error),
+      ).catch(this.#options.onFailure);
+      throw error;
+    }
+  }
+
+  async #finish(
+    batch: MemoryChangeBatch,
+    status: "completed" | "failed" | "gave_up",
+    through: MemoryChangeBatchPosition | null,
+    errorCode: string | null,
+  ): Promise<void> {
+    await this.#options.store.finish({
+      id: batch.id,
+      status,
+      sourceThrough: through,
+      errorCode,
+      finishedAt: this.#options.clock.now(),
+    });
+  }
+
+  async #memories(
+    request: RuntimeRequest,
+  ): Promise<{ readonly list: readonly DreamMemory[]; readonly records: ProductMemoryRecord[] }> {
+    const { ownerId, agentId } = request;
+    const active = (await this.#options.state.listActive(ownerId, agentId)).filter(
+      (memory) =>
+        memory.attributes?.category !== "rule" &&
+        (memory.attributes?.supersededBy ?? null) === null &&
+        isModelVisible(memory.dataClassification),
+    );
+    const numbers = new Map<MemoryId, number>();
+    for (let start = 0; start < active.length; start += MEMORY_NUMBER_BATCH) {
+      for (const { memoryId, number } of await this.#options.state.numbers({
+        ownerId,
+        agentId,
+        memoryIds: active.slice(start, start + MEMORY_NUMBER_BATCH).map(({ id }) => id),
+      }))
+        numbers.set(memoryId, number);
+    }
+    const list: DreamMemory[] = [];
+    const records: ProductMemoryRecord[] = [];
+    for (const memory of active) {
+      const number = numbers.get(memory.id);
+      if (number === undefined) continue;
+      const text = (await this.#readText(request, memory.contentRef).catch(() => undefined))
+        ?.replace(/\s+/gu, " ")
+        .trim();
+      if (!text) continue;
+      records.push(memory);
+      list.push({
+        number,
+        text,
+        category: memory.attributes?.category ?? "other",
+        recordedOn: localDay(statedAt(memory), this.#timeZone()),
+      });
+    }
+    list.sort((left, right) => left.number - right.number);
+    return { list, records };
+  }
+
+  async #plan(
+    request: RuntimeRequest,
+    from: MemoryChangeBatchPosition,
+    listed: readonly MemoryBatchSourceMessage[],
+    settings: DreamSettings,
+  ): Promise<DreamPlan | undefined> {
+    const memories = await this.#memories(request);
+    const budget = toolResultCharacters(this.#options.contextWindow, settings.windowShare);
+    let remaining =
+      budget -
+      MEMORY_DREAM.text.length -
+      JSON.stringify(memories.list).length -
+      PROMPT_OVERHEAD_CHARACTERS;
+    const included: SourceText[] = [];
+    for (const message of listed) {
+      const full = (
+        await this.#readText(request, message.contentRef).catch(() => undefined)
+      )?.trim();
+      if (!full) continue;
+      const text = message.role === "agent" ? full.slice(0, AGENT_MESSAGE_CHARACTERS) : full;
+      const cost = text.length + message.id.length + 80;
+      if (cost > remaining && included.length > 0) break;
+      remaining -= cost;
+      included.push({ message, text });
+    }
+    const last = included.at(-1);
+    const owners = included.filter(({ message }) => message.role === "owner");
+    if (!last || owners.length === 0) return undefined;
+    const dataClassification = highestClassification("private", [
+      ...included.map(({ message }) => message.dataClassification),
+      ...memories.records.map(({ dataClassification: value }) => value),
+    ] as DataClassification[]);
+    return {
+      request: { ...request, dataClassification },
+      from,
+      through: { at: last.message.committedAt, messageId: last.message.id },
+      owners,
+      numbers: new Set(memories.list.map(({ number }) => number)),
+      prompt: dreamPrompt({
+        memories: memories.list,
+        messages: included.map(({ message, text }) => ({
+          id: message.id,
+          role: message.role,
+          sentAt: message.committedAt,
+          text,
+        })),
+        now: this.#options.clock.now(),
+        timeZone: this.#timeZone(),
+      }),
+    };
+  }
+
+  async #output(
+    plan: DreamPlan,
+    batch: MemoryChangeBatch,
+    settings: DreamSettings,
+    onAdmitted: () => void,
+  ): Promise<{ readonly text: string; readonly fresh: boolean }> {
+    const { request } = plan;
+    if (batch.outputRef) {
+      const stored = await this.#readText(request, batch.outputRef);
+      if (stored !== undefined) return { text: stored, fresh: false };
+    }
+    if (this.#stopping) throw new Error("MEMORY_DREAM_STOPPING");
+    await this.#options.assertActive();
+    const text = await this.#options.generate(request, plan.prompt, onAdmitted, {
+      invocationId: `${batch.id}:${batch.attempts}`,
+      retryToolCall: false,
+      maxOutputTokens: settings.maximumOutputTokens,
+      requestTimeoutMs: settings.requestTimeoutMs,
+    });
+    return { text, fresh: true };
+  }
+
+  async #keep(plan: DreamPlan, batch: MemoryChangeBatch, output: string): Promise<void> {
+    const { request } = plan;
+    const ref = `memory-dream-output:${batch.id}:${batch.attempts}`;
+    await this.#options.payloads.put(
+      await this.#options.protector.protect({
+        ownerId: request.ownerId,
+        agentId: request.agentId,
+        ref,
+        contentType: "text/plain",
+        dataClassification: request.dataClassification,
+        plaintext: new TextEncoder().encode(output),
+        createdAt: this.#options.clock.now(),
+      }),
+    );
+    await this.#options.store.attachOutput({ id: batch.id, outputRef: ref });
+  }
+
+  async #dream(
+    plan: DreamPlan,
+    batch: MemoryChangeBatch,
+    settings: DreamSettings,
+    onAdmitted: () => void,
+  ): Promise<DreamResult> {
+    const output = await this.#output(plan, batch, settings, onAdmitted);
+    const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
+      trusted: TRUSTED_PROMPT_TEXTS,
+      jsonEmbedded: true,
+    });
+    const parsed = parseDream({
+      output: output.text,
+      numbers: plan.numbers,
+      restore: (text) => restorePlaceholders(text, table),
+    });
+    if (output.fresh) await this.#keep(plan, batch, output.text);
+    const written: Record<MemoryChangeBatchAction, number> = { created: 0, updated: 0, trashed: 0 };
+    const skipped: Record<string, number> = parsed.invalid > 0 ? { INVALID: parsed.invalid } : {};
+    for (const [ordinal, change] of parsed.changes.entries()) {
+      if (this.#stopping) throw new Error("MEMORY_DREAM_STOPPING");
+      try {
+        const action = await this.#apply(plan, batch, ordinal, change);
+        if (action) written[action] += 1;
+      } catch (error) {
+        const code = captureErrorCode(error);
+        skipped[code] = (skipped[code] ?? 0) + 1;
+      }
+    }
+    return { batchId: batch.id, written, skipped };
+  }
+
+  async #byNumber(request: RuntimeRequest, number: number) {
+    const memoryId = await this.#options.state.byNumber({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      number,
+    });
+    return memoryId ? await this.#options.state.read(memoryId) : undefined;
+  }
+
+  async #apply(
+    plan: DreamPlan,
+    batch: MemoryChangeBatch,
+    ordinal: number,
+    change: DreamChange,
+  ): Promise<MemoryChangeBatchAction | undefined> {
+    const { request } = plan;
+    const common: Omit<MemoryWriteInput, "text"> = {
+      key: `${batch.id}:${ordinal}`,
+      runId: batch.id,
+      threadId: null,
+      ownerTexts: plan.owners.map(({ text }) => text),
+      batchId: batch.id,
+    };
+    const threadOf = (quote: string | null) =>
+      quote === null
+        ? null
+        : (plan.owners.find(({ text }) => quoteFromOwnerMessage(quote, text))?.message.threadId ??
+          null);
+    const record = async (
+      memoryId: MemoryId,
+      action: MemoryChangeBatchAction,
+      before: ProductMemoryRecord | undefined,
+    ) => {
+      const after = await this.#options.state.read(memoryId);
+      if (!after) throw new Error("MEMORY_DREAM_RECORD_MISSING");
+      await this.#options.store.recordItem({
+        batchId: batch.id,
+        ordinal,
+        memoryId,
+        action,
+        beforeRevision: before?.revision ?? null,
+        beforeContentRef: before?.contentRef ?? null,
+        beforeStance: before?.attributes?.stance ?? null,
+        afterRevision: after.revision,
+      });
+      return action;
+    };
+    if (change.action === "save") {
+      const saved = await this.#options.writer.save({
+        ...common,
+        threadId: threadOf(change.quote),
+        text: change.text,
+        category: change.category,
+        quote: change.quote,
+        ...(change.people.length > 0 ? { people: change.people } : {}),
+      });
+      return saved.replayed ? undefined : record(saved.memoryId, "created", undefined);
+    }
+    const before = await this.#byNumber(request, change.number);
+    if (!before || before.status !== "active") throw new Error("MEMORY_WRITE_NOT_FOUND");
+    if (change.action === "update") {
+      const updated = await this.#options.writer.update({
+        ...common,
+        threadId: threadOf(change.quote),
+        number: change.number,
+        text: change.text,
+        ...(change.quote === null ? {} : { quote: change.quote }),
+        ...(change.basedOn === null ? {} : { basedOn: change.basedOn }),
+        ...(change.people.length > 0 ? { people: change.people } : {}),
+      });
+      return updated.replayed ? undefined : record(updated.memoryId, "updated", before);
+    }
+    const kept = await this.#byNumber(request, change.duplicateOf);
+    if (!kept || kept.status !== "active") throw new Error("MEMORY_DREAM_DUPLICATE_MISSING");
+    const forgotten = await this.#options.writer.forget({ runId: batch.id, number: change.number });
+    return forgotten.replayed ? undefined : record(forgotten.memoryId, "trashed", before);
+  }
+}
+
+export interface MemoryBatchUndoOptions {
+  readonly store: Pick<
+    MemoryChangeBatchStorePort,
+    "read" | "listItems" | "markItemUndone" | "markUndone"
+  >;
+  readonly state: Pick<ProductMemoryStatePort, "read">;
+  readonly memory: Pick<DurableMemoryService, "restoreVersion" | "trash" | "recover">;
+  readonly book: Pick<MemoryBookStorePort, "directGeneration">;
+  readonly clock: ClockPort;
+}
+
+export interface MemoryBatchUndoResult {
+  readonly undone: number;
+  readonly skipped: readonly MemoryId[];
+}
+
+export async function undoMemoryChangeBatch(
+  options: MemoryBatchUndoOptions,
+  scope: {
+    readonly ownerId: RuntimeRequest["ownerId"];
+    readonly agentId: RuntimeRequest["agentId"];
+  },
+  batchId: string,
+): Promise<MemoryBatchUndoResult> {
+  const batch = await options.store.read(batchId);
+  if (!batch || batch.ownerId !== scope.ownerId || batch.agentId !== scope.agentId)
+    throw new Error("MEMORY_BATCH_NOT_FOUND");
+  if (batch.status !== "completed" && batch.status !== "gave_up")
+    throw new Error("MEMORY_BATCH_NOT_FINISHED");
+  const items = (await options.store.listItems(batchId)).toSorted(
+    (left, right) => right.ordinal - left.ordinal,
+  );
+  const generation = await options.book.directGeneration(scope);
+  let undone = 0;
+  const skipped: MemoryId[] = [];
+  for (const item of items) {
+    if (item.undoneRevision !== null) continue;
+    const current = await options.state.read(item.memoryId);
+    if (!current || current.revision !== item.afterRevision) {
+      skipped.push(item.memoryId);
+      continue;
+    }
+    let restored: ProductMemoryRecord | undefined;
+    if (item.action === "created" && current.status === "active")
+      restored = await options.memory.trash(item.memoryId, generation);
+    else if (item.action === "trashed" && current.status === "trashed")
+      restored = await options.memory.recover(item.memoryId, generation);
+    else if (
+      item.action === "updated" &&
+      current.status === "active" &&
+      item.beforeContentRef !== null
+    )
+      restored = await options.memory.restoreVersion({
+        memoryId: item.memoryId,
+        expectedRevision: item.afterRevision,
+        contentRef: item.beforeContentRef,
+        stance: item.beforeStance,
+        generationId: generation,
+      });
+    if (!restored) {
+      skipped.push(item.memoryId);
+      continue;
+    }
+    await options.store.markItemUndone({
+      batchId,
+      ordinal: item.ordinal,
+      undoneRevision: restored.revision,
+    });
+    undone += 1;
+  }
+  await options.store.markUndone({ id: batchId, undoneAt: options.clock.now() });
+  return { undone, skipped };
+}
