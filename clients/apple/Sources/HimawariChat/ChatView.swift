@@ -494,6 +494,7 @@ public struct ChatView: View {
                     .id(Self.transcriptEnd)
             }
         }
+        .id(allRows.isEmpty)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
