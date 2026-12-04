@@ -68,30 +68,10 @@ async function readWorkspacePackages(repositoryRoot) {
   return packages.sort((left, right) => left.name.localeCompare(right.name));
 }
 
-async function collectBrowserArtifacts(outputRoot) {
-  try {
-    const relativeFiles = await collectFiles(outputRoot);
-    return relativeFiles.map(async (relativeFile) => {
-      const content = await readFile(path.join(outputRoot, relativeFile));
-      return {
-        path: path.posix.join("apps/control-center/dist", relativeFile),
-        sha256: sha256(content),
-        size: content.byteLength,
-      };
-    });
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-      return [];
-    }
-    throw error;
-  }
-}
-
 export async function generateArtifactManifest({
   root = repositoryRoot,
   output = path.join(root, "dist/build-artifact-manifest.json"),
   nodeRoot = path.join(root, "dist/node-runtime"),
-  browserRoot = path.join(root, "apps/control-center/dist"),
   requireBuiltArtifacts = false,
 } = {}) {
   const rootManifest = await readFile(path.join(root, "package.json"));
@@ -104,8 +84,7 @@ export async function generateArtifactManifest({
   } catch (error) {
     if (requireBuiltArtifacts || error.code !== "ENOENT") throw error;
   }
-  const browserArtifacts = await Promise.all(await collectBrowserArtifacts(browserRoot));
-  if (requireBuiltArtifacts && (nodeArtifacts.length === 0 || browserArtifacts.length === 0))
+  if (requireBuiltArtifacts && nodeArtifacts.length === 0)
     throw new Error("BUILD_ARTIFACTS_MISSING");
   const artifactManifest = {
     schemaVersion: 1,
@@ -113,7 +92,6 @@ export async function generateArtifactManifest({
     node: process.version,
     inputs: { packageJsonSha256: sha256(rootManifest), packageLockSha256: sha256(lockfile) },
     packages: await readWorkspacePackages(root),
-    artifacts: browserArtifacts,
     nodeArtifacts,
     runtime,
     platform: { os: process.platform, arch: process.arch, abi: process.versions.modules },
@@ -129,7 +107,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const key = {
       "--output": "output",
       "--node-root": "nodeRoot",
-      "--browser-root": "browserRoot",
     }[process.argv[i]];
     if (!key || !process.argv[i + 1] || options[key])
       throw new Error(`Invalid manifest argument: ${process.argv[i]}`);

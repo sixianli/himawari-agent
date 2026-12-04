@@ -58,7 +58,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - Access 应用 “Himawari” 拦在前面：策略 “Allow James only” 只放一个邮箱，会话 1 个月；登录方式只开了 One-time PIN（邮箱验证码，Access 往允许的邮箱发 6 位码）。应用 “Himawari public files (bypass)” 对 `manifest.webmanifest`、`sw.js` 和图标放行所有人，因为 iPhone 添加到主屏幕和注册推送时不带登录 cookie。
   - 应用 “Himawari app entry (bypass)” 给 iPhone 和 Mac App 用的路径放行所有人（[ADR 0309](../adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 第 6 条），这些路径由 Himawari 自己的通行密钥和设备签名把关。它不在控制台手改：要放行的路径写在 `scripts/delivery-mode/cloudflare-public-paths.json` 的 `paths`，每次自动上线成功后，`.github/workflows/deploy-production.yml` 用 production 环境密钥 `CLOUDFLARE_ACCESS_TOKEN`（只有 Access: Apps and Policies 的编辑权限）运行 `scripts/delivery-mode/sync-cloudflare-public-paths.mjs`，把这个应用改成和清单一致，读回核对，再从外网确认每条路径不再跳到 Access 登录页、首页仍然跳。所以接口的代码和它的放行写在同一个 PR 里，代码上线后才放行。原先守着同一路径的其他 Access 应用会让脚本以 `CONFLICTING_APPLICATION` 停下，要在同一个 PR 里把它的名字写进 `retireApplications`，脚本先删它再放行；删除会连同那个旧应用的全部路径一起删掉，所以它只要还守着一条清单之外的路径，脚本就以 `RETIRE_UNCOVERED_PATH` 停下、什么都不改，`plan` 会列出每个要退役的旧应用的全部路径。上线没跑通、或者只想先看会改什么时，在 GitHub Actions 手动运行工作流 “Cloudflare public paths”（`.github/workflows/cloudflare-public-paths.yml`）：`plan` 只读出计划和冲突的旧应用名，`apply` 按清单改并从外网核对。`apply` 只在生产已经跑着带这些接口的版本时用。
   - 生产配置：`publicOrigin` 是 `https://himawari.siyi.win`，`publicMode` 是 `true`，`identity.kind` 是 `cloudflare-access`（`audience` 是 “Himawari” 应用的 AUD，一串应用标识）。`bootstrap.enabled` 是 `false`。
-  - 放行应用的路径不是精确匹配：Cloudflare 的 Access 应用路径会连带覆盖它下面的子路径，而且实测不分大小写，所以放行 `/sw.js` 也会放行 `/sw.js/x`、`/SW.JS`。这些请求到了应用只会得到 404，挡住它们靠的是应用自己只认这 6 个公开文件（`packages/platform-node/src/http-gateway-server.ts` 的 `sendHomeScreenFile`）。
+  - 放行应用的路径不是精确匹配：Cloudflare 的 Access 应用路径会连带覆盖它下面的子路径，而且实测不分大小写，所以放行 `/sw.js` 也会放行 `/sw.js/x`、`/SW.JS`。这些请求到了应用只会得到 404：网页删除后（2026-12-03）应用不再提供任何网页文件，`/sw.js`、`/manifest.webmanifest` 和图标也一律 404，“Himawari public files (bypass)” 这个放行应用已经没有用处，等关掉整站 Access 时一起删。
   - 域名 `siyi.win` 的整域设置（2026-10-28 读回）：最低 TLS 版本（TLS 是 HTTPS 用的加密协议）`1.2`，TLS 1.3 开，SSL 模式 `full`，自动 HTTPS 改写开，“始终用 HTTPS”（Always Use HTTPS，http 请求自动跳到 https）开。
 - **允许的邮箱只有一个**。其他邮箱在 Access 登录页也能填，但 Access 不会给它发码，表现为“完全收不到验证码”。换允许的邮箱会换掉 `sub`，Himawari 就认不出主人，要按[步骤](#procedure)第 4 步重新绑定。
 - **改 Cloudflare 账号设置要用户在对话里明确同意**（加减登录方式、改策略、改隧道），Claude 的自动权限检查也会拦。
@@ -116,7 +116,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 用户能从手机登录进去，数据库 `devices` 和 `product_sessions` 表多出这次登录的设备和会话。
 - 开通知后 `web_push_subscriptions` 多一行；测试通知能在锁屏上看到。
 - 改了[步骤](#procedure)第 5 步的 TLS 设置后，在 Mac 的沙箱外对 `himawari`、`himawari-test`、`himawari-files` 三个子域名逐个跑 `echo | openssl s_client -connect <主机>:443 -servername <主机> -tls1 -cipher 'DEFAULT@SECLEVEL=0'`，`-tls1` 依次换成 `-tls1_1`、`-tls1_2`、`-tls1_3`。低于最低版本的应报 `tlsv1 alert protocol version`，其余应出现 `New, TLSv1.x`。测 1.0 和 1.1 必须带 `-cipher 'DEFAULT@SECLEVEL=0'`，否则本机 OpenSSL 自己就拒绝发起连接，测不出 Cloudflare 的真实设置；在沙箱里跑会因为代理解析不了域名而失败。
-- 同时确认首页仍 302 到 Access 登录页，`/manifest.webmanifest`、`/sw.js`、`/apple-touch-icon.png` 和 `/icons/` 下 3 个图标都是 200；开了“始终用 HTTPS”后，`curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://<主机>/` 应得到 301 和对应的 https 地址。
+- 同时确认首页仍 302 到 Access 登录页；开了“始终用 HTTPS”后，`curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://<主机>/` 应得到 301 和对应的 https 地址。
 
 [返回导航](#阅读导航)
 

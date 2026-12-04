@@ -661,6 +661,56 @@ describe("依赖升级后已接受的例外", () => {
     ).toEqual([]);
   });
 
+  it("PR 里删掉的合成密钥例外，门禁按合并后的清单不再放行（I-261204-q27w）", () => {
+    const directory = temporary();
+    const git = (...args) =>
+      execFileSync("git", ["-C", directory, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    git("init", "-q");
+    git("config", "user.name", "Security Fixture");
+    git("config", "user.email", "fixture@example.invalid");
+    mkdirSync(join(directory, "ci/rules"), { recursive: true });
+    cpSync(join(root, "ci/rules/semgrep.yml"), join(directory, "ci/rules/semgrep.yml"));
+    json(join(directory, "package-lock.json"), {
+      lockfileVersion: 3,
+      packages: {
+        "": { name: "fixture" },
+        "node_modules/example": {
+          version: "1.2.0",
+          resolved: "https://registry.npmjs.org/example/-/example-1.2.0.tgz",
+          integrity: "sha512-fixture",
+        },
+      },
+    });
+    const reviewed = JSON.parse(
+      readFileSync(join(root, "ci/security-exceptions.json"), "utf8"),
+    ).exceptions.find((entry) => entry.kind === "synthetic-secret");
+    const synthetic = (path) => ({ ...structuredClone(reviewed), path });
+    const kept = synthetic("test/kept.fixture.ts");
+    const removed = synthetic("test/removed.fixture.ts");
+    json(join(directory, "ci/security-exceptions.json"), {
+      schemaVersion: 1,
+      exceptions: [kept, removed],
+    });
+    git("add", ".");
+    git("commit", "-qm", "accepted policies");
+    const baseSha = git("rev-parse", "HEAD");
+    const paths = () =>
+      gitleaksGateExceptions({ root: directory, context: { baseSha }, now }).exceptions.map(
+        (entry) => entry.path,
+      );
+    expect(paths()).toEqual(["test/kept.fixture.ts", "test/removed.fixture.ts"]);
+    json(join(directory, "ci/security-exceptions.json"), { schemaVersion: 1, exceptions: [kept] });
+    expect(paths()).toEqual(["test/kept.fixture.ts"]);
+    json(join(directory, "ci/security-exceptions.json"), {
+      schemaVersion: 1,
+      exceptions: [kept, removed, synthetic("test/unreviewed.fixture.ts")],
+    });
+    expect(paths()).toEqual(["test/kept.fixture.ts", "test/removed.fixture.ts"]);
+  });
+
   it("只去掉指向锁文件里已不存在的依赖版本的例外，源码里的合成密钥例外保留", () => {
     const installed = [{ path: "node_modules/kept", name: "kept", version: "1.0.0" }];
     const entries = [

@@ -535,21 +535,6 @@ async function waitForWorkerBootBinding(input: {
   }
 }
 
-const STATIC_FILE_PATHS = new Set([
-  "/",
-  "/sw.js",
-  "/manifest.webmanifest",
-  "/apple-touch-icon.png",
-]);
-
-function servesStaticFile(requestPath: string): boolean {
-  return (
-    STATIC_FILE_PATHS.has(requestPath) ||
-    requestPath.startsWith("/assets/") ||
-    requestPath.startsWith("/icons/")
-  );
-}
-
 function lossCode(error: unknown): string {
   const code = stableErrorCode(error);
   return code === SERVICE_RUNTIME_ERROR_CODES.STARTUP_FAILED ? "AUTHORITY_LOSS_CODE_UNKNOWN" : code;
@@ -1732,7 +1717,17 @@ export async function startTenantRuntime(
                   protector: recallProtector,
                   clock: { now: () => clock.now() },
                   limits: memoryWriteLimits,
+                  ledger: repository.decisionLedger(),
                 }),
+                onAudit: (record) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "memory-write.audit",
+                    action: record.action,
+                    outcome: record.outcome,
+                    code: record.code ?? "none",
+                    runId: record.runId,
+                  }),
               }),
             };
       const ownerRuleWriter = new ProductionOwnerRuleWriter({
@@ -2463,6 +2458,7 @@ export async function startTenantRuntime(
         appConnections = new ProductionAppConnections({
           scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
           store: repository.appConnections(),
+          pending: repository.pendingAuthorizations(),
           seal: createProactiveSeal({
             payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
             protector,
@@ -2479,6 +2475,7 @@ export async function startTenantRuntime(
               reason: failure.reason,
             }),
         });
+        await appConnections.restore();
       }
       memoryImportDuplicates = productionImportDuplicateChecker(
         configuration,
@@ -2608,6 +2605,7 @@ export async function startTenantRuntime(
           store: proactiveStore,
           ownerRules: repository.ownerRules(),
           seal: proactiveSeal,
+          pending: repository.pendingAuthorizations(),
           oauth,
           reader: createGmailReader({ oauth }),
           sender: createGmailSender({ oauth }),
@@ -2727,6 +2725,12 @@ export async function startTenantRuntime(
               event: "proactive.failed",
               code: stableErrorCode(error),
             }),
+          onAuthorizationFailed: (reason) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "proactive.authorization_failed",
+              reason,
+            }),
           onReadFailed: ({ source, operation, attempts, error }) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -2737,6 +2741,7 @@ export async function startTenantRuntime(
               code: stableErrorCode(error),
             }),
         });
+        await proactive.restore();
       }
       const realEvalConfiguration = configuration.runPolicy?.realEval;
       const realEvalDescriptor = realEvalConfiguration
@@ -3463,6 +3468,7 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateText
           ? {
               memoryCapture: {
+                extract: configuration.memory.write?.enabled === false,
                 product: durableMemory,
                 approvals: repository.sensitiveMemoryApprovals(),
                 ...(configuration.runPolicy?.timeZone
@@ -3907,7 +3913,6 @@ export async function startTenantRuntime(
           runs?.loop.state !== "running"
         )
           return reply.code(503).send({ error: "SERVICE_NOT_READY" });
-        if (servesStaticFile(requestPath)) return;
         try {
           await activeAuthority.assertActive();
         } catch {

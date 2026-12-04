@@ -68,7 +68,6 @@ let runtimePrefix = "";
 let installation: TestNodeRuntime | undefined;
 let stateRoot = "";
 let databasePath = "";
-let staticRoot = "";
 let secretDirectory = "";
 let configurationPath = "";
 let caCertificatePath = "";
@@ -387,7 +386,6 @@ function rawConfiguration(): Record<string, unknown> {
     http: {
       listenHost: "127.0.0.1",
       listenPort: 0,
-      staticRoot,
       sessionCookieName: cookieName,
       maximumBodyBytes: 256 * 1024,
       maximumStaticAssetBytes: 8 * 1024 * 1024,
@@ -687,7 +685,6 @@ async function startChild(caPath: string): Promise<{
       HIMAWARI_TEST_CONFIGURATION: configurationPath,
       HIMAWARI_TEST_STATE_ROOT: stateRoot,
       HIMAWARI_TEST_DATABASE: databasePath,
-      HIMAWARI_TEST_STATIC_ROOT: staticRoot,
       HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
       HIMAWARI_TEST_AUTHORITY: JSON.stringify(authority),
       NODE_PATH: "",
@@ -766,15 +763,10 @@ beforeAll(async () => {
   cleanupRoots.push(testRoot);
   stateRoot = await mkdtemp(`${testTemporaryRoot()}/hma-http-state-`);
   cleanupRoots.push(stateRoot);
-  staticRoot = path.join(testRoot, "browser");
   secretDirectory = path.join(testRoot, "secrets");
   configurationPath = path.join(testRoot, "configuration.json");
   caCertificatePath = path.join(testRoot, "ca.pem");
-  await mkdir(staticRoot, { mode: 0o700 });
   await mkdir(secretDirectory, { mode: 0o700 });
-  await writeFile(path.join(staticRoot, "index.html"), "<!doctype html><title>Himawari</title>", {
-    mode: 0o600,
-  });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), payloadKey, { mode: 0o600 });
   await writeFile(path.join(secretDirectory, "identity-csrf.v1"), csrfSecret, { mode: 0o600 });
   await writeFile(path.join(secretDirectory, "identity-bootstrap.v1"), bootstrapToken, {
@@ -1606,6 +1598,20 @@ function readRunBilling(database: ReturnType<typeof openQualifiedDatabase>, runI
   return { identities, allocations, accounts };
 }
 
+function answerBySaving(memory: { readonly text: string; readonly quote: string }) {
+  return (input: Readonly<Record<string, unknown>>): ChatReply => {
+    if (!isAgentRequest({ path: "/v1/chat/completions", body: input }))
+      return { text: "安装后的持久回答" };
+    const messages = input["messages"] as { role: string }[];
+    return messages.at(-1)?.role === "tool"
+      ? { text: "好的" }
+      : {
+          tool: "memory_save",
+          input: { text: memory.text, category: "event", quote: memory.quote },
+        };
+  };
+}
+
 function answerMemoryCapture(memories: readonly object[]) {
   return (input: Readonly<Record<string, unknown>>) =>
     JSON.stringify(input["messages"]).includes(MEMORY_CAPTURE.text.slice(0, 24))
@@ -1697,7 +1703,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         },
         { timeout: 30_000 },
       )
-      .toBe(5);
+      .toBe(4);
     const modelCalls = providerRequests.filter(({ path: route }) => route.startsWith("/v1/"));
     for (const call of modelCalls) {
       expect(call.body?.["model"]).toBe(
@@ -1727,7 +1733,6 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         "agent-stream",
         "embedding",
         "embedding",
-        "model-port",
         "model-port",
       ]);
       expect(identities).toEqual(
@@ -1851,18 +1856,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         answerLocale: "zh-CN",
         resultRef: await service.upload("memory-fallback-create-payload", "create"),
       });
-      chatReply = answerMemoryCapture([
-        {
-          kind: "durable_fact",
-          decision: "create",
-          text: "主人的牙医是樱井医生",
-          classification: "private",
-          confidence: 950,
-          explicit: true,
-          category: "relationship",
-          quote: "请记住，我的牙医是樱井医生",
-        },
-      ]);
+      chatReply = answerBySaving({ text: "主人的牙医是樱井医生", quote: "我的牙医是樱井医生" });
       expect(
         (await submitTurn(service, threadId, "memory-fallback-learn", "请记住，我的牙医是樱井医生"))
           .run?.status,
@@ -2500,18 +2494,7 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
     });
     for (const [index, text] of remembered.entries()) {
       const quote = `请记住，${text.replace("主人", "我")}`;
-      chatReply = answerMemoryCapture([
-        {
-          kind: "durable_fact",
-          decision: "create",
-          text,
-          classification: "private",
-          confidence: 950,
-          explicit: true,
-          category: "schedule",
-          quote,
-        },
-      ]);
+      chatReply = answerBySaving({ text, quote });
       expect(
         (
           await submitTurn(

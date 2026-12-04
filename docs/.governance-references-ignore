@@ -44,3 +44,8 @@ ci/required
 # 已不再使用的 Hermes 测试机包装脚本（只在 Mac 本机的 .ci-output/handoff/scripts 里，从未入库），历史记录里会提到
 hermes-ssh.sh
 hermes-upload.sh
+
+# 已删除的网页代码和测试主机脚本里出现过、历史记录仍提到的名字
+contract_sha256
+hermes-ssh.sh
+hermes-upload.sh

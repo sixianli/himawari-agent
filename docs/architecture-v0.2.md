@@ -28,7 +28,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## 现在的系统
 
-- **一个服务器，几种客户端。** 大脑只在服务器上：记忆、规则、决策记录、调用模型都在服务器做。iPhone、Apple Watch、Mac 的原生 App（代码在 `clients/apple/`）负责采集、显示和执行，经设备接口 `/api/device/v1/` 连服务器（[ADR 0229](adr/0229-native-apple-clients-and-device-api.md)）。网页（`apps/control-center`）还在，但已决定整体删除（[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）。别的 agent 经 MCP（模型上下文协议）入口 `/api/mcp/v1` 读写记忆（[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)）。
+- **一个服务器，几种客户端。** 大脑只在服务器上：记忆、规则、决策记录、调用模型都在服务器做。iPhone、Apple Watch、Mac 的原生 App（代码在 `clients/apple/`）负责采集、显示和执行，经设备接口 `/api/device/v1/` 连服务器（[ADR 0229](adr/0229-native-apple-clients-and-device-api.md)）。网页已整体删除（[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）。别的 agent 经 MCP（模型上下文协议）入口 `/api/mcp/v1` 读写记忆（[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)）。
 - **生产机。** 一台 Oracle 东京的 ARM 机（linux-arm64）。服务 `himawari-prod.service` 运行成对启动程序 `pair-supervisor.mjs`，它同时拉起两个进程，任一个退出就一起重启：
   - Agent 服务（`apps/agent-service`）：HTTP 网关、模型循环、授权、记忆、收件箱、提醒和系统主动提醒，以及对 SQLite 的全部写入。
   - 执行进程（`apps/execution-worker`）：在隔离环境里真正运行有副作用的工具（[ADR 0298](adr/0298-where-tools-run.md)）。

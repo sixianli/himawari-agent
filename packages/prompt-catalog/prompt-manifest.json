@@ -180,9 +180,9 @@
     "reason": "新增：生产配置里的 systemInstruction（改动或删除文件前先确认）搬进目录，配置里不再有这个字段"
   },
   "chat.identity": {
-    "sha256": "294f2431778f6056dc078ce7953c76939d3339df50aedfe146ccfb5bf1fbc727",
-    "changedIn": "ADR 0321",
-    "reason": "去掉已删除的网页入口：主人在手机、电脑还是语音里找你"
+    "sha256": "51f5f7f48994bb86f04ec017526353bc627b8c0d832f5c44bd1ad545fb6da7b8",
+    "changedIn": "claude/project-thread-wgqidk",
+    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
   },
   "chat.owner-spoken-turn": {
     "sha256": "6ba93fa2d2ff017e694ebc913594c84e73fd59ea55dd214b295b7e6b9969151d",
@@ -1132,6 +1132,11 @@
     "changedIn": "ADR 0286",
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
   },
+  "tool-result.memory-write-paused": {
+    "sha256": "bfd216bbae6e912bcc7eb153e481b24bc547d75bf3e2d495248f21e75a809a71",
+    "changedIn": "claude/project-thread-wgqidk",
+    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
+  },
   "tool-result.memory-write-rejected": {
     "sha256": "a7768320e352f407a641a6b599e2e446f64190a1c9526a522b2ae59db165b0cc",
     "changedIn": "ADR 0286 step 3",
@@ -1418,14 +1423,14 @@
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
   },
   "tools.memory-save": {
-    "sha256": "694546bee91ac33d93d617673f8addc4c61ab25a5813a8f263b69f6a529a4aae",
-    "changedIn": "ADR 0286 step 3",
-    "reason": "写工具说明去掉级联还没上线时的承诺"
+    "sha256": "5d8587a1e44ed5d17cac692c3237c228e6e14826100fcc1eea111476a24c8066",
+    "changedIn": "claude/project-thread-wgqidk",
+    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
   },
   "tools.memory-update": {
-    "sha256": "bff2a16cfa2a9bc6d4f2debb94b107db80b17a87373b97e61b18420f0b564d54",
-    "changedIn": "ADR 0286 step 3",
-    "reason": "写工具说明去掉级联还没上线时的承诺"
+    "sha256": "f837e696baa43a72909e1cb4c8a4915cb916b8e7be33354d0154d41146bcf0d1",
+    "changedIn": "claude/project-thread-wgqidk",
+    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
   },
   "tools.move-directory": {
     "sha256": "d8f94421f7ec0dacf4c53d77757ddace3d4edbe9ada61d8aa0fd04bc542bc9c2",

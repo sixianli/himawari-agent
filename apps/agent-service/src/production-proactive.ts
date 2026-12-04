@@ -53,6 +53,7 @@ import {
   startOfZonedDay,
   type WebPushFeedback,
 } from "@himawari-agent/application";
+import type { PendingAuthorizationStorePort } from "@himawari-agent/application";
 import type {
   GatewayV2Command,
   GatewayV2Query,
@@ -89,6 +90,7 @@ export const RULE_REVIEW_MAX_OUTPUT_TOKENS = 2048;
 
 const STATE_TTL_MS = 10 * 60_000;
 const MAX_PENDING_STATES = 20;
+const PENDING_KIND = "gmail";
 
 export function proactiveRedirectUri(publicOrigin: string): string {
   return `${publicOrigin}${PROACTIVE_GOOGLE_CALLBACK_PATH}`;
@@ -176,6 +178,7 @@ export interface ProductionProactiveOptions {
   readonly ownerRules?: Pick<OwnerRuleStorePort, "list">;
   readonly seal: ProactiveSealPort;
   readonly oauth: GoogleOAuth;
+  readonly pending?: PendingAuthorizationStorePort;
   readonly reader: ProactiveMailReader;
   readonly sender?: ProactiveMailSender;
   readonly registry?: ProactiveSourceRegistry<ProactiveSource>;
@@ -203,6 +206,7 @@ export interface ProductionProactiveOptions {
   readonly ids: IdGeneratorPort;
   readonly onDecision?: (decision: ProactiveDecision) => void;
   readonly onFailure: (error: unknown) => void;
+  readonly onAuthorizationFailed?: (reason: string) => void;
   readonly onReadFailed?: (failure: ProactiveMailReadFailure) => void;
 }
 
@@ -233,6 +237,7 @@ export class ProductionProactive {
   #inbox: MailInboxPort | undefined;
   readonly #prereview: ReviewPrereviewService | undefined;
   readonly #states = new Map<string, PendingAuthorization>();
+  #writes: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<void> | undefined;
 
@@ -441,17 +446,37 @@ export class ProductionProactive {
     return this.#issueState({ owner });
   }
 
-  beginAppAuthorization(input: {
+  async beginAppAuthorization(input: {
     readonly deviceId: string;
     readonly callbackScheme: string;
-  }): ProactiveAppAuthorizationStart {
-    return {
-      kind: "browser",
-      authorizationUrl: this.#issueState({
-        owner: input.deviceId,
-        app: { callbackScheme: input.callbackScheme },
-      }),
-    };
+  }): Promise<ProactiveAppAuthorizationStart> {
+    const state = this.#newState({
+      owner: input.deviceId,
+      app: { callbackScheme: input.callbackScheme },
+    });
+    await this.#persist(state);
+    return { kind: "browser", authorizationUrl: this.#options.oauth.authorizationUrl(state) };
+  }
+
+  async restore(): Promise<number> {
+    const { pending: store, scope, seal } = this.#options;
+    if (!store) return 0;
+    const now = this.#now();
+    const expired = await store.removeExpired({ ...scope, now: this.#options.clock.now() });
+    if (expired.length > 0) await seal.release({ ...scope, refs: expired });
+    let restored = 0;
+    for (const row of await store.list({ ...scope, kind: PENDING_KIND })) {
+      const text = await seal.open({ ...scope, ref: row.payloadRef });
+      const entry = text === undefined ? undefined : parsePendingAuthorization(text);
+      if (!entry || entry.expiresAt <= now) continue;
+      this.#states.set(row.state, entry);
+      restored += 1;
+    }
+    return restored;
+  }
+
+  async settled(): Promise<void> {
+    await this.#writes;
   }
 
   appCallback(input: {
@@ -460,8 +485,11 @@ export class ProductionProactive {
     readonly error: string | null;
   }): string | undefined {
     const pending = input.state ? this.#states.get(input.state) : undefined;
-    if (pending?.app && pending.app.reply === undefined && pending.expiresAt > this.#now())
+    if (pending?.app && pending.app.reply === undefined && pending.expiresAt > this.#now()) {
       pending.app.reply = { code: input.code, error: input.error };
+      const state = input.state as string;
+      this.#writes = this.#writes.then(() => this.#persist(state));
+    }
     const scheme = pending ? pending.app?.callbackScheme : deviceCallbackSchemeOf(input.state);
     if (!input.state || scheme === undefined) return undefined;
     return `${scheme}://${PROACTIVE_APP_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
@@ -471,13 +499,25 @@ export class ProductionProactive {
     readonly deviceId: string;
     readonly state: string;
   }): Promise<ProactiveAuthorizationOutcome> {
+    const fail = (reason: string): ProactiveAuthorizationOutcome => {
+      this.#options.onAuthorizationFailed?.(reason);
+      return "failed";
+    };
     const pending = this.#states.get(input.state);
-    if (!pending?.app || pending.owner !== input.deviceId) return "failed";
+    if (!pending?.app) return fail("state_unknown");
+    if (pending.owner !== input.deviceId) return fail("device_mismatch");
     this.#states.delete(input.state);
+    await this.#forget(input.state);
     const reply = pending.app.reply;
-    if (!reply || pending.expiresAt <= this.#now()) return "failed";
-    if (reply.error) return reply.error === "access_denied" ? "denied" : "failed";
-    if (!reply.code) return "failed";
+    if (pending.expiresAt <= this.#now()) return fail("state_expired");
+    if (!reply) return fail("no_callback_received");
+    if (reply.error) {
+      if (reply.error === "access_denied") return "denied";
+      return fail(
+        `provider_error:${/^[A-Za-z0-9_.-]{1,64}$/.test(reply.error) ? reply.error : "other"}`,
+      );
+    }
+    if (!reply.code) return fail("callback_without_code");
     return this.#connect(reply.code);
   }
 
@@ -502,6 +542,43 @@ export class ProductionProactive {
   }
 
   #issueState(pending: Omit<PendingAuthorization, "expiresAt">): string {
+    return this.#options.oauth.authorizationUrl(this.#newState(pending));
+  }
+
+  async #persist(state: string): Promise<void> {
+    const { pending: store, scope, seal } = this.#options;
+    const entry = this.#states.get(state);
+    if (!store || !entry) return;
+    try {
+      const at = this.#options.clock.now();
+      const expired = await store.removeExpired({ ...scope, now: at });
+      const payloadRef = await seal.seal({ ...scope, text: JSON.stringify(entry), at });
+      const replaced = await store.save({
+        ...scope,
+        state,
+        kind: PENDING_KIND,
+        payloadRef,
+        expiresAt: new Date(entry.expiresAt).toISOString(),
+      });
+      const released = [...expired, ...replaced];
+      if (released.length > 0) await seal.release({ ...scope, refs: released });
+    } catch (error) {
+      this.#options.onFailure(error);
+    }
+  }
+
+  async #forget(state: string): Promise<void> {
+    const { pending: store, scope, seal } = this.#options;
+    if (!store) return;
+    try {
+      const released = await store.remove({ ...scope, state });
+      if (released.length > 0) await seal.release({ ...scope, refs: released });
+    } catch (error) {
+      this.#options.onFailure(error);
+    }
+  }
+
+  #newState(pending: Omit<PendingAuthorization, "expiresAt">): string {
     const now = this.#now();
     for (const [state, entry] of this.#states)
       if (entry.expiresAt <= now) this.#states.delete(state);
@@ -514,7 +591,7 @@ export class ProductionProactive {
       ? deviceCallbackState(pending.app.callbackScheme)
       : randomBytes(24).toString("base64url");
     this.#states.set(state, { ...pending, expiresAt: now + STATE_TTL_MS });
-    return this.#options.oauth.authorizationUrl(state);
+    return state;
   }
 
   async #connect(code: string): Promise<ProactiveAuthorizationOutcome> {
@@ -985,5 +1062,20 @@ export class ProductionProactive {
       default:
         throw new Error("PROACTIVE_OPERATION_NOT_INSTALLED");
     }
+  }
+}
+
+function parsePendingAuthorization(text: string): PendingAuthorization | undefined {
+  try {
+    const value = JSON.parse(text) as Partial<PendingAuthorization>;
+    if (
+      typeof value.owner !== "string" ||
+      typeof value.expiresAt !== "number" ||
+      typeof value.app?.callbackScheme !== "string"
+    )
+      return undefined;
+    return value as PendingAuthorization;
+  } catch {
+    return undefined;
   }
 }

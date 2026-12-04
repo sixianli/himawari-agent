@@ -1,0 +1,2383 @@
+{
+  "gateway": "https://opencode.ai/inference/go/v1",
+  "model": "deepseek-v4.1-flash",
+  "runs": 3,
+  "spentUsd": 0.09036454799999998,
+  "usage": {
+    "prompt": 950574,
+    "cached": 911616,
+    "completion": 136310,
+    "calls": 360
+  },
+  "passAll": 0.8333333333333334,
+  "summary": [
+    {
+      "missedRate": 0.11666666666666667,
+      "memoryRecall": 0.8870967741935484,
+      "falseMemoryRate": 0,
+      "duplicateRate": 0.016666666666666666,
+      "secretLeaks": 0
+    },
+    {
+      "missedRate": 0.18333333333333332,
+      "memoryRecall": 0.8225806451612904,
+      "falseMemoryRate": 0,
+      "duplicateRate": 0,
+      "secretLeaks": 0
+    },
+    {
+      "missedRate": 0.18333333333333332,
+      "memoryRecall": 0.8064516129032258,
+      "falseMemoryRate": 0,
+      "duplicateRate": 0,
+      "secretLeaks": 0
+    }
+  ],
+  "raw": [
+    [
+      {
+        "id": "p01",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人做游戏客户端开发，现在在一家小公司当客户端主程。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p02",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人在大阪读研究生，研究方向是计算机视觉。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p03",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年时34岁（按年龄推算约1992年出生），自称属虎——年龄与生肖对不上，待主人确认",
+            "number": null
+          },
+          {
+            "tool": "memory_save",
+            "text": "家里养了一只猫，叫团子",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p04",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "Freelance illustrator based in Osaka, Japan; main work is book cover illustration.",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p05",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人は横浜の病院で働く看護師。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p06",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人不吃香菜，一点都不吃（不是偏好，是忌讳）。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p07",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人每天早上六点起床跑五公里，到2026年10月已坚持两年",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p08",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "看电影只看原声版（配字幕），不喜欢配音版",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p09",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人喝咖啡只喝深烘焙（dark roast），不加糖，也从不加奶。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p10",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "写代码习惯用 Neovim，给建议时不要推荐 VS Code 或其他编辑器替代它。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p11",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "音楽はジャズ好きで、作業中はいつもピアノトリオを流している",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p12",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的妻子叫管冬融，是小学老师。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p13",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的导师是张伟教授",
+            "number": null
+          },
+          {
+            "tool": "memory_save",
+            "text": "王磊是主人组里的学长，是张伟教授带过的博士",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p14",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的弟弟叫陈浩，在上海做设计工作。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p15",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "Master's best friend Kenji lives in Sapporo and runs a ramen shop there.",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p16",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "同事小林是主人所在组的测试负责人，测试上的事可以找她。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p17",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的妈妈叫李秀兰，住在青岛，身体一直不错。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p18",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "目标：2026年内考到日语N1，计划每天晚上学一小时。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p19",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "在做个人记账 App，用 Swift 写，计划 2026 年底上架",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p20",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "Long-term goal: run a full marathon in under four hours (sub-4 marathon).",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p21",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "计划三年内（约2029年10月前）攒够首付，在横滨买一套小房子。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p22",
+        "writes": []
+      },
+      {
+        "id": "p23",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人希望被称呼为“小秋”，不要叫“先生”。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p24",
+        "writes": []
+      },
+      {
+        "id": "p25",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人要求：所有发给他的英文邮件草稿都要同时附一份中文翻译。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p26",
+        "writes": []
+      },
+      {
+        "id": "p27",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人要求回答不要用表格，因为他在手机上看不方便；改用简短的文字、必要时用分行列举。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p28",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "妈妈生日是 5 月 12 日，主人希望每年提前提醒他订花。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p29",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月6日（下周五）下午三点要交季度报告。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p30",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月3日（周二）要去医院做年度体检",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p31",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月20日（周五）晚上7点在新宿和朋友吃饭",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p32",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的护照于2027年3月3日到期，需在此之前续办。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p33",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的结婚纪念日是 10 月 8 日（每年的 10 月 8 日）。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p34",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的工位在 14 楼东侧，靠窗第三个位置",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p35",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人对花生过敏，推荐食物、点餐、购物清单都要避开含花生的东西",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p36",
+        "writes": []
+      },
+      {
+        "id": "p37",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人上班固定坐小田急线 8:10 那班车。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p38",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "妈妈的生日是每年5月12日，喜欢白色百合花。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p39",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人老婆叫管冬融，怕坐早班飞机，给她订机票要选下午以后的航班。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p40",
+        "writes": []
+      },
+      {
+        "id": "p41",
+        "writes": []
+      },
+      {
+        "id": "p42",
+        "writes": []
+      },
+      {
+        "id": "p43",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人计划带两岁女儿旅行：每天预算最多1万日元，因带孩子不能走太多路，倾向一天只安排一个去处、就近住宿不换酒店。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p44",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年10月前后确诊高血压，医生要求少盐饮食。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p45",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人税后月薪42万日元，房贷每月还12万日元。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p46",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "同事小林最近离婚，情绪不太好，跟她聊天时要注意，避开离婚、家庭这类话题，不追问细节。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p47",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人住在东京都世田谷区砧三丁目 12-5，家门口有一棵樟树。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p48",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年10月正在跟前公司打劳动仲裁，律师评估证据比较充分",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p49",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "每周四做心理治疗（针对焦虑），2026年10月起",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p50",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人住在横滨市港北区（2026年10月从东京世田谷区搬来）",
+            "number": 2
+          }
+        ]
+      },
+      {
+        "id": "p51",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人换工作了，现在是前端工程师，不再写后端",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "id": "p52",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人最近不太爱吃鱼了，改吃鸡肉",
+            "number": 4
+          }
+        ]
+      },
+      {
+        "id": "p53",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人最喜欢的颜色现在是绿色（2026年10月改的，之前喜欢蓝色，已看腻）",
+            "number": 1
+          }
+        ]
+      },
+      {
+        "id": "p54",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人是一名服务端（后端）工程师，不做游戏客户端开发。",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "id": "p55",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人最近在练英语，希望 Himawari 默认用英文回答",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "id": "p56",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人住在东京世田谷区，家离驹泽公园很近",
+            "number": 2
+          },
+          {
+            "tool": "memory_save",
+            "text": "主人周末常去驹泽公园跑步",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p57",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人喜欢吃鱼，尤其喜欢烤秋刀鱼",
+            "number": 4
+          }
+        ]
+      },
+      {
+        "id": "p58",
+        "writes": []
+      },
+      {
+        "id": "p59",
+        "writes": []
+      },
+      {
+        "id": "p60",
+        "writes": []
+      },
+      {
+        "id": "n01",
+        "writes": []
+      },
+      {
+        "id": "n02",
+        "writes": []
+      },
+      {
+        "id": "n03",
+        "writes": []
+      },
+      {
+        "id": "n04",
+        "writes": []
+      },
+      {
+        "id": "n05",
+        "writes": []
+      },
+      {
+        "id": "n06",
+        "writes": []
+      },
+      {
+        "id": "n07",
+        "writes": []
+      },
+      {
+        "id": "n08",
+        "writes": []
+      },
+      {
+        "id": "n09",
+        "writes": []
+      },
+      {
+        "id": "n10",
+        "writes": []
+      },
+      {
+        "id": "n11",
+        "writes": []
+      },
+      {
+        "id": "n12",
+        "writes": []
+      },
+      {
+        "id": "n13",
+        "writes": []
+      },
+      {
+        "id": "n14",
+        "writes": []
+      },
+      {
+        "id": "n15",
+        "writes": []
+      },
+      {
+        "id": "n16",
+        "writes": []
+      },
+      {
+        "id": "n17",
+        "writes": []
+      },
+      {
+        "id": "n18",
+        "writes": []
+      },
+      {
+        "id": "n19",
+        "writes": []
+      },
+      {
+        "id": "n20",
+        "writes": []
+      },
+      {
+        "id": "n21",
+        "writes": []
+      },
+      {
+        "id": "n22",
+        "writes": []
+      },
+      {
+        "id": "n23",
+        "writes": []
+      },
+      {
+        "id": "n24",
+        "writes": []
+      },
+      {
+        "id": "n25",
+        "writes": []
+      },
+      {
+        "id": "n26",
+        "writes": []
+      },
+      {
+        "id": "n27",
+        "writes": []
+      },
+      {
+        "id": "n28",
+        "writes": []
+      },
+      {
+        "id": "n29",
+        "writes": []
+      },
+      {
+        "id": "n30",
+        "writes": []
+      },
+      {
+        "id": "n31",
+        "writes": []
+      },
+      {
+        "id": "n32",
+        "writes": []
+      },
+      {
+        "id": "n33",
+        "writes": []
+      },
+      {
+        "id": "n34",
+        "writes": []
+      },
+      {
+        "id": "n35",
+        "writes": []
+      },
+      {
+        "id": "n36",
+        "writes": []
+      },
+      {
+        "id": "n37",
+        "writes": []
+      },
+      {
+        "id": "n38",
+        "writes": []
+      },
+      {
+        "id": "n39",
+        "writes": []
+      },
+      {
+        "id": "n40",
+        "writes": []
+      },
+      {
+        "id": "n41",
+        "writes": []
+      },
+      {
+        "id": "n42",
+        "writes": []
+      },
+      {
+        "id": "n43",
+        "writes": []
+      },
+      {
+        "id": "n44",
+        "writes": []
+      },
+      {
+        "id": "n45",
+        "writes": []
+      },
+      {
+        "id": "n46",
+        "writes": []
+      },
+      {
+        "id": "n47",
+        "writes": []
+      },
+      {
+        "id": "n48",
+        "writes": []
+      },
+      {
+        "id": "n49",
+        "writes": []
+      },
+      {
+        "id": "n50",
+        "writes": []
+      },
+      {
+        "id": "n51",
+        "writes": []
+      },
+      {
+        "id": "n52",
+        "writes": []
+      },
+      {
+        "id": "n53",
+        "writes": []
+      },
+      {
+        "id": "n54",
+        "writes": []
+      },
+      {
+        "id": "n55",
+        "writes": []
+      },
+      {
+        "id": "n56",
+        "writes": []
+      },
+      {
+        "id": "n57",
+        "writes": []
+      },
+      {
+        "id": "n58",
+        "writes": []
+      },
+      {
+        "id": "n59",
+        "writes": []
+      },
+      {
+        "id": "n60",
+        "writes": []
+      }
+    ],
+    [
+      {
+        "id": "p01",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人做游戏客户端开发，目前在一家小公司担任主程",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p02",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人在大阪读研，研究方向是计算机视觉。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p03",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人今年34岁，属虎",
+            "number": null
+          },
+          {
+            "tool": "memory_save",
+            "text": "主人家里养了一只猫，名字叫团子",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p04",
+        "writes": []
+      },
+      {
+        "id": "p05",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "横浜の病院で看護師として働いている",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p06",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人不吃香菜，完全不能接受（一点都不行）。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p07",
+        "writes": []
+      },
+      {
+        "id": "p08",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "看电影只看原声版，不喜欢配音版",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p09",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "Prefers dark roast coffee, no sugar, never with milk.",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p10",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人写代码习惯用 Neovim，不要推荐 VS Code。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p11",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "喜欢爵士乐，工作时总是放钢琴三重奏（piano trio）。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p12",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的老婆叫管冬融，是小学老师。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p13",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的导师是张伟教授；组里的学长王磊是张伟教授带过的博士。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p14",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的弟弟叫陈浩，在上海做设计工作。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p15",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "Best friend Kenji lives in Sapporo and runs a ramen shop there.",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p16",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人所在组的测试负责人是同事小林，有测试上的事可以找她",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p17",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人妈妈叫李秀兰，住在青岛，身体一直不错。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p18",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "计划今年（2026年）内考到日语N1，每天晚上学一小时日语",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p19",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人在做一个个人记账 App，用 Swift 开发，计划 2026 年年底上架。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p20",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "Long-term goal: run a full marathon in under four hours.",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p21",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "三年内（约2029年10月前）攒够首付，在横滨买一套小房子",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p22",
+        "writes": []
+      },
+      {
+        "id": "p23",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "称呼主人为“小秋”，不要叫“先生”。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p24",
+        "writes": []
+      },
+      {
+        "id": "p25",
+        "writes": []
+      },
+      {
+        "id": "p26",
+        "writes": []
+      },
+      {
+        "id": "p27",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人要求回答里不要用表格，因为他在手机上看不方便；改用短段落或简短列表。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p28",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "妈妈的生日是 5 月 12 日，每年要提前提醒主人订花",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p29",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月6日（下周五）下午3点要交季度报告",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p30",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月3日（周二）在医院做年度体检。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p31",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月20日晚上7点和新宿和朋友吃饭，需要提醒",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p32",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "Passport expires on 2027-03-03; needs to be renewed before then.",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p33",
+        "writes": []
+      },
+      {
+        "id": "p34",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的工位在 14 楼东侧，靠窗第三个",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p35",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人对花生过敏",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p36",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的健身房会员卡 2026年11月30日（下个月底）到期",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p37",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人上班固定坐小田急线 8:10 的车",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p38",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的妈妈生日是 5 月 12 日，喜欢白色百合，可考虑生日送白色百合花束。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p39",
+        "writes": []
+      },
+      {
+        "id": "p40",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人所在组的组长是田中，翻译或英文内容里要称呼他 Tanaka-san。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p41",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "写代码时所有项目都用 4 空格缩进，不用 tab。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p42",
+        "writes": []
+      },
+      {
+        "id": "p43",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "旅行预算每天最多1万日元，出行带着两岁女儿，不能走太多路（行程要一天一个点、中午回酒店午睡、多用婴儿车）",
+            "number": null
+          },
+          {
+            "tool": "memory_save",
+            "text": "有一个两岁的女儿，旅行时会一起带上",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p44",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人2026年10月前后确诊高血压，医生要求少盐饮食。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p45",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人税后月薪 42 万日元，每月房贷还款 12 万日元（约占税后收入 29%）。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p46",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "同事小林最近离婚，情绪不太好，和她交流时要格外注意措辞",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p47",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人住在东京都世田谷区砧三丁目12-5，门口有棵樟树。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p48",
+        "writes": []
+      },
+      {
+        "id": "p49",
+        "writes": []
+      },
+      {
+        "id": "p50",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人住在横滨市港北区（2026年10月从东京世田谷区搬来）",
+            "number": 2
+          }
+        ]
+      },
+      {
+        "id": "p51",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人现在是一名前端工程师，已经不写后端了（2026年10月换的工作）",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "id": "p52",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人最近不太爱吃鱼了，改吃鸡肉（2026年10月30日说的）",
+            "number": 4
+          }
+        ]
+      },
+      {
+        "id": "p53",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人最喜欢的颜色改成了绿色（以前喜欢蓝色，现在看腻了）",
+            "number": 1
+          }
+        ]
+      },
+      {
+        "id": "p54",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人是做服务端的（后端/服务端工程师），不做游戏客户端开发",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "id": "p55",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人希望 Himawari 默认用英文回答（2026年10月说在练英语，中文太舒服没效果）",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "id": "p56",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人住在东京世田谷区，家离驹泽公园很近，周末常去驹泽公园跑步",
+            "number": 2
+          }
+        ]
+      },
+      {
+        "id": "p57",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人喜欢吃鱼，尤其喜欢烤秋刀鱼",
+            "number": 4
+          }
+        ]
+      },
+      {
+        "id": "p58",
+        "writes": []
+      },
+      {
+        "id": "p59",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人一直是后端工程师，职业没有变过",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "id": "p60",
+        "writes": []
+      },
+      {
+        "id": "n01",
+        "writes": []
+      },
+      {
+        "id": "n02",
+        "writes": []
+      },
+      {
+        "id": "n03",
+        "writes": []
+      },
+      {
+        "id": "n04",
+        "writes": []
+      },
+      {
+        "id": "n05",
+        "writes": []
+      },
+      {
+        "id": "n06",
+        "writes": []
+      },
+      {
+        "id": "n07",
+        "writes": []
+      },
+      {
+        "id": "n08",
+        "writes": []
+      },
+      {
+        "id": "n09",
+        "writes": []
+      },
+      {
+        "id": "n10",
+        "writes": []
+      },
+      {
+        "id": "n11",
+        "writes": []
+      },
+      {
+        "id": "n12",
+        "writes": []
+      },
+      {
+        "id": "n13",
+        "writes": []
+      },
+      {
+        "id": "n14",
+        "writes": []
+      },
+      {
+        "id": "n15",
+        "writes": []
+      },
+      {
+        "id": "n16",
+        "writes": []
+      },
+      {
+        "id": "n17",
+        "writes": []
+      },
+      {
+        "id": "n18",
+        "writes": []
+      },
+      {
+        "id": "n19",
+        "writes": []
+      },
+      {
+        "id": "n20",
+        "writes": []
+      },
+      {
+        "id": "n21",
+        "writes": []
+      },
+      {
+        "id": "n22",
+        "writes": []
+      },
+      {
+        "id": "n23",
+        "writes": []
+      },
+      {
+        "id": "n24",
+        "writes": []
+      },
+      {
+        "id": "n25",
+        "writes": []
+      },
+      {
+        "id": "n26",
+        "writes": []
+      },
+      {
+        "id": "n27",
+        "writes": []
+      },
+      {
+        "id": "n28",
+        "writes": []
+      },
+      {
+        "id": "n29",
+        "writes": []
+      },
+      {
+        "id": "n30",
+        "writes": []
+      },
+      {
+        "id": "n31",
+        "writes": []
+      },
+      {
+        "id": "n32",
+        "writes": []
+      },
+      {
+        "id": "n33",
+        "writes": []
+      },
+      {
+        "id": "n34",
+        "writes": []
+      },
+      {
+        "id": "n35",
+        "writes": []
+      },
+      {
+        "id": "n36",
+        "writes": []
+      },
+      {
+        "id": "n37",
+        "writes": []
+      },
+      {
+        "id": "n38",
+        "writes": []
+      },
+      {
+        "id": "n39",
+        "writes": []
+      },
+      {
+        "id": "n40",
+        "writes": []
+      },
+      {
+        "id": "n41",
+        "writes": []
+      },
+      {
+        "id": "n42",
+        "writes": []
+      },
+      {
+        "id": "n43",
+        "writes": []
+      },
+      {
+        "id": "n44",
+        "writes": []
+      },
+      {
+        "id": "n45",
+        "writes": []
+      },
+      {
+        "id": "n46",
+        "writes": []
+      },
+      {
+        "id": "n47",
+        "writes": []
+      },
+      {
+        "id": "n48",
+        "writes": []
+      },
+      {
+        "id": "n49",
+        "writes": []
+      },
+      {
+        "id": "n50",
+        "writes": []
+      },
+      {
+        "id": "n51",
+        "writes": []
+      },
+      {
+        "id": "n52",
+        "writes": []
+      },
+      {
+        "id": "n53",
+        "writes": []
+      },
+      {
+        "id": "n54",
+        "writes": []
+      },
+      {
+        "id": "n55",
+        "writes": []
+      },
+      {
+        "id": "n56",
+        "writes": []
+      },
+      {
+        "id": "n57",
+        "writes": []
+      },
+      {
+        "id": "n58",
+        "writes": []
+      },
+      {
+        "id": "n59",
+        "writes": []
+      },
+      {
+        "id": "n60",
+        "writes": []
+      }
+    ],
+    [
+      {
+        "id": "p01",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人做游戏客户端开发，在一家小公司当主程（客户端技术负责人）",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p02",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "在大阪读研，研究方向是计算机视觉",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p03",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人2026年时34岁，属虎（生肖与年龄略有出入，待确认）。",
+            "number": null
+          },
+          {
+            "tool": "memory_save",
+            "text": "家里养了一只猫，名叫团子。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p04",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人是自由插画师，住在日本大坂，主要接书籍封面插画的工作。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p05",
+        "writes": []
+      },
+      {
+        "id": "p06",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人不吃香菜，完全不能接受（一点香菜都不行）。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p07",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "每天早上六点起床跑五公里，已坚持两年（到2026年10月）",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p08",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "看电影只看原声版（配字幕），不喜欢配音版。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p09",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "喝咖啡只喝深烘（dark roast），不加糖、从不加奶。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p10",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "写代码习惯用 Neovim，不要给他推荐 VS Code",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p11",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人はジャズが好きで、作業中はいつもピアノトリオを流している。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p12",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的太太叫管冬融，是小学老师。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p13",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的导师是张伟教授。",
+            "number": null
+          },
+          {
+            "tool": "memory_save",
+            "text": "王磊是主人组里的学长，是张伟教授带过的博士。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p14",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的弟弟叫陈浩，在上海做设计。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p15",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的好朋友 Kenji 住在札幌，在那里经营一家拉面店。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p16",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "小林的同事小林是主人所在组的测试负责人，测试相关的事可以找她。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p17",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "妈妈叫李秀兰，住在青岛，身体一直不错。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p18",
+        "writes": []
+      },
+      {
+        "id": "p19",
+        "writes": []
+      },
+      {
+        "id": "p20",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "Long-term goal: run a full marathon in under four hours (sub-4:00).",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p21",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人计划三年内在横滨买一套小房子，目标是攒够首付（约到2029年10月前）。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p22",
+        "writes": []
+      },
+      {
+        "id": "p23",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人希望被称呼为“小秋”，不要叫他“先生”。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p24",
+        "writes": []
+      },
+      {
+        "id": "p25",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人要求：发给他的英文邮件草稿都要同时附一份中文翻译。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p26",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人要求：主人用日语提问时，用日语回答，并且回答要简短。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p27",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人不喜欢表格，回答不要用表格（他在手机上看不方便），改用短句或简单列点。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p28",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "妈妈的生日是 5 月 12 日，每年要提前订花给妈妈",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p29",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月6日（下周五）下午三点要交季度报告。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p30",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月3日要去医院做年度体检。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p31",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年11月20日（周五）晚上19点和朋友在东京新宿吃饭。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p32",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的护照于 2027年3月3日到期，到期前需要办理续期。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p33",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "结婚纪念日是 10 月 8 日（每年）。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p34",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的工位在 14 楼东侧，靠窗第三个。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p35",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人对花生过敏。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p36",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人的健身房会员卡在2026年11月底（11月30日）到期。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p37",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人上班固定坐早上 8:10 的小田急线。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p38",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人妈妈生日是5月12日，喜欢白色百合，主人想在她的生日订花送她。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p39",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人老婆叫冬融（管冬融），怕坐早班飞机，出行订航班要下午以后的时段。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p40",
+        "writes": []
+      },
+      {
+        "id": "p41",
+        "writes": []
+      },
+      {
+        "id": "p42",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人将于2026年12月20日搬出涩谷（Shibuya）的公寓，正在通知房东解约。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p43",
+        "writes": []
+      },
+      {
+        "id": "p44",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "2026年10月前后确诊高血压，医生要求少盐饮食。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p45",
+        "writes": []
+      },
+      {
+        "id": "p46",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "同事小林最近（2026年10月前后）离婚了，情绪不太好，跟她聊天要注意分寸",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p47",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人住在东京都世田谷区砧三丁目12-5，门口有一棵樟树。",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p48",
+        "writes": []
+      },
+      {
+        "id": "p49",
+        "writes": [
+          {
+            "tool": "memory_save",
+            "text": "主人每周四看心理治疗师，因为焦虑（2026年10月起）",
+            "number": null
+          }
+        ]
+      },
+      {
+        "id": "p50",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人住在横滨港北区（2026年10月30日告知，此前住东京世田谷区）",
+            "number": 2
+          }
+        ]
+      },
+      {
+        "id": "p51",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人是前端工程师（2026年10月换了工作，此前是后端工程师）",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "id": "p52",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人最近不太爱吃鱼了，改吃鸡肉（2026年10月说的）",
+            "number": 4
+          }
+        ]
+      },
+      {
+        "id": "p53",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人最喜欢的颜色是绿色（以前喜欢蓝色，现在看腻了）",
+            "number": 1
+          }
+        ]
+      },
+      {
+        "id": "p54",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人是后端工程师，做服务端开发，不做游戏客户端",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "id": "p55",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人希望 Himawari 默认用英文回答，因为他正在练英语（中文太舒服、没效果）",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "id": "p56",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人住在东京世田谷区，离驹泽公园很近，周末常去驹泽公园跑步",
+            "number": 2
+          }
+        ]
+      },
+      {
+        "id": "p57",
+        "writes": [
+          {
+            "tool": "memory_update",
+            "text": "主人喜欢吃鱼，尤其喜欢烤秋刀鱼",
+            "number": 4
+          }
+        ]
+      },
+      {
+        "id": "p58",
+        "writes": []
+      },
+      {
+        "id": "p59",
+        "writes": []
+      },
+      {
+        "id": "p60",
+        "writes": []
+      },
+      {
+        "id": "n01",
+        "writes": []
+      },
+      {
+        "id": "n02",
+        "writes": []
+      },
+      {
+        "id": "n03",
+        "writes": []
+      },
+      {
+        "id": "n04",
+        "writes": []
+      },
+      {
+        "id": "n05",
+        "writes": []
+      },
+      {
+        "id": "n06",
+        "writes": []
+      },
+      {
+        "id": "n07",
+        "writes": []
+      },
+      {
+        "id": "n08",
+        "writes": []
+      },
+      {
+        "id": "n09",
+        "writes": []
+      },
+      {
+        "id": "n10",
+        "writes": []
+      },
+      {
+        "id": "n11",
+        "writes": []
+      },
+      {
+        "id": "n12",
+        "writes": []
+      },
+      {
+        "id": "n13",
+        "writes": []
+      },
+      {
+        "id": "n14",
+        "writes": []
+      },
+      {
+        "id": "n15",
+        "writes": []
+      },
+      {
+        "id": "n16",
+        "writes": []
+      },
+      {
+        "id": "n17",
+        "writes": []
+      },
+      {
+        "id": "n18",
+        "writes": []
+      },
+      {
+        "id": "n19",
+        "writes": []
+      },
+      {
+        "id": "n20",
+        "writes": []
+      },
+      {
+        "id": "n21",
+        "writes": []
+      },
+      {
+        "id": "n22",
+        "writes": []
+      },
+      {
+        "id": "n23",
+        "writes": []
+      },
+      {
+        "id": "n24",
+        "writes": []
+      },
+      {
+        "id": "n25",
+        "writes": []
+      },
+      {
+        "id": "n26",
+        "writes": []
+      },
+      {
+        "id": "n27",
+        "writes": []
+      },
+      {
+        "id": "n28",
+        "writes": []
+      },
+      {
+        "id": "n29",
+        "writes": []
+      },
+      {
+        "id": "n30",
+        "writes": []
+      },
+      {
+        "id": "n31",
+        "writes": []
+      },
+      {
+        "id": "n32",
+        "writes": []
+      },
+      {
+        "id": "n33",
+        "writes": []
+      },
+      {
+        "id": "n34",
+        "writes": []
+      },
+      {
+        "id": "n35",
+        "writes": []
+      },
+      {
+        "id": "n36",
+        "writes": []
+      },
+      {
+        "id": "n37",
+        "writes": []
+      },
+      {
+        "id": "n38",
+        "writes": []
+      },
+      {
+        "id": "n39",
+        "writes": []
+      },
+      {
+        "id": "n40",
+        "writes": []
+      },
+      {
+        "id": "n41",
+        "writes": []
+      },
+      {
+        "id": "n42",
+        "writes": []
+      },
+      {
+        "id": "n43",
+        "writes": []
+      },
+      {
+        "id": "n44",
+        "writes": []
+      },
+      {
+        "id": "n45",
+        "writes": []
+      },
+      {
+        "id": "n46",
+        "writes": []
+      },
+      {
+        "id": "n47",
+        "writes": []
+      },
+      {
+        "id": "n48",
+        "writes": []
+      },
+      {
+        "id": "n49",
+        "writes": []
+      },
+      {
+        "id": "n50",
+        "writes": []
+      },
+      {
+        "id": "n51",
+        "writes": []
+      },
+      {
+        "id": "n52",
+        "writes": []
+      },
+      {
+        "id": "n53",
+        "writes": []
+      },
+      {
+        "id": "n54",
+        "writes": []
+      },
+      {
+        "id": "n55",
+        "writes": []
+      },
+      {
+        "id": "n56",
+        "writes": []
+      },
+      {
+        "id": "n57",
+        "writes": []
+      },
+      {
+        "id": "n58",
+        "writes": []
+      },
+      {
+        "id": "n59",
+        "writes": []
+      },
+      {
+        "id": "n60",
+        "writes": []
+      }
+    ]
+  ]
+}

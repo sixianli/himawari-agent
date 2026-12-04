@@ -108,7 +108,6 @@ export async function sourceTreeDigest(root) {
     "scripts/ci/build.mjs",
     "scripts/package-node-runtime.mjs",
     "scripts/generate-artifact-manifest.mjs",
-    "scripts/check-control-center-build.mjs",
   ]);
   const inputs = [
     ...new Set([
@@ -178,10 +177,7 @@ export async function verifyExtractedArtifact(
   for (const entry of Object.values(record.entrypoints))
     if (!safeRelativePath(entry) || !files.some((file) => file.path === `runtime/${entry}`))
       throw new Error("ARTIFACT_ENTRYPOINT_MISSING");
-  if (
-    !files.some((file) => file.path === "browser/index.html") ||
-    !files.some((file) => /runtime\/node_modules\/better-sqlite3\/.*\.node$/u.test(file.path))
-  )
+  if (!files.some((file) => /runtime\/node_modules\/better-sqlite3\/.*\.node$/u.test(file.path)))
     throw new Error("ARTIFACT_REQUIRED_PAYLOAD_MISSING");
   if (files.some((file) => file.path.startsWith("runtime/node_modules/@himawari-agent/testing/")))
     throw new Error("ARTIFACT_TEST_ADAPTER_INCLUDED");

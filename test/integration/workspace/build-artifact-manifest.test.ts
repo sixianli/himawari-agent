@@ -17,24 +17,14 @@ async function generateManifest(name: string) {
   temporaryDirectories.push(directory);
   const output = path.join(directory, `${name}.json`);
   const nodeRoot = path.join(directory, "runtime");
-  const browserRoot = path.join(directory, "browser");
-  await Promise.all([mkdir(nodeRoot), mkdir(browserRoot)]);
+  await mkdir(nodeRoot);
   await Promise.all([
     writeFile(path.join(nodeRoot, "runtime-manifest.json"), '{"schemaVersion":1}\n'),
     writeFile(path.join(nodeRoot, "entry.mjs"), 'console.log("isolated artifact");\n'),
-    writeFile(path.join(browserRoot, "index.html"), "<!doctype html><title>fixture</title>\n"),
   ]);
   const result = spawnSync(
     process.execPath,
-    [
-      "scripts/generate-artifact-manifest.mjs",
-      "--output",
-      output,
-      "--node-root",
-      nodeRoot,
-      "--browser-root",
-      browserRoot,
-    ],
+    ["scripts/generate-artifact-manifest.mjs", "--output", output, "--node-root", nodeRoot],
     { encoding: "utf8" },
   );
   expect(result.status, result.stderr).toBe(0);
@@ -74,8 +64,7 @@ describe("build artifact manifest", () => {
       "entry.mjs",
       "runtime-manifest.json",
     ]);
-    expect(first.artifacts).toEqual(second.artifacts);
-    expect(first.artifacts).toHaveLength(1);
+    expect(first).not.toHaveProperty("artifacts");
     expect(first.packages.every((entry: { files: number }) => entry.files > 0)).toBe(true);
     expect(first.packages.every((entry: { sha256: string }) => entry.sha256.length === 64)).toBe(
       true,

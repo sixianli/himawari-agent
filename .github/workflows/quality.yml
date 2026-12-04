@@ -75,40 +75,6 @@ jobs:
       - name: 把失败诊断写进作业摘要
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "thread-scale 失败诊断" --from .ci-output/public/diagnostics
-  brands:
-    runs-on: ubuntu-24.04
-    if: ${{ github.ref == 'refs/heads/main' }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 22.22.3
-      - name: 安装固定工具
-        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools
-      - name: 隔离依赖与原生探针
-        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
-      - name: 记录本次默认分支身份
-        run: .ci-output/tools/bin/node scripts/ci/context.mjs --base "$CI_BASE" --output .ci-output/context.json
-      - name: 构建本次品牌观察产物
-        run: .ci-output/tools/bin/node scripts/ci/build.mjs --context .ci-output/context.json --output .ci-output/build
-      - name: 安装品牌浏览器
-        run: .ci-output/tools/bin/node node_modules/playwright/cli.js install --with-deps chrome msedge
-      - name: 执行独立质量检测
-        run: .ci-output/tools/bin/node scripts/ci/quality.mjs --check brands --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/quality --artifact-directory .ci-output/build
-      - name: 核验公开材料
-        if: always()
-        run: .ci-output/tools/bin/node scripts/ci/publish.mjs --mode quality --input .ci-output/quality --output .ci-output/public --tools .ci-output/tools
-        id: publish
-      - name: 把检测结果写进作业摘要
-        if: ${{ always() && steps.publish.outcome == 'success' }}
-        run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "brands 检测结果" --from .ci-output/public/reports
-      - name: 把失败诊断写进作业摘要
-        if: ${{ always() && steps.publish.outcome == 'success' }}
-        run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "brands 失败诊断" --from .ci-output/public/diagnostics
   dependencies:
     runs-on: ubuntu-24.04
     if: ${{ github.ref == 'refs/heads/main' }}
