@@ -174,6 +174,14 @@ export interface MemoryWriteInput {
   readonly basedOn?: readonly number[];
   readonly people?: readonly MemoryWritePerson[];
   readonly externalOrigins?: readonly string[];
+  readonly ownerTexts?: readonly string[];
+  readonly batchId?: string;
+}
+
+export interface MemoryWriteResult {
+  readonly number: number;
+  readonly memoryId: MemoryId;
+  readonly replayed: boolean;
 }
 
 export interface MemoryWritePerson {
@@ -236,7 +244,10 @@ export class ProductionMemoryWriter {
     }
   }
 
-  async #ownerSaid(threadId: string | null, quote: string): Promise<boolean> {
+  async #ownerSaid(input: MemoryWriteInput, quote: string): Promise<boolean> {
+    if (input.ownerTexts)
+      return input.ownerTexts.some((text) => quoteFromOwnerMessage(quote, text));
+    const threadId = input.threadId;
     if (threadId === null) return false;
     const { ownerId, agentId } = this.#scope();
     const thread = await this.#options.threads.read(
@@ -300,7 +311,7 @@ export class ProductionMemoryWriter {
     const external = (input.externalOrigins?.length ?? 0) > 0;
     if (quote.length === 0 && basedOn.length === 0 && !external)
       throw new MemoryWriteError("MEMORY_WRITE_EVIDENCE_MISSING");
-    if (quote.length > 0 && !external && !(await this.#ownerSaid(input.threadId, quote)))
+    if (quote.length > 0 && !external && !(await this.#ownerSaid(input, quote)))
       throw new MemoryWriteError("MEMORY_WRITE_QUOTE_NOT_OWNER");
     let derivation: MemoryDerivationWrite | undefined;
     if (basedOn.length > 0) {
@@ -319,7 +330,7 @@ export class ProductionMemoryWriter {
           throw new MemoryWriteError("MEMORY_WRITE_BASIS_INVALID");
         basis.push({ memoryId, revision: record.revision });
       }
-      derivation = { batchId: `write:${input.runId}`, basis };
+      derivation = { batchId: input.batchId ?? `write:${input.runId}`, basis };
     }
     return { text, quote: quote.length === 0 ? null : quote, derivation, tentative: external };
   }
@@ -380,7 +391,7 @@ export class ProductionMemoryWriter {
     return ref;
   }
 
-  async save(input: MemoryWriteInput): Promise<{ number: number; replayed: boolean }> {
+  async save(input: MemoryWriteInput): Promise<MemoryWriteResult> {
     const category = input.category ?? "other";
     if (category === "rule") throw new MemoryWriteError("MEMORY_WRITE_RULE_CATEGORY");
     if (!CATEGORY_SET.has(category)) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
@@ -388,7 +399,7 @@ export class ProductionMemoryWriter {
     const key = hash(input.key);
     const memoryId = `memory:chat:${key}` as MemoryId;
     const existing = await this.#options.state.read(memoryId);
-    if (existing) return { number: await this.#numberOf(memoryId), replayed: true };
+    if (existing) return { number: await this.#numberOf(memoryId), memoryId, replayed: true };
     await this.#assertCapturing();
     this.#countWrite(input.runId);
     const contentRef = `memory-content:chat:${key}`;
@@ -430,7 +441,7 @@ export class ProductionMemoryWriter {
       checked.derivation,
     );
     await this.#afterWrite("save", input, memoryId, contentRef, category, checked.quote === null);
-    return { number: await this.#numberOf(memoryId), replayed: false };
+    return { number: await this.#numberOf(memoryId), memoryId, replayed: false };
   }
 
   async #target(number: number): Promise<ProductMemoryRecord> {
@@ -448,13 +459,12 @@ export class ProductionMemoryWriter {
     return record;
   }
 
-  async update(
-    input: MemoryWriteInput & { readonly number: number },
-  ): Promise<{ number: number; replayed: boolean }> {
+  async update(input: MemoryWriteInput & { readonly number: number }): Promise<MemoryWriteResult> {
     const target = await this.#target(input.number);
     const key = hash(input.key);
     const contentRef = `memory-content:chat:${key}`;
-    if (target.contentRef === contentRef) return { number: input.number, replayed: true };
+    if (target.contentRef === contentRef)
+      return { number: input.number, memoryId: target.id, replayed: true };
     await this.#assertCapturing();
     const checked = await this.#checked(input, target.id);
     this.#countWrite(input.runId);
@@ -511,13 +521,13 @@ export class ProductionMemoryWriter {
       target.attributes?.category ?? null,
       checked.quote === null,
     );
-    return { number: input.number, replayed: false };
+    return { number: input.number, memoryId: target.id, replayed: false };
   }
 
   async forget(input: {
     readonly runId: string;
     readonly number: number;
-  }): Promise<{ number: number }> {
+  }): Promise<{ number: number; memoryId: MemoryId; replayed: boolean }> {
     const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number: input.number });
     const existing = memoryId ? await this.#options.state.read(memoryId) : undefined;
     if (
@@ -526,12 +536,12 @@ export class ProductionMemoryWriter {
       existing.agentId === this.#scope().agentId &&
       existing.attributes?.category !== "rule"
     )
-      return { number: input.number };
+      return { number: input.number, memoryId: existing.id, replayed: true };
     const target = await this.#target(input.number);
     this.#countWrite(input.runId);
     const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
     await this.#options.memory.trash(target.id, generation);
-    return { number: input.number };
+    return { number: input.number, memoryId: target.id, replayed: false };
   }
 }
 
