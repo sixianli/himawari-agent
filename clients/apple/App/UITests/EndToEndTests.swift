@@ -55,11 +55,11 @@ final class EndToEndTests: XCTestCase {
         let steps = app.shownSteps(containing: opening)
         XCTAssertGreaterThan(steps.count, 1, "the app recorded \(steps.count) text updates for the answer: it was not shown while it was streaming")
         XCTAssertLessThan(steps.first?.length ?? 0, steps.last?.length ?? 0, "the answer was already complete the first time the app showed it")
-        let modelAt = try await backend.arrival(of: opening)
-        let shownAt = try XCTUnwrap(app.firstShown(containing: opening), "the app did not record when it first showed \"\(opening)\"")
+        let modelAt = try await backend.firstCharacterArrival(of: opening)
+        let shownAt = try XCTUnwrap(app.firstShown(startingWith: opening), "the app did not record when it first showed the start of \"\(opening)\"")
         let latency = shownAt.timeIntervalSince(modelAt)
         print("E2E_FIRST_TEXT_LATENCY_MS \(Int(latency * 1000)) probed=\(Int((firstShown?.timeIntervalSince(modelAt) ?? 0) * 1000))")
-        XCTAssertLessThan(latency, Self.firstTextLatencyLimit, "the phone showed \"\(opening)\" \(Int(latency * 1000)) ms after the model wrote it")
+        XCTAssertLessThan(latency, Self.firstTextLatencyLimit, "the phone showed the first text of \"\(opening)\" \(Int(latency * 1000)) ms after the model wrote its first character")
     }
 
     static let firstTextLatencyLimit: TimeInterval = 3

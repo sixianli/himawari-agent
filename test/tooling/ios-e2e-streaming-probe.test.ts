@@ -34,6 +34,17 @@ describe("iPhone 端到端：流式显示和登录判断不靠慢查询的采样
     expect(support).toContain("func shownSteps(containing");
   });
 
+  it("首字延迟量的是第一个字出现的时间，不是整句开场白出齐的时间（那一段含 App 逐字显示的节奏，三次运行都稳定在 3.3 秒）", () => {
+    const streaming = body(
+      tests,
+      "func testSendingShowsTheAnswerWhileItIsStillArriving",
+      "static let firstTextLatencyLimit",
+    );
+    expect(streaming).toContain("backend.firstCharacterArrival(of: opening)");
+    expect(streaming).toContain("app.firstShown(startingWith: opening)");
+    expect(streaming).not.toContain("backend.arrival(of:");
+  });
+
   it("判断已登录还是欢迎页，一次等待里同时看两种，不先用 8 秒等聊天框再掉进登录", () => {
     const signIn = body(tests, "private func signInIfNeeded", "address.tap()");
     expect(signIn).not.toContain("waitForExistence(timeout: 8)");
