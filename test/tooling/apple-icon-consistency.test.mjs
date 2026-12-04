@@ -104,19 +104,33 @@ function settingsIconProblems(root = apple) {
   if (start < 0) {
     problems.push("Icon.swift: RowIcon is missing");
   } else {
-    const body = icon.slice(start, icon.indexOf("\n}\n", start));
+    const outer = icon.slice(start, icon.indexOf("\n}\n", start));
+    if (outer.includes("@ScaledMetric"))
+      problems.push(
+        "RowIcon: the size that follows the text size must be read inside the view capped at xxxLarge, or the icon keeps growing and pushes the row text out",
+      );
     if (
-      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: SymbolFit\.point\(name\.symbol, point: point, box: box\), weight: Self\.weight\)\)/u.test(
+      !/RowIconGlyph\(name: name\)\s*\.dynamicTypeSize\(\.\.\.DynamicTypeSize\.xxxLarge\)/u.test(
+        outer,
+      )
+    )
+      problems.push(
+        "RowIcon: must draw RowIconGlyph under .dynamicTypeSize(...DynamicTypeSize.xxxLarge)",
+      );
+    const glyphStart = icon.indexOf("struct RowIconGlyph");
+    const body = glyphStart < 0 ? outer : icon.slice(glyphStart, icon.indexOf("\n}\n", glyphStart));
+    if (
+      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: RowIconInk\.symbolPoint\(name\.symbol, ink: ink\), weight: Self\.weight\)\)/u.test(
         body,
       )
     ) {
       problems.push(
-        "RowIcon: SF Symbols must be drawn at one point size and weight, not stretched into a box",
+        "RowIcon: SF Symbols must be drawn at one weight, at the point size that makes their visible ink the same size, not stretched into a box",
       );
     }
-    if (!body.includes("SymbolMatchedTabler.side(point: point)")) {
+    if (!body.includes("RowIconInk.tablerSide(name.rawValue, ink: ink)")) {
       problems.push(
-        "RowIcon: Tabler images must be sized to match an SF Symbol at the same point size",
+        "RowIcon: Tabler images must be sized so their visible ink matches the SF Symbols",
       );
     }
     for (const banned of [
@@ -157,6 +171,17 @@ function settingsIconProblems(root = apple) {
 
 it("draws every icon in settings and its sub-pages through RowIcon at one size and weight", () => {
   expect(settingsIconProblems()).toEqual([]);
+});
+
+it("catches build 419, where RowIcon read the text size outside the xxxLarge cap and the senses overview text was clipped", () => {
+  const build419 = fileURLToPath(new URL("./fixtures/settings-icons-build-419/", import.meta.url));
+  const problems = settingsIconProblems(build419);
+  expect(problems).toContain(
+    "RowIcon: the size that follows the text size must be read inside the view capped at xxxLarge, or the icon keeps growing and pushes the row text out",
+  );
+  expect(problems).toContain(
+    "RowIcon: must draw RowIconGlyph under .dynamicTypeSize(...DynamicTypeSize.xxxLarge)",
+  );
 });
 
 it("catches the build 408 settings page, where row icons were stretched SF Symbols and full-box Tabler images", () => {
