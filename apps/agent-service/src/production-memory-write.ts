@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type ActionUndoResult,
   type ClockPort,
   type DecisionLedgerPort,
   type DurableMemoryService,
@@ -153,8 +154,11 @@ type GenerationId = Parameters<DurableMemoryService["delete"]>[1];
 
 export interface ProductionMemoryWriterOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
-  readonly memory: Pick<DurableMemoryService, "applyProposal" | "trash">;
-  readonly state: Pick<ProductMemoryStatePort, "read" | "byNumber" | "numbers">;
+  readonly memory: Pick<
+    DurableMemoryService,
+    "applyProposal" | "trash" | "recover" | "restoreVersion"
+  >;
+  readonly state: Pick<ProductMemoryStatePort, "read" | "byNumber" | "numbers" | "listHistory">;
   readonly book: Pick<MemoryBookStorePort, "directGeneration" | "readSettings" | "recordPeople">;
   readonly ledger?: Pick<DecisionLedgerPort, "append">;
   readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages">;
@@ -542,6 +546,63 @@ export class ProductionMemoryWriter {
     const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
     await this.#options.memory.trash(target.id, generation);
     return { number: input.number, memoryId: target.id, replayed: false };
+  }
+
+  async undoSave(key: string): Promise<ActionUndoResult> {
+    const memoryId = `memory:chat:${hash(key)}` as MemoryId;
+    const record = await this.#options.state.read(memoryId);
+    if (!this.#owned(record) || record.status !== "active") return "gone";
+    if (record.contentRef !== `memory-content:chat:${hash(key)}`) return "changed";
+    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+    await this.#options.memory.trash(memoryId, generation);
+    return (await this.#options.state.read(memoryId))?.status === "trashed" ? "undone" : "changed";
+  }
+
+  async undoUpdate(key: string, number: number): Promise<ActionUndoResult> {
+    const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
+    const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
+    if (!this.#owned(record) || record.status !== "active") return "gone";
+    const written = `memory-content:chat:${hash(key)}`;
+    if (record.contentRef !== written || (record.attributes?.supersededBy ?? null) !== null)
+      return "changed";
+    const history = await this.#options.state.listHistory({
+      ...this.#scope(),
+      memoryIds: [record.id],
+    });
+    const at = history.findLastIndex(({ contentRef }) => contentRef === written);
+    const before = at > 0 ? history[at - 1] : undefined;
+    if (!before) return "gone";
+    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+    await this.#options.memory.restoreVersion({
+      memoryId: record.id,
+      expectedRevision: record.revision,
+      contentRef: before.contentRef,
+      stance: before.stance,
+      generationId: generation,
+    });
+    return (await this.#options.state.read(record.id))?.contentRef === before.contentRef
+      ? "undone"
+      : "changed";
+  }
+
+  async undoForget(number: number): Promise<ActionUndoResult> {
+    const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
+    const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
+    if (!this.#owned(record) || (record.status !== "trashed" && record.status !== "active"))
+      return "gone";
+    if (record.status !== "trashed") return "changed";
+    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+    await this.#options.memory.recover(record.id, generation);
+    return (await this.#options.state.read(record.id))?.status === "active" ? "undone" : "changed";
+  }
+
+  #owned(record: ProductMemoryRecord | undefined): record is ProductMemoryRecord {
+    return (
+      record !== undefined &&
+      record.ownerId === this.#scope().ownerId &&
+      record.agentId === this.#scope().agentId &&
+      record.attributes?.category !== "rule"
+    );
   }
 }
 

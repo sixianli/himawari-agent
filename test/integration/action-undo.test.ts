@@ -1,0 +1,439 @@
+import { rm } from "node:fs/promises";
+import path from "node:path";
+import { DurableMemoryService, type RuntimeToolInvocation } from "@himawari-agent/application";
+import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { expect, it } from "vitest";
+import {
+  ActionUndoService,
+  actionUndoHandlers,
+  undoEntryId,
+} from "../../apps/agent-service/src/action-undo.js";
+import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
+import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import {
+  ProductionMemoryWriter,
+  ProductionMemoryWriteTools,
+} from "../../apps/agent-service/src/production-memory-write.js";
+import {
+  ProductionReminderTools,
+  ProductionReminderWriter,
+} from "../../apps/agent-service/src/production-reminder-writer.js";
+import {
+  ProductionRuntimeTools,
+  recordedToolOutput,
+} from "../../apps/agent-service/src/production-runtime-tools.js";
+import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
+import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
+import {
+  AGENT_ID,
+  OWNER_ID,
+  openRepository,
+  RUN_ID,
+  SERVICE_AUTHORITY,
+  T1,
+} from "../fixtures/sqlite-capability-invocation-fixture.js";
+
+const THREAD_ID = "thread-capability-invocation";
+const TRIGGER_PAYLOAD = "payload-capability-invocation-trigger";
+const OWNER_SAID = "我下个月搬到东京，记一下";
+const DEADLINE = new Date(Date.parse(T1) + 600_000).toISOString();
+const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+
+const embedder: Embedder = {
+  model: "fixture-embedding",
+  dimensions: 2,
+  embedQuery: async () => new Float32Array([1, 0]),
+  embedDocument: async () => new Float32Array([1, 0]),
+};
+
+async function setup() {
+  const resource = await openRepository();
+  const { repository } = resource;
+  const protector = createReferenceAdapterSet().payloadProtector;
+  const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
+  const said = await protector.protect({
+    ...scope,
+    ref: TRIGGER_PAYLOAD as never,
+    contentType: "text/plain",
+    dataClassification: "private",
+    plaintext: new TextEncoder().encode(OWNER_SAID),
+    createdAt: T1,
+  });
+  const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
+  database
+    .prepare(
+      `UPDATE payloads SET ciphertext = ?, encryption_algorithm = ?, key_ref = ?,
+        content_digest = ?, content_type = 'text/plain' WHERE ref = ?`,
+    )
+    .run(
+      Buffer.from(said.ciphertext),
+      said.encryption.algorithm,
+      said.encryption.keyRef,
+      said.contentDigest,
+      TRIGGER_PAYLOAD,
+    );
+  database
+    .prepare(
+      `INSERT INTO thread_messages (
+        id, owner_id, agent_id, thread_id, revision, sequence, role, content_ref,
+        classification, committed_at, run_id, message_status
+      ) VALUES ('fixture-source', ?, ?, ?, 0, 1, 'owner', ?, 'private', ?, ?, 'committed')`,
+    )
+    .run(OWNER_ID, AGENT_ID, THREAD_ID, TRIGGER_PAYLOAD, T1, RUN_ID);
+  database.prepare("UPDATE threads SET message_watermark = 1 WHERE id = ?").run(THREAD_ID);
+  database.close();
+
+  let now = T1;
+  const clock = { now: () => now };
+  const advance = (milliseconds: number) => {
+    now = new Date(Date.parse(now) + milliseconds).toISOString();
+  };
+  const read = async (ref: string) => {
+    const payload = await payloads.get(ref as never);
+    return payload
+      ? new TextDecoder().decode(await protector.unprotect({ ...scope, payload }))
+      : "";
+  };
+  const memory = new DurableMemoryService({
+    state: repository.productMemoryState(),
+    jobs: repository.memoryProjectionJobs(),
+    provider: new HybridMemoryProvider({
+      index: repository.memoryIndex(),
+      embedder,
+      embeddableClassifications: ["public", "private", "sensitive"],
+      minimumSimilarity: 0.3,
+      now: clock.now,
+    }),
+    content: { readText: read },
+    workerId: "action-undo-worker",
+    now: clock.now,
+  });
+  const limits = { maximumCharacters: 300, maximumWritesPerRun: 20 };
+  const memoryWriter = new ProductionMemoryWriter({
+    configuration: scope,
+    memory,
+    state: repository.productMemoryState(),
+    book: repository.memoryBook(),
+    threads: repository.threadRepository(),
+    payloads,
+    protector,
+    clock,
+    limits,
+  });
+  const reminderWriter = new ProductionReminderWriter({
+    configuration: scope,
+    memory,
+    state: repository.productMemoryState(),
+    book: repository.memoryBook(),
+    reminders: repository.memoryReminders(),
+    payloads,
+    protector,
+    clock,
+    timeZone: "Asia/Tokyo",
+  });
+  const f = runtimeToolFixture();
+  const registry = productionToolActionRegistry();
+  const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
+  const externalContent = new ContextExternalContent({
+    configuration: scope,
+    state: repository,
+    source,
+    authority: () => SERVICE_AUTHORITY.lease,
+    clock,
+  });
+  let sequence = 0;
+  const ownerScope = new OwnerScopeAuthorization({
+    externalContent,
+    configuration: scope,
+    store: repository.authorizationStore(),
+    audit: repository.auditLedger(),
+    state: repository,
+    authority: () => SERVICE_AUTHORITY.lease,
+    source,
+    installedCapabilities: { inspect: async () => undefined },
+    registry,
+    ledger: repository.actionLedger(),
+    clock,
+    ids: { next: (prefix: string) => `${prefix}:undo:${++sequence}` },
+    intentLifetimeMs: 600_000,
+  });
+  const tools = new ProductionRuntimeTools({
+    ...f.options,
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    assertRunActive: async () => undefined,
+    reminders: new ProductionReminderTools({ writer: reminderWriter, timeZone: "Asia/Tokyo" }),
+    memoryWrite: { tools: new ProductionMemoryWriteTools({ writer: memoryWriter }), limits },
+    ownerScope,
+    ledger: repository.actionLedger(),
+    externalContent,
+    toolActions: registry,
+    clock,
+  });
+  await tools.listAuthorized(RUN_ID, []);
+  const ledger = repository.actionLedger();
+  const undo = new ActionUndoService({
+    scope,
+    ledger,
+    handlers: actionUndoHandlers({ memory: memoryWriter, reminders: reminderWriter }),
+    output: (runId, toolCallId) =>
+      recordedToolOutput({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        artifacts: f.options.artifacts,
+        payloads: f.options.payloads,
+        protector: f.options.protector,
+      })(runId as RuntimeToolInvocation["runId"], toolCallId),
+    clock,
+  });
+  const run = async (capabilityRef: string, toolCallId: string, args: Record<string, unknown>) => {
+    const result = await tools.execute({
+      runId: RUN_ID,
+      toolCallId,
+      capabilityRef,
+      capabilityHandleRef: null,
+      arguments: args as RuntimeToolInvocation["arguments"],
+      dataClassification: "private",
+      executionDeadlineAt: DEADLINE,
+      context: {
+        threadId: THREAD_ID,
+        executionLease: {
+          deploymentId: "deployment-capability-invocation",
+          authorityEpoch: 1,
+          fencingToken: 1,
+        },
+      },
+    } as unknown as RuntimeToolInvocation);
+    expect(result, result.modelContent).toMatchObject({ outcome: "succeeded" });
+    const entry = (await ledger.list({ ...scope, limit: 50 })).find(
+      (item) => item.toolCallId === toolCallId,
+    );
+    if (!entry) throw new Error(`no ledger entry for ${toolCallId}`);
+    return { result: JSON.parse(result.modelContent) as Record<string, unknown>, entry };
+  };
+  const state = repository.productMemoryState();
+  const textOf = async (number: number) => {
+    const id = await state.byNumber({ ...scope, number });
+    const record = id ? await state.read(id) : undefined;
+    return record ? read(record.contentRef) : undefined;
+  };
+  return {
+    run,
+    textOf,
+    undo,
+    ledger,
+    state,
+    reminders: repository.memoryReminders(),
+    reminderWriter,
+    advance,
+    close: async () => {
+      await repository.close();
+      await rm(resource.stateRoot, { recursive: true, force: true });
+    },
+  };
+}
+
+it("[ADR-0322] undoing a saved memory puts it in the trash, writes the undo as its own entry pointing back, and a second tap does nothing more", async () => {
+  const s = await setup();
+  try {
+    const { result, entry } = await s.run("memory.save", "call:save", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    expect(entry).toMatchObject({ tool: "memory_save", undo: "program", state: "done" });
+    const memoryId = await s.state.byNumber({ ...scope, number: result["number"] as number });
+    expect((await s.state.read(memoryId as never))?.status).toBe("active");
+    s.advance(60_000);
+
+    const first = await s.undo.undo(entry.id);
+    expect(first).toMatchObject({
+      kind: "settled",
+      entry: {
+        id: undoEntryId(entry.id),
+        undoOf: entry.id,
+        state: "done",
+        errorCode: null,
+        basis: "approved",
+        tool: "memory_save",
+        undo: "none",
+      },
+    });
+    expect((await s.state.read(memoryId as never))?.status).toBe("trashed");
+    expect(await s.ledger.get({ ...scope, id: entry.id })).toMatchObject({ state: "done" });
+
+    const second = await s.undo.undo(entry.id);
+    expect(second).toEqual(first);
+    expect(
+      (await s.ledger.list({ ...scope, limit: 50 })).filter(({ undoOf }) => undoOf === entry.id),
+    ).toHaveLength(1);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] undoing an updated memory puts the earlier wording back, unless it was changed again since", async () => {
+  const s = await setup();
+  try {
+    const saved = await s.run("memory.save", "call:first", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    const number = saved.result["number"] as number;
+    const update = await s.run("memory.update", "call:update", {
+      number,
+      text: "2027年1月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    expect(await s.textOf(number)).toBe("2027年1月搬到东京");
+    s.advance(1_000);
+    expect(await s.undo.undo(update.entry.id)).toMatchObject({ entry: { state: "done" } });
+    expect(await s.textOf(number)).toBe("2026年12月搬到东京");
+
+    const again = await s.run("memory.update", "call:update-2", {
+      number,
+      text: "2027年2月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    await s.run("memory.update", "call:update-3", {
+      number,
+      text: "2027年3月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    expect(await s.undo.undo(again.entry.id)).toMatchObject({
+      entry: { state: "not_done", errorCode: "UNDO_TARGET_CHANGED" },
+    });
+    expect(await s.textOf(number)).toBe("2027年3月搬到东京");
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] undoing a forgotten memory brings it back", async () => {
+  const s = await setup();
+  try {
+    const saved = await s.run("memory.save", "call:keep", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    const number = saved.result["number"] as number;
+    const { entry } = await s.run("memory.forget", "call:forget", { number });
+    const memoryId = await s.state.byNumber({ ...scope, number });
+    expect((await s.state.read(memoryId as never))?.status).toBe("trashed");
+
+    expect(await s.undo.undo(entry.id)).toMatchObject({ entry: { state: "done" } });
+    expect((await s.state.read(memoryId as never))?.status).toBe("active");
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] undoing a reminder takes it off, and undoing a cancelled reminder puts it back on the same time", async () => {
+  const s = await setup();
+  try {
+    const set = await s.run("reminder.set", "call:remind", {
+      text: "交周报",
+      due: "2026-09-10T15:00",
+    });
+    const reminderId = set.result["reminderId"] as string;
+    expect((await s.reminders.read(reminderId))?.status).toBe("scheduled");
+    s.advance(1_000);
+    expect(await s.undo.undo(set.entry.id)).toMatchObject({ entry: { state: "done" } });
+    expect((await s.reminders.read(reminderId))?.status).toBe("cancelled");
+
+    const other = await s.run("reminder.set", "call:remind-2", {
+      text: "交月报",
+      due: "2026-09-11T15:00",
+    });
+    const otherId = other.result["reminderId"] as string;
+    const before = await s.reminders.read(otherId);
+    s.advance(1_000);
+    const cancel = await s.run("reminder.cancel", "call:cancel", { reminderId: otherId });
+    expect((await s.reminders.read(otherId))?.status).toBe("cancelled");
+    s.advance(1_000);
+    expect(await s.undo.undo(cancel.entry.id)).toMatchObject({ entry: { state: "done" } });
+    expect(await s.reminders.read(otherId)).toMatchObject({
+      status: "scheduled",
+      dueAt: before?.dueAt,
+      remindAt: before?.remindAt,
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] undo stops when the target was changed after Himawari did it, and leaves the owner's change alone", async () => {
+  const s = await setup();
+  try {
+    const set = await s.run("reminder.set", "call:moved", {
+      text: "交周报",
+      due: "2026-09-10T15:00",
+    });
+    const reminderId = set.result["reminderId"] as string;
+    s.advance(60_000);
+    const current = await s.reminders.read(reminderId);
+    const moved = await s.reminderWriter.moveSchedule({
+      reminderId,
+      expectedUpdatedAt: current?.updatedAt ?? "",
+      dueAt: "2026-09-12T06:00:00.000Z",
+      remindAt: "2026-09-12T06:00:00.000Z",
+    });
+    s.advance(1_000);
+
+    expect(await s.undo.undo(set.entry.id)).toMatchObject({
+      entry: { undoOf: set.entry.id, state: "not_done", errorCode: "UNDO_TARGET_CHANGED" },
+    });
+    expect(await s.reminders.read(reminderId)).toMatchObject({
+      status: "scheduled",
+      dueAt: moved.dueAt,
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] only finished one-tap entries can be undone: unknown ids, undo entries and app actions are refused", async () => {
+  const s = await setup();
+  try {
+    expect(await s.undo.undo("owner-scope:missing")).toEqual({ kind: "not_found" });
+    const { entry } = await s.run("memory.save", "call:once", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+    });
+    const undone = await s.undo.undo(entry.id);
+    expect(undone.kind).toBe("settled");
+    expect(await s.undo.undo(undoEntryId(entry.id))).toEqual({ kind: "not_found" });
+    const app = await s.ledger.record({
+      ...scope,
+      id: "owner-scope:app",
+      runId: RUN_ID,
+      toolCallId: "call:app",
+      step: null,
+      threadId: THREAD_ID,
+      tool: "app_action",
+      capabilityRef: "app.action",
+      detail: { zh: "用连接的应用做事", en: "Use a connected app", ja: "連携したアプリを使う" },
+      title: null,
+      preview: null,
+      undo: "assisted",
+      createdAt: T1,
+      state: "started",
+      basis: "approved",
+      basisRef: null,
+      holdUntil: null,
+    });
+    expect(await s.undo.undo(app.id)).toEqual({ kind: "not_undoable" });
+    await s.ledger.settle({
+      ...scope,
+      runId: RUN_ID,
+      toolCallId: "call:app",
+      state: "done",
+      errorCode: null,
+      at: T1,
+    });
+    expect(await s.undo.undo(app.id)).toEqual({ kind: "not_undoable" });
+  } finally {
+    await s.close();
+  }
+});

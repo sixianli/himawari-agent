@@ -338,6 +338,30 @@ const unknownResult = (): RuntimeToolSettledResult => ({
   modelContent: "执行结果尚未确认，不能重新执行该操作。",
 });
 
+export function recordedToolOutput(options: {
+  readonly ownerId: RuntimeRequest["ownerId"];
+  readonly agentId: RuntimeRequest["agentId"];
+  readonly artifacts: Pick<RunPayloadArtifactPort, "lookup">;
+  readonly payloads: Pick<PayloadStorePort, "get">;
+  readonly protector: Pick<PayloadProtectorPort, "unprotect">;
+}): (runId: RuntimeToolInvocation["runId"], toolCallId: string) => Promise<unknown> {
+  return async (runId, toolCallId) => {
+    const found = await options.artifacts.lookup({
+      runId,
+      purpose: "trace",
+      operationKey: `runtime-tool-output:${digest([runId, toolCallId])}`,
+    });
+    const payload = found ? await options.payloads.get(found.payloadRef) : undefined;
+    if (!payload || payload.contentType !== "application/json") return undefined;
+    const bytes = await options.protector.unprotect({
+      ownerId: options.ownerId,
+      agentId: options.agentId,
+      payload,
+    });
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  };
+}
+
 function digest(value: unknown): string {
   return createHash("sha256")
     .update(
