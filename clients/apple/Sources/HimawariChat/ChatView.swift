@@ -511,6 +511,7 @@ public struct ChatView: View {
                     .id(Self.transcriptEnd)
             }
         }
+        .id(allRows.isEmpty)
         .scrollEdgeEffectStyle(.soft, for: .top)
         #if os(iOS)
         .gesture(TimeRevealGesture(reveal: timeReveal, width: timeRevealWidth, reduceMotion: reduceMotion))
