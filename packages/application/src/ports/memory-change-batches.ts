@@ -1,0 +1,96 @@
+import type { AgentId, MemoryId, OwnerId, ThreadId } from "@himawari-agent/domain";
+import type { DataClassification } from "./common.js";
+
+export type MemoryChangeBatchKind = "dream";
+
+export type MemoryChangeBatchStatus = "running" | "completed" | "failed" | "gave_up";
+
+export type MemoryChangeBatchAction = "created" | "updated" | "trashed";
+
+export const MEMORY_CHANGE_BATCH_MAX_ATTEMPTS = 3;
+
+export interface MemoryChangeBatchPosition {
+  readonly at: string;
+  readonly messageId: string;
+}
+
+export interface MemoryChangeBatch {
+  readonly id: string;
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly kind: MemoryChangeBatchKind;
+  readonly status: MemoryChangeBatchStatus;
+  readonly attempts: number;
+  readonly sourceThrough: MemoryChangeBatchPosition | null;
+  readonly outputRef: string | null;
+  readonly errorCode: string | null;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly undoneAt: string | null;
+}
+
+export interface MemoryChangeBatchItem {
+  readonly batchId: string;
+  readonly ordinal: number;
+  readonly memoryId: MemoryId;
+  readonly action: MemoryChangeBatchAction;
+  readonly beforeRevision: number | null;
+  readonly beforeContentRef: string | null;
+  readonly beforeStance: string | null;
+  readonly afterRevision: number;
+  readonly undoneRevision: number | null;
+}
+
+export interface MemoryBatchSourceMessage {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly sequence: number;
+  readonly role: "owner" | "agent";
+  readonly contentRef: string;
+  readonly dataClassification: DataClassification;
+  readonly committedAt: string;
+}
+
+export interface MemoryChangeBatchScope {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+}
+
+export interface MemoryChangeBatchStorePort {
+  position(
+    input: MemoryChangeBatchScope & { readonly kind: MemoryChangeBatchKind },
+  ): Promise<MemoryChangeBatchPosition | null>;
+  sourceMessagesAfter(
+    input: MemoryChangeBatchScope & {
+      readonly after: MemoryChangeBatchPosition | null;
+      readonly limit: number;
+    },
+  ): Promise<readonly MemoryBatchSourceMessage[]>;
+  begin(
+    input: MemoryChangeBatchScope & {
+      readonly id: string;
+      readonly kind: MemoryChangeBatchKind;
+      readonly startedAt: string;
+    },
+  ): Promise<MemoryChangeBatch>;
+  attachOutput(input: { readonly id: string; readonly outputRef: string }): Promise<void>;
+  recordItem(item: Omit<MemoryChangeBatchItem, "undoneRevision">): Promise<void>;
+  finish(input: {
+    readonly id: string;
+    readonly status: Exclude<MemoryChangeBatchStatus, "running">;
+    readonly sourceThrough: MemoryChangeBatchPosition | null;
+    readonly errorCode: string | null;
+    readonly finishedAt: string;
+  }): Promise<void>;
+  read(id: string): Promise<MemoryChangeBatch | undefined>;
+  listItems(batchId: string): Promise<readonly MemoryChangeBatchItem[]>;
+  list(
+    input: MemoryChangeBatchScope & { readonly limit: number },
+  ): Promise<readonly MemoryChangeBatch[]>;
+  markItemUndone(input: {
+    readonly batchId: string;
+    readonly ordinal: number;
+    readonly undoneRevision: number;
+  }): Promise<void>;
+  markUndone(input: { readonly id: string; readonly undoneAt: string }): Promise<boolean>;
+}

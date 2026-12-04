@@ -157,12 +157,11 @@ export const TOOL_BUILTIN_READ = fixedPrompt({
 
 export const TOOL_BUILTIN_READ_GUIDELINE = fixedPrompt({
   id: "tools.builtin.read-guideline",
-  purpose:
-    "替换 Pi 自带 read 工具的用法规则（Pi 原文让模型别用 cat，和文档技能要用 bash cat 读 SKILL.md 打架）",
+  purpose: "替换 Pi 自带 read 工具的用法规则（Pi 原文让模型别用 cat；技能全文改由 skill 工具读）",
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "system",
   output: "free-text",
-  text: "读工作目录里的文件用 read（会自动分段，大文件不会整个读进来）；文档技能说明很短，在工作目录之外，用 bash 运行 cat 读。",
+  text: "读工作目录里的文件用 read（会自动分段，大文件不会整个读进来）；技能的全文用 skill 工具读，不用 read 或 cat。",
 });
 
 export const TOOL_BUILTIN_BASH = fixedPrompt({

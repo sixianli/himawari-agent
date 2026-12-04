@@ -36,7 +36,7 @@ const THREAD_ID = createThreadId("thread-jarvis-test");
 const GENERATION_ID = createMemoryGenerationId("generation-jarvis-test");
 const HASH_DIMENSIONS = 256;
 
-class TermHashEmbedder implements Embedder {
+export class TermHashEmbedder implements Embedder {
   embedQuery(query: string): Promise<Float32Array> {
     return this.embed(query);
   }

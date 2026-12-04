@@ -1,0 +1,348 @@
+import type {
+  MemoryBatchSourceMessage,
+  MemoryChangeBatch,
+  MemoryChangeBatchItem,
+  MemoryChangeBatchPosition,
+  MemoryChangeBatchStatus,
+} from "@himawari-agent/application";
+import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
+import type Database from "better-sqlite3";
+import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,127}$/u;
+const FINISHED = new Set(["completed", "failed", "gave_up"]);
+const ACTIONS = new Set(["created", "updated", "trashed"]);
+
+const batchColumns = `id, owner_id AS ownerId, agent_id AS agentId, kind, status, attempts,
+  source_through_at AS sourceThroughAt, source_through_message_id AS sourceThroughMessageId,
+  output_ref AS outputRef, error_code AS errorCode, started_at AS startedAt,
+  finished_at AS finishedAt, undone_at AS undoneAt`;
+
+const itemColumns = `batch_id AS batchId, ordinal, memory_id AS memoryId, action,
+  before_revision AS beforeRevision, before_content_ref AS beforeContentRef,
+  before_stance AS beforeStance, after_revision AS afterRevision,
+  undone_revision AS undoneRevision`;
+
+type BatchRow = Omit<MemoryChangeBatch, "sourceThrough"> & {
+  readonly sourceThroughAt: string | null;
+  readonly sourceThroughMessageId: string | null;
+};
+
+type Scope = { ownerId: OwnerId; agentId: AgentId };
+
+function validTime(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
+
+function text(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length >= 1 && value.length <= max;
+}
+
+function validPosition(value: unknown): boolean {
+  if (value === null) return true;
+  const position = value as MemoryChangeBatchPosition;
+  return typeof value === "object" && validTime(position.at) && text(position.messageId, 256);
+}
+
+function validQueryPosition(value: MemoryChangeBatchPosition | null): boolean {
+  return validPosition(value) || (value !== null && validTime(value.at) && value.messageId === "");
+}
+
+function fromRow({ sourceThroughAt, sourceThroughMessageId, ...row }: BatchRow): MemoryChangeBatch {
+  return Object.freeze({
+    ...row,
+    sourceThrough:
+      sourceThroughAt === null || sourceThroughMessageId === null
+        ? null
+        : Object.freeze({ at: sourceThroughAt, messageId: sourceThroughMessageId }),
+  });
+}
+
+export class SqliteMemoryChangeBatchOperations {
+  private readonly database: Database.Database;
+  private readonly fail: SqliteApplicationFailure;
+  private readonly assertDiskHeadroom: () => void;
+
+  constructor(
+    database: Database.Database,
+    fail: SqliteApplicationFailure,
+    assertDiskHeadroom: () => void,
+  ) {
+    this.database = database;
+    this.fail = fail;
+    this.assertDiskHeadroom = assertDiskHeadroom;
+  }
+
+  execute(operation: string, payload: unknown): unknown {
+    switch (operation) {
+      case "memoryChangeBatch.position":
+        return this.position(payload as Scope & { kind: string });
+      case "memoryChangeBatch.sourceMessagesAfter":
+        return this.sourceMessagesAfter(
+          payload as Scope & { after: MemoryChangeBatchPosition | null; limit: number },
+        );
+      case "memoryChangeBatch.begin":
+        return this.begin(payload as Scope & { id: string; kind: string; startedAt: string });
+      case "memoryChangeBatch.attachOutput":
+        return this.attachOutput(payload as { id: string; outputRef: string });
+      case "memoryChangeBatch.recordItem":
+        return this.recordItem(
+          (payload as { item: Omit<MemoryChangeBatchItem, "undoneRevision"> }).item,
+        );
+      case "memoryChangeBatch.finish":
+        return this.finish(
+          payload as {
+            id: string;
+            status: Exclude<MemoryChangeBatchStatus, "running">;
+            sourceThrough: MemoryChangeBatchPosition | null;
+            errorCode: string | null;
+            finishedAt: string;
+          },
+        );
+      case "memoryChangeBatch.read":
+        return this.read((payload as { id: string }).id);
+      case "memoryChangeBatch.listItems":
+        return this.listItems((payload as { batchId: string }).batchId);
+      case "memoryChangeBatch.list":
+        return this.list(payload as Scope & { limit: number });
+      case "memoryChangeBatch.markItemUndone":
+        return this.markItemUndone(
+          payload as { batchId: string; ordinal: number; undoneRevision: number },
+        );
+      case "memoryChangeBatch.markUndone":
+        return this.markUndone(payload as { id: string; undoneAt: string });
+      default:
+        return this.fail("PORT_INVALID_OPERATION", `Unknown memory batch operation ${operation}`);
+    }
+  }
+
+  private position(input: Scope & { kind: string }): MemoryChangeBatchPosition | null {
+    const row = this.database
+      .prepare(
+        `SELECT source_through_at AS at, source_through_message_id AS messageId
+        FROM memory_change_batches
+        WHERE owner_id = ? AND agent_id = ? AND kind = ? AND status IN ('completed', 'gave_up')
+          AND source_through_at IS NOT NULL
+        ORDER BY source_through_at DESC, source_through_message_id DESC LIMIT 1`,
+      )
+      .get(input.ownerId, input.agentId, input.kind) as MemoryChangeBatchPosition | undefined;
+    return row ? Object.freeze({ ...row }) : null;
+  }
+
+  private sourceMessagesAfter(
+    input: Scope & { after: MemoryChangeBatchPosition | null; limit: number },
+  ): readonly MemoryBatchSourceMessage[] {
+    if (
+      !validQueryPosition(input.after) ||
+      !Number.isSafeInteger(input.limit) ||
+      input.limit < 1 ||
+      input.limit > 2000
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory source listing is invalid");
+    return (
+      this.database
+        .prepare(
+          `SELECT m.id, m.thread_id AS threadId, m.sequence, m.role, m.content_ref AS contentRef,
+            m.classification AS dataClassification, m.committed_at AS committedAt
+          FROM thread_messages m
+          JOIN threads t ON t.id = m.thread_id
+          WHERE m.owner_id = @ownerId AND m.agent_id = @agentId
+            AND m.role IN ('owner', 'agent') AND m.internal = 0
+            AND m.message_status = 'committed'
+            AND t.status = 'open' AND t.origin = 'owner'
+            AND (@afterAt IS NULL OR m.committed_at > @afterAt
+              OR (m.committed_at = @afterAt AND m.id > @afterId))
+          ORDER BY m.committed_at ASC, m.id ASC LIMIT @limit`,
+        )
+        .all({
+          ownerId: input.ownerId,
+          agentId: input.agentId,
+          afterAt: input.after?.at ?? null,
+          afterId: input.after?.messageId ?? null,
+          limit: input.limit,
+        }) as MemoryBatchSourceMessage[]
+    ).map((row) => Object.freeze({ ...row }));
+  }
+
+  private begin(input: Scope & { id: string; kind: string; startedAt: string }): MemoryChangeBatch {
+    this.assertDiskHeadroom();
+    if (!text(input.id, 128) || !text(input.kind, 40) || !validTime(input.startedAt))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch is invalid");
+    return this.database.transaction(() => {
+      const existing = this.read(input.id);
+      if (existing) {
+        if (
+          existing.ownerId !== input.ownerId ||
+          existing.agentId !== input.agentId ||
+          existing.kind !== input.kind
+        )
+          this.fail("PORT_CONFLICT", "Memory batch identity conflicts");
+        if (existing.status === "running" || existing.status === "failed")
+          this.database
+            .prepare(
+              `UPDATE memory_change_batches SET status = 'running',
+                attempts = min(attempts + 1, 100), started_at = ?, finished_at = NULL
+              WHERE id = ?`,
+            )
+            .run(input.startedAt, input.id);
+      } else {
+        const known = this.database
+          .prepare("SELECT 1 FROM memory_change_batch_kinds WHERE kind = ?")
+          .get(input.kind);
+        if (!known) this.fail("PORT_INVALID_OPERATION", "Memory batch kind is unknown");
+        this.database
+          .prepare(
+            `INSERT INTO memory_change_batches (
+              id, owner_id, agent_id, kind, status, attempts, started_at
+            ) VALUES (?, ?, ?, ?, 'running', 1, ?)`,
+          )
+          .run(input.id, input.ownerId, input.agentId, input.kind, input.startedAt);
+      }
+      const saved = this.read(input.id);
+      if (!saved) return this.fail("PORT_NOT_FOUND", "Memory batch not found");
+      return saved;
+    })();
+  }
+
+  private attachOutput(input: { id: string; outputRef: string }): void {
+    this.assertDiskHeadroom();
+    if (!text(input.outputRef, 400))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch output is invalid");
+    const changed = this.database
+      .prepare(
+        "UPDATE memory_change_batches SET output_ref = ? WHERE id = ? AND status = 'running'",
+      )
+      .run(input.outputRef, input.id).changes;
+    if (changed !== 1) this.fail("PORT_CONFLICT", "Memory batch is not running");
+  }
+
+  private recordItem(item: Omit<MemoryChangeBatchItem, "undoneRevision">): void {
+    this.assertDiskHeadroom();
+    const revision = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 1;
+    if (
+      !ACTIONS.has(item.action) ||
+      !Number.isSafeInteger(item.ordinal) ||
+      item.ordinal < 0 ||
+      item.ordinal >= 10000 ||
+      !revision(item.afterRevision) ||
+      (item.action === "created") !== (item.beforeRevision === null) ||
+      (item.beforeRevision !== null && !revision(item.beforeRevision)) ||
+      (item.action === "updated" && !text(item.beforeContentRef, 400))
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory batch item is invalid");
+    const batch = this.read(item.batchId);
+    const memory = this.database
+      .prepare("SELECT owner_id AS ownerId, agent_id AS agentId FROM memory_records WHERE id = ?")
+      .get(item.memoryId) as { ownerId: string; agentId: string } | undefined;
+    if (!batch || !memory || memory.ownerId !== batch.ownerId || memory.agentId !== batch.agentId)
+      this.fail("PORT_NOT_FOUND", "Memory batch item scope not found");
+    this.database
+      .prepare(
+        `INSERT INTO memory_change_batch_items (
+          batch_id, ordinal, memory_id, action, before_revision, before_content_ref,
+          before_stance, after_revision
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (batch_id, ordinal) DO NOTHING`,
+      )
+      .run(
+        item.batchId,
+        item.ordinal,
+        item.memoryId,
+        item.action,
+        item.beforeRevision,
+        item.beforeContentRef,
+        item.beforeStance,
+        item.afterRevision,
+      );
+  }
+
+  private finish(input: {
+    id: string;
+    status: Exclude<MemoryChangeBatchStatus, "running">;
+    sourceThrough: MemoryChangeBatchPosition | null;
+    errorCode: string | null;
+    finishedAt: string;
+  }): void {
+    if (
+      !FINISHED.has(input.status) ||
+      !validPosition(input.sourceThrough) ||
+      !validTime(input.finishedAt) ||
+      (input.errorCode !== null && !ERROR_CODE.test(input.errorCode))
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory batch finish is invalid");
+    this.database
+      .prepare(
+        `UPDATE memory_change_batches SET status = ?, error_code = ?, finished_at = ?,
+          source_through_at = ?, source_through_message_id = ?
+        WHERE id = ?`,
+      )
+      .run(
+        input.status,
+        input.errorCode,
+        input.finishedAt,
+        input.sourceThrough?.at ?? null,
+        input.sourceThrough?.messageId ?? null,
+        input.id,
+      );
+  }
+
+  private read(id: string): MemoryChangeBatch | undefined {
+    const row = this.database
+      .prepare(`SELECT ${batchColumns} FROM memory_change_batches WHERE id = ?`)
+      .get(id) as BatchRow | undefined;
+    return row ? fromRow(row) : undefined;
+  }
+
+  private listItems(batchId: string): readonly MemoryChangeBatchItem[] {
+    return (
+      this.database
+        .prepare(
+          `SELECT ${itemColumns} FROM memory_change_batch_items
+          WHERE batch_id = ? ORDER BY ordinal ASC`,
+        )
+        .all(batchId) as (MemoryChangeBatchItem & { memoryId: MemoryId })[]
+    ).map((row) => Object.freeze({ ...row }));
+  }
+
+  private list(input: Scope & { limit: number }): readonly MemoryChangeBatch[] {
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 200)
+      this.fail("PORT_INVALID_OPERATION", "Memory batch listing is invalid");
+    return (
+      this.database
+        .prepare(
+          `SELECT ${batchColumns} FROM memory_change_batches b
+          WHERE owner_id = ? AND agent_id = ? AND status IN ('completed', 'gave_up')
+            AND EXISTS (SELECT 1 FROM memory_change_batch_items i WHERE i.batch_id = b.id)
+          ORDER BY coalesce(finished_at, started_at) DESC, id ASC LIMIT ?`,
+        )
+        .all(input.ownerId, input.agentId, input.limit) as BatchRow[]
+    ).map(fromRow);
+  }
+
+  private markItemUndone(input: { batchId: string; ordinal: number; undoneRevision: number }) {
+    this.assertDiskHeadroom();
+    if (!Number.isSafeInteger(input.undoneRevision) || input.undoneRevision < 2)
+      this.fail("PORT_INVALID_OPERATION", "Memory batch undo revision is invalid");
+    const changed = this.database
+      .prepare(
+        `UPDATE memory_change_batch_items SET undone_revision = ?
+        WHERE batch_id = ? AND ordinal = ? AND after_revision < ?`,
+      )
+      .run(input.undoneRevision, input.batchId, input.ordinal, input.undoneRevision).changes;
+    if (changed !== 1) this.fail("PORT_CONFLICT", "Memory batch item cannot be undone");
+  }
+
+  private markUndone(input: { id: string; undoneAt: string }): boolean {
+    if (!validTime(input.undoneAt))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch undo time is invalid");
+    return (
+      this.database
+        .prepare(
+          "UPDATE memory_change_batches SET undone_at = ? WHERE id = ? AND undone_at IS NULL",
+        )
+        .run(input.undoneAt, input.id).changes === 1
+    );
+  }
+}
