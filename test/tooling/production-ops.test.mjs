@@ -604,6 +604,52 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(spawnSync("bash", [opener, log, wrongKey.privateKey]).status).not.toBe(0);
   });
 
+  it("eval-chats names the export error code without printing what the export wrote", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-04-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho '{"event":"export.plan","note":"下周三和佐藤吃饭"}'\necho '{"error":{"code":"SQLITE_CANTOPEN"}}' >&2\nexit 1\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    mkdirSync(path.join(directory, "eval-keys-dir"));
+    const evalKeys = keys(path.join(directory, "eval-keys-dir"));
+    const mirror = path.join(directory, "eval-mirror");
+    mkdirSync(path.join(mirror, "scripts", "operations"), { recursive: true });
+    cpSync(evalKeys.publicKey, path.join(mirror, "scripts", "operations", "eval-export.pub.pem"));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const { child } = run("eval-chats", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_MIRROR: mirror,
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain(
+      "OPS_REFUSED EVAL_CHATS_EXPORT_FAILED: the release CLI exited 1 code=SQLITE_CANTOPEN",
+    );
+    expect(`${child.stdout}${child.stderr}`).not.toContain("佐藤");
+  });
+
   it("eval-chats refuses when main has no eval key and never runs the export", () => {
     const directory = temporary();
     const install = path.join(directory, "opt");

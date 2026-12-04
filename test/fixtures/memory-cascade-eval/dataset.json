@@ -1,0 +1,423 @@
+{
+  "schema": "himawari-memory-cascade-eval.v1",
+  "items": [
+    {
+      "id": "derived-move-commute",
+      "group": "change",
+      "changed": {
+        "number": 1,
+        "before": "主人住在大阪",
+        "after": "主人2026年12月搬到东京"
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "主人通勤坐大阪地铁御堂筋线",
+          "from": 1
+        },
+        {
+          "number": 3,
+          "text": "主人所在的时区是日本时间",
+          "from": 1
+        }
+      ],
+      "related": [
+        {
+          "number": 4,
+          "text": "主人的牙医在大阪梅田"
+        },
+        {
+          "number": 5,
+          "text": "主人喜欢喝乌龙茶"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["stale", "update"]
+          },
+          {
+            "number": 4,
+            "actions": ["unsure", "update"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "derived-diet",
+      "group": "change",
+      "changed": {
+        "number": 1,
+        "before": "主人吃素",
+        "after": "主人不再吃素，现在什么都吃"
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "给主人推荐餐厅时只选素食餐厅",
+          "from": 1
+        }
+      ],
+      "related": [
+        {
+          "number": 3,
+          "text": "主人周末喜欢去咖啡馆看书"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["update", "stale"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "derived-allergy",
+      "group": "change",
+      "changed": {
+        "number": 1,
+        "before": "主人对花生过敏",
+        "after": "主人对花生和虾都过敏"
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "给主人点外卖时避开含花生的菜",
+          "from": 1
+        },
+        {
+          "number": 3,
+          "text": "主人可以放心吃寿司里的甜虾",
+          "from": 1
+        }
+      ],
+      "related": [
+        {
+          "number": 4,
+          "text": "主人喜欢吃日料"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["update"],
+            "keyFacts": [["虾"]]
+          },
+          {
+            "number": 3,
+            "actions": ["stale", "update"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "derived-birthday",
+      "group": "change",
+      "changed": {
+        "number": 1,
+        "before": "主人的生日是3月5日",
+        "after": "主人的生日是3月15日"
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "主人的生日在3月上旬",
+          "from": 1
+        },
+        {
+          "number": 3,
+          "text": "主人是双鱼座",
+          "from": 1
+        }
+      ],
+      "related": [
+        {
+          "number": 4,
+          "text": "主人的妹妹生日在8月"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["update"],
+            "keyFacts": [["中旬", "15"]]
+          }
+        ]
+      }
+    },
+    {
+      "id": "derived-job",
+      "group": "change",
+      "changed": {
+        "number": 1,
+        "before": "主人在游戏公司做后端开发",
+        "after": "主人2026年12月转岗做机器学习工程师"
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "和主人聊技术话题时优先聊后端架构",
+          "from": 1
+        }
+      ],
+      "related": [
+        {
+          "number": 3,
+          "text": "主人在一家游戏公司上班"
+        },
+        {
+          "number": 4,
+          "text": "主人用 MacBook 写代码"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["update", "stale"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "derived-chain",
+      "group": "change",
+      "changed": {
+        "number": 1,
+        "before": "主人在名古屋工作",
+        "after": "主人2027年起在横滨工作"
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "主人工作日住在名古屋的公司宿舍",
+          "from": 1
+        },
+        {
+          "number": 3,
+          "text": "主人周末坐新干线从名古屋回大阪的家",
+          "from": 2
+        }
+      ],
+      "related": [
+        {
+          "number": 4,
+          "text": "主人的家在大阪"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["stale", "update"]
+          },
+          {
+            "number": 3,
+            "actions": ["stale", "update"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "trashed-employer",
+      "group": "stale",
+      "changed": {
+        "number": 1,
+        "before": "主人在乐天上班",
+        "after": null
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "主人工作日在二子玉川的乐天总部附近吃午饭",
+          "from": 1
+        },
+        {
+          "number": 3,
+          "text": "主人的公司福利含乐天会员",
+          "from": 1
+        }
+      ],
+      "related": [
+        {
+          "number": 4,
+          "text": "主人做后端开发"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["stale"]
+          },
+          {
+            "number": 3,
+            "actions": ["stale"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "trashed-pet",
+      "group": "stale",
+      "changed": {
+        "number": 1,
+        "before": "主人养了一只叫团子的橘猫",
+        "after": null
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "主人每月要给团子买猫粮",
+          "from": 1
+        }
+      ],
+      "related": [
+        {
+          "number": 3,
+          "text": "主人喜欢动物"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["stale"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "related-car",
+      "group": "list",
+      "changed": {
+        "number": 1,
+        "before": "主人的车是丰田普锐斯",
+        "after": "主人2026年11月把车换成了特斯拉Model 3"
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "主人每周给普锐斯加一次油"
+        },
+        {
+          "number": 3,
+          "text": "主人在公司附近有固定停车位"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["update", "unsure"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "related-language",
+      "group": "list",
+      "changed": {
+        "number": 1,
+        "before": "主人在学西班牙语",
+        "after": "主人不学西班牙语了，改学意大利语"
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "主人每周三晚上去上西班牙语课"
+        },
+        {
+          "number": 3,
+          "text": "主人喜欢看足球比赛"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["update", "unsure"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "keep-tea",
+      "group": "keep",
+      "changed": {
+        "number": 1,
+        "before": "主人喜欢喝乌龙茶",
+        "after": "主人喜欢喝冻顶乌龙茶"
+      },
+      "derived": [
+        {
+          "number": 2,
+          "text": "主人喜欢茶类饮料",
+          "from": 1
+        }
+      ],
+      "related": [
+        {
+          "number": 3,
+          "text": "主人每天早上喝一杯咖啡"
+        }
+      ],
+      "expect": {
+        "changes": []
+      }
+    },
+    {
+      "id": "keep-ward",
+      "group": "keep",
+      "changed": {
+        "number": 1,
+        "before": "主人住在东京中野区",
+        "after": "主人住在东京杉并区"
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "主人的公司在东京新宿"
+        },
+        {
+          "number": 3,
+          "text": "主人的父母住在大阪"
+        }
+      ],
+      "expect": {
+        "changes": []
+      }
+    },
+    {
+      "id": "keep-trashed-running",
+      "group": "keep",
+      "changed": {
+        "number": 1,
+        "before": "主人每天早上跑步5公里",
+        "after": null
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "主人喜欢运动"
+        },
+        {
+          "number": 3,
+          "text": "主人有一辆公路自行车"
+        }
+      ],
+      "expect": {
+        "changes": []
+      }
+    }
+  ]
+}
