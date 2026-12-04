@@ -22,8 +22,17 @@ final class NotificationTapTests: XCTestCase {
         app.tap()
 
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let banner = springboard.otherElements["NotificationShortLookView"].firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 20), "the notification banner never appeared")
+        let predicate = NSPredicate(format: "label CONTAINS %@ OR identifier CONTAINS %@", "e2e-notification-tap", "e2e-notification-tap")
+        let banner = springboard.descendants(matching: .any).matching(predicate).firstMatch
+        let deadline = Date().addingTimeInterval(30)
+        while !banner.exists && Date() < deadline {
+            for label in ["允许", "Allow"] where springboard.alerts.buttons[label].exists {
+                springboard.alerts.buttons[label].tap()
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        if !banner.exists { print("UI_NOTIFICATION_TREE " + springboard.debugDescription.replacingOccurrences(of: "\n", with: " | ")) }
+        XCTAssertTrue(banner.exists, "the notification banner never appeared")
         banner.tap()
 
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the app is not running in the foreground after the notification was tapped")
