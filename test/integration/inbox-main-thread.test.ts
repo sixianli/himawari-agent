@@ -380,6 +380,7 @@ describe("outside events in the main conversation", () => {
       },
     } as never)) as { messageId: string; pushed: boolean };
     expect(said.pushed).toBe(true);
+    expect(await f.threads.listRuns(OWNER_ID, AGENT_ID, main)).toEqual([]);
     expect(
       f.query<{ urgency: string }>(
         "SELECT urgency FROM message_urgency WHERE message_id = ?",
@@ -399,6 +400,12 @@ describe("outside events in the main conversation", () => {
     });
     const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
     expect(visible.map(({ role, id }) => [role, id])).toEqual([["agent", said.messageId]]);
+    expect(
+      (await f.threads.listRuns(OWNER_ID, AGENT_ID, main)).map(({ runId: id, status }) => [
+        id,
+        status,
+      ]),
+    ).toEqual([[runId, "completed"]]);
     const rows = f.query<{
       verdict: string;
       reason_code: string;
@@ -436,6 +443,7 @@ describe("outside events in the main conversation", () => {
     await handled;
     const main = await f.mainThread.ensure();
     expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toEqual([]);
+    expect(await f.threads.listRuns(OWNER_ID, AGENT_ID, main)).toEqual([]);
     const finalAnswer = f.query<{ internal: number }>(
       "SELECT internal FROM thread_messages WHERE run_id = ? AND role = 'agent'",
       runId,

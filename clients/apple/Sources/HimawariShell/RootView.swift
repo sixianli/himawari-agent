@@ -38,6 +38,7 @@ public struct HimawariRootView: View {
         }
         .dismissesKeyboardOnOutsideTap()
         .tint(Color.hmSun)
+        .environment(\.fileViewerMarkdown, { AnyView(FileMarkdownBody(text: $0)) })
     }
 
     @State private var handoverEntry: HandoverEntryLink?

@@ -56,11 +56,10 @@ public struct ChatView: View {
     @State private var showsWholeHistory = false
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var openingFile: String?
+    @State private var transcriptPosition = ScrollPosition(edge: .bottom)
     #if os(iOS)
     @State private var safari: SafariLink?
-    @State private var playing: OpenedFile?
-    @State private var previewing: URL?
+    @State private var viewing: FileViewerSession?
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -273,10 +272,7 @@ public struct ChatView: View {
             .fullScreenCover(item: $safari) { link in
                 SafariView(url: link.url).ignoresSafeArea()
             }
-            .fullScreenCover(item: $playing) { opened in
-                FileViewer(opened: opened, closeTitle: L.text("chat.file.close"), shareTitle: L.text("chat.file.share")) { playing = nil }
-            }
-            .quickLookPreview($previewing)
+            .fileViewer($viewing)
             .environment(\.openURL, OpenURLAction { url in
                 guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
                 safari = SafariLink(url: url)
@@ -593,7 +589,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id, openingFile: openingFile)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -608,7 +604,7 @@ public struct ChatView: View {
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
             closeWhy: { closeWhy($0) },
-            openFile: { openFile($0) },
+            openFile: { openFile($0, in: $1) },
             explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
             openApprovals: openHerPage,
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
@@ -617,26 +613,23 @@ public struct ChatView: View {
         )
     }
 
-    private func openFile(_ file: MessageFile) {
-        guard openingFile == nil else { return }
-        openingFile = file.fileId
+    private func openFile(_ file: MessageFile, in group: [MessageFile]) {
+        #if os(iOS)
+        let items = group.map { member in
+            FileViewerItem(id: member.fileId, name: member.name, mediaType: member.mediaType, sizeBytes: member.sizeBytes, ownerKind: member.kind) { [store] in
+                try await store.openCopy(of: member)
+            }
+        }
+        viewing = FileViewerSession(items: items, startIndex: group.firstIndex(of: file) ?? 0)
+        #elseif os(macOS)
         Task {
-            defer { openingFile = nil }
             do {
-                let url = try await store.localCopy(of: file)
-                #if os(iOS)
-                if file.playsInWebView {
-                    playing = OpenedFile(url: url, name: file.name)
-                } else {
-                    previewing = url
-                }
-                #elseif os(macOS)
-                NSWorkspace.shared.open(url)
-                #endif
+                NSWorkspace.shared.open(try await store.openCopy(of: file))
             } catch {
                 attachProblem = L.text("chat.file.openFailed")
             }
         }
+        #endif
     }
 
     private func copyCode(_ code: String) {
@@ -796,7 +789,6 @@ struct ChatRowModel: Equatable {
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
-    var openingFile: String?
 }
 
 enum ChatRowWhy: Equatable {
@@ -816,7 +808,7 @@ struct ChatRowActions {
     let showExecution: (String) async -> Void
     let toggleWhy: (ThreadMessage) -> Void
     let closeWhy: (ThreadMessage) -> Void
-    let openFile: (MessageFile) -> Void
+    let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
     let explanation: (ThreadMessage) -> AnyView?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
@@ -914,7 +906,7 @@ struct ChatRowView: View, @MainActor Equatable {
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 if !message.files.isEmpty {
-                    MessageFilesView(files: message.files, opening: model.openingFile, open: actions.openFile)
+                    MessageFilesView(files: message.files, open: actions.openFile)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 if let options = message.options, !model.optionsAnswered {
