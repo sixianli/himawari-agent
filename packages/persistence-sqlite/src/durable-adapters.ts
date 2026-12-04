@@ -1,4 +1,5 @@
 import type {
+  ActionLedgerStorePort,
   AppConnectionStorePort,
   PendingAuthorizationStorePort,
   ApplePushStorePort,
@@ -1101,6 +1102,8 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("subthread.list", input),
       settle: (input) => this.context.write("subthread.settle", input),
       stopTree: (input) => this.context.write("subthread.stopTree", input),
+      branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
+      listOrphans: (input) => this.context.read("subthread.listOrphans", input),
       createTask: (input) => this.context.write("subthread.createTask", input),
       updateTask: (input) => this.context.write("subthread.updateTask", input),
       listTasks: (input) => this.context.read("subthread.listTasks", input),
@@ -1255,6 +1258,15 @@ export class SqliteDurableAdapters {
       removeApp: (input) => this.context.write("appConnections.removeApp", input),
       readClient: (input) => this.context.read("appConnections.readClient", input),
       saveClient: (input) => this.context.write("appConnections.saveClient", input),
+    });
+  }
+  actionLedger(): ActionLedgerStorePort {
+    return Object.freeze<ActionLedgerStorePort>({
+      record: (input) => this.context.write("actionLedger.record", input),
+      start: (input) => this.context.write("actionLedger.start", input),
+      settle: (input) => this.context.write("actionLedger.settle", input),
+      get: (input) => this.context.read("actionLedger.get", input),
+      list: (input) => this.context.read("actionLedger.list", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import {
+  type ActionLedgerSettledState,
+  type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   ApplicationPortError,
@@ -268,6 +270,52 @@ const BUILTIN_PREFLIGHT: Readonly<
 });
 const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
 const BROWSER_EXTERNAL_ORIGIN = "browser_page";
+interface LedgerOutcome {
+  readonly state: ActionLedgerSettledState;
+  readonly errorCode: string | null;
+}
+
+const LEDGER_ERROR_CODE_CHARACTERS = 128;
+
+function ledgerError(code: string): string {
+  return code.slice(0, LEDGER_ERROR_CODE_CHARACTERS) || "failed";
+}
+
+function ledgerOutcome(
+  marker: string,
+  row: ToolActionRow | undefined,
+  result: RuntimeToolExecutionResult,
+): LedgerOutcome | undefined {
+  if (result.outcome !== "succeeded")
+    return {
+      state: row?.sideEffect === "irreversible" ? "unknown" : "not_done",
+      errorCode: ledgerError(result.errorCode ?? "failed"),
+    };
+  let value: unknown;
+  try {
+    value = JSON.parse(result.modelContent ?? "null");
+  } catch {
+    value = null;
+  }
+  const record =
+    value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  if (marker === "mail") {
+    const status = record["status"];
+    if (status === "sent") return { state: "done", errorCode: null };
+    return { state: "not_done", errorCode: ledgerError(`MAIL_${String(status)}`.toUpperCase()) };
+  }
+  if (marker === "perception" && typeof record["state"] === "string") {
+    const state = record["state"];
+    if (state === "succeeded") return { state: "done", errorCode: null };
+    if (state === "result_unknown") return { state: "unknown", errorCode: "DEVICE_RESULT_UNKNOWN" };
+    if (state === "queued" || state === "waiting_owner") return undefined;
+    return { state: "not_done", errorCode: ledgerError(`DEVICE_${state}`.toUpperCase()) };
+  }
+  if (marker === "app" && record["isError"] === true)
+    return { state: "not_done", errorCode: "APP_REPORTED_ERROR" };
+  return { state: "done", errorCode: null };
+}
+
 class OwnerScopeStop extends Error {
   readonly result: RuntimeToolExecutionResult;
   constructor(result: RuntimeToolExecutionResult) {
@@ -564,6 +612,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
   readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize">;
+  readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "read" | "readThread">;
   readonly taskHandle?: (handle: GovernedCapabilityExecutionHandle) => Promise<boolean>;
   readonly fileRead?: ProductionFileReadServices;
@@ -1080,6 +1129,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               record: async (key, value) => {
                 await this.#writeJson(call, key, value);
               },
+              settle: (outcome, step) => this.#settle(call, outcome, step),
             }),
             contentClassification: "private",
           })
@@ -1571,7 +1621,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       purpose: "trace",
       operationKey: resultKey,
     });
-    if (previous) return (await this.#readJson(previous.payloadRef)) as RuntimeToolExecutionResult;
+    if (previous) {
+      const replayed = (await this.#readJson(previous.payloadRef)) as RuntimeToolExecutionResult;
+      await this.#settleCall(invocation, marker, replayed);
+      return replayed;
+    }
     const stopped = await gate?.();
     if (stopped) return stopped;
     let result: RuntimeToolExecutionResult;
@@ -1612,7 +1666,35 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       };
     }
     const committed = await this.#writeJson(invocation, resultKey, result, recorded);
-    return (await this.#readJson(committed.ref)) as RuntimeToolExecutionResult;
+    const settled = (await this.#readJson(committed.ref)) as RuntimeToolExecutionResult;
+    await this.#settleCall(invocation, marker, settled);
+    return settled;
+  }
+  async #settleCall(
+    invocation: RuntimeToolInvocation,
+    marker: string,
+    result: RuntimeToolExecutionResult,
+  ): Promise<void> {
+    if (!this.#options.ledger) return;
+    const row = this.#registry.forCapability(invocation.capabilityRef);
+    const outcome = ledgerOutcome(marker, row, result);
+    if (outcome) await this.#settle(invocation, outcome);
+  }
+  async #settle(
+    invocation: RuntimeToolInvocation,
+    outcome: LedgerOutcome,
+    step?: string,
+  ): Promise<void> {
+    await this.#options.ledger?.settle({
+      ownerId: this.#options.ownerId,
+      agentId: this.#options.agentId,
+      runId: invocation.runId,
+      toolCallId: invocation.toolCallId,
+      ...(step === undefined ? {} : { step }),
+      state: outcome.state,
+      errorCode: outcome.errorCode,
+      at: this.#options.clock.now(),
+    });
   }
   #codingTool(call: RuntimeToolInvocation) {
     if (

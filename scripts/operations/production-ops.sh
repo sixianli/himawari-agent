@@ -176,6 +176,16 @@ origin_report() {
   echo "failed or invalid user attempts in 30 days: $("$journalctl_bin" -u ssh -u sshd --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -cE 'Failed (password|publickey)|Invalid user')"
 }
 
+retired_instruction_report() {
+  echo "== retired runPolicy.systemInstruction"
+  local file
+  for file in "$config" $(ls -1dt "$state_root"/*-evidence/original-config.json 2>/dev/null | head -5); do
+    [[ -f "$file" ]] || continue
+    echo "-- $file"
+    "$node_bin" --no-warnings -e 'const value = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).runPolicy?.systemInstruction; console.log(value === undefined ? "absent" : JSON.stringify(value));' "$file" 2>&1 | head -5
+  done
+}
+
 sealed() {
   local work
   work="$(mktemp -d)"
@@ -190,6 +200,7 @@ sealed() {
     echo "== processes"
     ps -eo pid,ppid,user,etimes,pcpu,pmem,stat,comm --sort=-pcpu 2>&1 | head -40
     origin_report
+    retired_instruction_report
     echo "== established connections by process"
     ss -tnpH state established 2>&1 | grep -oE 'users:\(\("[^"]+"' | sort | uniq -c | sort -rn | head -20
   } > "$work/plain" 2>&1

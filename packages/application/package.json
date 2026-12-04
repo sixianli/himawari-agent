@@ -20,6 +20,7 @@
     "./model-usage": "./src/ports/model-usage.ts",
     "./real-eval": "./src/ports/real-eval.ts",
     "./decision-ledger": "./src/ports/decision-ledger.ts",
+    "./action-ledger": "./src/ports/action-ledger.ts",
     "./device-actions": "./src/ports/device-actions.ts",
     "./authorization": "./src/ports/authorization.ts",
     "./apple-push": "./src/ports/apple-push.ts",

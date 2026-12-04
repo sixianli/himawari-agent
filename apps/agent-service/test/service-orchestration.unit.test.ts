@@ -796,6 +796,7 @@ function web() {
     "vault",
     "subthreads",
     "appConnections",
+    "actionLedger",
   ])
     repository[key] = vi.fn(() => port);
   repository["pendingAuthorizations"] = vi.fn(() => ({
