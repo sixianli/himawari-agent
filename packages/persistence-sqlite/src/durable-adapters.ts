@@ -1,4 +1,5 @@
 import type {
+  ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
   AttentionStatePort,
@@ -1273,6 +1274,15 @@ export class SqliteDurableAdapters {
       removeApp: (input) => this.context.write("appConnections.removeApp", input),
       readClient: (input) => this.context.read("appConnections.readClient", input),
       saveClient: (input) => this.context.write("appConnections.saveClient", input),
+    });
+  }
+  actionLedger(): ActionLedgerStorePort {
+    return Object.freeze<ActionLedgerStorePort>({
+      record: (input) => this.context.write("actionLedger.record", input),
+      start: (input) => this.context.write("actionLedger.start", input),
+      settle: (input) => this.context.write("actionLedger.settle", input),
+      get: (input) => this.context.read("actionLedger.get", input),
+      list: (input) => this.context.read("actionLedger.list", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {

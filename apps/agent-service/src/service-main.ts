@@ -1818,6 +1818,7 @@ export async function startTenantRuntime(
           },
         },
         registry: toolActions,
+        ledger: repository.actionLedger(),
         clock,
         ids,
         intentLifetimeMs: configuration.deadlines.workerRequestMs,
@@ -2097,6 +2098,7 @@ export async function startTenantRuntime(
         ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
+        ledger: repository.actionLedger(),
         externalContent,
         perception: perceptionTools,
         apps: new ProductionAppTools({
