@@ -12,11 +12,16 @@ import {
   type RuntimeToolPort,
 } from "@himawari-agent/application";
 import { createThreadId } from "@himawari-agent/domain";
-import { HybridMemoryProvider } from "@himawari-agent/memory-engine";
+import { ConversationTurnService, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../../apps/agent-service/src/owner-scope-authorization.js";
+import {
+  DEFAULT_TOOL_RESULT_SHARE,
+  ProductionConversationTools,
+  toolResultCharacters,
+} from "../../../apps/agent-service/src/production-conversation-tools.js";
 import {
   type MailThreadReader,
   ProductionMailRead,
@@ -25,6 +30,12 @@ import {
   MAIL_SEND_CAPABILITY_REF,
   ProductionMailSend,
 } from "../../../apps/agent-service/src/production-mail-send.js";
+import { ProductionMemoryOpen } from "../../../apps/agent-service/src/production-memory-open.js";
+import { ProductionMemoryRecall } from "../../../apps/agent-service/src/production-memory-recall.js";
+import {
+  ProductionMemoryWriter,
+  ProductionMemoryWriteTools,
+} from "../../../apps/agent-service/src/production-memory-write.js";
 import {
   type ListedReminder,
   ProductionReminderTools,
@@ -50,6 +61,9 @@ export const UNWIRED_TOOL_ERROR = "TOOL_USE_NOT_WIRED";
 
 const SOURCE_THREAD = createThreadId("thread-capability-invocation");
 const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
+const CONTEXT_WINDOW = 1_000_000;
+const OWNER_MESSAGE_REF = "payload-tool-use-owner-message";
+const MEMORY_WRITE_LIMITS = { maximumCharacters: 300, maximumWritesPerRun: 50 };
 
 export interface SeedReminder {
   readonly text: string;
@@ -71,9 +85,7 @@ function mailMatches(mail: ProactiveMail, query: string): boolean {
     subject: mail.subject,
     any: `${mail.from} ${mail.fromAddress} ${mail.subject} ${mail.snippet} ${mail.body ?? ""}`,
   };
-  return query
-    .split(/\s+OR\s+/u)
-    .some((alternative) => allTermsMatch(fields, alternative));
+  return query.split(/\s+OR\s+/u).some((alternative) => allTermsMatch(fields, alternative));
 }
 
 function allTermsMatch(
@@ -124,43 +136,74 @@ export async function openToolUseWorld(input: {
   readonly timeZone: string;
   readonly mailbox: readonly ProactiveMail[];
   readonly reminders: readonly SeedReminder[];
+  readonly ownerMessage: string;
 }): Promise<ToolUseWorld> {
   const resource = await openRepository();
+  const { repository } = resource;
+  const clock = { now: () => input.now };
+  const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+  const protector = createReferenceAdapterSet().payloadProtector;
+  const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
+  await payloads.put(
+    await protector.protect({
+      ...scope,
+      ref: OWNER_MESSAGE_REF,
+      contentType: "text/plain",
+      dataClassification: "private",
+      plaintext: new TextEncoder().encode(input.ownerMessage),
+      createdAt: input.now,
+    }),
+  );
   const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
   database
     .prepare(
       `INSERT INTO thread_messages (
         id, owner_id, agent_id, thread_id, revision, sequence, role, content_ref,
         classification, committed_at, run_id, message_status
-      ) VALUES ('fixture-source', ?, ?, ?, 0, 1, 'owner',
-        'payload-capability-invocation-trigger', 'private', ?, ?, 'committed')`,
+      ) VALUES ('fixture-source', ?, ?, ?, 0, 1, 'owner', ?, 'private', ?, ?, 'committed')`,
     )
-    .run(OWNER_ID, AGENT_ID, SOURCE_THREAD, input.now, RUN_ID);
+    .run(OWNER_ID, AGENT_ID, SOURCE_THREAD, OWNER_MESSAGE_REF, input.now, RUN_ID);
+  database.prepare("UPDATE threads SET message_watermark = 1 WHERE id = ?").run(SOURCE_THREAD);
+  database
+    .prepare("UPDATE triggers SET payload_ref = ? WHERE thread_id = ?")
+    .run(OWNER_MESSAGE_REF, SOURCE_THREAD);
   database.close();
-  const { repository } = resource;
-  const clock = { now: () => input.now };
-  const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
-  const protector = createReferenceAdapterSet().payloadProtector;
-  const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
+  const embedder = new TermHashEmbedder();
+  const provider = new HybridMemoryProvider({
+    index: repository.memoryIndex(),
+    embedder,
+    embeddableClassifications: ["public", "private"],
+    now: clock.now,
+    timeZone: input.timeZone,
+  });
+  const readPayload = async (ref: string) => {
+    const payload = await payloads.get(ref as never);
+    if (!payload) return undefined;
+    return {
+      text: new TextDecoder().decode(await protector.unprotect({ ...scope, payload })),
+      dataClassification: payload.dataClassification,
+    };
+  };
   const memory = new DurableMemoryService({
     state: repository.productMemoryState(),
     jobs: repository.memoryProjectionJobs(),
-    provider: new HybridMemoryProvider({
-      index: repository.memoryIndex(),
-      embedder: new TermHashEmbedder(),
-      embeddableClassifications: ["public", "private"],
-      now: clock.now,
-      timeZone: input.timeZone,
-    }),
-    content: {
-      readText: async (ref) => {
-        const payload = await payloads.get(ref as never);
-        if (!payload) return "";
-        return new TextDecoder().decode(await protector.unprotect({ ...scope, payload }));
-      },
-    },
+    provider,
+    content: { readText: async (ref) => (await readPayload(ref))?.text ?? "" },
     workerId: "tool-use-eval",
     now: clock.now,
+  });
+  const pageCharacters = toolResultCharacters(CONTEXT_WINDOW, DEFAULT_TOOL_RESULT_SHARE);
+  const passThrough = <T>(_invocation: unknown, _slot: string, operation: () => Promise<T>) =>
+    operation();
+  const turns = new ConversationTurnService({
+    store: repository.conversationTurns(),
+    threads: repository.threadRepository(),
+    readText: async ({ ref }) => (await readPayload(ref))?.text,
+    embedder,
+    embeddableClassifications: ["public", "private"],
+    minimumSimilarity: 0,
+    now: clock.now,
+    timeZone: input.timeZone,
   });
   const writer = new ProductionReminderWriter({
     configuration: scope,
@@ -239,23 +282,47 @@ export async function openToolUseWorld(input: {
       recordProposalOutcome: async () => ({ status: "recorded" }),
       offerLaunch: async () => false,
     },
-    memoryRecall: {
-      recallWithClassification: async () => {
-        unwiredCalls.push("memoryRecall");
-        throw new Error(UNWIRED_TOOL_ERROR);
-      },
-    },
+    memoryRecall: new ProductionMemoryRecall({
+      ...scope,
+      provider,
+      state: repository.productMemoryState(),
+      readText: async (record) => (await readPayload(record.contentRef))?.text,
+      embedWithin: passThrough,
+      now: clock.now,
+      timeZone: input.timeZone,
+    }),
     memoryWrite: {
-      limits: { maximumCharacters: 300, maximumWritesPerRun: 50 },
-      tools: notWired("memoryWrite", unwiredCalls),
+      limits: MEMORY_WRITE_LIMITS,
+      tools: new ProductionMemoryWriteTools({
+        writer: new ProductionMemoryWriter({
+          configuration: scope,
+          memory,
+          state: repository.productMemoryState(),
+          book: repository.memoryBook(),
+          threads: repository.threadRepository(),
+          payloads,
+          protector,
+          clock,
+          limits: MEMORY_WRITE_LIMITS,
+          ledger: repository.decisionLedger(),
+        }),
+        onAudit: () => undefined,
+      }),
     },
-    conversations: notWired("conversations", unwiredCalls),
-    memoryOpen: {
-      open: async () => {
-        unwiredCalls.push("memoryOpen");
-        throw new Error(UNWIRED_TOOL_ERROR);
-      },
-    },
+    conversations: new ProductionConversationTools({
+      ...scope,
+      turns,
+      pageCharacters,
+      embedWithin: passThrough,
+      timeZone: input.timeZone,
+    }),
+    memoryOpen: new ProductionMemoryOpen({
+      ...scope,
+      state: repository.productMemoryState(),
+      readText: (ref) => readPayload(ref),
+      pageCharacters,
+      now: clock.now,
+    }),
     subthreads: {
       ...notWired("subthreads", unwiredCalls),
       conversation: async () => ({ kind: "main" as const, threadId: SOURCE_THREAD }),
@@ -295,7 +362,13 @@ export async function openToolUseWorld(input: {
     execute: async (invocation, options) => {
       if (local(invocation))
         return input.fixture.executeAs(nameOf(invocation), invocation, options);
-      const result: RuntimeToolExecutionResult = await production.execute(invocation, options);
+      const result: RuntimeToolExecutionResult = await production.execute(
+        invocation.context
+          ? { ...invocation, context: { ...invocation.context, threadId: SOURCE_THREAD } }
+          : invocation,
+        options,
+      );
+      while ((await memory.runProjectionBatch(10)).length > 0);
       input.steps.push({
         kind: "tool",
         name: nameOf(invocation),

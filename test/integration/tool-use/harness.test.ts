@@ -204,4 +204,26 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(result.verdict.passed).toBe(false);
     expect(result.verdict.failures.some((failure) => failure.startsWith("unwired:"))).toBe(true);
   });
+  it("[TOOL-USE-7] 存记忆、回想记忆、搜以前对话走真实实现：存下的话能被回想出来，不再标成没接上", async () => {
+    const { result, seen } = await trial(question("reminder-avoid-past"), (current) => {
+      if (current.toolResults.length === 0)
+        return {
+          kind: "tool",
+          name: "memory_save",
+          arguments: { text: "押金的事已经和房东谈妥", quote: "给房东打过电话了，押金的事谈妥了" },
+        };
+      if (current.toolResults.length === 1)
+        return { kind: "tool", name: "recall", arguments: { query: "押金 房东" } };
+      if (current.toolResults.length === 2)
+        return { kind: "tool", name: "conversation_search", arguments: { query: "押金" } };
+      return { kind: "text", text: "好的，记下了，押金的事谈妥了。" };
+    });
+    expect(result.verdict.failures).toEqual([]);
+    expect(result.verdict.passed).toBe(true);
+    const outputs = seen.at(-1)?.toolResults ?? [];
+    expect(outputs).toHaveLength(3);
+    expect(outputs.join("\n")).not.toContain("TOOL_USE_NOT_WIRED");
+    expect(outputs[1]).toContain("押金的事已经和房东谈妥");
+    expect(JSON.parse(outputs[2] ?? "{}")).toHaveProperty("turns");
+  });
 });

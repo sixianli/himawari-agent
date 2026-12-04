@@ -74,6 +74,7 @@ export async function runToolUseTrial(input: {
           timeZone: file.timeZone,
           mailbox: proactiveMails(question.mailbox ?? []),
           reminders: question.reminders ?? [],
+          ownerMessage: question.message,
         });
         return world.tools;
       },
