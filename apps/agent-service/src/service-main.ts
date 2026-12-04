@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import path from "node:path";
 import { realpath } from "node:fs/promises";
+import path from "node:path";
 import type {
   CapabilityManifest,
   ModelInvocationAdmissionResolver,
@@ -164,6 +164,7 @@ import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
+import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
   MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
@@ -235,7 +236,6 @@ import {
   embeddingAdmissionDescriptor,
 } from "./production-run-memory.js";
 import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
-import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
 import { ProductionRuntimeTools } from "./production-runtime-tools.js";
 import {
@@ -247,6 +247,7 @@ import {
   ProductionSettingsTools,
   scopedSettingsChangeRecords,
 } from "./production-settings-tools.js";
+import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
@@ -3586,6 +3587,54 @@ export async function startTenantRuntime(
                           writeServiceDiagnostic(errorOutput, {
                             component: "agent-service",
                             event: "memory-dream.failed",
+                            code: stableErrorCode(error),
+                            ...siteField(error),
+                          }),
+                      },
+                    }
+                  : {}),
+                ...(memoryWrite && configuration.memory.cascade?.enabled !== false
+                  ? {
+                      cascade: {
+                        settings: () => ({
+                          ...DEFAULT_CASCADE_SETTINGS,
+                          ...configuration.memory.cascade,
+                        }),
+                        writer: memoryWriter,
+                        search: (request, query, limit) =>
+                          embedWithin(
+                            request,
+                            `memory-cascade-search:${request.runId}`,
+                            () =>
+                              consolidationProjection.search({
+                                ownerId: request.ownerId,
+                                agentId: request.agentId,
+                                query,
+                                limit,
+                                relevanceCutoff: true,
+                                includeTentative: true,
+                              }),
+                            request.dataClassification,
+                          ),
+                        onResult: (result) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-cascade.completed",
+                            batchId: result.batchId,
+                            updated: result.updated,
+                            stale: result.stale,
+                            unsure: result.unsure,
+                            ...Object.fromEntries(
+                              Object.entries(result.skipped).map(([code, count]) => [
+                                `skipped_${code}`,
+                                count,
+                              ]),
+                            ),
+                          }),
+                        onFailure: (error) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-cascade.failed",
                             code: stableErrorCode(error),
                             ...siteField(error),
                           }),

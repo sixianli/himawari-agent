@@ -1,0 +1,112 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
+import { schemaCatalog } from "../src/schema-catalog.ts";
+
+const directories: string[] = [];
+const T0 = "2026-12-04T00:00:00.000Z";
+const T1 = "2026-12-04T01:00:00.000Z";
+const OWNER = "owner-cascade-migration";
+const AGENT = "agent-cascade-migration";
+
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
+});
+
+async function migrated() {
+  const directory = await mkdtemp(path.join(tmpdir(), "himawari-cascade-migration-"));
+  directories.push(directory);
+  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+  applyMigrations(database, await loadBundledMigrations());
+  database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
+  database
+    .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+    .run(AGENT, OWNER);
+  database.pragma("foreign_keys = OFF");
+  const record = database.prepare(
+    `INSERT INTO memory_records (id, owner_id, agent_id, revision, status, content_ref,
+      classification, inference, confidence_permille, policy_version, updated_at, category)
+     VALUES (?, ?, ?, 2, 'active', ?, 'private', 0, 800, 'p', ?, ?)`,
+  );
+  record.run("m-fact", OWNER, AGENT, "payload-fact", T0, "identity");
+  record.run("m-rule", OWNER, AGENT, "payload-rule", T0, "rule");
+  database.pragma("foreign_keys = ON");
+  return database;
+}
+
+const requests = (database: ReturnType<typeof openQualifiedDatabase>) =>
+  database
+    .prepare(
+      `SELECT memory_id AS memoryId, before_revision AS beforeRevision,
+        before_content_ref AS beforeContentRef, after_revision AS afterRevision, trashed
+       FROM memory_cascade_requests ORDER BY id`,
+    )
+    .all();
+
+describe("memory cascades migration", () => {
+  it("lists the new tables in the schema catalog under the change batch port", () => {
+    const tables = new Map(schemaCatalog.map((entry) => [entry.table, entry]));
+    for (const table of [
+      "memory_cascade_requests",
+      "memory_change_flag_kinds",
+      "memory_change_batch_flags",
+    ])
+      expect(tables.get(table)?.productPort).toBe("MemoryChangeBatchStorePort");
+  });
+
+  it("asks for a cascade when a memory's words change or it is trashed, and not for rules, status-only changes or the same revision", async () => {
+    const database = await migrated();
+    database.pragma("foreign_keys = OFF");
+    const update = database.prepare(
+      "UPDATE memory_records SET revision = ?, content_ref = ?, status = ?, updated_at = ? WHERE id = ?",
+    );
+    update.run(3, "payload-fact-2", "active", T1, "m-fact");
+    update.run(4, "payload-fact-2", "active", T1, "m-fact");
+    update.run(5, "payload-fact-2", "trashed", T1, "m-fact");
+    update.run(6, "payload-fact-2", "active", T1, "m-fact");
+    update.run(3, "payload-rule-2", "active", T1, "m-rule");
+    database.pragma("foreign_keys = ON");
+    expect(requests(database)).toEqual([
+      {
+        memoryId: "m-fact",
+        beforeRevision: 2,
+        beforeContentRef: "payload-fact",
+        afterRevision: 3,
+        trashed: 0,
+      },
+      {
+        memoryId: "m-fact",
+        beforeRevision: 4,
+        beforeContentRef: "payload-fact-2",
+        afterRevision: 5,
+        trashed: 1,
+      },
+    ]);
+    database.close();
+  });
+
+  it("knows the cascade kind and the two flags, refuses an unknown flag, and drops flags with their memory", async () => {
+    const database = await migrated();
+    database
+      .prepare(
+        `INSERT INTO memory_change_batches (id, owner_id, agent_id, kind, status, attempts, started_at)
+         VALUES ('cascade:1', ?, ?, 'cascade', 'completed', 1, ?)`,
+      )
+      .run(OWNER, AGENT, T0);
+    const flag = database.prepare(
+      `INSERT INTO memory_change_batch_flags (batch_id, memory_id, flag, flagged_at)
+       VALUES ('cascade:1', ?, ?, ?)`,
+    );
+    expect(() => flag.run("m-fact", "maybe", T0)).toThrow(/FOREIGN KEY/u);
+    flag.run("m-fact", "stale", T0);
+    flag.run("m-rule", "unsure", T0);
+    database.prepare("DELETE FROM memory_records WHERE id = 'm-fact'").run();
+    expect(
+      database.prepare("SELECT memory_id AS memoryId FROM memory_change_batch_flags").all(),
+    ).toEqual([{ memoryId: "m-rule" }]);
+    database.close();
+  });
+});

@@ -17,6 +17,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
 import { memoryCapturePrompt } from "../src/production-memory-capture.js";
+import { cascadePrompt } from "../src/production-memory-cascade.js";
 import { conversationReviewPrompt } from "../src/production-memory-conversation-review.js";
 import { dreamPrompt } from "../src/production-memory-dream.js";
 import { memoryRecallDescriptor } from "../src/production-memory-recall.js";
@@ -45,6 +46,7 @@ const GOLDEN_NAMES = [
   "chat.runtime-environment.plain",
   "chat.runtime-environment.search",
   "memory.capture",
+  "memory.cascade",
   "memory.consolidation",
   "memory.conversation-review",
   "memory.dream",
@@ -242,6 +244,18 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
         timeZone: "Asia/Tokyo",
       }),
     ).toMatchFileSnapshot(golden("memory.dream"));
+    await expect(
+      cascadePrompt({
+        changed: { number: 1, before: "主人住在大阪", after: "主人2026年12月搬到东京" },
+        derived: [
+          { number: 4, text: "适合主人的周末跑步路线在大阪城公园一带", from: 1 },
+          { number: 6, text: "主人的周末安排要避开大阪城公园附近的跑步时间", from: 4 },
+        ],
+        related: [{ number: 5, text: "主人的女儿在大阪上小学" }],
+        now: "2026-12-04T03:00:00.000Z",
+        timeZone: "Asia/Tokyo",
+      }),
+    ).toMatchFileSnapshot(golden("memory.cascade"));
     await expect(
       episodeSummaryPrompt({
         ownerId: "owner-1",

@@ -628,6 +628,16 @@
       "reason": "解析函数的硬要求：非 create 的候选没有有效的 existingMemoryId 整条作废；非 unchanged、非 restricted 的候选 quote 对不上原话会被拒。“unchanged 也要填”是给模型的统一要求，代码对 unchanged 和 restricted 不拦"
     }
   },
+  "memory.cascade": {
+    "sha256": "635a5ae1f1c89b8b216bb228a7c3289e4429bce03c6a479eaf93dcd57fccd339",
+    "changedIn": "ADR 0318",
+    "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
+  },
+  "memory.cascade.now": {
+    "sha256": "293e54d5307c4dfdaf5626771b0929d430d25ff028f90e985a3fa689800810a6",
+    "changedIn": "ADR 0318",
+    "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
+  },
   "memory.classification": {
     "sha256": "bcf2bbf04bff7e23b8be62f6c6de299a909f1ae71b77170241a4996d078cc05f",
     "changedIn": "I-129",
