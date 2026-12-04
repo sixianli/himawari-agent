@@ -113,6 +113,11 @@ tag="$repository:$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || date 
 "$docker_bin" build -q -t "$tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
 digest="$("$docker_bin" image inspect --format '{{.Id}}' "$tag")"
 "$docker_bin" run --rm --runtime=runsc --network none "$digest" sh -c 'node --version && test -x /usr/local/bin/himawari-browser' >/dev/null || refuse IMAGE_CHECK_FAILED "$tag" 3
+for selftest in "$repo"/apps/agent-service/src/skills/*/selftest.sh; do
+  [[ -f "$selftest" ]] || continue
+  skill="$(basename "$(dirname "$selftest")")"
+  "$docker_bin" run --rm --runtime=runsc --network none -v "$(dirname "$selftest"):/opt/himawari/skill:ro" "$digest" sh /opt/himawari/skill/selftest.sh >/dev/null || refuse SKILL_SELFTEST_FAILED "$skill $tag" 3
+done
 
 if [[ "$mode" == prepare ]]; then
   echo "COMPUTERS_PREPARED image=$digest"
