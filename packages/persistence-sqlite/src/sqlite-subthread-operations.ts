@@ -132,6 +132,10 @@ export class SqliteSubthreadOperations {
         return this.settle(payload as Input<"settle">);
       case "subthread.stopTree":
         return this.stopTree(payload as Input<"stopTree">);
+      case "subthread.branchSpentMicros":
+        return this.branchSpentMicros(payload as Input<"branchSpentMicros">);
+      case "subthread.listOrphans":
+        return this.listOrphans(payload as Input<"listOrphans">);
       case "subthread.createTask":
         return this.createTask(payload as Input<"createTask">);
       case "subthread.updateTask":
@@ -768,6 +772,66 @@ export class SqliteSubthreadOperations {
       )
       .get(input.ownerId, input.agentId, input.threadId) as { spent: number };
     return row.spent;
+  }
+
+  private branchSpentMicros(input: Input<"branchSpentMicros">): number {
+    if (!text(input.threadId, 256)) this.invalid("Subthread spending query is invalid");
+    const row = this.database
+      .prepare(
+        `WITH RECURSIVE tree(thread_id) AS (
+           SELECT thread_id FROM subthreads
+           WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+           UNION ALL
+           SELECT s.thread_id FROM subthreads s
+           JOIN tree ON s.parent_thread_id = tree.thread_id
+           WHERE s.owner_id = ? AND s.agent_id = ?
+         )
+         SELECT coalesce(sum(a.spent_cost_micros + a.reserved_cost_micros), 0) AS spent
+         FROM model_budget_accounts a
+         JOIN runs r ON r.owner_id = a.owner_id AND r.agent_id = a.agent_id
+           AND r.id = coalesce(a.run_id, a.title_run_id)
+         WHERE a.owner_id = ? AND a.agent_id = ?
+           AND r.thread_id IN (SELECT thread_id FROM tree)
+           AND a.parent_kind IN ('run', 'thread-title')`,
+      )
+      .get(
+        input.ownerId,
+        input.agentId,
+        input.threadId,
+        input.ownerId,
+        input.agentId,
+        input.ownerId,
+        input.agentId,
+      ) as { spent: number };
+    return row.spent;
+  }
+
+  private listOrphans(input: Input<"listOrphans">): readonly string[] {
+    return (
+      this.database
+        .prepare(
+          `SELECT child.thread_id AS threadId
+           FROM subthreads child
+           JOIN subthreads parent ON parent.owner_id = child.owner_id
+             AND parent.agent_id = child.agent_id AND parent.thread_id = child.parent_thread_id
+           WHERE child.owner_id = ? AND child.agent_id = ? AND parent.status <> 'open'
+             AND (child.status = 'open' OR EXISTS (
+               SELECT 1 FROM runs r
+               WHERE r.owner_id = child.owner_id AND r.agent_id = child.agent_id
+                 AND r.thread_id = child.thread_id
+                 AND r.status NOT IN ('completed', 'failed', 'cancelled')))
+           UNION
+           SELECT s.thread_id AS threadId FROM subthreads s
+           WHERE s.owner_id = ? AND s.agent_id = ? AND s.status = 'stopped'
+             AND EXISTS (
+               SELECT 1 FROM runs r
+               WHERE r.owner_id = s.owner_id AND r.agent_id = s.agent_id
+                 AND r.thread_id = s.thread_id
+                 AND r.status NOT IN ('completed', 'failed', 'cancelled'))
+           ORDER BY threadId`,
+        )
+        .all(input.ownerId, input.agentId, input.ownerId, input.agentId) as { threadId: string }[]
+    ).map((row) => row.threadId);
   }
 
   private markStuck(input: Input<"markStuck">): SubthreadRecord | undefined {

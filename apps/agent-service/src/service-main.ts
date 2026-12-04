@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
+import { realpath } from "node:fs/promises";
 import type {
   CapabilityManifest,
   ModelInvocationAdmissionResolver,
@@ -119,7 +120,7 @@ import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { OwnerAllowances } from "./owner-allowances.js";
-import { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
+import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionApplePush } from "./production-apple-push.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
@@ -178,6 +179,7 @@ import {
 import { quoteRefOfMemory } from "./production-memory-consolidation.js";
 import { expandMemoryReviews, findSourceMessageIds } from "./production-memory-control.js";
 import { DEFAULT_CONVERSATION_REVIEW_SETTINGS } from "./production-memory-conversation-review.js";
+import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
 import {
   importDuplicateFailureCode,
   productionImportDuplicateChecker,
@@ -234,6 +236,7 @@ import {
   embeddingAdmissionDescriptor,
 } from "./production-run-memory.js";
 import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
+import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
 import { ProductionRuntimeTools } from "./production-runtime-tools.js";
 import {
@@ -1185,6 +1188,15 @@ export async function startTenantRuntime(
     });
     const hostReadOnlyPort = new DescriptorRelativeReadOnly();
     const computer = await createConfiguredComputerTools(configuration, clock);
+    const skillCatalog = loadSkillCatalog();
+    const skillTools = new ProductionSkillTools({
+      catalog: skillCatalog,
+      commandPath: async (directory) => {
+        if (!configuration.runPolicy?.coding) return null;
+        const real = await realpath(directory);
+        return computer?.computerPath ? computer.computerPath(real) : real;
+      },
+    });
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     const fileReadServices = createProductionFileReadServices({
@@ -1702,24 +1714,25 @@ export async function startTenantRuntime(
         maximumWritesPerRun:
           memoryWriteSettings?.maximumWritesPerRun ?? DEFAULT_MEMORY_WRITES_PER_RUN,
       };
+      const memoryWriter = new ProductionMemoryWriter({
+        configuration,
+        memory: durableMemory,
+        state: repository.productMemoryState(),
+        book: repository.memoryBook(),
+        threads: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        limits: memoryWriteLimits,
+        ledger: repository.decisionLedger(),
+      });
       const memoryWrite =
         memoryWriteSettings?.enabled === false
           ? undefined
           : {
               limits: memoryWriteLimits,
               tools: new ProductionMemoryWriteTools({
-                writer: new ProductionMemoryWriter({
-                  configuration,
-                  memory: durableMemory,
-                  state: repository.productMemoryState(),
-                  book: repository.memoryBook(),
-                  threads: repository.threadRepository(),
-                  payloads,
-                  protector: recallProtector,
-                  clock: { now: () => clock.now() },
-                  limits: memoryWriteLimits,
-                  ledger: repository.decisionLedger(),
-                }),
+                writer: memoryWriter,
                 onAudit: (record) =>
                   writeServiceDiagnostic(errorOutput, {
                     component: "agent-service",
@@ -1817,6 +1830,8 @@ export async function startTenantRuntime(
           },
         },
         registry: toolActions,
+        ledger: repository.actionLedger(),
+        hold: { seconds: ownerActionHoldSeconds(repository, configuration) },
         clock,
         ids,
         intentLifetimeMs: configuration.deadlines.workerRequestMs,
@@ -2010,6 +2025,23 @@ export async function startTenantRuntime(
             configuration.runPolicy?.inbox?.subthreadLayers
           );
         },
+        treeBudgetDollars: async () => {
+          const settings = await requireValue(repository)
+            .inbox()
+            .readSettings({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+            .catch(() => undefined);
+          return (
+            settings?.overrides["subthreadTreeBudgetDollars"] ??
+            configuration.runPolicy?.inbox?.subthreadTreeBudgetDollars
+          );
+        },
+        onOrphans: (threadIds) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "subthread_orphans.stopped",
+            code: "SUBTHREAD_ORPHANS",
+            count: threadIds.length,
+          }),
         approvals: repository.authorizationStore(),
         traces: repository.traceStore(),
         toolActions,
@@ -2079,6 +2111,7 @@ export async function startTenantRuntime(
         ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
+        ledger: repository.actionLedger(),
         externalContent,
         perception: perceptionTools,
         apps: new ProductionAppTools({
@@ -2090,6 +2123,7 @@ export async function startTenantRuntime(
           },
           ...(appCode === undefined ? {} : { code: appCode }),
         }),
+        skills: skillTools,
         vault: new ProductionVaultTools({
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
@@ -3537,6 +3571,43 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
+                ...(memoryWrite && configuration.memory.dream?.enabled !== false
+                  ? {
+                      dream: {
+                        settings: () => ({
+                          ...DEFAULT_DREAM_SETTINGS,
+                          ...configuration.memory.dream,
+                        }),
+                        contextWindow:
+                          primaryModel && "contextWindow" in primaryModel
+                            ? primaryModel.contextWindow
+                            : undefined,
+                        writer: memoryWriter,
+                        onResult: (result) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-dream.completed",
+                            batchId: result.batchId,
+                            created: result.written.created,
+                            updated: result.written.updated,
+                            trashed: result.written.trashed,
+                            ...Object.fromEntries(
+                              Object.entries(result.skipped).map(([code, count]) => [
+                                `skipped_${code}`,
+                                count,
+                              ]),
+                            ),
+                          }),
+                        onFailure: (error) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-dream.failed",
+                            code: stableErrorCode(error),
+                            ...siteField(error),
+                          }),
+                      },
+                    }
+                  : {}),
                 conversationReview: {
                   settings: () => ({
                     ...DEFAULT_CONVERSATION_REVIEW_SETTINGS,
@@ -3585,7 +3656,7 @@ export async function startTenantRuntime(
                     maxOutputTokens: call?.maxOutputTokens ?? 1024,
                     reasoningOutputTokens: 4096,
                     disableThinking: true,
-                    requestTimeoutMs: 45000,
+                    requestTimeoutMs: call?.requestTimeoutMs ?? 45000,
                     errorPrefix: "MEMORY_CAPTURE",
                   });
                 },
@@ -3678,6 +3749,7 @@ export async function startTenantRuntime(
           statusBoard: ({ threadId, dataClassification }) =>
             subthreads.statusBoard(threadId, dataClassification),
           proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
+          skills: skillCatalog,
         }),
         clock,
         ids,

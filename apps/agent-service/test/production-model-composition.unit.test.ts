@@ -51,12 +51,12 @@ import {
 import {
   configuredWorkspaceRoot,
   createProductionRunPolicy,
-  DOCUMENT_SKILL_DIRECTORY,
   FILE_SAFETY_RULE,
   HIMAWARI_IDENTITY,
   runCapabilityNotice,
   runtimeEnvironmentNotice,
 } from "../src/production-run-policy.js";
+import { loadSkillCatalog, SKILLS_DIRECTORY } from "../src/production-skills.js";
 
 let temporaryDirectory: string;
 
@@ -803,7 +803,7 @@ describe("Run capability notice", () => {
     expect(notice).toContain("见最近附上的运行环境说明");
     expect(notice).toContain("和本规则一样约束本轮的工具使用");
     expect(notice).not.toContain("/var/lib/himawari/workspace");
-    expect(notice).not.toContain(DOCUMENT_SKILL_DIRECTORY);
+    expect(notice).not.toContain(SKILLS_DIRECTORY);
     const environment = runtimeEnvironmentNotice({
       coding: true,
       workspaceRoot: "/var/lib/himawari/workspace",
@@ -833,32 +833,25 @@ describe("Run capability notice", () => {
     expect(environment.split("\n").at(-1)).not.toMatch(/\d/u);
   });
 
-  it("points the model to the document skill only when it has the coding sandbox", () => {
-    const withSandbox = runCapabilityNotice({ coding: true });
-    expect(withSandbox).toContain("文档技能目录下的 SKILL.md");
-    expect(withSandbox).toContain("不要探测或安装");
-    expect(
-      runtimeEnvironmentNotice({
-        coding: true,
-        workspaceRoot: null,
-        documentSkillDirectory: DOCUMENT_SKILL_DIRECTORY,
-      }),
-    ).toContain(`文档技能目录：${DOCUMENT_SKILL_DIRECTORY}`);
-    expect(runCapabilityNotice({ coding: false })).not.toContain("SKILL.md");
-    expect(
-      runtimeEnvironmentNotice({
-        coding: false,
-        workspaceRoot: null,
-        documentSkillDirectory: DOCUMENT_SKILL_DIRECTORY,
-      }),
-    ).not.toContain("SKILL.md");
+  it("lists every skill by name and one-line description, without any path, whether or not commands exist", () => {
+    const skills = loadSkillCatalog();
+    for (const coding of [true, false]) {
+      const notice = runCapabilityNotice({ coding, skills });
+      for (const skill of skills)
+        expect(notice).toContain(`  - ${skill.name}：${skill.description}`);
+      expect(notice).toContain("先用 skill 的 read 读那个技能的全文");
+      expect(notice).not.toContain(SKILLS_DIRECTORY);
+      expect(notice).not.toContain("SKILL.md");
+    }
+    expect(runCapabilityNotice({ coding: true, skills: [] })).not.toContain("skill 的 read");
   });
 
   it("ships every file the document skill names next to it", async () => {
-    const skill = await readFile(path.join(DOCUMENT_SKILL_DIRECTORY, "SKILL.md"), "utf8");
+    const directory = path.join(SKILLS_DIRECTORY, "documents");
+    const skill = await readFile(path.join(directory, "SKILL.md"), "utf8");
     for (const name of ["make_pdf.py", "a4.css", "reference.docx"]) {
       expect(skill).toContain(name);
-      expect(existsSync(path.join(DOCUMENT_SKILL_DIRECTORY, name))).toBe(true);
+      expect(existsSync(path.join(directory, name))).toBe(true);
     }
   });
 
