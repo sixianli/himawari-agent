@@ -7,7 +7,7 @@ export const TOOL_OPEN_SUBTHREAD = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "开一个子线程在后台办一件事。子线程是另一个对话，它看不到主对话的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，你验收后再告诉主人。什么时候开由你判断：一两步就能办完的自己办，不开；要查很多资料、跑很多步、会产生大量中间结果的，开一个，免得主对话变长；能拆成几块互不依赖的，开几个同时做；几块之间要共用大量上下文、互相依赖的，不拆；主人说“在后台慢慢弄”“别让我等”的，开。开完就结束这一趟，不要等它做完。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；owner_messages 填这件事出自主人哪几条消息的编号；matter 给这件大事起一个短名字，同一件大事拆出的几个子线程用同一个名字；title 给这个子线程起一个 20 字以内的短名字，说清它负责哪一块，例如“查航班”，主人在“后台在办”里看到的就是它；budget 是这个子线程最多能花多少美元，按事情大小定，不填用默认值，花到了它会停下并告诉你。回主人的话里只说你会去办，不说开了子线程、转给了谁这类内部过程。",
+  text: "开一个子线程在后台办一件事。子线程是另一个对话，它看不到主对话的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，你验收后再告诉主人。什么时候开由你判断：一两步就能办完的自己办，不开；要查很多资料、跑很多步、会产生大量中间结果的，开一个，免得主对话变长；能拆成几块互不依赖的，开几个同时做；几块之间要共用大量上下文、互相依赖的，不拆；主人说“在后台慢慢弄”“别让我等”的，开。开完就结束这一趟，不要等它做完。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；owner_messages 填这件事出自主人哪几条消息的编号；matter 给这件大事起一个短名字，同一件大事拆出的几个子线程用同一个名字；title 给这个子线程起一个 20 字以内的短名字，说清它负责哪一块，例如“查航班”，主人在“后台在办”里看到的就是它；budget 是这件事总共最多能花多少美元，这个子线程和它下面再开的子线程合起来算，按事情大小定，不填用主人设的默认值，花到了整件事会停下并告诉你。回主人的话里只说你会去办，不说开了子线程、转给了谁这类内部过程。",
 });
 
 export const TOOL_OPEN_NESTED_SUBTHREAD = fixedPrompt({
@@ -17,7 +17,7 @@ export const TOOL_OPEN_NESTED_SUBTHREAD = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "在你这件事下面再开一个子线程，让它在后台办其中一块。它是另一个对话，看不到你的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，不交给主人。什么时候开由你判断：自己几步就能办完的不开；做到一半发现这一块要查很多资料、跑很多步、会产生大量中间结果的，开一个；能拆成几块互不依赖的，开几个同时做；已经做完的部分写进任务说明，不让它重做。开完就继续你自己的事，不要空等；你自己做完之前，下面开的子线程要先都结束，否则交不回结果。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；matter 沿用你这件事的名字；title 给它起一个 20 字以内的短名字，说清它负责哪一块；budget 是它最多能花多少美元，从你这件事剩下的预算里划，不填用默认值。",
+  text: "在你这件事下面再开一个子线程，让它在后台办其中一块。它是另一个对话，看不到你的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，不交给主人。什么时候开由你判断：自己几步就能办完的不开；做到一半发现这一块要查很多资料、跑很多步、会产生大量中间结果的，开一个；能拆成几块互不依赖的，开几个同时做；已经做完的部分写进任务说明，不让它重做。开完就继续你自己的事，不要空等；你自己做完之前，下面开的子线程要先都结束，否则交不回结果。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；matter 沿用你这件事的名字；title 给它起一个 20 字以内的短名字，说清它负责哪一块；budget 是给它这一支划的上限（美元），不能超过你这件事还剩的预算，不提前扣钱，花费照旧算进整件事的总预算；不填就不单独设上限。这件事的预算已经花完时开不了。",
 });
 
 export const SUBTHREAD_NESTED_NOTICE = fixedPrompt({
@@ -44,7 +44,7 @@ export const TOOL_SEND_TO_SUBTHREAD = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "给一个子线程发一段话：主人中途改了要求、补了条件，或者你回答它问你的问题。subthread 填子线程编号，text 写要转的话，照主人的原意写清楚。子线程收到后会自己调整计划接着做。子线程花到预算停下后，要它接着做就在 budget 填新的总预算（美元，要比已经花的多）；不加预算就发不过去。回主人的话里不说转给了谁，只自然地回应他。",
+  text: "给一个子线程发一段话：主人中途改了要求、补了条件，或者你回答它问你的问题。subthread 填子线程编号，text 写要转的话，照主人的原意写清楚。子线程收到后会自己调整计划接着做。子线程花到预算停下后，要它接着做就在 budget 填新的总预算（美元，要比它和它下面的子线程已经花的多；它是你下面的第二层以下时，不能超过你这一支还剩的预算）；不加预算就发不过去。回主人的话里不说转给了谁，只自然地回应他。",
 });
 
 export const TOOL_STOP_SUBTHREAD = fixedPrompt({
@@ -80,7 +80,7 @@ export const TOOL_RETURN_RESULT = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "做完后把结果交回主对话。交之前对照任务说明里的完成标准逐条检查；每条待办都要是做完或删掉，还有没做完的会被拒收。conclusion 写结论，一两千字以内，只写主对话要用的；criteria 逐条写每个完成标准是怎么满足的；outputs 列出产出的东西（确认号、链接、文件名）；open_issues 写没解决的问题；results 列出你用 record_result 记下、和结论有关的结果名字，不用把正文再抄一遍，主对话要细节时自己去取。交回之后这个子线程就结束了。",
+  text: "做完后把结果交回主对话。交之前对照任务说明里的完成标准逐条检查；每条待办都要是做完或删掉，还有没做完的会被拒收；你开的下层子线程也都要已经交回或叫停，还有在做的会被拒收，先等它们交回，或者叫停。conclusion 写结论，一两千字以内，只写主对话要用的；criteria 逐条写每个完成标准是怎么满足的；outputs 列出产出的东西（确认号、链接、文件名）；open_issues 写没解决的问题；results 列出你用 record_result 记下、和结论有关的结果名字，不用把正文再抄一遍，主对话要细节时自己去取。交回之后这个子线程就结束了。",
 });
 
 export const TOOL_RECORD_RESULT = fixedPrompt({
@@ -245,7 +245,7 @@ export const TOOL_RESULT_SUBTHREAD_REJECTED = fixedPrompt({
   ],
   layer: "tools",
   output: "free-text",
-  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 view_subthread 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 task_list 查；TASK_CHANGED 是这条待办刚被改过，先用 task_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 view_results 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多。",
+  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 view_subthread 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 task_list 查；TASK_CHANGED 是这条待办刚被改过，先用 task_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 view_results 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了主人设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回。",
 });
 
 export const SUBTHREAD_BRIEF = templatePrompt({

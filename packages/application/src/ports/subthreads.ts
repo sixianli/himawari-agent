@@ -246,6 +246,8 @@ export interface SubthreadStorePort {
     input: OwnerRuleScope & { readonly parentThreadId: string },
   ): Promise<readonly string[]>;
   spentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
+  branchSpentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
+  listOrphans(input: OwnerRuleScope): Promise<readonly string[]>;
   recordExchange(
     input: OwnerRuleScope & {
       readonly id: string;

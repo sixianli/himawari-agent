@@ -23,8 +23,8 @@ import {
 } from "@himawari-agent/domain";
 import {
   gatewayV2MessageSchema,
-  type ThreadGatewayCommand,
   THREAD_GATEWAY_SCHEMA_VERSION,
+  type ThreadGatewayCommand,
   threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import {
@@ -42,7 +42,11 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
-import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
+import {
+  childSubthreadDescriptors,
+  mainSubthreadDescriptors,
+  ProductionSubthreads,
+} from "../../apps/agent-service/src/production-subthreads.ts";
 import {
   ProductionThreadTasks,
   SubthreadToolError,
@@ -78,12 +82,24 @@ describe("subthreads opened by the main conversation", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
   const closers: (() => Promise<void>)[] = [];
+  const orphanGates: (() => Promise<readonly string[]>)[] = [];
   afterEach(async () => {
+    const orphans = await Promise.allSettled(orphanGates.splice(0).map(async (gate) => gate()));
     await Promise.all(closers.splice(0).map((close) => close()));
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
+    for (const gate of orphans) if (gate.status === "rejected") throw gate.reason;
+    expect(
+      orphans.flatMap((gate) => (gate.status === "fulfilled" ? gate.value : [])),
+      "子线程测试结束时全库不能有游离节点",
+    ).toEqual([]);
   });
 
-  async function fixture(options: { readonly layers?: { current: number } } = {}) {
+  async function fixture(
+    options: {
+      readonly layers?: { current: number };
+      readonly treeBudgetDollars?: { current: number };
+    } = {},
+  ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-subthreads-"));
     directories.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"));
@@ -156,6 +172,7 @@ describe("subthreads opened by the main conversation", () => {
       clock: { now },
       conversation: (runId) => subthreads.conversation(runId),
     });
+    const reportedOrphans: string[] = [];
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
       ...scope,
       mainThread,
@@ -172,7 +189,14 @@ describe("subthreads opened by the main conversation", () => {
       traces: repository.traceStore(),
       toolActions: productionToolActionRegistry(),
       ...(options.layers === undefined ? {} : { layers: async () => options.layers?.current }),
+      ...(options.treeBudgetDollars === undefined
+        ? {}
+        : { treeBudgetDollars: async () => options.treeBudgetDollars?.current }),
+      onOrphans: (threadIds) => {
+        reportedOrphans.push(...threadIds);
+      },
     });
+    orphanGates.push(() => store.listOrphans(scope));
     const query = <T>(sql: string, ...parameters: unknown[]) => {
       const handle = openQualifiedDatabase(file);
       try {
@@ -215,10 +239,35 @@ describe("subthreads opened by the main conversation", () => {
     });
     subthreads.registerSources(inbox.sources);
     const cancelled: string[] = [];
+    const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
     subthreads.attach({
       inbox,
       cancelThreadRuns: async (threadId) => {
         cancelled.push(threadId);
+        for (const run of await threads.listRuns(OWNER_ID, AGENT_ID, threadId as never)) {
+          if (["completed", "failed", "cancelled"].includes(run.status)) continue;
+          const current = await lifecycle.readRun(run.runId);
+          if (!current) continue;
+          await payloads.put(
+            await protector.protect({
+              ...scope,
+              ref: `subthread-stop:${run.runId}`,
+              contentType: "text/plain",
+              dataClassification: "private",
+              plaintext: new TextEncoder().encode("stop"),
+              createdAt: now(),
+            }),
+          );
+          await lifecycle.cancelRun({
+            ...scope,
+            runId: run.runId,
+            authority: { leaseId: LEASE_ID, fencingToken: 1 },
+            expectedRevision: current.revision,
+            idempotencyKey: createIdempotencyKey(`subthread-stop:${run.runId}`),
+            commandFingerprint: `subthread-stop:${run.runId}`,
+            payloadRef: `subthread-stop:${run.runId}` as never,
+          });
+        }
       },
     });
     const worker = new ProductionInboxWorker({
@@ -463,9 +512,25 @@ describe("subthreads opened by the main conversation", () => {
       };
       return repository.authorizationStore().createApproval(request);
     };
+    const spend = (runId: string, micros: number) => {
+      const handle = openQualifiedDatabase(file);
+      try {
+        handle
+          .prepare(
+            `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
+              data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
+             VALUES (?, ?, ?, 'run', ?, 'private', 0, ?, 'active', 0)`,
+          )
+          .run(OWNER_ID, AGENT_ID, `run:${runId}`, runId, micros);
+      } finally {
+        handle.close();
+      }
+    };
     return {
       repository,
       traceTool,
+      spend,
+      reportedOrphans,
       createApproval,
       file,
       threads,
@@ -499,6 +564,18 @@ describe("subthreads opened by the main conversation", () => {
     f.query<{ status: string; next_at: string | null; run_count: number; created_by: string }>(
       "SELECT status, next_at, run_count, created_by FROM subthread_timers ORDER BY id",
     );
+
+  it("[ADR-0320] tells the model the budget covers the whole tree and a lower layer only gets a cap carved from what is left", () => {
+    const describe = (tools: ReturnType<typeof mainSubthreadDescriptors>, name: string) =>
+      tools.flatMap((tool) =>
+        tool.name === name && "description" in tool ? [tool.description] : [],
+      )[0] ?? "";
+    expect(describe(mainSubthreadDescriptors(), "open_subthread")).toContain("合起来算");
+    const nested = describe(childSubthreadDescriptors(), "open_subthread");
+    expect(nested).toContain("不能超过你这件事还剩的预算");
+    expect(nested).toContain("不提前扣钱");
+    expect(describe(mainSubthreadDescriptors(), "send_to_subthread")).toContain("这一支还剩的预算");
+  });
 
   it("[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time", async () => {
     const f = await fixture();
@@ -1568,7 +1645,7 @@ describe("subthreads opened by the main conversation", () => {
       progress: "查到三个选项，正在比价",
       runCount: 1,
       spentMicros: 0,
-      budgetMicros: 500_000,
+      budgetMicros: 1_000_000,
       title: "比牙医",
       runs: [{ runId: run(flight.subthread), status: "completed" }],
       tasks: [
@@ -1828,7 +1905,7 @@ describe("subthreads opened by the main conversation", () => {
         .prepare(
           `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
             data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
-           VALUES (?, ?, ?, 'run', ?, 'private', 100000, 400000, 'active', 0)`,
+           VALUES (?, ?, ?, 'run', ?, 'private', 100000, 900000, 'active', 0)`,
         )
         .run(OWNER_ID, AGENT_ID, `run:${first.runId}`, first.runId);
     } finally {
@@ -2520,5 +2597,142 @@ describe("subthreads opened by the main conversation", () => {
     await expect(
       gateway.execute({ authentication, command: stop("missing", "thread:nowhere", null) }),
     ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+  });
+
+  const ownerRunOf = (f: Awaited<ReturnType<typeof fixture>>, main: string) =>
+    f.query<{ id: string }>(
+      "SELECT id FROM runs WHERE thread_id = ? ORDER BY created_at LIMIT 1",
+      main,
+    )[0]?.id as string;
+  const budgetOf = (f: Awaited<ReturnType<typeof fixture>>, threadId: string) =>
+    f.query<{ budget_micros: number | null }>(
+      "SELECT budget_micros FROM subthreads WHERE thread_id = ?",
+      threadId,
+    )[0]?.budget_micros;
+
+  it("[ADR-0320] sets one budget for the whole task when the first layer opens, read from the owner's setting each time", async () => {
+    const dollars = { current: 3 };
+    const f = await fixture({ treeBudgetDollars: dollars });
+    const first = await f.open();
+    expect(budgetOf(f, first.subthread)).toBe(3_000_000);
+    dollars.current = 2;
+    const second = await f.open("eyes", "再帮我找一家眼科", "找眼科");
+    expect(budgetOf(f, second.subthread)).toBe(2_000_000);
+    expect(budgetOf(f, first.subthread)).toBe(3_000_000);
+    dollars.current = 500;
+    const third = await f.open("teeth", "再看一家", "再看一家");
+    expect(budgetOf(f, third.subthread)).toBe(100_000_000);
+  });
+
+  it("[ADR-0320] counts what lower subthreads spend against the task's one budget and pauses the whole task when it is reached", async () => {
+    const { f, main, upper, first, child, childRun, grandchild } = await threeLayers();
+    expect(budgetOf(f, upper)).toBe(1_000_000);
+    expect(budgetOf(f, child)).toBeNull();
+    f.spend(first.runId, 400_000);
+    expect(await f.subthreads.overBudget(grandchild)).toBe(false);
+    f.spend(childRun.runId, 600_000);
+    expect(await f.subthreads.overBudget(grandchild)).toBe(true);
+    expect(await f.subthreads.overBudget(child)).toBe(true);
+    expect(
+      f.query(
+        "SELECT thread_id FROM subthreads WHERE budget_hit_at IS NOT NULL ORDER BY thread_id",
+      ),
+    ).toEqual([{ thread_id: upper }]);
+    expect(
+      f.query(
+        "SELECT thread_id FROM inbox_events WHERE source_kind = 'subthread' AND source_ref LIKE 'budget:%'",
+      ),
+    ).toEqual([{ thread_id: null }]);
+    await expect(
+      f.call(childRun.runId, "open_subthread", { ...nestedBrief, title: "再查" }),
+    ).rejects.toMatchObject({ code: "OVER_BUDGET" });
+    await f.call(ownerRunOf(f, main), "send_to_subthread", {
+      subthread: upper,
+      text: "值得做，接着查",
+      budget: 2,
+    });
+    expect(await f.subthreads.overBudget(grandchild)).toBe(false);
+    const work = await f.subthreads.backgroundWork();
+    expect(work.matters[0]?.subthreads.find((item) => item.subthreadId === upper)).toMatchObject({
+      spentMicros: 1_000_000,
+      budgetMicros: 2_000_000,
+    });
+  });
+
+  it("[ADR-0320] gives a lower subthread only a cap carved from what its parent has left, without taking the money up front", async () => {
+    const { f, upper, first, child, childRun } = await threeLayers();
+    await expect(
+      f.call(first.runId, "open_subthread", { ...nestedBrief, title: "查价格", budget: 2 }),
+    ).rejects.toMatchObject({ code: "BUDGET_TOO_HIGH" });
+    const capped = (
+      (await f.call(first.runId, "open_subthread", {
+        ...nestedBrief,
+        title: "查价格",
+        budget: 0.3,
+      })) as { value: { subthread: string } }
+    ).value.subthread;
+    expect(budgetOf(f, capped)).toBe(300_000);
+    expect(budgetOf(f, upper)).toBe(1_000_000);
+    await f.call(first.runId, "send_to_subthread", {
+      subthread: child,
+      text: "这一支最多花两毛",
+      budget: 0.2,
+    });
+    f.spend(childRun.runId, 200_000);
+    expect(await f.subthreads.overBudget(child)).toBe(true);
+    expect(await f.subthreads.overBudget(upper)).toBe(false);
+    expect(
+      f.query(
+        "SELECT thread_id FROM inbox_events WHERE source_kind = 'subthread' AND source_ref LIKE 'budget:%'",
+      ),
+    ).toEqual([{ thread_id: upper }]);
+    await expect(
+      f.call(first.runId, "send_to_subthread", { subthread: child, text: "多给点", budget: 5 }),
+    ).rejects.toMatchObject({ code: "BUDGET_TOO_HIGH" });
+    await f.call(first.runId, "send_to_subthread", {
+      subthread: child,
+      text: "再给一点",
+      budget: 0.5,
+    });
+    expect(await f.subthreads.overBudget(child)).toBe(false);
+  });
+
+  it("[ADR-0320] refuses to hand a result up while a subthread below is still going, and takes it once that one is stopped", async () => {
+    const { f, child, childRun, grandchild } = await threeLayers();
+    const result = { conclusion: "三家都查了", criteria: ["评价：三家都查了"] };
+    await expect(f.call(childRun.runId, "return_result", result)).rejects.toMatchObject({
+      code: "CHILDREN_OPEN",
+    });
+    expect(f.query("SELECT status FROM subthreads WHERE thread_id = ?", child)).toEqual([
+      { status: "open" },
+    ]);
+    await f.call(childRun.runId, "stop_subthread", { subthread: grandchild, reason: "够了" });
+    await f.call(childRun.runId, "return_result", result);
+    expect(f.query("SELECT status FROM subthreads WHERE thread_id = ?", child)).toEqual([
+      { status: "returned" },
+    ]);
+  });
+
+  it("[ADR-0320] finds subthreads left going under a finished one and stops them, and the patrol leaves a healthy tree alone", async () => {
+    const { f, upper, child, grandchild } = await threeLayers();
+    expect(await f.subthreads.patrolOrphans()).toEqual([]);
+    expect(f.reportedOrphans).toEqual([]);
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle.prepare("UPDATE subthreads SET status = 'stopped' WHERE thread_id = ?").run(upper);
+    } finally {
+      handle.close();
+    }
+    expect(await f.store.listOrphans(scope)).toEqual([child]);
+    expect(await f.subthreads.patrolOrphans()).toEqual([child]);
+    expect(f.reportedOrphans).toEqual([child]);
+    expect(
+      f.query<{ status: string }>(
+        "SELECT status FROM subthreads WHERE thread_id IN (?, ?)",
+        child,
+        grandchild,
+      ),
+    ).toEqual([{ status: "stopped" }, { status: "stopped" }]);
+    expect(await f.store.listOrphans(scope)).toEqual([]);
   });
 });

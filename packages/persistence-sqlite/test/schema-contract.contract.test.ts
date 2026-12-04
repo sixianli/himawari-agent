@@ -53,6 +53,12 @@ describe("SQLite product schema contract", () => {
     });
   });
 
+  it("[ADR-0322] catalogues the list of what Himawari did as a store of its own that only moves forward", () => {
+    const ledger = schemaCatalog.find(({ table }) => table === "action_ledger");
+    expect(ledger?.productPort).toBe("ActionLedgerStorePort");
+    expect(ledger?.encryption).toBe("none");
+  });
+
   it("catalogues the sign-ins still in progress with their working data sealed in a payload", () => {
     const pending = schemaCatalog.find(({ table }) => table === "pending_authorizations");
     expect(pending?.productPort).toBe("PendingAuthorizationStorePort");

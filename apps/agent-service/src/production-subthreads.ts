@@ -556,6 +556,8 @@ export interface ProductionSubthreadsOptions {
   readonly clock: ClockPort;
   readonly defaultBudgetMicros?: number;
   readonly layers?: () => Promise<number | undefined>;
+  readonly treeBudgetDollars?: () => Promise<number | undefined>;
+  readonly onOrphans?: (threadIds: readonly string[]) => void;
   readonly approvals?: Pick<AuthorizationStorePort, "listApprovals" | "resolveApproval">;
   readonly traces?: Pick<TraceStorePort, "readRun">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
@@ -862,30 +864,64 @@ export class ProductionSubthreads {
       : subthread.parentThreadId;
   }
 
-  #budget(subthread: SubthreadRecord): number {
-    return (
-      subthread.budgetMicros ?? this.#options.defaultBudgetMicros ?? DEFAULT_SUBTHREAD_BUDGET_MICROS
-    );
+  #cap(subthread: SubthreadRecord): number | null {
+    if (subthread.budgetMicros !== null) return subthread.budgetMicros;
+    return subthread.depth > 1
+      ? null
+      : (this.#options.defaultBudgetMicros ?? DEFAULT_SUBTHREAD_BUDGET_MICROS);
   }
 
   #spent(subthread: SubthreadRecord): Promise<number> {
-    return this.#options.store.spentMicros({ ...this.#scope, threadId: subthread.threadId });
+    return this.#options.store.branchSpentMicros({ ...this.#scope, threadId: subthread.threadId });
+  }
+
+  async #treeBudgetMicros(): Promise<number> {
+    const configured = await this.#options.treeBudgetDollars?.();
+    const definition = inboxSettingDefinition("subthreadTreeBudgetDollars");
+    return (
+      Math.min(
+        definition.maximum,
+        Math.max(definition.minimum, configured ?? definition.defaultValue),
+      ) * MICROS
+    );
+  }
+
+  async #limits(subthread: SubthreadRecord) {
+    const limits: { node: SubthreadRecord; cap: number; spent: number }[] = [];
+    let node: SubthreadRecord | undefined = subthread;
+    while (node) {
+      const cap = this.#cap(node);
+      if (cap !== null) limits.push({ node, cap, spent: await this.#spent(node) });
+      node =
+        node.depth > 1
+          ? await this.#options.store.read({ ...this.#scope, threadId: node.parentThreadId })
+          : undefined;
+    }
+    return limits;
+  }
+
+  async #remaining(subthread: SubthreadRecord): Promise<number> {
+    return Math.min(...(await this.#limits(subthread)).map(({ cap, spent }) => cap - spent));
+  }
+
+  async #budget(subthread: SubthreadRecord): Promise<number> {
+    return (await this.#limits(subthread))[0]?.cap ?? (await this.#treeBudgetMicros());
   }
 
   async overBudget(threadId: string): Promise<boolean> {
     const subthread = await this.open(threadId);
     if (!subthread) return false;
-    const spent = await this.#spent(subthread);
-    const budget = this.#budget(subthread);
-    if (spent < budget) return false;
-    if (subthread.budgetHitAt === null) {
+    const hit = (await this.#limits(subthread)).reverse().find(({ cap, spent }) => spent >= cap);
+    if (!hit) return false;
+    const { node: reachedBy, cap: budget, spent } = hit;
+    if (reachedBy.budgetHitAt === null) {
       await this.#options.store.noteActivity({
         ...this.#scope,
-        threadId,
+        threadId: reachedBy.threadId,
         budgetHit: true,
         now: this.#options.clock.now(),
       });
-      const tasks = (await this.#options.tasks.tasks(threadId)).filter(
+      const tasks = (await this.#options.tasks.tasks(reachedBy.threadId)).filter(
         (task) => task.status !== "deleted",
       );
       const reached = renderPrompt(SUBTHREAD_BUDGET_REACHED, {
@@ -895,7 +931,7 @@ export class ProductionSubthreads {
         done: String(tasks.filter((task) => task.status === "completed").length),
       });
       await this.#exchange({
-        threadId,
+        threadId: reachedBy.threadId,
         direction: "to_main",
         kind: "budget",
         text: reached,
@@ -903,10 +939,10 @@ export class ProductionSubthreads {
       });
       await this.#submit({
         kind: SUBTHREAD_EVENT_KIND,
-        sourceRef: `budget:${threadId}:${digest([threadId, budget])}`,
-        text: this.#event(subthread, "budget", reached),
-        threadId: await this.#upward(subthread),
-        externalContent: await this.#marked(threadId),
+        sourceRef: `budget:${reachedBy.threadId}:${digest([reachedBy.threadId, budget])}`,
+        text: this.#event(reachedBy, "budget", reached),
+        threadId: await this.#upward(reachedBy),
+        externalContent: await this.#marked(reachedBy.threadId),
       });
     }
     return true;
@@ -992,7 +1028,7 @@ export class ProductionSubthreads {
       const { activity: status } = await this.#activity(subthread, queues);
       const spending =
         status === "over_budget"
-          ? ` spent=${dollars(await this.#spent(subthread))}/${dollars(this.#budget(subthread))} USD`
+          ? ` spent=${dollars(await this.#spent(subthread))}/${dollars(await this.#budget(subthread))} USD`
           : "";
       lines.push(
         `- subthread ${subthread.threadId} (${oneLine(subthread.matter)}) status=${status}${spending}`,
@@ -1099,7 +1135,7 @@ export class ProductionSubthreads {
         progressAt: subthread.progressAt,
         runCount,
         spentMicros: await this.#spent(subthread),
-        budgetMicros: this.#budget(subthread),
+        budgetMicros: await this.#budget(subthread),
         title: subthread.title,
         runs: runs.slice(-BACKGROUND_RUNS).map((run) => ({
           runId: run.runId,
@@ -1267,7 +1303,14 @@ export class ProductionSubthreads {
       if (subthreadLayer(above) + 1 > Math.min(above.maxLayers, layers))
         throw new SubthreadToolError("TOO_DEEP");
     }
-    const budgetMicros = budgetArgument(args["budget"]);
+    const requested = budgetArgument(args["budget"]);
+    if (above) {
+      const remaining = await this.#remaining(above);
+      if (remaining <= 0) throw new SubthreadToolError("OVER_BUDGET");
+      if (requested !== undefined && requested > remaining)
+        throw new SubthreadToolError("BUDGET_TOO_HIGH");
+    }
+    const budgetMicros = nested ? requested : (requested ?? (await this.#treeBudgetMicros()));
     const title = oneLine(textArgument(args["title"], SUBTHREAD_TITLE_LIMIT * 4));
     if (title.length === 0 || [...title].length > SUBTHREAD_TITLE_LIMIT)
       throw new SubthreadToolError("INPUT_INVALID");
@@ -1356,13 +1399,19 @@ export class ProductionSubthreads {
     const spent = await this.#spent(subthread);
     if (budgetMicros !== undefined) {
       if (budgetMicros <= spent) throw new SubthreadToolError("BUDGET_TOO_LOW");
+      const above =
+        subthread.depth > 1
+          ? await this.#options.store.read({ ...this.#scope, threadId: subthread.parentThreadId })
+          : undefined;
+      if (above && budgetMicros > spent + (await this.#remaining(above)))
+        throw new SubthreadToolError("BUDGET_TOO_HIGH");
       await this.#options.store.noteActivity({
         ...this.#scope,
         threadId: subthread.threadId,
         budgetMicros,
         now: this.#options.clock.now(),
       });
-    } else if (spent >= this.#budget(subthread)) throw new SubthreadToolError("OVER_BUDGET");
+    } else if ((await this.#remaining(subthread)) <= 0) throw new SubthreadToolError("OVER_BUDGET");
     if (subthread.askedAt !== null)
       await this.#options.store.noteActivity({
         ...this.#scope,
@@ -1705,8 +1754,17 @@ export class ProductionSubthreads {
     return tick;
   }
 
+  async patrolOrphans(): Promise<readonly string[]> {
+    const orphans = await this.#options.store.listOrphans(this.#scope);
+    if (orphans.length === 0) return orphans;
+    this.#options.onOrphans?.(orphans);
+    for (const threadId of orphans) await this.stopTree(threadId);
+    return orphans;
+  }
+
   async #tick(): Promise<void> {
     if (!this.#attached?.inbox) return;
+    await this.patrolOrphans();
     const now = this.#options.clock.now();
     const due = await this.#options.store.listDueTimers({
       ...this.#scope,
@@ -2034,6 +2092,9 @@ export class ProductionSubthreads {
       ).map((entry) => entry.name),
     );
     if (results.some((name) => !own.has(name))) throw new SubthreadToolError("UNKNOWN_RESULT");
+    const below = await this.#options.store.list({ ...this.#scope, parentThreadId: threadId });
+    if (below.some((child) => child.status === "open"))
+      throw new SubthreadToolError("CHILDREN_OPEN");
     const tasks = await this.#options.tasks.tasks(threadId);
     if (tasks.some((task) => task.status !== "completed" && task.status !== "deleted"))
       throw new SubthreadToolError("TASKS_OPEN");
