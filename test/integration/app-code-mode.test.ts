@@ -171,6 +171,7 @@ async function setup(options: { readonly computer?: boolean } = {}) {
     source,
     installedCapabilities: { inspect: async () => undefined },
     registry,
+    ledger: repository.actionLedger(),
     clock,
     ids,
     intentLifetimeMs: 600_000,
@@ -188,6 +189,7 @@ async function setup(options: { readonly computer?: boolean } = {}) {
         : { code: { computer: localComputer, ownerId: OWNER_ID } }),
     }),
     ownerScope,
+    ledger: repository.actionLedger(),
     externalContent,
     toolActions: registry,
     clock,
@@ -246,7 +248,9 @@ async function setup(options: { readonly computer?: boolean } = {}) {
     });
   };
   const run = (toolCallId: string, code: string) => call(toolCallId, { action: "run", code });
-  return { app, tools, call, run, approvals, answer, advance, execs, marks };
+  const ledger = () =>
+    repository.actionLedger().list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 50 });
+  return { app, tools, call, run, approvals, answer, advance, execs, marks, ledger };
 }
 
 const parsed = (result: { readonly modelContent: string }) =>
@@ -396,4 +400,43 @@ it("[CODE-5] describe gives each tool's code signature from the server's own sch
   );
   expect(direct.outcome).toBe("succeeded");
   expect(s.execs).toEqual([]);
+});
+
+it("[ADR-0322] each call the code makes that has consequences is its own entry under the same code run, and a refused one never shows", async () => {
+  const s = await setup();
+  const job = s.run("call:code-ledger", CHAIN);
+  await s.tools.execute(job);
+  await s.answer((await s.approvals())[0], true);
+  s.advance(1_000);
+  await s.tools.execute(job);
+  expect(await s.ledger()).toMatchObject([{ state: "done", tool: "app_action" }]);
+  const pending = (await s.approvals()).find(({ status }) => status === "pending");
+  await s.answer(pending, true);
+  s.advance(1_000);
+  expect((await s.tools.execute(job)).outcome).toBe("succeeded");
+  const entries = await s.ledger();
+  expect(entries).toHaveLength(2);
+  expect(entries.map(({ toolCallId }) => toolCallId)).toEqual([
+    "call:code-ledger",
+    "call:code-ledger",
+  ]);
+  expect(
+    entries.every(
+      ({ state, undo, basis }) => state === "done" && undo === "assisted" && basis === "approved",
+    ),
+  ).toBe(true);
+  expect(new Set(entries.map(({ step }) => step)).size).toBe(2);
+  expect(entries.map(({ preview }) => preview).join("\n")).toContain("Fix logout for andy");
+
+  const refused = s.run("call:code-ledger-no", CHAIN);
+  await s.tools.execute(refused);
+  await s.answer(
+    (await s.approvals()).find(({ status }) => status === "pending"),
+    false,
+  );
+  s.advance(1_000);
+  await s.tools.execute(refused);
+  expect(
+    (await s.ledger()).filter(({ toolCallId }) => toolCallId === "call:code-ledger-no"),
+  ).toEqual([]);
 });
