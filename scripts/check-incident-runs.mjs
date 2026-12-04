@@ -7,8 +7,10 @@ import {
   amendedMessage,
   checkIncidentGates,
   INCIDENT_ID,
+  INCIDENT_LIST,
   REPEAT_LIMIT,
   readAmendments,
+  readIncidents,
 } from "./check-incident-gates.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -246,6 +248,24 @@ export function changedFiles(root, eventPath) {
     .filter(Boolean);
 }
 
+export function withMainCounts(root, incidents) {
+  let text;
+  try {
+    text = git(root, ["show", `refs/remotes/origin/main:${INCIDENT_LIST}`]);
+  } catch {
+    return incidents;
+  }
+  const merged = new Map(incidents.map((incident) => [incident.id, incident]));
+  for (const incident of readIncidents(text).incidents) {
+    const own = merged.get(incident.id);
+    const count = (value) => Number.parseInt(value ?? "", 10) || 0;
+    if (!own) merged.set(incident.id, incident);
+    else if (count(incident.count) > count(own.count))
+      merged.set(incident.id, { ...own, count: incident.count });
+  }
+  return [...merged.values()];
+}
+
 export function judgeRuns({ runs, claims, incidents, related = () => true }) {
   const errors = [];
   const table = new Map(
@@ -349,7 +369,12 @@ export async function checkIncidentRuns({
   } catch (error) {
     return { errors: [...history.errors, error.message], notices: [] };
   }
-  const judged = judgeRuns({ runs, claims: history.claims, incidents, related });
+  const judged = judgeRuns({
+    runs,
+    claims: history.claims,
+    incidents: withMainCounts(root, incidents),
+    related,
+  });
   return {
     errors: [...history.errors, ...judged.errors],
     notices: [
