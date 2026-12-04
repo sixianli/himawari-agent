@@ -366,7 +366,7 @@ async function seedMainThread(h: Harness, stateRoot: string, count: number): Pro
           sequence,
           sequence % 2 === 1 ? "owner" : "agent",
           ref,
-          new Date(Date.now() - (count - sequence) * 1000).toISOString(),
+          new Date(Date.now() - (last.last + count - sequence) * 1000).toISOString(),
         );
       }
       database
