@@ -157,15 +157,11 @@ describe("job 之间经 CI 服务器传文件", () => {
       "CI_SHARE_ROOT_INVALID",
     );
     expect(shareRoot({ HIMAWARI_CI_SHARE: root })).toBe(root);
-    expect(runName({ GITHUB_RUN_ID: "9", GITHUB_RUN_ATTEMPT: "3" })).toBe("9-3");
-    for (const [id, attempt] of [
-      ["0", "1"],
-      ["9/..", "1"],
-      ["9", ""],
-      ["9", "1\nx"],
-    ])
-      expect(() => runName({ GITHUB_RUN_ID: id, GITHUB_RUN_ATTEMPT: attempt })).toThrow(
-        /CI_SHARE_RUN_(ID|ATTEMPT)_INVALID/u,
+    expect(runName({ GITHUB_RUN_ID: "9", GITHUB_RUN_ATTEMPT: "3" })).toBe("9");
+    expect(runName({ GITHUB_RUN_ID: "9", GITHUB_RUN_ATTEMPT: "1" })).toBe("9");
+    for (const id of ["0", "9/..", "", "9\nx"])
+      expect(() => runName({ GITHUB_RUN_ID: id, GITHUB_RUN_ATTEMPT: "1" })).toThrow(
+        "CI_SHARE_RUN_ID_INVALID",
       );
   });
 
@@ -184,7 +180,7 @@ describe("job 之间经 CI 服务器传文件", () => {
         env,
       );
       expect(line).toMatch(/^CI_SHARE_PUT coverage-default [0-9a-f]{64}$/u);
-      expect(statSync(path.join(root, "5-1")).mode & 0o7777).toBe(0o2770);
+      expect(statSync(path.join(root, "5")).mode & 0o7777).toBe(0o2770);
       expect(readFileSync(env.GITHUB_OUTPUT, "utf8")).toMatch(/^default=[0-9a-f]{64}\n$/u);
       expect(process.umask()).toBe(0o022);
       await expect(main(["bogus"], env)).rejects.toThrow("CI_SHARE_COMMAND_INVALID");

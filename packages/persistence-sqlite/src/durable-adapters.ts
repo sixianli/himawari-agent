@@ -1,7 +1,6 @@
 import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
-  PendingAuthorizationStorePort,
   ApplePushStorePort,
   AttentionStatePort,
   AuditLedgerPort,
@@ -29,6 +28,7 @@ import type {
   McpOAuthStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
+  MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryConsolidationStorePort,
   MemoryConversationReviewStorePort,
@@ -45,6 +45,7 @@ import type {
   OwnerRuleStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
+  PendingAuthorizationStorePort,
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
@@ -1179,6 +1180,23 @@ export class SqliteDurableAdapters {
     });
   }
 
+  memoryChangeBatches(): MemoryChangeBatchStorePort {
+    return Object.freeze<MemoryChangeBatchStorePort>({
+      position: (input) => this.context.read("memoryChangeBatch.position", input),
+      sourceMessagesAfter: (input) =>
+        this.context.read("memoryChangeBatch.sourceMessagesAfter", input),
+      begin: (input) => this.context.write("memoryChangeBatch.begin", input),
+      attachOutput: (input) => this.context.write("memoryChangeBatch.attachOutput", input),
+      recordItem: (item) => this.context.write("memoryChangeBatch.recordItem", { item }),
+      finish: (input) => this.context.write("memoryChangeBatch.finish", input),
+      read: (id) => this.context.read("memoryChangeBatch.read", { id }),
+      listItems: (batchId) => this.context.read("memoryChangeBatch.listItems", { batchId }),
+      list: (input) => this.context.read("memoryChangeBatch.list", input),
+      markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
+      markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
+    });
+  }
+
   memoryConversationReviews(): MemoryConversationReviewStorePort {
     return Object.freeze<MemoryConversationReviewStorePort>({
       position: (input) => this.context.read("memoryConversationReview.position", input),
@@ -1263,6 +1281,7 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("actionLedger.record", input),
       start: (input) => this.context.write("actionLedger.start", input),
       settle: (input) => this.context.write("actionLedger.settle", input),
+      withdraw: (input) => this.context.write("actionLedger.withdraw", input),
       get: (input) => this.context.read("actionLedger.get", input),
       list: (input) => this.context.read("actionLedger.list", input),
     });

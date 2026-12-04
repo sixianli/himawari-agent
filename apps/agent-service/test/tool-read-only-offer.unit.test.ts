@@ -39,6 +39,7 @@ describe("read-only tool offer", () => {
       "reminder_list",
       "rule_list",
       "settings_list",
+      "skill",
       "task_get",
       "task_list",
       "tool_result_recall",

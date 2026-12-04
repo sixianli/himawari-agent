@@ -2,11 +2,11 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "n
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolvePolicySource, validatePolicy } from "./check-policy.mjs";
-import { relatedEligibleProjects, zeroCounts } from "./test-scope.mjs";
 import {
   contextIdentity,
   existingInside,
   expectedMembers,
+  identityDiffers,
   identityFields,
   memberId,
   parseArguments,
@@ -16,6 +16,7 @@ import {
   sha256,
   validateRecord,
 } from "./contracts.mjs";
+import { relatedEligibleProjects, zeroCounts } from "./test-scope.mjs";
 
 const countsProblems = (counts) => {
   const problems = [];
@@ -85,13 +86,8 @@ export function aggregate({ policy, context, needs, reports, toolchainLock }) {
     }
     entries.set(id, { result, source });
     for (const field of identityFields)
-      if (result[field] !== context[field])
-        fail(
-          checkId,
-          matrixKey,
-          source,
-          `Identity mismatch: ${field}${field === "attempt" ? "; rerun the complete workflow" : ""}`,
-        );
+      if (identityDiffers(result, context, field))
+        fail(checkId, matrixKey, source, `Identity mismatch: ${field}`);
     if (result.status !== "passed")
       fail(checkId, matrixKey, source, `Terminal status is ${result.status}`);
     if (result.exitCode !== 0)

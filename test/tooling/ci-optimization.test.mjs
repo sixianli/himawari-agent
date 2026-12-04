@@ -83,16 +83,18 @@ it("完整 CI 只用 GitHub 缓存在本次运行的作业之间传报告和构�
   expect(
     workflow.jobs.required.steps.some((s) => s.run?.includes("install-dependencies.mjs")),
   ).toBe(false);
-  const runScoped = `${githubExpression("github.run_id")}-${githubExpression("github.run_attempt")}`;
+  const runId = githubExpression("github.run_id");
+  const attempt = githubExpression("github.run_attempt");
   for (const job of Object.values(workflow.jobs))
     for (const step of job.steps.filter(usesGitHubCache)) {
       expect(step.uses).toMatch(/^actions\/cache\/(?:save|restore)@[0-9a-f]{40}$/u);
       if (step.with.key.startsWith("ci-share-")) {
-        expect(step.with.key.startsWith(`ci-share-${runScoped}-`)).toBe(true);
-        expect(
-          step.with.path.startsWith(`${githubExpression("runner.temp")}/ci-share/${runScoped}/`),
-        ).toBe(true);
-        expect(step.with["restore-keys"]).toBeUndefined();
+        const name = step.with.path.split("/").at(-1);
+        expect(step.with.path).toBe(`${githubExpression("runner.temp")}/ci-share/${runId}/${name}`);
+        expect(step.with.key).toBe(`ci-share-${runId}-${name}-${attempt}`);
+        expect(step.with["restore-keys"]).toBe(
+          step.uses.startsWith("actions/cache/restore@") ? `ci-share-${runId}-${name}-` : undefined,
+        );
       } else {
         expect(step.uses.startsWith("actions/cache/restore@")).toBe(true);
         expect(downloadCaches[step.with.key.split("-v1-")[0]]).toBe(step.with.path);
@@ -431,4 +433,24 @@ describe("草稿和被取消的运行不占 runner", () => {
     if (marker) expect(result.stdout).toContain(marker);
     else expect(result.stdout).toBe("");
   });
+});
+
+it("PR 手续的提前提醒只提示不拦，红了也不算进 PR 复盘的次数", () => {
+  const workflow = parse(
+    readFileSync(
+      path.join(import.meta.dirname, "../../.github/workflows/pr-paperwork.yml"),
+      "utf8",
+    ),
+  );
+  expect(Object.keys(workflow.on)).toEqual(["pull_request"]);
+  const jobs = Object.values(workflow.jobs);
+  expect(jobs.length).toBeGreaterThan(0);
+  for (const job of jobs) expect(job["continue-on-error"]).toBe(true);
+  const ci = readFileSync(path.join(import.meta.dirname, "../../.github/workflows/ci.yml"), "utf8");
+  for (const script of [
+    "scripts/check-incident-runs.mjs",
+    "scripts/check-pr-reflection.mjs",
+    "scripts/check-pr-safety.mjs",
+  ])
+    expect(ci).toContain(script);
 });

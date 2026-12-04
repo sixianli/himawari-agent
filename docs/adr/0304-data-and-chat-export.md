@@ -6,7 +6,7 @@ supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941
 superseded_by: ""
 date: "2026-11-26"
 covers: "packages/persistence-sqlite/src/data-export/export.ts, apps/admin-cli/src/data-command.ts"
-verified_at: "25bf70417f1e982afea4a04437b43ca13dbf8d11"
+verified_at: "beb5effee578a7074cb9d57f1f225a89f5269b40"
 ---
 
 # ADR 0304：记忆、规则和聊天记录的导出
@@ -49,6 +49,7 @@ verified_at: "25bf70417f1e982afea4a04437b43ca13dbf8d11"
 
 - 格式 `himawari.chat-export.v1`，和记忆导出并列、互不改动：`data/threads.jsonl`（一个对话一行，消息嵌在里面）、每个对话一个给人读的 Markdown 文件、索引 `CHATS.md`。
 - 进行中、已归档、回收站里的对话都导出；附件只导出清单（名字、大小、类型），不带文件本体。
+- 命令行 `himawari data export-chats` 和其他数据命令一样默认要求服务已停；加 `--live` 时只读打开数据库，不用停服务。`--live` 只对 `export-chats` 生效，用在运维动作 `eval-chats` 上：评测从真实对话挑题时，导出结果在生产机上用 `scripts/operations/eval-export.pub.pem` 加密后才传出，见 `scripts/operations/production-ops.sh`。
 
 <a id="secrets"></a>
 
