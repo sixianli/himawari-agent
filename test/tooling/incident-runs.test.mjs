@@ -50,13 +50,19 @@ const run = (id, name = "Deploy production", extra = {}) => ({
   ...extra,
 });
 
-async function github(runs, details = {}) {
+async function github(runs, details = {}, { failures = () => 0 } = {}) {
   const requests = [];
+  const seen = new Map();
   const server = createServer((request, response) => {
     requests.push(request.url);
     const url = new URL(request.url, "http://127.0.0.1");
     response.setHeader("content-type", "application/json");
-    if (url.pathname === "/repos/owner/name") {
+    const attempt = (seen.get(request.url) ?? 0) + 1;
+    seen.set(request.url, attempt);
+    if (attempt <= failures(url.pathname)) {
+      response.statusCode = 502;
+      response.end(JSON.stringify({ message: "Server Error" }));
+    } else if (url.pathname === "/repos/owner/name") {
       response.end(JSON.stringify({ default_branch: "main" }));
     } else if (url.pathname === "/repos/owner/name/actions/runs") {
       response.end(JSON.stringify({ workflow_runs: runs }));
@@ -119,6 +125,7 @@ function check(root, api, { event = "", args = [] } = {}) {
         GITHUB_EVENT_PATH: event,
         GITHUB_STEP_SUMMARY: "",
         GH_TOKEN: "",
+        INCIDENT_RUNS_RETRY_DELAYS_MS: "1,1,1,1",
       },
     });
     let stdout = "";
@@ -267,6 +274,9 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(unrelated.stdout).toContain(
       'INCIDENT_RUNS_UNCLAIMED_ELSEWHERE workflow="Deploy production" failures=3 runs=11,12,13',
     );
+    expect(unrelated.stdout).toContain(
+      "runs GitHub never gave a machine are not filtered out here",
+    );
     writeFileSync(join(root, "scripts/deploy/run.sh"), "echo fixed\n");
     commit(root, "fix: deploy\n\nIncident: none");
     const related = await check(root, api, { event: pullRequest(root, base) });
@@ -319,6 +329,69 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(result.stdout).toContain(
       'INCIDENT_RUNS_UNCLAIMED_ELSEWHERE workflow="Deploy production"',
     );
+  });
+
+  it("rides out GitHub answering 502 Server Error a few times on every route, as on PR 981", async () => {
+    const root = repository();
+    const { api, requests } = await github([run(11), run(12)], {}, { failures: () => 2 });
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain("INCIDENT_RUNS_UNAVAILABLE");
+    expect(result.stderr).toContain(
+      'INCIDENT_RUNS_UNCLAIMED workflow="Deploy production" failures=2 runs=11,12',
+    );
+    expect(requests.filter((url) => url === "/repos/owner/name/actions/runs/11/jobs")).toHaveLength(
+      3,
+    );
+  });
+
+  it("still fails closed when GitHub keeps answering 502, and does not retry a 404", async () => {
+    const root = repository();
+    const { api, requests } = await github(
+      [run(11), run(12)],
+      {},
+      {
+        failures: (route) => (route.endsWith("/jobs") ? 99 : 0),
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "INCIDENT_RUNS_UNAVAILABLE /repos/owner/name/actions/runs/11/jobs status=502 attempts=5",
+    );
+    expect(requests.filter((url) => url.endsWith("/jobs"))).toHaveLength(5);
+    const missing = await github([]);
+    const gone = await check(root, missing.api.replace(/$/, "/nowhere"));
+    expect(gone.status).toBe(1);
+    expect(gone.stderr).toContain("status=404 attempts=1");
+    expect(missing.requests).toHaveLength(1);
+  });
+
+  it("asks GitHub about jobs only for workflows that could block this PR", async () => {
+    const root = repository();
+    deployWorkflow(root);
+    const base = head(root);
+    commit(root, "docs: unrelated\n\nIncident: none");
+    const failing = [
+      run(11),
+      run(12),
+      run(13),
+      run(14, "CI", { path: ".github/workflows/ci.yml" }),
+    ];
+    const { api, requests } = await github(failing);
+    const unrelated = await check(root, api, { event: pullRequest(root, base) });
+    expect(unrelated.status).toBe(0);
+    expect(requests.filter((url) => url.includes("/jobs"))).toEqual([]);
+    writeFileSync(join(root, "scripts/deploy/run.sh"), "echo fixed\n");
+    commit(root, "fix: deploy\n\nIncident: none");
+    const touched = await github(failing);
+    const related = await check(root, touched.api, { event: pullRequest(root, base) });
+    expect(related.status).toBe(1);
+    expect(touched.requests.filter((url) => url.includes("/jobs")).sort()).toEqual([
+      "/repos/owner/name/actions/runs/11/jobs",
+      "/repos/owner/name/actions/runs/12/jobs",
+      "/repos/owner/name/actions/runs/13/jobs",
+    ]);
   });
 
   it("fails closed when GitHub cannot be read", async () => {
