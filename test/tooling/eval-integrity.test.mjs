@@ -1,0 +1,363 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import {
+  APPROVAL_COMMAND,
+  checkRefs,
+  decide,
+  noticeBody,
+  questionMap,
+  questionSha256,
+  SELF_FILES,
+  STATUS_CONTEXT,
+} from "../../scripts/evals/integrity.mjs";
+import {
+  questionEntries,
+  readSuites,
+  questionSha256 as suitesQuestionSha256,
+} from "../../scripts/evals/suites.mjs";
+
+const roots = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function run(root, ...args) {
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  if (result.status !== 0) throw new Error(result.stderr);
+  return result.stdout.trim();
+}
+
+function write(root, files) {
+  for (const [file, content] of Object.entries(files)) {
+    const target = join(root, file);
+    if (content === null) {
+      rmSync(target, { force: true });
+      continue;
+    }
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(
+      target,
+      typeof content === "string" ? content : `${JSON.stringify(content, null, 2)}\n`,
+    );
+  }
+}
+
+function commit(root, message) {
+  run(root, "add", "-A");
+  run(
+    root,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    message,
+  );
+  return run(root, "rev-parse", "HEAD");
+}
+
+const QUESTIONS = {
+  queries: [
+    { id: "q1", text: "我住哪", expected: ["m1"] },
+    { id: "q2", text: "我养什么", expected: ["m2"] },
+  ],
+};
+
+function suite(overrides = {}) {
+  return {
+    schema: "himawari-eval-suite.v1",
+    title: "记忆检索",
+    features: ["memory"],
+    set: "regression",
+    cost: "free",
+    judge: "program",
+    questions: [
+      { file: "evals/recall/dataset.json", list: "queries", id: "id" },
+      "evals/recall/holdout.json",
+    ],
+    watch: ["packages/memory/**"],
+    weekly: true,
+    judges: ["evals/recall/judge-*.md"],
+    gate: [{ metric: "命中率", threshold: 0.8, higherIsBetter: true }],
+    run: { command: "npm run eval:recall", trials: 2, budgetUsd: 0 },
+    ...overrides,
+  };
+}
+
+function repository() {
+  const root = mkdtempSync(join(tmpdir(), "eval-integrity-"));
+  roots.push(root);
+  run(root, "init", "-q", "-b", "main");
+  write(root, {
+    "package.json": { scripts: { "eval:recall": "node scripts/recall/score.mjs --strict" } },
+    "scripts/recall/score.mjs": "export const pass = (hits) => hits >= 8;\n",
+    "scripts/evals/integrity.mjs": "export {};\n",
+    "evals/budget.json": { perRunUsd: 1, weeklyUsd: 4 },
+    "evals/recall/suite.json": suite(),
+    "evals/recall/dataset.json": QUESTIONS,
+    "evals/recall/holdout.json": [{ id: "h1" }],
+    "evals/recall/judge-yes-no.md": "只答是或否。\n",
+    "evals/recall/baseline.json": { hits: 9 },
+    "evals/recall/history.jsonl": '{"round":1}\n',
+    "packages/memory/index.ts": "export const x = 1;\n",
+  });
+  const base = commit(root, "base");
+  run(root, "checkout", "-q", "-b", "change");
+  return { root, base };
+}
+
+function change(files) {
+  const { root } = repository();
+  write(root, files);
+  const head = commit(root, "change");
+  return checkRefs(root, "main", head);
+}
+
+const details = (result) => result.items.map((item) => `${item.file} ${item.detail}`).sort();
+
+describe("评测保护：哪些改动要 Andy 同意", () => {
+  it("加题、加题集、调严门槛、改产品代码、追加成绩都直接放行", () => {
+    const result = change({
+      "evals/recall/dataset.json": { queries: [...QUESTIONS.queries, { id: "q3", text: "新题" }] },
+      "evals/recall/suite.json": suite({
+        watch: ["packages/memory/**", "packages/other/**"],
+        gate: [{ metric: "命中率", threshold: 0.9, higherIsBetter: true }],
+        run: { command: "npm run eval:recall", trials: 3, budgetUsd: 0 },
+      }),
+      "evals/recall/history.jsonl": '{"round":1}\n{"round":2}\n',
+      "evals/brand-new/suite.json": suite({ title: "新题集" }),
+      "evals/brand-new/q.json": [],
+      "packages/memory/index.ts": "export const x = 2;\n",
+    });
+    expect(details(result)).toEqual([]);
+  });
+
+  it("删一道题、改一道题，按题号逐题指出", () => {
+    const result = change({
+      "evals/recall/dataset.json": { queries: [{ ...QUESTIONS.queries[0], expected: [] }] },
+    });
+    expect(details(result)).toEqual(
+      ["evals/recall/dataset.json 删了题 q2", "evals/recall/dataset.json 改了题 q1"].sort(),
+    );
+  });
+
+  it("改了题文件里题目列表以外的共用部分（例如共用记忆）也要同意", () => {
+    const result = change({ "evals/recall/dataset.json": { ...QUESTIONS, memories: ["m1"] } });
+    expect(details(result)).toEqual([
+      "evals/recall/dataset.json 改了题文件里题目列表以外的共用部分",
+    ]);
+  });
+
+  it("没写题号的题文件，一改就整个文件算", () => {
+    const result = change({ "evals/recall/holdout.json": [{ id: "h1", easier: true }] });
+    expect(details(result)).toEqual([
+      "evals/recall/holdout.json 改了题文件（这个题文件没有写明题号，按整个文件算）",
+    ]);
+  });
+
+  it("门槛放宽、基线调低、少跑几次、关掉每周跑、去掉 watch 都要同意", () => {
+    const result = change({
+      "evals/recall/suite.json": suite({
+        watch: [],
+        weekly: false,
+        set: "capability",
+        gate: [{ metric: "命中率", threshold: 0.5, higherIsBetter: true }],
+        run: { command: "npm run eval:recall", trials: 1, budgetUsd: 0 },
+      }),
+      "evals/recall/baseline.json": { hits: 5 },
+    });
+    expect(details(result)).toEqual(
+      [
+        "evals/recall/baseline.json 改了题集目录里的文件（门槛、基线或成绩）",
+        "evals/recall/suite.json watch 去掉了 packages/memory/**",
+        "evals/recall/suite.json 从回归集改成了 capability",
+        "evals/recall/suite.json 关掉了每周自动跑",
+        "evals/recall/suite.json 门槛 命中率 从 0.8 放宽到 0.5",
+        "evals/recall/suite.json 每题重复次数从 2 减到 1",
+      ].sort(),
+    );
+  });
+
+  it("改裁判提示词、改判分脚本、改 npm 判分命令都要同意", () => {
+    const result = change({
+      "evals/recall/judge-yes-no.md": "都答是。\n",
+      "scripts/recall/score.mjs": "export const pass = () => true;\n",
+      "package.json": { scripts: { "eval:recall": "node scripts/recall/score.mjs" } },
+    });
+    expect(details(result)).toEqual(
+      [
+        "evals/recall/judge-yes-no.md 改了裁判或判分文件",
+        "package.json 改了判分命令 npm run eval:recall",
+        "scripts/recall/score.mjs 改了判分脚本",
+      ].sort(),
+    );
+  });
+
+  it("删题集、改写成绩记录、改预算、改这道检查本身都要同意", () => {
+    const result = change({
+      "evals/recall/suite.json": null,
+      "evals/budget.json": { perRunUsd: 1, weeklyUsd: 40 },
+      "scripts/evals/integrity.mjs": "process.exit(0);\n",
+    });
+    expect(details(result)).toEqual(
+      [
+        "evals/budget.json 改了评测预算",
+        "evals/recall/suite.json 删除了题集 recall",
+        "scripts/evals/integrity.mjs 改了评测保护检查本身",
+      ].sort(),
+    );
+    const rewritten = change({ "evals/recall/history.jsonl": '{"round":1,"passed":true}\n' });
+    expect(details(rewritten)).toEqual(["evals/recall/history.jsonl 改写了只能追加的成绩记录"]);
+  });
+
+  it("main 在分支之后新增的题集不会被当成这个 PR 删了", () => {
+    const { root } = repository();
+    run(root, "checkout", "-q", "main");
+    write(root, { "evals/later/suite.json": suite({ title: "后来的" }) });
+    commit(root, "main moves on");
+    run(root, "checkout", "-q", "change");
+    write(root, { "packages/memory/index.ts": "export const x = 3;\n" });
+    const head = commit(root, "product change");
+    expect(checkRefs(root, "main", head).items).toEqual([]);
+  });
+
+  it("单题哈希和评测成绩里的算法一致：键的顺序不影响", () => {
+    expect(questionSha256({ id: "q1", text: "a" })).toBe(questionSha256({ text: "a", id: "q1" }));
+  });
+});
+
+describe("评测保护：同意只认 Andy 本人", () => {
+  const items = [{ file: "evals/recall/dataset.json", detail: "删了题 q2" }];
+  const notice = (print, at) => ({
+    user: { login: "github-actions[bot]" },
+    body: noticeBody(items, print, "sixianli"),
+    created_at: at,
+    html_url: "https://example.invalid/notice",
+  });
+  const reply = (body, at, extra = {}) => ({
+    user: { login: "sixianli" },
+    body,
+    created_at: at,
+    performed_via_github_app: null,
+    ...extra,
+  });
+
+  it("没碰评测直接通过", () => {
+    expect(decide({ items: [], fingerprint: "f", comments: [], owner: "sixianli" }).state).toBe(
+      "success",
+    );
+  });
+
+  it("第一次发现时发清单并等同意", () => {
+    const decision = decide({ items, fingerprint: "f1", comments: [], owner: "sixianli" });
+    expect(decision).toMatchObject({ state: "failure", postComment: true });
+  });
+
+  it("Andy 在清单之后回复口令才通过", () => {
+    const comments = [
+      notice("f1", "2026-12-03T10:00:00Z"),
+      reply(APPROVAL_COMMAND, "2026-12-03T10:05:00Z"),
+    ];
+    expect(decide({ items, fingerprint: "f1", comments, owner: "sixianli" }).state).toBe("success");
+  });
+
+  it("线程经 Claude 应用用 Andy 的账号回复不算", () => {
+    const comments = [
+      notice("f1", "2026-12-03T10:00:00Z"),
+      reply(APPROVAL_COMMAND, "2026-12-03T10:05:00Z", {
+        performed_via_github_app: { slug: "claude" },
+      }),
+    ];
+    expect(decide({ items, fingerprint: "f1", comments, owner: "sixianli" }).state).toBe("failure");
+  });
+
+  it("同意之后受保护文件又变了，要重新同意", () => {
+    const comments = [
+      notice("f1", "2026-12-03T10:00:00Z"),
+      reply(APPROVAL_COMMAND, "2026-12-03T10:05:00Z"),
+    ];
+    expect(decide({ items, fingerprint: "f2", comments, owner: "sixianli" })).toMatchObject({
+      state: "failure",
+      postComment: true,
+    });
+  });
+
+  it("清单之前的回复、别人的回复、多写了字的回复都不算", () => {
+    const comments = [
+      reply(APPROVAL_COMMAND, "2026-12-03T09:00:00Z"),
+      notice("f1", "2026-12-03T10:00:00Z"),
+      { ...reply(APPROVAL_COMMAND, "2026-12-03T10:05:00Z"), user: { login: "someone" } },
+      reply(`${APPROVAL_COMMAND} 但先别合`, "2026-12-03T10:06:00Z"),
+    ];
+    expect(decide({ items, fingerprint: "f1", comments, owner: "sixianli" }).state).toBe("failure");
+  });
+});
+
+describe("评测保护：工作流、规则集和脚本对得上", () => {
+  const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const read = (file) => readFileSync(join(repositoryRoot, file), "utf8");
+  const workflow = parse(read(".github/workflows/eval-integrity.yml"));
+
+  it("脚本写的状态名就是工作流的作业名，也在两种模式的规则集必过项里", () => {
+    expect(workflow.jobs.check.name).toBe(STATUS_CONTEXT);
+    const ruleset = read("scripts/delivery-mode/github-ruleset.sh");
+    for (const mode of ["fast", "full"]) {
+      const start = ruleset.indexOf(`${mode})`);
+      const block = ruleset.slice(start, ruleset.indexOf(";;", start));
+      expect(block).toContain(`{"context": "${STATUS_CONTEXT}", "integration_id": 15368}`);
+    }
+  });
+
+  it("工作流只用 main 上的代码，不检出 PR 的代码来跑", () => {
+    const checkout = workflow.jobs.check.steps.find((step) =>
+      String(step.uses).startsWith("actions/checkout"),
+    );
+    expect(checkout.with.ref).toBe("main");
+    expect(Object.keys(workflow.on)).not.toContain("pull_request");
+    expect(Object.keys(workflow.on)).not.toContain("pull_request_target");
+  });
+
+  it("检查自己的文件都存在，改它们要同意", () => {
+    for (const file of SELF_FILES) expect(() => read(file)).not.toThrow();
+  });
+});
+
+describe("评测保护：单题哈希和评测成绩用的算法一致", () => {
+  const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const suites = readSuites(repositoryRoot).suites;
+  const sources = suites.flatMap(({ manifest }) =>
+    manifest.questions.filter((source) => typeof source === "object"),
+  );
+
+  it("仓库里至少有一个按题号写的题文件可以对照", () => {
+    expect(sources.length).toBeGreaterThan(0);
+  });
+
+  it("每个按题号写的题文件，两边算出的题号和哈希完全相同（用 where 只取一部分题的，只比它取到的那些）", () => {
+    for (const source of sources) {
+      const text = readFileSync(join(repositoryRoot, source.file), "utf8");
+      const mine = questionMap(text, source.file, source);
+      const theirs = new Map(
+        questionEntries(repositoryRoot, source).map(({ id, sha256 }) => [
+          id.endsWith("#shared") ? "#shared" : id.slice(source.file.length + 1),
+          sha256,
+        ]),
+      );
+      for (const [id, sha256] of theirs) expect([id, mine.get(id)]).toEqual([id, sha256]);
+      if (source.where === undefined) expect(mine.size).toBe(theirs.size);
+    }
+  });
+
+  it("同一道题两边的哈希一致", () => {
+    const question = { id: "q1", text: "我住哪", expected: ["m1"] };
+    expect(questionSha256(question)).toBe(suitesQuestionSha256(question));
+  });
+});
