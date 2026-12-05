@@ -146,6 +146,29 @@ public struct ManageDemoView: View {
 }
 
 @MainActor
+public enum ManageBench {
+    public static func memoryPage(count: Int) -> some View {
+        NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
+    }
+
+    public static func modelPage(count: Int) -> some View {
+        let tiers: [ChatModel.PriceTier] = [.low, .mid, .high]
+        let options = (0..<count).map { index in
+            ChatModel(
+                ref: "bench-\(index)", name: "Bench Model \(index) Flash", provider: "magpie", thinkingLevels: ["off", "high"],
+                price: .init(input: 0.15, output: 0.6), priceTier: tiers[index % tiers.count]
+            )
+        }
+        let store = PersonalStore(
+            gateway: ManageDemo.gateway(),
+            preferences: OwnerPreferences(name: "Andy", modelRef: "bench-0", thinkingLevel: "high", revision: 1),
+            models: ChatModels(defaultRef: "bench-0", options: options)
+        )
+        return NavigationStack { ModelPage(store: store) {} }
+    }
+}
+
+@MainActor
 final class DemoListening: HerListening {
     let hasVoiceprint = true
     let isListening = false
@@ -214,8 +237,26 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount), makeIdentifier: { UUID().uuidString })
+    }
+
+    static func manyMemories(_ count: Int) -> String {
+        let groups = ["工具使用", "目标", "作息", "出行", "工作", "身体", "饮食", "家人"]
+        let sentences = [
+            "主人不希望 Himawari 在查天气时用大手町的数据代替他所在地的天气，要求按他实际所在的北区一带查询。",
+            "主人要求 Himawari 写一篇长文并发到他的邮箱，完成后还要求帮他订一张去大阪的机票。",
+            "主人计划在 2026 年 12 月 3 日 23:30 前躺下睡觉，并希望在此之前收到提醒做准备。",
+            "对花生过敏",
+            "坐新干线喜欢靠窗",
+        ]
+        let items = (0..<count).map { index in
+            memory(
+                "bench-\(index)", groups[index % groups.count], sentences[index % sentences.count],
+                inference: index % 3 == 0, recordedAt: "2026-11-10T01:00:00Z", lastUsedAt: nil, quote: nil
+            )
+        }
+        return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[],"capturePaused":false}}"#
     }
 
     static func answer(_ type: String, allowances: Bool) -> String {
@@ -310,9 +351,11 @@ private struct DemoDeviceDirectory: DeviceDirectory {
 
 private actor DemoTransport: DeviceTransport {
     let allowances: Bool
+    let memoryCount: Int?
 
-    init(allowances: Bool) {
+    init(allowances: Bool, memoryCount: Int? = nil) {
         self.allowances = allowances
+        self.memoryCount = memoryCount
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -324,6 +367,9 @@ private actor DemoTransport: DeviceTransport {
         }
         let body = (try? JSONDecoder().decode([String: JSONValue].self, from: json)) ?? [:]
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
+        if type == "memory.overview.read", let memoryCount {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))
+        }
         return DeviceResponse(status: 200, body: Data(ManageDemo.answer(type, allowances: allowances).utf8))
     }
 }

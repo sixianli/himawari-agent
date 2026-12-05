@@ -55,6 +55,8 @@ public struct ChatView: View {
     @State private var olderSteps = 0
     @State private var showsWholeHistory = false
     @State private var userHasScrolled = false
+    @State private var atLatest = false
+    @State private var landedOnLatest = false
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var transcriptPosition = ScrollPosition(edge: .bottom)
@@ -82,6 +84,7 @@ public struct ChatView: View {
     }
 
     private static let transcriptEnd = "transcript.end"
+    static let landingSettle = Duration.milliseconds(600)
 
     public var body: some View {
         withFeed
@@ -194,6 +197,7 @@ public struct ChatView: View {
                 olderSteps = 0
                 showsWholeHistory = false
                 userHasScrolled = false
+                landedOnLatest = false
                 MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
@@ -494,7 +498,7 @@ public struct ChatView: View {
         let actions = rowActions(jump: jump)
         return ScrollView {
             VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
                         ChatRowView(model: model(of: row, placed: placed[row.id] ?? ChatRow.lone, answered: answered), actions: actions)
                             .equatable()
@@ -528,6 +532,18 @@ public struct ChatView: View {
         } action: { _, far in
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { farFromLatest = far }
         }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            max(0, (geometry.contentSize.height - geometry.visibleRect.maxY).rounded())
+        } action: { _, gap in
+            atLatest = gap <= 1
+            if !atLatest, !userHasScrolled, !landedOnLatest { transcriptPosition.scrollTo(edge: .bottom) }
+        }
+        .task(id: atLatest && !allRows.isEmpty) {
+            guard atLatest, !allRows.isEmpty, !landedOnLatest else { return }
+            try? await Task.sleep(for: Self.landingSettle)
+            if !Task.isCancelled { landedOnLatest = true }
+        }
+        .scrollPosition($transcriptPosition)
         .onScrollPhaseChange { _, phase in
             if phase == .interacting || phase == .decelerating { userHasScrolled = true }
         }

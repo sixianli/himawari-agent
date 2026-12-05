@@ -6,11 +6,12 @@ app=""
 loads="realistic,plain"
 runs=2
 max_ratio=""
+max_worst_ms=""
 profile=""
 out="${TMPDIR:-/tmp}/himawari-scroll-bench"
 
 usage() {
-  echo "usage: clients/apple/scripts/scroll-bench.sh --app PATH/Himawari.app [--loads realistic,plain] [--runs N] [--max-ratio MS_PER_S] [--profile LOAD] [--out DIR]" >&2
+  echo "usage: clients/apple/scripts/scroll-bench.sh --app PATH/Himawari.app [--loads realistic,plain] [--runs N] [--max-ratio MS_PER_S] [--max-worst-ms MS] [--profile LOAD] [--out DIR]" >&2
   exit 2
 }
 
@@ -20,6 +21,7 @@ while [ $# -gt 0 ]; do
     --loads) [ $# -ge 2 ] || usage; loads="$2"; shift 2 ;;
     --runs) [ $# -ge 2 ] || usage; runs="$2"; shift 2 ;;
     --max-ratio) [ $# -ge 2 ] || usage; max_ratio="$2"; shift 2 ;;
+    --max-worst-ms) [ $# -ge 2 ] || usage; max_worst_ms="$2"; shift 2 ;;
     --profile) [ $# -ge 2 ] || usage; profile="$2"; shift 2 ;;
     --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
     *) usage ;;
@@ -88,14 +90,16 @@ if [ -n "$profile" ]; then
   fi
 fi
 
-python3 -I - "$out" "$max_ratio" "${chosen[@]}" <<'PY'
-import json, os, sys
-out, limit, loads = sys.argv[1], sys.argv[2], sys.argv[3:]
+python3 -I - "$out" "$max_ratio" "$max_worst_ms" "${chosen[@]}" <<'PY'
+import json, os, re, sys
+out, limit, worst_limit, loads = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 worst = 0.0
+too_slow = []
 for load in loads:
     rows = []
+    measured = re.compile(re.escape(load) + r"-[0-9]+\.json")
     for name in sorted(os.listdir(out)):
-        if name.startswith(load + "-") and name.endswith(".json") and "warmup" not in name and "profiled" not in name:
+        if measured.fullmatch(name):
             with open(os.path.join(out, name)) as handle:
                 rows.append(json.load(handle))
     for row in rows:
@@ -105,8 +109,15 @@ for load in loads:
     ratios = sorted(row["all"]["hitchRatioMsPerS"] for row in rows)
     median = ratios[len(ratios) // 2]
     up = sorted(row["up"]["hitchRatioMsPerS"] for row in rows)[len(rows) // 2]
-    print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios}")
+    frames = sorted(row["all"]["worstFrameMs"] for row in rows)
+    worst_frame = frames[len(frames) // 2]
+    print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios} worst_frame_ms median={worst_frame} all={frames}")
     worst = max(worst, median)
+    if worst_limit and worst_frame > float(worst_limit):
+        too_slow.append(f"{load}={worst_frame}")
+if too_slow:
+    print(f"SCROLL_BENCH_FAILED the longest frame (median of runs) is above {worst_limit} ms: {' '.join(too_slow)}", file=sys.stderr)
+    sys.exit(1)
 if limit and worst > float(limit):
     print(f"SCROLL_BENCH_FAILED median hitch ratio {worst} ms/s is above the limit {limit} ms/s", file=sys.stderr)
     sys.exit(1)

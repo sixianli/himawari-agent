@@ -16,7 +16,7 @@ on:
         description: 只跑哪一组作业
         type: choice
         default: all
-        options: [all, iphone-e2e]
+        options: [all, iphone-e2e, scroll]
 permissions:
   contents: read
 concurrency:
@@ -64,7 +64,7 @@ jobs:
   iphone:
     name: apple/iphone
     needs: changes
-    if: ${{ github.event_name != 'schedule' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
+    if: ${{ github.event_name != 'schedule' && inputs.only != 'scroll' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -180,6 +180,23 @@ jobs:
             ${{ runner.temp }}/busy-samples
           retention-days: 7
           if-no-files-found: ignore
+      - name: 长对话垫在底下时滚聊天、记忆页和模型列表，最长的一帧超过 2 秒就失败（事故 I-261205-4ysa）
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.CLIENT == 'true' }}
+        run: >-
+          bash clients/apple/scripts/scroll-bench.sh
+          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          --loads realistic,sheet-memory,sheet-models
+          --runs 2
+          --max-worst-ms 2000
+          --out "$RUNNER_TEMP/scroll-gate"
+      - name: 保存滚动测速结果
+        if: ${{ failure() && env.CLIENT == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scroll-gate
+          path: ${{ runner.temp }}/scroll-gate/*.json
+          retention-days: 7
+          if-no-files-found: ignore
       - name: 不签名编译原生 Mac App
         if: ${{ env.CLIENT == 'true' }}
         run: >-
@@ -208,7 +225,7 @@ jobs:
   iphone-accessibility-build:
     name: apple/iphone-accessibility-build
     needs: [changes, iphone]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' && inputs.only != 'scroll' }}
     runs-on: macos-26
     timeout-minutes: 60
     outputs:
@@ -343,8 +360,9 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads realistic,plain,long,table,code
+          --loads realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone
           --runs 2
+          --max-worst-ms 2000
           --profile realistic
           --out "$RUNNER_TEMP/scroll-bench"
       - if: ${{ always() }}
