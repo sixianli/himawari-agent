@@ -25,9 +25,8 @@ final class ChatComposerTests: XCTestCase {
         UIPasteboard.general.string = copied
         let app = DemoApp.launch("04-chat")
         let field = input(in: app)
-        field.press(forDuration: 1.2)
         let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
-        XCTAssertTrue(paste.waitForExistence(timeout: 5), "long-pressing the empty chat input did not offer Paste")
+        XCTAssertTrue(DemoApp.longPress(field, for: 1.2, until: paste), "long-pressing the empty chat input did not offer Paste")
         paste.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { (field.value as? String) == copied }, "Paste did not put the copied text into the chat input")
         XCTAssertTrue(app.buttons["chat.send"].firstMatch.waitForExistence(timeout: 5), "the send button did not show after pasting")
@@ -56,9 +55,8 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer text is not on screen")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { answer.isHittable }, "the answer text cannot be touched")
         let before = answer.frame
-        answer.press(forDuration: 1.5)
         let copy = app.buttons[SourceText.zh("HimawariChat", "chat.menu.copy")].firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long-pressing the answer did not open its menu")
+        XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: copy), "long-pressing the answer did not open its menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !copy.exists }, "tapping outside did not close the message menu")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 3) { answer.frame == before }, "the answer did not settle back where it was after the menu closed: \(before) became \(answer.frame)")

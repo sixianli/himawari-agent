@@ -26,9 +26,8 @@ final class ChatMessageMenuTests: XCTestCase {
         choose("chat.menu.copy", fromTheMenuOf: "8:50 出门", in: app)
         let field = app.descendants(matching: .any)["chat.input"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the chat has no input")
-        field.press(forDuration: 1.2)
         let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
-        XCTAssertTrue(paste.waitForExistence(timeout: 5), "after copying, long-pressing the chat input did not offer Paste")
+        XCTAssertTrue(DemoApp.longPress(field, for: 1.2, until: paste), "after copying, long-pressing the chat input did not offer Paste")
         paste.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { ((field.value as? String) ?? "").contains("8:50 出门") }, "pasting after copying did not put the answer into the chat input, it reads \((field.value as? String) ?? "nothing")")
     }
@@ -47,9 +46,8 @@ final class ChatMessageMenuTests: XCTestCase {
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer \(text) is not on screen")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { answer.isHittable }, "the answer \(text) cannot be touched")
-        answer.press(forDuration: 1.5)
         let item = app.buttons[SourceText.zh(module, key)].firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 5), "long-pressing the answer did not offer \(SourceText.zh(module, key))")
+        XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: item), "long-pressing the answer did not offer \(SourceText.zh(module, key))")
         item.tap()
     }
 }
