@@ -17,6 +17,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const source = path.resolve(import.meta.dirname, "../../scripts/delivery-mode");
 const backupSource = path.resolve(import.meta.dirname, "../../scripts/operations/backup");
+const computerImageSource = path.resolve(
+  import.meta.dirname,
+  "../../packages/runtime-sandbox/computer-image",
+);
 const directories = [];
 
 function git(repo, ...args) {
@@ -53,7 +57,6 @@ function workspace() {
     "ci-deploy.sh",
     "host-system.py",
     "deploy-preflight.py",
-    "document-python-requirements.txt",
     "sandbox-command-links.py",
     "embedding-artifact-check.py",
     "deploy-target-paths.py",
@@ -62,6 +65,11 @@ function workspace() {
   cpSync(
     path.join(source, "instances/andy-production.json"),
     path.join(repo, "scripts/delivery-mode/instances/andy-production.json"),
+  );
+  mkdirSync(path.join(repo, "packages/runtime-sandbox/computer-image"), { recursive: true });
+  cpSync(
+    path.join(computerImageSource, "document-python-requirements.txt"),
+    path.join(repo, "packages/runtime-sandbox/computer-image/document-python-requirements.txt"),
   );
   mkdirSync(path.join(repo, "scripts/operations/backup"), { recursive: true });
   for (const file of ["himawari-backup.py", "install-backup.sh", "pins.json"])
