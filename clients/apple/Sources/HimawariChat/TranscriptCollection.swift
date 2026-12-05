@@ -70,6 +70,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var wasFar = false
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
+    private var movingItself = false
+    private var animatingToLatest = false
     private var topScrollScheduled = false
     private var threadId: String?
     private var look: Look?
@@ -120,7 +122,14 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             ChatRowView(model: model, actions: actions)
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
                 .modifier(TimeRevealOffset(reveal: timeReveal))
-                .environment(\.self, environment)
+                .environment(\.openURL, environment.openURL)
+                .environment(\.stillFrames, environment.stillFrames)
+                .environment(\.processOffline, environment.processOffline)
+                .environment(\.processStepsOpenAfter, environment.processStepsOpenAfter)
+                .environment(\.timeRevealWidth, environment.timeRevealWidth)
+                .environment(\.chatAttachmentImage, environment.chatAttachmentImage)
+                .environment(\.chatFilePreview, environment.chatFilePreview)
+                .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)
         }
         .margins(.all, 0)
         .minSize(height: .zero)
@@ -147,6 +156,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         userScrolled = transcript.userScrolled
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
         if view.contentInset != insets {
+            movingItself = true
+            defer { movingItself = false }
             view.contentInset = insets
             view.verticalScrollIndicatorInsets = insets
         }
@@ -166,7 +177,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             snapshot.appendSections([0])
             snapshot.appendItems(newOrder)
             snapshot.reconfigureItems(changed.filter(newOrder.contains))
+            movingItself = true
             source.apply(snapshot, animatingDifferences: false)
+            movingItself = false
         } else if !changed.isEmpty {
             var snapshot = source.snapshot()
             snapshot.reconfigureItems(changed)
@@ -175,7 +188,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
         if let keepFromBottom {
             view.layoutIfNeeded()
+            movingItself = true
             view.contentOffset.y = view.contentSize.height - keepFromBottom
+            movingItself = false
         } else if stayPinned {
             scrollToLatest(animated: false)
         }
@@ -219,7 +234,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.layoutIfNeeded()
         let target = latestOffset(in: view)
         if abs(view.contentOffset.y - target) > 0.5 {
+            movingItself = true
+            animatingToLatest = animated
             view.setContentOffset(CGPoint(x: 0, y: target), animated: animated)
+            movingItself = false
         }
         if !order.isEmpty, view.bounds.height > 0 { landed = true }
     }
@@ -230,6 +248,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        animatingToLatest = false
         userHasScrolled = true
         userScrolled()
     }
@@ -237,7 +256,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard let view else { return }
         let gap = latestOffset(in: view) - view.contentOffset.y
-        if view.isDragging || view.isDecelerating { pinned = gap <= 1 }
+        if !movingItself, !animatingToLatest {
+            pinned = gap <= 1
+            if !pinned { userHasScrolled = true }
+        }
         let far = gap > view.bounds.height
         if far != wasFar {
             wasFar = far
@@ -261,6 +283,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        animatingToLatest = false
         guard let view else { return }
         pinned = latestOffset(in: view) - view.contentOffset.y <= 1
     }
