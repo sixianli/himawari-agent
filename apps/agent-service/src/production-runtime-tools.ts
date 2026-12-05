@@ -5,6 +5,7 @@ import {
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   ApplicationPortError,
   approvalBodyPreview,
   type CapabilityExecutionHandleStorePort,
@@ -466,7 +467,7 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
       displayTitle: `发邮件给 ${mail.to[0]}${mail.to.length > 1 ? ` 等 ${mail.to.length} 人` : ""}`,
       bodyPreview: approvalBodyPreview(
         mailPreviewText(mail, access.account),
-        APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+        MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
     }),

@@ -1,5 +1,6 @@
 import type {
   ProactiveMailOutgoing,
+  ProactiveMailOutgoingFile,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
@@ -9,12 +10,23 @@ export const MAIL_SEND_CAPABILITY_REF = "owner.mail.send";
 const RECIPIENT_LIMIT = 10;
 const ADDRESS_LIMIT = 320;
 const SUBJECT_LIMIT = 300;
-const BODY_LIMIT = 1_800;
-const PREVIEW_LIMIT = 2_000;
+const BODY_LIMIT = 16_000;
+const PREVIEW_LIMIT = 20_000;
+export const MAIL_ATTACHMENT_LIMIT = 5;
+export const MAIL_ATTACHMENT_TOTAL_BYTES = 3 * 1024 * 1024;
+const ATTACHMENT_PATH_LIMIT = 512;
 const THREAD_ID_LIMIT = 256;
 const SEND_TIMEOUT_MS = 30_000;
 const ADDRESS = /^[^\s<>"',;()\\@]+@[^\s<>"',;()\\@]+$/u;
-const ARGUMENT_NAMES = ["to", "cc", "subject", "body", "threadId", "account"] as const;
+const ARGUMENT_NAMES = [
+  "to",
+  "cc",
+  "subject",
+  "body",
+  "threadId",
+  "account",
+  "attachments",
+] as const;
 
 export class MailSendInputError extends Error {
   readonly code = "MAIL_SEND_INPUT_INVALID";
@@ -41,6 +53,18 @@ export type MailSenderAccount =
   | { readonly kind: "account"; readonly email: string; readonly isDefault: boolean }
   | { readonly kind: "not_connected" }
   | { readonly kind: "unknown_account"; readonly available: readonly string[] };
+
+export type MailAttachmentResolution =
+  | { readonly kind: "files"; readonly files: readonly ProactiveMailOutgoingFile[] }
+  | { readonly kind: "not_found"; readonly paths: readonly string[] }
+  | { readonly kind: "too_large"; readonly maximumBytes: number };
+
+export interface MailAttachmentFiles {
+  resolve(input: {
+    readonly threadId: string | null;
+    readonly paths: readonly string[];
+  }): Promise<MailAttachmentResolution>;
+}
 
 export interface MailSender {
   senderAccount(account?: string): Promise<MailSenderAccount>;
@@ -80,6 +104,11 @@ export function mailSendDescriptor(): RuntimeToolDescriptor {
         body: { type: "string", minLength: 1, maxLength: BODY_LIMIT },
         threadId: { type: "string", minLength: 1, maxLength: THREAD_ID_LIMIT },
         account: { type: "string", minLength: 3, maxLength: ADDRESS_LIMIT },
+        attachments: {
+          type: "array",
+          items: { type: "string", minLength: 1, maxLength: ATTACHMENT_PATH_LIMIT },
+          maxItems: MAIL_ATTACHMENT_LIMIT,
+        },
       },
       required: ["to", "subject", "body"],
       additionalProperties: false,
@@ -105,15 +134,27 @@ function addressList(value: unknown, required: boolean): readonly string[] {
   return kept;
 }
 
+function fileSize(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 export function mailPreviewText(
-  mail: Pick<ProactiveMailOutgoing, "to" | "cc" | "subject" | "body">,
+  mail: Pick<ProactiveMailOutgoing, "to" | "cc" | "subject" | "body" | "attachments">,
   from?: string,
 ): string {
+  const files = mail.attachments ?? [];
   return [
     ...(from === undefined ? [] : [`发件账号：${from}`]),
     `收件人：${mail.to.join("、")}`,
     ...(mail.cc.length > 0 ? [`抄送：${mail.cc.join("、")}`] : []),
     `主题：${mail.subject}`,
+    ...(files.length > 0
+      ? [
+          `附件：${files.map((file) => `${file.name}（${fileSize(file.bytes.byteLength)}）`).join("、")}`,
+        ]
+      : []),
     "",
     mail.body,
   ].join("\n");
@@ -165,18 +206,38 @@ export function parseMailSendAccount(args: Readonly<Record<string, unknown>>): s
   return address;
 }
 
+export function parseMailSendAttachments(
+  args: Readonly<Record<string, unknown>>,
+): readonly string[] {
+  const value = args["attachments"];
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAIL_ATTACHMENT_LIMIT) throw new MailSendInputError();
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "string") throw new MailSendInputError();
+    const path = entry.trim();
+    if (path.length === 0 || path.length > ATTACHMENT_PATH_LIMIT || /[\r\n]/u.test(path))
+      throw new MailSendInputError();
+    seen.add(path);
+  }
+  return [...seen];
+}
+
 export class ProductionMailSend {
   readonly #sender: () => MailSender | undefined;
+  readonly #files: MailAttachmentFiles | undefined;
 
-  constructor(sender: () => MailSender | undefined) {
+  constructor(sender: () => MailSender | undefined, files?: MailAttachmentFiles) {
     this.#sender = sender;
+    this.#files = files;
   }
 
   async run(
     invocation: RuntimeToolInvocation,
     hooks: MailSendHooks,
   ): Promise<Record<string, unknown>> {
-    const mail = parseMailSend(invocation.arguments);
+    const parsed = parseMailSend(invocation.arguments);
+    const paths = parseMailSendAttachments(invocation.arguments);
     const requested = parseMailSendAccount(invocation.arguments);
     const sender = this.#sender();
     if (!sender) return { status: "unsupported" };
@@ -184,6 +245,20 @@ export class ProductionMailSend {
     if (from.kind === "unknown_account")
       return { status: "unknown_account", accounts: from.available };
     if (from.kind !== "account") return { status: from.kind };
+    let mail = parsed;
+    if (paths.length > 0) {
+      if (!this.#files) return { status: "attachments_unsupported" };
+      const found = await this.#files.resolve({
+        threadId: invocation.context?.threadId ?? null,
+        paths,
+      });
+      if (found.kind === "not_found") return { status: "attachment_not_found", paths: found.paths };
+      if (found.kind === "too_large")
+        return { status: "attachment_too_large", maximumBytes: found.maximumBytes };
+      mail = { ...parsed, attachments: found.files };
+      if ([...mailPreviewText(mail, "x".repeat(ADDRESS_LIMIT))].length > PREVIEW_LIMIT)
+        throw new MailSendInputError();
+    }
     await hooks.authorize({ mail, account: from.email });
     const sent = await sender.sendMail(mail, AbortSignal.timeout(SEND_TIMEOUT_MS), from.email);
     if (sent.kind === "unknown_account")
@@ -196,6 +271,7 @@ export class ProductionMailSend {
       from: sent.account,
       to: mail.to,
       subject: mail.subject,
+      ...(paths.length > 0 ? { attachments: mail.attachments?.map((file) => file.name) } : {}),
     };
   }
 }
