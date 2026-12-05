@@ -121,18 +121,13 @@ struct MainShell: View {
     var body: some View {
         Group {
             if let threadId = fixedThreadId ?? mainThreadId {
-                ChatView(store: chat, threadId: threadId, draft: draft.text, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
+                #if os(iOS)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, dictation: dictation)
                     .id(draft.nonce)
-                    .environment(\.chatStopRun, stopRun)
-                    .environment(\.chatStopBackground, stopBackground)
-                    .environment(\.chatChooseOption, chooseOption)
-                    .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
-                    .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
-                    .environment(\.chatApprovalCard, approvalCard)
-                    .environment(\.chatAttachLimits, model.configuration?.attachments)
-                    #if os(iOS)
-                    .environment(\.chatVoice, dictation)
-                    #endif
+                #else
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen)
+                    .id(draft.nonce)
+                #endif
             } else {
                 MainThreadWaiting(failed: lookupFailed) { Task { await findMainThread() } }
             }
@@ -204,37 +199,6 @@ struct MainShell: View {
         }
     }
 
-    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
-        guard let actions else { return nil }
-        return { runId, openList in AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList)) }
-    }
-
-    private var explainSpoken: (ThreadMessage) -> AnyView {
-        let api = model.api
-        let confirmKey = model.confirmKey
-        return { message in
-            AnyView(SpokenExplanationCard(api: api, confirmKey: confirmKey, messageId: message.messageId))
-        }
-    }
-
-    private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
-        let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
-    }
-
-    private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
-        let stopper = BackgroundWorkStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, matter in try await stopper.stop(threadId: threadId, matter: matter) }
-    }
-
-    private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {
-        let chooser = ThreadOptionChooser(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, message, item in
-            guard let options = message.options else { return }
-            try await chooser.choose(threadId: threadId, messageId: message.messageId, options: options, item: item)
-        }
-    }
-
     private var herPage: some View {
         HerPage(
             api: model.api,
@@ -285,6 +249,65 @@ struct MainShell: View {
                 VoiceprintEnrollScreen(controller: listening) { herVoiceprintOpen = false }
                     .presentationCornerRadius(DesignTokens.Radius.sheetTop)
             }
+        }
+    }
+}
+
+struct MainChat: View {
+    let model: AppModel
+    let chat: ChatStore
+    let actions: DeviceActionsModel?
+    let threadId: String
+    let draft: String
+    let covered: Bool
+    @Binding var herOpen: Bool
+    #if os(iOS)
+    let dictation: ChatDictation
+    #endif
+
+    var body: some View {
+        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
+            .environment(\.stillFrames, covered)
+            .environment(\.chatStopRun, stopRun)
+            .environment(\.chatStopBackground, stopBackground)
+            .environment(\.chatChooseOption, chooseOption)
+            .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
+            .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
+            .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatAttachLimits, model.configuration?.attachments)
+            #if os(iOS)
+            .environment(\.chatVoice, dictation)
+            #endif
+    }
+
+    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
+        guard let actions else { return nil }
+        return { runId, openList in AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList)) }
+    }
+
+    private var explainSpoken: (ThreadMessage) -> AnyView {
+        let api = model.api
+        let confirmKey = model.confirmKey
+        return { message in
+            AnyView(SpokenExplanationCard(api: api, confirmKey: confirmKey, messageId: message.messageId))
+        }
+    }
+
+    private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
+        let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
+    }
+
+    private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
+        let stopper = BackgroundWorkStopper(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, matter in try await stopper.stop(threadId: threadId, matter: matter) }
+    }
+
+    private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {
+        let chooser = ThreadOptionChooser(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, message, item in
+            guard let options = message.options else { return }
+            try await chooser.choose(threadId: threadId, messageId: message.messageId, options: options, item: item)
         }
     }
 }
