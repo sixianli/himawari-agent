@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { appleScope } from "../../scripts/ci/apple-scope.mjs";
+import { appleScope, pullRequestScope } from "../../scripts/ci/apple-scope.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const workflow = parse(
@@ -31,8 +31,8 @@ function evaluate(expression, context) {
   return Boolean(Function(`"use strict"; return (${script});`)());
 }
 
-async function macJob(files, event = "pull_request") {
-  const outputs = await appleScope(files);
+async function macJob(files, event = "pull_request", decide = appleScope) {
+  const outputs = await decide(files);
   const context = {
     "github.event_name": event,
     "github.event.pull_request.draft": false,
@@ -81,6 +81,11 @@ const samples = [
     appTests: false,
   },
   { name: "改依赖", files: ["package.json", "package-lock.json"], runs: true },
+  {
+    name: "只改苹果客户端的说明和只给 Linux 检查用的清单",
+    files: ["clients/apple/README.md", "clients/apple/ui-test-map.json"],
+    runs: false,
+  },
 ];
 
 describe("改了哪些文件决定 Apple 工作流占不占 Mac：照 apple.yml 里真正的启动条件算", () => {
@@ -90,6 +95,26 @@ describe("改了哪些文件决定 Apple 工作流占不占 Mac：照 apple.yml 
       expect(job.runs).toBe(sample.runs);
       if (sample.appTests !== undefined) expect(job.appTests).toBe(sample.appTests);
     });
+  it("改 iPhone 客户端的 PR 合进 main 后，main 只多了运维脚本和文档：不再占 Mac", async () => {
+    const own = ["clients/apple/Sources/HimawariChat/ChatView.swift"];
+    const decide = async (files) =>
+      pullRequestScope({
+        base: "b".repeat(40),
+        head: "h".repeat(40),
+        covered: async () => ({ runId: "1", tested: "c".repeat(40) }),
+        diff: (from) =>
+          from === "b".repeat(40) ? files : ["scripts/operations/production-ops.sh", "docs/a.md"],
+      });
+    expect(await macJob(own, "pull_request", decide)).toEqual({ runs: false, appTests: false });
+    const again = async (files) =>
+      pullRequestScope({
+        base: "b".repeat(40),
+        head: "h".repeat(40),
+        covered: async () => ({ runId: "1", tested: "c".repeat(40) }),
+        diff: () => files,
+      });
+    expect(await macJob(own, "pull_request", again)).toEqual({ runs: true, appTests: true });
+  });
   it("启动条件里出现这份测试不认识的写法时直接失败，不会悄悄算错", () => {
     expect(() => evaluate("needs.other.outputs.x == 'true'", {})).toThrow(
       "APPLE_ROUTING_UNKNOWN_CONTEXT",
