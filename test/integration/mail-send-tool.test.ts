@@ -17,9 +17,11 @@ import {
   type MailSendOutcome,
   ProductionMailSend,
 } from "../../apps/agent-service/src/production-mail-send.js";
+import { productionMailAttachmentFiles } from "../../apps/agent-service/src/production-mail-attachments.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
+import { newProtector } from "./data-export-fixture.ts";
 import {
   AGENT_ID,
   OWNER_ID,
@@ -50,6 +52,7 @@ async function setup(
     account: "andy@gmail.com",
   },
   hold?: HoldOptions,
+  withFiles = false,
 ) {
   const sent: ProactiveMailOutgoing[] = [];
   const launches: string[] = [];
@@ -74,6 +77,55 @@ async function setup(
   const clock = { now: () => now };
   const advance = (milliseconds: number) => {
     now = new Date(Date.parse(now) + milliseconds).toISOString();
+  };
+  const protector = newProtector();
+  let fileSequence = 0;
+  const addFile = async (
+    filePath: string,
+    bytes: Uint8Array,
+    mediaType = "application/pdf",
+    deleted = false,
+  ) => {
+    const ref = `payload-mail-file-${++fileSequence}`;
+    await repository.payloadStore(OWNER_ID, AGENT_ID).put(
+      await protector.protect({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        ref,
+        dataClassification: "private",
+        contentType: mediaType,
+        plaintext: bytes,
+        createdAt: T1,
+      } as never),
+    );
+    const registered = await repository.threadArtifacts().register({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      artifact: {
+        id: `thread-artifact:00000000-0000-4000-8000-00000000000${fileSequence}`,
+        threadId: "thread-capability-invocation",
+        runId: RUN_ID,
+        toolCallId: `call-file-${fileSequence}`,
+        source: "bash",
+        path: filePath,
+        kind: "other",
+        mediaType,
+        sizeBytes: bytes.byteLength,
+        sha256: "a".repeat(64),
+        copyRef: ref,
+        overlapped: false,
+        createdAt: T1,
+      },
+    });
+    if (deleted)
+      await repository.threadArtifacts().markDeleted({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        threadId: "thread-capability-invocation",
+        paths: [filePath],
+        deletedAt: T1,
+      });
+    return registered.artifact;
   };
   const registry = productionToolActionRegistry();
   const store = repository.authorizationStore();
@@ -122,15 +174,26 @@ async function setup(
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       assertRunActive: async () => undefined,
-      mailSend: new ProductionMailSend(() => ({
-        async senderAccount() {
-          return { kind: "account", email: "andy@gmail.com", isDefault: true };
-        },
-        async sendMail(mail) {
-          sent.push(mail);
-          return outcome;
-        },
-      })),
+      mailSend: new ProductionMailSend(
+        () => ({
+          async senderAccount() {
+            return { kind: "account", email: "andy@gmail.com", isDefault: true };
+          },
+          async sendMail(mail) {
+            sent.push(mail);
+            return outcome;
+          },
+        }),
+        withFiles
+          ? productionMailAttachmentFiles({
+              ownerId: OWNER_ID,
+              agentId: AGENT_ID,
+              artifacts: repository.threadArtifacts(),
+              payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
+              protector,
+            })
+          : undefined,
+      ),
       messageOptions: {
         offer: async () => ({}),
         recordProposalOutcome: async () => ({}),
@@ -165,6 +228,19 @@ async function setup(
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,
     }) satisfies RuntimeToolInvocation;
+  const inThread = (invocation: RuntimeToolInvocation): RuntimeToolInvocation => ({
+    ...invocation,
+    context: {
+      threadId: "thread-capability-invocation",
+      modelRef: "model:test",
+      executionLease: {
+        deploymentId: SERVICE_AUTHORITY.product.deploymentId,
+        authorityEpoch: SERVICE_AUTHORITY.product.authorityEpoch,
+        fencingToken: SERVICE_AUTHORITY.product.fencingToken,
+      },
+      continuationRef: null,
+    } as never,
+  });
   const approvals = async () =>
     (await store.listApprovals(OWNER_ID, AGENT_ID)) as readonly GovernedApprovalRequest[];
   const answer = async (pending: GovernedApprovalRequest | undefined, approved: boolean) => {
@@ -208,6 +284,8 @@ async function setup(
   };
   return {
     sent,
+    addFile,
+    inThread,
     get tools() {
       return tools;
     },
@@ -419,4 +497,72 @@ it("[ADR-0322] REVERSE: a restart after the hold window ended does not send agai
   expect((await s.tools.execute(send)).outcome).not.toBe("succeeded");
   expect(s.sent).toEqual([]);
   expect(await s.entries()).toMatchObject([{ state: "unknown" }]);
+});
+
+it("[MAIL-ATT-1] a file from the conversation goes on the approval card with its name and size, and reaches Gmail as the same bytes only after the yes", async () => {
+  const s = await setup(undefined, undefined, true);
+  const bytes = new Uint8Array(2048).map((_, index) => index % 251);
+  await s.addFile("report/見積書.pdf", bytes);
+  const longBody = `田中様\n${"来週お送りします。".repeat(600)}`;
+  const send = s.inThread(
+    s.call("call:att", {
+      ...letter,
+      body: longBody,
+      attachments: ["report/見積書.pdf"],
+    }),
+  );
+  const waiting = await s.tools.execute(send);
+  expect(waiting.outcome).toBe("awaiting_approval");
+  expect(s.sent).toEqual([]);
+  const [pending] = await s.approvals();
+  const shown = pending?.display?.bodyPreview ?? "";
+  expect(shown).toContain("附件：見積書.pdf（2 KB）");
+  expect(shown).toContain(longBody);
+  await s.answer(pending, true);
+  s.advance(1_000);
+  const done = await s.tools.execute(send);
+  expect(done.outcome).toBe("succeeded");
+  expect(parsed(done)).toMatchObject({ status: "sent", attachments: ["見積書.pdf"] });
+  expect(s.sent).toHaveLength(1);
+  const [file] = s.sent[0]?.attachments ?? [];
+  expect(file?.name).toBe("見積書.pdf");
+  expect(file?.mediaType).toBe("application/pdf");
+  expect(Buffer.from(file?.bytes ?? []).equals(Buffer.from(bytes))).toBe(true);
+  expect(s.sent[0]?.body).toBe(longBody);
+});
+
+it("[MAIL-ATT-2][reverse] a file that is not in this conversation, was deleted, or is too big never reaches the approval card or Gmail", async () => {
+  const s = await setup(undefined, undefined, true);
+  await s.addFile("gone.pdf", new Uint8Array(10), "application/pdf", true);
+  await s.addFile("big.zip", new Uint8Array(4 * 1024 * 1024), "application/zip");
+  const before = (await s.approvals()).length;
+  const missing = await s.tools.execute(
+    s.inThread(s.call("call:att:missing", { ...letter, attachments: ["nowhere.pdf", "gone.pdf"] })),
+  );
+  expect(parsed(missing)).toEqual({
+    status: "attachment_not_found",
+    paths: ["nowhere.pdf", "gone.pdf"],
+  });
+  const big = await s.tools.execute(
+    s.inThread(s.call("call:att:big", { ...letter, attachments: ["big.zip"] })),
+  );
+  expect(parsed(big)).toEqual({ status: "attachment_too_large", maximumBytes: 3 * 1024 * 1024 });
+  const invalid = await s.tools.execute(
+    s.inThread(
+      s.call("call:att:invalid", {
+        ...letter,
+        attachments: Array.from({ length: 6 }, (_, i) => `f${i}`),
+      }),
+    ),
+  );
+  expect(invalid.errorCode).toBe("MAIL_SEND_INPUT_INVALID");
+  expect((await s.approvals()).length).toBe(before);
+  expect(s.sent).toEqual([]);
+});
+
+it("[MAIL-ATT-3][reverse] without the attachment parameter the letter goes out exactly as before", async () => {
+  const s = await setup(undefined, undefined, true);
+  const { send } = await approvedSend(s, "call:att:none");
+  expect((await s.tools.execute(send)).outcome).toBe("succeeded");
+  expect(s.sent).toEqual([{ ...letter, cc: [], threadId: null }]);
 });

@@ -6,6 +6,7 @@ import {
   mailSendDescriptor,
   ProductionMailSend,
   parseMailSend,
+  parseMailSendAttachments,
 } from "../src/production-mail-send.js";
 import { productionToolActionRegistry } from "../src/production-tool-actions.js";
 
@@ -116,7 +117,7 @@ describe("mail_send writes and sends one email for her", () => {
       { ...valid, subject: "a\r\nBcc: x@example.com" },
       { ...valid, subject: "  " },
       { ...valid, body: "" },
-      { ...valid, body: "あ".repeat(1900) },
+      { ...valid, body: "あ".repeat(20000) },
       { ...valid, extra: true },
       { ...valid, threadId: "" },
       { ...valid, to: Array.from({ length: 11 }, (_, index) => `u${index}@example.com`) },
@@ -154,6 +155,8 @@ describe("mail_send writes and sends one email for her", () => {
     const description = "description" in descriptor ? descriptor.description : "";
     expect(description).toContain("unknown_account");
     expect(description).toContain("account");
+    expect(description).toContain("attachments");
+    expect(description).toContain("attachment_not_found");
     const row = productionToolActionRegistry().forTool("mail_send");
     expect(row).toMatchObject({
       authorization: "owner_scope",
@@ -161,5 +164,23 @@ describe("mail_send writes and sends one email for her", () => {
       reversible: false,
       disclosure: "named_recipients",
     });
+  });
+
+  it("parses attachment paths: trims, drops duplicates, and caps the count", () => {
+    expect(parseMailSendAttachments({})).toEqual([]);
+    expect(parseMailSendAttachments({ attachments: [" a.pdf ", "a.pdf", "b/c.png"] })).toEqual([
+      "a.pdf",
+      "b/c.png",
+    ]);
+  });
+
+  it("[reverse] rejects attachments that are not 1 to 5 clean path strings", () => {
+    for (const attachments of ["a.pdf", [1], [""], ["a\nb"], ["1", "2", "3", "4", "5", "6"]])
+      expect(() => parseMailSendAttachments({ attachments })).toThrow(MailSendInputError);
+  });
+
+  it("accepts a body of several thousand characters and rejects one past the limit", () => {
+    expect(parseMailSend({ ...valid, body: "字".repeat(9000) }).body).toHaveLength(9000);
+    expect(() => parseMailSend({ ...valid, body: "字".repeat(20000) })).toThrow(MailSendInputError);
   });
 });
