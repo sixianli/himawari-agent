@@ -176,6 +176,7 @@ public struct HerPage: View {
         close = {}
         removedThisDevice = {}
         unsentMessages = { 0 }
+        tasks = nil
         let shown = vaultItems
         countVault = { shown }
         server = "https://himawari.example"
