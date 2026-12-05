@@ -99,9 +99,13 @@ public struct SunflowerMark: View {
                         with: .color(Color(.sRGB, red: seed.red, green: seed.green, blue: seed.blue, opacity: seed.opacity))
                     )
                 case .beads:
-                    var layer = context
-                    layer.opacity = seed.opacity
-                    layer.draw(BeadSprite.image(red: seed.red, green: seed.green, blue: seed.blue), in: BeadSprite.frame(for: rect))
+                    if let bead = BeadSprite.image(red: seed.red, green: seed.green, blue: seed.blue) {
+                        var layer = context
+                        layer.opacity = seed.opacity
+                        layer.draw(bead, in: BeadSprite.frame(for: rect))
+                    } else {
+                        context.fill(Path(ellipseIn: rect), with: .color(Color(.sRGB, red: seed.red, green: seed.green, blue: seed.blue, opacity: seed.opacity)))
+                    }
                 }
             }
         }
@@ -113,17 +117,17 @@ enum BeadSprite {
     static let pixels = 48
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var made: [Int: Image] = [:]
+    nonisolated(unsafe) private static var made: [Int: Image?] = [:]
 
     static func frame(for rect: CGRect) -> CGRect {
         CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * (1 + SunflowerSeeds.beadShadowDrop))
     }
 
-    static func image(red: Double, green: Double, blue: Double) -> Image {
+    static func image(red: Double, green: Double, blue: Double) -> Image? {
         let key = Int((red * 255).rounded()) << 16 | Int((green * 255).rounded()) << 8 | Int((blue * 255).rounded())
         return lock.withLock {
             if let image = made[key] { return image }
-            let image = render(red: red, green: green, blue: blue).map { Image(decorative: $0, scale: 1) } ?? Image(systemName: "circle.fill")
+            let image = render(red: red, green: green, blue: blue).map { Image(decorative: $0, scale: 1) }
             made[key] = image
             return image
         }
