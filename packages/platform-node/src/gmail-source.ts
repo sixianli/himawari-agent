@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type FlatMailFetchResult,
   GMAIL_SOURCE,
@@ -456,8 +457,23 @@ function base64Lines(value: string): string {
   return lines.join("\r\n");
 }
 
+function base64Bytes(value: Uint8Array): string {
+  const encoded = Buffer.from(value).toString("base64");
+  const lines: string[] = [];
+  for (let at = 0; at < encoded.length; at += MIME_LINE)
+    lines.push(encoded.slice(at, at + MIME_LINE));
+  return lines.join("\r\n");
+}
+
+function attachmentFilename(name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/gu, "_");
+  return `filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/iu;
+
 export function buildMailMime(
-  mail: Pick<ProactiveMailOutgoing, "to" | "cc" | "subject" | "body">,
+  mail: Pick<ProactiveMailOutgoing, "to" | "cc" | "subject" | "body" | "attachments">,
   reply: { readonly inReplyTo: string; readonly references: string } | null,
 ): string {
   for (const address of [...mail.to, ...mail.cc])
@@ -469,10 +485,37 @@ export function buildMailMime(
     `Subject: ${encodeHeaderValue(mail.subject)}`,
     ...(reply ? [`In-Reply-To: ${reply.inReplyTo}`, `References: ${reply.references}`] : []),
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: base64",
   ];
-  return `${headers.join("\r\n")}\r\n\r\n${base64Lines(mail.body)}\r\n`;
+  const files = mail.attachments ?? [];
+  if (files.length === 0)
+    return `${[
+      ...headers,
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+    ].join("\r\n")}\r\n\r\n${base64Lines(mail.body)}\r\n`;
+  const boundary = `=_himawari_${randomUUID().replaceAll("-", "")}`;
+  const parts = [
+    [
+      `--${boundary}`,
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      base64Lines(mail.body),
+    ].join("\r\n"),
+    ...files.map((file) => {
+      if (/[\r\n]/u.test(file.name) || !MEDIA_TYPE.test(file.mediaType))
+        throw new GoogleRequestError("attachment", 0);
+      return [
+        `--${boundary}`,
+        `Content-Type: ${file.mediaType}`,
+        "Content-Transfer-Encoding: base64",
+        `Content-Disposition: attachment; ${attachmentFilename(file.name)}`,
+        "",
+        base64Bytes(file.bytes),
+      ].join("\r\n");
+    }),
+  ];
+  return `${[...headers, `Content-Type: multipart/mixed; boundary="${boundary}"`].join("\r\n")}\r\n\r\n${parts.join("\r\n")}\r\n--${boundary}--\r\n`;
 }
 
 export function createGmailSender(options: {

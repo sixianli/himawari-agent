@@ -73,6 +73,22 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(shows(notice, in: online), "the connected chat says \(notice)")
     }
 
+    func testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing() {
+        let notice = SourceText.zh("HimawariChat", "process.offline")
+        let working = "正在查路线"
+        let cutOff = DemoApp.launch("16-chat-states-7-answering-offline")
+        XCTAssertTrue(labelled(notice, in: cutOff).waitForExistence(timeout: 10), "the answer cut off by the connection does not say \(notice)")
+        XCTAssertFalse(labelled(working, in: cutOff).exists, "the answer cut off by the connection still says \(working)")
+        cutOff.terminate()
+        let connected = DemoApp.launch("16-chat-states-5-answering")
+        XCTAssertTrue(labelled(working, in: connected).waitForExistence(timeout: 10), "the connected answer does not say \(working)")
+        XCTAssertFalse(labelled(notice, in: connected).exists, "the connected answer says \(notice)")
+    }
+
+    private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
     private func input(in app: XCUIApplication) -> XCUIElement {
         let field = app.descendants(matching: .any)["chat.input"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat input is not on screen")

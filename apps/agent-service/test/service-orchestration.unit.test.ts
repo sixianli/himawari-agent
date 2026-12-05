@@ -795,6 +795,7 @@ function web() {
     "deviceActions",
     "vault",
     "subthreads",
+    "threadArtifacts",
     "appConnections",
     "actionLedger",
   ])
