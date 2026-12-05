@@ -42,3 +42,52 @@ export async function expandAttachmentTags(
   });
   return { text: expandedText, tagCount: tags.length };
 }
+
+export interface ShownMessageFile {
+  readonly name: string;
+  readonly kind: string;
+}
+
+export interface ShownMessageText {
+  readonly text: string;
+  readonly files: readonly ShownMessageFile[];
+}
+
+const REPLY_PREFIX = /^<reply to="[^"<>\s]*"\/>\n?/u;
+const SHOWN_FILE_TAG = /<file name="([^"<>\n]*)" ref="[^"<>\s]*"((?: [a-z]+="[^"<>\n]*")*)\/>/gu;
+const SHOWN_PLACE_TAG = /<place((?: [a-z]+="[^"<>\n]*")*)\/>/gu;
+const CUT_FILE_TAG = /<file name="([^"<>\n]*)[^<>]*$/u;
+const CUT_TAG = /<[a-z]+ [^<>]*$/u;
+const TAG_ATTRIBUTE = / ([a-z]+)="([^"<>\n]*)"/gu;
+
+function tagAttributes(source: string): ReadonlyMap<string, string> {
+  return new Map(
+    [...source.matchAll(TAG_ATTRIBUTE)].map(([, key, value]) => [key ?? "", value ?? ""]),
+  );
+}
+
+export function shownMessageText(raw: string): ShownMessageText {
+  const files: ShownMessageFile[] = [];
+  const named = (name: string) => name.replace(/[…]$/u, "").trim();
+  let text = raw.replace(REPLY_PREFIX, "");
+  text = text.replace(SHOWN_FILE_TAG, (_tag, name: string, attributes: string) => {
+    const shown = named(name);
+    if (shown) files.push({ name: shown, kind: tagAttributes(attributes).get("kind") ?? "text" });
+    return " ";
+  });
+  text = text.replace(SHOWN_PLACE_TAG, (_tag, attributes: string) => {
+    const address = tagAttributes(attributes).get("address")?.trim();
+    if (address) files.push({ name: address, kind: "place" });
+    return " ";
+  });
+  const cutFile = CUT_FILE_TAG.exec(text);
+  if (cutFile) {
+    const shown = named(cutFile[1] ?? "");
+    if (shown) files.push({ name: shown, kind: "file" });
+    text = text.slice(0, cutFile.index);
+  } else {
+    const cut = CUT_TAG.exec(text);
+    if (cut) text = text.slice(0, cut.index);
+  }
+  return { text: text.replace(/\s+/gu, " ").trim(), files };
+}

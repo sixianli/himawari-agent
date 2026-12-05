@@ -1,4 +1,9 @@
-import { type DataClassification, highestClassification } from "@himawari-agent/application";
+import {
+  type DataClassification,
+  highestClassification,
+  type ShownMessageFile,
+  shownMessageText,
+} from "@himawari-agent/application";
 import {
   CONVERSATION_RECALL_HEADER,
   CONVERSATION_RECALL_LINE_DAY,
@@ -14,6 +19,7 @@ export interface RecalledConversationTurn {
   readonly day: string;
   readonly startedAt: string;
   readonly preview: string;
+  readonly files: readonly ShownMessageFile[];
 }
 
 export interface ConversationRecallText {
@@ -137,21 +143,19 @@ export function conversationRecallText(
       chosen.flatMap(({ lines }) => lines.map((line) => line.dataClassification)),
     ),
     turns: Object.freeze(
-      chosen.map(({ hit, day }) =>
-        Object.freeze({
+      chosen.map(({ hit, day }) => {
+        const shown = shownMessageText(
+          (hit.lines.find((line) => line.role === "owner") ?? hit.lines[0])?.text ?? "",
+        );
+        return Object.freeze({
           conversationId: hit.turn.threadId,
           sequence: hit.turn.firstSequence,
           day,
           startedAt: hit.turn.startedAt,
-          preview: clipped(
-            (hit.lines.find((line) => line.role === "owner") ?? hit.lines[0])?.text.replace(
-              /\s+/gu,
-              " ",
-            ) ?? "",
-            PREVIEW_CHARACTERS,
-          ),
-        }),
-      ),
+          preview: clipped(shown.text, PREVIEW_CHARACTERS),
+          files: Object.freeze(shown.files.map((file) => Object.freeze({ ...file }))),
+        });
+      }),
     ),
   });
 }

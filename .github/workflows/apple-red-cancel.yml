@@ -31,4 +31,5 @@ jobs:
           PULL_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           JOB_RESULT: ${{ github.event.workflow_run.conclusion }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
         run: node scripts/ci/apple-red-cancel.mjs

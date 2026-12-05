@@ -43,6 +43,7 @@ public struct HimawariRootView: View {
 
     @State private var handoverEntry: HandoverEntryLink?
     @State private var otpauthImport: VaultOTPAuthImport?
+    @State private var launchCovered = true
 
     private var app: some View {
         Group {
@@ -52,6 +53,13 @@ public struct HimawariRootView: View {
                 SignInView(model: model)
             }
         }
+        #if os(iOS)
+        .overlay {
+            if launchCovered {
+                LaunchCover(chatReady: model.phase == .active && model.chat != nil) { launchCovered = false }
+            }
+        }
+        #endif
         .onOpenURL { url in
             handoverEntry = HandoverLink.entry(in: url).map(HandoverEntryLink.init)
         }

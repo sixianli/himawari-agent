@@ -9,8 +9,14 @@ public struct SunflowerMark: View {
         case growingOnce(from: Date)
     }
 
+    public enum Finish: Equatable, Sendable {
+        case flat
+        case beads
+    }
+
     private let motion: Motion
     private let seeds: Int?
+    private let finish: Finish
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
     @Environment(\.colorScheme) private var colorScheme
@@ -18,11 +24,19 @@ public struct SunflowerMark: View {
     public init(growing: Bool = false) {
         motion = growing ? .growing : .still
         seeds = nil
+        finish = .flat
     }
 
-    public init(motion: Motion, seeds: Int? = nil) {
+    public init(motion: Motion, seeds: Int? = nil, finish: Finish = .flat) {
         self.motion = motion
         self.seeds = seeds
+        self.finish = finish
+    }
+
+    public init(finish: Finish) {
+        motion = .still
+        seeds = nil
+        self.finish = finish
     }
 
     public var body: some View {
@@ -69,13 +83,38 @@ public struct SunflowerMark: View {
             for seed in SunflowerSeeds.at(growth: growth, seeds: seeds, startsEmpty: startsEmpty, onLight: colorScheme == .light) where seed.radius > 0 {
                 let r = seed.radius * scale
                 let rect = CGRect(x: dx + seed.x * scale - r, y: dy + seed.y * scale - r, width: r * 2, height: r * 2)
-                context.fill(
-                    Path(ellipseIn: rect),
-                    with: .color(Color(.sRGB, red: seed.red, green: seed.green, blue: seed.blue, opacity: seed.opacity))
-                )
+                switch finish {
+                case .flat:
+                    context.fill(
+                        Path(ellipseIn: rect),
+                        with: .color(Color(.sRGB, red: seed.red, green: seed.green, blue: seed.blue, opacity: seed.opacity))
+                    )
+                case .beads:
+                    bead(seed, in: rect, context: context)
+                }
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private func bead(_ seed: SunflowerSeed, in rect: CGRect, context: GraphicsContext) {
+        let drop = rect.height * SunflowerSeeds.beadShadowDrop
+        context.fill(
+            Path(ellipseIn: rect.offsetBy(dx: 0, dy: drop)),
+            with: .color(.black.opacity(SunflowerSeeds.beadShadowOpacity * seed.opacity))
+        )
+        let stops = SunflowerSeeds.beadStops(red: seed.red, green: seed.green, blue: seed.blue).map {
+            Gradient.Stop(color: Color(.sRGB, red: $0.red, green: $0.green, blue: $0.blue, opacity: seed.opacity), location: $0.location)
+        }
+        let light = CGPoint(
+            x: rect.minX + rect.width * SunflowerSeeds.beadLight.x,
+            y: rect.minY + rect.height * SunflowerSeeds.beadLight.y
+        )
+        let reach = hypot(rect.maxX - light.x, rect.maxY - light.y)
+        context.fill(
+            Path(ellipseIn: rect),
+            with: .radialGradient(Gradient(stops: stops), center: light, startRadius: 0, endRadius: reach)
+        )
     }
 }
 
