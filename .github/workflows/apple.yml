@@ -171,6 +171,23 @@ jobs:
             ${{ runner.temp }}/busy-samples
           retention-days: 7
           if-no-files-found: ignore
+      - name: 长对话垫在底下时滚聊天、记忆页和模型列表，最长的一帧超过 2 秒就失败（事故 I-261205-4ysa）
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.CLIENT == 'true' }}
+        run: >-
+          bash clients/apple/scripts/scroll-bench.sh
+          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          --loads realistic,sheet-memory,sheet-models
+          --runs 2
+          --max-worst-ms 2000
+          --out "$RUNNER_TEMP/scroll-gate"
+      - name: 保存滚动测速结果
+        if: ${{ failure() && env.CLIENT == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scroll-gate
+          path: ${{ runner.temp }}/scroll-gate/*.json
+          retention-days: 7
+          if-no-files-found: ignore
       - name: 不签名编译原生 Mac App
         if: ${{ env.CLIENT == 'true' }}
         run: >-
@@ -334,9 +351,10 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads realistic,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone
+          --loads realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone
           --runs 2
-          --profile sheet-memory
+          --max-worst-ms 2000
+          --profile realistic
           --out "$RUNNER_TEMP/scroll-bench"
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
