@@ -210,7 +210,11 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         return {
           kind: "tool",
           name: "memory_save",
-          arguments: { text: "押金的事已经和房东谈妥", quote: "给房东打过电话了，押金的事谈妥了" },
+          arguments: {
+            text: "押金的事已经和房东谈妥",
+            source: "owner_said",
+            quote: "给房东打过电话了，押金的事谈妥了",
+          },
         };
       if (current.toolResults.length === 1)
         return { kind: "tool", name: "recall", arguments: { query: "押金 房东" } };

@@ -649,6 +649,8 @@ export class ProductionMemoryCascade {
       text: change.text,
       basedOn: basisNumbers,
       batchId: batch.id,
+      source: "inferred",
+      mayReplaceOwnerWords: true,
     });
     if (updated.replayed) return "updated";
     const after = await this.#options.state.read(updated.memoryId);
