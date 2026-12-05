@@ -12,6 +12,7 @@ struct MessageMenuActions {
     let select: () -> Void
     var why: (() -> Void)? = nil
     var steps: (() -> Void)? = nil
+    var sentAt: Date? = nil
 }
 
 struct ShownSteps: Identifiable {
@@ -43,6 +44,15 @@ struct MessageMenuItems: View {
     let actions: MessageMenuActions
 
     var body: some View {
+        if let sentAt = actions.sentAt {
+            Section(BubbleTime.label(sentAt, now: Date())) { items }
+        } else {
+            items
+        }
+    }
+
+    @ViewBuilder
+    private var items: some View {
         if let reply = actions.reply {
             Button(action: reply) { Label(L.text("chat.menu.reply"), systemImage: "arrowshape.turn.up.left") }
         }
@@ -134,61 +144,77 @@ struct SafariLink: Identifiable {
     var id: String { url.absoluteString }
 }
 
-struct SelectTextSheet: View {
-    let message: SelectableMessage
-    let close: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            SelectableTextView(attributed: SelectableText.attributed(message))
-                .padding(.horizontal, DesignTokens.Size.chatPaddingX)
-                .navigationTitle(L.text("chat.select.title"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(L.text("chat.select.done"), action: close)
-                    }
-                }
-                .himawariScreenBackground()
-        }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-    }
-}
-
 struct SelectableTextView: UIViewRepresentable {
     let attributed: NSAttributedString
+    let end: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(end: end) }
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
         view.isEditable = false
         view.isSelectable = true
+        view.isScrollEnabled = false
         view.backgroundColor = .clear
         view.adjustsFontForContentSizeCategory = true
         view.dataDetectorTypes = []
-        view.textContainerInset = UIEdgeInsets(top: DesignTokens.Chat.codePadding, left: 0, bottom: DesignTokens.Chat.codePadding, right: 0)
+        view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.linkTextAttributes = [.foregroundColor: UIColor(Color.hmLink), .underlineStyle: NSUnderlineStyle.single.rawValue]
         view.attributedText = attributed
+        view.delegate = context.coordinator
+        view.accessibilityIdentifier = "chat.selectInPlace"
+        let menu = UIEditMenuInteraction(delegate: nil)
+        view.addInteraction(menu)
+        context.coordinator.menu = menu
         DispatchQueue.main.async {
             view.becomeFirstResponder()
             view.selectedRange = NSRange(location: 0, length: attributed.length)
+            context.coordinator.started = true
+            let rect = view.selectedTextRange.map { view.firstRect(for: $0) } ?? .null
+            let point = rect.isNull || rect.isInfinite ? CGPoint(x: view.bounds.midX, y: view.bounds.minY) : CGPoint(x: rect.midX, y: rect.minY)
+            menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
         }
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {}
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.end = end
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? uiView.bounds.width
+        guard width > 0, width.isFinite else { return nil }
+        let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(fitted.height))
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var end: () -> Void
+        var started = false
+        var menu: UIEditMenuInteraction?
+
+        init(end: @escaping () -> Void) {
+            self.end = end
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard started, textView.selectedRange.length == 0 else { return }
+            started = false
+            end()
+        }
+    }
 }
 
 enum SelectableText {
     @MainActor
-    static func attributed(_ message: SelectableMessage) -> NSAttributedString {
+    static func attributed(_ message: SelectableMessage, color: Color = .hmText) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let size = message.fromAgent ? DesignTokens.TypeScale.answer.size : DesignTokens.TypeScale.bubble.size
-        let body = scaled(UIFont.systemFont(ofSize: size))
-        let bold = scaled(UIFont.systemFont(ofSize: size, weight: .semibold))
+        let body = scaled(message.fromAgent ? AnswerFont.make(size: size, semibold: false) as UIFont : UIFont.systemFont(ofSize: size))
+        let bold = scaled(message.fromAgent ? AnswerFont.make(size: size, semibold: true) as UIFont : UIFont.systemFont(ofSize: size, weight: .semibold))
         let mono = scaled(UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular))
-        let text = UIColor(Color.hmText)
+        let text = UIColor(color)
         let muted = UIColor(Color.hmMuted)
         func paragraph(_ spacing: CGFloat) -> NSParagraphStyle {
             let style = NSMutableParagraphStyle()

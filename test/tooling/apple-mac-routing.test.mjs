@@ -105,6 +105,7 @@ describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 
   const ci = parse(read(".github/workflows/ci.yml"));
   const ruleset = read("scripts/delivery-mode/github-ruleset.sh");
   const requiredJob = Object.values(ci.jobs).find((job) => job.name === "ci/required");
+  const evalIntegrity = parse(read(".github/workflows/eval-integrity.yml"));
   it("两种交付模式的规则集都要求这两个检查，名字和工作流里的作业名一致", () => {
     for (const mode of ["fast", "full"]) {
       const block = ruleset.slice(
@@ -112,7 +113,11 @@ describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 
         ruleset.indexOf(";;", ruleset.indexOf(`${mode})`)),
       );
       const contexts = [...block.matchAll(/"context": "([^"]+)"/gu)].map((match) => match[1]);
-      expect(contexts).toEqual([requiredJob.name, workflow.jobs.iphone.name]);
+      expect(contexts).toEqual([
+        requiredJob.name,
+        workflow.jobs.iphone.name,
+        evalIntegrity.jobs.check.name,
+      ]);
     }
   });
   it("ci/required 的步骤里不再查 Apple 工作流的结果", () => {

@@ -1,0 +1,91 @@
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+@MainActor
+@Observable
+final class TimeReveal {
+    var offset: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    @Entry var timeRevealWidth: CGFloat = 0
+}
+
+struct SentTimeLabel: ViewModifier {
+    let date: Date?
+    @Environment(\.timeRevealWidth) private var width
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .trailing) {
+            if let date, width > 0 {
+                Text(date.formatted(date: .omitted, time: .shortened))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(width: width, alignment: .trailing)
+                    .offset(x: width)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+extension View {
+    func sentTime(_ date: Date?) -> some View {
+        modifier(SentTimeLabel(date: date))
+    }
+}
+
+struct TimeRevealOffset: ViewModifier {
+    let reveal: TimeReveal
+
+    func body(content: Content) -> some View {
+        content.offset(x: -reveal.offset)
+    }
+}
+
+#if os(iOS)
+struct TimeRevealGesture: UIGestureRecognizerRepresentable {
+    let reveal: TimeReveal
+    let width: CGFloat
+    let reduceMotion: Bool
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed:
+            let pulled = max(0, -recognizer.translation(in: recognizer.view).x)
+            reveal.offset = pulled <= width ? pulled : width + (pulled - width) * 0.2
+        default:
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.3)) { reveal.offset = 0 }
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return velocity.x < 0 && abs(velocity.x) > abs(velocity.y) * 1.5
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+    }
+}
+#endif

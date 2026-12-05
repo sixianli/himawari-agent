@@ -135,10 +135,10 @@ enum TimerText {
 
 extension View {
     @ViewBuilder
-    func timersListStyle() -> some View {
+    func timersListStyle(iconRows: Bool = true) -> some View {
         #if os(iOS)
         listStyle(.insetGrouped)
-            .environment(\.defaultMinListRowHeight, ManageLayout.SettingsSheet.rowMinHeight)
+            .environment(\.defaultMinListRowHeight, iconRows ? ManageLayout.SettingsSheet.rowMinHeight : ManageLayout.SettingsSheet.readoutRowMinHeight)
         #else
         listStyle(.inset)
         #endif

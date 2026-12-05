@@ -69,13 +69,12 @@
 "chat.why.open" = "Shown";
 "chat.why.closed" = "Hidden";
 "chat.why.conversations" = "Earlier Conversations It Used";
+"chat.why.conversations.open" = "Shows that message in the conversation";
 "chat.reply.toAgent" = "Replying to Himawari";
 "chat.reply.toOwner" = "Replying to yourself";
 "chat.reply.missing" = "Original message is gone";
 "chat.reply.cancel" = "Cancel reply";
 "chat.copied" = "Copied";
-"chat.select.title" = "Select Text";
-"chat.select.done" = "Done";
 "background.capsule" = "In the background · %d";
 "background.capsule.over" = "%d over budget";
 "background.title" = "In the background";

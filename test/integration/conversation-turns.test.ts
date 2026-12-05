@@ -1113,6 +1113,35 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     }
   });
 
+  it("[自动原话] shows the owner's words and the attached file's name in the preview, never the raw attachment tag", async () => {
+    const tag =
+      '<file name="スクリーンショット 2026-11-30 15.00.46.png" ref="payload:http:0131bb0c2f6a4d7e9a1b3c5d7e9f0a1b2c3d4e5f6a7b8c9d" bytes="482113" kind="image"/>';
+    const { resource, ask, failures } = await recallFixture(20_000, [
+      [
+        POTTERY,
+        1,
+        "owner",
+        "private",
+        "2026-11-08T03:00:00.000Z",
+        `周末带孩子去陶艺工作室做陶艺\n\n${tag}`,
+      ],
+      [POTTERY, 2, "agent", "private", "2026-11-08T03:00:05.000Z", "听起来很好玩"],
+    ]);
+    try {
+      const found = await ask("周末带孩子去陶艺工作室做陶艺");
+      expect(failures).toEqual([]);
+      expect(found?.turns.map(({ conversationId }) => conversationId)).toEqual([POTTERY]);
+      expect(found?.turns[0]?.preview).toBe("周末带孩子去陶艺工作室做陶艺");
+      expect(found?.turns[0]?.files).toEqual([
+        { name: "スクリーンショット 2026-11-30 15.00.46.png", kind: "image" },
+      ]);
+      expect(found?.turns[0]?.preview).not.toContain("<file");
+      expect(found?.text).toContain(tag);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
   it("[自动原话] REVERSE: a neighbouring turn still in the model's context is not brought again", async () => {
     const { resource, ask, failures } = await recallFixture(20_000, POTTERY_ROWS);
     try {

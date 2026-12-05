@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 public struct SunflowerSeed: Sendable, Equatable {
     public let x: Double
@@ -8,6 +9,13 @@ public struct SunflowerSeed: Sendable, Equatable {
     public let green: Double
     public let blue: Double
     public let opacity: Double
+}
+
+public struct BeadStop: Sendable, Equatable {
+    public let location: Double
+    public let red: Double
+    public let green: Double
+    public let blue: Double
 }
 
 public enum SunflowerSeeds {
@@ -25,6 +33,29 @@ public enum SunflowerSeeds {
     static let newSeedOnLight = (154.0, 98.0, 0.0)
     static let seedOnDark = (245.0, 178.0, 48.0)
     static let seedOnLight = (210.0, 124.0, 18.0)
+
+    static let beadHighlight = (1.0, 246.0 / 255, 214.0 / 255)
+    public static let beadLight = CGPoint(x: 0.34, y: 0.28)
+    public static let beadShadowDrop = 0.12
+    public static let beadShadowOpacity = 0.45
+
+    public static func beadStops(red: Double, green: Double, blue: Double) -> [BeadStop] {
+        let toward = { (target: (Double, Double, Double), share: Double, location: Double) in
+            BeadStop(
+                location: location,
+                red: red + (target.0 - red) * share,
+                green: green + (target.1 - green) * share,
+                blue: blue + (target.2 - blue) * share
+            )
+        }
+        return [
+            toward(beadHighlight, 0.85, 0),
+            toward(beadHighlight, 0.35, 0.18),
+            toward(beadHighlight, 0, 0.45),
+            toward((0, 0, 0), 0.2, 0.8),
+            toward((0, 0, 0), 0.42, 1),
+        ]
+    }
 
     static let tiers: [(diameter: Double, seeds: Int)] = [(28, 21), (46, 34), (56, 55)]
     static let largestTier = 105

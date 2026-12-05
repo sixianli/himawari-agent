@@ -141,7 +141,7 @@ struct ServerStatusPage: View {
     let back: () -> Void
 
     var body: some View {
-        SettingsPage(title: M.serverStatusTitle) {
+        SettingsPage(title: M.serverStatusTitle, iconRows: false) {
             switch store.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
