@@ -78,4 +78,4 @@ verified_at: "8abf611c"
 - 加一个技能：在 `skills/` 下加一个目录，带上评测题，不改代码。新对话立刻用上，老对话在下一次压缩后出现在开头，之前也能用 describe 找到。
 - 工具集合多了一个 `skill`，这次上线后每个对话会因“工具集合变了”换新一次（`.agents/instructions/prompt-prefix.md` 第 6 条允许的情况），之后不再因加技能而变。
 - 系统提示多了几十个字（每个技能一行）。
-- 已知没解决：做文档技能里写的 pandoc、WeasyPrint 和单独的 Python 装在服务器上，主人电脑的镜像（`packages/runtime-sandbox/computer-image/Dockerfile`）里没有 pandoc 和 WeasyPrint，只有 python-docx、openpyxl、pypdf、reportlab。生产上命令在电脑里跑时，这个技能里的一部分命令会报找不到。这是改动前就有的问题（读代码得出，没在生产复现），另开线程修：要么把这些工具装进电脑镜像，要么改写技能只用镜像里有的库。
+- 做文档技能用到的 pandoc、WeasyPrint（装在单独的 Python `/usr/lib/himawari-document-python` 里）和中日文字体，原来只装在服务器上，主人电脑的镜像里没有（[I-261204-ug4w](../incidents-and-gates.md#incidents)）。现在电脑镜像（`packages/runtime-sandbox/computer-image/Dockerfile`）装同一套，WeasyPrint 的依赖清单只有一份，服务器和镜像共用。会运行命令的技能必须带一个 `selftest.sh`：CI 的电脑资格作业和上线装电脑时，都在 gVisor 里对新镜像跑一遍，跑不过就不合并、不上线。
