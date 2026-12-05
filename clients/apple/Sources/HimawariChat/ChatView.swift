@@ -540,7 +540,7 @@ public struct ChatView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             max(0, (geometry.contentSize.height - geometry.visibleRect.maxY).rounded())
         } action: { _, gap in
-            atLatest = gap <= 1
+            if atLatest != (gap <= 1) { atLatest = gap <= 1 }
             if !atLatest, !userHasScrolled, !landedOnLatest { transcriptPosition.scrollTo(edge: .bottom) }
         }
         .task(id: atLatest && !allRows.isEmpty) {

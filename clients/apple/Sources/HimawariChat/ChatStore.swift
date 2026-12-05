@@ -52,6 +52,7 @@ public final class ChatStore {
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let cache: ThreadCache
+    @ObservationIgnored private let cacheWriter: ThreadCacheWriter
     @ObservationIgnored private let events: DeviceEventStream
     @ObservationIgnored private let onSessionInvalid: @MainActor () -> Void
     @ObservationIgnored private let onDeviceActions: @MainActor () -> Void
@@ -93,6 +94,7 @@ public final class ChatStore {
         self.answerLocale = answerLocale
         outbox = Outbox(store: store)
         cache = ThreadCache(store: store)
+        cacheWriter = ThreadCacheWriter(cache: cache)
         events = DeviceEventStream(http: api.http, cursors: StoredCursor(store: store), heartbeat: heartbeatSeconds)
         self.onSessionInvalid = onSessionInvalid
         self.onDeviceActions = onDeviceActions
@@ -254,7 +256,8 @@ public final class ChatStore {
                 cursor = page.nextCursor
                 if let cursor, !seen.insert(cursor).inserted { throw DeviceAPIError.invalidResponse }
             } while cursor != nil
-            threads = collected.sorted(by: Self.listOrder)
+            let sorted = collected.sorted(by: Self.listOrder)
+            if threads != sorted { threads = sorted }
             await loadTexts(threads.compactMap(\.titleRef))
             persist()
         } catch {
@@ -269,9 +272,11 @@ public final class ChatStore {
         do {
             let fetched = try await api.fullThread(threadId)
             let detail = HeldMessages.keeping(details[threadId], in: fetched)
-            details[threadId] = detail
-            accepted.removeAll { acceptedBefore.contains($0.messageId) }
-            if let index = threads.firstIndex(where: { $0.threadId == threadId }) {
+            if details[threadId] != detail { details[threadId] = detail }
+            if accepted.contains(where: { acceptedBefore.contains($0.messageId) }) {
+                accepted.removeAll { acceptedBefore.contains($0.messageId) }
+            }
+            if let index = threads.firstIndex(where: { $0.threadId == threadId }), threads[index] != detail.thread {
                 threads[index] = detail.thread
             }
             await loadTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
@@ -363,7 +368,8 @@ public final class ChatStore {
         guard backgroundLoads.begin("work") else { return }
         while true {
             do {
-                backgroundWork = try await api.backgroundWork()
+                let work = try await api.backgroundWork()
+                if backgroundWork != work { backgroundWork = work }
             } catch {
                 backgroundLoads.cancel("work")
                 return
@@ -592,14 +598,16 @@ public final class ChatStore {
         defer { pendingTextRefs.subtract(missing) }
         do {
             let resolved = try await api.texts(for: missing)
-            texts.merge(resolved) { _, new in new }
+            if resolved.contains(where: { texts[$0.key] != $0.value }) {
+                texts.merge(resolved) { _, new in new }
+            }
         } catch {
             await handle(error)
         }
     }
 
     private func persist() {
-        cache.save(ThreadCacheSnapshot(threads: threads, texts: texts, details: details))
+        cacheWriter.save(ThreadCacheSnapshot(threads: threads, texts: texts, details: details))
     }
 
     static func listOrder(_ left: ThreadSummary, _ right: ThreadSummary) -> Bool {

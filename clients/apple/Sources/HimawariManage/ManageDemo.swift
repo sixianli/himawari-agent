@@ -166,6 +166,10 @@ public enum ManageBench {
         )
         return NavigationStack { ModelPage(store: store) {} }
     }
+
+    public static func herPage() -> some View {
+        ManageDemoView(.her)
+    }
 }
 
 @MainActor

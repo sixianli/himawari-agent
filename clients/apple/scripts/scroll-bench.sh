@@ -57,7 +57,7 @@ bench() {
   pid="${launched##*: }"
   if [ -n "$trace" ]; then
     rm -rf "$trace"
-    xcrun xctrace record --template 'Time Profiler' --device "$udid" --attach "$pid" --time-limit 25s --output "$trace" >/dev/null 2>&1 &
+    xcrun xctrace record --template 'Time Profiler' --device "$udid" --attach "$pid" --time-limit 25s --output "$trace" >"$out/xctrace.log" 2>&1 &
     recorder=$!
     ( sleep 180; kill -INT "$recorder" 2>/dev/null; sleep 60; kill -KILL "$recorder" 2>/dev/null ) &
   fi
@@ -87,6 +87,7 @@ if [ -n "$profile" ]; then
     [ -f "$out/$profile-time-profile.xml" ] && python3 -I "$root/scripts/time-profile-summary.py" "$out/$profile-time-profile.xml" | tee "$out/$profile-time-profile.txt" || true
   else
     echo "SCROLL_BENCH_PROFILE_MISSING xctrace did not write a trace" >&2
+    tail -20 "$out/xctrace.log" >&2 || true
   fi
 fi
 
@@ -111,7 +112,10 @@ for load in loads:
     up = sorted(row["up"]["hitchRatioMsPerS"] for row in rows)[len(rows) // 2]
     frames = sorted(row["all"]["worstFrameMs"] for row in rows)
     worst_frame = frames[len(frames) // 2]
-    print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios} worst_frame_ms median={worst_frame} all={frames}")
+    p95 = sorted(row["all"]["p95FrameMs"] for row in rows)[len(rows) // 2]
+    cpu = sorted(row.get("cpu", {}).get("mainCpuMsPerS", 0) for row in rows)[len(rows) // 2]
+    process_cpu = sorted(row.get("cpu", {}).get("processCpuMsPerS", 0) for row in rows)[len(rows) // 2]
+    print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios} worst_frame_ms median={worst_frame} all={frames} p95_frame_ms median={p95} main_cpu_ms_per_s median={cpu} process_cpu_ms_per_s median={process_cpu}")
     worst = max(worst, median)
     if worst_limit and worst_frame > float(worst_limit):
         too_slow.append(f"{load}={worst_frame}")
