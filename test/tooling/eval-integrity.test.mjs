@@ -325,6 +325,15 @@ describe("评测保护：工作流、规则集和脚本对得上", () => {
     expect(Object.keys(workflow.on)).not.toContain("pull_request_target");
   });
 
+  it("令牌能在 PR 上发提醒评论、写状态，但不能改代码", () => {
+    expect(workflow.permissions).toEqual({
+      contents: "read",
+      statuses: "write",
+      issues: "write",
+      "pull-requests": "write",
+    });
+  });
+
   it("检查自己的文件都存在，改它们要同意", () => {
     for (const file of SELF_FILES) expect(() => read(file)).not.toThrow();
   });

@@ -452,6 +452,7 @@ describe("subthreads opened by the main conversation", () => {
         toolName: string;
         arguments?: Record<string, unknown>;
         isError?: boolean;
+        result?: unknown;
       },
     ) => {
       traced += 1;
@@ -950,7 +951,7 @@ describe("subthreads opened by the main conversation", () => {
     const { subthread: upper, runId: ownerRun } = await f.open();
     await f.finish(await f.mainThread.ensure(), ownerRun);
     const first = await f.deliverOne();
-    return { f, upper, first };
+    return { f, upper, first, ownerRun };
   };
 
   it("[ADR-0320] lets a subthread open one below it, recording its parent, root, layer and the layers allowed then", async () => {
@@ -2118,7 +2119,7 @@ describe("subthreads opened by the main conversation", () => {
   });
 
   const threeLayers = async () => {
-    const { f, upper, first } = await openChild({ current: 4 });
+    const { f, upper, first, ownerRun } = await openChild({ current: 4 });
     const main = await f.mainThread.ensure();
     const sibling = await f.open("sibling", "再帮我找一家眼科", BRIEF.matter);
     await f.finish(main, sibling.runId);
@@ -2132,7 +2133,17 @@ describe("subthreads opened by the main conversation", () => {
         value: { subthread: string };
       }
     ).value.subthread;
-    return { f, main, upper, first, sibling: sibling.subthread, child, childRun, grandchild };
+    return {
+      f,
+      main,
+      upper,
+      first,
+      ownerRun,
+      sibling: sibling.subthread,
+      child,
+      childRun,
+      grandchild,
+    };
   };
 
   it("[ADR-0320] stops a subthread together with everything below it and lists what can't be undone", async () => {
@@ -2556,6 +2567,115 @@ describe("subthreads opened by the main conversation", () => {
     });
     expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
     expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
+  });
+
+  it("[ADR-0320] sums up one main conversation run's task tree for evals from the database alone", async () => {
+    const { f, ownerRun, upper, first, child, childRun, grandchild } = await threeLayers();
+    await f.traceTool(ownerRun, "runtime.tool_intent", {
+      toolCallId: "look",
+      toolName: "web_search",
+    });
+    await f.traceTool(ownerRun, "runtime.tool_intent", {
+      toolCallId: "split",
+      toolName: "open_subthread",
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_result", {
+      toolCallId: "deeper",
+      toolName: "open_subthread",
+      isError: true,
+      result: { error: "TOO_DEEP" },
+    });
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      const usage = handle.prepare(
+        `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose, source,
+           provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+           cache_reported, occurred_at)
+         VALUES (?, ?, ?, ?, 'chat', 'agent-stream', 'magpie', 'flash', ?, ?, 0, 0, 0, ?)`,
+      );
+      usage.run(OWNER_ID, AGENT_ID, ownerRun, "call-1", 1_000, 40, "2000-01-01T00:00:00.000Z");
+      usage.run(OWNER_ID, AGENT_ID, ownerRun, "call-2", 3_500, 60, "2999-01-01T00:00:00.000Z");
+      usage.run(OWNER_ID, AGENT_ID, childRun.runId, "call-3", 700, 50, "2000-01-01T00:00:00.000Z");
+    } finally {
+      handle.close();
+    }
+    f.spend(ownerRun, 20_000);
+    f.spend(first.runId, 300_000);
+    const summary = await f.subthreads.taskTreeSummary(ownerRun);
+    expect(summary).toMatchObject({
+      schema: "himawari-task-tree-summary.v1",
+      runId: ownerRun,
+      opened: 3,
+      deepestLayer: 4,
+      tooDeepRefusals: 1,
+      beforeFirstSplit: { toolCalls: 1, contextTokens: 1_000 },
+      contextGrowthTokens: 2_500,
+      spend: {
+        main: { costMicros: 20_000, inputTokens: 4_500, outputTokens: 100 },
+        subthreads: { costMicros: 300_000, inputTokens: 700, outputTokens: 50 },
+      },
+      stop: null,
+    });
+    expect(
+      summary?.subthreads.map(({ subthreadId, parentSubthreadId, layer, status }) => ({
+        subthreadId,
+        parentSubthreadId,
+        layer,
+        status,
+      })),
+    ).toEqual([
+      { subthreadId: upper, parentSubthreadId: null, layer: 2, status: "open" },
+      { subthreadId: child, parentSubthreadId: upper, layer: 3, status: "open" },
+      { subthreadId: grandchild, parentSubthreadId: child, layer: 4, status: "open" },
+    ]);
+    expect(summary?.subthreads[0]?.brief).toContain(BRIEF.objective);
+    expect(summary?.subthreads[0]?.result).toBeNull();
+    expect(await f.subthreads.taskTreeSummary(ownerRun)).toEqual(summary);
+    await f.subthreads.stopTree(upper);
+    expect((await f.subthreads.taskTreeSummary(ownerRun))?.stop).toMatchObject({ orphans: 0 });
+    expect((await f.subthreads.taskTreeSummary(ownerRun))?.stop?.stoppedMs).toBeGreaterThanOrEqual(
+      0,
+    );
+  });
+
+  it("[ADR-0320] gives the App one main conversation round's task tree in the background work row shape, even after it finished", async () => {
+    const { f, ownerRun, upper, sibling, child, grandchild } = await threeLayers();
+    const tree = await f.subthreads.taskTree(ownerRun);
+    const rows = tree.matters.flatMap((matter) => matter.subthreads);
+    expect(rows.map((row) => [row.subthreadId, row.parentSubthreadId, row.layer])).toEqual([
+      [upper, null, 2],
+      [child, upper, 3],
+      [grandchild, child, 4],
+    ]);
+    expect(rows.map((row) => row.subthreadId)).not.toContain(sibling);
+    const live = (await f.subthreads.backgroundWork()).matters.flatMap(
+      (matter) => matter.subthreads,
+    );
+    expect(rows).toEqual(
+      live.filter((row) => rows.some((mine) => mine.subthreadId === row.subthreadId)),
+    );
+    await f.call(ownerRun, "stop_subthread", { subthread: upper, reason: "不找了" });
+    const stopped = (await f.subthreads.taskTree(ownerRun)).matters.flatMap(
+      (matter) => matter.subthreads,
+    );
+    expect(stopped.map((row) => [row.subthreadId, row.status])).toEqual([
+      [upper, "stopped"],
+      [child, "stopped"],
+      [grandchild, "stopped"],
+    ]);
+    expect(await f.subthreads.taskTree("run:missing")).toEqual({ matters: [] });
+  });
+
+  it("[ADR-0320] REVERSE: a run that opened no first-layer subthread sums up to an empty tree, and an unknown run to nothing", async () => {
+    const { f, childRun } = await threeLayers();
+    expect(await f.subthreads.taskTreeSummary(childRun.runId)).toMatchObject({
+      opened: 0,
+      subthreads: [],
+      deepestLayer: null,
+      beforeFirstSplit: null,
+      stop: null,
+    });
+    expect(await f.subthreads.taskTreeSummary("run:missing")).toBeUndefined();
   });
 
   it("[ADR-0320] finds subthreads left going under a finished one and stops them, and the patrol leaves a healthy tree alone", async () => {

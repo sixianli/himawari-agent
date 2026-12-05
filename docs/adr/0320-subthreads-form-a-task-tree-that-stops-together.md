@@ -8,7 +8,6 @@ amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
 date: "2026-12-03"
 covers: "apps/agent-service/src/production-subthreads.ts, packages/application/src/ports/subthreads.ts, packages/persistence-sqlite/src/sqlite-subthread-operations.ts, packages/gateway-contracts/src/thread-contracts-v3.ts"
 verified_at: "d7f08f89489608346265a56f7182d4ad0e90dfb8"
-implementation: in_progress
 ---
 
 # ADR 0320：子线程组成一棵任务树，最多三层，整棵树共用预算、一起停

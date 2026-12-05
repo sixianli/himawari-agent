@@ -9,6 +9,9 @@ import type {
   SubthreadRecord,
   SubthreadStorePort,
   SubthreadTimerRecord,
+  TaskTreeFacts,
+  TaskTreeRunFact,
+  TaskTreeUsageFact,
   ThreadTaskChangeOutcome,
   ThreadTaskChangeRecord,
   ThreadTaskRecord,
@@ -136,6 +139,8 @@ export class SqliteSubthreadOperations {
         return this.branchSpentMicros(payload as Input<"branchSpentMicros">);
       case "subthread.listOrphans":
         return this.listOrphans(payload as Input<"listOrphans">);
+      case "subthread.taskTreeFacts":
+        return this.taskTreeFacts(payload as Input<"taskTreeFacts">);
       case "subthread.createTask":
         return this.createTask(payload as Input<"createTask">);
       case "subthread.updateTask":
@@ -804,6 +809,64 @@ export class SqliteSubthreadOperations {
         input.agentId,
       ) as { spent: number };
     return row.spent;
+  }
+
+  private taskTreeFacts(input: Input<"taskTreeFacts">): TaskTreeFacts {
+    if (!text(input.runId, 256)) this.invalid("Task tree query is invalid");
+    const runColumns = `r.id AS runId, r.thread_id AS threadId, r.status AS status,
+           r.created_at AS createdAt, r.updated_at AS updatedAt,
+           coalesce((SELECT sum(a.spent_cost_micros + a.reserved_cost_micros)
+             FROM model_budget_accounts a
+             WHERE a.owner_id = r.owner_id AND a.agent_id = r.agent_id
+               AND a.parent_kind IN ('run', 'thread-title')
+               AND coalesce(a.run_id, a.title_run_id) = r.id), 0) AS spentMicros`;
+    const mainRun = this.database
+      .prepare(
+        `SELECT ${runColumns} FROM runs r WHERE r.owner_id = ? AND r.agent_id = ? AND r.id = ?`,
+      )
+      .get(input.ownerId, input.agentId, input.runId) as TaskTreeRunFact | undefined;
+    const ids = (
+      this.database
+        .prepare(
+          `WITH RECURSIVE tree(thread_id, hops) AS (
+             SELECT thread_id, 0 FROM subthreads
+             WHERE owner_id = ? AND agent_id = ? AND opened_by_run_id = ? AND depth = 1
+             UNION ALL
+             SELECT s.thread_id, tree.hops + 1 FROM subthreads s
+             JOIN tree ON s.parent_thread_id = tree.thread_id
+             WHERE s.owner_id = ? AND s.agent_id = ?
+           )
+           SELECT tree.thread_id AS threadId FROM tree
+           JOIN subthreads s ON s.thread_id = tree.thread_id
+           ORDER BY s.created_at, tree.hops, tree.thread_id`,
+        )
+        .all(input.ownerId, input.agentId, input.runId, input.ownerId, input.agentId) as {
+        threadId: string;
+      }[]
+    ).map((row) => row.threadId);
+    const nodes = ids.flatMap((threadId) => {
+      const record = this.read({ ...input, threadId });
+      return record ? [record] : [];
+    });
+    const runsOf = this.database.prepare(
+      `SELECT ${runColumns} FROM runs r
+       WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
+       ORDER BY r.created_at, r.id`,
+    );
+    const runs = ids.flatMap(
+      (threadId) => runsOf.all(input.ownerId, input.agentId, threadId) as TaskTreeRunFact[],
+    );
+    const usageOf = this.database.prepare(
+      `SELECT run_id AS runId, invocation_id AS invocationId, input_tokens AS inputTokens,
+              output_tokens AS outputTokens, occurred_at AS occurredAt
+       FROM model_usage_observations
+       WHERE owner_id = ? AND agent_id = ? AND run_id = ? AND purpose = 'chat'
+       ORDER BY occurred_at, invocation_id`,
+    );
+    const usage = [...(mainRun ? [mainRun] : []), ...runs].flatMap(
+      (run) => usageOf.all(input.ownerId, input.agentId, run.runId) as TaskTreeUsageFact[],
+    );
+    return { mainRun, nodes, runs, usage };
   }
 
   private listOrphans(input: Input<"listOrphans">): readonly string[] {
