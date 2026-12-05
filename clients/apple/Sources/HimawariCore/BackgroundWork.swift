@@ -278,6 +278,14 @@ public extension DeviceAPI {
     static let threadGateway = "thread-v3"
 
     func backgroundWork() async throws -> BackgroundWork {
+        try await workSnapshot(type: "thread.background_work", payload: [:])
+    }
+
+    func taskTree(runId: String) async throws -> BackgroundWork {
+        try await workSnapshot(type: "thread.task_tree", payload: ["runId": runId])
+    }
+
+    private func workSnapshot(type: String, payload: [String: String]) async throws -> BackgroundWork {
         struct Body: Encodable {
             let gateway: String
             let type: String
@@ -285,7 +293,7 @@ public extension DeviceAPI {
             let payload: [String: String]
         }
         struct Snapshot: Decodable { let work: BackgroundWork }
-        let body = Body(gateway: Self.threadGateway, type: "thread.background_work", messageId: "device-" + RandomToken.base64URL(byteCount: 18), payload: [:])
+        let body = Body(gateway: Self.threadGateway, type: type, messageId: "device-" + RandomToken.base64URL(byteCount: 18), payload: payload)
         let data = try await http.send(DeviceRequest(method: "POST", path: "gateway", body: try JSONEncoder().encode(body)))
         do {
             let decoder = JSONDecoder()

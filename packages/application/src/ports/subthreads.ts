@@ -42,6 +42,30 @@ export interface SubthreadRecord {
   readonly updatedAt: string;
 }
 
+export interface TaskTreeRunFact {
+  readonly runId: string;
+  readonly threadId: string;
+  readonly status: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly spentMicros: number;
+}
+
+export interface TaskTreeUsageFact {
+  readonly runId: string;
+  readonly invocationId: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly occurredAt: string;
+}
+
+export interface TaskTreeFacts {
+  readonly mainRun: TaskTreeRunFact | undefined;
+  readonly nodes: readonly SubthreadRecord[];
+  readonly runs: readonly TaskTreeRunFact[];
+  readonly usage: readonly TaskTreeUsageFact[];
+}
+
 export type SubthreadTimerStatus = "active" | "paused" | "cancelled" | "finished";
 export type SubthreadTimerCreator = "owner" | "agreed" | "self";
 
@@ -224,6 +248,7 @@ export interface SubthreadStorePort {
   spentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   branchSpentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   listOrphans(input: OwnerRuleScope): Promise<readonly string[]>;
+  taskTreeFacts(input: OwnerRuleScope & { readonly runId: string }): Promise<TaskTreeFacts>;
   recordExchange(
     input: OwnerRuleScope & {
       readonly id: string;

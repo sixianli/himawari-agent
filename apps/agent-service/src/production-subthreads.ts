@@ -76,6 +76,11 @@ import type { ContextExternalContent } from "./context-external-content.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
 import {
+  summarizeTaskTree,
+  type TaskTreeSummary,
+  type TaskTreeToolEvent,
+} from "./production-task-tree-summary.js";
+import {
   type ConversationKind,
   type ProductionThreadTasks,
   SubthreadToolError,
@@ -1117,6 +1122,20 @@ export class ProductionSubthreads {
     const roots = (await this.#options.store.list({ ...this.#scope, parentThreadId: main })).slice(
       -BACKGROUND_SUBTHREADS,
     );
+    return this.#matters(roots, main);
+  }
+
+  async taskTree(runId: string): Promise<ThreadBackgroundWork> {
+    const main = await this.#options.mainThread.read();
+    if (!main) return { matters: [] };
+    const { nodes } = await this.#options.store.taskTreeFacts({ ...this.#scope, runId });
+    return this.#matters(
+      nodes.filter((node) => node.parentThreadId === main),
+      main,
+    );
+  }
+
+  async #matters(roots: readonly SubthreadRecord[], main: string): Promise<ThreadBackgroundWork> {
     const matters = new Map<
       string,
       ThreadBackgroundWork["matters"][number]["subthreads"][number][]
@@ -1586,6 +1605,43 @@ export class ProductionSubthreads {
       }
     }
     return withdrawn;
+  }
+
+  async taskTreeSummary(runId: string): Promise<TaskTreeSummary | undefined> {
+    return summarizeTaskTree(await this.#options.store.taskTreeFacts({ ...this.#scope, runId }), {
+      text: (ref) => this.#text(ref),
+      toolEvents: (id) => this.#toolEvents(id),
+    });
+  }
+
+  async #toolEvents(runId: string): Promise<TaskTreeToolEvent[]> {
+    const traces = this.#options.traces;
+    if (!traces) return [];
+    const found: TaskTreeToolEvent[] = [];
+    let after = 0;
+    for (let page = 0; page < STOP_TRACE_PAGES; page += 1) {
+      const events = await traces.readRun(runId as TraceEvent["runId"], after, STOP_TRACE_PAGE);
+      for (const event of events) {
+        if (event.eventType !== "runtime.tool_intent" && event.eventType !== "runtime.tool_result")
+          continue;
+        const envelope = await this.#tracePayload(event, event.payloadRef);
+        const tool = await this.#tracePayload(event, envelope["payloadRef"]);
+        const name = tool["toolName"];
+        if (typeof name !== "string") continue;
+        found.push({
+          runId,
+          sequence: event.sequence,
+          occurredAt: event.occurredAt,
+          kind: event.eventType === "runtime.tool_intent" ? "intent" : "result",
+          toolName: name,
+          isError: tool["isError"] === true,
+          result: tool["result"] ?? null,
+        });
+      }
+      if (events.length < STOP_TRACE_PAGE) break;
+      after = events.at(-1)?.sequence ?? after;
+    }
+    return found;
   }
 
   async #stopActions(runs: ReadonlyMap<string, string>): Promise<SubthreadStopAction[]> {

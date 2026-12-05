@@ -1180,6 +1180,7 @@ export async function createProductionHttpComposition(
       ? {
           backgroundWork: {
             read: () => backgroundWork.backgroundWork(),
+            taskTree: (runId: string) => backgroundWork.taskTree(runId),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
           },

@@ -46,6 +46,19 @@ import Testing
         #expect(trip.subthreads[0].exchanges[1].kind == .resultBoard)
     }
 
+    @Test func readsOneRoundsTaskTreeInTheSameShapeByRunId() async throws {
+        let tree = Self.snapshot
+            .replacingOccurrences(of: "thread.background_work_snapshot", with: "thread.task_tree_snapshot")
+            .replacingOccurrences(of: "\"payload\":{\"generatedAt\"", with: "\"payload\":{\"runId\":\"run:main:1\",\"generatedAt\"")
+        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(tree.utf8))])
+        let work = try await api(exchange).taskTree(runId: "run:main:1")
+        let httpBody = try #require(exchange.requests.first?.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: httpBody) as? [String: Any])
+        #expect(sent["type"] as? String == "thread.task_tree")
+        #expect(sent["payload"] as? [String: String] == ["runId": "run:main:1"])
+        #expect(work.matters.map(\.matter) == ["12 月 3 日大阪出差", "整理发票"])
+    }
+
     @Test func entryCountsOpenMattersAndOverBudgetSubthreads() throws {
         let work = try decoded()
         #expect(work.showsEntry)
