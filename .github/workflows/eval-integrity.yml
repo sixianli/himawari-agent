@@ -15,7 +15,7 @@ permissions:
   contents: read
   statuses: write
   issues: write
-  pull-requests: read
+  pull-requests: write
 concurrency:
   group: eval-integrity-${{ github.event.workflow_run.head_sha || github.event.issue.number || 'sweep' }}
   cancel-in-progress: false
