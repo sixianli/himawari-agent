@@ -41,6 +41,7 @@ public final class HerWorkspace {
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let personal: PersonalStore
+    let workSettings: WorkSettingsStore
     public private(set) var vaultCount: HerVaultCount = .unknown
     @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored let confirmKey: DeviceKeySigner
@@ -56,6 +57,7 @@ public final class HerWorkspace {
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        workSettings = WorkSettingsStore(gateway: gateway)
     }
 
     public func load() async {
@@ -169,6 +171,10 @@ public struct HerSectionView: View {
             RulesPage(store: workspace.memory, quietHours: workspace.quietHours.hours, talk: talk)
         case .model:
             ModelPage(store: workspace.personal) { path.removeLast() }
+        case .workSettings:
+            WorkSettingsPage(store: workspace.workSettings)
+        case .workSetting(let key):
+            WorkSettingPage(store: workspace.workSettings, key: key) { path.removeLast() }
         case .memory:
             MemoryRootView(store: workspace.memory, talk: talk)
         case .timers:

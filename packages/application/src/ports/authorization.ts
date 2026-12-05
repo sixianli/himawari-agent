@@ -202,6 +202,8 @@ export type ApprovalAskedBecause =
 export interface ApprovalDisplayOrigin {
   readonly threadId: string;
   readonly threadTitle: string | null;
+  readonly task?: string | null;
+  readonly subthread?: string | null;
 }
 
 /** Owner-readable facts frozen when the approval is requested. Later rule or thread renames

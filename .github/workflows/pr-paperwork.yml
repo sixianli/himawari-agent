@@ -1,0 +1,51 @@
+name: PR paperwork
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - edited
+      - labeled
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+concurrency:
+  group: pr-paperwork-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  paperwork:
+    name: pr-paperwork
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: main 上失败的运行满两次必须认领到事故清单（ci/required 里同一项检查的提前提醒）
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-incident-runs.mjs
+      - name: PR 的 CI 红过两次必须在说明里写复盘（ci/required 里同一项检查的提前提醒）
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_REFLECTION_AGGREGATE_JOB: ci/required
+        run: node scripts/check-pr-reflection.mjs
+      - name: 改核心目录的 PR 必须写安全依据并点名 CI 会跑的测试（ci/required 里同一项检查的提前提醒）
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-pr-safety.mjs

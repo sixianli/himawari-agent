@@ -1,0 +1,398 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  DurableMemoryService,
+  type ProductMemoryRecord,
+  type RuntimeRequest,
+} from "@himawari-agent/application";
+import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
+import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
+import {
+  applyMigrations,
+  loadBundledMigrations,
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
+import { MEMORY_CASCADE } from "@himawari-agent/prompt-catalog";
+import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  type CascadeSettings,
+  DEFAULT_CASCADE_SETTINGS,
+  ProductionMemoryCascade,
+} from "../../apps/agent-service/src/production-memory-cascade.ts";
+import { undoMemoryChangeBatch } from "../../apps/agent-service/src/production-memory-dream.ts";
+import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
+import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
+
+const OWNER_ID = createOwnerId("owner-memory-cascade");
+const AGENT_ID = createAgentId("agent-memory-cascade");
+const THREAD_ID = createThreadId("thread-memory-cascade");
+const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+const TIME_ZONE = "Asia/Tokyo";
+const NOW = "2026-12-04T03:00:00.000Z";
+const OLD_WORDS = "我一直住在大阪的天王寺区，周末常去大阪城公园跑步，我女儿在大阪的小学上二年级";
+const NEW_WORDS = "我下个月就要搬到东京去住了";
+
+const embedder: Embedder = {
+  model: "fixture-embedding",
+  dimensions: 2,
+  embedQuery: async () => new Float32Array([1, 0]),
+  embedDocument: async () => new Float32Array([1, 0]),
+};
+
+describe("[ADR-0318-cascade] a changed memory carries its consequences to derived and related memories as one undoable batch", () => {
+  useSqliteContractExecution("direct");
+  const directories: string[] = [];
+  const closers: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    await Promise.all(closers.splice(0).map((close) => close()));
+    await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
+  });
+
+  async function fixture(settings: Partial<CascadeSettings> = {}) {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-cascade-"));
+    directories.push(stateRoot);
+    const databasePath = path.join(stateRoot, "product.sqlite");
+    const database = openQualifiedDatabase(databasePath);
+    applyMigrations(database, await loadBundledMigrations());
+    database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
+    database
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+      .run(AGENT_ID, OWNER_ID);
+    database
+      .prepare(
+        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at, message_watermark)
+        VALUES (?, ?, ?, 1, 'open', ?, ?, 1)`,
+      )
+      .run(THREAD_ID, OWNER_ID, AGENT_ID, NOW, NOW);
+    database.close();
+    const clock = { now: () => NOW };
+    const protector = createReferenceAdapterSet().payloadProtector;
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot,
+      minimumFreeBytes: 0,
+      now: () => NOW,
+    });
+    closers.push(() => repository.close());
+    const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
+    const read = async (ref: string) => {
+      const payload = await payloads.get(ref as never);
+      if (!payload) return undefined;
+      return new TextDecoder().decode(await protector.unprotect({ ...scope, payload }));
+    };
+    const provider = new HybridMemoryProvider({
+      index: repository.memoryIndex(),
+      embedder,
+      embeddableClassifications: ["public", "private", "sensitive"],
+      minimumSimilarity: 0.3,
+      now: () => NOW,
+    });
+    const state = repository.productMemoryState();
+    const memory = new DurableMemoryService({
+      state,
+      jobs: repository.memoryProjectionJobs(),
+      provider,
+      content: { readText: async (ref) => (await read(ref)) ?? "" },
+      workerId: "memory-cascade-worker",
+      now: () => NOW,
+    });
+    const writer = new ProductionMemoryWriter({
+      configuration: scope,
+      memory,
+      state,
+      book: repository.memoryBook(),
+      threads: repository.threadRepository(),
+      payloads,
+      protector,
+      clock,
+      limits: { maximumCharacters: 300, maximumWritesPerRun: 50 },
+      ledger: repository.decisionLedger(),
+    });
+    const prompts: string[] = [];
+    let answer = '{"changes":[]}';
+    let searchHits: ProductMemoryRecord["id"][] = [];
+    const store = repository.memoryChangeBatches();
+    const cascade = new ProductionMemoryCascade({
+      settings: () => ({ ...DEFAULT_CASCADE_SETTINGS, ...settings }),
+      store,
+      state,
+      writer,
+      search: async (_request, _query, limit) =>
+        searchHits.slice(0, limit).map((productMemoryId) => ({ productMemoryId })),
+      book: repository.memoryBook(),
+      payloads,
+      protector,
+      clock,
+      timeZone: TIME_ZONE,
+      assertActive: async () => {},
+      externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
+      generate: async (_request, prompt, onAdmitted) => {
+        prompts.push(prompt);
+        onAdmitted();
+        return answer;
+      },
+      onFailure: (error) => {
+        throw error;
+      },
+    });
+    const textOf = async (number: number) => {
+      const id = await state.byNumber({ ...scope, number });
+      const record = id ? await state.read(id) : undefined;
+      return { record, text: record ? await read(record.contentRef) : undefined };
+    };
+    const request = {
+      ...scope,
+      runId: createRunId("run-cascade"),
+      threadId: THREAD_ID,
+      modelRef: "fixture-model",
+      dataClassification: "private",
+    } as unknown as RuntimeRequest;
+    const pendingCount = () => {
+      const direct = openQualifiedDatabase(databasePath);
+      try {
+        return (
+          direct
+            .prepare("SELECT count(*) AS count FROM memory_cascade_requests WHERE done_at IS NULL")
+            .get() as { count: number }
+        ).count;
+      } finally {
+        direct.close();
+      }
+    };
+    const seed = { runId: "run-seed", threadId: THREAD_ID, ownerTexts: [OLD_WORDS, NEW_WORDS] };
+    const osaka = await writer.save({
+      ...seed,
+      key: "seed-osaka",
+      text: "主人住在大阪",
+      category: "identity",
+      quote: "我一直住在大阪的天王寺区",
+    });
+    const park = await writer.save({
+      ...seed,
+      key: "seed-park",
+      text: "主人周末常去大阪城公园跑步",
+      category: "preference",
+      quote: "周末常去大阪城公园跑步",
+    });
+    const route = await writer.save({
+      ...seed,
+      key: "seed-route",
+      text: "适合主人的周末跑步路线在大阪城公园一带",
+      category: "other",
+      basedOn: [osaka.number, park.number],
+    });
+    const errands = await writer.save({
+      ...seed,
+      key: "seed-errands",
+      text: "主人的周末安排要避开大阪城公园附近的跑步时间",
+      category: "other",
+      basedOn: [route.number],
+    });
+    const school = await writer.save({
+      ...seed,
+      key: "seed-school",
+      text: "主人的女儿在大阪上小学",
+      category: "relationship",
+      quote: "我女儿在大阪的小学上二年级",
+    });
+    const unrelated = await writer.save({
+      ...seed,
+      key: "seed-unrelated",
+      text: "主人周末常去大阪城公园跑步的习惯已经保持三年",
+      category: "other",
+      basedOn: [park.number],
+    });
+    const moveToTokyo = () =>
+      writer.update({
+        ...seed,
+        key: "owner-move",
+        number: osaka.number,
+        text: "主人2027年1月搬到东京",
+        quote: NEW_WORDS,
+      });
+    return {
+      cascade,
+      writer,
+      store,
+      state,
+      prompts,
+      request,
+      textOf,
+      pendingCount,
+      databasePath,
+      memories: { osaka, park, route, errands, school, unrelated },
+      moveToTokyo,
+      setAnswer: (value: object) => {
+        answer = JSON.stringify(value);
+      },
+      setSearch: (hits: ProductMemoryRecord["id"][]) => {
+        searchHits = hits;
+      },
+      book: repository.memoryBook(),
+      undo: (batchId: string) =>
+        undoMemoryChangeBatch(
+          { store, state, memory, book: repository.memoryBook(), clock },
+          scope,
+          batchId,
+        ),
+    };
+  }
+
+  it("may rewrite a related memory that holds the owner's own words, which a guess in chat may not", async () => {
+    const world = await fixture();
+    const { osaka, school } = world.memories;
+    expect(
+      await world.writer
+        .update({
+          runId: "run-chat",
+          threadId: null,
+          key: "chat-guess",
+          number: school.number,
+          text: "主人的女儿在东京上小学",
+          basedOn: [osaka.number],
+          source: "inferred",
+        })
+        .catch((error: { code?: string }) => error.code),
+    ).toBe("MEMORY_WRITE_OWNER_WORDS_KEPT");
+    world.setSearch([school.memoryId]);
+    world.setAnswer({
+      changes: [{ number: school.number, action: "update", text: "主人的女儿可能要转学到东京" }],
+    });
+    await world.moveToTokyo();
+    const [result] = await world.cascade.runPending(world.request);
+    expect(result).toMatchObject({ updated: 1 });
+    expect((await world.textOf(school.number)).text).toBe("主人的女儿可能要转学到东京");
+  });
+
+  it("rewrites what was derived along the derivation edges, asks about related memories, and leaves the rest", async () => {
+    const world = await fixture();
+    const { osaka, route, errands, school, unrelated } = world.memories;
+    world.setSearch([school.memoryId, unrelated.memoryId]);
+    world.setAnswer({
+      changes: [
+        {
+          number: errands.number,
+          action: "update",
+          text: "主人的周末安排要避开东京跑步路线附近的时间",
+        },
+        { number: route.number, action: "update", text: "适合主人的周末跑步路线要在东京重新找" },
+        { number: school.number, action: "unsure" },
+        { number: 999, action: "update", text: "不存在" },
+      ],
+    });
+    await world.moveToTokyo();
+    expect(world.pendingCount()).toBe(1);
+    const [result] = await world.cascade.runPending(world.request);
+    expect(result).toMatchObject({ updated: 2, stale: 0, unsure: 1, skipped: { INVALID: 1 } });
+    const [prompt] = world.prompts;
+    expect(prompt?.startsWith(MEMORY_CASCADE.text)).toBe(true);
+    expect(prompt).toContain("主人住在大阪");
+    expect(prompt).toContain("主人2027年1月搬到东京");
+    expect(prompt).toContain("适合主人的周末跑步路线在大阪城公园一带");
+    expect(prompt).toContain("主人的周末安排要避开大阪城公园附近的跑步时间");
+    expect(prompt).toContain("主人的女儿在大阪上小学");
+    expect(prompt?.split("\n").at(-1)).toContain(TIME_ZONE);
+    expect((await world.textOf(route.number)).text).toBe("适合主人的周末跑步路线要在东京重新找");
+    expect((await world.textOf(errands.number)).text).toBe(
+      "主人的周末安排要避开东京跑步路线附近的时间",
+    );
+    expect((await world.textOf(school.number)).text).toBe("主人的女儿在大阪上小学");
+    expect((await world.textOf(unrelated.number)).text).toBe(
+      "主人周末常去大阪城公园跑步的习惯已经保持三年",
+    );
+    const batch = await world.store.read(result?.batchId ?? "");
+    expect(batch).toMatchObject({ kind: "cascade", status: "completed" });
+    const items = await world.store.listItems(result?.batchId ?? "");
+    expect(items.map(({ memoryId }) => memoryId)).toEqual([route.memoryId, errands.memoryId]);
+    expect(await world.store.listFlags(result?.batchId ?? "")).toEqual([
+      expect.objectContaining({ memoryId: school.memoryId, flag: "unsure" }),
+    ]);
+    const upstream = await world.state.upstreamOf({
+      ...scope,
+      memoryId: route.memoryId,
+      maxDepth: 1,
+      maxNodes: 10,
+    });
+    expect(upstream.nodes.map(({ memoryId }) => memoryId).toSorted()).toEqual(
+      [osaka.memoryId, world.memories.park.memoryId].toSorted(),
+    );
+    expect(world.pendingCount()).toBe(2);
+    expect(await world.cascade.runPending(world.request)).toEqual([]);
+    expect(world.prompts).toHaveLength(1);
+    expect(world.pendingCount()).toBe(0);
+  });
+
+  it("undoes the whole cascade batch, and the undo does not start another cascade", async () => {
+    const world = await fixture();
+    const { route, errands } = world.memories;
+    world.setAnswer({
+      changes: [
+        { number: route.number, action: "update", text: "适合主人的周末跑步路线要在东京重新找" },
+        {
+          number: errands.number,
+          action: "update",
+          text: "主人的周末安排要避开东京跑步路线附近的时间",
+        },
+      ],
+    });
+    await world.moveToTokyo();
+    const [result] = await world.cascade.runPending(world.request);
+    await world.cascade.runPending(world.request);
+    const undone = await world.undo(result?.batchId ?? "");
+    expect(undone).toEqual({ undone: 2, skipped: [] });
+    expect((await world.textOf(route.number)).text).toBe("适合主人的周末跑步路线在大阪城公园一带");
+    expect((await world.textOf(errands.number)).text).toBe(
+      "主人的周末安排要避开大阪城公园附近的跑步时间",
+    );
+    expect((await world.textOf(world.memories.osaka.number)).text).toBe("主人2027年1月搬到东京");
+    expect(await world.cascade.runPending(world.request)).toEqual([]);
+    expect(world.prompts).toHaveLength(1);
+    expect(world.pendingCount()).toBe(0);
+  });
+
+  it("marks what was derived from a forgotten memory as possibly stale instead of rewriting it", async () => {
+    const world = await fixture();
+    const { osaka, route, errands } = world.memories;
+    world.setAnswer({
+      changes: [
+        { number: route.number, action: "stale" },
+        { number: errands.number, action: "update", text: "主人周末不再需要避开公园" },
+      ],
+    });
+    await world.writer.forget({ runId: "run-owner", number: osaka.number });
+    const [result] = await world.cascade.runPending(world.request);
+    expect(result).toMatchObject({ updated: 1, stale: 1 });
+    expect((await world.textOf(route.number)).text).toBe("适合主人的周末跑步路线在大阪城公园一带");
+    expect(world.prompts[0]).toContain('"after":null');
+  });
+
+  it("waits while memory is paused, and never asks about rules", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    await world.book.writeSettings({ ...scope, capturePaused: true, updatedAt: NOW });
+    expect(await world.cascade.runPending(world.request)).toEqual([]);
+    expect(world.prompts).toHaveLength(0);
+    expect(world.pendingCount()).toBe(1);
+    await world.book.writeSettings({ ...scope, capturePaused: false, updatedAt: NOW });
+    await world.cascade.runPending(world.request);
+    expect(world.prompts).toHaveLength(1);
+
+    const direct = openQualifiedDatabase(world.databasePath);
+    try {
+      const { school } = world.memories;
+      direct
+        .prepare("UPDATE memory_records SET category = 'rule' WHERE id = ?")
+        .run(school.memoryId);
+      direct
+        .prepare(
+          "UPDATE memory_records SET revision = revision + 1, content_ref = (SELECT content_ref FROM memory_records WHERE id = ?) WHERE id = ?",
+        )
+        .run(world.memories.park.memoryId, school.memoryId);
+    } finally {
+      direct.close();
+    }
+    expect(world.pendingCount()).toBe(0);
+  });
+});

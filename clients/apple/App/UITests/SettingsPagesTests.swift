@@ -34,6 +34,7 @@ final class SettingsPagesTests: XCTestCase {
             ("next-3-her-notifications-hub", "Notifications", 2),
             ("next-3-her-data", "Data and Apps", 2),
             ("next-3-her-your-data", "Your Data", 2),
+            ("next-12-her-work-settings", "Background work", 3),
         ]
         for entry in pages {
             let app = DemoApp.launch(entry.scene)
@@ -43,6 +44,28 @@ final class SettingsPagesTests: XCTestCase {
             try DemoApp.openEveryRow(in: page, of: app, named: entry.name, atLeast: entry.atLeast)
             app.terminate()
         }
+    }
+
+    func testTheBackgroundWorkSettingsListTheLayersAndTheBudgetTheServerSends() throws {
+        let app = DemoApp.launch("next-12-her-work-settings")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the background work settings have no list")
+        for title in ["任务最多几层", "一件后台任务最多花多少钱"] {
+            let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "\(title) is missing from the background work settings")
+        }
+    }
+
+    func testALayerCountOutsideTheServerRangeCannotBeSaved() throws {
+        let app = DemoApp.launch("next-12-her-work-setting")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the layer setting has no number field")
+        let done = app.navigationBars.buttons["完成"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "the layer setting has no Done button")
+        XCTAssertTrue(done.isEnabled, "Done is off for the saved value")
+        field.tap()
+        field.typeText("1")
+        XCTAssertFalse(done.isEnabled, "Done stays on for 31 layers, above the server's maximum")
     }
 
     func testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt() throws {

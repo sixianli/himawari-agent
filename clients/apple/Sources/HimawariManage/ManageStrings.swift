@@ -45,6 +45,22 @@ enum M {
     static var ruleNeedsReview: String { text("等你看", ja: "確認待ち", en: "Needs your look") }
 
     static var stopRun: String { text("停下这次回答", ja: "この返事を止める", en: "Stop this answer") }
+    static var workSettingsTitle: String { text("后台办事", ja: "バックグラウンドの処理", en: "Background work") }
+    static var workSettingsFooter: String {
+        text(
+            "Himawari 在后台处理事情和分任务时用的上限。项目和说明由服务器给出，改了马上生效。",
+            ja: "Himawari がバックグラウンドで用事を処理し、タスクを分けるときの上限です。項目と説明はサーバーから届き、変えるとすぐに効きます。",
+            en: "Limits Himawari uses when handling things in the background and splitting tasks. The list and wording come from the server, and changes take effect right away."
+        )
+    }
+    static func workSettingValue(_ value: Int, _ unit: String) -> String { "\(value) \(unit)" }
+    static func workSettingRange(_ minimum: Int, _ maximum: Int, _ unit: String) -> String {
+        text("可以填 \(minimum) 到 \(maximum) \(unit)。", ja: "\(minimum)〜\(maximum) \(unit)の範囲で入力できます。", en: "Enter \(minimum) to \(maximum) \(unit).")
+    }
+    static func workSettingReset(_ value: Int, _ unit: String) -> String {
+        text("恢复默认（\(value) \(unit)）", ja: "初期値に戻す（\(value) \(unit)）", en: "Reset to default (\(value) \(unit))")
+    }
+    static var stopBackground: String { text("停下后台在办的事", ja: "バックグラウンドの用事を止める", en: "Stop background work") }
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
@@ -480,6 +496,12 @@ enum M {
         )
     }
     static var gmailGrantSend: String { text("授权发邮件", ja: "送信を許可", en: "Allow sending") }
+    static var gmailAccounts: String { text("邮箱账号", ja: "メールアカウント", en: "Mail accounts") }
+    static var gmailDefaultAccount: String { text("默认发信账号", ja: "既定の送信アカウント", en: "Default for sending") }
+    static var gmailAddAccount: String { text("添加邮箱账号", ja: "アカウントを追加", en: "Add an account") }
+    static var gmailMakeDefault: String { text("设为默认发信账号", ja: "既定の送信アカウントにする", en: "Make default for sending") }
+    static var gmailDisconnectAccount: String { text("断开这个账号", ja: "このアカウントの接続を解除", en: "Disconnect this account") }
+    static var gmailAccountExpired: String { text("授权失效，需要重新连接", ja: "許可が切れています。再接続が必要です", en: "Access expired. Reconnect to keep using it") }
     static var gmailReconnect: String { text("重新连接", ja: "再接続", en: "Reconnect") }
     static func gmailConnectedOn(_ date: Date) -> String {
         text("连接于 \(pairedDay(date))", ja: "\(pairedDay(date))に接続", en: "Connected \(pairedDay(date))")

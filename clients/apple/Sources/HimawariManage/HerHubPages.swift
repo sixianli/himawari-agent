@@ -43,7 +43,6 @@ struct HerLinkLabel: View {
                     Text(title).foregroundStyle(Color.hmText)
                 } icon: {
                     RowIcon(icon)
-                        .foregroundStyle(Color.hmGlyph)
                 }
             } else {
                 Text(title).foregroundStyle(Color.hmText)
@@ -101,6 +100,9 @@ struct PersonalizationPage: View {
                 }
                 NavigationLink(value: HerPage.Page.memory) {
                     HerLinkLabel(title: M.memoryTitle)
+                }
+                NavigationLink(value: HerPage.Page.workSettings) {
+                    HerLinkLabel(title: M.workSettingsTitle)
                 }
             }
         }

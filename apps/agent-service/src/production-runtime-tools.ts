@@ -5,6 +5,7 @@ import {
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   ApplicationPortError,
   approvalBodyPreview,
   type CapabilityExecutionHandleStorePort,
@@ -458,12 +459,15 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
 function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
   const { mail } = access;
   return {
-    targets: [...mail.to, ...mail.cc].map((ref) => ({ type: "mail-recipient", ref })),
+    targets: [
+      { type: "mail-account", ref: access.account },
+      ...[...mail.to, ...mail.cc].map((ref) => ({ type: "mail-recipient", ref })),
+    ],
     display: async () => ({
       displayTitle: `发邮件给 ${mail.to[0]}${mail.to.length > 1 ? ` 等 ${mail.to.length} 人` : ""}`,
       bodyPreview: approvalBodyPreview(
-        mailPreviewText(mail),
-        APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+        mailPreviewText(mail, access.account),
+        MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
     }),

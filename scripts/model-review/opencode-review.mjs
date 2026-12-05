@@ -3197,8 +3197,9 @@ export function resolveCommits(repo, { head, base, previous }) {
 }
 
 export function prepareCopy({ repo, copy, commits, workRoot }) {
-  git(["clone", "--quiet", "--no-hardlinks", "--no-checkout", repo, copy], workRoot);
-  git(["fetch", "--quiet", "origin", "+refs/*:refs/source/*"], copy);
+  const quiet = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
+  git([...quiet, "clone", "--quiet", "--no-hardlinks", "--no-checkout", repo, copy], workRoot);
+  git([...quiet, "fetch", "--quiet", "origin", "+refs/*:refs/source/*"], copy);
   const envFiles = envFilesInHistory(copy);
   if (envFiles.length > 0) throw new Error(`ENV_FILE_IN_HISTORY ${envFiles.join(" ")}`);
   git(["sparse-checkout", "set", "--no-cone", "/*", `!/${REVIEWS_DIR}/`], copy);

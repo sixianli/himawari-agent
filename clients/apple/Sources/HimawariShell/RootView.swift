@@ -38,10 +38,12 @@ public struct HimawariRootView: View {
         }
         .dismissesKeyboardOnOutsideTap()
         .tint(Color.hmSun)
+        .environment(\.fileViewerMarkdown, { AnyView(FileMarkdownBody(text: $0)) })
     }
 
     @State private var handoverEntry: HandoverEntryLink?
     @State private var otpauthImport: VaultOTPAuthImport?
+    @State private var launchCovered = true
 
     private var app: some View {
         Group {
@@ -51,6 +53,13 @@ public struct HimawariRootView: View {
                 SignInView(model: model)
             }
         }
+        #if os(iOS)
+        .overlay {
+            if launchCovered {
+                LaunchCover(chatReady: model.phase == .active && model.chat != nil) { launchCovered = false }
+            }
+        }
+        #endif
         .onOpenURL { url in
             handoverEntry = HandoverLink.entry(in: url).map(HandoverEntryLink.init)
         }
@@ -115,6 +124,7 @@ struct MainShell: View {
                 ChatView(store: chat, threadId: threadId, draft: draft.text, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
                     .id(draft.nonce)
                     .environment(\.chatStopRun, stopRun)
+                    .environment(\.chatStopBackground, stopBackground)
                     .environment(\.chatChooseOption, chooseOption)
                     .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
                     .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
@@ -210,6 +220,11 @@ struct MainShell: View {
     private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
         let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
         return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
+    }
+
+    private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
+        let stopper = BackgroundWorkStopper(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, matter in try await stopper.stop(threadId: threadId, matter: matter) }
     }
 
     private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {

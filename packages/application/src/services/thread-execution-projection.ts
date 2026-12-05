@@ -28,6 +28,7 @@ import type {
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
+import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 import {
   nextThreadExecutionResourceChangeAt,
@@ -61,6 +62,27 @@ function oneLine(value: string): string {
     .trim();
 }
 
+export function modelToolActivity(value: unknown): {
+  readonly text: string | null;
+  readonly icon: string;
+} {
+  const {
+    [TOOL_ACTIVITY_PARAMETER_NAME]: rawActivity,
+    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: rawIcon,
+  } = object(value);
+  const text =
+    typeof rawActivity === "string"
+      ? [...oneLine(rawActivity)].slice(0, PROCESS_ACTIVITY_MAX_LENGTH).join("")
+      : "";
+  const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  return {
+    text: text || null,
+    icon: (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
+      ? icon
+      : PROCESS_ACTIVITY_FALLBACK_ICON,
+  };
+}
+
 function toolActivity(
   value: unknown,
   toolName: string,
@@ -71,15 +93,11 @@ function toolActivity(
   readonly activityIcon: string;
 } {
   const {
-    [TOOL_ACTIVITY_PARAMETER_NAME]: rawActivity,
-    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: rawIcon,
+    [TOOL_ACTIVITY_PARAMETER_NAME]: _activity,
+    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: _icon,
     ...rest
   } = object(value);
-  const activity =
-    (typeof rawActivity === "string"
-      ? [...oneLine(rawActivity)].slice(0, PROCESS_ACTIVITY_MAX_LENGTH).join("")
-      : "") || processStepText(toolName, locale);
-  const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  const said = modelToolActivity(value);
   return {
     input: text(
       JSON.stringify(
@@ -88,10 +106,8 @@ function toolActivity(
         2,
       ),
     ),
-    activity,
-    activityIcon: (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
-      ? icon
-      : PROCESS_ACTIVITY_FALLBACK_ICON,
+    activity: said.text ?? processStepText(toolName, locale),
+    activityIcon: said.icon,
   };
 }
 
@@ -285,8 +301,8 @@ export class ThreadExecutionProjection {
               name: "conversation.recall",
               text: String(turns.length),
               output: turns
-                .map(({ day, conversationId, sequence, preview }) =>
-                  JSON.stringify({ day, conversationId, sequence, preview }),
+                .map(({ day, conversationId, sequence, preview, files }) =>
+                  JSON.stringify({ day, conversationId, sequence, preview, files }),
                 )
                 .join("\n"),
             });
@@ -863,6 +879,7 @@ function recalledConversationTurns(value: unknown): {
   readonly conversationId: string;
   readonly sequence: number;
   readonly preview: string;
+  readonly files: readonly ShownMessageFile[];
 }[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
   const turns = (value as Record<string, unknown>)["turns"];
@@ -870,18 +887,30 @@ function recalledConversationTurns(value: unknown): {
   return turns.flatMap((item: unknown) => {
     if (typeof item !== "object" || item === null) return [];
     const turn = item as Record<string, unknown>;
-    return typeof turn["day"] === "string" &&
-      typeof turn["conversationId"] === "string" &&
-      Number.isSafeInteger(turn["sequence"]) &&
-      typeof turn["preview"] === "string"
-      ? [
-          {
-            day: turn["day"],
-            conversationId: turn["conversationId"],
-            sequence: turn["sequence"] as number,
-            preview: turn["preview"],
-          },
-        ]
+    if (
+      typeof turn["day"] !== "string" ||
+      typeof turn["conversationId"] !== "string" ||
+      !Number.isSafeInteger(turn["sequence"]) ||
+      typeof turn["preview"] !== "string"
+    )
+      return [];
+    const shown = shownMessageText(turn["preview"]);
+    const stored = Array.isArray(turn["files"])
+      ? turn["files"].flatMap((file: unknown) => {
+          const entry = file as Record<string, unknown> | null;
+          return typeof entry?.["name"] === "string" && typeof entry["kind"] === "string"
+            ? [{ name: entry["name"], kind: entry["kind"] }]
+            : [];
+        })
       : [];
+    return [
+      {
+        day: turn["day"],
+        conversationId: turn["conversationId"],
+        sequence: turn["sequence"] as number,
+        preview: shown.text,
+        files: [...stored, ...shown.files],
+      },
+    ];
   });
 }

@@ -40,7 +40,9 @@ export const BACKGROUND_ACTIVITY_TEXT_BYTES = 240;
 
 export function backgroundWorkEntries(work: ThreadBackgroundWork): readonly BackgroundWorkEntry[] {
   return work.matters.flatMap(({ matter, subthreads }) =>
-    subthreads.map((subthread) => ({ matter, subthread })),
+    subthreads
+      .filter((subthread) => subthread.parentSubthreadId === null)
+      .map((subthread) => ({ matter, subthread })),
   );
 }
 

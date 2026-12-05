@@ -1,0 +1,35 @@
+name: Apple red cancel
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  contents: read
+  actions: write
+  pull-requests: read
+concurrency:
+  group: apple-red-cancel-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+jobs:
+  apple-red-cancel:
+    name: apple/red-cancel
+    if: ${{ github.event.workflow_run.event == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          sparse-checkout: scripts/ci/apple-red-cancel.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: Linux 检查红了就取消同一提交的 Mac 运行，绿了而 Mac 运行被取消过就重跑
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          JOB_RESULT: ${{ github.event.workflow_run.conclusion }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/ci/apple-red-cancel.mjs

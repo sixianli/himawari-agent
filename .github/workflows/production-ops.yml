@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: diagnose 只读收集生产状态；senses 只读汇总最近 6 天各设备各类感知记录的条数和时间（加密）；computers 只读查看每人一台电脑的服务、套接字、gVisor、配置开关和电脑容器个数；computers-probe 用两个测试用户各开一台电脑，验证能跑命令、在 gVisor 里、文件互相看不到、网络默认关闭、浏览器只能开允许的网站；restart 先收集再重启 himawari-prod 服务；allow-sensitive 先备份配置，让生成模型可以看到“敏感”等级的内容，再重启；heartbeat-install 用 production 环境的 HEALTHCHECK_URL 装好每分钟一次的心跳；deploy-host 只读列出上线每一步依赖的目录、属主、权限、程序版本、配置里有哪些字段（不含值），以及上一次失败的上线留在机器上的报错位置；backup-status 只读查看机外备份：两个定时器、上一次备份和演练的结果、每种备份（每日、上线前、手动、演练）最近一次成功的时间和最近 8 个快照（不含桶名、表名和数据）；backup-run 手动备份一次（上线进行中时拒绝），再给出同样的状态；push-test 用正在服务的版本给每台登记了提醒推送的设备发一条标明是测试的推送，只打印设备数和发送结果；keepalive-status 只读查看保活程序（stress-ng）：谁启动的、完整命令行、单元文件、占用多少 CPU 和内存；keepalive-install 把保活程序换成低优先级、稳定约 28% CPU、几乎不占内存的新单元，旧单元停用但保留，新单元起不来会自动换回旧的
+        description: diagnose 只读收集生产状态；senses 只读汇总最近 6 天各设备各类感知记录的条数和时间（加密）；computers 只读查看每人一台电脑的服务、套接字、gVisor、配置开关和电脑容器个数；computers-probe 用两个测试用户各开一台电脑，验证能跑命令、在 gVisor 里、文件互相看不到、网络默认关闭、浏览器只能开允许的网站；restart 先收集再重启 himawari-prod 服务；allow-sensitive 先备份配置，让生成模型可以看到“敏感”等级的内容，再重启；heartbeat-install 用 production 环境的 HEALTHCHECK_URL 装好每分钟一次的心跳；deploy-host 只读列出上线每一步依赖的目录、属主、权限、程序版本、配置里有哪些字段（不含值），以及上一次失败的上线留在机器上的报错位置；backup-status 只读查看机外备份：两个定时器、上一次备份和演练的结果、每种备份（每日、上线前、手动、演练）最近一次成功的时间和最近 8 个快照（不含桶名、表名和数据）；backup-run 手动备份一次（上线进行中时拒绝），再给出同样的状态；push-test 用正在服务的版本给每台登记了提醒推送的设备发一条标明是测试的推送，只打印设备数和发送结果；keepalive-status 只读查看保活程序（stress-ng）：谁启动的、完整命令行、单元文件、占用多少 CPU 和内存；keepalive-install 把保活程序换成低优先级、稳定约 28% CPU、几乎不占内存的新单元，旧单元停用但保留，新单元起不来会自动换回旧的；eval-chats 用正在服务的版本只读导出全部对话（密码类内容扣留不导出），只用 scripts/operations/eval-export.pub.pem 加密后打印，明文只有条数
         required: true
         type: choice
         options:
@@ -21,6 +21,7 @@ on:
           - keepalive-status
           - keepalive-install
           - connection-probe
+          - eval-chats
 permissions:
   contents: read
 concurrency:
@@ -64,7 +65,7 @@ jobs:
           OPS_BUSY_ATTEMPTS: 30
           OPS_BUSY_WAIT_SECONDS: 60
         run: |
-          case "$ACTION" in diagnose|restart|allow-sensitive|senses|heartbeat-install|computers|computers-probe|deploy-host|backup-status|backup-run|push-test|keepalive-status|keepalive-install|connection-probe) ;; *) echo "::error::action 只能是 diagnose、restart、allow-sensitive、senses、heartbeat-install、computers、computers-probe、deploy-host、backup-status、backup-run、push-test、keepalive-status、keepalive-install 或 connection-probe"; exit 1 ;; esac
+          case "$ACTION" in diagnose|restart|allow-sensitive|senses|heartbeat-install|computers|computers-probe|deploy-host|backup-status|backup-run|push-test|keepalive-status|keepalive-install|connection-probe|eval-chats) ;; *) echo "::error::action 只能是 diagnose、restart、allow-sensitive、senses、heartbeat-install、computers、computers-probe、deploy-host、backup-status、backup-run、push-test、keepalive-status、keepalive-install、connection-probe 或 eval-chats"; exit 1 ;; esac
           if [ "$ACTION" = heartbeat-install ] && [ -z "$HEALTHCHECK_URL" ]; then echo "::error::production 环境还缺 HEALTHCHECK_URL(secret)"; exit 1; fi
           set +e
           attempt=1

@@ -31,8 +31,14 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import {
+  PROCESS_ACTIVITY_FALLBACK_ICON,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+  TOOL_ACTIVITY_PARAMETER_NAME,
+} from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
@@ -2711,6 +2717,114 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.query("SELECT status FROM subthreads WHERE thread_id = ?", child)).toEqual([
       { status: "returned" },
     ]);
+  });
+
+  it("[ADR-0320] lists lower subthreads under their parent with their layer, and marks every layer above one that waits for the owner", async () => {
+    const { f, main, upper, sibling, child, childRun, grandchild } = await threeLayers();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare("UPDATE runs SET status = 'awaiting_approval' WHERE id = ?")
+        .run(childRun.runId);
+    } finally {
+      handle.close();
+    }
+    const work = await f.subthreads.backgroundWork();
+    expect(
+      work.matters.flatMap((matter) =>
+        matter.subthreads.map(
+          ({ subthreadId, parentSubthreadId, layer, waitingApproval, activity }) => ({
+            subthreadId,
+            parentSubthreadId,
+            layer,
+            waitingApproval,
+            activity,
+          }),
+        ),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          subthreadId: upper,
+          parentSubthreadId: null,
+          layer: 2,
+          waitingApproval: true,
+        }),
+        expect.objectContaining({
+          subthreadId: child,
+          parentSubthreadId: upper,
+          layer: 3,
+          waitingApproval: true,
+          activity: "running",
+        }),
+        expect.objectContaining({
+          subthreadId: grandchild,
+          parentSubthreadId: child,
+          layer: 4,
+          waitingApproval: false,
+        }),
+        expect.objectContaining({
+          subthreadId: sibling,
+          parentSubthreadId: null,
+          layer: 2,
+          waitingApproval: false,
+        }),
+      ]),
+    );
+    const rows = work.matters.flatMap((matter) => matter.subthreads.map((row) => row.subthreadId));
+    expect(rows.indexOf(child)).toBe(rows.indexOf(upper) + 1);
+    expect(rows.indexOf(grandchild)).toBe(rows.indexOf(child) + 1);
+    expect(
+      backgroundWorkEntries(work)
+        .map((entry) => entry.subthread.subthreadId)
+        .sort(),
+    ).toEqual([upper, sibling].sort());
+    expect(await f.subthreads.origin(grandchild)).toEqual({
+      mainThreadId: main,
+      matter: "找牙医",
+      title: "查价格",
+    });
+    expect(await f.subthreads.origin(main)).toBeUndefined();
+  });
+
+  it("[ADR-0320] shows what a running subthread is doing now in the words and icon the model gave its latest tool step", async () => {
+    const { f, sibling, child, childRun } = await threeLayers();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(childRun.runId);
+    } finally {
+      handle.close();
+    }
+    const doing = async () => {
+      const rows = (await f.subthreads.backgroundWork()).matters.flatMap(
+        (matter) => matter.subthreads,
+      );
+      return Object.fromEntries(rows.map((row) => [row.subthreadId, row.doing]));
+    };
+    expect((await doing())[child]).toBeNull();
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "search-1",
+      toolName: "web_search",
+      arguments: {
+        query: "新干线 东京 大阪",
+        [TOOL_ACTIVITY_PARAMETER_NAME]: "在查新干线时刻",
+        [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: "train",
+      },
+    });
+    const first = await doing();
+    expect(first[child]).toEqual({ text: "在查新干线时刻", icon: "train" });
+    expect(first[sibling]).toBeNull();
+    await f.traceTool(childRun.runId, "runtime.tool_result", {
+      toolCallId: "search-1",
+      toolName: "web_search",
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "write-1",
+      toolName: "file_write",
+      arguments: { path: "notes.md", [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: "not-an-icon" },
+    });
+    expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
+    expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
   });
 
   it("[ADR-0320] finds subthreads left going under a finished one and stops them, and the patrol leaves a healthy tree alone", async () => {

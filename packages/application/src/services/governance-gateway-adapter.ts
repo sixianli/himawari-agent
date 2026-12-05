@@ -407,7 +407,14 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                       ruleText: approval.display.askedBecause.ruleText,
                     }
                   : { kind: "no_rule_allows", ruleId: null, ruleText: null },
-              origin: origin ?? null,
+              origin: origin
+                ? {
+                    threadId: origin.threadId,
+                    threadTitle: origin.threadTitle,
+                    task: origin.task ?? null,
+                    subthread: origin.subthread ?? null,
+                  }
+                : null,
             }
           : null,
         intent: {

@@ -20,6 +20,7 @@ import {
   contextIdentity,
   existingInside,
   fileSha256,
+  identityDiffers,
   parseArguments,
   readJson,
   repositoryRoot,
@@ -646,8 +647,9 @@ export async function main(argv = process.argv.slice(2)) {
       producer.artifacts.length !== 1
     )
       throw new Error("CI_ARTIFACT_PRODUCER_INVALID");
-    for (const [key, value] of Object.entries(contextIdentity(context)))
-      if (producer[key] !== value) throw new Error(`CI_ARTIFACT_CONTEXT_MISMATCH:${key}`);
+    for (const key of Object.keys(contextIdentity(context)))
+      if (identityDiffers(producer, context, key))
+        throw new Error(`CI_ARTIFACT_CONTEXT_MISMATCH:${key}`);
     artifact = existingInside(path.dirname(args["--input"]), producer.artifacts[0].path);
     if (fileSha256(artifact) !== producer.artifacts[0].sha256)
       throw new Error("CI_ARTIFACT_TRANSFER_DIGEST_MISMATCH");

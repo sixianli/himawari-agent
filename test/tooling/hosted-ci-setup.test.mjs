@@ -70,12 +70,43 @@ describe("托管机器的准备脚本", () => {
     const updates = text
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => line.startsWith("apt-get update"));
+      .filter((line) => line.includes("apt-get update"));
     expect(updates.length).toBe(1);
     expect(updates[0]).toContain("-o Acquire::Languages=none");
     expect(updates[0]).toMatch(/&& break$/u);
-    expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+apt-get update/u);
+    expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+timeout .*apt-get update/u);
     expect(text).toContain("CI_HOSTED_PREPARE_APT_UPDATE_FAILED");
+  });
+  it("装系统包的每一次 apt-get 都有总时限，镜像卡住不回话时几分钟内放弃重试，不占满作业的一小时", () => {
+    const text = readFileSync(script, "utf8");
+    const apt = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /\bapt-get (update|install)\b/u.test(line));
+    expect(apt.length).toBeGreaterThanOrEqual(2);
+    for (const line of apt) {
+      const limit = /^timeout -k \d+ (\d+) apt-get /u.exec(line);
+      expect(limit, line).not.toBeNull();
+      expect(Number(limit[1]), line).toBeLessThanOrEqual(600);
+      expect(line).toMatch(/-o Acquire::http::Timeout=\d+ -o Acquire::https::Timeout=\d+/u);
+    }
+  });
+  it("装浏览器系统依赖时自带的 apt 也有总时限，卡住就重试，几次都不行才失败", () => {
+    const text = readFileSync(script, "utf8");
+    const lines = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes("install-deps chromium"));
+    expect(lines.length).toBe(1);
+    const limit =
+      /^timeout -k \d+ (\d+) "\$node_bin" node_modules\/playwright\/cli\.js install-deps chromium && break$/u.exec(
+        lines[0],
+      );
+    expect(limit, lines[0]).not.toBeNull();
+    expect(Number(limit[1])).toBeLessThanOrEqual(600);
+    expect(text).toMatch(/for attempt in 1 2 3; do\n\s+timeout .*install-deps chromium/u);
+    expect(text).toContain("CI_HOSTED_PREPARE_BROWSER_DEPS_FAILED");
+    expect(text).toMatch(/Acquire::https?::Timeout "\d+";/u);
   });
 });
 
@@ -183,7 +214,15 @@ describe("iPhone 工作流", () => {
     expect(scope.env.BASE).toContain("github.event_name == 'push' && '--since-green'");
     expect(scope.env.BASE).not.toContain("github.event.before");
     expect(scope.env.GH_TOKEN).toContain("github.token");
-    expect(workflow.jobs.changes.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(scope.env.PR_BASE).toBe(githubExpression("github.event.pull_request.base.sha || ''"));
+    expect(scope.run).toContain('apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA"');
+    expect(workflow.jobs.changes.permissions).toEqual({
+      contents: "read",
+      actions: "read",
+      checks: "read",
+    });
+    const mark = workflow.jobs.changes.steps.at(-2).run;
+    expect(mark).toBe('echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"');
   });
 
   it("只在免费的标准机器上跑，只读权限，跳过草稿，没碰 iPhone 客户端时不占 Mac 机器", () => {

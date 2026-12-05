@@ -16,6 +16,7 @@ final class BackgroundWorkTests: XCTestCase {
         let app = DemoApp.launch("next-8-background")
         let pill = capsule(in: app)
         XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
+        XCTAssertTrue(pill.label.contains("在查三家的托运行李额"), "the capsule does not say what the most recently active subthread is doing: \(pill.label)")
         pill.tap()
         let title = app.navigationBars[SourceText.zh(module, "background.title")]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "tapping the capsule did not open background work")
@@ -26,10 +27,30 @@ final class BackgroundWorkTests: XCTestCase {
 
     func testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom() throws {
         let app = DemoApp.launch("next-8-background-sheet")
-        let page = app.scrollViews.firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "background work has no scroll view")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "background work is not a system list")
         Thread.sleep(forTimeInterval: 1)
-        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 2)
+        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 5)
+    }
+
+    func testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove() {
+        let app = DemoApp.launch("next-8-background-sheet")
+        let stopped = SourceText.zh(module, "background.tag.stopped")
+        let middle = row("比三家航空公司的价格", in: app)
+        XCTAssertTrue(middle.waitForExistence(timeout: 10), "the second-layer subthread is not listed")
+        XCTAssertFalse(middle.label.contains(stopped), "the second-layer subthread shows stopped before stopping")
+        middle.swipeLeft()
+        let stop = app.buttons[SourceText.zh(module, "background.stop")].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "swiping left on a running subthread shows no stop button")
+        stop.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { self.row("比三家航空公司的价格", in: app).label.contains(stopped) }, "the swiped subthread did not show stopped")
+        XCTAssertTrue(row("查行李额", in: app).label.contains(stopped), "the subthread below the stopped one kept going")
+        XCTAssertFalse(row("订去大阪的机票", in: app).label.contains(stopped), "stopping a lower subthread stopped the one above it")
+        XCTAssertFalse(row("订梅田附近的酒店", in: app).label.contains(stopped), "stopping one subthread stopped its sibling")
+    }
+
+    private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     }
 
     func testTheExchangesOpenAndClose() {
@@ -50,8 +71,7 @@ final class BackgroundWorkTests: XCTestCase {
     }
 
     private func capsule(in app: XCUIApplication) -> XCUIElement {
-        let prefix = SourceText.zh(module, "background.capsule").components(separatedBy: "%d")[0]
-        return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        app.buttons["chat.backgroundWork"].firstMatch
     }
 
     private func exchangesButton(in app: XCUIApplication) -> XCUIElement {

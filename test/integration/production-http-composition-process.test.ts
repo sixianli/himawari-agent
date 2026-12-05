@@ -1606,7 +1606,12 @@ function answerBySaving(memory: { readonly text: string; readonly quote: string 
       ? { text: "好的" }
       : {
           tool: "memory_save",
-          input: { text: memory.text, category: "event", quote: memory.quote },
+          input: {
+            text: memory.text,
+            category: "event",
+            source: "owner_said",
+            quote: memory.quote,
+          },
         };
   };
 }

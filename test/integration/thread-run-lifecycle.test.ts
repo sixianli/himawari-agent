@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import {
   type AgentRuntimePort,
   ContextFormationService,
@@ -62,6 +61,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
+import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import {
   createReferenceAdapterSet,
   ManualClock,
@@ -3351,6 +3351,14 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
               startedAt: "2026-11-18T01:00:00.000Z",
               preview: "推荐一本好看的科幻小说",
             },
+            {
+              conversationId: "thread-main",
+              sequence: 41,
+              day: "2026-11-30",
+              startedAt: "2026-11-30T06:00:00.000Z",
+              preview:
+                '这个不是吗？ <file name="スクリーンショット 2026-11-30 15.00.46.png" ref="payload:http:0131bb0…',
+            },
           ],
         }),
       },
@@ -3410,13 +3418,23 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(records.find((record) => record.name === "conversation.recall")).toMatchObject({
       kind: "status",
       phase: "completed",
-      text: "1",
-      output: JSON.stringify({
-        day: "2026-11-18",
-        conversationId: "thread-books",
-        sequence: 3,
-        preview: "推荐一本好看的科幻小说",
-      }),
+      text: "2",
+      output: [
+        JSON.stringify({
+          day: "2026-11-18",
+          conversationId: "thread-books",
+          sequence: 3,
+          preview: "推荐一本好看的科幻小说",
+          files: [],
+        }),
+        JSON.stringify({
+          day: "2026-11-30",
+          conversationId: "thread-main",
+          sequence: 41,
+          preview: "这个不是吗？",
+          files: [{ name: "スクリーンショット 2026-11-30 15.00.46.png", kind: "file" }],
+        }),
+      ].join("\n"),
     });
     expect(reads).toEqual([["memory-tea"], ["memory-color", "memory-city", "memory-health"]]);
     expect(JSON.stringify(records)).not.toContain("PRIVATE_");
@@ -4860,6 +4878,77 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       expect(result.run.run.status).toBe("completed");
       expect(stop).toHaveBeenCalledWith(setup.runId);
     });
+  });
+
+  it("[ADR-0286-dreaming] leaves the old daily memory tidy-up off once dreaming is on", async () => {
+    const { createProductionRunComposition } = await import(
+      "../../apps/agent-service/src/production-run-composition.js"
+    );
+    const setup = await executionFixture();
+    const adapters = createReferenceAdapterSet({ clock });
+    const consolidation = {
+      service: { due: async () => true, run: async () => undefined as never },
+      search: async () => [],
+      onFailure: () => undefined,
+    };
+    const dream = {
+      settings: () => ({ enabled: true }) as never,
+      writer: {} as never,
+      onFailure: () => undefined,
+    };
+    const compose = (memoryCapture: Record<string, unknown>) =>
+      createProductionRunComposition({
+        egress: testModelEgress(),
+        configuration: {
+          ownerId,
+          agentId,
+          concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
+          deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
+        },
+        repository: setup.repository,
+        authority: {
+          authorityFence: () => authority,
+          authorityLease: () => lease,
+          assertActive: async () => undefined,
+          isAccepting: () => true,
+        },
+        models: { resolve: () => undefined } as never,
+        modelRegistry: [],
+        protector: setup.protector,
+        memory: adapters.memory,
+        tools: {
+          listAuthorized: async () => [],
+          preflight: async () => ({
+            allowed: true,
+            permissionDecisionRef: "test-policy",
+            reasonCode: "test",
+          }),
+          execute: async () => {
+            throw new Error("no tool expected");
+          },
+        },
+        workers: new ScriptedWorkerRunPort(),
+        policy: async () => {
+          throw new Error("no run expected");
+        },
+        clock,
+        ids: adapters.ids,
+        instanceId: "dream-composition-test",
+        cwd: setup.stateRoot,
+        agentDir: path.join(setup.stateRoot, "pi-agent"),
+        onFailure: () => undefined,
+        memoryCapture: {
+          extract: false,
+          product: {} as never,
+          approvals: {} as never,
+          onAudit: () => undefined,
+          onFailure: () => undefined,
+          generate: async () => "",
+          ...memoryCapture,
+        },
+      });
+    expect(compose({ consolidation }).memoryConsolidation).toBeDefined();
+    expect(compose({ consolidation, dream }).memoryConsolidation).toBeUndefined();
   });
 
   it("[ADR-0285] marks the conversation when an outside event starts a run that only answers, so the next run in it reads the mark", async () => {

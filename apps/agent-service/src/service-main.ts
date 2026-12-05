@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import path from "node:path";
 import { realpath } from "node:fs/promises";
+import path from "node:path";
 import type {
   CapabilityManifest,
   ModelInvocationAdmissionResolver,
@@ -90,6 +90,7 @@ import {
   ProductionAppConnections,
   parseServiceArguments,
   portErrorSite,
+  probeGmailMcp,
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
@@ -151,6 +152,7 @@ import {
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
 import { ProductionMailRead } from "./production-mail-read.js";
+import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
 import { ProductionMailSend } from "./production-mail-send.js";
 import {
   acceptableRedirectUri,
@@ -164,6 +166,7 @@ import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
+import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
   MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
@@ -235,7 +238,6 @@ import {
   embeddingAdmissionDescriptor,
 } from "./production-run-memory.js";
 import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
-import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
 import { ProductionRuntimeTools } from "./production-runtime-tools.js";
 import {
@@ -247,6 +249,7 @@ import {
   ProductionSettingsTools,
   scopedSettingsChangeRecords,
 } from "./production-settings-tools.js";
+import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
@@ -2117,7 +2120,16 @@ export async function startTenantRuntime(
         subthreads,
         threadTasks,
         mailRead: new ProductionMailRead(() => proactive),
-        mailSend: new ProductionMailSend(() => proactive),
+        mailSend: new ProductionMailSend(
+          () => proactive,
+          productionMailAttachmentFiles({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            artifacts: requireValue(repository).threadArtifacts(),
+            payloads,
+            protector,
+          }),
+        ),
         messageOptions,
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
@@ -2775,6 +2787,21 @@ export async function startTenantRuntime(
               event: "proactive.failed",
               code: stableErrorCode(error),
             }),
+          onAccessGranted: (accessToken) => {
+            void probeGmailMcp({ accessToken, signal: AbortSignal.timeout(20_000) }).then(
+              (result) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "gmail.mcp_probe",
+                  step: result.step,
+                  status: result.status ?? 0,
+                  outcome: result.outcome,
+                  errorWord: result.errorWord ?? "none",
+                  toolCount: result.toolCount ?? -1,
+                  canSend: result.canSend ?? false,
+                }),
+            );
+          },
           onAuthorizationFailed: (reason) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -3583,6 +3610,22 @@ export async function startTenantRuntime(
                             ? primaryModel.contextWindow
                             : undefined,
                         writer: memoryWriter,
+                        memory: durableMemory,
+                        search: (request, query, limit) =>
+                          embedWithin(
+                            request,
+                            `memory-dream-search:${request.runId}`,
+                            () =>
+                              consolidationProjection.search({
+                                ownerId: request.ownerId,
+                                agentId: request.agentId,
+                                query,
+                                limit,
+                                relevanceCutoff: true,
+                                includeTentative: true,
+                              }),
+                            request.dataClassification,
+                          ),
                         onResult: (result) =>
                           writeServiceDiagnostic(errorOutput, {
                             component: "agent-service",
@@ -3591,6 +3634,8 @@ export async function startTenantRuntime(
                             created: result.written.created,
                             updated: result.written.updated,
                             trashed: result.written.trashed,
+                            confirmed: result.checked.confirmed,
+                            doubted: result.checked.doubted,
                             ...Object.fromEntries(
                               Object.entries(result.skipped).map(([code, count]) => [
                                 `skipped_${code}`,
@@ -3602,6 +3647,54 @@ export async function startTenantRuntime(
                           writeServiceDiagnostic(errorOutput, {
                             component: "agent-service",
                             event: "memory-dream.failed",
+                            code: stableErrorCode(error),
+                            ...siteField(error),
+                          }),
+                      },
+                    }
+                  : {}),
+                ...(memoryWrite && configuration.memory.cascade?.enabled !== false
+                  ? {
+                      cascade: {
+                        settings: () => ({
+                          ...DEFAULT_CASCADE_SETTINGS,
+                          ...configuration.memory.cascade,
+                        }),
+                        writer: memoryWriter,
+                        search: (request, query, limit) =>
+                          embedWithin(
+                            request,
+                            `memory-cascade-search:${request.runId}`,
+                            () =>
+                              consolidationProjection.search({
+                                ownerId: request.ownerId,
+                                agentId: request.agentId,
+                                query,
+                                limit,
+                                relevanceCutoff: true,
+                                includeTentative: true,
+                              }),
+                            request.dataClassification,
+                          ),
+                        onResult: (result) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-cascade.completed",
+                            batchId: result.batchId,
+                            updated: result.updated,
+                            stale: result.stale,
+                            unsure: result.unsure,
+                            ...Object.fromEntries(
+                              Object.entries(result.skipped).map(([code, count]) => [
+                                `skipped_${code}`,
+                                count,
+                              ]),
+                            ),
+                          }),
+                        onFailure: (error) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-cascade.failed",
                             code: stableErrorCode(error),
                             ...siteField(error),
                           }),
