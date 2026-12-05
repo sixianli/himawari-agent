@@ -52,6 +52,7 @@ public enum ManageLayout {
         public static let rowGap: CGFloat = 14
         public static let rowTextGap: CGFloat = 2
         public static let rowMinHeight: CGFloat = 60
+        public static let readoutRowMinHeight: CGFloat = 44
         public static let rowValue = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.35, face: .system, tracking: 0)
     }
 
