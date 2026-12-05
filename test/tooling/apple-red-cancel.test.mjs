@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest";
 import { applyDecision, decide } from "../../scripts/ci/apple-red-cancel.mjs";
 
 const SHA = "a".repeat(40);
-function fake({ state = "open", head = SHA, runs = [] } = {}) {
+function fake({ state = "open", head = SHA, runs = [], ciRuns = [] } = {}) {
   const calls = [];
   const api = async (method, endpoint) => {
     calls.push(`${method} ${endpoint}`);
     if (endpoint.includes("/pulls/")) return { state, head: { sha: head, ref: "br" } };
     if (endpoint.includes("/workflows/apple.yml/runs")) return { workflow_runs: runs };
+    if (endpoint.includes("/workflows/ci.yml/runs")) return { workflow_runs: ciRuns };
     return {};
   };
   return { api, calls };
@@ -83,6 +84,50 @@ describe("Linux 检查红了就取消同一提交的 Mac 运行，绿了且被�
       action: "none",
       why: "no-apple-run",
     });
+  });
+});
+
+describe("只按这一提交最新的一次 CI 的结果动 Mac 运行（事故 I-261205-2tn3）", () => {
+  const ci = (extra) => ({ id: 100, head_sha: SHA, run_number: 1, run_attempt: 1, ...extra });
+  it("草稿那一轮 CI 红了，不能取消标成准备合并后新起的 Mac 运行", async () => {
+    const { api } = fake({
+      runs: [run({ id: 9, run_number: 2, status: "queued" })],
+      ciRuns: [ci({ id: 100, run_number: 1 }), ci({ id: 101, run_number: 2 })],
+    });
+    expect(await decide({ ...input(api, "failure"), ciRun: 100 })).toEqual({
+      action: "none",
+      why: "stale-ci-run",
+    });
+  });
+
+  it("最新一轮 CI 自己红了照样取消；没带 CI 运行编号时行为不变", async () => {
+    const { api } = fake({
+      runs: [run({ id: 9, run_number: 2, status: "queued" })],
+      ciRuns: [ci({ id: 100, run_number: 1 }), ci({ id: 101, run_number: 2 })],
+    });
+    expect(await decide({ ...input(api, "failure"), ciRun: 101 })).toEqual({
+      action: "cancel",
+      run: 9,
+    });
+    expect(await decide(input(api, "failure"))).toEqual({ action: "cancel", run: 9 });
+  });
+
+  it("绿的判断同样只看最新一轮 CI", async () => {
+    const { api } = fake({
+      runs: [run({ id: 9, run_number: 2, status: "completed", conclusion: "cancelled" })],
+      ciRuns: [ci({ id: 100, run_number: 1 }), ci({ id: 101, run_number: 2 })],
+    });
+    expect((await decide({ ...input(api, "success"), ciRun: 100 })).why).toBe("stale-ci-run");
+    expect(await decide({ ...input(api, "success"), ciRun: 101 })).toEqual({
+      action: "rerun",
+      run: 9,
+    });
+  });
+
+  it("工作流把触发它的那一轮 CI 的编号交给脚本", () => {
+    expect(readFileSync(".github/workflows/apple-red-cancel.yml", "utf8")).toContain(
+      "CI_RUN_ID: $" + "{{ github.event.workflow_run.id }}",
+    );
   });
 });
 
