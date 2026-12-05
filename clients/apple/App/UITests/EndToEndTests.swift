@@ -170,7 +170,7 @@ final class EndToEndTests: XCTestCase {
         let tasks = list.buttons[AppStrings.text("tasks.title")].firstMatch
         XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the Himawari page has no tasks row")
         tasks.tap()
-        let round = { (words: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
         XCTAssertTrue(round(tool).waitForExistence(timeout: 10), "the tasks list has no row for \"\(tool)\"")
         XCTAssertTrue(round(plain).exists, "the tasks list has no row for \"\(plain)\"")
         let plainTop = try round(plain).snapshot().frame.minY
