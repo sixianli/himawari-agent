@@ -134,7 +134,7 @@ export interface ProductionRunCompositionOptions {
     >;
     readonly dream?: Pick<
       ProductionMemoryDreamOptions,
-      "settings" | "contextWindow" | "writer" | "onResult" | "onFailure"
+      "settings" | "contextWindow" | "writer" | "memory" | "search" | "onResult" | "onFailure"
     >;
     readonly cascade?: Pick<
       ProductionMemoryCascadeOptions,
@@ -634,7 +634,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         onFailure: memoryEpisodeOptions.onFailure,
       })
     : undefined;
-  const memoryConsolidationOptions = memoryCaptureOptions?.consolidation;
+  const memoryConsolidationOptions = memoryCaptureOptions?.dream
+    ? undefined
+    : memoryCaptureOptions?.consolidation;
   const memoryConsolidation = memoryConsolidationOptions
     ? new ProductionMemoryConsolidation({
         ...memoryConsolidationOptions,

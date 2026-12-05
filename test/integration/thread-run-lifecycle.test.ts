@@ -4880,6 +4880,77 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
   });
 
+  it("[ADR-0286-dreaming] leaves the old daily memory tidy-up off once dreaming is on", async () => {
+    const { createProductionRunComposition } = await import(
+      "../../apps/agent-service/src/production-run-composition.js"
+    );
+    const setup = await executionFixture();
+    const adapters = createReferenceAdapterSet({ clock });
+    const consolidation = {
+      service: { due: async () => true, run: async () => undefined as never },
+      search: async () => [],
+      onFailure: () => undefined,
+    };
+    const dream = {
+      settings: () => ({ enabled: true }) as never,
+      writer: {} as never,
+      onFailure: () => undefined,
+    };
+    const compose = (memoryCapture: Record<string, unknown>) =>
+      createProductionRunComposition({
+        egress: testModelEgress(),
+        configuration: {
+          ownerId,
+          agentId,
+          concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
+          deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
+        },
+        repository: setup.repository,
+        authority: {
+          authorityFence: () => authority,
+          authorityLease: () => lease,
+          assertActive: async () => undefined,
+          isAccepting: () => true,
+        },
+        models: { resolve: () => undefined } as never,
+        modelRegistry: [],
+        protector: setup.protector,
+        memory: adapters.memory,
+        tools: {
+          listAuthorized: async () => [],
+          preflight: async () => ({
+            allowed: true,
+            permissionDecisionRef: "test-policy",
+            reasonCode: "test",
+          }),
+          execute: async () => {
+            throw new Error("no tool expected");
+          },
+        },
+        workers: new ScriptedWorkerRunPort(),
+        policy: async () => {
+          throw new Error("no run expected");
+        },
+        clock,
+        ids: adapters.ids,
+        instanceId: "dream-composition-test",
+        cwd: setup.stateRoot,
+        agentDir: path.join(setup.stateRoot, "pi-agent"),
+        onFailure: () => undefined,
+        memoryCapture: {
+          extract: false,
+          product: {} as never,
+          approvals: {} as never,
+          onAudit: () => undefined,
+          onFailure: () => undefined,
+          generate: async () => "",
+          ...memoryCapture,
+        },
+      });
+    expect(compose({ consolidation }).memoryConsolidation).toBeDefined();
+    expect(compose({ consolidation, dream }).memoryConsolidation).toBeUndefined();
+  });
+
   it("[ADR-0285] marks the conversation when an outside event starts a run that only answers, so the next run in it reads the mark", async () => {
     const { createFauxModelFixture } = await import(
       "../../packages/runtime-pi/test/faux-model-fixture.js"

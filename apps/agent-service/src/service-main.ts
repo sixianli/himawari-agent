@@ -3584,6 +3584,22 @@ export async function startTenantRuntime(
                             ? primaryModel.contextWindow
                             : undefined,
                         writer: memoryWriter,
+                        memory: durableMemory,
+                        search: (request, query, limit) =>
+                          embedWithin(
+                            request,
+                            `memory-dream-search:${request.runId}`,
+                            () =>
+                              consolidationProjection.search({
+                                ownerId: request.ownerId,
+                                agentId: request.agentId,
+                                query,
+                                limit,
+                                relevanceCutoff: true,
+                                includeTentative: true,
+                              }),
+                            request.dataClassification,
+                          ),
                         onResult: (result) =>
                           writeServiceDiagnostic(errorOutput, {
                             component: "agent-service",
@@ -3592,6 +3608,8 @@ export async function startTenantRuntime(
                             created: result.written.created,
                             updated: result.written.updated,
                             trashed: result.written.trashed,
+                            confirmed: result.checked.confirmed,
+                            doubted: result.checked.doubted,
                             ...Object.fromEntries(
                               Object.entries(result.skipped).map(([code, count]) => [
                                 `skipped_${code}`,
