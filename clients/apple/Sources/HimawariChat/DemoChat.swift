@@ -365,6 +365,12 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func answeringOffline() -> DemoChatState {
+        var state = answering()
+        state.connection = .offline
+        return state
+    }
+
     public static func longConversation() -> DemoChatState {
         let start = todayAt(9, 0)
         var messages: [[String: Any]] = []

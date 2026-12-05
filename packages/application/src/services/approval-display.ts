@@ -2,6 +2,7 @@ import { maskSensitiveText } from "@himawari-agent/sensitive-capture";
 
 export const APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS = 300;
 export const APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS = 2000;
+export const MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS = 20_000;
 
 function isDisallowedCharacter(code: number): boolean {
   return (

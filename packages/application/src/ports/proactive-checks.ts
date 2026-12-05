@@ -429,12 +429,19 @@ export class ProactiveSourceUnauthorizedError extends Error {}
 
 export class ProactiveMailPermissionError extends Error {}
 
+export interface ProactiveMailOutgoingFile {
+  readonly name: string;
+  readonly mediaType: string;
+  readonly bytes: Uint8Array;
+}
+
 export interface ProactiveMailOutgoing {
   readonly to: readonly string[];
   readonly cc: readonly string[];
   readonly subject: string;
   readonly body: string;
   readonly threadId: string | null;
+  readonly attachments?: readonly ProactiveMailOutgoingFile[];
 }
 
 export interface ProactiveMailSender {

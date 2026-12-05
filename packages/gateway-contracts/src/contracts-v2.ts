@@ -3444,7 +3444,7 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
   },
 });
 
-export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 2001;
+export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
 
 const approvalDisplaySchema = object({
   displayTitle: nullable(approvalDisplayText(301)),
