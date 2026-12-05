@@ -29,6 +29,9 @@ function sending(outcome: MailSendOutcome) {
   const sent: ProactiveMailOutgoing[] = [];
   const order: string[] = [];
   const tool = new ProductionMailSend(() => ({
+    async senderAccount() {
+      return { kind: "account", email: "andy@gmail.com", isDefault: true };
+    },
     async sendMail(mail) {
       order.push("send");
       sent.push(mail);
@@ -49,6 +52,7 @@ describe("mail_send writes and sends one email for her", () => {
       kind: "sent",
       messageId: "m-1",
       threadId: "t-1",
+      account: "andy@gmail.com",
     });
     const result = await tool.run(call({ ...valid, cc: ["a@example.com"] }), hooks);
     expect(order).toEqual(["authorize", "send"]);
@@ -65,13 +69,19 @@ describe("mail_send writes and sends one email for her", () => {
       status: "sent",
       messageId: "m-1",
       threadId: "t-1",
+      from: "andy@gmail.com",
       to: ["tanaka@example.com"],
       subject: "見積もりの件",
     });
   });
 
   it("[reverse] sends nothing when the owner does not approve", async () => {
-    const { tool, sent } = sending({ kind: "sent", messageId: "m-1", threadId: "t-1" });
+    const { tool, sent } = sending({
+      kind: "sent",
+      messageId: "m-1",
+      threadId: "t-1",
+      account: "andy@gmail.com",
+    });
     await expect(
       tool.run(call(valid), {
         authorize: async () => {
@@ -112,7 +122,12 @@ describe("mail_send writes and sends one email for her", () => {
       { ...valid, to: Array.from({ length: 11 }, (_, index) => `u${index}@example.com`) },
     ];
     for (const args of bad) {
-      const { tool, order } = sending({ kind: "sent", messageId: "m", threadId: "t" });
+      const { tool, order } = sending({
+        kind: "sent",
+        messageId: "m",
+        threadId: "t",
+        account: "andy@gmail.com",
+      });
       await expect(
         tool.run(call(args), { authorize: async () => void order.push("authorize") }),
       ).rejects.toBeInstanceOf(MailSendInputError);
@@ -136,6 +151,9 @@ describe("mail_send writes and sends one email for her", () => {
     expect("parameters" in descriptor && descriptor.parameters).toMatchObject({
       required: ["to", "subject", "body"],
     });
+    const description = "description" in descriptor ? descriptor.description : "";
+    expect(description).toContain("unknown_account");
+    expect(description).toContain("account");
     const row = productionToolActionRegistry().forTool("mail_send");
     expect(row).toMatchObject({
       authorization: "owner_scope",

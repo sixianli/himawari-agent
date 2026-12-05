@@ -138,6 +138,7 @@ extension View {
     func timersListStyle() -> some View {
         #if os(iOS)
         listStyle(.insetGrouped)
+            .environment(\.defaultMinListRowHeight, ManageLayout.SettingsSheet.rowMinHeight)
         #else
         listStyle(.inset)
         #endif

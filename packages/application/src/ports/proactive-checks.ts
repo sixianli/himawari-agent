@@ -113,6 +113,8 @@ export interface ProactiveProcessedMessage {
 
 export interface ProactiveConnection {
   readonly source: ProactiveSource;
+  readonly accountKey: string;
+  readonly isDefault: boolean;
   readonly accountRef: string;
   readonly tokenRef: string;
   readonly cursor: string | null;
@@ -120,6 +122,10 @@ export interface ProactiveConnection {
   readonly connectedAt: string;
   readonly updatedAt: string;
 }
+
+export type ProactiveConnectionWrite = Omit<ProactiveConnection, "isDefault" | "accountKey"> & {
+  readonly accountKey?: string | undefined;
+};
 
 export interface ProactivePush {
   readonly id: string;
@@ -253,6 +259,7 @@ export interface ProactiveCheckRecord extends ProactiveScope {
   readonly insights: readonly ProactiveInsightWrite[];
   readonly repliedThreads: readonly { readonly threadId: string; readonly receivedAt: string }[];
   readonly push: { readonly id: string; readonly readyAt: string } | null;
+  readonly accountKey?: string | undefined;
   readonly cursor: string | null;
   readonly onlyIfNew?: {
     readonly source: ProactiveSource;
@@ -280,21 +287,38 @@ export interface ProactiveStorePort {
     input: ProactiveScope & { readonly enabled: boolean; readonly now: string },
   ): Promise<void>;
   readConnection(
-    input: ProactiveScope & { readonly source: ProactiveSource },
+    input: ProactiveScope & {
+      readonly source: ProactiveSource;
+      readonly accountKey?: string | undefined;
+    },
   ): Promise<ProactiveConnection | undefined>;
+  listConnections(
+    input: ProactiveScope & { readonly source: ProactiveSource },
+  ): Promise<readonly ProactiveConnection[]>;
   saveConnection(
-    input: ProactiveScope & { readonly connection: ProactiveConnection },
+    input: ProactiveScope & { readonly connection: ProactiveConnectionWrite },
   ): Promise<readonly string[]>;
+  setDefaultConnection(
+    input: ProactiveScope & {
+      readonly source: ProactiveSource;
+      readonly accountKey: string;
+      readonly now: string;
+    },
+  ): Promise<boolean>;
   markConnection(
     input: ProactiveScope & {
       readonly source: ProactiveSource;
+      readonly accountKey?: string | undefined;
       readonly status: ProactiveConnection["status"];
       readonly cursor: string | null;
       readonly now: string;
     },
   ): Promise<void>;
   removeSource(
-    input: ProactiveScope & { readonly source: ProactiveSource },
+    input: ProactiveScope & {
+      readonly source: ProactiveSource;
+      readonly accountKey?: string | undefined;
+    },
   ): Promise<readonly string[]>;
   clearRecords(
     input: ProactiveScope & { readonly source: ProactiveSource },
@@ -461,7 +485,7 @@ export interface ProactiveMailReader extends ProactiveSourceReader<ProactiveMail
 
 export interface ProactiveSourceRunner {
   readonly source: ProactiveSource;
-  run(): Promise<ProactiveDecision | undefined>;
+  run(): Promise<ProactiveDecision | readonly ProactiveDecision[] | undefined>;
 }
 
 export interface ProactiveObservation {

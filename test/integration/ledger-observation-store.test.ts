@@ -46,7 +46,7 @@ describe.each(["worker", "direct"] as const)("ledger observation store through %
       ) VALUES (?, ?, ?, 'private', 'sqlite_blob', X'00', ?, 'fixture', 'fixture-key',
         'active', ?, 'text/plain')`,
     );
-    for (const ref of ["account-1", "token-1"])
+    for (const ref of ["account-1", "token-1", "account-2", "token-2"])
       insertPayload.run(ref, OWNER_ID, AGENT_ID, `sha256:${ref}`, T0);
     database.close();
     const repository = await SqliteProductStateRepository.open({
@@ -183,6 +183,43 @@ describe.each(["worker", "direct"] as const)("ledger observation store through %
         proactiveEnabled: false,
         sourceStatus: "disconnected",
       });
+    } finally {
+      await repository.close();
+    }
+  });
+
+  it("reports a mailbox that needs reconnecting even when the default mailbox is connected", async () => {
+    const { repository, observation } = await fixture();
+    try {
+      const proactive = repository.proactive();
+      const base = {
+        source: "gmail",
+        cursor: null,
+        connectedAt: "2026-11-05T16:20:00.000Z",
+        updatedAt: "2026-11-05T16:20:00.000Z",
+      } as const;
+      await proactive.saveConnection({
+        ...scope,
+        connection: {
+          ...base,
+          accountRef: "account-1",
+          tokenRef: "token-1",
+          status: "connected",
+        },
+      });
+      await proactive.saveConnection({
+        ...scope,
+        connection: {
+          ...base,
+          accountKey: "zsecond",
+          accountRef: "account-2",
+          tokenRef: "token-2",
+          status: "needs_reconnect",
+        },
+      });
+      await observation.ensureSnapshot({ ...scope, at: T0 });
+      const events = await observation.listEvents({ ...scope, since: T0 });
+      expect(events[0]?.detail).toMatchObject({ sourceStatus: "needs_reconnect" });
     } finally {
       await repository.close();
     }

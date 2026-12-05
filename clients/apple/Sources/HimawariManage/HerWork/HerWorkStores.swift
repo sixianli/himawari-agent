@@ -171,4 +171,10 @@ public final class OwnerFilesStore {
     public func localCopy(_ file: OwnerFile) async throws -> URL {
         try LocalFileName.write(try await fetch(file), fileId: file.fileId, name: file.name, mediaType: file.mediaType)
     }
+
+    public func openCopy(_ file: OwnerFile) async throws -> URL {
+        let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        return try await localCopy(file)
+    }
 }

@@ -10,6 +10,7 @@ import { TOOL_MAIL_READ } from "@himawari-agent/prompt-catalog";
 export const MAIL_READ_CAPABILITY_REF = "owner.mail.read";
 const THREAD_ID_LIMIT = 256;
 const QUERY_LIMIT = 500;
+const ACCOUNT_LIMIT = 320;
 const SEARCH_RESULTS = 20;
 const BODY_LIMIT = 6000;
 const MAIL_LIMIT = 30;
@@ -25,16 +26,32 @@ export class MailReadInputError extends Error {
 }
 
 export type MailThreadRead =
-  | { readonly kind: "thread"; readonly mails: readonly ProactiveMail[] }
-  | { readonly kind: "not_connected" | "not_found" | "unsupported" | "failed" };
+  | {
+      readonly kind: "thread";
+      readonly mails: readonly ProactiveMail[];
+      readonly account: string;
+    }
+  | { readonly kind: "not_connected" | "not_found" | "unsupported" | "failed" }
+  | { readonly kind: "unknown_account"; readonly available: readonly string[] };
 
 export type MailSearch =
-  | { readonly kind: "found"; readonly mails: readonly ProactiveMail[] }
-  | { readonly kind: "not_connected" | "unsupported" | "failed" };
+  | {
+      readonly kind: "found";
+      readonly mails: readonly ProactiveMail[];
+      readonly mailAccounts: readonly string[];
+      readonly unavailableAccounts: readonly string[];
+    }
+  | { readonly kind: "not_connected" | "unsupported" | "failed" }
+  | { readonly kind: "unknown_account"; readonly available: readonly string[] };
 
 export interface MailThreadReader {
-  readMailThread(threadId: string, signal: AbortSignal): Promise<MailThreadRead>;
-  searchMail(query: string, limit: number, signal: AbortSignal): Promise<MailSearch>;
+  readMailThread(threadId: string, signal: AbortSignal, account?: string): Promise<MailThreadRead>;
+  searchMail(
+    query: string,
+    limit: number,
+    signal: AbortSignal,
+    account?: string,
+  ): Promise<MailSearch>;
 }
 
 export function mailReadDescriptor(): RuntimeToolDescriptor {
@@ -48,6 +65,7 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
       properties: {
         threadId: { type: "string", minLength: 1, maxLength: THREAD_ID_LIMIT },
         query: { type: "string", minLength: 1, maxLength: QUERY_LIMIT },
+        account: { type: "string", minLength: 3, maxLength: ACCOUNT_LIMIT },
       },
       additionalProperties: false,
     },
@@ -63,9 +81,18 @@ export class ProductionMailRead {
 
   async run(invocation: RuntimeToolInvocation): Promise<Record<string, unknown>> {
     const args = invocation.arguments;
-    const names = Object.keys(args);
+    const names = Object.keys(args).filter((name) => name !== "account");
     if (names.length !== 1 || !["threadId", "query"].includes(names[0] as string))
       throw new MailReadInputError();
+    const requested = args["account"];
+    if (
+      requested !== undefined &&
+      (typeof requested !== "string" ||
+        requested.trim().length < 3 ||
+        requested.length > ACCOUNT_LIMIT)
+    )
+      throw new MailReadInputError();
+    const account = typeof requested === "string" ? requested.trim() : undefined;
     const query = args["query"];
     if (query !== undefined) {
       if (typeof query !== "string" || query.trim().length === 0 || query.length > QUERY_LIMIT)
@@ -76,14 +103,23 @@ export class ProductionMailRead {
         query.trim(),
         SEARCH_RESULTS,
         AbortSignal.timeout(READ_TIMEOUT_MS),
+        account,
       );
+      if (found.kind === "unknown_account")
+        return { status: "unknown_account", accounts: found.available };
       if (found.kind !== "found") return { status: found.kind };
+      const several = new Set(found.mailAccounts).size > 1 || found.unavailableAccounts.length > 0;
       return {
         status: "found",
         query: query.trim(),
-        mails: [...found.mails]
-          .sort((left, right) => right.receivedAt.localeCompare(left.receivedAt))
-          .map((mail) => ({
+        ...(found.unavailableAccounts.length > 0
+          ? { unavailableAccounts: found.unavailableAccounts }
+          : {}),
+        mails: found.mails
+          .map((mail, index) => ({ mail, account: found.mailAccounts[index] as string }))
+          .sort((left, right) => right.mail.receivedAt.localeCompare(left.mail.receivedAt))
+          .map(({ mail, account: owner }) => ({
+            ...(several || account === undefined ? { account: owner } : {}),
             id: mail.messageId,
             threadId: mail.threadId,
             from: mail.from,
@@ -103,7 +139,13 @@ export class ProductionMailRead {
       throw new MailReadInputError();
     const reader = this.#reader();
     if (!reader) return { status: "unsupported" };
-    const read = await reader.readMailThread(threadId.trim(), AbortSignal.timeout(READ_TIMEOUT_MS));
+    const read = await reader.readMailThread(
+      threadId.trim(),
+      AbortSignal.timeout(READ_TIMEOUT_MS),
+      account,
+    );
+    if (read.kind === "unknown_account")
+      return { status: "unknown_account", accounts: read.available };
     if (read.kind !== "thread") return { status: read.kind };
     const sorted = [...read.mails].sort((left, right) =>
       left.receivedAt.localeCompare(right.receivedAt),
@@ -111,6 +153,7 @@ export class ProductionMailRead {
     const kept = sorted.slice(-MAIL_LIMIT);
     return {
       status: "thread",
+      account: read.account,
       threadId: threadId.trim(),
       total: sorted.length,
       ...(kept.length < sorted.length ? { omittedEarlier: sorted.length - kept.length } : {}),

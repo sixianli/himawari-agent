@@ -43,7 +43,12 @@ interface HoldOptions {
 }
 
 async function setup(
-  outcome: MailSendOutcome = { kind: "sent", messageId: "m-1", threadId: "t-1" },
+  outcome: MailSendOutcome = {
+    kind: "sent",
+    messageId: "m-1",
+    threadId: "t-1",
+    account: "andy@gmail.com",
+  },
   hold?: HoldOptions,
 ) {
   const sent: ProactiveMailOutgoing[] = [];
@@ -118,6 +123,9 @@ async function setup(
       agentId: AGENT_ID,
       assertRunActive: async () => undefined,
       mailSend: new ProductionMailSend(() => ({
+        async senderAccount() {
+          return { kind: "account", email: "andy@gmail.com", isDefault: true };
+        },
         async sendMail(mail) {
           sent.push(mail);
           return outcome;

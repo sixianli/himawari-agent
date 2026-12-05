@@ -104,7 +104,7 @@ export function createGoogleOAuth(options: GoogleOAuthOptions): GoogleOAuth {
         response_type: "code",
         scope: GMAIL_SCOPES,
         access_type: "offline",
-        prompt: "consent",
+        prompt: "consent select_account",
         include_granted_scopes: "false",
         state,
       }).toString();
