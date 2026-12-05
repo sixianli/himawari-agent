@@ -72,5 +72,6 @@
 
 - Andy 2026-11-26 定（原话：“iOS watchOS macOS 的 app 的 ui 和 ux 必须遵守和践行 apple 最新的开发规范，包括不限于各种组件的设计，页面的设计，各用户的交互方式等等”）：iPhone、Apple Watch、Mac 三个 App 的组件、页面和交互方式，都按苹果当前版本的《Human Interface Guidelines》（苹果官方的界面设计规范，<https://developer.apple.com/design/human-interface-guidelines>）做。
 - 能用系统组件就用系统组件：导航用系统导航栏（返回钮、标题、边缘右滑返回），搜索用 `.searchable`，分段切换用 `Picker(.segmented)`，列表、开关、菜单、弹层、左滑操作都用系统的。只有系统组件做不出已经定稿的设计时才自绘，并写明原因；自绘的组件在点击区域（至少 44×44 点、整块可点）、按下反馈、动态字体和 VoiceOver 上要和系统组件一样好。细则见 [界面设计规范第 70 条](../../docs/ui-ux-design-guide.md)。
+- 视觉风格和设计语言照 Claude iOS App 做（Andy 2026-12-05 原话：“请你固定住这个风格……Claude 的这个设计风格，还有它的设计语言，以后不要再改了……不要再改着改着又改回去了”）：中性为主，细线图标和正文同色、不加底色块，设置页是系统大圆角卡片分组。这是定稿，只有 Andy 亲口能改；细则见[设计语言（定稿）](../../docs/ui-ux-design-guide.md#design-language)。
 - 设计稿和规划与这条冲突时，以这条为准，并告诉规划线程改设计稿。
 - 门槛：`npm run check:apple-design` 拦下页面代码里只有字能点的按钮样式（`.plain`、`.borderless`）。

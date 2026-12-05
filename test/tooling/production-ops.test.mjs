@@ -340,6 +340,66 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("web-secret-should-not-print");
   });
 
+  it("lists the latest dream batches and what each item did to which memory, without memory text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE memory_change_batches (id TEXT, kind TEXT, status TEXT, attempts INTEGER, error_code TEXT, started_at TEXT, finished_at TEXT, source_through_at TEXT, undone_at TEXT)");
+db.exec("CREATE TABLE memory_change_batch_items (batch_id TEXT, ordinal INTEGER, action TEXT, memory_id TEXT, before_revision INTEGER, after_revision INTEGER, undone_revision INTEGER, before_content_ref TEXT)");
+db.exec("CREATE TABLE memory_records (id TEXT, content_ref TEXT, category TEXT, status TEXT, tentative INTEGER, inference INTEGER, evidence_verified INTEGER, confidence_permille INTEGER, revision INTEGER, superseded_by TEXT)");
+const batch = db.prepare("INSERT INTO memory_change_batches VALUES (?, 'dream', ?, ?, ?, ?, ?, ?, NULL)");
+batch.run("dream:old", "completed", 1, null, "2026-12-03T18:00:00.000Z", "2026-12-03T18:01:00.000Z", "2026-12-03T17:00:00.000Z");
+batch.run("dream:new", "completed", 2, null, "2026-12-04T18:00:00.000Z", "2026-12-04T18:02:00.000Z", "2026-12-04T17:00:00.000Z");
+const item = db.prepare("INSERT INTO memory_change_batch_items VALUES ('dream:new', ?, ?, ?, ?, ?, NULL, ?)");
+item.run(0, "created", "memory-a", null, 1, null);
+item.run(1, "updated", "memory-b", 2, 3, "payload:before-text-should-not-print");
+item.run(2, "trashed", "memory-c", 1, 2, null);
+const memory = db.prepare("INSERT INTO memory_records VALUES (?, ?, ?, 'active', ?, ?, ?, 700, ?, NULL)");
+memory.run("memory-a", "payload:memory-text-should-not-print", "preference", 1, 1, 0, 1);
+memory.run("memory-b", "payload:memory-text-should-not-print", "fact", 0, 0, 1, 3);`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    const line = (name) =>
+      JSON.parse(
+        child.stdout
+          .split("\n")
+          .find((text) => text.startsWith(`${name} `))
+          .slice(name.length + 1),
+      );
+    const dreams = line("OPS_MEMORY_DREAMS");
+    expect(dreams.map((dream) => dream.id)).toEqual(["dream:new", "dream:old"]);
+    expect(dreams[0]).toMatchObject({
+      status: "completed",
+      attempts: 2,
+      created: 1,
+      updated: 1,
+      trashed: 1,
+    });
+    const items = line("OPS_MEMORY_DREAM_ITEMS");
+    expect(items.map((entry) => [entry.action, entry.memory_id, entry.category])).toEqual([
+      ["created", "memory-a", "preference"],
+      ["updated", "memory-b", "fact"],
+      ["trashed", "memory-c", null],
+    ]);
+    expect(items[0]).toMatchObject({ tentative: 1, inference: 1, evidence_verified: 0 });
+    expect(child.stdout).not.toContain("should-not-print");
+  });
+
   it("counts each device's sense records by day and kind, sealed, without their content", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");

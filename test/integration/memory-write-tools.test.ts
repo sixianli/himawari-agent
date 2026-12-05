@@ -129,12 +129,44 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
       }),
     });
     let call = 0;
+    let sequence = 1;
+    const addMessage = async (role: "owner" | "agent", text: string) => {
+      sequence += 1;
+      const id = `message-${role}-${sequence}`;
+      await payloads.put(
+        await protector.protect({
+          ...scope,
+          ref: id as never,
+          contentType: "text/plain",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: NOW,
+        }),
+      );
+      const later = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+      later
+        .prepare(
+          `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+            content_ref, classification, committed_at)
+          VALUES (?, ?, ?, ?, 1, ?, ?, ?, 'private', ?)`,
+        )
+        .run(id, OWNER_ID, AGENT_ID, THREAD_ID, sequence, role, id, NOW);
+      later
+        .prepare("UPDATE threads SET message_watermark = ? WHERE id = ?")
+        .run(sequence, THREAD_ID);
+      later.close();
+      return id;
+    };
     const invoke = (
       capabilityRef: string,
-      args: Record<string, unknown>,
+      given: Record<string, unknown>,
       options: { runId?: string; toolCallId?: string; external?: boolean } = {},
     ) => {
       call += 1;
+      const args =
+        capabilityRef === MEMORY_FORGET_CAPABILITY_REF || "source" in given
+          ? given
+          : { ...given, source: given["quote"] === undefined ? "inferred" : "owner_said" };
       const invocation = {
         runId: createRunId(options.runId ?? "run-1"),
         toolCallId: options.toolCallId ?? `call-${call}`,
@@ -155,7 +187,7 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
       const record = id ? await state.read(id) : undefined;
       return { record, text: record ? await read(record.contentRef) : undefined };
     };
-    return { invoke, state, textOf, repository, audits };
+    return { invoke, state, textOf, repository, audits, addMessage };
   }
 
   async function failureOf(promise: Promise<unknown>): Promise<string> {
@@ -358,7 +390,7 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     expect((await downstream()).nodes).toEqual([]);
   });
 
-  it("gives the model a description for each write tool that says how to quote the owner and how to name the basis", () => {
+  it("gives the model a description for each write tool that says where a memory came from, how to quote the owner, and to tell the owner what was forgotten", () => {
     const [save, update, forget] = memoryWriteToolDescriptors({
       maximumCharacters: 300,
       maximumWritesPerRun: 50,
@@ -369,6 +401,11 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     expect(update).toContain("basedOn");
     expect(update).toContain("people");
     expect(forget).toContain("回收站");
+    for (const source of ["owner_said", "owner_agreed", "inferred"]) expect(save).toContain(source);
+    expect(update).toContain("source");
+    expect(update).toContain("带主人原话的记忆不能用推出来的说法改");
+    expect(forget).toContain("一句话告诉主人");
+    expect(forget).not.toContain("不用对主人说明已作废");
     expect(CHAT_IDENTITY.text).toContain("自己用 memory_save 存进长期记忆");
     expect(CHAT_IDENTITY.text).not.toContain("系统会在本轮回答后尝试整理进长期记忆");
   });
@@ -409,7 +446,68 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     ]);
   });
 
-  it("saves and changes nothing while the owner has paused memory, but still forgets on request", async () => {
+  it("asks where a memory came from, keeps one the owner only agreed to as tentative, and never lets a guess replace the owner's words", async () => {
+    const { invoke, textOf, addMessage } = await fixture();
+    expect(
+      await failureOf(
+        invoke(MEMORY_SAVE_CAPABILITY_REF, {
+          text: "2026年12月搬到东京",
+          quote: "我下个月搬到东京",
+          source: undefined,
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_INPUT_INVALID");
+    expect(
+      await failureOf(
+        invoke(MEMORY_SAVE_CAPABILITY_REF, {
+          text: "2026年12月搬到东京",
+          quote: "我下个月搬到东京",
+          source: "inferred",
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_INPUT_INVALID");
+    const asked = await addMessage("agent", "那你平时是不是更喜欢喝拿铁？");
+    await addMessage("owner", "对");
+    const agreed = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "主人平时更喜欢喝拿铁",
+      quote: "对",
+      source: "owner_agreed",
+    })) as { number: number };
+    const kept = await textOf(agreed.number);
+    expect(kept.record?.attributes?.tentative).toBe(true);
+    expect(kept.record?.attributes?.evidenceVerified).toBe(false);
+    expect(kept.record?.inference).toBe(true);
+    expect(kept.record?.sourceRefs).toContain(asked);
+    const said = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    })) as { number: number };
+    const saidRecord = await textOf(said.number);
+    expect(saidRecord.record?.attributes?.tentative).not.toBe(true);
+    expect(saidRecord.record?.attributes?.evidenceVerified).toBe(true);
+    expect(
+      await failureOf(
+        invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+          number: said.number,
+          text: "主人可能还没搬",
+          basedOn: [agreed.number],
+          source: "inferred",
+        }),
+      ),
+    ).toBe("MEMORY_WRITE_OWNER_WORDS_KEPT");
+    expect((await textOf(said.number)).text).toBe("2026年12月搬到东京");
+    expect(
+      await invoke(MEMORY_UPDATE_CAPABILITY_REF, {
+        number: agreed.number,
+        text: "主人平时更喜欢喝热拿铁",
+        basedOn: [said.number],
+        source: "inferred",
+      }),
+    ).toMatchObject({ updated: true });
+  });
+
+  it("saves, changes and forgets nothing while the owner has paused memory", async () => {
     const { invoke, repository, state } = await fixture();
     const saved = (await invoke(MEMORY_SAVE_CAPABILITY_REF, {
       text: "2026年12月搬到东京",
@@ -433,9 +531,9 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
         }),
       ),
     ).toBe("MEMORY_WRITE_PAUSED");
-    expect(await invoke(MEMORY_FORGET_CAPABILITY_REF, { number: saved.number })).toMatchObject({
-      forgotten: true,
-    });
-    expect(await state.listActive(scope.ownerId, scope.agentId)).toHaveLength(0);
+    expect(await failureOf(invoke(MEMORY_FORGET_CAPABILITY_REF, { number: saved.number }))).toBe(
+      "MEMORY_WRITE_PAUSED",
+    );
+    expect(await state.listActive(scope.ownerId, scope.agentId)).toHaveLength(1);
   });
 });

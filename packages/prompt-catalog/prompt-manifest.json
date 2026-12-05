@@ -733,9 +733,9 @@
     "reason": "记下时还没开始的记忆写“起”，不写“至今”"
   },
   "memory.dream": {
-    "sha256": "83174e5660b429ae04960471bf21ac565821d31667989c7681dddcfbc48b7ed5",
-    "changedIn": "ADR 0286",
-    "reason": "ADR 0286 第 3 条：做梦取代每日回看，每晚带着全部记忆和新对话原话补漏记、改过时、合并重复"
+    "sha256": "bddaef99f52ace5ba23e4b5f82d95368f94f84ee9331bb8e946ae1d5a323e2fc",
+    "changedIn": "memory fixes 1-2-3-6",
+    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
   },
   "memory.dream.now": {
     "sha256": "293e54d5307c4dfdaf5626771b0929d430d25ff028f90e985a3fa689800810a6",
@@ -1148,9 +1148,9 @@
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
   },
   "tool-result.memory-write-paused": {
-    "sha256": "bfd216bbae6e912bcc7eb153e481b24bc547d75bf3e2d495248f21e75a809a71",
-    "changedIn": "claude/project-thread-wgqidk",
-    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
+    "sha256": "51ca707c117844bed9591ac1fc34fc7897f6ca807302b622b16597dcc3b02655",
+    "changedIn": "memory fixes 4-5-7-8",
+    "reason": "记忆暂停时也不许作废记忆，暂停说明补上“作废”"
   },
   "tool-result.memory-write-rejected": {
     "sha256": "a7768320e352f407a641a6b599e2e446f64190a1c9526a522b2ae59db165b0cc",
@@ -1443,9 +1443,9 @@
     "reason": "mail_send 加可选参数 account：主人连了多个邮箱时选发件邮箱，不填用默认邮箱；确认卡写明发件账号，unknown_account 要先问主人"
   },
   "tools.memory-forget": {
-    "sha256": "4e2af2cfca004b01c3bf3d6dce8ad672a497191ce2c073774e2bd05678384f3e",
-    "changedIn": "ADR 0286 step 3",
-    "reason": "主模型自己存、改、作废记忆的写工具及其拒绝说明（ADR 0286 第 3 步）"
+    "sha256": "0664674500571bf06438a2fc94dc0d487fadc957d7ef9cd3e80217c0f4f68fd9",
+    "changedIn": "memory fixes 1-2-3-6",
+    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
   },
   "tools.memory-open": {
     "sha256": "06f505a9fdabbf8065acd951f9657a3d4f644add9e637365cdc41906bd602140",
@@ -1453,14 +1453,14 @@
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
   },
   "tools.memory-save": {
-    "sha256": "5d8587a1e44ed5d17cac692c3237c228e6e14826100fcc1eea111476a24c8066",
-    "changedIn": "claude/project-thread-wgqidk",
-    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
+    "sha256": "8e21745d71ac5cae976d369d8a931e9f467aa1e018c0e90f814ec4988fff64ed",
+    "changedIn": "memory fixes 1-2-3-6",
+    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
   },
   "tools.memory-update": {
-    "sha256": "f837e696baa43a72909e1cb4c8a4915cb916b8e7be33354d0154d41146bcf0d1",
-    "changedIn": "claude/project-thread-wgqidk",
-    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
+    "sha256": "d99f6fc08a1d046c49950a7644f10add1a0a035163b103244f6b825a0ba55565",
+    "changedIn": "memory fixes 1-2-3-6",
+    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
   },
   "tools.move-directory": {
     "sha256": "d8f94421f7ec0dacf4c53d77757ddace3d4edbe9ada61d8aa0fd04bc542bc9c2",
