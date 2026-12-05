@@ -580,6 +580,21 @@
     "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
   },
   {
+    "key": "next-12-her-work-setting|light|dynamicType",
+    "count": 1,
+    "why": "PR 1016（后台在办任务树）加的层数设置页带进来的，main 上就有；交该页的线程按第 74–76 条修完再降到 0"
+  },
+  {
+    "key": "next-12-her-work-setting|light|elementDetection",
+    "count": 3,
+    "why": "PR 1016（后台在办任务树）加的层数设置页带进来的，main 上就有；交该页的线程按第 74–76 条修完再降到 0"
+  },
+  {
+    "key": "next-12-her-work-setting|light|textClipped",
+    "count": 1,
+    "why": "PR 1016（后台在办任务树）加的层数设置页带进来的，main 上就有；交该页的线程按第 74–76 条修完再降到 0"
+  },
+  {
     "key": "next-2-chat-attach|dark|contrast",
     "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
