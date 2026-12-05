@@ -353,6 +353,11 @@ public final class ChatStore {
         }
     }
 
+    public func taskTree(_ runId: String) async -> BackgroundWork? {
+        guard !frozen else { return nil }
+        return try? await api.taskTree(runId: runId)
+    }
+
     public func refreshBackgroundWork() async {
         guard !frozen else { return }
         guard backgroundLoads.begin("work") else { return }

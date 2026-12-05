@@ -269,7 +269,7 @@ public struct ChatView: View {
             }
             #if os(iOS)
             .sheet(item: $shownSteps) { shown in
-                ProcessStepsSheet(steps: shown.steps) { shownSteps = nil }
+                RoundSheet(store: store, threadId: threadId, runId: shown.runId) { shownSteps = nil }
                     .onAppear { Haptics.shared.report(.sheetSettled) }
                     .presentationDetents([.medium, .large])
                     .presentationCornerRadius(DesignTokens.Radius.sheetTop)
@@ -304,9 +304,14 @@ public struct ChatView: View {
             copy: { copyToPasteboard(MessageCopy.text(raw, fromAgent: fromAgent)) },
             select: { selecting = SelectableMessage(id: message.messageId, text: raw, fromAgent: fromAgent) },
             why: explains(message) ? { toggleWhy(message) } : nil,
-            steps: finishedSteps(of: message).map { steps in { shownSteps = ShownSteps(id: message.messageId, steps: steps) } },
+            steps: stepsAction(for: message),
             sentAt: BubbleDates.date(message.committedAt)
         )
+    }
+
+    private func stepsAction(for message: ThreadMessage) -> (() -> Void)? {
+        guard finishedSteps(of: message) != nil, let runId = message.runId else { return nil }
+        return { shownSteps = ShownSteps(id: message.messageId, runId: runId) }
     }
 
     private func finishedSteps(of message: ThreadMessage) -> [ProcessStep]? {
