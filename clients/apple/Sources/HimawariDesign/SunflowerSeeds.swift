@@ -60,7 +60,6 @@ public enum SunflowerSeeds {
     static let tiers: [(diameter: Double, seeds: Int)] = [(28, 21), (46, 34), (56, 55)]
     static let largestTier = 105
     public static let fullGrowthSeconds = 16.0
-    public static let idleFrameInterval = 1.0 / 30
     public static let idleShareOfGrowth = 0.1
 
     public static func seedCount(forDiameter diameter: Double) -> Int {
