@@ -96,6 +96,15 @@ export const governanceMessages = [
       account: "andy@example.com",
       connectedAt: "2026-11-01T00:00:00.000Z",
     },
+    accounts: [
+      {
+        key: "primary",
+        account: "andy@example.com",
+        status: "connected",
+        isDefault: true,
+        connectedAt: "2026-11-01T00:00:00.000Z",
+      },
+    ],
     enabled: true,
     quietHours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
     importantSenders: ["smbc.co.jp", "teacher@example.com"],
@@ -235,6 +244,8 @@ export const governanceMessages = [
     keep: "memory-02",
   }),
   fixture("command", "proactive.source.manage", { source: "gmail", action: "disconnect" }),
+  fixture("command", "proactive.account.disconnect", { source: "gmail", accountKey: "work1" }),
+  fixture("command", "proactive.account.set_default", { source: "gmail", accountKey: "work1" }),
   fixture("query", "proactive.sources.read", {}),
   fixture("snapshot", "proactive.sources.snapshot", {
     sources: [

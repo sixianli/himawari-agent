@@ -568,9 +568,9 @@ describe(
       ]);
       const [, digest] = readFileSync(output, "utf8").trim().split("=");
       expect(digest).toMatch(/^[0-9a-f]{64}$/u);
-      expect(
-        readFileSync(path.join(share, "41-2/build-linux-x64/nested/result.json"), "utf8"),
-      ).toBe("{}\n");
+      expect(readFileSync(path.join(share, "41/build-linux-x64/nested/result.json"), "utf8")).toBe(
+        "{}\n",
+      );
       await entry("run-share.mjs", [
         "get",
         "--name",
@@ -581,7 +581,7 @@ describe(
         path.join(state.root, "copy"),
       ]);
       expect(readFileSync(path.join(state.root, "copy/nested/result.json"), "utf8")).toBe("{}\n");
-      writeFileSync(path.join(share, "41-2/build-linux-x64/nested/result.json"), "[]\n");
+      writeFileSync(path.join(share, "41/build-linux-x64/nested/result.json"), "[]\n");
       await entry("run-share.mjs", [
         "get",
         "--name",
@@ -595,7 +595,7 @@ describe(
       expect(existsSync(path.join(state.root, "tampered"))).toBe(false);
       process.exitCode = 0;
       await entry("run-share.mjs", ["remove"]);
-      expect(existsSync(path.join(share, "41-2"))).toBe(false);
+      expect(existsSync(path.join(share, "41"))).toBe(false);
     });
     it("run CLI builds once, verifies producer identity and rejects altered or ambiguous transfers", async () => {
       const common = ["--tools", path.join(state.root, "tools"), "--base", context.baseSha];

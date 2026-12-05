@@ -496,6 +496,12 @@ enum M {
         )
     }
     static var gmailGrantSend: String { text("授权发邮件", ja: "送信を許可", en: "Allow sending") }
+    static var gmailAccounts: String { text("邮箱账号", ja: "メールアカウント", en: "Mail accounts") }
+    static var gmailDefaultAccount: String { text("默认发信账号", ja: "既定の送信アカウント", en: "Default for sending") }
+    static var gmailAddAccount: String { text("添加邮箱账号", ja: "アカウントを追加", en: "Add an account") }
+    static var gmailMakeDefault: String { text("设为默认发信账号", ja: "既定の送信アカウントにする", en: "Make default for sending") }
+    static var gmailDisconnectAccount: String { text("断开这个账号", ja: "このアカウントの接続を解除", en: "Disconnect this account") }
+    static var gmailAccountExpired: String { text("授权失效，需要重新连接", ja: "許可が切れています。再接続が必要です", en: "Access expired. Reconnect to keep using it") }
     static var gmailReconnect: String { text("重新连接", ja: "再接続", en: "Reconnect") }
     static func gmailConnectedOn(_ date: Date) -> String {
         text("连接于 \(pairedDay(date))", ja: "\(pairedDay(date))に接続", en: "Connected \(pairedDay(date))")

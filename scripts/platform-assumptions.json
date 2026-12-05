@@ -41,7 +41,7 @@
     "test/tooling/product-path-platform.test.ts": 1
   },
   "linux-x64": {
-    ".github/workflows/ci.yml": 10,
+    ".github/workflows/ci.yml": 12,
     ".github/workflows/release-acceptance.yml": 2,
     "ci/evidence.schema.json": 1,
     "ci/policy.json": 1,

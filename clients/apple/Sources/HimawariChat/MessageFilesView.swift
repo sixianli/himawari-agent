@@ -21,16 +21,14 @@ enum MessageFileStyle {
 
 struct MessageFilesView: View {
     let files: [MessageFile]
-    let opening: String?
-    let open: (MessageFile) -> Void
+    let open: (_ file: MessageFile, _ group: [MessageFile]) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
             ForEach(files) { file in
                 #if os(iOS)
                 if file.kind == .image || file.playsInWebView {
-                    FilePreviewCard(file: file, opening: opening == file.fileId) { open(file) }
-                        .disabled(opening != nil)
+                    FilePreviewCard(file: file) { open(file, files) }
                 } else {
                     row(file)
                 }
@@ -43,7 +41,7 @@ struct MessageFilesView: View {
 
     private func row(_ file: MessageFile) -> some View {
         Button {
-            open(file)
+            open(file, files)
         } label: {
             HStack(spacing: DesignTokens.Chat.listMarkerGap) {
                 Icon(MessageFileStyle.icon(file.kind), size: DesignTokens.IconSize.listRow)
@@ -59,14 +57,12 @@ struct MessageFilesView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                if opening == file.fileId { ProgressView() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
         .tint(Color.hmSun)
-        .disabled(opening != nil)
         .accessibilityLabel(Text("\(file.name), \(MessageFileStyle.detail(file))"))
     }
 }

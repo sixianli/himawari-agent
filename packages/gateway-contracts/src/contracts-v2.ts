@@ -49,6 +49,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "proactive.review.rate",
   "proactive.review.checkup",
   "proactive.source.manage",
+  "proactive.account.disconnect",
+  "proactive.account.set_default",
   "proactive.sources.read",
   "proactive.sources.snapshot",
   "proactive.source.settings.set",
@@ -502,6 +504,15 @@ const proactiveOverviewSnapshotSchema = object({
       account: nullable(boundedString(320)),
       connectedAt: nullable(timestamp),
     }),
+    accounts: array(
+      object({
+        key: machineString,
+        account: nullable(boundedString(320)),
+        status: enumeration(["connected", "needs_reconnect"]),
+        isDefault: booleanValue,
+        connectedAt: timestamp,
+      }),
+    ),
     enabled: booleanValue,
     quietHours: proactiveQuietHoursSchema,
     importantSenders: proactiveSendersSchema,
@@ -1655,6 +1666,14 @@ const proactiveSourceManageCommandSchema = object({
     source: proactiveSourceName,
     action: enumeration(["disconnect", "clear_records"]),
   }),
+});
+const proactiveAccountDisconnectCommandSchema = object({
+  ...commandEnvelope("proactive.account.disconnect"),
+  payload: object({ source: proactiveSourceName, accountKey: machineString }),
+});
+const proactiveAccountSetDefaultCommandSchema = object({
+  ...commandEnvelope("proactive.account.set_default"),
+  payload: object({ source: proactiveSourceName, accountKey: machineString }),
 });
 const proactiveSafetyLimitShape = {
   limit: integer(1),
@@ -3850,6 +3869,8 @@ const schemasByType = {
   "proactive.review.rate": proactiveReviewRateCommandSchema,
   "proactive.review.checkup": proactiveReviewCheckupCommandSchema,
   "proactive.source.manage": proactiveSourceManageCommandSchema,
+  "proactive.account.disconnect": proactiveAccountDisconnectCommandSchema,
+  "proactive.account.set_default": proactiveAccountSetDefaultCommandSchema,
   "proactive.sources.read": proactiveSourcesQuerySchema,
   "proactive.sources.snapshot": proactiveSourcesSnapshotSchema,
   "proactive.source.settings.set": proactiveSourceSettingsSetCommandSchema,

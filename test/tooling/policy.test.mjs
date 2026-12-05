@@ -33,6 +33,7 @@ import {
   SHARE_AFTER_PUT,
   SHARE_ROOT_COMMAND,
   shareCacheKey,
+  shareCachePrefix,
   sharePath,
   testsMembers,
   upgradeArmRunnerPolicy,
@@ -249,7 +250,12 @@ const shareSave = (check) => ({
 });
 const shareRestore = (name, extra = {}) => ({
   uses: `actions/cache/restore@${cacheAction.sha}`,
-  with: { path: sharePath(name), key: shareCacheKey(name), ...extra },
+  with: {
+    path: sharePath(name),
+    key: shareCacheKey(name),
+    "restore-keys": shareCachePrefix(name),
+    ...extra,
+  },
 });
 const buildRestore = () => shareRestore("build-linux-x64", { "fail-on-cache-miss": true });
 const reportRestores = () =>
@@ -1976,10 +1982,9 @@ describe("CI policy contract", () => {
   });
   it.each(
     ["tests"].flatMap((id) =>
-      ["missing", "after fetch", "conditional", "wrong key", "may miss"].map((fault) => [
-        id,
-        fault,
-      ]),
+      ["missing", "after fetch", "conditional", "wrong key", "may miss", "no earlier attempt"].map(
+        (fault) => [id, fault],
+      ),
     ),
   )("拒绝 %s 不先从本次运行的缓存取回构建：%s", (id, fault) => {
     const value = workflow();
@@ -1993,6 +1998,7 @@ describe("CI policy contract", () => {
     }
     if (fault === "conditional") restore.if = "success()";
     if (fault === "wrong key") restore.with.key = "ci-share-build-linux-x64";
+    if (fault === "no earlier attempt") delete restore.with["restore-keys"];
     if (fault === "may miss") delete restore.with["fail-on-cache-miss"];
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
       `${id} must restore this attempt's Linux build from the run cache before taking it`,
@@ -2019,7 +2025,7 @@ describe("CI policy contract", () => {
       );
     },
   );
-  it.each(["missing", "conditional", "required to hit", "after collect"])(
+  it.each(["missing", "conditional", "required to hit", "after collect", "no earlier attempt"])(
     "拒绝汇总作业没在收齐前从缓存取回每个成员的报告：%s",
     (fault) => {
       const value = workflow();
@@ -2027,12 +2033,13 @@ describe("CI policy contract", () => {
       const restore = steps.find(
         (entry) =>
           entry.uses?.startsWith("actions/cache/restore@") &&
-          entry.with.key.endsWith("-tests-integration-2"),
+          entry.with.path.endsWith("/tests-integration-2"),
       );
       const collect = steps.find((entry) => entry.run?.includes("run-share.mjs collect"));
       if (fault === "missing") steps.splice(steps.indexOf(restore), 1);
       if (fault === "conditional") restore.if = REQUIRED_AFTER_ENTRY;
       if (fault === "required to hit") restore.with["fail-on-cache-miss"] = true;
+      if (fault === "no earlier attempt") delete restore.with["restore-keys"];
       if (fault === "after collect") {
         steps.splice(steps.indexOf(restore), 1);
         steps.splice(steps.indexOf(collect) + 1, 0, restore);

@@ -16,6 +16,8 @@ struct EndToEndBackend: Sendable {
         let opening: String
         let ending: String
         let longRequest: String
+        let toolRequest: String
+        let toolActivity: String
     }
 
     struct StoredMessage: Decodable, Sendable {

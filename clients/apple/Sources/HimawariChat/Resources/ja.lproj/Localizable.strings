@@ -116,8 +116,6 @@
 "chat.bubble.her" = "Himawari";
 "chat.bubble.owner" = "あなた";
 "chat.file.openFailed" = "ファイルを開けませんでした。もう一度お試しください";
-"chat.file.close" = "閉じる";
-"chat.file.share" = "共有";
 "chat.file.detail.play" = "%@ · ここでそのまま開けます";
 "place.title" = "現在地";
 "place.open" = "“マップ”で開きます";

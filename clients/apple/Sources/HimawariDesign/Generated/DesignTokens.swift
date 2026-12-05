@@ -36,6 +36,7 @@ public enum DesignTokens {
         public static let iconTile = highlight
         public static let link = sun
         public static let replyBar = sun
+        public static let rowIcon = text
         public static let streamingDot = sunBright
     }
 

@@ -266,7 +266,32 @@ export function withMainCounts(root, incidents) {
   return [...merged.values()];
 }
 
-export function judgeRuns({ runs, claims, incidents, related = () => true }) {
+export async function openPullClaims({ api, token, repository }) {
+  const owned = new Map();
+  for (let page = 1; ; page += 1) {
+    const pulls = await getJson(
+      api,
+      token,
+      `/repos/${repository}/pulls?state=open&per_page=${PAGE_SIZE}&page=${page}`,
+    );
+    for (const pull of pulls)
+      for (let commitPage = 1; ; commitPage += 1) {
+        const commits = await getJson(
+          api,
+          token,
+          `/repos/${repository}/pulls/${pull.number}/commits?per_page=${PAGE_SIZE}&page=${commitPage}`,
+        );
+        for (const commit of commits)
+          for (const { run, incident } of readRunClaims(commit.commit?.message ?? "").claims)
+            if (!owned.has(run)) owned.set(run, { incident, pull: pull.number });
+        if (commits.length < PAGE_SIZE) break;
+      }
+    if (pulls.length < PAGE_SIZE) break;
+  }
+  return owned;
+}
+
+export function judgeRuns({ runs, claims, incidents, related = () => true, pending = new Map() }) {
   const errors = [];
   const table = new Map(
     incidents.map((incident) => [incident.id, Number.parseInt(incident.count ?? "", 10)]),
@@ -285,10 +310,18 @@ export function judgeRuns({ runs, claims, incidents, related = () => true }) {
         `INCIDENT_COUNT_BELOW_RUNS ${incident} table=${table.get(incident)} claimedRuns=${claimed}`,
       );
   const unclaimed = new Map();
-  for (const run of runs)
-    if (!claims.has(run.id))
-      unclaimed.set(run.workflow, [...(unclaimed.get(run.workflow) ?? []), run]);
   const notices = [];
+  for (const run of runs) {
+    if (claims.has(run.id)) continue;
+    const owner = pending.get(run.id);
+    if (owner) {
+      notices.push(
+        `INCIDENT_RUNS_CLAIMED_IN_OPEN_PR run=${run.id} workflow="${run.workflow}" pr=${owner.pull} ${owner.incident} counted as claimed while that pull request stays open; its count is checked when it merges`,
+      );
+      continue;
+    }
+    unclaimed.set(run.workflow, [...(unclaimed.get(run.workflow) ?? []), run]);
+  }
   for (const [workflow, list] of [...unclaimed].sort(([a], [b]) => a.localeCompare(b))) {
     const ids = list.map((run) => run.id).join(",");
     if (list.length >= REPEAT_LIMIT && related(list[0]))
@@ -348,12 +381,26 @@ export async function checkIncidentRuns({
   }
   const related = (run) =>
     changed === undefined || touchesScope(changed, workflowScope(root, run.path));
-  const unclaimedPerWorkflow = new Map();
-  for (const run of runs)
-    if (!history.claims.has(run.id))
-      unclaimedPerWorkflow.set(run.workflow, (unclaimedPerWorkflow.get(run.workflow) ?? 0) + 1);
-  const matters = (run) =>
-    unclaimedPerWorkflow.get(run.workflow) >= REPEAT_LIMIT && (report || related(run));
+  const perWorkflow = (owned) => {
+    const counts = new Map();
+    for (const run of runs)
+      if (!history.claims.has(run.id) && !owned.has(run.id))
+        counts.set(run.workflow, (counts.get(run.workflow) ?? 0) + 1);
+    return counts;
+  };
+  const blocking = (counts) => (run) =>
+    !history.claims.has(run.id) &&
+    counts.get(run.workflow) >= REPEAT_LIMIT &&
+    (report || related(run));
+  let pending = new Map();
+  if (runs.some(blocking(perWorkflow(pending))))
+    try {
+      pending = await openPullClaims({ api, token, repository });
+    } catch (error) {
+      return { errors: [...history.errors, error.message], notices: [] };
+    }
+  const unclaimedPerWorkflow = perWorkflow(pending);
+  const matters = (run) => !pending.has(run.id) && blocking(unclaimedPerWorkflow)(run);
   let capacity = [];
   try {
     const split = await withoutCapacityCancels({
@@ -374,6 +421,7 @@ export async function checkIncidentRuns({
     claims: history.claims,
     incidents: withMainCounts(root, incidents),
     related,
+    pending,
   });
   return {
     errors: [...history.errors, ...judged.errors],
