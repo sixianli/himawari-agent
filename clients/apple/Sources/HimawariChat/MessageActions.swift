@@ -17,7 +17,7 @@ struct MessageMenuActions {
 
 struct ShownSteps: Identifiable {
     let id: String
-    let steps: [ProcessStep]
+    let runId: String
 }
 
 extension View {

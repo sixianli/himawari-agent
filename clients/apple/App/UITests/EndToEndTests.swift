@@ -157,6 +157,37 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("menu of an answer that used no tool", app: app)
     }
 
+    func testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps() async throws {
+        let tool = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
+        send(tool)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: tool) }, "no finished answer for \"\(tool)\"")
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
+        let list = app.himawariPageList
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
+        let tasks = list.buttons[AppStrings.text("tasks.title")].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the Himawari page has no tasks row")
+        tasks.tap()
+        let round = { (words: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(round(tool).waitForExistence(timeout: 10), "the tasks list has no row for \"\(tool)\"")
+        XCTAssertTrue(round(plain).exists, "the tasks list has no row for \"\(plain)\"")
+        XCTAssertLessThan(round(plain).frame.minY, round(tool).frame.minY, "the newest round is not on top")
+        attachScreenshot("tasks list", app: app)
+
+        round(tool).tap()
+        XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the round that used a tool does not show its step")
+        attachScreenshot("a round that used a tool", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(round(plain).waitForExistence(timeout: 10), "going back did not return to the tasks list")
+        round(plain).tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.round.noSteps")).firstMatch.waitForExistence(timeout: 10), "the round that used no tool does not say so")
+        XCTAssertFalse(app.texts(containing: answers.toolActivity).firstMatch.exists, "the round that used no tool shows a tool step")
+        attachScreenshot("a round that used no tool", app: app)
+    }
+
     func testALongConversationScrollsToItsStartAndBack() async throws {
         let first = "scroll start \(UUID().uuidString.prefix(6))"
         send(first)

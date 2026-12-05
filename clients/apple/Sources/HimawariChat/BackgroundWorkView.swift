@@ -217,7 +217,7 @@ public struct BackgroundWorkSheet: View {
     }
 }
 
-private extension View {
+extension View {
     func backgroundListStyle() -> some View {
         #if os(iOS)
         listStyle(.insetGrouped)
@@ -257,7 +257,7 @@ private struct MatterRow: View {
     }
 }
 
-private struct SubthreadRow: View {
+struct SubthreadRow: View {
     let subthread: BackgroundWork.Subthread
     let icon: IconName
 

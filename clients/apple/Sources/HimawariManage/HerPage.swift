@@ -48,6 +48,7 @@ public struct HerPage: View {
         case importPaste
         case importPreview
         case files
+        case tasks
     }
 
     @State private var settings: SettingsStore
@@ -83,6 +84,7 @@ public struct HerPage: View {
     private var highlightsDevice: String?
     private let countVault: () async -> HerVaultCount
     private let vault: ((@escaping () -> Void) -> AnyView)?
+    private let tasks: (() -> AnyView)?
     private let server: String?
 
     public init(
@@ -100,7 +102,8 @@ public struct HerPage: View {
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
         opensDevices: Bool = false,
-        highlightsDevice: String? = nil
+        highlightsDevice: String? = nil,
+        tasks: (() -> AnyView)? = nil
     ) {
         _path = State(initialValue: opensDevices ? [.devices] : [])
         self.highlightsDevice = highlightsDevice
@@ -130,6 +133,7 @@ public struct HerPage: View {
         self.close = close
         self.removedThisDevice = removedThisDevice
         self.unsentMessages = unsentMessages
+        self.tasks = tasks
         countVault = {
             do {
                 return .items(try await api.vaultSnapshot().items.count)
@@ -251,6 +255,7 @@ public struct HerPage: View {
     private func page(_ entry: HerEntry) -> Page? {
         switch entry {
         case .files: .files
+        case .tasks: .tasks
         case .personalization: .personalization
         case .notifications: .notificationsHub
         case .voice: .voice
@@ -266,6 +271,7 @@ public struct HerPage: View {
     private func isAvailable(_ entry: HerEntry) -> Bool {
         switch entry {
         case .files: files.phase != .unsupported
+        case .tasks: tasks != nil
         case .personalization, .noMoreAsking, .yourData, .devices, .about: true
         case .notifications: timers.phase != .unsupported || quietHours.hours != nil
         case .voice: listening != nil
@@ -341,6 +347,8 @@ public struct HerPage: View {
             MemoryImportPreviewPage(store: memoryImport, finish: finishImport) { path.removeLast() }
         case .files:
             FilesPage(store: files)
+        case .tasks:
+            tasks?()
         case .name:
             NamePage(store: personal) { path.removeLast() }
         case .model:

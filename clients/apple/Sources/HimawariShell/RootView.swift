@@ -268,7 +268,8 @@ struct MainShell: View {
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
             opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice
+            highlightsDevice: herHighlightsDevice,
+            tasks: (fixedThreadId ?? mainThreadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } }
         )
         .onDisappear {
             herOpensDevices = false
