@@ -173,7 +173,9 @@ final class EndToEndTests: XCTestCase {
         let round = { (words: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
         XCTAssertTrue(round(tool).waitForExistence(timeout: 10), "the tasks list has no row for \"\(tool)\"")
         XCTAssertTrue(round(plain).exists, "the tasks list has no row for \"\(plain)\"")
-        XCTAssertLessThan(round(plain).frame.minY, round(tool).frame.minY, "the newest round is not on top")
+        let plainTop = try round(plain).snapshot().frame.minY
+        let toolTop = try round(tool).snapshot().frame.minY
+        XCTAssertLessThan(plainTop, toolTop, "the newest round is not on top")
         attachScreenshot("tasks list", app: app)
 
         round(tool).tap()
