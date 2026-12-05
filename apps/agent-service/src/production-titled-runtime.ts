@@ -14,6 +14,7 @@ export interface ProductionTitledRuntimeOptions {
   readonly memoryConsolidation?: BackgroundStart;
   readonly memoryConversationReview?: BackgroundStart;
   readonly memoryDream?: BackgroundStart;
+  readonly memoryCascade?: BackgroundStart;
   readonly memoryPaused: () => Promise<boolean>;
 }
 
@@ -34,6 +35,7 @@ export function createProductionTitledRuntime(
     memoryConsolidation,
     memoryConversationReview,
     memoryDream,
+    memoryCascade,
     memoryPaused,
   } = options;
   return {
@@ -53,7 +55,8 @@ export function createProductionTitledRuntime(
             memoryEpisodes ||
             memoryConsolidation ||
             memoryConversationReview ||
-            memoryDream
+            memoryDream ||
+            memoryCascade
           )
             memoryAdmission = (memoryCapture ? memoryCapture.start(request) : Promise.resolve())
               .then(() => memoryPaused())
@@ -63,6 +66,7 @@ export function createProductionTitledRuntime(
                 await memoryConsolidation?.start(request);
                 await memoryConversationReview?.start(request);
                 await memoryDream?.start(request);
+                await memoryCascade?.start(request);
               });
         }
         if (ADMISSION_BARRIER_EVENTS.has(event.type)) {

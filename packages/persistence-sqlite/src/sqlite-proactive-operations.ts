@@ -15,6 +15,7 @@ import type {
 import { LIMIT_CHANGE_REASON_CODE } from "@himawari-agent/application/decision-ledger";
 import {
   defaultProactiveSourceSettings,
+  LEGACY_ACCOUNT_KEY,
   PROACTIVE_ITEMS_PER_CHECK_MAXIMUM,
   PROACTIVE_SOURCES,
   type ProactiveSource,
@@ -162,6 +163,10 @@ export class SqliteProactiveOperations {
         return this.setEnabled(payload as Input<"setEnabled">);
       case "proactive.readConnection":
         return this.readConnection(payload as Input<"readConnection">);
+      case "proactive.listConnections":
+        return this.listConnections(payload as Input<"listConnections">);
+      case "proactive.setDefaultConnection":
+        return this.setDefaultConnection(payload as Input<"setDefaultConnection">);
       case "proactive.saveConnection":
         return this.saveConnection(payload as Input<"saveConnection">);
       case "proactive.markConnection":
@@ -504,35 +509,67 @@ export class SqliteProactiveOperations {
       .run(input.ownerId, input.agentId, ruleId);
   }
 
-  private readConnection(input: Input<"readConnection">): ProactiveConnection | undefined {
+  private connectionRows(
+    input: ProactiveScope & { readonly source: string },
+    accountKey?: string,
+  ): ProactiveConnection[] {
     this.source(input.source);
-    const row = this.database
+    const rows = this.database
       .prepare(
-        `SELECT source, account_ref AS accountRef, token_ref AS tokenRef, cursor, status,
-          connected_at AS connectedAt, updated_at AS updatedAt
-         FROM proactive_connections WHERE owner_id = ? AND agent_id = ? AND source = ?`,
+        `SELECT source, account_key AS accountKey, is_default AS isDefault, account_ref AS accountRef,
+          token_ref AS tokenRef, cursor, status, connected_at AS connectedAt, updated_at AS updatedAt
+         FROM proactive_connections WHERE owner_id = ? AND agent_id = ? AND source = ?${
+           accountKey === undefined ? "" : " AND account_key = ?"
+         }
+         ORDER BY is_default DESC, connected_at, account_key`,
       )
-      .get(input.ownerId, input.agentId, input.source) as ProactiveConnection | undefined;
-    return row ? Object.freeze({ ...row }) : undefined;
+      .all(
+        input.ownerId,
+        input.agentId,
+        input.source,
+        ...(accountKey === undefined ? [] : [accountKey]),
+      ) as (Omit<ProactiveConnection, "isDefault"> & { isDefault: number })[];
+    return rows.map((row) => Object.freeze({ ...row, isDefault: row.isDefault === 1 }));
+  }
+
+  private readConnection(input: Input<"readConnection">): ProactiveConnection | undefined {
+    const rows = this.connectionRows(input, input.accountKey);
+    return rows[0];
+  }
+
+  private listConnections(input: Input<"listConnections">): readonly ProactiveConnection[] {
+    return Object.freeze(this.connectionRows(input));
   }
 
   private saveConnection(input: Input<"saveConnection">): readonly string[] {
     this.assertDiskHeadroom();
-    const { connection } = input;
+    const connection = {
+      ...input.connection,
+      accountKey: input.connection.accountKey ?? LEGACY_ACCOUNT_KEY,
+    };
     this.source(connection.source);
     this.time(connection.connectedAt);
     this.time(connection.updatedAt);
+    if (!/^[a-z0-9_]{1,64}$/u.test(connection.accountKey))
+      this.invalid("Proactive connection account key is invalid");
     if (!["connected", "needs_reconnect"].includes(connection.status))
       this.invalid("Proactive connection status is invalid");
     return this.database.transaction(() => {
-      const before = this.readConnection({ ...input, source: connection.source });
+      const before = this.readConnection({
+        ...input,
+        source: connection.source,
+        accountKey: connection.accountKey,
+      });
+      const hasDefault = this.connectionRows({ ...input, source: connection.source }).some(
+        (row) => row.isDefault,
+      );
       this.database
         .prepare(
           `INSERT INTO proactive_connections (
-            owner_id, agent_id, source, account_ref, token_ref, cursor, status, connected_at,
-            updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (owner_id, agent_id, source) DO UPDATE SET
+            owner_id, agent_id, source, account_key, account_ref, token_ref, cursor, status,
+            is_default, connected_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (owner_id, agent_id, source, account_key) DO UPDATE SET
             account_ref = excluded.account_ref, token_ref = excluded.token_ref,
             cursor = excluded.cursor, status = excluded.status,
             connected_at = excluded.connected_at, updated_at = excluded.updated_at`,
@@ -541,10 +578,12 @@ export class SqliteProactiveOperations {
           input.ownerId,
           input.agentId,
           connection.source,
+          connection.accountKey,
           connection.accountRef,
           connection.tokenRef,
           connection.cursor,
           connection.status,
+          hasDefault ? 0 : 1,
           connection.connectedAt,
           connection.updatedAt,
         );
@@ -564,6 +603,27 @@ export class SqliteProactiveOperations {
     })();
   }
 
+  private setDefaultConnection(input: Input<"setDefaultConnection">): boolean {
+    this.source(input.source);
+    this.time(input.now);
+    return this.database.transaction(() => {
+      if (!this.readConnection(input)) return false;
+      this.database
+        .prepare(
+          `UPDATE proactive_connections SET is_default = 0
+           WHERE owner_id = ? AND agent_id = ? AND source = ? AND is_default = 1`,
+        )
+        .run(input.ownerId, input.agentId, input.source);
+      this.database
+        .prepare(
+          `UPDATE proactive_connections SET is_default = 1, updated_at = ?
+           WHERE owner_id = ? AND agent_id = ? AND source = ? AND account_key = ?`,
+        )
+        .run(input.now, input.ownerId, input.agentId, input.source, input.accountKey);
+      return true;
+    })();
+  }
+
   private markConnection(input: Input<"markConnection">): void {
     this.source(input.source);
     this.time(input.now);
@@ -571,13 +631,22 @@ export class SqliteProactiveOperations {
       this.invalid("Proactive connection status is invalid");
     this.database.transaction(() => {
       const before = this.readConnection(input);
+      if (!before) return;
       this.database
         .prepare(
           `UPDATE proactive_connections SET status = ?, cursor = COALESCE(?, cursor), updated_at = ?
-           WHERE owner_id = ? AND agent_id = ? AND source = ?`,
+           WHERE owner_id = ? AND agent_id = ? AND source = ? AND account_key = ?`,
         )
-        .run(input.status, input.cursor, input.now, input.ownerId, input.agentId, input.source);
-      if (before && before.status !== input.status)
+        .run(
+          input.status,
+          input.cursor,
+          input.now,
+          input.ownerId,
+          input.agentId,
+          input.source,
+          before.accountKey,
+        );
+      if (before.status !== input.status)
         insertObservationEvent(this.database, {
           ownerId: input.ownerId,
           agentId: input.agentId,
@@ -643,11 +712,46 @@ export class SqliteProactiveOperations {
     ).map((row) => Object.freeze({ ref: row.ref, role: row.role }));
   }
 
+  private removeOneAccount(
+    input: Input<"removeSource"> & { readonly accountKey: string },
+  ): string[] {
+    const connection = this.readConnection(input);
+    if (!connection) return [];
+    this.database
+      .prepare(
+        `DELETE FROM proactive_connections
+         WHERE owner_id = ? AND agent_id = ? AND source = ? AND account_key = ?`,
+      )
+      .run(input.ownerId, input.agentId, input.source, input.accountKey);
+    if (connection.isDefault) {
+      const next = this.connectionRows(input)[0];
+      if (next)
+        this.database
+          .prepare(
+            `UPDATE proactive_connections SET is_default = 1
+             WHERE owner_id = ? AND agent_id = ? AND source = ? AND account_key = ?`,
+          )
+          .run(input.ownerId, input.agentId, input.source, next.accountKey);
+    }
+    insertObservationEvent(this.database, {
+      ownerId: input.ownerId,
+      agentId: input.agentId,
+      kind: "source_disconnected",
+      detail: { source: input.source },
+    });
+    return [connection.accountRef, connection.tokenRef];
+  }
+
   private removeSource(input: Input<"removeSource">): readonly string[] {
     this.source(input.source);
     return this.database.transaction(() => {
+      if (
+        input.accountKey !== undefined &&
+        this.connectionRows(input).some((row) => row.accountKey !== input.accountKey)
+      )
+        return this.removeOneAccount({ ...input, accountKey: input.accountKey });
       const refs = this.collectRefs(input, input.source);
-      const connection = this.readConnection(input);
+      const connections = this.connectionRows(input);
       const scope = [input.ownerId, input.agentId, input.source] as const;
       this.deleteModelLinks(input, input.source);
       const removedInsights = new Set(
@@ -673,14 +777,14 @@ export class SqliteProactiveOperations {
         )
         .run(...scope);
       this.dropInsightsFromPushes(input, removedInsights, "pending");
-      if (connection)
+      if (connections.length > 0)
         insertObservationEvent(this.database, {
           ownerId: input.ownerId,
           agentId: input.agentId,
           kind: "source_disconnected",
           detail: { source: input.source },
         });
-      return connection ? [...refs, connection.accountRef, connection.tokenRef] : refs;
+      return [...refs, ...connections.flatMap((row) => [row.accountRef, row.tokenRef])];
     })();
   }
 
@@ -1161,13 +1265,19 @@ export class SqliteProactiveOperations {
         );
         for (const id of pushed) setKey.run(`proactive:${input.push.id}`, id);
       }
-      if (input.cursor !== null)
+      const target = this.readConnection({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        source: decision.scenario,
+        accountKey: input.accountKey,
+      });
+      if (input.cursor !== null && target)
         this.database
           .prepare(
             `UPDATE proactive_connections SET cursor = ?, updated_at = ?
-             WHERE owner_id = ? AND agent_id = ? AND source = ?`,
+             WHERE owner_id = ? AND agent_id = ? AND source = ? AND account_key = ?`,
           )
-          .run(input.cursor, decision.checkedAt, ...scope, decision.scenario);
+          .run(input.cursor, decision.checkedAt, ...scope, decision.scenario, target.accountKey);
       return Object.freeze({
         insightIds: Object.freeze(insightIds),
         releasedRefs: Object.freeze(releasedRefs),

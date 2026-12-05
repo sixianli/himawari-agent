@@ -509,7 +509,7 @@ describe("complete-attempt gate", () => {
       const record = selected(input).result;
       record[field] =
         field === "attempt"
-          ? 1
+          ? 3
           : field === "initialization"
             ? true
             : field === "repository"
@@ -545,13 +545,21 @@ describe("complete-attempt gate", () => {
       expect(failed.failures.some((failure) => failure.reason.includes("arch"))).toBe(true);
     }
   });
-  it("requires a complete rerun and rejects mixed attempts", () => {
+  it("只重跑失败的作业时，沿用同一次运行里更早一轮的报告；比这一轮还新或编号无效的报告照样拒绝", () => {
     const input = positive();
     input.context.attempt = 3;
     selected(input).result.attempt = 3;
-    expect(aggregate(input).status).toBe("failed");
-    for (const envelope of input.reports) envelope.result.attempt = 3;
     expect(aggregate(input).status).toBe("passed");
+    for (const envelope of input.reports) envelope.result.attempt = 1;
+    expect(aggregate(input).status).toBe("passed");
+    for (const invalid of [4, 0, -1, 1.5, "2", null]) {
+      const other = positive();
+      other.context.attempt = 3;
+      selected(other).result.attempt = invalid;
+      const failed = aggregate(other);
+      expect(failed.status).toBe("failed");
+      expect(failed.failures.some((failure) => failure.reason.includes("attempt"))).toBe(true);
+    }
   });
   it("rejects a separately valid archive that differs from the platform build", () => {
     const input = positive();

@@ -173,7 +173,7 @@ describe("[PG-11] Gmail read-only source", () => {
       client_id: "client-1",
       response_type: "code",
       access_type: "offline",
-      prompt: "consent",
+      prompt: "consent select_account",
       state: "state-1",
       scope: `${GMAIL_READONLY_SCOPE} ${GMAIL_COMPOSE_SCOPE}`,
     });

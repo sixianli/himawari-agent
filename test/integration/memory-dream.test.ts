@@ -135,12 +135,22 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     });
     const prompts: string[] = [];
     let answer = '{"changes":[]}';
+    let failures = 0;
+    let related: ((query: string) => readonly string[]) | undefined;
     const dream = new ProductionMemoryDream({
       settings: () => ({ ...DEFAULT_DREAM_SETTINGS, ...settings }),
       contextWindow: 200_000,
       store: repository.memoryChangeBatches(),
       state: repository.productMemoryState(),
       writer,
+      memory,
+      search: async (_request, query) => {
+        const active = await repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
+        const wanted = related?.(query);
+        return active
+          .filter(({ id }) => wanted === undefined || wanted.includes(id))
+          .map(({ id }) => ({ productMemoryId: id }));
+      },
       book: repository.memoryBook(),
       payloads,
       protector,
@@ -151,6 +161,10 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       generate: async (_request, prompt, onAdmitted) => {
         prompts.push(prompt);
         onAdmitted();
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error("MODEL_REQUEST_FAILED");
+        }
         return answer;
       },
       onFailure: (error) => {
@@ -190,6 +204,12 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       setAnswer: (value: object) => {
         answer = JSON.stringify(value);
       },
+      relatedTo: (pick: (query: string) => readonly string[]) => {
+        related = pick;
+      },
+      failNext: (count: number) => {
+        failures = count;
+      },
       setNow: (value: string) => {
         now = value;
       },
@@ -199,6 +219,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       undo,
       batches: repository.memoryChangeBatches(),
       book: repository.memoryBook(),
+      memory,
     };
   }
 
@@ -366,6 +387,114 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     expect(world.prompts[1]).not.toContain(NEW_WORDS);
     await world.dream.runDue(world.request);
     expect(world.prompts).toHaveLength(2);
+  });
+
+  it("retries a failed dream over the same messages it first saw, and leaves later messages to the next dream", async () => {
+    const world = await withOldMemories();
+    world.failNext(1);
+    await expect(world.dream.runDue(world.request)).rejects.toThrow("MODEL_REQUEST_FAILED");
+    expect(world.prompts[0]).toContain(NEW_WORDS);
+    const later = "我昨晚把车也卖了";
+    await world.addMessage("owner", later, "2026-12-02T12:30:00.000Z");
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(2);
+    expect(world.prompts[1]).toContain(NEW_WORDS);
+    expect(world.prompts[1]).not.toContain(later);
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(3);
+    expect(world.prompts[2]).toContain(later);
+    expect(world.prompts[2]).not.toContain(NEW_WORDS);
+  });
+
+  it("gives up on a dream that keeps failing without skipping messages it never saw", async () => {
+    const world = await withOldMemories();
+    world.failNext(1000);
+    await expect(world.dream.runDue(world.request)).rejects.toThrow("MODEL_REQUEST_FAILED");
+    const later = "我昨晚把车也卖了";
+    await world.addMessage("owner", later, "2026-12-02T12:30:00.000Z");
+    for (let attempt = 0; attempt < 20; attempt += 1)
+      await world.dream.runDue(world.request).catch(() => undefined);
+    world.failNext(0);
+    await world.dream.runDue(world.request);
+    expect(
+      world.prompts.filter((prompt) => prompt.includes(NEW_WORDS) && prompt.includes(later)),
+    ).toEqual([]);
+    expect(world.prompts.at(-1)).toContain(later);
+  });
+
+  it("sends only memories related to the new conversation, checks what was written since, and marks only what the owner's words back as confirmed", async () => {
+    const world = await fixture();
+    world.setNow(EARLIER);
+    await world.addMessage("owner", OLD_WORDS, EARLIER);
+    const seed = { runId: "run-seed", threadId: THREAD_ID, ownerTexts: [OLD_WORDS] };
+    const osaka = await world.writer.save({
+      ...seed,
+      key: "seed-osaka",
+      text: "主人住在大阪",
+      category: "identity",
+      quote: "我一直住在大阪的天王寺区",
+    });
+    await world.writer.save({
+      ...seed,
+      key: "seed-coffee",
+      text: "主人喜欢喝咖啡",
+      category: "preference",
+      quote: "我平时每天早上都喜欢喝一杯咖啡",
+    });
+    world.setNow(NOW);
+    await world.addMessage("agent", "你是不是下个月要搬去东京？", LAST_NIGHT);
+    await world.addMessage("owner", "对", LAST_NIGHT.replace("00.000", "05.000"));
+    const agreed = await world.writer.save({
+      runId: "run-agreed",
+      threadId: THREAD_ID,
+      ownerTexts: ["对"],
+      key: "agreed-tokyo",
+      text: "主人2026年12月搬到东京",
+      category: "event",
+      quote: "对",
+      source: "owner_agreed",
+    });
+    expect((await world.textOf(agreed.number)).record?.attributes?.tentative).toBe(true);
+    world.relatedTo(() => [osaka.memoryId]);
+    world.setAnswer({
+      changes: [
+        { action: "check", number: agreed.number, supported: true },
+        { action: "check", number: osaka.number, supported: false },
+      ],
+    });
+    const result = await world.dream.runDue(world.request);
+    const prompt = world.prompts[0] ?? "";
+    expect(prompt).toContain("主人住在大阪");
+    expect(prompt).not.toContain("主人喜欢喝咖啡");
+    expect(prompt).toContain('"text":"主人2026年12月搬到东京","category":"event"');
+    expect(prompt).toMatch(/"number":\d+,"text":"主人2026年12月搬到东京"[^}]*"check":true/u);
+    expect(result?.checked).toEqual({ confirmed: 1, doubted: 0 });
+    const confirmed = (await world.textOf(agreed.number)).record?.attributes;
+    expect(confirmed?.tentative).not.toBe(true);
+    expect(confirmed?.evidenceVerified).toBe(true);
+    expect((await world.textOf(osaka.number)).record?.attributes?.tentative).not.toBe(true);
+  });
+
+  it("marks a memory written since the last dream as only a clue when the owner never said it", async () => {
+    const world = await fixture();
+    await world.addMessage("agent", "你应该很喜欢爵士乐吧", LAST_NIGHT);
+    await world.addMessage("owner", "今天好累", LAST_NIGHT.replace("00.000", "05.000"));
+    const guessed = await world.writer.save({
+      runId: "run-guess",
+      threadId: THREAD_ID,
+      ownerTexts: ["今天好累"],
+      key: "guess-jazz",
+      text: "主人喜欢爵士乐",
+      category: "preference",
+      quote: "今天好累",
+      source: "owner_said",
+    });
+    world.setAnswer({ changes: [{ action: "check", number: guessed.number, supported: false }] });
+    const result = await world.dream.runDue(world.request);
+    expect(result?.checked).toEqual({ confirmed: 0, doubted: 1 });
+    const doubted = (await world.textOf(guessed.number)).record?.attributes;
+    expect(doubted?.tentative).toBe(true);
+    expect(doubted?.evidenceVerified).toBe(false);
   });
 
   it("waits for the night when everything the owner said so far was said today", async () => {
