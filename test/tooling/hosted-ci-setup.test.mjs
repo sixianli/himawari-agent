@@ -214,7 +214,15 @@ describe("iPhone 工作流", () => {
     expect(scope.env.BASE).toContain("github.event_name == 'push' && '--since-green'");
     expect(scope.env.BASE).not.toContain("github.event.before");
     expect(scope.env.GH_TOKEN).toContain("github.token");
-    expect(workflow.jobs.changes.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(scope.env.PR_BASE).toBe(githubExpression("github.event.pull_request.base.sha || ''"));
+    expect(scope.run).toContain('apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA"');
+    expect(workflow.jobs.changes.permissions).toEqual({
+      contents: "read",
+      actions: "read",
+      checks: "read",
+    });
+    const mark = workflow.jobs.changes.steps.at(-2).run;
+    expect(mark).toBe('echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"');
   });
 
   it("只在免费的标准机器上跑，只读权限，跳过草稿，没碰 iPhone 客户端时不占 Mac 机器", () => {
