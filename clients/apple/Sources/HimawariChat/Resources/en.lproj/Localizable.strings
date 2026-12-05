@@ -118,3 +118,9 @@
 "chat.file.detail.play" = "%@ · Opens right here";
 "place.title" = "My Location";
 "place.open" = "Opens in Maps";
+"tasks.title" = "Tasks";
+"tasks.subtitle" = "One row for each thing you asked, newest first. Open one to see each step Himawari took and the subtasks it started.";
+"tasks.empty" = "Nothing asked yet";
+"tasks.round.asked" = "You said";
+"tasks.round.steps" = "Steps";
+"tasks.round.noSteps" = "No tools this time; Himawari answered directly";

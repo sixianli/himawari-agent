@@ -118,3 +118,9 @@
 "chat.file.detail.play" = "%@ · 点开直接用";
 "place.title" = "我的位置";
 "place.open" = "在“地图”中打开";
+"tasks.title" = "任务";
+"tasks.subtitle" = "你交代的每一件事一行，最新的在上面。点进去看 Himawari 做了哪几步、分出了哪些子任务。";
+"tasks.empty" = "还没有交代过事";
+"tasks.round.asked" = "你说的";
+"tasks.round.steps" = "每一步";
+"tasks.round.noSteps" = "这一轮没有用工具，直接回答了";

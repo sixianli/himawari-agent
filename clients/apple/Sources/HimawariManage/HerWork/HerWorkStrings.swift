@@ -32,6 +32,7 @@ extension M {
     }
 
     static var filesTitle: String { text("照片和文件", ja: "写真とファイル", en: "Photos and Files") }
+    static var tasksTitle: String { text("任务", ja: "タスク", en: "Tasks") }
     static var filesSearch: String { text("搜文件名", ja: "ファイル名を検索", en: "Search file names") }
     static var filesFilter: String { text("筛选", ja: "絞り込み", en: "Filter") }
     static var filesEmpty: String { text("还没有文件", ja: "まだファイルはありません", en: "No Files Yet") }

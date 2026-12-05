@@ -118,3 +118,9 @@
 "chat.file.detail.play" = "%@ · ここでそのまま開けます";
 "place.title" = "現在地";
 "place.open" = "“マップ”で開きます";
+"tasks.title" = "タスク";
+"tasks.subtitle" = "頼んだことを 1 件 1 行、新しい順に並べています。開くと Himawari の各手順と、分けたサブタスクが見られます。";
+"tasks.empty" = "まだ何も頼んでいません";
+"tasks.round.asked" = "あなたの言葉";
+"tasks.round.steps" = "手順";
+"tasks.round.noSteps" = "今回はツールを使わず、そのまま答えました";
