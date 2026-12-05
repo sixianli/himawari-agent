@@ -19,6 +19,8 @@
 "approval.from" = "どこから";
 "approval.from.thread" = "会話「%@」";
 "approval.from.unnamed" = "まだ名前のない会話";
+"approval.from.task" = "バックグラウンドの用事「%@」";
+"approval.from.subthread" = "サブスレッド「%@」";
 "approval.status.approved" = "承認しました";
 "approval.status.denied" = "やめました";
 "approval.status.expired" = "決めないまま期限切れになり、実行していません";

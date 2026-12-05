@@ -77,8 +77,9 @@
 "chat.copied" = "Copied";
 "background.capsule" = "In the background · %d";
 "background.capsule.over" = "%d over budget";
+"background.capsule.andMore" = "· %d in all";
 "background.title" = "In the background";
-"background.subtitle" = "Bigger jobs you gave Himawari, split across a few subthreads. Talk to Himawari in the main chat and Himawari will pass it on.";
+"background.subtitle" = "Bigger jobs you gave Himawari, split across a few subthreads, with lower ones indented. Swipe left to stop a job or one subthread. Talk to Himawari in the main chat and Himawari will pass it on.";
 "background.dollars" = "$%@";
 "background.dollars.tiny" = "under $0.01";
 "background.spent" = "%@ spent";
@@ -93,6 +94,9 @@
 "background.tag.overBudget" = "Over budget";
 "background.tag.done" = "Done";
 "background.tag.stopped" = "Stopped";
+"background.tag.waitingApproval" = "Needs your OK";
+"background.stop" = "Stop";
+"background.stopFailed" = "Couldn't stop it. Try again.";
 "background.plan" = "Plan";
 "background.latest" = "Latest from Himawari";
 "background.process" = "Steps";

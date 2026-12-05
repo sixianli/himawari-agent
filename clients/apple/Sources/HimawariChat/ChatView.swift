@@ -415,7 +415,7 @@ public struct ChatView: View {
         .padding(.top, DesignTokens.Chat.puckTop)
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $backgroundOpen) {
-            BackgroundWorkSheet(store: store) { backgroundOpen = false }
+            BackgroundWorkSheet(store: store, threadId: threadId) { backgroundOpen = false }
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                 .presentationBackground(Color.hmBackground)

@@ -45,6 +45,22 @@ enum M {
     static var ruleNeedsReview: String { text("等你看", ja: "確認待ち", en: "Needs your look") }
 
     static var stopRun: String { text("停下这次回答", ja: "この返事を止める", en: "Stop this answer") }
+    static var workSettingsTitle: String { text("后台办事", ja: "バックグラウンドの処理", en: "Background work") }
+    static var workSettingsFooter: String {
+        text(
+            "Himawari 在后台处理事情和分任务时用的上限。项目和说明由服务器给出，改了马上生效。",
+            ja: "Himawari がバックグラウンドで用事を処理し、タスクを分けるときの上限です。項目と説明はサーバーから届き、変えるとすぐに効きます。",
+            en: "Limits Himawari uses when handling things in the background and splitting tasks. The list and wording come from the server, and changes take effect right away."
+        )
+    }
+    static func workSettingValue(_ value: Int, _ unit: String) -> String { "\(value) \(unit)" }
+    static func workSettingRange(_ minimum: Int, _ maximum: Int, _ unit: String) -> String {
+        text("可以填 \(minimum) 到 \(maximum) \(unit)。", ja: "\(minimum)〜\(maximum) \(unit)の範囲で入力できます。", en: "Enter \(minimum) to \(maximum) \(unit).")
+    }
+    static func workSettingReset(_ value: Int, _ unit: String) -> String {
+        text("恢复默认（\(value) \(unit)）", ja: "初期値に戻す（\(value) \(unit)）", en: "Reset to default (\(value) \(unit))")
+    }
+    static var stopBackground: String { text("停下后台在办的事", ja: "バックグラウンドの用事を止める", en: "Stop background work") }
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }

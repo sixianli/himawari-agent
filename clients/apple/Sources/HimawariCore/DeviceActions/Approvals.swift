@@ -23,6 +23,8 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
     public struct Origin: Codable, Sendable, Equatable {
         public let threadId: String
         public let threadTitle: String?
+        public var task: String? = nil
+        public var subthread: String? = nil
     }
 
     public struct Display: Codable, Sendable, Equatable {
