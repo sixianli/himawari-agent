@@ -217,6 +217,26 @@ final class EndToEndTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 30)
     }
 
+    func testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering() async throws {
+        let total = try await backend.seedMainThread(messages: 90)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open after 90 messages were added")
+        let lastSeeded = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "seed \(total)")).firstMatch
+        XCTAssertTrue(app.waitFor(60) { app.shows(lastSeeded) }, "the newest old message is not on screen after opening a \(total)-message conversation")
+        let text = "history \(UUID().uuidString.prefix(6))"
+        send(text)
+        let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
+        var vanished = 0
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline, !answerFinished(to: text) {
+            if !app.shows(lastSeeded), !app.shows(sent) { vanished += 1 }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertTrue(answerFinished(to: text), "the answer to \"\(text)\" never finished")
+        XCTAssertEqual(vanished, 0, "the earlier messages and the new one were both off screen while the new message was answered")
+    }
+
     func testEveryRowOnTheHimawariPageOpensAndSwipesBack() async throws {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
