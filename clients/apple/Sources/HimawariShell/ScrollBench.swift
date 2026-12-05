@@ -253,10 +253,12 @@ struct FrameLog {
 }
 
 enum CPUClock {
+    @MainActor
     static func mainThread() -> Double {
         var info = thread_basic_info()
         var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
-        let thread = pthread_mach_thread_np(pthread_main_thread_np())
+        let thread = mach_thread_self()
+        defer { mach_port_deallocate(mach_task_self_, thread) }
         let status = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count) }
         }
@@ -277,10 +279,12 @@ struct CPUSpan {
     var wallSeconds: Double = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
 
+    @MainActor
     mutating func start() {
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
+    @MainActor
     mutating func stop() {
         guard let started else { return }
         mainSeconds = CPUClock.mainThread() - started.main
