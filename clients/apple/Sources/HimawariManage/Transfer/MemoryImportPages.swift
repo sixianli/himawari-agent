@@ -146,7 +146,6 @@ struct ImportItemRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     RowIcon(.check)
-                        .foregroundStyle(Color.hmSun)
                         .opacity(item.checked && item.selectable ? 1 : 0)
             }
             .contentShape(Rectangle())

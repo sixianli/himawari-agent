@@ -119,7 +119,7 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 ### 合并队列
 
 - 2026-12-03 恢复（Andy 选“恢复合并队列”和“给队列建一个 GitHub App”）。起因是事故 I-261203-n0ad：PR 975 在旧的 `main` 上测绿后合并，和期间合进来的 PR 叠在一起，让 `main` 的 `check:prompt-catalog` 变红。
-- `.github/workflows/merge-queue.yml` 跟着 CI 跑完（`workflow_run`）、每 10 分钟（`schedule`）和手动触发时推进。做 PR 的线程在 `ci/required` 变绿后给 PR 加 `merge-queue` 标签，不直接合并。
+- `.github/workflows/merge-queue.yml` 靠事件推进，定时只是兜底（2026-12-04）：`CI`、`Apple`、`PR paperwork` 三个工作流跑完时（`workflow_run`；`PR paperwork` 在加标签时也会跑，所以加 `merge-queue` 标签马上会推进一次）、`main` 上有推送时（队列合并一个 PR 后马上推进下一个）、手动触发时，另外每 10 分钟（`schedule`）兜底。起因：GitHub 的定时触发在高负载时会延迟甚至整段丢掉，12-04 全天 144 次里只跑了 1 次，20:24 到 22:59（UTC）队列停了两个半小时；而 `apple/iphone` 通常在 `CI` 跑完几小时后才变绿，那之后没有任何事件叫醒队列，全靠定时。做 PR 的线程在 `ci/required` 变绿后给 PR 加 `merge-queue` 标签，不直接合并。
 - 它的做法：从带 `merge-queue` 标签、PR 头上 `ci/required` 成功的 PR 里取最多 5 个，以当前 main 为底逐个 `git merge --no-ff`，推到 `mq/<运行号>-<尝试次数>` 分支，用 `workflow_dispatch` 跑 CI 工作流；过了就逐个合并并核对 main 的树和候选一致，失败就对半拆开重测，最终把出错的那个 PR 移出队列。队列状态存在 `merge-queue-state` 分支的 `state.json`。它只检出 main、只运行 main 上的脚本，不执行 PR 的代码；改了 `.github`、`ci`、`scripts/ci` 的 PR 不进队列；只在 `DELIVERY_MODE` 为 `fast` 时工作。
 - 候选只跑 Linux 的 CI。`Apple` 工作流不在 `mq/` 分支上触发，`ci/required` 只在 `pull_request` 事件里等 `apple/iphone`，所以 iPhone 检查沿用 PR 上的结果，不在候选上再占 Mac。
 - 队列用专用 GitHub App 的令牌调用接口（`actions/create-github-app-token`，仓库变量 `MERGE_QUEUE_APP_CLIENT_ID`、密钥 `MERGE_QUEUE_APP_PRIVATE_KEY`）。GitHub 规定 `GITHUB_TOKEN` 做的推送和合并不会触发新的工作流（<https://docs.github.com/en/actions/concepts/security/github_token>），用它合并的话 `Main confirmation`、`Apple` 和自动上线都不会跑；用 App 身份合并和人手动合并一样会触发。没配好 App 时，第一步以 `MQ_APP_MISSING` 写进运行摘要，队列不推进。
