@@ -16,6 +16,38 @@ public struct DemoChatState {
 }
 
 extension ChatStore {
+    public func demoStopBackground(_ threadId: String, matter: String?) {
+        guard let work = backgroundWork else { return }
+        backgroundWork = BackgroundWork(matters: work.matters.map { item in
+            var stopping: Set<String> = matter == item.matter ? Set(item.subthreads.map(\.subthreadId)) : [threadId]
+            for subthread in item.subthreads where subthread.parentSubthreadId.map(stopping.contains) == true {
+                stopping.insert(subthread.subthreadId)
+            }
+            return BackgroundWork.Matter(matter: item.matter, subthreads: item.subthreads.map { subthread in
+                guard stopping.contains(subthread.subthreadId), subthread.status == .open else { return subthread }
+                return BackgroundWork.Subthread(
+                    subthreadId: subthread.subthreadId,
+                    status: .stopped,
+                    activity: .finished,
+                    openedAt: subthread.openedAt,
+                    updatedAt: subthread.updatedAt,
+                    progress: subthread.progress,
+                    progressAt: subthread.progressAt,
+                    runCount: subthread.runCount,
+                    spentMicros: subthread.spentMicros,
+                    budgetMicros: subthread.budgetMicros,
+                    title: subthread.title,
+                    runs: subthread.runs,
+                    exchanges: subthread.exchanges,
+                    tasks: subthread.tasks,
+                    parentSubthreadId: subthread.parentSubthreadId,
+                    layer: subthread.layer,
+                    waitingApproval: false
+                )
+            })
+        })
+    }
+
     public static func demo(_ state: DemoChatState) -> ChatStore {
         let store = ChatStore(
             api: DeviceAPI(http: DeviceHTTPClient()),
@@ -457,7 +489,45 @@ public extension DemoChatFixtures {
                 .init(number: 1, status: .completed, subject: "查 12 月 3 日早上的航班"),
                 .init(number: 2, status: .inProgress, subject: "比价格和到达时间", activeForm: "正在比三班的价格"),
                 .init(number: 3, status: .pending, subject: "订票并发确认"),
-            ]
+            ],
+            parentSubthreadId: nil,
+            layer: 2,
+            waitingApproval: true
+        )
+        let fares = Sub(
+            subthreadId: "thread-sub-0000000000000000000000000000000e",
+            status: .open,
+            activity: .running,
+            openedAt: todayAt(14, 30),
+            updatedAt: todayAt(14, 38),
+            spentMicros: 30_000,
+            budgetMicros: 300_000,
+            title: "比三家航空公司的价格",
+            tasks: [
+                .init(number: 1, status: .completed, subject: "查全日空"),
+                .init(number: 2, status: .completed, subject: "查日航"),
+                .init(number: 3, status: .inProgress, subject: "查乐桃", activeForm: "在登录乐桃查会员价"),
+            ],
+            parentSubthreadId: backgroundFlightsId,
+            layer: 3,
+            waitingApproval: true
+        )
+        let baggage = Sub(
+            subthreadId: "thread-sub-0000000000000000000000000000000f",
+            status: .open,
+            activity: .running,
+            openedAt: todayAt(14, 33),
+            updatedAt: todayAt(14, 36),
+            spentMicros: 5_000,
+            budgetMicros: 300_000,
+            title: "查行李额",
+            tasks: [
+                .init(number: 1, status: .inProgress, subject: "查行李额", activeForm: "在查三家的托运行李额"),
+            ],
+            parentSubthreadId: "thread-sub-0000000000000000000000000000000e",
+            layer: 4,
+            waitingApproval: false,
+            doing: .init(text: "在查三家的托运行李额", icon: "plane")
         )
         let hotel = Sub(
             subthreadId: "thread-sub-0000000000000000000000000000000c",
@@ -484,7 +554,7 @@ public extension DemoChatFixtures {
             ]
         )
         state.backgroundWork = BackgroundWork(matters: [
-            .init(matter: "12 月 3 日大阪出差", subthreads: [flights, hotel]),
+            .init(matter: "12 月 3 日大阪出差", subthreads: [flights, fares, baggage, hotel]),
             .init(matter: "报销", subthreads: [invoices]),
         ])
         let early = todayAt(10, 5)

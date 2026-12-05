@@ -1828,12 +1828,14 @@ export async function createProductionHttpComposition(
     ...(subthreads
       ? {
           approvalOrigin: async (threadId: string) => {
-            const parent = await subthreads.parentOf(threadId).catch(() => undefined);
-            if (!parent) return null;
-            const title = await approvalThreadTitle(parent).catch(() => null);
+            const origin = await subthreads.origin(threadId).catch(() => undefined);
+            if (!origin) return null;
+            const title = await approvalThreadTitle(origin.mainThreadId).catch(() => null);
             return {
-              threadId: parent,
+              threadId: origin.mainThreadId,
               threadTitle: title === null ? null : (approvalBodyPreview(title, 120) ?? null),
+              task: approvalBodyPreview(origin.matter, 128),
+              subthread: origin.title === null ? null : approvalBodyPreview(origin.title, 20),
             };
           },
         }

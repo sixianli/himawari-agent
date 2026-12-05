@@ -26,11 +26,12 @@ import type {
 import {
   ApplicationPortError,
   classificationRank,
-  PORT_ERROR_CODES,
   type DurableSchedule,
   evaluateDurableSchedule,
   highestClassification,
   inboxSettingDefinition,
+  modelToolActivity,
+  PORT_ERROR_CODES,
   subthreadLayer,
 } from "@himawari-agent/application";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
@@ -579,6 +580,7 @@ const STOP_REPORT_ACTIONS = 50;
 const STOP_TRACE_PAGE = 1000;
 const STOP_TRACE_PAGES = 20;
 const STOP_DETAIL_LIMIT = 300;
+const LAST_STEPS_KEPT = 200;
 
 function stopReportValue(report: SubthreadStopReport) {
   return {
@@ -599,6 +601,13 @@ type Result = { readonly value: unknown; readonly contentClassification?: DataCl
 
 export class ProductionSubthreads {
   readonly #options: ProductionSubthreadsOptions;
+  readonly #lastSteps = new Map<
+    string,
+    {
+      readonly after: number;
+      readonly step: { readonly text: string | null; readonly icon: string } | null;
+    }
+  >();
   #attached: SubthreadInboxAttachment | undefined;
   #draining: Promise<void> = Promise.resolve();
   #timerLoop: ReturnType<typeof setInterval> | undefined;
@@ -905,8 +914,26 @@ export class ProductionSubthreads {
     return true;
   }
 
-  async parentOf(threadId: string): Promise<string | undefined> {
-    return (await this.#options.store.read({ ...this.#scope, threadId }))?.parentThreadId;
+  async origin(threadId: string): Promise<
+    | {
+        readonly mainThreadId: string;
+        readonly matter: string;
+        readonly title: string | null;
+      }
+    | undefined
+  > {
+    let node = await this.#options.store.read({ ...this.#scope, threadId });
+    if (!node) return undefined;
+    const title = node.title;
+    while (node.depth > 1) {
+      const above: SubthreadRecord | undefined = await this.#options.store.read({
+        ...this.#scope,
+        threadId: node.parentThreadId,
+      });
+      if (!above) return undefined;
+      node = above;
+    }
+    return { mainThreadId: node.parentThreadId, matter: node.matter, title };
   }
 
   async awaitingApproval(input: { readonly threadId: string; readonly runId: string }) {
@@ -1056,58 +1083,114 @@ export class ProductionSubthreads {
     return { activity, runCount: runs.length, runs };
   }
 
+  async #doing(
+    runs: Awaited<ReturnType<ThreadRepositoryPort["listRuns"]>>,
+  ): Promise<{ readonly text: string | null; readonly icon: string } | null> {
+    const traces = this.#options.traces;
+    const run = runs.filter((item) => !FINISHED_RUNS.has(item.status)).at(-1);
+    if (!traces || !run) return null;
+    const seen = this.#lastSteps.get(run.runId) ?? { after: 0, step: null };
+    let { after, step } = seen;
+    for (let page = 0; page < STOP_TRACE_PAGES; page += 1) {
+      const events = await traces.readRun(run.runId as TraceEvent["runId"], after, STOP_TRACE_PAGE);
+      for (const event of events) {
+        after = event.sequence;
+        if (event.eventType !== "runtime.tool_intent") continue;
+        const envelope = await this.#tracePayload(event, event.payloadRef);
+        const tool = await this.#tracePayload(event, envelope["payloadRef"]);
+        step = modelToolActivity(tool["arguments"]);
+      }
+      if (events.length < STOP_TRACE_PAGE) break;
+    }
+    this.#lastSteps.delete(run.runId);
+    this.#lastSteps.set(run.runId, { after, step });
+    for (const key of this.#lastSteps.keys()) {
+      if (this.#lastSteps.size <= LAST_STEPS_KEPT) break;
+      this.#lastSteps.delete(key);
+    }
+    return step;
+  }
+
   async backgroundWork(): Promise<ThreadBackgroundWork> {
     const main = await this.#options.mainThread.read();
     if (!main) return { matters: [] };
-    const all = (await this.#options.store.list({ ...this.#scope, parentThreadId: main })).slice(
+    const roots = (await this.#options.store.list({ ...this.#scope, parentThreadId: main })).slice(
       -BACKGROUND_SUBTHREADS,
     );
-    const queues = await this.#queues(main);
     const matters = new Map<
       string,
       ThreadBackgroundWork["matters"][number]["subthreads"][number][]
     >();
-    for (const subthread of all) {
-      const { activity, runCount, runs } = await this.#activity(subthread, queues);
-      const tasks = [];
-      for (const task of await this.#options.tasks.tasks(subthread.threadId)) {
-        if (task.status === "deleted") continue;
-        const content = await this.#options.tasks.content(task);
-        tasks.push({
-          number: task.number,
-          status: task.status,
-          subject: content?.subject ?? null,
-          activeForm: content?.activeForm ?? null,
-        });
-      }
-      const progress =
-        subthread.progressRef === null ? undefined : await this.#text(subthread.progressRef);
-      const row = {
-        subthreadId: subthread.threadId,
-        status: subthread.status,
-        activity: activity === "waiting_approval" ? "running" : activity,
-        openedAt: subthread.createdAt,
-        updatedAt: subthread.updatedAt,
-        progress: progress === undefined ? null : [...progress].slice(0, 2000).join(""),
-        progressAt: subthread.progressAt,
-        runCount,
-        spentMicros: await this.#spent(subthread),
-        budgetMicros: await this.#budget(subthread),
-        title: subthread.title,
-        runs: runs.slice(-BACKGROUND_RUNS).map((run) => ({
-          runId: run.runId,
-          status: run.status,
-          startedAt: run.createdAt,
-          updatedAt: run.updatedAt,
-        })),
-        exchanges: await this.#exchanges(subthread.threadId),
-        tasks,
-      };
-      matters.set(subthread.matter, [...(matters.get(subthread.matter) ?? []), row]);
+    for (const root of roots) {
+      const rows = await this.#backgroundBranch(root, null, main);
+      matters.set(root.matter, [...(matters.get(root.matter) ?? []), ...rows.rows]);
     }
     return {
       matters: [...matters].map(([matter, subthreads]) => ({ matter, subthreads })),
     };
+  }
+
+  async #backgroundBranch(
+    subthread: SubthreadRecord,
+    parentSubthreadId: string | null,
+    parentThreadId: string,
+  ): Promise<{
+    readonly rows: ThreadBackgroundWork["matters"][number]["subthreads"][number][];
+    readonly waitingApproval: boolean;
+  }> {
+    const queues = await this.#queues(parentThreadId);
+    const below: ThreadBackgroundWork["matters"][number]["subthreads"][number][] = [];
+    let childWaiting = false;
+    for (const child of await this.#options.store.list({
+      ...this.#scope,
+      parentThreadId: subthread.threadId,
+    })) {
+      const branch = await this.#backgroundBranch(child, subthread.threadId, subthread.threadId);
+      below.push(...branch.rows);
+      childWaiting ||= branch.waitingApproval;
+    }
+    const { activity, runCount, runs } = await this.#activity(subthread, queues);
+    const waitingApproval =
+      subthread.status === "open" && (activity === "waiting_approval" || childWaiting);
+    const tasks = [];
+    for (const task of await this.#options.tasks.tasks(subthread.threadId)) {
+      if (task.status === "deleted") continue;
+      const content = await this.#options.tasks.content(task);
+      tasks.push({
+        number: task.number,
+        status: task.status,
+        subject: content?.subject ?? null,
+        activeForm: content?.activeForm ?? null,
+      });
+    }
+    const progress =
+      subthread.progressRef === null ? undefined : await this.#text(subthread.progressRef);
+    const row = {
+      subthreadId: subthread.threadId,
+      parentSubthreadId,
+      layer: subthreadLayer(subthread),
+      waitingApproval,
+      doing: activity === "running" ? await this.#doing(runs) : null,
+      status: subthread.status,
+      activity: activity === "waiting_approval" ? "running" : activity,
+      openedAt: subthread.createdAt,
+      updatedAt: subthread.updatedAt,
+      progress: progress === undefined ? null : [...progress].slice(0, 2000).join(""),
+      progressAt: subthread.progressAt,
+      runCount,
+      spentMicros: await this.#spent(subthread),
+      budgetMicros: await this.#budget(subthread),
+      title: subthread.title,
+      runs: runs.slice(-BACKGROUND_RUNS).map((run) => ({
+        runId: run.runId,
+        status: run.status,
+        startedAt: run.createdAt,
+        updatedAt: run.updatedAt,
+      })),
+      exchanges: await this.#exchanges(subthread.threadId),
+      tasks,
+    };
+    return { rows: [row, ...below], waitingApproval };
   }
 
   async #exchange(input: {
