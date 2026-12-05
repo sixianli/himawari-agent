@@ -1,3 +1,7 @@
+import {
+  APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+} from "@himawari-agent/application";
 import { APPROVAL_DISPLAY_BODY_MAX_CHARACTERS } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it } from "vitest";
 import {
@@ -106,7 +110,12 @@ describe("approval display facts", () => {
       tool: "bash",
       arguments: { command: "x".repeat(50_000) },
     })();
-    expect([...(shown.bodyPreview ?? "")]).toHaveLength(APPROVAL_DISPLAY_BODY_MAX_CHARACTERS);
+    expect([...(shown.bodyPreview ?? "")]).toHaveLength(
+      APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS + 1,
+    );
+    expect(MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS + 1).toBe(
+      APPROVAL_DISPLAY_BODY_MAX_CHARACTERS,
+    );
     expect([...(shown.origin?.threadTitle ?? "")]).toHaveLength(121);
   });
 });
