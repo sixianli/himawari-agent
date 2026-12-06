@@ -130,7 +130,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/Package.resolved') }}
+          key: ${{ steps.swiftpm.outputs.cache-primary-key }}
       - name: 确认正式版用的检查认得出调试版里的虚拟通行密钥验证器
         run: |
           status=0

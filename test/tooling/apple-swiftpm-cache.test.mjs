@@ -29,10 +29,10 @@ describe("apple/iphone 的 Swift 依赖包下载缓存", () => {
     expect(restore.path).not.toMatch(/\.build|DerivedData|\/dd/u);
   });
 
-  it("缓存键跟着 Package.resolved 走，依赖一升级就换新键", () => {
+  it("缓存键跟着 Package.resolved 走；存的时候用取的时候算好的键，不重算（编译会改写 Package.resolved，重算的键永远对不上）", () => {
     const restore = steps[restoreIndex].with;
     expect(restore.key).toContain("hashFiles('clients/apple/Package.resolved')");
-    expect(steps[saveIndex].with.key).toBe(restore.key);
+    expect(steps[saveIndex].with.key).toBe("$" + "{{ steps.swiftpm.outputs.cache-primary-key }}");
     expect(restore["restore-keys"]).toMatch(/^swiftpm-v1-/u);
   });
 
