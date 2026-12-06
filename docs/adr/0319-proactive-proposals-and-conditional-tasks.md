@@ -83,7 +83,7 @@ verified_at: "e9de88c13b08897a5a87521d252d324bf1127946"
 
 代码已经全部合进 main：主动提案是 [PR 967](https://github.com/sixianli/himawari-agent/pull/967)，打分放进上下文、条件任务、任务清单和评测是 [PR 981](https://github.com/sixianli/himawari-agent/pull/981)。和上面写法不同的有三处：
 
-- 提案记录没有新建表，存在每位主人自己的状态记录里（`apps/agent-service/src/production-proposals.ts`），记录工具叫 `record_proposal_outcome`。
+- 提案记录没有新建表，存在每位主人自己的状态记录里（`apps/agent-service/src/production-proposals.ts`），记录工具叫 `record_proposal_outcome`。提案除了挂在选项上（`offer_options` 的 `proposal`），被外来的事叫醒时用 `tell_owner` 直接说的提议也填 `proposal`，记进同一套记录。
 - 条件任务的工具是 `create_condition_task`、`update_condition_task`、`stop_condition_task`，表由迁移 `packages/persistence-sqlite/src/migrations/20261203043524_condition_tasks.sql` 建。等待清单不只在被推过来的事叫醒时附上，而是每轮都附，内容没变就不重发，因为主人自己说的话也可能让条件满足；“上次检查”只在被事件叫醒的那一轮记。
 - 子线程满足条件后由程序停掉背后的定时，不靠子线程自己调。
 
