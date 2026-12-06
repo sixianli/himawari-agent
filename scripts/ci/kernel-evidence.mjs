@@ -51,6 +51,14 @@ export function signalsReaching(trace, pids, limit = 8) {
     .slice(-limit);
 }
 
+export function signalTraceSummary(text) {
+  const lines = text.split("\n").filter(Boolean);
+  const signals = lines.filter((line) => line.startsWith("SIGNAL ")).length;
+  const oom = lines.filter((line) => line.startsWith("OOM_VICTIM ")).length;
+  const other = lines.find((line) => !/^(SIGNAL|OOM_VICTIM) /u.test(line));
+  return `CI_SIGNAL_TRACE signals=${signals} oom_victims=${oom}${other ? ` first_other_line=${other.slice(0, 200)}` : ""}`;
+}
+
 export function startSignalTrace(
   file,
   {

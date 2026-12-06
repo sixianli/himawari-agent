@@ -9,6 +9,7 @@ import {
   kernelLines,
   oomKillCount,
   signalsReaching,
+  signalTraceSummary,
   startSignalTrace,
 } from "../../scripts/ci/kernel-evidence.mjs";
 import { workerDeathEvidence, workerExits } from "../../scripts/ci/vitest-exit-summary.mjs";
@@ -147,6 +148,14 @@ describe("内核证据：谁杀了测试子进程", () => {
       "OOM_VICTIM to=3304(node)",
     ]);
     expect(signalsReaching(trace, ["9999"])).toEqual([]);
+  });
+
+  it("每次跟踪结束报一行：抓到多少次信号、有没有 bpftrace 自己的报错（附不上就看得见）", () => {
+    expect(signalTraceSummary(trace)).toBe("CI_SIGNAL_TRACE signals=3 oom_victims=1");
+    expect(signalTraceSummary("")).toBe("CI_SIGNAL_TRACE signals=0 oom_victims=0");
+    expect(signalTraceSummary("ERROR: Could not resolve tracepoint\n")).toContain(
+      "first_other_line=ERROR: Could not resolve tracepoint",
+    );
   });
 
   it("从内核日志里只摘段错误、内存不够杀进程这类行", () => {

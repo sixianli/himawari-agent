@@ -11,6 +11,7 @@ import {
   oomKillCount,
   readKernelLog,
   signalsReaching,
+  signalTraceSummary,
   startSignalTrace,
 } from "./kernel-evidence.mjs";
 import { artifactPlatformKey } from "./platforms.mjs";
@@ -134,7 +135,8 @@ export async function runTests({
         },
       },
     );
-    await signals.stop();
+    if ((await signals.stop()) === "stopped")
+      process.stdout.write(`${signalTraceSummary(signals.read())}\n`);
     outcomes.push({ id, ...outcome });
     if (outcome.termination || outcome.error || outcome.signal)
       throw new Error(
