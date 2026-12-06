@@ -60,6 +60,11 @@ export function createProductionRunPolicy(options: {
     readonly dataClassification: DataClassification;
   }) => Promise<string | undefined>;
   readonly proposalBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly unneededBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly conditionBoard?: (
+    threadId: string,
+    wokenByEvent: boolean,
+  ) => Promise<string | undefined>;
   readonly skills?: readonly SkillCatalogEntry[];
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
@@ -120,7 +125,17 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.proposalBoard
         ? await options.proposalBoard(source.threadId)
         : undefined;
-    const environment = [notice, board, proposals].filter(Boolean).join("\n\n");
+    const unneeded =
+      source.threadId && options.unneededBoard
+        ? await options.unneededBoard(source.threadId)
+        : undefined;
+    const conditions =
+      source.threadId && options.conditionBoard
+        ? await options.conditionBoard(source.threadId, source.sourceType !== "user_message")
+        : undefined;
+    const environment = [notice, board, proposals, unneeded, conditions]
+      .filter(Boolean)
+      .join("\n\n");
     const identity = {
       runId: source.runId,
       purpose: "context" as const,

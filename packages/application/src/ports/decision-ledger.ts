@@ -293,6 +293,13 @@ export interface SpokenDecisionRecord {
   readonly durationMs: number;
 }
 
+export interface UnneededSpokenRecord {
+  readonly messageId: string;
+  readonly decidedAt: string;
+  readonly ratedAt: string;
+  readonly reasonRef: string | null;
+}
+
 export interface SpokenStats {
   readonly spoken: number;
   readonly rated: number;
@@ -315,6 +322,9 @@ export interface DecisionLedgerPort {
   spokenStats(
     input: DecisionLedgerScope & { readonly start: string; readonly end: string },
   ): Promise<SpokenStats>;
+  unneededSpoken(
+    input: DecisionLedgerScope & { readonly limit: number },
+  ): Promise<readonly UnneededSpokenRecord[]>;
   appendIfChanged(input: {
     readonly write: DecisionLedgerWrite;
     readonly reasonCodes: readonly string[];

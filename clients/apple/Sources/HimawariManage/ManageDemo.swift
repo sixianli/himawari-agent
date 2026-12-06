@@ -32,6 +32,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herTimerRecurring = "next-9-timer-recurring"
     case herTimerReminder = "next-9-timer-reminder"
     case herTimerPaused = "next-9-timer-paused"
+    case herTimerCondition = "next-9-timer-condition"
+    case herTimersConditionDone = "next-9-timers-condition-done"
     case herNoTimers = "next-9-her-no-timers"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
@@ -105,6 +107,10 @@ public struct ManageDemoView: View {
             her([.timers, .timer(TimersStore.demoRentId)])
         case .herTimerPaused:
             her([.timers, .timer(TimersStore.demoTanakaId)])
+        case .herTimerCondition:
+            her([.timers, .timer(TimersStore.demoFareId)])
+        case .herTimersConditionDone:
+            her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
         case .herName:
@@ -184,6 +190,8 @@ extension TimersStore {
     static let demoRentId = "timer-rent"
     static let demoNewsId = "timer-news"
     static let demoTanakaId = "timer-tanaka"
+    static let demoYamadaId = "c-0a1b2c3d4e"
+    static let demoFareId = "c-5f6a7b8c9d"
 
     static func demo(_ timers: [OwnerTimer] = demoTimers()) -> TimersStore {
         TimersStore(timers: timers)
@@ -202,6 +210,9 @@ extension TimersStore {
             OwnerTimer(timerId: "timer-week", kind: .recurring, title: "周报草稿", task: "每周五晚上把这周的事整理成周报草稿", schedule: "每周五 21:00", createdBy: .owner, nextAt: at(days: 3, 21), runCount: 2, spentMicros: 4_000, runBudgetMicros: 30_000, createdAt: at(days: -15, 20)),
             OwnerTimer(timerId: demoRentId, kind: .reminder, title: "交房租", task: "提醒我交房租", schedule: "下月 1 日 9:00", createdBy: .owner, nextAt: at(days: 6, 9), createdAt: at(days: -1, 22)),
             OwnerTimer(timerId: "timer-call", kind: .reminder, title: "给妈妈打电话", task: "提醒我给妈妈打电话", schedule: "今晚 20:00", createdBy: .agreed, nextAt: at(days: 0, 20), createdAt: at(days: 0, 9)),
+            OwnerTimer(timerId: demoYamadaId, kind: .condition, title: "等山田回信", task: "告诉我山田回信了，用一句话说信里讲了什么", ownerWords: "- 山田回报价的信了就告诉我", schedule: "-", createdBy: .owner, lastAt: at(days: 0, 9, 40), createdAt: at(days: -1, 15), condition: "山田回了关于报价的那封信"),
+            OwnerTimer(timerId: demoFareId, kind: .condition, title: "盯机票价格", task: "告诉我现在的价格和在哪订", schedule: "-", createdBy: .agreed, nextAt: at(days: 0, 23), lastAt: at(days: 0, 22), runCount: 1, spentMicros: 3_000, runBudgetMicros: 20_000, lastResult: OwnerTimer.LastResult(text: "东京到大阪降到 4,800 日元，乐天旅行有票。", at: at(days: 0, 22, 1)), createdAt: at(days: -2, 10), condition: "东京到大阪的机票降到五千日元以下", checkEveryMinutes: 60),
+            OwnerTimer(timerId: "c-9e8d7c6b5a", kind: .condition, title: "等快递", task: "提醒我取快递", schedule: "-", createdBy: .owner, status: .finished, runCount: 1, createdAt: at(days: -3, 10), condition: "快递到了"),
         ]
     }
 }

@@ -170,6 +170,8 @@
         "next-9-timer-recurring",
         "next-9-timer-reminder",
         "next-9-timer-paused",
+        "next-9-timer-condition",
+        "next-9-timers-condition-done",
         "next-9-her-no-timers"
       ],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",

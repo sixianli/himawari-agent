@@ -255,6 +255,7 @@ import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
+import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
@@ -1789,6 +1790,21 @@ export async function startTenantRuntime(
         threads: repository.threadRepository(),
         payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
         protector: recallProtector,
+      });
+      const unneededBoard = new ProductionUnneededBoard({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        ledger: repository.decisionLedger(),
+        mainThread: {
+          read: () =>
+            requireValue(repository)
+              .threadRepository()
+              .readMain(configuration.ownerId, configuration.agentId),
+        },
+        threads: repository.threadRepository(),
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
       });
       const messageOptions = new ProductionMessageOptions({
         ownerId: configuration.ownerId,
@@ -3826,6 +3842,9 @@ export async function startTenantRuntime(
           statusBoard: ({ threadId, dataClassification }) =>
             subthreads.statusBoard(threadId, dataClassification),
           proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
+          unneededBoard: (threadId) => unneededBoard.board(threadId),
+          conditionBoard: (threadId, wokenByEvent) =>
+            subthreads.conditionBoard(threadId, wokenByEvent),
           skills: skillCatalog,
         }),
         clock,
