@@ -724,9 +724,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "memory.conversation-recall.header": {
-    "sha256": "032ab0cb8cbc4b644689bc59c7efe19a552f7395fa6523b492a3791bad8d66be",
-    "changedIn": "原话前后文和逐句日期",
-    "reason": "自动带上的原话在篇幅够时每处连同前后各一轮，前后文只用所有命中放完后剩下的篇幅；和段首不是同一天的话另标日期，并说明原话里写着就照原话答"
+    "sha256": "3cd642a65ba4283783e633c066dc1be5b75027011625cdd7437dc9c2027c3919",
+    "changedIn": "回答末尾标出用到的原话",
+    "reason": "自动带上的原话按相近度找出，多数用不上；让模型说明用不上就不管，用到了哪段在回答最后一行写引用，界面“参考了以前的这些对话”只列这些，不再把带进去的全部列出"
   },
   "memory.conversation-recall.line-day": {
     "sha256": "6c7fef2e555cc9d33c33894cf2c8944f2b49f7f2bad40b5be90f92afb7a81cfb",

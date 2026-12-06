@@ -16,6 +16,7 @@ export interface ProductionTitledRuntimeOptions {
   readonly memoryDream?: BackgroundStart;
   readonly memoryCascade?: BackgroundStart;
   readonly memoryPaused: () => Promise<boolean>;
+  readonly beforeCompleted?: (request: RuntimeRequest) => Promise<void>;
 }
 
 const ADMISSION_BARRIER_EVENTS = new Set([
@@ -69,6 +70,8 @@ export function createProductionTitledRuntime(
                 await memoryCascade?.start(request);
               });
         }
+        if (event.type === "runtime.completed" && options.beforeCompleted)
+          await options.beforeCompleted(request).catch(() => undefined);
         if (ADMISSION_BARRIER_EVENTS.has(event.type)) {
           await uploadsRecorded;
           await titleAdmission;

@@ -1,7 +1,15 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { RuntimeRequest, RuntimeToolInvocation } from "@himawari-agent/application";
+import {
+  citedRecalledTurns,
+  RECALL_CITATION_CLOSE,
+  RECALL_CITATION_OPEN,
+  RECALL_CITATION_SEPARATOR,
+  type RuntimeRequest,
+  type RuntimeToolInvocation,
+  splitRecallCitations,
+} from "@himawari-agent/application";
 import {
   createAgentId,
   createOwnerId,
@@ -43,7 +51,10 @@ const POTTERY = createThreadId("thread-conversation-turns-pottery");
 const DIMENSIONS = 16;
 const RECALL_DIMENSIONS = 256;
 const ALL = ["public", "private", "sensitive"] as const;
-const CONVERSATION_RECALL_BUDGET_PROBE = [...CONVERSATION_RECALL_HEADER.text].length + 63;
+const HEADER_CHARACTERS = [...CONVERSATION_RECALL_HEADER.text].length;
+const CONVERSATION_RECALL_BUDGET_PROBE = HEADER_CHARACTERS + 63;
+const ROOM_FOR_TWO_TURNS = HEADER_CHARACTERS + 216;
+const ROOM_FOR_ONE_TURN = HEADER_CHARACTERS + 176;
 
 type Row = readonly [ThreadId, number, "owner" | "agent" | "system", string, string, string];
 
@@ -1113,6 +1124,41 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     }
   });
 
+  it("[参考了] asks the model to cite the segments it used in the same form the segment heads show, and maps a head that starts at an earlier neighbour back to the matched turn", async () => {
+    expect(CONVERSATION_RECALL_HEADER.text).toContain(
+      `${RECALL_CITATION_OPEN} 对话编号${RECALL_CITATION_SEPARATOR}序号${RECALL_CITATION_CLOSE}`,
+    );
+    const { resource, ask, failures } = await recallFixture(20_000, POTTERY_ROWS);
+    try {
+      const found = await ask("上次捏的狗脸杯子孩子还想再去吗");
+      expect(failures).toEqual([]);
+      expect(found?.turns.map(({ sequence, shownFrom }) => [sequence, shownFrom])).toEqual([
+        [1, undefined],
+        [4, 1],
+      ]);
+      expect(found?.text).not.toContain(`对话编号 ${POTTERY} 序号 4]`);
+      expect(found?.text).toContain(`[2026-11-08 对话编号 ${POTTERY} 序号 1]`);
+      const { answer, cited } = splitRecallCitations(
+        `杯子是狗脸的。\n${RECALL_CITATION_OPEN} ${POTTERY}${RECALL_CITATION_SEPARATOR}1${RECALL_CITATION_CLOSE}`,
+      );
+      expect(answer).toBe("杯子是狗脸的。");
+      expect(
+        citedRecalledTurns(found?.turns ?? [], cited).map(({ conversationId, sequence }) => [
+          conversationId,
+          sequence,
+        ]),
+      ).toEqual([
+        [POTTERY, 1],
+        [POTTERY, 4],
+      ]);
+      expect(
+        citedRecalledTurns(found?.turns ?? [], [{ conversationId: BOOKS, sequence: 1 }]),
+      ).toEqual([]);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
   it("[自动原话] shows the owner's words and the attached file's name in the preview, never the raw attachment tag", async () => {
     const tag =
       '<file name="スクリーンショット 2026-11-30 15.00.46.png" ref="payload:http:0131bb0c2f6a4d7e9a1b3c5d7e9f0a1b2c3d4e5f6a7b8c9d" bytes="482113" kind="image"/>';
@@ -1156,11 +1202,11 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
 
   it("[自动原话] REVERSE: a neighbouring turn never takes the room of another matched turn, and only fills room left over", async () => {
     const question = "周末带孩子去陶艺工作室做陶艺，再推荐一本好看的科幻小说";
-    const both = await recallFixture(400, POTTERY_ROWS);
+    const both = await recallFixture(ROOM_FOR_TWO_TURNS, POTTERY_ROWS);
     try {
       const found = await both.ask(question);
       expect(both.failures).toEqual([]);
-      expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(400);
+      expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(ROOM_FOR_TWO_TURNS);
       expect(
         found?.turns.map(({ conversationId, sequence }) => [conversationId, sequence]),
       ).toEqual([
@@ -1172,10 +1218,10 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     } finally {
       await both.resource.repository.close();
     }
-    const one = await recallFixture(360, POTTERY_ROWS);
+    const one = await recallFixture(ROOM_FOR_ONE_TURN, POTTERY_ROWS);
     try {
       const found = await one.ask(question);
-      expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(360);
+      expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(ROOM_FOR_ONE_TURN);
       expect(found?.turns.map(({ conversationId }) => conversationId)).toEqual([POTTERY]);
       expect(found?.text).toContain("（2026-11-14）主人：想去，上次捏的狗脸杯子还在桌上");
     } finally {
