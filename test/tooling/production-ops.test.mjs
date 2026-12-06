@@ -400,6 +400,9 @@ db.exec("CREATE TABLE subthreads (status TEXT, created_at TEXT)");
 db.exec("CREATE TABLE thread_messages (thread_id TEXT)");
 db.exec("CREATE TABLE run_payload_artifacts (run_id TEXT, purpose TEXT, operation_key TEXT, payload_ref TEXT)");
 db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+db.exec("CREATE TABLE thread_prompt_bundles (thread_id TEXT, generation INTEGER, origin TEXT, identity_json TEXT, system_prompt_sha256 TEXT, tools_sha256 TEXT, system_prompt_ref TEXT, created_by_run_id TEXT, created_at TEXT, superseded_at TEXT)");
+for (const [generation, origin, run, model] of [[1, "new_thread", "run:old", "deepseek-primary"], [2, "model_changed", "run:a", "magpie:opencode-go/deepseek-v4.1-flash"]])
+  db.prepare("INSERT INTO thread_prompt_bundles VALUES ('thread:a', ?, ?, ?, ?, ?, 'payload:the dinner system prompt', ?, ?, NULL)").run(generation, origin, JSON.stringify({ modelRef: model, thinkingLevel: "off", answerLocale: "zh-Hans", toolNames: ["web.search", "memory.search"], compactionId: null, promptCatalogVersion: "c5e15b6a70f1a09b7445c5d8" }), "a".repeat(64), "b".repeat(64), run, times[0]);
 for (const [key, ref, size] of [["runtime:run:a:message:p1", "p1", 10], ["runtime:run:a:message:p2", "p2", 30], ["runtime:run:a:tool_result:p3", "p3", 5]]) {
   db.prepare("INSERT INTO run_payload_artifacts VALUES ('run:a', 'trace', ?, ?)").run(key, ref);
   db.prepare("INSERT INTO payloads VALUES (?, ?)").run(ref, new Uint8Array(size));
@@ -446,6 +449,9 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":4,"messages":2}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_PROMPT_BUNDLES [{"generation":2,"origin":"model_changed","created_at_ms":0,"superseded_at_ms":null,"by_this_run":1,"system_sha":"aaaaaaaaaaaa","tools_sha":"bbbbbbbbbbbb","model_ref":"magpie:opencode-go/deepseek-v4.1-flash","thinking_level":"off","answer_locale":"zh-Hans","tool_count":2,"compacted":0,"catalog":"c5e15b6a70f1"},{"generation":1,"origin":"new_thread"',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "lease-secret-should-not-print", "OPS_SEALED"])

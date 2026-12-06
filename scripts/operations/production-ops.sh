@@ -910,7 +910,7 @@ if (!Array.isArray(runs)) {
 }
 const offset = (start, at) => (typeof at === "string" ? Date.parse(at) - start : null);
 const timed = /(_at|At)$/u;
-const kept = /^(sequence|ordinal|purpose|source|provider|model|model_ref|status|kind|operation|capability_ref|input_tokens|output_tokens|cache_read_tokens|cache_write_tokens|cache_reported|tool_call_id|data_classification)$/u;
+const kept = /^(sequence|ordinal|purpose|source|provider|model|model_ref|status|kind|operation|capability_ref|input_tokens|output_tokens|cache_read_tokens|cache_write_tokens|cache_reported|tool_call_id|data_classification|generation|origin|by_this_run|system_sha|tools_sha|thinking_level|answer_locale|tool_count|compacted|catalog)$/u;
 const shape = (start, rows) =>
   Array.isArray(rows)
     ? rows.map((row) =>
@@ -946,6 +946,7 @@ for (const run of runs) {
   console.log(`OPS_TIMELINE_SANDBOX ${JSON.stringify(shape(start, all("SELECT sequence, json_extract(plan_json, '$.identity.toolCallId') AS tool_call_id, started_at FROM sandbox_execution_records WHERE run_id = ? ORDER BY started_at", run.id)))}`);
   console.log(`OPS_TIMELINE_PAYLOADS ${JSON.stringify(all("SELECT a.purpose, CASE WHEN a.operation_key LIKE 'runtime:%' THEN substr(a.operation_key, length('runtime:') + length(a.run_id) + 2, instr(substr(a.operation_key, length('runtime:') + length(a.run_id) + 2), ':') - 1) ELSE '' END AS kind, count(*) AS n, sum(length(p.ciphertext)) AS bytes, max(length(p.ciphertext)) AS max_bytes FROM run_payload_artifacts a JOIN payloads p ON p.ref = a.payload_ref WHERE a.run_id = ? GROUP BY 1, 2 ORDER BY bytes DESC", run.id))}`);
   console.log(`OPS_TIMELINE_THREAD ${JSON.stringify(all("SELECT count(*) AS runs, (SELECT count(*) FROM trace_events t WHERE t.thread_id = ?) AS trace_events, (SELECT count(*) FROM thread_messages m WHERE m.thread_id = ?) AS messages FROM runs WHERE thread_id = ?", run.thread_id, run.thread_id, run.thread_id))}`);
+  console.log(`OPS_TIMELINE_PROMPT_BUNDLES ${JSON.stringify(shape(start, all("SELECT generation, origin, created_at, superseded_at, created_by_run_id = ? AS by_this_run, substr(system_prompt_sha256, 1, 12) AS system_sha, substr(tools_sha256, 1, 12) AS tools_sha, json_extract(identity_json, '$.modelRef') AS model_ref, json_extract(identity_json, '$.thinkingLevel') AS thinking_level, json_extract(identity_json, '$.answerLocale') AS answer_locale, json_array_length(identity_json, '$.toolNames') AS tool_count, json_extract(identity_json, '$.compactionId') IS NOT NULL AS compacted, substr(json_extract(identity_json, '$.promptCatalogVersion'), 1, 12) AS catalog FROM thread_prompt_bundles WHERE thread_id = ? ORDER BY generation DESC LIMIT 6", run.id, run.thread_id)))}`);
   console.log(`OPS_TIMELINE_SUBTHREADS ${JSON.stringify(shape(start, all("SELECT status, created_at FROM subthreads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at", run.created_at, run.updated_at)))}`);
 }
 JS
