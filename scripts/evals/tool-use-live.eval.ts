@@ -3,8 +3,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { describe, expect, it } from "vitest";
-import { OPENCODE_GO_COST } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import {
+  OPENCODE_GO_COST,
+  OPENCODE_GO_MODEL,
+} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+import { calibrateReasoningJudge } from "../../test/integration/jarvis-test/judge.ts";
+import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
+import {
+  loadJudgeCalibration,
   loadToolUseQuestions,
   questionsFile,
   type ToolUseQuestion,
@@ -48,6 +54,31 @@ describe.skipIf(!(CAP_USD > 0))(
       );
       const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0, costReported: false };
       const overLimit = () => spentUsd(usage) >= CAP_USD;
+      const ruleIds = new Set(questions.flatMap((question) => question.expect.judge ?? []));
+      const calibration = loadJudgeCalibration();
+      const rules = calibration.rules.filter((rule) => ruleIds.has(rule.id));
+      const reasoning = relayReasoningJudge({
+        baseUrl: relay.baseUrl,
+        model: OPENCODE_GO_MODEL,
+        fetch: (url, init) => fetch(url, init),
+        usage,
+      });
+      if (ruleIds.size > 0) {
+        expect(
+          [...ruleIds].filter((id) => !rules.some((rule) => rule.id === id)),
+          "题目用到的裁判规则都要在校准文件里",
+        ).toEqual([]);
+        const checked = await calibrateReasoningJudge(
+          reasoning,
+          rules,
+          calibration.samples.filter((sample) => ruleIds.has(sample.rule)),
+        );
+        console.log(
+          `裁判校准 ${checked.qualified ? "通过" : `没通过：${checked.confidentMistakes.join("、")}`}`,
+        );
+        expect(checked.confidentMistakes, "裁判校准判错的样本").toEqual([]);
+      }
+      const judge = ruleIds.size > 0 ? { reasoning, rules } : undefined;
       const root = mkdtempSync(path.join(tmpdir(), "tool-use-eval-"));
       const outcomes: {
         question: ToolUseQuestion;
@@ -57,6 +88,7 @@ describe.skipIf(!(CAP_USD > 0))(
           outcome: string;
           errorCode: string | null;
           steps: readonly unknown[];
+          judgements?: readonly unknown[];
         }[];
       }[] = [];
       try {
@@ -72,6 +104,7 @@ describe.skipIf(!(CAP_USD > 0))(
               secret: async () => API_KEY,
               usage,
               overLimit,
+              ...(judge ? { judge } : {}),
             });
             trials.push({
               passed: result.verdict.passed,
@@ -79,6 +112,7 @@ describe.skipIf(!(CAP_USD > 0))(
               outcome: result.outcome,
               errorCode: result.errorCode,
               steps: result.steps,
+              ...(result.verdict.judgements ? { judgements: result.verdict.judgements } : {}),
             });
             console.log(
               `${question.id} 第 ${trial} 次 ${result.verdict.passed ? "过" : `不过 ${result.verdict.failures.join(" ")}`}（${result.outcome}${result.errorCode ? ` ${result.errorCode}` : ""}）`,

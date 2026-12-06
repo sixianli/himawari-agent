@@ -100,6 +100,7 @@ describe("thread execution observation", () => {
       resourceRevision: null,
       resourcesPending: false,
       nextChangeAt: null,
+      liveRevision: null,
     });
     await expect(observe(value, 3)).resolves.toMatchObject({ traceSequence: 3 });
     expect(readRun).toHaveBeenLastCalledWith(runId, 3, 1000);
@@ -168,6 +169,7 @@ describe("product thread execution watch", () => {
     resourceRevision: "thread-command:v1:resource",
     resourcesPending: false,
     nextChangeAt: null,
+    liveRevision: null,
     ...overrides,
   });
   function watcher(input: {
@@ -238,6 +240,21 @@ describe("product thread execution watch", () => {
     expect(
       target.observeRun.mock.calls.filter(([input]) => input.runId === "run-settled"),
     ).toHaveLength(1);
+  });
+
+  it("announces a Run again when only its in-memory writing progress moved", async () => {
+    let now = 0;
+    const target = watcher({
+      runs: () => [{ runId: "run-writing", revision: 2, status: "running" }],
+      observe: (_runId, call) => observation({ liveRevision: call < 2 ? 7 : 8 }),
+      clock: () => at(now++),
+      ticks: 4,
+    });
+    const events = await collect(target);
+    expect(events.map(({ runId, traceSequence }) => [runId, traceSequence])).toEqual([
+      ["run-writing", 1],
+      ["run-writing", 1],
+    ]);
   });
 
   it("announces a settled-looking Run again when its recorded change instant passes", async () => {

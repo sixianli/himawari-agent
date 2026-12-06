@@ -54,6 +54,41 @@ describe("[I-74] the product path test configuration is one the product accepts"
     });
   });
 
+  it("runs a live-model evaluation on the real model's id, window and price behind a loopback Magpie", () => {
+    const parsed = parseProductConfiguration(
+      buildProductPathConfiguration(
+        input({
+          modelCatalogUrl: "http://127.0.0.1:3425/v1",
+          primaryModel: {
+            model: "deepseek-v4.1-flash",
+            contextWindow: 1_048_576,
+            maxTokens: 32_768,
+            cost: { input: 0.15, output: 0.6, cacheRead: 0.15, cacheWrite: 0.15 },
+          },
+        }),
+      ),
+      LOADED_AT,
+    );
+    expect(parsed.modelDescriptors[0]).toMatchObject({
+      provider: "magpie",
+      model: "deepseek-v4.1-flash",
+      contextWindow: 1_048_576,
+      maxTokens: 32_768,
+      cost: { input: 0.15, output: 0.6 },
+    });
+  });
+
+  it("REVERSE: keeps the small scripted-model window when no live model is named", () => {
+    const parsed = parseProductConfiguration(
+      buildProductPathConfiguration(input({ modelCatalogUrl: "http://127.0.0.1:3425/v1" })),
+      LOADED_AT,
+    );
+    expect(parsed.modelDescriptors[0]).toMatchObject({
+      model: "deepseek/deepseek-v4.1-flash",
+      contextWindow: 32768,
+    });
+  });
+
   it("would have refused the earlier shape that listed the extra models in the file", () => {
     const configuration = buildProductPathConfiguration(input());
     const [primary, ...rest] = configuration.modelDescriptors;
