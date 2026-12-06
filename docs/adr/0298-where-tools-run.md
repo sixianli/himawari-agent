@@ -143,11 +143,11 @@ Andy 2026-11-26 同意的方案是给每个用户一台用 gVisor 隔离的长�
 
 ### 浏览器
 
-浏览器工具 `browser`（`apps/agent-service/src/production-browser-tools.ts`）在主人自己的电脑里开网页、点击、输入、按键、后退、截图和读页面文字。电脑里的程序是 `himawari-browser`（`packages/runtime-sandbox/computer-image/himawari-browser.mjs`），用 Playwright 起一个常驻的 Chromium，资料目录在家目录的 `~/.himawari/browser/profile`，所以登录状态留在主人自己的磁盘上；电脑关机前，电脑管理先执行 `himawari-browser stop` 把浏览器收好（配置项 `beforeStop`）。
+浏览器工具 `browser`（`apps/agent-service/src/production-browser-tools.ts`）在主人自己的电脑里开网页、点击、输入、按键、后退、截图和读页面文字。电脑里的程序是 `himawari-browser`（`packages/runtime-sandbox/computer-image/himawari-browser.mjs`），用 Playwright 起一个常驻的进程，里面有两种浏览器，模型用 `browser` 参数选：主人浏览器（`owner`）的资料目录在家目录的 `~/.himawari/browser/profile`，所以登录状态留在主人自己的磁盘上；公开浏览器（`public`，默认）不登录任何账号，每件事（按对话线程分）一个新的资料目录 `~/.himawari/browser/public/<编号>`，闲置 15 分钟、浏览器收起或重启时整个删掉，不接保险箱，不接受下载。这样分照 ChatGPT agent（用不带用户登录的云端浏览器，只在有后果的动作前停下问，<https://openai.com/index/introducing-chatgpt-agent/>）和 Claude in Chrome（用用户自己带登录的 Chrome，所以按网站问，<https://support.claude.com/en/articles/12902446>）的分界：要不要问，看用不用主人的身份、会不会在外面留下后果。电脑关机前，电脑管理先执行 `himawari-browser stop` 把浏览器收好（配置项 `beforeStop`）。
 
 - 每次动作都是一次 `UserComputers.exec`，网址只能经电脑的出网代理出去。`open` 放行要去的网站，`click`、`type`、`press`、`back`、`sign_in`、`ask_code` 放行当前页面所在的网站，`read` 和 `screenshot` 什么都不放行。没放行的网站代理直接拒绝，工具报 `BROWSER_SITE_NOT_ALLOWED` 并说出是哪个网站。
 - `sign_in` 用保险箱登录（[ADR 0288](0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md)）：先由 `himawari-browser` 的 `vault_check` 核对要填的框（只在 https 主页面、框可见可填、类型对得上、表单提交到同一网站），再请主人在 iPhone 上 Face ID 批准，手机交回账号、密码和接下来几个窗口的两步验证码，`vault_fill` 复核页面没变后填入；同一轮之后只填验证码时用已交回的验证码，不再问。`ask_code` 把短信或邮件验证码的请求推送到 iPhone，主人输入后再填。这些值不进模型上下文，结果里写成 `[hidden]`。
-- 授权走统一的主人范围授权，目标类型是 `browser-site`，按网站问主人；已有的“这次任务 / 几天 / 一直”照常有效，读过外部网页后只认“这次任务”。授权提示的文字按主人设的界面语言。
+- 授权走统一的主人范围授权，目标类型是 `browser-site`，按网站问主人；已有的“这次任务 / 几天 / 一直”照常有效，读过外部网页后只认“这次任务”。授权提示的文字按主人设的界面语言。主人浏览器的每个联网动作都这样问。公开浏览器的 `open`、`read`、`screenshot`、`back` 不问（[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 7“只读直接做”）；`click` 先交给 `himawari-browser` 带上 `linkOnly` 只点普通链接（`a[href]`、http 或 https、不带 `download`、不在按钮或输入框里），点的是别的东西就报 `BROWSER_CLICK_NEEDS_APPROVAL`，工具再按网站问主人后才点；`type` 和 `press` 一律先问。是不是普通链接由页面元素判定，不靠模型自述。
 - 截图只交给能看图的模型（看模型目录里这个模型的输入类型），交给 Pi 的工具结果里多一张图；不能看图的模型只拿到一句说明。
 - 配置里同时有 `runPolicy.userComputers` 和 `runPolicy.browser`（单次输出上限、正文字数上限、给回复留的时间）时才开这个工具；只有后者，配置校验拒绝。
 

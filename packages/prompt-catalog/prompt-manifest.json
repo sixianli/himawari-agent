@@ -1324,9 +1324,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "419f6a9384605fa2d54d7fc2e2cb57eaea4a16960cb38b6e53fa89fb05b053ac",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "877bf35e00830ea3757ee659fbebb1d563f7830c3ab458eacd81e8ce110ad606",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.action": {
     "sha256": "13f6fd3a69961992fb32d4934317aabc4e3927031a430332fee4e89e92911cb9",
@@ -1339,9 +1339,9 @@
     "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
   },
   "tools.browser.hosts": {
-    "sha256": "4290e52ae1c4c9cf8f874603c8b9899a0519d96ee43adb9a384be168bfb6b85d",
-    "changedIn": "浏览器工具",
-    "reason": "新增浏览器工具的定义和结果文字"
+    "sha256": "bd46fd2bde094b3de4ab6995a7493aacc0cd486f8ff5ada480f375d40442ea94",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.item": {
     "sha256": "0a9fa9b9242b059e46d705f9b844c4535b78a3f235748e6f69d43a60c4bf8d8a",
@@ -1352,6 +1352,11 @@
     "sha256": "42ff2eaff8b09e003a279148874acab112cef686bbdd340b23ba73131d9191c4",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tools.browser.profile": {
+    "sha256": "0275aeddf7e54b0f9306cd6dc5b8f57f918ea3d977ac72b132579460785da8c0",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.purpose": {
     "sha256": "2d387f8ecdfe09387f26f51b2339efa0b70b5775d55ef9a616312e497e1c5ef0",

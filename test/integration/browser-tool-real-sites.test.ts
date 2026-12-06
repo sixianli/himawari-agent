@@ -1,5 +1,7 @@
+import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
+import { createRunId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { describe, expect, it } from "vitest";
 import { BrowserToolError } from "../../apps/agent-service/src/production-browser-tools.js";
@@ -11,6 +13,7 @@ import {
   externalContent,
   home,
   installBrowserToolHarness,
+  pendingCount,
   refOf,
   use,
 } from "../fixtures/browser-tool-harness.ts";
@@ -23,7 +26,11 @@ describe("browser tool on real sites in the owner's own computer", () => {
     "searches a real site after the owner allows it, and keeps the site's cookies on the owner's disk across a restart",
     async () => {
       const opened = await approveThenUse(
-        call("call:wiki-open", { action: "open", url: "https://en.wikipedia.org/wiki/Main_Page" }),
+        call("call:wiki-open", {
+          action: "open",
+          browser: "owner",
+          url: "https://en.wikipedia.org/wiki/Main_Page",
+        }),
         "always",
       );
       const page = opened.value as { page: { url: string }; text: string; blockedHosts: string[] };
@@ -37,6 +44,7 @@ describe("browser tool on real sites in the owner's own computer", () => {
       const typed = await approveThenUse(
         call("call:wiki-type", {
           action: "type",
+          browser: "owner",
           ref: search,
           text: "Helianthus annuus",
           submit: true,
@@ -49,7 +57,7 @@ describe("browser tool on real sites in the owner's own computer", () => {
       expect((await externalContent.read(RUN_ID)).map(({ origin }) => origin)).toContain(
         "browser_page",
       );
-      const read = await use(call("call:wiki-read", { action: "read" }));
+      const read = await use(call("call:wiki-read", { action: "read", browser: "owner" }));
       expect(computer.calls.at(-1)?.allowedDomains).toEqual([]);
       expect((read.value as { text: string }).text).toMatch(/sunflower/iu);
       await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
@@ -59,7 +67,9 @@ describe("browser tool on real sites in the owner's own computer", () => {
       const hosts = cookies.prepare("SELECT DISTINCT host_key FROM cookies").pluck().all();
       cookies.close();
       expect(hosts).toEqual(expect.arrayContaining([".wikipedia.org"]));
-      const again = await use(call("call:wiki-after-restart", { action: "read" }));
+      const again = await use(
+        call("call:wiki-after-restart", { action: "read", browser: "owner" }),
+      );
       expect((again.value as { page: { url: string } }).page.url).toBe("about:blank");
       expect(await readdir(path.join(home, ".himawari/browser/profile"))).toContain("Default");
     },
@@ -70,12 +80,18 @@ describe("browser tool on real sites in the owner's own computer", () => {
     "refuses a link to a site the owner has not allowed: the proxy blocks it and the tool says which site",
     async () => {
       await approveThenUse(
-        call("call:example-open", { action: "open", url: "https://example.com/" }),
+        call("call:example-open", {
+          action: "open",
+          browser: "owner",
+          url: "https://example.com/",
+        }),
         "this_task",
       );
-      const read = await use(call("call:example-read", { action: "read" }));
+      const read = await use(call("call:example-read", { action: "read", browser: "owner" }));
       const link = refOf((read.value as { text: string }).text, /^link /u);
-      const clicked = use(call("call:example-click", { action: "click", ref: link }));
+      const clicked = use(
+        call("call:example-click", { action: "click", browser: "owner", ref: link }),
+      );
       await expect(clicked).rejects.toBeInstanceOf(BrowserToolError);
       await clicked.catch((error: BrowserToolError) => {
         expect(error.code).toBe("BROWSER_SITE_NOT_ALLOWED");
@@ -84,5 +100,49 @@ describe("browser tool on real sites in the owner's own computer", () => {
       expect(computer.calls.at(-1)?.allowedDomains).toEqual(["example.com:443", "example.com:80"]);
     },
     CALL_MS * 4,
+  );
+
+  it(
+    "reads a real site in the no-login public browser and follows its link without asking the owner, even after outside pages were read",
+    async () => {
+      await externalContent.mark(createRunId(RUN_ID), "browser_page");
+      const opened = await use(
+        call("call:public-example-open", { action: "open", url: "https://example.com/" }),
+      );
+      const page = opened.value as { page: { url: string }; text: string };
+      expect(page.page.url).toBe("https://example.com/");
+      const link = refOf(page.text, /^link /u);
+      const clicked = use(call("call:public-example-click", { action: "click", ref: link }));
+      await expect(clicked).rejects.toMatchObject({ code: "BROWSER_SITE_NOT_ALLOWED" });
+      expect(await pendingCount()).toBe(0);
+      const cookies = path.join(home, ".himawari/browser/profile/Default/Cookies");
+      if (existsSync(cookies)) {
+        const database = openQualifiedDatabase(cookies);
+        const hosts = database.prepare("SELECT DISTINCT host_key FROM cookies").pluck().all();
+        database.close();
+        expect(hosts).not.toContain("example.com");
+      }
+    },
+    CALL_MS * 3,
+  );
+
+  it(
+    "still asks the owner before the public browser presses a button, because a button can submit something",
+    async () => {
+      const opened = await use(
+        call("call:public-button-open", {
+          action: "open",
+          url: "https://the-internet.herokuapp.com/add_remove_elements/",
+        }),
+      );
+      const button = refOf((opened.value as { text: string }).text, /^button .*add element/iu);
+      const before = computer.calls.length;
+      const clicked = await approveThenUse(
+        call("call:public-button-click", { action: "click", ref: button }),
+      );
+      expect(computer.calls.length).toBeGreaterThan(before);
+      expect((clicked.value as { text?: string }).text ?? "").toMatch(/delete/iu);
+    },
+    CALL_MS * 3,
   );
 });
