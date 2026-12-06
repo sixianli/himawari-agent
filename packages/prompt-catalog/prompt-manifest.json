@@ -659,20 +659,6 @@
     "changedIn": "主动提议第 0 步",
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
-  "memory.capture": {
-    "sha256": "4c6f5072d66911986b59ce376122dd8d6fc2a4ab2b53ddbfafc6302ec48f0932",
-    "changedIn": "I-261130-2ebc",
-    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore",
-    "emphasis": {
-      "kind": "hard-condition",
-      "phrases": ["必须填 existingMemoryId", "每条都必须填"],
-      "evidence": [
-        "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
-        "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
-      ],
-      "reason": "解析函数的硬要求：非 create 的候选没有有效的 existingMemoryId 整条作废；非 unchanged、非 restricted 的候选 quote 对不上原话会被拒。“unchanged 也要填”是给模型的统一要求，代码对 unchanged 和 restricted 不拦"
-    }
-  },
   "memory.cascade": {
     "sha256": "635a5ae1f1c89b8b216bb228a7c3289e4429bce03c6a479eaf93dcd57fccd339",
     "changedIn": "ADR 0318",
@@ -693,36 +679,6 @@
     "changedIn": "ADR 0249",
     "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
   },
-  "memory.consolidation": {
-    "sha256": "94e2bac81138bc9b4b4c30556d3a29a9b0dc7be2c5dee422a3d905b2f6fab83d",
-    "changedIn": "ADR 0220",
-    "reason": "整理冲突拆成取代和冲突两种：只有明确取代且新条置信度够高才自动作废旧条，其余让新条进待确认",
-    "emphasis": {
-      "kind": "deferred",
-      "batch": "第 3 批 W-18",
-      "reason": "记忆合并在第 3 批改写"
-    }
-  },
-  "memory.consolidation.format": {
-    "sha256": "ab0d71664c44f485340ca1c0e205a93229fa4c86f9fe7c4d7d8d409453f86e5a",
-    "changedIn": "ADR 0220",
-    "reason": "整理冲突拆成取代和冲突两种：只有明确取代且新条置信度够高才自动作废旧条，其余让新条进待确认"
-  },
-  "memory.consolidation.fresh-header": {
-    "sha256": "d72613ad6af65f78d7a5d9192ec6e8135341db40a08d2d1e033165c5675c419f",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
-  },
-  "memory.consolidation.group": {
-    "sha256": "17efb3ee34ae10688dacf9799f24959a904866c67b431eeb3f0cab4688272984",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
-  },
-  "memory.consolidation.quote": {
-    "sha256": "1903531c8c4bca28d8e853a4cd569aa0a9b95fc691f39d72d81d5f183c8fb058",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
-  },
   "memory.conversation-recall.header": {
     "sha256": "3cd642a65ba4283783e633c066dc1be5b75027011625cdd7437dc9c2027c3919",
     "changedIn": "回答末尾标出用到的原话",
@@ -737,25 +693,6 @@
     "sha256": "ec8c4c5d27063f5b40176f4f8ee36d227ffe3fffffa373a0c044a23028b55613",
     "changedIn": "自动带上原话",
     "reason": "新增：每轮自动带上的旧对话原话，第一行说明和每段的抬头"
-  },
-  "memory.conversation-review": {
-    "sha256": "db70b89af88d95d12dff2ed3e9a5bf8878c0333fcc0b05d9caf42db8e8dd191b",
-    "changedIn": "I-261130-2ebc",
-    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore",
-    "emphasis": {
-      "kind": "hard-condition",
-      "phrases": ["supersede 和 unchanged 必须填 existingMemoryId", "每条都必须填"],
-      "evidence": [
-        "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
-        "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
-      ],
-      "reason": "回看把每条候选交给每轮抽取同一个解析函数：非 create 的候选没有有效的 existingMemoryId 整条作废；quote 对不上 messageId 那条主人消息的原话会被拒"
-    }
-  },
-  "memory.conversation-review.day": {
-    "sha256": "0299f9a2367cdb92f9eb7292fd9f87ebf498863f59c74a86eb9f3190736da0f5",
-    "changedIn": "ADR 0231",
-    "reason": "初次登记：回看提示词最后一行带今天的日期，每天会变，所以放在最后"
   },
   "memory.date.ongoing": {
     "sha256": "2e254e51b948538ef3e6edf6362cafe1b73eb1b2ed73e9f6dc9ca31a4fd72ac1",
@@ -1338,9 +1275,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "419f6a9384605fa2d54d7fc2e2cb57eaea4a16960cb38b6e53fa89fb05b053ac",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "877bf35e00830ea3757ee659fbebb1d563f7830c3ab458eacd81e8ce110ad606",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.action": {
     "sha256": "13f6fd3a69961992fb32d4934317aabc4e3927031a430332fee4e89e92911cb9",
@@ -1353,9 +1290,9 @@
     "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
   },
   "tools.browser.hosts": {
-    "sha256": "4290e52ae1c4c9cf8f874603c8b9899a0519d96ee43adb9a384be168bfb6b85d",
-    "changedIn": "浏览器工具",
-    "reason": "新增浏览器工具的定义和结果文字"
+    "sha256": "bd46fd2bde094b3de4ab6995a7493aacc0cd486f8ff5ada480f375d40442ea94",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.item": {
     "sha256": "0a9fa9b9242b059e46d705f9b844c4535b78a3f235748e6f69d43a60c4bf8d8a",
@@ -1366,6 +1303,11 @@
     "sha256": "42ff2eaff8b09e003a279148874acab112cef686bbdd340b23ba73131d9191c4",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tools.browser.profile": {
+    "sha256": "0275aeddf7e54b0f9306cd6dc5b8f57f918ea3d977ac72b132579460785da8c0",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.purpose": {
     "sha256": "2d387f8ecdfe09387f26f51b2339efa0b70b5775d55ef9a616312e497e1c5ef0",

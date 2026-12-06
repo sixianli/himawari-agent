@@ -186,7 +186,7 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
       memory: guarded,
       book: repository.memoryBook(),
       ledger: spiedLedger,
-      consolidation: { store: repository.memoryConsolidation(), undo: async () => undefined },
+      basis: repository.memoryBasis(),
       payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
       protector: {
         unprotect: async ({ payload }: { payload: { ref: string } }) =>
@@ -285,7 +285,7 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
     f: Awaited<ReturnType<typeof fixture>>,
     options: { sensitive?: boolean } = {},
   ) {
-    const { memory, repository } = f;
+    const { memory, sql } = f;
     await memory.applyProposal(
       proposal("memory-a", "payload-a", {
         quoteRef: "payload-quote-a",
@@ -303,44 +303,30 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
         }),
         GENERATION_ID,
       );
-    const store = repository.memoryConsolidation();
-    await store.begin({
-      id: "consolidation-1",
-      ...scope,
-      day: "2026-11-02",
-      triggerRunId: "run-1",
-      status: "running",
-      reviewedThrough: null,
-      modelCalled: false,
-      changeCount: 0,
-      errorCode: null,
-      startedAt: T0,
-      finishedAt: null,
+    await memory.applyProposal(proposal("memory-insight", "payload-insight"), GENERATION_ID);
+    sql((handle) => {
+      handle
+        .prepare(
+          `INSERT INTO memory_consolidation_runs (
+             id, owner_id, agent_id, day, trigger_run_id, status, model_called, started_at
+           ) VALUES ('consolidation-1', ?, ?, '2026-11-02', 'run-1', 'completed', 1, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, T0);
+      handle
+        .prepare(
+          `INSERT INTO memory_consolidation_changes (
+             id, consolidation_id, owner_id, agent_id, memory_id, related_memory_id, action,
+             before_revision, after_revision, created_at
+           ) VALUES ('consolidation-1:c1', 'consolidation-1', ?, ?, 'memory-insight', 'memory-b',
+             'reflect', NULL, 1, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, T0);
+      const basis = handle.prepare(
+        "INSERT INTO memory_consolidation_change_basis (change_id, position, memory_id) VALUES ('consolidation-1:c1', ?, ?)",
+      );
+      basis.run(0, "memory-b");
+      basis.run(1, "memory-c");
     });
-    await memory.applyProposal(
-      proposal("memory-insight", "payload-insight"),
-      GENERATION_ID,
-      undefined,
-      (saved) => ({
-        change: {
-          id: "consolidation-1:c1",
-          consolidationId: "consolidation-1",
-          ...scope,
-          memoryId: createMemoryId("memory-insight"),
-          relatedMemoryId: createMemoryId("memory-b"),
-          action: "reflect",
-          beforeRevision: null,
-          afterRevision: saved.revision,
-          beforeStatus: "active",
-          beforeSupersededBy: null,
-          beforeValidTo: null,
-          createdAt: T0,
-          undoneAt: null,
-        },
-        basisMemoryIds: [createMemoryId("memory-b"), createMemoryId("memory-c")],
-        resultMemoryIds: [createMemoryId("memory-insight")],
-      }),
-    );
   }
 
   const gmailInputs = (overrides: Record<string, unknown> = {}) => ({
@@ -1112,61 +1098,6 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
       await expect(
         gateway.request(authentication as never, query("gmail-missing")),
       ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
-    } finally {
-      await f.repository.close();
-    }
-  });
-
-  it("[P3-8-undo] the memory overview says a tidy-up can be undone until its memory is changed", async () => {
-    const f = await fixture();
-    try {
-      await seedMemories(f);
-      const overview = async () => {
-        const snapshot = await f.control.query({
-          ...(query("unused") as object),
-          type: "memory.overview.read",
-          payload: {},
-        } as never);
-        if (snapshot.type !== "memory.overview.snapshot") throw new Error("snapshot");
-        return snapshot.payload.tidyUps;
-      };
-      expect(await overview()).toMatchObject([
-        { changeId: "consolidation-1:c1", undone: false, undoable: true },
-      ]);
-      const current = await f.repository
-        .productMemoryState()
-        .read(createMemoryId("memory-insight"));
-      if (!current) throw new Error("insight missing");
-      await f.memory.revise({
-        memoryId: current.id,
-        expectedRevision: current.revision,
-        generationId: GENERATION_ID,
-        attributes: { tentative: true },
-      });
-      expect(await overview()).toMatchObject([
-        { changeId: "consolidation-1:c1", undone: false, undoable: false },
-      ]);
-    } finally {
-      await f.repository.close();
-    }
-  });
-
-  it("[P3-8-undo] the memory overview never calls an already undone tidy-up undoable, even when its memory is untouched", async () => {
-    const f = await fixture();
-    try {
-      await seedMemories(f);
-      await f.repository
-        .memoryConsolidation()
-        .markUndone({ id: "consolidation-1:c1", undoneAt: "2026-11-09T00:00:00.000Z" });
-      const snapshot = await f.control.query({
-        ...(query("unused") as object),
-        type: "memory.overview.read",
-        payload: {},
-      } as never);
-      if (snapshot.type !== "memory.overview.snapshot") throw new Error("snapshot");
-      expect(snapshot.payload.tidyUps).toMatchObject([
-        { changeId: "consolidation-1:c1", undone: true, undoable: false },
-      ]);
     } finally {
       await f.repository.close();
     }

@@ -5,6 +5,7 @@ export {
   type ExecutionLiveEvent,
   ExecutionLiveFeed,
   type ExecutionLiveText,
+  type ExecutionLiveToolProgress,
 } from "./services/execution-live-feed.js";
 export * from "./services/index.js";
 export * from "./services/sandbox-startup-recovery.js";

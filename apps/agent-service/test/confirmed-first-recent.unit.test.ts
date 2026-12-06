@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmedFirstByRecency } from "../src/production-memory-capture.ts";
+import { confirmedFirstByRecency } from "../src/production-memory-candidates.ts";
 
 describe("[PA-2] extraction offers confirmed memories before tentative ones", () => {
   const record = (id: string, updatedAt: string, tentative?: boolean) => ({

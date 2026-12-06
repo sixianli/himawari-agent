@@ -79,7 +79,6 @@ export interface ConfiguredMemoryDescriptor {
   readonly minimumSimilarity?: number;
   readonly toolResultShare?: number;
   readonly retrieval?: ConfiguredMemoryRetrieval;
-  readonly conversationReview?: ConfiguredConversationReview;
   readonly write?: ConfiguredMemoryWrite;
   readonly dream?: ConfiguredMemoryDream;
   readonly cascade?: ConfiguredMemoryCascade;
@@ -104,18 +103,8 @@ export interface ConfiguredMemoryDream {
 }
 
 export interface ConfiguredMemoryWrite {
-  readonly enabled?: boolean;
   readonly maximumCharacters?: number;
   readonly maximumWritesPerRun?: number;
-}
-
-export interface ConfiguredConversationReview {
-  readonly enabled?: boolean;
-  readonly maximumSegmentsPerDay?: number;
-  readonly maximumSourceCharacters?: number;
-  readonly maximumRelatedMemories?: number;
-  readonly maximumNewMemoriesPerDay?: number;
-  readonly maximumOutputTokens?: number;
 }
 
 export interface ConfiguredMemoryRetrieval {

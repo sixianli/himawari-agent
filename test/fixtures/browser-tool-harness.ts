@@ -289,6 +289,13 @@ export async function pending(): Promise<GovernedApprovalRequest> {
   return waiting[0] as GovernedApprovalRequest;
 }
 
+export async function pendingCount(): Promise<number> {
+  const all = (await resource.repository
+    .authorizationStore()
+    .listApprovals(OWNER_ID, AGENT_ID)) as readonly GovernedApprovalRequest[];
+  return all.filter(({ status }) => status === "pending").length;
+}
+
 export async function respond(approval: GovernedApprovalRequest, decision: "approved" | "denied") {
   const store = resource.repository.authorizationStore();
   const clock = { now: () => new Date().toISOString() };

@@ -6,7 +6,6 @@ import {
   externalContentSourceRefs,
   markRecalledExternalRecords,
   runExternalOrigins,
-  threadExternalOrigins,
 } from "../src/context-external-content.js";
 
 const scope = { ownerId: "owner" as never, agentId: "agent" as never, runId: "run-1" as never };
@@ -105,7 +104,7 @@ function content(
   });
 }
 
-it("[ADR-0257] gives capture the run's conversation marks and review the conversation's own marks, never another conversation's", async () => {
+it("[ADR-0257] gives a run its own conversation's marks, never another conversation's", async () => {
   const store = content(
     {
       [externalContentKey({ threadId: "thread-a", runId: "" })]: ["web_fetch"],
@@ -116,11 +115,7 @@ it("[ADR-0257] gives capture the run's conversation marks and review the convers
   );
   expect(await runExternalOrigins(store)("run-a" as never)).toEqual(["web_fetch"]);
   expect(await runExternalOrigins(store)("run-solo" as never)).toEqual(["external_event"]);
-  expect(await threadExternalOrigins(store)("thread-a")).toEqual(["web_fetch"]);
-  expect(await threadExternalOrigins(store)("thread-b")).toEqual(["execution_task_output"]);
-  expect(await threadExternalOrigins(store)("thread-none")).toEqual([]);
   expect(await runExternalOrigins(undefined)("run-a" as never)).toEqual([]);
-  expect(await threadExternalOrigins(undefined)("thread-a")).toEqual([]);
 });
 
 it("[ADR-0257] reports a mark that could not be written apart from a mark state that could not be read", async () => {

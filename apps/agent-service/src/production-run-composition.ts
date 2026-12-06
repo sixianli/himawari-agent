@@ -7,6 +7,7 @@ import {
   type ExecutionLiveFeed,
   type IdGeneratorPort,
   INBOX_LOOP_DEFAULTS,
+  type IncrementalMemoryProductPort,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
@@ -25,6 +26,7 @@ import {
   type RuntimeRequest,
   type RuntimeToolPort,
   type SandboxExecutionRecord,
+  type SensitiveMemoryApprovalStatePort,
   SessionTraceRecorder,
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
@@ -37,47 +39,21 @@ import {
   historyKeptSince,
   PiAgentRuntimeAdapter,
   type PiModelBindingPort,
+  type RuntimeToolCallProgress,
 } from "@himawari-agent/runtime-pi";
 import {
   type ContextExternalContent,
   markRecalledExternalRecords,
-  runExternalOrigins,
-  threadExternalOrigins,
 } from "./context-external-content.js";
+import { putPayloadOnce } from "./payload-once.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
-import {
-  type MemoryCaptureCall,
-  ProductionMemoryCapture,
-  type ProductionMemoryCaptureOptions,
-} from "./production-memory-capture.js";
-import { ProductionRecallCitations } from "./production-recall-citations.js";
-import {
-  ProductionRunDispatchLoop,
-  type ProductionRunDispatchLoopFailure,
-} from "./production-run-dispatch-loop.js";
-import { ProductionRunDispatcher } from "./production-run-dispatcher.js";
-import { createProductionRunExpiry } from "./production-run-expiry.js";
-import { createProductionRunReconciler } from "./production-run-reconciler.js";
-
-type ProductionMemoryCaptureRecall = NonNullable<
-  ReturnType<NonNullable<ProductionMemoryCaptureOptions["relevantMemoryIds"]>>
->[number];
-
-import { putPayloadOnce } from "./payload-once.js";
+import type { MemoryCaptureCall } from "./production-memory-candidates.js";
 import {
   ProductionMemoryCascade,
   type ProductionMemoryCascadeOptions,
 } from "./production-memory-cascade.js";
-import {
-  ProductionMemoryConsolidation,
-  type ProductionMemoryConsolidationOptions,
-} from "./production-memory-consolidation.js";
-import {
-  ProductionMemoryConversationReview,
-  type ProductionMemoryConversationReviewOptions,
-} from "./production-memory-conversation-review.js";
 import {
   ProductionMemoryDream,
   type ProductionMemoryDreamOptions,
@@ -87,6 +63,14 @@ import {
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
+import { ProductionRecallCitations } from "./production-recall-citations.js";
+import {
+  ProductionRunDispatchLoop,
+  type ProductionRunDispatchLoopFailure,
+} from "./production-run-dispatch-loop.js";
+import { ProductionRunDispatcher } from "./production-run-dispatcher.js";
+import { createProductionRunExpiry } from "./production-run-expiry.js";
+import { createProductionRunReconciler } from "./production-run-reconciler.js";
 import {
   currentRunId,
   ProductionRunTimings,
@@ -99,10 +83,7 @@ import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 
 export interface ProductionRunCompositionOptions {
   readonly egress: ModelEgress;
-  readonly externalContent?: Pick<
-    ContextExternalContent,
-    "mark" | "markRunSource" | "read" | "readThread"
-  >;
+  readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly generateTitle?: (
     request: RuntimeRequest,
@@ -110,11 +91,10 @@ export interface ProductionRunCompositionOptions {
     admission: ModelInvocationAdmissionPort,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
-  readonly memoryCapture?: Pick<
-    ProductionMemoryCaptureOptions,
-    "product" | "approvals" | "onAudit" | "onFailure" | "timeZone"
-  > & {
-    readonly extract?: boolean;
+  readonly memoryCapture?: {
+    readonly product: IncrementalMemoryProductPort;
+    readonly approvals: SensitiveMemoryApprovalStatePort;
+    readonly timeZone?: string;
     readonly generate: (
       request: RuntimeRequest,
       prompt: string,
@@ -125,14 +105,6 @@ export interface ProductionRunCompositionOptions {
     readonly episodes?: Pick<
       ProductionMemoryEpisodesOptions,
       "service" | "turns" | "embedWithin" | "onFailure"
-    >;
-    readonly consolidation?: Pick<
-      ProductionMemoryConsolidationOptions,
-      "service" | "search" | "embedWithin" | "onResult" | "onFailure"
-    >;
-    readonly conversationReview?: Pick<
-      ProductionMemoryConversationReviewOptions,
-      "settings" | "search" | "onResult" | "onFailure"
     >;
     readonly dream?: Pick<
       ProductionMemoryDreamOptions,
@@ -181,7 +153,7 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly prepareQueuedSandboxExecutions?: (request: RuntimeRequest) => Promise<void>;
   readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
-  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed">;
+  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
   readonly modelUsage?: ModelUsageRecording;
   readonly onModelAdmissionFailed?: (
     request: RuntimeRequest,
@@ -286,7 +258,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     { record: "trace.record" },
   );
   const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
-  const recalled = new Map<string, readonly ProductionMemoryCaptureRecall[]>();
   const memory: Pick<MemoryPort, "search"> = {
     search: async (request) => {
       const found = await timings.measure(request.runId, "memory.search", () =>
@@ -301,17 +272,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
           agentId: request.agentId,
           memoryIds: found.map(({ id }) => id),
         });
-      if (options.memoryCapture && request.runId) {
-        recalled.delete(request.runId);
-        recalled.set(
-          request.runId,
-          found.map(({ id }) => id as ProductionMemoryCaptureRecall),
-        );
-        if (recalled.size > 200) {
-          const oldest = recalled.keys().next().value;
-          if (oldest !== undefined) recalled.delete(oldest);
-        }
-      }
       return found;
     },
   };
@@ -547,6 +507,12 @@ export function createProductionRunComposition(options: ProductionRunComposition
               timestamp: message.timestamp,
               text: recallCitations.liveText(message.text),
             }),
+          onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
+            options.live?.toolProgress({
+              threadId: request.threadId,
+              runId: request.runId,
+              calls: progress.calls,
+            }),
         }
       : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
@@ -600,38 +566,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       })
     : undefined;
   const memoryCaptureOptions = options.memoryCapture;
-  const memoryCapture =
-    memoryCaptureOptions && memoryCaptureOptions.extract !== false
-      ? new ProductionMemoryCapture({
-          sources: repository.runExecutionSource(ownerId, agentId),
-          threads: repository.threadRepository(),
-          generations: repository.threadDistillationState(),
-          state: repository.productMemoryState(),
-          relevantMemoryIds: (runId) => recalled.get(runId) ?? [],
-          ...(options.externalContent
-            ? {
-                externalOrigins: runExternalOrigins(externalContent),
-              }
-            : {}),
-          product: memoryCaptureOptions.product,
-          approvals: memoryCaptureOptions.approvals,
-          reminders: repository.memoryReminders(),
-          book: repository.memoryBook(),
-          ledger: repository.decisionLedger(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
-          payloads,
-          protector,
-          clock,
-          assertActive: () => authority.assertActive(),
-          externalTag: () => options.egress.externalTag(),
-          backlog: repository.memoryCaptureBacklog(),
-          unitOfWork: repository.unitOfWork(),
-          generate: (request, prompt, onAdmitted, call) =>
-            auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-capture", call),
-          onAudit: memoryCaptureOptions.onAudit,
-          onFailure: memoryCaptureOptions.onFailure,
-        })
-      : undefined;
   const memoryEpisodeOptions = memoryCaptureOptions?.episodes;
   const memoryEpisodes = memoryEpisodeOptions
     ? new ProductionMemoryEpisodes({
@@ -647,18 +581,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ? { embedWithin: memoryEpisodeOptions.embedWithin }
           : {}),
         onFailure: memoryEpisodeOptions.onFailure,
-      })
-    : undefined;
-  const memoryConsolidationOptions = memoryCaptureOptions?.dream
-    ? undefined
-    : memoryCaptureOptions?.consolidation;
-  const memoryConsolidation = memoryConsolidationOptions
-    ? new ProductionMemoryConsolidation({
-        ...memoryConsolidationOptions,
-        assertActive: () => authority.assertActive(),
-        generate: (request, prompt, onAdmitted, purpose) =>
-          auxiliaryMemoryGeneration(request, prompt, onAdmitted, purpose),
-        now: () => options.clock.now(),
       })
     : undefined;
   const dreamOptions = memoryCaptureOptions?.dream;
@@ -687,36 +609,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
           store: repository.memoryChangeBatches(),
           state: repository.productMemoryState(),
           book: repository.memoryBook(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
-          payloads,
-          protector,
-          clock,
-          assertActive: () => authority.assertActive(),
-          externalTag: () => options.egress.externalTag(),
-          generate: (request, prompt, onAdmitted, call) =>
-            auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-consolidation", call),
-        })
-      : undefined;
-  const conversationReviewOptions = memoryCaptureOptions?.conversationReview;
-  const memoryConversationReview =
-    memoryCaptureOptions && conversationReviewOptions && !memoryDream
-      ? new ProductionMemoryConversationReview({
-          ...conversationReviewOptions,
-          episodes: repository.memoryEpisodes(),
-          store: repository.memoryConversationReviews(),
-          threads: repository.threadRepository(),
-          state: repository.productMemoryState(),
-          generations: repository.threadDistillationState(),
-          product: memoryCaptureOptions.product,
-          approvals: memoryCaptureOptions.approvals,
-          reminders: repository.memoryReminders(),
-          book: repository.memoryBook(),
-          ledger: repository.decisionLedger(),
-          ...(options.externalContent
-            ? {
-                externalOrigins: threadExternalOrigins(externalContent),
-              }
-            : {}),
           ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
           payloads,
           protector,
@@ -791,10 +683,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ids,
       now: () => clock.now(),
     }),
-    ...(memoryCapture ? { memoryCapture } : {}),
     ...(memoryEpisodes ? { memoryEpisodes } : {}),
-    ...(memoryConsolidation ? { memoryConsolidation } : {}),
-    ...(memoryConversationReview ? { memoryConversationReview } : {}),
     ...(memoryDream ? { memoryDream } : {}),
     ...(memoryCascade ? { memoryCascade } : {}),
     memoryPaused,
@@ -960,9 +849,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatcher,
     loop,
     titles,
-    memoryCapture,
     memoryEpisodes,
-    memoryConsolidation,
     background,
     inspectToolResultRecovery,
   });
