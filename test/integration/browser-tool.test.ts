@@ -1,4 +1,8 @@
-import type { GovernedActionIntent } from "@himawari-agent/application";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import type { GovernedActionIntent, RuntimeToolInvocation } from "@himawari-agent/application";
+import { createRunId } from "@himawari-agent/domain";
 import { describe, expect, it } from "vitest";
 import {
   BROWSER_SITE_TARGET,
@@ -8,16 +12,41 @@ import {
   CALL_MS,
   call,
   computer,
+  externalContent,
+  home,
   installBrowserToolHarness,
   pending,
+  pendingCount,
   resource,
   respond,
   Stopped,
   use,
 } from "../fixtures/browser-tool-harness.ts";
-import { AGENT_ID, OWNER_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
+import { AGENT_ID, OWNER_ID, RUN_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 installBrowserToolHarness();
+
+const SITE = "https://unreachable-site.invalid/";
+const PUBLIC_ROOT = () => path.join(home, ".himawari/browser/public");
+
+function sessionOf(threadId: string): string {
+  return createHash("sha256").update(threadId).digest("hex").slice(0, 32);
+}
+
+function inThread(invocation: RuntimeToolInvocation, threadId: string): RuntimeToolInvocation {
+  return { ...invocation, context: { ...invocation.context, threadId } as never };
+}
+
+async function openPublicly(invocation: RuntimeToolInvocation) {
+  await use(invocation).catch((error: unknown) => {
+    if (error instanceof Stopped) throw error;
+  });
+  const sent = computer.calls.at(-1);
+  return JSON.parse(new TextDecoder().decode(sent?.stdin)) as {
+    profile?: string;
+    session: string;
+  };
+}
 
 describe("browser tool in the owner's own computer", () => {
   it(
@@ -25,7 +54,7 @@ describe("browser tool in the owner's own computer", () => {
     async () => {
       const before = computer.calls.length;
       await expect(
-        use(call("call:denied", { action: "open", url: "https://example.org/" })),
+        use(call("call:denied", { action: "open", browser: "owner", url: "https://example.org/" })),
       ).rejects.toBeInstanceOf(Stopped);
       const approval = await pending();
       expect(approval.display).toMatchObject({ displayTitle: "用浏览器访问 example.org" });
@@ -36,7 +65,7 @@ describe("browser tool in the owner's own computer", () => {
       ).toEqual([{ type: BROWSER_SITE_TARGET, ref: "example.org" }]);
       await respond(approval, "denied");
       await expect(
-        use(call("call:denied", { action: "open", url: "https://example.org/" })),
+        use(call("call:denied", { action: "open", browser: "owner", url: "https://example.org/" })),
       ).rejects.toBeInstanceOf(Stopped);
       expect(computer.calls.length).toBe(before);
     },
@@ -62,7 +91,9 @@ describe("browser tool in the owner's own computer", () => {
       });
       try {
         await expect(
-          use(call("call:english", { action: "open", url: "https://example.net/" })),
+          use(
+            call("call:english", { action: "open", browser: "owner", url: "https://example.net/" }),
+          ),
         ).rejects.toBeInstanceOf(Stopped);
         const approval = await pending();
         expect(approval.display).toMatchObject({ displayTitle: "Use the browser on example.net" });
@@ -114,12 +145,63 @@ describe("browser tool in the owner's own computer", () => {
       { action: "click" },
       { action: "read", url: "https://example.com/" },
       { action: "delete" },
+      { action: "open", browser: "guest", url: "https://example.com/" },
+      {
+        action: "sign_in",
+        browser: "public",
+        item: "item-1",
+        fields: { password: "e1" },
+        purpose: "登录",
+      },
     ])
       await expect(use(call(`call:invalid:${JSON.stringify(args)}`, args))).rejects.toMatchObject({
         code: "BROWSER_INPUT_INVALID",
       });
     expect(computer.calls.length).toBe(before);
   });
+
+  it(
+    "opens a site in the no-login public browser without asking the owner, even after outside pages were read, and keeps each task's browser apart",
+    async () => {
+      await externalContent.mark(createRunId(RUN_ID), "browser_page");
+      const before = computer.calls.length;
+      const first = await openPublicly(call("call:public-open", { action: "open", url: SITE }));
+      const other = await openPublicly(
+        inThread(call("call:public-other", { action: "open", url: SITE }), "thread-other-task"),
+      );
+      expect(await pendingCount()).toBe(0);
+      expect(computer.calls.length).toBe(before + 2);
+      expect(computer.calls.at(-2)?.allowedDomains).toEqual([
+        "unreachable-site.invalid:443",
+        "unreachable-site.invalid:80",
+      ]);
+      expect(first).toMatchObject({
+        profile: "public",
+        session: sessionOf("thread-capability-invocation"),
+      });
+      expect(other).toMatchObject({ profile: "public", session: sessionOf("thread-other-task") });
+      expect(existsSync(path.join(PUBLIC_ROOT(), first.session))).toBe(true);
+      expect(existsSync(path.join(PUBLIC_ROOT(), other.session))).toBe(true);
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+      expect(existsSync(PUBLIC_ROOT())).toBe(false);
+    },
+    CALL_MS * 2,
+  );
+
+  it(
+    "still asks before the owner's own browser, which carries the owner's sign-ins, opens a new site",
+    async () => {
+      await expect(
+        use(call("call:owner-open", { action: "open", browser: "owner", url: SITE })),
+      ).rejects.toBeInstanceOf(Stopped);
+      const approval = await pending();
+      expect(approval.display).toMatchObject({
+        displayTitle: "用浏览器访问 unreachable-site.invalid",
+      });
+      await respond(approval, "denied");
+    },
+    CALL_MS,
+  );
 
   it("tells the model to read pages with web_fetch first, because every new site here waits for the owner to approve and a background task would stall", () => {
     const description = browserToolDescriptors().find(({ name }) => name === "browser");
