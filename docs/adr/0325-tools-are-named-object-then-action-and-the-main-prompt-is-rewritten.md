@@ -1,0 +1,99 @@
+---
+status: active
+document_type: adr
+decision_status: accepted
+supersedes: ""
+superseded_by: ""
+date: "2026-12-06"
+covers: "packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/tools.ts, apps/agent-service/src/tool-guidelines.ts, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-runtime-tools.ts, test/integration/production-http-composition-process.test.ts, docs/prompts/**"
+verified_at: "83ed6acf0034135ee8120adaf62f5397455be2b0"
+implementation: in_progress
+---
+
+# ADR 0325：工具按“对象_动作”命名，主对话提示词按大厂结构重写
+
+<a id="contents"></a>
+
+## 阅读导航
+
+- [背景](#context)
+- [前提](#premises)
+- [决定](#decision)
+- [改名对照表](#rename-table)
+- [业界怎么做](#industry)
+- [放弃的做法](#options)
+- [后果](#consequences)
+
+<a id="context"></a>
+
+## 背景
+
+2026-12-06 Andy 要求把 Himawari 发给模型的全部系统提示词（告诉模型它是谁、怎么做事的那段固定文字）找出来一并优化。盘点清单和整份改法在 [系统提示词盘点](https://claude.ai/artifact/7zPKetLUK3GDHU1zbT4Dwy)，Andy 2026-12-06 22:58 JST 在文档评论里同意整份改法，分 4 个 PR 做，每个附改前改后分数。本 ADR 记第 2 个 PR 定下的几件事：主对话系统提示怎么写、工具叫什么名字、提示词里怎么称呼用户、`docs/prompts/` 里主对话那几份成品从哪来。
+
+<a id="premises"></a>
+
+## 前提
+
+1. 工具名集合一变，对话的冻结记录下一轮就换新，不等压缩：`packages/application/src/services/thread-prompt-bundle-service.ts` 第 95 行“`if (!sameNames(record.identity.toolNames, identity.toolNames)) return "tool_set_changed";`”。
+2. Pi（Himawari 用的 Agent 运行库）把每个工具的 `promptGuidelines` 去重后拼成系统提示里的“工具用法”一节，只有这一轮给了这个工具才出现：`apps/agent-service/src/tool-guidelines.ts` 按工具名挂上用法；`packages/runtime-pi/src/pi-runtime-adapter.ts` 把 `promptGuidelines` 交给 Pi。
+3. 主对话的系统提示在 ADR 0321 之前有三段来源（身份、生产配置的文件安全一行、回答语言），ADR 0321 第 5 条把配置那一行搬进目录成了 `chat.file-safety`：[ADR 0321](0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md#decision) 第 5 条“`systemInstruction` 的内容变成目录包里一条有编号的提示词”。
+4. 生产机开了每人一台电脑时，`move_directory` 和 `save_copy` 不能打开：`packages/platform-node/src/strict-configuration.ts` 第 2116 到 2120 行“move_directory and save_copy work on the original host directory, so they cannot be enabled while tools run in each user's computer”；上线包开浏览器时一定写 `userComputers`（`scripts/delivery-mode/make-packet.py` 第 547 行）。
+
+<a id="decision"></a>
+
+## 决定
+
+1. **工具名一律“对象_动作”（Andy 2026-12-06 22:01 JST 定，22:19 确认复述）。**名字前半截是操作的东西，后半截是动作；动作词只用 `create`、`list`、`get`、`update`、`delete`、`cancel`、`search`、`open`、`start`、`stop` 这类常见词，同义的不混用。理由：模型和人都按名字找工具，同一个对象的工具排在一起、同一个动作在各处同名，选错的机会最少。只改模型看到的名字和程序里认名字的地方；能力编号（`capabilityRef`）、数据库里已存的操作名、过程步骤的旧键（`packages/gateway-contracts/src/process-step.ts` 旧键保留，旧记录照样显示）不改，免得旧数据对不上。依据“记忆可靠性”：改名不能让已经存下的记录读不出来。
+2. **Pi 自带的工具不改名（Andy 2026-12-06 23:19 JST 在决定卡上选）。**`read`、`write`、`edit`、`bash`、`ls`、`grep`、`find` 是 Pi 和各家编码代理通用的名字，模型在训练里见得最多，保持原名。
+3. **暂不改的两类。**一是 `save_copy`、`move_directory`：按前提 4，生产开着每人一台电脑，这两个工具在生产上开不了，模型看不到；它们的名字还写在执行合同和已存的操作记录里，改名要连带迁移，收益为零。是否整段删掉，另行核实生产配置后再定。二是 Himawari 给别的 agent 用的 MCP 接口（`find_memories`、`today_context`、`propose_memory` 等）：调用方的钩子和技能在 Andy 别的机器上按名字调，改名会让它们静默失效，等 Andy 定。接进 Himawari 的外部 MCP 工具只加应用名前缀，后半截照原样（Andy 2026-12-06 22:19 JST）。
+4. **主对话系统提示按大厂的结构重写。**顺序照 OpenAI 的提示词指南（角色和目标、指令、步骤、输出格式、示例、资料），每节用标题分开；每条要求写出理由，照 Anthropic 的写法。`chat.identity` 现在分七节：你是谁、资料和指令、记忆、安排工作量、做事和批准、主动、回答方式。原来单独的 `chat.file-safety` 和 `chat.answer-language` 并进“做事和批准”和“回答方式”两节，目录里删掉这两条；系统提示从此是身份加本轮能力两段。“安排工作量”一节写明互不依赖的几件事同时办，多步、要查很多资料的交给子线程，解决主对话把能并行的查询一件件串着做的问题。
+5. **只跟某类工具有关的用法写进那类工具的用法，不写在身份里。**回看以前、存记忆、设提醒、上网这四段用法（`tools.guideline.*`）挂在对应工具上（前提 2），这一轮没有这些工具时整段不出现，模型不会被告知去用不存在的工具。
+6. **提示词不绑定某家模型（Andy 2026-12-06 21:09 JST）。**只写做事方式，不写某个模型的脾气和特性；以后换模型不用改提示词，评测跑配置里当时的主模型。
+7. **发给模型的指令里称“用户”，不称“主人”，也不用“他”（Andy 2026-12-06 问为什么用“主人”后定）。**大厂提示词写的是 the user；当面称呼用设置里的称呼，由主人概况注入。`apps/agent-service/test/prompt-wording.unit.test.ts` 在发给主模型的几层里禁用“主人”。后台任务的提示词在第 4 个 PR 里改。
+8. **`docs/prompts/` 里主对话的成品是真实请求的逐字副本（Andy 2026-12-06 要的硬门槛）。**`main-thread-system-prompt.txt`、`main-thread-tools.json` 和它们的 `.coding` 版本，不再由目录拼，而是由 `test/integration/production-http-composition-process.test.ts` 的 `[F9]` 测试装好真服务、经本机回环模型桩记下第一轮实际发出的请求，逐字节和仓库里的文件比对，不一致就失败；`PROMPT_DOCS_WRITE=1` 重跑这条测试重新生成。这取代 [ADR 0321](0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md#decision) 第 1 条里“按 `production-run-policy.ts` 的顺序拼出主对话系统提示”那半句；其余调用点照旧由目录拼。
+9. **生效时间。**按前提 1，工具名集合变了，每个对话在上线后的下一轮换一次新提示词（不等压缩），缓存整段重算一次。这和 ADR 0321 第 2 条“压缩时换”不冲突：那条管只改文字的情况。
+
+<a id="rename-table"></a>
+
+## 改名对照表
+
+| 旧名 | 新名 |
+| --- | --- |
+| `recall` | `memory_search` |
+| `memory_save` / `memory_forget` | `memory_create` / `memory_delete` |
+| `reminder_set` | `reminder_create` |
+| `schedule_task` | `scheduled_task_create` |
+| `create_condition_task` / `update_condition_task` / `stop_condition_task` | `condition_task_create` / `condition_task_update` / `condition_task_cancel` |
+| `execution_task_start` / `_status` / `_output` / `_cancel` | `background_task_start` / `_status` / `_output` / `_cancel` |
+| `task_create` / `task_get` / `task_list` / `task_update` | `plan_item_create` / `plan_item_get` / `plan_item_list` / `plan_item_update` |
+| `open_subthread` / `send_to_subthread` / `stop_subthread` / `view_subthread` | `subthread_open` / `subthread_send` / `subthread_stop` / `subthread_view` |
+| `return_result` | `subthread_return` |
+| `record_result` / `view_results` / `wait_result` | `result_board_post` / `result_board_read` / `result_board_wait` |
+| `tell_main` / `tell_owner` | `main_thread_notify` / `user_notify` |
+| `offer_options` | `reply_options_create` |
+| `record_proposal_outcome` | `proposal_outcome_record` |
+| `rule_set` / `rule_undo` | `rule_create` / `rule_revoke` |
+| `tool_result_recall` | `tool_result_get` |
+
+<a id="industry"></a>
+
+## 业界怎么做
+
+- OpenAI 的 GPT-4.1 提示词指南给出的起步结构是“# Role and Objective”“# Instructions”“# Reasoning Steps”“# Output Format”“# Examples”“# Context”“# Final instructions”，并说可以按需要增删（<https://developers.openai.com/cookbook/examples/gpt4-1_prompting_guide>）。
+- Anthropic 的提示词指南：“Providing context or motivation behind your instructions, such as explaining to Claude why such behavior is important, can give Claude more information about your goals”；另有一节 “Optimize parallel tool calling”，建议在提示里写明互不依赖的工具调用同时发（<https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices>）。这两条是写法，不针对某个模型，符合决定第 6 条。
+
+<a id="options"></a>
+
+## 放弃的做法
+
+- 只改“选错过”的工具名：Andy 2026-12-06 22:01 JST 要全部按规则改，名字有一套规律比逐个看评测结果更好维护。
+- 把 Pi 自带工具也改名：Andy 选了保留，理由见决定第 2 条。
+- 在身份里写“用 X 工具做 Y”：这一轮没有 X 时，模型会去调不存在的工具（前提 2 的做法避免这个）。
+
+<a id="consequences"></a>
+
+## 后果
+
+- 上线后每个对话下一轮重算一次缓存（决定第 9 条），之后照常命中。
+- 新增工具时按“对象_动作”起名；`npm run check:new-tools` 照旧要 PR 说明写清为什么不并进现有工具。
+- 改名前后的评测分数写在第 2 个 PR 里，题集是主对话的“安排工作量”题集（第 1 个 PR 加）和原有的工具使用题集。

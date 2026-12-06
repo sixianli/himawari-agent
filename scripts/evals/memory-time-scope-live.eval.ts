@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_ANSWER_LANGUAGE,
   CHAT_IDENTITY,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_TIME,
@@ -61,7 +60,7 @@ const tools = [
     },
   },
 ];
-const system = `${CHAT_IDENTITY.text}\n\n${CHAT_ANSWER_LANGUAGE.text}`;
+const system = CHAT_IDENTITY.text;
 const turnTime = renderPrompt(CHAT_TURN_TIME, {
   occurredAt: dataset.now,
   timeZone: TIME_ZONE,

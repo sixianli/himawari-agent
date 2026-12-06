@@ -23,8 +23,6 @@ import { dreamPrompt } from "../src/production-memory-dream.js";
 import { memoryRecallDescriptor } from "../src/production-memory-recall.js";
 import { reminderToolDescriptors } from "../src/production-reminder-writer.js";
 import {
-  ANSWER_LANGUAGE_RULE,
-  FILE_SAFETY_RULE,
   HIMAWARI_IDENTITY,
   runCapabilityNotice,
   runtimeEnvironmentNotice,
@@ -34,12 +32,10 @@ import { loadSkillCatalog } from "../src/production-skills.js";
 const GOLDEN_DIRECTORY = fileURLToPath(new URL("./__prompt_golden__/", import.meta.url));
 
 const GOLDEN_NAMES = [
-  "chat.answer-language",
   "chat.capabilities.coding",
   "chat.capabilities.plain",
   "chat.egress-legend",
   "chat.egress-legend-with-restore",
-  "chat.file-safety",
   "chat.identity",
   "chat.runtime-environment.coding-full",
   "chat.runtime-environment.coding-without-workspace",
@@ -90,8 +86,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
 
   it("keeps the conversation system prompt pieces", async () => {
     await expect(HIMAWARI_IDENTITY).toMatchFileSnapshot(golden("chat.identity"));
-    await expect(FILE_SAFETY_RULE).toMatchFileSnapshot(golden("chat.file-safety"));
-    await expect(ANSWER_LANGUAGE_RULE).toMatchFileSnapshot(golden("chat.answer-language"));
     await expect(EGRESS_PLACEHOLDER_LEGEND).toMatchFileSnapshot(golden("chat.egress-legend"));
     await expect(EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE).toMatchFileSnapshot(
       golden("chat.egress-legend-with-restore"),

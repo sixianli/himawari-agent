@@ -21,16 +21,16 @@ describe("results that old-tool-result clearing never removes", () => {
   });
 
   it("keeps what a subthread handed back and what the main thread read of it", () => {
-    expect(kept(subthreadSideDescriptors())).toEqual(["return_result"]);
-    expect(kept(mainSubthreadDescriptors())).toEqual(["view_subthread"]);
+    expect(kept(subthreadSideDescriptors())).toEqual(["subthread_return"]);
+    expect(kept(mainSubthreadDescriptors())).toEqual(["subthread_view"]);
   });
 
   it("REVERSE: does not keep the results of tools that only act", () => {
     const names = [...mainSubthreadDescriptors(), ...subthreadSideDescriptors()].map(
       ({ name }) => name,
     );
-    expect(names).toEqual(expect.arrayContaining(["open_subthread", "tell_main"]));
-    expect(kept(mainSubthreadDescriptors())).not.toContain("open_subthread");
-    expect(kept(subthreadSideDescriptors())).not.toContain("tell_main");
+    expect(names).toEqual(expect.arrayContaining(["subthread_open", "main_thread_notify"]));
+    expect(kept(mainSubthreadDescriptors())).not.toContain("subthread_open");
+    expect(kept(subthreadSideDescriptors())).not.toContain("main_thread_notify");
   });
 });

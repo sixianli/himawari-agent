@@ -1764,7 +1764,7 @@ export async function startTenantRuntime(
           proactive ? proactive.replayRule(rule) : Promise.reject(new Error("no mail check")),
       });
       const ownerRuleTools = new ProductionOwnerRuleTools(ownerRuleWriter, (invocation) =>
-        messageOptions.ownerChose(invocation, "rule_set"),
+        messageOptions.ownerChose(invocation, "rule_create"),
       );
       const perceptionScope = {
         ownerId: configuration.ownerId,

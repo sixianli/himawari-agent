@@ -44,6 +44,16 @@ const KIND_BY_TOOL: Readonly<Record<string, ProcessStepKind>> = {
   execution_task_status: "task",
   execution_task_output: "task",
   execution_task_cancel: "task",
+  memory_search: "recall",
+  reminder_create: "reminder",
+  rule_create: "rule",
+  rule_revoke: "rule",
+  folder_move: "move",
+  folder_change_save: "save",
+  background_task_start: "taskStart",
+  background_task_status: "task",
+  background_task_output: "task",
+  background_task_cancel: "task",
 };
 
 export function processStepKind(toolName: string): ProcessStepKind {

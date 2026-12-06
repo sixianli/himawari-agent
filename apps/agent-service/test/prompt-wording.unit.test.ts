@@ -39,8 +39,16 @@ const CHECKED_LAYERS = new Set<PromptEntry["layer"]>([
   "background",
 ]);
 
-const FORBIDDEN_WORDS: readonly (readonly [string, RegExp])[] = [
-  ["用户", /用户(?!消息)/u],
+const ADDRESSED_TO_THE_USER = new Set([
+  "system",
+  "tools",
+  "tool-result",
+  "last-user-message",
+  "appended-message",
+]);
+
+const FORBIDDEN_WORDS: readonly (readonly [string, RegExp, ReadonlySet<string>?])[] = [
+  ["主人", /主人/u, ADDRESSED_TO_THE_USER],
   ["Owner", /\bOwner\b/u],
   ["Run", /\bRun\b/u],
   ["Handle", /\bHandle\b/u],
@@ -48,9 +56,6 @@ const FORBIDDEN_WORDS: readonly (readonly [string, RegExp])[] = [
 ];
 
 const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "background.notice": "第 2 批（追加消息层）把“用户”改成“主人”",
-  "tool-result.background-handoff.guidance": "第 2 批（工具结果层，W-13、W-14）一起改",
-  "thread.title": "第 3 批改；这里的“用户”指对话里说话的人，改前先确认标题写法",
   "review.typesafe-questions": "外部服务 TypeSafe 的英文问题，背后模型没核实，Andy 定暂不动",
 };
 
@@ -121,27 +126,27 @@ const CLAIMS: readonly Claim[] = [
   },
   {
     problem: "W-09",
-    ids: ["chat.identity"],
+    ids: ["tools.guideline.reminding"],
     mustContain: ["事情的时间和提醒的时刻"],
     mustNotContain: ["提醒时间原样"],
   },
   {
     problem: "W-10",
     ids: ["tools.web-search", "tools.web-fetch"],
-    mustContain: ["不用先问主人"],
+    mustContain: ["不用先问用户"],
     mustNotContain: ["确认后发送", "经用户确认"],
   },
   {
     problem: "W-10",
     ids: ["chat.capabilities.search"],
-    mustContain: ["不用先问主人"],
+    mustContain: ["不用先问用户"],
     mustNotContain: ["首次使用可能要等"],
   },
   {
     problem: "W-12",
-    ids: ["chat.answer-language"],
+    ids: ["chat.identity"],
     mustContain: [
-      "主人本轮明确指定的语言；主人的要求里定下的语言；主人本轮提问用的语言；都没有时用简体中文",
+      "用户本轮明确指定的语言；用户的要求里定下的语言；用户本轮提问用的语言；都没有时用简体中文",
     ],
     mustNotContain: [],
   },
@@ -217,7 +222,10 @@ export function forbiddenWordProblems(
   const used = new Set<string>();
   for (const entry of current) {
     if (!CHECKED_LAYERS.has(entry.layer)) continue;
-    const words = FORBIDDEN_WORDS.filter(([, pattern]) => pattern.test(canonical(entry)));
+    const words = FORBIDDEN_WORDS.filter(
+      ([, pattern, layers]) =>
+        (layers === undefined || layers.has(entry.layer)) && pattern.test(canonical(entry)),
+    );
     if (words.length === 0) continue;
     if (exceptions[entry.id]) {
       used.add(entry.id);
@@ -353,7 +361,7 @@ const beforeBatch1 = (): Readonly<Record<string, string | null>> =>
   JSON.parse(readFileSync(BEFORE_BATCH_1_PATH, "utf8")) as Record<string, string | null>;
 
 describe("[PROMPT-WORDING] batch 1 wording checks (ADR 0166)", () => {
-  it("C1: keeps 用户, Owner, Run, Handle and 筛掉 out of every model-facing layer except listed entries", () => {
+  it("C1: keeps 主人 out of what the conversation model reads, and Owner, Run, Handle and 筛掉 out of every model-facing layer except listed entries", () => {
     expect(forbiddenWordProblems(entries())).toEqual([]);
   });
 
@@ -361,15 +369,15 @@ describe("[PROMPT-WORDING] batch 1 wording checks (ADR 0166)", () => {
     expect(
       forbiddenWordProblems(
         [
-          fixture("x.tool", "tools", "查询经用户确认后发送。"),
+          fixture("x.tool", "tools", "查询经主人确认后发送。"),
           fixture("x.result", "tool-result", "tool calls in this Run were stopped"),
           fixture("x.role", "system", "最后一条用户消息承载本轮的新请求。"),
-          fixture("x.embedding", "embedding", "用户"),
+          fixture("x.embedding", "embedding", "主人"),
         ],
         { "x.gone": "已经改完" },
       ),
     ).toEqual([
-      "PROMPT_WORD_FORBIDDEN x.tool 用户",
+      "PROMPT_WORD_FORBIDDEN x.tool 主人",
       "PROMPT_WORD_FORBIDDEN x.result Run",
       "PROMPT_WORD_EXCEPTION_STALE x.gone",
     ]);
@@ -503,7 +511,7 @@ describe("[PROMPT-WORDING] batch 1 wording checks (ADR 0166)", () => {
   });
 
   it("C6 W-05, W-12, W-24: the conversation system prompt carries the new rules once", () => {
-    expect(HIMAWARI_IDENTITY).toContain("Himawari 主人的要求");
+    expect(HIMAWARI_IDENTITY).toContain("Himawari 用户的要求");
     expect(HIMAWARI_IDENTITY).not.toContain("owner-rules");
     expect(HIMAWARI_IDENTITY).toContain("系统会在你调用工具时自动发起审批");
     expect(runCapabilityNotice({ coding: true })).not.toContain("一定失败");

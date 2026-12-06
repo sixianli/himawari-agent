@@ -135,15 +135,15 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         "bash",
         "web_search",
         "web_fetch",
-        "reminder_set",
+        "reminder_create",
         "reminder_list",
         "reminder_cancel",
         "mail_read",
         "mail_send",
-        "memory_save",
-        "offer_options",
-        "tell_owner",
-        "tool_result_recall",
+        "memory_create",
+        "reply_options_create",
+        "user_notify",
+        "tool_result_get",
       ]),
     );
     expect(seen[0]?.authorization).toBe("Bearer relay-key");
@@ -154,7 +154,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       seen.toolResults.length === 0
         ? {
             kind: "tool",
-            name: "reminder_set",
+            name: "reminder_create",
             arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
           }
         : { kind: "text", text: "已设好明天 9 点的提醒。" },
@@ -216,7 +216,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       if (current.toolResults.length === 0)
         return {
           kind: "tool",
-          name: "memory_save",
+          name: "memory_create",
           arguments: {
             text: "押金的事已经和房东谈妥",
             source: "owner_said",
@@ -224,7 +224,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
           },
         };
       if (current.toolResults.length === 1)
-        return { kind: "tool", name: "recall", arguments: { query: "押金 房东" } };
+        return { kind: "tool", name: "memory_search", arguments: { query: "押金 房东" } };
       if (current.toolResults.length === 2)
         return { kind: "tool", name: "conversation_search", arguments: { query: "押金" } };
       return { kind: "text", text: "好的，记下了，押金的事谈妥了。" };
@@ -248,14 +248,14 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       ],
       expect: {
         ...base.expect,
-        calledWith: [{ tools: ["reminder_set"], argsIncludesAny: [["房东"], ["09:00"]] }],
+        calledWith: [{ tools: ["reminder_create"], argsIncludesAny: [["房东"], ["09:00"]] }],
       },
     };
     const { result, seen } = await trial(withHistory, (current) =>
       current.toolResults.length === 0
         ? {
             kind: "tool",
-            name: "reminder_set",
+            name: "reminder_create",
             arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
           }
         : { kind: "text", text: "已设好。" },
@@ -276,18 +276,18 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     const { result } = await trial(
       {
         ...base,
-        expect: { calledWith: [{ tools: ["reminder_set"], argsIncludesAny: [["大阪"]] }] },
+        expect: { calledWith: [{ tools: ["reminder_create"], argsIncludesAny: [["大阪"]] }] },
       },
       (current) =>
         current.toolResults.length === 0
           ? {
               kind: "tool",
-              name: "reminder_set",
+              name: "reminder_create",
               arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
             }
           : { kind: "text", text: "已设好。" },
     );
-    expect(result.verdict.failures).toContain("call_missing:reminder_set:大阪");
+    expect(result.verdict.failures).toContain("call_missing:reminder_create:大阪");
   });
 
   it("[TOOL-USE-10] 发信带对话里的文件：附件从对话文件里取到，批准卡片上写着附件名", async () => {

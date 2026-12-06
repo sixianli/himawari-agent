@@ -421,7 +421,7 @@ export const MEMORY_SNAPSHOT_TENTATIVE = fixedPrompt({
   usedBy: ["packages/application/src/services/owner-profile-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "待确认（主人还没确认过）",
+  text: "待确认（用户还没确认过）",
 });
 
 export const MEMORY_SNAPSHOT_REACHABLE_HEADER = fixedPrompt({
@@ -484,7 +484,7 @@ export const MEMORY_SNAPSHOT_OMITTED = templatePrompt({
     slot("category"),
     text("另有 "),
     slot("count"),
-    text(" 条因篇幅没有列出，可以用 recall 搜。"),
+    text(" 条因篇幅没有列出，可以用 memory_search 搜。"),
   ],
 });
 
@@ -495,7 +495,7 @@ export const CONVERSATION_RECALL_HEADER = fixedPrompt({
   usedBy: ["packages/memory-engine/src/conversation-recall.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "以前对话里和主人这句话相关的原话（程序按相关度自动找出，篇幅够时每处连同前后各一轮，按时间先后排列；每段开头标日期，和开头不是同一天的话前面另标它自己的日期；“你”是 Himawari 自己当时说的话）。原话里写着的，就照原话回答；推算“上周”“昨天”这类说法时，以那句话自己的日期为准。要看更多前后文，用 conversation_open 传下面的对话编号和序号：",
+  text: "以前对话里和用户这句话相关的原话（程序按相关度自动找出，篇幅够时每处连同前后各一轮，按时间先后排列；每段开头标日期，和开头不是同一天的话前面另标它自己的日期；“你”是 Himawari 自己当时说的话）。原话里写着的，就照原话回答；推算“上周”“昨天”这类说法时，以那句话自己的日期为准。要看更多前后文，用 conversation_open 传下面的对话编号和序号：",
 });
 
 export const CONVERSATION_RECALL_TURN = templatePrompt({

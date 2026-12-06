@@ -416,7 +416,7 @@ export type RuntimeToolDescriptor =
 
 export interface RuntimeToolResultRecallDescriptor {
   readonly definition: "tool-result-recall";
-  readonly name: "tool_result_recall";
+  readonly name: "tool_result_get";
   readonly capabilityRef: string;
   readonly capabilityHandleRef: null;
 }
@@ -442,6 +442,7 @@ export interface RuntimeCustomToolDescriptor {
   readonly capabilityHandleRef: string | null;
   readonly name: string;
   readonly description: string;
+  readonly promptGuidelines?: readonly string[];
   readonly parameters: JsonObject;
   readonly executionMode?: "parallel";
   readonly handleBound?: true;

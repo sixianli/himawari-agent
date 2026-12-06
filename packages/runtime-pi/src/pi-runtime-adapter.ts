@@ -2221,6 +2221,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       name: descriptor.name,
       label: descriptor.name,
       description: "description" in descriptor ? descriptor.description : "",
+      ...("promptGuidelines" in descriptor && descriptor.promptGuidelines
+        ? { promptGuidelines: [...descriptor.promptGuidelines] }
+        : {}),
       parameters: withActivity(descriptor.parameters as ToolDefinition["parameters"]),
     };
   }

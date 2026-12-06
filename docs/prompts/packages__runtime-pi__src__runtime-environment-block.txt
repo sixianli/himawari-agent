@@ -13,7 +13,7 @@
 位置：last-user-message　输出：free-text
 运行时填入：metadata（下面用 ⟦名字⟧ 标出）
 ----
-[Himawari 主人的要求 ⟦metadata⟧：主人亲口定下或在设置里填写的做事要求，回答时照做；主人本轮另有说法时以本轮为准]
+[Himawari 用户的要求 ⟦metadata⟧：用户亲口定下或在设置里填写的做事要求，回答时照做；用户本轮另有说法时以本轮为准]
 
 == chat.turn.runtime-environment-marker ==
 用途：运行环境说明前面的标记：说明它由系统生成、对本轮工具使用有约束力，和普通资料的标记区分开

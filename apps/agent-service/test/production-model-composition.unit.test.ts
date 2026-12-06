@@ -51,7 +51,6 @@ import {
 import {
   configuredWorkspaceRoot,
   createProductionRunPolicy,
-  FILE_SAFETY_RULE,
   HIMAWARI_IDENTITY,
   runCapabilityNotice,
   runtimeEnvironmentNotice,
@@ -683,7 +682,7 @@ it("selects trusted Run policy and binds instruction content across configuratio
     capabilityHandleRefs: [],
   });
   const instructionText = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
-  expect(instructionText.startsWith(`${HIMAWARI_IDENTITY}\n\n${FILE_SAFETY_RULE}\n\n`)).toBe(true);
+  expect(instructionText.startsWith(`${HIMAWARI_IDENTITY}\n\n`)).toBe(true);
   expect(instructionText).toContain("你是 Himawari");
   expect(instructionText).not.toContain("coding assistant");
   expect(instructionText).not.toContain("本轮请求时间");
@@ -696,7 +695,7 @@ it("selects trusted Run policy and binds instruction content across configuratio
   expect(environmentText).toContain("本轮没有文件和命令工具。");
   expect(first.runtimeEnvironmentRef).toEqual(expect.any(String));
   expect(new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext)).toContain(
-    "主人本轮明确指定的语言；主人的要求里定下的语言；主人本轮提问用的语言；都没有时用简体中文。主人只是换了一种语言提问，不算明确指定。调用工具之前或之间写给主人看的说明也用这种语言",
+    "用户本轮明确指定的语言；用户的要求里定下的语言；用户本轮提问用的语言；都没有时用简体中文。用户只是换了一种语言提问，不算明确指定。调用工具之前或之间写给用户看的说明也用这种语言",
   );
   expect(instructionText).not.toContain("沙箱没有外网");
   expect(list).toHaveBeenCalledWith(source.runId, adapters.clock.now());
@@ -803,7 +802,7 @@ describe("Run capability notice", () => {
     expect(notice).toContain("目录之外的路径会被拒绝");
     expect(notice).toContain("命令可以在工作目录里新建、修改和删除文件");
     expect(notice).toContain("临时文件放到 $TMPDIR");
-    expect(notice).toContain("不要让主人去配置网络或代理");
+    expect(notice).toContain("不要让用户去配置网络或代理");
     expect(notice).toContain("见最近附上的运行环境说明");
     expect(notice).toContain("和本规则一样约束本轮的工具使用");
     expect(notice).not.toContain("/var/lib/himawari/workspace");

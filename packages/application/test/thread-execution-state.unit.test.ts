@@ -1092,7 +1092,7 @@ describe("stopping a run that only used read-only tools", () => {
       { phase: "cancelled", terminalStatus: "cancelled", diagnosticCode: null },
       sandboxResourcesAbsent,
     );
-  it.each(["web_search", "web_fetch", "read", "recall", "reminder_list"])(
+  it.each(["web_search", "web_fetch", "read", "memory_search", "reminder_list"])(
     "shows a stopped %s as stopped with nothing to clean up",
     (tool) => {
       const state = cancelledWith([record(1, "call", "started", tool)]);

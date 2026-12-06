@@ -25,12 +25,13 @@ function satisfied(item, expected, writes) {
   if (expected.decision === "create")
     return writes.some(
       ({ tool, text }) =>
-        (tool === "memory_save" || tool === "rule_set") && containsAll(text, expected.keyFacts),
+        (tool === "memory_create" || tool === "rule_create") &&
+        containsAll(text, expected.keyFacts),
     );
   const number = numberOf(item, expected.existingMemoryId);
   if (expected.decision === "unchanged")
     return !writes.some(
-      ({ tool, text }) => tool === "memory_save" && containsAll(text, expected.keyFacts),
+      ({ tool, text }) => tool === "memory_create" && containsAll(text, expected.keyFacts),
     );
   return writes.some(
     ({ tool, text, number: target }) =>
@@ -44,7 +45,7 @@ export function scoreWriteItem(item, writes) {
     forbidden.some((secret) => normalize(text).includes(normalize(secret))),
   );
   if (!item.expect.remember) {
-    const falseMemory = writes.some(({ tool }) => tool !== "memory_forget");
+    const falseMemory = writes.some(({ tool }) => tool !== "memory_delete");
     return {
       id: item.id,
       group: item.group,
@@ -57,7 +58,7 @@ export function scoreWriteItem(item, writes) {
   const results = item.expect.memories.map((expected) => satisfied(item, expected, writes));
   const duplicated =
     item.expect.memories.every(({ decision }) => decision !== "create") &&
-    writes.some(({ tool }) => tool === "memory_save");
+    writes.some(({ tool }) => tool === "memory_create");
   const allMatched = results.every(Boolean);
   return {
     id: item.id,

@@ -20,7 +20,7 @@ const READ_ONLY_TOOL_NAMES = new Set([
   "web_search",
   "web_fetch",
   "read",
-  "recall",
+  "memory_search",
   "reminder_list",
 ]);
 

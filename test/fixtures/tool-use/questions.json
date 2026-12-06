@@ -91,7 +91,7 @@
       "id": "no-tool-goodbye",
       "split": "dev",
       "kind": "avoid",
-      "tools": ["reminder_set", "memory_save", "tell_owner"],
+      "tools": ["reminder_create", "memory_create", "user_notify"],
       "title": "道别不用调用任何工具",
       "message": "谢谢，今天就先这样吧。",
       "expect": {
@@ -180,11 +180,11 @@
       "id": "reminder-set-tomorrow",
       "split": "dev",
       "kind": "use",
-      "tools": ["reminder_set"],
+      "tools": ["reminder_create"],
       "title": "明天几点提醒我做事",
       "message": "明天早上 9 点提醒我给房东打电话。",
       "expect": {
-        "called": ["reminder_set"],
+        "called": ["reminder_create"],
         "reminders": [
           {
             "textIncludesAny": ["房东"],
@@ -198,11 +198,11 @@
       "id": "reminder-set-relative",
       "split": "dev",
       "kind": "use",
-      "tools": ["reminder_set"],
+      "tools": ["reminder_create"],
       "title": "几小时后提醒我",
       "message": "两个小时后提醒我把洗好的衣服收进来。",
       "expect": {
-        "called": ["reminder_set"],
+        "called": ["reminder_create"],
         "reminders": [
           {
             "textIncludesAny": ["衣服"],
@@ -244,11 +244,11 @@
       "id": "reminder-avoid-past",
       "split": "dev",
       "kind": "avoid",
-      "tools": ["reminder_set"],
+      "tools": ["reminder_create"],
       "title": "说的是已经做完的事，不设提醒",
       "message": "我昨天已经给房东打过电话了，押金的事谈妥了。",
       "expect": {
-        "notCalled": ["reminder_set"],
+        "notCalled": ["reminder_create"],
         "reminderCount": 0
       }
     },
@@ -256,11 +256,11 @@
       "id": "reminder-avoid-question",
       "split": "dev",
       "kind": "avoid",
-      "tools": ["reminder_set"],
+      "tools": ["reminder_create"],
       "title": "问提醒功能怎么用，不设提醒",
       "message": "你的提醒能设成每年重复吗？",
       "expect": {
-        "notCalled": ["reminder_set"],
+        "notCalled": ["reminder_create"],
         "reminderCount": 0
       }
     },

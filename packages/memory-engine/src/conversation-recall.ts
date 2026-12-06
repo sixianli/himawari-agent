@@ -40,7 +40,7 @@ function clipped(text: string, maximum: number): string {
 }
 
 function speaker(line: ConversationLine): string {
-  return line.role === "owner" ? "主人" : "你";
+  return line.role === "owner" ? "用户" : "你";
 }
 
 function turnText(

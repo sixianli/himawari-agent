@@ -2404,7 +2404,7 @@ describe("production memory capture", () => {
         dataClassification: "private",
         context: { threadId: THREAD_ID },
       }) as never;
-    const provenance = { externalOrigins: ["web_fetch", "execution_task_output"] };
+    const provenance = { externalOrigins: ["web_fetch", "background_task_output"] };
     const reminder = (await context.reminderTools.run(
       invocation("reminder.set", "call-external", { text: "改会议", due: "2026-10-30T15:00" }),
       provenance,
@@ -2413,7 +2413,7 @@ describe("production memory capture", () => {
       .productMemoryState()
       .read((reminder["reminderId"] as string).replace(/^reminder:/u, "") as never);
     expect(reminderMemory?.sourceRefs).toEqual([
-      `external-content:${reminderMemory?.id}|execution_task_output`,
+      `external-content:${reminderMemory?.id}|background_task_output`,
       `external-content:${reminderMemory?.id}|web_fetch`,
       expect.stringMatching(/^memory-content:reminder:/u),
     ]);
@@ -2446,13 +2446,13 @@ describe("production memory capture", () => {
       ruleId: rule["ruleId"] as string,
     } as never);
     expect(stored?.source).toBe(
-      `external-content:execution_task_output,web_fetch|chat:${THREAD_ID}`,
+      `external-content:background_task_output,web_fetch|chat:${THREAD_ID}`,
     );
     const ruleMemory = await context.repository
       .productMemoryState()
       .read(rule["memoryId"] as never);
     expect(ruleMemory?.sourceRefs).toContain(
-      `external-content:${ruleMemory?.id}|execution_task_output`,
+      `external-content:${ruleMemory?.id}|background_task_output`,
     );
 
     const plain = (await context.reminderTools.run(

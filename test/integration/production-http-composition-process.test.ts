@@ -19,7 +19,6 @@ import {
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
-  CHAT_FILE_SAFETY,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   CONVERSATION_RECALL_HEADER,
   MEMORY_CAPTURE,
@@ -37,7 +36,7 @@ import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
 
-const FILE_SAFETY_RULE = CHAT_FILE_SAFETY.text;
+const FILE_SAFETY_RULE = "修改或删除文件前先确认路径和内容";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const childFixture = path.join(
@@ -1605,7 +1604,7 @@ function answerBySaving(memory: { readonly text: string; readonly quote: string 
     return messages.at(-1)?.role === "tool"
       ? { text: "好的" }
       : {
-          tool: "memory_save",
+          tool: "memory_create",
           input: {
             text: memory.text,
             category: "event",
@@ -2953,7 +2952,7 @@ it("[FIRST-1] 全新安装、Himawari 还没记下任何事：第一句话就能
     expect((await chat.read("memory.overview.read"))["manualAddReady"]).toBe(true);
     const reminded = await chat.say("提醒我 2030 年 1 月 2 日上午 9 点交房租", [
       {
-        tool: "reminder_set",
+        tool: "reminder_create",
         input: {
           text: "交房租",
           due: `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T09:00`,

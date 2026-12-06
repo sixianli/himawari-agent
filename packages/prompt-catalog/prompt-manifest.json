@@ -20,9 +20,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "background.done.output-truncated": {
-    "sha256": "5980b7022b8423cf2fd2101978801a572bf5dbf943242967e7a088cf0f2fee51",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "45084c2a52393aceaddf46aefac2cfd4251325bd06841af2333621ea86c9d133",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "background.done.result": {
     "sha256": "37b28b1edc3ea22a2a60fcc80db53f3e77608e7163ab3c8ab7673b2c9f3d72fd",
@@ -104,15 +104,10 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
-  "chat.answer-language": {
-    "sha256": "6c02476fcff231223c9dde6eb8bc1258951ea2c614fb136323da5a11ad7d3f6e",
-    "changedIn": "ADR 0166",
-    "reason": "W-12、W-14：回答语言按“本轮明确指定 > 主人的要求 > 本轮提问的语言 > 简体中文”排（Andy 2026-11-05 定 D3）；“用户”改“主人”；复核第 1 轮补一句“只是换了一种语言提问，不算明确指定”，消掉和“本轮另有说法时以本轮为准”的两种读法"
-  },
   "chat.capabilities.header": {
-    "sha256": "8f69855499b05a4728776e1c0c5c8c8f4603436287f3d8ebed00bf32987da02f",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.capabilities.runtime-environment": {
     "sha256": "e19369c7beaa718687345ef47b24aa539af4d932e3fb6346574aa4b5d6dd594b",
@@ -130,9 +125,9 @@
     "reason": "W-24：“一定失败，不要尝试”改成事实加替代做法"
   },
   "chat.capabilities.search": {
-    "sha256": "b1dc8f9919470664abe109f7fe172e23d7e639e8eb1c84b047ed3053b3edf187",
-    "changedIn": "ADR 0166",
-    "reason": "W-10、W-14：联网搜索默认打开、不逐次询问（ADR 0121），删掉“首次使用可能要等用户打开”；“用户”改“主人”"
+    "sha256": "2269086dd95031866e389e42ac4ed0d5a47d81b0871f98bf1ec4c32e4a84b2ab",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.capabilities.skills": {
     "sha256": "b9ed7ec59c9da5d53b5882d9a3863ff990ce5ca70e54185320a8cb94babfd9a6",
@@ -150,14 +145,14 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "chat.capabilities.workspace-file-cards": {
-    "sha256": "fdfb456e1634c86e4b665515baab9ef05c26bac69b1564cad8a4622140b1723b",
-    "changedIn": "ADR 0166",
-    "reason": "W-14：“用户”改“主人”"
+    "sha256": "5949db1176eb42370eaa2867be293679ee082c416e5f3195088f86935e91b214",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.egress-legend": {
-    "sha256": "6d145d28085801e23be4d7df00ea02bdae79d30a6147c32fdccdc36cb41abf05",
-    "changedIn": "ADR 0166",
-    "reason": "W-14：“用户”改“主人”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线",
+    "sha256": "0bca5caaface39b9faf55350674a53f5856fc18ed7415ccbc3cec92393c6965b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["必须用到原值"],
@@ -165,39 +160,34 @@
     }
   },
   "chat.egress-legend-with-restore": {
-    "sha256": "f2ae0a53f2ff6a8dcb08a5ef07f93cdf6fce267851871b4225fb38444b280251",
-    "changedIn": "ADR 0166",
-    "reason": "W-14：“用户”改“主人”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线",
+    "sha256": "d78026a82568508f1ea7d740ecd9aa3b7eaa61d5031603c926d58b652512ace2",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["必须用到原值"],
       "reason": "说的是某项操作本身需要原值，不是强调语气"
     }
   },
-  "chat.file-safety": {
-    "sha256": "43dc71724e107899b30e950b0fc47ce67e560b40a17b871c48f69991efb53626",
-    "changedIn": "ADR 0321",
-    "reason": "新增：生产配置里的 systemInstruction（改动或删除文件前先确认）搬进目录，配置里不再有这个字段"
-  },
   "chat.identity": {
-    "sha256": "822a728fd255d2bfea68135278ef73b91f1531ed4bbfc1000af963f736b85c3a",
-    "changedIn": "任务树评测修复",
-    "reason": "“做事”一节加一行：要分别查几样再比较、或几件互不依赖的事时，每样开一个子线程同时办，主对话汇总；只问一件事的自己办（对标 Anthropic 研究系统在提示词里写明按事情大小开几个子代理）"
+    "sha256": "2b4a7c5f9f9c5546cd2bbf9dd7d9a68e167cda6fed9c87a08264208c51726a04",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.owner-spoken-turn": {
-    "sha256": "6ba93fa2d2ff017e694ebc913594c84e73fd59ea55dd214b295b7e6b9969151d",
-    "changedIn": "ADR 0285",
-    "reason": "新增：手机上点“和她说话”发来的这一轮，在本轮用户消息末尾附上“这句是用嘴说的”，她先短回一句、用口语、不念符号"
+    "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.process-icons-section": {
-    "sha256": "fc7f387153fcbad9ed02c0e6e208b3bebaaf6f247f67645ffb3a7490e3a024a3",
-    "changedIn": "ADR 0250",
-    "reason": "过程图标改名：clipboard-list、puzzle、heartbeat"
+    "sha256": "15047ba508d229cd2f6241fb2bdd350421dcefd4875454753156abda4ea6e28f",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "e4d43d057bee18a1fac7ddeee0fa141a3600143a75c26472d5a197afe99dd6f3",
-    "changedIn": "PR 873 后续",
-    "reason": "此刻位置电量现读的指引放进运行环境说明（追加层）"
+    "sha256": "a9a28a05adf7e571cfecad574f3c1eab1e30e1ad470c2a63994711fb6314c7bb",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -205,9 +195,9 @@
     "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
   },
   "chat.runtime-environment.footer": {
-    "sha256": "ef9cb2183fecaa2f72452dd4318776db3d1f4820e1e4b8b02c70c4c547ad64ae",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
+    "sha256": "23cb796f508cdb26d605ebb224241f868f7204d08929e535f41c8aa159924f86",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.runtime-environment.header": {
     "sha256": "d094696781cc38a2127ec220cb22091bc8848e0c1a2793253484ee2abdb04d49",
@@ -230,9 +220,9 @@
     "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
   },
   "chat.runtime-environment.no-workspace": {
-    "sha256": "dc4c9eae27aa4bb382bee870cc566cb1df65cd3b135972720f7631fb9e664fd3",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
+    "sha256": "b2df4bbfa96ec12c0581b3cbaa1f33851d0649a0e4c919993b89dc829a4c57de",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.runtime-environment.sandbox-commands": {
     "sha256": "9633c0a890234597488301fb05559f6325f58d4f6834226d35f0e805a857b03e",
@@ -250,9 +240,9 @@
     "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
   },
   "chat.task-boundary": {
-    "sha256": "f3e726ae772ac26efa1eb3229284e8a6a747193b64ea51d0959f06de1f4685f0",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 5 步：手机听到的语音在 owner-message 上标 source=phone-voice，由她结合上下文判断是不是在对她说，不再另设小模型判断"
+    "sha256": "43b8610436d5ab02baffea9b202a2fc65cb19dc5bc2ee331ed787d9bf1d9dc01",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.tool-guidelines-header": {
     "sha256": "0ef890121f71aa2b318b6292159fa3401d79e46d3c0fdd45d1ab768cd3851628",
@@ -275,14 +265,14 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "chat.turn-aborted": {
-    "sha256": "ce1d54bc98542612a6bd7ba2f24604725ac6a0152ac672805182ab359e53c687",
-    "changedIn": "ADR 0166",
-    "reason": "W-21：英文改中文（Andy 2026-11-05 定），标签名 <turn_aborted> 保留"
+    "sha256": "c148f3781d3a03a8a0e3d3bbd117a9ae5753016254435da5a0c822f123f91af3",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.turn-aborted.legacy": {
-    "sha256": "79726c2e26eb44592332c97c104ecdb7b2772b9d3bf9de040dc47725cd8e285c",
-    "changedIn": "ADR 0166",
-    "reason": "W-21：英文改中文（Andy 2026-11-05 定），只影响以后的旧历史迁移"
+    "sha256": "4cbc9c91b770cbe58777bf57d384bb0129c3a3a09b9345adc040883f47874cc8",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.turn.context-material-marker": {
     "sha256": "552c15e477a7e29a58b357ae9e037edc1240b2c1b417535da1b8b49a50ff105b",
@@ -290,9 +280,9 @@
     "reason": "W-21、W-05：资料标记改中文；主人的要求改用单独的标记；runtime-environment-block.ts 的标记前缀改为从目录生成"
   },
   "chat.turn.context-preface": {
-    "sha256": "1a9fefdbbea63bdf1066ae25acc29e5dfec74c9fde4d21673ef19c52e4d7a052",
-    "changedIn": "ADR 0286",
-    "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
+    "sha256": "592a5bb0451e6669b8921c6b18ae93cf1cf5ad279e95910e26f75baa57d67ffc",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.turn.memory-change-added": {
     "sha256": "55e5c8ca00bc758f4eff8639a11e1eeffeba8ad4cfcac857c77f713c367357c8",
@@ -320,9 +310,9 @@
     "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
   },
   "chat.turn.owner-rules-marker": {
-    "sha256": "9c43cbeab3df5f2ee401c71b71bed62171731b2746bf54a8ecf0a534e2cc5df7",
-    "changedIn": "ADR 0166",
-    "reason": "W-05：新增主人的要求的标记，写明回答时照做、本轮另有说法时以本轮为准（Andy 2026-11-05 定 D2：先用措辞止血）"
+    "sha256": "a10f54ca53b75e2c9386e66ccfbe3a9959620e4acb0124a58f2132b72ebbe347",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.turn.runtime-environment-marker": {
     "sha256": "8d774f874e6bda6716390596c778e1d8e7c160d0c4656ce69ca3a822bb786510",
@@ -340,9 +330,9 @@
     }
   },
   "conditions.board.header": {
-    "sha256": "383af7962fcc4cc1b065e3660061732505fe2ae63a117e0d67eae4ede63c0dc4",
-    "changedIn": "ADR 0319",
-    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+    "sha256": "e728ff945c4e7c327f61f904a74f66dd53dda57985c5dd7e0dd41f8ec4d22a23",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "conditions.board.line": {
     "sha256": "1e415e512a78cf60755dabca6c4ef2ce58fcb3a65ce9fc01c055254236b3bd98",
@@ -410,49 +400,49 @@
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
   "inbox.events.preface": {
-    "sha256": "94d617cdfb83e5870cf7edc6eff624e1a998625223432e255462ea6c8dbc16fd",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
+    "sha256": "cadad6771a3abea08f69f6ffeef0947b760e1ec97b457467aea2e73e787034ae",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.memory-saved": {
-    "sha256": "8028cb0341e9759f6803fe8f604b8451b9b38ea935ce7e8830af0a26d1dc4ad4",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 5 步：主对话以外新存下或改了一条记忆时进收件箱叫醒她，只带编号和时间，内容她用 memory_open 打开，由她判断要不要告诉主人"
+    "sha256": "2e44c36e7b437e44c11c73796494ae8ce321448d9ec7f09c7c07125101fdd485",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.perception-episode": {
-    "sha256": "5cbf490ddecfa9ab213ea787576183f6c06d092fca631d2412621a43f9795aee",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 5 步：手机感知的一段经历整理好时进收件箱叫醒她，只带编号、起止时间和记录种类，内容她用 perception_read 取回，感知暂停时不进"
+    "sha256": "0c445ac7da78296fc379253006cfe22bed08e910c1e146a149fdc4c9b0d67ba8",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.reminder-due": {
-    "sha256": "09aefd73ed2483202fc34b726c46f9cf05d41dd9a569ba8d5ecab1c3b5e9a7cc",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 4 步：主人定的提醒到点时进收件箱叫醒她，由她在主对话里提醒、决定推不推；她那一趟失败或太慢时程序按原话写进主对话并推送"
+    "sha256": "24a4f1b321e2334d5f7dd4faa55fc339b29d3877434e47446b132b782f5ff4da",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.find-memories": {
-    "sha256": "6fd9481afe255532d4cc2501e2fdfcb61ca1f8cde112e1442d1577371163245b",
-    "changedIn": "ADR 0242",
-    "reason": "P5-C: 新增 sync_memories 写工具、结果说明和项目笔记的固定标签；find_memories 加 project 参数"
+    "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.find-project-notes-label": {
-    "sha256": "6ab582d0769d02b59f931fb8c9026ab6c325b17fe5c81d8ffcbebe6686520b98",
-    "changedIn": "ADR 0242",
-    "reason": "P5-C: 新增 sync_memories 写工具、结果说明和项目笔记的固定标签；find_memories 加 project 参数"
+    "sha256": "9e4014222e86f80efd3622aace656d9cadd3f211babe9f3ef1d8dab94eb5e53b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memories": {
-    "sha256": "05b52c601661dbcac974a40bab55ba5ee257aef492efd00f392787ac2a18c610",
-    "changedIn": "I-129",
-    "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认"
+    "sha256": "7af21f2fbd57fc4f42f54b87d4aae8982627860def29b29b4613521f37678b4c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memories-result": {
-    "sha256": "fec5a2d74221249b64a3b9da5c9d23eb17951fb9f43b2da52fadf6d0d5d0f598",
-    "changedIn": "MCP 直接存",
-    "reason": "按接入设置直接存记忆：工具说明、回执文字"
+    "sha256": "2b482bf32681a23c325a4f0db87c872ab42a7ae1f8ca8710e55c95deb1250b9e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory": {
-    "sha256": "706f86315e0be6761548752d171b899d3efaf61c87de19269cd6b75a38f3a963",
-    "changedIn": "I-129",
-    "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认"
+    "sha256": "f8d2a13ba68f24b671454eae95c20a14b6f60dda01f288731d7de4de329bdcd2",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory-already-saved": {
     "sha256": "f213567f4ace8b14f14d2f753e32498763ecc2f9008501e2c1a9ee51aaf37921",
@@ -460,9 +450,9 @@
     "reason": "P5-2: propose_memory tool and in-client confirmation text for external agents"
   },
   "mcp.propose-memory-changed": {
-    "sha256": "7299ce6dcf269f8d1c852a1eb1f7986f094022e57561fc1cb48ae95f8336cfb2",
-    "changedIn": "ADR 0225",
-    "reason": "P5-2: propose_memory tool and in-client confirmation text for external agents"
+    "sha256": "996b048d2afce79647f9178d80bd7b970e71aed899760497ed9d79aa3c739e3e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory-confirm": {
     "sha256": "1e46c9267113871cb4ee302662035a61a65f0251a10edef5c4331c8bce36f666",
@@ -470,19 +460,19 @@
     "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认"
   },
   "mcp.propose-memory-declined": {
-    "sha256": "09487ef998b0959cc71d2384cf31e80b3700b8607be4ebad0ba7b060e30b5440",
-    "changedIn": "ADR 0225",
-    "reason": "P5-2: propose_memory tool and in-client confirmation text for external agents"
+    "sha256": "51f67f856c8134fd17692ee6ba4981da87b1b35833dfb9d26d57a0885e31994b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory-failed": {
-    "sha256": "28480733c9fd66bc1bfa812cb263314aa3f377f93f4bc8a0bd8b43b8994bc3dd",
-    "changedIn": "ADR 0225",
-    "reason": "P5-2: propose_memory tool and in-client confirmation text for external agents"
+    "sha256": "2d73e9731a5836db9862bbd16edf6eb7b9efad7602c64d3f253b106b1811b82a",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory-full": {
-    "sha256": "99230b859bc102b3bf66351798dcb5771dd9879f89a366084ad7757c338756ad",
-    "changedIn": "ADR 0228",
-    "reason": "P5-3: full also covers kept text of recently replaced or rejected proposals"
+    "sha256": "acb4be94741241d8ea4613e1020942b719af781e53d91950aab962fb1581940f",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory-invalid": {
     "sha256": "ccf6a2eefb200610b1c79f34493464cedb334dfee56d3bcf75e8af28e2248804",
@@ -490,19 +480,19 @@
     "reason": "分类不在允许范围时也回这句，文字写明两种原因"
   },
   "mcp.propose-memory-pending": {
-    "sha256": "89d36079e60b5c4a4bfc6f0b1b486373678ae8e82c8e11b0bcb35f59c506e734",
-    "changedIn": "ADR 0228",
-    "reason": "P5-3: external memory proposals wait as pending until the owner confirms in Himawari; batch propose_memories"
+    "sha256": "55b6048249d250103a663dc5346b98af54f24db64efc06f0384024b2f8b6e868",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory-saved": {
-    "sha256": "844d784b588aa8650d685b823ae424e4775c2bc2c8a741d1c31d8dabc1b7db57",
-    "changedIn": "ADR 0225",
-    "reason": "P5-2: propose_memory tool and in-client confirmation text for external agents"
+    "sha256": "4e8da64e106c3bf0f60c65c1b1704a37386afd0988062b0a3437597976d0cb30",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory-saved-direct": {
-    "sha256": "15e20e1c56e1e765aa6df93c0a280fdcae15866b96cfaa61e912f622cf6623e4",
-    "changedIn": "MCP 直接存",
-    "reason": "按接入设置直接存记忆：工具说明、回执文字"
+    "sha256": "dbdd27f24d346012544d1563e5df6582bb9c7e0f8f8b45b7be728d3667350e80",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory-secret": {
     "sha256": "cf2b819b8852f0eb55177378c407a603bc7498396178ed6971fd4e96789c3a14",
@@ -515,19 +505,19 @@
     "reason": "P5-2: propose_memory tool and in-client confirmation text for external agents"
   },
   "mcp.propose-not-shown": {
-    "sha256": "6f1bec1a70571e773c1f0b6ddb65a2289e1d56dd643660c6458cfe28dbd02794",
-    "changedIn": "ADR 0225",
-    "reason": "P5-2: outside values each on a labelled line; instant accepts count as not shown"
+    "sha256": "b71c420a1847e370f52be967fc1f16fdfefdd5579c2b34770efe6f584d4ef229",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-rule": {
-    "sha256": "b9227276356c25ac53b91b8117e65dbb6a640019ccceb950bdd96c839c164f32",
-    "changedIn": "ADR 0285",
-    "reason": "邮件规则不再由程序执行：命中的规则写在新邮件旁边交给她判断"
+    "sha256": "0e7f6fd3edbd0adb7adaf06629e09521ae895550c4092a46230f5fa4bccbba88",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-rule-already-saved": {
-    "sha256": "b0bdf793b3eb3c2e5d65b0ba7421058931ffd5cae56179b7227d3c195e6ba0db",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
+    "sha256": "7329ea42bf3748e4f5c34ab5f64066e7c46db756880361ad3d8b9c4fc07445ed",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-rule-conditions": {
     "sha256": "60062d6e622ce8542f804165454543ab646430a226742ede526cf8a78bf58014",
@@ -540,14 +530,14 @@
     "reason": "P5-2: outside values each on a labelled line; instant accepts count as not shown"
   },
   "mcp.propose-rule-declined": {
-    "sha256": "f7d63533b82ab6f1f0ec205d335b15c232371a988bb2b429045c515e4862ae40",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
+    "sha256": "ea60e9f9d0ae7a4ae071d1eaebee1aff14777bd70ae9922ab4dde14981d3bfbe",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-rule-failed": {
-    "sha256": "5e6b969035cbbdf4356e663171321df0d2e95f37af922fc7372a5a5e80126032",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
+    "sha256": "e9c91a35dbbd24c6f5e1266238cce51a661ebd0a63fbe393dd5f9af0535ff1ef",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-rule-invalid": {
     "sha256": "c795670a623eae066ddf50f0540542102237962901af3c0795ddc550b319323f",
@@ -555,9 +545,9 @@
     "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
   },
   "mcp.propose-rule-kind-notify": {
-    "sha256": "282954be56be50cfcfaac1282174a26fedad3afb85a722a8588a807693887d85",
-    "changedIn": "ADR 0285",
-    "reason": "邮件规则不再由程序推送，改为她一定告诉主人"
+    "sha256": "fbbcb0520321a86f81c9e3f65462aa30c866f7d46f4607b4bcedc852c8dc24db",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-rule-kind-whole-thread": {
     "sha256": "073e483d843712db6b12a160adf3b259728250899b96eac54f993ecf2eae2bcc",
@@ -575,24 +565,24 @@
     "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
   },
   "mcp.propose-rule-saved": {
-    "sha256": "b373b9b511e1b25da9e688f7d92b23caaa598d16b263520992ff5f9ba9440dee",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
+    "sha256": "9ed863ee960a4627e040508132341d412ca109bcb1ec897d21eee1e8213de2a4",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.rule-book": {
-    "sha256": "8dc6b13916a990e83cd27454ff3f5154b23f9982ab6ee070d95b6f19731ac758",
-    "changedIn": "ADR 0219",
-    "reason": "规则手册也列出主人在对话里立的长期规则（ADR 0213）"
+    "sha256": "525cf4ec2314407ff8636648057044be8f0270e228b2058014d57360f7eab4f8",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.server-instructions": {
-    "sha256": "98d911bf287a39e40b7348c077b6258cf4dd95be67b3b4275dbefcc5e0a9b62e",
-    "changedIn": "ADR 0242",
-    "reason": "外部 agent 读记忆：新增服务使用说明"
+    "sha256": "837e2629f2ea6ffd38554b1461353486997564585da1a9ac2aadeccecb5afdcc",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.start-here": {
-    "sha256": "55f0d343aee40071057a6ab24ee9a8373ad6d335b6df31796043641d5636fdf9",
-    "changedIn": "ADR 0242",
-    "reason": "外部 agent 读记忆：规则摘要截断提示指向 rule_book，start_here 描述写准截断范围"
+    "sha256": "3ea1d93bc0c98dbac45f764a9d12d544a542d1536879296a986ccb5dbdc3541f",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.start-here-omitted": {
     "sha256": "3c91def4ff3efa9af05ca5bd7e7cb9b9304f77c72d1d1b319a4b44039900e668",
@@ -600,9 +590,9 @@
     "reason": "外部 agent 读记忆：新增 start_here 概况段截断时的提示"
   },
   "mcp.start-here-rules-note": {
-    "sha256": "a0b9b6b42142fed30a3f70e93b7dd6ea9fdb36ffcb04a2bb28aff740c50a2f8e",
-    "changedIn": "ADR 0242",
-    "reason": "外部 agent 读记忆：新增 start_here 规则摘要段的固定说明"
+    "sha256": "123441efc5c5d65506d36a7803ae17ff2b67a5c6d688b594e7936d18f535a08a",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.start-here-rules-omitted": {
     "sha256": "8a1041495b5bb495569ece1904a384281958bd49d20cb205edc880aa523e643b",
@@ -610,9 +600,9 @@
     "reason": "外部 agent 读记忆：新增规则摘要截断提示，指向 rule_book"
   },
   "mcp.sync-memories": {
-    "sha256": "4b088170743b1008635afce581d06e8c54015cf1b17fb3965dbc3ebae86a096e",
-    "changedIn": "I-129",
-    "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认"
+    "sha256": "98821edf670b5c235d37d79713d99ab5cf0c04a1fe13a578e67a5440f010308d",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.sync-memories-failed": {
     "sha256": "ff394d7cd440a07139a4a3f9e55dc42b5fb588375b080634befa85b390cb0a6f",
@@ -620,9 +610,9 @@
     "reason": "P5-C: 新增 sync_memories 写工具、结果说明和项目笔记的固定标签；find_memories 加 project 参数"
   },
   "mcp.sync-memories-full": {
-    "sha256": "25a4925834886a86376085ed13dfef870b44355373eca63975cfa06ab0f38cac",
-    "changedIn": "ADR 0242",
-    "reason": "P5-C: 新增 sync_memories 写工具、结果说明和项目笔记的固定标签；find_memories 加 project 参数"
+    "sha256": "3345baf67a1730104e4fbb896bf65617915b6e80eedb0124cf8d2a20c5788734",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.sync-memories-invalid": {
     "sha256": "3780c219d82ca4f62ba72aaeb02ff8223c53010717f19e33ca394f7c0fe58af0",
@@ -630,19 +620,19 @@
     "reason": "P5-C: 新增 sync_memories 写工具、结果说明和项目笔记的固定标签；find_memories 加 project 参数"
   },
   "mcp.sync-memories-result": {
-    "sha256": "ca0e9f7a76dfae77b38fc841c5062baf43eabe6a9d4c734c7526b80a8d78ddae",
-    "changedIn": "ADR 0242",
-    "reason": "P5-C: 新增 sync_memories 写工具、结果说明和项目笔记的固定标签；find_memories 加 project 参数"
+    "sha256": "961309cdf7948ab7124bb57df51ddd59e93c01b28c4db6514babf74514043912",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.today-context": {
-    "sha256": "bc3035b642c736cfa6946e2c9b2ce88ec9f2b0e066266f5352db0d24050d3374",
-    "changedIn": "ADR 0242",
-    "reason": "外部 agent 读记忆：新增 start_here 和服务使用说明，三个读工具的描述写明触发条件"
+    "sha256": "885c1f5693cb39f3e72d1d4f1d705d26f602d741adcc12f38cd386fb4be74182",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.tool-result-failed": {
-    "sha256": "881b14437ad5dc2a42e6495240f40abeb4ff7d101bdd908e34f147560eb556ed",
-    "changedIn": "ADR 0219",
-    "reason": "新增：对外只读 MCP 入口的工具说明和失败文字"
+    "sha256": "fe49cb0f98a1790be3f975ec23c7be56c17738bfb5449fab298142854efb0780",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "memory.agenda.ending": {
     "sha256": "92de03887fec2a5dc5a657558dd947164f46120189f0dab7ab28cba3f6c11a18",
@@ -724,9 +714,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "memory.conversation-recall.header": {
-    "sha256": "032ab0cb8cbc4b644689bc59c7efe19a552f7395fa6523b492a3791bad8d66be",
-    "changedIn": "原话前后文和逐句日期",
-    "reason": "自动带上的原话在篇幅够时每处连同前后各一轮，前后文只用所有命中放完后剩下的篇幅；和段首不是同一天的话另标日期，并说明原话里写着就照原话答"
+    "sha256": "834258b1bf69d6f15c3bf64b8ad95ea45ad0bd9edd3881fb00c426cedc691cd7",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "memory.conversation-recall.line-day": {
     "sha256": "6c7fef2e555cc9d33c33894cf2c8944f2b49f7f2bad40b5be90f92afb7a81cfb",
@@ -838,9 +828,9 @@
     "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
   },
   "memory.snapshot.omitted": {
-    "sha256": "f55eca80ec54837d68ba88df2166ffa4d6766d19a1feec9cd25335eca5844203",
-    "changedIn": "ADR 0286",
-    "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
+    "sha256": "3fddfedb9fc9d8a513b3b8e2feab48fa824ecb533ffdd41ea1272f25d4eaa6cc",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "memory.snapshot.reachable-details": {
     "sha256": "74315f4e8a933c36faf399e0f93624669886ada9f212504cff5ab0b40f923fed",
@@ -853,9 +843,9 @@
     "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
   },
   "memory.snapshot.tentative": {
-    "sha256": "2e0551212f0980f80942d40c43f126e582a3f9be790ced9184f18f9460eac467",
-    "changedIn": "ADR 0286",
-    "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
+    "sha256": "edd4c772bf18b41232d3c6f98067e591107f3b28a8d390ad7de9eeb0b3a02e62",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "options.dismiss-label": {
     "sha256": "1a604648b817a010197f27a8cbcb80053eba98feb2eae59e13372688f24aac3e",
@@ -868,9 +858,9 @@
     "reason": "发信缺发信权限时程序挂上授权按钮，按钮上的字"
   },
   "perception.data-notice": {
-    "sha256": "da76be06e6177f16d79d1d00289481149234b0e618e9c71b703dee79dba2eeb2",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "bf12b6d7efc199dfd7b6481b6485c1959f770d082c3bc438fad82f74dbebf836",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "perception.extract": {
     "sha256": "a733d4be5215106cf9e68aa742d122707d55563f2e596b0fab83e74975ac194c",
@@ -908,9 +898,9 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "proposals.board.header": {
-    "sha256": "cf571159ea52179eddcd5fcf219ac20a89946cdf613eda985a33598b9b2d33db",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "6a0d0e6ae0bf4133f93dea6a3a5393ee81d924b0bb9e7c3de95da802cd9f921e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "proposals.board.line": {
     "sha256": "94958107d697a33f6ec4b5ea710378561cc72677154a2f595130920a160b16a6",
@@ -923,24 +913,24 @@
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "proposals.board.state.chose": {
-    "sha256": "8caee8fa9b5b08d0f9bfe39015fd0144420fbb921cb5dd3227ba7120cf731b3a",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "cfb3840c0d508f2c6fefe9503867fe6f2647f1875d419d882e171a08aba693a6",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "proposals.board.state.dismissed": {
-    "sha256": "99b4e64dc13d9ab2dc94b257db3da2c9115e1a18f6348f1f7d042c83d9e47052",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "d8a6ad7935700aa510ad228536d1dc0839b30204be16ed779ec785656ff5dbd2",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "proposals.board.state.rejected": {
-    "sha256": "1f0a230e36040eac67d1c7ec476b555ebc8cc24ba08c461000cc0ead3052a17d",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "2cab3d66ad0174b4bcc0906b4b09503641902014a8beba2e52851666216710ff",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "proposals.board.state.unanswered": {
-    "sha256": "a1666b6223a300848f72fcd309ca70c4b513af1abe6002aea73d158458b68d86",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "d3753cc789697d57e7e9be80a65b8d1907e195c157db697eac8e28754345cf61",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "review.prereview": {
     "sha256": "b4a2529b91a91177aae2b4203f8fe4d23b8135bcc659b73c24ecc8e28a1ecda6",
@@ -968,24 +958,24 @@
     "reason": "压缩第 2 步：压缩摘要请求沿用原对话的工具、系统提示和历史，末尾追加这条指令，要求只写结构化摘要、不调用工具"
   },
   "runtime.tool-result-cleared.placeholder": {
-    "sha256": "76332435dfd3446e023885793ec2a0bdff6155cd48c6c9041ec6dc099aba6a14",
-    "changedIn": "ADR 0285",
-    "reason": "新增：上下文变长后较早的工具结果换成这一行占位，写明编号和取回方法"
+    "sha256": "9a68225a2df2938fcf35e9a5238129724cd67019370ac663414c724c39865311",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.approval-waiting": {
-    "sha256": "562c492000bd45e22dae45e8d3ee1fa118f667cd2fae047bbb7d88c2e6e3053b",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：子线程要做的事在等主人同意时告诉主对话，同意卡片由程序按真实动作生成"
+    "sha256": "47cdbf612873c211206be470c55a7cbaf857043d8284b98a15d8afde21f569d0",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.brief": {
-    "sha256": "e3659fd05ac8eac5b15d446b2d2dcdc746e6b21f38f27d8da9ea2f3021fc5a0a",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
+    "sha256": "8bc84f8c67e98d821dfe4ee0bae42b68737e272ed4fbd28a500d2648799f841c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.budget-reached": {
-    "sha256": "bc8f2a2bb12a6ecd2948c33ad1a2efd91690a69e9ddc4ad7dbf075c865fb559f",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：子线程花到预算停下时告诉主对话花了多少、预算多少、计划做到哪，由主对话决定加预算、改方向或叫停"
+    "sha256": "9fb6225045035da2245fdfdcb7fce71031e9ca25b4c397a3c5cb26ff4344e6f9",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.condition-check-every": {
     "sha256": "d2b864936b85b78c1591e520f7fcacb90a86cc5e34dd4fff023fc7f364a4ff73",
@@ -993,19 +983,19 @@
     "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
   },
   "subthreads.condition-check-once": {
-    "sha256": "990fe003dfb7d0768f3ccc125bfd7f109f61b7e5b9f27efa71b99c2fa3ecac69",
-    "changedIn": "ADR 0319",
-    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+    "sha256": "7d0f84a930ddde7eaacef4bc293e7b3416c002e5b017977d27c03aebc8ecbffe",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.condition-check-task": {
-    "sha256": "6e1b1909d9432a1062f8181078b841f8bc99fab35dc3dd71e2f8f4df20042429",
-    "changedIn": "ADR 0319",
-    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+    "sha256": "81adf71fd43b35ee0ab73d0ab4add439ca3b1c26cb2dc3338848e204a08c8b69",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.continue": {
-    "sha256": "b4280ed0d7c94fb809c2d0a8b7b0bca425c48b67f39964987356a937a1b246c1",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：子线程一次运行结束后还有事没做完（被时限截停或计划没做完），程序叫它看计划接着做，不重做有后果的动作"
+    "sha256": "f35e39667bb193d7482051e395922af48d88b208bc6373a39a782708f7866931",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.continue.cut-off": {
     "sha256": "cfba5e6c9b9e09603bfa0faa416772f5576c74d40b461938916257f170e2923d",
@@ -1033,19 +1023,19 @@
     "reason": "子线程能再开下层子线程：下层子线程的任务说明开头说清它的上级是另一个子线程，结果只交给上级；只出现在新开的下层线程第一条消息里，不改已冻结的内容"
   },
   "subthreads.nested-owner-words": {
-    "sha256": "e25539d7e48efce771906133b5cbea8de212e4ea4c20f6bdfeabc6720f37e4b6",
-    "changedIn": "ADR 0320",
-    "reason": "下层子线程任务说明里主人原话一栏的固定文字，原先写死在代码里；只出现在新开的下层线程第一条消息里"
+    "sha256": "f45e5b6ac7e0bf520064ea5f3d5038036a1bd7ad162cfd611f4375b1960ccae1",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.result-board.changed": {
-    "sha256": "2dd18af7b99464255009882b62c134de5e226d159456659bdb99af28971acc8b",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
+    "sha256": "c29c18c9b197ed45964f41550412aa446984110aa60e43682f927dbf9cecbf8e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.result-board.gone": {
-    "sha256": "3b0363b23f4e4b040a5076c2a34f067f8ee21a5d8dbe5f412007f154abee48fa",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
+    "sha256": "be78a636fd6d2f037221d1e13fba055fef9f77591d66da1b774bbd340dd9189d",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.result-board.gone.returned": {
     "sha256": "fb940debd0a9a07e6747700511aefb208ea515957bbf1a2e56a9101b9304fd42",
@@ -1063,24 +1053,24 @@
     "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
   },
   "subthreads.result-board.ready": {
-    "sha256": "2addc15ecc74402cb69f82d9173ea2d55f9aa9e01576229d29903edf3a87a971",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
+    "sha256": "7903505e3e37e181a2a4b819afdc2bf26c93dd021d601e8e146e6f2afeabc818",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.status-board.header": {
-    "sha256": "434f359653017b17f95ba24af811dbb8ec3d5845a5c16cd179e519f3a9e239a5",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：状态板多 over_budget 和 waiting_approval 两种状态"
+    "sha256": "011b5393ce4f3c3b158819bbc543bbd8cf31e586c42621e55b87863fd7758239",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.stopped-by-owner": {
-    "sha256": "2ce56254f41800a67f7f9197ed8dd894b0b3dfd2caca523200e8242ad49f889e",
-    "changedIn": "ADR 0320 PR 2",
-    "reason": "整棵树一起停：停子线程连带下级、撤回同意卡片，返回撤不回的动作；主人在 App 里叫停时告诉上级"
+    "sha256": "fb43c605e1b694a9d3821a1f504e18b22875f4f5efefa750e7eb134f129134d0",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.timer-brief": {
-    "sha256": "fdb577e2144ec4b9688b40ca8e792c5342a4316238b55666be82b3c70b5028e6",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 4 步：定时任务的子线程第一次到点时收到的身份、做法和任务"
+    "sha256": "7d80b9b66ee51dc2f84b71dfbca87ae33751140224d05cafd7478c66af1a52bf",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.timer-due": {
     "sha256": "1e6f2ef7fae86ba18f55270d5b744125417b96dfdd2f31a4e85df8d093c10208",
@@ -1118,9 +1108,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "tool-result.background-handoff.guidance": {
-    "sha256": "d799b1193fc6eb51bda4f9e3e979d453d6fd36b19a5a95f063f57eca621fc3ef",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "11c08c90b09e0c14b11401552008c55c8fec17c1d7e9698e8b3fa828513d6eca",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.background-handoff.started": {
     "sha256": "e6d82908d2511f91e5aa61dbb256414cc44bd1de198d2e7a89f6b9475dd32471",
@@ -1148,29 +1138,29 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tool-result.browser-site-not-allowed": {
-    "sha256": "bc53e3cf86b027883062d1876f01e8fc178523251077984a3fa4eb76f285010b",
-    "changedIn": "浏览器工具",
-    "reason": "新增浏览器工具的定义和结果文字"
+    "sha256": "aa265e8ce56320e470f5eee07afb5599db544e5d42e9c4abbfaad772f76f296a",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.browser-unavailable": {
-    "sha256": "d06ef336270b679c4fba8a8643f1b1f02e0875cde09ab7de2c9223f23220c03d",
-    "changedIn": "浏览器工具",
-    "reason": "新增浏览器工具的定义和结果文字"
+    "sha256": "e9beec7dddfc729bfd851933dfbd12d00ff763c3c98214e3f8f42c2f9a9c4226",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.browser-vault-declined": {
-    "sha256": "e9f5b7039dd235f66be435908af5d7d9acbd79aa191f7d8947888fc00bb0af67",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "4af568b0b727679c907d4052162fbb3c3da8995fa2e50f79fb317fd35fc83d7a",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.browser-vault-refused": {
-    "sha256": "0598e133f4c3526059abf7175f0a3eba481f8166fd590d563525140ad8b596c2",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "9953ff539916799b5dec12e0fddfc5fb1fddf629fb13c897c605329ef8e5e421",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.conversation-empty": {
-    "sha256": "07b0913354cf5042d67501d11bd017f9cc1e35fdcf549107bbf9804f8484a2a1",
-    "changedIn": "ADR 0286",
-    "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话"
+    "sha256": "fbb3ae446f303bff6067abd6473b456334ff42b8082cfd0947fcc77b6243e71c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.conversation-input-invalid": {
     "sha256": "092b1948c49aa626f9560997701b4072098805be1296e41cabc6596c0d480bd8",
@@ -1188,9 +1178,9 @@
     "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话"
   },
   "tool-result.conversation-unavailable": {
-    "sha256": "a6c46eaa599dceedcd9d4e2a8d12d59d3509db1ac8b3fb6d4c4d079e7aa7626c",
-    "changedIn": "ADR 0286",
-    "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话"
+    "sha256": "f41297c346453aba1f672ab817b06b4d41a3f13cdaf430e3611facf29e5ef076",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.memory-not-found": {
     "sha256": "1ab6cbe616379cdac423122bde3126f72dbbbec9204646630906e0515072e9ae",
@@ -1203,29 +1193,29 @@
     "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
   },
   "tool-result.memory-open-unavailable": {
-    "sha256": "30bcedd8b5b898c18cf78a2fffcf0abd8160c1577c9b364e9e078eb10821273b",
-    "changedIn": "ADR 0286",
-    "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
+    "sha256": "9650a8d5268d8657b0a287c31504e0226293616d7bd16ed16d21ada3b479f97f",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.memory-write-paused": {
-    "sha256": "51ca707c117844bed9591ac1fc34fc7897f6ca807302b622b16597dcc3b02655",
-    "changedIn": "memory fixes 4-5-7-8",
-    "reason": "记忆暂停时也不许作废记忆，暂停说明补上“作废”"
+    "sha256": "3c4de1d4eca8a058c6eaedc7eae510e10d14a1a91963bf32bf0163f79a08faf8",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.memory-write-rejected": {
-    "sha256": "a7768320e352f407a641a6b599e2e446f64190a1c9526a522b2ae59db165b0cc",
-    "changedIn": "ADR 0286 step 3",
-    "reason": "主模型自己存、改、作废记忆的写工具及其拒绝说明（ADR 0286 第 3 步）"
+    "sha256": "19e176e9221fa0924731c8b4151f5415e684804277381cd8afaa9323937c35a6",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.memory-write-unavailable": {
-    "sha256": "ec3a557ae742c23e4d320ad8745146437dbd18d4ec50f27267944cf67d3f158c",
-    "changedIn": "ADR 0286 step 3",
-    "reason": "主模型自己存、改、作废记忆的写工具及其拒绝说明（ADR 0286 第 3 步）"
+    "sha256": "9c28146d5256be8743230f82f09720819650fc814909b85e55c6e654ca894d7e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.recall-empty": {
-    "sha256": "090780a7a4f47147438eca475d03271fc4684b3197681040cc36078e3c9e8cf0",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "4061514a3f355c3d27fa3f4c2365ab42fbd24ff8835f89118306d51cd25b282f",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.recall-history": {
     "sha256": "a10bafeeee0ad6e161cfcae8cf94043bcc9e0a261659898d1877a55b46958b6d",
@@ -1238,39 +1228,39 @@
     "reason": "新增：查记忆的参数不对（日期不存在、先后颠倒等）时，告诉模型怎么改正后重查"
   },
   "tool-result.recall-tentative": {
-    "sha256": "e7421bd88df36380fef973ec47331df9d9f4e1457227fc77d7456350d498d73b",
-    "changedIn": "ADR 0179",
-    "reason": "聊天检索返回待确认记忆时附一句说明（PA-2）"
+    "sha256": "4009765cb51a5cf0a27f38dd963ca47345098eec138d1b37bc1f6ddf5e31cb72",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.recall-unavailable": {
-    "sha256": "bcd38ff5486a41c8d382801b937786f04703b86ccc08383e21126e5be4364a52",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "f07fb3d0756a58b0dde1adb5893aace13d6eebd98c3558abbe1ee315514e4bf0",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.reminder-memory-not-ready": {
-    "sha256": "9658795a0285fcbcea046c4e2021393fcd305b6677bbb7783297153b555ec676",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "3cc2e2b5feb028f04e8ec24fdcfe70457a487ac59a15e28853b4e7d9f129bd95",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.reminder-rejected": {
-    "sha256": "040d5257ee33514dcb5c84ab055cf4038cc70d904b32bc1a1b7677a33df5f6ac",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "f98891e2e0d71f7a28b9c608d9eb79404f8c140ab1374a1ddc7da48ed550c084",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.reminder-set": {
-    "sha256": "760c08efdc3583b42fbb45f772a97625e0f0a512cca723baa540702d5f2966c8",
-    "changedIn": "ADR 0166",
-    "reason": "W-09：说清 due 是事情的时间、remindAt 是提醒时刻"
+    "sha256": "976aed56ce178adaf23dddd4df2c50376bd565ec96ccbfdd4b29094cea40149b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.reminder-unavailable": {
-    "sha256": "b695dc0117e07e9422888f5fc4f99523fb06477a292d768a631c6bfc31b558fe",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "3bf44a907c74b47b11444cd0dfb237977e9eafe72a166b2b36a5826ec7038aa9",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.rule-rejected": {
-    "sha256": "d4eb6b5e8fa4d894cbd5960165eb2032dffcdf1965023c325c8218f320e0cd80",
-    "changedIn": "ADR 0213",
-    "reason": "P2-3 新增：主人一句话变成长期规则的工具（rule_set/rule_list/rule_undo）和失败结果"
+    "sha256": "711aceeac9d84343acbb4b2bee413f7710c9895da27df5d7d5b2b186bbc2ae7c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.skill-invalid": {
     "sha256": "c19fa1c38d84619288ef2272979163f20bf35ff24e85b80b1e70a09a53f1a153",
@@ -1278,9 +1268,9 @@
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tool-result.skill-no-commands": {
-    "sha256": "9153309a448aec3b3dcd32f2bd5732c440b3ae1c1d2072988d93730d55121578",
-    "changedIn": "ADR 0323",
-    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+    "sha256": "5a90853edbd70a9592fe356fe46e46d2944804a9c0c81dc47f1c4e6e248b3734",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.skill-unknown": {
     "sha256": "e143054624f7a72f44413d197c07e87e11fea823bfe7924888a42365c333cf0f",
@@ -1288,9 +1278,9 @@
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tool-result.vault-unavailable": {
-    "sha256": "1c84cde2411e30977da1aa104bcd3803682b54bb9cce4ed7ed8edfd72356ac33",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第一步：模型只看到每一项的名字、类型和网站，看不到值；保险箱没开时如实说没开"
+    "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.activity-icon-parameter": {
     "sha256": "dbd8e58cfc21c55329741fda6c87fea61075ceb1f18e404304e7acf702c66660",
@@ -1298,14 +1288,14 @@
     "reason": "过程图标改名：clipboard-list、puzzle、heartbeat"
   },
   "tools.activity-parameter": {
-    "sha256": "d931a691ecca733174ce858eb0d803fecb8d10fd24e031126eb1e38604a36570",
-    "changedIn": "ADR 0250",
-    "reason": "新增：工具参数 activity、activityIcon 的说明和系统提示里的过程图标表"
+    "sha256": "ab563a2f227adf5cfbb4b8d7519e705788754c0c48868cefb015ce2b4db774d4",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.app-action": {
-    "sha256": "8f4cce4ab414205a3a1439c2bf8a7cd50e2fe48ca1783737b5e421e442b7e486",
-    "changedIn": "ADR 0313",
-    "reason": "改：app_action 加 run（Code Mode），没有应用时改为请主人在“连接”里添加"
+    "sha256": "58ac21bffcd53f5c39b13d238e0e2416c722a66e2850aeef419d677082b4fecb",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.app-action.action": {
     "sha256": "772e77550275331a8716cc8db078c441d23f772171e6f07fbf4da9ccbbfb0eaf",
@@ -1323,9 +1313,9 @@
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
   "tools.app-action.code": {
-    "sha256": "6d9655ee59c4196a4ea6edf1e2ffc40e46980cdd114a30a8810e1c8b00743556",
-    "changedIn": "ADR 0313",
-    "reason": "新增：app_action 的 run（Code Mode）用到的说明"
+    "sha256": "bffb85686e6944de3a838e79414d438a2af2492cdb4f6959bd0e08c0436e93c6",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.app-action.tool": {
     "sha256": "45d7ce984bc4797793eb3dbc5aa675c2a27c5c90e3e754f587cbbf14ce3da17b",
@@ -1338,14 +1328,14 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "419f6a9384605fa2d54d7fc2e2cb57eaea4a16960cb38b6e53fa89fb05b053ac",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "358ae9480637d11a39e0ac3e09001a1249c2a28f87cc71317b062a935f8cd160",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.action": {
-    "sha256": "13f6fd3a69961992fb32d4934317aabc4e3927031a430332fee4e89e92911cb9",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "5e902def21ba99cf1cb3d720a3375e313e56826cfccc3654d73a91fa47022938",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.fields": {
     "sha256": "c7ec424f7c6ae725ccfb87d445778656f71c1ddaf878118241f279810a6defad",
@@ -1353,9 +1343,9 @@
     "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
   },
   "tools.browser.hosts": {
-    "sha256": "4290e52ae1c4c9cf8f874603c8b9899a0519d96ee43adb9a384be168bfb6b85d",
-    "changedIn": "浏览器工具",
-    "reason": "新增浏览器工具的定义和结果文字"
+    "sha256": "a1a47224ac33c18197f6d98f16e2ff9578b8a332ef650bef20de145ff34f5d9d",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.item": {
     "sha256": "0a9fa9b9242b059e46d705f9b844c4535b78a3f235748e6f69d43a60c4bf8d8a",
@@ -1368,9 +1358,9 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tools.browser.purpose": {
-    "sha256": "2d387f8ecdfe09387f26f51b2339efa0b70b5775d55ef9a616312e497e1c5ef0",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.ref": {
     "sha256": "46827838fef09744b75819b3a688d5f40a14c5d258f020ee269d15a525e7d0b3",
@@ -1398,9 +1388,9 @@
     "reason": "W-04、Q1：替换 Pi 原文里“完整输出存进临时文件”的错话，按 sandboxed-coding-operations.ts、pi-host-publication.ts 的实际行为写（Andy 2026-11-05 定 Q1 选 B）"
   },
   "tools.builtin.bash.computer": {
-    "sha256": "2dfc7bdcc3aed62b0e0fc650f8b045e1c0b6c4e9873acddd14833196b98a6929",
-    "changedIn": "ADR 0298",
-    "reason": "每人一台电脑：bash 在主人自己的电脑里跑时，写明工作目录、家目录持久、apt 装的东西关机即失、只能连配置的域名"
+    "sha256": "a9be275e7beb5ff9b2ba4da97161966126be44685acf7144ba221646f153fb5c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.builtin.bash.timeout": {
     "sha256": "19e3ed360fc2c25292325151780c74f5a629c4f3b8e02b4fe7d6cadb80254d7b",
@@ -1408,9 +1398,9 @@
     "reason": "W-04、Q1：替换 Pi 原文“没有默认时限”，写明不填时会转入后台、最晚运行到结果里写的时间"
   },
   "tools.builtin.read": {
-    "sha256": "06b2dde4e18234adcd9eb0ff01c4c32a68fd06140834c014717aefc64d367a24",
-    "changedIn": "ADR 0166",
-    "reason": "W-03、Q1：替换 Pi 原文里“能读图片”的错话，用 Andy 2026-11-05 定的原句；复核第 1 轮补上前提：本轮模型不能看图时图片会被略过（pi-ai transform-messages 按 model.input 去掉图片）"
+    "sha256": "e58feaa22a23d5e67e2dc35c1c1fa0311f3b58c285cb037b5fb707a60d2f287d",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.builtin.read-guideline": {
     "sha256": "7f0148327e7733f3de7c3d738947ca5efc7a99d07ddcf854d8c0f89a951e2c2a",
@@ -1418,14 +1408,14 @@
     "reason": "通用技能机制：技能全文改由 skill 工具读，不再让模型 cat 文档技能目录"
   },
   "tools.builtin.readonly-suffix": {
-    "sha256": "eaa271cea7ca50f5cf3c16fc31f2439bf02accf6f7f0adaf514ce1bb02470144",
-    "changedIn": "ADR 0166",
-    "reason": "W-15：去掉“可信主进程、严格路径检查”等行话，写成目录之外会被拒绝"
+    "sha256": "7a362a5ea01f25f849584129ade8182302ccf876a52fab22512138eaace9987c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.builtin.write-suffix": {
-    "sha256": "e32d747a0ab7c0906c0b623823a615eb22fe3fa89717e39034f9585e1a0b7282",
-    "changedIn": "ADR 0166",
-    "reason": "W-15：去掉“受限 Worker、输出披露”等行话；bash 改用 tools.builtin.bash，这条只接在 write、edit 后面"
+    "sha256": "891f453f641b09a6f5b353e4cefe87b9f1107dd8e124d854dae4d64a0cc01597",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.conversation-open": {
     "sha256": "a5c0c723f059b74c82c0ae45594857950aba6e9ca0f98e852053ba32b8e23c52",
@@ -1433,19 +1423,19 @@
     "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话；写明往前、往后接着读时各填哪个方向，不为 null 时也可能已读完"
   },
   "tools.conversation-search": {
-    "sha256": "adf6134d879fdfbbcc30bd45cf4ab08e0e01fc2ab3388bc66290af44d14a2c88",
-    "changedIn": "ADR 0286",
-    "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话"
+    "sha256": "a2044373c4930f153d78ace6e4e87c32723ff13dea8ea4516bd497497a75b951",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.create-condition-task": {
-    "sha256": "f9c20929daee9c3ce54e948abb714e8c9cd640910f4ca5ccef9bb59adc69b839",
-    "changedIn": "ADR 0319",
-    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+    "sha256": "97a8080f9833cdc50c9ed50db0e57dc7122b4ff9052dcfd7df8ae6abcb804544",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.device-action": {
-    "sha256": "99bed01354041e7447a3ae69a2b6153797688314338a6ad51fa97dc2b4747fde",
-    "changedIn": "PR 873",
-    "reason": "device_action 描述写明现读位置电量"
+    "sha256": "ae051ba87239e9cc8d8a1a84f7efbdfaad40e45f811df92a71fb968d0ea29b9d",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
@@ -1473,14 +1463,14 @@
     "reason": "W-01：后台命令按对话、托管任务按本轮；写明命令还在运行时读不到输出；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线（不在后台命令模式时它是句柄工具）"
   },
   "tools.execution-task-start": {
-    "sha256": "1fd26b2a741a5c14907f8d7380d948a2b4baaee0e5c146f9d274007a245f93e2",
-    "changedIn": "ADR 0166",
-    "reason": "W-15：去掉“Handle、冻结输入”，说清参数和返回 started 的意思；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
+    "sha256": "67b147eab1f017a9a068bff903b6ddfb692de89f5efedf2e231d7f1dfe8897bc",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次"
   },
   "tools.execution-task-status": {
-    "sha256": "7ebf30de1d86456886677dfa7fb7afc77bf42bed6aa8a4055c3b230df9cd206e",
-    "changedIn": "ADR 0166",
-    "reason": "W-01：后台命令按对话、托管任务按本轮，两种范围都写明；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线（不在后台命令模式时它是句柄工具）"
+    "sha256": "7afe92964ebccae7ddf5945b6dfc1734c72d33ee2637a6cfbf54446b6fef3d02",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次"
   },
   "tools.execution-task.cursor": {
     "sha256": "c77ced855997a6123ded320ffcddcca027b8e84c824cbecacfd343b3af2046d9",
@@ -1497,35 +1487,55 @@
     "changedIn": "ADR 0166",
     "reason": "W-16：新增参数说明，任务编号从哪里抄；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线（不在后台命令模式时它是句柄工具）"
   },
+  "tools.guideline.looking-back": {
+    "sha256": "990347e7ea805e871a9d555aae6d7de7e2f883b4bcfadbd5b8bb3087ca959091",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.guideline.remembering": {
+    "sha256": "059026c69f659a47b288fa314767b207d0e642555cc1444067bbc091790a41e2",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.guideline.reminding": {
+    "sha256": "55acc9d9c61bcbc0b3b0b526b5aebe75110cb4e2931c96994419b1c475b6ff75",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.guideline.the-web": {
+    "sha256": "5a46811f5551ecb22d3b7dd96b6d7ed6b2174625473cb208c4893372a2689a15",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
   "tools.mail-read": {
-    "sha256": "f9e87722ca870a07e6b4687120552ac068de74a2839fc99a2d5e8bb40cc130a2",
-    "changedIn": "ADR 0311",
-    "reason": "mail_read 加可选参数 account：主人连了多个邮箱时指定读哪个，不填就搜全部；说明结果里每封信带 account、unknown_account 和 unavailableAccounts 怎么处理"
+    "sha256": "b26194652f23eef52e5a6f34efcebef4fe7e49b04f35ea690a39c94e8763f6df",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.mail-send": {
-    "sha256": "178a6fcc7973dd5a7989c059326ac5c143839a64cfc464a03ebe26ac76737f9e",
-    "changedIn": "ADR 0322",
-    "reason": "mail_send 加可选参数 attachments（对话里或“照片和文件”里的文件路径，最多 5 个、合计 3 MB）、正文上限放宽到约 16000 字，并说明 attachment_not_found、attachment_too_large、attachments_unsupported；此前加过可选参数 account（选发件邮箱，确认卡写明发件账号）"
+    "sha256": "4174fa119f0e49321917af61b23c5d39f9d2214558f782ded607f2ad8e9606f3",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-forget": {
-    "sha256": "0664674500571bf06438a2fc94dc0d487fadc957d7ef9cd3e80217c0f4f68fd9",
-    "changedIn": "memory fixes 1-2-3-6",
-    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
+    "sha256": "0571f7d7da697358c846bd1a41de9ee1b40b3b6c314b6b98e1823501f7878074",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-open": {
-    "sha256": "06f505a9fdabbf8065acd951f9657a3d4f644add9e637365cdc41906bd602140",
-    "changedIn": "ADR 0286",
-    "reason": "第 2 步：按编号打开记忆的工具 memory_open 和它的结果说明"
+    "sha256": "94dd00945c8b84a78b6c9796c52b1cb1f5e650d248624f06a7f1ed48003ec7d2",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "8e21745d71ac5cae976d369d8a931e9f467aa1e018c0e90f814ec4988fff64ed",
-    "changedIn": "memory fixes 1-2-3-6",
-    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
+    "sha256": "4ebc7cebcdee65c1b7ffa0c9baf86829edc7dd1914bbcd993f7e8987bcb87daa",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-update": {
-    "sha256": "d99f6fc08a1d046c49950a7644f10add1a0a035163b103244f6b825a0ba55565",
-    "changedIn": "memory fixes 1-2-3-6",
-    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
+    "sha256": "352c567fbafd110093846da5be5291e74b0681b203c724aa36510d894ea3abcf",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.move-directory": {
     "sha256": "d8f94421f7ec0dacf4c53d77757ddace3d4edbe9ada61d8aa0fd04bc542bc9c2",
@@ -1541,24 +1551,24 @@
     }
   },
   "tools.offer-options": {
-    "sha256": "b811d379bf7fa2f48e6a00c078918ba189156d1bc83e7198eaf2e2fffa9e1d4f",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "81beef1cf460166946e002bd0afa6675cbcf811b574ad4b4633a8071c4a327e5",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-nested-subthread": {
-    "sha256": "377d929709411e7b1ec0394a646301ba9fab77666241219b174bcd8343d84891",
-    "changedIn": "ADR 0320 PR 3",
-    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
+    "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "1dd285fc7293c85dac9ceab0ae34fdb8622afc63f919baa3176b38b53c990e50",
-    "changedIn": "任务树评测修复",
-    "reason": "何时开子线程改成按事情大小的规则（比较几样、几件互不依赖的事每样一个子线程；先查一步才知道多少的先查）；owner_messages 改为一般不填，程序附上这一轮主人的话"
+    "sha256": "db5c8aeef82ef25a59778b11bc26dc0b64f28634bf833c61928eaf334bec2262",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.perception-read": {
-    "sha256": "52a384947d102d95e7b068169bdbc4f0363417cab34ae51f7e557de61ad7e3a1",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "e708612764ba069df94a80691312095cb4c70436c267be1320fa86c6d05ee3fa",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.perception-read.detail": {
     "sha256": "e48ec6bd6de645c7fe4c3e522dc0e344e69ca80a55226ba21599317426f2273d",
@@ -1566,9 +1576,9 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.perception-read.from": {
-    "sha256": "3302a922bfcfcc991d2159fe5c41b623b6aee3f68b9321c64fd459ae47d80903",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "3c2009e57725da6b1a7286c7baef3f296205a36ed5a49c9b3c6e75a5580c9f7b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.perception-read.kinds": {
     "sha256": "66bc2fb530ceb617d2a68b7a26c42a21e46086361b03a478889aa1f674578756",
@@ -1586,49 +1596,49 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.policy-blocked.file-authorization": {
-    "sha256": "7c4dc0b70eb7c780f932329cdbfc8a0218ff3c0f643c11581b4df452ef8c13b1",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：产品策略拦下工具调用时，不再只给模型看 reasonCode，按原因说明哪个能力不可用、不要重试、怎样告诉主人；未知原因用这条通用说明"
+    "sha256": "449f05df9d68f275387b22becaf00665b37d2c5612c88eead1799079ce9680a3",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.policy-blocked.file-request": {
-    "sha256": "15e4d22c237c6931ed9f4f36341677db924f667ee7a4b13fc7f89e2b1fad76f4",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：产品策略拦下工具调用时，不再只给模型看 reasonCode，按原因说明哪个能力不可用、不要重试、怎样告诉主人；未知原因用这条通用说明"
+    "sha256": "c70b1484695f79b93a4cb8ebe99cb72024c00bad7824fb066ab837dcf37bbb65",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.policy-blocked.handle": {
-    "sha256": "6551461ad72a9702a9b9f588282505f36a499062210d0c8e48fcf15e71dd924b",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：产品策略拦下工具调用时，不再只给模型看 reasonCode，按原因说明哪个能力不可用、不要重试、怎样告诉主人；未知原因用这条通用说明"
+    "sha256": "cccf17622401bf673fe975758083d76ab3506591c611c35206070d89da0be828",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.policy-blocked.memory-recall": {
-    "sha256": "510c750050d3eba985374146a60742c39778fa4acd0f0a15e27ab1c3cafd4245",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：产品策略拦下工具调用时，不再只给模型看 reasonCode，按原因说明哪个能力不可用、不要重试、怎样告诉主人；未知原因用这条通用说明"
+    "sha256": "078cd641aed4248f80fb1efc9a86935e98ffd803d54da26b031f5cc369fc2390",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.policy-blocked.other": {
-    "sha256": "3ca28cf81ad07f4e3fda120e24515dd1a31bc0e5fa31c01ae60d90b7eaac69b4",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：产品策略拦下工具调用时，不再只给模型看 reasonCode，按原因说明哪个能力不可用、不要重试、怎样告诉主人；未知原因用这条通用说明"
+    "sha256": "faa424dd72b6b15bbc3f695af2bbddcdda4034bde3c642215c4fe216e34b8da7",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.policy-blocked.reminder": {
-    "sha256": "cdf817308b7e7ee35170e30fcd06670717e87aa5393c5ab1a68319e5b7fd6a51",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：产品策略拦下工具调用时，不再只给模型看 reasonCode，按原因说明哪个能力不可用、不要重试、怎样告诉主人；未知原因用这条通用说明"
+    "sha256": "78c3d67862734d858b4d98ea86c692b815e7a39ddd80767e5f396f4fe6c55669",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.policy-blocked.task-management": {
-    "sha256": "5c674cb0db4182b4dc77e902f1c9dd058714d7ec68ec42dbdf5283bc8f2b2db1",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：产品策略拦下工具调用时，不再只给模型看 reasonCode，按原因说明哪个能力不可用、不要重试、怎样告诉主人；未知原因用这条通用说明"
+    "sha256": "2533bb1613ce548f3f6a0db61376cc52730f75757817ad0ff17bcb9b8c8b6f20",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.recall": {
-    "sha256": "347d934d121bcd84306cf4a8f4078bfc5f5bad275423e924c751c5cd57349853",
-    "changedIn": "ADR 0262",
-    "reason": "时间范围只用模型填的：补一句问现在的情况时不填 includeHistory"
+    "sha256": "9f2acdd46908a6fed450a84cf7451076bf4b59787486a7823e94bc989e52c192",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.record-proposal-outcome": {
-    "sha256": "0bd628907ae443853219531f10d8317d097dc7519c4679ce61a44ee36c1ac276",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "75c7c182c2f482957a584b07e97fdec401c891de88e1381ea3049530c2121cf6",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.record-result": {
     "sha256": "b8c7a8bd4841a3db540b191b2e4b5c2749f73be179dacc1cd7447bf40a5002b9",
@@ -1636,29 +1646,29 @@
     "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
   },
   "tools.reminder-cancel": {
-    "sha256": "36162b20fbebb99afd1ebe1d48ac2e88f721f3043fa99b09c612a472668d5d30",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "073f26c256fb8e1628b2a411c7eb3bb9f645dcab98eca53c96788963c1f9d3e4",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.reminder-list": {
-    "sha256": "7c161ded97dcf6aa84d573d2ef66c10da1143ae48228ac72ec452b696ffca059",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "15c7e08c5eb9693b8b3c88849a16608bf8768515602acef4940e3afac5096c38",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.reminder-set": {
-    "sha256": "097ca51316663c78c980ab24c0140b592b1492b2a723b7fa7ed7ebdb6b735844",
-    "changedIn": "I-261130-2ebc",
-    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore"
+    "sha256": "9ab0f3f046c169fa971d4035d34216f2d01dfc25410ec85d5286f924f53b10f4",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-action.describe": {
-    "sha256": "cc8cbccb2f22682bce1f0b2285414af8cded511c910b26dc7536290ad5a81d2c",
-    "changedIn": "ADR 0313",
-    "reason": "改：app_action 加 run（Code Mode），没有应用时改为请主人在“连接”里添加"
+    "sha256": "8526f941a68a5327e9913c2c6adf0183100efc8d47ab89ee6b5aa51f24c0ca26",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-action.failed": {
-    "sha256": "db7b6ea1a08857f5aa57c6458a89e63337a51483a1f365a37c5f2eee084b85ec",
-    "changedIn": "ADR 0311",
-    "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
+    "sha256": "7179bf81337f9f6f5ad2c53ca2280f0345cd99f28540859357cd6f900ab30e8f",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-action.invalid": {
     "sha256": "5a17ce244b3c4d9c56d90a97010fe92748710a322123f77d1e46dfe520df55e6",
@@ -1666,19 +1676,19 @@
     "reason": "改：app_action 加 run（Code Mode），没有应用时改为请主人在“连接”里添加"
   },
   "tools.result.app-action.no-app": {
-    "sha256": "6ca56fa4ec43776e52e0c72715ad56b94450bc0bfe3a61db9376c268ebb1294f",
-    "changedIn": "ADR 0313",
-    "reason": "改：app_action 加 run（Code Mode），没有应用时改为请主人在“连接”里添加"
+    "sha256": "de5a167633a9cc0769897208087d092455cc7d0067ec69912747c124e3f540f4",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-action.not-connected": {
-    "sha256": "8923b1a0773f966ab56589aa2dac6f4aee0c9c3af84236ac77387e2c6fd93de2",
-    "changedIn": "ADR 0311",
-    "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
+    "sha256": "e5c8a417f18151fd3ec692d5bbca3121cb64ddebfac5016b1ca60610e71698dd",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-action.result": {
-    "sha256": "df0123cd17bc688091933f4996723c9d4d3611a06b3e73033e177e00078d8b82",
-    "changedIn": "ADR 0311",
-    "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
+    "sha256": "613b9f1bc91c0b899a6e9c945bea868651aa1facdeed7dad2520725c5cfd80a5",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-action.unknown": {
     "sha256": "da894b9af2111beb521cac3d24876769b0673d7c2eaf952a554f6574974e0ee9",
@@ -1686,9 +1696,9 @@
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
   "tools.result.app-code.error": {
-    "sha256": "95f930b257010da2183ed34a1463fbb51aac123664011e6c76d9fa6fc545656a",
-    "changedIn": "ADR 0313",
-    "reason": "新增：app_action 的 run（Code Mode）用到的说明"
+    "sha256": "81db7fa6209ad2d36f293f29bf930745abc46cbaf218ec9b56172ab87c2934ff",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-code.not-repeatable": {
     "sha256": "c17c1ace193fb4e8bfdd2d54e39fee7f8d88ba50abb598a059b19e4af43de4b8",
@@ -1696,34 +1706,34 @@
     "reason": "新增：app_action 的 run（Code Mode）用到的说明"
   },
   "tools.result.app-code.result": {
-    "sha256": "8ab7ef795e16557ae5e0d36021b14a7fc9e9fbc11ffa3ab4b1dfcbd195941a31",
-    "changedIn": "ADR 0313",
-    "reason": "新增：app_action 的 run（Code Mode）用到的说明"
+    "sha256": "9c761d87c0a8225680bdfbc09df919f0bc4e009935e45827f836a80601c5c532",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-code.timeout": {
-    "sha256": "e43d1d9e04105600f5647495b32c4b1091a02ad06a9930c3f1fa956f9ec31fbb",
-    "changedIn": "ADR 0313",
-    "reason": "新增：app_action 的 run（Code Mode）用到的说明"
+    "sha256": "348e117f1e3fb30a3a8071184e8bed000037d31db33a1928a0c42273ac26e71b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.app-code.unavailable": {
-    "sha256": "33373bc654f29839bcfbc37d7c4b48c301f36760a2c4eb5495ca35ef8f79a1e0",
-    "changedIn": "ADR 0313",
-    "reason": "新增：app_action 的 run（Code Mode）用到的说明"
+    "sha256": "56ca3ba7a833898a54240b9ad421ba8375307b29e3b91ca0ffd8c7b441f98e47",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.describe": {
-    "sha256": "20b573880b2be417746fa0fc22cbb4849472efb5ea79f1ce0573dd8f3316c7d3",
-    "changedIn": "PR 916",
-    "reason": "describe 和不支持动作的说明提醒清单会随授权变化，需要重新 describe"
+    "sha256": "3806576f41cfb38ec9842f289f28f26120ab4d52e169027df05cbb94d4e1ac0c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.expired": {
-    "sha256": "b0fa7a4fdf5933178c26c5cae04050de30f93d33a32ec74b716a5dfee3927732",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "068a1f652b8cb57653143d564a19420a0d7047fb7a92185bad66de5e0abffee0",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.failed": {
-    "sha256": "95d440cb6bb4bca22485608a2e21f7bc6a7e3e154c3585fb00a7b63a51deb5e5",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "fd6380ffaaea7fbb196ec9d655ba0b35f42c39eb82ade445db80c8920b4e8b27",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.invalid": {
     "sha256": "701188b88ed074f3fc77c77d3e8815579298b0f12791a23dda72fd0479edcf60",
@@ -1731,24 +1741,24 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.result.device-action.no-device": {
-    "sha256": "85656789e182a839281721cdaf358d42b64fd8ccba0eb67b4db193ad2b5d76d5",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "a22768d68718f0e93a71da7d61c61d8c789d8dbedbd67324d8436efe015c5203",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.queued": {
-    "sha256": "a156383abd8e27ee2d6418ee93011dfafb813259199105273c8307ed59c29942",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "82e81641acf7faff33a8855d1f3fbd044b4d98482b8e4acb4ad8c93f0f71c652",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.reason.approval-not-connected": {
-    "sha256": "d44ac7a7f4368966af3c5ba6617ecd2e1e4ac66c9889a7ee4426a79cf54ac032",
-    "changedIn": "iOS 第 9A 批",
-    "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
+    "sha256": "f0351475fddbd9067191a4d74ddf0978032d1d9bb672765be8983e41a752a9fb",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.reason.denied": {
-    "sha256": "5c69e54ae00846283ae6023b1c853f9f73d4728f193291cf797f1646f3abdce5",
-    "changedIn": "iOS 第 9A 批",
-    "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
+    "sha256": "1b1e48ca6a0ece666803de261db5e9b024b80c63a07d46007beb23f4b68e63ba",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.reason.device-lost-record": {
     "sha256": "9c97e5f63bf29e139b5b8759252c1706b38878070412eb35d54a88f61c242fa8",
@@ -1756,14 +1766,14 @@
     "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
   },
   "tools.result.device-action.reason.device-policy": {
-    "sha256": "01cc66d128cf0eda7cd434dc2effe4838675c7e40558397d33155b02e3c26c5b",
-    "changedIn": "iOS 第 9A 批",
-    "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
+    "sha256": "5a0e3e164621a0d12f3db2489fd4e180194964a6fdfbd4016f5b36a7297efa9b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.reason.device-revoked": {
-    "sha256": "eb2956321e5379c93897153f633dca1e13106c3e539b28391cec9b11e24e0555",
-    "changedIn": "iOS 第 9A 批",
-    "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
+    "sha256": "1b9e45b85dfd8304311feb3755d6842b2559620b99940f4215d95c66df4988c1",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.reason.device-unsupported": {
     "sha256": "58223d5b0d2f45a5ee4980e38306e1fa188ec1ed3286e210f7ca039e37428367",
@@ -1776,14 +1786,14 @@
     "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
   },
   "tools.result.device-action.reason.owner-denied": {
-    "sha256": "7ba804772d67a3d2548f33a34746fc89271c9de734234a857d5e32b364fddcad",
-    "changedIn": "iOS 第 9A 批",
-    "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
+    "sha256": "fbfd07989eaf88df78e7202e9aa617e1467836a8075217dad56b9123ae655d77",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.reason.presence-unproven": {
-    "sha256": "07fb32b36fdd2fc6665385cca44b4bede892241fb75bd76f3bf5dc805c1e5810",
-    "changedIn": "iOS 第 9A 批",
-    "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
+    "sha256": "26d50102ba4e0dc46c6d9f5cf912f2584b7a0873de8065e512fb2a2ed5c63e02",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.reason.report-missing": {
     "sha256": "525fa749d31ca8b4a7c6d048b7bff8733edc712f0a824b25f5752859bc513313",
@@ -1796,24 +1806,24 @@
     "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
   },
   "tools.result.device-action.rejected": {
-    "sha256": "d2dbc0bffcbeedaceb491d41fdc82dfc7b4dfbe836ea0c0ed3fb595e8d5f110a",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "0e0ce8f3be74c3f806f0399b69e5ecd21aa59bd7aedc97e07005a52fc6830c82",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.result-unknown": {
-    "sha256": "6d2b2d6fcd4c6715ef65a229f5780525cfbe8226c1895a5e5638b8f606326e0f",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "8144d8dfe676228528218135b06edd85f860da3f3a3e1572b1de693024bde0f7",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.succeeded": {
-    "sha256": "239da62ff3d1e7c7e20d1e007606e1f443b1aeef17ccb6ec1c9fa79dce517793",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "3d0f79be448e1745289bc310122f5f4cce7bd5ca9b57d78585095dd78df72f13",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.unavailable": {
-    "sha256": "5cedefd301fc808bc637a50faec1a44486324195c46e538d1c72ea04107c44fc",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "1c7a1d31417061da18ad2d2ddd65b8e8df21536482e990f6bda6e6946e8d2c4e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.unknown-action": {
     "sha256": "b5af85ce1d1ee305d9e513cc2576b8fd8f946eeec941b9da26c820da8d89fb53",
@@ -1821,24 +1831,24 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.result.device-action.unsupported": {
-    "sha256": "dd1597ea5952511d281dd0e27c99dfc5aaf6ffe0d2f9bbc780e1d2f5febc9a3e",
-    "changedIn": "PR 916",
-    "reason": "describe 和不支持动作的说明提醒清单会随授权变化，需要重新 describe"
+    "sha256": "540696770149d845321d2b0bd87e88d48dcba72063c3be9bad6df33abccf0486",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.alarm-list": {
-    "sha256": "1a33805b40dcab6f6ff54e1933df8bed601d16b0f6eb3eb8468bd51804c5c4f0",
-    "changedIn": "I-130",
-    "reason": "新增：提醒事项、闹钟、家庭的读动作用法，以及标成完成、控制家居时编号从哪来"
+    "sha256": "581802e00e57c3aa05ba851ac3a52dce33f30a7ee8e2dcb7ed53d487352bf45c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.calendar-change": {
-    "sha256": "796eee0c424f9e1ef6d6999ed4c8ed56d33131f9c94c5e8a1ea31ffd39649a9a",
-    "changedIn": "日历和通讯录读取",
-    "reason": "calendar.update、calendar.delete 的编号从 calendar.read 结果里拿，不找主人要"
+    "sha256": "86249220ca2832d6f0bfe2ca888ae0dd0609f3a36ea66886010b4b4ffa57cab7",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.calendar-read": {
-    "sha256": "9d7e8dc34d575b7f77b20ac2a656c4b3e654e74ae99b5df755d836a2e748bfcc",
-    "changedIn": "日历和通讯录读取",
-    "reason": "calendar.read 的用法：读出日程，eventId 照抄给改删用"
+    "sha256": "c44d1d194cbe2be52cc2e45dcb48e64701cde0092349f8728f153348320d45de",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.contact-search": {
     "sha256": "f63e60ab2e1b36ea02617a15527d1140d9f98776f0ba0a08d039c08774881784",
@@ -1846,34 +1856,34 @@
     "reason": "contact.search 的用法：按名字、电话或邮箱查人，contactId 照抄给 contact.update"
   },
   "tools.result.device-action.usage.contact-update": {
-    "sha256": "c84a292199fd605ebeca4bb3f824753fee61bad7cb1a4edab84781187a7f56ea",
-    "changedIn": "日历和通讯录读取",
-    "reason": "contact.update 的编号从 contact.search 结果里拿，不找主人要"
+    "sha256": "31ff65f10bfc91f9102130014a909eaadf7121f23e631b3b7b3c47125e26d70a",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.device-reminder": {
-    "sha256": "4cdea5930b529306a9a838e53350001a4f11ae72f06984db41755eba737b2fc3",
-    "changedIn": "iOS 第 9A 批",
-    "reason": "device_reminder 两个动作的用法说明：默认用 Himawari 自己的提醒，主人明说才写进苹果“提醒事项”"
+    "sha256": "4a36b8a3379a4a7c23771a81ab9e53f77e8e61a3e0c2e92394aedf560a23efd6",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.device-reminder-complete": {
-    "sha256": "b3dd2a5e72258484af7cca10b27a7e80ebdd02692a2ce37d8f89b98850a075e3",
-    "changedIn": "I-130",
-    "reason": "新增：提醒事项、闹钟、家庭的读动作用法，以及标成完成、控制家居时编号从哪来"
+    "sha256": "07493bbe4c302e1aec5a475bff2573c4647ec74f0799452618006c1225f94a1d",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.device-reminder-read": {
-    "sha256": "ba656789d609f3c70ba43c3db5ec63159e00d8bd10e4372584451f9b147cb122",
-    "changedIn": "I-130",
-    "reason": "新增：提醒事项、闹钟、家庭的读动作用法，以及标成完成、控制家居时编号从哪来"
+    "sha256": "19885ec51e9451b396691a6e3905ffc8c149f58eb5d07928a3b578f2a0a188f8",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.device-status": {
-    "sha256": "dbe8eebb8a2c481993acac565da02b15cede918e4b21a9b6d4be6e90dea513a3",
-    "changedIn": "I-130",
-    "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
+    "sha256": "b81b7dd03e10e00dcf8c31d04fa7486f2fee5571f3166f079660c7060671ff4c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.home-control": {
-    "sha256": "cac0c8c813993cc13db0389c01a869ce1f4ffa554bd2c4cfb31cee1cb8b852d1",
-    "changedIn": "I-130",
-    "reason": "新增：提醒事项、闹钟、家庭的读动作用法，以及标成完成、控制家居时编号从哪来"
+    "sha256": "019ac8182fa7427aba5bd7784cb667e94d77cbfeb70389ea8baa002518976ff8",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.home-read": {
     "sha256": "dd4af208557d44f3ce429d0bb60c0ba30a05c19a2842d0e2d4ed6071cfb05f6d",
@@ -1881,14 +1891,14 @@
     "reason": "新增：提醒事项、闹钟、家庭的读动作用法，以及标成完成、控制家居时编号从哪来"
   },
   "tools.result.device-action.usage.location-current": {
-    "sha256": "32198d0e58af6481415079361b5587fe1fa73b0e2f5fa50e7392a7bb86d7537e",
-    "changedIn": "PR 873 后续",
-    "reason": "此刻位置电量现读的指引放进运行环境说明（追加层）"
+    "sha256": "6ac26c6957c6c41a3de3a2e2af03df9fbd71ac08fabee7c2de557b17651b5be0",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.waiting-owner": {
-    "sha256": "cd84a6d23e03457c0fc116fa235ca008d2ec33f5495d30a90b363479dc06caec",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "c22cdde8beb14daa8c158e308cde9f63623a2134cebd410cbb7a6afe84918090",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.mail-read.rejected": {
     "sha256": "2483d17f8d376af5a389b98b74c068119b99c7eee8985f7455088fc1fe1805bb",
@@ -1906,19 +1916,19 @@
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "tools.result.perception-read.empty": {
-    "sha256": "96734890ea7accd15fcfeee0240b5ead870ca1df51260f94fcc04a8a12f16b89",
-    "changedIn": "PR 850 后续",
-    "reason": "感知读取没有记录时提示改用 device_action 现读位置和电量"
+    "sha256": "76fe0f7c7b57006bc3ec76c1eb73899932601000f78981f504e0a178e2a0895c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.perception-read.hidden": {
-    "sha256": "88dabd0971cc71994b5d4e76b92286044172b4f0bbacc1c21353979c7fed8243",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "d0b2618448acf1ff40d7546a3cf2a4655d7eb31f9edcd9cedba3b47150cd513e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.perception-read.invalid": {
-    "sha256": "d493b32b8fe13e31b65d724d3ab825700cc0bfe7ef178b8e7297cca3fac451de",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "696d33b483868c10d07c51625f98846f334c682ad1d463d5cb1655232e665ed8",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.perception-read.truncated": {
     "sha256": "1ccb7a91d63a67982a9b51e8c4c07f6c46d45998a00b99fd430a953e2c72ecef",
@@ -1926,9 +1936,9 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.result.perception-read.unavailable": {
-    "sha256": "36c597463358add3b336d6a1779234ed95b6ceb0155dddc53933bff27e5d1330",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "f4f636e8502f160baee60caba49aef82d4c9859cc3a0ab834a7038d1b876617d",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.perception-read.unexamined": {
     "sha256": "34c06447a5943f463cea56ffdd370cd54e0765f877ed70e560e60bb435165591",
@@ -1941,19 +1951,19 @@
     "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
   },
   "tools.result.record-proposal-outcome.rejected": {
-    "sha256": "ebdcb705373de8478cd7a13b371ce8b90e782dc982c27c2a2a5b1fef3500c684",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.rule-set.ask-owner": {
-    "sha256": "d25662743343f3251ba1300b1e08b1934b08661431db4e6fdafead1b879e10da",
-    "changedIn": "ADR 0285",
-    "reason": "提议箱删除：推断的规则要主人点头时，告诉她用消息下的选项问"
+    "sha256": "080388b8167ad48797f2a903efbcab7b2c58aeb9da2e0c81ecb2e690e80a7636",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.settings-changed": {
-    "sha256": "f5e199f82454de98c38e6577af15d936dd56808075135372c6beaeec8bb42cfe",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "2582b1f6c07405ef576ba8fd88a5b12225d4eb395cefd71e266f194fa4fb04ed",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.settings-invalid": {
     "sha256": "7cbf85b1c0b93ae1249ba2a999831ab98e5b3fd3534ef1ef7f1c4d95da6baca2",
@@ -1961,24 +1971,24 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.settings-list": {
-    "sha256": "b1f8f647651642d732fbac8f3008aa6747e9feff33b41dfd085ae2915c325ebb",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "f98e664c2277160170beb924b0042e5b971a69550701a3dd8e04a66c91287c67",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.settings-no-session": {
-    "sha256": "2c9ae544849fbe7435161d540d75942f0ed1e374011dc4a8fb0e3eb3fb904969",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "7cd784f07a044afb63bd03e4afdf2afc48f528304d5911fff2043f9c1246fe7e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.settings-not-confirmed": {
-    "sha256": "a3eb63237cfb96e8ec6f4501ada09caa86f3f68273b7bfa431fe95ebe5645704",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "741a519cc79dbded76e0932cc37ac0a428c5c634e2b8e319c78f096f847d0ea0",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.settings-not-undoable": {
-    "sha256": "588bc096ce6215f8369cd50e130f703ae138f75fbaf17adff99695e0d8f1ee84",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "7105154824d0e27f071660027f01554976c4f60c3df9f9be86bd9fde8c0cc90b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.settings-rejected": {
     "sha256": "c37868a03cc84de41a11ff3ff68733450aaab9dfaa05ddb9021003302eb8cf98",
@@ -1991,14 +2001,14 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.subthread.rejected": {
-    "sha256": "8ffb93f60daa819390b3fcbf6d6cd6c3020cae15002b6ad6be0a0e3148f6e5e7",
-    "changedIn": "ADR 0320 PR 3",
-    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
+    "sha256": "e555e2ee6f7d60a4789b0137a0e44c33c1519cf49a3aa569fc76429ae4f2e5de",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.tell-owner.rejected": {
-    "sha256": "49938a1cbec25731a665ddcb7b04905862b9ddd9427187d89bb9953f342b813d",
-    "changedIn": "ADR 0319",
-    "reason": "tell_owner 加可选的 proposal：她用 tell_owner 主动提议一件事时也记进提案记录，和 offer_options 的 proposal 同一套；挂了选项的只填在 offer_options 上"
+    "sha256": "128fcd695a6548dba214077be57ec6d06e4b54163fddcfe6a2691c7d7191d57c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.tool-result-recall.not-found": {
     "sha256": "b74cc518c46e5dc874742224bbcac13c5657de91256e916bf5273421570002fb",
@@ -2006,19 +2016,19 @@
     "reason": "新增：tool_result_recall 找不到编号时的结果；不让模型重做有后果的操作"
   },
   "tools.return-result": {
-    "sha256": "d50e49fd4150e1d9eb4194bb34b73b3e7849e73abf409db110b20f4b223ad851",
-    "changedIn": "ADR 0320 PR 3",
-    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
+    "sha256": "66bfa73c6021ae54f67c397fa51ba841ca2b8e25f81bcb8f22ae066a3ae65451",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.rule-list": {
-    "sha256": "48d1f94df986c4b6321a1979dfb9907b32a17c0e0602bb56ef319c62011883e9",
-    "changedIn": "ADR 0213",
-    "reason": "P2-3 新增：主人一句话变成长期规则的工具（rule_set/rule_list/rule_undo）和失败结果"
+    "sha256": "1e8f2110c3877704c17376957b111e5e78c29370e40bd3378269b06c02f857d3",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.rule-set": {
-    "sha256": "681d0de40318cef6bea0f9db47140f5e4faf0564ddbb9f67eb866d8d70c13c8e",
-    "changedIn": "ADR 0316",
-    "reason": "rule_set 加 standing 参数：规矩管多久交给模型读整句判断，删掉词表",
+    "sha256": "75c78a4ef72d4c93d428c53cccffc9eab038b8f00b1704c8e5b00cdf33d2ff68",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["以后……一律……", "……必须提醒我"],
@@ -2026,14 +2036,14 @@
     }
   },
   "tools.rule-undo": {
-    "sha256": "6b86761eeba8793f4420ba7cb691b4656871582ff885a8947726e4a8cd883e32",
-    "changedIn": "ADR 0213",
-    "reason": "P2-3 新增：主人一句话变成长期规则的工具（rule_set/rule_list/rule_undo）和失败结果"
+    "sha256": "54f688a9fe3e3ed34055c0e33a3e7b813476149bfe69849e6dc3ff10c6ec7cd8",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.save-copy": {
-    "sha256": "2879603873a5ef9ce44fdfd844c6acfae39553b7544968c48f722756f619e076",
-    "changedIn": "ADR 0166",
-    "reason": "W-15：去掉 Owner 等行话，说清保存什么、什么时候用、冲突时怎样"
+    "sha256": "1aef06b01465d139540f3f45f04f98390684b6af3ba88276af33f9b4ae04476b",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.save-copy.expected-hash": {
     "sha256": "df71f2d2a68bd9fd4f5cf67995c4f319f0432093540df057864f0483af94a6e8",
@@ -2046,19 +2056,19 @@
     "reason": "W-15a：新增参数说明"
   },
   "tools.schedule-task": {
-    "sha256": "1bcddffb969ccb77576e39935e200bb17270a2fd11ac7a900f9350f7ffdbe88e",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 4 步：主对话定一个跟进或周期任务，到点叫醒一个专门的子线程去做，做完告诉主对话"
+    "sha256": "4e4a2520a96b571f90f15efca289606f44037878d68db26f00cf1bb236d48af1",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.send-to-subthread": {
-    "sha256": "9b303b241fff391c2260305abfce91997cd099ca0aabf78c6a7c4d2de1c41b8a",
-    "changedIn": "ADR 0320 PR 3",
-    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
+    "sha256": "3f8d0a7ee9dbae4df2786f6c5712b405f33fede3cae733f70dd011266c9f5ea9",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.settings-change": {
-    "sha256": "4e0f5bb1ff76e81d4285c97bd87b7eb5f5ffc4bf35f9a3c789baf19aaf57df8b",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "4e6273af6e03ed92ceae2b5917323d36e3b318512a393e0fe1477e767e892aaa",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.settings-change.setting": {
     "sha256": "5ad09f15439c55f0ff59232303108b85c6ec4b3cfe8272731904e388fa65535d",
@@ -2071,9 +2081,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.settings-list": {
-    "sha256": "6a8cb7b7bcb281a4c3ba34a1b97bc52d69cf9955f21960aeef9d5bec2691ea2b",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "58b52bb240beb3f289438837a6da1079665b9b508339d3716397c23c1cf82c91",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.settings-list.setting": {
     "sha256": "ee53b1fd152e43198ea888873e157cfaf4019f7cc9e3931284964a46f3cee288",
@@ -2081,9 +2091,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.settings-undo": {
-    "sha256": "595769b2fe8fc34bdd3a58bedd5becc2992956418c86cd67d0facccbb4f4b899",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "dbab2cbf0dabe163222b6cdadacfa93420719dd8430f55108bba929493559536",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.settings-undo.change-id": {
     "sha256": "af891603fff973e2584a2a2cfec90418169d89527caf22b4414471c3f831205d",
@@ -2106,19 +2116,19 @@
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tools.stop-condition-task": {
-    "sha256": "389353059aef92084f6034b38c373eab6cf34c3d4049ff1a74637cf4a689f771",
-    "changedIn": "ADR 0319",
-    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+    "sha256": "d5dff854516a1d89c09302789dbbf3a8fc34298a8837307be10b73abfd0ec01f",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.stop-subthread": {
-    "sha256": "1420053c4cc8b2e97a865b96a5d72834192da7c716973c0928a5673cf6b3b2d1",
-    "changedIn": "ADR 0320 PR 2",
-    "reason": "整棵树一起停：停子线程连带下级、撤回同意卡片，返回撤不回的动作；主人在 App 里叫停时告诉上级"
+    "sha256": "b3f468ba99da5bc84ad25508b32548f279f61581a6264f6d2ac7a7c63c67eb3c",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.task-create": {
-    "sha256": "c0ac94cbaaefe81bbd667b9d67f7e3b8466ad4c1810d97e6c462cb70bb2d5474",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
+    "sha256": "b7c3d5bd53d205d831bb068a9b7e192e46230830a0dc468e30bb706014b1cf57",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.task-get": {
     "sha256": "2271003ca71d9e67f39f46d0282431ae46af34553e98915d7161dc7ae6b49147",
@@ -2131,9 +2141,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "tools.task-update": {
-    "sha256": "1965cd29af45914b4155f5a1ac63226dc5271f6376ffb01572880a6c0a8e0f34",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
+    "sha256": "63868a8ce659a568076051479eb0b6a8f8314a07f77817a0690bfc05b25fd644",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.tell-main": {
     "sha256": "f180ca8c46c729d5be17d5d1a3c22ecf5bd8ca809247f33138bdd338559dbbdf",
@@ -2141,9 +2151,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "tools.tell-owner": {
-    "sha256": "b81bd7eccf094b0c32abc5cff80c82fdf6a404d2680fefa111aa8b9c126d168c",
-    "changedIn": "ADR 0319",
-    "reason": "tell_owner 加可选的 proposal：她用 tell_owner 主动提议一件事时也记进提案记录，和 offer_options 的 proposal 同一套；挂了选项的只填在 offer_options 上"
+    "sha256": "cf334ec3714fac83a83ee8b523747173ea02b0ee25f2c60fb02b29c61933ae28",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.tool-result-recall": {
     "sha256": "4c4ed3364e748ad46829c470f233a04b402584e8c3889aa44c8b3f5260aba589",
@@ -2151,14 +2161,14 @@
     "reason": "新增：tool_result_recall 工具的描述，按占位编号取回已清理的工具结果"
   },
   "tools.update-condition-task": {
-    "sha256": "66c9a5a32149a17e7013efd039d8897044021086327bfcca709b481d7de57929",
-    "changedIn": "ADR 0319",
-    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+    "sha256": "2acac64460d6a0226d941ba72a1e7706a931fb92b80b5115542129c709a7051e",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.vault-list": {
-    "sha256": "55c49147b485c016b05107a4dccb339a3ba62aa9a9effaefcf41f07efae17622",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第一步：模型只看到每一项的名字、类型和网站，看不到值；保险箱没开时如实说没开"
+    "sha256": "b0ba7fe3b1c60f0facdc800cc1c028c175b58d3ca5a24ab92b3debba04d68896",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.view-results": {
     "sha256": "82c26b61a2f2af989d4542c02405559fec17bbf56582555f5470669bfe3af7c2",
@@ -2171,14 +2181,14 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "tools.wait-result": {
-    "sha256": "19ee4720d1b151b29ddc434f3829534c41c015f9dbabe9e7127b2666e97f6875",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
+    "sha256": "765a920e8c48a921dd84c2433ecc08df9a85e0a6c9a035564666ecae38cf96bb",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.web-fetch": {
-    "sha256": "3af5f1ce44de795a72860f18b3e1ec3d5fbdb114a9fa6acd5db7a33c6019fcb8",
-    "changedIn": "ADR 0166",
-    "reason": "W-10、W-14：读网页默认打开、不逐次询问（ADR 0121），删掉“经用户确认”"
+    "sha256": "8434c567cb7f7ec0f63084ced0bdff9868853cf3de3aa768ca090771b616b707",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.web-fetch.offset": {
     "sha256": "d9cc8c0c6d8507356a75b9d70a1f204d00c314d9188c5722b57268b9c7876f23",
@@ -2186,14 +2196,14 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "tools.web-search": {
-    "sha256": "a55c0eceeba5e2b024a12f881ccc8ccb7e9029e470da74d3aa09df7adff68f3d",
-    "changedIn": "ADR 0166",
-    "reason": "W-10、W-14：联网搜索默认打开、不逐次询问（ADR 0121），删掉“经用户确认”"
+    "sha256": "92ea50ca49f52da8f5bc7bfb467b25b0628b9822bb9dfdd366747909392cf958",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "unneeded.board.header": {
-    "sha256": "e0773c450ceb65487b7ba4282f6b6b61a6d464f92e79bee9036798026d3ebbf4",
-    "changedIn": "ADR 0319",
-    "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+    "sha256": "9cf61b3c440931a21262dbaaf8413583269f647b8a250212bb6b8bc850fd88a6",
+    "changedIn": "提示词改版 PR②",
+    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "unneeded.board.line": {
     "sha256": "6704036c058d00f4b3ba5e474adab8c10043edbd6e04e06ea72ef2c79f770fab",

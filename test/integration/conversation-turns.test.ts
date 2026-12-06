@@ -796,7 +796,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       }[];
       expect(turns[0]).toMatchObject({ conversationId: TALK, sequence: 1, day: "2026-11-20" });
       expect(turns[0]?.lines.map(({ speaker, text }) => [speaker, text])).toEqual([
-        ["主人", "下周三下午两点有一场电商公司的面试"],
+        ["用户", "下周三下午两点有一场电商公司的面试"],
         ["你", "记下了，祝面试顺利。"],
       ]);
       expect(found.output["nextPage"]).toBeUndefined();
@@ -1036,7 +1036,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         CONVERSATION_RECALL_HEADER.text,
         "",
         `[2026-11-18 对话编号 ${BOOKS} 序号 1]`,
-        "主人：推荐一本好看的科幻小说",
+        "用户：推荐一本好看的科幻小说",
         "你：推荐你读刘慈欣的《三体》，第一部讲红岸基地，节奏很快。",
       ]);
       expect(slots).toEqual(["context-conversation-recall:v1:skip"]);
@@ -1101,10 +1101,10 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         CONVERSATION_RECALL_HEADER.text,
         "",
         `[2026-11-08 对话编号 ${POTTERY} 序号 1]`,
-        "主人：周末带孩子去陶艺工作室做陶艺",
+        "用户：周末带孩子去陶艺工作室做陶艺",
         "你：听起来很好玩",
         "（2026-11-14）你：上周六的陶艺课孩子还想再去吗？",
-        "（2026-11-14）主人：想去，上次捏的狗脸杯子还在桌上",
+        "（2026-11-14）用户：想去，上次捏的狗脸杯子还在桌上",
         "（2026-11-14）你：太可爱了",
       ]);
       expect(found?.text).not.toContain("咖喱饭");
@@ -1177,7 +1177,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       const found = await one.ask(question);
       expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(360);
       expect(found?.turns.map(({ conversationId }) => conversationId)).toEqual([POTTERY]);
-      expect(found?.text).toContain("（2026-11-14）主人：想去，上次捏的狗脸杯子还在桌上");
+      expect(found?.text).toContain("（2026-11-14）用户：想去，上次捏的狗脸杯子还在桌上");
     } finally {
       await one.resource.repository.close();
     }
@@ -1188,7 +1188,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     try {
       const found = await ask("你上次推荐的那本科幻小说叫什么");
       expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(CONVERSATION_RECALL_BUDGET_PROBE);
-      expect(found?.text).toContain(`[2026-11-18 对话编号 ${BOOKS} 序号 1]\n主人：推荐`);
+      expect(found?.text).toContain(`[2026-11-18 对话编号 ${BOOKS} 序号 1]\n用户：推荐`);
       expect(found?.text).not.toContain("《三体》");
       expect(found?.text.endsWith("…")).toBe(true);
     } finally {
