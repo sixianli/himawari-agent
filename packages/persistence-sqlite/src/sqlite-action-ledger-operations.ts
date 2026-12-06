@@ -37,6 +37,7 @@ interface Row {
   readonly started_at: string | null;
   readonly settled_at: string | null;
   readonly hold_until: string | null;
+  readonly undo_of: string | null;
 }
 
 function entry(row: Row): ActionLedgerEntry {
@@ -62,6 +63,7 @@ function entry(row: Row): ActionLedgerEntry {
     startedAt: row.started_at,
     settledAt: row.settled_at,
     holdUntil: row.hold_until,
+    undoOf: row.undo_of,
   });
 }
 
@@ -156,8 +158,8 @@ export class SqliteActionLedgerOperations {
           `INSERT INTO action_ledger (
              id, owner_id, agent_id, run_id, tool_call_id, step, thread_id, tool, capability_ref,
              detail, title, preview, undo, state, basis, basis_ref, error_code, created_at,
-             started_at, settled_at, hold_until
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?)`,
+             started_at, settled_at, hold_until, undo_of
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, ?)`,
         )
         .run(
           input.id,
@@ -179,6 +181,7 @@ export class SqliteActionLedgerOperations {
           createdAt,
           started ? createdAt : null,
           holdUntil,
+          input.undoOf ?? null,
         );
       return this.read(input.ownerId, input.agentId, input.id) as ActionLedgerEntry;
     })();

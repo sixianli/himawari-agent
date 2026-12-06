@@ -1,0 +1,173 @@
+import { createHash } from "node:crypto";
+import {
+  ACTION_UNDO_CHANGED_ERROR_CODE,
+  ACTION_UNDO_FAILED_ERROR_CODE,
+  ACTION_UNDO_GONE_ERROR_CODE,
+  type ActionLedgerEntry,
+  type ActionLedgerScope,
+  type ActionLedgerStorePort,
+  type ActionUndoResult,
+  type ClockPort,
+} from "@himawari-agent/application";
+
+export interface ActionUndoTarget {
+  readonly entry: ActionLedgerEntry;
+  readonly output: () => Promise<unknown>;
+}
+
+export type ActionUndoHandler = (target: ActionUndoTarget) => Promise<ActionUndoResult>;
+
+export type ActionUndoOutcome =
+  | { readonly kind: "not_found" }
+  | { readonly kind: "not_undoable" }
+  | { readonly kind: "settled"; readonly entry: ActionLedgerEntry };
+
+export interface ActionUndoServiceOptions {
+  readonly scope: ActionLedgerScope;
+  readonly ledger: Pick<ActionLedgerStorePort, "get" | "record" | "settle">;
+  readonly handlers: ReadonlyMap<string, ActionUndoHandler>;
+  readonly output: (runId: string, toolCallId: string) => Promise<unknown>;
+  readonly clock: ClockPort;
+}
+
+export function undoEntryId(id: string): string {
+  return `action-undo:${createHash("sha256").update(id).digest("hex")}`;
+}
+
+const SETTLED: Readonly<Record<ActionUndoResult, string | null>> = Object.freeze({
+  undone: null,
+  changed: ACTION_UNDO_CHANGED_ERROR_CODE,
+  gone: ACTION_UNDO_GONE_ERROR_CODE,
+});
+
+export class ActionUndoService {
+  readonly #options: ActionUndoServiceOptions;
+  readonly #running = new Map<string, Promise<ActionUndoOutcome>>();
+
+  constructor(options: ActionUndoServiceOptions) {
+    this.#options = options;
+  }
+
+  handles(tool: string): boolean {
+    return this.#options.handlers.has(tool);
+  }
+
+  undo(id: string): Promise<ActionUndoOutcome> {
+    const running = this.#running.get(id);
+    if (running) return running;
+    const started = this.#undo(id).finally(() => this.#running.delete(id));
+    this.#running.set(id, started);
+    return started;
+  }
+
+  async #undo(id: string): Promise<ActionUndoOutcome> {
+    const { scope, ledger, clock } = this.#options;
+    const original = await ledger.get({ ...scope, id });
+    if (!original || original.undoOf !== null) return { kind: "not_found" };
+    const handler = this.#options.handlers.get(original.tool);
+    if (original.undo !== "program" || original.state !== "done" || !handler)
+      return { kind: "not_undoable" };
+    const undoId = undoEntryId(id);
+    const recorded = await ledger.record({
+      ...scope,
+      id: undoId,
+      runId: original.runId,
+      toolCallId: undoId,
+      step: null,
+      threadId: original.threadId,
+      tool: original.tool,
+      capabilityRef: original.capabilityRef,
+      detail: original.detail,
+      title: original.title,
+      preview: original.preview,
+      undo: "none",
+      undoOf: original.id,
+      createdAt: clock.now(),
+      state: "started",
+      basis: "approved",
+      basisRef: null,
+      holdUntil: null,
+    });
+    if (recorded.state !== "started") return { kind: "settled", entry: recorded };
+    let result: ActionUndoResult | undefined;
+    try {
+      result = await handler({
+        entry: original,
+        output: () => this.#options.output(original.runId, original.toolCallId),
+      });
+    } catch {
+      result = undefined;
+    }
+    const [settled] = await ledger.settle({
+      ...scope,
+      runId: recorded.runId,
+      toolCallId: recorded.toolCallId,
+      state: result === "undone" ? "done" : result === undefined ? "unknown" : "not_done",
+      errorCode: result === undefined ? ACTION_UNDO_FAILED_ERROR_CODE : SETTLED[result],
+      at: clock.now(),
+    });
+    return { kind: "settled", entry: settled ?? recorded };
+  }
+}
+
+function field(output: unknown, name: string): unknown {
+  return output !== null && typeof output === "object" && !Array.isArray(output)
+    ? (output as Record<string, unknown>)[name]
+    : undefined;
+}
+
+function memoryNumber(output: unknown): number | undefined {
+  const number = field(output, "number");
+  return typeof number === "number" && Number.isSafeInteger(number) && number > 0
+    ? number
+    : undefined;
+}
+
+export function actionUndoHandlers(options: {
+  readonly memory?: {
+    undoSave(key: string): Promise<ActionUndoResult>;
+    undoUpdate(key: string, number: number): Promise<ActionUndoResult>;
+    undoForget(number: number): Promise<ActionUndoResult>;
+  };
+  readonly reminders?: {
+    undoCreate(reminderId: string, settledAt: string): Promise<ActionUndoResult>;
+    undoCancel(reminderId: string, settledAt: string): Promise<ActionUndoResult>;
+  };
+}): ReadonlyMap<string, ActionUndoHandler> {
+  const handlers = new Map<string, ActionUndoHandler>();
+  const { memory, reminders } = options;
+  if (memory) {
+    handlers.set("memory_save", async ({ entry }) =>
+      memory.undoSave(`${entry.runId}:${entry.toolCallId}`),
+    );
+    handlers.set("memory_update", async ({ entry, output }) => {
+      const number = memoryNumber(await output());
+      return number === undefined
+        ? "gone"
+        : memory.undoUpdate(`${entry.runId}:${entry.toolCallId}`, number);
+    });
+    handlers.set("memory_forget", async ({ output }) => {
+      const number = memoryNumber(await output());
+      return number === undefined ? "gone" : memory.undoForget(number);
+    });
+  }
+  if (reminders) {
+    const reminder =
+      (undo: (id: string, settledAt: string) => Promise<ActionUndoResult>): ActionUndoHandler =>
+      async ({ entry, output }) => {
+        const reminderId = field(await output(), "reminderId");
+        return typeof reminderId === "string" && entry.settledAt !== null
+          ? undo(reminderId, entry.settledAt)
+          : "gone";
+      };
+    handlers.set(
+      "reminder_set",
+      reminder((id, at) => reminders.undoCreate(id, at)),
+    );
+    handlers.set(
+      "reminder_cancel",
+      reminder((id, at) => reminders.undoCancel(id, at)),
+    );
+  }
+  return handlers;
+}
