@@ -402,7 +402,7 @@ db.exec("CREATE TABLE run_payload_artifacts (run_id TEXT, purpose TEXT, operatio
 db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
 db.exec("CREATE TABLE thread_prompt_bundles (thread_id TEXT, generation INTEGER, origin TEXT, identity_json TEXT, system_prompt_sha256 TEXT, tools_sha256 TEXT, system_prompt_ref TEXT, created_by_run_id TEXT, created_at TEXT, superseded_at TEXT)");
 for (const [generation, origin, run, model] of [[1, "new_thread", "run:old", "deepseek-primary"], [2, "model_changed", "run:a", "magpie:opencode-go/deepseek-v4.1-flash"]])
-  db.prepare("INSERT INTO thread_prompt_bundles VALUES ('thread:a', ?, ?, ?, ?, ?, 'payload:the dinner system prompt', ?, ?, NULL)").run(generation, origin, JSON.stringify({ modelRef: model, thinkingLevel: "off", answerLocale: "zh-Hans", toolNames: ["web.search", "memory.search"], compactionId: null, promptCatalogVersion: "c5e15b6a70f1a09b7445c5d8" }), "a".repeat(64), "b".repeat(64), run, times[0]);
+  db.prepare("INSERT INTO thread_prompt_bundles VALUES ('thread:a', ?, ?, ?, ?, ?, 'payload:the dinner system prompt', ?, ?, NULL)").run(generation, origin, JSON.stringify({ modelRef: model, thinkingLevel: "off", answerLocale: "zh-Hans", toolNames: ["tool_one", "tool_two"], compactionId: null, promptCatalogVersion: "c5e15b6a70f1a09b7445c5d8" }), "a".repeat(64), "b".repeat(64), run, times[0]);
 for (const [key, ref, size] of [["runtime:run:a:message:p1", "p1", 10], ["runtime:run:a:message:p2", "p2", 30], ["runtime:run:a:tool_result:p3", "p3", 5]]) {
   db.prepare("INSERT INTO run_payload_artifacts VALUES ('run:a', 'trace', ?, ?)").run(key, ref);
   db.prepare("INSERT INTO payloads VALUES (?, ?)").run(ref, new Uint8Array(size));
