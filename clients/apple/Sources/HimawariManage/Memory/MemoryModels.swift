@@ -90,18 +90,40 @@ public struct MemoryChangeBatch: Decodable, Sendable, Hashable, Identifiable {
         public var isWrite: Bool { action == .created || action == .updated || action == .trashed }
     }
 
+    public struct Rule: Decodable, Sendable, Hashable {
+        public enum Action: String, Decodable, Sendable {
+            case updated
+            case suspended
+            case unsure
+        }
+
+        public let ruleId: String
+        public let action: Action
+        public let summary: String
+        public let beforeSummary: String?
+        public let undone: Bool
+
+        public var isWrite: Bool { action != .unsure }
+    }
+
     public let batchId: String
     public let kind: Kind
     public let finishedAt: String
     public let undone: Bool
     public let items: [Item]
+    public var rules: [Rule]? = nil
 
     public var id: String { batchId }
     public var writes: [Item] { items.filter(\.isWrite) }
     public var unsure: [Item] { items.filter { $0.action == .unsure } }
     public var stale: [Item] { items.filter { $0.action == .stale } }
     public var trashedCount: Int { items.filter { $0.action == .trashed }.count }
-    public var keptAfterUndo: Int { undone ? writes.filter { !$0.undone }.count : 0 }
+    public var ruleWrites: [Rule] { (rules ?? []).filter(\.isWrite) }
+    public var rulesUnsure: [Rule] { (rules ?? []).filter { $0.action == .unsure } }
+    public var canUndo: Bool { !writes.isEmpty || !ruleWrites.isEmpty }
+    public var keptAfterUndo: Int {
+        undone ? writes.filter { !$0.undone }.count + ruleWrites.filter { !$0.undone }.count : 0
+    }
 }
 
 public struct RuleSummary: Decodable, Sendable, Identifiable, Hashable {
