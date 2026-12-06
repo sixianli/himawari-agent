@@ -19,12 +19,22 @@ describe("recall citations", () => {
     });
   });
 
-  it("REVERSE: keeps an answer whose last line only looks like a citation, and never takes a line from the middle", () => {
+  it("reads the ids even when the model copies the label words, and takes a citation line with no usable id off without citing anything", () => {
+    expect(splitRecallCitations("是《三体》。\n\n〔引用 对话编号 thread-a#41〕")).toEqual({
+      answer: "是《三体》。",
+      cited: [{ conversationId: "thread-a", sequence: 41 }],
+    });
+    for (const line of ["〔引用 没有编号〕", "〔引用 thread-a#0〕", "〔引用 #4〕"])
+      expect(splitRecallCitations(`是《三体》。\n${line}`)).toEqual({
+        answer: "是《三体》。",
+        cited: [],
+      });
+  });
+
+  it("REVERSE: keeps an answer whose last line is not a citation line, and never takes a line from the middle", () => {
     for (const text of [
       "是《三体》。",
-      "是《三体》。\n〔引用 没有编号〕",
-      "是《三体》。\n〔引用 thread-a#0〕",
-      "是《三体》。\n〔引用 #4〕",
+      "见下：\n〔注〕原文如此",
       "〔引用 thread-a#4〕\n后面还有话",
     ])
       expect(splitRecallCitations(text)).toEqual({ answer: text, cited: [] });
@@ -37,11 +47,8 @@ describe("recall citations", () => {
     expect(withoutPendingRecallCitation("是《三体》。\n〔引用 thread-a#4〕")).toBe("是《三体》。");
   });
 
-  it("REVERSE: shows a finished line that starts like a citation but is not one, and every other last line", () => {
+  it("REVERSE: shows a last line that only shares the first bracket with a citation, and every other last line", () => {
     expect(withoutPendingRecallCitation("见下：\n〔注〕原文如此")).toBe("见下：\n〔注〕原文如此");
-    expect(withoutPendingRecallCitation("见下：\n〔引用 没有编号〕")).toBe(
-      "见下：\n〔引用 没有编号〕",
-    );
     expect(withoutPendingRecallCitation("是《三体》。")).toBe("是《三体》。");
   });
 

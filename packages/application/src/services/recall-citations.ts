@@ -22,17 +22,14 @@ function lastLineStart(text: string): number {
 function parsedCitations(line: string): RecallCitation[] | undefined {
   if (!line.startsWith(RECALL_CITATION_OPEN) || !line.endsWith(RECALL_CITATION_CLOSE))
     return undefined;
-  const body = line
-    .slice(RECALL_CITATION_OPEN.length, line.length - RECALL_CITATION_CLOSE.length)
-    .trim();
+  const body = line.slice(RECALL_CITATION_OPEN.length, line.length - RECALL_CITATION_CLOSE.length);
   const cited: RecallCitation[] = [];
   for (const item of body.split(/[\s,，、;；]+/u)) {
-    if (!item) continue;
     const at = item.lastIndexOf(RECALL_CITATION_SEPARATOR);
     const conversationId = item.slice(0, at);
     const sequence = Number(item.slice(at + 1));
-    if (at <= 0 || !Number.isSafeInteger(sequence) || sequence < 1) return undefined;
-    cited.push({ conversationId, sequence });
+    if (at > 0 && Number.isSafeInteger(sequence) && sequence >= 1)
+      cited.push({ conversationId, sequence });
   }
   return cited;
 }
@@ -51,9 +48,7 @@ export function withoutPendingRecallCitation(text: string): string {
   const start = lastLineStart(text);
   const line = text.slice(start).trim();
   if (line.length === 0) return text;
-  const pending = line.startsWith(RECALL_CITATION_OPEN)
-    ? !line.endsWith(RECALL_CITATION_CLOSE) || parsedCitations(line) !== undefined
-    : RECALL_CITATION_OPEN.startsWith(line);
+  const pending = line.startsWith(RECALL_CITATION_OPEN) || RECALL_CITATION_OPEN.startsWith(line);
   return pending ? text.slice(0, start).trimEnd() : text;
 }
 

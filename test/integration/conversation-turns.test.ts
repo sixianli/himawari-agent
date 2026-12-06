@@ -1126,7 +1126,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
 
   it("[参考了] asks the model to cite the segments it used in the same form the segment heads show, and maps a head that starts at an earlier neighbour back to the matched turn", async () => {
     expect(CONVERSATION_RECALL_HEADER.text).toContain(
-      `${RECALL_CITATION_OPEN} 对话编号${RECALL_CITATION_SEPARATOR}序号${RECALL_CITATION_CLOSE}`,
+      `${RECALL_CITATION_OPEN} abc${RECALL_CITATION_SEPARATOR}5${RECALL_CITATION_CLOSE}`,
     );
     const { resource, ask, failures } = await recallFixture(20_000, POTTERY_ROWS);
     try {
