@@ -97,6 +97,7 @@ struct MainShell: View {
     @State private var herOpen: Bool
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
+    @State private var herOpensMemoryBatch: String?
     @State private var herHighlightsDevice: String?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
@@ -122,10 +123,10 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? mainThreadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
                     .id(draft.nonce)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch)
                     .id(draft.nonce)
                 #endif
             } else {
@@ -233,11 +234,13 @@ struct MainShell: View {
             passkeyCeremony: model.passkeyCeremony,
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
+            opensMemoryBatch: herOpensMemoryBatch,
             tasks: (fixedThreadId ?? mainThreadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } }
         )
         .onDisappear {
             herOpensDevices = false
             herHighlightsDevice = nil
+            herOpensMemoryBatch = nil
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -262,6 +265,7 @@ struct MainChat: View {
     let draft: String
     let covered: Bool
     @Binding var herOpen: Bool
+    @Binding var memoryBatch: String?
     #if os(iOS)
     let dictation: ChatDictation
     #endif
@@ -275,6 +279,10 @@ struct MainChat: View {
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatOpensMemoryBatch, { batchId in
+                memoryBatch = batchId
+                herOpen = true
+            })
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             #if os(iOS)
             .environment(\.chatVoice, dictation)
