@@ -97,6 +97,13 @@ jobs:
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           clients/apple/scripts/block-trust-store-updates.sh
           xcrun simctl boot "$udid"
+      - name: 取 Swift 依赖包的下载缓存（只放 git 仓库镜像和二进制包，不放编译产物）
+        id: swiftpm
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/Package.resolved') }}
+          restore-keys: swiftpm-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: 跑 HimawariCore 单元测试
         if: ${{ env.CLIENT == 'true' }}
         working-directory: clients/apple
@@ -118,6 +125,12 @@ jobs:
           HIMAWARI_APP_GROUP=
           HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only
           -quiet
+      - name: 依赖包有变化时把下载缓存存起来
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.swiftpm.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/Package.resolved') }}
       - name: 确认正式版用的检查认得出调试版里的虚拟通行密钥验证器
         run: |
           status=0
