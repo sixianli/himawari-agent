@@ -3215,6 +3215,45 @@ it("replaces Pi's coding identity with the product policy, keeps Pi's tool snipp
   expect(tools.execute).not.toHaveBeenCalled();
 });
 
+it("[ADR-0325] puts a Himawari tool's guidelines into the system prompt next to Pi's tool list, and REVERSE: a tool without guidelines adds none", async () => {
+  const model = await createFauxModelFixture("工具守则已带上");
+  const tools = new RecordingRuntimeTools();
+  const guideline = "用户说“记住”的事，先用 memory_create 存下来再回答。";
+  vi.spyOn(tools, "listAuthorized").mockResolvedValue([
+    {
+      name: "memory_create",
+      capabilityRef: "memory.create",
+      capabilityHandleRef: null,
+      description: "存一条长期记忆",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      promptGuidelines: [guideline],
+    },
+    {
+      name: "memory_search",
+      capabilityRef: "memory.search",
+      capabilityHandleRef: null,
+      description: "搜长期记忆",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  ]);
+  const adapter = new PiAgentRuntimeAdapter({
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `tool-guidelines:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  const context = model.observed[0] as { systemPrompt: string };
+  expect(
+    context.systemPrompt.match(/^- .+$/gmu)?.filter((line) => line.includes("memory_")),
+  ).toEqual([`- ${guideline}`]);
+});
+
 it("does not load ambient prompt files or interpret product policy as a file path", async () => {
   const cwd = await fsPromises.mkdtemp(join(tmpdir(), "himawari-pi-prompt-"));
   try {

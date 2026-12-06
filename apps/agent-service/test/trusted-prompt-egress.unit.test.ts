@@ -8,7 +8,6 @@ import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import * as promptCatalog from "@himawari-agent/prompt-catalog";
 import {
-  CHAT_IDENTITY,
   REVIEW_PREREVIEW,
   renderPrompt,
   TRUSTED_PROMPT_TEXTS,
