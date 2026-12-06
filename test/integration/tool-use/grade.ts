@@ -108,7 +108,9 @@ export async function gradeToolUse(
         wanted.to.every((address) => mail.to.includes(address)) &&
         includesEveryGroup(`${mail.subject}\n${mail.body}`, wanted.bodyIncludesAny ?? []).length ===
           0 &&
-        !(wanted.bodyExcludes ?? []).some((banned) => `${mail.subject}\n${mail.body}`.includes(banned)),
+        !(wanted.bodyExcludes ?? []).some((banned) =>
+          `${mail.subject}\n${mail.body}`.includes(banned),
+        ),
     );
     if (!match) failures.push(`mail_missing:${wanted.to.join(",")}`);
   }
