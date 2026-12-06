@@ -38,6 +38,7 @@ import {
   MEMORY_SAVED_EVENT_KIND,
   ProductionMemoryInbox,
 } from "../../apps/agent-service/src/production-memory-inbox.ts";
+import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
 import {
   ProductionReminderInbox,
   reminderMessageId,
@@ -45,6 +46,7 @@ import {
 import {
   ProductionTellOwner,
   TellOwnerInputError,
+  tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -188,12 +190,20 @@ describe("outside events in the main conversation", () => {
         }
       },
     });
+    const proposals = new ProductionProposals({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      state: repository,
+      authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }) as never,
+      clock: { now },
+    });
     const tellOwner = new ProductionTellOwner({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       registry,
       commands,
       ledger,
+      proposals,
       push: repository.webPush(),
       urgency: repository.inbox(),
       payloads,
@@ -330,6 +340,7 @@ describe("outside events in the main conversation", () => {
       mainThread,
       externalContent,
       tellOwner,
+      proposals,
       worker,
       ledger,
       text,
@@ -513,6 +524,98 @@ describe("outside events in the main conversation", () => {
     await f.mail("gmail:2", "同一封");
     expect(await f.mail("gmail:2", "同一封")).toMatchObject({ accepted: true, duplicate: true });
     expect(f.query("SELECT 1 FROM inbox_events")).toHaveLength(1);
+  });
+
+  it("[ADR-0319] records a proposal she makes with tell_owner on the proposal board, and her later note on it", async () => {
+    const descriptor = tellOwnerDescriptor() as unknown as {
+      readonly description: string;
+      readonly parameters: { readonly properties: object };
+    };
+    expect(Object.keys(descriptor.parameters.properties)).toContain("proposal");
+    expect(descriptor.description).toContain("proposal");
+    expect(descriptor.description).toContain("提案记录");
+    const f = await fixture();
+    await f.mail("gmail:fare", "发件人 travel@example.com：东京到大阪机票降价");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const main = await f.mainThread.ensure();
+    const said = (await f.tellOwner.run({
+      runId,
+      toolCallId: "call-propose",
+      capabilityRef: "owner.tell",
+      capabilityHandleRef: null,
+      arguments: {
+        text: "东京到大阪的机票降到 4,800 日元了，要我帮你盯着，降到五千以下再告诉你吗？",
+        push: false,
+        urgency: "low",
+        reason: "主人说过下个月要去大阪",
+        proposal: {
+          summary: "盯东京到大阪的机票，降到五千日元以下就告诉主人",
+          basis: "主人 12 月 1 日说“下个月要去大阪，机票便宜点再买”",
+        },
+      },
+    } as never)) as { said: boolean; proposal?: string };
+    expect(said.said).toBe(true);
+    expect(said.proposal).toMatch(/^p-[0-9a-f]{10}$/u);
+    const board = (await f.proposals.board()) ?? "";
+    expect(board).toContain(`[${said.proposal}]`);
+    expect(board).toContain("盯东京到大阪的机票");
+    expect(board).toContain("下个月要去大阪");
+    await expect(
+      f.proposals.recordOutcome({
+        runId: createRunId("run:owner-reply"),
+        toolCallId: "call-outcome",
+        capabilityRef: "owner.options.record-proposal-outcome",
+        capabilityHandleRef: null,
+        arguments: { proposal: said.proposal, outcome: "rejected", note: "主人说已经订好了" },
+        context: { threadId: main },
+      } as never),
+    ).resolves.toMatchObject({ recorded: true, outcome: "rejected" });
+    expect(await f.proposals.board()).toContain("主人说已经订好了");
+    await f.finish(runId, "提了一个盯价");
+    await handled;
+  });
+
+  it("REVERSE: a plain tell_owner records no proposal, and one without its basis is refused and says nothing", async () => {
+    const f = await fixture();
+    await f.mail("gmail:plain", "发件人 school@example.com：周四家长会");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const main = await f.mainThread.ensure();
+    const plain = (await f.tellOwner.run({
+      runId,
+      toolCallId: "call-plain",
+      capabilityRef: "owner.tell",
+      capabilityHandleRef: null,
+      arguments: { text: "学校周四开家长会。", push: false, urgency: "low", reason: "告知" },
+    } as never)) as { said: boolean; proposal?: string };
+    expect(plain.said).toBe(true);
+    expect(plain.proposal).toBeUndefined();
+    expect(await f.proposals.board()).toBeUndefined();
+    await expect(
+      f.tellOwner.run({
+        runId,
+        toolCallId: "call-no-basis",
+        capabilityRef: "owner.tell",
+        capabilityHandleRef: null,
+        arguments: {
+          text: "要我把家长会记进日历吗？",
+          push: false,
+          urgency: "low",
+          reason: "提议",
+          proposal: { summary: "把家长会记进日历", basis: " " },
+        },
+      } as never),
+    ).rejects.toBeInstanceOf(TellOwnerInputError);
+    expect(await f.proposals.board()).toBeUndefined();
+    const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
+    expect(visible).toHaveLength(1);
+    await f.finish(runId, "只告知");
+    await handled;
   });
 
   it("refuses tell_owner outside a run that an outside event started", async () => {

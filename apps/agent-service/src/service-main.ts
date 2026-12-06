@@ -151,8 +151,8 @@ import {
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
-import { ProductionMailRead } from "./production-mail-read.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
+import { ProductionMailRead } from "./production-mail-read.js";
 import { ProductionMailSend } from "./production-mail-send.js";
 import {
   acceptableRedirectUri,
@@ -223,6 +223,7 @@ import {
   proactiveRedirectUri,
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
+import { ProductionProposals } from "./production-proposals.js";
 import {
   createProductionRealEval,
   createRealEvalModel,
@@ -1992,6 +1993,13 @@ export async function startTenantRuntime(
           authority: () => activeAuthority.authorityFence(),
         }),
         ledger: repository.decisionLedger(),
+        proposals: new ProductionProposals({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          state: repository,
+          authority: () => invocationAuthority().lease,
+          clock: { now: () => clock.now() },
+        }),
         push: { enqueue: (input) => requireValue(repository).webPush().enqueue(input) },
         urgency: {
           recordUrgency: (input) => requireValue(repository).inbox().recordUrgency(input),

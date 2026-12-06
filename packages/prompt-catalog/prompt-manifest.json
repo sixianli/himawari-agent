@@ -1996,9 +1996,9 @@
     "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.result.tell-owner.rejected": {
-    "sha256": "e00c2075b9c218e50fdaa2ade29d00fa5a946a34f72a85bff8c131a8a84a6f0f",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
+    "sha256": "49938a1cbec25731a665ddcb7b04905862b9ddd9427187d89bb9953f342b813d",
+    "changedIn": "ADR 0319",
+    "reason": "tell_owner 加可选的 proposal：她用 tell_owner 主动提议一件事时也记进提案记录，和 offer_options 的 proposal 同一套；挂了选项的只填在 offer_options 上"
   },
   "tools.result.tool-result-recall.not-found": {
     "sha256": "b74cc518c46e5dc874742224bbcac13c5657de91256e916bf5273421570002fb",
@@ -2141,9 +2141,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "tools.tell-owner": {
-    "sha256": "b1f2b11ef0f9c7aa08d3ae42e8ad94eb29e9e423ddd2e9a2bfb60111c6f9cbbe",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 5 步：tell_owner 加必填的 urgency（low、normal、high），她自己判断多要紧，推送按它定手机的提醒级别；推不推仍由她定"
+    "sha256": "b81bd7eccf094b0c32abc5cff80c82fdf6a404d2680fefa111aa8b9c126d168c",
+    "changedIn": "ADR 0319",
+    "reason": "tell_owner 加可选的 proposal：她用 tell_owner 主动提议一件事时也记进提案记录，和 offer_options 的 proposal 同一套；挂了选项的只填在 offer_options 上"
   },
   "tools.tool-result-recall": {
     "sha256": "4c4ed3364e748ad46829c470f233a04b402584e8c3889aa44c8b3f5260aba589",
