@@ -303,6 +303,8 @@ export class ProductionMemoryCascade {
       kind: CASCADE_KIND,
       id: `cascade:${item.id}`,
       startedAt: this.#options.clock.now(),
+      ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
+      sourceRunId: request.runId,
     });
     const done = async (outcome: "cascaded" | "skipped") =>
       this.#options.store.finishCascade({

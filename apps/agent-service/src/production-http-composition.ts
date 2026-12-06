@@ -58,6 +58,8 @@ import {
 } from "@himawari-agent/application";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
 import { MemoryConsolidationService, undoConversationReview } from "@himawari-agent/memory-engine";
+import { undoMemoryChangeBatch } from "./production-memory-dream.js";
+import { memoryNoticesReader } from "./production-memory-notices.js";
 import {
   SqliteGovernedDeletionAdapter,
   type SqliteProductStateRepository,
@@ -1188,6 +1190,7 @@ export async function createProductionHttpComposition(
       : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
+    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
     messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
@@ -1568,6 +1571,23 @@ export async function createProductionHttpComposition(
                     now: clock,
                   },
                   reviewId,
+                )
+              : Promise.resolve(),
+        },
+        changeBatches: {
+          store: repository.memoryChangeBatches(),
+          undo: (batchId) =>
+            options.memory
+              ? undoMemoryChangeBatch(
+                  {
+                    store: repository.memoryChangeBatches(),
+                    state: repository.productMemoryState(),
+                    memory: options.memory.service,
+                    book: repository.memoryBook(),
+                    clock: { now: clock },
+                  },
+                  { ownerId, agentId },
+                  batchId,
                 )
               : Promise.resolve(),
         },

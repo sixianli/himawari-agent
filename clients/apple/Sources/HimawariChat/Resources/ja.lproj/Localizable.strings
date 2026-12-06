@@ -124,3 +124,12 @@
 "tasks.round.asked" = "あなたの言葉";
 "tasks.round.steps" = "手順";
 "tasks.round.noSteps" = "今回はツールを使わず、そのまま答えました";
+"chat.memory.cascade.changed" = "ついでに記憶を %d 件直しました";
+"chat.memory.cascade.unsure" = "%d 件は迷っています";
+"chat.memory.cascade.unsureOnly" = "直すか迷っている記憶が %d 件あります";
+"chat.memory.cascade.stale" = "%d 件は古くなったかもしれません";
+"chat.memory.cascade.staleOnly" = "古くなったかもしれない記憶が %d 件あります";
+"chat.memory.dream.trashed" = "整理で記憶を %d 件無効にしました";
+"chat.memory.separator" = "、";
+"chat.memory.dot" = " · ";
+"chat.memory.view" = "見る";

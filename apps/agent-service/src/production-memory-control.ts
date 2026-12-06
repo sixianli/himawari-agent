@@ -14,6 +14,7 @@ import {
   MEMORY_REVIEW_LIST_LIMIT,
   type MemoryBookStorePort,
   type MemoryCategory,
+  type MemoryChangeBatchStorePort,
   type MemoryConsolidationStorePort,
   type MemoryConversationReviewStorePort,
   type MemoryExtractionAuditRecord,
@@ -107,6 +108,7 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.mutate",
   "memory.tidy.undo",
   "memory.conversationReview.undo",
+  "memory.batch.undo",
   "memory.reminder.respond",
   "memory.reminder.create",
   "memory.rules.read",
@@ -136,6 +138,8 @@ const PINNABLE_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
   "rule",
 ]);
 const TIDY_UPS_SHOWN = 30;
+const CHANGE_BATCHES_LISTED = 20;
+const CHANGE_BATCHES_SHOWN_MS = 7 * 24 * 60 * 60_000;
 const REMINDERS_SHOWN = 10;
 const UPCOMING_SHOWN = 20;
 const UPCOMING_WINDOW_MS = 60 * 24 * 3_600_000;
@@ -271,6 +275,10 @@ export class ProductionMemoryControl {
     readonly conversationReviews?: {
       readonly store: Pick<MemoryConversationReviewStorePort, "listWithChanges" | "listChanges">;
       readonly undo: (reviewId: string) => Promise<unknown>;
+    };
+    readonly changeBatches?: {
+      readonly store: Pick<MemoryChangeBatchStorePort, "list" | "listItems" | "listFlags" | "read">;
+      readonly undo: (batchId: string) => Promise<unknown>;
     };
     readonly reminders?: Pick<
       MemoryReminderStorePort,
@@ -735,6 +743,71 @@ export class ProductionMemoryControl {
       });
     }
     return tidyUps;
+  }
+
+  async changeBatchViews(): Promise<OverviewSnapshot["payload"]["changeBatches"]> {
+    const changeBatches = this.options.changeBatches;
+    if (!changeBatches) return [];
+    const { ownerId, agentId } = this.options.configuration;
+    const since = Date.parse(this.options.clock.now()) - CHANGE_BATCHES_SHOWN_MS;
+    const batches = (
+      await changeBatches.store.list({ ownerId, agentId, limit: CHANGE_BATCHES_LISTED })
+    ).filter(
+      (batch) =>
+        batch.status === "completed" &&
+        batch.finishedAt !== null &&
+        Date.parse(batch.finishedAt) >= since,
+    );
+    const views: OverviewSnapshot["payload"]["changeBatches"][number][] = [];
+    for (const batch of batches) {
+      const items = await changeBatches.store.listItems(batch.id);
+      const flags = await changeBatches.store.listFlags(batch.id);
+      const records = new Map(
+        (
+          await this.options.state.readMany({
+            ownerId,
+            agentId,
+            memoryIds: [
+              ...new Set([...items, ...flags].map(({ memoryId }) => memoryId as MemoryId)),
+            ],
+          })
+        ).map((memory) => [memory.id as string, memory]),
+      );
+      const visibleText = async (ref: string | null, memoryId: string) => {
+        const memory = records.get(memoryId);
+        if (!ref || !memory || !isModelVisible(memory.dataClassification)) return null;
+        return singleLine(await this.readText(ref).catch(() => "")) || null;
+      };
+      const rows: OverviewSnapshot["payload"]["changeBatches"][number]["items"][number][] = [];
+      for (const item of items)
+        rows.push({
+          memoryId: item.memoryId,
+          action: item.action,
+          text: await visibleText(records.get(item.memoryId)?.contentRef ?? null, item.memoryId),
+          beforeText:
+            item.action === "updated"
+              ? await visibleText(item.beforeContentRef, item.memoryId)
+              : null,
+          undone: item.undoneRevision !== null,
+        });
+      for (const flag of flags)
+        rows.push({
+          memoryId: flag.memoryId,
+          action: flag.flag,
+          text: await visibleText(records.get(flag.memoryId)?.contentRef ?? null, flag.memoryId),
+          beforeText: null,
+          undone: false,
+        });
+      if (rows.length === 0 || batch.finishedAt === null) continue;
+      views.push({
+        batchId: batch.id,
+        kind: batch.kind,
+        finishedAt: batch.finishedAt,
+        undone: batch.undoneAt !== null,
+        items: rows,
+      });
+    }
+    return views;
   }
 
   async conversationReviewViews(limit: number, options: { readonly lead: boolean }) {
@@ -1369,6 +1442,7 @@ export class ProductionMemoryControl {
     const conversationReviews = (
       await this.conversationReviewViews(TIDY_UPS_SHOWN, { lead: false })
     ).map(({ lead: _lead, ...review }) => review);
+    const changeBatches = await this.changeBatchViews();
     const outline = await this.options.profile?.outline({
       ownerId,
       agentId,
@@ -1458,6 +1532,7 @@ export class ProductionMemoryControl {
         externalProposals,
         mcpSync,
         tidyUps,
+        changeBatches,
         conversationReviews,
         reminders,
         upcoming,
@@ -2140,6 +2215,21 @@ export class ProductionMemoryControl {
         throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_TIDY_CHANGE_NOT_FOUND");
       await this.options.consolidation.undo(changeId);
       return { resultRef: changeId, replayed: false };
+    }
+    if (command.type === "memory.batch.undo") {
+      const changeBatches = this.options.changeBatches;
+      if (!changeBatches)
+        throw new ApplicationPortError(
+          PORT_ERROR_CODES.INVALID_OPERATION,
+          "MEMORY_OPERATION_NOT_INSTALLED",
+        );
+      const { batchId } = command.payload;
+      const { ownerId, agentId } = this.options.configuration;
+      const batch = await changeBatches.store.read(batchId);
+      if (!batch || batch.ownerId !== ownerId || batch.agentId !== agentId)
+        throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_BATCH_NOT_FOUND");
+      if (batch.undoneAt === null) await changeBatches.undo(batchId);
+      return { resultRef: batchId, replayed: batch.undoneAt !== null };
     }
     if (command.type === "memory.conversationReview.undo") {
       if (!this.options.conversationReviews)

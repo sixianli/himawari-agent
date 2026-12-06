@@ -982,6 +982,9 @@ struct ChatRowView: View, @MainActor Equatable {
                     MessageFilesView(files: message.files, open: actions.openFile)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
+                ForEach(message.memoryNotices) { notice in
+                    MemoryNoticeLine(notice: notice)
+                }
                 if let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                         .transition(.opacity.combined(with: .move(edge: .top)))
