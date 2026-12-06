@@ -10,6 +10,7 @@ import {
   SessionTraceRecorder,
 } from "@himawari-agent/application";
 import {
+  type AgentId,
   createAgentId,
   createMemoryGenerationId,
   createMemoryId,
@@ -18,7 +19,9 @@ import {
   createRunId,
   createSessionId,
   createThreadId,
+  type OwnerId,
   type ProductThreadMessage,
+  type ThreadId,
 } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider, indexTerms } from "@himawari-agent/memory-engine";
 import {
@@ -64,8 +67,80 @@ export class TermHashEmbedder implements Embedder {
   }
 }
 
-function contentRef(memory: CaseMemory): string {
+export function caseMemoryRef(memory: CaseMemory): string {
   return `payload-${memory.id}`;
+}
+
+export function insertCaseMemoryGeneration(
+  database: ReturnType<typeof openQualifiedDatabase>,
+  input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly threadId: ThreadId;
+    readonly today: string;
+  },
+): void {
+  database
+    .prepare(
+      `INSERT INTO thread_checkpoint_jobs (
+        id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
+        policy_version, status, attempt_count, requested_at
+      ) VALUES ('checkpoint-jarvis-test', ?, ?, ?, ?, 1, 1,
+        'memory-policy-v1', 'completed', 1, ?)`,
+    )
+    .run(GENERATION_ID, input.ownerId, input.agentId, input.threadId, input.today);
+  database
+    .prepare(
+      `INSERT INTO memory_generations (
+        id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+        model_descriptor_ref, policy_version, output_ref
+      ) VALUES (?, 'checkpoint-jarvis-test', ?, ?, ?, 'completed',
+        'model-memory-fixture', 'memory-policy-v1', NULL)`,
+    )
+    .run(GENERATION_ID, input.ownerId, input.agentId, input.threadId);
+}
+
+export async function applyCaseMemories(input: {
+  readonly memories: readonly CaseMemory[];
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly threadId: ThreadId;
+  readonly memory: Pick<DurableMemoryService, "applyProposal">;
+  readonly at: (time: string) => void;
+}): Promise<void> {
+  for (const memory of [...input.memories].sort((left, right) =>
+    left.recordedAt.localeCompare(right.recordedAt),
+  )) {
+    input.at(memory.recordedAt);
+    await input.memory.applyProposal(
+      {
+        decision: "create",
+        memory: {
+          id: createMemoryId(memory.id),
+          ownerId: input.ownerId,
+          agentId: input.agentId,
+          contentRef: caseMemoryRef(memory),
+          dataClassification: "private",
+          sourceThreadId: input.threadId,
+          sourceRefs: [`message-${memory.id}`],
+          inference: false,
+          confidencePermille: 950,
+          policyVersion: "memory-capture:v3",
+          attributes: {
+            category: memory.category,
+            importancePermille: memory.importance,
+            entities: memory.entities ?? [],
+            validFrom: memory.validFrom ?? memory.recordedAt,
+            validTo: null,
+            supersededBy: null,
+            evidenceVerified: true,
+          },
+        },
+        ...(memory.supersedes ? { supersedes: createMemoryId(memory.supersedes) } : {}),
+      },
+      GENERATION_ID,
+    );
+  }
 }
 
 export function caseMemories(dataset: JarvisDataset, item: JarvisCase): readonly CaseMemory[] {
@@ -99,25 +174,19 @@ export async function assembleContext(
       'active', ?, 'text/plain')`,
   );
   for (const memory of memories)
-    insertPayload.run(contentRef(memory), OWNER_ID, AGENT_ID, `sha256:${memory.id}`, dataset.today);
-  database
-    .prepare(
-      `INSERT INTO thread_checkpoint_jobs (
-        id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-        policy_version, status, attempt_count, requested_at
-      ) VALUES ('checkpoint-jarvis-test', ?, ?, ?, ?, 1, 1,
-        'memory-policy-v1', 'completed', 1, ?)`,
-    )
-    .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, dataset.today);
-  database
-    .prepare(
-      `INSERT INTO memory_generations (
-        id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
-        model_descriptor_ref, policy_version, output_ref
-      ) VALUES (?, 'checkpoint-jarvis-test', ?, ?, ?, 'completed',
-        'model-memory-fixture', 'memory-policy-v1', NULL)`,
-    )
-    .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+    insertPayload.run(
+      caseMemoryRef(memory),
+      OWNER_ID,
+      AGENT_ID,
+      `sha256:${memory.id}`,
+      dataset.today,
+    );
+  insertCaseMemoryGeneration(database, {
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    threadId: THREAD_ID,
+    today: dataset.today,
+  });
   database.close();
 
   const repository = await SqliteProductStateRepository.open({
@@ -130,7 +199,7 @@ export async function assembleContext(
     clock,
     scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
   });
-  const texts = new Map(memories.map((memory) => [contentRef(memory), memory.text]));
+  const texts = new Map(memories.map((memory) => [caseMemoryRef(memory), memory.text]));
   const storeText = async (ref: string, text: string) => {
     texts.set(ref, text);
     if (await adapters.payload.get(ref)) return;
@@ -146,7 +215,7 @@ export async function assembleContext(
       }),
     );
   };
-  for (const memory of memories) await storeText(contentRef(memory), memory.text);
+  for (const memory of memories) await storeText(caseMemoryRef(memory), memory.text);
   const queryRef = `query-${item.id}`;
   const promptRef = `trigger-${item.id}`;
   await storeText(queryRef, item.prompt);
@@ -198,39 +267,16 @@ export async function assembleContext(
     maximumProjectionAttempts: 1,
     projectionLeaseMs: 60_000,
   });
-  for (const memory of [...memories].sort((left, right) =>
-    left.recordedAt.localeCompare(right.recordedAt),
-  )) {
-    memoryClock = memory.recordedAt;
-    await durable.applyProposal(
-      {
-        decision: "create",
-        memory: {
-          id: createMemoryId(memory.id),
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          contentRef: contentRef(memory),
-          dataClassification: "private",
-          sourceThreadId: THREAD_ID,
-          sourceRefs: [`message-${memory.id}`],
-          inference: false,
-          confidencePermille: 950,
-          policyVersion: "memory-capture:v3",
-          attributes: {
-            category: memory.category,
-            importancePermille: memory.importance,
-            entities: memory.entities ?? [],
-            validFrom: memory.validFrom ?? memory.recordedAt,
-            validTo: null,
-            supersededBy: null,
-            evidenceVerified: true,
-          },
-        },
-        ...(memory.supersedes ? { supersedes: createMemoryId(memory.supersedes) } : {}),
-      },
-      GENERATION_ID,
-    );
-  }
+  await applyCaseMemories({
+    memories,
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    threadId: THREAD_ID,
+    memory: durable,
+    at: (time) => {
+      memoryClock = time;
+    },
+  });
   memoryClock = dataset.today;
   while ((await durable.runProjectionBatch(100)).length > 0);
 

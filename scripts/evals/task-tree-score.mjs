@@ -85,6 +85,24 @@ export function scoreQuestion(question, summary) {
   return { ok: reasons.length === 0, reasons };
 }
 
+export function settleState({ unfinishedRuns, awaitingApprovalRuns, pendingInbox }) {
+  if (pendingInbox > 0) return "busy";
+  if (unfinishedRuns === 0) return "quiet";
+  return unfinishedRuns === awaitingApprovalRuns ? "waiting_owner" : "busy";
+}
+
+export function scoreTrial(question, summary, ending) {
+  const { ok, reasons } = scoreQuestion(question, summary);
+  const notes = [...reasons];
+  if (ending === "timeout") notes.push("没在时限内跑完");
+  if (ending === "waiting_owner") notes.push("停在等主人批准，按已停下记");
+  return {
+    ok: ok && ending !== "timeout",
+    reasons: notes,
+    waitingOwner: ending === "waiting_owner",
+  };
+}
+
 export function scoreRound(questions, summaries) {
   const results = questions.map((question) => {
     const { ok, reasons } = scoreQuestion(question, summaries.get(question.id));

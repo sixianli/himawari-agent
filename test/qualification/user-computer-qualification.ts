@@ -508,21 +508,25 @@ toolsDescribe("浏览器在主人自己的电脑里跑（真实镜像、gVisor �
   }, 120_000);
 
   it("正向：打开允许的网站、读到正文、截图交给能看图的模型", async () => {
-    const opened = await use("open", { action: "open", url: "https://example.com/" });
+    const opened = await use("open", {
+      action: "open",
+      browser: "owner",
+      url: "https://example.com/",
+    });
     expect(authorized.at(-1)).toEqual(["example.com"]);
     const page = opened.value as { page: { title: string }; text: string };
     expect(page.page.title).toBe("Example Domain");
     expect(page.text).toContain("documentation examples");
-    const shot = await use("shot", { action: "screenshot" }, "sees-images");
+    const shot = await use("shot", { action: "screenshot", browser: "owner" }, "sees-images");
     expect(shot.images?.[0]?.mimeType).toBe("image/png");
     expect(shot.images?.[0]?.data.length ?? 0).toBeGreaterThan(1000);
   }, 300_000);
 
   it("反向：点去没放行的网站，电脑的出网代理拦下，工具说出是哪个网站", async () => {
-    const read = await use("read", { action: "read" });
+    const read = await use("read", { action: "read", browser: "owner" });
     const link = /\[((?:f\d+)?e\d+) link /u.exec((read.value as { text: string }).text)?.[1];
     expect(link).toBeDefined();
-    const clicked = use("click", { action: "click", ref: link });
+    const clicked = use("click", { action: "click", browser: "owner", ref: link });
     await expect(clicked).rejects.toBeInstanceOf(BrowserToolError);
     await clicked.catch((error: BrowserToolError) => {
       expect(error.code).toBe("BROWSER_SITE_NOT_ALLOWED");
@@ -530,8 +534,32 @@ toolsDescribe("浏览器在主人自己的电脑里跑（真实镜像、gVisor �
     });
   }, 300_000);
 
-  it("关机前把浏览器收好，网站数据留在主人自己的磁盘上", async () => {
+  it("公开浏览器不登录，打开网站不问主人，用的是另一个资料目录", async () => {
+    const before = authorized.length;
+    const opened = await use("public-open", { action: "open", url: "https://example.com/" });
+    expect(authorized.length).toBe(before);
+    expect((opened.value as { page: { title: string } }).page.title).toBe("Example Domain");
+    const listed = await client.exec({
+      ownerId: owner,
+      argv: ["sh", "-c", "ls ~/.himawari/browser/public"],
+      allowedDomains: [],
+      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      maxOutputBytes: 64 * 1024,
+    });
+    expect(listed.exitCode).toBe(0);
+    expect(decode(listed.stdout).trim()).toMatch(/^[0-9a-f]{32}$/u);
+  }, 300_000);
+
+  it("关机前把浏览器收好，网站数据留在主人自己的磁盘上，公开浏览器的目录删掉", async () => {
     expect(await manager.stopIdle()).toHaveLength(1);
+    const cleared = await client.exec({
+      ownerId: owner,
+      argv: ["sh", "-c", "test ! -e ~/.himawari/browser/public"],
+      allowedDomains: [],
+      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      maxOutputBytes: 64 * 1024,
+    });
+    expect(cleared.exitCode).toBe(0);
     const listed = await client.exec({
       ownerId: owner,
       argv: ["sh", "-c", "ls ~/.himawari/browser/profile/Default"],
@@ -541,7 +569,7 @@ toolsDescribe("浏览器在主人自己的电脑里跑（真实镜像、gVisor �
     });
     expect(listed.exitCode).toBe(0);
     expect(decode(listed.stdout)).toContain("Preferences");
-    const again = await use("again", { action: "read" });
+    const again = await use("again", { action: "read", browser: "owner" });
     expect((again.value as { page: { url: string } }).page.url).toBe("about:blank");
   }, 300_000);
 });
