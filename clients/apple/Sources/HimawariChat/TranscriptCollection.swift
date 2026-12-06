@@ -304,10 +304,22 @@ public final class TranscriptCost {
     public private(set) var sizings = 0
     public private(set) var configureSeconds: Double = 0
     public private(set) var configures = 0
+    public private(set) var layoutSeconds: Double = 0
+    public private(set) var longestLayoutSeconds: Double = 0
 
     func sized(since started: CFTimeInterval) {
         sizingSeconds += CACurrentMediaTime() - started
         sizings += 1
+    }
+
+    func laidOut(since started: CFTimeInterval) {
+        let spent = CACurrentMediaTime() - started
+        layoutSeconds += spent
+        longestLayoutSeconds = max(longestLayoutSeconds, spent)
+    }
+
+    public func resetLongest() {
+        longestLayoutSeconds = 0
     }
 
     func configured(since started: CFTimeInterval) {
@@ -361,6 +373,13 @@ final class TranscriptCell: UICollectionViewCell {
     var heights: TranscriptHeights?
     var key: String?
     var model: ChatRowModel?
+
+    override func layoutSubviews() {
+        let started = CACurrentMediaTime()
+        super.layoutSubviews()
+        contentView.layoutIfNeeded()
+        TranscriptCost.shared.laidOut(since: started)
+    }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
         let width = layoutAttributes.size.width

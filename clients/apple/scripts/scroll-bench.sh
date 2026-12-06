@@ -117,7 +117,9 @@ for load in loads:
     process_cpu = round(statistics.median(row.get("cpu", {}).get("processCpuMsPerS", 0) for row in rows), 1)
     sizing = round(statistics.median(row.get("cpu", {}).get("cellSizingMsPerS", 0) for row in rows), 1)
     configure = round(statistics.median(row.get("cpu", {}).get("cellConfigureMsPerS", 0) for row in rows), 1)
-    print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios} worst_frame_ms median={worst_frame} all={frames} p95_frame_ms median={p95} main_cpu_ms_per_s median={cpu} process_cpu_ms_per_s median={process_cpu} cell_sizing_ms_per_s median={sizing} cell_configure_ms_per_s median={configure}")
+    layout = round(statistics.median(row.get("cpu", {}).get("cellLayoutMsPerS", 0) for row in rows), 1)
+    longest_layout = round(statistics.median(row.get("cpu", {}).get("cellLongestLayoutMs", 0) for row in rows), 1)
+    print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios} worst_frame_ms median={worst_frame} all={frames} p95_frame_ms median={p95} main_cpu_ms_per_s median={cpu} process_cpu_ms_per_s median={process_cpu} cell_sizing_ms_per_s median={sizing} cell_configure_ms_per_s median={configure} cell_layout_ms_per_s median={layout} cell_longest_layout_ms median={longest_layout}")
     worst = max(worst, median)
     if worst_limit and worst_frame > float(worst_limit):
         too_slow.append(f"{load}={worst_frame}")

@@ -19,7 +19,7 @@ enum ScrollBench {
 
     enum Target: Equatable {
         case chat(DemoChatFixtures.ScrollLoad)
-        case sheet(SheetPage, overChat: Bool)
+        case sheet(SheetPage, overChat: Bool, parentRedraws: Bool)
         case idle(IdleScene, still: Bool)
         case baseline
 
@@ -39,8 +39,9 @@ enum ScrollBench {
             case "sheet":
                 guard let page = SheetPage(rawValue: parts[1]) else { return nil }
                 switch modifier {
-                case nil: self = .sheet(page, overChat: true)
-                case "alone": self = .sheet(page, overChat: false)
+                case nil: self = .sheet(page, overChat: true, parentRedraws: true)
+                case "alone": self = .sheet(page, overChat: false, parentRedraws: true)
+                case "still": self = .sheet(page, overChat: false, parentRedraws: false)
                 default: return nil
                 }
             case "idle":
@@ -107,8 +108,8 @@ struct ScrollBenchView: View {
         switch target {
         case .chat(let load):
             ChatScrollBench(load: load, label: label)
-        case .sheet(let page, let overChat):
-            SheetScrollBench(page: page, overChat: overChat, label: label)
+        case .sheet(let page, let overChat, let parentRedraws):
+            SheetScrollBench(page: page, overChat: overChat, parentRedraws: parentRedraws, label: label)
         case .idle(let scene, let still):
             IdleBench(scene: scene, still: still, label: label)
         case .baseline:
@@ -175,6 +176,7 @@ private struct ChatScrollBench: View {
 private struct SheetScrollBench: View {
     let page: ScrollBench.SheetPage
     let overChat: Bool
+    let parentRedraws: Bool
     let label: String
     @State private var store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic))
     @State private var open = false
@@ -198,8 +200,9 @@ private struct SheetScrollBench: View {
             if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
             open = true
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+            let redrawing = parentRedraws
             let ticking = Task {
-                while !Task.isCancelled {
+                while redrawing, !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(ScrollBench.parentRedrawSeconds))
                     redraws += 1
                 }
@@ -286,13 +289,16 @@ struct CPUSpan {
     var sizings = 0
     var configureSeconds: Double = 0
     var configures = 0
+    var layoutSeconds: Double = 0
+    var longestLayoutSeconds: Double = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
-    private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int)?
+    private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
 
     @MainActor
     mutating func start() {
         let cost = TranscriptCost.shared
-        cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures)
+        cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
+        cost.resetLongest()
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
@@ -309,6 +315,8 @@ struct CPUSpan {
             sizings = cost.sizings - cellsAtStart.sizings
             configureSeconds = cost.configureSeconds - cellsAtStart.configure
             configures = cost.configures - cellsAtStart.configures
+            layoutSeconds = cost.layoutSeconds - cellsAtStart.layout
+            longestLayoutSeconds = cost.longestLayoutSeconds
         }
     }
 
@@ -322,6 +330,8 @@ struct CPUSpan {
             "cellSizings": sizings,
             "cellConfigureMsPerS": per(configureSeconds),
             "cellConfigures": configures,
+            "cellLayoutMsPerS": per(layoutSeconds),
+            "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
     }
 }
