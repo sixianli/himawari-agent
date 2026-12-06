@@ -61,9 +61,21 @@ export function vitestCounts(report) {
     failed: 0,
     skipped: 0,
   };
+  const empty = report.testResults.filter(
+    (file) => !Array.isArray(file.assertionResults) || file.assertionResults.length === 0,
+  );
+  if (empty.length > 0) {
+    const described = empty.map((file) => {
+      const name = path.relative(process.cwd(), String(file.name)).split(path.sep).join("/");
+      const message = String(file.message ?? "")
+        .replace(/\s+/gu, " ")
+        .trim()
+        .slice(0, 160);
+      return `${name} (${file.status ?? "no-status"}${message ? `: ${message}` : ""})`;
+    });
+    throw new Error(`CI_TEST_FILE_EMPTY:${described.join(", ")}`);
+  }
   for (const file of report.testResults) {
-    if (!Array.isArray(file.assertionResults) || file.assertionResults.length === 0)
-      throw new Error("CI_TEST_FILE_EMPTY");
     for (const test of file.assertionResults) {
       if (test.status === "passed") counts.passed += 1;
       else if (test.status === "failed") counts.failed += 1;
