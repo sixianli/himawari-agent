@@ -6,7 +6,7 @@ import { judgeOrDefault } from "../../apps/agent-service/src/auxiliary-judgment.
 import {
   memoryConfirmationJudgePrompt,
   parseSupportVerdict,
-} from "../../apps/agent-service/src/production-memory-capture.ts";
+} from "../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   conversationReviewPrompt,
   parseConversationReview,

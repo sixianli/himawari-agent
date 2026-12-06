@@ -27,7 +27,7 @@ import {
   placeholderTable,
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
-import { captureErrorCode, type MemoryCaptureCall } from "./production-memory-capture.js";
+import { captureErrorCode, type MemoryCaptureCall } from "./production-memory-candidates.js";
 import type { ProductionMemoryWriter } from "./production-memory-write.js";
 
 type MemoryId = ProductMemoryRecord["id"];
