@@ -49,6 +49,7 @@ import { putPayloadOnce } from "./payload-once.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
+import type { FailureSource } from "./production-failure-isolation.js";
 import type { MemoryCaptureCall } from "./production-memory-candidates.js";
 import {
   ProductionMemoryCascade,
@@ -185,6 +186,7 @@ export interface ProductionRunCompositionOptions {
   readonly timeZone?: string;
   readonly memorySnapshotCharacters?: number;
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
+  readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -804,6 +806,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     },
     instanceId: options.instanceId,
     ...(background ? { background } : {}),
+    ...(options.isolateFailure ? { isolateFailure: options.isolateFailure } : {}),
   });
   const loop = new ProductionRunDispatchLoop({
     dispatcher: {
