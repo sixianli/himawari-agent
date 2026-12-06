@@ -76,6 +76,11 @@ function fixture() {
     "scripts/check-prompt-docs.mjs",
     "console.error('PROMPT_DOCS_STUB_RAN');\nprocess.exit(0);\n",
   );
+  write(
+    root,
+    "scripts/check-eval-suites.mjs",
+    "console.error('EVAL_SUITES_STUB_RAN');\nprocess.exit(0);\n",
+  );
   write(root, "DELIVERY_MODE", "fast\n");
   write(
     root,
@@ -259,6 +264,7 @@ describe("Layer 0 hooks from the repository", () => {
     ["scripts/check-conflict-markers.mjs", "PUSH_CONFLICT_MARKERS_FAILED"],
     ["scripts/check-prompt-docs.mjs", "PUSH_PROMPT_DOCS_STALE"],
     ["scripts/check-incident-gates.mjs", "PUSH_INCIDENT_GATES_FAILED"],
+    ["scripts/check-eval-suites.mjs", "PUSH_EVAL_SUITES_FAILED"],
   ]) {
     it(`refuses at push when ${script} fails or is missing`, () => {
       const failing = fixture();
