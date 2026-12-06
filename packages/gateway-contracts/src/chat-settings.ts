@@ -202,6 +202,7 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("memory.mcpSync.noteDecide", ANSWERS_A_CARD),
   notSetting("memory.mcpSync.attentionResolve", ANSWERS_A_CARD),
   notSetting("memory.conversationReview.undo", MEMORY_CONTENT),
+  notSetting("memory.batch.undo", MEMORY_CONTENT),
   notSetting("memory.review.respond", ACTS_ON_ONE_ITEM),
   notSetting("memory.review.reportMissed", ACTS_ON_ONE_ITEM),
   setting("device.rename", "device.list.read", 3, {

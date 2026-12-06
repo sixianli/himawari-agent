@@ -28,4 +28,14 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[SourceText.zh(module, "chat.option.chosen")].firstMatch.waitForExistence(timeout: 10), "the chat does not say which option was picked")
         XCTAssertFalse(app.buttons["先记进日历"].firstMatch.exists, "the options of an answered choice are still shown")
     }
+
+    func testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot() {
+        let app = DemoApp.launch("next-13-chat-memory-notice")
+        XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条拿不准"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
+        XCTAssertTrue(app.buttons["整理时作废了 1 条记忆"].firstMatch.exists, "the reply does not say the tidy-up removed a memory")
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "条记忆")).count, 0, "an answer that changed no memory shows a memory line")
+    }
 }

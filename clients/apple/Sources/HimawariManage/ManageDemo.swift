@@ -25,6 +25,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herAllowanceDays = "next-3-her-allowance-days"
     case memoryVersions = "next-4-memory-versions"
     case memoryTrash = "next-4-memory-trash"
+    case memoryTidyUps = "next-13-memory-tidy-ups"
+    case memoryBatch = "next-13-memory-batch"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -95,6 +97,10 @@ public struct ManageDemoView: View {
             NavigationStack {
                 MemoryTrashPage(store: ManageDemo.loadedMemoryStore()) {}
             }
+        case .memoryTidyUps:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true)) }
+        case .memoryBatch:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true), opening: .batch("cascade:demo")) }
         case .herTimers:
             her([.timers])
         case .herTimersEmpty:
@@ -219,8 +225,8 @@ extension TimersStore {
 
 enum ManageDemo {
     static let phoneId = "dev_demoPhone000000000000"
-    @MainActor static func memoryStore(allowances: Bool = true) -> MemoryStore {
-        MemoryStore(gateway: gateway(allowances: allowances))
+    @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false) -> MemoryStore {
+        MemoryStore(gateway: gateway(allowances: allowances, batches: batches))
     }
 
     @MainActor static func loadedMemoryStore() -> MemoryStore {
@@ -252,8 +258,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -334,6 +340,25 @@ enum ManageDemo {
         return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[],"capturePaused":false}}"#
     }
 
+    private static func hoursAgo(_ hours: Int) -> String {
+        ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(-hours * 3600)))
+    }
+
+    static var memoriesWithBatches: String {
+        let batches = #"""
+        "changeBatches":[
+          {"batchId":"cascade:demo","kind":"cascade","finishedAt":"\#(hoursAgo(2))","undone":false,"items":[
+            {"memoryId":"m5","action":"updated","text":"坐新干线喜欢靠窗","beforeText":"坐新干线喜欢靠过道","undone":false},
+            {"memoryId":"m1","action":"updated","text":"从新家走到车站约 8 分钟","beforeText":"从家走到车站约 18 分钟","undone":false},
+            {"memoryId":"m2","action":"unsure","text":"每周五下午和田中有例会","beforeText":null,"undone":false}]},
+          {"batchId":"dream:demo","kind":"dream","finishedAt":"\#(hoursAgo(30))","undone":false,"items":[
+            {"memoryId":"m7","action":"trashed","text":"周三早上去健身房","beforeText":null,"undone":false},
+            {"memoryId":"m3","action":"created","text":"对花生过敏","beforeText":null,"undone":false}]}
+        ]
+        """#
+        return String(memories.dropLast(2)) + "," + batches + "}}"
+    }
+
     private static let rules = #"""
     {"payload":{"rules":[
       {"ruleId":"r1","type":"quiet_hours","summary":"给没发过邮件的人发信，先问我","status":"active","enforced":true,"updatedAt":"2026-10-20T03:00:00Z","quote":"第一次给谁发邮件都先让我看一眼","changes":1,"lastUsed":{"at":"2026-11-12T01:02:00Z","kind":"email","decisionId":"decision-1"},"quoteSuperseded":true,"quoteLatestMemoryId":"m6"},
@@ -367,10 +392,12 @@ private struct DemoDeviceDirectory: DeviceDirectory {
 private actor DemoTransport: DeviceTransport {
     let allowances: Bool
     let memoryCount: Int?
+    let batches: Bool
 
-    init(allowances: Bool, memoryCount: Int? = nil) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false) {
         self.allowances = allowances
         self.memoryCount = memoryCount
+        self.batches = batches
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -384,6 +411,9 @@ private actor DemoTransport: DeviceTransport {
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
         if type == "memory.overview.read", let memoryCount {
             return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))
+        }
+        if type == "memory.overview.read", batches {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesWithBatches.utf8))
         }
         return DeviceResponse(status: 200, body: Data(ManageDemo.answer(type, allowances: allowances).utf8))
     }

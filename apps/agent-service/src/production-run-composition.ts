@@ -64,6 +64,7 @@ type ProductionMemoryCaptureRecall = NonNullable<
   ReturnType<NonNullable<ProductionMemoryCaptureOptions["relevantMemoryIds"]>>
 >[number];
 
+import { putPayloadOnce } from "./payload-once.js";
 import {
   ProductionMemoryCascade,
   type ProductionMemoryCascadeOptions,
@@ -330,10 +331,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
       profileText.set(record.contentRef, text);
       return text;
     },
-    storeText: async (input) => {
-      if (await payloads.get(input.ref)) return;
-      await payloads.put(
-        await protector.protect({
+    storeText: (input) =>
+      putPayloadOnce(payloads, input.ref, () =>
+        protector.protect({
           ownerId: input.ownerId,
           agentId: input.agentId,
           ref: input.ref,
@@ -342,8 +342,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           plaintext: new TextEncoder().encode(input.text),
           createdAt: clock.now(),
         }),
-      );
-    },
+      ),
     digest: (text) => createHash("sha256").update(text).digest("hex"),
     reminders: repository.memoryReminders(),
     conversations: repository.conversationTurns(),
@@ -793,10 +792,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         dispatch,
         runs: runLifecycle,
         ...(options.resources ? { resources: options.resources } : {}),
-        storeNotice: async (input) => {
-          if (await payloads.get(input.ref)) return;
-          await payloads.put(
-            await protector.protect({
+        storeNotice: (input) =>
+          putPayloadOnce(payloads, input.ref, () =>
+            protector.protect({
               ownerId,
               agentId,
               ref: input.ref,
@@ -805,8 +803,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
               plaintext: new TextEncoder().encode(input.text),
               createdAt: clock.now(),
             }),
-          );
-        },
+          ),
         authority: () => authority.authorityLease(),
         assertActive: () => authority.assertActive(),
         clock,
