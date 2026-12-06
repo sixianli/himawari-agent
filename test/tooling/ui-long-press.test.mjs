@@ -26,6 +26,18 @@ describe("界面测试里长按后等菜单，必须走会重按的辅助函数�
     expect(problems[0]).toContain("UI_LONG_PRESS_SINGLE_SHOT ChatMessageMenuTests.swift:3");
   });
 
+  it("12-06 端到端测试里按一次就等的写法也会被查出来（以前这个文件被放过）", () => {
+    const endToEnd = `
+    private func pressWhenStill(_ bubble: XCUIElement) {
+        bubble.press(forDuration: 1.0)
+    }
+`;
+    const problems = checkLongPresses([{ name: "EndToEndTests.swift", source: endToEnd }]);
+    expect(problems).toEqual([
+      "UI_LONG_PRESS_SINGLE_SHOT EndToEndTests.swift:3 bubble.press(forDuration: 1.0)",
+    ]);
+  });
+
   it("拖动手势和辅助函数自己的那一次按压不算", () => {
     const drag =
       "start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)";
