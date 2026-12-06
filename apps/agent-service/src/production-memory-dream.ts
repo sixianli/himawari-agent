@@ -19,7 +19,7 @@ import {
   type ProductMemoryStatePort,
   type RuntimeRequest,
 } from "@himawari-agent/application";
-import { localDay, localDayStart, statedAt } from "@himawari-agent/memory-engine";
+import { localDay, localDayStart } from "@himawari-agent/memory-engine";
 import {
   MEMORY_DREAM,
   MEMORY_DREAM_NOW,
@@ -539,7 +539,10 @@ export class ProductionMemoryDream {
         number,
         text,
         category: memory.attributes?.category ?? "other",
-        recordedOn: localDay(statedAt(memory), this.#timeZone()),
+        recordedOn: localDay(
+          memory.attributes?.validFrom ?? memory.recordedAt ?? memory.updatedAt,
+          this.#timeZone(),
+        ),
         ...(checked.has(memory.id) ? { check: true as const } : {}),
       });
     }

@@ -1287,28 +1287,6 @@ export const governanceMessages = [
         },
       ],
     },
-    tidyUps: [
-      {
-        changeId: "memory-consolidation:agent-01:2026-09-11:c1",
-        memoryId: "memory-02",
-        action: "merge",
-        text: "主人的女儿叫小葵",
-        relatedText: "主人的女儿名叫小葵",
-        createdAt: "2026-09-11T00:00:00.000Z",
-        undone: false,
-        undoable: true,
-      },
-      {
-        changeId: "memory-consolidation:agent-01:2026-09-11:c2",
-        memoryId: "memory-03",
-        action: "hold",
-        text: "主人出差时喝便利店的牛奶",
-        relatedText: "主人平时喝明治的牛奶",
-        createdAt: "2026-09-11T00:00:01.000Z",
-        undone: false,
-        undoable: true,
-      },
-    ],
     changeBatches: [
       {
         batchId: "cascade:7",
@@ -1330,18 +1308,6 @@ export const governanceMessages = [
             beforeText: null,
             undone: false,
           },
-        ],
-      },
-    ],
-    conversationReviews: [
-      {
-        reviewId: "memory-review:episode:day_summary:thread-01:1",
-        finishedAt: "2026-09-11T00:00:02.000Z",
-        undone: false,
-        undoable: true,
-        changes: [
-          { memoryId: "memory-04", action: "created" },
-          { memoryId: "memory-02", action: "superseded" },
         ],
       },
     ],
@@ -1404,14 +1370,8 @@ export const governanceMessages = [
     manualAddReady: true,
     generatedAt: "2026-09-11T00:00:00.000Z",
   }),
-  fixture("command", "memory.tidy.undo", {
-    changeId: "memory-consolidation:agent-01:2026-09-11:c1",
-  }),
   fixture("command", "memory.batch.undo", {
     batchId: "cascade:7",
-  }),
-  fixture("command", "memory.conversationReview.undo", {
-    reviewId: "memory-review:episode:day_summary:thread-01:1",
   }),
   fixture("command", "memory.reminder.respond", {
     reminderId: "reminder:memory-01",

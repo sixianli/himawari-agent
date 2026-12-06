@@ -60,13 +60,6 @@ export function runExternalOrigins(content: Pick<ContextExternalContent, "read">
   return async (runId: RunId): Promise<readonly string[]> => originsOf(await content?.read(runId));
 }
 
-export function threadExternalOrigins(
-  content: Pick<ContextExternalContent, "readThread"> | undefined,
-) {
-  return async (threadId: string): Promise<readonly string[]> =>
-    originsOf(await content?.readThread(threadId));
-}
-
 export function isConflict(error: unknown): boolean {
   return (
     typeof error === "object" &&

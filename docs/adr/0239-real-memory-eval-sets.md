@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-11-11"
-covers: "apps/agent-service/src/production-memory-consolidation.ts, apps/agent-service/src/production-real-eval.ts, apps/agent-service/test/production-real-eval.unit.test.ts, evals/memory-retrieval/dataset.json, packages/application/src/services/real-memory-eval-service.ts, packages/application/src/services/real-memory-eval.ts, packages/calibration/src/index.ts, packages/persistence-sqlite/src/migrations/0054_memory_consolidation.sql, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/prompt-catalog/src/eval.ts, test/integration/memory-evaluation.test.ts, test/integration/real-memory-eval.test.ts"
+covers: "apps/agent-service/src/production-real-eval.ts, apps/agent-service/test/production-real-eval.unit.test.ts, evals/memory-retrieval/dataset.json, packages/application/src/services/real-memory-eval-service.ts, packages/application/src/services/real-memory-eval.ts, packages/calibration/src/index.ts, packages/persistence-sqlite/src/migrations/0054_memory_consolidation.sql, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/prompt-catalog/src/eval.ts, test/integration/memory-evaluation.test.ts, test/integration/real-memory-eval.test.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -39,7 +39,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 1. 合成集不含真实记忆：`evals/memory-retrieval/dataset.json` 第 3 行，“合成数据，不含 Andy 的真实记忆。”
 2. “已确认”的定义：记忆状态为 `active` 且 `tentative` 为假。`packages/persistence-sqlite/src/migrations/0054_memory_consolidation.sql` 加了 `tentative` 列，`durable-memory-service.ts` 的 `confirm` 把它置为假。
-3. 原话在记忆历史的 `quote_ref` 里，生产上加密保存，只有服务进程能解密：`apps/agent-service/src/production-memory-consolidation.ts` 的 `quoteRefOfMemory`，`service-main.ts` 的 `readQuote` 用 `episodeProtector.unprotect`（评测自己的读取在 `production-real-eval.ts`，用服务进程传入的 `realEvalProtector` 解密）。所以出题、作答、判分只能在生产服务进程里做，真实内容不进仓库。
+3. 原话在记忆历史的 `quote_ref` 里，生产上加密保存，只有服务进程能解密：`apps/agent-service/src/production-real-eval.ts` 的 `quoteRefOfMemory` 找到它，`readQuote` 用服务进程传入的 `realEvalProtector` 解密。所以出题、作答、判分只能在生产服务进程里做，真实内容不进仓库。
 4. 删除记忆会连带清掉原话：`packages/persistence-sqlite/src/sqlite-governed-deletion.ts`，`SELECT quote_ref FROM memory_history_events WHERE memory_id = ?`。
 5. 决策评价已有换算函数：`packages/calibration/src/index.ts` 的 `calibrationGroup`、`summarizeDecisions`、`proportion`（Wilson 区间，`DEFAULT_MINIMUM_SAMPLES = 5`，样本不足 5 条不出比例）。
 6. 评测和生产不共用预算、用哪个 key 先问 Andy：`.claude/rules/owner-standing-rules.md`，“评测用哪个 key（API 密钥），评测之前先问 Andy。评测和测试绝不和生产共用预算”。
