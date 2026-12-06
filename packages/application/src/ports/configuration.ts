@@ -104,7 +104,6 @@ export interface ConfiguredMemoryDream {
 }
 
 export interface ConfiguredMemoryWrite {
-  readonly enabled?: boolean;
   readonly maximumCharacters?: number;
   readonly maximumWritesPerRun?: number;
 }

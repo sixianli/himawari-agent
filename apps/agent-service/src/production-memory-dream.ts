@@ -36,7 +36,7 @@ import {
   captureErrorCode,
   type MemoryCaptureCall,
   quoteFromOwnerMessage,
-} from "./production-memory-capture.js";
+} from "./production-memory-candidates.js";
 import {
   MEMORY_WRITE_POLICY_VERSION,
   type MemoryWriteInput,

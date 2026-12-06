@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0239-real-memory-eval-sets.md, https://github.com/sixianli/himawari-agent/blob/9a395ec730b7c96519309bf1199355a04d8199aa/docs/adr/0180-gmail-check-reads-earlier-mail-about-the-same-matter.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0179-keep-low-confidence-memory-candidates-as-tentative.md"
 date: "2026-11-12"
-covers: "apps/agent-service/src/auxiliary-judgment.ts, apps/agent-service/src/production-memory-capture.ts, packages/application/src/services/real-memory-eval.ts"
+covers: "apps/agent-service/src/auxiliary-judgment.ts, apps/agent-service/src/production-memory-candidates.ts, packages/application/src/services/real-memory-eval.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -37,7 +37,7 @@ Andy 在 2026-11-12 定的 agent 开发基本原则是：理解用户的意思�
 
 ## 前提
 
-1. 自 v2.2 起 Andy 定的规则是硬性设定：`AGENTS.md` 写明“规则写进程序、必定执行、每条有回归测试”；确认的现有代码在 `apps/agent-service/src/production-memory-capture.ts` 的 `evidenceRejected`，原先用 [GENERIC_TERMS](https://github.com/sixianli/himawari-agent/blob/5e06602c1a8d4e5aef04e07585734e25e657c2ed/apps/agent-service/src/production-memory-capture.ts) 去掉虚词后比较两句话有没有共同的两字词。
+1. 自 v2.2 起 Andy 定的规则是硬性设定：`AGENTS.md` 写明“规则写进程序、必定执行、每条有回归测试”；确认的现有代码在 [apps/agent-service/src/production-memory-capture.ts](https://github.com/sixianli/himawari-agent/blob/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/apps/agent-service/src/production-memory-capture.ts) 的 `evidenceRejected`，原先用 [GENERIC_TERMS](https://github.com/sixianli/himawari-agent/blob/5e06602c1a8d4e5aef04e07585734e25e657c2ed/apps/agent-service/src/production-memory-capture.ts) 去掉虚词后比较两句话有没有共同的两字词。
 2. 待确认记忆转正“有原话还要和那条记忆相关”的规则出自 [ADR 0179](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0179-keep-low-confidence-memory-candidates-as-tentative.md) 第 59 行：“原话与那条待确认记忆自己的文字……去掉「主人」「喜欢」「的」这类到处都有的词后，至少共享一个连续两个字（中文）或一个单词，否则同样丢弃、不转正”，并写明“字面判断对不上同义词（「牛奶」对「乳制品」），误拦的代价只是少转正一次”。Andy 当时要防的是“拿无关的话当证据”，裁判模型照样防得住，还认得出同义词。
 3. 逐字核对 `quoteFromOwnerMessage` 只看引用是否出自主人原话，不看是否在说同一件事：同文件，原话必须在归一化后逐字出现在主人消息里。
 4. 评测题防泄露原先用 n-gram、数字重叠，再加 [chineseNumber](https://github.com/sixianli/himawari-agent/blob/8e59634caed111c35bb107d4317f608adf441687/packages/memory-engine/src/time-scope.ts)、[PART_OF_DAY](https://github.com/sixianli/himawari-agent/blob/b84eba60ff3d79256cea88d30fe7c6cee449aa45/packages/application/src/services/real-memory-eval.ts)、[dateTokens](https://github.com/sixianli/himawari-agent/blob/b84eba60ff3d79256cea88d30fe7c6cee449aa45/packages/application/src/services/real-memory-eval.ts) 这套日期时刻词典：`packages/application/src/services/real-memory-eval.ts`；[ADR 0239](0239-real-memory-eval-sets.md) 决定 2 写明了这套规则。

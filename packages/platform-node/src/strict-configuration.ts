@@ -210,10 +210,8 @@ function memoryWrite(value: unknown): ConfiguredMemoryWrite | undefined {
   if (value === undefined) return undefined;
   const field = "configuration.memory.write";
   const input = record(value, field);
-  rejectUnknown(input, ["enabled", ...Object.keys(MEMORY_WRITE_LIMITS)], field);
-  const parsed: Record<string, number | boolean> = {};
-  if (input["enabled"] !== undefined)
-    parsed["enabled"] = boolean(input["enabled"], `${field}.enabled`);
+  rejectUnknown(input, Object.keys(MEMORY_WRITE_LIMITS), field);
+  const parsed: Record<string, number> = {};
   for (const [key, [minimum, maximum]] of Object.entries(MEMORY_WRITE_LIMITS)) {
     if (input[key] === undefined) continue;
     parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
