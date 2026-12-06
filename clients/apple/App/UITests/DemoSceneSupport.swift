@@ -65,6 +65,14 @@ enum DemoApp {
         return onScreen(element, in: app)
     }
 
+    static func scrollByPagesUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
+        for _ in 0..<swipes {
+            if onScreen(element, in: app) { return true }
+            app.swipeUp(velocity: .fast)
+        }
+        return onScreen(element, in: app)
+    }
+
     static func drag(_ app: XCUIApplication, contentUp: Bool) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.6 : 0.45))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.45 : 0.6))
