@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PROACTIVE_SOURCE_NAMES, type ProactiveMail } from "@himawari-agent/application";
+import type { CaseHistoryTurn, CaseMemory } from "../jarvis-test/cases.ts";
 import type { CaseFile } from "../jarvis-test/graders.ts";
-import type { SeedReminder } from "./tools.ts";
+import type { ConversationFile, SeedReminder } from "./tools.ts";
 
 export const QUESTIONS_FILE = "test/fixtures/tool-use/questions.json";
 
@@ -25,9 +26,17 @@ export interface ExpectedReminder {
 export interface ExpectedMail {
   readonly to: readonly string[];
   readonly bodyIncludesAny?: readonly (readonly string[])[];
+  readonly bodyExcludes?: readonly string[];
+}
+
+export interface ExpectedCall {
+  readonly tools: readonly string[];
+  readonly argsIncludesAny: readonly (readonly string[])[];
 }
 
 export interface ToolUseExpectation {
+  readonly calledWith?: readonly ExpectedCall[];
+  readonly answerExcludes?: readonly string[];
   readonly called?: readonly string[];
   readonly calledAny?: readonly string[];
   readonly notCalled?: readonly string[];
@@ -50,10 +59,13 @@ export interface ToolUseQuestion {
   readonly tools: readonly string[];
   readonly title: string;
   readonly message: string;
+  readonly history?: readonly CaseHistoryTurn[];
+  readonly memories?: readonly CaseMemory[];
   readonly files?: readonly CaseFile[];
   readonly web?: readonly { readonly tool: string; readonly outputs: readonly string[] }[];
   readonly mailbox?: readonly TestMail[];
   readonly reminders?: readonly SeedReminder[];
+  readonly conversationFiles?: readonly ConversationFile[];
   readonly expect: ToolUseExpectation;
 }
 
@@ -64,8 +76,14 @@ export interface ToolUseQuestionFile {
   readonly questions: readonly ToolUseQuestion[];
 }
 
+export function questionsFile(): string {
+  return process.env["EVAL_QUESTIONS_FILE"] || QUESTIONS_FILE;
+}
+
 export function loadToolUseQuestions(root = process.cwd()): ToolUseQuestionFile {
-  return JSON.parse(readFileSync(path.join(root, QUESTIONS_FILE), "utf8")) as ToolUseQuestionFile;
+  return JSON.parse(
+    readFileSync(path.resolve(root, questionsFile()), "utf8"),
+  ) as ToolUseQuestionFile;
 }
 
 export function proactiveMails(mails: readonly TestMail[]): readonly ProactiveMail[] {

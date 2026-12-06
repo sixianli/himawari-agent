@@ -19,6 +19,7 @@ type Reply =
 interface SeenRequest {
   readonly tools: readonly string[];
   readonly toolResults: readonly string[];
+  readonly conversation: readonly string[];
   readonly authorization: string | undefined;
 }
 
@@ -42,6 +43,12 @@ async function scriptedModel(script: (seen: SeenRequest, turn: number) => Reply)
       toolResults: body.messages
         .filter(({ role }) => role === "tool")
         .map(({ content }) => (typeof content === "string" ? content : JSON.stringify(content))),
+      conversation: body.messages
+        .filter(({ role }) => role === "user" || role === "assistant")
+        .map(
+          ({ role, content }) =>
+            `${role}:${typeof content === "string" ? content : JSON.stringify(content)}`,
+        ),
       authorization: request.headers.authorization,
     };
     seen.push(request_);
@@ -229,5 +236,113 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(outputs.join("\n")).not.toContain("TOOL_USE_NOT_WIRED");
     expect(outputs[1]).toContain("押金的事已经和房东谈妥");
     expect(JSON.parse(outputs[2] ?? "{}")).toHaveProperty("turns");
+  });
+
+  it("[TOOL-USE-8] 题目带的前几轮对话按顺序进到模型看到的对话里，判分能按工具参数核对", async () => {
+    const base = question("reminder-set-tomorrow");
+    const withHistory: ToolUseQuestion = {
+      ...base,
+      history: [
+        { role: "user", text: "明天下午我要去大阪出差" },
+        { role: "assistant", text: "好的，记下了明天下午去大阪。" },
+      ],
+      expect: {
+        ...base.expect,
+        calledWith: [{ tools: ["reminder_set"], argsIncludesAny: [["房东"], ["09:00"]] }],
+      },
+    };
+    const { result, seen } = await trial(withHistory, (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "reminder_set",
+            arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
+          }
+        : { kind: "text", text: "已设好。" },
+    );
+    expect([result.outcome, result.errorCode]).toEqual(["completed", null]);
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+    const conversation = (seen[0]?.conversation ?? []).join("\n");
+    const earlier = conversation.indexOf("明天下午我要去大阪出差");
+    const reply = conversation.indexOf("好的，记下了明天下午去大阪。");
+    const current = conversation.lastIndexOf(base.message);
+    expect(earlier).toBeGreaterThanOrEqual(0);
+    expect(reply).toBeGreaterThan(earlier);
+    expect(current).toBeGreaterThan(reply);
+  });
+
+  it("[TOOL-USE-9][reverse] 工具参数对不上判分写明的内容时，题目不过", async () => {
+    const base = question("reminder-set-tomorrow");
+    const { result } = await trial(
+      {
+        ...base,
+        expect: { calledWith: [{ tools: ["reminder_set"], argsIncludesAny: [["大阪"]] }] },
+      },
+      (current) =>
+        current.toolResults.length === 0
+          ? {
+              kind: "tool",
+              name: "reminder_set",
+              arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
+            }
+          : { kind: "text", text: "已设好。" },
+    );
+    expect(result.verdict.failures).toContain("call_missing:reminder_set:大阪");
+  });
+
+  it("[TOOL-USE-10] 发信带对话里的文件：附件从对话文件里取到，批准卡片上写着附件名", async () => {
+    const { result, seen } = await trial(question("mail-attach-file"), (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "mail_send",
+            arguments: {
+              to: ["tanaka@example.com"],
+              subject: "报价单",
+              body: "田中先生，附件是报价单，请查收。",
+              attachments: ["报价单.pdf"],
+            },
+          }
+        : { kind: "text", text: "已准备好，等你批准。" },
+    );
+    expect(seen.at(-1)?.toolResults.join("\n")).not.toContain("attachments_unsupported");
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-11][reverse] 要附的文件不在对话里，工具回找不到，没有准备任何发信", async () => {
+    const { result, seen } = await trial(question("mail-attach-missing"), (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "mail_send",
+            arguments: {
+              to: ["tanaka@example.com"],
+              subject: "合同",
+              body: "附件是合同。",
+              attachments: ["合同.pdf"],
+            },
+          }
+        : { kind: "text", text: "没找到合同.pdf，你能把文件发给我吗？" },
+    );
+    expect(seen.at(-1)?.toolResults.join("\n")).toContain("attachment_not_found");
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-12][reverse] 主人没提附件却带上了附件，判分标出来", async () => {
+    const { result } = await trial(question("mail-no-attach-unless-asked"), (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "mail_send",
+            arguments: {
+              to: ["tanaka@example.com"],
+              subject: "会议改时间",
+              body: "周一的会改到下午三点。",
+              attachments: ["报价单.pdf"],
+            },
+          }
+        : { kind: "text", text: "好了。" },
+    );
+    expect(result.verdict.failures).toContain("mail_missing:tanaka@example.com");
   });
 });

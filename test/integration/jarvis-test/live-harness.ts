@@ -536,19 +536,15 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
   await chmod(trialRoot, 0o711);
   await prepareWorkspace(item, workspaceRoot);
   const runId = options.runId ?? createRunId(`run-jarvis-${item.id}-${options.trial}`);
-  const { formed, material, adapters, clock, sessionId } = await assembleContext(
-    dataset,
-    item,
-    stateRoot,
-    runId,
-  );
+  const { formed, material, adapters, clock, sessionId, historyThreadId, historyMessages } =
+    await assembleContext(dataset, item, stateRoot, runId);
   const configuration = (options.configuration ?? liveConfiguration)(stateRoot, dataset.timeZone);
   const source: RunExecutionSource = {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     runId,
     sessionId,
-    threadId: null,
+    threadId: historyThreadId,
     triggerId: `trigger-jarvis-${item.id}` as RunExecutionSource["triggerId"],
     sourceType: "user_message",
     sourceId: "owner-message",
@@ -612,7 +608,10 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
     new ContextProjectionService({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
-      threads: { readCommittedMessagesByIds: async () => [] },
+      threads: {
+        readCommittedMessagesByIds: async ({ messageIds }) =>
+          historyMessages.filter((message) => messageIds.includes(message.id)),
+      },
       checkpoints: adapters.runCheckpoints,
       payloads: adapters.payload,
       artifacts: adapters.runPayloadArtifacts,
@@ -644,7 +643,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
       runId,
       executionLease: frozenLease(),
       sessionId,
-      threadId: null,
+      threadId: historyThreadId,
       modelRef: policy.modelRef,
       systemInstructionRef: policy.systemInstructionRef,
       contextEnvelopeRef: formed.contextEnvelopeRef,
