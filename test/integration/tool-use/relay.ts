@@ -26,8 +26,13 @@ export async function startModelRelay(input: {
   readonly apiKey: string;
   readonly fetch: RelayFetch;
   readonly catalog?: unknown;
+  readonly observe?: (body: Buffer) => void;
 }): Promise<ModelRelay> {
   let requests = 0;
+  const observed = (bytes: Buffer) => {
+    input.observe?.(bytes);
+    return bytes;
+  };
   const upstream = input.upstream.replace(/\/+$/u, "");
   const server: Server = createServer(async (request, response) => {
     const url = request.url ?? "/";
@@ -49,7 +54,7 @@ export async function startModelRelay(input: {
           authorization: `Bearer ${input.apiKey}`,
           "x-opencode-session": sessionOf(request),
         },
-        body: new Uint8Array(await body(request)),
+        body: new Uint8Array(observed(await body(request))),
       });
       response.writeHead(forwarded.status, {
         "content-type": forwarded.headers.get("content-type") ?? "application/json",

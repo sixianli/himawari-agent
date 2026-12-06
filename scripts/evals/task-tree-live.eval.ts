@@ -109,11 +109,19 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
         process.env["HTTPS_PROXY"] || process.env["https_proxy"]
           ? new EnvHttpProxyAgent()
           : undefined;
+      const offeredTools = new Set<string>();
       const relay = await startModelRelay({
         upstream: UPSTREAM,
         apiKey: API_KEY,
         fetch: (url, init) =>
           proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
+        observe: (bytes) => {
+          const body = JSON.parse(bytes.toString("utf8")) as {
+            tools?: { function?: { name?: string } }[];
+          };
+          for (const tool of body.tools ?? [])
+            if (tool.function?.name) offeredTools.add(tool.function.name);
+        },
         catalog: {
           object: "list",
           data: [
@@ -236,7 +244,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
       writeFileSync(
         path.join(OUTPUT_DIRECTORY, `${stamp}.json`),
-        `${JSON.stringify({ upstream: UPSTREAM, runs: RUNS, spentUsd: spent, outcomes }, null, 1)}\n`,
+        `${JSON.stringify({ upstream: UPSTREAM, runs: RUNS, spentUsd: spent, offeredTools: [...offeredTools].sort(), outcomes }, null, 1)}\n`,
       );
       const ran = outcomes.filter((outcome) => outcome.trials.length > 0);
       const passed = ran.filter((outcome) => outcome.trials.every((trial) => trial.ok)).length;

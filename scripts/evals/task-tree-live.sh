@@ -10,10 +10,10 @@ for tool in bwrap socat rg; do
 done
 root=$PWD
 tools=$root/.ci-output/tools
-check=$root/.ci-output/check
 [ -x "$tools/bin/node" ] || node scripts/ci/install-tools.mjs --directory "$tools"
 commit=$(git rev-parse HEAD)
-find_artifact() { find "$check" -name "linux-x64-abi*-$commit-*.tar.gz" 2>/dev/null | head -n 1; }
+check=$root/.ci-output/task-tree-eval/$commit
+find_artifact() { find "$check" -name "linux-x64-abi*-$commit-*.tar.gz" 2>/dev/null | head -n 1 || true; }
 artifact=$(find_artifact)
 if [ -z "$artifact" ]; then
   "$tools/bin/node" scripts/ci/run.mjs --check build --matrix linux-x64 --base "" --tools "$tools" --output "$check"
