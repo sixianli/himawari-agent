@@ -47,6 +47,7 @@ struct WorkSettingPage: View {
                 } footer: {
                     Text(item.description.shown + "\n\n" + M.workSettingRange(item.minimum, item.maximum, item.unitLabel.shown))
                         .foregroundStyle(valid(item) || draft.isEmpty ? Color.hmText : Color.hmSun)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if item.overridden {
                     Section {
