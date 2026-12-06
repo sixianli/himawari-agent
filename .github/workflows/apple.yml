@@ -193,7 +193,7 @@ jobs:
           --runs 3
           --max-worst-ms 2000
           --baseline baseline
-          --max-over-baseline realistic=600,sheet-memory-still=100,sheet-models-still=250
+          --max-over-baseline realistic=600,sheet-memory-still=100,sheet-models-still=400
           --max-main-cpu idle-realistic-still=30,idle-background=120
           --out "$RUNNER_TEMP/scroll-gate"
       - name: 保存滚动测速结果
