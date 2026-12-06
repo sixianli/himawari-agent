@@ -180,14 +180,17 @@ jobs:
             ${{ runner.temp }}/busy-samples
           retention-days: 7
           if-no-files-found: ignore
-      - name: 长对话垫在底下时滚聊天、记忆页和模型列表，最长的一帧超过 2 秒就失败（事故 I-261205-4ysa）
+      - name: 滚长对话、在长对话上开记忆页和模型列表，掉帧比同机简单列表多太多、静止时主线程太忙就失败（事故 I-261205-4ysa）
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.CLIENT == 'true' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads realistic,sheet-memory,sheet-models
+          --loads baseline,realistic,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background
           --runs 3
           --max-worst-ms 2000
+          --baseline baseline
+          --max-over-baseline realistic=600,sheet-memory-still=100,sheet-models-still=250
+          --max-main-cpu idle-realistic-still=30,idle-background=120
           --out "$RUNNER_TEMP/scroll-gate"
       - name: 保存滚动测速结果
         if: ${{ failure() && env.CLIENT == 'true' }}
