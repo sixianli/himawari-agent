@@ -46,6 +46,7 @@ import {
 import {
   ProductionTellOwner,
   TellOwnerInputError,
+  tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -526,6 +527,13 @@ describe("outside events in the main conversation", () => {
   });
 
   it("[ADR-0319] records a proposal she makes with tell_owner on the proposal board, and her later note on it", async () => {
+    const descriptor = tellOwnerDescriptor() as unknown as {
+      readonly description: string;
+      readonly parameters: { readonly properties: object };
+    };
+    expect(Object.keys(descriptor.parameters.properties)).toContain("proposal");
+    expect(descriptor.description).toContain("proposal");
+    expect(descriptor.description).toContain("提案记录");
     const f = await fixture();
     await f.mail("gmail:fare", "发件人 travel@example.com：东京到大阪机票降价");
     const claim = await f.worker.claim();
