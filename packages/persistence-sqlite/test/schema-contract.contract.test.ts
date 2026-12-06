@@ -34,6 +34,25 @@ describe("SQLite product schema contract", () => {
     expect(new Set(schemaCatalog.map(({ table }) => table)).size).toBe(schemaCatalog.length);
   });
 
+  it("[ADR-0319] catalogs the condition task table the migrations create, with its text kept in payloads", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-condition-"));
+    temporaryDirectories.push(directory);
+    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    try {
+      applyMigrations(database, await loadBundledMigrations());
+      const created = database
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'condition_tasks'")
+        .all();
+      expect(created).toEqual([{ name: "condition_tasks" }]);
+    } finally {
+      database.close();
+    }
+    expect(schemaCatalog.find(({ table }) => table === "condition_tasks")).toMatchObject({
+      productPort: "SubthreadStorePort",
+      encryption: "payload_reference",
+    });
+  });
+
   it("[ADR-0322] catalogues the list of what Himawari did as a store of its own that only moves forward", () => {
     const ledger = schemaCatalog.find(({ table }) => table === "action_ledger");
     expect(ledger?.productPort).toBe("ActionLedgerStorePort");

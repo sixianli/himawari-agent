@@ -1,0 +1,24 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "主动：条件任务认对满足与否、提案有依据且拒绝过的不再提",
+  "features": ["proactive"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/proactive-eval/dataset.json"],
+  "watch": [
+    "apps/agent-service/src/production-condition-tasks.ts",
+    "apps/agent-service/src/production-proposals.ts",
+    "apps/agent-service/src/production-message-options.ts",
+    "packages/prompt-catalog/src/subthreads.ts",
+    "packages/prompt-catalog/src/inbox.ts",
+    "packages/prompt-catalog/src/chat.ts",
+    "scripts/evals/proactive-live.eval.ts"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/proactive-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.2
+  }
+}

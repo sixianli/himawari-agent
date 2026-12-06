@@ -6,7 +6,7 @@ extension M {
 
 
     static var timersLead: String {
-        text("所有提醒、周期任务、跟进；点进去能暂停、能撤销", ja: "リマインダー、定期タスク、フォローアップのすべて。開くと一時停止や取り消しができます", en: "All reminders, recurring tasks and follow-ups. Open one to pause or cancel it")
+        text("所有提醒、周期任务、跟进和条件任务；点进去能暂停、能撤销", ja: "リマインダー、定期タスク、フォローアップ、条件付きタスクのすべて。開くと一時停止や取り消しができます", en: "All reminders, recurring tasks, follow-ups and conditional tasks. Open one to pause or cancel it")
     }
 
     static var timersFoot: String {
@@ -20,6 +20,7 @@ extension M {
         case .reminder: text("提醒", ja: "リマインダー", en: "Reminders")
         case .recurring: text("周期任务", ja: "定期タスク", en: "Recurring tasks")
         case .followUp: text("跟进", ja: "フォローアップ", en: "Follow-ups")
+        case .condition: text("条件任务", ja: "条件付きタスク", en: "Conditional tasks")
         }
     }
 
@@ -96,12 +97,35 @@ extension M {
     static var timerBudgetLabel: String { text("每次最多花", ja: "1 回の上限", en: "Limit per run") }
     static var timerLastLabel: String { text("上次", ja: "前回", en: "Last time") }
 
+    static var conditionLabel: String { text("等什么", ja: "待つこと", en: "Waiting for") }
+    static var conditionCheckLabel: String { text("怎么查", ja: "確かめ方", en: "How it's checked") }
+    static var conditionMetLabel: String { text("满足过", ja: "成立", en: "Met") }
+
+    static func conditionCheck(_ minutes: Int?) -> String {
+        guard let minutes else {
+            return text("有新邮件、新消息时判断", ja: "新しいメールやメッセージが来たら判断", en: "Judged when new mail or messages arrive")
+        }
+        return text("每 \(minutes) 分钟查一次", ja: "\(minutes) 分ごとに確認", en: "Checked every \(minutes) min")
+    }
+
+    static func conditionChecked(_ when: String) -> String {
+        text("上次检查 \(when)", ja: "前回の確認 \(when)", en: "Last checked \(when)")
+    }
+
+    static func conditionMet(_ count: Int) -> String {
+        guard count > 0 else { return text("还没满足过", ja: "まだ成立していません", en: "Not met yet") }
+        return text("满足过 \(count) 次", ja: "\(count) 回成立", en: "Met \(count) times")
+    }
+
     static func timerNext(_ when: String) -> String { text("下次 \(when)", ja: "次回 \(when)", en: "Next \(when)") }
 
     static func timerMoreWords(_ count: Int) -> String { text("还有 \(count) 句", ja: "あと \(count) 件", en: "\(count) more") }
 
-    static func timerDetailLead(canPause: Bool) -> String {
-        canPause
+    static func timerDetailLead(_ timer: OwnerTimer) -> String {
+        if timer.kind == .condition {
+            return text("撤销就不再等这件事", ja: "取り消すとこの件を待つのをやめます", en: "Once cancelled, Himawari stops waiting for this")
+        }
+        return timer.canPause
             ? text("暂停可以再继续；撤销就不再到点", ja: "一時停止は再開できます。取り消すと二度と動きません", en: "Paused timers can resume; cancelled ones never fire again")
             : text("撤销就不再到点", ja: "取り消すと二度と動きません", en: "Once cancelled it never fires again")
     }

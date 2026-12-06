@@ -979,7 +979,7 @@ const timersSnapshotSchema = object({
     timers: array(
       object({
         timerId: machineString,
-        kind: enumeration(["reminder", "follow_up", "recurring"]),
+        kind: enumeration(["reminder", "follow_up", "recurring", "condition"]),
         title: nullable(codePointString(20)),
         task: codePointString(4000, { allowLineBreaks: true }),
         ownerWords: nullable(codePointString(4000, { allowLineBreaks: true })),
@@ -995,6 +995,8 @@ const timersSnapshotSchema = object({
           object({ text: codePointString(2000, { allowLineBreaks: true }), at: timestamp }),
         ),
         createdAt: timestamp,
+        condition: nullable(codePointString(2000, { allowLineBreaks: true })),
+        checkEveryMinutes: nullable(integer(1)),
       }),
     ),
     generatedAt: timestamp,
