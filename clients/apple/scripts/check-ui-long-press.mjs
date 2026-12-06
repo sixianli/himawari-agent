@@ -3,7 +3,6 @@ import path from "node:path";
 
 const root = path.join(import.meta.dirname, "../App/UITests");
 const helperFile = "DemoSceneSupport.swift";
-const ownFlowFiles = new Set(["EndToEndTests.swift"]);
 
 export function singleShotLongPresses(source) {
   return source
@@ -18,7 +17,7 @@ export function singleShotLongPresses(source) {
 export function checkLongPresses(files) {
   const problems = [];
   for (const { name, source } of files) {
-    if (name === helperFile || ownFlowFiles.has(name)) continue;
+    if (name === helperFile) continue;
     for (const { line, text } of singleShotLongPresses(source)) {
       problems.push(`UI_LONG_PRESS_SINGLE_SHOT ${name}:${line} ${text.trim()}`);
     }
