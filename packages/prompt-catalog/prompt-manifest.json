@@ -1338,9 +1338,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "419f6a9384605fa2d54d7fc2e2cb57eaea4a16960cb38b6e53fa89fb05b053ac",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "ea8da541dd54be32a85f63b3fe98c46c41915dfa8fc26e030d4b22a0b48de8ae",
+    "changedIn": "子线程查资料不等批准",
+    "reason": "浏览器每个新网站都要主人同意，后台子线程查资料用浏览器会整棵树停住等人；写明只读查资料先用 web_fetch"
   },
   "tools.browser.action": {
     "sha256": "13f6fd3a69961992fb32d4934317aabc4e3927031a430332fee4e89e92911cb9",

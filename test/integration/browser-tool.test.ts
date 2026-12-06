@@ -1,6 +1,9 @@
 import type { GovernedActionIntent } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
-import { BROWSER_SITE_TARGET } from "../../apps/agent-service/src/production-browser-tools.js";
+import {
+  BROWSER_SITE_TARGET,
+  browserToolDescriptors,
+} from "../../apps/agent-service/src/production-browser-tools.js";
 import {
   CALL_MS,
   call,
@@ -116,5 +119,12 @@ describe("browser tool in the owner's own computer", () => {
         code: "BROWSER_INPUT_INVALID",
       });
     expect(computer.calls.length).toBe(before);
+  });
+
+  it("tells the model to read pages with web_fetch first, because every new site here waits for the owner to approve and a background task would stall", () => {
+    const description = browserToolDescriptors().find(({ name }) => name === "browser");
+    const text = description && "description" in description ? description.description : "";
+    expect(text).toContain("只是查资料、读网页文字时先用 web_fetch");
+    expect(text).toContain("web_fetch 读不到");
   });
 });
