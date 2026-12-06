@@ -150,7 +150,7 @@ function recallCall(
   message: Record<string, unknown>,
 ): Omit<Outcome, "model" | "run" | "questionId"> {
   const call = ((message["tool_calls"] as Record<string, unknown>[] | undefined) ?? []).find(
-    (candidate) => (candidate["function"] as Record<string, unknown>)?.["name"] === "recall",
+    (candidate) => (candidate["function"] as Record<string, unknown>)?.["name"] === descriptor.name,
   );
   if (!call) return { called: false, scope: null, query: null };
   let args: Record<string, unknown> = {};
