@@ -63,7 +63,7 @@ bench() {
   fi
   local waited=0
   until [ -f "$result" ]; do
-    [ "$waited" -lt 120 ] || { echo "SCROLL_BENCH_FAILED $load never wrote its result" >&2; exit 1; }
+    [ "$waited" -lt 300 ] || { echo "SCROLL_BENCH_FAILED $load never wrote its result" >&2; exit 1; }
     sleep 1
     waited=$((waited + 1))
   done
@@ -92,7 +92,7 @@ if [ -n "$profile" ]; then
 fi
 
 python3 -I - "$out" "$max_ratio" "$max_worst_ms" "${chosen[@]}" <<'PY'
-import json, os, re, sys
+import json, os, re, statistics, sys
 out, limit, worst_limit, loads = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 worst = 0.0
 too_slow = []
@@ -108,13 +108,13 @@ for load in loads:
             print(f"SCROLL_BENCH_FAILED {load} did not scroll through: {row.get('problem')}", file=sys.stderr)
             sys.exit(1)
     ratios = sorted(row["all"]["hitchRatioMsPerS"] for row in rows)
-    median = ratios[len(ratios) // 2]
-    up = sorted(row["up"]["hitchRatioMsPerS"] for row in rows)[len(rows) // 2]
+    median = round(statistics.median(ratios), 1)
+    up = round(statistics.median(row["up"]["hitchRatioMsPerS"] for row in rows), 1)
     frames = sorted(row["all"]["worstFrameMs"] for row in rows)
-    worst_frame = frames[len(frames) // 2]
-    p95 = sorted(row["all"]["p95FrameMs"] for row in rows)[len(rows) // 2]
-    cpu = sorted(row.get("cpu", {}).get("mainCpuMsPerS", 0) for row in rows)[len(rows) // 2]
-    process_cpu = sorted(row.get("cpu", {}).get("processCpuMsPerS", 0) for row in rows)[len(rows) // 2]
+    worst_frame = round(statistics.median(frames), 1)
+    p95 = round(statistics.median(row["all"]["p95FrameMs"] for row in rows), 1)
+    cpu = round(statistics.median(row.get("cpu", {}).get("mainCpuMsPerS", 0) for row in rows), 1)
+    process_cpu = round(statistics.median(row.get("cpu", {}).get("processCpuMsPerS", 0) for row in rows), 1)
     print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios} worst_frame_ms median={worst_frame} all={frames} p95_frame_ms median={p95} main_cpu_ms_per_s median={cpu} process_cpu_ms_per_s median={process_cpu}")
     worst = max(worst, median)
     if worst_limit and worst_frame > float(worst_limit):

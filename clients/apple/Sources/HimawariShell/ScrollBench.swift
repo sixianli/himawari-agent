@@ -361,6 +361,7 @@ final class ScrollDriver: NSObject {
             finish = continuation
             started = CACurrentMediaTime()
             report.cpu.start()
+            scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
             link.add(to: .main, forMode: .common)
             self.link = link
@@ -399,6 +400,7 @@ final class ScrollDriver: NSObject {
 
     private func stop(problem: String?) {
         report.cpu.stop()
+        if let scrollView { scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false) }
         link?.invalidate()
         link = nil
         report.problem = problem

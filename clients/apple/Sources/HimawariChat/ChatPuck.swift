@@ -15,6 +15,7 @@ struct ChatPuck: View {
         } else {
             disc
                 .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "Himawari"))
                 .accessibilityAddTraits(.isHeader)
         }
     }
