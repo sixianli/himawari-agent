@@ -15,7 +15,8 @@ import {
   datasetProblems,
   EVAL_RESULT_SCHEMA,
   questionSha256,
-  scoreQuestion,
+  scoreTrial,
+  settleState,
 } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -43,7 +44,12 @@ interface TaskTreeQuestion {
 const FINISHED_RUNS = ["completed", "failed", "cancelled"];
 const SETTLED_INBOX = ["done", "failed"];
 
-function busy(databasePath: string): { runs: number; inbox: number; subthreads: number } {
+function busy(databasePath: string): {
+  runs: number;
+  awaitingApproval: number;
+  inbox: number;
+  subthreads: number;
+} {
   const database = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
     const count = (sql: string, values: readonly string[]) =>
@@ -53,6 +59,9 @@ function busy(databasePath: string): { runs: number; inbox: number; subthreads: 
         `SELECT count(*) AS n FROM runs WHERE status NOT IN (${FINISHED_RUNS.map(() => "?").join(", ")})`,
         FINISHED_RUNS,
       ),
+      awaitingApproval: count("SELECT count(*) AS n FROM runs WHERE status = ?", [
+        "awaiting_approval",
+      ]),
       inbox: count(
         `SELECT count(*) AS n FROM inbox_events WHERE status NOT IN (${SETTLED_INBOX.map(() => "?").join(", ")})`,
         SETTLED_INBOX,
@@ -77,17 +86,26 @@ async function until(
   return check();
 }
 
-async function settle(databasePath: string, timeoutMs: number): Promise<boolean> {
-  let quietSince: number | null = null;
-  return until(() => {
-    const state = busy(databasePath);
-    if (state.runs > 0 || state.inbox > 0) {
-      quietSince = null;
+type Ending = "quiet" | "waiting_owner" | "timeout";
+
+async function settle(databasePath: string, timeoutMs: number): Promise<Ending> {
+  let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
+  const done = await until(() => {
+    const counts = busy(databasePath);
+    const state = settleState({
+      unfinishedRuns: counts.runs,
+      awaitingApprovalRuns: counts.awaitingApproval,
+      pendingInbox: counts.inbox,
+    });
+    if (state === "busy") {
+      calm = null;
       return false;
     }
-    quietSince ??= Date.now();
-    return Date.now() - quietSince >= QUIET_MS;
+    if (calm?.state !== state) calm = { state, since: Date.now() };
+    return Date.now() - calm.since >= QUIET_MS;
   }, timeoutMs);
+  const last = calm as { state: Exclude<Ending, "timeout"> } | null;
+  return done && last ? last.state : "timeout";
 }
 
 function spentUsd(summary: unknown): number {
@@ -152,6 +170,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           ok: boolean;
           reasons: readonly string[];
           settled: boolean;
+          waitingOwner: boolean;
           stopSent: boolean;
           summary: unknown;
           answers: readonly string[];
@@ -182,7 +201,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               },
             });
             let summary: unknown;
-            let settled = false;
+            let ending: Ending = "timeout";
             let stopSent = false;
             let answers: string[] = [];
             try {
@@ -211,7 +230,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                   stopSent = true;
                 }
               }
-              settled = await settle(installation.databasePath, SETTLE_TIMEOUT_MS);
+              ending = await settle(installation.databasePath, SETTLE_TIMEOUT_MS);
               const replies = (await device.thread(main)).messages.filter(
                 (message) => message.role === "agent",
               );
@@ -223,15 +242,23 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               await installation.close();
             }
             spent += spentUsd(summary);
-            const { ok, reasons } = scoreQuestion(question, summary);
+            const scored = scoreTrial(question, summary, ending);
             const notes = [
-              ...reasons,
-              ...(settled ? [] : ["没在时限内跑完"]),
+              ...scored.reasons,
               ...(question.stop && !stopSent ? ["没开够子线程，叫停没发出去"] : []),
             ];
-            trials.push({ ok: ok && settled, reasons: notes, settled, stopSent, summary, answers });
+            const ok = scored.ok && !(question.stop && !stopSent);
+            trials.push({
+              ok,
+              reasons: notes,
+              settled: ending !== "timeout",
+              waitingOwner: scored.waitingOwner,
+              stopSent,
+              summary,
+              answers,
+            });
             console.log(
-              `${question.id} 第 ${trial} 次 ${ok && settled ? "过" : `不过 ${notes.join("；")}`}（累计 $${spent.toFixed(3)}）`,
+              `${question.id} 第 ${trial} 次 ${ok ? "过" : "不过"}${notes.length ? ` ${notes.join("；")}` : ""}（累计 $${spent.toFixed(3)}）`,
             );
           }
           outcomes.push({ id: question.id, trials });
