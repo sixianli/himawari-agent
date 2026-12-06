@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { appleImpact } from "./apple-targets.mjs";
 import { findGreenBase, findLastRanBase, getJson, getPages, jobMatches } from "./main-green.mjs";
 
 const APPLE_CLIENT = [
@@ -180,9 +181,37 @@ export async function decideEndToEnd(
   return plan === "graph" ? reaches(files) : plan === "run";
 }
 
-export async function appleScope(files, { isInput = appleInputFilter(), ...options } = {}) {
+const WORKS_EVERYWHERE = [
+  /^\.github\/workflows\/apple\.yml$/u,
+  /^scripts\/ci\/apple-scope\.mjs$/u,
+  /^scripts\/ci\/apple-targets\.mjs$/u,
+  /^scripts\/ci\/main-green\.mjs$/u,
+];
+
+export function touchesTarget(files, relevant, isInput = () => true) {
+  if (files === null) return true;
+  return files.some(
+    (file) =>
+      WORKS_EVERYWHERE.some((pattern) => pattern.test(file)) ||
+      (file.startsWith(APPLE_ROOT) && isInput(file) && relevant(file)),
+  );
+}
+
+export async function appleScope(
+  files,
+  {
+    isInput = appleInputFilter(),
+    impact = appleImpact({ tracked: trackedFiles(process.cwd()) }),
+    ...options
+  } = {},
+) {
   const client = touchesAppleClient(files, isInput);
-  return { client, e2e: client || (await decideEndToEnd(files, options)) };
+  return {
+    client,
+    e2e: client || (await decideEndToEnd(files, options)),
+    mac: client && touchesTarget(files, impact.mac, isInput),
+    scroll: client && touchesTarget(files, impact.scroll, isInput),
+  };
 }
 
 export function changedFiles(base, head, git = execFileSync) {
@@ -353,6 +382,8 @@ export async function pullRequestScope({
   return {
     client: own.client && since.client,
     e2e: own.e2e && since.e2e,
+    mac: own.mac && since.mac,
+    scroll: own.scroll && since.scroll,
     files,
     since: { ...earlier, files: changed.length },
   };
@@ -370,9 +401,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     const [, base, tested = "HEAD"] = process.argv.slice(2);
     const result = await pullRequestScope({ base, head: tested });
     process.stderr.write(
-      `APPLE_SCOPE client=${result.client} e2e=${result.e2e} base=${base || "none"} files=${result.files === null ? "unknown" : result.files.length}${result.since ? ` covered_by_run=${result.since.runId} covered_commit=${result.since.tested} changed_since=${result.since.files}` : " covered_by_run=none"}\n`,
+      `APPLE_SCOPE client=${result.client} e2e=${result.e2e} mac=${result.mac} scroll=${result.scroll} base=${base || "none"} files=${result.files === null ? "unknown" : result.files.length}${result.since ? ` covered_by_run=${result.since.runId} covered_commit=${result.since.tested} changed_since=${result.since.files}` : " covered_by_run=none"}\n`,
     );
-    process.stdout.write(`client=${result.client}\ne2e=${result.e2e}\nbase=${base ?? ""}\n`);
+    process.stdout.write(
+      `client=${result.client}\ne2e=${result.e2e}\nmac=${result.mac}\nscroll=${result.scroll}\nbase=${base ?? ""}\n`,
+    );
   } else {
     const base = Object.hasOwn(bases, first ?? "") ? await bases[first]() : first;
     const files = changedFiles(base, head);
@@ -380,6 +413,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     process.stderr.write(
       `APPLE_SCOPE client=${client} e2e=${e2e} base=${base || "none"} files=${files === null ? "unknown" : files.length}\n`,
     );
-    process.stdout.write(`client=${client}\ne2e=${e2e}\nbase=${base ?? ""}\n`);
+    process.stdout.write(
+      `client=${client}\ne2e=${e2e}\nmac=${client}\nscroll=${client}\nbase=${base ?? ""}\n`,
+    );
   }
 }
