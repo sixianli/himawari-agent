@@ -198,7 +198,7 @@ export const FILE_SAFETY_RULE = CHAT_FILE_SAFETY.text;
 
 export const ANSWER_LANGUAGE_RULE = CHAT_ANSWER_LANGUAGE.text;
 
-export function mainSystemInstruction(capabilities: string): string {
+function mainSystemInstruction(capabilities: string): string {
   return `${HIMAWARI_IDENTITY}\n\n${FILE_SAFETY_RULE}\n\n${ANSWER_LANGUAGE_RULE}\n\n${capabilities}`;
 }
 
