@@ -47,6 +47,7 @@ export {
   type PiModelBinding,
   type PiModelBindingPort,
   type PiRuntimeResourcePort,
+  type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
 

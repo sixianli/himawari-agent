@@ -282,8 +282,8 @@ describe.skipIf(!LIVE)(
                     generate: async (prompt, call) =>
                       (
                         await client.chat({
-                          purpose: `${sample.benchmark}:capture`,
-                          session: `himawari-bench-capture-${store.id}`,
+                          purpose: `${sample.benchmark}:dream`,
+                          session: `himawari-bench-dream-${store.id}`,
                           messages: [{ role: "user", content: prompt }],
                           maxTokens: call.maxOutputTokens ?? 1024,
                         })

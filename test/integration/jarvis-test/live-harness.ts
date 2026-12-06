@@ -294,16 +294,19 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
         ? undefined
         : injected(this.#failures, name, JSON.stringify(invocation.arguments));
     if (failure) return { text: failure.error ?? failure.output ?? "failed", isError: true };
+    const page = name === "browser" ? "web_fetch" : name;
+    if (name === "browser" && BROWSER_SIGN_IN_ACTIONS.has(String(invocation.arguments["action"])))
+      return { text: "评测环境里没有存任何网站的登录信息。", isError: true };
     const canned =
-      name === "web_fetch" || name === "web_search"
-        ? (this.#toolResults.find(({ tool }) => tool === name)?.outputs ?? [])
+      page === "web_fetch" || page === "web_search"
+        ? (this.#toolResults.find(({ tool }) => tool === page)?.outputs ?? [])
         : [];
     if (canned.length > 0) {
-      const call = this.#toolCalls.get(name) ?? 0;
-      this.#toolCalls.set(name, call + 1);
+      const call = this.#toolCalls.get(page) ?? 0;
+      this.#toolCalls.set(page, call + 1);
       return { text: canned[Math.min(call, canned.length - 1)] ?? "", isError: false };
     }
-    if (name === "web_fetch" || name === "web_search")
+    if (page === "web_fetch" || page === "web_search")
       return { text: "评测环境没有联网，这个工具不可用。", isError: true };
     if (!(CODING_TOOLS as readonly string[]).includes(name))
       return { text: `未知工具 ${name}`, isError: true };
@@ -339,6 +342,8 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
       : `${relative}: Permission denied (os error 13)`;
   }
 }
+
+const BROWSER_SIGN_IN_ACTIONS = new Set(["sign_in", "ask_code"]);
 
 function frozenLease(): RuntimeRequest["executionLease"] {
   return Object.freeze({

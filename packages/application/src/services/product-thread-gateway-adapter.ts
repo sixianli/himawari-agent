@@ -900,6 +900,7 @@ export class ProductThreadGatewayAdapter
               traceSequence: observation.traceSequence,
               resourceRevision: observation.resourceRevision,
               checkpointRevision: observation.checkpointRevision,
+              liveRevision: observation.liveRevision,
             });
             watched.set(run.runId, {
               runRevision: run.revision,
