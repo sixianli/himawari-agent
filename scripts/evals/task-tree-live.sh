@@ -12,11 +12,12 @@ root=$PWD
 tools=$root/.ci-output/tools
 [ -x "$tools/bin/node" ] || node scripts/ci/install-tools.mjs --directory "$tools"
 commit=$(git rev-parse HEAD)
+matrix=$("$tools/bin/node" -p '`${process.platform}-${process.arch}`')
 check=$root/.ci-output/task-tree-eval/$commit
-find_artifact() { find "$check" -name "linux-x64-abi*-$commit-*.tar.gz" 2>/dev/null | head -n 1 || true; }
+find_artifact() { find "$check" -name "$matrix-abi*-$commit-*.tar.gz" 2>/dev/null | head -n 1 || true; }
 artifact=$(find_artifact)
 if [ -z "$artifact" ]; then
-  "$tools/bin/node" scripts/ci/run.mjs --check build --matrix linux-x64 --base "" --tools "$tools" --output "$check"
+  "$tools/bin/node" scripts/ci/run.mjs --check build --matrix "$matrix" --base "" --tools "$tools" --output "$check"
   artifact=$(find_artifact)
 fi
 [ -f "$artifact" ] && [ -f "$check/context.json" ] || { echo "TASK_TREE_EVAL_ARTIFACT_MISSING $commit" >&2; exit 70; }
