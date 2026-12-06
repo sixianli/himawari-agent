@@ -60,6 +60,7 @@ enum ScrollBench {
         case memory
         case models
         case her
+        case list
     }
 
     enum IdleScene: String {
@@ -214,6 +215,10 @@ private struct SheetScrollBench: View {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage()
+        case .list:
+            List(0..<ScrollBench.baselineRows, id: \.self) { row in
+                Text("Row \(row)")
+            }
         }
     }
 }
