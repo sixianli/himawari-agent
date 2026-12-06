@@ -129,7 +129,7 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
     toolCallId: `call:${++sequence}`,
     capabilityRef: BROWSER_CAPABILITY_REF,
     capabilityHandleRef: null,
-    arguments: args as RuntimeToolInvocation["arguments"],
+    arguments: { browser: "owner", ...args } as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
     executionDeadlineAt: new Date(Date.now() + CALL_MS).toISOString(),
     context: { threadId: "thread-browser-vault", modelRef: "model-text-only" } as never,

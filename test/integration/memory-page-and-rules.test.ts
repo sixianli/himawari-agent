@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,17 +13,9 @@ import {
   type ProductMemoryRecord,
   PushGate,
   RuleReviewService,
-  type RunExecutionSourcePort,
   type RuntimeRequest,
-  type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import {
-  createAgentId,
-  createMessageId,
-  createOwnerId,
-  createRunId,
-  createThreadId,
-} from "@himawari-agent/domain";
+import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
 import {
   gatewayV2MessageSchema,
   MEMORY_SOURCE_REF_MAX_LENGTH,
@@ -36,24 +27,20 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { TOOL_RESULT_RULE_ASK_OWNER, TRUSTED_PROMPT_TEXTS } from "@himawari-agent/prompt-catalog";
-import { redactForEgress } from "@himawari-agent/sensitive-capture";
+import { TOOL_RESULT_RULE_ASK_OWNER } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  ContextExternalContent,
-  externalContentKey,
-  runExternalOrigins,
-} from "../../apps/agent-service/src/context-external-content.ts";
-import {
-  type MemoryCaptureCall,
-  memoryCapturePrompt,
-  ProductionMemoryCapture,
-  parseMemoryCandidates,
-} from "../../apps/agent-service/src/production-memory-capture.ts";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
+import {
+  MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_SAVE_CAPABILITY_REF,
+  MEMORY_UPDATE_CAPABILITY_REF,
+  type MemoryWriteAuditRecord,
+  ProductionMemoryWriter,
+  ProductionMemoryWriteTools,
+} from "../../apps/agent-service/src/production-memory-write.ts";
 import {
   ProductionOwnerRuleTools,
   ProductionOwnerRuleWriter,
@@ -69,27 +56,6 @@ const OWNER_ID = createOwnerId("owner-memory-capture");
 const AGENT_ID = createAgentId("agent-memory-capture");
 const THREAD_ID = createThreadId("thread-memory-capture");
 const T0 = "2026-10-25T12:00:00.000Z";
-const captureTag = (kind: string, value: string) =>
-  [...createHash("sha256").update(`${kind}\0${value}`).digest("hex").slice(0, 8)]
-    .map((digit) => String.fromCharCode(97 + Number.parseInt(digit, 16)))
-    .join("");
-
-function placeholderOf(message: string): string {
-  const prompt = memoryCapturePrompt(message, [], null, T0, "Asia/Shanghai", {
-    subCategories: {},
-    people: [],
-  });
-  const masked = redactForEgress(prompt, {
-    known: new Map(),
-    tag: captureTag,
-    trusted: TRUSTED_PROMPT_TEXTS,
-  }).text;
-  const placeholder = masked.match(/\[密码#[^\]]+\]/u)?.[0];
-  if (placeholder === undefined) throw new Error("Expected a masked password");
-  return placeholder;
-}
-const FAKE_OPENAI_KEY = `sk-${"proj"}-abcdefghijklmnopqrstuvwxyz0123456789`;
-
 class RecordingProvider implements MemoryProviderProjectionPort {
   readonly upserts: { memory: ProductMemoryRecord; content: string }[] = [];
   async upsert(input: { readonly memory: ProductMemoryRecord; readonly content: string }) {
@@ -103,14 +69,14 @@ class RecordingProvider implements MemoryProviderProjectionPort {
   async clearScope() {}
 }
 
-describe("production memory capture", () => {
+describe("memory page, reminders and rules", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
   afterEach(async () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function setup(message: string, output: string | Error) {
+  async function setup(message: string) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-capture-"));
     directories.push(stateRoot);
     const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -133,9 +99,10 @@ describe("production memory capture", () => {
     });
     const adapters = createReferenceAdapterSet();
     const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
-    const messages: Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number][] = [];
+    let sent = 0;
     const turn = async (role: "owner" | "agent", text: string, runId: string | null) => {
-      const sequence = messages.length + 1;
+      sent += 1;
+      const sequence = sent;
       const contentRef = `payload-${role}-${sequence}`;
       await payloads.put(
         await adapters.payloadProtector.protect({
@@ -148,20 +115,6 @@ describe("production memory capture", () => {
           createdAt: T0,
         }),
       );
-      messages.push({
-        id: createMessageId(`message-${sequence}`),
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        threadId: THREAD_ID,
-        turnId: null,
-        runId: runId === null ? null : createRunId(runId),
-        sequence,
-        role,
-        contentRef,
-        dataClassification: "private",
-        status: "committed",
-        committedAt: T0,
-      });
       const rows = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
       rows
         .prepare(
@@ -219,95 +172,110 @@ describe("production memory capture", () => {
       now: () => T0,
     });
     const audits: MemoryExtractionAuditRecord[] = [];
-    const failures: unknown[] = [];
-    const prompts: string[] = [];
-    const calls: MemoryCaptureCall[] = [];
-    const outputs: (string | Error)[] = [output];
-    const relevant: string[] = [];
-    const externalMarks = new Map<string, readonly string[]>();
-    const externalContent = new ContextExternalContent({
+    const writes: MemoryWriteAuditRecord[] = [];
+    const writer = new ProductionMemoryWriter({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      state: {
-        readScopedState: async (_owner, _agent, key) => {
-          const origins = externalMarks.get(key);
-          return origins
-            ? ({
-                revision: 1,
-                value: {
-                  sources: origins.map((origin) => ({
-                    origin,
-                    firstRunId: "run-earlier",
-                    firstSeenAt: T0,
-                  })),
-                },
-              } as never)
-            : undefined;
-        },
-        commitStateAndEvents: async () => {
-          throw new Error("marks are seeded directly in this test");
-        },
-      },
-      source: { read: (runId) => runSources.read(runId) },
-      authority: () => {
-        throw new Error("marks are seeded directly in this test");
-      },
-      clock: { now: () => T0 },
-    });
-    const runSources: RunExecutionSourcePort = {
-      read: async (runId) => {
-        const owner = messages.find((item) => item.role === "owner" && item.runId === runId);
-        if (!owner) return undefined;
-        return {
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          runId,
-          sessionId: "session" as never,
-          threadId: THREAD_ID,
-          triggerId: "trigger" as never,
-          sourceType: "user_message",
-          sourceId: owner.id,
-          payloadRef: owner.contentRef,
-          dataClassification: "private",
-          occurredAt: T0,
-        };
-      },
-    };
-    const capture = new ProductionMemoryCapture({
-      sources: runSources,
-      threads: {
-        listMessages: async (_owner, _agent, _thread, afterSequence, limit) =>
-          messages.filter(({ sequence }) => sequence > afterSequence).slice(0, limit),
-        readCommittedMessagesByIds: async ({ messageIds }) =>
-          messages.filter(({ id }) => messageIds.includes(id)),
-      },
-      generations: repository.threadDistillationState(),
+      memory,
       state: repository.productMemoryState(),
-      relevantMemoryIds: () => relevant as never,
-      externalOrigins: runExternalOrigins(externalContent),
-      product: memory,
-      approvals: repository.sensitiveMemoryApprovals(),
-      reminders: repository.memoryReminders(),
       book: repository.memoryBook(),
       ledger: repository.decisionLedger(),
-      backlog: repository.memoryCaptureBacklog(),
-      unitOfWork: repository.unitOfWork(),
-      timeZone: "Asia/Shanghai",
+      threads: repository.threadRepository(),
       payloads,
       protector: adapters.payloadProtector,
       clock: { now: () => T0 },
-      assertActive: async () => {},
-      externalTag: async () => captureTag,
-      generate: async (_request, prompt, onAdmitted, call) => {
-        prompts.push(prompt);
-        calls.push(call);
-        onAdmitted();
-        const next = outputs.shift() ?? '{"memories":[]}';
-        if (next instanceof Error) throw next;
-        return next;
-      },
-      onAudit: (record) => audits.push(record),
-      onFailure: (error) => failures.push(error),
+      limits: { maximumCharacters: 300, maximumWritesPerRun: 50 },
     });
+    const writeTools = new ProductionMemoryWriteTools({
+      writer,
+      onAudit: (record) => writes.push(record),
+    });
+    let toolCalls = 0;
+    const tool =
+      (capabilityRef: string) =>
+      async (
+        args: Record<string, unknown>,
+        options: { readonly runId?: string; readonly externalOrigins?: readonly string[] } = {},
+      ) => {
+        toolCalls += 1;
+        return (await writeTools.run(
+          {
+            capabilityRef,
+            runId: options.runId ?? "run-memory-capture",
+            toolCallId: `call-${toolCalls}`,
+            arguments: args,
+            context: { threadId: THREAD_ID },
+          } as never,
+          options.externalOrigins ? { externalOrigins: options.externalOrigins } : {},
+        )) as { readonly number: number };
+      };
+    const save = tool(MEMORY_SAVE_CAPABILITY_REF);
+    const update = tool(MEMORY_UPDATE_CAPABILITY_REF);
+    const forget = tool(MEMORY_FORGET_CAPABILITY_REF);
+    const memoryIdOf = async (number: number) => {
+      const memoryId = await repository
+        .productMemoryState()
+        .byNumber({ ownerId: OWNER_ID, agentId: AGENT_ID, number });
+      if (!memoryId) throw new Error(`no memory number ${number}`);
+      return memoryId as string;
+    };
+    const remember = async (
+      text: string,
+      options: {
+        readonly quote?: string;
+        readonly category?: string;
+        readonly runId?: string;
+        readonly externalOrigins?: readonly string[];
+      } = {},
+    ) => {
+      const { quote, category, ...call } = options;
+      const saved = await save(
+        {
+          text,
+          source: "owner_said",
+          quote: quote ?? message,
+          ...(category === undefined ? {} : { category }),
+        },
+        call,
+      );
+      return memoryIdOf(saved.number);
+    };
+    const said = async (
+      runId: string,
+      ownerText: string,
+      text: string,
+      options: { readonly quote?: string; readonly category?: string } = {},
+    ) => {
+      await turn("owner", ownerText, runId);
+      return remember(text, { quote: options.quote ?? ownerText, runId, ...options });
+    };
+    const numberOf = async (memoryId: string) => {
+      const [found] = await repository
+        .productMemoryState()
+        .numbers({ ownerId: OWNER_ID, agentId: AGENT_ID, memoryIds: [memoryId as never] });
+      if (!found) throw new Error(`no number for ${memoryId}`);
+      return found.number;
+    };
+    const revise = async (
+      memoryId: string,
+      runId: string,
+      ownerText: string,
+      text: string,
+      quote: string = ownerText,
+    ) => {
+      await turn("owner", ownerText, runId);
+      await update(
+        { number: await numberOf(memoryId), text, source: "owner_said", quote },
+        { runId },
+      );
+    };
+    const supersede = async (oldId: string, newId: string) => {
+      const record = await repository.productMemoryState().read(newId as never);
+      if (!record) throw new Error("no replacing memory");
+      await memory.applyProposal(
+        { decision: "create", memory: record as never, supersedes: oldId as never },
+        await repository.memoryBook().directGeneration({ ownerId: OWNER_ID, agentId: AGENT_ID }),
+      );
+    };
     const requestFor = (runId: string) =>
       ({
         ownerId: OWNER_ID,
@@ -476,12 +444,18 @@ describe("production memory capture", () => {
       provider,
       ledgerEntries,
       plaintext,
-      capture,
+      save,
+      update,
+      forget,
+      writes,
+      remember,
+      said,
+      supersede,
+      revise,
+      numberOf,
+      memoryIdOf,
       control,
       actionRules,
-      markThread: (threadId: string, origins: readonly string[]) => {
-        externalMarks.set(externalContentKey({ threadId, runId: "" }), origins);
-      },
       reminderTools,
       ruleTools: new ProductionOwnerRuleTools(ruleWriter, async () => ownerChose.value),
       ruleWriter,
@@ -491,18 +465,7 @@ describe("production memory capture", () => {
       request: requestFor("run-memory-capture"),
       requestFor,
       turn,
-      markInternal: (runId: string) => {
-        const index = messages.findIndex((item) => item.runId === runId);
-        const found = messages[index];
-        if (!found) throw new Error("no message for that run");
-        messages[index] = { ...found, internal: true };
-      },
-      outputs,
-      relevant,
       audits,
-      failures,
-      prompts,
-      calls,
       classifyOutputs,
       classifyPrompts,
       classifyFailures,
@@ -549,124 +512,53 @@ describe("production memory capture", () => {
       payload: { memoryId, action, expectedRevision, contentRef },
     } as never);
 
-  it("[MH-1] keeps every round of a back-and-forth fact, its stance and the Owner's words", async () => {
-    const memoryOutput = (memory: Record<string, unknown>) =>
-      JSON.stringify({
-        memories: [
-          {
-            kind: "durable_fact",
-            classification: "private",
-            confidence: 900,
-            category: "preference",
-            subCategory: "社交",
-            ...memory,
-          },
-        ],
-      });
-    const context = await setup(
-      "我超想出去玩，周末去哪儿都行",
-      memoryOutput({
-        decision: "create",
-        text: "主人很喜欢出去玩",
-        stance: "想出去玩",
-        quote: "我超想出去玩，周末去哪儿都行",
-      }),
-    );
-    const options = (
-      context.capture as unknown as {
-        options: ConstructorParameters<typeof ProductionMemoryCapture>[0];
-      }
-    ).options;
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    const round = async (runId: string, ownerText: string, output: string) => {
-      await context.turn("owner", ownerText, runId);
-      context.outputs.push(output);
-      const capture = new ProductionMemoryCapture(options);
-      await capture.start(context.requestFor(runId));
-      await capture.stop();
-    };
-    const head = async () => {
-      const [current] = (
-        await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID)
-      ).filter(({ attributes }) => !attributes?.supersededBy);
-      if (!current) throw new Error("no current memory");
-      return current.id;
-    };
-    const first = await head();
-    await round(
+  it("[MH-1] keeps every version of a fact the Owner keeps changing, with the Owner's words for each", async () => {
+    const context = await setup("我超想出去玩，周末去哪儿都行");
+    const first = await context.remember("主人很喜欢出去玩", { category: "preference" });
+    const second = await context.said(
       "run-out-2",
       "其实我不爱出门，有点社恐",
-      memoryOutput({
-        decision: "supersede",
-        existingMemoryId: first,
-        text: "主人不爱出去玩，有社恐",
-        stance: "不想出去玩",
-        quote: "其实我不爱出门，有点社恐",
-      }),
+      "主人不爱出去玩，有社恐",
+      { category: "preference" },
     );
-    const second = await head();
-    await round(
-      "run-out-3",
-      "真的不想出去，别劝我",
-      memoryOutput({
-        decision: "unchanged",
-        existingMemoryId: second,
-        text: "主人不爱出去玩，有社恐",
-        stance: "不想出去玩",
-        quote: "真的不想出去，别劝我",
-      }),
-    );
-    expect(context.prompts.at(-1)).toContain('"stance":"不想出去玩"');
-    await round(
+    await context.supersede(first, second);
+    await context.revise(
+      second,
       "run-out-4",
       "我不想出门，最近都宅在家打游戏",
-      memoryOutput({
-        decision: "update",
-        existingMemoryId: second,
-        text: "主人不想出门，最近都宅在家打游戏",
-        stance: "不想出去玩",
-        quote: "最近都宅在家打游戏",
-      }),
+      "主人不想出门，最近都宅在家打游戏",
+      "最近都宅在家打游戏",
     );
-    await round(
+    const third = await context.said(
       "run-out-5",
       "现在又想出去玩了，想有人带我",
-      memoryOutput({
-        decision: "supersede",
-        existingMemoryId: second,
-        text: "主人想有人带他出去玩",
-        stance: "想出去玩",
-        quote: "现在又想出去玩了",
-      }),
+      "主人想有人带他出去玩",
+      { category: "preference", quote: "现在又想出去玩了" },
     );
-    const third = await head();
-    expect(context.failures).toEqual([]);
+    await context.supersede(second, third);
+    expect(context.writes.filter(({ outcome }) => outcome === "rejected")).toEqual([]);
     const byId = async () =>
       new Map((await overview(context.control)).memories.map((item) => [item.memoryId, item]));
     const nodes = (memory: { history: readonly Record<string, unknown>[] } | undefined) =>
-      memory?.history.map(({ kind, text, stance, quote, sourceThreadId, sourceDeleted }) => ({
+      memory?.history.map(({ kind, text, quote, sourceThreadId, sourceDeleted }) => ({
         kind,
         text,
-        stance,
         quote,
         sourceThreadId,
         sourceDeleted,
       }));
     const view = await byId();
-    expect(view.get(first)).toMatchObject({ supersededBy: second, stance: "想出去玩" });
+    expect(view.get(first)).toMatchObject({ supersededBy: second });
     expect(view.get(second)).toMatchObject({
       supersededBy: third,
       text: "主人不想出门，最近都宅在家打游戏",
-      stance: "不想出去玩",
     });
-    expect(view.get(third)).toMatchObject({ supersededBy: null, stance: "想出去玩" });
+    expect(view.get(third)).toMatchObject({ supersededBy: null });
     const from = { sourceThreadId: THREAD_ID, sourceDeleted: false };
     expect(nodes(view.get(first))).toEqual([
       {
         kind: "created",
         text: "主人很喜欢出去玩",
-        stance: "想出去玩",
         quote: "我超想出去玩，周末去哪儿都行",
         ...from,
       },
@@ -675,21 +567,12 @@ describe("production memory capture", () => {
       {
         kind: "created",
         text: "主人不爱出去玩，有社恐",
-        stance: "不想出去玩",
         quote: "其实我不爱出门，有点社恐",
-        ...from,
-      },
-      {
-        kind: "reaffirmed",
-        text: "主人不爱出去玩，有社恐",
-        stance: "不想出去玩",
-        quote: "真的不想出去，别劝我",
         ...from,
       },
       {
         kind: "updated",
         text: "主人不想出门，最近都宅在家打游戏",
-        stance: "不想出去玩",
         quote: "最近都宅在家打游戏",
         ...from,
       },
@@ -698,7 +581,6 @@ describe("production memory capture", () => {
       {
         kind: "created",
         text: "主人想有人带他出去玩",
-        stance: "想出去玩",
         quote: "现在又想出去玩了",
         ...from,
       },
@@ -718,7 +600,6 @@ describe("production memory capture", () => {
     expect(nodes(after.get(third))?.[1]).toMatchObject({ quote: null, sourceThreadId: null });
     expect(nodes(after.get(second))?.map(({ kind }) => kind)).toEqual([
       "created",
-      "reaffirmed",
       "updated",
       "restored",
     ]);
@@ -766,12 +647,8 @@ describe("production memory capture", () => {
     );
 
   it("[P3-7] rolls a memory edited three times back to its first version and keeps every earlier step", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const edits = ["主人最喜欢的颜色是深蓝色", "主人最喜欢的颜色是绿色", "主人最喜欢的颜色是红色"];
     for (const [index, text] of edits.entries()) {
       const [current] = (await gatewayOverview(context.control)).memories;
@@ -911,73 +788,19 @@ describe("production memory capture", () => {
   });
 
   it("[P3-7] restores an earlier wording of a replaced memory into the current one", async () => {
-    const memoryOutput = (memory: Record<string, unknown>) =>
-      JSON.stringify({
-        memories: [
-          {
-            kind: "durable_fact",
-            classification: "private",
-            confidence: 900,
-            category: "identity",
-            ...memory,
-          },
-        ],
-      });
-    const context = await setup(
-      "我住在杭州",
-      memoryOutput({ decision: "create", text: "主人住在杭州", quote: "我住在杭州" }),
-    );
-    const options = (
-      context.capture as unknown as {
-        options: ConstructorParameters<typeof ProductionMemoryCapture>[0];
-      }
-    ).options;
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    const round = async (runId: string, ownerText: string, output: string) => {
-      await context.turn("owner", ownerText, runId);
-      context.outputs.push(output);
-      const capture = new ProductionMemoryCapture(options);
-      await capture.start(context.requestFor(runId));
-      await capture.stop();
-    };
-    const [old] = (await gatewayOverview(context.control)).memories;
-    if (!old) throw new Error("old");
-    await round(
-      "run-home-2",
-      "其实我住在杭州西湖边",
-      memoryOutput({
-        decision: "update",
-        existingMemoryId: old.memoryId,
-        text: "主人住在杭州西湖边",
-        quote: "其实我住在杭州西湖边",
-      }),
-    );
-    await round(
-      "run-home-3",
-      "我搬到南京了",
-      memoryOutput({
-        decision: "supersede",
-        existingMemoryId: old.memoryId,
-        text: "主人住在南京",
-        quote: "我搬到南京了",
-      }),
-    );
-    const middle = (await gatewayOverview(context.control)).memories.find(
-      ({ supersededBy }) => supersededBy === null,
-    );
-    if (!middle) throw new Error("middle");
-    await round(
-      "run-home-4",
-      "我又搬到上海了",
-      memoryOutput({
-        decision: "supersede",
-        existingMemoryId: middle.memoryId,
-        text: "主人住在上海",
-        quote: "我又搬到上海了",
-      }),
-    );
-    expect(context.failures).toEqual([]);
+    const context = await setup("我住在杭州");
+    const oldId = await context.remember("主人住在杭州", { category: "identity" });
+    await context.revise(oldId, "run-home-2", "其实我住在杭州西湖边", "主人住在杭州西湖边");
+    const middleId = await context.said("run-home-3", "我搬到南京了", "主人住在南京", {
+      category: "identity",
+    });
+    await context.supersede(oldId, middleId);
+    const headId = await context.said("run-home-4", "我又搬到上海了", "主人住在上海", {
+      category: "identity",
+    });
+    await context.supersede(middleId, headId);
+    const old = { memoryId: oldId };
+    const middle = { memoryId: middleId };
     const view = await gatewayOverview(context.control);
     const replaced = view.memories.find(({ memoryId }) => memoryId === old.memoryId);
     const head = view.memories.find(({ supersededBy }) => supersededBy === null);
@@ -999,7 +822,6 @@ describe("production memory capture", () => {
       ),
     ).rejects.toThrow("MEMORY_VERSION_TARGET_NOT_CURRENT");
     const state = context.repository.productMemoryState();
-    expect((await state.read(head.memoryId as never))?.confidencePermille).toBe(900);
     await restoreVersion(
       context.control,
       head.memoryId,
@@ -1045,12 +867,8 @@ describe("production memory capture", () => {
   });
 
   it("[P3-7] copies a less sensitive earlier wording at the current memory's level", async () => {
-    const context = await setup(
-      "我住在杭州",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人住在杭州","classification":"private","confidence":950,"explicit":true,"quote":"我住在杭州"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("我住在杭州");
+    await context.remember("主人住在杭州", { quote: "我住在杭州" });
     const [memory] = (await gatewayOverview(context.control)).memories;
     if (!memory) throw new Error("memory");
     await context.protect("payload-public", "主人住在浙江", "public" as never);
@@ -1102,12 +920,8 @@ describe("production memory capture", () => {
   });
 
   it("[P3-7] refuses to copy a more sensitive earlier wording into a less sensitive memory", async () => {
-    const context = await setup(
-      "我住在杭州",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人住在杭州","classification":"private","confidence":950,"explicit":true,"quote":"我住在杭州"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("我住在杭州");
+    await context.remember("主人住在杭州", { quote: "我住在杭州" });
     const [memory] = (await gatewayOverview(context.control)).memories;
     if (!memory) throw new Error("memory");
     await context.protect("payload-secret", "主人在杭州看心理医生", "sensitive");
@@ -1152,181 +966,9 @@ describe("production memory capture", () => {
     expect((await gatewayOverview(context.control)).memories[0]?.text).toBe("主人住在杭州");
   });
 
-  it.each([
-    [
-      "health",
-      "我对青霉素过敏，最近在吃降压药。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人对青霉素过敏","classification":"sensitive","topic":"health","confidence":950,"quote":"我对青霉素过敏，最近在吃降压药"},{"kind":"durable_fact","decision":"create","text":"主人在吃降压药","classification":"sensitive","topic":"health","confidence":950,"quote":"我对青霉素过敏，最近在吃降压药"}]}',
-      ["主人在吃降压药", "主人对青霉素过敏"],
-    ],
-    [
-      "finance",
-      "我月薪三万。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人月薪三万","classification":"sensitive","topic":"finance","confidence":950,"quote":"我月薪三万"}]}',
-      ["主人月薪三万"],
-    ],
-  ])(
-    "[ADR-0286] stores %s facts directly as private, without asking the Owner first",
-    async (_name, message, output, texts) => {
-      const context = await setup(message, output);
-      await context.capture.start(context.request);
-      await context.capture.stop();
-      expect(context.failures).toEqual([]);
-      const snapshot = await overview(context.control);
-      expect(snapshot.pending).toEqual([]);
-      expect(snapshot.memories.map(({ text }) => text).sort()).toEqual(texts);
-      expect(
-        new Set(snapshot.memories.map(({ dataClassification }) => dataClassification)),
-      ).toEqual(new Set(["private"]));
-      expect(context.audits.map(({ outcome }) => outcome)).not.toContain("approval_requested");
-      await context.memory.runProjectionBatch(5);
-      expect(context.provider.upserts.map(({ content }) => content).sort()).toEqual(texts);
-    },
-  );
-
-  it("[I-129] tells the model that only passwords, keys and one-time codes are restricted and everything else is private", () => {
-    const prompt = memoryCapturePrompt("记住我的密码是 abc12345", [], null, null, null);
-    expect(prompt).toContain("密码、密钥、一次性验证码填 restricted，其他都填 private");
-    expect(prompt).not.toContain("用 sensitive");
-  });
-
-  it.each([
-    [
-      "the Owner asked to remember",
-      "记住我家 Wi-Fi 的密码是 abc12345。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人家的 Wi-Fi 密码是 abc12345","classification":"sensitive","topic":"other","confidence":990,"explicit":true,"quote":"我家 Wi-Fi 的密码是 abc12345"}]}',
-    ],
-    [
-      "the model calls private",
-      "我家 Wi-Fi 的密码是 abc12345，你帮我看看信号。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人家的 Wi-Fi 密码是 abc12345","classification":"private","confidence":900,"explicit":false,"quote":"我家 Wi-Fi 的密码是 abc12345"}]}',
-    ],
-  ])("[ADR-0286] refuses to store a password %s", async (_name, message, output) => {
-    const context = await setup(message, output);
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.failures).toEqual([]);
-    expect(context.audits.map(({ outcome }) => outcome)).toEqual(["restricted_excluded"]);
-    expect(await overview(context.control)).toMatchObject({ memories: [], pending: [] });
-  });
-
-  it("[I-129] asks the model to mark health, money, identity numbers and other people's matters private, not sensitive", () => {
-    const prompt = memoryCapturePrompt("我老婆叫陈静，在医院当药剂师", [], null, null, null);
-    expect(prompt).toContain("健康、财务、证件号码、别人的私事等也填 private");
-    expect(prompt).not.toContain("他人隐私");
-  });
-
-  it.each([
-    [
-      "an identity number the Owner asked to remember",
-      "记住我的身份证号 110101199003071234。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人的身份证号是 110101199003071234","classification":"private","confidence":990,"explicit":true,"quote":"我的身份证号 110101199003071234"}]}',
-      "主人的身份证号是 110101199003071234",
-    ],
-    [
-      "a card number the Owner did not ask to remember",
-      "我的银行卡号 6222020200112233445 绑定了工资。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人的银行卡号是 6222020200112233445","classification":"sensitive","topic":"finance","confidence":900,"explicit":false,"quote":"我的银行卡号 6222020200112233445"}]}',
-      "主人的银行卡号是 6222020200112233445",
-    ],
-    [
-      "a memory whose quote alone holds the card number",
-      "记住我绑定了工资的银行卡号 6222020200112233445。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人有一张绑定工资的银行卡","classification":"private","confidence":990,"explicit":true,"quote":"银行卡号 6222020200112233445"}]}',
-      "主人有一张绑定工资的银行卡",
-    ],
-  ])(
-    "[ADR-0286] stores %s as written, private, without asking",
-    async (_name, message, output, text) => {
-      const context = await setup(message, output);
-      await context.capture.start(context.request);
-      await context.capture.stop();
-      expect(context.failures).toEqual([]);
-      const snapshot = await overview(context.control);
-      expect(snapshot.pending).toEqual([]);
-      expect(
-        snapshot.memories.map(({ text: stored, dataClassification }) => [
-          stored,
-          dataClassification,
-        ]),
-      ).toEqual([[text, "private"]]);
-    },
-  );
-
-  it("[mask-not-block] still stores an ordinary long number the model calls private without asking", async () => {
-    const context = await setup(
-      "我的订单号是 12345，记得帮我查。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人有一个订单号 12345","classification":"private","confidence":900,"explicit":false,"quote":"我的订单号是 12345"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    const snapshot = await overview(context.control);
-    expect(snapshot.pending).toEqual([]);
-    expect(snapshot.memories.map(({ dataClassification }) => dataClassification)).toEqual([
-      "private",
-    ]);
-  });
-
-  it.each([
-    ["inside the message", '记住我的密码: ab"c\\d 这件事。', "我的密码: ", " 这件事"],
-    ["at the end of the message", '记住我的密码是 ab"c\\d', "我的密码是 ", ""],
-    ["plain at the end of the message", "记住我的密码是 hunter2abc", "我的密码是 ", ""],
-  ])(
-    "[ADR-0286] restores a masked password %s and then refuses to store it",
-    async (_name, message, before, after) => {
-      const placeholder = placeholderOf(message);
-      const context = await setup(
-        message,
-        JSON.stringify({
-          memories: [
-            {
-              kind: "durable_fact",
-              decision: "create",
-              text: `主人的密码是 ${placeholder}`,
-              classification: "private",
-              confidence: 990,
-              explicit: true,
-              quote: `${before}${placeholder}${after}`,
-            },
-          ],
-        }),
-      );
-      await context.capture.start(context.request);
-      await context.capture.stop();
-      expect(context.failures).toEqual([]);
-      expect(context.audits.map(({ outcome }) => outcome)).toEqual(["restricted_excluded"]);
-      expect(await overview(context.control)).toMatchObject({ memories: [], pending: [] });
-    },
-  );
-
-  it("[ADR-0286] refuses a candidate whose quote holds a password even when its text is an unrestorable placeholder", async () => {
-    const context = await setup(
-      "记住我的密码: hunter2abc 这件事。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人的密码是 [密码#zzzzzzzz]","classification":"private","confidence":990,"explicit":true,"quote":"我的密码: hunter2abc"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(await overview(context.control)).toMatchObject({ memories: [], pending: [] });
-  });
-
-  it("[mask-not-block] still drops a candidate the model itself classifies as restricted", async () => {
-    const context = await setup(
-      "记住我的护照号 E12345678。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人的护照号是 E12345678","classification":"restricted","confidence":990,"explicit":true,"quote":"我的护照号 E12345678"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.audits.map(({ outcome }) => outcome)).toEqual(["restricted_excluded"]);
-    expect(await overview(context.control)).toMatchObject({ memories: [], pending: [] });
-  });
-
   it("lets the Owner correct and delete a Memory and keeps the memory index in step", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.memory.runProjectionBatch(5);
     const [memory] = (await overview(context.control)).memories;
     if (!memory) throw new Error("memory");
@@ -1350,339 +992,23 @@ describe("production memory capture", () => {
     expect(jobs.map(({ operation }) => operation)).toContain("delete");
   });
 
-  it("stores an Owner fact as active long-term Memory and projects it", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '```json\n{"memories":[{"kind":"durable_fact","decision":"create","existingMemoryId":null,"text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"inference":false,"explicit":true,"category":"preference","importance":600,"entities":[],"quote":"我最喜欢的颜色是蓝色"},{"kind":"durable_fact","decision":"create","existingMemoryId":null,"text":"主人好像喜欢海","classification":"private","confidence":900,"inference":true,"explicit":false,"quote":"我最喜欢的颜色是蓝色"}]}\n```',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.failures).toEqual([]);
-    expect(context.prompts[0]).toContain("我最喜欢的颜色是蓝色");
-    const active = await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
-    const formal = active.filter(({ attributes }) => attributes?.tentative !== true);
-    const tentative = active.filter(({ attributes }) => attributes?.tentative === true);
-    expect(active).toHaveLength(2);
-    expect(formal).toHaveLength(1);
-    expect(formal[0]).toMatchObject({
-      status: "active",
-      dataClassification: "private",
-      sourceThreadId: THREAD_ID,
-      confidencePermille: 950,
-      attributes: {
-        category: "preference",
-        importancePermille: 600,
-        entities: [],
-        validFrom: null,
-        validTo: null,
-        supersededBy: null,
-        evidenceVerified: true,
-      },
-    });
-    expect(context.audits.map(({ outcome }) => outcome)).toEqual([
-      "explicitly_approved",
-      "tentative_kept",
-    ]);
-    await context.memory.runProjectionBatch(5);
-    expect(context.provider.upserts.map(({ content }) => content).sort()).toEqual([
-      "主人好像喜欢海",
-      "主人最喜欢的颜色是蓝色",
-    ]);
-    expect(tentative).toHaveLength(1);
-    expect(tentative[0]).toMatchObject({
-      inference: true,
-      confidencePermille: 700,
-      sourceThreadId: THREAD_ID,
-      attributes: { tentative: true, evidenceVerified: true },
-    });
-    expect(await context.plaintext(tentative[0]?.contentRef ?? null)).toBe("主人好像喜欢海");
-    const ledger = await context.ledgerEntries();
-    expect(ledger).toHaveLength(2);
-    const kept = ledger.find(({ outcome }) => outcome === "kept");
-    const suppressed = ledger.find(({ reasonCode }) => reasonCode === "kept_tentative");
-    expect(kept).toMatchObject({
-      reasonCode: "explicitly_approved",
-      category: "preference",
-      confidencePermille: 950,
-      inferred: false,
-    });
-    expect(suppressed).toMatchObject({
-      outcome: "kept",
-      reasonCode: "kept_tentative",
-      category: "other",
-      confidencePermille: 700,
-      inferred: true,
-    });
-    expect(suppressed?.subjectRef).toBe(tentative[0]?.id);
-    expect(await context.plaintext(suppressed?.contentRef ?? null)).toBe("主人好像喜欢海");
-  });
-
-  it("[PA-2] a tentative memory is confirmed by `unchanged` only with a verified owner quote", async () => {
-    const context = await setup(
-      "好家里只喝明治的牛奶",
-      '{"memories":[{"kind":"durable_fact","decision":"create","existingMemoryId":null,"text":"主人偏好明治乳制品","classification":"private","confidence":700,"inference":true,"quote":"好家里只喝明治的牛奶"}]}',
-    );
-    const options = (
-      context.capture as unknown as {
-        options: ConstructorParameters<typeof ProductionMemoryCapture>[0];
-      }
-    ).options;
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    const tentativeState = async () => {
-      const [record] = (
-        await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID)
-      ).filter(({ attributes }) => attributes?.evidenceVerified === true);
-      if (!record) throw new Error("no memory");
-      return record;
-    };
-    const created = await tentativeState();
-    expect(created.attributes?.tentative).toBe(true);
-    const unchanged = (quote: string) =>
-      JSON.stringify({
-        memories: [
-          {
-            kind: "durable_fact",
-            decision: "unchanged",
-            existingMemoryId: created.id,
-            text: "主人偏好明治乳制品",
-            classification: "private",
-            confidence: 900,
-            inference: false,
-            quote,
-          },
-        ],
-      });
-    const round = async (
-      runId: string,
-      ownerText: string,
-      output: string,
-      ...judge: readonly string[]
-    ) => {
-      await context.turn("owner", ownerText, runId);
-      context.outputs.push(output, ...judge);
-      const capture = new ProductionMemoryCapture(options);
-      await capture.start(context.requestFor(runId));
-      await capture.stop();
-    };
-    await round("run-pa2-2", "今天天气不错", unchanged("明治"));
-    expect((await tentativeState()).attributes?.tentative).toBe(true);
-    expect(context.audits.map(({ outcome }) => outcome)).toContain("evidence_unverified");
-    const callsBefore = context.calls.length;
-    await round(
-      "run-pa2-unrelated",
-      "明天下午三点开会",
-      unchanged("明天下午三点开会"),
-      '{"supports":false}',
-    );
-    expect(context.calls.length - callsBefore).toBe(2);
-    expect((await tentativeState()).attributes?.tentative).toBe(true);
-    await round(
-      "run-pa2-judge-down",
-      "我又买了明治的牛奶",
-      unchanged("我又买了明治的牛奶"),
-      "not json",
-      "still not json",
-    );
-    expect((await tentativeState()).attributes?.tentative).toBe(true);
-    expect(context.failures).toHaveLength(1);
-    context.failures.length = 0;
-    await round(
-      "run-pa2-3",
-      "我又买了明治的牛奶",
-      unchanged("我又买了明治的牛奶"),
-      '{"supports":true}',
-    );
-    expect((await tentativeState()).attributes?.tentative).not.toBe(true);
-    expect(context.prompts.at(-1)).toContain("ownerQuote");
-    const confirmed = (await context.ledgerEntries()).filter(
-      ({ reasonCode }) => reasonCode === "tentative_confirmed",
-    );
-    expect(confirmed.map(({ outcome, category }) => [outcome, category])).toEqual([
-      ["kept", created.attributes?.category],
-    ]);
-    expect(context.failures).toEqual([]);
-  });
-
-  it("captures each Run once and offers existing memories for updates", async () => {
-    const context = await setup(
-      "我改主意了，现在最喜欢绿色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是绿色","classification":"private","confidence":900,"quote":"我改主意了，现在最喜欢绿色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.prompts).toHaveLength(1);
-    expect(
-      await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID),
-    ).toHaveLength(1);
-  });
-
-  it("[PR631-1] does not turn a message hidden from the Owner into a memory", async () => {
-    const context = await setup(
-      "我改主意了，现在最喜欢绿色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是绿色","classification":"private","confidence":900,"quote":"我改主意了，现在最喜欢绿色"}]}',
-    );
-    context.markInternal("run-memory-capture");
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.prompts).toHaveLength(0);
-    expect(
-      await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID),
-    ).toHaveLength(0);
-  });
-
-  it("drops a memory whose quote is not in the Owner's message", async () => {
-    const context = await setup(
-      "我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人住在杭州","classification":"private","confidence":950,"quote":"我住在杭州西湖边上"},{"kind":"durable_fact","decision":"create","text":"主人有一只猫","classification":"private","confidence":950}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.failures).toEqual([]);
-    expect(context.audits.map(({ outcome }) => outcome)).toEqual([
-      "evidence_unverified",
-      "evidence_unverified",
-    ]);
-    expect(
-      await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID),
-    ).toHaveLength(0);
-    const ledger = await context.ledgerEntries();
-    expect(ledger).toHaveLength(2);
-    expect(ledger.map(({ outcome, reasonCode }) => [outcome, reasonCode])).toEqual([
-      ["discarded", "evidence_unverified"],
-      ["discarded", "evidence_unverified"],
-    ]);
-    expect(
-      ledger.map(({ category, confidencePermille, inferred }) => [
-        category,
-        confidencePermille,
-        inferred,
-      ]),
-    ).toEqual([
-      ["other", 950, false],
-      ["other", 950, false],
-    ]);
-    expect(
-      (await Promise.all(ledger.map(({ contentRef }) => context.plaintext(contentRef)))).sort(),
-    ).toEqual(["主人住在杭州", "主人有一只猫"].sort());
-  });
-
-  it("[ADR-0286] keeps no text of a candidate that holds a machine secret, even when its quote fails", async () => {
-    const context = await setup(
-      "我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人的密钥是 ' +
-        FAKE_OPENAI_KEY +
-        '","classification":"private","confidence":950,"quote":"我的密钥是这个"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.failures).toEqual([]);
-    const ledger = await context.ledgerEntries();
-    expect(ledger).toHaveLength(1);
-    expect(ledger[0]).toMatchObject({
-      outcome: "discarded",
-      reasonCode: "restricted_excluded",
-      contentRef: null,
-    });
-  });
-
-  it("writes no ledger row for a candidate whose quote is in the message and is simply dropped as invalid", async () => {
-    const context = await setup(
-      "我今天又不想出去玩了，真的。",
-      '{"memories":[{"kind":"durable_fact","decision":"unchanged","existingMemoryId":"memory-not-shown","text":"主人最近不想出去玩","classification":"private","confidence":900,"quote":"我今天又不想出去玩了"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(await context.ledgerEntries()).toEqual([]);
-  });
-
-  it("[MH-1] logs a round where the model kept nothing or named a memory it was not shown", async () => {
-    const empty = await setup("我今天又不想出去玩了。", '{"memories":[]}');
-    await empty.capture.start(empty.request);
-    await empty.capture.stop();
-    expect(empty.failures).toEqual([]);
-    expect(empty.audits.map(({ outcome }) => outcome)).toEqual(["nothing_to_remember"]);
-    const unknown = await setup(
-      "我今天又不想出去玩了，真的。",
-      '{"memories":[{"kind":"durable_fact","decision":"unchanged","existingMemoryId":"memory-not-shown","text":"主人最近不想出去玩","classification":"private","confidence":900,"quote":"我今天又不想出去玩了"}]}',
-    );
-    await unknown.capture.start(unknown.request);
-    await unknown.capture.stop();
-    expect(unknown.failures).toEqual([]);
-    expect(unknown.audits.map(({ outcome }) => outcome)).toEqual(["candidate_invalid"]);
-  });
-
-  it("reports an invalid model response without writing Memory", async () => {
-    const context = await setup("我叫 Andy。", "好的，我记住了。");
-    context.outputs.push("好的，我记住了。");
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.failures).toHaveLength(2);
-    expect(context.audits.map(({ outcome }) => outcome)).toEqual([
-      "extraction_failed",
-      "extraction_failed",
-    ]);
-    expect(
-      await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID),
-    ).toHaveLength(0);
-  });
-  it("updates a recalled memory using the previous answer as context", async () => {
-    const context = await setup(
-      "我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    const [saved] = await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
-    if (!saved) throw new Error("memory missing");
-    await context.turn("agent", "那你现在最喜欢什么颜色？", "run-memory-capture");
-    await context.turn("owner", "绿色", "run-memory-capture-2");
-    context.relevant.push(saved.id);
-    context.outputs.push(
-      JSON.stringify({
-        memories: [
-          {
-            kind: "durable_fact",
-            decision: "update",
-            existingMemoryId: saved.id,
-            text: "主人最喜欢的颜色是绿色",
-            classification: "private",
-            confidence: 950,
-            quote: "绿色",
-          },
-        ],
-      }),
-    );
-    const second = new ProductionMemoryCapture(
-      (
-        context.capture as unknown as {
-          options: ConstructorParameters<typeof ProductionMemoryCapture>[0];
-        }
-      ).options,
-    );
-    await second.start(context.requestFor("run-memory-capture-2"));
-    await second.stop();
-    expect(context.failures).toEqual([]);
-    expect(context.prompts[1]).toContain("那你现在最喜欢什么颜色？");
-    expect(context.prompts[1]).toContain(saved.id);
-    const active = await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
-    expect(active).toHaveLength(1);
-    expect(active[0]).toMatchObject({ id: saved.id, revision: 2 });
-  });
-
   it("schedules a reminder for a commitment and lets the Owner snooze and dismiss it", async () => {
-    const context = await setup(
-      "我答应老板周五下午三点前交季度报告。",
-      '{"memories":[{"kind":"commitment","decision":"create","existingMemoryId":null,"text":"主人答应老板周五下午三点前交季度报告","classification":"private","confidence":950,"inference":false,"explicit":false,"category":"event","importance":800,"entities":[],"validFrom":null,"dueAt":"2026-10-30T15:00","remindBefore":60,"repeat":"none","quote":"我答应老板周五下午三点前交季度报告"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.failures).toEqual([]);
-    expect(context.prompts.at(-1)).toContain('"ownerTimeZone":"Asia/Shanghai"');
-    const [saved] = await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
+    const context = await setup("我答应老板周五下午三点前交季度报告，提前一小时提醒我。");
+    const { reminderId } = (await context.reminderTools.run({
+      runId: createRunId("run-memory-capture"),
+      toolCallId: "call-report",
+      capabilityRef: "reminder.set",
+      capabilityHandleRef: null,
+      arguments: {
+        text: "主人答应老板周五下午三点前交季度报告",
+        due: "2026-10-30T15:00",
+        remindBefore: 60,
+        repeat: "none",
+      },
+      dataClassification: "private",
+      context: { threadId: THREAD_ID },
+    } as never)) as { reminderId: string };
     const reminders = context.repository.memoryReminders();
-    const reminderId = `reminder:${saved?.id}`;
     expect(await reminders.read(reminderId)).toMatchObject({
       dueAt: "2026-10-30T07:00:00.000Z",
       remindAt: "2026-10-30T06:00:00.000Z",
@@ -1757,12 +1083,8 @@ describe("production memory capture", () => {
   });
 
   it("keeps reminder and memory ids within the gateway limit when the command key or tool call id is as long as allowed", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect("payload-long", "给妈妈打电话");
     const longKey = `page-${"k".repeat(123)}`;
     const page = { contentRef: "payload-long", due: "2026-10-26", repeat: "none" };
@@ -1817,12 +1139,8 @@ describe("production memory capture", () => {
   });
 
   it("keeps a reminder set from the conversation out of the remembered list while the fact the owner stated stays", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const set = (await context.reminderTools.run({
       runId: createRunId("run-sleep-reminder"),
       toolCallId: "call-sleep",
@@ -1841,10 +1159,8 @@ describe("production memory capture", () => {
   });
 
   it("sets, lists and cancels reminders from the conversation tool and the reminders page through one writer", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const tool = (name: string, args: Record<string, unknown>, id: string) =>
       context.reminderTools.run({
         runId: createRunId("run-reminder-tool"),
@@ -1856,8 +1172,6 @@ describe("production memory capture", () => {
         context: { threadId: THREAD_ID },
       } as never) as Promise<Record<string, unknown>>;
     await context.protect("payload-page", "给妈妈打电话");
-    await context.capture.start(context.request);
-    await context.capture.stop();
     const reminders = context.repository.memoryReminders();
     const upcoming = async () =>
       (await overview(context.control)).upcoming.map(({ text, dueAt }) => ({ text, dueAt }));
@@ -2015,12 +1329,8 @@ describe("production memory capture", () => {
 
   it("[P2-3] [I-129] keeps a standing sentence that carries a card number or a password as an enforced rule, its quote ordinary because passwords are masked on the way to any model", async () => {
     const sentence = "尾号 6222 0212 3456 7890 的扣款邮件以后必须通知我";
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.turn("owner", sentence, null);
     const created = (await context.ruleTools.run({
       runId: createRunId("run-rule-card"),
@@ -2070,12 +1380,8 @@ describe("production memory capture", () => {
 
   it('[HR-4] turns "夜里别提醒我" into an enforced push_quiet_hours rule through the rule tool, and refuses periods that are not times', async () => {
     const sentence = "夜里别提醒我";
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.turn("owner", sentence, null);
     const set = (args: Record<string, unknown>, id: string) =>
       context.ruleTools.run({
@@ -2116,12 +1422,8 @@ describe("production memory capture", () => {
 
   it("[SAID-5] reads and changes the owner's quiet hours from the notifications page as the same rule the conversation sets", async () => {
     const sentence = "夜里别提醒我";
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.turn("owner", sentence, null);
     const control = new ProductionQuietHoursControl({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
@@ -2233,12 +1535,8 @@ describe("production memory capture", () => {
 
   it("[SAID-5] REVERSE: keeps the kinds a chat rule names when the page only moves its hours, and does not show a suspended rule as on", async () => {
     const sentence = "以后夜里别推邮件提醒";
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.turn("owner", sentence, null);
     const created = (await context.ruleTools.run({
       runId: createRunId("run-rule-tool"),
@@ -2306,12 +1604,8 @@ describe("production memory capture", () => {
 
   it("[SAID-5] REVERSE: shows quiet hours with more than one period as read-only and refuses to change them from the page", async () => {
     const sentence = "工作日夜里和周末早上别提醒我";
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.turn("owner", sentence, null);
     await context.ruleTools.run({
       runId: createRunId("run-rule-tool"),
@@ -2366,33 +1660,10 @@ describe("production memory capture", () => {
     ).toHaveLength(1);
   });
 
-  it("[ADR-0257] marks a memory captured from a conversation that read outside content, and leaves it unmarked when only another conversation did", async () => {
-    const output =
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}';
-    const marked = await setup("请记住，我最喜欢的颜色是蓝色。", output);
-    marked.markThread(THREAD_ID, ["web_fetch"]);
-    await marked.capture.start(marked.request);
-    await marked.capture.stop();
-    const [captured] = await marked.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
-    expect(captured?.sourceRefs).toEqual(
-      expect.arrayContaining([expect.stringMatching(/^external-content:.*\|web_fetch$/u)]),
-    );
-    const plain = await setup("请记住，我最喜欢的颜色是蓝色。", output);
-    plain.markThread("thread-elsewhere", ["web_fetch"]);
-    await plain.capture.start(plain.request);
-    await plain.capture.stop();
-    const [unmarked] = await plain.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
-    expect(unmarked?.sourceRefs.some((ref) => ref.startsWith("external-content:"))).toBe(false);
-  });
-
   it("[ADR-0257] marks a reminder and a rule written with external content in context, and keeps the reminder's source readable", async () => {
     const sentence = "以后扣款邮件必须通知我";
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.turn("owner", sentence, null);
     const invocation = (capabilityRef: string, toolCallId: string, args: unknown) =>
       ({
@@ -2495,10 +1766,7 @@ describe("production memory capture", () => {
   });
 
   it("[ADR-0257] shows the built-in action rules on the rule list and switches one through the rule command", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     const snapshot = await context.control.query({
       ...envelope,
       kind: "query",
@@ -2540,12 +1808,8 @@ describe("production memory capture", () => {
 
   it("[P2-3] turns the owner's standing sentence into an enforced rule, asks the owner about inferred ones, enforces one the owner chose, and undoes one from the page", async () => {
     const sentence = "日本入管局相关的邮件以后必须通知我";
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.turn("owner", sentence, null);
     await context.turn("owner", "日本入管局相关的邮件\n以后必须通知我", null);
     const immigration = { senderDomains: ["isa.go.jp"], phrases: ["在留資格"] };
@@ -2912,12 +2176,8 @@ describe("production memory capture", () => {
   });
 
   it("[P4-1] flags a three-level chain after an edit, leaves an unrelated memory alone, suspends the rule whose source changed and counts what the Owner agreed with", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const texts = {
       a: "Andy 在办日本签证续签",
       b: "Andy 最近常和入管局通信",
@@ -3216,12 +2476,8 @@ describe("production memory capture", () => {
 
   it("[iOS] 规则引用的记忆后来被新记忆取代时，照样给出引用并标明，给出最新那条记忆；归档的不标", async () => {
     const sentence = "日本入管局相关的邮件以后必须通知我";
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.turn("owner", sentence, null);
     const created = (await context.ruleTools.run({
       runId: createRunId("run-rule-superseded"),
@@ -3341,10 +2597,7 @@ describe("production memory capture", () => {
   });
 
   it("[FIRST] lets a brand-new account set a reminder and tells the model when the reminder list is cut off", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     const call = (name: string, args: Record<string, unknown>, id: string) =>
       context.reminderTools.run({
         runId: createRunId("run-reminder-more"),
@@ -3358,8 +2611,7 @@ describe("production memory capture", () => {
     expect(
       await call("set", { text: "还没有记忆", due: "2026-10-30T09:00" }, "early"),
     ).toMatchObject({ created: true });
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     for (let index = 0; index < 21; index += 1)
       await call(
         "set",
@@ -3372,14 +2624,17 @@ describe("production memory capture", () => {
   });
 
   it("[MP-1] rolls a yearly reminder forward when it is dismissed and stops it when cancelled", async () => {
-    const context = await setup(
-      "我妈妈的生日是 5 月 12 日，到时候提醒我。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","existingMemoryId":null,"text":"主人妈妈的生日是 5 月 12 日","classification":"private","confidence":950,"inference":false,"explicit":true,"category":"relationship","importance":850,"entities":[],"validFrom":null,"dueAt":"2026-05-12","repeat":"yearly","quote":"我妈妈的生日是 5 月 12 日"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    const [saved] = await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
-    const reminderId = `reminder:${saved?.id}`;
+    const context = await setup("我妈妈的生日是 5 月 12 日，到时候提醒我。");
+    const { reminderId } = (await context.reminderTools.run({
+      runId: createRunId("run-memory-capture"),
+      toolCallId: "call-birthday",
+      capabilityRef: "reminder.set",
+      capabilityHandleRef: null,
+      arguments: { text: "主人妈妈的生日是 5 月 12 日", due: "2027-05-12T09:00", repeat: "yearly" },
+      dataClassification: "private",
+      context: { threadId: THREAD_ID },
+    } as never)) as { reminderId: string };
+    const saved = { id: reminderId.slice("reminder:".length) };
     const reminders = context.repository.memoryReminders();
     expect(await reminders.read(reminderId)).toMatchObject({
       dueAt: "2027-05-12T01:00:00.000Z",
@@ -3431,58 +2686,30 @@ describe("production memory capture", () => {
       type,
       payload,
     } as never);
-  const secondRun = async (
-    context: Awaited<ReturnType<typeof setup>>,
-    message: string,
-    output: unknown,
-    runId: string,
-  ) => {
-    await context.turn("owner", message, runId);
-    context.outputs.push(JSON.stringify(output));
-    const next = new ProductionMemoryCapture(
-      (
-        context.capture as unknown as {
-          options: ConstructorParameters<typeof ProductionMemoryCapture>[0];
-        }
-      ).options,
-    );
-    await next.start(context.requestFor(runId));
-    await next.stop();
-  };
-
   it("[MP-1] lists category, sub-category, state, upcoming reminders and the pause switch", async () => {
-    const context = await setup(
-      "我最喜欢的颜色是蓝色，11 月 3 日下午 3 点和房东视频看房。",
-      JSON.stringify({
-        memories: [
-          {
-            kind: "durable_fact",
-            decision: "create",
-            text: "主人最喜欢的颜色是蓝色",
-            classification: "private",
-            confidence: 950,
-            category: "preference",
-            subCategory: "颜色",
-            quote: "我最喜欢的颜色是蓝色",
-          },
-          {
-            kind: "commitment",
-            decision: "create",
-            text: "主人 11 月 3 日下午 3 点和房东视频看房",
-            classification: "private",
-            confidence: 950,
-            category: "event",
-            subCategory: "看房",
-            dueAt: "2026-11-03T15:00",
-            repeat: "none",
-            quote: "11 月 3 日下午 3 点和房东视频看房",
-          },
-        ],
-      }),
+    const context = await setup("我最喜欢的颜色是蓝色，11 月 3 日下午 3 点和房东视频看房。");
+    await context.protect("payload-color", "主人最喜欢的颜色是蓝色");
+    await command(
+      context.control,
+      "memory.create",
+      {
+        contentRef: "payload-color",
+        category: "preference",
+        subCategory: "颜色",
+        topic: null,
+        pinned: false,
+      },
+      "create-color",
     );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.failures).toEqual([]);
+    await context.reminderTools.run({
+      runId: createRunId("run-memory-capture"),
+      toolCallId: "call-house",
+      capabilityRef: "reminder.set",
+      capabilityHandleRef: null,
+      arguments: { text: "主人 11 月 3 日下午 3 点和房东视频看房", due: "2026-11-03T15:00" },
+      dataClassification: "private",
+      context: { threadId: THREAD_ID },
+    } as never);
     const view = await overview(context.control);
     const color = view.memories.find(({ text }) => text.includes("蓝色"));
     expect(color).toMatchObject({
@@ -3493,7 +2720,7 @@ describe("production memory capture", () => {
       lastUsedAt: null,
       importBatchId: null,
     });
-    expect(view.memories.find(({ text }) => text.includes("看房"))?.subCategory).toBeNull();
+    expect(view.memories.some(({ text }) => text.includes("看房"))).toBe(false);
     expect(view.upcoming).toEqual([
       expect.objectContaining({
         text: "主人 11 月 3 日下午 3 点和房东视频看房",
@@ -3506,12 +2733,8 @@ describe("production memory capture", () => {
   });
 
   it("[MP-2] keeps a deleted Memory in recent deletions for seven days and can bring it back", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const [memory] = (await overview(context.control)).memories;
     if (!memory) throw new Error("memory");
     await mutate(context.control, memory.memoryId, memory.revision, "delete", null);
@@ -3534,14 +2757,10 @@ describe("production memory capture", () => {
   });
 
   it("[MP-3][FIRST] lets the Owner add a Memory before Himawari learned anything and stores a card number as typed", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     await context.protect("payload-manual", "主人喜欢早上跑步");
     expect((await overview(context.control)).manualAddReady).toBe(true);
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     expect((await overview(context.control)).manualAddReady).toBe(true);
     await command(
       context.control,
@@ -3588,12 +2807,11 @@ describe("production memory capture", () => {
   });
 
   it("[MEM-PIN] lets the Owner decide which memories every conversation brings", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"category":"preference","importance":650,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", {
+      quote: "我最喜欢的颜色是蓝色",
+      category: "preference",
+    });
     await context.protect("payload-coffee", "我每天必须喝咖啡");
     await context.protect("payload-run", "主人喜欢早上跑步");
     await command(
@@ -3629,14 +2847,29 @@ describe("production memory capture", () => {
     const profiled = () => view.profile.flatMap(({ lines }) => lines.map(({ text }) => text));
     expect(byText("跑步")).toMatchObject({ importance: 500, profilePin: null });
     expect(byText("咖啡")).toMatchObject({ importance: 500, profilePin: "on" });
-    expect(byText("蓝色")).toMatchObject({ importance: 650, profilePin: null });
+    expect(byText("蓝色")).toMatchObject({ importance: 500, profilePin: null });
     const dated = (text: string) =>
       expect.stringMatching(new RegExp(`^${text}（记于 2026-10-25）$`, "u"));
-    expect(profiled()).toEqual([dated("我每天必须喝咖啡"), dated("主人最喜欢的颜色是蓝色")]);
+    expect(profiled()).toEqual([dated("我每天必须喝咖啡")]);
+    const saved = byText("蓝色");
+    await command(
+      context.control,
+      "memory.mutate",
+      {
+        memoryId: saved.memoryId,
+        action: "pin",
+        expectedRevision: saved.revision,
+        contentRef: null,
+      },
+      "pin-blue",
+    );
+    view = await overview(context.control);
+    expect(byText("蓝色").profilePin).toBe("on");
+    expect(profiled()).toEqual([dated("主人最喜欢的颜色是蓝色"), dated("我每天必须喝咖啡")]);
     expect(view.profileUsage).toEqual({
       used: profiled().reduce((sum, text) => sum + text.length + 3, 0),
       limit: 2000,
-      pinned: (profiled()[0] ?? "").length + 3,
+      pinned: profiled().reduce((sum, text) => sum + text.length + 3, 0),
       queued: [],
     });
     const blue = byText("蓝色");
@@ -3661,12 +2894,8 @@ describe("production memory capture", () => {
   });
 
   it("[MEM-PIN][RULE-memory-visible] pins by category, so a sensitive relationship memory can be pinned but health cannot", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect("payload-mood", "主人最近有点抑郁", "sensitive");
     await command(
       context.control,
@@ -3738,12 +2967,8 @@ describe("production memory capture", () => {
   });
 
   it("[MEM-CAT] moves a memory to another topic and keeps everything else", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect("payload-coffee", "我每天必须喝咖啡");
     await context.protect("payload-mood", "主人最近有点抑郁", "sensitive");
     await command(
@@ -3884,109 +3109,65 @@ describe("production memory capture", () => {
   });
 
   it("[MP-4] stops learning from conversations while memory is paused", async () => {
-    const context = await setup(
-      "我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
+    const context = await setup("我最喜欢的颜色是蓝色。");
     await command(context.control, "memory.settings.set", { capturePaused: true });
     expect((await overview(context.control)).capturePaused).toBe(true);
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.prompts).toEqual([]);
+    await expect(
+      context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" }),
+    ).rejects.toThrow("MEMORY_WRITE_PAUSED");
     expect(
       await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID),
     ).toHaveLength(0);
     await command(context.control, "memory.settings.set", { capturePaused: false }, "resume");
     expect((await overview(context.control)).capturePaused).toBe(false);
-  });
-
-  it("[MP-5] reuses sub-categories and caps each category at eight", async () => {
-    const existing = ["饮食", "运动", "颜色", "音乐", "电影", "旅行", "穿着", "作息"];
-    const parsed = parseMemoryCandidates({
-      output: JSON.stringify({
-        memories: ["饮食", "宠物", "  运动 ", "这个小类名字实在是太长了不能用"].map(
-          (subCategory, index) => ({
-            kind: "durable_fact",
-            decision: "create",
-            text: `偏好 ${index}`,
-            classification: "private",
-            confidence: 900,
-            category: "preference",
-            subCategory,
-          }),
-        ),
-      }),
-      sourceRef: "payload",
-      sourceClassification: "private",
-      existingIds: new Set(),
-      subCategories: { preference: existing },
-    });
-    expect(parsed.candidates.map(({ attributes }) => attributes?.subCategory ?? null)).toEqual([
-      "饮食",
-      null,
-      "运动",
-      null,
-    ]);
-    const prompt = memoryCapturePrompt("我喜欢猫", [], null, null, null, {
-      subCategories: { preference: existing },
-    });
-    expect(prompt).toContain('"existingSubCategories":{"preference":["饮食","运动"');
-    expect(prompt).toContain("每个 category 最多 8 个小类");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
+    expect(
+      await context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID),
+    ).toHaveLength(1);
   });
 
   it("[MP-6] remembers people and their relations and merges a person the Owner confirms", async () => {
-    const context = await setup(
-      "张伟是我研究生时的导师，王磊是他以前带过的学生。",
-      JSON.stringify({
-        memories: [
-          {
-            kind: "durable_fact",
-            decision: "create",
-            text: "张伟是主人研究生时的导师，王磊是张伟以前带过的学生",
-            classification: "private",
-            confidence: 950,
-            category: "relationship",
-            people: [
-              { name: "张伟", aliases: [], relation: "导师", reverseRelation: "学生" },
-              { name: "王磊", aliases: [], relation: null, reverseRelation: null },
-            ],
-            personLinks: [{ from: "张伟", to: "王磊", relation: "学生", reverseRelation: "导师" }],
-            quote: "张伟是我研究生时的导师，王磊是他以前带过的学生",
-          },
-        ],
-      }),
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.failures).toEqual([]);
+    const context = await setup("张伟是我研究生时的导师，王磊是他以前带过的学生。");
+    await context.save({
+      text: "张伟是主人研究生时的导师，王磊是张伟以前带过的学生",
+      source: "owner_said",
+      quote: "张伟是我研究生时的导师，王磊是他以前带过的学生",
+      category: "relationship",
+      people: [{ name: "张伟", relation: "导师" }, { name: "王磊" }],
+    });
     const first = await overview(context.control);
     const zhang = first.people.find(({ name }) => name === "张伟");
     const wang = first.people.find(({ name }) => name === "王磊");
     if (!zhang || !wang) throw new Error("people");
-    expect(zhang).toMatchObject({ relation: "导师", reverseRelation: "学生" });
-    expect(zhang.links).toEqual([{ personId: wang.personId, relation: "学生" }]);
-    expect(wang.links).toEqual([{ personId: zhang.personId, relation: "导师" }]);
-    await secondRun(
-      context,
-      "张老师说我简历里项目写得太散。",
+    expect(zhang).toMatchObject({ relation: "导师" });
+    expect(wang).toMatchObject({ relation: null });
+    await context.turn("owner", "张老师说我简历里项目写得太散。", "run-people-2");
+    const later = await context.save(
       {
-        memories: [
-          {
-            kind: "experience",
-            decision: "create",
-            text: "张老师认为主人简历里的项目写得太散",
-            classification: "private",
-            confidence: 900,
-            category: "event",
-            people: [{ name: "张老师", maybeSameAs: zhang.personId }],
-            quote: "张老师说我简历里项目写得太散",
-          },
-        ],
+        text: "张老师认为主人简历里的项目写得太散",
+        source: "owner_said",
+        quote: "张老师说我简历里项目写得太散",
+        category: "event",
       },
-      "run-people-2",
+      { runId: "run-people-2" },
     );
-    expect(context.prompts[1]).toContain(`"knownPeople":[`);
-    expect(context.prompts[1]).toContain(zhang.personId);
+    await context.repository.memoryBook().recordPeople({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      memoryId: (await context.memoryIdOf(later.number)) as never,
+      people: [
+        {
+          name: "张老师",
+          aliases: [],
+          relation: null,
+          reverseRelation: null,
+          personId: null,
+          maybeSameAs: zhang.personId,
+        },
+      ],
+      links: [],
+      now: T0,
+    });
     const second = await overview(context.control);
     expect(second.people).toHaveLength(3);
     const [suggestion] = second.personSuggestions;
@@ -4016,12 +3197,8 @@ describe("production memory capture", () => {
   });
 
   it("[P1-1] points a captured memory at the Owner's message and says nothing for imported, hand-written or orphaned ones", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect("payload-import-1", "回答一律用简体中文");
     await command(
       context.control,
@@ -4050,12 +3227,8 @@ describe("production memory capture", () => {
   });
 
   it("[P1-1] only an Owner's committed message in a live conversation counts, the earliest wins, and many references are searched in batches", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const memoryId = (await overview(context.control)).memories[0]?.memoryId as string;
     const sourceOf = async () =>
       (await overview(context.control)).memories.find((item) => item.memoryId === memoryId)
@@ -4127,12 +3300,8 @@ describe("production memory capture", () => {
   });
 
   it("[P1-1] a reference longer than the limit is neither listed nor used to find the message", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const memoryId = (await overview(context.control)).memories[0]?.memoryId as string;
     const longRef = `payload-${"x".repeat(MEMORY_SOURCE_REF_MAX_LENGTH)}`;
     const exactRef = `payload-${"y".repeat(MEMORY_SOURCE_REF_MAX_LENGTH - "payload-".length)}`;
@@ -4170,12 +3339,8 @@ describe("production memory capture", () => {
   });
 
   it("[MP-7] imports chosen memories as one batch the Owner can undo", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect("payload-import-1", "回答一律用简体中文");
     await context.protect("payload-import-2", "Andy 在准备 AI 应用工程师岗位的面试");
     const commit = () =>
@@ -4226,12 +3391,8 @@ describe("production memory capture", () => {
   });
 
   it("[MP-7] keeps an imported password line with its original text", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect("payload-import-pwd", "pwd: hunter2abc", "sensitive");
     await command(
       context.control,
@@ -4254,12 +3415,8 @@ describe("production memory capture", () => {
   });
 
   it("[import-preview] splits a file into entries on the server, sorts and checks them, and the phone imports what it ticked", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect(
       "payload-file-1",
       [
@@ -4389,12 +3546,8 @@ describe("production memory capture", () => {
   });
 
   it("[A4] judges an imported entry against the owner's private memories with the model and never compares words", async () => {
-    const context = await setup(
-      "请记住，我对乳制品不耐受。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人对乳制品不耐受","classification":"private","confidence":950,"explicit":true,"quote":"我对乳制品不耐受"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我对乳制品不耐受。");
+    await context.remember("主人对乳制品不耐受", { quote: "我对乳制品不耐受" });
     await context.protect("payload-d1", "喝不了牛奶");
     await context.protect("payload-d2", "对乳制品不耐受，每次喝都难受");
     await context.protect("payload-d3", "我的密码是 Tr0ub4dor&3xyz");
@@ -4452,12 +3605,8 @@ describe("production memory capture", () => {
   });
 
   it("[A4] never calls an entry different when older memories were left out of the comparison", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect("payload-t1", "每周跑三次步");
     await command(
       context.control,
@@ -4484,12 +3633,7 @@ describe("production memory capture", () => {
   });
 
   it("[A4][I-129] answers without asking the model when a password was the only thing said, and never counts it against the limit", async () => {
-    const context = await setup(
-      "我月薪三万。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人月薪三万","classification":"restricted","confidence":950,"quote":"我月薪三万"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("我月薪三万。");
     await context.protect("payload-s2", "喜欢蓝色");
     const snapshot = await context.control.query({
       ...envelope,
@@ -4525,10 +3669,7 @@ describe("production memory capture", () => {
   });
 
   it("[T5][I-129] sorts hand-added memories with the model, keeps passwords away from it and treats a broken answer as unsorted", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     await context.protect("payload-c1", "我不吃药，身体一直很好");
     await context.protect("payload-c2", "每天早上吃一片降压药");
     await context.protect("payload-c3", "我的身份证号是 110101199003071234");
@@ -4584,12 +3725,8 @@ describe("production memory capture", () => {
   });
 
   it("[T5][I-129] stores a hand-added memory as ordinary whatever its category or text", async () => {
-    const context = await setup(
-      "请记住，我最喜欢的颜色是蓝色。",
-      '{"memories":[{"kind":"durable_fact","decision":"create","text":"主人最喜欢的颜色是蓝色","classification":"private","confidence":950,"explicit":true,"quote":"我最喜欢的颜色是蓝色"}]}',
-    );
-    await context.capture.start(context.request);
-    await context.capture.stop();
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     await context.protect("payload-id", "我的身份证号是 110101199003071234");
     await context.protect("payload-bp", "每天早上吃一片降压药");
     await context.protect("payload-bp-topic", "我在吃抗抑郁的药");
@@ -4627,512 +3764,5 @@ describe("production memory capture", () => {
       "t5-plain": ordinary,
       "t5-password": ordinary,
     });
-  });
-
-  const P3_5_MESSAGE = "我超想出去玩，周末去哪儿都行";
-  const P3_5_MEMORY = JSON.stringify({
-    memories: [
-      {
-        kind: "durable_fact",
-        decision: "create",
-        text: "主人很喜欢出去玩",
-        classification: "private",
-        confidence: 900,
-        category: "preference",
-        subCategory: "社交",
-        quote: "我超想出去玩，周末去哪儿都行",
-      },
-    ],
-  });
-  const captureFailures = async (context: Awaited<ReturnType<typeof setup>>) =>
-    (await context.ledgerEntries())
-      .filter(({ outcome }) => outcome.startsWith("capture_"))
-      .toSorted((left, right) => left.id.localeCompare(right.id))
-      .map(({ outcome, reasonCode, subjectRef, ownerRating, inputs }) => ({
-        outcome,
-        reasonCode,
-        subjectRef,
-        ownerRating,
-        ruleIds: inputs.ruleIds,
-      }));
-  const failureOutcomes = async (context: Awaited<ReturnType<typeof setup>>) =>
-    (await captureFailures(context)).map(({ outcome }) => outcome).toSorted();
-  const backlogRows = (context: Awaited<ReturnType<typeof setup>>) => {
-    let rows: unknown[] = [];
-    context.sql((database) => {
-      rows = database
-        .prepare(
-          "SELECT generation_id AS generationId, attempts, last_error_code AS lastErrorCode FROM memory_capture_backlog",
-        )
-        .all();
-    });
-    return rows;
-  };
-  const optionsOf = (context: Awaited<ReturnType<typeof setup>>) =>
-    (
-      context.capture as unknown as {
-        options: ConstructorParameters<typeof ProductionMemoryCapture>[0];
-      }
-    ).options;
-  const nextTurn = async (
-    context: Awaited<ReturnType<typeof setup>>,
-    runId: string,
-    outputs: readonly (string | Error)[],
-  ) => {
-    await context.turn("owner", `今天第 ${runId} 轮，随便聊聊。`, runId);
-    context.outputs.push(...outputs);
-    const capture = new ProductionMemoryCapture(optionsOf(context));
-    await capture.start(context.requestFor(runId));
-    await capture.stop();
-  };
-  const activeMemories = (context: Awaited<ReturnType<typeof setup>>) =>
-    context.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
-
-  it("[P3-5] retries a failed capture once in the same turn and keeps the memory", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(P3_5_MEMORY);
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.calls).toEqual([
-      { invocationId: "memory-capture:run-memory-capture", retryToolCall: false },
-      { invocationId: "memory-capture:run-memory-capture:retry", retryToolCall: false },
-    ]);
-    expect(context.prompts[1]).toBe(context.prompts[0]);
-    expect((await activeMemories(context)).map(({ id }) => id)).toEqual([
-      "memory:memory-capture:run-memory-capture:0",
-    ]);
-    expect(await captureFailures(context)).toEqual([
-      {
-        outcome: "capture_retrying",
-        reasonCode: "AI_GATEWAY_PROVIDER_UNAVAILABLE",
-        subjectRef: "memory-capture:run-memory-capture",
-        ownerRating: null,
-        ruleIds: [],
-      },
-    ]);
-    expect(backlogRows(context)).toEqual([]);
-  });
-
-  it("[P3-5] still sends the audit records when the transaction committed but its answer was lost", async () => {
-    const context = await setup(P3_5_MESSAGE, P3_5_MEMORY);
-    const options = optionsOf(context);
-    const lost = new ProductionMemoryCapture({
-      ...options,
-      unitOfWork: {
-        run: async (work) => {
-          await options.unitOfWork.run(work);
-          throw new Error("COMMIT_ANSWER_LOST");
-        },
-      },
-    });
-    await lost.start(context.request);
-    await lost.stop();
-    expect(await activeMemories(context)).toHaveLength(1);
-    expect(context.audits.length).toBeGreaterThan(0);
-    expect(backlogRows(context)).toEqual([]);
-  });
-
-  it("[P3-5] keeps saving and keeps the turn queued when the queue cannot be read", async () => {
-    const context = await setup(P3_5_MESSAGE, P3_5_MEMORY);
-    const options = failingWrites(context);
-    const backlog = options.backlog;
-    if (!backlog) throw new Error("backlog");
-    const blind = new ProductionMemoryCapture({
-      ...options,
-      backlog: {
-        ...backlog,
-        has: async () => {
-          throw new Error("PORT_UNAVAILABLE");
-        },
-      },
-    });
-    await blind.start(context.request);
-    await blind.stop();
-    expect(await activeMemories(context)).toEqual([]);
-    expect(backlogRows(context).map((row) => (row as { attempts: number }).attempts)).toEqual([1]);
-  });
-
-  it("[P3-5] retries an answer that is not valid JSON and records the failure", async () => {
-    const context = await setup(P3_5_MESSAGE, "好的，我记住了。");
-    context.outputs.push(P3_5_MEMORY);
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.calls).toHaveLength(2);
-    expect(await activeMemories(context)).toHaveLength(1);
-    expect(
-      (await captureFailures(context)).map(({ outcome, reasonCode }) => [outcome, reasonCode]),
-    ).toEqual([["capture_retrying", "MEMORY_CAPTURE_RESPONSE_INVALID"]]);
-    expect(backlogRows(context)).toEqual([]);
-  });
-
-  it("[P3-5] queues a turn that fails twice and replays it on the next turn", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(new Error("AI_GATEWAY_REQUEST_TIMEOUT"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.calls).toHaveLength(2);
-    expect(await activeMemories(context)).toEqual([]);
-    expect(backlogRows(context)).toEqual([
-      {
-        generationId: "memory-capture:run-memory-capture",
-        attempts: 0,
-        lastErrorCode: "AI_GATEWAY_REQUEST_TIMEOUT",
-      },
-    ]);
-    expect(
-      (await captureFailures(context))
-        .map(({ outcome, reasonCode }) => [outcome, reasonCode])
-        .toSorted(),
-    ).toEqual([
-      ["capture_queued", "AI_GATEWAY_REQUEST_TIMEOUT"],
-      ["capture_retrying", "AI_GATEWAY_PROVIDER_UNAVAILABLE"],
-    ]);
-
-    await nextTurn(context, "run-next", ['{"memories":[]}', P3_5_MEMORY]);
-    expect(context.calls.slice(2)).toEqual([
-      { invocationId: "memory-capture:run-next", retryToolCall: false },
-      { invocationId: "memory-capture:run-next:backlog", retryToolCall: false },
-    ]);
-    expect(context.prompts[3]).toContain(P3_5_MESSAGE);
-    expect((await activeMemories(context)).map(({ id }) => id)).toEqual([
-      "memory:memory-capture:run-memory-capture:0",
-    ]);
-    expect(backlogRows(context)).toEqual([]);
-    expect(
-      (await context.ledgerEntries()).filter(({ outcome }) => outcome === "kept"),
-    ).toHaveLength(1);
-  });
-
-  it("[P3-5] gives up on a queued turn after three failed replays", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    for (const [index, runId] of ["run-a", "run-b", "run-c"].entries()) {
-      await nextTurn(context, runId, ['{"memories":[]}', "不是 JSON"]);
-      expect(backlogRows(context)).toEqual(
-        index < 2
-          ? [
-              {
-                generationId: "memory-capture:run-memory-capture",
-                attempts: index + 1,
-                lastErrorCode: "MEMORY_CAPTURE_RESPONSE_INVALID",
-              },
-            ]
-          : [],
-      );
-    }
-    expect(await failureOutcomes(context)).toEqual([
-      "capture_gave_up",
-      "capture_queued",
-      "capture_queued",
-      "capture_queued",
-      "capture_retrying",
-    ]);
-    await nextTurn(context, "run-d", ['{"memories":[]}']);
-    expect(context.calls.at(-1)?.invocationId).toBe("memory-capture:run-d");
-    expect(await activeMemories(context)).toEqual([]);
-  });
-
-  it("[P3-5] does not ask the model again for a turn that was given up when its queued row could not be removed", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    for (const runId of ["run-a", "run-b"])
-      await nextTurn(context, runId, ['{"memories":[]}', "不是 JSON"]);
-    const removing = removeFailingOnce(context, 1);
-    await context.turn("owner", "今天 run-c 轮，随便聊聊。", "run-c");
-    context.outputs.push('{"memories":[]}', "不是 JSON");
-    const failing = new ProductionMemoryCapture(removing.options);
-    await failing.start(context.requestFor("run-c"));
-    await failing.stop();
-    expect(backlogRows(context).map((row) => (row as { attempts: number }).attempts)).toEqual([3]);
-    const before = context.calls.length;
-    await nextTurn(context, "run-d", ['{"memories":[]}']);
-    expect(context.calls.slice(before)).toEqual([
-      { invocationId: "memory-capture:run-d", retryToolCall: false },
-    ]);
-    expect(backlogRows(context)).toEqual([]);
-    expect(await activeMemories(context)).toEqual([]);
-  });
-
-  it("[P3-5] does not retry an error that would repeat, but still queues the turn", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_OUTPUT_TRUNCATED"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    expect(context.calls).toHaveLength(1);
-    expect(
-      (await captureFailures(context)).map(({ outcome, reasonCode }) => [outcome, reasonCode]),
-    ).toEqual([["capture_queued", "AI_GATEWAY_OUTPUT_TRUNCATED"]]);
-    expect(backlogRows(context)).toHaveLength(1);
-  });
-
-  it("[P3-5] keeps a queued turn while memory is paused and replays it after resuming", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    await command(context.control, "memory.settings.set", { capturePaused: true });
-    await nextTurn(context, "run-paused", []);
-    expect(context.calls).toHaveLength(2);
-    expect(backlogRows(context)).toHaveLength(1);
-    await command(context.control, "memory.settings.set", { capturePaused: false }, "resume");
-    await nextTurn(context, "run-resumed", ['{"memories":[]}', P3_5_MEMORY]);
-    expect(await activeMemories(context)).toHaveLength(1);
-    expect(backlogRows(context)).toEqual([]);
-  });
-
-  it("[P3-5] does not replay a turn from a conversation in the trash, and forgets it once the conversation is deleted", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    context.sql((database) =>
-      database.prepare("UPDATE threads SET status = 'trashed' WHERE id = ?").run(THREAD_ID),
-    );
-    const replay = new ProductionMemoryCapture(optionsOf(context));
-    await replay.start(context.requestFor("run-memory-capture-other"));
-    await replay.stop();
-    expect(context.calls).toHaveLength(2);
-    expect(backlogRows(context)).toHaveLength(1);
-    context.sql((database) => {
-      database.pragma("foreign_keys = ON");
-      database.prepare("DELETE FROM threads WHERE id = ?").run(THREAD_ID);
-    });
-    expect(backlogRows(context)).toEqual([]);
-  });
-
-  it("[P3-5] keeps a turn queued from its first failure, before the same-turn retry ends", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    let release = () => {};
-    const options = optionsOf(context);
-    let seen: unknown[] = [];
-    const capture = new ProductionMemoryCapture({
-      ...options,
-      generate: async (request, prompt, onAdmitted, call) => {
-        if (call.invocationId.endsWith(":retry")) {
-          seen = backlogRows(context);
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          throw new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE");
-        }
-        return options.generate(request, prompt, onAdmitted, call);
-      },
-    });
-    await capture.start(context.request);
-    while (seen.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(seen).toEqual([
-      {
-        generationId: "memory-capture:run-memory-capture",
-        attempts: 0,
-        lastErrorCode: "AI_GATEWAY_PROVIDER_UNAVAILABLE",
-      },
-    ]);
-    release();
-    await capture.stop();
-  });
-
-  it("[P3-5] retries a turn whose checkpoint could not be registered, since nothing was saved yet", async () => {
-    const context = await setup(P3_5_MESSAGE, P3_5_MEMORY);
-    context.outputs.push(P3_5_MEMORY);
-    const options = optionsOf(context);
-    let failures = 1;
-    const capture = new ProductionMemoryCapture({
-      ...options,
-      generations: {
-        request: async (work) => {
-          failures -= 1;
-          if (failures >= 0) throw new Error("PORT_CONFLICT");
-          return options.generations.request(work);
-        },
-      },
-    });
-    await capture.start(context.request);
-    await capture.stop();
-    expect(context.calls.map(({ invocationId }) => invocationId)).toEqual([
-      "memory-capture:run-memory-capture",
-      "memory-capture:run-memory-capture:retry",
-    ]);
-    expect((await activeMemories(context)).map(({ id }) => id)).toEqual([
-      "memory:memory-capture:run-memory-capture:0",
-    ]);
-    expect(
-      (await captureFailures(context)).map(({ outcome, reasonCode }) => [outcome, reasonCode]),
-    ).toEqual([["capture_retrying", "PORT_CONFLICT"]]);
-    expect(backlogRows(context)).toEqual([]);
-  });
-
-  const failingWrites = (context: Awaited<ReturnType<typeof setup>>) => {
-    const options = optionsOf(context);
-    return {
-      ...options,
-      payloads: {
-        ...options.payloads,
-        put: async () => {
-          throw new Error("PORT_CONFLICT");
-        },
-      },
-    } as ConstructorParameters<typeof ProductionMemoryCapture>[0];
-  };
-
-  it("[P3-5] keeps a turn whose memories could not be written in the queue, after saving it twice without asking the model again", async () => {
-    const context = await setup(P3_5_MESSAGE, P3_5_MEMORY);
-    context.outputs.push(P3_5_MEMORY);
-    const capture = new ProductionMemoryCapture(failingWrites(context));
-    await capture.start(context.request);
-    await capture.stop();
-    expect(context.calls.map(({ invocationId }) => invocationId)).toEqual([
-      "memory-capture:run-memory-capture",
-    ]);
-    expect(await activeMemories(context)).toEqual([]);
-    expect(
-      (await captureFailures(context)).map(({ outcome, reasonCode }) => [outcome, reasonCode]),
-    ).toEqual([["capture_queued", "PORT_CONFLICT"]]);
-    expect(backlogRows(context)).toEqual([
-      {
-        generationId: "memory-capture:run-memory-capture",
-        attempts: 1,
-        lastErrorCode: "PORT_CONFLICT",
-      },
-    ]);
-    expect(context.failures).toHaveLength(1);
-  });
-
-  it("[P3-5] gives up a turn whose memories cannot be written after the third failed save, and drops it from the queue", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(new Error("AI_GATEWAY_REQUEST_TIMEOUT"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    for (const run of ["run-save-a", "run-save-b", "run-save-c"]) {
-      await context.turn("owner", `今天 ${run} 轮，随便聊聊。`, run);
-      context.outputs.push('{"memories":[]}', P3_5_MEMORY);
-      const capture = new ProductionMemoryCapture(failingWrites(context));
-      await capture.start(context.requestFor(run));
-      await capture.stop();
-      expect(await activeMemories(context)).toEqual([]);
-    }
-    expect(backlogRows(context)).toEqual([]);
-    expect(
-      (await captureFailures(context))
-        .filter(({ reasonCode }) => reasonCode === "PORT_CONFLICT")
-        .map(({ outcome }) => outcome)
-        .sort(),
-    ).toEqual(["capture_gave_up", "capture_queued", "capture_queued"]);
-  });
-
-  const removeFailingOnce = (context: Awaited<ReturnType<typeof setup>>, failures: number) => {
-    const options = optionsOf(context);
-    const backlog = options.backlog;
-    if (!backlog) throw new Error("backlog");
-    const state = { remaining: failures };
-    return {
-      state,
-      options: {
-        ...options,
-        backlog: {
-          ...backlog,
-          remove: async (generationId: string) => {
-            if (generationId === "memory-capture:run-memory-capture" && state.remaining > 0) {
-              state.remaining -= 1;
-              throw new Error("PORT_UNAVAILABLE");
-            }
-            return backlog.remove(generationId);
-          },
-        },
-      } as ConstructorParameters<typeof ProductionMemoryCapture>[0],
-    };
-  };
-
-  it("[P3-5] saves the memories and removes the queued row in one transaction: a failed removal rolls the save back, and the second save writes everything once", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(new Error("AI_GATEWAY_REQUEST_TIMEOUT"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    const { state, options } = removeFailingOnce(context, 1);
-    await context.turn("owner", "今天第二轮，随便聊聊。", "run-saved");
-    context.outputs.push('{"memories":[]}', P3_5_MEMORY);
-    const capture = new ProductionMemoryCapture(options);
-    await capture.start(context.requestFor("run-saved"));
-    await capture.stop();
-    expect(state.remaining).toBe(0);
-    expect((await activeMemories(context)).map(({ id }) => id)).toEqual([
-      "memory:memory-capture:run-memory-capture:0",
-    ]);
-    expect(
-      await context.repository.productMemoryState().listHistory({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        memoryIds: ["memory:memory-capture:run-memory-capture:0" as never],
-      }),
-    ).toHaveLength(1);
-    expect(backlogRows(context)).toEqual([]);
-  });
-
-  it("[P3-5] leaves nothing behind when the queued row cannot be removed twice, and keeps the turn queued", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    context.outputs.push(new Error("AI_GATEWAY_REQUEST_TIMEOUT"));
-    await context.capture.start(context.request);
-    await context.capture.stop();
-    const { options } = removeFailingOnce(context, 2);
-    await context.turn("owner", "今天第二轮，随便聊聊。", "run-rolled-back");
-    context.outputs.push('{"memories":[]}', P3_5_MEMORY);
-    const capture = new ProductionMemoryCapture(options);
-    await capture.start(context.requestFor("run-rolled-back"));
-    await capture.stop();
-    expect(await activeMemories(context)).toEqual([]);
-    expect(
-      await context.repository
-        .decisionLedger()
-        .list({
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          kind: "memory_candidate",
-          since: "2000-01-01T00:00:00.000Z",
-          limit: 100,
-        } as never)
-        .then((rows) => rows.filter(({ outcome }) => outcome === "kept")),
-    ).toEqual([]);
-    expect(backlogRows(context)).toHaveLength(1);
-    expect(backlogRows(context)[0]).toMatchObject({
-      attempts: 1,
-      lastErrorCode: "PORT_UNAVAILABLE",
-    });
-  });
-
-  it("[P3-5] does not replay a turn that another run is still retrying", async () => {
-    const context = await setup(P3_5_MESSAGE, new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE"));
-    let release = () => {};
-    let retrying = false;
-    const options = optionsOf(context);
-    const capture = new ProductionMemoryCapture({
-      ...options,
-      generate: async (request, prompt, onAdmitted, call) => {
-        if (call.invocationId.endsWith(":retry")) {
-          retrying = true;
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          throw new Error("AI_GATEWAY_PROVIDER_UNAVAILABLE");
-        }
-        return options.generate(request, prompt, onAdmitted, call);
-      },
-    });
-    await capture.start(context.request);
-    while (!retrying) await new Promise((resolve) => setTimeout(resolve, 5));
-    await context.turn("owner", "另一个对话里随便聊聊。", "run-parallel");
-    context.outputs.push('{"memories":[]}', P3_5_MEMORY);
-    await capture.start(context.requestFor("run-parallel"));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(context.calls.map(({ invocationId }) => invocationId)).not.toContain(
-      "memory-capture:run-parallel:backlog",
-    );
-    release();
-    await capture.stop();
-    expect(await activeMemories(context)).toEqual([]);
-    expect(backlogRows(context)).toEqual([
-      expect.objectContaining({ generationId: "memory-capture:run-memory-capture", attempts: 0 }),
-    ]);
   });
 });

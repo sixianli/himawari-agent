@@ -66,7 +66,7 @@ import {
 import {
   createProductionAutomaticMemory,
   protectedMemoryCandidates,
-} from "./production-memory-capture.js";
+} from "./production-memory-candidates.js";
 import {
   CREDENTIAL_TEXT,
   type MemoryClassification,

@@ -7,6 +7,7 @@ import {
   type ExecutionLiveFeed,
   type IdGeneratorPort,
   INBOX_LOOP_DEFAULTS,
+  type IncrementalMemoryProductPort,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
@@ -25,6 +26,7 @@ import {
   type RuntimeRequest,
   type RuntimeToolPort,
   type SandboxExecutionRecord,
+  type SensitiveMemoryApprovalStatePort,
   SessionTraceRecorder,
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
@@ -41,30 +43,13 @@ import {
 import {
   type ContextExternalContent,
   markRecalledExternalRecords,
-  runExternalOrigins,
   threadExternalOrigins,
 } from "./context-external-content.js";
+import { putPayloadOnce } from "./payload-once.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
-import {
-  type MemoryCaptureCall,
-  ProductionMemoryCapture,
-  type ProductionMemoryCaptureOptions,
-} from "./production-memory-capture.js";
-import {
-  ProductionRunDispatchLoop,
-  type ProductionRunDispatchLoopFailure,
-} from "./production-run-dispatch-loop.js";
-import { ProductionRunDispatcher } from "./production-run-dispatcher.js";
-import { createProductionRunExpiry } from "./production-run-expiry.js";
-import { createProductionRunReconciler } from "./production-run-reconciler.js";
-
-type ProductionMemoryCaptureRecall = NonNullable<
-  ReturnType<NonNullable<ProductionMemoryCaptureOptions["relevantMemoryIds"]>>
->[number];
-
-import { putPayloadOnce } from "./payload-once.js";
+import type { MemoryCaptureCall } from "./production-memory-candidates.js";
 import {
   ProductionMemoryCascade,
   type ProductionMemoryCascadeOptions,
@@ -86,6 +71,13 @@ import {
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
+import {
+  ProductionRunDispatchLoop,
+  type ProductionRunDispatchLoopFailure,
+} from "./production-run-dispatch-loop.js";
+import { ProductionRunDispatcher } from "./production-run-dispatcher.js";
+import { createProductionRunExpiry } from "./production-run-expiry.js";
+import { createProductionRunReconciler } from "./production-run-reconciler.js";
 import {
   currentRunId,
   ProductionRunTimings,
@@ -109,11 +101,10 @@ export interface ProductionRunCompositionOptions {
     admission: ModelInvocationAdmissionPort,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
-  readonly memoryCapture?: Pick<
-    ProductionMemoryCaptureOptions,
-    "product" | "approvals" | "onAudit" | "onFailure" | "timeZone"
-  > & {
-    readonly extract?: boolean;
+  readonly memoryCapture?: {
+    readonly product: IncrementalMemoryProductPort;
+    readonly approvals: SensitiveMemoryApprovalStatePort;
+    readonly timeZone?: string;
     readonly generate: (
       request: RuntimeRequest,
       prompt: string,
@@ -284,7 +275,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     }),
     { record: "trace.record" },
   );
-  const recalled = new Map<string, readonly ProductionMemoryCaptureRecall[]>();
   const memory: Pick<MemoryPort, "search"> = {
     search: async (request) => {
       const found = await timings.measure(request.runId, "memory.search", () =>
@@ -299,17 +289,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
           agentId: request.agentId,
           memoryIds: found.map(({ id }) => id),
         });
-      if (options.memoryCapture && request.runId) {
-        recalled.delete(request.runId);
-        recalled.set(
-          request.runId,
-          found.map(({ id }) => id as ProductionMemoryCaptureRecall),
-        );
-        if (recalled.size > 200) {
-          const oldest = recalled.keys().next().value;
-          if (oldest !== undefined) recalled.delete(oldest);
-        }
-      }
       return found;
     },
   };
@@ -584,38 +563,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       })
     : undefined;
   const memoryCaptureOptions = options.memoryCapture;
-  const memoryCapture =
-    memoryCaptureOptions && memoryCaptureOptions.extract !== false
-      ? new ProductionMemoryCapture({
-          sources: repository.runExecutionSource(ownerId, agentId),
-          threads: repository.threadRepository(),
-          generations: repository.threadDistillationState(),
-          state: repository.productMemoryState(),
-          relevantMemoryIds: (runId) => recalled.get(runId) ?? [],
-          ...(options.externalContent
-            ? {
-                externalOrigins: runExternalOrigins(externalContent),
-              }
-            : {}),
-          product: memoryCaptureOptions.product,
-          approvals: memoryCaptureOptions.approvals,
-          reminders: repository.memoryReminders(),
-          book: repository.memoryBook(),
-          ledger: repository.decisionLedger(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
-          payloads,
-          protector,
-          clock,
-          assertActive: () => authority.assertActive(),
-          externalTag: () => options.egress.externalTag(),
-          backlog: repository.memoryCaptureBacklog(),
-          unitOfWork: repository.unitOfWork(),
-          generate: (request, prompt, onAdmitted, call) =>
-            auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-capture", call),
-          onAudit: memoryCaptureOptions.onAudit,
-          onFailure: memoryCaptureOptions.onFailure,
-        })
-      : undefined;
   const memoryEpisodeOptions = memoryCaptureOptions?.episodes;
   const memoryEpisodes = memoryEpisodeOptions
     ? new ProductionMemoryEpisodes({
@@ -775,7 +722,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ids,
       now: () => clock.now(),
     }),
-    ...(memoryCapture ? { memoryCapture } : {}),
     ...(memoryEpisodes ? { memoryEpisodes } : {}),
     ...(memoryConsolidation ? { memoryConsolidation } : {}),
     ...(memoryConversationReview ? { memoryConversationReview } : {}),
@@ -943,7 +889,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatcher,
     loop,
     titles,
-    memoryCapture,
     memoryEpisodes,
     memoryConsolidation,
     background,
