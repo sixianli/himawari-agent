@@ -502,11 +502,13 @@ function createAdapter(
   onToolCallStarted?: PiAgentRuntimeAdapterDependencies["onToolCallStarted"],
   onModelStreamFailed?: PiAgentRuntimeAdapterDependencies["onModelStreamFailed"],
   onAssistantText?: PiAgentRuntimeAdapterDependencies["onAssistantText"],
+  onToolCallProgress?: PiAgentRuntimeAdapterDependencies["onToolCallProgress"],
 ) {
   return new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
     ...(onToolCallStarted ? { onToolCallStarted } : {}),
     ...(onAssistantText ? { onAssistantText } : {}),
+    ...(onToolCallProgress ? { onToolCallProgress } : {}),
     ...(onModelStreamFailed ? { onModelStreamFailed } : {}),
     projection,
     tools,
@@ -1290,7 +1292,59 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(projection.finalAnswers[0]?.text.startsWith('"')).toBe(false);
   });
 
-  it("coalesces pending Pi snapshots without losing boundaries or retaining mutable messages", async () => {
+  it.each([10, 1000])(
+    "records the same steps for a streamed reply of %i pieces, however long the reply grows",
+    async (pieces) => {
+      const projection = new RecordingProjection();
+      const adapter = createAdapter(
+        projection,
+        new RecordingRuntimeTools(),
+        fakeSessionFactory(async (emit) => {
+          const message = {
+            role: "assistant",
+            timestamp: 321,
+            content: [
+              { type: "thinking", thinking: "" },
+              { type: "text", text: "" },
+            ],
+          };
+          emit({ type: "message_start", message });
+          const stream = [
+            ["thinking_start", 0],
+            ...Array.from({ length: pieces }, () => ["thinking_delta", 0] as const),
+            ["thinking_end", 0],
+            ["text_start", 1],
+            ...Array.from({ length: pieces }, () => ["text_delta", 1] as const),
+          ] as const;
+          for (const [type, contentIndex] of stream) {
+            const block = message.content[contentIndex] as Record<string, string>;
+            if (type === "thinking_delta") block["thinking"] += "PRIVATE_THOUGHT ";
+            if (type === "text_delta") block["text"] += "piece ";
+            emit({
+              type: "message_update",
+              message: structuredClone(message),
+              assistantMessageEvent: { type, contentIndex },
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+          }
+          emit({ type: "message_end", message: { ...message, stopReason: "stop" } });
+          emit({ type: "agent_settled" });
+        }),
+      );
+      const events = await collect(adapter.run(request));
+      expect(
+        events.filter((event) => event.type === "runtime.message").map((event) => event.phase),
+      ).toEqual(["started", "updated", "updated", "updated", "ended"]);
+      expect(projection.captures).toHaveLength(5);
+      const streamed = JSON.stringify(projection.captures.slice(0, -1));
+      expect(streamed).not.toContain("PRIVATE_THOUGHT");
+      expect(streamed).not.toContain("piece");
+      expect(JSON.stringify(projection.captures.at(-1))).toContain("piece");
+      expect(events.at(-1)?.type).toBe("runtime.completed");
+    },
+  );
+
+  it("keeps a message's final text when Pi mutates the streamed message in place", async () => {
     const projection = new RecordingProjection();
     const adapter = createAdapter(
       projection,
@@ -1309,9 +1363,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     );
     const events = await collect(adapter.run(request));
     const messages = events.filter((event) => event.type === "runtime.message");
-    expect(messages[0]?.phase).toBe("started");
-    expect(messages.at(-1)?.phase).toBe("ended");
-    expect(messages.filter((event) => event.phase === "updated").length).toBeLessThanOrEqual(2);
+    expect(messages.map((event) => event.phase)).toEqual(["started", "ended"]);
     const captured = projection.captures as {
       kind: string;
       value: { content: { text: string }[] };
@@ -1529,8 +1581,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     ]);
   });
 
-  it("records a streamed file write as its path and line count until the call is complete", async () => {
+  it("reports a streamed file write as its path and line count without storing each moment of it", async () => {
     const projection = new RecordingProjection();
+    const reported: { calls: { arguments: unknown; lines: number }[] }[] = [];
     const lines = Array.from(
       { length: 400 },
       (_, index) => `const row${index} = "${"x".repeat(60)}";`,
@@ -1585,6 +1638,14 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         });
         emit({ type: "agent_settled" });
       }),
+      {},
+      () => NOW,
+      undefined,
+      undefined,
+      undefined,
+      (_request, progress) => {
+        reported.push(structuredClone(progress) as unknown as (typeof reported)[number]);
+      },
     );
     await collect(adapter.run(request));
     const captures = projection.captures as { value: { content?: Record<string, unknown>[] } }[];
@@ -1593,18 +1654,14 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     );
     const streamed = calls.filter((block) => block["streaming"] !== undefined);
     const completed = calls.filter((block) => block["streaming"] === undefined);
-    expect(streamed.length).toBeGreaterThan(10);
-    for (const block of streamed) {
-      expect(block["arguments"]).toEqual({ path: "game.html" });
-      expect(block).not.toHaveProperty("partialArgs");
-    }
-    expect(streamed.at(-1)?.["streaming"]).toMatchObject({ lines: lines.length });
+    expect(streamed).toHaveLength(1);
+    expect(streamed[0]?.["arguments"]).toEqual({ path: "game.html" });
     expect(completed.at(-1)?.["arguments"]).toEqual(finalArguments);
-    const streamedBytes = streamed.reduce(
-      (total, block) => total + JSON.stringify(block).length,
-      0,
-    );
-    expect(streamedBytes).toBeLessThan(finalArguments.content.length);
+    const written = reported.flatMap((progress) => progress.calls.map((call) => call.lines));
+    expect(written).toEqual(Array.from({ length: lines.length + 1 }, (_, index) => index));
+    for (const progress of reported.slice(0, -1))
+      expect(progress.calls[0]?.arguments).toEqual({ path: "game.html" });
+    expect(reported.at(-1)?.calls).toEqual([]);
   });
 
   it("exposes only authorized custom tools and maps Pi lifecycle events after settlement", async () => {
@@ -1692,7 +1749,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(events.map(({ type }) => type)).toEqual([
       "runtime.model_started",
       "runtime.turn_started",
-      "runtime.message",
       "runtime.message",
       "runtime.tool_intent",
       "runtime.tool_result",

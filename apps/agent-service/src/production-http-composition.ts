@@ -305,7 +305,10 @@ export interface ProductionHttpCompositionOptions {
     price?: { input: number; output: number };
     priceTier?: "low" | "mid" | "high";
   }[];
-  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "firstEmittedAt">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf"
+  >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -1217,6 +1220,7 @@ export async function createProductionHttpComposition(
       trace: repository.traceStore(),
       payloads: () => repository.payloadStore(ownerId, agentId),
       protector: payloadProtector,
+      ...(options.live ? { live: options.live } : {}),
       resources: {
         readInventory: async (scope) => {
           if (scope.ownerId !== ownerId || scope.agentId !== agentId)

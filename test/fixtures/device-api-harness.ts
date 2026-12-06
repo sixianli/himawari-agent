@@ -352,6 +352,7 @@ export async function harness(
           payloads: (owner, agent) =>
             repository.payloadStore(createOwnerId(owner), createAgentId(agent)),
           protector,
+          ...(options.live ? { live: options.live } : {}),
         }),
         clock,
         ...(options.chatModels
