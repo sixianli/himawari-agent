@@ -99,8 +99,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.topEdgeEffect.style = .soft
         view.delegate = self
         view.accessibilityIdentifier = "chat.transcript"
-        let registration = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, id in
+        let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
+            let started = CACurrentMediaTime()
             self?.configure(cell, id: id)
+            TranscriptCost.shared.configured(since: started)
         }
         source = UICollectionViewDiffableDataSource(collectionView: view) { collection, path, id in
             collection.dequeueConfiguredReusableCell(using: registration, for: path, item: id)
@@ -286,6 +288,33 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         guard let view else { return }
         pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+    }
+}
+
+@MainActor
+public final class TranscriptCost {
+    public static let shared = TranscriptCost()
+    public private(set) var sizingSeconds: Double = 0
+    public private(set) var sizings = 0
+    public private(set) var configureSeconds: Double = 0
+    public private(set) var configures = 0
+
+    func sized(since started: CFTimeInterval) {
+        sizingSeconds += CACurrentMediaTime() - started
+        sizings += 1
+    }
+
+    func configured(since started: CFTimeInterval) {
+        configureSeconds += CACurrentMediaTime() - started
+        configures += 1
+    }
+}
+
+final class TranscriptCell: UICollectionViewCell {
+    override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
+        let started = CACurrentMediaTime()
+        defer { TranscriptCost.shared.sized(since: started) }
+        return super.preferredLayoutAttributesFitting(layoutAttributes)
     }
 }
 #endif

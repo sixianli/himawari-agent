@@ -277,10 +277,17 @@ struct CPUSpan {
     var mainSeconds: Double = 0
     var processSeconds: Double = 0
     var wallSeconds: Double = 0
+    var sizingSeconds: Double = 0
+    var sizings = 0
+    var configureSeconds: Double = 0
+    var configures = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
+    private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int)?
 
     @MainActor
     mutating func start() {
+        let cost = TranscriptCost.shared
+        cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures)
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
@@ -291,11 +298,26 @@ struct CPUSpan {
         processSeconds = CPUClock.process() - started.process
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
+        if let cellsAtStart {
+            let cost = TranscriptCost.shared
+            sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
+            sizings = cost.sizings - cellsAtStart.sizings
+            configureSeconds = cost.configureSeconds - cellsAtStart.configure
+            configures = cost.configures - cellsAtStart.configures
+        }
     }
 
     var json: [String: Any] {
         let per = { (seconds: Double) in wallSeconds > 0 ? ((seconds * 1000 / wallSeconds) * 10).rounded() / 10 : 0 }
-        return ["mainCpuMsPerS": per(mainSeconds), "processCpuMsPerS": per(processSeconds), "wallSeconds": (wallSeconds * 1000).rounded() / 1000]
+        return [
+            "mainCpuMsPerS": per(mainSeconds),
+            "processCpuMsPerS": per(processSeconds),
+            "wallSeconds": (wallSeconds * 1000).rounded() / 1000,
+            "cellSizingMsPerS": per(sizingSeconds),
+            "cellSizings": sizings,
+            "cellConfigureMsPerS": per(configureSeconds),
+            "cellConfigures": configures,
+        ]
     }
 }
 
