@@ -285,7 +285,13 @@ verified_at: ""
 - 做法（[ADR 0222](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0222-retry-and-queue-failed-memory-capture.md)）：可能是偶发的错误（超时、限流、上游不可用、JSON 不合法、登记生成时的写冲突等）同轮用同一份提示词字节重试一次；第一次失败就先把这一轮写进持久的待补队列（防止重试途中进程重启丢失），再失败就留给下一轮补做，补 3 次仍失败才放弃。补做沿用原来的生成编号，记忆 id 不变。模型已经给出结果、开始写记忆之后失败的，不重试也不补做，只写一条“放弃”记录：存是逐条写的，第一次可能已经写进一部分，换一份结果再存会重复写，用同一份结果再存又会把“取代旧记忆没做完”当成成功（复核第 2、3 轮先后指出）。每次失败都写一条决策记录，主人能在每日评价和周报里看到并评价“漏没漏”。
 - 业界做法：✅ Anthropic 和 OpenAI 的官方 SDK 对超时、限流和 5xx 默认重试 2 次（两份 README 的 “Retries” 一节，原话“Certain errors will be automatically retried 2 times by default”）；本项目同轮只多试一次，因为后面还有队列兜底。
 - 取舍：同一轮运行已经结束时重试拿不到模型准入，这一轮直接排队，不拖住回答结束。
-- 结果数据：`npm run check:memory-capture-retry` 的 19 条 `[P3-5]` 测试通过；去掉重试、入队、补做、放弃或决策记录中任何一段，都有测试失败（实施时逐一试过）。生产效果未测量。
+- 结果数据：[npm run check:memory-capture-retry](https://github.com/sixianli/himawari-agent/blob/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/scripts/check-memory-capture-retry.mjs) 的 19 条 `[P3-5]` 测试通过；去掉重试、入队、补做、放弃或决策记录中任何一段，都有测试失败（实施时逐一试过）。生产效果未测量。
+
+**后续（2026-12-06）：后台提炼整套删除**
+
+- 现象：记忆改成主模型在对话里自己用记忆工具存（ADR 0286），每天再由“整理记忆”（Dream）补漏以后，这套每轮后台提炼在生产上一直是关着的（生产配置里没有 `memory.write` 一项，评测题集标题也写着“已关”），只剩代码、提示词和测试。
+- 做法：Andy 定“把以前那一套全部删干净”。删掉提炼本身、它的提示词、开关、同轮重试和待补队列的程序、check:memory-capture-retry 门槛和它的评测题集；记忆页、提醒、规则这些原来借它造数据的集成测试改成走主模型存记忆的真实入口。待补队列那张表不删，删生产数据要 Andy 另批。
+- 取舍：上面 P3-5 的同轮重试和待补队列随之作废；对话里漏记的，由 Dream 每天读当天的对话再补。
 
 [返回目录](#contents)
 
@@ -3672,7 +3678,7 @@ Claude 让用户按主题看、改、删记忆，但没有告诉用户每轮实�
 **结果数据**
 
 - 生产只读查询：这条记忆的替换链有 3 版，修复前页面显示 2 版；当天只有 5 次提取写入（10:20、10:39、12:07、12:09–12:10 批准、12:10 JST，来自生产日志 `memory-capture.audit`）。
-- 门槛自证：[apps/control-center/test/memory-interactions.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/memory-interactions.unit.test.ts) 里四个标了 [MH-2]/[MH-3]/[MH-4] 的测试，在修复前的记忆页代码上全部失败，修复后通过。真实入口测试 [MH-1] 连续五轮加手动改和换回，每一步都留下节点（`test/integration/production-memory-capture.test.ts`）。
+- 门槛自证：[apps/control-center/test/memory-interactions.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/memory-interactions.unit.test.ts) 里四个标了 [MH-2]/[MH-3]/[MH-4] 的测试，在修复前的记忆页代码上全部失败，修复后通过。真实入口测试 [MH-1] 连续几轮改同一件事再加手动改和换回，每一步都留下节点（`test/integration/memory-page-and-rules.test.ts`；2026-12-06 后台提炼删除后改走主模型的记忆工具）。
 - 相关测试共 2139 个，修复后除两个与本改动无关、在 main 上同样超时或缺构建产物的套件外全部通过。`npm run check`、`npm run build` 通过。
 - 线上效果：未测量，等上线后 Andy 在真实页面上看。
 
@@ -5024,7 +5030,7 @@ Himawari 每轮对话后多调一次模型，专门判断有没有值得长期�
 
 **我们的方案**
 
-手写 120 条合成题（60 条该记、60 条不该记，含身份、偏好、改口、嵌在任务里、密钥、助手自己说的话等），代码按关键词匹配打分，没有用模型当裁判。比较 A 现在的做法、B 主模型调 `memory_remember`、C 规则预筛。脚本要求显式给出费用上限并实时累计网关返回的用量，到上限就停。上限改成 4096 后重跑 A。
+手写 120 条合成题（60 条该记、60 条不该记，含身份、偏好、改口、嵌在任务里、密钥、助手自己说的话等），代码按关键词匹配打分，没有用模型当裁判。比较 A 现在的做法、B 主模型调 memory_remember（评测里临时加的工具）、C 规则预筛。脚本要求显式给出费用上限并实时累计网关返回的用量，到上限就停。上限改成 4096 后重跑 A。
 
 **方案讨论与备选**
 
@@ -5042,7 +5048,7 @@ B 与 Anthropic 的做法同类，省约一半调用费，但这次数据里把�
 
 **结果数据**
 
-来源：`evals/memory-capture/`。A（1 遍）：整条记下 90%，不该记的 0%，密钥 0，0.127 美元；B（2 遍）：93%、92%，不该记的 6.7%、5%，密钥 2 条、1 条；C：67%，嵌在任务里的 17%。累计花费 0.5 美元以内（一次中途报错的运行没有用量记录）。局限：题目和标准答案由 Claude 一人写，可能偏向 A；A 只有 1 遍有效结果；模型是网关上的 DeepSeek，不是 Magpie 背后的来源。
+来源：[evals/memory-capture/](https://github.com/sixianli/himawari-agent/tree/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/evals/memory-capture)。A（1 遍）：整条记下 90%，不该记的 0%，密钥 0，0.127 美元；B（2 遍）：93%、92%，不该记的 6.7%、5%，密钥 2 条、1 条；C：67%，嵌在任务里的 17%。累计花费 0.5 美元以内（一次中途报错的运行没有用量记录）。局限：题目和标准答案由 Claude 一人写，可能偏向 A；A 只有 1 遍有效结果；模型是网关上的 DeepSeek，不是 Magpie 背后的来源。
 
 **相关 ADR/PR**
 
@@ -5496,7 +5502,7 @@ Pi 在 0.86 和 0.87 改了两处核心约定：发给模型的请求不再分�
 2026-11-11 之前，判断 Himawari 的记忆系统好不好，靠的是四个合成评测集：
 
 - `evals/memory-retrieval`（检索）：`dataset.json` 第 3 行写明“合成数据，不含 Andy 的真实记忆”。
-- `evals/memory-capture`（捕获，见[案例 78](#case-memory-capture-eval)）。
+- [evals/memory-capture](https://github.com/sixianli/himawari-agent/tree/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/evals/memory-capture)（捕获，见[案例 78](#case-memory-capture-eval)）。
 - `test/integration/memory-evaluation.test.ts`（端到端回忆）。
 - `evals/jarvis-test`（Jarvis Test，产品愿景里的十条验收题，见[案例 39](#case-jarvis-test-evals)）。
 
@@ -5874,7 +5880,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 和 dbt 一样，上游一变就沿依赖图把下游一起拿出来；不同的是 dbt 直接重算下游，我们只标记，因为记忆是主人的话，系统不能替他改；规则是程序执行的，所以自动核对，对不上就先停、等主人定。代价是多一次后台模型调用，只在来源记忆变了时发生。
 
 **结果数据**
-- 三级链 A→B→C 改 A 后 B、C 都进清单、无关记忆不受影响、规则被暂停后采用建议、过期修订号被拒：`test/integration/production-memory-capture.test.ts` 的 `[P4-1]` 用例和 `packages/persistence-sqlite/test/correction-propagation-migration.contract.test.ts`。
+- 三级链 A→B→C 改 A 后 B、C 都进清单、无关记忆不受影响、规则被暂停后采用建议、过期修订号被拒：`test/integration/memory-page-and-rules.test.ts` 的 `[P4-1]` 用例和 `packages/persistence-sqlite/test/correction-propagation-migration.contract.test.ts`。
 - 生产上的一致率、漏标数：未测量（还没上线）。
 - 方案讨论费用 0.48 美元，出处是 `/mnt/project-files/p4-1-correction-propagation/integrated-plan.md` 开头。
 
@@ -5904,7 +5910,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 **我们的方案**
 
 - 选两个最常被记忆产品引用的基准：LoCoMo（10 段两人长对话，只用 1–4 类题，共 1540 题）和 LongMemEval_S（6 类题型分层各抽 5 题，共 30 题）。
-- 对话一轮一轮走生产的整理记忆代码 `ProductionMemoryCapture`，用真 SQLite、本机 jina 向量。答题时模型只看到“每次都带上”的记忆清单和检索出的相关记忆。另跑一组让模型直接读整段原文，作为对照。
+- 对话一轮一轮走生产的整理记忆代码 [ProductionMemoryCapture](https://github.com/sixianli/himawari-agent/blob/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/apps/agent-service/src/production-memory-capture.ts)，用真 SQLite、本机 jina 向量。答题时模型只看到“每次都带上”的记忆清单和检索出的相关记忆。另跑一组让模型直接读整段原文，作为对照。
 - LoCoMo 每段对话建两份记忆，两位说话人各当一次主人，因为生产只从主人的话里整理记忆。判分用各基准公开的提示词：LoCoMo 用 Mem0 评测仓库的 CORRECT/WRONG 提示词，LongMemEval 用官方的是/否提示词。
 - 模型一律走 OpenCode Go 套餐里的 DeepSeek V4.1 Flash，不走按 token 计费的渠道；程序里写了花费上限，限流（HTTP 429）时整体暂停。
 - 加了“断点续跑”：同一个输出目录再跑一次时，跳过已经整理完、每道题两组都答完的对话；只跑了一半的从头重跑；花费上限按累计算（PR 749）。

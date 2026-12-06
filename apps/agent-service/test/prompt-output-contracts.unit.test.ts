@@ -2,10 +2,9 @@ import * as application from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
-import * as capture from "../src/production-memory-capture.js";
+import * as capture from "../src/production-memory-candidates.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
-import * as review from "../src/production-memory-conversation-review.js";
 import * as dream from "../src/production-memory-dream.js";
 
 const message = "我下周三要去大阪出差，记得提醒我前一天订酒店。";
@@ -40,7 +39,6 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseMemoryCandidates: capture.parseMemoryCandidates,
   parseSupportVerdict: capture.parseSupportVerdict,
   parseMemoryClassifications: classification.parseMemoryClassifications,
-  parseConversationReview: review.parseConversationReview,
   parseCascade: cascade.parseCascade,
   parseDream: dream.parseDream,
   parseImportDuplicateAnswers: application.parseImportDuplicateAnswers,
@@ -55,40 +53,29 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseRuleReviewAnswer: application.parseRuleReviewAnswer,
 };
 
-const NOT_COVERED = new Set(["memory.consolidation", "memory.consolidation.format"]);
-
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
-  it("names a real parser for every catalog prompt that asks for a structured answer, or lists it as not covered", () => {
+  it("names a real parser for every catalog prompt that asks for a structured answer", () => {
     const structured = (Object.values(catalog) as unknown[])
       .filter(isEntry)
       .filter((entry) => entry.output === "json" || entry.output === "structured-choice");
     const problems = structured.flatMap((entry) => {
-      if (NOT_COVERED.has(entry.id))
-        return entry.parser === undefined ? [] : [`LISTED_BUT_HAS_PARSER ${entry.id}`];
       if (entry.parser === undefined) return [`NO_PARSER ${entry.id}`];
       return typeof PARSERS[entry.parser] === "function"
         ? []
         : [`UNKNOWN_PARSER ${entry.id} ${entry.parser}`];
     });
     expect(problems).toEqual([]);
-    expect(
-      structured
-        .filter((entry) => !NOT_COVERED.has(entry.id))
-        .map(({ id }) => id)
-        .sort(),
-    ).toEqual(
+    expect(structured.map(({ id }) => id).sort()).toEqual(
       [
         "authorization.owner-intent-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
-        "memory.capture",
         "memory.cascade",
         "perception.extract",
         "perception.image.understand",
         "memory.classification",
         "memory.confirmation-judge",
-        "memory.conversation-review",
         "memory.dream",
         "memory.import-duplicate-question",
         "review.prereview",

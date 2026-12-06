@@ -9,6 +9,7 @@ import type {
   ResultEntryRecord,
   ResultGoneReason,
   ResultNoticeRecord,
+  RunExecutionSourcePort,
   RuntimeCustomToolDescriptor,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
@@ -73,8 +74,18 @@ import {
   TOOL_WAIT_RESULT,
 } from "@himawari-agent/prompt-catalog";
 import type { ContextExternalContent } from "./context-external-content.js";
+import {
+  CONDITION_TASK_TOOLS,
+  conditionTaskDescriptors,
+  ProductionConditionTasks,
+} from "./production-condition-tasks.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
+import {
+  summarizeTaskTree,
+  type TaskTreeSummary,
+  type TaskTreeToolEvent,
+} from "./production-task-tree-summary.js";
 import {
   type ConversationKind,
   type ProductionThreadTasks,
@@ -91,6 +102,7 @@ export const MAIN_SUBTHREAD_TOOLS = [
   "stop_subthread",
   "view_subthread",
   "schedule_task",
+  ...CONDITION_TASK_TOOLS,
 ] as const;
 export const CHILD_SUBTHREAD_TOOLS = [
   "open_subthread",
@@ -248,16 +260,7 @@ function openDescriptor(nested: boolean): RuntimeToolDescriptor {
         title: field(SUBTHREAD_TITLE_LIMIT),
         budget: budgetField,
       },
-      required: [
-        "objective",
-        "background",
-        "done_when",
-        "avoid",
-        "deliver",
-        ...(nested ? [] : ["owner_messages"]),
-        "matter",
-        "title",
-      ],
+      required: ["objective", "background", "done_when", "avoid", "deliver", "matter", "title"],
       additionalProperties: false,
     },
   );
@@ -332,6 +335,7 @@ export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
       required: ["task", "schedule", "created_by", "matter", "title"],
       additionalProperties: false,
     }),
+    ...conditionTaskDescriptors(descriptor),
   ];
 }
 
@@ -539,7 +543,11 @@ export interface ProductionSubthreadsOptions {
   readonly ownerId: OwnerRuleScope["ownerId"];
   readonly agentId: OwnerRuleScope["agentId"];
   readonly mainThread: Pick<ProductionMainThread, "read">;
-  readonly threads: Pick<ThreadRepositoryPort, "readCommittedMessagesByIds" | "listRuns">;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "readCommittedMessagesByIds" | "listRuns" | "readFoldedOwnerMessages"
+  >;
+  readonly runSources: Pick<RunExecutionSourcePort, "read">;
   readonly commands: Pick<ThreadCommandService, "create">;
   readonly store: SubthreadStorePort;
   readonly tasks: Pick<ProductionThreadTasks, "tasks" | "content">;
@@ -613,8 +621,40 @@ export class ProductionSubthreads {
   #timerLoop: ReturnType<typeof setInterval> | undefined;
   #ticking: Promise<void> | undefined;
 
+  readonly #conditions: ProductionConditionTasks;
+
   constructor(options: ProductionSubthreadsOptions) {
     this.#options = options;
+    this.#conditions = new ProductionConditionTasks({
+      scope: { ownerId: options.ownerId, agentId: options.agentId },
+      store: options.store,
+      payloads: options.payloads,
+      protector: options.protector,
+      clock: options.clock,
+      ownerWords: (main, ids) => this.#ownerWords(main, ids),
+      schedule: async (invocation, main, input) => {
+        const { value } = await this.#schedule(invocation, main, {
+          task: input.task,
+          schedule: { every_minutes: input.everyMinutes },
+          created_by: input.createdBy,
+          owner_messages: [...input.ownerMessages],
+          matter: input.title,
+          title: input.title,
+        });
+        const scheduled = value as { readonly subthread: string; readonly timer: string };
+        return { subthread: scheduled.subthread, timer: scheduled.timer };
+      },
+      cancelTimer: (id) => this.cancelTimer(id),
+    });
+  }
+
+  get conditions(): Pick<ProductionConditionTasks, "list" | "stopByOwner"> {
+    return this.#conditions;
+  }
+
+  async conditionBoard(threadId: string, wokenByEvent: boolean): Promise<string | undefined> {
+    if ((await this.#options.mainThread.read()) !== threadId) return undefined;
+    return this.#conditions.board(threadId, wokenByEvent);
   }
 
   get #scope() {
@@ -794,6 +834,10 @@ export class ProductionSubthreads {
         return this.#view(conversation.threadId, args);
       case "schedule_task":
         return this.#schedule(invocation, conversation.threadId, args);
+      case "create_condition_task":
+      case "update_condition_task":
+      case "stop_condition_task":
+        return this.#conditions.run(tool, invocation, conversation.threadId);
       case "tell_main":
         return this.#tellMain(invocation, conversation.threadId, args);
       case "return_result":
@@ -1117,6 +1161,20 @@ export class ProductionSubthreads {
     const roots = (await this.#options.store.list({ ...this.#scope, parentThreadId: main })).slice(
       -BACKGROUND_SUBTHREADS,
     );
+    return this.#matters(roots, main);
+  }
+
+  async taskTree(runId: string): Promise<ThreadBackgroundWork> {
+    const main = await this.#options.mainThread.read();
+    if (!main) return { matters: [] };
+    const { nodes } = await this.#options.store.taskTreeFacts({ ...this.#scope, runId });
+    return this.#matters(
+      nodes.filter((node) => node.parentThreadId === main),
+      main,
+    );
+  }
+
+  async #matters(roots: readonly SubthreadRecord[], main: string): Promise<ThreadBackgroundWork> {
     const matters = new Map<
       string,
       ThreadBackgroundWork["matters"][number]["subthreads"][number][]
@@ -1296,6 +1354,16 @@ export class ProductionSubthreads {
     return subthread;
   }
 
+  async #ownerMessagesOf(runId: string): Promise<readonly string[]> {
+    const source = await this.#options.runSources.read(runId as never);
+    if (source?.sourceType !== "user_message") return [];
+    const folded = await this.#options.threads.readFoldedOwnerMessages({
+      ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
+      runId: source.runId,
+    });
+    return [source.sourceId, ...folded.map(({ messageId }) => messageId)];
+  }
+
   async #ownerWords(main: string, ids: readonly string[]): Promise<string> {
     const messages = await this.#options.threads.readCommittedMessagesByIds({
       ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
@@ -1362,7 +1430,10 @@ export class ProductionSubthreads {
       deliver: textArgument(args["deliver"], FIELD_LIMIT),
     };
     const matter = textArgument(args["matter"], MATTER_LIMIT).replace(/\s+/gu, " ");
-    const ids = args["owner_messages"];
+    const ids =
+      nested || args["owner_messages"] !== undefined
+        ? args["owner_messages"]
+        : await this.#ownerMessagesOf(invocation.runId);
     if (
       !nested &&
       (!Array.isArray(ids) ||
@@ -1586,6 +1657,43 @@ export class ProductionSubthreads {
       }
     }
     return withdrawn;
+  }
+
+  async taskTreeSummary(runId: string): Promise<TaskTreeSummary | undefined> {
+    return summarizeTaskTree(await this.#options.store.taskTreeFacts({ ...this.#scope, runId }), {
+      text: (ref) => this.#text(ref),
+      toolEvents: (id) => this.#toolEvents(id),
+    });
+  }
+
+  async #toolEvents(runId: string): Promise<TaskTreeToolEvent[]> {
+    const traces = this.#options.traces;
+    if (!traces) return [];
+    const found: TaskTreeToolEvent[] = [];
+    let after = 0;
+    for (let page = 0; page < STOP_TRACE_PAGES; page += 1) {
+      const events = await traces.readRun(runId as TraceEvent["runId"], after, STOP_TRACE_PAGE);
+      for (const event of events) {
+        if (event.eventType !== "runtime.tool_intent" && event.eventType !== "runtime.tool_result")
+          continue;
+        const envelope = await this.#tracePayload(event, event.payloadRef);
+        const tool = await this.#tracePayload(event, envelope["payloadRef"]);
+        const name = tool["toolName"];
+        if (typeof name !== "string") continue;
+        found.push({
+          runId,
+          sequence: event.sequence,
+          occurredAt: event.occurredAt,
+          kind: event.eventType === "runtime.tool_intent" ? "intent" : "result",
+          toolName: name,
+          isError: tool["isError"] === true,
+          result: tool["result"] ?? null,
+        });
+      }
+      if (events.length < STOP_TRACE_PAGE) break;
+      after = events.at(-1)?.sequence ?? after;
+    }
+    return found;
   }
 
   async #stopActions(runs: ReadonlyMap<string, string>): Promise<SubthreadStopAction[]> {

@@ -44,13 +44,35 @@ struct AnswerText: View {
         }
     }
 
-    private static let inlineMemo = TextMemo<AttributedString>(limit: 2000)
+    private nonisolated static let inlineMemo = TextMemo<AttributedString>(limit: 2000)
 
-    static func inline(_ source: String) -> AttributedString {
+    nonisolated static func prepare(_ texts: [String]) async {
+        guard !texts.isEmpty else { return }
+        await Task.detached(priority: .userInitiated) {
+            for text in texts {
+                for source in inlineSources(of: AnswerMarkdown.blocks(text)) {
+                    _ = inline(source)
+                }
+            }
+        }.value
+    }
+
+    nonisolated static func inlineSources(of blocks: [AnswerBlock]) -> [String] {
+        blocks.flatMap { block -> [String] in
+            switch block {
+            case let .paragraph(source), let .heading(_, source), let .quote(source): [source]
+            case let .bullets(items), let .numbered(_, items): items
+            case let .table(header, rows): header + rows.flatMap { $0 }
+            case .code, .rule: []
+            }
+        }
+    }
+
+    nonisolated static func inline(_ source: String) -> AttributedString {
         inlineMemo.value(for: source, make: parseInline)
     }
 
-    private static func parseInline(_ source: String) -> AttributedString {
+    private nonisolated static func parseInline(_ source: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         let parsed = (try? AttributedString(markdown: source, options: options)) ?? AttributedString(source)
         var linked = AnswerLinks.linkingBareURLs(parsed)

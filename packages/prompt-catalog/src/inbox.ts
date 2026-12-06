@@ -72,7 +72,7 @@ export const TOOL_TELL_OWNER = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-tell-owner.ts"],
   layer: "tools",
   output: "free-text",
-  text: "对主人说一句话：写进主对话，主人能看到，也能直接回你。只在被外来的事（新邮件、到点通知这类）叫醒的那一轮里用；主人发消息叫醒你时，你最后写的回答就是对他说的话，不用这个工具。text 写你要对主人说的话，像平时聊天一样，开头直接说事。push 填 true 会同时推到主人手机，填 false 只留在主对话里，等他打开 App 时看到；推不推由你判断，先少推，要他马上处理或拿主意的才推。urgency 填这件事有多要紧：low 是不急，推到手机也只静静进通知栏；normal 是一般；high 是要他尽快看到，手机开着专注模式也会提醒，只给真要马上处理的事用。不推时也照样填。about 填这句话说的是哪几件事的事件编号，不填就算这一轮送来的全部。reason 写一句为什么要说、为什么推或不推，主人在决策记录里看得到。",
+  text: "对主人说一句话：写进主对话，主人能看到，也能直接回你。只在被外来的事（新邮件、到点通知这类）叫醒的那一轮里用；主人发消息叫醒你时，你最后写的回答就是对他说的话，不用这个工具。text 写你要对主人说的话，像平时聊天一样，开头直接说事。push 填 true 会同时推到主人手机，填 false 只留在主对话里，等他打开 App 时看到；推不推由你判断，先少推，要他马上处理或拿主意的才推。urgency 填这件事有多要紧：low 是不急，推到手机也只静静进通知栏；normal 是一般；high 是要他尽快看到，手机开着专注模式也会提醒，只给真要马上处理的事用。不推时也照样填。about 填这句话说的是哪几件事的事件编号，不填就算这一轮送来的全部。reason 写一句为什么要说、为什么推或不推，主人在决策记录里看得到。如果这句话是你主动向主人提议一件事（不是只告诉他发生了什么），就再填 proposal：summary 用一句话写你提议什么，basis 写你凭什么提，引用主人说过的哪几句话或记忆里的哪几条，要具体，写不出依据就不要提；提之前先看“提案记录”，规矩和 offer_options 的 proposal 一样。这一轮还要挂选项的，proposal 只填在 offer_options 上，这里不填。",
 });
 
 export const TOOL_RESULT_TELL_OWNER_REJECTED = fixedPrompt({
@@ -81,7 +81,7 @@ export const TOOL_RESULT_TELL_OWNER_REJECTED = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-tell-owner.ts"],
   layer: "tools",
   output: "free-text",
-  text: "这句话没有发给主人：tell_owner 只能在主对话里、被外来的事叫醒的那一轮用，参数也要写对。主人发消息叫醒你时，直接回答他就行。",
+  text: "这句话没有发给主人：tell_owner 只能在主对话里、被外来的事叫醒的那一轮用，参数也要写对；填了 proposal 的，summary 和 basis 都要写。主人发消息叫醒你时，直接回答他就行。",
 });
 
 export const TOOL_MAIL_READ = fixedPrompt({
@@ -228,6 +228,41 @@ export const PROPOSAL_STATE_CHOSE = templatePrompt({
   layer: "last-user-message",
   output: "free-text",
   segments: [text("主人点了选项“"), slot("label"), text("”，还没有定论。")],
+});
+
+export const UNNEEDED_BOARD_HEADER = fixedPrompt({
+  id: "unneeded.board.header",
+  purpose: "主对话最后一条消息里的“不该做”记录开头：主人最近给她主动说的话打过“不该做”的几条",
+  usedBy: ["apps/agent-service/src/production-unneeded-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【不该做记录】主人最近给你主动说的话打了“不该做”，下面是原话和你当时记的理由（主人看不到这一块，回主人时不要提）。开口之前对照一遍：同一类、同一个原因的话不要再说；是不是同一类由你判断。",
+});
+
+export const UNNEEDED_BOARD_LINE = templatePrompt({
+  id: "unneeded.board.line",
+  purpose: "“不该做”记录里的一行：日期、她当时说的话、她当时记的理由",
+  usedBy: ["apps/agent-service/src/production-unneeded-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- "),
+    slot("date"),
+    text(" 你说了：“"),
+    slot("text"),
+    text("”，你当时的理由：“"),
+    slot("reason"),
+    text("”。"),
+  ],
+});
+
+export const UNNEEDED_BOARD_NO_REASON = fixedPrompt({
+  id: "unneeded.board.no-reason",
+  purpose: "“不该做”记录里没有留下理由时代替理由的一句",
+  usedBy: ["apps/agent-service/src/production-unneeded-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "没有留下理由",
 });
 
 export const OPTION_DISMISS_LABEL = fixedPrompt({

@@ -29,6 +29,7 @@ import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
+import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 import {
   nextThreadExecutionResourceChangeAt,
@@ -113,6 +114,9 @@ function toolActivity(
 
 export const DEVICE_VOICE_TIMING_EVENT = "device.voice_timing";
 
+const LIVE_RECORD_PREFIX = "live:";
+const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
+
 export function executionToolItemId(toolCallId: string): string {
   return identifier(toolCallId, toolCallId);
 }
@@ -156,6 +160,7 @@ export interface ThreadExecutionObservation {
   readonly resourceRevision: string | null;
   readonly resourcesPending: boolean;
   readonly nextChangeAt: string | null;
+  readonly liveRevision: number | null;
 }
 
 interface ThreadExecutionResourceReader {
@@ -183,6 +188,7 @@ export class ThreadExecutionProjection {
     readonly resources?: ThreadExecutionResourceReader;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
   };
   constructor(dependencies: {
     readonly threads: ThreadRepositoryPort;
@@ -192,6 +198,7 @@ export class ThreadExecutionProjection {
     readonly resources?: ThreadExecutionResourceReader;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
   }) {
     this.dependencies = dependencies;
   }
@@ -604,6 +611,44 @@ export class ThreadExecutionProjection {
         records.push(base);
       }
     }
+    const run = runs.find((candidate) => candidate.runId === runId);
+    const progress =
+      events.length < input.limit && run && !TERMINAL_RUN_STATUSES.has(run.status)
+        ? this.dependencies.live?.toolProgressOf(runId)
+        : null;
+    const liveSequence = Math.max(input.afterSequence, events.at(-1)?.sequence ?? 0);
+    if (progress && liveSequence > 0) {
+      const sequence = liveSequence;
+      for (const call of progress.calls) {
+        const itemId = identifier(call.id, call.id);
+        const live = {
+          sequence,
+          itemId,
+          input: "",
+          output: "",
+          activity: "",
+          activityIcon: "",
+          occurredAt: progress.emittedAt,
+        };
+        records.push({
+          ...live,
+          id: `${LIVE_RECORD_PREFIX}${itemId}:call`,
+          kind: "tool",
+          phase: "updated",
+          name: call.name,
+          text: "",
+          ...toolActivity(call.arguments, call.name, thread.answerLocale),
+        });
+        records.push({
+          ...live,
+          id: `${LIVE_RECORD_PREFIX}${itemId}:writing`,
+          kind: "status",
+          phase: "updated",
+          name: "runtime.tool_call.writing",
+          text: String(call.lines),
+        });
+      }
+    }
     return {
       records,
       nextSequence: events.length === input.limit ? (events.at(-1)?.sequence ?? null) : null,
@@ -667,6 +712,7 @@ export class ThreadExecutionProjection {
     }
     const checkpoint = await this.dependencies.checkpoints?.read(runId);
     const checkpointRevision = checkpoint ? threadCommandFingerprint(checkpoint) : null;
+    const liveRevision = this.dependencies.live?.toolProgressOf(runId)?.revision ?? null;
     const resourceReader = this.dependencies.resources;
     if (!resourceReader)
       return {
@@ -675,6 +721,7 @@ export class ThreadExecutionProjection {
         resourceRevision: null,
         resourcesPending: false,
         nextChangeAt: null,
+        liveRevision,
       };
     const inventory = await resourceReader.readInventory({ ownerId, agentId, runId });
     const resourceRevision = threadCommandFingerprint(inventory);
@@ -702,6 +749,7 @@ export class ThreadExecutionProjection {
       resourceRevision,
       resourcesPending,
       nextChangeAt: nextThreadExecutionResourceChangeAt(inventory, now),
+      liveRevision,
     };
   }
 
@@ -792,6 +840,7 @@ export class ThreadExecutionProjection {
   private rememberStateRecords(key: string, records: readonly ThreadExecutionRecord[]) {
     const unreadable = records.find((record) => record.phase === "unavailable")?.sequence;
     const settled = records
+      .filter((record) => !record.id.startsWith(LIVE_RECORD_PREFIX))
       .filter((record) => unreadable === undefined || record.sequence < unreadable)
       .map((record) => ({
         ...record,

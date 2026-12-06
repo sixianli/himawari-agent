@@ -169,6 +169,27 @@ describe("Thread Gateway v3 contracts", () => {
       payload: { work, generatedAt: "2026-11-25T00:02:00.000Z" },
     };
     expect(threadGatewayMessageSchema.parse(snapshot)).toEqual(snapshot);
+    const tree = {
+      ...envelope,
+      kind: "query",
+      type: "thread.task_tree",
+      payload: { runId: "run:main:1" },
+    };
+    expect(threadGatewayMessageSchema.parse(tree)).toEqual(tree);
+    expect(() => threadGatewayMessageSchema.parse({ ...tree, payload: {} })).toThrow();
+    const treeSnapshot = {
+      ...envelope,
+      kind: "snapshot",
+      type: "thread.task_tree_snapshot",
+      payload: { runId: "run:main:1", work, generatedAt: "2026-11-25T00:02:00.000Z" },
+    };
+    expect(threadGatewayMessageSchema.parse(treeSnapshot)).toEqual(treeSnapshot);
+    expect(() =>
+      threadGatewayMessageSchema.parse({
+        ...treeSnapshot,
+        payload: { work, generatedAt: "2026-11-25T00:02:00.000Z" },
+      }),
+    ).toThrow();
     for (const patch of [
       { activity: "thinking" },
       { status: "failed" },
@@ -481,6 +502,16 @@ describe("Thread Gateway v3 contracts", () => {
               chosenFrom: null,
               spoken: false,
               files: [],
+              memoryNotices: [
+                {
+                  batchId: "cascade:7",
+                  kind: "cascade",
+                  changed: 2,
+                  trashed: 0,
+                  unsure: 1,
+                  stale: 0,
+                },
+              ],
             },
           ],
           runs: [

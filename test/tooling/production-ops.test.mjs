@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -245,6 +246,42 @@ describe("production-ops", () => {
     expect(section).toContain('original-config.json\n"删文件前先问清楚"');
   });
 
+  it("reaches past newer deploy copies that already lack the retired instruction to the last copy that still has it", () => {
+    const directory = temporary();
+    const live = path.join(directory, "config.json");
+    writeFileSync(live, JSON.stringify({ runPolicy: { version: "v9" } }));
+    const copy = (name, runPolicy, seconds) => {
+      const folder = path.join(directory, "state", name);
+      mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, "original-config.json");
+      writeFileSync(file, JSON.stringify({ runPolicy }));
+      utimesSync(file, seconds, seconds);
+      return file;
+    };
+    const kept = copy(
+      "first-20261203-evidence",
+      { systemInstruction: "删文件前先问清楚" },
+      1_000_000,
+    );
+    for (let index = 0; index < 7; index += 1)
+      copy(`later${index}-20261206-evidence`, { version: `v${index}` }, 2_000_000 + index);
+    const { child, privateKey } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: live,
+      HIMAWARI_OPS_STATE_ROOT: path.join(directory, "state"),
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).not.toContain("删文件前先问清楚");
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, privateKey], { encoding: "utf8" });
+    expect(opened.status).toBe(0);
+    const section = opened.stdout.slice(
+      opened.stdout.indexOf("== retired runPolicy.systemInstruction"),
+    );
+    expect(section).toContain(`-- ${kept}\n"删文件前先问清楚"`);
+  });
+
   it("seals who runs each busy process, what started it, the timers and the logins", async () => {
     const directory = temporary();
     const journal = path.join(directory, "journal");
@@ -338,6 +375,87 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
       'OPS_WEB_ROUTES {"publicSearch":{"providers":["exa-public"]},"publicFetch":null}',
     );
     expect(child.stdout).not.toContain("web-secret-should-not-print");
+  });
+
+  it("run-timeline lays out each recent run's events, model calls and tools by milliseconds, without any conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const start = Date.now() - 600_000;
+    const at = (ms) => new Date(start + ms).toISOString();
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, times] = [process.argv[1], JSON.parse(process.argv[2])];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT, thread_id TEXT DEFAULT 'thread:a')");
+db.exec("CREATE TABLE model_usage_observations (run_id TEXT, invocation_id TEXT, purpose TEXT, source TEXT, provider TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, sequence INTEGER, model_ref TEXT, authority_lease_id TEXT, reserved_at TEXT)");
+db.exec("CREATE TABLE capability_invocation_receipts (run_id TEXT, capability_ref TEXT, operation TEXT, input_ref TEXT, requested_at TEXT)");
+db.exec("CREATE TABLE sandbox_execution_records (run_id TEXT, sequence INTEGER, plan_json TEXT, started_at TEXT)");
+db.exec("CREATE TABLE subthreads (status TEXT, created_at TEXT)");
+db.exec("CREATE TABLE thread_messages (thread_id TEXT)");
+db.exec("CREATE TABLE run_payload_artifacts (run_id TEXT, purpose TEXT, operation_key TEXT, payload_ref TEXT)");
+db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+db.exec("CREATE TABLE thread_prompt_bundles (thread_id TEXT, generation INTEGER, origin TEXT, identity_json TEXT, system_prompt_sha256 TEXT, tools_sha256 TEXT, system_prompt_ref TEXT, created_by_run_id TEXT, created_at TEXT, superseded_at TEXT)");
+for (const [generation, origin, run, model] of [[1, "new_thread", "run:old", "deepseek-primary"], [2, "model_changed", "run:a", "magpie:opencode-go/deepseek-v4.1-flash"]])
+  db.prepare("INSERT INTO thread_prompt_bundles VALUES ('thread:a', ?, ?, ?, ?, ?, 'payload:the dinner system prompt', ?, ?, NULL)").run(generation, origin, JSON.stringify({ modelRef: model, thinkingLevel: "off", answerLocale: "zh-Hans", toolNames: ["tool_one", "tool_two"], compactionId: null, promptCatalogVersion: "c5e15b6a70f1a09b7445c5d8" }), "a".repeat(64), "b".repeat(64), run, times[0]);
+for (const [key, ref, size] of [["runtime:run:a:message:p1", "p1", 10], ["runtime:run:a:message:p2", "p2", 30], ["runtime:run:a:tool_result:p3", "p3", 5]]) {
+  db.prepare("INSERT INTO run_payload_artifacts VALUES ('run:a', 'trace', ?, ?)").run(key, ref);
+  db.prepare("INSERT INTO payloads VALUES (?, ?)").run(ref, new Uint8Array(size));
+}
+db.exec("INSERT INTO thread_messages VALUES ('thread:a'), ('thread:a')");
+db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:a', 'completed', ?, ?)").run(times[0], times[3]);
+for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2]])
+  db.prepare("INSERT INTO trace_events (run_id, sequence, event_type, payload_ref, occurred_at) VALUES ('run:a', ?, ?, 'payload:the owner asked about dinner', ?)").run(sequence, type, times[time]);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:a', 'inv:1', 'chat', 'agent-stream', 'magpie', 'deepseek', 143295, 812, 0, ?)").run(times[1]);
+db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?)").run(times[0]);
+db.prepare("INSERT INTO capability_invocation_receipts VALUES ('run:a', 'web.search', 'search', 'payload:dinner query', ?)").run(times[2]);
+db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?)").run(JSON.stringify({ identity: { toolCallId: "call_1" }, command: "cat dinner.txt" }), times[2]);
+db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
+        database,
+        JSON.stringify([at(0), at(1500), at(2500), at(4000)]),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("run-timeline", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain('OPS_TIMELINE_RUN {"id":"run:a","status":"completed"');
+    expect(child.stdout).toContain('"total_ms":4000');
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500]]',
+    );
+    expect(child.stdout).toContain(
+      '"input_tokens":143295,"output_tokens":812,"cache_read_tokens":0,"occurred_at_ms":1500',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_CAPABILITIES [{"capability_ref":"web.search","operation":"search","requested_at_ms":2500}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_SANDBOX [{"sequence":1,"tool_call_id":"call_1","started_at_ms":2500}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_SUBTHREADS [{"status":"open","created_at_ms":1500}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_PAYLOADS [{"purpose":"trace","kind":"message","n":2,"bytes":40,"max_bytes":30},{"purpose":"trace","kind":"tool_result","n":1,"bytes":5,"max_bytes":5}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":4,"messages":2}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_PROMPT_BUNDLES [{"generation":2,"origin":"model_changed","created_at_ms":0,"superseded_at_ms":null,"by_this_run":1,"system_sha":"aaaaaaaaaaaa","tools_sha":"bbbbbbbbbbbb","model_ref":"magpie:opencode-go/deepseek-v4.1-flash","thinking_level":"off","answer_locale":"zh-Hans","tool_count":2,"compacted":0,"catalog":"c5e15b6a70f1"},{"generation":1,"origin":"new_thread"',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["dinner", "lease-secret-should-not-print", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
   });
 
   it("lists the latest dream batches and what each item did to which memory, without memory text", () => {

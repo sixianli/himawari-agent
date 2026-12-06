@@ -23,6 +23,11 @@ import {
   type InboxRunRegistry,
   spokenDecisionId,
 } from "./production-inbox-delivery.js";
+import {
+  type ProductionProposals,
+  type ProposalInput,
+  parseProposal,
+} from "./production-proposals.js";
 import { isReminderEvent, reminderMessageId } from "./production-reminder-inbox.js";
 
 type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
@@ -30,7 +35,7 @@ type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
 export const TELL_OWNER_CAPABILITY_REF = "owner.tell";
 const TEXT_LIMIT = 4000;
 const REASON_LIMIT = 1000;
-const ARGUMENTS = ["text", "push", "urgency", "about", "reason"];
+const ARGUMENTS = ["text", "push", "urgency", "about", "reason", "proposal"];
 const PUSH_WINDOW_MS = 24 * 3_600_000;
 
 export class TellOwnerInputError extends Error {
@@ -61,6 +66,15 @@ export function tellOwnerDescriptor(): RuntimeToolDescriptor {
           uniqueItems: true,
         },
         reason: { type: "string", minLength: 1, maxLength: REASON_LIMIT },
+        proposal: {
+          type: "object",
+          properties: {
+            summary: { type: "string", minLength: 1 },
+            basis: { type: "string", minLength: 1 },
+          },
+          required: ["summary", "basis"],
+          additionalProperties: false,
+        },
       },
       required: ["text", "push", "urgency", "reason"],
       additionalProperties: false,
@@ -74,6 +88,7 @@ export interface ProductionTellOwnerOptions {
   readonly registry: InboxRunRegistry;
   readonly commands: Pick<ThreadCommandService, "postAgentMessage">;
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
+  readonly proposals: Pick<ProductionProposals, "recordSaid">;
   readonly push: Pick<WebPushStorePort, "enqueue">;
   readonly urgency: Pick<InboxStorePort, "recordUrgency">;
   readonly payloads: PayloadStorePort;
@@ -113,6 +128,7 @@ export class ProductionTellOwner {
       Object.keys(args).some((name) => !ARGUMENTS.includes(name))
     )
       throw new TellOwnerInputError("TELL_OWNER_INPUT_INVALID");
+    const proposal = this.#proposal(args["proposal"]);
     const run = this.#options.registry.get(invocation.runId);
     if (!run) throw new TellOwnerInputError("TELL_OWNER_NOT_AVAILABLE");
     const named = about as readonly string[] | undefined;
@@ -201,7 +217,29 @@ export class ProductionTellOwner {
         sourceIds: [event.sourceRef],
         durationMs: decisionDurationMs(event.createdAt, now),
       });
-    return { said: true, messageId, pushed: push, urgency };
+    const proposalId = proposal
+      ? await this.#options.proposals.recordSaid({
+          key,
+          runId: invocation.runId,
+          threadId: run.threadId,
+          proposal,
+        })
+      : undefined;
+    return {
+      said: true,
+      messageId,
+      pushed: push,
+      urgency,
+      ...(proposalId ? { proposal: proposalId } : {}),
+    };
+  }
+
+  #proposal(value: unknown): ProposalInput | undefined {
+    try {
+      return parseProposal(value);
+    } catch {
+      throw new TellOwnerInputError("TELL_OWNER_INPUT_INVALID");
+    }
   }
 
   async #write(ref: string, text: string) {

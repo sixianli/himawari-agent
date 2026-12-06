@@ -18,6 +18,7 @@ import {
   ProductionSpokenDecisions,
   spokenMessagesReader,
 } from "../../apps/agent-service/src/production-spoken-decisions.js";
+import { ProductionUnneededBoard } from "../../apps/agent-service/src/production-unneeded-board.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-spoken");
@@ -266,6 +267,70 @@ describe.each(["worker", "direct"] as const)("spoken decisions through %s", (exe
     expect((await read(control, "message:said:1")).rating).toBeNull();
     expect((await stats(control, "week")).current).toMatchObject({ rated: 1, useful: 0 });
     expect((await stats(control, "four_weeks")).current).toMatchObject({ spoken: 3 });
+  });
+
+  it("lists only messages the owner rated unneeded, newest rating first, and drops one when the rating is cleared", async () => {
+    const { control, ledger } = await fixture();
+    expect(await ledger.unneededSpoken({ ...scope, limit: 10 })).toEqual([]);
+    await rate(control, "message:said:1", "useful");
+    expect(await ledger.unneededSpoken({ ...scope, limit: 10 })).toEqual([]);
+    await rate(control, "message:said:2", "unneeded");
+    const listed = await ledger.unneededSpoken({ ...scope, limit: 10 });
+    expect(listed.map(({ messageId }) => messageId)).toEqual(["message:said:2"]);
+    expect(listed[0]?.reasonRef).toBe("decision-reason:b");
+    await rate(control, "message:said:1", "unneeded");
+    expect(
+      (await ledger.unneededSpoken({ ...scope, limit: 10 }))
+        .map(({ messageId }) => messageId)
+        .sort(),
+    ).toEqual(["message:said:1", "message:said:2"]);
+    expect(await ledger.unneededSpoken({ ...scope, limit: 1 })).toHaveLength(1);
+    await rate(control, "message:said:2", null);
+    expect(
+      (await ledger.unneededSpoken({ ...scope, limit: 10 })).map(({ messageId }) => messageId),
+    ).toEqual(["message:said:1"]);
+  });
+
+  it("shows the main conversation what the owner called unneeded, with her words and reason, and nothing otherwise", async () => {
+    const { control, ledger } = await fixture();
+    const SAID: Record<string, string> = {
+      "said-1": "山田说会议改到明天上午",
+      "said-2": "到点了，该吃药",
+    };
+    const board = (mainThread: string | undefined) =>
+      new ProductionUnneededBoard({
+        ...scope,
+        ledger,
+        mainThread: { read: async () => mainThread },
+        threads: {
+          readCommittedMessagesByIds: async (input: { messageIds: readonly string[] }) =>
+            input.messageIds.map((id) => ({
+              id,
+              contentRef: id === "message:said:1" ? "said-1" : "said-2",
+            })),
+        } as never,
+        payloads: {
+          get: async (ref: string) => {
+            const text = SAID[ref] ?? TEXTS[ref];
+            return text === undefined ? null : { text };
+          },
+        } as never,
+        protector: {
+          unprotect: async ({ payload }: { payload: { text: string } }) =>
+            new TextEncoder().encode(payload.text),
+        } as never,
+        clock: { now: () => NOW },
+      });
+    expect(await board("main").board("main")).toBeUndefined();
+    await rate(control, "message:said:1", "useful");
+    expect(await board("main").board("main")).toBeUndefined();
+    await rate(control, "message:said:2", "unneeded");
+    const text = await board("main").board("main");
+    expect(text).toContain("到点了，该吃药");
+    expect(text).toContain("到点的提醒");
+    expect(text).not.toContain("山田说会议改到明天上午");
+    expect(await board("main").board("subthread-1")).toBeUndefined();
+    expect(await board(undefined).board("main")).toBeUndefined();
   });
 
   it("reports the latest memory check and the one before it, skipping failed runs", async () => {

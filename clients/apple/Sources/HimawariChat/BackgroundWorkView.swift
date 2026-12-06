@@ -217,7 +217,7 @@ public struct BackgroundWorkSheet: View {
     }
 }
 
-private extension View {
+extension View {
     func backgroundListStyle() -> some View {
         #if os(iOS)
         listStyle(.insetGrouped)
@@ -257,7 +257,7 @@ private struct MatterRow: View {
     }
 }
 
-private struct SubthreadRow: View {
+struct SubthreadRow: View {
     let subthread: BackgroundWork.Subthread
     let icon: IconName
 
@@ -311,13 +311,15 @@ private struct BackgroundTag: View {
 public struct SubthreadPage: View {
     let store: ChatStore
     let route: SubthreadRoute
+    let tree: BackgroundWork?
     @State private var openedRuns: Set<String> = []
     @State private var exchangesOpen: Bool
     @State private var openedExchange: Int?
 
-    public init(store: ChatStore, route: SubthreadRoute, exchangesOpen: Bool = false) {
+    public init(store: ChatStore, route: SubthreadRoute, tree: BackgroundWork? = nil, exchangesOpen: Bool = false) {
         self.store = store
         self.route = route
+        self.tree = tree
         _exchangesOpen = State(initialValue: exchangesOpen)
     }
 
@@ -362,7 +364,7 @@ public struct SubthreadPage: View {
     }
 
     private var subthread: BackgroundWork.Subthread? {
-        store.backgroundWork?.matters
+        (tree ?? store.backgroundWork)?.matters
             .first { $0.matter == route.matter }?
             .subthreads.first { $0.subthreadId == route.subthreadId }
     }

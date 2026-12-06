@@ -48,6 +48,8 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.execution_environment_snapshot",
   "thread.background_work",
   "thread.background_work_snapshot",
+  "thread.task_tree",
+  "thread.task_tree_snapshot",
   "thread.search",
   "thread.lineage",
   "thread.checkpoint",
@@ -439,6 +441,16 @@ export type MessageFileV3 = InferSchema<typeof messageFileV3Schema>;
 
 export const MESSAGE_FILES_PER_MESSAGE = 20;
 
+export const messageMemoryNoticeV3Schema = object({
+  batchId: machineString,
+  kind: enumeration(["dream", "cascade"]),
+  changed: integer(0),
+  trashed: integer(0),
+  unsure: integer(0),
+  stale: integer(0),
+});
+export type MessageMemoryNoticeV3 = InferSchema<typeof messageMemoryNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -453,6 +465,7 @@ export const threadMessageSummaryV3Schema = object({
   chosenFrom: nullable(chosenOptionV3Schema),
   spoken: booleanValue,
   files: array(messageFileV3Schema),
+  memoryNotices: array(messageMemoryNoticeV3Schema),
 });
 
 export const threadRunSummaryV3Schema = object({
@@ -876,9 +889,24 @@ const threadBackgroundWorkSnapshotSchema = object({
   payload: object({ work: threadBackgroundWorkSchema, generatedAt: timestamp }),
 });
 
+const threadTaskTreeQuerySchema = object({
+  ...envelope("query", "thread.task_tree"),
+  payload: object({ runId: machineString }),
+});
+const threadTaskTreeSnapshotSchema = object({
+  ...envelope("snapshot", "thread.task_tree_snapshot"),
+  payload: object({
+    runId: machineString,
+    work: threadBackgroundWorkSchema,
+    generatedAt: timestamp,
+  }),
+});
+
 const schemasByType = {
   "thread.background_work": threadBackgroundWorkQuerySchema,
   "thread.background_work_snapshot": threadBackgroundWorkSnapshotSchema,
+  "thread.task_tree": threadTaskTreeQuerySchema,
+  "thread.task_tree_snapshot": threadTaskTreeSnapshotSchema,
   "thread.message.submit_configured": submitConfiguredThreadMessageSchema,
   "thread.run.cancel": cancelThreadRunSchema,
   "thread.execution": threadExecutionQuerySchema,

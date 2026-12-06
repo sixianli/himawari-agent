@@ -33,7 +33,7 @@ interface Options {
   readonly authority: () => CapabilityInvocationAuthority;
   readonly now: () => string;
   readonly timeoutMs: number;
-  readonly isGlobalFailure?: (error: unknown) => boolean;
+  readonly isolateFailure?: (error: unknown) => Promise<void>;
 }
 
 function expectedRace(error: unknown): boolean {
@@ -116,7 +116,8 @@ export class SandboxResourceRecoveryService {
                 error.message === "SANDBOX_RECONCILIATION_INTERRUPTED")
             )
               return;
-            if (this.options.isGlobalFailure?.(error) ?? true) throw error;
+            if (!this.options.isolateFailure) throw error;
+            await this.options.isolateFailure(error);
           }
         });
         if (tasks.length >= Math.min(maximum, 100)) break;

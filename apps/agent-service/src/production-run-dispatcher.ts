@@ -19,9 +19,9 @@ import {
   PORT_ERROR_CODES,
   RunExecutionInterruptedError,
 } from "@himawari-agent/application";
-import type { PreparedToolResultRecovery } from "./production-tool-result-recovery.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
-import { isGlobalServiceFailure } from "./production-record-failure.js";
+import { type FailureSource, failOnEveryError } from "./production-failure-isolation.js";
+import type { PreparedToolResultRecovery } from "./production-tool-result-recovery.js";
 
 export const PRODUCTION_RUN_DISPATCH_ERROR_CODES = Object.freeze({
   CONFIGURATION_INVALID: "PRODUCTION_RUN_DISPATCH_CONFIGURATION_INVALID",
@@ -109,6 +109,7 @@ export interface ProductionRunDispatcherOptions {
     adopt(lease: RunExecutionLease): void;
     recover(): Promise<number>;
   };
+  readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
 }
 
 export interface ProductionRunDispatchPumpResult {
@@ -214,6 +215,7 @@ export class ProductionRunDispatcher {
   #recoverInFlight: Promise<number> | undefined;
   #reconciliationAfterRunId: RunReconciliationCandidate["runId"] | undefined;
   #reconciliationThroughRunId: RunReconciliationCandidate["runId"] | undefined;
+  #setAside = new Set<string>();
 
   constructor(options: ProductionRunDispatcherOptions) {
     this.#options = Object.freeze({
@@ -302,13 +304,14 @@ export class ProductionRunDispatcher {
     }
     for (const candidate of reconciliation) {
       if (!this.isAccepting()) break;
+      if (this.#setAside.has(candidate.runId)) continue;
       try {
         await this.#options.reconcile({
           candidate,
           reasonCode: "PERSISTED_EXECUTION_RECONCILIATION_REQUIRED",
         });
       } catch (error) {
-        if (isGlobalServiceFailure(error)) throw error;
+        await this.isolate(error, "run_reconciliation");
         await this.recordRecordFailure(candidate, "RUN_RECONCILIATION_FAILED");
       }
       if (candidate.scanUpperBoundRunId) {
@@ -325,7 +328,16 @@ export class ProductionRunDispatcher {
     candidate: RunReconciliationCandidate,
     reasonCode: string,
   ): Promise<void> {
-    await this.#options.reconcile({ candidate, reasonCode });
+    try {
+      await this.#options.reconcile({ candidate, reasonCode });
+    } catch (error) {
+      await this.isolate(error, "record_failure");
+      this.#setAside.add(candidate.runId);
+    }
+  }
+
+  private isolate(error: unknown, source: FailureSource): Promise<void> {
+    return (this.#options.isolateFailure ?? failOnEveryError)(error, source);
   }
 
   private async prepareRecovery(
@@ -335,12 +347,12 @@ export class ProductionRunDispatcher {
     try {
       return await this.#options.prepareToolResultRecovery(candidate);
     } catch (error) {
-      if (isGlobalServiceFailure(error)) throw error;
+      await this.isolate(error, "tool_result_recovery");
       await this.recordRecordFailure(
         { ...candidate, action: "reconcile" },
         "TOOL_RESULT_RECOVERY_FAILED",
       );
-      throw error;
+      return undefined;
     }
   }
 
@@ -473,14 +485,10 @@ export class ProductionRunDispatcher {
     const launched: Promise<ExecutionOutcome>[] = [];
     for (const candidate of candidates) {
       if (!this.isAccepting()) break;
+      if (this.#setAside.has(candidate.runId)) continue;
       let recovery: PreparedToolResultRecovery | undefined;
       if (candidate.action === "resume_tool_result") {
-        try {
-          recovery = await this.prepareRecovery(candidate);
-        } catch (error) {
-          if (isGlobalServiceFailure(error)) throw error;
-          continue;
-        }
+        recovery = await this.prepareRecovery(candidate);
       }
       if (
         candidate.action === "resume_tool_result" &&
@@ -515,7 +523,9 @@ export class ProductionRunDispatcher {
           conflicts += 1;
           continue;
         }
-        throw error;
+        await this.isolate(error, "run_claim");
+        this.#setAside.add(candidate.runId);
+        continue;
       }
       claimed += 1;
       launched.push(this.launchExecution(candidate, recovery, lease, detached));
@@ -665,7 +675,7 @@ export class ProductionRunDispatcher {
         renewal.currentLease(),
       );
       await this.releaseBestEffort(renewal.currentLease());
-      if (isGlobalServiceFailure(error)) throw error;
+      await this.isolate(error, "run_execution");
       outcome.unknown += 1;
     }
     return outcome;

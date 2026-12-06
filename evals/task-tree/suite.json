@@ -1,0 +1,29 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "拆任务和任务树：该拆、不该拆、做了才知道、一起停",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/task-tree-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-subthreads.ts",
+    "apps/agent-service/src/production-task-tree-summary.ts",
+    "packages/prompt-catalog/src/subthreads.ts",
+    "scripts/evals/task-tree-live.*",
+    "scripts/evals/task-tree-score.*",
+    "test/fixtures/product-path-harness.ts",
+    "test/fixtures/task-tree-eval/**"
+  ],
+  "prompts": ["chat."],
+  "weekly": false,
+  "run": {
+    "command": "bash scripts/evals/task-tree-live.sh scripts/evals/task-tree-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.8
+  },
+  "judges": [
+    "scripts/evals/task-tree-score.mjs",
+    "apps/agent-service/src/production-task-tree-summary.ts"
+  ]
+}

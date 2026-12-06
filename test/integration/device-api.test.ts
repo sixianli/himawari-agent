@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import {
+  ExecutionLiveFeed,
   PAIRED_DEVICE_KINDS,
   PAIRED_DEVICE_RELEASE_CHANNELS,
   RecentAuthenticationGuard,
@@ -40,6 +41,35 @@ import {
 } from "../fixtures/device-api-harness.ts";
 
 afterEach(removeDeviceHarnessDirectories);
+
+async function recordModelStarted(h: Harness, threadId: string, runId: string) {
+  const handle = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+  const sessionId = (
+    handle.prepare("SELECT session_id FROM runs WHERE id = ?").get(runId) as {
+      session_id: string;
+    }
+  ).session_id;
+  handle.close();
+  await h.repository.traceStore().appendNext({
+    id: `trace:model-started:${runId}` as never,
+    schemaVersion: "trace.v1",
+    ownerId: ownerId as never,
+    agentId: agentId as never,
+    sessionId: sessionId as never,
+    threadId: threadId as never,
+    runId: runId as never,
+    turnId: null,
+    parentEventId: null,
+    causationId: null,
+    correlationId: "correlation-brief" as never,
+    occurredAt: h.clock.now(),
+    recordedAt: h.clock.now(),
+    actorId: "runtime",
+    dataClassification: "private",
+    eventType: "runtime.model_started",
+    payloadRef: null,
+  });
+}
 
 describe("[P1-1] signed device API", () => {
   it("lets a signed-in device call the API and never exposes the internal session", async () => {
@@ -659,6 +689,112 @@ describe("[P1-1] device client routes", () => {
       type: "thread.detail_snapshot",
       payload: { thread: { threadId: "execution-stream" } },
     });
+    await h.repository.close();
+  });
+
+  it("shows a file being written from memory while the run lasts, and stores none of it", async () => {
+    const live = new ExecutionLiveFeed();
+    const h = await harness({ live });
+    const client = await pairAndConfirm(h);
+    const created = await post(h, client, "threads", {
+      requestId: "device-request-0031",
+      answerLocale: "en",
+    });
+    const threadId = created.json().payload.threadId as string;
+    await post(h, client, "messages", {
+      messageId: "device-message-0031",
+      threadId,
+      expectedRevision: 1,
+      text: "write me a brief",
+    });
+    const runId = (await get(h, client, `threads/${threadId}`)).json().payload.runs[0]
+      .runId as string;
+    await recordModelStarted(h, threadId, runId);
+    const stored = async () =>
+      (await h.repository.traceStore().readRun(runId as never, 0, 1000)).length;
+    const storedBefore = await stored();
+    const writing = async () =>
+      (
+        (await get(h, client, `threads/${threadId}/runs/${runId}/execution`, "after=0")).json()
+          .payload.records as { kind: string; name: string; text: string; itemId: string }[]
+      ).filter((record) => record.itemId === writingItem);
+    const request = signedRequest(h, client, {
+      method: "GET",
+      path: `/api/device/v1/threads/${threadId}/execution-stream`,
+    });
+    const response = await h.app.inject({
+      method: "GET",
+      url: new URL(request.url).pathname,
+      headers: request.headers,
+      payloadAsStream: true,
+    });
+    const stream = response.stream();
+    const chunks: string[] = [];
+    stream.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
+    const changes = () => chunks.join("").split("event: thread.execution_changed").length - 1;
+    await expect.poll(changes, { timeout: 3000 }).toBeGreaterThan(0);
+    const changesBefore = changes();
+
+    const call = { id: "call-brief", name: "write", arguments: { path: "brief.html" } };
+    live.toolProgress({ threadId, runId, calls: [{ ...call, lines: 3 }] });
+    const first = await get(h, client, `threads/${threadId}/runs/${runId}/execution`, "after=0");
+    expect(first.statusCode, first.body).toBe(200);
+    const writingItem = (first.json().payload.records as { name: string; itemId: string }[]).find(
+      (record) => record.name === "runtime.tool_call.writing",
+    )?.itemId;
+    expect(writingItem).toBeDefined();
+    expect(await writing()).toEqual([
+      expect.objectContaining({ kind: "tool", name: "write" }),
+      expect.objectContaining({ kind: "status", name: "runtime.tool_call.writing", text: "3" }),
+    ]);
+    await expect.poll(changes, { timeout: 3000 }).toBeGreaterThan(changesBefore);
+
+    live.toolProgress({ threadId, runId, calls: [{ ...call, lines: 40 }] });
+    expect(await writing()).toContainEqual(
+      expect.objectContaining({ name: "runtime.tool_call.writing", text: "40" }),
+    );
+    expect(await stored()).toBe(storedBefore);
+
+    live.toolProgress({ threadId, runId, calls: [] });
+    expect(await writing()).toEqual([]);
+    stream.destroy();
+    await h.repository.close();
+  });
+
+  it("leaves no writing progress on a run that has ended", async () => {
+    const live = new ExecutionLiveFeed();
+    const h = await harness({ live });
+    const client = await pairAndConfirm(h);
+    const created = await post(h, client, "threads", {
+      requestId: "device-request-0032",
+      answerLocale: "en",
+    });
+    const threadId = created.json().payload.threadId as string;
+    await post(h, client, "messages", {
+      messageId: "device-message-0032",
+      threadId,
+      expectedRevision: 1,
+      text: "write me a brief",
+    });
+    const run = (await get(h, client, `threads/${threadId}`)).json().payload.runs[0] as {
+      runId: string;
+    };
+    await recordModelStarted(h, threadId, run.runId);
+    const handle = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    try {
+      handle.prepare("UPDATE runs SET status = 'cancelled' WHERE id = ?").run(run.runId);
+    } finally {
+      handle.close();
+    }
+    live.toolProgress({
+      threadId,
+      runId: run.runId,
+      calls: [{ id: "call-late", name: "write", arguments: { path: "late.html" }, lines: 9 }],
+    });
+    const records = (
+      await get(h, client, `threads/${threadId}/runs/${run.runId}/execution`, "after=0")
+    ).json().payload.records as { name: string }[];
+    expect(records.filter((record) => record.name === "runtime.tool_call.writing")).toEqual([]);
     await h.repository.close();
   });
 

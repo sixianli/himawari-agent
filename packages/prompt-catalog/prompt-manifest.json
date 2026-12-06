@@ -180,9 +180,9 @@
     "reason": "新增：生产配置里的 systemInstruction（改动或删除文件前先确认）搬进目录，配置里不再有这个字段"
   },
   "chat.identity": {
-    "sha256": "51f5f7f48994bb86f04ec017526353bc627b8c0d832f5c44bd1ad545fb6da7b8",
-    "changedIn": "claude/project-thread-wgqidk",
-    "reason": "主模型自己存记忆后关掉后台抽取：系统提示改成由主模型用 memory_save 存；写工具加 people；新增记忆暂停时的工具结果说明"
+    "sha256": "822a728fd255d2bfea68135278ef73b91f1531ed4bbfc1000af963f736b85c3a",
+    "changedIn": "任务树评测修复",
+    "reason": "“做事”一节加一行：要分别查几样再比较、或几件互不依赖的事时，每样开一个子线程同时办，主对话汇总；只问一件事的自己办（对标 Anthropic 研究系统在提示词里写明按事情大小开几个子代理）"
   },
   "chat.owner-spoken-turn": {
     "sha256": "6ba93fa2d2ff017e694ebc913594c84e73fd59ea55dd214b295b7e6b9969151d",
@@ -338,6 +338,51 @@
       "batch": "第 2 批 W-17",
       "reason": "W-17 改写这句时把“必须”一起改"
     }
+  },
+  "conditions.board.header": {
+    "sha256": "383af7962fcc4cc1b065e3660061732505fe2ae63a117e0d67eae4ede63c0dc4",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.board.line": {
+    "sha256": "1e415e512a78cf60755dabca6c4ef2ce58fcb3a65ce9fc01c055254236b3bd98",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.check.halted": {
+    "sha256": "261dad80b08ad54acab65fd930e70a7b60904ea63902246570f9f04515d77bb6",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.check.polled": {
+    "sha256": "1872a61f0459d95d4e165cb85d29a353cbedc92767035b975f8879e148d1e77f",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.check.pushed": {
+    "sha256": "72da03bf78e3a63ef14fe3ebe744f150efe5b6e3bf5431ad490a7fc19fd359bf",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.expires.at": {
+    "sha256": "18155ca9ccc47611a7c90ffdca72995d50fa6cff34d007e9c1ce27b72dc401e3",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.expires.never": {
+    "sha256": "3309a9f5b4306a7b2b3e5c9f50acd638ae6272cce65103fdf44e9a730d90a480",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.repeat.every": {
+    "sha256": "6480f6827018191e3a37142d0baaf65cc093cdf2a3e259faf350a69a70cd0175",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "conditions.repeat.once": {
+    "sha256": "6875ae38a7e3628480f3940589fecb06a89e275eecdd16456aadd66df459241d",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
   },
   "eval.real-memory.answer": {
     "sha256": "ddfcdf9e0e36b91faafa899fc005a859fe602ae9222d324c03cea2447a11d095",
@@ -614,20 +659,6 @@
     "changedIn": "主动提议第 0 步",
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
-  "memory.capture": {
-    "sha256": "4c6f5072d66911986b59ce376122dd8d6fc2a4ab2b53ddbfafc6302ec48f0932",
-    "changedIn": "I-261130-2ebc",
-    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore",
-    "emphasis": {
-      "kind": "hard-condition",
-      "phrases": ["必须填 existingMemoryId", "每条都必须填"],
-      "evidence": [
-        "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
-        "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
-      ],
-      "reason": "解析函数的硬要求：非 create 的候选没有有效的 existingMemoryId 整条作废；非 unchanged、非 restricted 的候选 quote 对不上原话会被拒。“unchanged 也要填”是给模型的统一要求，代码对 unchanged 和 restricted 不拦"
-    }
-  },
   "memory.cascade": {
     "sha256": "635a5ae1f1c89b8b216bb228a7c3289e4429bce03c6a479eaf93dcd57fccd339",
     "changedIn": "ADR 0318",
@@ -648,36 +679,6 @@
     "changedIn": "ADR 0249",
     "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
   },
-  "memory.consolidation": {
-    "sha256": "94e2bac81138bc9b4b4c30556d3a29a9b0dc7be2c5dee422a3d905b2f6fab83d",
-    "changedIn": "ADR 0220",
-    "reason": "整理冲突拆成取代和冲突两种：只有明确取代且新条置信度够高才自动作废旧条，其余让新条进待确认",
-    "emphasis": {
-      "kind": "deferred",
-      "batch": "第 3 批 W-18",
-      "reason": "记忆合并在第 3 批改写"
-    }
-  },
-  "memory.consolidation.format": {
-    "sha256": "ab0d71664c44f485340ca1c0e205a93229fa4c86f9fe7c4d7d8d409453f86e5a",
-    "changedIn": "ADR 0220",
-    "reason": "整理冲突拆成取代和冲突两种：只有明确取代且新条置信度够高才自动作废旧条，其余让新条进待确认"
-  },
-  "memory.consolidation.fresh-header": {
-    "sha256": "d72613ad6af65f78d7a5d9192ec6e8135341db40a08d2d1e033165c5675c419f",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
-  },
-  "memory.consolidation.group": {
-    "sha256": "17efb3ee34ae10688dacf9799f24959a904866c67b431eeb3f0cab4688272984",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
-  },
-  "memory.consolidation.quote": {
-    "sha256": "1903531c8c4bca28d8e853a4cd569aa0a9b95fc691f39d72d81d5f183c8fb058",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
-  },
   "memory.conversation-recall.header": {
     "sha256": "032ab0cb8cbc4b644689bc59c7efe19a552f7395fa6523b492a3791bad8d66be",
     "changedIn": "原话前后文和逐句日期",
@@ -692,25 +693,6 @@
     "sha256": "ec8c4c5d27063f5b40176f4f8ee36d227ffe3fffffa373a0c044a23028b55613",
     "changedIn": "自动带上原话",
     "reason": "新增：每轮自动带上的旧对话原话，第一行说明和每段的抬头"
-  },
-  "memory.conversation-review": {
-    "sha256": "db70b89af88d95d12dff2ed3e9a5bf8878c0333fcc0b05d9caf42db8e8dd191b",
-    "changedIn": "I-261130-2ebc",
-    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore",
-    "emphasis": {
-      "kind": "hard-condition",
-      "phrases": ["supersede 和 unchanged 必须填 existingMemoryId", "每条都必须填"],
-      "evidence": [
-        "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
-        "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
-      ],
-      "reason": "回看把每条候选交给每轮抽取同一个解析函数：非 create 的候选没有有效的 existingMemoryId 整条作废；quote 对不上 messageId 那条主人消息的原话会被拒"
-    }
-  },
-  "memory.conversation-review.day": {
-    "sha256": "0299f9a2367cdb92f9eb7292fd9f87ebf498863f59c74a86eb9f3190736da0f5",
-    "changedIn": "ADR 0231",
-    "reason": "初次登记：回看提示词最后一行带今天的日期，每天会变，所以放在最后"
   },
   "memory.date.ongoing": {
     "sha256": "2e254e51b948538ef3e6edf6362cafe1b73eb1b2ed73e9f6dc9ca31a4fd72ac1",
@@ -941,6 +923,21 @@
     "sha256": "bc8f2a2bb12a6ecd2948c33ad1a2efd91690a69e9ddc4ad7dbf075c865fb559f",
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：子线程花到预算停下时告诉主对话花了多少、预算多少、计划做到哪，由主对话决定加预算、改方向或叫停"
+  },
+  "subthreads.condition-check-every": {
+    "sha256": "d2b864936b85b78c1591e520f7fcacb90a86cc5e34dd4fff023fc7f364a4ff73",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "subthreads.condition-check-once": {
+    "sha256": "990fe003dfb7d0768f3ccc125bfd7f109f61b7e5b9f27efa71b99c2fa3ecac69",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
+  "subthreads.condition-check-task": {
+    "sha256": "6e1b1909d9432a1062f8181078b841f8bc99fab35dc3dd71e2f8f4df20042429",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
   },
   "subthreads.continue": {
     "sha256": "b4280ed0d7c94fb809c2d0a8b7b0bca425c48b67f39964987356a937a1b246c1",
@@ -1278,9 +1275,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "419f6a9384605fa2d54d7fc2e2cb57eaea4a16960cb38b6e53fa89fb05b053ac",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "877bf35e00830ea3757ee659fbebb1d563f7830c3ab458eacd81e8ce110ad606",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.action": {
     "sha256": "13f6fd3a69961992fb32d4934317aabc4e3927031a430332fee4e89e92911cb9",
@@ -1293,9 +1290,9 @@
     "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
   },
   "tools.browser.hosts": {
-    "sha256": "4290e52ae1c4c9cf8f874603c8b9899a0519d96ee43adb9a384be168bfb6b85d",
-    "changedIn": "浏览器工具",
-    "reason": "新增浏览器工具的定义和结果文字"
+    "sha256": "bd46fd2bde094b3de4ab6995a7493aacc0cd486f8ff5ada480f375d40442ea94",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.item": {
     "sha256": "0a9fa9b9242b059e46d705f9b844c4535b78a3f235748e6f69d43a60c4bf8d8a",
@@ -1306,6 +1303,11 @@
     "sha256": "42ff2eaff8b09e003a279148874acab112cef686bbdd340b23ba73131d9191c4",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tools.browser.profile": {
+    "sha256": "0275aeddf7e54b0f9306cd6dc5b8f57f918ea3d977ac72b132579460785da8c0",
+    "changedIn": "浏览器分公开和主人两个",
+    "reason": "加不登录的公开浏览器，只读和点链接不用主人同意"
   },
   "tools.browser.purpose": {
     "sha256": "2d387f8ecdfe09387f26f51b2339efa0b70b5775d55ef9a616312e497e1c5ef0",
@@ -1376,6 +1378,11 @@
     "sha256": "adf6134d879fdfbbcc30bd45cf4ab08e0e01fc2ab3388bc66290af44d14a2c88",
     "changedIn": "ADR 0286",
     "reason": "第 1 步：主模型自己搜旧对话原话、打开旧对话读前后原话"
+  },
+  "tools.create-condition-task": {
+    "sha256": "f9c20929daee9c3ce54e948abb714e8c9cd640910f4ca5ccef9bb59adc69b839",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
   },
   "tools.device-action": {
     "sha256": "99bed01354041e7447a3ae69a2b6153797688314338a6ad51fa97dc2b4747fde",
@@ -1486,9 +1493,9 @@
     "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.open-subthread": {
-    "sha256": "a72ffd3742b3e71724c892d1e3989e5641567f255660d45b9a0e1f336cd07b77",
-    "changedIn": "ADR 0320 PR 3",
-    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
+    "sha256": "1dd285fc7293c85dac9ceab0ae34fdb8622afc63f919baa3176b38b53c990e50",
+    "changedIn": "任务树评测修复",
+    "reason": "何时开子线程改成按事情大小的规则（比较几样、几件互不依赖的事每样一个子线程；先查一步才知道多少的先查）；owner_messages 改为一般不填，程序附上这一轮主人的话"
   },
   "tools.perception-read": {
     "sha256": "52a384947d102d95e7b068169bdbc4f0363417cab34ae51f7e557de61ad7e3a1",
@@ -1931,9 +1938,9 @@
     "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.result.tell-owner.rejected": {
-    "sha256": "e00c2075b9c218e50fdaa2ade29d00fa5a946a34f72a85bff8c131a8a84a6f0f",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
+    "sha256": "49938a1cbec25731a665ddcb7b04905862b9ddd9427187d89bb9953f342b813d",
+    "changedIn": "ADR 0319",
+    "reason": "tell_owner 加可选的 proposal：她用 tell_owner 主动提议一件事时也记进提案记录，和 offer_options 的 proposal 同一套；挂了选项的只填在 offer_options 上"
   },
   "tools.result.tool-result-recall.not-found": {
     "sha256": "b74cc518c46e5dc874742224bbcac13c5657de91256e916bf5273421570002fb",
@@ -2040,6 +2047,11 @@
     "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
+  "tools.stop-condition-task": {
+    "sha256": "389353059aef92084f6034b38c373eab6cf34c3d4049ff1a74637cf4a689f771",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
+  },
   "tools.stop-subthread": {
     "sha256": "1420053c4cc8b2e97a865b96a5d72834192da7c716973c0928a5673cf6b3b2d1",
     "changedIn": "ADR 0320 PR 2",
@@ -2071,14 +2083,19 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "tools.tell-owner": {
-    "sha256": "b1f2b11ef0f9c7aa08d3ae42e8ad94eb29e9e423ddd2e9a2bfb60111c6f9cbbe",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 5 步：tell_owner 加必填的 urgency（low、normal、high），她自己判断多要紧，推送按它定手机的提醒级别；推不推仍由她定"
+    "sha256": "b81bd7eccf094b0c32abc5cff80c82fdf6a404d2680fefa111aa8b9c126d168c",
+    "changedIn": "ADR 0319",
+    "reason": "tell_owner 加可选的 proposal：她用 tell_owner 主动提议一件事时也记进提案记录，和 offer_options 的 proposal 同一套；挂了选项的只填在 offer_options 上"
   },
   "tools.tool-result-recall": {
     "sha256": "4c4ed3364e748ad46829c470f233a04b402584e8c3889aa44c8b3f5260aba589",
     "changedIn": "ADR 0285",
     "reason": "新增：tool_result_recall 工具的描述，按占位编号取回已清理的工具结果"
+  },
+  "tools.update-condition-task": {
+    "sha256": "66c9a5a32149a17e7013efd039d8897044021086327bfcca709b481d7de57929",
+    "changedIn": "ADR 0319",
+    "reason": "条件任务：建、改、停三个工具，主对话最后一条消息里的等待清单，要去查的条件交给定时子线程"
   },
   "tools.vault-list": {
     "sha256": "55c49147b485c016b05107a4dccb339a3ba62aa9a9effaefcf41f07efae17622",
@@ -2114,5 +2131,20 @@
     "sha256": "a55c0eceeba5e2b024a12f881ccc8ccb7e9029e470da74d3aa09df7adff68f3d",
     "changedIn": "ADR 0166",
     "reason": "W-10、W-14：联网搜索默认打开、不逐次询问（ADR 0121），删掉“经用户确认”"
+  },
+  "unneeded.board.header": {
+    "sha256": "e0773c450ceb65487b7ba4282f6b6b61a6d464f92e79bee9036798026d3ebbf4",
+    "changedIn": "ADR 0319",
+    "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "unneeded.board.line": {
+    "sha256": "6704036c058d00f4b3ba5e474adab8c10043edbd6e04e06ea72ef2c79f770fab",
+    "changedIn": "ADR 0319",
+    "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "unneeded.board.no-reason": {
+    "sha256": "c625d0a7604c1c9fbdd5721c4ad6d0e1481c6612a656d5435b899010d4333968",
+    "changedIn": "ADR 0319",
+    "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
   }
 }

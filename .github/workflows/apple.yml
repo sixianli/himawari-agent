@@ -16,7 +16,7 @@ on:
         description: 只跑哪一组作业
         type: choice
         default: all
-        options: [all, iphone-e2e]
+        options: [all, iphone-e2e, scroll]
 permissions:
   contents: read
 concurrency:
@@ -38,6 +38,8 @@ jobs:
     outputs:
       client: ${{ steps.scope.outputs.client }}
       e2e: ${{ steps.scope.outputs.e2e }}
+      mac: ${{ steps.scope.outputs.mac }}
+      scroll: ${{ steps.scope.outputs.scroll }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -64,11 +66,13 @@ jobs:
   iphone:
     name: apple/iphone
     needs: changes
-    if: ${{ github.event_name != 'schedule' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
+    if: ${{ github.event_name != 'schedule' && inputs.only != 'scroll' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
     timeout-minutes: 120
     env:
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
+      MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
+      SCROLL: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.scroll == 'true' && inputs.only != 'iphone-e2e' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -180,8 +184,25 @@ jobs:
             ${{ runner.temp }}/busy-samples
           retention-days: 7
           if-no-files-found: ignore
+      - name: 长对话垫在底下时滚聊天、记忆页和模型列表，最长的一帧超过 2 秒就失败（事故 I-261205-4ysa）
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SCROLL == 'true' }}
+        run: >-
+          bash clients/apple/scripts/scroll-bench.sh
+          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          --loads realistic,sheet-memory,sheet-models
+          --runs 3
+          --max-worst-ms 2000
+          --out "$RUNNER_TEMP/scroll-gate"
+      - name: 保存滚动测速结果
+        if: ${{ failure() && env.CLIENT == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scroll-gate
+          path: ${{ runner.temp }}/scroll-gate/*.json
+          retention-days: 7
+          if-no-files-found: ignore
       - name: 不签名编译原生 Mac App
-        if: ${{ env.CLIENT == 'true' }}
+        if: ${{ env.MAC == 'true' }}
         run: >-
           xcodebuild build
           -project clients/apple/App/Himawari.xcodeproj
@@ -208,7 +229,7 @@ jobs:
   iphone-accessibility-build:
     name: apple/iphone-accessibility-build
     needs: [changes, iphone]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' && inputs.only != 'scroll' }}
     runs-on: macos-26
     timeout-minutes: 60
     outputs:
@@ -320,11 +341,17 @@ jobs:
     needs: [changes, iphone-accessibility]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: 分支上手动跑时，同一台机器再编一份 main 做对照
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          git worktree add "$RUNNER_TEMP/main-src" origin/main
+          xcodebuild build -project "$RUNNER_TEMP/main-src/clients/apple/App/Himawari.xcodeproj" -scheme Himawari -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-main" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SWIFT_OPTIMIZATION_LEVEL=-O COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO -quiet
       - name: 编译开了优化的调试版 iPhone App（模拟器）
         run: >-
           xcodebuild build
@@ -343,10 +370,20 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads realistic,plain,long,table,code
+          --loads baseline,realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,idle-realistic,idle-realistic-still,idle-answering,idle-background
           --runs 2
+          --max-worst-ms 2000
           --profile realistic
           --out "$RUNNER_TEMP/scroll-bench"
+      - name: 同一台机器上 main 版跑同样的滚动，做改前对照
+        if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+        run: >-
+          bash clients/apple/scripts/scroll-bench.sh
+          --app "$RUNNER_TEMP/dd-main/Build/Products/Debug-iphonesimulator/Himawari.app"
+          --loads baseline,realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,idle-realistic,idle-realistic-still,idle-answering,idle-background
+          --runs 2
+          --max-worst-ms 100000
+          --out "$RUNNER_TEMP/scroll-bench/main"
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -354,6 +391,7 @@ jobs:
           path: |
             ${{ runner.temp }}/scroll-bench/*.json
             ${{ runner.temp }}/scroll-bench/*.txt
+            ${{ runner.temp }}/scroll-bench/main/*.json
           if-no-files-found: ignore
   claim:
     name: apple/claim

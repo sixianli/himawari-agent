@@ -48,6 +48,7 @@ public struct HerPage: View {
         case importPaste
         case importPreview
         case files
+        case tasks
     }
 
     @State private var settings: SettingsStore
@@ -81,8 +82,10 @@ public struct HerPage: View {
     private let removedThisDevice: () -> Void
     private let unsentMessages: () -> Int?
     private var highlightsDevice: String?
+    private var memoryOpening: MemoryRootView.Opening?
     private let countVault: () async -> HerVaultCount
     private let vault: ((@escaping () -> Void) -> AnyView)?
+    private let tasks: (() -> AnyView)?
     private let server: String?
 
     public init(
@@ -100,10 +103,13 @@ public struct HerPage: View {
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
         opensDevices: Bool = false,
-        highlightsDevice: String? = nil
+        highlightsDevice: String? = nil,
+        opensMemoryBatch: String? = nil,
+        tasks: (() -> AnyView)? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
         self.highlightsDevice = highlightsDevice
+        memoryOpening = opensMemoryBatch.map { .batch($0) }
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
         server = api.http.currentCredentials?.origin.absoluteString
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
@@ -130,6 +136,7 @@ public struct HerPage: View {
         self.close = close
         self.removedThisDevice = removedThisDevice
         self.unsentMessages = unsentMessages
+        self.tasks = tasks
         countVault = {
             do {
                 return .items(try await api.vaultSnapshot().items.count)
@@ -172,6 +179,7 @@ public struct HerPage: View {
         close = {}
         removedThisDevice = {}
         unsentMessages = { 0 }
+        tasks = nil
         let shown = vaultItems
         countVault = { shown }
         server = "https://himawari.example"
@@ -251,6 +259,7 @@ public struct HerPage: View {
     private func page(_ entry: HerEntry) -> Page? {
         switch entry {
         case .files: .files
+        case .tasks: .tasks
         case .personalization: .personalization
         case .notifications: .notificationsHub
         case .voice: .voice
@@ -266,6 +275,7 @@ public struct HerPage: View {
     private func isAvailable(_ entry: HerEntry) -> Bool {
         switch entry {
         case .files: files.phase != .unsupported
+        case .tasks: tasks != nil
         case .personalization, .noMoreAsking, .yourData, .devices, .about: true
         case .notifications: timers.phase != .unsupported || quietHours.hours != nil
         case .voice: listening != nil
@@ -294,7 +304,7 @@ public struct HerPage: View {
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
-            MemoryRootView(store: memory, talk: talk)
+            MemoryRootView(store: memory, opening: memoryOpening, talk: talk)
         case .rules:
             RulesPage(store: memory, quietHours: quietHours.hours, talk: talk)
         case .notifications:
@@ -341,6 +351,8 @@ public struct HerPage: View {
             MemoryImportPreviewPage(store: memoryImport, finish: finishImport) { path.removeLast() }
         case .files:
             FilesPage(store: files)
+        case .tasks:
+            tasks?()
         case .name:
             NamePage(store: personal) { path.removeLast() }
         case .model:

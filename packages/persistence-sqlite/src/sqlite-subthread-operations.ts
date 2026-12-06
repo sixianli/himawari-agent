@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  ConditionTaskRecord,
   ResultEntryRecord,
   ResultGoneReason,
   ResultNoticeRecord,
@@ -9,6 +10,9 @@ import type {
   SubthreadRecord,
   SubthreadStorePort,
   SubthreadTimerRecord,
+  TaskTreeFacts,
+  TaskTreeRunFact,
+  TaskTreeUsageFact,
   ThreadTaskChangeOutcome,
   ThreadTaskChangeRecord,
   ThreadTaskRecord,
@@ -49,6 +53,16 @@ function timer(row: TimerRow): SubthreadTimerRecord {
     schedule: Object.freeze(JSON.parse(row.schedule) as Record<string, unknown>),
   });
 }
+
+const conditionColumns = `id, thread_id AS threadId, title, condition_ref AS conditionRef,
+  action_ref AS actionRef, owner_words_ref AS ownerWordsRef, repeat, created_by AS createdBy,
+  timer_id AS timerId, status,
+  expires_at AS expiresAt, last_checked_at AS lastCheckedAt, met_count AS metCount,
+  last_met_at AS lastMetAt, last_met_ref AS lastMetRef, revision, created_at AS createdAt,
+  updated_at AS updatedAt`;
+const CONDITION_STATUSES: readonly string[] = ["waiting", "done", "stopped", "expired"];
+const CONDITION_REPEATS: readonly string[] = ["once", "every"];
+const MAX_CONDITION_LIST = 200;
 
 const entryColumns = `e.writer_thread_id AS writerThreadId, e.name, e.version,
   e.summary_ref AS summaryRef, e.body_ref AS bodyRef, e.classification,
@@ -136,6 +150,8 @@ export class SqliteSubthreadOperations {
         return this.branchSpentMicros(payload as Input<"branchSpentMicros">);
       case "subthread.listOrphans":
         return this.listOrphans(payload as Input<"listOrphans">);
+      case "subthread.taskTreeFacts":
+        return this.taskTreeFacts(payload as Input<"taskTreeFacts">);
       case "subthread.createTask":
         return this.createTask(payload as Input<"createTask">);
       case "subthread.updateTask":
@@ -170,6 +186,16 @@ export class SqliteSubthreadOperations {
         return this.advanceTimer(payload as Input<"advanceTimer">);
       case "subthread.setTimerStatus":
         return this.setTimerStatus(payload as Input<"setTimerStatus">);
+      case "subthread.createCondition":
+        return this.createCondition(payload as Input<"createCondition">);
+      case "subthread.readCondition":
+        return this.readCondition(payload as Input<"readCondition">);
+      case "subthread.listConditions":
+        return this.listConditions(payload as Input<"listConditions">);
+      case "subthread.changeCondition":
+        return this.changeCondition(payload as Input<"changeCondition">);
+      case "subthread.noteConditionsChecked":
+        return this.noteConditionsChecked(payload as Input<"noteConditionsChecked">);
       case "subthread.markStuck":
         return this.markStuck(payload as Input<"markStuck">);
       case "subthread.recordResult":
@@ -759,6 +785,160 @@ export class SqliteSubthreadOperations {
     return this.readTimer(input);
   }
 
+  private createCondition(input: Input<"createCondition">): ConditionTaskRecord {
+    if (
+      !text(input.id, 128) ||
+      !text(input.threadId, 256) ||
+      !text(input.title, 256) ||
+      !text(input.conditionRef, 256) ||
+      !text(input.actionRef, 256) ||
+      (input.ownerWordsRef !== null && !text(input.ownerWordsRef, 256)) ||
+      !CONDITION_REPEATS.includes(input.repeat) ||
+      !TIMER_CREATORS.includes(input.createdBy) ||
+      (input.timerId !== null && !text(input.timerId, 128)) ||
+      (input.expiresAt !== null && !validTime(input.expiresAt)) ||
+      !validTime(input.now)
+    )
+      this.invalid("Condition task is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT OR IGNORE INTO condition_tasks
+          (id, owner_id, agent_id, thread_id, title, condition_ref, action_ref, owner_words_ref,
+           repeat, created_by, timer_id, status, expires_at, last_checked_at, met_count,
+           last_met_at, last_met_ref, revision, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, NULL, 0, NULL, NULL, 0, ?, ?)`,
+      )
+      .run(
+        input.id,
+        input.ownerId,
+        input.agentId,
+        input.threadId,
+        input.title,
+        input.conditionRef,
+        input.actionRef,
+        input.ownerWordsRef,
+        input.repeat,
+        input.createdBy,
+        input.timerId,
+        input.expiresAt,
+        input.now,
+        input.now,
+      );
+    const created = this.readCondition(input);
+    if (!created) return this.invalid("Condition task was not stored");
+    return created;
+  }
+
+  private readCondition(input: Input<"readCondition">): ConditionTaskRecord | undefined {
+    if (!text(input.id, 128)) this.invalid("Condition task query is invalid");
+    const row = this.database
+      .prepare(
+        `SELECT ${conditionColumns} FROM condition_tasks
+         WHERE owner_id = ? AND agent_id = ? AND id = ?`,
+      )
+      .get(input.ownerId, input.agentId, input.id) as ConditionTaskRecord | undefined;
+    return row ? Object.freeze({ ...row }) : undefined;
+  }
+
+  private listConditions(input: Input<"listConditions">): readonly ConditionTaskRecord[] {
+    if (
+      !Array.isArray(input.statuses) ||
+      input.statuses.length === 0 ||
+      !input.statuses.every((status) => CONDITION_STATUSES.includes(status)) ||
+      !Number.isSafeInteger(input.limit) ||
+      input.limit < 1 ||
+      input.limit > MAX_CONDITION_LIST
+    )
+      this.invalid("Condition task list is invalid");
+    const statuses = input.statuses.map(() => "?").join(", ");
+    return Object.freeze(
+      (
+        this.database
+          .prepare(
+            `SELECT ${conditionColumns} FROM condition_tasks
+             WHERE owner_id = ? AND agent_id = ? AND status IN (${statuses})
+             ORDER BY CASE status WHEN 'waiting' THEN 0 ELSE 1 END, created_at, id
+             LIMIT ?`,
+          )
+          .all(
+            input.ownerId,
+            input.agentId,
+            ...input.statuses,
+            input.limit,
+          ) as ConditionTaskRecord[]
+      ).map((row) => Object.freeze({ ...row })),
+    );
+  }
+
+  private changeCondition(input: Input<"changeCondition">): ConditionTaskRecord | undefined {
+    if (
+      !text(input.id, 128) ||
+      !Number.isSafeInteger(input.revision) ||
+      input.revision < 0 ||
+      (input.title !== undefined && !text(input.title, 256)) ||
+      (input.conditionRef !== undefined && !text(input.conditionRef, 256)) ||
+      (input.actionRef !== undefined && !text(input.actionRef, 256)) ||
+      (input.expiresAt !== undefined && input.expiresAt !== null && !validTime(input.expiresAt)) ||
+      (input.status !== undefined && !CONDITION_STATUSES.includes(input.status)) ||
+      (input.met !== undefined && !text(input.met.ref, 256)) ||
+      !validTime(input.now)
+    )
+      this.invalid("Condition task change is invalid");
+    const changed = this.database
+      .prepare(
+        `UPDATE condition_tasks SET
+           title = coalesce(?, title),
+           condition_ref = coalesce(?, condition_ref),
+           action_ref = coalesce(?, action_ref),
+           expires_at = CASE WHEN ? = 1 THEN ? ELSE expires_at END,
+           status = coalesce(?, status),
+           met_count = met_count + ?,
+           last_met_at = CASE WHEN ? = 1 THEN ? ELSE last_met_at END,
+           last_met_ref = CASE WHEN ? = 1 THEN ? ELSE last_met_ref END,
+           revision = revision + 1,
+           updated_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND id = ? AND revision = ?`,
+      )
+      .run(
+        input.title ?? null,
+        input.conditionRef ?? null,
+        input.actionRef ?? null,
+        input.expiresAt === undefined ? 0 : 1,
+        input.expiresAt ?? null,
+        input.status ?? null,
+        input.met ? 1 : 0,
+        input.met ? 1 : 0,
+        input.now,
+        input.met ? 1 : 0,
+        input.met?.ref ?? null,
+        input.now,
+        input.ownerId,
+        input.agentId,
+        input.id,
+        input.revision,
+      );
+    return changed.changes === 1 ? this.readCondition(input) : undefined;
+  }
+
+  private noteConditionsChecked(input: Input<"noteConditionsChecked">): void {
+    if (
+      !Array.isArray(input.ids) ||
+      input.ids.length > MAX_CONDITION_LIST ||
+      !input.ids.every((id) => text(id, 128)) ||
+      !validTime(input.now)
+    )
+      this.invalid("Condition task check note is invalid");
+    if (input.ids.length === 0) return;
+    this.database
+      .prepare(
+        `UPDATE condition_tasks SET last_checked_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND status = 'waiting'
+           AND id IN (${input.ids.map(() => "?").join(", ")})`,
+      )
+      .run(input.now, input.ownerId, input.agentId, ...input.ids);
+  }
+
   private spentMicros(input: Input<"spentMicros">): number {
     if (!text(input.threadId, 256)) this.invalid("Subthread spending query is invalid");
     const row = this.database
@@ -804,6 +984,64 @@ export class SqliteSubthreadOperations {
         input.agentId,
       ) as { spent: number };
     return row.spent;
+  }
+
+  private taskTreeFacts(input: Input<"taskTreeFacts">): TaskTreeFacts {
+    if (!text(input.runId, 256)) this.invalid("Task tree query is invalid");
+    const runColumns = `r.id AS runId, r.thread_id AS threadId, r.status AS status,
+           r.created_at AS createdAt, r.updated_at AS updatedAt,
+           coalesce((SELECT sum(a.spent_cost_micros + a.reserved_cost_micros)
+             FROM model_budget_accounts a
+             WHERE a.owner_id = r.owner_id AND a.agent_id = r.agent_id
+               AND a.parent_kind IN ('run', 'thread-title')
+               AND coalesce(a.run_id, a.title_run_id) = r.id), 0) AS spentMicros`;
+    const mainRun = this.database
+      .prepare(
+        `SELECT ${runColumns} FROM runs r WHERE r.owner_id = ? AND r.agent_id = ? AND r.id = ?`,
+      )
+      .get(input.ownerId, input.agentId, input.runId) as TaskTreeRunFact | undefined;
+    const ids = (
+      this.database
+        .prepare(
+          `WITH RECURSIVE tree(thread_id, hops) AS (
+             SELECT thread_id, 0 FROM subthreads
+             WHERE owner_id = ? AND agent_id = ? AND opened_by_run_id = ? AND depth = 1
+             UNION ALL
+             SELECT s.thread_id, tree.hops + 1 FROM subthreads s
+             JOIN tree ON s.parent_thread_id = tree.thread_id
+             WHERE s.owner_id = ? AND s.agent_id = ?
+           )
+           SELECT tree.thread_id AS threadId FROM tree
+           JOIN subthreads s ON s.thread_id = tree.thread_id
+           ORDER BY s.created_at, tree.hops, tree.thread_id`,
+        )
+        .all(input.ownerId, input.agentId, input.runId, input.ownerId, input.agentId) as {
+        threadId: string;
+      }[]
+    ).map((row) => row.threadId);
+    const nodes = ids.flatMap((threadId) => {
+      const record = this.read({ ...input, threadId });
+      return record ? [record] : [];
+    });
+    const runsOf = this.database.prepare(
+      `SELECT ${runColumns} FROM runs r
+       WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
+       ORDER BY r.created_at, r.id`,
+    );
+    const runs = ids.flatMap(
+      (threadId) => runsOf.all(input.ownerId, input.agentId, threadId) as TaskTreeRunFact[],
+    );
+    const usageOf = this.database.prepare(
+      `SELECT run_id AS runId, invocation_id AS invocationId, input_tokens AS inputTokens,
+              output_tokens AS outputTokens, occurred_at AS occurredAt
+       FROM model_usage_observations
+       WHERE owner_id = ? AND agent_id = ? AND run_id = ? AND purpose = 'chat'
+       ORDER BY occurred_at, invocation_id`,
+    );
+    const usage = [...(mainRun ? [mainRun] : []), ...runs].flatMap(
+      (run) => usageOf.all(input.ownerId, input.agentId, run.runId) as TaskTreeUsageFact[],
+    );
+    return { mainRun, nodes, runs, usage };
   }
 
   private listOrphans(input: Input<"listOrphans">): readonly string[] {

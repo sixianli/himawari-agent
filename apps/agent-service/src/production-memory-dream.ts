@@ -19,7 +19,7 @@ import {
   type ProductMemoryStatePort,
   type RuntimeRequest,
 } from "@himawari-agent/application";
-import { localDay, localDayStart, statedAt } from "@himawari-agent/memory-engine";
+import { localDay, localDayStart } from "@himawari-agent/memory-engine";
 import {
   MEMORY_DREAM,
   MEMORY_DREAM_NOW,
@@ -36,7 +36,7 @@ import {
   captureErrorCode,
   type MemoryCaptureCall,
   quoteFromOwnerMessage,
-} from "./production-memory-capture.js";
+} from "./production-memory-candidates.js";
 import {
   MEMORY_WRITE_POLICY_VERSION,
   type MemoryWriteInput,
@@ -454,6 +454,8 @@ export class ProductionMemoryDream {
       kind: DREAM_KIND,
       id: `dream:${digest(ownerId, agentId, from.at, from.messageId)}`,
       startedAt: now,
+      ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
+      sourceRunId: request.runId,
     });
     if (batch.status === "completed" || batch.status === "gave_up") return undefined;
     const planned = batch.sourceThrough;
@@ -537,7 +539,10 @@ export class ProductionMemoryDream {
         number,
         text,
         category: memory.attributes?.category ?? "other",
-        recordedOn: localDay(statedAt(memory), this.#timeZone()),
+        recordedOn: localDay(
+          memory.attributes?.validFrom ?? memory.recordedAt ?? memory.updatedAt,
+          this.#timeZone(),
+        ),
         ...(checked.has(memory.id) ? { check: true as const } : {}),
       });
     }

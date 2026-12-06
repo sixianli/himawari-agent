@@ -6,11 +6,12 @@ app=""
 loads="realistic,plain"
 runs=2
 max_ratio=""
+max_worst_ms=""
 profile=""
 out="${TMPDIR:-/tmp}/himawari-scroll-bench"
 
 usage() {
-  echo "usage: clients/apple/scripts/scroll-bench.sh --app PATH/Himawari.app [--loads realistic,plain] [--runs N] [--max-ratio MS_PER_S] [--profile LOAD] [--out DIR]" >&2
+  echo "usage: clients/apple/scripts/scroll-bench.sh --app PATH/Himawari.app [--loads realistic,plain] [--runs N] [--max-ratio MS_PER_S] [--max-worst-ms MS] [--profile LOAD] [--out DIR]" >&2
   exit 2
 }
 
@@ -20,6 +21,7 @@ while [ $# -gt 0 ]; do
     --loads) [ $# -ge 2 ] || usage; loads="$2"; shift 2 ;;
     --runs) [ $# -ge 2 ] || usage; runs="$2"; shift 2 ;;
     --max-ratio) [ $# -ge 2 ] || usage; max_ratio="$2"; shift 2 ;;
+    --max-worst-ms) [ $# -ge 2 ] || usage; max_worst_ms="$2"; shift 2 ;;
     --profile) [ $# -ge 2 ] || usage; profile="$2"; shift 2 ;;
     --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
     *) usage ;;
@@ -55,13 +57,13 @@ bench() {
   pid="${launched##*: }"
   if [ -n "$trace" ]; then
     rm -rf "$trace"
-    xcrun xctrace record --template 'Time Profiler' --device "$udid" --attach "$pid" --time-limit 25s --output "$trace" >/dev/null 2>&1 &
+    xcrun xctrace record --template 'Time Profiler' --device "$udid" --attach "$pid" --time-limit 25s --output "$trace" >"$out/xctrace.log" 2>&1 &
     recorder=$!
     ( sleep 180; kill -INT "$recorder" 2>/dev/null; sleep 60; kill -KILL "$recorder" 2>/dev/null ) &
   fi
   local waited=0
   until [ -f "$result" ]; do
-    [ "$waited" -lt 120 ] || { echo "SCROLL_BENCH_FAILED $load never wrote its result" >&2; exit 1; }
+    [ "$waited" -lt 300 ] || { echo "SCROLL_BENCH_FAILED $load never wrote its result" >&2; exit 1; }
     sleep 1
     waited=$((waited + 1))
   done
@@ -85,17 +87,20 @@ if [ -n "$profile" ]; then
     [ -f "$out/$profile-time-profile.xml" ] && python3 -I "$root/scripts/time-profile-summary.py" "$out/$profile-time-profile.xml" | tee "$out/$profile-time-profile.txt" || true
   else
     echo "SCROLL_BENCH_PROFILE_MISSING xctrace did not write a trace" >&2
+    tail -20 "$out/xctrace.log" >&2 || true
   fi
 fi
 
-python3 -I - "$out" "$max_ratio" "${chosen[@]}" <<'PY'
-import json, os, sys
-out, limit, loads = sys.argv[1], sys.argv[2], sys.argv[3:]
+python3 -I - "$out" "$max_ratio" "$max_worst_ms" "${chosen[@]}" <<'PY'
+import json, os, re, statistics, sys
+out, limit, worst_limit, loads = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 worst = 0.0
+too_slow = []
 for load in loads:
     rows = []
+    measured = re.compile(re.escape(load) + r"-[0-9]+\.json")
     for name in sorted(os.listdir(out)):
-        if name.startswith(load + "-") and name.endswith(".json") and "warmup" not in name and "profiled" not in name:
+        if measured.fullmatch(name):
             with open(os.path.join(out, name)) as handle:
                 rows.append(json.load(handle))
     for row in rows:
@@ -103,10 +108,20 @@ for load in loads:
             print(f"SCROLL_BENCH_FAILED {load} did not scroll through: {row.get('problem')}", file=sys.stderr)
             sys.exit(1)
     ratios = sorted(row["all"]["hitchRatioMsPerS"] for row in rows)
-    median = ratios[len(ratios) // 2]
-    up = sorted(row["up"]["hitchRatioMsPerS"] for row in rows)[len(rows) // 2]
-    print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios}")
+    median = round(statistics.median(ratios), 1)
+    up = round(statistics.median(row["up"]["hitchRatioMsPerS"] for row in rows), 1)
+    frames = sorted(row["all"]["worstFrameMs"] for row in rows)
+    worst_frame = round(statistics.median(frames), 1)
+    p95 = round(statistics.median(row["all"]["p95FrameMs"] for row in rows), 1)
+    cpu = round(statistics.median(row.get("cpu", {}).get("mainCpuMsPerS", 0) for row in rows), 1)
+    process_cpu = round(statistics.median(row.get("cpu", {}).get("processCpuMsPerS", 0) for row in rows), 1)
+    print(f"SCROLL_BENCH_SUMMARY load={load} runs={len(rows)} hitch_ratio_ms_per_s median={median} up_median={up} all={ratios} worst_frame_ms median={worst_frame} all={frames} p95_frame_ms median={p95} main_cpu_ms_per_s median={cpu} process_cpu_ms_per_s median={process_cpu}")
     worst = max(worst, median)
+    if worst_limit and worst_frame > float(worst_limit):
+        too_slow.append(f"{load}={worst_frame}")
+if too_slow:
+    print(f"SCROLL_BENCH_FAILED the longest frame (median of runs) is above {worst_limit} ms: {' '.join(too_slow)}", file=sys.stderr)
+    sys.exit(1)
 if limit and worst > float(limit):
     print(f"SCROLL_BENCH_FAILED median hitch ratio {worst} ms/s is above the limit {limit} ms/s", file=sys.stderr)
     sys.exit(1)

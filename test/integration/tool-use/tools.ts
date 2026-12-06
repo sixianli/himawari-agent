@@ -1,15 +1,19 @@
-import { rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   DurableMemoryService,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
+  type HostDirectoryGrant,
+  PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProactiveMail,
   type ProactiveMailOutgoing,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type RuntimeToolPort,
+  resolveHostFileReadPath,
 } from "@himawari-agent/application";
 import { createThreadId } from "@himawari-agent/domain";
 import { ConversationTurnService, HybridMemoryProvider } from "@himawari-agent/memory-engine";
@@ -17,11 +21,13 @@ import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../../apps/agent-service/src/owner-scope-authorization.js";
+import { ProductionAppTools } from "../../../apps/agent-service/src/production-app-tools.js";
 import {
   DEFAULT_TOOL_RESULT_SHARE,
   ProductionConversationTools,
   toolResultCharacters,
 } from "../../../apps/agent-service/src/production-conversation-tools.js";
+import { productionMailAttachmentFiles } from "../../../apps/agent-service/src/production-mail-attachments.js";
 import {
   type MailThreadReader,
   ProductionMailRead,
@@ -37,12 +43,19 @@ import {
   ProductionMemoryWriteTools,
 } from "../../../apps/agent-service/src/production-memory-write.js";
 import {
+  ProductionOwnerRuleTools,
+  ProductionOwnerRuleWriter,
+} from "../../../apps/agent-service/src/production-owner-rules.js";
+import { ProductionPerceptionTools } from "../../../apps/agent-service/src/production-perception-tools.js";
+import {
   type ListedReminder,
   ProductionReminderTools,
   ProductionReminderWriter,
 } from "../../../apps/agent-service/src/production-reminder-writer.js";
 import { ProductionRuntimeTools } from "../../../apps/agent-service/src/production-runtime-tools.js";
+import { ProductionThreadArtifacts } from "../../../apps/agent-service/src/production-thread-artifacts.js";
 import { productionToolActionRegistry } from "../../../apps/agent-service/src/production-tool-actions.js";
+import { ProductionVaultTools } from "../../../apps/agent-service/src/production-vault-tools.js";
 import { runtimeToolFixture } from "../../../apps/agent-service/test/runtime-tools.fixture.js";
 import {
   AGENT_ID,
@@ -51,7 +64,13 @@ import {
   RUN_ID,
   SERVICE_AUTHORITY,
 } from "../../fixtures/sqlite-capability-invocation-fixture.js";
-import { TermHashEmbedder } from "../jarvis-test/context.ts";
+import type { CaseMemory } from "../jarvis-test/cases.ts";
+import {
+  applyCaseMemories,
+  caseMemoryRef,
+  insertCaseMemoryGeneration,
+  TermHashEmbedder,
+} from "../jarvis-test/context.ts";
 import type { TranscriptStep } from "../jarvis-test/graders.ts";
 import type { FixtureRuntimeTools, liveConfiguration } from "../jarvis-test/live-harness.ts";
 
@@ -60,10 +79,16 @@ export { RUN_ID as TOOL_USE_RUN_ID };
 export const UNWIRED_TOOL_ERROR = "TOOL_USE_NOT_WIRED";
 
 const SOURCE_THREAD = createThreadId("thread-capability-invocation");
-const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
+const WEB_TOOLS = new Set(["web_search", "web_fetch", "browser"]);
 const CONTEXT_WINDOW = 1_000_000;
 const OWNER_MESSAGE_REF = "payload-tool-use-owner-message";
 const MEMORY_WRITE_LIMITS = { maximumCharacters: 300, maximumWritesPerRun: 50 };
+
+export interface ConversationFile {
+  readonly path: string;
+  readonly content: string;
+  readonly mediaType?: string;
+}
 
 export interface SeedReminder {
   readonly text: string;
@@ -141,6 +166,9 @@ export async function openToolUseWorld(input: {
   readonly mailbox: readonly ProactiveMail[];
   readonly reminders: readonly SeedReminder[];
   readonly ownerMessage: string;
+  readonly conversationFiles?: readonly ConversationFile[];
+  readonly memories?: readonly CaseMemory[];
+  readonly workspaceRoot?: string;
 }): Promise<ToolUseWorld> {
   const resource = await openRepository();
   const { repository } = resource;
@@ -171,7 +199,42 @@ export async function openToolUseWorld(input: {
   database
     .prepare("UPDATE triggers SET payload_ref = ? WHERE thread_id = ?")
     .run(OWNER_MESSAGE_REF, SOURCE_THREAD);
+  if ((input.memories ?? []).length > 0)
+    insertCaseMemoryGeneration(database, { ...scope, threadId: SOURCE_THREAD, today: input.now });
   database.close();
+  for (const [index, file] of (input.conversationFiles ?? []).entries()) {
+    const bytes = new TextEncoder().encode(file.content);
+    const mediaType = file.mediaType ?? "application/octet-stream";
+    const ref = `payload-conversation-file-${index + 1}`;
+    await payloads.put(
+      await protector.protect({
+        ...scope,
+        ref,
+        contentType: mediaType,
+        dataClassification: "private",
+        plaintext: bytes,
+        createdAt: input.now,
+      }),
+    );
+    await repository.threadArtifacts().register({
+      ...scope,
+      artifact: {
+        id: `thread-artifact:00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        threadId: SOURCE_THREAD,
+        runId: RUN_ID,
+        toolCallId: `call-conversation-file-${index + 1}`,
+        source: "upload",
+        path: file.path,
+        kind: "other",
+        mediaType,
+        sizeBytes: bytes.byteLength,
+        sha256: "a".repeat(64),
+        copyRef: ref,
+        overlapped: false,
+        createdAt: input.now,
+      },
+    });
+  }
   const embedder = new TermHashEmbedder();
   const provider = new HybridMemoryProvider({
     index: repository.memoryIndex(),
@@ -188,14 +251,37 @@ export async function openToolUseWorld(input: {
       dataClassification: payload.dataClassification,
     };
   };
+  let memoryNow = input.now;
   const memory = new DurableMemoryService({
     state: repository.productMemoryState(),
     jobs: repository.memoryProjectionJobs(),
     provider,
     content: { readText: async (ref) => (await readPayload(ref))?.text ?? "" },
     workerId: "tool-use-eval",
-    now: clock.now,
+    now: () => memoryNow,
   });
+  for (const seed of input.memories ?? [])
+    await payloads.put(
+      await protector.protect({
+        ...scope,
+        ref: caseMemoryRef(seed),
+        contentType: "text/plain",
+        dataClassification: "private",
+        plaintext: new TextEncoder().encode(seed.text),
+        createdAt: seed.recordedAt,
+      }),
+    );
+  await applyCaseMemories({
+    memories: input.memories ?? [],
+    ...scope,
+    threadId: SOURCE_THREAD,
+    memory,
+    at: (time) => {
+      memoryNow = time;
+    },
+  });
+  memoryNow = input.now;
+  while ((await memory.runProjectionBatch(100)).length > 0);
   const pageCharacters = toolResultCharacters(CONTEXT_WINDOW, DEFAULT_TOOL_RESULT_SHARE);
   const passThrough = <T>(_invocation: unknown, _slot: string, operation: () => Promise<T>) =>
     operation();
@@ -256,6 +342,40 @@ export async function openToolUseWorld(input: {
     ids,
     intentLifetimeMs: 600_000,
   });
+  const ruleWriter = new ProductionOwnerRuleWriter({
+    configuration: scope,
+    rules: repository.ownerRules(),
+    reviews: repository.ruleReviews(),
+    memory,
+    memories: repository.productMemoryState(),
+    book: repository.memoryBook(),
+    threads: repository.threadRepository(),
+    payloads,
+    protector,
+    clock,
+  });
+  const artifacts = input.workspaceRoot
+    ? workspaceArtifacts({
+        workspaceRoot: input.workspaceRoot,
+        store: repository.threadArtifacts(),
+        ids,
+        now: clock.now,
+        saveCopy: async (key, bytes, mediaType) => {
+          const ref = `payload-${key.replace(/:/gu, "-")}`;
+          await payloads.put(
+            await protector.protect({
+              ...scope,
+              ref,
+              contentType: mediaType,
+              dataClassification: "private",
+              plaintext: bytes,
+              createdAt: input.now,
+            }),
+          );
+          return { ref };
+        },
+      })
+    : undefined;
   const policy = input.configuration.runPolicy;
   const production = new ProductionRuntimeTools({
     ...runtimeToolFixture().options,
@@ -272,20 +392,28 @@ export async function openToolUseWorld(input: {
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
     reminders: new ProductionReminderTools({ writer, timeZone: input.timeZone }),
     mailRead: new ProductionMailRead(() => testMailbox(input.mailbox)),
-    mailSend: new ProductionMailSend(() => ({
-      async senderAccount() {
-        return { kind: "account", email: "andy@gmail.com", isDefault: true };
-      },
-      async sendMail(mail) {
-        sentMail.push(mail);
-        return {
-          kind: "sent",
-          messageId: `sent-${sentMail.length}`,
-          threadId: "sent-thread",
-          account: "andy@gmail.com",
-        };
-      },
-    })),
+    mailSend: new ProductionMailSend(
+      () => ({
+        async senderAccount() {
+          return { kind: "account", email: "andy@gmail.com", isDefault: true };
+        },
+        async sendMail(mail) {
+          sentMail.push(mail);
+          return {
+            kind: "sent",
+            messageId: `sent-${sentMail.length}`,
+            threadId: "sent-thread",
+            account: "andy@gmail.com",
+          };
+        },
+      }),
+      productionMailAttachmentFiles({
+        ...scope,
+        artifacts: repository.threadArtifacts(),
+        payloads,
+        protector,
+      }),
+    ),
     tellOwner: {
       run: async () => ({ status: "delivered" }),
     },
@@ -341,10 +469,25 @@ export async function openToolUseWorld(input: {
       canOpenSubthreads: async () => true,
     },
     threadTasks: notWired("threadTasks", unwiredCalls),
-    ownerRules: notWired("ownerRules", unwiredCalls),
-    perception: notWired("perception", unwiredCalls),
-    vault: notWired("vault", unwiredCalls),
-    apps: notWired("apps", unwiredCalls),
+    ownerRules: new ProductionOwnerRuleTools(ruleWriter, async () => false),
+    perception: new ProductionPerceptionTools({
+      scope,
+      store: repository.perception(),
+      devices: repository.pairedDevices().listDevices,
+      readText: async (contentRef) => (await readPayload(contentRef))?.text,
+      configuration: () => PERCEPTION_CONFIGURATION_DEFAULTS,
+      now: clock.now,
+      timeZone: input.timeZone,
+    }),
+    vault: new ProductionVaultTools({ scope, list: async () => [] }),
+    apps: new ProductionAppTools({
+      connections: {
+        list: async () => [],
+        definition: async () => undefined,
+        tools: async () => undefined,
+        call: async () => undefined,
+      },
+    }),
     browser: notWired("browser", unwiredCalls),
     settings: notWired("settings", unwiredCalls),
   } as never);
@@ -372,8 +515,14 @@ export async function openToolUseWorld(input: {
         ? { allowed: true, permissionDecisionRef: "tool-use-local", reasonCode: "tool_use_local" }
         : production.preflight(invocation),
     execute: async (invocation, options) => {
-      if (local(invocation))
-        return input.fixture.executeAs(nameOf(invocation), invocation, options);
+      if (local(invocation)) {
+        const name = nameOf(invocation);
+        const before = name === "bash" ? await artifacts?.snapshot() : undefined;
+        const result = await input.fixture.executeAs(name, invocation, options);
+        if (result.outcome === "succeeded")
+          await artifacts?.record(invocation, name, before, SOURCE_THREAD);
+        return result;
+      }
       const result: RuntimeToolExecutionResult = await production.execute(
         invocation.context
           ? { ...invocation, context: { ...invocation.context, threadId: SOURCE_THREAD } }
@@ -408,6 +557,106 @@ export async function openToolUseWorld(input: {
     close: async () => {
       await repository.close();
       await rm(resource.stateRoot, { recursive: true, force: true });
+    },
+  };
+}
+
+interface WorkspaceArtifacts {
+  snapshot(): Promise<ReadonlyMap<string, string>>;
+  record(
+    invocation: RuntimeToolInvocation,
+    tool: string,
+    before: ReadonlyMap<string, string> | undefined,
+    threadId: string,
+  ): Promise<void>;
+}
+
+function workspaceArtifacts(input: {
+  readonly workspaceRoot: string;
+  readonly store: ConstructorParameters<typeof ProductionThreadArtifacts>[0]["store"];
+  readonly ids: { next(prefix: string): string };
+  readonly now: () => string;
+  readonly saveCopy: (
+    key: string,
+    bytes: Uint8Array,
+    mediaType: string,
+  ) => Promise<{ readonly ref: string }>;
+}): WorkspaceArtifacts {
+  const grant: HostDirectoryGrant = {
+    id: "grant-tool-use-workspace",
+    revision: 1,
+    hostId: "host-tool-use",
+    canonicalRootId: "root-tool-use-workspace",
+    displayPath: input.workspaceRoot,
+    operations: [],
+    dataClassification: "private",
+    disclosure: "model",
+    pathPolicy: "same_filesystem_no_links",
+    mountPolicy: "fixed_device",
+    authorizationRef: "authorization-tool-use-workspace",
+    expiresAt: "2999-12-31T23:59:59.999Z",
+    revokedAt: null,
+  };
+  const recorder = new ProductionThreadArtifacts({
+    store: input.store,
+    files: {
+      readFile: async ({ relativePath }) =>
+        new Uint8Array(await readFile(path.join(input.workspaceRoot, relativePath))),
+      inspectEntry: async () => "file",
+    },
+    ids: input.ids as never,
+    now: input.now,
+    warn: () => undefined,
+  });
+  const snapshot = async () => {
+    const found = new Map<string, string>();
+    const walk = async (relative: string): Promise<void> => {
+      const entries = await readdir(path.join(input.workspaceRoot, relative), {
+        withFileTypes: true,
+      }).catch(() => []);
+      for (const entry of entries) {
+        const child = relative ? `${relative}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) await walk(child);
+        else if (entry.isFile())
+          found.set(
+            child,
+            createHash("sha256")
+              .update(await readFile(path.join(input.workspaceRoot, child)))
+              .digest("hex"),
+          );
+      }
+    };
+    await walk("");
+    return found;
+  };
+  return {
+    snapshot,
+    record: async (invocation, tool, before, threadId) => {
+      const args = invocation.arguments as Record<string, unknown>;
+      let paths: string[] = [];
+      if ((tool === "write" || tool === "edit") && typeof args["path"] === "string") {
+        try {
+          paths = [resolveHostFileReadPath(grant, args["path"])];
+        } catch {
+          paths = [];
+        }
+      } else if (tool === "bash" && before) {
+        const after = await snapshot();
+        paths = [...after].filter(([file, sha]) => before.get(file) !== sha).map(([file]) => file);
+      }
+      if (paths.length === 0) return;
+      await recorder.record({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        threadId,
+        runId: invocation.runId,
+        toolCallId: invocation.toolCallId,
+        source: tool as "write" | "edit" | "bash",
+        grant,
+        candidates: paths.map((file) => ({ path: file })),
+        overlapped: false,
+        saveCopy: input.saveCopy,
+      });
     },
   };
 }

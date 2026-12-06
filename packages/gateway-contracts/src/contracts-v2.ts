@@ -87,8 +87,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "decision.stats.read",
   "decision.stats.snapshot",
   "memory.approval.respond",
-  "memory.tidy.undo",
-  "memory.conversationReview.undo",
+  "memory.batch.undo",
   "memory.reminder.respond",
   "memory.reminder.create",
   "memory.rules.read",
@@ -979,7 +978,7 @@ const timersSnapshotSchema = object({
     timers: array(
       object({
         timerId: machineString,
-        kind: enumeration(["reminder", "follow_up", "recurring"]),
+        kind: enumeration(["reminder", "follow_up", "recurring", "condition"]),
         title: nullable(codePointString(20)),
         task: codePointString(4000, { allowLineBreaks: true }),
         ownerWords: nullable(codePointString(4000, { allowLineBreaks: true })),
@@ -995,6 +994,8 @@ const timersSnapshotSchema = object({
           object({ text: codePointString(2000, { allowLineBreaks: true }), at: timestamp }),
         ),
         createdAt: timestamp,
+        condition: nullable(codePointString(2000, { allowLineBreaks: true })),
+        checkEveryMinutes: nullable(integer(1)),
       }),
     ),
     generatedAt: timestamp,
@@ -2031,6 +2032,16 @@ export const MEMORY_EXTERNAL_CATEGORY_NAMES = MEMORY_CATEGORY_NAMES.filter(
 export const MEMORY_EXTERNAL_RESPOND_MAXIMUM = 500;
 export const MCP_SYNC_NOTE_TEXT_MAXIMUM = 60_000;
 export const MEMORY_TRASH_RETENTION_DAYS = 7;
+export const MEMORY_CHANGE_BATCH_KIND_NAMES = ["dream", "cascade"] as const;
+
+export const MEMORY_CHANGE_BATCH_ITEM_ACTIONS = [
+  "created",
+  "updated",
+  "trashed",
+  "stale",
+  "unsure",
+] as const;
+
 export const MEMORY_HISTORY_KIND_NAMES = [
   "created",
   "updated",
@@ -2460,28 +2471,19 @@ const memoryOverviewSnapshotSchema = object({
         ),
       }),
     ),
-    tidyUps: array(
+    changeBatches: array(
       object({
-        changeId: machineString,
-        memoryId: machineString,
-        action: enumeration(["merge", "supersede", "archive", "reflect", "hold"]),
-        text: boundedString(2000),
-        relatedText: nullable(boundedString(2000)),
-        createdAt: timestamp,
-        undone: booleanValue,
-        undoable: booleanValue,
-      }),
-    ),
-    conversationReviews: array(
-      object({
-        reviewId: machineString,
+        batchId: machineString,
+        kind: enumeration(MEMORY_CHANGE_BATCH_KIND_NAMES),
         finishedAt: timestamp,
         undone: booleanValue,
-        undoable: booleanValue,
-        changes: array(
+        items: array(
           object({
             memoryId: machineString,
-            action: enumeration(["created", "superseded", "confirmed"]),
+            action: enumeration(MEMORY_CHANGE_BATCH_ITEM_ACTIONS),
+            text: nullable(boundedString(2000)),
+            beforeText: nullable(boundedString(2000)),
+            undone: booleanValue,
           }),
         ),
       }),
@@ -2635,13 +2637,9 @@ const memoryOverviewSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
-const memoryTidyUndoCommandSchema = object({
-  ...commandEnvelope("memory.tidy.undo"),
-  payload: object({ changeId: machineString }),
-});
-const memoryConversationReviewUndoCommandSchema = object({
-  ...commandEnvelope("memory.conversationReview.undo"),
-  payload: object({ reviewId: machineString }),
+const memoryBatchUndoCommandSchema = object({
+  ...commandEnvelope("memory.batch.undo"),
+  payload: object({ batchId: machineString }),
 });
 const memoryReminderRespondCommandSchema = object({
   ...commandEnvelope("memory.reminder.respond"),
@@ -3953,8 +3951,7 @@ const schemasByType = {
   "decision.stats.read": decisionStatsQuerySchema,
   "decision.stats.snapshot": decisionStatsSnapshotSchema,
   "memory.approval.respond": memoryApprovalRespondCommandSchema,
-  "memory.tidy.undo": memoryTidyUndoCommandSchema,
-  "memory.conversationReview.undo": memoryConversationReviewUndoCommandSchema,
+  "memory.batch.undo": memoryBatchUndoCommandSchema,
   "memory.reminder.respond": memoryReminderRespondCommandSchema,
   "memory.reminder.create": memoryReminderCreateCommandSchema,
   "memory.rules.read": memoryRulesQuerySchema,

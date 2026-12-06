@@ -63,6 +63,45 @@ public struct MemoryOverview: Decodable, Sendable {
     public let memories: [MemoryItem]
     public let imports: [MemoryImport]
     public let capturePaused: Bool
+    public var changeBatches: [MemoryChangeBatch]? = nil
+}
+
+public struct MemoryChangeBatch: Decodable, Sendable, Hashable, Identifiable {
+    public enum Kind: String, Decodable, Sendable {
+        case dream
+        case cascade
+    }
+
+    public struct Item: Decodable, Sendable, Hashable {
+        public enum Action: String, Decodable, Sendable {
+            case created
+            case updated
+            case trashed
+            case stale
+            case unsure
+        }
+
+        public let memoryId: String
+        public let action: Action
+        public let text: String?
+        public let beforeText: String?
+        public let undone: Bool
+
+        public var isWrite: Bool { action == .created || action == .updated || action == .trashed }
+    }
+
+    public let batchId: String
+    public let kind: Kind
+    public let finishedAt: String
+    public let undone: Bool
+    public let items: [Item]
+
+    public var id: String { batchId }
+    public var writes: [Item] { items.filter(\.isWrite) }
+    public var unsure: [Item] { items.filter { $0.action == .unsure } }
+    public var stale: [Item] { items.filter { $0.action == .stale } }
+    public var trashedCount: Int { items.filter { $0.action == .trashed }.count }
+    public var keptAfterUndo: Int { undone ? writes.filter { !$0.undone }.count : 0 }
 }
 
 public struct RuleSummary: Decodable, Sendable, Identifiable, Hashable {

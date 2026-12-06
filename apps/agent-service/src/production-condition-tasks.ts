@@ -1,0 +1,507 @@
+import { createHash } from "node:crypto";
+import type {
+  ClockPort,
+  ConditionTaskRecord,
+  ConditionTaskRepeat,
+  OwnerRuleScope,
+  PayloadProtectorPort,
+  PayloadStorePort,
+  RuntimeCustomToolDescriptor,
+  RuntimeToolDescriptor,
+  RuntimeToolInvocation,
+  SubthreadStorePort,
+  SubthreadTimerRecord,
+} from "@himawari-agent/application";
+import {
+  CONDITION_BOARD_HEADER,
+  CONDITION_BOARD_LINE,
+  CONDITION_CHECK_EVERY,
+  CONDITION_CHECK_HALTED,
+  CONDITION_CHECK_ONCE,
+  CONDITION_CHECK_POLLED,
+  CONDITION_CHECK_PUSHED,
+  CONDITION_CHECK_TASK,
+  CONDITION_EXPIRES_AT,
+  CONDITION_EXPIRES_NEVER,
+  CONDITION_REPEAT_EVERY,
+  CONDITION_REPEAT_ONCE,
+  renderPrompt,
+  TOOL_CREATE_CONDITION_TASK,
+  TOOL_STOP_CONDITION_TASK,
+  TOOL_UPDATE_CONDITION_TASK,
+} from "@himawari-agent/prompt-catalog";
+import { SubthreadToolError } from "./production-thread-tasks.js";
+
+export const CONDITION_TASK_TOOLS = [
+  "create_condition_task",
+  "update_condition_task",
+  "stop_condition_task",
+] as const;
+
+const TEXT_LIMIT = 2000;
+const NOTE_LIMIT = 1000;
+const TITLE_LIMIT = 20;
+const OWNER_MESSAGES_LIMIT = 20;
+const LIST_LIMIT = 200;
+const MIN_MINUTES = 5;
+const MAX_MINUTES = 525_600;
+const BOARD_CHARACTERS = 8000;
+const ID_PATTERN = /^c-[0-9a-f]{10}$/u;
+const OFFSET_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/u;
+const CREATORS = ["owner", "agreed", "self"] as const;
+
+type Creator = (typeof CREATORS)[number];
+type Scope = OwnerRuleScope;
+type Store = Pick<
+  SubthreadStorePort,
+  | "createCondition"
+  | "readCondition"
+  | "listConditions"
+  | "changeCondition"
+  | "noteConditionsChecked"
+  | "readTimer"
+>;
+
+export interface ConditionTaskDependencies {
+  readonly scope: Scope;
+  readonly store: Store;
+  readonly payloads: PayloadStorePort;
+  readonly protector: PayloadProtectorPort;
+  readonly clock: ClockPort;
+  readonly ownerWords: (main: string, ids: readonly string[]) => Promise<string>;
+  readonly schedule: (
+    invocation: RuntimeToolInvocation,
+    main: string,
+    input: {
+      readonly task: string;
+      readonly title: string;
+      readonly everyMinutes: number;
+      readonly createdBy: Creator;
+      readonly ownerMessages: readonly string[];
+    },
+  ) => Promise<{ readonly subthread: string; readonly timer: string }>;
+  readonly cancelTimer: (id: string) => Promise<unknown>;
+}
+
+export interface ConditionTaskView {
+  readonly task: ConditionTaskRecord;
+  readonly condition: string;
+  readonly action: string;
+  readonly ownerWords: string | null;
+  readonly lastMet: { readonly text: string; readonly at: string } | null;
+  readonly timer: SubthreadTimerRecord | null;
+}
+
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+function oneLine(value: string): string {
+  return value.replace(/\s+/gu, " ").trim();
+}
+
+function invalid(): never {
+  throw new SubthreadToolError("INPUT_INVALID");
+}
+
+function only(args: Readonly<Record<string, unknown>>, names: readonly string[]): void {
+  if (Object.keys(args).some((name) => !names.includes(name))) invalid();
+}
+
+function textArgument(value: unknown, limit: number): string {
+  if (typeof value !== "string") invalid();
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || [...trimmed].length > limit) invalid();
+  return trimmed;
+}
+
+function optionalText(value: unknown, limit: number): string | undefined {
+  return value === undefined ? undefined : textArgument(value, limit);
+}
+
+function titleArgument(value: unknown): string {
+  const title = oneLine(textArgument(value, TITLE_LIMIT * 4));
+  if ([...title].length > TITLE_LIMIT) invalid();
+  return title;
+}
+
+function expiresArgument(value: unknown, now: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string" || !OFFSET_TIME.test(value)) invalid();
+  const at = Date.parse(value);
+  if (!Number.isFinite(at) || at <= Date.parse(now)) invalid();
+  return new Date(at).toISOString();
+}
+
+function minutesOf(timer: SubthreadTimerRecord | null): number | null {
+  const interval = timer?.schedule["intervalMs"];
+  return typeof interval === "number" ? Math.round(interval / 60_000) : null;
+}
+
+export function conditionTaskDescriptors(
+  descriptor: (
+    name: string,
+    description: string,
+    parameters: RuntimeCustomToolDescriptor["parameters"],
+  ) => RuntimeToolDescriptor,
+): readonly RuntimeToolDescriptor[] {
+  const field = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
+  const task = { type: "string", pattern: ID_PATTERN.source };
+  return [
+    descriptor("create_condition_task", TOOL_CREATE_CONDITION_TASK.text, {
+      type: "object",
+      properties: {
+        condition: field(TEXT_LIMIT),
+        action: field(TEXT_LIMIT),
+        repeat: { type: "string", enum: ["once", "every"] },
+        title: field(TITLE_LIMIT * 4),
+        expires_at: field(40),
+        check_every_minutes: { type: "integer", minimum: MIN_MINUTES, maximum: MAX_MINUTES },
+        created_by: { type: "string", enum: [...CREATORS] },
+        owner_messages: {
+          type: "array",
+          items: field(256),
+          maxItems: OWNER_MESSAGES_LIMIT,
+          uniqueItems: true,
+        },
+      },
+      required: ["condition", "action", "repeat", "title", "created_by"],
+      additionalProperties: false,
+    }),
+    descriptor("update_condition_task", TOOL_UPDATE_CONDITION_TASK.text, {
+      type: "object",
+      properties: {
+        task,
+        met_note: field(NOTE_LIMIT),
+        title: field(TITLE_LIMIT * 4),
+        condition: field(TEXT_LIMIT),
+        action: field(TEXT_LIMIT),
+        expires_at: field(40),
+      },
+      required: ["task"],
+      additionalProperties: false,
+    }),
+    descriptor("stop_condition_task", TOOL_STOP_CONDITION_TASK.text, {
+      type: "object",
+      properties: { task, reason: field(NOTE_LIMIT) },
+      required: ["task", "reason"],
+      additionalProperties: false,
+    }),
+  ];
+}
+
+export class ProductionConditionTasks {
+  readonly #deps: ConditionTaskDependencies;
+
+  constructor(deps: ConditionTaskDependencies) {
+    this.#deps = deps;
+  }
+
+  async run(
+    tool: string,
+    invocation: RuntimeToolInvocation,
+    main: string,
+  ): Promise<{ readonly value: unknown }> {
+    const args = invocation.arguments;
+    if (tool === "create_condition_task") return this.#create(invocation, main, args);
+    if (tool === "update_condition_task") return this.#update(invocation, main, args);
+    if (tool === "stop_condition_task") return this.#stop(main, args);
+    return invalid();
+  }
+
+  async board(main: string, wokenByEvent: boolean): Promise<string | undefined> {
+    const waiting = (await this.#waiting()).filter((task) => task.threadId === main);
+    if (waiting.length === 0) return undefined;
+    if (wokenByEvent) {
+      const pushed = waiting.filter((task) => task.timerId === null).map(({ id }) => id);
+      await this.#deps.store.noteConditionsChecked({
+        ...this.#deps.scope,
+        ids: pushed,
+        now: this.#deps.clock.now(),
+      });
+    }
+    const lines: string[] = [];
+    let used = 0;
+    for (const task of waiting) {
+      const line = await this.#line(task);
+      if (used + line.length > BOARD_CHARACTERS) break;
+      used += line.length;
+      lines.push(line);
+    }
+    return [CONDITION_BOARD_HEADER.text, ...lines].join("\n");
+  }
+
+  async list(): Promise<readonly ConditionTaskView[]> {
+    await this.#waiting();
+    const tasks = await this.#deps.store.listConditions({
+      ...this.#deps.scope,
+      statuses: ["waiting", "done", "stopped", "expired"],
+      limit: LIST_LIMIT,
+    });
+    const views: ConditionTaskView[] = [];
+    for (const task of tasks)
+      views.push({
+        task,
+        condition: (await this.#text(task.conditionRef)) ?? "",
+        action: (await this.#text(task.actionRef)) ?? "",
+        ownerWords: task.ownerWordsRef ? ((await this.#text(task.ownerWordsRef)) ?? null) : null,
+        lastMet:
+          task.lastMetRef && task.lastMetAt
+            ? { text: (await this.#text(task.lastMetRef)) ?? "", at: task.lastMetAt }
+            : null,
+        timer: await this.#timer(task),
+      });
+    return views;
+  }
+
+  async stopByOwner(id: string): Promise<ConditionTaskRecord | undefined> {
+    const task = await this.#read(id);
+    if (!task || task.status !== "waiting") return task;
+    return this.#end(task, "stopped");
+  }
+
+  async #create(
+    invocation: RuntimeToolInvocation,
+    main: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<{ readonly value: unknown }> {
+    only(args, [
+      "condition",
+      "action",
+      "repeat",
+      "title",
+      "expires_at",
+      "check_every_minutes",
+      "created_by",
+      "owner_messages",
+    ]);
+    const condition = textArgument(args["condition"], TEXT_LIMIT);
+    const action = textArgument(args["action"], TEXT_LIMIT);
+    const repeat = args["repeat"];
+    if (repeat !== "once" && repeat !== "every") invalid();
+    const title = titleArgument(args["title"]);
+    const createdBy = args["created_by"];
+    if (!CREATORS.includes(createdBy as Creator)) invalid();
+    const ids = args["owner_messages"] ?? [];
+    if (
+      !Array.isArray(ids) ||
+      ids.length > OWNER_MESSAGES_LIMIT ||
+      !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256) ||
+      new Set(ids).size !== ids.length
+    )
+      invalid();
+    const minutes = args["check_every_minutes"];
+    if (
+      minutes !== undefined &&
+      (!Number.isSafeInteger(minutes) ||
+        (minutes as number) < MIN_MINUTES ||
+        (minutes as number) > MAX_MINUTES)
+    )
+      invalid();
+    const now = this.#deps.clock.now();
+    const expiresAt = expiresArgument(args["expires_at"], now) ?? null;
+    const key = digest([invocation.runId, invocation.toolCallId]);
+    const id = `c-${key.slice(0, 10)}`;
+    const existing = await this.#read(id);
+    if (existing) return { value: this.#result(existing) };
+    const ownerWordsRef = ids.length > 0 ? `condition-owner-words:${key}` : null;
+    if (ownerWordsRef)
+      await this.#put(ownerWordsRef, await this.#deps.ownerWords(main, ids as string[]));
+    const conditionRef = `condition-text:${key}`;
+    const actionRef = `condition-action:${key}`;
+    await this.#put(conditionRef, condition);
+    await this.#put(actionRef, action);
+    const timer =
+      minutes === undefined
+        ? null
+        : await this.#deps.schedule(invocation, main, {
+            task: renderPrompt(CONDITION_CHECK_TASK, {
+              id,
+              condition,
+              after: repeat === "once" ? CONDITION_CHECK_ONCE.text : CONDITION_CHECK_EVERY.text,
+              action,
+            }),
+            title,
+            everyMinutes: minutes as number,
+            createdBy: createdBy as Creator,
+            ownerMessages: ids as string[],
+          });
+    const task = await this.#deps.store.createCondition({
+      ...this.#deps.scope,
+      id,
+      threadId: main,
+      title,
+      conditionRef,
+      actionRef,
+      ownerWordsRef,
+      repeat: repeat as ConditionTaskRepeat,
+      createdBy: createdBy as Creator,
+      timerId: timer?.timer ?? null,
+      expiresAt,
+      now,
+    });
+    return { value: this.#result(task, timer?.subthread) };
+  }
+
+  async #update(
+    invocation: RuntimeToolInvocation,
+    main: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<{ readonly value: unknown }> {
+    only(args, ["task", "met_note", "title", "condition", "action", "expires_at"]);
+    const task = await this.#own(args["task"], main);
+    const note = optionalText(args["met_note"], NOTE_LIMIT);
+    const title = args["title"] === undefined ? undefined : titleArgument(args["title"]);
+    const condition = optionalText(args["condition"], TEXT_LIMIT);
+    const action = optionalText(args["action"], TEXT_LIMIT);
+    const now = this.#deps.clock.now();
+    const expiresAt = expiresArgument(args["expires_at"], now);
+    if (
+      note === undefined &&
+      title === undefined &&
+      condition === undefined &&
+      action === undefined &&
+      expiresAt === undefined
+    )
+      invalid();
+    if (task.status !== "waiting") throw new SubthreadToolError("TASK_CHANGED");
+    if (task.timerId !== null && (condition !== undefined || action !== undefined)) invalid();
+    const change = digest([invocation.runId, invocation.toolCallId]);
+    const conditionRef = condition === undefined ? undefined : `condition-text:${change}`;
+    const actionRef = action === undefined ? undefined : `condition-action:${change}`;
+    const metRef = note === undefined ? undefined : `condition-met:${change}`;
+    if (conditionRef && condition !== undefined) await this.#put(conditionRef, condition);
+    if (actionRef && action !== undefined) await this.#put(actionRef, action);
+    if (metRef && note !== undefined) await this.#put(metRef, note);
+    const changed = await this.#deps.store.changeCondition({
+      ...this.#deps.scope,
+      id: task.id,
+      revision: task.revision,
+      ...(title !== undefined ? { title } : {}),
+      ...(conditionRef ? { conditionRef } : {}),
+      ...(actionRef ? { actionRef } : {}),
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
+      ...(metRef ? { met: { ref: metRef } } : {}),
+      ...(metRef && task.repeat === "once" ? { status: "done" as const } : {}),
+      now,
+    });
+    if (!changed) throw new SubthreadToolError("TASK_CHANGED");
+    if (changed.status === "done" && changed.timerId) await this.#deps.cancelTimer(changed.timerId);
+    return { value: this.#result(changed) };
+  }
+
+  async #stop(
+    main: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<{ readonly value: unknown }> {
+    only(args, ["task", "reason"]);
+    const task = await this.#own(args["task"], main);
+    textArgument(args["reason"], NOTE_LIMIT);
+    if (task.status !== "waiting") return { value: this.#result(task) };
+    const stopped = await this.#end(task, "stopped");
+    if (!stopped) throw new SubthreadToolError("TASK_CHANGED");
+    return { value: this.#result(stopped) };
+  }
+
+  async #end(
+    task: ConditionTaskRecord,
+    status: "stopped" | "expired",
+  ): Promise<ConditionTaskRecord | undefined> {
+    const ended = await this.#deps.store.changeCondition({
+      ...this.#deps.scope,
+      id: task.id,
+      revision: task.revision,
+      status,
+      now: this.#deps.clock.now(),
+    });
+    if (ended?.timerId) await this.#deps.cancelTimer(ended.timerId);
+    return ended;
+  }
+
+  async #waiting(): Promise<readonly ConditionTaskRecord[]> {
+    const now = Date.parse(this.#deps.clock.now());
+    const waiting: ConditionTaskRecord[] = [];
+    for (const task of await this.#deps.store.listConditions({
+      ...this.#deps.scope,
+      statuses: ["waiting"],
+      limit: LIST_LIMIT,
+    })) {
+      if (task.expiresAt !== null && Date.parse(task.expiresAt) <= now)
+        await this.#end(task, "expired");
+      else waiting.push(task);
+    }
+    return waiting;
+  }
+
+  async #own(value: unknown, main: string): Promise<ConditionTaskRecord> {
+    if (typeof value !== "string" || !ID_PATTERN.test(value)) invalid();
+    const task = await this.#read(value);
+    if (!task || task.threadId !== main) throw new SubthreadToolError("UNKNOWN_TASK");
+    return task;
+  }
+
+  #read(id: string): Promise<ConditionTaskRecord | undefined> {
+    return this.#deps.store.readCondition({ ...this.#deps.scope, id });
+  }
+
+  async #timer(task: ConditionTaskRecord): Promise<SubthreadTimerRecord | null> {
+    if (!task.timerId) return null;
+    return (await this.#deps.store.readTimer({ ...this.#deps.scope, id: task.timerId })) ?? null;
+  }
+
+  async #line(task: ConditionTaskRecord): Promise<string> {
+    const timer = await this.#timer(task);
+    const check = !task.timerId
+      ? CONDITION_CHECK_PUSHED.text
+      : timer && (timer.status === "active" || timer.status === "paused")
+        ? renderPrompt(CONDITION_CHECK_POLLED, {
+            subthread: timer.threadId,
+            minutes: String(minutesOf(timer) ?? ""),
+          })
+        : renderPrompt(CONDITION_CHECK_HALTED, { subthread: timer?.threadId ?? task.timerId });
+    return renderPrompt(CONDITION_BOARD_LINE, {
+      id: task.id,
+      condition: oneLine((await this.#text(task.conditionRef)) ?? ""),
+      action: oneLine((await this.#text(task.actionRef)) ?? ""),
+      repeat: task.repeat === "once" ? CONDITION_REPEAT_ONCE.text : CONDITION_REPEAT_EVERY.text,
+      check,
+      expires: task.expiresAt
+        ? renderPrompt(CONDITION_EXPIRES_AT, { at: task.expiresAt })
+        : CONDITION_EXPIRES_NEVER.text,
+      met: String(task.metCount),
+    });
+  }
+
+  #result(task: ConditionTaskRecord, subthread?: string) {
+    return {
+      task: task.id,
+      status: task.status,
+      repeat: task.repeat,
+      met_count: task.metCount,
+      expires_at: task.expiresAt,
+      ...(subthread ? { subthread } : {}),
+    };
+  }
+
+  async #text(ref: string): Promise<string | undefined> {
+    const payload = await this.#deps.payloads.get(ref as never);
+    if (!payload) return undefined;
+    return new TextDecoder("utf-8", { fatal: false }).decode(
+      await this.#deps.protector.unprotect({ ...this.#deps.scope, payload }),
+    );
+  }
+
+  async #put(ref: string, text: string): Promise<void> {
+    if (await this.#deps.payloads.get(ref as never)) return;
+    await this.#deps.payloads.put(
+      await this.#deps.protector.protect({
+        ...this.#deps.scope,
+        ref,
+        contentType: "text/plain",
+        dataClassification: "private",
+        plaintext: new TextEncoder().encode(text),
+        createdAt: this.#deps.clock.now(),
+      }),
+    );
+  }
+}
