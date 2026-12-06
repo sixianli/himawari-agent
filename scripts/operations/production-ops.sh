@@ -41,7 +41,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -886,6 +886,78 @@ JS
     echo "OPS_DEPLOY_CONFIG_SHAPE unavailable node=$node_bin"
   fi
 }
+
+run_timeline_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_TIMELINE unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+const runs = all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at > ? ORDER BY created_at DESC LIMIT 3", since);
+if (!Array.isArray(runs)) {
+  console.log(`OPS_TIMELINE_RUNS ${JSON.stringify(runs)}`);
+  process.exit(0);
+}
+const offset = (start, at) => (typeof at === "string" ? Date.parse(at) - start : null);
+const timed = /(_at|At)$/u;
+const kept = /^(sequence|ordinal|purpose|source|provider|model|model_ref|status|kind|operation|capability_ref|input_tokens|output_tokens|cache_read_tokens|cache_write_tokens|cache_reported|tool_call_id|data_classification)$/u;
+const shape = (start, rows) =>
+  Array.isArray(rows)
+    ? rows.map((row) =>
+        Object.fromEntries(
+          Object.entries(row).flatMap(([key, value]) =>
+            timed.test(key) ? [[`${key}_ms`, offset(start, value)]] : kept.test(key) ? [[key, value]] : [],
+          ),
+        ),
+      )
+    : rows;
+for (const run of runs) {
+  const start = Date.parse(run.created_at);
+  console.log(`OPS_TIMELINE_RUN ${JSON.stringify({ id: run.id, status: run.status, created_at: run.created_at, total_ms: offset(start, run.updated_at) })}`);
+  const events = all("SELECT event_type, occurred_at FROM trace_events WHERE run_id = ? ORDER BY sequence", run.id);
+  if (!Array.isArray(events)) console.log(`OPS_TIMELINE_EVENTS ${JSON.stringify(events)}`);
+  else {
+    const collapsed = [];
+    for (const event of events) {
+      const at = offset(start, event.occurred_at);
+      const last = collapsed.at(-1);
+      if (last && last[0] === event.event_type) {
+        last[1] += 1;
+        last[3] = at;
+      } else collapsed.push([event.event_type, 1, at, at]);
+    }
+    console.log(`OPS_TIMELINE_EVENT_COUNT ${events.length}`);
+    for (let index = 0; index < collapsed.length; index += 40)
+      console.log(`OPS_TIMELINE_EVENTS ${JSON.stringify(collapsed.slice(index, index + 40))}`);
+  }
+  console.log(`OPS_TIMELINE_MODEL_USAGE ${JSON.stringify(shape(start, all("SELECT * FROM model_usage_observations WHERE run_id = ? ORDER BY occurred_at", run.id)))}`);
+  console.log(`OPS_TIMELINE_MODEL_CALLS ${JSON.stringify(shape(start, all("SELECT * FROM model_invocation_identities WHERE run_id = ? ORDER BY sequence", run.id)))}`);
+  console.log(`OPS_TIMELINE_CAPABILITIES ${JSON.stringify(shape(start, all("SELECT capability_ref, operation, requested_at FROM capability_invocation_receipts WHERE run_id = ? ORDER BY requested_at", run.id)))}`);
+  console.log(`OPS_TIMELINE_SANDBOX ${JSON.stringify(shape(start, all("SELECT sequence, json_extract(plan_json, '$.identity.toolCallId') AS tool_call_id, started_at FROM sandbox_execution_records WHERE run_id = ? ORDER BY started_at", run.id)))}`);
+  console.log(`OPS_TIMELINE_PAYLOADS ${JSON.stringify(all("SELECT a.purpose, CASE WHEN a.operation_key LIKE 'runtime:%' THEN substr(a.operation_key, length('runtime:') + length(a.run_id) + 2, instr(substr(a.operation_key, length('runtime:') + length(a.run_id) + 2), ':') - 1) ELSE '' END AS kind, count(*) AS n, sum(length(p.ciphertext)) AS bytes, max(length(p.ciphertext)) AS max_bytes FROM run_payload_artifacts a JOIN payloads p ON p.ref = a.payload_ref WHERE a.run_id = ? GROUP BY 1, 2 ORDER BY bytes DESC", run.id))}`);
+  console.log(`OPS_TIMELINE_THREAD ${JSON.stringify(all("SELECT count(*) AS runs, (SELECT count(*) FROM trace_events t WHERE t.thread_id = ?) AS trace_events, (SELECT count(*) FROM thread_messages m WHERE m.thread_id = ?) AS messages FROM runs WHERE thread_id = ?", run.thread_id, run.thread_id, run.thread_id))}`);
+  console.log(`OPS_TIMELINE_SUBTHREADS ${JSON.stringify(shape(start, all("SELECT status, created_at FROM subthreads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at", run.created_at, run.updated_at)))}`);
+}
+JS
+  ) 2>&1 | cut -c1-12000
+  echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
+}
+
+if [[ "$action" == run-timeline ]]; then
+  run_timeline_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 
 if [[ "$action" == deploy-host ]]; then
   deploy_host_report

@@ -29,7 +29,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 任务块 P4-5 要求：从主人确认过的记忆和主人当时的原话自动出题、自动判分，建一个记忆回忆评测；再从决策记录里主人评价过的三类决策（主动提醒、记忆候选、记忆整理）算准确率；真实评测取代合成评测集成为主要依据，每周自动更新，合成集保留做对照；另跑一次 LongMemEval（公开的长期记忆问答评测集）做行业对照。
 
-现有四个评测集都是合成数据：`evals/memory-retrieval`（检索）、`evals/memory-capture`（捕获）、`test/integration/memory-evaluation.test.ts`（端到端回忆）、`evals/jarvis-test`（Jarvis Test，产品愿景里的十条验收题）。合成数据量的是我们想象中的记忆分布，不是主人真实的记忆分布。Andy 在 2026-11-11 同意了变更清单（项目文件 p4-5-real-eval/change-list.md），并定下评测用第二个 OpenCode Go 账号经 Magpie（生产机上的模型路由程序）单独一组路由，每周费用硬上限 0.5 美元。
+现有四个评测集都是合成数据：`evals/memory-retrieval`（检索）、[evals/memory-capture](https://github.com/sixianli/himawari-agent/tree/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/evals/memory-capture)（捕获）、`test/integration/memory-evaluation.test.ts`（端到端回忆）、`evals/jarvis-test`（Jarvis Test，产品愿景里的十条验收题）。合成数据量的是我们想象中的记忆分布，不是主人真实的记忆分布。Andy 在 2026-11-11 同意了变更清单（项目文件 p4-5-real-eval/change-list.md），并定下评测用第二个 OpenCode Go 账号经 Magpie（生产机上的模型路由程序）单独一组路由，每周费用硬上限 0.5 美元。
 
 [返回阅读导航](#contents)
 

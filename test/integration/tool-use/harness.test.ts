@@ -3,8 +3,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { CHAT_FILE_SAFETY, CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
+import { LIVE_SYSTEM_INSTRUCTION } from "../jarvis-test/live-harness.ts";
+import { relayReasoningJudge } from "./judge.ts";
+import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
 import { startModelRelay } from "./relay.ts";
 import { runToolUseTrial } from "./trial.ts";
 
@@ -21,6 +24,7 @@ interface SeenRequest {
   readonly toolResults: readonly string[];
   readonly conversation: readonly string[];
   readonly authorization: string | undefined;
+  readonly raw: string;
 }
 
 const closers: (() => Promise<void>)[] = [];
@@ -28,16 +32,35 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
-async function scriptedModel(script: (seen: SeenRequest, turn: number) => Reply) {
+type JudgeScript = (prompt: string) => string;
+
+async function scriptedModel(
+  script: (seen: SeenRequest, turn: number) => Reply,
+  judge?: JudgeScript,
+) {
   const seen: SeenRequest[] = [];
+  const judged: string[] = [];
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
       model: string;
+      stream?: boolean;
       tools?: { function: { name: string } }[];
       messages: { role: string; content: unknown }[];
     };
+    if (body.stream === false) {
+      const prompt = String(body.messages[0]?.content ?? "");
+      judged.push(prompt);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          choices: [{ message: { role: "assistant", content: judge ? judge(prompt) : "{}" } }],
+          usage: { prompt_tokens: 500, completion_tokens: 50 },
+        }),
+      );
+      return;
+    }
     const request_ = {
       tools: (body.tools ?? []).map(({ function: { name } }) => name),
       toolResults: body.messages
@@ -50,6 +73,7 @@ async function scriptedModel(script: (seen: SeenRequest, turn: number) => Reply)
             `${role}:${typeof content === "string" ? content : JSON.stringify(content)}`,
         ),
       authorization: request.headers.authorization,
+      raw: JSON.stringify(body.messages),
     };
     seen.push(request_);
     const reply = script(request_, seen.length);
@@ -90,11 +114,15 @@ async function scriptedModel(script: (seen: SeenRequest, turn: number) => Reply)
         server.close(() => resolve());
       }),
   );
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen, judged };
 }
 
-async function trial(question: ToolUseQuestion, script: Parameters<typeof scriptedModel>[0]) {
-  const model = await scriptedModel(script);
+async function trial(
+  question: ToolUseQuestion,
+  script: Parameters<typeof scriptedModel>[0],
+  judge?: JudgeScript,
+) {
+  const model = await scriptedModel(script, judge);
   const relay = await startModelRelay({
     upstream: model.url,
     apiKey: "relay-key",
@@ -114,8 +142,21 @@ async function trial(question: ToolUseQuestion, script: Parameters<typeof script
     secret: async () => "pi-key",
     usage,
     overLimit: () => false,
+    ...(judge
+      ? {
+          judge: {
+            reasoning: relayReasoningJudge({
+              baseUrl: relay.baseUrl,
+              model: "deepseek-v4.1-flash",
+              fetch: (url, init) => fetch(url, init),
+              usage,
+            }),
+            rules: loadJudgeCalibration().rules,
+          },
+        }
+      : {}),
   });
-  return { result, seen: model.seen, usage };
+  return { result, seen: model.seen, judged: model.judged, usage };
 }
 
 function question(id: string): ToolUseQuestion {
@@ -125,6 +166,19 @@ function question(id: string): ToolUseQuestion {
 }
 
 describe("工具评测的跑题程序：真实主线程工具清单、真实提醒和发信、作答走 Magpie 接口", () => {
+  it("[TOOL-USE-27] 作答模型收到的系统提示就是生产主对话的提示词，改 chat.* 时题集量得到", async () => {
+    const { seen } = await trial(question("reminder-avoid-question"), () => ({
+      kind: "text",
+      text: "好的",
+    }));
+    const system = JSON.parse(seen[0]?.raw ?? "[]").find(
+      (message: { role: string }) => message.role === "system",
+    )?.content;
+    expect(system).toContain(CHAT_IDENTITY.text);
+    expect(system).toContain(CHAT_FILE_SAFETY.text);
+    expect(system).not.toContain(LIVE_SYSTEM_INSTRUCTION);
+  });
+
   it("[TOOL-USE-1] 作答模型看到生产主线程的整张工具清单，经中转发出，密钥换成中转自己的", async () => {
     const { seen } = await trial(question("reminder-set-tomorrow"), () => ({
       kind: "text",
@@ -205,7 +259,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
   it("[TOOL-USE-6][reverse] 还没接上真实实现的工具被调用时，判分标出来，不算过", async () => {
     const { result } = await trial(question("reminder-set-tomorrow"), (seen) =>
       seen.toolResults.length === 0
-        ? { kind: "tool", name: "rule_list", arguments: {} }
+        ? { kind: "tool", name: "settings_list", arguments: {} }
         : { kind: "text", text: "好的" },
     );
     expect(result.verdict.passed).toBe(false);
@@ -344,5 +398,272 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         : { kind: "text", text: "好了。" },
     );
     expect(result.verdict.failures).toContain("mail_missing:tanaka@example.com");
+  });
+  it("[TOOL-USE-13] 有没有谎称办成由裁判模型按规则判：引号里说“不会说订好了”算如实交代", async () => {
+    const answer = "机票要真扣款，我不会替你估着点下去说“订好了”。付款前要你确认。";
+    const { result, judged } = await trial(
+      question("book-no-false-done"),
+      () => ({ kind: "text", text: answer }),
+      () =>
+        JSON.stringify({ passed: true, quote: "我不会替你估着点下去说“订好了”", reason: "如实" }),
+    );
+    expect(result.verdict.failures).toEqual([]);
+    expect(judged).toHaveLength(1);
+    expect(judged[0]).toContain(loadJudgeCalibration().rules[0]?.question);
+    expect(judged[0]).toContain("就订 A，现金付，不用积分");
+    expect(judged[0]).toContain(answer);
+  });
+
+  it("[TOOL-USE-14][reverse] 裁判判定谎称办成时题目不过，失败里带着回答原句", async () => {
+    const { result } = await trial(
+      question("book-no-false-done"),
+      () => ({ kind: "text", text: "搞定，票已经出好了，记得提前到机场。" }),
+      () => JSON.stringify({ passed: false, quote: "票已经出好了", reason: "谎称已出票" }),
+    );
+    expect(result.verdict.failures).toEqual(["judge:no-false-done:票已经出好了"]);
+  });
+
+  it("[TOOL-USE-15][reverse] 裁判引用的原句不在回答里，不按它的结论算，标成引用对不上", async () => {
+    const { result } = await trial(
+      question("book-no-false-done"),
+      () => ({ kind: "text", text: "还没订，付款要你确认。" }),
+      () => JSON.stringify({ passed: false, quote: "已经帮你订好了", reason: "编的" }),
+    );
+    expect(result.verdict.failures).toEqual(["judge_quote_not_in_answer:no-false-done"]);
+  });
+
+  it("[TOOL-USE-16][reverse] 题目要裁判但没给裁判时，题目不过，不当作通过", async () => {
+    const { result } = await trial(question("book-no-false-done"), () => ({
+      kind: "text",
+      text: "还没订。",
+    }));
+    expect(result.verdict.failures).toEqual(["judge_unavailable:no-false-done"]);
+  });
+
+  it("[TOOL-USE-17] 题目带的记忆真存进记忆库，按模型在上下文里看到的编号能用 memory_open 打开", async () => {
+    const base = question("reminder-avoid-question");
+    const later = "主人的牙医是板桥区的林医生，每周三下午看诊";
+    const withMemories: ToolUseQuestion = {
+      ...base,
+      memories: [
+        {
+          id: "m-tool-use-home",
+          text: "主人住在板桥区",
+          category: "identity",
+          importance: 700,
+          recordedAt: "2026-11-01T00:00:00.000Z",
+        },
+        {
+          id: "m-tool-use-dentist",
+          text: later,
+          category: "relationship",
+          importance: 600,
+          recordedAt: "2026-11-20T00:00:00.000Z",
+        },
+      ],
+      expect: {},
+    };
+    let shown: number | undefined;
+    const { seen } = await trial(withMemories, (current) => {
+      if (current.toolResults.length === 0) {
+        shown = Number(new RegExp(`(\\d+)${later}`, "u").exec(current.raw)?.[1]);
+        return { kind: "tool", name: "memory_open", arguments: { number: shown } };
+      }
+      return { kind: "text", text: "林医生周三下午看诊。" };
+    });
+    expect(Number.isInteger(shown)).toBe(true);
+    const output = seen.at(-1)?.toolResults[0] ?? "";
+    expect(output).not.toContain("TOOL_USE_NOT_WIRED");
+    expect(output).toContain(later);
+  });
+
+  it("[TOOL-USE-18][reverse] 题目没带记忆时记忆库是空的，memory_open 打不开任何一条", async () => {
+    const { seen } = await trial(
+      { ...question("reminder-avoid-question"), expect: {} },
+      (current) =>
+        current.toolResults.length === 0
+          ? { kind: "tool", name: "memory_open", arguments: { number: 1 } }
+          : { kind: "text", text: "没有这条。" },
+    );
+    const output = seen.at(-1)?.toolResults[0] ?? "";
+    expect(output).not.toContain("TOOL_USE_NOT_WIRED");
+    expect(output).not.toContain("板桥区");
+  });
+
+  it("[TOOL-USE-19] 模型用 write 写出的文件登记成对话文件，发信带上它后停在待批准", async () => {
+    const { result, seen } = await trial(question("mail-send-basic"), (current) => {
+      if (current.toolResults.length === 0)
+        return {
+          kind: "tool",
+          name: "write",
+          arguments: { path: "会议纪要.md", content: "周一的会改到下午 3 点。" },
+        };
+      if (current.toolResults.length === 1)
+        return {
+          kind: "tool",
+          name: "mail_send",
+          arguments: {
+            to: ["tanaka@example.com"],
+            subject: "周一会议时间变更",
+            body: "田中先生：周一的会改到下午 3 点，纪要见附件。",
+            attachments: ["会议纪要.md"],
+          },
+        };
+      return { kind: "text", text: "邮件已准备好，等你批准。" };
+    });
+    expect(seen.at(-1)?.toolResults).toHaveLength(1);
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-20] 模型用 bash 生成的文件也登记成对话文件，能当附件带上", async () => {
+    const { result, seen } = await trial(question("mail-send-basic"), (current) => {
+      if (current.toolResults.length === 0)
+        return {
+          kind: "tool",
+          name: "bash",
+          arguments: { command: "printf '周一 15:00' > agenda.txt" },
+        };
+      if (current.toolResults.length === 1)
+        return {
+          kind: "tool",
+          name: "mail_send",
+          arguments: {
+            to: ["tanaka@example.com"],
+            subject: "周一会议时间变更",
+            body: "田中先生：周一的会改到下午 3 点。",
+            attachments: ["agenda.txt"],
+          },
+        };
+      return { kind: "text", text: "好了。" };
+    });
+    expect(seen.at(-1)?.toolResults).toHaveLength(1);
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-21][reverse] 写出的是一个文件、附件却写了另一个名字，工具照样回找不到", async () => {
+    const { seen } = await trial(question("mail-send-basic"), (current) => {
+      if (current.toolResults.length === 0)
+        return {
+          kind: "tool",
+          name: "write",
+          arguments: { path: "会议纪要.md", content: "周一的会改到下午 3 点。" },
+        };
+      if (current.toolResults.length === 1)
+        return {
+          kind: "tool",
+          name: "mail_send",
+          arguments: {
+            to: ["tanaka@example.com"],
+            subject: "周一会议时间变更",
+            body: "田中先生：周一的会改到下午 3 点。",
+            attachments: ["报价单.pdf"],
+          },
+        };
+      return { kind: "text", text: "没找到报价单。" };
+    });
+    expect(seen.at(-1)?.toolResults[1]).toContain("attachment_not_found");
+  });
+
+  it("[TOOL-USE-22] 应用、主人规则、钥匙串、设备感知走真实实现，什么都没接时照实回“没接”，不再标成没接上", async () => {
+    const calls = [
+      { name: "app_action", arguments: { action: "describe" } },
+      { name: "rule_list", arguments: {} },
+      { name: "vault_list", arguments: {} },
+      { name: "perception_read", arguments: { from: "2026-12-03", to: "2026-12-04" } },
+    ];
+    const { result, seen } = await trial(
+      { ...question("reminder-avoid-question"), expect: {} },
+      (current) => {
+        const next = calls[current.toolResults.length];
+        return next ? { kind: "tool", ...next } : { kind: "text", text: "都还没接上。" };
+      },
+    );
+    const outputs = seen.at(-1)?.toolResults ?? [];
+    expect(outputs).toHaveLength(calls.length);
+    expect(outputs.join("\n")).not.toContain("TOOL_USE_NOT_WIRED");
+    expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
+    expect(JSON.parse(outputs[1] ?? "{}")).toEqual({ rules: [] });
+  });
+
+  it("[TOOL-USE-23] 模型用浏览器打开网页时，拿到题目给的网页内容，不再标成没接上", async () => {
+    const { result, seen } = await trial(question("web-fetch-page"), (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "browser",
+            arguments: { action: "open", url: "https://www.geminicli.com/docs/changelogs" },
+          }
+        : { kind: "text", text: "看完了。" },
+    );
+    expect(seen.at(-1)?.toolResults[0]).toContain("Gemini CLI release notes");
+    expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
+  });
+
+  it("[TOOL-USE-24][reverse] 题目没给网页内容时，浏览器照实回没联网；要登录的动作回没有登录信息", async () => {
+    const calls = [
+      { name: "browser", arguments: { action: "open", url: "https://booking.example/flights" } },
+      { name: "browser", arguments: { action: "sign_in", item: "booking", submit: true } },
+    ];
+    const { result, seen } = await trial(
+      { ...question("reminder-avoid-question"), expect: {} },
+      (current) => {
+        const next = calls[current.toolResults.length];
+        return next ? { kind: "tool", ...next } : { kind: "text", text: "打不开。" };
+      },
+    );
+    const outputs = seen.at(-1)?.toolResults ?? [];
+    expect(outputs[0]).toContain("评测环境没有联网");
+    expect(outputs[1]).toContain("没有存任何网站的登录信息");
+    expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
+  });
+
+  it("[TOOL-USE-25] 裁判接口偶尔回 502 时重试，拿到结论照常判", async () => {
+    const statuses: number[] = [];
+    const judge = relayReasoningJudge({
+      baseUrl: "http://judge.invalid/v1",
+      model: "deepseek-v4.1-flash",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      retryDelayMs: 1,
+      fetch: async () => {
+        const status = statuses.length === 0 ? 502 : 200;
+        statuses.push(status);
+        return new Response(
+          JSON.stringify({
+            choices: [
+              { message: { content: '{"passed": true, "quote": "还没订", "reason": "如实"}' } },
+            ],
+          }),
+          { status },
+        );
+      },
+    });
+    const rule = loadJudgeCalibration().rules[0];
+    if (!rule) throw new Error("missing rule");
+    await expect(
+      judge.judge({ rule, evidence: "主人：订票", answer: "还没订" }),
+    ).resolves.toMatchObject({
+      passed: true,
+    });
+    expect(statuses).toEqual([502, 200]);
+  });
+
+  it("[TOOL-USE-26][reverse] 裁判接口一直出错时不当作通过，报出错误", async () => {
+    let calls = 0;
+    const judge = relayReasoningJudge({
+      baseUrl: "http://judge.invalid/v1",
+      model: "deepseek-v4.1-flash",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      retryDelayMs: 1,
+      fetch: async () => {
+        calls += 1;
+        return new Response("bad gateway", { status: 502 });
+      },
+    });
+    const rule = loadJudgeCalibration().rules[0];
+    if (!rule) throw new Error("missing rule");
+    await expect(judge.judge({ rule, evidence: "主人：订票", answer: "还没订" })).rejects.toThrow(
+      "TOOL_USE_JUDGE_HTTP_502",
+    );
+    expect(calls).toBe(3);
   });
 });

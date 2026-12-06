@@ -1185,7 +1185,7 @@ describe("service request readiness and runtime callbacks", () => {
     const source = readFileSync(new URL("../src/service-main.ts", import.meta.url), "utf8");
     for (const event of [
       "thread-title.failed",
-      "memory-capture.failed",
+      "memory-dream.failed",
       "memory-episode.failed",
       "memory-consolidation.failed",
       "conversation-turn.failed",
