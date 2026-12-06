@@ -48,6 +48,7 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import {
   childSubthreadDescriptors,
   mainSubthreadDescriptors,
@@ -187,6 +188,7 @@ describe("subthreads opened by the main conversation", () => {
       store,
       tasks,
       externalContent,
+      runSources,
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       payloads,
       protector,
@@ -582,6 +584,18 @@ describe("subthreads opened by the main conversation", () => {
     expect(nested).toContain("不能超过你这件事还剩的预算");
     expect(nested).toContain("不提前扣钱");
     expect(describe(mainSubthreadDescriptors(), "send_to_subthread")).toContain("这一支还剩的预算");
+  });
+
+  it("tells the main conversation to open one subthread per independent part and never asks it for message ids it cannot see", () => {
+    const open = mainSubthreadDescriptors().find((tool) => tool.name === "open_subthread");
+    const text = open && "description" in open ? open.description : "";
+    const required = (open && "parameters" in open ? open.parameters : {}) as {
+      required?: readonly string[];
+    };
+    expect(required.required ?? []).not.toContain("owner_messages");
+    expect(text).toContain("owner_messages 一般不填");
+    expect(text).toContain("每一样开一个子线程同时做");
+    expect(HIMAWARI_IDENTITY).toContain("用 open_subthread 每一样开一个子线程同时去办");
   });
 
   it("[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time", async () => {
@@ -1133,6 +1147,26 @@ describe("subthreads opened by the main conversation", () => {
       limit: 20,
     });
     expect(visible.map((thread) => thread.id)).not.toContain(subthread);
+  });
+
+  it("opens a subthread without owner_messages, because the model never sees message ids, and quotes only the message that started this run", async () => {
+    const f = await fixture();
+    await f.ownerSays("earlier", "上周说过的旧事：帮我看看机票");
+    const said = await f.ownerSays("now", "帮我比一下东京站附近三家牙科诊所");
+    const opened = (await f.call(said.runId, "open_subthread", BRIEF)) as {
+      value: { subthread: string };
+    };
+    const delivered = await f.deliverOne();
+    expect(delivered.threadId).toBe(opened.value.subthread);
+    const message = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ?",
+      delivered.runId,
+    )[0];
+    const brief = (await f.text(message?.content_ref ?? "")) ?? "";
+    expect(brief).toContain("- 帮我比一下东京站附近三家牙科诊所");
+    expect(brief).not.toContain("机票");
+    await f.finish(opened.value.subthread, delivered.runId);
+    await delivered.handled;
   });
 
   it("REVERSE: refuses a brief that names a message the owner did not write, and opens nothing", async () => {

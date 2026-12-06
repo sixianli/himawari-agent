@@ -24,6 +24,7 @@ import {
 import { localDayStart } from "@himawari-agent/memory-engine";
 import { MEMORY_CONFIRMATION_JUDGE } from "@himawari-agent/prompt-catalog";
 import { containsCredential, isSafeToIndex } from "@himawari-agent/sensitive-capture";
+import { putPayloadOnce } from "./payload-once.js";
 
 type MemoryId = NonNullable<ExtractedMemoryCandidate["existingMemoryId"]>;
 const createMemoryId = (value: string) => value as MemoryId;
@@ -509,9 +510,8 @@ export function protectedMemoryCandidates(
   return {
     store: async ({ request, candidate }) => {
       const ref = memoryCandidateRef(request);
-      if (await options.payloads.get(ref)) return;
-      await options.payloads.put(
-        await protectedText(options, {
+      await putPayloadOnce(options.payloads, ref, () =>
+        protectedText(options, {
           ref,
           ownerId: request.ownerId,
           agentId: request.agentId,
@@ -552,9 +552,8 @@ export function createProductionAutomaticMemory(
     content: {
       store: async (stored) => {
         const ref = `memory-content:${stored.contentKey}`;
-        if (await options.payloads.get(ref)) return ref;
-        await options.payloads.put(
-          await protectedText(options, {
+        await putPayloadOnce(options.payloads, ref, () =>
+          protectedText(options, {
             ref,
             ownerId: stored.ownerId,
             agentId: stored.agentId,
