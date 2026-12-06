@@ -357,7 +357,7 @@ export interface ProductionHttpCompositionOptions {
     readonly mcpSync?: McpMemorySyncStorePort;
     readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
-    readonly classifier?: Pick<ProductionMemoryClassifier, "classify">;
+    readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
