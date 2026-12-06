@@ -2,7 +2,7 @@ import * as application from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
-import * as capture from "../src/production-memory-capture.js";
+import * as capture from "../src/production-memory-candidates.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
 import * as review from "../src/production-memory-conversation-review.js";
@@ -82,7 +82,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
-        "memory.capture",
         "memory.cascade",
         "perception.extract",
         "perception.image.understand",

@@ -50,7 +50,7 @@ import {
   parseSupportVerdict,
   type SupportCheck,
   SupportVerdictCache,
-} from "./production-memory-capture.js";
+} from "./production-memory-candidates.js";
 
 type MemoryId = ProductMemoryRecord["id"];
 type ProductThreadMessage = Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number];

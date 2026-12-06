@@ -28,7 +28,12 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import type { MemoryCaptureCall } from "../../apps/agent-service/src/production-memory-capture.ts";
+import {
+  ContextExternalContent,
+  externalContentKey,
+  threadExternalOrigins,
+} from "../../apps/agent-service/src/context-external-content.ts";
+import type { MemoryCaptureCall } from "../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   type ConversationReviewSettings,
   conversationReviewGenerationId,
@@ -36,11 +41,6 @@ import {
   DEFAULT_CONVERSATION_REVIEW_SETTINGS,
   ProductionMemoryConversationReview,
 } from "../../apps/agent-service/src/production-memory-conversation-review.ts";
-import {
-  ContextExternalContent,
-  externalContentKey,
-  threadExternalOrigins,
-} from "../../apps/agent-service/src/context-external-content.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-conversation-review");
