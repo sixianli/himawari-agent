@@ -187,6 +187,7 @@ describe("subthreads opened by the main conversation", () => {
       store,
       tasks,
       externalContent,
+      runSources,
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       payloads,
       protector,
@@ -1133,6 +1134,26 @@ describe("subthreads opened by the main conversation", () => {
       limit: 20,
     });
     expect(visible.map((thread) => thread.id)).not.toContain(subthread);
+  });
+
+  it("opens a subthread without owner_messages, because the model never sees message ids, and quotes only the message that started this run", async () => {
+    const f = await fixture();
+    await f.ownerSays("earlier", "上周说过的旧事：帮我看看机票");
+    const said = await f.ownerSays("now", "帮我比一下东京站附近三家牙科诊所");
+    const opened = (await f.call(said.runId, "open_subthread", BRIEF)) as {
+      value: { subthread: string };
+    };
+    const delivered = await f.deliverOne();
+    expect(delivered.threadId).toBe(opened.value.subthread);
+    const message = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ?",
+      delivered.runId,
+    )[0];
+    const brief = (await f.text(message?.content_ref ?? "")) ?? "";
+    expect(brief).toContain("- 帮我比一下东京站附近三家牙科诊所");
+    expect(brief).not.toContain("机票");
+    await f.finish(opened.value.subthread, delivered.runId);
+    await delivered.handled;
   });
 
   it("REVERSE: refuses a brief that names a message the owner did not write, and opens nothing", async () => {

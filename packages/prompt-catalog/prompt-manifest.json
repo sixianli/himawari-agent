@@ -180,9 +180,9 @@
     "reason": "新增：生产配置里的 systemInstruction（改动或删除文件前先确认）搬进目录，配置里不再有这个字段"
   },
   "chat.identity": {
-    "sha256": "b05bde99f89a22fe45bb0a8f9e4ed3a3cb7f7d95057df276fd22f9e525270e1a",
-    "changedIn": "ADR 0319",
-    "reason": "加一条：主动开口的门槛按后果轻重衡量，参考主人打过“不该做”的记录（在主模型用 memory_save 自己存记忆的版本上）"
+    "sha256": "822a728fd255d2bfea68135278ef73b91f1531ed4bbfc1000af963f736b85c3a",
+    "changedIn": "任务树评测修复",
+    "reason": "“做事”一节加一行：要分别查几样再比较、或几件互不依赖的事时，每样开一个子线程同时办，主对话汇总；只问一件事的自己办（对标 Anthropic 研究系统在提示词里写明按事情大小开几个子代理）"
   },
   "chat.owner-spoken-turn": {
     "sha256": "6ba93fa2d2ff017e694ebc913594c84e73fd59ea55dd214b295b7e6b9969151d",
@@ -1551,9 +1551,9 @@
     "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
   },
   "tools.open-subthread": {
-    "sha256": "a72ffd3742b3e71724c892d1e3989e5641567f255660d45b9a0e1f336cd07b77",
-    "changedIn": "ADR 0320 PR 3",
-    "reason": "整棵树共用一笔预算：下层只划上限、下面没结束不许交回；补上 TOO_DEEP、BUDGET_TOO_HIGH、CHILDREN_OPEN 的说明"
+    "sha256": "1dd285fc7293c85dac9ceab0ae34fdb8622afc63f919baa3176b38b53c990e50",
+    "changedIn": "任务树评测修复",
+    "reason": "何时开子线程改成按事情大小的规则（比较几样、几件互不依赖的事每样一个子线程；先查一步才知道多少的先查）；owner_messages 改为一般不填，程序附上这一轮主人的话"
   },
   "tools.perception-read": {
     "sha256": "52a384947d102d95e7b068169bdbc4f0363417cab34ae51f7e557de61ad7e3a1",
