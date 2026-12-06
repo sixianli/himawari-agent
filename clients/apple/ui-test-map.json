@@ -7,6 +7,15 @@
   ],
   "features": [
     {
+      "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
+      "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
+      "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页有“最近的整理”一组，点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一组（演示里撤回不会真发出去）",
+      "tests": [
+        "HimawariUITests/ChatOptionsTests/testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot",
+        "HimawariUITests/SettingsPagesTests/testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone"
+      ]
+    },
+    {
       "feature": "聊天输入框：打字出现发送钮、长按空输入框能粘贴、长按消息出菜单再收起、没连上时提示",
       "scenes": ["04-chat", "16-chat-states-4-offline", "16-chat-states-7-answering-offline"],
       "checks": "打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",

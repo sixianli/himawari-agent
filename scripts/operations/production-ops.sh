@@ -182,11 +182,28 @@ origin_report() {
 retired_instruction_report() {
   echo "== retired runPolicy.systemInstruction"
   local file
-  for file in "$config" $(ls -1dt "$state_root"/*-evidence/original-config.json 2>/dev/null | head -5); do
+  for file in "$config" $(ls -1dt "$state_root"/*-evidence*/original-config.json 2>/dev/null | head -5); do
     [[ -f "$file" ]] || continue
     echo "-- $file"
     "$node_bin" --no-warnings -e 'const value = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).runPolicy?.systemInstruction; console.log(value === undefined ? "absent" : JSON.stringify(value));' "$file" 2>&1 | head -5
   done
+  echo "== newest deploy copy that still has runPolicy.systemInstruction"
+  "$node_bin" --no-warnings -e '
+const fs = require("node:fs");
+for (const file of process.argv.slice(1)) {
+  let value;
+  try {
+    value = JSON.parse(fs.readFileSync(file, "utf8")).runPolicy?.systemInstruction;
+  } catch {
+    continue;
+  }
+  if (value === undefined) continue;
+  console.log(`-- ${file}`);
+  console.log(JSON.stringify(value));
+  process.exit(0);
+}
+console.log("none");
+' $(ls -1dt "$state_root"/*-evidence*/original-config.json 2>/dev/null) 2>&1 | head -5
 }
 
 sealed() {

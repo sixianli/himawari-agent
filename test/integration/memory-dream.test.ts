@@ -19,6 +19,7 @@ import {
   ProductionMemoryDream,
   undoMemoryChangeBatch,
 } from "../../apps/agent-service/src/production-memory-dream.ts";
+import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -298,6 +299,50 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     expect(batch?.sourceThrough?.messageId).toBe("message-3");
     const items = await world.batches.listItems(result?.batchId ?? "");
     expect(items.map(({ action }) => action)).toEqual(["updated", "created", "trashed"]);
+  });
+
+  it("tells the owner in the conversation only when the dream threw a memory away, not when it only added or rewrote", async () => {
+    const reply = [{ id: "reply", role: "agent", runId: "run-dream" }];
+    const quiet = await withOldMemories();
+    quiet.setAnswer({
+      changes: [
+        {
+          action: "update",
+          number: quiet.osaka.number,
+          text: "主人2026年12月搬到东京",
+          quote: "我下个月搬到东京了",
+        },
+        {
+          action: "save",
+          text: "主人养了一只叫Mika的猫",
+          category: "relationship",
+          quote: "我养了一只叫Mika的猫",
+        },
+      ],
+    });
+    const added = await quiet.dream.runDue(quiet.request);
+    expect(await quiet.batches.read(added?.batchId ?? "")).toMatchObject({
+      sourceRunId: "run-dream",
+      sourceThreadId: THREAD_ID,
+    });
+    expect(
+      (await memoryNoticesReader(quiet.batches).notices({ ...scope, messages: reply } as never))
+        .size,
+    ).toBe(0);
+
+    const loud = await withOldMemories();
+    loud.setAnswer({
+      changes: [
+        { action: "forget", number: loud.coffeeAgain.number, duplicateOf: loud.coffee.number },
+      ],
+    });
+    const thrown = await loud.dream.runDue(loud.request);
+    const notices = memoryNoticesReader(loud.batches);
+    expect((await notices.notices({ ...scope, messages: reply } as never)).get("reply")).toEqual([
+      { batchId: thrown?.batchId, kind: "dream", changed: 0, trashed: 1, unsure: 0, stale: 0 },
+    ]);
+    await loud.undo(thrown?.batchId ?? "");
+    expect((await notices.notices({ ...scope, messages: reply } as never)).size).toBe(0);
   });
 
   it("undoes the whole batch, and skips a memory the owner changed after the dream", async () => {

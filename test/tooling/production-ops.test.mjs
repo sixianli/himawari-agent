@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -243,6 +244,42 @@ describe("production-ops", () => {
     );
     expect(section).toContain(`-- ${live}\nabsent`);
     expect(section).toContain('original-config.json\n"删文件前先问清楚"');
+  });
+
+  it("reaches past newer deploy copies that already lack the retired instruction to the last copy that still has it", () => {
+    const directory = temporary();
+    const live = path.join(directory, "config.json");
+    writeFileSync(live, JSON.stringify({ runPolicy: { version: "v9" } }));
+    const copy = (name, runPolicy, seconds) => {
+      const folder = path.join(directory, "state", name);
+      mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, "original-config.json");
+      writeFileSync(file, JSON.stringify({ runPolicy }));
+      utimesSync(file, seconds, seconds);
+      return file;
+    };
+    const kept = copy(
+      "first-20261203-evidence",
+      { systemInstruction: "删文件前先问清楚" },
+      1_000_000,
+    );
+    for (let index = 0; index < 7; index += 1)
+      copy(`later${index}-20261206-evidence`, { version: `v${index}` }, 2_000_000 + index);
+    const { child, privateKey } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: live,
+      HIMAWARI_OPS_STATE_ROOT: path.join(directory, "state"),
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).not.toContain("删文件前先问清楚");
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, privateKey], { encoding: "utf8" });
+    expect(opened.status).toBe(0);
+    const section = opened.stdout.slice(
+      opened.stdout.indexOf("== retired runPolicy.systemInstruction"),
+    );
+    expect(section).toContain(`-- ${kept}\n"删文件前先问清楚"`);
   });
 
   it("seals who runs each busy process, what started it, the timers and the logins", async () => {

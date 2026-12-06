@@ -30,6 +30,7 @@ import {
   MAIL_SEND_CAPABILITY_REF,
   ProductionMailSend,
 } from "../../../apps/agent-service/src/production-mail-send.js";
+import { productionMailAttachmentFiles } from "../../../apps/agent-service/src/production-mail-attachments.js";
 import { ProductionMemoryOpen } from "../../../apps/agent-service/src/production-memory-open.js";
 import { ProductionMemoryRecall } from "../../../apps/agent-service/src/production-memory-recall.js";
 import {
@@ -64,6 +65,12 @@ const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 const CONTEXT_WINDOW = 1_000_000;
 const OWNER_MESSAGE_REF = "payload-tool-use-owner-message";
 const MEMORY_WRITE_LIMITS = { maximumCharacters: 300, maximumWritesPerRun: 50 };
+
+export interface ConversationFile {
+  readonly path: string;
+  readonly content: string;
+  readonly mediaType?: string;
+}
 
 export interface SeedReminder {
   readonly text: string;
@@ -141,6 +148,7 @@ export async function openToolUseWorld(input: {
   readonly mailbox: readonly ProactiveMail[];
   readonly reminders: readonly SeedReminder[];
   readonly ownerMessage: string;
+  readonly conversationFiles?: readonly ConversationFile[];
 }): Promise<ToolUseWorld> {
   const resource = await openRepository();
   const { repository } = resource;
@@ -172,6 +180,39 @@ export async function openToolUseWorld(input: {
     .prepare("UPDATE triggers SET payload_ref = ? WHERE thread_id = ?")
     .run(OWNER_MESSAGE_REF, SOURCE_THREAD);
   database.close();
+  for (const [index, file] of (input.conversationFiles ?? []).entries()) {
+    const bytes = new TextEncoder().encode(file.content);
+    const mediaType = file.mediaType ?? "application/octet-stream";
+    const ref = `payload-conversation-file-${index + 1}`;
+    await payloads.put(
+      await protector.protect({
+        ...scope,
+        ref,
+        contentType: mediaType,
+        dataClassification: "private",
+        plaintext: bytes,
+        createdAt: input.now,
+      }),
+    );
+    await repository.threadArtifacts().register({
+      ...scope,
+      artifact: {
+        id: `thread-artifact:00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        threadId: SOURCE_THREAD,
+        runId: RUN_ID,
+        toolCallId: `call-conversation-file-${index + 1}`,
+        source: "upload",
+        path: file.path,
+        kind: "other",
+        mediaType,
+        sizeBytes: bytes.byteLength,
+        sha256: "a".repeat(64),
+        copyRef: ref,
+        overlapped: false,
+        createdAt: input.now,
+      },
+    });
+  }
   const embedder = new TermHashEmbedder();
   const provider = new HybridMemoryProvider({
     index: repository.memoryIndex(),
@@ -272,20 +313,28 @@ export async function openToolUseWorld(input: {
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
     reminders: new ProductionReminderTools({ writer, timeZone: input.timeZone }),
     mailRead: new ProductionMailRead(() => testMailbox(input.mailbox)),
-    mailSend: new ProductionMailSend(() => ({
-      async senderAccount() {
-        return { kind: "account", email: "andy@gmail.com", isDefault: true };
-      },
-      async sendMail(mail) {
-        sentMail.push(mail);
-        return {
-          kind: "sent",
-          messageId: `sent-${sentMail.length}`,
-          threadId: "sent-thread",
-          account: "andy@gmail.com",
-        };
-      },
-    })),
+    mailSend: new ProductionMailSend(
+      () => ({
+        async senderAccount() {
+          return { kind: "account", email: "andy@gmail.com", isDefault: true };
+        },
+        async sendMail(mail) {
+          sentMail.push(mail);
+          return {
+            kind: "sent",
+            messageId: `sent-${sentMail.length}`,
+            threadId: "sent-thread",
+            account: "andy@gmail.com",
+          };
+        },
+      }),
+      productionMailAttachmentFiles({
+        ...scope,
+        artifacts: repository.threadArtifacts(),
+        payloads,
+        protector,
+      }),
+    ),
     tellOwner: {
       run: async () => ({ status: "delivered" }),
     },

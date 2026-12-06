@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { OPENCODE_GO_COST } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import {
   loadToolUseQuestions,
-  QUESTIONS_FILE,
+  questionsFile,
   type ToolUseQuestion,
 } from "../../test/integration/tool-use/questions.ts";
 import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
@@ -112,7 +112,7 @@ describe.skipIf(!(CAP_USD > 0))(
               higherIsBetter: true,
             },
             questions: outcomes.map(({ question, trials }) => ({
-              id: `${QUESTIONS_FILE}#${question.id}`,
+              id: `${questionsFile()}#${question.id}`,
               sha256: questionSha256(question),
               ok: trials.length > 0 && trials.every(({ passed }) => passed),
               ...(trials.length > 0

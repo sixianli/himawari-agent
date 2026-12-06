@@ -1199,6 +1199,7 @@ export class SqliteDurableAdapters {
       read: (id) => this.context.read("memoryChangeBatch.read", { id }),
       listItems: (batchId) => this.context.read("memoryChangeBatch.listItems", { batchId }),
       list: (input) => this.context.read("memoryChangeBatch.list", input),
+      listForRuns: (input) => this.context.read("memoryChangeBatch.listForRuns", input),
       markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
       pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),

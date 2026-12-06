@@ -82,6 +82,7 @@ public struct HerPage: View {
     private let removedThisDevice: () -> Void
     private let unsentMessages: () -> Int?
     private var highlightsDevice: String?
+    private var memoryOpening: MemoryRootView.Opening?
     private let countVault: () async -> HerVaultCount
     private let vault: ((@escaping () -> Void) -> AnyView)?
     private let tasks: (() -> AnyView)?
@@ -103,10 +104,12 @@ public struct HerPage: View {
         passkeyCeremony: PasskeyCeremony? = nil,
         opensDevices: Bool = false,
         highlightsDevice: String? = nil,
+        opensMemoryBatch: String? = nil,
         tasks: (() -> AnyView)? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
         self.highlightsDevice = highlightsDevice
+        memoryOpening = opensMemoryBatch.map { .batch($0) }
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
         server = api.http.currentCredentials?.origin.absoluteString
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
@@ -301,7 +304,7 @@ public struct HerPage: View {
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
-            MemoryRootView(store: memory, talk: talk)
+            MemoryRootView(store: memory, opening: memoryOpening, talk: talk)
         case .rules:
             RulesPage(store: memory, quietHours: quietHours.hours, talk: talk)
         case .notifications:

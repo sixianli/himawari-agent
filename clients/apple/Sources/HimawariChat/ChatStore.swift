@@ -599,6 +599,7 @@ public final class ChatStore {
         do {
             let resolved = try await api.texts(for: missing)
             if resolved.contains(where: { texts[$0.key] != $0.value }) {
+                await AnswerText.prepare(Array(resolved.values))
                 texts.merge(resolved) { _, new in new }
             }
         } catch {

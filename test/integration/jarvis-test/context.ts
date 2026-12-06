@@ -13,10 +13,12 @@ import {
   createAgentId,
   createMemoryGenerationId,
   createMemoryId,
+  createMessageId,
   createOwnerId,
   createRunId,
   createSessionId,
   createThreadId,
+  type ProductThreadMessage,
 } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider, indexTerms } from "@himawari-agent/memory-engine";
 import {
@@ -149,6 +151,28 @@ export async function assembleContext(
   const promptRef = `trigger-${item.id}`;
   await storeText(queryRef, item.prompt);
   await storeText(promptRef, item.prompt);
+  const history = item.history ?? [];
+  const historyStart = Date.parse(dataset.today) - (history.length + 1) * 60_000;
+  const historyMessages: ProductThreadMessage[] = [];
+  for (const [index, turn] of history.entries()) {
+    const ref = `history-${item.id}-${index}`;
+    await storeText(ref, turn.text);
+    historyMessages.push({
+      id: createMessageId(`message-history-${index}`),
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      threadId: THREAD_ID,
+      turnId: null,
+      runId: null,
+      sequence: index + 1,
+      role: turn.role === "user" ? "owner" : "agent",
+      contentRef: ref,
+      dataClassification: "private",
+      status: "committed",
+      committedAt: new Date(historyStart + index * 60_000).toISOString(),
+    });
+  }
+  const historyThreadId = historyMessages.length > 0 ? THREAD_ID : null;
   const providerNow = vi.fn(() => dataset.today);
   const provider = new HybridMemoryProvider({
     index: repository.memoryIndex(),
@@ -268,7 +292,7 @@ export async function assembleContext(
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     sessionId,
-    threadId: null,
+    threadId: historyThreadId,
     runId,
     trigger: {
       id: `trigger-jarvis-${item.id}`,
@@ -276,8 +300,15 @@ export async function assembleContext(
       payloadRef: promptRef,
       occurredAt: dataset.today,
     },
-    threadMessages: [],
-    sourceWatermark: null,
+    threadMessages: historyMessages.map((message) => ({
+      id: message.id,
+      role: message.role === "owner" ? ("user" as const) : ("assistant" as const),
+      payloadRef: message.contentRef as never,
+      occurredAt: message.committedAt,
+      dataClassification: message.dataClassification,
+      sequence: message.sequence,
+    })),
+    sourceWatermark: historyMessages.length > 0 ? historyMessages.length : null,
     policyVersion: "jarvis-test-context-v1",
     policies: [],
     memoryQueryRef: queryRef,
@@ -295,5 +326,16 @@ export async function assembleContext(
     .map((ref) => texts.get(ref))
     .filter((text): text is string => text !== undefined)
     .join("\n");
-  return { formed, material, profileNow, providerNow, adapters, clock, runId, sessionId };
+  return {
+    formed,
+    material,
+    profileNow,
+    providerNow,
+    adapters,
+    clock,
+    runId,
+    sessionId,
+    historyThreadId,
+    historyMessages,
+  };
 }

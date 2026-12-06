@@ -341,6 +341,56 @@ enum M {
         let days = ClientCapabilities.memoryTrashDays
         return text("不要的进回收站，\(days) 天内能恢复", ja: "削除したものはごみ箱に入り、\(days)日以内なら戻せます", en: "Deleted memories go to Trash and can be restored for \(days) days")
     }
+    static var recentTidyUps: String { text("最近的整理", ja: "最近の整理", en: "Recent tidy-ups") }
+    static func batchRow(_ batch: MemoryChangeBatch) -> String {
+        let day = Timestamp.parse(batch.finishedAt).map(pairedDay) ?? ""
+        switch batch.kind {
+        case .cascade:
+            let count = batch.writes.count
+            if count == 0 {
+                return text("\(day) · 有 \(batch.unsure.count + batch.stale.count) 条要你看看", ja: "\(day) · 確認してほしいもの \(batch.unsure.count + batch.stale.count) 件", en: "\(day) · \(batch.unsure.count + batch.stale.count) to check")
+            }
+            return text("\(day) · 顺带改了 \(count) 条", ja: "\(day) · ついでに \(count) 件直しました", en: "\(day) · Also changed \(count)")
+        case .dream:
+            let trashed = batch.trashedCount
+            if trashed > 0 {
+                return text("\(day) · 夜里整理 · 作废 \(trashed) 条", ja: "\(day) · 夜の整理 · \(trashed) 件を無効に", en: "\(day) · Nightly tidy-up · \(trashed) removed")
+            }
+            return text("\(day) · 夜里整理 · \(batch.writes.count) 条", ja: "\(day) · 夜の整理 · \(batch.writes.count) 件", en: "\(day) · Nightly tidy-up · \(batch.writes.count)")
+        }
+    }
+    static func batchTitle(_ kind: MemoryChangeBatch.Kind) -> String {
+        switch kind {
+        case .cascade: text("顺带改的记忆", ja: "ついでに直した記憶", en: "Related changes")
+        case .dream: text("夜里的整理", ja: "夜の整理", en: "Nightly tidy-up")
+        }
+    }
+    static var batchChanged: String { text("改了什么", ja: "変えたこと", en: "What changed") }
+    static var batchUnsure: String { text("拿不准，没动", ja: "迷ったので触れていません", en: "Not sure, left as is") }
+    static var batchStale: String { text("可能已经过时", ja: "古くなったかもしれません", en: "Might be out of date") }
+    static func batchAction(_ action: MemoryChangeBatch.Item.Action) -> String {
+        switch action {
+        case .created: text("新记下", ja: "新しく記憶", en: "Added")
+        case .updated: text("改了", ja: "直しました", en: "Changed")
+        case .trashed: text("作废", ja: "無効に", en: "Removed")
+        case .unsure: text("拿不准", ja: "迷い中", en: "Not sure")
+        case .stale: text("可能过时", ja: "古いかも", en: "Maybe outdated")
+        }
+    }
+    static func batchBefore(_ before: String) -> String {
+        text("原来是：\(before)", ja: "元は：\(before)", en: "Was: \(before)")
+    }
+    static var batchHidden: String { text("这条不在这里显示", ja: "ここには表示しません", en: "Not shown here") }
+    static var batchItemKept: String { text("之后又改过，没撤回", ja: "そのあと変わったので戻していません", en: "Changed later, not undone") }
+    static var undoBatch: String { text("撤回这一批", ja: "このまとまりを取り消す", en: "Undo this batch") }
+    static var undoBatchDetail: String {
+        text("这一批改的、记下的、作废的都会恢复原样。", ja: "このまとまりで変えたもの・記憶したもの・無効にしたものを元に戻します。", en: "Everything this batch changed, added or removed goes back to how it was.")
+    }
+    static var confirmUndoBatch: String { text("撤回这一批记忆改动", ja: "このまとまりの記憶の変更を取り消す", en: "Undo this batch of memory changes") }
+    static var batchUndone: String { text("这一批已经撤回了。", ja: "このまとまりは取り消し済みです。", en: "This batch was undone.") }
+    static func batchKept(_ count: Int) -> String {
+        text("有 \(count) 条之后又改过，没撤回", ja: "\(count) 件はそのあと変わったので戻していません", en: "\(count) changed later and \(count == 1 ? "was" : "were") not undone")
+    }
     static var confirmEdit: String { text("改这条记忆", ja: "この記憶を直す", en: "Edit this memory") }
 
     static func basis(_ basis: MemoryBasis) -> String {

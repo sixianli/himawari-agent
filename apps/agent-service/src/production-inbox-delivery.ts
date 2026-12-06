@@ -22,6 +22,7 @@ import {
   INBOX_EVENT_MESSAGE_PREFIX,
   inboxEventOrigin,
 } from "./context-external-content.js";
+import { putPayloadOnce } from "./payload-once.js";
 import { isApprovalAnswerEvent } from "./production-approval-answers.js";
 import type {
   InboxDelivery,
@@ -547,8 +548,8 @@ export class ProductionInboxDelivery implements InboxDelivery {
     const stored = await payloads.get(thought.contentRef);
     if (!stored) return null;
     const plaintext = await protector.unprotect({ ownerId, agentId, payload: stored });
-    await payloads.put(
-      await protector.protect({
+    await putPayloadOnce(payloads, ref, () =>
+      protector.protect({
         ownerId,
         agentId,
         ref,

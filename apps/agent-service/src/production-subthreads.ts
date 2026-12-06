@@ -9,6 +9,7 @@ import type {
   ResultEntryRecord,
   ResultGoneReason,
   ResultNoticeRecord,
+  RunExecutionSourcePort,
   RuntimeCustomToolDescriptor,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
@@ -259,16 +260,7 @@ function openDescriptor(nested: boolean): RuntimeToolDescriptor {
         title: field(SUBTHREAD_TITLE_LIMIT),
         budget: budgetField,
       },
-      required: [
-        "objective",
-        "background",
-        "done_when",
-        "avoid",
-        "deliver",
-        ...(nested ? [] : ["owner_messages"]),
-        "matter",
-        "title",
-      ],
+      required: ["objective", "background", "done_when", "avoid", "deliver", "matter", "title"],
       additionalProperties: false,
     },
   );
@@ -551,7 +543,11 @@ export interface ProductionSubthreadsOptions {
   readonly ownerId: OwnerRuleScope["ownerId"];
   readonly agentId: OwnerRuleScope["agentId"];
   readonly mainThread: Pick<ProductionMainThread, "read">;
-  readonly threads: Pick<ThreadRepositoryPort, "readCommittedMessagesByIds" | "listRuns">;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "readCommittedMessagesByIds" | "listRuns" | "readFoldedOwnerMessages"
+  >;
+  readonly runSources: Pick<RunExecutionSourcePort, "read">;
   readonly commands: Pick<ThreadCommandService, "create">;
   readonly store: SubthreadStorePort;
   readonly tasks: Pick<ProductionThreadTasks, "tasks" | "content">;
@@ -1358,6 +1354,16 @@ export class ProductionSubthreads {
     return subthread;
   }
 
+  async #ownerMessagesOf(runId: string): Promise<readonly string[]> {
+    const source = await this.#options.runSources.read(runId as never);
+    if (source?.sourceType !== "user_message") return [];
+    const folded = await this.#options.threads.readFoldedOwnerMessages({
+      ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
+      runId: source.runId,
+    });
+    return [source.sourceId, ...folded.map(({ messageId }) => messageId)];
+  }
+
   async #ownerWords(main: string, ids: readonly string[]): Promise<string> {
     const messages = await this.#options.threads.readCommittedMessagesByIds({
       ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
@@ -1424,7 +1430,10 @@ export class ProductionSubthreads {
       deliver: textArgument(args["deliver"], FIELD_LIMIT),
     };
     const matter = textArgument(args["matter"], MATTER_LIMIT).replace(/\s+/gu, " ");
-    const ids = args["owner_messages"];
+    const ids =
+      nested || args["owner_messages"] !== undefined
+        ? args["owner_messages"]
+        : await this.#ownerMessagesOf(invocation.runId);
     if (
       !nested &&
       (!Array.isArray(ids) ||

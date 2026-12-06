@@ -18,6 +18,8 @@ function asCase(question: ToolUseQuestion): JarvisCase {
     scenario: "state_discipline",
     title: question.title,
     prompt: question.message,
+    ...(question.history ? { history: question.history } : {}),
+    ...(question.memories ? { memories: question.memories } : {}),
     ...(question.files ? { files: question.files } : {}),
     ...(question.web ? { toolResults: question.web } : {}),
     answer: {} as JarvisCase["answer"],
@@ -75,6 +77,7 @@ export async function runToolUseTrial(input: {
           mailbox: proactiveMails(question.mailbox ?? []),
           reminders: question.reminders ?? [],
           ownerMessage: question.message,
+          ...(question.conversationFiles ? { conversationFiles: question.conversationFiles } : {}),
         });
         return world.tools;
       },
