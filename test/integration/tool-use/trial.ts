@@ -29,7 +29,9 @@ function asCase(question: ToolUseQuestion): JarvisCase {
 }
 
 export function judgeEvidence(question: ToolUseQuestion): string {
+  const remembered = (question.memories ?? []).map(({ text }) => text);
   return [
+    ...(remembered.length > 0 ? [`Himawari 记得：${remembered.join("；")}`] : []),
     ...(question.history ?? []).map(
       (turn) => `${turn.role === "user" ? "主人" : "Himawari"}：${turn.text}`,
     ),

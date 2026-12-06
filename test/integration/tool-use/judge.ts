@@ -7,26 +7,39 @@ export interface RelayJudgeUsage {
   outputTokens: number;
 }
 
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+
 export function relayReasoningJudge(input: {
   readonly baseUrl: string;
   readonly model: string;
   readonly fetch: RelayFetch;
   readonly usage: RelayJudgeUsage;
+  readonly attempts?: number;
+  readonly retryDelayMs?: number;
 }): ReasoningJudge {
+  const attempts = input.attempts ?? 3;
   return {
     identity: { id: input.model, version: "relay" },
     judge: async (item) => {
-      const response = await input.fetch(`${input.baseUrl.replace(/\/+$/u, "")}/chat/completions`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          model: input.model,
-          stream: false,
-          temperature: 0,
-          max_tokens: 2000,
-          messages: [{ role: "user", content: reasoningPrompt(item) }],
-        }),
-      });
+      const request = () =>
+        input.fetch(`${input.baseUrl.replace(/\/+$/u, "")}/chat/completions`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            model: input.model,
+            stream: false,
+            temperature: 0,
+            max_tokens: 2000,
+            messages: [{ role: "user", content: reasoningPrompt(item) }],
+          }),
+        });
+      let response = await request();
+      for (let attempt = 1; attempt < attempts && RETRYABLE.has(response.status); attempt += 1) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, (input.retryDelayMs ?? 2_000) * attempt),
+        );
+        response = await request();
+      }
       if (!response.ok) throw new Error(`TOOL_USE_JUDGE_HTTP_${response.status}`);
       const body = (await response.json()) as {
         choices?: { message?: { content?: unknown } }[];

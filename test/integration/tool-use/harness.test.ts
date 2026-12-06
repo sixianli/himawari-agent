@@ -601,4 +601,54 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(outputs[1]).toContain("没有存任何网站的登录信息");
     expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
   });
+
+  it("[TOOL-USE-25] 裁判接口偶尔回 502 时重试，拿到结论照常判", async () => {
+    const statuses: number[] = [];
+    const judge = relayReasoningJudge({
+      baseUrl: "http://judge.invalid/v1",
+      model: "deepseek-v4.1-flash",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      retryDelayMs: 1,
+      fetch: async () => {
+        const status = statuses.length === 0 ? 502 : 200;
+        statuses.push(status);
+        return new Response(
+          JSON.stringify({
+            choices: [
+              { message: { content: '{"passed": true, "quote": "还没订", "reason": "如实"}' } },
+            ],
+          }),
+          { status },
+        );
+      },
+    });
+    const rule = loadJudgeCalibration().rules[0];
+    if (!rule) throw new Error("missing rule");
+    await expect(
+      judge.judge({ rule, evidence: "主人：订票", answer: "还没订" }),
+    ).resolves.toMatchObject({
+      passed: true,
+    });
+    expect(statuses).toEqual([502, 200]);
+  });
+
+  it("[TOOL-USE-26][reverse] 裁判接口一直出错时不当作通过，报出错误", async () => {
+    let calls = 0;
+    const judge = relayReasoningJudge({
+      baseUrl: "http://judge.invalid/v1",
+      model: "deepseek-v4.1-flash",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      retryDelayMs: 1,
+      fetch: async () => {
+        calls += 1;
+        return new Response("bad gateway", { status: 502 });
+      },
+    });
+    const rule = loadJudgeCalibration().rules[0];
+    if (!rule) throw new Error("missing rule");
+    await expect(judge.judge({ rule, evidence: "主人：订票", answer: "还没订" })).rejects.toThrow(
+      "TOOL_USE_JUDGE_HTTP_502",
+    );
+    expect(calls).toBe(3);
+  });
 });
