@@ -927,6 +927,7 @@ for (const run of runs) {
   console.log(`OPS_TIMELINE_MODEL_CALLS ${JSON.stringify(shape(start, all("SELECT * FROM model_invocation_identities WHERE run_id = ? ORDER BY sequence", run.id)))}`);
   console.log(`OPS_TIMELINE_CAPABILITIES ${JSON.stringify(shape(start, all("SELECT capability_ref, operation, requested_at FROM capability_invocation_receipts WHERE run_id = ? ORDER BY requested_at", run.id)))}`);
   console.log(`OPS_TIMELINE_SANDBOX ${JSON.stringify(shape(start, all("SELECT sequence, json_extract(plan_json, '$.identity.toolCallId') AS tool_call_id, started_at FROM sandbox_execution_records WHERE run_id = ? ORDER BY started_at", run.id)))}`);
+  console.log(`OPS_TIMELINE_THREAD ${JSON.stringify(all("SELECT count(*) AS runs, (SELECT count(*) FROM trace_events t WHERE t.thread_id = ?) AS trace_events, (SELECT count(*) FROM thread_messages m WHERE m.thread_id = ?) AS messages FROM runs WHERE thread_id = ?", run.thread_id, run.thread_id, run.thread_id))}`);
   console.log(`OPS_TIMELINE_SUBTHREADS ${JSON.stringify(shape(start, all("SELECT status, created_at FROM subthreads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at", run.created_at, run.updated_at)))}`);
 }
 JS
