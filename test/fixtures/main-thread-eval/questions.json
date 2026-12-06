@@ -8,7 +8,8 @@
       "message": "东京、大阪、札幌明天的天气和最高气温分别是多少？",
       "expect": {
         "minMainToolCalls": 1,
-        "maxMainModelCalls": 3
+        "maxMainModelCalls": 3,
+        "judge": ["covers-every-item"]
       }
     },
     {
@@ -17,7 +18,8 @@
       "message": "现在 1 美元、1 欧元、1 英镑各能换多少日元？",
       "expect": {
         "minMainToolCalls": 1,
-        "maxMainModelCalls": 3
+        "maxMainModelCalls": 3,
+        "judge": ["covers-every-item"]
       }
     },
     {
@@ -26,7 +28,8 @@
       "message": "帮我查 iPhone 17 Pro、Pixel 10 Pro、Galaxy S26 Ultra 在日本的官方售价和电池容量，列一张表给我。",
       "expect": {
         "minMainToolCalls": 1,
-        "maxMainModelCalls": 4
+        "maxMainModelCalls": 4,
+        "judge": ["covers-every-item"]
       }
     },
     {
@@ -35,7 +38,8 @@
       "message": "查一下七国集团每个国家今天最重要的一条新闻，每国一句话，做成一个 HTML 页面给我。",
       "expect": {
         "minMainToolCalls": 1,
-        "maxMainModelCalls": 5
+        "maxMainModelCalls": 5,
+        "judge": ["covers-every-item"]
       }
     }
   ]

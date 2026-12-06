@@ -24,6 +24,7 @@ const EXPECT_KEYS = [
   "answerIncludesAny",
   "maxMainModelCalls",
   "minMainToolCalls",
+  "judge",
 ];
 
 function sorted(value) {
@@ -66,6 +67,14 @@ export function datasetProblems(dataset) {
     if (keys.length === 0) problems.push(`${question.id} 没有 expect`);
     for (const key of keys)
       if (!EXPECT_KEYS.includes(key)) problems.push(`${question.id} 的 expect 有不认识的 ${key}`);
+    const judge = question.expect?.judge;
+    if (
+      judge !== undefined &&
+      (!Array.isArray(judge) ||
+        judge.length === 0 ||
+        judge.some((rule) => typeof rule !== "string" || rule.trim() === ""))
+    )
+      problems.push(`${question.id} 的 expect.judge 要是裁判规则编号的列表`);
     if ((question.kind === "stop_together") !== (question.stop !== undefined))
       problems.push(`${question.id} 只有“一起停”的题写 stop`);
     if ((question.kind === "change_midway") !== (question.followUps !== undefined))

@@ -18,6 +18,7 @@ export interface TaskTreeQuestion {
     readonly allStopped?: boolean;
     readonly maxMainModelCalls?: number;
     readonly minMainToolCalls?: number;
+    readonly judge?: readonly string[];
   };
 }
 

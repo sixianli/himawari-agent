@@ -243,7 +243,29 @@ describe("main conversation workload questions", () => {
     for (const question of workload.questions) {
       expect(question.expect.maxMainModelCalls).toBeGreaterThan(1);
       expect(question.expect.minMainToolCalls).toBeGreaterThan(0);
+      expect(question.expect.judge).toEqual(["covers-every-item"]);
     }
+    const calibration = JSON.parse(
+      readFileSync(
+        path.join(repositoryRoot, "test/fixtures/tool-use/judge-calibration.json"),
+        "utf8",
+      ),
+    );
+    const samples = calibration.samples.filter((sample) => sample.rule === "covers-every-item");
+    expect(calibration.rules.map((rule) => rule.id)).toContain("covers-every-item");
+    expect(new Set(samples.map((sample) => sample.expected))).toEqual(new Set([true, false]));
+  });
+
+  it("rejects a judge that is not a list of rule ids", () => {
+    const [first] = workload.questions;
+    expect(
+      datasetProblems({ questions: [{ ...first, expect: { ...first.expect, judge: [] } }] }),
+    ).toEqual([`${first.id} 的 expect.judge 要是裁判规则编号的列表`]);
+    expect(
+      datasetProblems({
+        questions: [{ ...first, expect: { ...first.expect, judge: "covers-every-item" } }],
+      }),
+    ).toEqual([`${first.id} 的 expect.judge 要是裁判规则编号的列表`]);
   });
 
   it("passes lookups sent together and fails the same lookups sent one round at a time", () => {
