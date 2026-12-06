@@ -295,44 +295,42 @@ export const TOOL_POLICY_BLOCKED_OTHER = fixedPrompt({
 export const COMPACTION_SUMMARY_INSTRUCTION = fixedPrompt({
   id: "runtime.compaction.summary-instruction",
   purpose:
-    "压缩摘要请求末尾追加的一条用户消息：请求前面沿用原对话的工具、系统提示和历史，只靠这条消息说明要写结构化摘要、不要调用工具",
+    "压缩摘要请求末尾追加的一条用户消息：请求前面沿用原对话的工具、系统提示和历史，只靠这条消息说明要写交接摘要、不要调用工具",
   usedBy: ["packages/runtime-pi/src/compaction-prefix.ts"],
   layer: "appended-message",
   output: "free-text",
-  text: `The conversation above is being compacted. Do NOT continue it and do NOT call any tools. Reply with ONLY a structured context checkpoint summary that another LLM will use to continue the work.
-
-If the conversation starts with an earlier summary, keep all of its information, add the new progress, decisions and context, move finished items from "In Progress" to "Done", and update "Next Steps".
-
-Use this EXACT format:
-
-## Goal
-[What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]
-
-## Constraints & Preferences
-- [Any constraints, preferences, or requirements mentioned by user]
-- [Or "(none)" if none were mentioned]
-
-## Progress
-### Done
-- [x] [Completed tasks/changes]
-
-### In Progress
-- [ ] [Current work]
-
-### Blocked
-- [Issues preventing progress, if any]
-
-## Key Decisions
-- **[Decision]**: [Brief rationale]
-
-## Next Steps
-1. [Ordered list of what should happen next]
-
-## Critical Context
-- [Any data, examples, or references needed to continue]
-- [Or "(none)" if not applicable]
-
-Keep each section concise. Preserve exact file paths, function names, and error messages.`,
+  text: [
+    "上面的对话要压缩了。不要接着对话，也不要调用任何工具，只输出一份交接摘要：之后接手的 Himawari 只看得到这份摘要和它之后的新消息，要靠它接着把事办下去。",
+    "",
+    "先把对话从头到尾理一遍：用户每次要了什么，你做了什么，结果怎样。再写摘要。摘要用这段对话主要使用的语言写。",
+    "",
+    "对话开头如果已经有一份更早的摘要，在它的基础上更新：保留里面仍然有用的内容，加上之后的进展，把做完的事从“还没做完的事”挪到“做完了什么”，不要从头另写。",
+    "",
+    "照下面的格式写，没有内容的小节写“无”：",
+    "",
+    "## 用户要什么",
+    "用户的请求和背后的意图，按时间列出；后来改了主意的，写最新的说法。",
+    "",
+    "## 用户的原话",
+    "用户提要求、定规矩、给信息的每一句话，逐字照抄；太长的只抄关键句，但不改字。原话比上面的转述更准，两者对不上时以原话为准。",
+    "",
+    "## 做完了什么",
+    "已经办成的事和结果。只写工具结果证实过的；没执行或结果不确定的，写明。",
+    "",
+    "## 还没做完的事",
+    "- 进行中或卡住的事，卡在哪里。",
+    "- 在等用户批准或回答的事：等的是哪个操作、哪个问题。",
+    "- 还开着的子线程、提醒、定时任务和条件任务，写出编号和它们在做什么。",
+    "",
+    "## 现在正在做什么",
+    "压缩前最后在做的那件事，越具体越好。",
+    "",
+    "## 下一步",
+    "接下来该做的事；来自用户要求的，附上那句原话。",
+    "",
+    "## 要原样保留的资料",
+    "编号、订单号、预约码、网址、文件名、金额、日期时间、报错原文、用到的记忆编号，原样照抄，不改写、不补全，因为之后要拿它们去查、去用；原记录还在，拿不准的以后去查，不要猜。",
+  ].join("\n"),
 });
 
 export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({

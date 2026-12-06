@@ -22,6 +22,7 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
+import { SUBTHREAD_IDENTITY } from "@himawari-agent/prompt-catalog";
 import type {
   ConfiguredPiModelDescriptor,
   PiModelRuntime,
@@ -770,6 +771,47 @@ it("keeps a conversation on the model the owner chose, and falls back to the def
   await expect(
     policy({ ...source, modelSelection: { modelRef: "retired-model", thinkingLevel: "low" } }),
   ).rejects.toThrow("RUN_POLICY_MODEL_DISCLOSURE_DENIED");
+});
+
+it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main conversation's for every other run", async () => {
+  const adapters = createReferenceAdapterSet();
+  const configuration = {
+    ...selectedEmbeddingConfiguration(temporaryDirectory),
+    runPolicy: { version: "policy-v1", timeZone: "Asia/Tokyo", memoryLimit: 10 },
+  };
+  const source = (runId: string): RunExecutionSource => ({
+    ownerId: configuration.ownerId,
+    agentId: configuration.agentId,
+    runId: runId as RunExecutionSource["runId"],
+    sessionId: `${runId}-session` as RunExecutionSource["sessionId"],
+    threadId: null,
+    triggerId: `${runId}-trigger` as RunExecutionSource["triggerId"],
+    sourceType: "user_message",
+    sourceId: "owner-message",
+    payloadRef: "owner-content",
+    dataClassification: "private",
+    occurredAt: "2026-09-10T23:04:00.000Z",
+  });
+  const protect = vi.spyOn(adapters.payloadProtector, "protect");
+  const policy = createProductionRunPolicy({
+    configuration,
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    handles: { listRunExecutionHandles: async () => [] },
+    clock: adapters.clock,
+    ids: adapters.ids,
+    runsInSubthread: async (runId) => runId === "subthread-run",
+  });
+  const sub = await policy(source("subthread-run"));
+  const subText = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
+  expect(subText.startsWith(`${SUBTHREAD_IDENTITY.text}\n\n`)).toBe(true);
+  expect(subText).toContain("subthread_return");
+  expect(subText).not.toContain("用户在手机、电脑还是语音里找你");
+  const main = await policy(source("main-run"));
+  const mainText = new TextDecoder().decode(protect.mock.calls[2]?.[0].plaintext);
+  expect(mainText.startsWith(`${HIMAWARI_IDENTITY}\n\n`)).toBe(true);
+  expect(mainText).not.toContain("subthread_return 交回");
+  expect(main.systemInstructionRef).not.toBe(sub.systemInstructionRef);
 });
 
 it("[ADR-0285] puts the subthread status board only in the main conversation's runtime environment, never in the system prompt", async () => {

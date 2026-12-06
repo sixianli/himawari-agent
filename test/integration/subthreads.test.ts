@@ -1129,7 +1129,8 @@ describe("subthreads opened by the main conversation", () => {
     )[0];
     expect(message).toMatchObject({ role: "system", internal: 0 });
     const brief = (await f.text(message?.content_ref ?? "")) ?? "";
-    expect(brief).toContain("你现在在一个子线程里");
+    expect(brief.startsWith("【任务说明】")).toBe(true);
+    expect(brief).not.toContain("plan_item_create");
     expect(brief).toContain("比较三家东京的牙科诊所");
     expect(brief).toContain("- 帮我比较三家东京的牙科诊所");
     expect(

@@ -170,9 +170,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "10e02c2d277ccda1b0565ad2fb8e29cb53de24c257a630afab577b7f3323ccb3",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”；评测后安排工作量改为几件不同的事或几样东西要比较时各开子线程，查资料几个查询一次发出，长文件先想好一次写成"
+    "sha256": "1b5967290749452bbe25724d0298d09b6a41ad157f8a5ceb7a89edbd03a334ff",
+    "changedIn": "提示词改版 PR③",
+    "reason": "资料和指令一节加“前面对话的摘要只供参考、只回应之后最新消息”，配合压缩摘要重写；这一节和子线程系统提示共用"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -905,9 +905,9 @@
     "reason": "新增：重检提示词里引用立规则说明的标题"
   },
   "runtime.compaction.summary-instruction": {
-    "sha256": "c660e6ce3998ce2684fd7e656fea25ab7f2fca93db91c12d51742943f5bd82aa",
-    "changedIn": "ADR 0207",
-    "reason": "压缩第 2 步：压缩摘要请求沿用原对话的工具、系统提示和历史，末尾追加这条指令，要求只写结构化摘要、不调用工具"
+    "sha256": "0a3800ba4c99be818a5053c7e274b0b47e0851f7384a93e6aeafe9022a19935b",
+    "changedIn": "提示词改版 PR③",
+    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；压缩摘要按个人助理的需要重写"
   },
   "runtime.tool-result-cleared.placeholder": {
     "sha256": "9a68225a2df2938fcf35e9a5238129724cd67019370ac663414c724c39865311",
@@ -920,9 +920,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.brief": {
-    "sha256": "8bc84f8c67e98d821dfe4ee0bae42b68737e272ed4fbd28a500d2648799f841c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "fbbf15e657716ce9956cef848d815595395e8fd5434bfb2acabac491e1801085",
+    "changedIn": "提示词改版 PR③",
+    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；压缩摘要按个人助理的需要重写"
   },
   "subthreads.budget-reached": {
     "sha256": "9fb6225045035da2245fdfdcb7fce71031e9ca25b4c397a3c5cb26ff4344e6f9",
@@ -963,6 +963,11 @@
     "sha256": "99b337a7cc1cfd54dac4da1fc8c7a0075ef2bf6b87d628ab4cd2748c9f592ec0",
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
+  },
+  "subthreads.identity": {
+    "sha256": "7be47d7ad5f3c01c9f896e3c52f4bee621801f658112e6b2f57528c42bf91715",
+    "changedIn": "提示词改版 PR③",
+    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；压缩摘要按个人助理的需要重写"
   },
   "subthreads.messages.preface": {
     "sha256": "4743f9c2daadcc2aa393d31aef6cdf3ca2971ceb8192ea237dbedddbac7a3f20",

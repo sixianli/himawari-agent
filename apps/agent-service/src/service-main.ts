@@ -3764,6 +3764,8 @@ export async function startTenantRuntime(
           conditionBoard: (threadId, wokenByEvent) =>
             subthreads.conditionBoard(threadId, wokenByEvent),
           skills: skillCatalog,
+          runsInSubthread: async (runId) =>
+            (await subthreads.conversation(runId))?.kind === "subthread",
         }),
         clock,
         ids,
