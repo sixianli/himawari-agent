@@ -457,7 +457,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
     integration.exclude = integration.exclude.filter((entry) => entry !== added);
     return value;
   };
-  const existing = "test/integration/production-memory-capture.test.ts";
+  const existing = "test/integration/memory-page-and-rules.test.ts";
 
   it("admits a qualification test whose file is new, so the accepted policy matches Vitest", () => {
     const accepted = withoutAdded();

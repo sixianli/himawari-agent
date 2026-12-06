@@ -29,6 +29,8 @@ export interface MemoryChangeBatch {
   readonly startedAt: string;
   readonly finishedAt: string | null;
   readonly undoneAt: string | null;
+  readonly sourceThreadId: string | null;
+  readonly sourceRunId: string | null;
 }
 
 export interface MemoryChangeBatchItem {
@@ -90,6 +92,8 @@ export interface MemoryChangeBatchStorePort {
       readonly id: string;
       readonly kind: MemoryChangeBatchKind;
       readonly startedAt: string;
+      readonly sourceThreadId?: string;
+      readonly sourceRunId?: string;
     },
   ): Promise<MemoryChangeBatch>;
   attachOutput(input: { readonly id: string; readonly outputRef: string }): Promise<void>;
@@ -105,6 +109,9 @@ export interface MemoryChangeBatchStorePort {
   listItems(batchId: string): Promise<readonly MemoryChangeBatchItem[]>;
   list(
     input: MemoryChangeBatchScope & { readonly limit: number },
+  ): Promise<readonly MemoryChangeBatch[]>;
+  listForRuns(
+    input: MemoryChangeBatchScope & { readonly runIds: readonly string[] },
   ): Promise<readonly MemoryChangeBatch[]>;
   markItemUndone(input: {
     readonly batchId: string;

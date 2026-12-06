@@ -22,7 +22,9 @@ import {
   DEFAULT_CASCADE_SETTINGS,
   ProductionMemoryCascade,
 } from "../../apps/agent-service/src/production-memory-cascade.ts";
+import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { undoMemoryChangeBatch } from "../../apps/agent-service/src/production-memory-dream.ts";
+import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -231,6 +233,16 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         searchHits = hits;
       },
       book: repository.memoryBook(),
+      control: (undo: (batchId: string) => Promise<unknown>) =>
+        new ProductionMemoryControl({
+          configuration: scope,
+          state,
+          payloads,
+          protector,
+          clock,
+          book: repository.memoryBook(),
+          changeBatches: { store, undo },
+        } as never),
       undo: (batchId: string) =>
         undoMemoryChangeBatch(
           { store, state, memory, book: repository.memoryBook(), clock },
@@ -239,6 +251,32 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         ),
     };
   }
+
+  it("may rewrite a related memory that holds the owner's own words, which a guess in chat may not", async () => {
+    const world = await fixture();
+    const { osaka, school } = world.memories;
+    expect(
+      await world.writer
+        .update({
+          runId: "run-chat",
+          threadId: null,
+          key: "chat-guess",
+          number: school.number,
+          text: "主人的女儿在东京上小学",
+          basedOn: [osaka.number],
+          source: "inferred",
+        })
+        .catch((error: { code?: string }) => error.code),
+    ).toBe("MEMORY_WRITE_OWNER_WORDS_KEPT");
+    world.setSearch([school.memoryId]);
+    world.setAnswer({
+      changes: [{ number: school.number, action: "update", text: "主人的女儿可能要转学到东京" }],
+    });
+    await world.moveToTokyo();
+    const [result] = await world.cascade.runPending(world.request);
+    expect(result).toMatchObject({ updated: 1 });
+    expect((await world.textOf(school.number)).text).toBe("主人的女儿可能要转学到东京");
+  });
 
   it("rewrites what was derived along the derivation edges, asks about related memories, and leaves the rest", async () => {
     const world = await fixture();
@@ -324,6 +362,96 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(await world.cascade.runPending(world.request)).toEqual([]);
     expect(world.prompts).toHaveLength(1);
     expect(world.pendingCount()).toBe(0);
+  });
+
+  it("shows the cascade as one line under the reply of the run that made it, lists it on the memory page, and hides both once the batch is undone", async () => {
+    const world = await fixture();
+    const { route, errands, school } = world.memories;
+    world.setSearch([school.memoryId]);
+    world.setAnswer({
+      changes: [
+        { number: route.number, action: "update", text: "适合主人的周末跑步路线要在东京重新找" },
+        {
+          number: errands.number,
+          action: "update",
+          text: "主人的周末安排要避开东京跑步路线附近的时间",
+        },
+        { number: school.number, action: "unsure" },
+      ],
+    });
+    await world.moveToTokyo();
+    const [result] = await world.cascade.runPending(world.request);
+    const batchId = result?.batchId ?? "";
+    expect(await world.store.read(batchId)).toMatchObject({
+      sourceRunId: "run-cascade",
+      sourceThreadId: THREAD_ID,
+    });
+    const messages = [
+      { id: "owner-message", role: "owner", runId: null },
+      { id: "first-reply", role: "agent", runId: "run-cascade" },
+      { id: "last-reply", role: "agent", runId: "run-cascade" },
+      { id: "other-reply", role: "agent", runId: "run-without-memory-changes" },
+    ];
+    const notices = memoryNoticesReader(world.store);
+    const shown = await notices.notices({ ...scope, messages } as never);
+    expect([...shown.keys()]).toEqual(["last-reply"]);
+    expect(shown.get("last-reply")).toEqual([
+      { batchId, kind: "cascade", changed: 2, trashed: 0, unsure: 1, stale: 0 },
+    ]);
+    const undoCalls: string[] = [];
+    const control = world.control(async (id) => {
+      undoCalls.push(id);
+      return world.undo(id);
+    });
+    const [listed] = await control.changeBatchViews();
+    expect(listed).toMatchObject({ batchId, kind: "cascade", undone: false });
+    expect(listed?.items).toEqual([
+      {
+        memoryId: route.memoryId,
+        action: "updated",
+        text: "适合主人的周末跑步路线要在东京重新找",
+        beforeText: "适合主人的周末跑步路线在大阪城公园一带",
+        undone: false,
+      },
+      {
+        memoryId: errands.memoryId,
+        action: "updated",
+        text: "主人的周末安排要避开东京跑步路线附近的时间",
+        beforeText: "主人的周末安排要避开大阪城公园附近的跑步时间",
+        undone: false,
+      },
+      {
+        memoryId: school.memoryId,
+        action: "unsure",
+        text: "主人的女儿在大阪上小学",
+        beforeText: null,
+        undone: false,
+      },
+    ]);
+    const command = {
+      kind: "command",
+      type: "memory.batch.undo",
+      scope,
+      actor: { actorType: "owner", actorId: OWNER_ID },
+      payload: { batchId },
+    } as never;
+    expect(await control.execute(command)).toEqual({ resultRef: batchId, replayed: false });
+    expect(await control.execute(command)).toEqual({ resultRef: batchId, replayed: true });
+    expect(undoCalls).toEqual([batchId]);
+    expect((await world.textOf(route.number)).text).toBe("适合主人的周末跑步路线在大阪城公园一带");
+    expect((await notices.notices({ ...scope, messages } as never)).size).toBe(0);
+    const [afterUndo] = await control.changeBatchViews();
+    expect(afterUndo).toMatchObject({ batchId, undone: true });
+    expect(afterUndo?.items.filter(({ undone }) => undone)).toHaveLength(2);
+    await expect(
+      control.execute({
+        kind: "command",
+        type: "memory.batch.undo",
+        scope,
+        actor: { actorType: "owner", actorId: OWNER_ID },
+        payload: { batchId: "not-a-batch" },
+      } as never),
+    ).rejects.toMatchObject({ message: "MEMORY_BATCH_NOT_FOUND" });
   });
 
   it("marks what was derived from a forgotten memory as possibly stale instead of rewriting it", async () => {

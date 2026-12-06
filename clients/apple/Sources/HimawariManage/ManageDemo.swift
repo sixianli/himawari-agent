@@ -25,6 +25,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herAllowanceDays = "next-3-her-allowance-days"
     case memoryVersions = "next-4-memory-versions"
     case memoryTrash = "next-4-memory-trash"
+    case memoryTidyUps = "next-13-memory-tidy-ups"
+    case memoryBatch = "next-13-memory-batch"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -32,12 +34,16 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herTimerRecurring = "next-9-timer-recurring"
     case herTimerReminder = "next-9-timer-reminder"
     case herTimerPaused = "next-9-timer-paused"
+    case herTimerCondition = "next-9-timer-condition"
+    case herTimersConditionDone = "next-9-timers-condition-done"
     case herNoTimers = "next-9-her-no-timers"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
+    case herWorkSettings = "next-12-her-work-settings"
+    case herWorkSetting = "next-12-her-work-setting"
 }
 
 public struct ManageDemoView: View {
@@ -91,6 +97,10 @@ public struct ManageDemoView: View {
             NavigationStack {
                 MemoryTrashPage(store: ManageDemo.loadedMemoryStore()) {}
             }
+        case .memoryTidyUps:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true)) }
+        case .memoryBatch:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true), opening: .batch("cascade:demo")) }
         case .herTimers:
             her([.timers])
         case .herTimersEmpty:
@@ -103,6 +113,10 @@ public struct ManageDemoView: View {
             her([.timers, .timer(TimersStore.demoRentId)])
         case .herTimerPaused:
             her([.timers, .timer(TimersStore.demoTanakaId)])
+        case .herTimerCondition:
+            her([.timers, .timer(TimersStore.demoFareId)])
+        case .herTimersConditionDone:
+            her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
         case .herName:
@@ -115,6 +129,10 @@ public struct ManageDemoView: View {
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
             her([.about, .serverStatus])
+        case .herWorkSettings:
+            her([.personalization, .workSettings], personal: true)
+        case .herWorkSetting:
+            her([.personalization, .workSettings, .workSetting("subthreadLayers")], personal: true)
         case .herAllowanceDays:
             AllowanceDaysSheet(days: 7) { _ in }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -140,6 +158,33 @@ public struct ManageDemoView: View {
 }
 
 @MainActor
+public enum ManageBench {
+    public static func memoryPage(count: Int) -> some View {
+        NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
+    }
+
+    public static func modelPage(count: Int) -> some View {
+        let tiers: [ChatModel.PriceTier] = [.low, .mid, .high]
+        let options = (0..<count).map { index in
+            ChatModel(
+                ref: "bench-\(index)", name: "Bench Model \(index) Flash", provider: "magpie", thinkingLevels: ["off", "high"],
+                price: .init(input: 0.15, output: 0.6), priceTier: tiers[index % tiers.count]
+            )
+        }
+        let store = PersonalStore(
+            gateway: ManageDemo.gateway(),
+            preferences: OwnerPreferences(name: "Andy", modelRef: "bench-0", thinkingLevel: "high", revision: 1),
+            models: ChatModels(defaultRef: "bench-0", options: options)
+        )
+        return NavigationStack { ModelPage(store: store) {} }
+    }
+
+    public static func herPage() -> some View {
+        ManageDemoView(.her)
+    }
+}
+
+@MainActor
 final class DemoListening: HerListening {
     let hasVoiceprint = true
     let isListening = false
@@ -151,6 +196,8 @@ extension TimersStore {
     static let demoRentId = "timer-rent"
     static let demoNewsId = "timer-news"
     static let demoTanakaId = "timer-tanaka"
+    static let demoYamadaId = "c-0a1b2c3d4e"
+    static let demoFareId = "c-5f6a7b8c9d"
 
     static func demo(_ timers: [OwnerTimer] = demoTimers()) -> TimersStore {
         TimersStore(timers: timers)
@@ -169,14 +216,17 @@ extension TimersStore {
             OwnerTimer(timerId: "timer-week", kind: .recurring, title: "周报草稿", task: "每周五晚上把这周的事整理成周报草稿", schedule: "每周五 21:00", createdBy: .owner, nextAt: at(days: 3, 21), runCount: 2, spentMicros: 4_000, runBudgetMicros: 30_000, createdAt: at(days: -15, 20)),
             OwnerTimer(timerId: demoRentId, kind: .reminder, title: "交房租", task: "提醒我交房租", schedule: "下月 1 日 9:00", createdBy: .owner, nextAt: at(days: 6, 9), createdAt: at(days: -1, 22)),
             OwnerTimer(timerId: "timer-call", kind: .reminder, title: "给妈妈打电话", task: "提醒我给妈妈打电话", schedule: "今晚 20:00", createdBy: .agreed, nextAt: at(days: 0, 20), createdAt: at(days: 0, 9)),
+            OwnerTimer(timerId: demoYamadaId, kind: .condition, title: "等山田回信", task: "告诉我山田回信了，用一句话说信里讲了什么", ownerWords: "- 山田回报价的信了就告诉我", schedule: "-", createdBy: .owner, lastAt: at(days: 0, 9, 40), createdAt: at(days: -1, 15), condition: "山田回了关于报价的那封信"),
+            OwnerTimer(timerId: demoFareId, kind: .condition, title: "盯机票价格", task: "告诉我现在的价格和在哪订", schedule: "-", createdBy: .agreed, nextAt: at(days: 0, 23), lastAt: at(days: 0, 22), runCount: 1, spentMicros: 3_000, runBudgetMicros: 20_000, lastResult: OwnerTimer.LastResult(text: "东京到大阪降到 4,800 日元，乐天旅行有票。", at: at(days: 0, 22, 1)), createdAt: at(days: -2, 10), condition: "东京到大阪的机票降到五千日元以下", checkEveryMinutes: 60),
+            OwnerTimer(timerId: "c-9e8d7c6b5a", kind: .condition, title: "等快递", task: "提醒我取快递", schedule: "-", createdBy: .owner, status: .finished, runCount: 1, createdAt: at(days: -3, 10), condition: "快递到了"),
         ]
     }
 }
 
 enum ManageDemo {
     static let phoneId = "dev_demoPhone000000000000"
-    @MainActor static func memoryStore(allowances: Bool = true) -> MemoryStore {
-        MemoryStore(gateway: gateway(allowances: allowances))
+    @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false) -> MemoryStore {
+        MemoryStore(gateway: gateway(allowances: allowances, batches: batches))
     }
 
     @MainActor static func loadedMemoryStore() -> MemoryStore {
@@ -208,8 +258,26 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches), makeIdentifier: { UUID().uuidString })
+    }
+
+    static func manyMemories(_ count: Int) -> String {
+        let groups = ["工具使用", "目标", "作息", "出行", "工作", "身体", "饮食", "家人"]
+        let sentences = [
+            "主人不希望 Himawari 在查天气时用大手町的数据代替他所在地的天气，要求按他实际所在的北区一带查询。",
+            "主人要求 Himawari 写一篇长文并发到他的邮箱，完成后还要求帮他订一张去大阪的机票。",
+            "主人计划在 2026 年 12 月 3 日 23:30 前躺下睡觉，并希望在此之前收到提醒做准备。",
+            "对花生过敏",
+            "坐新干线喜欢靠窗",
+        ]
+        let items = (0..<count).map { index in
+            memory(
+                "bench-\(index)", groups[index % groups.count], sentences[index % sentences.count],
+                inference: index % 3 == 0, recordedAt: "2026-11-10T01:00:00Z", lastUsedAt: nil, quote: nil
+            )
+        }
+        return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[],"capturePaused":false}}"#
     }
 
     static func answer(_ type: String, allowances: Bool) -> String {
@@ -218,11 +286,29 @@ enum ManageDemo {
         case "memory.search.read": searchHits
         case "memory.rules.read": allowances ? rules : #"{"payload":{"rules":[],"allowances":[],"allowanceDays":7}}"#
         case "server.status.read": serverStatus
+        case "think.settings.read": workSettings
         case "memory.import.preview.read": importPreview
         case "quiet_hours.read": #"{"payload":{"version":"v1","editable":true,"enabled":true,"start":"23:00","end":"07:00","classes":["scheduled_reminder","run_result","mail_reminder","her_words"],"rules":[{"ruleId":"rule-quiet","summary":"晚上 11 点到早上 7 点别推"}]}}"#
         default: "{}"
         }
     }
+
+    static let workSettings = #"""
+    {"payload":{"revision":2,"enabled":true,"generatedAt":"2026-12-03T03:00:00Z","items":[
+      {"key":"runTimeoutMinutes","value":10,"defaultValue":10,"minimum":1,"maximum":120,"unit":"minutes","kind":"duration","storageUnit":"min","overridden":false,
+       "label":{"zh-CN":"一次最长时间","en":"Time limit per run","ja":"1 回の最大時間"},
+       "description":{"zh-CN":"一次运行超过这么多分钟还没结束，就停下，这批事回到收件箱重试。","en":"A run still going after this many minutes is stopped and its events go back to the inbox to be tried again.","ja":"1 回の実行がこの時間を過ぎても終わらなければ止め、その件は受信箱に戻して試し直します。"},
+       "unitLabel":{"zh-CN":"分钟","en":"minutes","ja":"分"}},
+      {"key":"subthreadLayers","value":3,"defaultValue":3,"minimum":2,"maximum":10,"unit":"layers","kind":"count","storageUnit":"count","overridden":false,
+       "label":{"zh-CN":"任务最多几层","en":"Task layers","ja":"タスクの最大階層"},
+       "description":{"zh-CN":"主对话算第 1 层，后台子线程还能再开子线程，最多到这么多层。到了最后一层的子线程不再开子线程；改了只影响以后新开的子线程。","en":"The main conversation counts as layer 1, and background subthreads may open subthreads of their own, down to this many layers. A subthread on the last layer cannot open more. A change affects only subthreads opened afterwards.","ja":"メイン会話を第 1 階層と数え、バックグラウンドのサブスレッドがさらにサブスレッドを開けるのはこの階層までです。最後の階層のサブスレッドはこれ以上開けません。変更はこれから開くサブスレッドにだけ効きます。"},
+       "unitLabel":{"zh-CN":"层","en":"layers","ja":"階層"}},
+      {"key":"subthreadTreeBudgetDollars","value":2,"defaultValue":1,"minimum":1,"maximum":100,"unit":"dollars","kind":"count","storageUnit":"count","overridden":true,
+       "label":{"zh-CN":"一件后台任务最多花多少钱","en":"Budget per background task","ja":"バックグラウンドタスク 1 件の予算"},
+       "description":{"zh-CN":"主对话开一个子线程去办一件事时，这个子线程和它下面开的全部子线程合起来最多花这么多，花到就整件事停下，等你决定加钱还是不做了。改了只影响以后新开的任务。","en":"When the main conversation opens a subthread for a task, that subthread and every subthread below it may spend this much in total. Once reached, the whole task pauses until you decide to add money or drop it. A change affects only tasks opened afterwards.","ja":"メイン会話がサブスレッドを開いて 1 件のタスクを任せるとき、そのサブスレッドと配下のサブスレッドを合わせてこの金額まで使えます。達するとタスク全体が止まり、予算を足すかやめるかをあなたが決めます。変更はこれから開くタスクにだけ効きます。"},
+       "unitLabel":{"zh-CN":"美元","en":"US dollars","ja":"米ドル"}}
+    ]}}
+    """#
 
     static let searchHits = #"{"payload":{"query":"过敏","results":[{"kind":"memory","memoryId":"m3","ruleId":null,"text":"对花生过敏","category":"health","tentative":false,"updatedAt":"2026-10-21T03:00:00Z"},{"kind":"rule","memoryId":"m6","ruleId":"r1","text":"给没发过邮件的人发信，先问我","category":"rule","tentative":false,"updatedAt":"2026-10-20T03:00:00Z"}],"generatedAt":"2026-11-26T03:00:00Z"}}"#
 
@@ -252,6 +338,25 @@ enum ManageDemo {
             memory("m7", "工作", "周三早上去健身房", inference: true, recordedAt: "2026-10-02T03:00:00Z", lastUsedAt: nil, quote: nil, status: "trashed", updatedAt: "2026-11-24T03:00:00Z"),
         ]
         return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[],"capturePaused":false}}"#
+    }
+
+    private static func hoursAgo(_ hours: Int) -> String {
+        ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(-hours * 3600)))
+    }
+
+    static var memoriesWithBatches: String {
+        let batches = #"""
+        "changeBatches":[
+          {"batchId":"cascade:demo","kind":"cascade","finishedAt":"\#(hoursAgo(2))","undone":false,"items":[
+            {"memoryId":"m5","action":"updated","text":"坐新干线喜欢靠窗","beforeText":"坐新干线喜欢靠过道","undone":false},
+            {"memoryId":"m1","action":"updated","text":"从新家走到车站约 8 分钟","beforeText":"从家走到车站约 18 分钟","undone":false},
+            {"memoryId":"m2","action":"unsure","text":"每周五下午和田中有例会","beforeText":null,"undone":false}]},
+          {"batchId":"dream:demo","kind":"dream","finishedAt":"\#(hoursAgo(30))","undone":false,"items":[
+            {"memoryId":"m7","action":"trashed","text":"周三早上去健身房","beforeText":null,"undone":false},
+            {"memoryId":"m3","action":"created","text":"对花生过敏","beforeText":null,"undone":false}]}
+        ]
+        """#
+        return String(memories.dropLast(2)) + "," + batches + "}}"
     }
 
     private static let rules = #"""
@@ -286,9 +391,13 @@ private struct DemoDeviceDirectory: DeviceDirectory {
 
 private actor DemoTransport: DeviceTransport {
     let allowances: Bool
+    let memoryCount: Int?
+    let batches: Bool
 
-    init(allowances: Bool) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false) {
         self.allowances = allowances
+        self.memoryCount = memoryCount
+        self.batches = batches
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -300,6 +409,12 @@ private actor DemoTransport: DeviceTransport {
         }
         let body = (try? JSONDecoder().decode([String: JSONValue].self, from: json)) ?? [:]
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
+        if type == "memory.overview.read", let memoryCount {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))
+        }
+        if type == "memory.overview.read", batches {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesWithBatches.utf8))
+        }
         return DeviceResponse(status: 200, body: Data(ManageDemo.answer(type, allowances: allowances).utf8))
     }
 }

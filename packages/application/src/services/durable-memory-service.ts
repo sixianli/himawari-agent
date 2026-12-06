@@ -1,11 +1,10 @@
+import type { AgentId, MemoryGenerationId, MemoryId, OwnerId } from "@himawari-agent/domain";
 import {
   ApplicationPortError,
-  DEFAULT_MEMORY_ATTRIBUTES,
-  PORT_ERROR_CODES,
   type DataClassification,
+  DEFAULT_MEMORY_ATTRIBUTES,
   type DecisionLedgerWrite,
   type MemoryCategory,
-  type MemoryConsolidationWrite,
   type MemoryContentPort,
   type MemoryDerivationWrite,
   type MemoryHistoryNote,
@@ -13,13 +12,13 @@ import {
   type MemoryProjectionJobStatePort,
   type MemoryProviderProjectionPort,
   type MemoryTimeScope,
+  PORT_ERROR_CODES,
   type ProductMemoryAttributes,
   type ProductMemoryProposal,
   type ProductMemoryRecord,
   type ProductMemorySearchResult,
   type ProductMemoryStatePort,
 } from "../ports/index.js";
-import type { AgentId, MemoryGenerationId, MemoryId, OwnerId } from "@himawari-agent/domain";
 import { dropSameSourceDuplicates } from "./same-source-dedupe.js";
 
 export interface DurableMemoryServiceOptions {
@@ -90,8 +89,6 @@ function historyNote(
   };
 }
 
-export type ConsolidationWriteFor = (saved: ProductMemoryRecord) => MemoryConsolidationWrite;
-
 export class DurableMemoryService {
   private readonly options: DurableMemoryServiceOptions;
 
@@ -103,7 +100,6 @@ export class DurableMemoryService {
     proposal: ProductMemoryProposal,
     generationId: MemoryGenerationId,
     ledger?: DecisionLedgerWrite,
-    consolidation?: ConsolidationWriteFor,
     derivation?: MemoryDerivationWrite,
   ): Promise<ProductMemoryRecord> {
     if (proposal.decision === "unchanged") {
@@ -164,7 +160,6 @@ export class DurableMemoryService {
         generationId,
         historyNote("created", proposal),
         ledger,
-        consolidation,
         derivation,
       );
       if (proposal.supersedes) await this.supersede(proposal.supersedes, saved, generationId);
@@ -210,7 +205,6 @@ export class DurableMemoryService {
       generationId,
       historyNote("updated", proposal),
       ledger,
-      consolidation,
       derivation,
     );
     return saved;
@@ -341,7 +335,6 @@ export class DurableMemoryService {
     readonly status?: "active" | "archived";
     readonly attributes?: Partial<ProductMemoryAttributes>;
     readonly generationId: MemoryGenerationId;
-    readonly consolidation?: ConsolidationWriteFor;
   }): Promise<ProductMemoryRecord> {
     const current = requireRecord(await this.options.state.read(input.memoryId), input.memoryId);
     if (current.revision !== input.expectedRevision)
@@ -378,9 +371,6 @@ export class DurableMemoryService {
       current.revision,
       status === "active" ? "upsert" : "delete",
       input.generationId,
-      undefined,
-      undefined,
-      input.consolidation,
     );
   }
 
@@ -630,7 +620,6 @@ export class DurableMemoryService {
     generationId: MemoryGenerationId,
     history?: MemoryHistoryNote,
     ledger?: DecisionLedgerWrite,
-    consolidation?: ConsolidationWriteFor,
     derivation?: MemoryDerivationWrite,
   ) {
     return this.options.state.saveWithProjection({
@@ -639,7 +628,6 @@ export class DurableMemoryService {
       job: this.projectionJob(memory, operation, generationId),
       ...(history ? { history } : {}),
       ...(ledger ? { ledger } : {}),
-      ...(consolidation ? { consolidation: consolidation(memory) } : {}),
       ...(derivation ? { derivation } : {}),
     });
   }

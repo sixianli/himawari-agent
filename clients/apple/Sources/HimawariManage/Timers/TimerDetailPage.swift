@@ -17,7 +17,7 @@ struct TimerDetailPage: View {
     var body: some View {
         SettingsPage(title: store.timer(timerId).flatMap { $0.isShown ? $0.name : nil } ?? M.timersTitle) {
             if let timer = store.timer(timerId), timer.isShown {
-                TimersNote(text: M.timerDetailLead(canPause: timer.canPause))
+                TimersNote(text: M.timerDetailLead(timer))
                     .padding(.horizontal, SL.groupLabelPadding)
                     .outsideRowCard()
                 facts(timer)
@@ -38,11 +38,19 @@ struct TimerDetailPage: View {
         let budget = timer.runBudgetMicros
         let last = lastLine(timer)
         return SettingsGroup(label: nil) {
-            TimerFact(label: M.timerWhenLabel) { factText(TimerText.whenDetail(timer, now: now())) }
-            TimerFact(label: M.timerTaskLabel) { factText(timer.task) }
-            TimerFact(label: M.timerByLabel) { byFact(timer) }
-            TimerFact(label: M.timerRanLabel) {
-                factText(M.timerRanDetail(timer.runCount, timer.spentMicros))
+            if timer.kind == .condition {
+                TimerFact(label: M.conditionLabel) { factText(timer.condition ?? "") }
+                TimerFact(label: M.timerTaskLabel) { factText(timer.task) }
+                TimerFact(label: M.conditionCheckLabel) { factText(TimerText.checkDetail(timer, now: now())) }
+                TimerFact(label: M.timerByLabel) { byFact(timer) }
+                TimerFact(label: M.conditionMetLabel) { factText(M.conditionMet(timer.runCount)) }
+            } else {
+                TimerFact(label: M.timerWhenLabel) { factText(TimerText.whenDetail(timer, now: now())) }
+                TimerFact(label: M.timerTaskLabel) { factText(timer.task) }
+                TimerFact(label: M.timerByLabel) { byFact(timer) }
+                TimerFact(label: M.timerRanLabel) {
+                    factText(M.timerRanDetail(timer.runCount, timer.spentMicros))
+                }
             }
             if let budget {
                 TimerFact(label: M.timerBudgetLabel) { factText(M.money(budget)) }
@@ -82,6 +90,7 @@ struct TimerDetailPage: View {
 
     private func lastLine(_ timer: OwnerTimer) -> String? {
         if let result = timer.lastResult { return TimerText.when(result.at, now: now()) + " · " + result.text }
+        if timer.kind == .condition { return nil }
         if let lastAt = timer.lastAt { return TimerText.when(lastAt, now: now()) }
         return nil
     }

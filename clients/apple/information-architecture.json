@@ -12,7 +12,8 @@
     { "id": "G7", "text": "把我的数据带走、导入，或删掉" },
     { "id": "G8", "text": "看这台 iPhone 连着哪台服务器、断开" },
     { "id": "G9", "text": "看版本" },
-    { "id": "G10", "text": "收回我点过的“以后都行”" }
+    { "id": "G10", "text": "收回我点过的“以后都行”" },
+    { "id": "G11", "text": "看 Himawari 每一轮替我做了哪些步骤、分出了哪些子任务" }
   ],
   "groups": [
     {
@@ -41,6 +42,16 @@
       "benchmark": [
         "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios",
         "https://faq.whatsapp.com/842274731791640/"
+      ]
+    },
+    {
+      "id": "tasks",
+      "group": "files",
+      "goal": "G11",
+      "why": "每一轮做了什么是这段对话自己的记录，和照片、文件一样放在对话资料这一组；对话里不放入口，保持和聊天软件一样干净（Andy 2026-12-03 定）",
+      "benchmark": [
+        "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt",
+        "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios"
       ]
     },
     {

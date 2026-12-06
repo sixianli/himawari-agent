@@ -42,8 +42,8 @@ public struct BubblePlacement: Sendable, Equatable {
 public enum BubbleLayout {
     public static let timeGap: TimeInterval = 15 * 60
 
-    public static func place(_ entries: [BubbleEntry]) -> [String: BubblePlacement] {
-        let times = separators(entries)
+    public static func place(_ entries: [BubbleEntry], calendar: Calendar = .current) -> [String: BubblePlacement] {
+        let times = separators(entries, calendar: calendar)
         var placements: [String: BubblePlacement] = [:]
         var lastSpeaker: BubbleSpeaker?
         for (index, entry) in entries.enumerated() {
@@ -67,12 +67,13 @@ public enum BubbleLayout {
         return placements
     }
 
-    static func separators(_ entries: [BubbleEntry]) -> [Date?] {
+    static func separators(_ entries: [BubbleEntry], calendar: Calendar) -> [Date?] {
         var times: [Date?] = Array(repeating: nil, count: entries.count)
         var previousAt: Date?
         for (index, entry) in entries.enumerated() {
             guard entry.speaker != nil, let at = entry.at else { continue }
-            if let previousAt, at.timeIntervalSince(previousAt) >= timeGap {
+            let startsSection = previousAt.map { at.timeIntervalSince($0) >= timeGap || !calendar.isDate(at, inSameDayAs: $0) } ?? true
+            if startsSection {
                 var anchor = index
                 while anchor > 0, entries[anchor - 1].speaker == nil { anchor -= 1 }
                 times[anchor] = at

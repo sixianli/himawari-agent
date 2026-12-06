@@ -27,7 +27,7 @@ import {
   placeholderTable,
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
-import { captureErrorCode, type MemoryCaptureCall } from "./production-memory-capture.js";
+import { captureErrorCode, type MemoryCaptureCall } from "./production-memory-candidates.js";
 import type { ProductionMemoryWriter } from "./production-memory-write.js";
 
 type MemoryId = ProductMemoryRecord["id"];
@@ -303,6 +303,8 @@ export class ProductionMemoryCascade {
       kind: CASCADE_KIND,
       id: `cascade:${item.id}`,
       startedAt: this.#options.clock.now(),
+      ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
+      sourceRunId: request.runId,
     });
     const done = async (outcome: "cascaded" | "skipped") =>
       this.#options.store.finishCascade({
@@ -649,6 +651,8 @@ export class ProductionMemoryCascade {
       text: change.text,
       basedOn: basisNumbers,
       batchId: batch.id,
+      source: "inferred",
+      mayReplaceOwnerWords: true,
     });
     if (updated.replayed) return "updated";
     const after = await this.#options.state.read(updated.memoryId);

@@ -28,6 +28,8 @@ import type {
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
+import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
+import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 import {
   nextThreadExecutionResourceChangeAt,
@@ -61,6 +63,27 @@ function oneLine(value: string): string {
     .trim();
 }
 
+export function modelToolActivity(value: unknown): {
+  readonly text: string | null;
+  readonly icon: string;
+} {
+  const {
+    [TOOL_ACTIVITY_PARAMETER_NAME]: rawActivity,
+    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: rawIcon,
+  } = object(value);
+  const text =
+    typeof rawActivity === "string"
+      ? [...oneLine(rawActivity)].slice(0, PROCESS_ACTIVITY_MAX_LENGTH).join("")
+      : "";
+  const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  return {
+    text: text || null,
+    icon: (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
+      ? icon
+      : PROCESS_ACTIVITY_FALLBACK_ICON,
+  };
+}
+
 function toolActivity(
   value: unknown,
   toolName: string,
@@ -71,15 +94,11 @@ function toolActivity(
   readonly activityIcon: string;
 } {
   const {
-    [TOOL_ACTIVITY_PARAMETER_NAME]: rawActivity,
-    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: rawIcon,
+    [TOOL_ACTIVITY_PARAMETER_NAME]: _activity,
+    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: _icon,
     ...rest
   } = object(value);
-  const activity =
-    (typeof rawActivity === "string"
-      ? [...oneLine(rawActivity)].slice(0, PROCESS_ACTIVITY_MAX_LENGTH).join("")
-      : "") || processStepText(toolName, locale);
-  const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  const said = modelToolActivity(value);
   return {
     input: text(
       JSON.stringify(
@@ -88,14 +107,15 @@ function toolActivity(
         2,
       ),
     ),
-    activity,
-    activityIcon: (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
-      ? icon
-      : PROCESS_ACTIVITY_FALLBACK_ICON,
+    activity: said.text ?? processStepText(toolName, locale),
+    activityIcon: said.icon,
   };
 }
 
 export const DEVICE_VOICE_TIMING_EVENT = "device.voice_timing";
+
+const LIVE_RECORD_PREFIX = "live:";
+const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 export function executionToolItemId(toolCallId: string): string {
   return identifier(toolCallId, toolCallId);
@@ -140,6 +160,7 @@ export interface ThreadExecutionObservation {
   readonly resourceRevision: string | null;
   readonly resourcesPending: boolean;
   readonly nextChangeAt: string | null;
+  readonly liveRevision: number | null;
 }
 
 interface ThreadExecutionResourceReader {
@@ -167,6 +188,7 @@ export class ThreadExecutionProjection {
     readonly resources?: ThreadExecutionResourceReader;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
   };
   constructor(dependencies: {
     readonly threads: ThreadRepositoryPort;
@@ -176,6 +198,7 @@ export class ThreadExecutionProjection {
     readonly resources?: ThreadExecutionResourceReader;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
   }) {
     this.dependencies = dependencies;
   }
@@ -285,8 +308,8 @@ export class ThreadExecutionProjection {
               name: "conversation.recall",
               text: String(turns.length),
               output: turns
-                .map(({ day, conversationId, sequence, preview }) =>
-                  JSON.stringify({ day, conversationId, sequence, preview }),
+                .map(({ day, conversationId, sequence, preview, files }) =>
+                  JSON.stringify({ day, conversationId, sequence, preview, files }),
                 )
                 .join("\n"),
             });
@@ -588,6 +611,44 @@ export class ThreadExecutionProjection {
         records.push(base);
       }
     }
+    const run = runs.find((candidate) => candidate.runId === runId);
+    const progress =
+      events.length < input.limit && run && !TERMINAL_RUN_STATUSES.has(run.status)
+        ? this.dependencies.live?.toolProgressOf(runId)
+        : null;
+    const liveSequence = Math.max(input.afterSequence, events.at(-1)?.sequence ?? 0);
+    if (progress && liveSequence > 0) {
+      const sequence = liveSequence;
+      for (const call of progress.calls) {
+        const itemId = identifier(call.id, call.id);
+        const live = {
+          sequence,
+          itemId,
+          input: "",
+          output: "",
+          activity: "",
+          activityIcon: "",
+          occurredAt: progress.emittedAt,
+        };
+        records.push({
+          ...live,
+          id: `${LIVE_RECORD_PREFIX}${itemId}:call`,
+          kind: "tool",
+          phase: "updated",
+          name: call.name,
+          text: "",
+          ...toolActivity(call.arguments, call.name, thread.answerLocale),
+        });
+        records.push({
+          ...live,
+          id: `${LIVE_RECORD_PREFIX}${itemId}:writing`,
+          kind: "status",
+          phase: "updated",
+          name: "runtime.tool_call.writing",
+          text: String(call.lines),
+        });
+      }
+    }
     return {
       records,
       nextSequence: events.length === input.limit ? (events.at(-1)?.sequence ?? null) : null,
@@ -651,6 +712,7 @@ export class ThreadExecutionProjection {
     }
     const checkpoint = await this.dependencies.checkpoints?.read(runId);
     const checkpointRevision = checkpoint ? threadCommandFingerprint(checkpoint) : null;
+    const liveRevision = this.dependencies.live?.toolProgressOf(runId)?.revision ?? null;
     const resourceReader = this.dependencies.resources;
     if (!resourceReader)
       return {
@@ -659,6 +721,7 @@ export class ThreadExecutionProjection {
         resourceRevision: null,
         resourcesPending: false,
         nextChangeAt: null,
+        liveRevision,
       };
     const inventory = await resourceReader.readInventory({ ownerId, agentId, runId });
     const resourceRevision = threadCommandFingerprint(inventory);
@@ -686,6 +749,7 @@ export class ThreadExecutionProjection {
       resourceRevision,
       resourcesPending,
       nextChangeAt: nextThreadExecutionResourceChangeAt(inventory, now),
+      liveRevision,
     };
   }
 
@@ -776,6 +840,7 @@ export class ThreadExecutionProjection {
   private rememberStateRecords(key: string, records: readonly ThreadExecutionRecord[]) {
     const unreadable = records.find((record) => record.phase === "unavailable")?.sequence;
     const settled = records
+      .filter((record) => !record.id.startsWith(LIVE_RECORD_PREFIX))
       .filter((record) => unreadable === undefined || record.sequence < unreadable)
       .map((record) => ({
         ...record,
@@ -863,6 +928,7 @@ function recalledConversationTurns(value: unknown): {
   readonly conversationId: string;
   readonly sequence: number;
   readonly preview: string;
+  readonly files: readonly ShownMessageFile[];
 }[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
   const turns = (value as Record<string, unknown>)["turns"];
@@ -870,18 +936,30 @@ function recalledConversationTurns(value: unknown): {
   return turns.flatMap((item: unknown) => {
     if (typeof item !== "object" || item === null) return [];
     const turn = item as Record<string, unknown>;
-    return typeof turn["day"] === "string" &&
-      typeof turn["conversationId"] === "string" &&
-      Number.isSafeInteger(turn["sequence"]) &&
-      typeof turn["preview"] === "string"
-      ? [
-          {
-            day: turn["day"],
-            conversationId: turn["conversationId"],
-            sequence: turn["sequence"] as number,
-            preview: turn["preview"],
-          },
-        ]
+    if (
+      typeof turn["day"] !== "string" ||
+      typeof turn["conversationId"] !== "string" ||
+      !Number.isSafeInteger(turn["sequence"]) ||
+      typeof turn["preview"] !== "string"
+    )
+      return [];
+    const shown = shownMessageText(turn["preview"]);
+    const stored = Array.isArray(turn["files"])
+      ? turn["files"].flatMap((file: unknown) => {
+          const entry = file as Record<string, unknown> | null;
+          return typeof entry?.["name"] === "string" && typeof entry["kind"] === "string"
+            ? [{ name: entry["name"], kind: entry["kind"] }]
+            : [];
+        })
       : [];
+    return [
+      {
+        day: turn["day"],
+        conversationId: turn["conversationId"],
+        sequence: turn["sequence"] as number,
+        preview: shown.text,
+        files: [...stored, ...shown.files],
+      },
+    ];
   });
 }

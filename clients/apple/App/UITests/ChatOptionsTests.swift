@@ -8,7 +8,7 @@ final class ChatOptionsTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testPickingAnOptionLocksTheOthers() {
+    func testPickingAnOptionFoldsAllTheOptionsAway() {
         let app = DemoApp.launch("next-2-chat-options")
         let labels = ["查哪家最便宜", "发售前一天提醒我", "不用了"]
         let options = labels.map { app.buttons[$0].firstMatch }
@@ -19,15 +19,23 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(options[1], in: app), "could not scroll to the option \(labels[1])")
         options[1].tap()
         for (label, option) in zip(labels, options) {
-            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !option.isEnabled }, "the option \(label) can still be picked after \(labels[1]) was picked")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !option.exists }, "the option \(label) is still shown after \(labels[1]) was picked")
         }
     }
 
-    func testAnAnsweredChoiceShowsWhatWasPickedAndCannotBePickedAgain() {
+    func testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions() {
         let app = DemoApp.launch("next-2-chat-options-chosen")
         XCTAssertTrue(app.staticTexts[SourceText.zh(module, "chat.option.chosen")].firstMatch.waitForExistence(timeout: 10), "the chat does not say which option was picked")
-        let other = app.buttons["先记进日历"].firstMatch
-        XCTAssertTrue(other.waitForExistence(timeout: 5), "the old options are gone from the answer")
-        XCTAssertFalse(other.isEnabled, "an option from an answered choice can still be picked")
+        XCTAssertFalse(app.buttons["先记进日历"].firstMatch.exists, "the options of an answered choice are still shown")
+    }
+
+    func testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot() {
+        let app = DemoApp.launch("next-13-chat-memory-notice")
+        XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条拿不准"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
+        XCTAssertTrue(app.buttons["整理时作废了 1 条记忆"].firstMatch.exists, "the reply does not say the tidy-up removed a memory")
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "条记忆")).count, 0, "an answer that changed no memory shows a memory line")
     }
 }

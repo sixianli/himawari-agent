@@ -96,6 +96,15 @@ export const governanceMessages = [
       account: "andy@example.com",
       connectedAt: "2026-11-01T00:00:00.000Z",
     },
+    accounts: [
+      {
+        key: "primary",
+        account: "andy@example.com",
+        status: "connected",
+        isDefault: true,
+        connectedAt: "2026-11-01T00:00:00.000Z",
+      },
+    ],
     enabled: true,
     quietHours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
     importantSenders: ["smbc.co.jp", "teacher@example.com"],
@@ -235,6 +244,8 @@ export const governanceMessages = [
     keep: "memory-02",
   }),
   fixture("command", "proactive.source.manage", { source: "gmail", action: "disconnect" }),
+  fixture("command", "proactive.account.disconnect", { source: "gmail", accountKey: "work1" }),
+  fixture("command", "proactive.account.set_default", { source: "gmail", accountKey: "work1" }),
   fixture("query", "proactive.sources.read", {}),
   fixture("snapshot", "proactive.sources.snapshot", {
     sources: [
@@ -638,6 +649,27 @@ export const governanceMessages = [
         runBudgetMicros: 500000,
         lastResult: { text: "明天不下雨，不用带伞", at: "2026-11-25T12:01:00.000Z" },
         createdAt: "2026-11-25T00:00:00.000Z",
+        condition: null,
+        checkEveryMinutes: null,
+      },
+      {
+        timerId: "c-0123456789",
+        kind: "condition",
+        title: "盯机票价格",
+        task: "告诉主人价格和在哪订",
+        ownerWords: null,
+        schedule: "-",
+        createdBy: "agreed",
+        status: "active",
+        nextAt: "2026-11-25T13:00:00.000Z",
+        lastAt: "2026-11-25T12:00:00.000Z",
+        runCount: 0,
+        spentMicros: 3000,
+        runBudgetMicros: 20000,
+        lastResult: null,
+        createdAt: "2026-11-25T00:00:00.000Z",
+        condition: "东京到大阪的机票降到五千日元以下",
+        checkEveryMinutes: 60,
       },
     ],
     generatedAt: "2026-11-25T12:00:05.000Z",
@@ -1255,37 +1287,27 @@ export const governanceMessages = [
         },
       ],
     },
-    tidyUps: [
+    changeBatches: [
       {
-        changeId: "memory-consolidation:agent-01:2026-09-11:c1",
-        memoryId: "memory-02",
-        action: "merge",
-        text: "主人的女儿叫小葵",
-        relatedText: "主人的女儿名叫小葵",
-        createdAt: "2026-09-11T00:00:00.000Z",
+        batchId: "cascade:7",
+        kind: "cascade",
+        finishedAt: "2026-09-11T00:00:03.000Z",
         undone: false,
-        undoable: true,
-      },
-      {
-        changeId: "memory-consolidation:agent-01:2026-09-11:c2",
-        memoryId: "memory-03",
-        action: "hold",
-        text: "主人出差时喝便利店的牛奶",
-        relatedText: "主人平时喝明治的牛奶",
-        createdAt: "2026-09-11T00:00:01.000Z",
-        undone: false,
-        undoable: true,
-      },
-    ],
-    conversationReviews: [
-      {
-        reviewId: "memory-review:episode:day_summary:thread-01:1",
-        finishedAt: "2026-09-11T00:00:02.000Z",
-        undone: false,
-        undoable: true,
-        changes: [
-          { memoryId: "memory-04", action: "created" },
-          { memoryId: "memory-02", action: "superseded" },
+        items: [
+          {
+            memoryId: "memory-02",
+            action: "updated",
+            text: "主人周末不去心斋桥了",
+            beforeText: "主人周末常去心斋桥",
+            undone: false,
+          },
+          {
+            memoryId: "memory-03",
+            action: "unsure",
+            text: "主人常和同事在心斋桥吃饭",
+            beforeText: null,
+            undone: false,
+          },
         ],
       },
     ],
@@ -1348,11 +1370,8 @@ export const governanceMessages = [
     manualAddReady: true,
     generatedAt: "2026-09-11T00:00:00.000Z",
   }),
-  fixture("command", "memory.tidy.undo", {
-    changeId: "memory-consolidation:agent-01:2026-09-11:c1",
-  }),
-  fixture("command", "memory.conversationReview.undo", {
-    reviewId: "memory-review:episode:day_summary:thread-01:1",
+  fixture("command", "memory.batch.undo", {
+    batchId: "cascade:7",
   }),
   fixture("command", "memory.reminder.respond", {
     reminderId: "reminder:memory-01",

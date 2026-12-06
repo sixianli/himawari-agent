@@ -5,7 +5,7 @@ import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
-import { reminderSchedule } from "../src/production-memory-capture.js";
+import { reminderSchedule } from "../src/production-memory-candidates.js";
 import { HIMAWARI_IDENTITY, runCapabilityNotice } from "../src/production-run-policy.js";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");

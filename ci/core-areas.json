@@ -8,7 +8,9 @@
         "packages/prompt-catalog/",
         "apps/agent-service/src/production-model-",
         "apps/agent-service/src/production-magpie-models.ts",
-        "apps/agent-service/src/production-device-chat-models.ts"
+        "apps/agent-service/src/production-device-chat-models.ts",
+        "apps/agent-service/src/production-run-dispatch",
+        "apps/agent-service/src/production-failure-isolation.ts"
       ]
     },
     {

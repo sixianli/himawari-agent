@@ -57,7 +57,6 @@ import {
   type VaultService,
 } from "@himawari-agent/application";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
-import { MemoryConsolidationService, undoConversationReview } from "@himawari-agent/memory-engine";
 import {
   SqliteGovernedDeletionAdapter,
   type SqliteProductStateRepository,
@@ -176,7 +175,9 @@ import {
   PRODUCTION_MEMORY_OPERATIONS,
   ProductionMemoryControl,
 } from "./production-memory-control.js";
+import { undoMemoryChangeBatch } from "./production-memory-dream.js";
 import { ProductionMemoryInbox } from "./production-memory-inbox.js";
+import { memoryNoticesReader } from "./production-memory-notices.js";
 import {
   PRODUCTION_MEMORY_SEARCH_OPERATIONS,
   ProductionMemorySearch,
@@ -303,7 +304,10 @@ export interface ProductionHttpCompositionOptions {
     price?: { input: number; output: number };
     priceTier?: "low" | "mid" | "high";
   }[];
-  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "firstEmittedAt">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf"
+  >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -1180,6 +1184,7 @@ export async function createProductionHttpComposition(
       ? {
           backgroundWork: {
             read: () => backgroundWork.backgroundWork(),
+            taskTree: (runId: string) => backgroundWork.taskTree(runId),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
           },
@@ -1187,6 +1192,7 @@ export async function createProductionHttpComposition(
       : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
+    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
     messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
@@ -1213,6 +1219,7 @@ export async function createProductionHttpComposition(
       trace: repository.traceStore(),
       payloads: () => repository.payloadStore(ownerId, agentId),
       protector: payloadProtector,
+      ...(options.live ? { live: options.live } : {}),
       resources: {
         readInventory: async (scope) => {
           if (scope.ownerId !== ownerId || scope.agentId !== agentId)
@@ -1347,21 +1354,6 @@ export async function createProductionHttpComposition(
       })
     : undefined;
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
-  const memoryJobs = repository.memoryProjectionJobs();
-  const memoryTidyUp = options.memory
-    ? new MemoryConsolidationService({
-        store: repository.memoryConsolidation(),
-        state: repository.productMemoryState(),
-        memory: options.memory.service,
-        generationFor: async (memoryId) =>
-          (await memoryJobs.listByMemory(memoryId)).at(-1)?.generationId,
-        readText: async () => undefined,
-        storeText: async () => {
-          throw new Error("MEMORY_CONSOLIDATION_WRITE_UNAVAILABLE");
-        },
-        now: clock,
-      })
-    : undefined;
   const inboxSettings = new ProductionInboxSettings({
     scope: { ownerId, agentId },
     store: repository.inbox(),
@@ -1549,24 +1541,21 @@ export async function createProductionHttpComposition(
             ? { timeZone: configuration.runPolicy.timeZone }
             : {}),
         }),
-        consolidation: {
-          store: repository.memoryConsolidation(),
-          undo: (changeId) => memoryTidyUp?.undo(changeId) ?? Promise.resolve(),
-        },
-        conversationReviews: {
-          store: repository.memoryConversationReviews(),
-          undo: (reviewId) =>
+        basis: repository.memoryBasis(),
+        changeBatches: {
+          store: repository.memoryChangeBatches(),
+          undo: (batchId) =>
             options.memory
-              ? undoConversationReview(
+              ? undoMemoryChangeBatch(
                   {
-                    store: repository.memoryConversationReviews(),
+                    store: repository.memoryChangeBatches(),
                     state: repository.productMemoryState(),
                     memory: options.memory.service,
-                    generationFor: async (memoryId) =>
-                      (await memoryJobs.listByMemory(memoryId)).at(-1)?.generationId,
-                    now: clock,
+                    book: repository.memoryBook(),
+                    clock: { now: clock },
                   },
-                  reviewId,
+                  { ownerId, agentId },
+                  batchId,
                 )
               : Promise.resolve(),
         },
@@ -1828,12 +1817,14 @@ export async function createProductionHttpComposition(
     ...(subthreads
       ? {
           approvalOrigin: async (threadId: string) => {
-            const parent = await subthreads.parentOf(threadId).catch(() => undefined);
-            if (!parent) return null;
-            const title = await approvalThreadTitle(parent).catch(() => null);
+            const origin = await subthreads.origin(threadId).catch(() => undefined);
+            if (!origin) return null;
+            const title = await approvalThreadTitle(origin.mainThreadId).catch(() => null);
             return {
-              threadId: parent,
+              threadId: origin.mainThreadId,
               threadTitle: title === null ? null : (approvalBodyPreview(title, 120) ?? null),
+              task: approvalBodyPreview(origin.matter, 128),
+              subthread: origin.title === null ? null : approvalBodyPreview(origin.title, 20),
             };
           },
         }

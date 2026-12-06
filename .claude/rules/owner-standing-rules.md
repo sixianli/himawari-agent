@@ -44,6 +44,7 @@
 - 会删东西的上线，所有要 Andy 选的选项先选完，再上线。
 - 上线生产不再需要 Andy 授权（Andy 2026-11-26 原话：“把这个限制去掉以后，你也可以自己上线，不要老是来问我”）：出包、部署、重启、读回验证、失败后的回滚，由线程自己做并报告结果。仍要先问他的只有：删除或不可逆地改动生产数据，以及花钱超过上面“钱和模型”一节的预算。
 - 合并 PR 一律由做这个 PR 的线程执行，不让 Andy 自己去 GitHub 操作。过了[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)写的合并条件，线程就自己合并，不等 Andy 说“合并”，也不问他要不要合。这包括改模型调用、提示词和工具、权限和授权、数据库表、设计文档和规则的 PR（Andy 2026-11-24 原话：“为什么都要让我说合并啊？合并你就让他们合就行了，老是让我介入。我很忙的，我没那么多时间”）。这一条只放开合并这一步：合并本身不再需要 Andy 点头；上线生产、动生产数据、花钱超过上面“钱和模型”一节的先问线仍要先问 Andy，本文件和其他规则里别的先问要求（例如大改动先出方案、删 Mac 上的文件）也照旧。Andy 点名说某个 PR 要他过目时，那个 PR 等他看过再合。线程在 CI 变绿后给 PR 加 `merge-queue` 标签，由合并队列在最新 `main` 上重测后合并；改了 CI 自身文件的 PR 不进队列，照交付模式直接合并（[ADR 0292](../../docs/adr/0292-how-ci-runs-now.md#merge-queue)）；Andy 临时放宽 CI 门禁期间怎么合，见交付模式。
+- 评测题和裁判的例外（Andy 2026-12-03 同意）：PR 删题、改已有题、放宽门槛或基线、改裁判提示词或判分脚本、删题集，或者改评测保护检查本身时，必过检查 `eval-integrity`（`scripts/evals/integrity.mjs`，由 `.github/workflows/eval-integrity.yml` 用 main 上的版本运行）会失败，并在 PR 里列出清单，等 Andy 本人在 PR 里回复一行 `/eval-ok`。加题、加题集、调严门槛直接放行。线程遇到它失败时，给协调者发一句话和 PR 链接，然后先做别的；线程不得自己在 PR 里发 `/eval-ok`，也不得为了让它通过而改它的范围。
 - 合并前的 OpenCode 模型复核已暂停：方案讨论、方案说法核对和代码复核都不跑，合并只看测试和 CI（Andy 2026-11-25 原话：“把 opencode 的审核给它暂停掉。无论是方案的审核还是 Code Review，都不需要 opencode 来审核了”“我觉得 opencode 的审核太浪费 token 和时间了”；见 [AGENTS.md](../../AGENTS.md#working-with-opencode)）。恢复后：合并前的模型复核由 Andy 控制：他说跳过就跳过（不论复核了几轮），说停就停，说这次用哪家服务方就用哪家；线程怎么做见[Andy 怎样控制复核](../../.agents/instructions/model-review.md#owner-control)。
 
 <a id="prompt-layout-for-the-kv-cache"></a>
@@ -71,5 +72,6 @@
 
 - Andy 2026-11-26 定（原话：“iOS watchOS macOS 的 app 的 ui 和 ux 必须遵守和践行 apple 最新的开发规范，包括不限于各种组件的设计，页面的设计，各用户的交互方式等等”）：iPhone、Apple Watch、Mac 三个 App 的组件、页面和交互方式，都按苹果当前版本的《Human Interface Guidelines》（苹果官方的界面设计规范，<https://developer.apple.com/design/human-interface-guidelines>）做。
 - 能用系统组件就用系统组件：导航用系统导航栏（返回钮、标题、边缘右滑返回），搜索用 `.searchable`，分段切换用 `Picker(.segmented)`，列表、开关、菜单、弹层、左滑操作都用系统的。只有系统组件做不出已经定稿的设计时才自绘，并写明原因；自绘的组件在点击区域（至少 44×44 点、整块可点）、按下反馈、动态字体和 VoiceOver 上要和系统组件一样好。细则见 [界面设计规范第 70 条](../../docs/ui-ux-design-guide.md)。
+- 视觉风格和设计语言照 Claude iOS App 做（Andy 2026-12-05 原话：“请你固定住这个风格……Claude 的这个设计风格，还有它的设计语言，以后不要再改了……不要再改着改着又改回去了”）：中性为主，细线图标和正文同色、不加底色块，设置页是系统大圆角卡片分组。这是定稿，只有 Andy 亲口能改；细则见[设计语言（定稿）](../../docs/ui-ux-design-guide.md#design-language)。
 - 设计稿和规划与这条冲突时，以这条为准，并告诉规划线程改设计稿。
 - 门槛：`npm run check:apple-design` 拦下页面代码里只有字能点的按钮样式（`.plain`、`.borderless`）。

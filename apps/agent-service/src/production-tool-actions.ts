@@ -27,7 +27,6 @@ import {
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
-import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   RULE_LIST_CAPABILITY_REF,
   RULE_SET_CAPABILITY_REF,
@@ -37,6 +36,7 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
+import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
   REMINDER_LIST_CAPABILITY_REF,
@@ -471,6 +471,51 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "task",
     ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "create_condition_task",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}create_condition_task`,
+    operation: "create",
+    targetType: "owner-subthread",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "设一个条件任务：某件事发生了就做一件事",
+      en: "Set a task that runs when something happens",
+      ja: "何かが起きたら動くタスクを設定する",
+    }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "update_condition_task",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}update_condition_task`,
+    operation: "update",
+    targetType: "owner-subthread",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "记下条件任务满足了一次，或改条件任务",
+      en: "Record that a conditional task was met, or change it",
+      ja: "条件付きタスクの成立を記録する、または変更する",
+    }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "stop_condition_task",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}stop_condition_task`,
+    operation: "stop",
+    targetType: "owner-subthread",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "停掉一个条件任务",
+      en: "Stop a conditional task",
+      ja: "条件付きタスクを止める",
+    }),
   },
   {
     ...READ_DEFAULTS,

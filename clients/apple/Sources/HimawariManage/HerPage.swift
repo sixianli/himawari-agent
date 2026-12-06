@@ -39,6 +39,8 @@ public struct HerPage: View {
         case about
         case name
         case model
+        case workSettings
+        case workSetting(String)
         case serverStatus
         case yourData
         case exportData
@@ -46,15 +48,17 @@ public struct HerPage: View {
         case importPaste
         case importPreview
         case files
+        case tasks
     }
 
     @State private var settings: SettingsStore
     @State private var heroScrolledAway = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var heroScroll = HeroScroll()
     @State private var memory: MemoryStore
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
     @State private var personal: PersonalStore
+    @State private var workSettings: WorkSettingsStore
     @State private var files: OwnerFilesStore
     @State private var connections: ConnectionsStore
     @State private var agents: AgentsStore
@@ -78,8 +82,10 @@ public struct HerPage: View {
     private let removedThisDevice: () -> Void
     private let unsentMessages: () -> Int?
     private var highlightsDevice: String?
+    private var memoryOpening: MemoryRootView.Opening?
     private let countVault: () async -> HerVaultCount
     private let vault: ((@escaping () -> Void) -> AnyView)?
+    private let tasks: (() -> AnyView)?
     private let server: String?
 
     public init(
@@ -97,10 +103,13 @@ public struct HerPage: View {
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
         opensDevices: Bool = false,
-        highlightsDevice: String? = nil
+        highlightsDevice: String? = nil,
+        opensMemoryBatch: String? = nil,
+        tasks: (() -> AnyView)? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
         self.highlightsDevice = highlightsDevice
+        memoryOpening = opensMemoryBatch.map { .batch($0) }
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
         server = api.http.currentCredentials?.origin.absoluteString
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
@@ -108,6 +117,7 @@ public struct HerPage: View {
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }))
+        _workSettings = State(initialValue: WorkSettingsStore(gateway: gateway))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
         _agents = State(initialValue: AgentsStore(gateway: gateway))
@@ -126,6 +136,7 @@ public struct HerPage: View {
         self.close = close
         self.removedThisDevice = removedThisDevice
         self.unsentMessages = unsentMessages
+        self.tasks = tasks
         countVault = {
             do {
                 return .items(try await api.vaultSnapshot().items.count)
@@ -149,6 +160,7 @@ public struct HerPage: View {
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
         let demoGateway = gateway ?? ManageGateway(transport: NoTransport())
         _personal = State(initialValue: personal ?? PersonalStore(gateway: demoGateway, loadModels: { nil }))
+        _workSettings = State(initialValue: WorkSettingsStore(gateway: demoGateway))
         _files = State(initialValue: files ?? OwnerFilesStore(files: nil))
         _connections = State(initialValue: connections ?? ConnectionsStore(connections: nil))
         _agents = State(initialValue: agents ?? AgentsStore(agents: nil))
@@ -167,6 +179,7 @@ public struct HerPage: View {
         close = {}
         removedThisDevice = {}
         unsentMessages = { 0 }
+        tasks = nil
         let shown = vaultItems
         countVault = { shown }
         server = "https://himawari.example"
@@ -177,12 +190,7 @@ public struct HerPage: View {
         NavigationStack(path: $path) {
             List {
                 Section {
-                    HerHero()
-                        .scrollTransition(.interactive, axis: .vertical) { hero, phase in
-                            hero
-                                .scaleEffect(phase.value < 0 ? 1 + phase.value / 2 : 1, anchor: .top)
-                                .opacity(phase.value < 0 ? 1 + phase.value : 1)
-                        }
+                    HerHero(scroll: heroScroll)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                 }
@@ -204,17 +212,18 @@ public struct HerPage: View {
                     }
                 }
             }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top > DesignTokens.Her.heroPaddingTop + DesignTokens.Her.heroAvatar
-            } action: { _, away in
-                withAnimation(reduceMotion ? nil : .easeInOut) { heroScrolledAway = away }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                HeroScroll.progress(scrolled: geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, progress in
+                heroScroll.progress = progress
+                let away = progress >= 1
+                if away != heroScrolledAway { heroScrolledAway = away }
             }
             .refreshable { await load() }
             .herList(M.herPage)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    HerTitle()
-                        .opacity(heroScrolledAway ? 1 : 0)
+                    HerTitle(scroll: heroScroll)
                         .accessibilityHidden(!heroScrolledAway)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -250,6 +259,7 @@ public struct HerPage: View {
     private func page(_ entry: HerEntry) -> Page? {
         switch entry {
         case .files: .files
+        case .tasks: .tasks
         case .personalization: .personalization
         case .notifications: .notificationsHub
         case .voice: .voice
@@ -265,6 +275,7 @@ public struct HerPage: View {
     private func isAvailable(_ entry: HerEntry) -> Bool {
         switch entry {
         case .files: files.phase != .unsupported
+        case .tasks: tasks != nil
         case .personalization, .noMoreAsking, .yourData, .devices, .about: true
         case .notifications: timers.phase != .unsupported || quietHours.hours != nil
         case .voice: listening != nil
@@ -293,7 +304,7 @@ public struct HerPage: View {
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
-            MemoryRootView(store: memory, talk: talk)
+            MemoryRootView(store: memory, opening: memoryOpening, talk: talk)
         case .rules:
             RulesPage(store: memory, quietHours: quietHours.hours, talk: talk)
         case .notifications:
@@ -340,10 +351,16 @@ public struct HerPage: View {
             MemoryImportPreviewPage(store: memoryImport, finish: finishImport) { path.removeLast() }
         case .files:
             FilesPage(store: files)
+        case .tasks:
+            tasks?()
         case .name:
             NamePage(store: personal) { path.removeLast() }
         case .model:
             ModelPage(store: personal) { path.removeLast() }
+        case .workSettings:
+            WorkSettingsPage(store: workSettings)
+        case .workSetting(let key):
+            WorkSettingPage(store: workSettings, key: key) { path.removeLast() }
         case .approvals:
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }
@@ -372,19 +389,49 @@ public struct HerPage: View {
     }
 }
 
+@MainActor @Observable
+final class HeroScroll {
+    var progress: CGFloat = 0
+
+    static var distance: CGFloat {
+        DesignTokens.Her.heroPaddingTop + DesignTokens.Her.heroAvatar + DesignTokens.Her.heroGap + DesignTokens.Her.heroWordmarkSize
+    }
+
+    static func progress(scrolled: CGFloat) -> CGFloat {
+        min(1, max(0, scrolled / distance))
+    }
+
+    var heroOpacity: CGFloat {
+        let start = DesignTokens.Her.heroFadeStart
+        return progress <= start ? 1 : max(0, 1 - (progress - start) / (1 - start))
+    }
+
+    var titleOpacity: CGFloat {
+        let start = DesignTokens.Her.heroFadeStart
+        return progress <= start ? 0 : min(1, (progress - start) / (1 - start))
+    }
+
+    var heroScale: CGFloat {
+        1 - (1 - DesignTokens.Her.titleAvatar / DesignTokens.Her.heroAvatar) * progress
+    }
+
+    var titleScale: CGFloat {
+        let grown = DesignTokens.Her.heroAvatar / DesignTokens.Her.titleAvatar
+        return 1 + (grown - 1) * (1 - titleOpacity) * 0.25
+    }
+}
+
 struct HerHero: View {
+    let scroll: HeroScroll
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(spacing: DesignTokens.Her.heroGap) {
-            ZStack {
-                Circle()
-                    .fill(Color.hmSpeak)
-                    .frame(width: DesignTokens.Her.heroAvatar, height: DesignTokens.Her.heroAvatar)
-                SunflowerMark()
-                    .frame(width: DesignTokens.Her.heroMark, height: DesignTokens.Her.heroMark)
-                    .environment(\.colorScheme, .dark)
-            }
+            GlassMark(side: DesignTokens.Her.heroAvatar, mark: DesignTokens.Her.heroMark, seeds: Int(DesignTokens.Chat.puckSeeds))
             Wordmark(size: DesignTokens.Her.heroWordmarkSize)
         }
+        .scaleEffect(reduceMotion ? 1 : scroll.heroScale, anchor: .top)
+        .opacity(scroll.heroOpacity)
         .frame(maxWidth: .infinity)
         .padding(.top, DesignTokens.Her.heroPaddingTop)
         .padding(.bottom, DesignTokens.Her.heroPaddingBottom)
@@ -392,12 +439,16 @@ struct HerHero: View {
 }
 
 struct HerTitle: View {
+    let scroll: HeroScroll
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: DesignTokens.Her.heroGap) {
-            SunflowerMark()
-                .frame(width: DesignTokens.IconSize.listRow, height: DesignTokens.IconSize.listRow)
+            GlassMark(side: DesignTokens.Her.titleAvatar, mark: DesignTokens.Her.titleMark)
             Wordmark(size: DesignTokens.TypeScale.navTitle.size)
         }
+        .scaleEffect(reduceMotion ? 1 : scroll.titleScale)
+        .opacity(scroll.titleOpacity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(M.herPage))
         .accessibilityAddTraits(.isHeader)

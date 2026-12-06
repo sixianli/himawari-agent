@@ -107,7 +107,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 
 ### 流式工具调用和日志
 
-- 模型流式写工具参数时，只记录进度（路径、行数），事件为 `runtime.tool_call.writing`，不存每一刻的参数快照。
+- 模型流式输出时数据库只记每一步，写文件的进度（路径、行数）放在内存里，见 [ADR 0325](0325-run-progress-is-kept-in-memory-and-only-steps-are-stored.md)。
 - 命令 30 秒没有任何输出时写诊断 `sandbox.command.silent`，不停止命令。
 - 命令退出未知、启动前被拒、执行中丢失、因轮询出错被取消，各写一条诊断，不静默吞掉。
 
@@ -129,7 +129,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 - 每次调用都完整核对授权：开销大，换来的只是比版本号已经能发现的变化。
 - 结果未知时自动重发：可能把外部动作做两次。
 - 命令超时就终止整轮：一次超时不该让整件事失败，模型可以换做法。
-- 存流式参数的每一刻快照：记录暴涨，对恢复没有用。
+- 存流式输出的每一刻快照：见 [ADR 0325](0325-run-progress-is-kept-in-memory-and-only-steps-are-stored.md#options)。
 
 [返回目录](#contents)
 

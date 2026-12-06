@@ -18,12 +18,25 @@ function swiftFiles(directory) {
   });
 }
 
-function tablerNames(source) {
+function enumCases(source) {
+  const enumBody = source.slice(
+    source.indexOf("enum IconName"),
+    source.indexOf("public static let systemGlyphs"),
+  );
+  return [...enumBody.matchAll(/^\s*case\s+(\w+)/gmu)].map((match) => match[1]);
+}
+
+function systemGlyphs(source) {
   const block = source.slice(
-    source.indexOf("static let tabler"),
-    source.indexOf("public var drawnFromTabler"),
+    source.indexOf("static let systemGlyphs"),
+    source.indexOf("public static let tabler"),
   );
   return [...block.matchAll(/\.(\w+)/gu)].map((match) => match[1]);
+}
+
+function tablerNames(source) {
+  const glyphs = new Set(systemGlyphs(source));
+  return enumCases(source).filter((name) => !glyphs.has(name));
 }
 
 function rawName(source, caseName) {
@@ -35,11 +48,10 @@ function rawName(source, caseName) {
 
 it("names an SF Symbol for every icon and draws only the chosen ones from Tabler", () => {
   const source = iconSource();
-  const enumBody = source.slice(
-    source.indexOf("enum IconName"),
-    source.indexOf("public static let tabler"),
+  expect(source).toContain(
+    "public static let tabler: Set<IconName> = Set(allCases).subtracting(systemGlyphs)",
   );
-  const cases = [...enumBody.matchAll(/^\s*case\s+(\w+)/gmu)].map((match) => match[1]);
+  const cases = enumCases(source);
   const mapped = [...source.matchAll(/^\s*case \.(\w+): "([a-z0-9.]+)"$/gmu)].map((m) => m[1]);
   expect(cases.length).toBeGreaterThan(50);
   expect(mapped.sort()).toEqual([...cases].sort());
@@ -70,6 +82,22 @@ it("ships the Tabler licence and the generator list for exactly the icons it dra
       !file.endsWith("AnswerCode.swift"),
   );
   expect(strays).toEqual([]);
+});
+
+it("draws every line icon on Tabler's 24 grid with one thin stroke and no fill", () => {
+  const catalog = path.join(design, "Resources/Icons.xcassets");
+  const problems = [];
+  for (const entry of readdirSync(catalog).filter((name) => name.endsWith(".imageset"))) {
+    const name = entry.replace(/\.imageset$/u, "");
+    const svg = readFileSync(path.join(catalog, entry, `${name}.svg`), "utf8");
+    const open = svg.slice(0, svg.indexOf(">"));
+    const stroke = name.endsWith("-large") ? "1.3" : "1.5";
+    if (!open.includes('viewBox="0 0 24 24"')) problems.push(`${name}: not on the 24 grid`);
+    if (!open.includes('fill="none"')) problems.push(`${name}: filled`);
+    if (!open.includes(`stroke-width="${stroke}"`))
+      problems.push(`${name}: stroke is not ${stroke}`);
+  }
+  expect(problems).toEqual([]);
 });
 
 const settingsScope = [
@@ -110,9 +138,7 @@ function settingsIconProblems(root = apple) {
         "RowIcon: the size that follows the text size must be read inside the view capped at xxxLarge, or the icon keeps growing and pushes the row text out",
       );
     if (
-      !/RowIconGlyph\(name: name\)\s*\.dynamicTypeSize\(\.\.\.DynamicTypeSize\.xxxLarge\)/u.test(
-        outer,
-      )
+      !/RowIconGlyph\([^)]*\)\s*\.dynamicTypeSize\(\.\.\.DynamicTypeSize\.xxxLarge\)/u.test(outer)
     )
       problems.push(
         "RowIcon: must draw RowIconGlyph under .dynamicTypeSize(...DynamicTypeSize.xxxLarge)",
@@ -120,17 +146,21 @@ function settingsIconProblems(root = apple) {
     const glyphStart = icon.indexOf("struct RowIconGlyph");
     const body = glyphStart < 0 ? outer : icon.slice(glyphStart, icon.indexOf("\n}\n", glyphStart));
     if (
-      !/Image\(systemName: name\.symbol\)\s*\.font\(\.system\(size: RowIconInk\.symbolPoint\(name\.symbol, ink: ink\), weight: Self\.weight\)\)/u.test(
+      !/Image\(name\.rawValue, bundle: \.module\)\s*\.renderingMode\(\.template\)\s*\.resizable\(\)\s*\.frame\(width: side, height: side\)/u.test(
         body,
-      )
+      ) ||
+      body.includes("Image(systemName:")
     ) {
       problems.push(
-        "RowIcon: SF Symbols must be drawn at one weight, at the point size that makes their visible ink the same size, not stretched into a box",
+        "RowIcon: every row icon is a line icon from the shared 24 grid, drawn at one size",
       );
     }
-    if (!body.includes("RowIconInk.tablerSide(name.rawValue, ink: ink)")) {
+    if (
+      /\.background\(|RoundedRectangle|Plate/u.test(body) ||
+      !outer.includes("DesignTokens.Colors.rowIcon.color")
+    ) {
       problems.push(
-        "RowIcon: Tabler images must be sized so their visible ink matches the SF Symbols",
+        "RowIcon: row icons are bare text-colored lines with no plate, as in the Claude iOS app",
       );
     }
     for (const banned of [
@@ -143,6 +173,7 @@ function settingsIconProblems(root = apple) {
       if (body.includes(banned)) problems.push(`RowIcon: must not use ${banned}`);
     }
   }
+  const glyphs = new Set(systemGlyphs(icon));
   for (const file of settingsFiles(root)) {
     const lines = readFileSync(file, "utf8").split("\n");
     const name = path.relative(root, file);
@@ -150,6 +181,10 @@ function settingsIconProblems(root = apple) {
       const at = `${name}:${index + 1}`;
       if (/Icon\.listRow\(/u.test(line))
         problems.push(`${at}: row icons go through RowIcon, not Icon.listRow`);
+      for (const call of line.matchAll(/RowIcon\(\.(\w+)/gu)) {
+        if (glyphs.has(call[1]))
+          problems.push(`${at}: RowIcon(.${call[1]}) is a control glyph, not a line icon`);
+      }
       if (/\bImage\(/u.test(line))
         problems.push(`${at}: settings draws no images directly; use RowIcon`);
       for (const call of line.matchAll(/(?<![A-Za-z])Icon\(([^)]*)\)/gu)) {
@@ -193,5 +228,21 @@ it("catches the build 408 settings page, where row icons were stretched SF Symbo
   );
   expect(problems).toContain(
     "Sources/HimawariManage/HerHubPages.swift:45: row icons go through RowIcon, not Icon.listRow",
+  );
+});
+
+it("catches the photos and files page after PR 1005, where row icons mixed SF Symbols scaled by their outline with Tabler images", () => {
+  const inkOnly = fileURLToPath(
+    new URL("./fixtures/settings-icons-files-page-ink/", import.meta.url),
+  );
+  expect(settingsIconProblems(inkOnly)).toContain(
+    "RowIcon: every row icon is a line icon from the shared 24 grid, drawn at one size",
+  );
+});
+
+it("catches the gold plates Andy rejected on 2026-12-05, where every row icon sat on a solid gold tile", () => {
+  const plates = fileURLToPath(new URL("./fixtures/settings-icons-gold-plates/", import.meta.url));
+  expect(settingsIconProblems(plates)).toContain(
+    "RowIcon: row icons are bare text-colored lines with no plate, as in the Claude iOS app",
   );
 });

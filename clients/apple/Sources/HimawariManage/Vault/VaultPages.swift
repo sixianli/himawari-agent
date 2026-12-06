@@ -235,7 +235,6 @@ struct VaultSecretField: View {
                         Button { choosingPhoto = true } label: { Label(M.vaultScanPhoto, systemImage: "photo") }
                     } label: {
                         RowIcon(.scan)
-                            .foregroundStyle(Color.hmSun)
                             .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
                             .contentShape(Rectangle())
                     }
@@ -676,7 +675,6 @@ public struct VaultApprovalView: View {
             ForEach(items, id: \.id) { item in
                 HStack(spacing: VL.buttonGap) {
                     RowIcon(item.kind == .apiKey ? .key : .lock)
-                        .foregroundStyle(Color.hmText)
                         .frame(width: VL.tile, height: VL.tile)
                         .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
                     VStack(alignment: .leading, spacing: SL.rowTextGap) {

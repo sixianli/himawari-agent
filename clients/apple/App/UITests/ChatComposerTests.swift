@@ -25,9 +25,8 @@ final class ChatComposerTests: XCTestCase {
         UIPasteboard.general.string = copied
         let app = DemoApp.launch("04-chat")
         let field = input(in: app)
-        field.press(forDuration: 1.2)
         let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
-        XCTAssertTrue(paste.waitForExistence(timeout: 5), "long-pressing the empty chat input did not offer Paste")
+        XCTAssertTrue(DemoApp.longPress(field, for: 1.2, until: paste), "long-pressing the empty chat input did not offer Paste")
         paste.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { (field.value as? String) == copied }, "Paste did not put the copied text into the chat input")
         XCTAssertTrue(app.buttons["chat.send"].firstMatch.waitForExistence(timeout: 5), "the send button did not show after pasting")
@@ -56,9 +55,8 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer text is not on screen")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { answer.isHittable }, "the answer text cannot be touched")
         let before = answer.frame
-        answer.press(forDuration: 1.5)
         let copy = app.buttons[SourceText.zh("HimawariChat", "chat.menu.copy")].firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long-pressing the answer did not open its menu")
+        XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: copy), "long-pressing the answer did not open its menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !copy.exists }, "tapping outside did not close the message menu")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 3) { answer.frame == before }, "the answer did not settle back where it was after the menu closed: \(before) became \(answer.frame)")
@@ -71,6 +69,22 @@ final class ChatComposerTests: XCTestCase {
         offline.terminate()
         let online = DemoApp.launch("04-chat")
         XCTAssertFalse(shows(notice, in: online), "the connected chat says \(notice)")
+    }
+
+    func testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing() {
+        let notice = SourceText.zh("HimawariChat", "process.offline")
+        let working = "正在查路线"
+        let cutOff = DemoApp.launch("16-chat-states-7-answering-offline")
+        XCTAssertTrue(labelled(notice, in: cutOff).waitForExistence(timeout: 10), "the answer cut off by the connection does not say \(notice)")
+        XCTAssertFalse(labelled(working, in: cutOff).exists, "the answer cut off by the connection still says \(working)")
+        cutOff.terminate()
+        let connected = DemoApp.launch("16-chat-states-5-answering")
+        XCTAssertTrue(labelled(working, in: connected).waitForExistence(timeout: 10), "the connected answer does not say \(working)")
+        XCTAssertFalse(labelled(notice, in: connected).exists, "the connected answer says \(notice)")
+    }
+
+    private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func input(in app: XCUIApplication) -> XCUIElement {

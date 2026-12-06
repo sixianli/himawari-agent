@@ -36,6 +36,7 @@ public enum DesignTokens {
         public static let iconTile = highlight
         public static let link = sun
         public static let replyBar = sun
+        public static let rowIcon = text
         public static let streamingDot = sunBright
     }
 
@@ -313,6 +314,7 @@ public enum DesignTokens {
         public static let backgroundCardGap: CGFloat = 16
         public static let backgroundCardHeaderPaddingY: CGFloat = 14
         public static let backgroundCardPaddingY: CGFloat = 6
+        public static let backgroundLayerIndent: CGFloat = 20
         public static let backgroundPageGap: CGFloat = 20
         public static let backgroundRowLineGap: CGFloat = 3
         public static let backgroundRowPaddingY: CGFloat = 12
@@ -347,6 +349,11 @@ public enum DesignTokens {
         public static let headerFadeWithBackgroundSolid: CGFloat = 156
         public static let inlineCodePadding: CGFloat = 3
         public static let inlineCodeRadius: CGFloat = 4
+        public static let launchDwell: CGFloat = 0.35
+        public static let launchFadeSeconds: CGFloat = 0.25
+        public static let launchLongestWait: CGFloat = 1.5
+        public static let launchSeconds: CGFloat = 0.6
+        public static let launchSize: CGFloat = 160
         public static let listGap: CGFloat = 4
         public static let listIndent: CGFloat = 4
         public static let listMarkerGap: CGFloat = 6
@@ -361,9 +368,9 @@ public enum DesignTokens {
         public static let puckBusySpeed: CGFloat = 3
         public static let puckContentGap: CGFloat = 12
         public static let puckLine: CGFloat = 0.5
-        public static let puckMark: CGFloat = 69
+        public static let puckMark: CGFloat = 55
         public static let puckSeeds: CGFloat = 105
-        public static let puckSize: CGFloat = 84
+        public static let puckSize: CGFloat = 67
         public static let puckTop: CGFloat = 6
         public static let quoteBar: CGFloat = 3
         public static let quoteGap: CGFloat = 10
@@ -379,14 +386,15 @@ public enum DesignTokens {
     }
 
     public enum Her {
-        public static let heroAvatar: CGFloat = 76
-        public static let heroAvatarRadius: CGFloat = 38
+        public static let heroAvatar: CGFloat = 60
+        public static let heroAvatarRadius: CGFloat = 30
+        public static let heroFadeStart: CGFloat = 0.6
         public static let heroGap: CGFloat = 6
-        public static let heroMark: CGFloat = 58
+        public static let heroMark: CGFloat = 49
         public static let heroPaddingTop: CGFloat = 18
         public static let heroPaddingHorizontal: CGFloat = 0
         public static let heroPaddingBottom: CGFloat = 4
-        public static let heroWordmarkSize: CGFloat = 30
+        public static let heroWordmarkSize: CGFloat = 24
         public static let pageGap: CGFloat = 18
         public static let pagePaddingTop: CGFloat = 58
         public static let pagePaddingHorizontal: CGFloat = 16
@@ -395,6 +403,8 @@ public enum DesignTokens {
         public static let rowSubtitleGap: CGFloat = 2
         public static let rowSymbolWidth: CGFloat = 28
         public static let rowTileRadius: CGFloat = 10
+        public static let titleAvatar: CGFloat = 24
+        public static let titleMark: CGFloat = 20
     }
 
     public enum Avatar {

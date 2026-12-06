@@ -4,7 +4,7 @@
 <a id="delivery-mode"></a>
 ## 交付模式
 
-在决定一项改动需要哪些测试、文档步骤、合并检查或生产步骤之前，先读仓库根目录的 `DELIVERY_MODE`。只要它写的是 `fast`，[.agents/instructions/delivery-mode.md](.agents/instructions/delivery-mode.md) 就替代它在本文件和 `.agents/instructions/` 下各文件中点名的那些规则。只有用户能切换模式。合并前 PR 最新提交上的 `ci/required` 和 `apple/iphone` 必须都是成功（判定不用跑而跳过的算通过）；草稿 PR 不跑 CI、CI 没变绿时怎么办、CI 在哪台机器上跑，见[快速模式](.agents/instructions/delivery-mode.md#fast-mode)。
+在决定一项改动需要哪些测试、文档步骤、合并检查或生产步骤之前，先读仓库根目录的 `DELIVERY_MODE`。只要它写的是 `fast`，[.agents/instructions/delivery-mode.md](.agents/instructions/delivery-mode.md) 就替代它在本文件和 `.agents/instructions/` 下各文件中点名的那些规则。只有用户能切换模式。合并前 PR 最新提交上的 `ci/required` 和 `apple/iphone` 必须都是成功（判定不用跑而跳过的算通过），`eval-integrity` 也必须是成功（删减或放宽评测时要 Andy 本人同意，见[长期规则](.claude/rules/owner-standing-rules.md#authorization-deploys-and-merges)）；草稿 PR 不跑 CI、CI 没变绿时怎么办、CI 在哪台机器上跑，见[快速模式](.agents/instructions/delivery-mode.md#fast-mode)。
 
 <a id="product-vision"></a>
 ## 产品愿景
@@ -97,7 +97,7 @@ Andy 的全局指令已复制到 [.claude/rules/owner-global-instructions.md](.c
 <a id="apple-client-design"></a>
 ## 苹果客户端的界面设计
 
-设计或修改 iPhone、Apple Watch、Mac 三个 App 的界面和交互之前，先读 [docs/ui-ux-design-guide.md](docs/ui-ux-design-guide.md)。界面和交互一律照苹果最新的《Human Interface Guidelines》（苹果官方界面设计规范）做，能用系统组件就用系统组件，见 [Andy 定的长期规则](.claude/rules/owner-standing-rules.md#apple-clients-follow-the-hig)。网页已决定删除（[ADR 0309](docs/adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)），不得拿网页的页面、原型或设计规则当 App 设计的依据或对照；`npm run check:design-sources` 拦下这类写法。
+设计或修改 iPhone、Apple Watch、Mac 三个 App 的界面和交互之前，先读 [docs/ui-ux-design-guide.md](docs/ui-ux-design-guide.md)。视觉风格和设计语言照 Claude iOS App 做，这是 Andy 2026-12-05 定的定稿，不得再改或改回别的样子，见[设计语言（定稿）](docs/ui-ux-design-guide.md#design-language)。界面和交互一律照苹果最新的《Human Interface Guidelines》（苹果官方界面设计规范）做，能用系统组件就用系统组件，见 [Andy 定的长期规则](.claude/rules/owner-standing-rules.md#apple-clients-follow-the-hig)。网页已决定删除（[ADR 0309](docs/adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)），不得拿网页的页面、原型或设计规则当 App 设计的依据或对照；`npm run check:design-sources` 拦下这类写法。
 
 <a id="engineering-diagrams"></a>
 ## 工程图

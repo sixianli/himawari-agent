@@ -8,6 +8,8 @@ on:
       - test/qualification/user-computer-qualification.ts
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/production-computer-tools.ts
+      - apps/agent-service/src/skills/**
+      - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
       - apps/agent-service/src/capability-programs/container-pi-main.ts
       - packages/execution-contracts/src/pi-container-runner-v1.ts
@@ -21,6 +23,8 @@ on:
       - test/qualification/user-computer-qualification.ts
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/production-computer-tools.ts
+      - apps/agent-service/src/skills/**
+      - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
       - apps/agent-service/src/capability-programs/container-pi-main.ts
       - packages/execution-contracts/src/pi-container-runner-v1.ts
@@ -79,6 +83,15 @@ jobs:
             "$HIMAWARI_BROWSER_EXECUTABLE" --headless=new --no-sandbox --disable-gpu --screenshot=/tmp/shot.png "data:text/html,<h1>himawari</h1>" >/dev/null 2>&1
             test -s /tmp/shot.png && echo "chromium screenshot ok"
           '
+      - name: 在 gVisor 里跑每个技能的自检，技能用到的命令镜像里必须都有
+        run: |
+          found=0
+          for selftest in apps/agent-service/src/skills/*/selftest.sh; do
+            [ -f "$selftest" ] || continue
+            found=$((found + 1))
+            docker run --rm --runtime=runsc --network none -v "$PWD/$(dirname "$selftest"):/opt/himawari/skill:ro" "$HIMAWARI_COMPUTER_IMAGE_ID" sh /opt/himawari/skill/selftest.sh
+          done
+          test "$found" -gt 0
       - name: 安装依赖并打包 Himawari 程序目录
         run: |
           npm ci --no-audit --no-fund

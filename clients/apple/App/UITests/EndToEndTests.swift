@@ -124,9 +124,8 @@ final class EndToEndTests: XCTestCase {
             "no finished answer for \"\(text)\""
         )
         let bubble = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        pressWhenStill(bubble)
         let copy = app.buttons[AppStrings.text("chat.menu.copy")]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
+        XCTAssertTrue(pressWhenStill(bubble, until: copy), "long press did not open the message menu")
         attachScreenshot("message menu", app: app)
         XCTAssertTrue(app.buttons[AppStrings.text("chat.menu.reply")].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
@@ -137,9 +136,8 @@ final class EndToEndTests: XCTestCase {
         let text = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
         send(text)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
-        pressWhenStill(answer(to: text))
         let steps = app.buttons[AppStrings.text("chat.menu.steps")]
-        XCTAssertTrue(steps.waitForExistence(timeout: 5), "the menu of an answer that used a tool has no steps item")
+        XCTAssertTrue(pressWhenStill(answer(to: text), until: steps), "the menu of an answer that used a tool has no steps item")
         attachScreenshot("menu of an answer that used a tool", app: app)
         steps.tap()
         XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the steps sheet does not show the tool step")
@@ -150,11 +148,43 @@ final class EndToEndTests: XCTestCase {
         let plain = "plain \(UUID().uuidString.prefix(6))"
         send(plain)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
-        pressWhenStill(answer(to: plain))
         let copy = app.buttons[AppStrings.text("chat.menu.copy")]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
+        XCTAssertTrue(pressWhenStill(answer(to: plain), until: copy), "long press did not open the message menu")
         XCTAssertFalse(app.buttons[AppStrings.text("chat.menu.steps")].exists, "an answer that used no tool offers steps")
         attachScreenshot("menu of an answer that used no tool", app: app)
+    }
+
+    func testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps() async throws {
+        let tool = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
+        send(tool)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: tool) }, "no finished answer for \"\(tool)\"")
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
+        let list = app.himawariPageList
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
+        let tasks = list.buttons[AppStrings.text("tasks.title")].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the Himawari page has no tasks row")
+        tasks.tap()
+        let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(round(tool).waitForExistence(timeout: 10), "the tasks list has no row for \"\(tool)\"")
+        XCTAssertTrue(round(plain).exists, "the tasks list has no row for \"\(plain)\"")
+        let plainTop = try round(plain).snapshot().frame.minY
+        let toolTop = try round(tool).snapshot().frame.minY
+        XCTAssertLessThan(plainTop, toolTop, "the newest round is not on top")
+        attachScreenshot("tasks list", app: app)
+
+        round(tool).tap()
+        XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the round that used a tool does not show its step")
+        attachScreenshot("a round that used a tool", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(round(plain).waitForExistence(timeout: 10), "going back did not return to the tasks list")
+        round(plain).tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.round.noSteps")).firstMatch.waitForExistence(timeout: 10), "the round that used no tool does not say so")
+        XCTAssertFalse(app.texts(containing: answers.toolActivity).firstMatch.exists, "the round that used no tool shows a tool step")
+        attachScreenshot("a round that used no tool", app: app)
     }
 
     func testALongConversationScrollsToItsStartAndBack() async throws {
@@ -215,6 +245,26 @@ final class EndToEndTests: XCTestCase {
         jump.tap()
         XCTAssertTrue(app.waitFor(30) { app.shows(lastSeeded) }, "the newest message did not come back within 30 seconds after jumping to the latest")
         XCTAssertLessThan(Date().timeIntervalSince(started), 30)
+    }
+
+    func testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering() async throws {
+        let total = try await backend.seedMainThread(messages: 90)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open after 90 messages were added")
+        let lastSeeded = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "seed \(total)")).firstMatch
+        XCTAssertTrue(app.waitFor(60) { app.shows(lastSeeded) }, "the newest old message is not on screen after opening a \(total)-message conversation")
+        let text = "history \(UUID().uuidString.prefix(6))"
+        send(text)
+        let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
+        var vanished = 0
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline, !answerFinished(to: text) {
+            if !app.shows(lastSeeded), !app.shows(sent) { vanished += 1 }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertTrue(answerFinished(to: text), "the answer to \"\(text)\" never finished")
+        XCTAssertEqual(vanished, 0, "the earlier messages and the new one were both off screen while the new message was answered")
     }
 
     func testEveryRowOnTheHimawariPageOpensAndSwipesBack() async throws {
@@ -304,7 +354,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
     }
 
-    private func pressWhenStill(_ bubble: XCUIElement) {
+    private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
         if app.keyboards.firstMatch.exists {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
         }
@@ -325,7 +375,7 @@ final class EndToEndTests: XCTestCase {
             return frame == lastFrame
         }
         XCTAssertTrue(settled, "the message did not stay still on screen long enough to press")
-        bubble.press(forDuration: 1.0)
+        return DemoApp.longPress(bubble, for: 1.0, until: menuItem)
     }
 
     private func answer(to text: String) -> XCUIElement {

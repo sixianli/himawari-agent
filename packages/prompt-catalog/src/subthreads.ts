@@ -7,7 +7,7 @@ export const TOOL_OPEN_SUBTHREAD = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "开一个子线程在后台办一件事。子线程是另一个对话，它看不到主对话的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，你验收后再告诉主人。什么时候开由你判断：一两步就能办完的自己办，不开；要查很多资料、跑很多步、会产生大量中间结果的，开一个，免得主对话变长；能拆成几块互不依赖的，开几个同时做；几块之间要共用大量上下文、互相依赖的，不拆；主人说“在后台慢慢弄”“别让我等”的，开。开完就结束这一趟，不要等它做完。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；owner_messages 填这件事出自主人哪几条消息的编号；matter 给这件大事起一个短名字，同一件大事拆出的几个子线程用同一个名字；title 给这个子线程起一个 20 字以内的短名字，说清它负责哪一块，例如“查航班”，主人在“后台在办”里看到的就是它；budget 是这件事总共最多能花多少美元，这个子线程和它下面再开的子线程合起来算，按事情大小定，不填用主人设的默认值，花到了整件事会停下并告诉你。回主人的话里只说你会去办，不说开了子线程、转给了谁这类内部过程。",
+  text: "开一个子线程在后台办一件事。子线程是另一个对话，它看不到主对话的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，你验收后再告诉主人。什么时候开由你判断，按事情的大小：只问一件事、查一两次或换算一下就能答的，自己办，不开；要分别查清几样东西再比较或汇总的（例如比几款手机、几家保险），或者一句话里有几件互不依赖的事（例如一趟旅行里订酒店、办签证、换外币），每一样开一个子线程同时做，你只负责把交回的结果汇总给主人，不要自己在主对话里一样一样查；只有一件事、但要查很多资料、跑很多步的，开一个，免得主对话变长；先得查一步才知道有多少的（例如先列出文件夹里有多少份文件），先自己查这一步，多了再拆；几块之间要共用大量上下文、互相依赖的，不拆；主人说“在后台慢慢弄”“别让我等”的，开。开完就结束这一趟，不要等它做完。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；owner_messages 一般不填，程序会把这一轮主人说的话原样附给子线程；这件事还出自更早的消息、而你看得到那几条消息的编号（<owner-message> 标签上的 id）时才填，填了就只附你填的这几条，所以要把这一轮的也一起填上；matter 给这件大事起一个短名字，同一件大事拆出的几个子线程用同一个名字；title 给这个子线程起一个 20 字以内的短名字，说清它负责哪一块，例如“查航班”，主人在“后台在办”里看到的就是它；budget 是这件事总共最多能花多少美元，这个子线程和它下面再开的子线程合起来算，按事情大小定，不填用主人设的默认值，花到了整件事会停下并告诉你。回主人的话里只说你会去办，不说开了子线程、转给了谁这类内部过程。",
 });
 
 export const TOOL_OPEN_NESTED_SUBTHREAD = fixedPrompt({
@@ -452,4 +452,180 @@ export const TIMER_SCHEDULE_YEARLY = templatePrompt({
   layer: "last-user-message",
   output: "free-text",
   segments: [text("每年 "), slot("at")],
+});
+
+export const TOOL_CREATE_CONDITION_TASK = fixedPrompt({
+  id: "tools.create-condition-task",
+  purpose:
+    "create_condition_task 工具的描述：主对话建一条“某件事发生了就做 X”的条件任务，推过来的事由主对话自己判断，要去查的事交给按间隔检查的定时子线程",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "建一条条件任务：某件事发生了就做一件事。例如主人说“山田回信了告诉我”“这张机票降到五万以下就提醒我”。condition 写要等的事，用主人的意思写清楚，满不满足要看得出来；action 写发生后做什么；repeat 填 once（发生一次就结束）或 every（每次发生都做）；title 给它起一个 20 字以内的短名字，主人在任务清单里看到的就是它；expires_at 填什么时候不用再等，带时区偏移，例如 2026-12-31T23:59:00+09:00，主人没说、又看不出来的，先问主人；owner_messages 填这件事出自主人哪几条消息的编号；created_by 填 owner、agreed 或 self，意思和 schedule_task 一样。要等的事会自己推过来的（新邮件、新消息、新记忆这类），不填 check_every_minutes：之后每轮最后一条消息里都会列出还在等的条件任务，有新东西进来时由你对照判断满不满足。要等的事得主动去查才知道的（价格、网页、天气这类），填 check_every_minutes：程序开一个定时子线程按这个间隔去查，间隔按急不急定，最少 5 分钟；它查到满足才告诉你。满足了先照 action 去做，再用 update_condition_task 记一次满足；一次性的记完程序就结束它。不是同一件事、拿不准的，不算满足。回主人的话里只说你会盯着，不说子线程这类内部过程。",
+});
+
+export const TOOL_UPDATE_CONDITION_TASK = fixedPrompt({
+  id: "tools.update-condition-task",
+  purpose:
+    "update_condition_task 工具的描述：记一次条件满足，或者改条件任务的名字、条件、要做的事、到期时间",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "记一次条件满足，或者改一条条件任务。task 填任务编号（c- 开头）。条件满足、你已经照 action 做了，填 met_note，写一句这次是什么事满足了条件；一次性的任务记完就结束，每次都做的继续等。主人要改的，填 title、condition、action 或 expires_at 中要改的那几项。由定时子线程去查的任务不能改 condition 和 action，要改就先停掉再建一条新的。",
+});
+
+export const TOOL_STOP_CONDITION_TASK = fixedPrompt({
+  id: "tools.stop-condition-task",
+  purpose: "stop_condition_task 工具的描述：停掉一条条件任务，连同去查它的定时",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "停掉一条条件任务，之后不再等它，去查它的定时也一起停。task 填任务编号（c- 开头），reason 写为什么停，例如主人说不用了。",
+});
+
+export const CONDITION_CHECK_TASK = templatePrompt({
+  id: "subthreads.condition-check-task",
+  purpose: "要去查的条件任务交给定时子线程的任务说明：每次到点查一次条件，满足才告诉主对话",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("这是条件任务 "),
+    slot("id"),
+    text("。每次到点去查这件事现在满不满足：“"),
+    slot("condition"),
+    text("”。满足了，用 tell_main 告诉主对话：写明条件任务编号、查到了什么、为什么算满足；"),
+    slot("after"),
+    text(
+      "没满足的，这一趟不用告诉主对话，直接结束，下次到点再查。拿不准算不算满足的，按没满足处理，并在下次查时再看。满足之后主对话要做的事是：“",
+    ),
+    slot("action"),
+    text("”，这件事由主对话去做，你只负责查。"),
+  ],
+});
+
+export const CONDITION_CHECK_ONCE = fixedPrompt({
+  id: "subthreads.condition-check-once",
+  purpose: "一次性条件任务的定时子线程：满足后交回、不再到点",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "这是一次性的，告诉主对话之后用 return_result 交回，之后不再查。",
+});
+
+export const CONDITION_CHECK_EVERY = fixedPrompt({
+  id: "subthreads.condition-check-every",
+  purpose: "每次都做的条件任务的定时子线程：满足后继续按时查",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "这是每次都做的，告诉主对话之后照常结束这一趟，下次到点接着查；同一件事已经告诉过的，没有新变化就不再说。",
+});
+
+export const CONDITION_BOARD_HEADER = fixedPrompt({
+  id: "conditions.board.header",
+  purpose: "主对话最后一条消息里的条件任务清单开头：还在等的条件任务，新进来的事要对照判断",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【还在等的条件任务】主人看不到这一块，回主人时不要提编号。有新东西进来（新邮件、子线程的消息、主人的话）时，对照下面每一条判断满不满足；满足了先照“要做的事”去做，再用 update_condition_task 记一次满足。不是同一件事、拿不准的，不算满足。",
+});
+
+export const CONDITION_BOARD_LINE = templatePrompt({
+  id: "conditions.board.line",
+  purpose:
+    "条件任务清单里的一行：编号、要等的事、要做的事、一次还是每次、怎么查、到期时间、满足过几次",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- ["),
+    slot("id"),
+    text("] 等：“"),
+    slot("condition"),
+    text("”；要做的事：“"),
+    slot("action"),
+    text("”；"),
+    slot("repeat"),
+    text("；"),
+    slot("check"),
+    text("；"),
+    slot("expires"),
+    text("；已满足 "),
+    slot("met"),
+    text(" 次。"),
+  ],
+});
+
+export const CONDITION_REPEAT_ONCE = fixedPrompt({
+  id: "conditions.repeat.once",
+  purpose: "条件任务清单里“一次性”的说法",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "发生一次就结束",
+});
+
+export const CONDITION_REPEAT_EVERY = fixedPrompt({
+  id: "conditions.repeat.every",
+  purpose: "条件任务清单里“每次都做”的说法",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "每次发生都做",
+});
+
+export const CONDITION_CHECK_PUSHED = fixedPrompt({
+  id: "conditions.check.pushed",
+  purpose: "条件任务清单里“等事情推过来、由主对话判断”的说法",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "等事情进来时由你判断",
+});
+
+export const CONDITION_CHECK_POLLED = templatePrompt({
+  id: "conditions.check.polled",
+  purpose: "条件任务清单里“定时子线程按间隔去查”的说法",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("定时子线程 "),
+    slot("subthread"),
+    text(" 每 "),
+    slot("minutes"),
+    text(" 分钟查一次"),
+  ],
+});
+
+export const CONDITION_CHECK_HALTED = templatePrompt({
+  id: "conditions.check.halted",
+  purpose: "条件任务清单里“去查的定时子线程已经停了”的说法",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("去查的定时子线程 "),
+    slot("subthread"),
+    text(" 已经停了，查到的结果看它交回的话；满足了就记一次，不用再等就停掉这条"),
+  ],
+});
+
+export const CONDITION_EXPIRES_NEVER = fixedPrompt({
+  id: "conditions.expires.never",
+  purpose: "条件任务清单里没有到期时间的说法",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "没有到期时间",
+});
+
+export const CONDITION_EXPIRES_AT = templatePrompt({
+  id: "conditions.expires.at",
+  purpose: "条件任务清单里的到期时间",
+  usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [slot("at"), text(" 到期")],
 });

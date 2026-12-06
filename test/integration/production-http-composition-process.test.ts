@@ -22,7 +22,6 @@ import {
   CHAT_FILE_SAFETY,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   CONVERSATION_RECALL_HEADER,
-  MEMORY_CAPTURE,
 } from "@himawari-agent/prompt-catalog";
 import {
   buildDeviceTestRequest,
@@ -1606,20 +1605,22 @@ function answerBySaving(memory: { readonly text: string; readonly quote: string 
       ? { text: "好的" }
       : {
           tool: "memory_save",
-          input: { text: memory.text, category: "event", quote: memory.quote },
+          input: {
+            text: memory.text,
+            category: "event",
+            source: "owner_said",
+            quote: memory.quote,
+          },
         };
   };
 }
 
-function answerMemoryCapture(memories: readonly object[]) {
-  return (input: Readonly<Record<string, unknown>>) =>
-    JSON.stringify(input["messages"]).includes(MEMORY_CAPTURE.text.slice(0, 24))
-      ? { text: JSON.stringify({ memories }) }
-      : { text: "安装后的持久回答" };
+function answerPlainly() {
+  return { text: "安装后的持久回答" };
 }
 
 it("[R2-L5] executes authenticated HTTP requests and persists gateway costs after restart", async () => {
-  chatReply = answerMemoryCapture([]);
+  chatReply = answerPlainly;
   const service = await openInstalledMain();
   await service.command("thread.create", "installed-main-create", {
     threadId: "thread-production-main",
@@ -1879,7 +1880,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         .toEqual({ indexed: 1 });
       expect(degradeRows()).toEqual([]);
 
-      chatReply = answerMemoryCapture([]);
+      chatReply = answerPlainly;
       dropEmbeddingConnections = failure === "connection loss";
       embeddingCostAvailable = failure !== "missing cost";
       rejectEmbeddingsOverBudget = failure === "budget exceeded";
@@ -2522,7 +2523,7 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
         { timeout: 30_000 },
       )
       .toEqual({ indexed: remembered.length });
-    chatReply = answerMemoryCapture([]);
+    chatReply = answerPlainly;
     const device = await pairInstalledDevice(service);
     const finalWords = "帮我把明天的会改到下午。";
     const spoken = async (name: string, partial: string | null) => {
@@ -2617,10 +2618,8 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
 async function settingsConversation(service: Awaited<ReturnType<typeof openInstalledMain>>) {
   const device = await pairInstalledDevice(service);
   let script: ChatReply[] = [];
-  let captured: readonly object[] = [];
   chatReply = (input) => {
-    if (!isAgentRequest({ path: "/v1/chat/completions", body: input }))
-      return answerMemoryCapture(captured)(input);
+    if (!isAgentRequest({ path: "/v1/chat/completions", body: input })) return answerPlainly();
     const messages = input["messages"] as { role: string }[];
     if (messages.at(-1)?.role === "tool") return script.shift() ?? { text: "好了" };
     return script.shift() ?? { text: "好了" };
@@ -2632,9 +2631,8 @@ async function settingsConversation(service: Awaited<ReturnType<typeof openInsta
   expect(created.status, created.raw).toBe(200);
   const threadId = (created.body as { payload: { threadId: string } }).payload.threadId;
   let sent = 0;
-  const say = async (text: string, replies: ChatReply[], memories: readonly object[] = []) => {
+  const say = async (text: string, replies: ChatReply[]) => {
     script = [...replies];
-    captured = memories;
     const start = providerRequests.length;
     const detail = await service.query("thread.detail", { threadId, afterSequence: 0, limit: 100 });
     const revision = (detail.body as { payload: { thread: { revision: number } } }).payload.thread

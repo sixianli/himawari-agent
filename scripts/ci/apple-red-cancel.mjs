@@ -11,12 +11,23 @@ function ghApi(method, endpoint) {
   return out.trim() ? JSON.parse(out) : {};
 }
 
-export async function decide({ repo, pull, sha, result, api = ghApi }) {
+export async function decide({ repo, pull, sha, result, ciRun, api = ghApi }) {
   if (result !== "success" && result !== "failure")
     return { action: "none", why: `result=${result}` };
   const live = await api("GET", `repos/${repo}/pulls/${pull}`);
   if (live.state !== "open" || live.head?.sha !== sha)
     return { action: "none", why: "not-the-current-head" };
+  if (ciRun !== undefined) {
+    const { workflow_runs: ciRuns = [] } = await api(
+      "GET",
+      `repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}&per_page=20`,
+    );
+    const latestCi = ciRuns
+      .filter((run) => run.head_sha === sha)
+      .sort((a, b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt)[0];
+    if (latestCi && String(latestCi.id) !== String(ciRun))
+      return { action: "none", why: "stale-ci-run" };
+  }
   const { workflow_runs: runs = [] } = await api(
     "GET",
     `repos/${repo}/actions/workflows/apple.yml/runs?event=pull_request&head_sha=${sha}&per_page=20`,
@@ -48,11 +59,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const pull = process.env.PULL_NUMBER;
   const sha = process.env.HEAD_SHA;
   const result = process.env.JOB_RESULT;
+  const ciRun = process.env.CI_RUN_ID || undefined;
   try {
     if (!repo || !pull || !sha) {
       process.stdout.write("APPLE_RED_CANCEL_NOTHING not-a-pull-request\n");
     } else {
-      const decision = await decide({ repo, pull, sha, result });
+      const decision = await decide({ repo, pull, sha, result, ciRun });
       process.stdout.write(`${await applyDecision({ repo, decision })}\n`);
     }
   } catch (error) {

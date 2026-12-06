@@ -830,8 +830,14 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
 
   it("队列跟着 CI 结束和每 10 分钟自动推进，用 App 令牌调用接口，好让它合并后 main 上的工作流照常触发", () => {
     const workflow = parse(readFileSync(".github/workflows/merge-queue.yml", "utf8"));
-    expect(workflow.on.workflow_run).toEqual({ workflows: ["CI"], types: ["completed"] });
+    expect(workflow.on.workflow_run).toEqual({
+      workflows: ["CI", "Apple", "PR paperwork"],
+      types: ["completed"],
+    });
+    expect(workflow.on.push).toEqual({ branches: ["main"] });
     expect(workflow.on.schedule).toEqual([{ cron: "*/10 * * * *" }]);
+    const paperwork = parse(readFileSync(".github/workflows/pr-paperwork.yml", "utf8"));
+    expect(paperwork.on.pull_request.types).toContain("labeled");
     expect(workflow.on.workflow_dispatch).toBeDefined();
     const steps = workflow.jobs.queue.steps;
     const token = steps.find((step) =>

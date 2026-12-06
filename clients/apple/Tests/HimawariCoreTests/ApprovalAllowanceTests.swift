@@ -116,4 +116,14 @@ import Testing
         let reply = try await api(exchange).respond(to: approval(), approved: true, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .allowanceNotSaved)
     }
+
+    @Test func anApprovalFromASubthreadNamesItsTaskAndSubthreadAndAnOlderServerStillDecodes() throws {
+        let decoder = JSONDecoder()
+        let named = try decoder.decode(PendingApproval.Origin.self, from: Data(#"{"threadId":"main","threadTitle":"和她的对话","task":"找牙医","subthread":"查价格"}"#.utf8))
+        #expect(named.task == "找牙医")
+        #expect(named.subthread == "查价格")
+        let older = try decoder.decode(PendingApproval.Origin.self, from: Data(#"{"threadId":"main","threadTitle":"和她的对话"}"#.utf8))
+        #expect(older.task == nil)
+        #expect(older.subthread == nil)
+    }
 }

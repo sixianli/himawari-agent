@@ -101,7 +101,7 @@ struct SettingsRow: View {
             }
         } icon: {
             if let icon {
-                RowIcon(icon).foregroundStyle(Color.hmGlyph)
+                RowIcon(icon)
             }
         }
         .labelStyle(SettingsRowLabelStyle(hasIcon: icon != nil))
@@ -145,13 +145,14 @@ struct SettingsPage<Content: View>: View {
     var title: String? = nil
     var close: (() -> Void)? = nil
     var systemBar = true
+    var iconRows = true
     @ViewBuilder let content: Content
     @Environment(\.herInSidebar) private var inSidebar
 
     var body: some View {
         List { content }
             .scrollContentBackground(.hidden)
-            .timersListStyle()
+            .timersListStyle(iconRows: iconRows)
             .tint(Color.hmSun)
             .himawariScreenBackground()
             .modifier(SettingsPageTitle(title: title, close: inSidebar ? nil : close))

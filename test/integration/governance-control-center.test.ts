@@ -460,11 +460,11 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     expect(legacy).toMatchObject({ payload: { display: null } });
   });
 
-  it("[ADR-0285] shows an approval asked from a subthread as coming from the main conversation, and leaves other threads as frozen", async () => {
+  it("[ADR-0285] shows an approval asked from a subthread as coming from the main conversation with its task and subthread named, and leaves other threads as frozen", async () => {
     const setup = await fixture({
       approvalOrigin: async (threadId) =>
         threadId === "thread-governance-ui"
-          ? { threadId: "main", threadTitle: "和她的对话" }
+          ? { threadId: "main", threadTitle: "和她的对话", task: "找牙医", subthread: "查价格" }
           : null,
     });
     const frozen = { threadId: "thread-governance-ui", threadTitle: "查航班" };
@@ -491,10 +491,23 @@ describe("S4 Task 11 governance Control Center boundary", () => {
       return setup.reads.query(query("approval.detail", `${id}-detail`, { approvalRequestId: id }));
     };
     expect(await create("approval-subthread", "thread-governance-ui")).toMatchObject({
-      payload: { display: { origin: { threadId: "main", threadTitle: "和她的对话" } } },
+      payload: {
+        display: {
+          origin: {
+            threadId: "main",
+            threadTitle: "和她的对话",
+            task: "找牙医",
+            subthread: "查价格",
+          },
+        },
+      },
     });
     expect(await create("approval-own-thread", "thread-other")).toMatchObject({
-      payload: { display: { origin: { threadId: "thread-other", threadTitle: "查航班" } } },
+      payload: {
+        display: {
+          origin: { threadId: "thread-other", threadTitle: "查航班", task: null, subthread: null },
+        },
+      },
     });
   });
 

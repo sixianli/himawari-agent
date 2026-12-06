@@ -36,7 +36,7 @@ enum DeviceActionsDemo {
       {"approvalRequestId":"apr_demo_alarm","revision":1,"status":"pending","semanticSnapshotHash":"h1","finalRisk":"medium",
        "recentAuthenticationRequired":false,"requestedAt":"2026-11-13T06:40:00.000Z","expiresAt":"2026-11-13T06:50:00.000Z","decidedAt":null,
        "display":{"displayTitle":"用 Himawari 的闹钟定在明早 7:00","bodyPreview":"标题：去机场","askedBecause":{"kind":"no_rule_allows"},
-                  "origin":{"threadId":"thr_demo_osaka","threadTitle":"大阪出差"}},
+                  "origin":{"threadId":"thr_demo_osaka","threadTitle":"大阪出差","task":"12 月 3 日大阪出差","subthread":"安排出门时间"}},
        "intent":{"capabilityRef":"device:alarm.set","operation":"alarm.set","threadId":"thr_demo_osaka","runId":"run_demo",
                  "intentId":"owner-scope:alarm","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]},
        "confirmLabel":{"zh-CN":"定好","en":"Set it","ja":"セットする"}},

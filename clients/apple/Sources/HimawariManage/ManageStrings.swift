@@ -45,6 +45,22 @@ enum M {
     static var ruleNeedsReview: String { text("等你看", ja: "確認待ち", en: "Needs your look") }
 
     static var stopRun: String { text("停下这次回答", ja: "この返事を止める", en: "Stop this answer") }
+    static var workSettingsTitle: String { text("后台办事", ja: "バックグラウンドの処理", en: "Background work") }
+    static var workSettingsFooter: String {
+        text(
+            "Himawari 在后台处理事情和分任务时用的上限。项目和说明由服务器给出，改了马上生效。",
+            ja: "Himawari がバックグラウンドで用事を処理し、タスクを分けるときの上限です。項目と説明はサーバーから届き、変えるとすぐに効きます。",
+            en: "Limits Himawari uses when handling things in the background and splitting tasks. The list and wording come from the server, and changes take effect right away."
+        )
+    }
+    static func workSettingValue(_ value: Int, _ unit: String) -> String { "\(value) \(unit)" }
+    static func workSettingRange(_ minimum: Int, _ maximum: Int, _ unit: String) -> String {
+        text("可以填 \(minimum) 到 \(maximum) \(unit)。", ja: "\(minimum)〜\(maximum) \(unit)の範囲で入力できます。", en: "Enter \(minimum) to \(maximum) \(unit).")
+    }
+    static func workSettingReset(_ value: Int, _ unit: String) -> String {
+        text("恢复默认（\(value) \(unit)）", ja: "初期値に戻す（\(value) \(unit)）", en: "Reset to default (\(value) \(unit))")
+    }
+    static var stopBackground: String { text("停下后台在办的事", ja: "バックグラウンドの用事を止める", en: "Stop background work") }
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
@@ -325,6 +341,56 @@ enum M {
         let days = ClientCapabilities.memoryTrashDays
         return text("不要的进回收站，\(days) 天内能恢复", ja: "削除したものはごみ箱に入り、\(days)日以内なら戻せます", en: "Deleted memories go to Trash and can be restored for \(days) days")
     }
+    static var recentTidyUps: String { text("最近的整理", ja: "最近の整理", en: "Recent tidy-ups") }
+    static func batchRow(_ batch: MemoryChangeBatch) -> String {
+        let day = Timestamp.parse(batch.finishedAt).map(pairedDay) ?? ""
+        switch batch.kind {
+        case .cascade:
+            let count = batch.writes.count
+            if count == 0 {
+                return text("\(day) · 有 \(batch.unsure.count + batch.stale.count) 条要你看看", ja: "\(day) · 確認してほしいもの \(batch.unsure.count + batch.stale.count) 件", en: "\(day) · \(batch.unsure.count + batch.stale.count) to check")
+            }
+            return text("\(day) · 顺带改了 \(count) 条", ja: "\(day) · ついでに \(count) 件直しました", en: "\(day) · Also changed \(count)")
+        case .dream:
+            let trashed = batch.trashedCount
+            if trashed > 0 {
+                return text("\(day) · 夜里整理 · 作废 \(trashed) 条", ja: "\(day) · 夜の整理 · \(trashed) 件を無効に", en: "\(day) · Nightly tidy-up · \(trashed) removed")
+            }
+            return text("\(day) · 夜里整理 · \(batch.writes.count) 条", ja: "\(day) · 夜の整理 · \(batch.writes.count) 件", en: "\(day) · Nightly tidy-up · \(batch.writes.count)")
+        }
+    }
+    static func batchTitle(_ kind: MemoryChangeBatch.Kind) -> String {
+        switch kind {
+        case .cascade: text("顺带改的记忆", ja: "ついでに直した記憶", en: "Related changes")
+        case .dream: text("夜里的整理", ja: "夜の整理", en: "Nightly tidy-up")
+        }
+    }
+    static var batchChanged: String { text("改了什么", ja: "変えたこと", en: "What changed") }
+    static var batchUnsure: String { text("拿不准，没动", ja: "迷ったので触れていません", en: "Not sure, left as is") }
+    static var batchStale: String { text("可能已经过时", ja: "古くなったかもしれません", en: "Might be out of date") }
+    static func batchAction(_ action: MemoryChangeBatch.Item.Action) -> String {
+        switch action {
+        case .created: text("新记下", ja: "新しく記憶", en: "Added")
+        case .updated: text("改了", ja: "直しました", en: "Changed")
+        case .trashed: text("作废", ja: "無効に", en: "Removed")
+        case .unsure: text("拿不准", ja: "迷い中", en: "Not sure")
+        case .stale: text("可能过时", ja: "古いかも", en: "Maybe outdated")
+        }
+    }
+    static func batchBefore(_ before: String) -> String {
+        text("原来是：\(before)", ja: "元は：\(before)", en: "Was: \(before)")
+    }
+    static var batchHidden: String { text("这条不在这里显示", ja: "ここには表示しません", en: "Not shown here") }
+    static var batchItemKept: String { text("之后又改过，没撤回", ja: "そのあと変わったので戻していません", en: "Changed later, not undone") }
+    static var undoBatch: String { text("撤回这一批", ja: "このまとまりを取り消す", en: "Undo this batch") }
+    static var undoBatchDetail: String {
+        text("这一批改的、记下的、作废的都会恢复原样。", ja: "このまとまりで変えたもの・記憶したもの・無効にしたものを元に戻します。", en: "Everything this batch changed, added or removed goes back to how it was.")
+    }
+    static var confirmUndoBatch: String { text("撤回这一批记忆改动", ja: "このまとまりの記憶の変更を取り消す", en: "Undo this batch of memory changes") }
+    static var batchUndone: String { text("这一批已经撤回了。", ja: "このまとまりは取り消し済みです。", en: "This batch was undone.") }
+    static func batchKept(_ count: Int) -> String {
+        text("有 \(count) 条之后又改过，没撤回", ja: "\(count) 件はそのあと変わったので戻していません", en: "\(count) changed later and \(count == 1 ? "was" : "were") not undone")
+    }
     static var confirmEdit: String { text("改这条记忆", ja: "この記憶を直す", en: "Edit this memory") }
 
     static func basis(_ basis: MemoryBasis) -> String {
@@ -480,6 +546,12 @@ enum M {
         )
     }
     static var gmailGrantSend: String { text("授权发邮件", ja: "送信を許可", en: "Allow sending") }
+    static var gmailAccounts: String { text("邮箱账号", ja: "メールアカウント", en: "Mail accounts") }
+    static var gmailDefaultAccount: String { text("默认发信账号", ja: "既定の送信アカウント", en: "Default for sending") }
+    static var gmailAddAccount: String { text("添加邮箱账号", ja: "アカウントを追加", en: "Add an account") }
+    static var gmailMakeDefault: String { text("设为默认发信账号", ja: "既定の送信アカウントにする", en: "Make default for sending") }
+    static var gmailDisconnectAccount: String { text("断开这个账号", ja: "このアカウントの接続を解除", en: "Disconnect this account") }
+    static var gmailAccountExpired: String { text("授权失效，需要重新连接", ja: "許可が切れています。再接続が必要です", en: "Access expired. Reconnect to keep using it") }
     static var gmailReconnect: String { text("重新连接", ja: "再接続", en: "Reconnect") }
     static func gmailConnectedOn(_ date: Date) -> String {
         text("连接于 \(pairedDay(date))", ja: "\(pairedDay(date))に接続", en: "Connected \(pairedDay(date))")

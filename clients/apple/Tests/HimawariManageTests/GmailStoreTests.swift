@@ -6,13 +6,15 @@ private actor GmailServer: DeviceTransport {
     private(set) var posts: [(path: String, body: [String: JSONValue])] = []
     var connection = #"{"status":"disconnected","account":null,"connectedAt":null}"#
     var decisions = "[]"
+    var accounts: String?
     var source = "gmail"
     var start = #"{"kind":"browser","authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth?state=s"}"#
     var outcome = "connected"
     var watching = true
     private(set) var confirmed: [String] = []
 
-    func set(connection: String? = nil, decisions: String? = nil, source: String? = nil, start: String? = nil, outcome: String? = nil) {
+    func set(connection: String? = nil, decisions: String? = nil, source: String? = nil, start: String? = nil, outcome: String? = nil, accounts: String? = nil) {
+        if let accounts { self.accounts = accounts }
         if let connection { self.connection = connection }
         if let decisions { self.decisions = decisions }
         if let source { self.source = source }
@@ -56,7 +58,8 @@ private actor GmailServer: DeviceTransport {
                 connection = #"{"status":"disconnected","account":null,"connectedAt":null}"#
                 return DeviceResponse(status: 200, body: Data(#"{"type":"command.accepted"}"#.utf8))
             }
-            let overview = #"{"source":"\#(source)","connection":\#(connection),"dailyLimitReached":false,"decisions":\#(decisions)}"#
+            let accountsField = accounts.map { #""accounts":\#($0),"# } ?? ""
+            let overview = #"{"source":"\#(source)","connection":\#(connection),\#(accountsField)"dailyLimitReached":false,"decisions":\#(decisions)}"#
             return DeviceResponse(status: 200, body: Data(#"{"payload":\#(overview)}"#.utf8))
         }
     }
@@ -148,6 +151,36 @@ final class GmailStoreTests: XCTestCase {
         let command = await server.posts.first { $0.body["type"] == .string("proactive.source.manage") }
         XCTAssertEqual(command?.body["payload"], .object(["source": .string("gmail"), "action": .string("disconnect")]))
         XCTAssertEqual(gmail.status, .disconnected)
+    }
+
+    func testSeveralMailboxesAreListedWithTheDefaultOneAndCommandsNameTheAccount() async throws {
+        let server = GmailServer()
+        await server.set(
+            connection: #"{"status":"needs_reconnect","account":"andy@work.example","connectedAt":null}"#,
+            accounts: #"[{"key":"primary","account":"andy@example.com","status":"connected","isDefault":true,"connectedAt":"2026-11-26T08:00:00.000Z"},{"key":"work1","account":"andy@work.example","status":"needs_reconnect","isDefault":false,"connectedAt":"2026-11-27T08:00:00.000Z"}]"#
+        )
+        let gmail = store(server)
+        await gmail.load()
+        XCTAssertEqual(gmail.accounts.map(\.key), ["primary", "work1"])
+        XCTAssertEqual(gmail.accounts.map(\.isDefault), [true, false])
+        XCTAssertEqual(gmail.accounts.map(\.status), ["connected", "needs_reconnect"])
+        try await gmail.makeDefault("work1", reason: "设为默认发信账号")
+        let makeDefault = await server.posts.first { $0.body["type"] == .string("proactive.account.set_default") }
+        XCTAssertEqual(makeDefault?.body["payload"], .object(["source": .string("gmail"), "accountKey": .string("work1")]))
+        try await gmail.disconnectAccount("work1", reason: "断开这个账号")
+        let disconnect = await server.posts.first { $0.body["type"] == .string("proactive.account.disconnect") }
+        XCTAssertEqual(disconnect?.body["payload"], .object(["source": .string("gmail"), "accountKey": .string("work1")]))
+        let confirmed = await server.confirmed
+        XCTAssertEqual(confirmed, ["设为默认发信账号", "断开这个账号"])
+    }
+
+    func testAServerThatDoesNotSendAccountsYetStillLoadsWithAnEmptyList() async {
+        let server = GmailServer()
+        await server.set(connection: #"{"status":"connected","account":"andy@example.com","connectedAt":null}"#)
+        let gmail = store(server)
+        await gmail.load()
+        XCTAssertTrue(gmail.accounts.isEmpty)
+        XCTAssertTrue(gmail.available)
     }
 
     func testWatchingNewMailTurnsOffWithoutFaceIDAndBackOnWithFaceIDKeepingTheLimits() async throws {

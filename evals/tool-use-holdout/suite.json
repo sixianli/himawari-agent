@@ -4,7 +4,13 @@
   "features": ["conversation", "apps"],
   "set": "capability",
   "cost": "model",
-  "judge": "program",
+  "judge": "program-and-model",
+  "judges": [
+    "test/fixtures/tool-use/judge-calibration.json",
+    "test/integration/tool-use/grade.ts",
+    "test/integration/tool-use/judge.ts",
+    "test/integration/jarvis-test/gateway-judges.ts"
+  ],
   "questions": [
     {
       "file": "test/fixtures/tool-use/questions.json",
@@ -30,6 +36,5 @@
     "command": "EVAL_SPLIT=holdout npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/tool-use-live.eval.ts",
     "trials": 3,
     "budgetUsd": 0.25
-  },
-  "judges": ["test/integration/tool-use/grade.ts"]
+  }
 }
