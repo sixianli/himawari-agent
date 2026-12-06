@@ -25,11 +25,17 @@ export async function startModelRelay(input: {
   readonly upstream: string;
   readonly apiKey: string;
   readonly fetch: RelayFetch;
+  readonly catalog?: unknown;
 }): Promise<ModelRelay> {
   let requests = 0;
   const upstream = input.upstream.replace(/\/+$/u, "");
   const server: Server = createServer(async (request, response) => {
     const url = request.url ?? "/";
+    if (request.method === "GET" && url === "/v1/models" && input.catalog !== undefined) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(input.catalog));
+      return;
+    }
     if (request.method !== "POST" || !url.startsWith("/v1/")) {
       response.writeHead(404).end();
       return;

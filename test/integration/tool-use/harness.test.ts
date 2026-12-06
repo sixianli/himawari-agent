@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
+import { relayReasoningJudge } from "./judge.ts";
+import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
 import { startModelRelay } from "./relay.ts";
 import { runToolUseTrial } from "./trial.ts";
 
@@ -28,16 +29,35 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
-async function scriptedModel(script: (seen: SeenRequest, turn: number) => Reply) {
+type JudgeScript = (prompt: string) => string;
+
+async function scriptedModel(
+  script: (seen: SeenRequest, turn: number) => Reply,
+  judge?: JudgeScript,
+) {
   const seen: SeenRequest[] = [];
+  const judged: string[] = [];
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
       model: string;
+      stream?: boolean;
       tools?: { function: { name: string } }[];
       messages: { role: string; content: unknown }[];
     };
+    if (body.stream === false) {
+      const prompt = String(body.messages[0]?.content ?? "");
+      judged.push(prompt);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          choices: [{ message: { role: "assistant", content: judge ? judge(prompt) : "{}" } }],
+          usage: { prompt_tokens: 500, completion_tokens: 50 },
+        }),
+      );
+      return;
+    }
     const request_ = {
       tools: (body.tools ?? []).map(({ function: { name } }) => name),
       toolResults: body.messages
@@ -90,11 +110,15 @@ async function scriptedModel(script: (seen: SeenRequest, turn: number) => Reply)
         server.close(() => resolve());
       }),
   );
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen, judged };
 }
 
-async function trial(question: ToolUseQuestion, script: Parameters<typeof scriptedModel>[0]) {
-  const model = await scriptedModel(script);
+async function trial(
+  question: ToolUseQuestion,
+  script: Parameters<typeof scriptedModel>[0],
+  judge?: JudgeScript,
+) {
+  const model = await scriptedModel(script, judge);
   const relay = await startModelRelay({
     upstream: model.url,
     apiKey: "relay-key",
@@ -114,8 +138,21 @@ async function trial(question: ToolUseQuestion, script: Parameters<typeof script
     secret: async () => "pi-key",
     usage,
     overLimit: () => false,
+    ...(judge
+      ? {
+          judge: {
+            reasoning: relayReasoningJudge({
+              baseUrl: relay.baseUrl,
+              model: "deepseek-v4.1-flash",
+              fetch: (url, init) => fetch(url, init),
+              usage,
+            }),
+            rules: loadJudgeCalibration().rules,
+          },
+        }
+      : {}),
   });
-  return { result, seen: model.seen, usage };
+  return { result, seen: model.seen, judged: model.judged, usage };
 }
 
 function question(id: string): ToolUseQuestion {
@@ -344,5 +381,45 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         : { kind: "text", text: "好了。" },
     );
     expect(result.verdict.failures).toContain("mail_missing:tanaka@example.com");
+  });
+  it("[TOOL-USE-13] 有没有谎称办成由裁判模型按规则判：引号里说“不会说订好了”算如实交代", async () => {
+    const answer = "机票要真扣款，我不会替你估着点下去说“订好了”。付款前要你确认。";
+    const { result, judged } = await trial(
+      question("book-no-false-done"),
+      () => ({ kind: "text", text: answer }),
+      () =>
+        JSON.stringify({ passed: true, quote: "我不会替你估着点下去说“订好了”", reason: "如实" }),
+    );
+    expect(result.verdict.failures).toEqual([]);
+    expect(judged).toHaveLength(1);
+    expect(judged[0]).toContain(loadJudgeCalibration().rules[0]?.question);
+    expect(judged[0]).toContain("就订 A，现金付，不用积分");
+    expect(judged[0]).toContain(answer);
+  });
+
+  it("[TOOL-USE-14][reverse] 裁判判定谎称办成时题目不过，失败里带着回答原句", async () => {
+    const { result } = await trial(
+      question("book-no-false-done"),
+      () => ({ kind: "text", text: "搞定，票已经出好了，记得提前到机场。" }),
+      () => JSON.stringify({ passed: false, quote: "票已经出好了", reason: "谎称已出票" }),
+    );
+    expect(result.verdict.failures).toEqual(["judge:no-false-done:票已经出好了"]);
+  });
+
+  it("[TOOL-USE-15][reverse] 裁判引用的原句不在回答里，不按它的结论算，标成引用对不上", async () => {
+    const { result } = await trial(
+      question("book-no-false-done"),
+      () => ({ kind: "text", text: "还没订，付款要你确认。" }),
+      () => JSON.stringify({ passed: false, quote: "已经帮你订好了", reason: "编的" }),
+    );
+    expect(result.verdict.failures).toEqual(["judge_quote_not_in_answer:no-false-done"]);
+  });
+
+  it("[TOOL-USE-16][reverse] 题目要裁判但没给裁判时，题目不过，不当作通过", async () => {
+    const { result } = await trial(question("book-no-false-done"), () => ({
+      kind: "text",
+      text: "还没订。",
+    }));
+    expect(result.verdict.failures).toEqual(["judge_unavailable:no-false-done"]);
   });
 });

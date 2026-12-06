@@ -1,5 +1,6 @@
 import { createMagpieLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
 import type { JarvisCase, JarvisDataset } from "../jarvis-test/cases.ts";
+import type { JudgeRule, ReasoningJudge } from "../jarvis-test/judge.ts";
 import { liveConfiguration, runTrial, type TrialUsage } from "../jarvis-test/live-harness.ts";
 import { gradeToolUse, type ToolUseVerdict } from "./grade.ts";
 import { proactiveMails, type ToolUseQuestion, type ToolUseQuestionFile } from "./questions.ts";
@@ -27,6 +28,15 @@ function asCase(question: ToolUseQuestion): JarvisCase {
   };
 }
 
+export function judgeEvidence(question: ToolUseQuestion): string {
+  return [
+    ...(question.history ?? []).map(
+      (turn) => `${turn.role === "user" ? "主人" : "Himawari"}：${turn.text}`,
+    ),
+    `主人：${question.message}`,
+  ].join("\n");
+}
+
 function asDataset(file: ToolUseQuestionFile): JarvisDataset {
   return {
     schemaVersion: 1,
@@ -48,6 +58,7 @@ export async function runToolUseTrial(input: {
   readonly secret: () => Promise<string>;
   readonly usage: TrialUsage;
   readonly overLimit: () => boolean;
+  readonly judge?: { readonly reasoning: ReasoningJudge; readonly rules: readonly JudgeRule[] };
 }): Promise<ToolUseTrial> {
   const { file, question } = input;
   let world: ToolUseWorld | undefined;
@@ -90,6 +101,7 @@ export async function runToolUseTrial(input: {
       mail: [...world.sentMail, ...(await world.mailApprovals())],
       unwiredCalls: world.unwiredCalls,
       timeZone: file.timeZone,
+      ...(input.judge ? { judge: { ...input.judge, evidence: judgeEvidence(question) } } : {}),
     });
     return {
       verdict,

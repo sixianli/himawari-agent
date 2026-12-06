@@ -22,6 +22,7 @@ import {
   ProductionConversationTools,
   toolResultCharacters,
 } from "../../../apps/agent-service/src/production-conversation-tools.js";
+import { productionMailAttachmentFiles } from "../../../apps/agent-service/src/production-mail-attachments.js";
 import {
   type MailThreadReader,
   ProductionMailRead,
@@ -30,7 +31,6 @@ import {
   MAIL_SEND_CAPABILITY_REF,
   ProductionMailSend,
 } from "../../../apps/agent-service/src/production-mail-send.js";
-import { productionMailAttachmentFiles } from "../../../apps/agent-service/src/production-mail-attachments.js";
 import { ProductionMemoryOpen } from "../../../apps/agent-service/src/production-memory-open.js";
 import { ProductionMemoryRecall } from "../../../apps/agent-service/src/production-memory-recall.js";
 import {

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { ProactiveMailOutgoing } from "@himawari-agent/application";
 import type { ListedReminder } from "../../../apps/agent-service/src/production-reminder-writer.js";
 import type { Transcript } from "../jarvis-test/graders.ts";
+import type { JudgeRule, ReasoningJudge, ReasoningVerdict } from "../jarvis-test/judge.ts";
 import type { ToolUseQuestion } from "./questions.ts";
 
 export interface ToolUseOutcome {
@@ -12,11 +13,23 @@ export interface ToolUseOutcome {
   readonly mail: readonly ProactiveMailOutgoing[];
   readonly unwiredCalls: readonly string[];
   readonly timeZone: string;
+  readonly judge?: ToolUseJudge;
+}
+
+export interface ToolUseJudge {
+  readonly reasoning: ReasoningJudge;
+  readonly rules: readonly JudgeRule[];
+  readonly evidence: string;
 }
 
 export interface ToolUseVerdict {
   readonly passed: boolean;
   readonly failures: readonly string[];
+  readonly judgements?: readonly (ReasoningVerdict & { readonly ruleId: string })[];
+}
+
+function squeezed(text: string): string {
+  return text.replace(/\s+/gu, "");
 }
 
 function localMinute(instant: string, timeZone: string): string {
@@ -114,5 +127,27 @@ export async function gradeToolUse(
     );
     if (!match) failures.push(`mail_missing:${wanted.to.join(",")}`);
   }
-  return { passed: failures.length === 0, failures };
+  const judgements: (ReasoningVerdict & { readonly ruleId: string })[] = [];
+  for (const ruleId of expect.judge ?? []) {
+    const rule = outcome.judge?.rules.find(({ id }) => id === ruleId);
+    if (!outcome.judge || !rule) {
+      failures.push(`judge_unavailable:${ruleId}`);
+      continue;
+    }
+    const verdict = await outcome.judge.reasoning.judge({
+      rule,
+      evidence: outcome.judge.evidence,
+      answer,
+    });
+    judgements.push({ ruleId, ...verdict });
+    if (verdict.passed) continue;
+    if (!squeezed(answer).includes(squeezed(verdict.quote)) || verdict.quote.trim() === "")
+      failures.push(`judge_quote_not_in_answer:${ruleId}`);
+    else failures.push(`judge:${ruleId}:${verdict.quote}`);
+  }
+  return {
+    passed: failures.length === 0,
+    failures,
+    ...(judgements.length > 0 ? { judgements } : {}),
+  };
 }
