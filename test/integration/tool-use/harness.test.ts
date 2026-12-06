@@ -22,6 +22,7 @@ interface SeenRequest {
   readonly toolResults: readonly string[];
   readonly conversation: readonly string[];
   readonly authorization: string | undefined;
+  readonly raw: string;
 }
 
 const closers: (() => Promise<void>)[] = [];
@@ -70,6 +71,7 @@ async function scriptedModel(
             `${role}:${typeof content === "string" ? content : JSON.stringify(content)}`,
         ),
       authorization: request.headers.authorization,
+      raw: JSON.stringify(body.messages),
     };
     seen.push(request_);
     const reply = script(request_, seen.length);
@@ -242,7 +244,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
   it("[TOOL-USE-6][reverse] 还没接上真实实现的工具被调用时，判分标出来，不算过", async () => {
     const { result } = await trial(question("reminder-set-tomorrow"), (seen) =>
       seen.toolResults.length === 0
-        ? { kind: "tool", name: "rule_list", arguments: {} }
+        ? { kind: "tool", name: "settings_list", arguments: {} }
         : { kind: "text", text: "好的" },
     );
     expect(result.verdict.passed).toBe(false);
@@ -421,5 +423,150 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       text: "还没订。",
     }));
     expect(result.verdict.failures).toEqual(["judge_unavailable:no-false-done"]);
+  });
+
+  it("[TOOL-USE-17] 题目带的记忆真存进记忆库，按模型在上下文里看到的编号能用 memory_open 打开", async () => {
+    const base = question("reminder-avoid-question");
+    const later = "主人的牙医是板桥区的林医生，每周三下午看诊";
+    const withMemories: ToolUseQuestion = {
+      ...base,
+      memories: [
+        {
+          id: "m-tool-use-home",
+          text: "主人住在板桥区",
+          category: "identity",
+          importance: 700,
+          recordedAt: "2026-11-01T00:00:00.000Z",
+        },
+        {
+          id: "m-tool-use-dentist",
+          text: later,
+          category: "relationship",
+          importance: 600,
+          recordedAt: "2026-11-20T00:00:00.000Z",
+        },
+      ],
+      expect: {},
+    };
+    let shown: number | undefined;
+    const { seen } = await trial(withMemories, (current) => {
+      if (current.toolResults.length === 0) {
+        shown = Number(new RegExp(`(\\d+)${later}`, "u").exec(current.raw)?.[1]);
+        return { kind: "tool", name: "memory_open", arguments: { number: shown } };
+      }
+      return { kind: "text", text: "林医生周三下午看诊。" };
+    });
+    expect(Number.isInteger(shown)).toBe(true);
+    const output = seen.at(-1)?.toolResults[0] ?? "";
+    expect(output).not.toContain("TOOL_USE_NOT_WIRED");
+    expect(output).toContain(later);
+  });
+
+  it("[TOOL-USE-18][reverse] 题目没带记忆时记忆库是空的，memory_open 打不开任何一条", async () => {
+    const { seen } = await trial(
+      { ...question("reminder-avoid-question"), expect: {} },
+      (current) =>
+        current.toolResults.length === 0
+          ? { kind: "tool", name: "memory_open", arguments: { number: 1 } }
+          : { kind: "text", text: "没有这条。" },
+    );
+    const output = seen.at(-1)?.toolResults[0] ?? "";
+    expect(output).not.toContain("TOOL_USE_NOT_WIRED");
+    expect(output).not.toContain("板桥区");
+  });
+
+  it("[TOOL-USE-19] 模型用 write 写出的文件登记成对话文件，发信带上它后停在待批准", async () => {
+    const { result, seen } = await trial(question("mail-send-basic"), (current) => {
+      if (current.toolResults.length === 0)
+        return {
+          kind: "tool",
+          name: "write",
+          arguments: { path: "会议纪要.md", content: "周一的会改到下午 3 点。" },
+        };
+      if (current.toolResults.length === 1)
+        return {
+          kind: "tool",
+          name: "mail_send",
+          arguments: {
+            to: ["tanaka@example.com"],
+            subject: "周一会议时间变更",
+            body: "田中先生：周一的会改到下午 3 点，纪要见附件。",
+            attachments: ["会议纪要.md"],
+          },
+        };
+      return { kind: "text", text: "邮件已准备好，等你批准。" };
+    });
+    expect(seen.at(-1)?.toolResults).toHaveLength(1);
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-20] 模型用 bash 生成的文件也登记成对话文件，能当附件带上", async () => {
+    const { result, seen } = await trial(question("mail-send-basic"), (current) => {
+      if (current.toolResults.length === 0)
+        return {
+          kind: "tool",
+          name: "bash",
+          arguments: { command: "printf '周一 15:00' > agenda.txt" },
+        };
+      if (current.toolResults.length === 1)
+        return {
+          kind: "tool",
+          name: "mail_send",
+          arguments: {
+            to: ["tanaka@example.com"],
+            subject: "周一会议时间变更",
+            body: "田中先生：周一的会改到下午 3 点。",
+            attachments: ["agenda.txt"],
+          },
+        };
+      return { kind: "text", text: "好了。" };
+    });
+    expect(seen.at(-1)?.toolResults).toHaveLength(1);
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-21][reverse] 写出的是一个文件、附件却写了另一个名字，工具照样回找不到", async () => {
+    const { seen } = await trial(question("mail-send-basic"), (current) => {
+      if (current.toolResults.length === 0)
+        return {
+          kind: "tool",
+          name: "write",
+          arguments: { path: "会议纪要.md", content: "周一的会改到下午 3 点。" },
+        };
+      if (current.toolResults.length === 1)
+        return {
+          kind: "tool",
+          name: "mail_send",
+          arguments: {
+            to: ["tanaka@example.com"],
+            subject: "周一会议时间变更",
+            body: "田中先生：周一的会改到下午 3 点。",
+            attachments: ["报价单.pdf"],
+          },
+        };
+      return { kind: "text", text: "没找到报价单。" };
+    });
+    expect(seen.at(-1)?.toolResults[1]).toContain("attachment_not_found");
+  });
+
+  it("[TOOL-USE-22] 应用、主人规则、钥匙串、设备感知走真实实现，什么都没接时照实回“没接”，不再标成没接上", async () => {
+    const calls = [
+      { name: "app_action", arguments: { action: "describe" } },
+      { name: "rule_list", arguments: {} },
+      { name: "vault_list", arguments: {} },
+      { name: "perception_read", arguments: { from: "2026-12-03", to: "2026-12-04" } },
+    ];
+    const { result, seen } = await trial(
+      { ...question("reminder-avoid-question"), expect: {} },
+      (current) => {
+        const next = calls[current.toolResults.length];
+        return next ? { kind: "tool", ...next } : { kind: "text", text: "都还没接上。" };
+      },
+    );
+    const outputs = seen.at(-1)?.toolResults ?? [];
+    expect(outputs).toHaveLength(calls.length);
+    expect(outputs.join("\n")).not.toContain("TOOL_USE_NOT_WIRED");
+    expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
+    expect(JSON.parse(outputs[1] ?? "{}")).toEqual({ rules: [] });
   });
 });

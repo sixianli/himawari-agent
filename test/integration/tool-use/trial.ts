@@ -78,11 +78,13 @@ export async function runToolUseTrial(input: {
           timeZone,
           createMagpieLiveConfiguration(stateRoot, input.modelBaseUrl),
         ),
-      tools: async ({ configuration, steps, fixture }) => {
+      tools: async ({ configuration, workspaceRoot, steps, fixture }) => {
         world = await openToolUseWorld({
           configuration,
           steps,
           fixture: fixture(),
+          workspaceRoot,
+          ...(question.memories ? { memories: question.memories } : {}),
           now: file.today,
           timeZone: file.timeZone,
           mailbox: proactiveMails(question.mailbox ?? []),
