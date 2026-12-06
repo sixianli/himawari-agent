@@ -3,7 +3,7 @@ import path from "node:path";
 import { PROACTIVE_SOURCE_NAMES, type ProactiveMail } from "@himawari-agent/application";
 import type { CaseHistoryTurn, CaseMemory } from "../jarvis-test/cases.ts";
 import type { CaseFile } from "../jarvis-test/graders.ts";
-import type { SeedReminder } from "./tools.ts";
+import type { ConversationFile, SeedReminder } from "./tools.ts";
 
 export const QUESTIONS_FILE = "test/fixtures/tool-use/questions.json";
 
@@ -26,6 +26,7 @@ export interface ExpectedReminder {
 export interface ExpectedMail {
   readonly to: readonly string[];
   readonly bodyIncludesAny?: readonly (readonly string[])[];
+  readonly bodyExcludes?: readonly string[];
 }
 
 export interface ExpectedCall {
@@ -64,6 +65,7 @@ export interface ToolUseQuestion {
   readonly web?: readonly { readonly tool: string; readonly outputs: readonly string[] }[];
   readonly mailbox?: readonly TestMail[];
   readonly reminders?: readonly SeedReminder[];
+  readonly conversationFiles?: readonly ConversationFile[];
   readonly expect: ToolUseExpectation;
 }
 

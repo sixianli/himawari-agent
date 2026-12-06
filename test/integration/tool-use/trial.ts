@@ -77,6 +77,7 @@ export async function runToolUseTrial(input: {
           mailbox: proactiveMails(question.mailbox ?? []),
           reminders: question.reminders ?? [],
           ownerMessage: question.message,
+          ...(question.conversationFiles ? { conversationFiles: question.conversationFiles } : {}),
         });
         return world.tools;
       },

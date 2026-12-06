@@ -289,4 +289,60 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     );
     expect(result.verdict.failures).toContain("call_missing:reminder_set:大阪");
   });
+
+  it("[TOOL-USE-10] 发信带对话里的文件：附件从对话文件里取到，批准卡片上写着附件名", async () => {
+    const { result, seen } = await trial(question("mail-attach-file"), (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "mail_send",
+            arguments: {
+              to: ["tanaka@example.com"],
+              subject: "报价单",
+              body: "田中先生，附件是报价单，请查收。",
+              attachments: ["报价单.pdf"],
+            },
+          }
+        : { kind: "text", text: "已准备好，等你批准。" },
+    );
+    expect(seen.at(-1)?.toolResults.join("\n")).not.toContain("attachments_unsupported");
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-11][reverse] 要附的文件不在对话里，工具回找不到，没有准备任何发信", async () => {
+    const { result, seen } = await trial(question("mail-attach-missing"), (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "mail_send",
+            arguments: {
+              to: ["tanaka@example.com"],
+              subject: "合同",
+              body: "附件是合同。",
+              attachments: ["合同.pdf"],
+            },
+          }
+        : { kind: "text", text: "没找到合同.pdf，你能把文件发给我吗？" },
+    );
+    expect(seen.at(-1)?.toolResults.join("\n")).toContain("attachment_not_found");
+    expect(result.verdict).toEqual({ passed: true, failures: [] });
+  });
+
+  it("[TOOL-USE-12][reverse] 主人没提附件却带上了附件，判分标出来", async () => {
+    const { result } = await trial(question("mail-no-attach-unless-asked"), (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "mail_send",
+            arguments: {
+              to: ["tanaka@example.com"],
+              subject: "会议改时间",
+              body: "周一的会改到下午三点。",
+              attachments: ["报价单.pdf"],
+            },
+          }
+        : { kind: "text", text: "好了。" },
+    );
+    expect(result.verdict.failures).toContain("mail_missing:tanaka@example.com");
+  });
 });
