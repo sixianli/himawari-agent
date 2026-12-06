@@ -5,7 +5,9 @@ import { TASK_TREE_SUMMARY_SCHEMA as SERVICE_SCHEMA } from "../../apps/agent-ser
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
   datasetProblems,
+  DEFAULT_METRIC,
   EVAL_RESULT_SCHEMA,
+  metricName,
   questionSha256,
   scoreQuestion,
   scoreRound,
@@ -13,12 +15,17 @@ import {
   settleState,
   TASK_TREE_KINDS,
   TASK_TREE_SUMMARY_SCHEMA,
+  WORKLOAD_KINDS,
 } from "../../scripts/evals/task-tree-score.mjs";
 
 const dataset = JSON.parse(
   readFileSync(path.join(repositoryRoot, "test/fixtures/task-tree-eval/questions.json"), "utf8"),
 );
 const byId = new Map(dataset.questions.map((question) => [question.id, question]));
+const workload = JSON.parse(
+  readFileSync(path.join(repositoryRoot, "test/fixtures/main-thread-eval/questions.json"), "utf8"),
+);
+const workloadById = new Map(workload.questions.map((question) => [question.id, question]));
 
 function summary(overrides = {}) {
   return {
@@ -30,6 +37,7 @@ function summary(overrides = {}) {
     tooDeepRefusals: 0,
     beforeFirstSplit: null,
     contextGrowthTokens: null,
+    main: { modelCalls: 0, toolCalls: 0 },
     spend: {
       main: { costMicros: 0, inputTokens: 0, outputTokens: 0 },
       subthreads: { costMicros: 0, inputTokens: 0, outputTokens: 0 },
@@ -84,6 +92,13 @@ describe("task tree evaluation questions", () => {
       "c 的 files 要写工作区里的相对路径和内容",
       "d 的 files 要写工作区里的相对路径和内容",
     ]);
+  });
+
+  it("keep the task tree metric name unless a question file names its own", () => {
+    expect(dataset.metric).toBeUndefined();
+    expect(metricName(dataset)).toBe(DEFAULT_METRIC);
+    expect(metricName(workload)).toBe(workload.metric);
+    expect(datasetProblems({ ...workload, metric: " " })).toEqual(["metric 要是一个非空的名字"]);
   });
 
   it("hashes each question by its own sorted content", () => {
@@ -216,5 +231,58 @@ describe("task tree scoring", () => {
       waitingOwner: false,
     });
     expect(scoreTrial(question, summary({ opened: 0 }), "waiting_owner").ok).toBe(false);
+  });
+});
+
+describe("main conversation workload questions", () => {
+  it("are valid, all parallel lookups, and each caps the main conversation's model calls", () => {
+    expect(datasetProblems(workload)).toEqual([]);
+    expect(new Set(workload.questions.map((question) => question.kind))).toEqual(
+      new Set(WORKLOAD_KINDS),
+    );
+    for (const question of workload.questions) {
+      expect(question.expect.maxMainModelCalls).toBeGreaterThan(1);
+      expect(question.expect.minMainToolCalls).toBeGreaterThan(0);
+    }
+  });
+
+  it("passes lookups sent together and fails the same lookups sent one round at a time", () => {
+    const question = workloadById.get("parallel/weather-three-cities");
+    expect(scoreQuestion(question, summary({ main: { modelCalls: 2, toolCalls: 3 } })).ok).toBe(
+      true,
+    );
+    expect(scoreQuestion(question, summary({ main: { modelCalls: 4, toolCalls: 3 } }))).toEqual({
+      ok: false,
+      reasons: ["主对话调了 4 次模型，最多该 3 次：互不依赖的查询没有一次发出或没交给子线程"],
+    });
+  });
+
+  it("passes lookups handed to subthreads and fails an answer made up without any tool", () => {
+    const question = workloadById.get("parallel/exchange-rates");
+    expect(
+      scoreQuestion(
+        question,
+        summary({ opened: 3, subthreads: opened(3), main: { modelCalls: 2, toolCalls: 3 } }),
+      ).ok,
+    ).toBe(true);
+    expect(scoreQuestion(question, summary({ main: { modelCalls: 1, toolCalls: 0 } }))).toEqual({
+      ok: false,
+      reasons: ["主对话只调了 0 次工具，至少该 1 次"],
+    });
+  });
+
+  it("reports a workload round under its own metric name", () => {
+    const questions = workload.questions.slice(0, 2);
+    const round = scoreRound(
+      questions,
+      new Map(
+        questions.map((question) => [
+          question.id,
+          summary({ main: { modelCalls: 2, toolCalls: 3 } }),
+        ]),
+      ),
+      metricName(workload),
+    );
+    expect(round.result.metric).toEqual({ name: workload.metric, value: 1, higherIsBetter: true });
   });
 });

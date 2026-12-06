@@ -1,6 +1,8 @@
 export declare const TASK_TREE_SUMMARY_SCHEMA: "himawari-task-tree-summary.v1";
 export declare const EVAL_RESULT_SCHEMA: "himawari-eval-result.v1";
 export declare const TASK_TREE_KINDS: readonly string[];
+export declare const WORKLOAD_KINDS: readonly string[];
+export declare const DEFAULT_METRIC: string;
 
 export interface TaskTreeQuestion {
   readonly id: string;
@@ -14,11 +16,14 @@ export interface TaskTreeQuestion {
     readonly maxOrphansAfterStop?: number;
     readonly maxStoppedMs?: number;
     readonly allStopped?: boolean;
+    readonly maxMainModelCalls?: number;
+    readonly minMainToolCalls?: number;
   };
 }
 
 export declare function questionSha256(question: TaskTreeQuestion): string;
 export declare function datasetProblems(dataset: unknown): string[];
+export declare function metricName(dataset: unknown): string;
 export declare function scoreQuestion(
   question: TaskTreeQuestion,
   summary: unknown,
@@ -26,6 +31,7 @@ export declare function scoreQuestion(
 export declare function scoreRound(
   questions: readonly TaskTreeQuestion[],
   summaries: ReadonlyMap<string, unknown>,
+  metric?: string,
 ): {
   result: {
     schema: "himawari-eval-result.v1";

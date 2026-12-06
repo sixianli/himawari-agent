@@ -2963,6 +2963,7 @@ describe("subthreads opened by the main conversation", () => {
       tooDeepRefusals: 1,
       beforeFirstSplit: { toolCalls: 1, contextTokens: 1_000 },
       contextGrowthTokens: 2_500,
+      main: { modelCalls: 2, toolCalls: 2 },
       spend: {
         main: { costMicros: 20_000, inputTokens: 4_500, outputTokens: 100 },
         subthreads: { costMicros: 300_000, inputTokens: 700, outputTokens: 50 },
@@ -3026,6 +3027,7 @@ describe("subthreads opened by the main conversation", () => {
       subthreads: [],
       deepestLayer: null,
       beforeFirstSplit: null,
+      main: { modelCalls: 0, toolCalls: 0 },
       stop: null,
     });
     expect(await f.subthreads.taskTreeSummary("run:missing")).toBeUndefined();
