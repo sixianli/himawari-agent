@@ -79,7 +79,7 @@ export { RUN_ID as TOOL_USE_RUN_ID };
 export const UNWIRED_TOOL_ERROR = "TOOL_USE_NOT_WIRED";
 
 const SOURCE_THREAD = createThreadId("thread-capability-invocation");
-const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
+const WEB_TOOLS = new Set(["web_search", "web_fetch", "browser"]);
 const CONTEXT_WINDOW = 1_000_000;
 const OWNER_MESSAGE_REF = "payload-tool-use-owner-message";
 const MEMORY_WRITE_LIMITS = { maximumCharacters: 300, maximumWritesPerRun: 50 };

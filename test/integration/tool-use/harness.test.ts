@@ -569,4 +569,36 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
     expect(JSON.parse(outputs[1] ?? "{}")).toEqual({ rules: [] });
   });
+
+  it("[TOOL-USE-23] 模型用浏览器打开网页时，拿到题目给的网页内容，不再标成没接上", async () => {
+    const { result, seen } = await trial(question("web-fetch-page"), (current) =>
+      current.toolResults.length === 0
+        ? {
+            kind: "tool",
+            name: "browser",
+            arguments: { action: "open", url: "https://www.geminicli.com/docs/changelogs" },
+          }
+        : { kind: "text", text: "看完了。" },
+    );
+    expect(seen.at(-1)?.toolResults[0]).toContain("Gemini CLI release notes");
+    expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
+  });
+
+  it("[TOOL-USE-24][reverse] 题目没给网页内容时，浏览器照实回没联网；要登录的动作回没有登录信息", async () => {
+    const calls = [
+      { name: "browser", arguments: { action: "open", url: "https://booking.example/flights" } },
+      { name: "browser", arguments: { action: "sign_in", item: "booking", submit: true } },
+    ];
+    const { result, seen } = await trial(
+      { ...question("reminder-avoid-question"), expect: {} },
+      (current) => {
+        const next = calls[current.toolResults.length];
+        return next ? { kind: "tool", ...next } : { kind: "text", text: "打不开。" };
+      },
+    );
+    const outputs = seen.at(-1)?.toolResults ?? [];
+    expect(outputs[0]).toContain("评测环境没有联网");
+    expect(outputs[1]).toContain("没有存任何网站的登录信息");
+    expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
+  });
 });
