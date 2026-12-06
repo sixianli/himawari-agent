@@ -89,6 +89,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.approval.respond",
   "memory.tidy.undo",
   "memory.conversationReview.undo",
+  "memory.batch.undo",
   "memory.reminder.respond",
   "memory.reminder.create",
   "memory.rules.read",
@@ -2033,6 +2034,16 @@ export const MEMORY_EXTERNAL_CATEGORY_NAMES = MEMORY_CATEGORY_NAMES.filter(
 export const MEMORY_EXTERNAL_RESPOND_MAXIMUM = 500;
 export const MCP_SYNC_NOTE_TEXT_MAXIMUM = 60_000;
 export const MEMORY_TRASH_RETENTION_DAYS = 7;
+export const MEMORY_CHANGE_BATCH_KIND_NAMES = ["dream", "cascade"] as const;
+
+export const MEMORY_CHANGE_BATCH_ITEM_ACTIONS = [
+  "created",
+  "updated",
+  "trashed",
+  "stale",
+  "unsure",
+] as const;
+
 export const MEMORY_HISTORY_KIND_NAMES = [
   "created",
   "updated",
@@ -2474,6 +2485,23 @@ const memoryOverviewSnapshotSchema = object({
         undoable: booleanValue,
       }),
     ),
+    changeBatches: array(
+      object({
+        batchId: machineString,
+        kind: enumeration(MEMORY_CHANGE_BATCH_KIND_NAMES),
+        finishedAt: timestamp,
+        undone: booleanValue,
+        items: array(
+          object({
+            memoryId: machineString,
+            action: enumeration(MEMORY_CHANGE_BATCH_ITEM_ACTIONS),
+            text: nullable(boundedString(2000)),
+            beforeText: nullable(boundedString(2000)),
+            undone: booleanValue,
+          }),
+        ),
+      }),
+    ),
     conversationReviews: array(
       object({
         reviewId: machineString,
@@ -2640,6 +2668,10 @@ const memoryOverviewSnapshotSchema = object({
 const memoryTidyUndoCommandSchema = object({
   ...commandEnvelope("memory.tidy.undo"),
   payload: object({ changeId: machineString }),
+});
+const memoryBatchUndoCommandSchema = object({
+  ...commandEnvelope("memory.batch.undo"),
+  payload: object({ batchId: machineString }),
 });
 const memoryConversationReviewUndoCommandSchema = object({
   ...commandEnvelope("memory.conversationReview.undo"),
@@ -3957,6 +3989,7 @@ const schemasByType = {
   "memory.approval.respond": memoryApprovalRespondCommandSchema,
   "memory.tidy.undo": memoryTidyUndoCommandSchema,
   "memory.conversationReview.undo": memoryConversationReviewUndoCommandSchema,
+  "memory.batch.undo": memoryBatchUndoCommandSchema,
   "memory.reminder.respond": memoryReminderRespondCommandSchema,
   "memory.reminder.create": memoryReminderCreateCommandSchema,
   "memory.rules.read": memoryRulesQuerySchema,

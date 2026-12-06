@@ -1309,6 +1309,30 @@ export const governanceMessages = [
         undoable: true,
       },
     ],
+    changeBatches: [
+      {
+        batchId: "cascade:7",
+        kind: "cascade",
+        finishedAt: "2026-09-11T00:00:03.000Z",
+        undone: false,
+        items: [
+          {
+            memoryId: "memory-02",
+            action: "updated",
+            text: "主人周末不去心斋桥了",
+            beforeText: "主人周末常去心斋桥",
+            undone: false,
+          },
+          {
+            memoryId: "memory-03",
+            action: "unsure",
+            text: "主人常和同事在心斋桥吃饭",
+            beforeText: null,
+            undone: false,
+          },
+        ],
+      },
+    ],
     conversationReviews: [
       {
         reviewId: "memory-review:episode:day_summary:thread-01:1",
@@ -1382,6 +1406,9 @@ export const governanceMessages = [
   }),
   fixture("command", "memory.tidy.undo", {
     changeId: "memory-consolidation:agent-01:2026-09-11:c1",
+  }),
+  fixture("command", "memory.batch.undo", {
+    batchId: "cascade:7",
   }),
   fixture("command", "memory.conversationReview.undo", {
     reviewId: "memory-review:episode:day_summary:thread-01:1",

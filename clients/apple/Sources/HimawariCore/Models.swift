@@ -231,7 +231,32 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var chosenFrom: ChosenOption? = nil
     public var spoken = false
     public var files: [MessageFile] = []
+    public var memoryNotices: [MemoryNotice] = []
     public var id: String { messageId }
+}
+
+public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
+    public enum Kind: String, Codable, Sendable {
+        case dream
+        case cascade
+    }
+
+    public let batchId: String
+    public let kind: Kind
+    public let changed: Int
+    public let trashed: Int
+    public let unsure: Int
+    public let stale: Int
+    public var id: String { batchId }
+
+    public init(batchId: String, kind: Kind, changed: Int, trashed: Int, unsure: Int, stale: Int) {
+        self.batchId = batchId
+        self.kind = kind
+        self.changed = changed
+        self.trashed = trashed
+        self.unsure = unsure
+        self.stale = stale
+    }
 }
 
 extension ThreadMessage {
@@ -249,6 +274,7 @@ extension ThreadMessage {
         chosenFrom = try? container.decodeIfPresent(ChosenOption.self, forKey: .chosenFrom)
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
+        memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
     }
 }
 

@@ -441,6 +441,16 @@ export type MessageFileV3 = InferSchema<typeof messageFileV3Schema>;
 
 export const MESSAGE_FILES_PER_MESSAGE = 20;
 
+export const messageMemoryNoticeV3Schema = object({
+  batchId: machineString,
+  kind: enumeration(["dream", "cascade"]),
+  changed: integer(0),
+  trashed: integer(0),
+  unsure: integer(0),
+  stale: integer(0),
+});
+export type MessageMemoryNoticeV3 = InferSchema<typeof messageMemoryNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -455,6 +465,7 @@ export const threadMessageSummaryV3Schema = object({
   chosenFrom: nullable(chosenOptionV3Schema),
   spoken: booleanValue,
   files: array(messageFileV3Schema),
+  memoryNotices: array(messageMemoryNoticeV3Schema),
 });
 
 export const threadRunSummaryV3Schema = object({

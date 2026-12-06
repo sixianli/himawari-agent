@@ -454,6 +454,8 @@ export class ProductionMemoryDream {
       kind: DREAM_KIND,
       id: `dream:${digest(ownerId, agentId, from.at, from.messageId)}`,
       startedAt: now,
+      ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
+      sourceRunId: request.runId,
     });
     if (batch.status === "completed" || batch.status === "gave_up") return undefined;
     const planned = batch.sourceThrough;

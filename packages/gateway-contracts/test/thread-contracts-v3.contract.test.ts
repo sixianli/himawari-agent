@@ -502,6 +502,16 @@ describe("Thread Gateway v3 contracts", () => {
               chosenFrom: null,
               spoken: false,
               files: [],
+              memoryNotices: [
+                {
+                  batchId: "cascade:7",
+                  kind: "cascade",
+                  changed: 2,
+                  trashed: 0,
+                  unsure: 1,
+                  stale: 0,
+                },
+              ],
             },
           ],
           runs: [

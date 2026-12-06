@@ -124,3 +124,12 @@
 "tasks.round.asked" = "You said";
 "tasks.round.steps" = "Steps";
 "tasks.round.noSteps" = "No tools this time; Himawari answered directly";
+"chat.memory.cascade.changed" = "Also updated %d memories";
+"chat.memory.cascade.unsure" = "unsure about %d";
+"chat.memory.cascade.unsureOnly" = "Unsure whether to change %d memories";
+"chat.memory.cascade.stale" = "%d may be out of date";
+"chat.memory.cascade.staleOnly" = "%d memories may be out of date";
+"chat.memory.dream.trashed" = "Tidy-up removed %d memories";
+"chat.memory.separator" = ", ";
+"chat.memory.dot" = " · ";
+"chat.memory.view" = "View";

@@ -23,6 +23,7 @@ extension EnvironmentValues {
     @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void) -> AnyView)? = nil
     @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String, _ run: ThreadRunSummary) async throws -> Void)? = nil
     @Entry public var chatStopBackground: (@MainActor @Sendable (_ threadId: String, _ matter: String?) async throws -> Void)? = nil
+    @Entry public var chatOpensMemoryBatch: (@MainActor (_ batchId: String) -> Void)? = nil
     @Entry public var chatLaunchOption: (@MainActor @Sendable (_ launch: String) async throws -> Void)? = nil
     @Entry public var chatChooseOption: (@MainActor @Sendable (_ threadId: String, _ message: ThreadMessage, _ item: MessageOptions.Item) async throws -> Void)? = nil
 }

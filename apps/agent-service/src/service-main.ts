@@ -121,6 +121,7 @@ import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
+import { putPayloadOnce } from "./payload-once.js";
 import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionApplePush } from "./production-apple-push.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
@@ -151,8 +152,8 @@ import {
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
-import { ProductionMailRead } from "./production-mail-read.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
+import { ProductionMailRead } from "./production-mail-read.js";
 import { ProductionMailSend } from "./production-mail-send.js";
 import {
   acceptableRedirectUri,
@@ -223,6 +224,7 @@ import {
   proactiveRedirectUri,
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
+import { ProductionProposals } from "./production-proposals.js";
 import {
   createProductionRealEval,
   createRealEvalModel,
@@ -1992,6 +1994,13 @@ export async function startTenantRuntime(
           authority: () => activeAuthority.authorityFence(),
         }),
         ledger: repository.decisionLedger(),
+        proposals: new ProductionProposals({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          state: repository,
+          authority: () => invocationAuthority().lease,
+          clock: { now: () => clock.now() },
+        }),
         push: { enqueue: (input) => requireValue(repository).webPush().enqueue(input) },
         urgency: {
           recordUrgency: (input) => requireValue(repository).inbox().recordUrgency(input),
@@ -2029,6 +2038,7 @@ export async function startTenantRuntime(
         store: subthreadStore,
         tasks: threadTasks,
         externalContent,
+        runSources,
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
         payloads,
         protector,
@@ -2272,10 +2282,9 @@ export async function startTenantRuntime(
                   }),
                 );
               },
-              storeText: async (input) => {
-                if (await episodePayloads.get(input.ref)) return;
-                await episodePayloads.put(
-                  await episodeProtector.protect({
+              storeText: (input) =>
+                putPayloadOnce(episodePayloads, input.ref, () =>
+                  episodeProtector.protect({
                     ownerId: input.ownerId,
                     agentId: input.agentId,
                     ref: input.ref,
@@ -2284,8 +2293,7 @@ export async function startTenantRuntime(
                     plaintext: new TextEncoder().encode(input.text),
                     createdAt: input.createdAt,
                   }),
-                );
-              },
+                ),
               embedder: memoryComposition.projection.embedder,
               ...(configuration.runPolicy?.timeZone
                 ? { timeZone: configuration.runPolicy.timeZone }
@@ -2360,9 +2368,8 @@ export async function startTenantRuntime(
               },
               storeText: async (input) => {
                 const ref = `memory-content:${createHash("sha256").update(input.key).digest("hex")}`;
-                if (await consolidationPayloads.get(ref)) return ref;
-                await consolidationPayloads.put(
-                  await episodeProtector.protect({
+                await putPayloadOnce(consolidationPayloads, ref, () =>
+                  episodeProtector.protect({
                     ownerId: input.ownerId,
                     agentId: input.agentId,
                     ref,

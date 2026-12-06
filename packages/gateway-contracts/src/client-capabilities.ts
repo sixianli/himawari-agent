@@ -196,6 +196,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "memory.mcpSync.noteDecide"),
   change("v2", "memory.mcpSync.attentionResolve"),
   change("v2", "memory.conversationReview.undo"),
+  change("v2", "memory.batch.undo"),
   query("v2", "memory.review.read"),
   change("v2", "memory.review.respond"),
   change("v2", "memory.review.reportMissed"),

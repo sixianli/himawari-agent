@@ -30,7 +30,6 @@ struct WorkSettingPage: View {
     @State private var draft = ""
     @State private var saving = false
     @State private var failed = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         Form {
@@ -43,7 +42,6 @@ struct WorkSettingPage: View {
                             #if os(iOS)
                             .keyboardType(.numberPad)
                             #endif
-                            .focused($focused)
                             .monospacedDigit()
                     }
                 } footer: {
@@ -77,7 +75,6 @@ struct WorkSettingPage: View {
         .task {
             if store.item(key) == nil { await store.load() }
             draft = store.item(key).map { String($0.value) } ?? ""
-            focused = true
         }
         .alert(M.actionFailed, isPresented: $failed) {}
     }

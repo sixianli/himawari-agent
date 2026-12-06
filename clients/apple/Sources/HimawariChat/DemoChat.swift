@@ -214,6 +214,22 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func memoryNoticed() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["memoryNotices"] = [
+            ["batchId": "cascade:demo", "kind": "cascade", "changed": 2, "trashed": 0, "unsure": 1, "stale": 0],
+            ["batchId": "dream:demo", "kind": "dream", "changed": 1, "trashed": 1, "unsure": 0, "stale": 0],
+        ]
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [("run:0a", "completed")],
+            texts: ["text:m1": question, "text:m2": answer]
+        )
+        state.executions["run:0a"] = steps(runId: "run:0a", start: start)
+        return state
+    }
+
     public static func formatted() -> DemoChatState {
         let start = todayAt(14, 48)
         return osaka(
