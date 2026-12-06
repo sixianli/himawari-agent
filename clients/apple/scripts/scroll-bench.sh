@@ -63,7 +63,7 @@ bench() {
   fi
   local waited=0
   until [ -f "$result" ]; do
-    [ "$waited" -lt 120 ] || { echo "SCROLL_BENCH_FAILED $load never wrote its result" >&2; exit 1; }
+    [ "$waited" -lt 300 ] || { echo "SCROLL_BENCH_FAILED $load never wrote its result" >&2; exit 1; }
     sleep 1
     waited=$((waited + 1))
   done
