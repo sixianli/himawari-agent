@@ -1,3 +1,4 @@
+import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
@@ -1269,6 +1270,11 @@ export class SqliteDurableAdapters {
       withdraw: (input) => this.context.write("actionLedger.withdraw", input),
       get: (input) => this.context.read("actionLedger.get", input),
       list: (input) => this.context.read("actionLedger.list", input),
+    });
+  }
+  developerMetrics(): DeveloperMetricsPort {
+    return Object.freeze<DeveloperMetricsPort>({
+      read: (input) => this.context.read("developerMetrics.read", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {

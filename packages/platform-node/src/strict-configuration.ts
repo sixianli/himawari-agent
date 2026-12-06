@@ -1711,6 +1711,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "toolRefusals",
       "ownerIntentCheck",
       "freezeThreadPrompts",
+      "operator",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1803,6 +1804,11 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             input["freezeThreadPrompts"],
             "configuration.runPolicy.freezeThreadPrompts",
           ),
+        }),
+    ...(input["operator"] === undefined
+      ? {}
+      : {
+          operator: boolean(input["operator"], "configuration.runPolicy.operator"),
         }),
     memoryLimit,
   });
