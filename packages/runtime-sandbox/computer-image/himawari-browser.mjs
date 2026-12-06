@@ -27,6 +27,9 @@ const REF_ATTRIBUTE = "data-himawari-ref";
 const REF_PATTERN = /^(?:f([1-9][0-9]{0,2}))?e([1-9][0-9]{0,5})$/;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
+const PROFILES = new Set(["owner", "public"]);
+const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
+const PUBLIC_IDLE_MS = 15 * 60 * 1000;
 const BLOCKED_ERRORS = [
   "net::ERR_TUNNEL_CONNECTION_FAILED",
   "net::ERR_PROXY_CONNECTION_FAILED",
@@ -44,6 +47,7 @@ function paths() {
   return {
     root,
     profile: path.join(root, "profile"),
+    publicRoot: path.join(root, "public"),
     socket: path.join(root, "control.sock"),
     log: path.join(root, "daemon.log"),
   };
@@ -100,6 +104,14 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "submit");
   if (action === "press" && !KEY_PATTERN.test(String(request.key)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "key");
+  const profile = request.profile ?? "owner";
+  if (!PROFILES.has(profile)) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+  if (profile === "public" && !PUBLIC_SESSION_PATTERN.test(String(request.session)))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "session");
+  if (profile === "public" && (action === "vault_check" || action === "vault_fill"))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+  if (request.linkOnly !== undefined && (action !== "click" || request.linkOnly !== true))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "linkOnly");
   if (action === "vault_check" || action === "vault_fill") validateVaultRequest(request);
   return request;
 }
@@ -307,7 +319,22 @@ function snapshotScript({ attribute, prefix }) {
   return lines.join("\n");
 }
 
+function isPlainLink(element) {
+  const anchor = element.closest("a[href]");
+  if (!anchor || anchor.hasAttribute("download")) return false;
+  if (element.closest("button, input, select, textarea, [role=button]")) return false;
+  let url;
+  try {
+    url = new URL(anchor.href, document.baseURI);
+  } catch {
+    return false;
+  }
+  return url.protocol === "https:" || url.protocol === "http:";
+}
+
 class BrowserSession {
+  #directory;
+  #ephemeral;
   #context = null;
   #proxyKey = null;
   #page = null;
@@ -332,17 +359,23 @@ class BrowserSession {
     if (host !== null) throw new BrowserError("BROWSER_SITE_NOT_ALLOWED", host);
   }
 
-  async ensure(proxy, files) {
+  constructor(directory, ephemeral) {
+    this.#directory = directory;
+    this.#ephemeral = ephemeral;
+  }
+
+  async ensure(proxy) {
     const effective = proxy ?? CLOSED_PROXY;
     const key = JSON.stringify(effective);
     if (this.#context && this.#proxyKey === key) return;
     await this.close();
-    await mkdir(files.profile, { recursive: true, mode: 0o700 });
+    await mkdir(this.#directory, { recursive: true, mode: 0o700 });
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"])
-      await rm(path.join(files.profile, name), { force: true });
+      await rm(path.join(this.#directory, name), { force: true });
     const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
-    this.#context = await chromium.launchPersistentContext(files.profile, {
+    this.#context = await chromium.launchPersistentContext(this.#directory, {
       headless: true,
+      ...(this.#ephemeral ? { acceptDownloads: false } : {}),
       handleSIGINT: false,
       handleSIGTERM: false,
       handleSIGHUP: false,
@@ -374,6 +407,11 @@ class BrowserSession {
     if (context) await context.close().catch(() => undefined);
   }
 
+  async discard() {
+    await this.close();
+    if (this.#ephemeral) await rm(this.#directory, { recursive: true, force: true });
+  }
+
   page() {
     let page = this.#page;
     if (!page || page.isClosed()) {
@@ -385,9 +423,9 @@ class BrowserSession {
     return page;
   }
 
-  async run(request, proxy, files) {
+  async run(request, proxy) {
     validateRequest(request);
-    await this.ensure(proxy, files);
+    await this.ensure(proxy);
     this.#blocked = new Set();
     this.#deniedNavigation = null;
     if (request.action === "open") {
@@ -428,6 +466,8 @@ class BrowserSession {
     }
     const page = this.page();
     const target = await this.#locate(page, request.ref);
+    if (request.linkOnly && !(await target.evaluate(isPlainLink)))
+      throw new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", request.ref);
     if (request.action === "click") {
       await this.#acting(page, request, () => target.click({ timeout: request.timeoutMs }));
       return this.#result(request, true);
@@ -624,13 +664,61 @@ async function claimDaemon(files) {
   return false;
 }
 
+class BrowserSessions {
+  #files;
+  #owner;
+  #public = new Map();
+
+  constructor(files) {
+    this.#files = files;
+    this.#owner = new BrowserSession(files.profile, false);
+  }
+
+  async sweep(now = Date.now(), keep = null) {
+    for (const [key, entry] of this.#public)
+      if (key !== keep && now - entry.usedAt > PUBLIC_IDLE_MS) {
+        this.#public.delete(key);
+        await entry.session.discard();
+      }
+  }
+
+  async run(request, proxy, now = Date.now()) {
+    validateRequest(request);
+    await this.sweep(now, request.session ?? null);
+    if ((request.profile ?? "owner") === "owner") return this.#owner.run(request, proxy);
+    let entry = this.#public.get(request.session);
+    if (!entry && request.action === "status") return { ok: true };
+    if (!entry) {
+      entry = {
+        session: new BrowserSession(path.join(this.#files.publicRoot, request.session), true),
+        usedAt: now,
+      };
+      this.#public.set(request.session, entry);
+    }
+    entry.usedAt = now;
+    return entry.session.run(request, proxy);
+  }
+
+  async close() {
+    await this.#owner.close();
+    for (const entry of this.#public.values()) await entry.session.discard();
+    this.#public.clear();
+    await rm(this.#files.publicRoot, { recursive: true, force: true });
+  }
+}
+
 async function serve() {
   const files = paths();
   await mkdir(files.root, { recursive: true, mode: 0o700 });
   if (!(await claimDaemon(files))) return;
   await rm(files.socket, { force: true });
-  const session = new BrowserSession();
+  await rm(files.publicRoot, { recursive: true, force: true });
+  const session = new BrowserSessions(files);
   let queue = Promise.resolve();
+  const sweeper = setInterval(() => {
+    queue = queue.then(() => session.sweep()).catch(() => undefined);
+  }, PUBLIC_IDLE_MS / 3);
+  sweeper.unref();
   const server = createServer((socket) => {
     let buffer = "";
     socket.setEncoding("utf8");
@@ -645,7 +733,7 @@ async function serve() {
         let response;
         try {
           const message = JSON.parse(line);
-          response = await session.run(message.request, message.proxy ?? null, files);
+          response = await session.run(message.request, message.proxy ?? null);
         } catch (error) {
           response = failure(error);
         }
@@ -654,6 +742,7 @@ async function serve() {
     });
   });
   const stop = () => {
+    clearInterval(sweeper);
     server.close();
     void session
       .close()

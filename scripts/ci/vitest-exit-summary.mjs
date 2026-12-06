@@ -12,7 +12,7 @@ export function workerExits(directory, root = process.cwd()) {
     for (const line of readFileSync(path.join(directory, name), "utf8").split("\n")) {
       const [kind, ...rest] = line.split(" ");
       const value = rest.join(" ");
-      if (kind === "start") open.add(value);
+      if (kind === "start" || kind === "boot") open.add(value);
       else if (kind === "done") open.delete(value);
       else if (kind === "exit") code = value;
     }
@@ -20,6 +20,7 @@ export function workerExits(directory, root = process.cwd()) {
       exits.push({
         file: path.relative(root, file).split(path.sep).join("/"),
         exit: code ?? "none",
+        pid: name.slice(0, -".log".length),
       });
   }
   return exits;
