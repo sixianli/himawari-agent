@@ -1,0 +1,291 @@
+#if os(iOS)
+import HimawariDesign
+import SwiftUI
+import UIKit
+
+struct TranscriptJump: Equatable {
+    let rowId: String
+    let nonce: Int
+}
+
+struct TranscriptCollection: UIViewRepresentable {
+    let threadId: String
+    let models: [ChatRowModel]
+    let actions: ChatRowActions
+    let topInset: CGFloat
+    let bottomInset: CGFloat
+    let timeReveal: TimeReveal
+    let jump: TranscriptJump?
+    let latestJumps: Int
+    let reduceMotion: Bool
+    let farFromLatest: (Bool) -> Void
+    let nearTop: () -> Void
+    let userScrolled: () -> Void
+    let scrollsToTopAfter: Double?
+
+    func makeCoordinator() -> TranscriptCoordinator {
+        TranscriptCoordinator()
+    }
+
+    func makeUIView(context: Context) -> TranscriptCollectionView {
+        context.coordinator.makeView()
+    }
+
+    func updateUIView(_ view: TranscriptCollectionView, context: Context) {
+        context.coordinator.update(with: self, environment: context.environment)
+    }
+}
+
+final class TranscriptCollectionView: UICollectionView {
+    var sizeChanged: () -> Void = {}
+    private var laidOutSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != laidOutSize {
+            laidOutSize = bounds.size
+            sizeChanged()
+        }
+    }
+}
+
+@MainActor
+final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
+    private var view: TranscriptCollectionView?
+    private var source: UICollectionViewDiffableDataSource<Int, String>?
+    private var models: [String: ChatRowModel] = [:]
+    private var order: [String] = []
+    private var actions: ChatRowActions?
+    private var environment = EnvironmentValues()
+    private var timeReveal: TimeReveal?
+    private var pinned = true
+    private var landed = false
+    private var userHasScrolled = false
+    private var lastJump: TranscriptJump?
+    private var lastLatestJumps = 0
+    private var reduceMotion = false
+    private var farFromLatest: (Bool) -> Void = { _ in }
+    private var nearTop: () -> Void = {}
+    private var userScrolled: () -> Void = {}
+    private var wasFar = false
+    private var sizeWatch: NSKeyValueObservation?
+    private var nearTopHeight: CGFloat?
+    private var userMoving = false
+    private var topScrollScheduled = false
+    private var threadId: String?
+    private var look: Look?
+
+    private struct Look: Equatable {
+        let colorScheme: ColorScheme
+        let dynamicType: DynamicTypeSize
+        let timeRevealWidth: CGFloat
+        let offline: Bool
+        let still: Bool
+    }
+
+    static let nearTopRatio: CGFloat = 1
+
+    func makeView() -> TranscriptCollectionView {
+        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
+        let item = NSCollectionLayoutItem(layoutSize: size)
+        let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [item])
+        let layout = UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group))
+        let view = TranscriptCollectionView(frame: .zero, collectionViewLayout: layout)
+        view.backgroundColor = .clear
+        view.showsVerticalScrollIndicator = false
+        view.keyboardDismissMode = .interactive
+        view.alwaysBounceVertical = true
+        view.contentInsetAdjustmentBehavior = .always
+        view.topEdgeEffect.style = .soft
+        view.delegate = self
+        view.accessibilityIdentifier = "chat.transcript"
+        let registration = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, id in
+            self?.configure(cell, id: id)
+        }
+        source = UICollectionViewDiffableDataSource(collectionView: view) { collection, path, id in
+            collection.dequeueConfiguredReusableCell(using: registration, for: path, item: id)
+        }
+        view.sizeChanged = { [weak self] in self?.contentSizeChanged() }
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (_: TranscriptCollectionView, _: UITraitCollection) in
+            self?.redrawAll()
+        }
+        sizeWatch = view.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.contentSizeChanged() }
+        }
+        self.view = view
+        return view
+    }
+
+    private func configure(_ cell: UICollectionViewCell, id: String) {
+        guard let model = models[id], let actions, let timeReveal else { return }
+        let environment = environment
+        cell.backgroundConfiguration = .clear()
+        cell.contentConfiguration = UIHostingConfiguration {
+            ChatRowView(model: model, actions: actions)
+                .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+                .modifier(TimeRevealOffset(reveal: timeReveal))
+                .environment(\.openURL, environment.openURL)
+                .environment(\.stillFrames, environment.stillFrames)
+                .environment(\.processOffline, environment.processOffline)
+                .environment(\.processStepsOpenAfter, environment.processStepsOpenAfter)
+                .environment(\.timeRevealWidth, environment.timeRevealWidth)
+                .environment(\.chatAttachmentImage, environment.chatAttachmentImage)
+                .environment(\.chatFilePreview, environment.chatFilePreview)
+                .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)
+        }
+        .margins(.all, 0)
+        .minSize(height: .zero)
+    }
+
+    func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
+        guard let view, let source else { return }
+        if threadId != transcript.threadId {
+            threadId = transcript.threadId
+            pinned = true
+            landed = false
+            userHasScrolled = false
+            nearTopHeight = nil
+        }
+        let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
+        let lookChanged = self.look != nil && self.look != look
+        self.look = look
+        self.environment = environment
+        actions = transcript.actions
+        timeReveal = transcript.timeReveal
+        reduceMotion = transcript.reduceMotion
+        farFromLatest = transcript.farFromLatest
+        nearTop = transcript.nearTop
+        userScrolled = transcript.userScrolled
+        let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
+        if view.contentInset != insets {
+            view.contentInset = insets
+            view.verticalScrollIndicatorInsets = insets
+        }
+
+        let newOrder = transcript.models.map(\.row.id)
+        var newModels: [String: ChatRowModel] = [:]
+        for model in transcript.models { newModels[model.row.id] = model }
+        let changed = newOrder.filter { id in lookChanged ? models[id] != nil : models[id].map { $0 != newModels[id] } ?? false }
+        let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
+        let keepFromBottom = prepended ? view.contentSize.height - view.contentOffset.y : nil
+        let stayPinned = pinned || !landed
+        models = newModels
+
+        if newOrder != order {
+            order = newOrder
+            var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+            snapshot.appendSections([0])
+            snapshot.appendItems(newOrder)
+            snapshot.reconfigureItems(changed.filter(newOrder.contains))
+            source.apply(snapshot, animatingDifferences: false)
+        } else if !changed.isEmpty {
+            var snapshot = source.snapshot()
+            snapshot.reconfigureItems(changed)
+            source.apply(snapshot, animatingDifferences: false)
+        }
+
+        if let keepFromBottom {
+            view.layoutIfNeeded()
+            view.contentOffset.y = view.contentSize.height - keepFromBottom
+        } else if stayPinned {
+            scrollToLatest(animated: false)
+        }
+
+        if transcript.latestJumps != lastLatestJumps {
+            lastLatestJumps = transcript.latestJumps
+            pinned = true
+            scrollToLatest(animated: !reduceMotion)
+        }
+        if let jump = transcript.jump, jump != lastJump {
+            lastJump = jump
+            if let index = order.firstIndex(of: jump.rowId) {
+                pinned = false
+                view.layoutIfNeeded()
+                view.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredVertically, animated: !reduceMotion)
+            }
+        }
+        if let delay = transcript.scrollsToTopAfter, !topScrollScheduled {
+            topScrollScheduled = true
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                self?.scrollToTop()
+            }
+        }
+    }
+
+    private func redrawAll() {
+        guard let view, let source, !order.isEmpty else { return }
+        var snapshot = source.snapshot()
+        snapshot.reconfigureItems(snapshot.itemIdentifiers)
+        source.apply(snapshot, animatingDifferences: false)
+        view.collectionViewLayout.invalidateLayout()
+        if pinned || !landed { scrollToLatest(animated: false) }
+    }
+
+    private func scrollToTop() {
+        guard let view, !order.isEmpty else { return }
+        pinned = false
+        UIView.animate(withDuration: 3, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            view.contentOffset.y = -view.adjustedContentInset.top
+        }
+    }
+
+    private func latestOffset(in view: UICollectionView) -> CGFloat {
+        max(-view.adjustedContentInset.top, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+    }
+
+    private func scrollToLatest(animated: Bool) {
+        guard let view, !order.isEmpty else { return }
+        view.layoutIfNeeded()
+        let target = latestOffset(in: view)
+        if abs(view.contentOffset.y - target) > 0.5 {
+            view.setContentOffset(CGPoint(x: 0, y: target), animated: animated)
+        }
+        if !order.isEmpty, view.bounds.height > 0 { landed = true }
+    }
+
+    private func contentSizeChanged() {
+        guard let view, !userMoving else { return }
+        if pinned || !landed { scrollToLatest(animated: false) }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        userMoving = true
+        userHasScrolled = true
+        userScrolled()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard let view else { return }
+        let gap = latestOffset(in: view) - view.contentOffset.y
+        if userMoving { pinned = gap <= 1 }
+        let far = gap > view.bounds.height
+        if far != wasFar {
+            wasFar = far
+            farFromLatest(far)
+        }
+        if userHasScrolled, view.contentOffset.y + view.adjustedContentInset.top < view.bounds.height * Self.nearTopRatio,
+           nearTopHeight != view.contentSize.height {
+            nearTopHeight = view.contentSize.height
+            nearTop()
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        userMoving = false
+        guard let view else { return }
+        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        guard let view, !decelerate else { return }
+        userMoving = false
+        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        guard let view else { return }
+        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+    }
+}
+#endif

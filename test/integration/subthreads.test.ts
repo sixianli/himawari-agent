@@ -818,6 +818,8 @@ describe("subthreads opened by the main conversation", () => {
         runBudgetMicros: 500_000,
         lastResult: null,
         createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
       },
       {
         timerId: rent.id,
@@ -835,6 +837,8 @@ describe("subthreads opened by the main conversation", () => {
         runBudgetMicros: null,
         lastResult: null,
         createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
       },
     ]);
     await expect(change("pause", "owner", rent.id)).rejects.toThrow("TIMER_ACTION_NOT_SUPPORTED");
@@ -2072,6 +2076,271 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_kind = 'subthread_continue'"),
     ).toEqual([{ n: 0 }]);
+  });
+
+  const conditions = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.query<{
+      id: string;
+      status: string;
+      met_count: number;
+      timer_id: string | null;
+      last_checked_at: string | null;
+    }>("SELECT id, status, met_count, timer_id, last_checked_at FROM condition_tasks ORDER BY id");
+
+  it("[ADR-0319] keeps a pushed condition task on the main conversation's board until it is met once, then ends it", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+    const said = await f.ownerSays("yamada", "山田回信了告诉我");
+    const created = (
+      (await f.call(said.runId, "create_condition_task", {
+        condition: "山田回了关于报价的那封信",
+        action: "告诉主人山田回信了，说一句信里讲了什么",
+        repeat: "once",
+        title: "等山田回信",
+        created_by: "owner",
+        owner_messages: [said.messageId],
+      })) as { value: { task: string; status: string } }
+    ).value;
+    expect(created).toMatchObject({ status: "waiting" });
+    expect(created.task).toMatch(/^c-[0-9a-f]{10}$/u);
+    const replay = (await f.call(
+      said.runId,
+      "create_condition_task",
+      {
+        condition: "山田回了关于报价的那封信",
+        action: "告诉主人山田回信了，说一句信里讲了什么",
+        repeat: "once",
+        title: "等山田回信",
+        created_by: "owner",
+      },
+      "call-1",
+    )) as { value: { task: string } };
+    expect(replay.value.task).toBe(created.task);
+    expect(conditions(f)).toHaveLength(1);
+    const board = await f.subthreads.conditionBoard(main, false);
+    expect(board).toContain("【还在等的条件任务】");
+    expect(board).toContain(`[${created.task}] 等：“山田回了关于报价的那封信”`);
+    expect(board).toContain("发生一次就结束");
+    expect(board).toContain("等事情进来时由你判断");
+    expect(conditions(f)[0]?.last_checked_at).toBeNull();
+    f.setNow("2026-11-25T01:00:00.000Z");
+    expect(await f.subthreads.conditionBoard(main, true)).toBe(board);
+    expect(conditions(f)[0]?.last_checked_at).toBe("2026-11-25T01:00:00.000Z");
+    expect(await f.subthreads.conditionBoard("thread:subthread:elsewhere", true)).toBeUndefined();
+    const met = (await f.call(said.runId, "update_condition_task", {
+      task: created.task,
+      met_note: "山田回信说报价下周给",
+    })) as { value: { status: string; met_count: number } };
+    expect(met.value).toMatchObject({ status: "done", met_count: 1 });
+    expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+    await expect(
+      f.call(said.runId, "update_condition_task", { task: created.task, met_note: "又回了" }),
+    ).rejects.toMatchObject({ code: "TASK_CHANGED" });
+  });
+
+  it("[ADR-0319] REVERSE: an every-time task keeps waiting after it is met, and stopping or expiry ends it", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const said = await f.ownerSays("invoice", "每次有发票邮件进来就帮我存一下");
+    const every = (
+      (await f.call(said.runId, "create_condition_task", {
+        condition: "收到带发票的邮件",
+        action: "把发票存进文件",
+        repeat: "every",
+        title: "存发票",
+        created_by: "owner",
+      })) as { value: { task: string } }
+    ).value.task;
+    const soon = (
+      (await f.call(said.runId, "create_condition_task", {
+        condition: "快递到了",
+        action: "提醒主人取快递",
+        repeat: "once",
+        title: "等快递",
+        created_by: "owner",
+        expires_at: "2026-11-25T18:00:00+09:00",
+      })) as { value: { task: string } }
+    ).value.task;
+    for (const note of ["第一张发票", "第二张发票"])
+      await f.call(said.runId, "update_condition_task", { task: every, met_note: note });
+    expect(conditions(f).find(({ id }) => id === every)).toMatchObject({
+      status: "waiting",
+      met_count: 2,
+    });
+    expect(await f.subthreads.conditionBoard(main, true)).toContain("已满足 2 次");
+    f.setNow("2026-11-25T09:00:00.000Z");
+    const board = await f.subthreads.conditionBoard(main, true);
+    expect(board).not.toContain(soon);
+    expect(conditions(f).find(({ id }) => id === soon)?.status).toBe("expired");
+    await f.call(said.runId, "stop_condition_task", { task: every, reason: "主人说不用了" });
+    expect(conditions(f).find(({ id }) => id === every)?.status).toBe("stopped");
+    expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+    await expect(
+      f.call(said.runId, "create_condition_task", {
+        condition: "过期了的",
+        action: "x",
+        repeat: "once",
+        title: "过期",
+        created_by: "self",
+        expires_at: "2026-11-25T08:00:00Z",
+      }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await expect(
+      f.call(said.runId, "create_condition_task", {
+        condition: "没有时区",
+        action: "x",
+        repeat: "once",
+        title: "没有时区",
+        created_by: "self",
+        expires_at: "2026-12-01T08:00:00",
+      }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await expect(
+      f.call(said.runId, "update_condition_task", { task: "c-0000000000", met_note: "x" }),
+    ).rejects.toMatchObject({ code: "UNKNOWN_TASK" });
+  });
+
+  it("[ADR-0319] checks a looked-up condition with a timer subthread and stops the timer once the one-shot task is met", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const said = await f.ownerSays("fare", "东京到大阪的机票降到五千以下就告诉我");
+    const created = (
+      (await f.call(said.runId, "create_condition_task", {
+        condition: "东京到大阪的机票降到五千日元以下",
+        action: "告诉主人现在的价格和在哪订",
+        repeat: "once",
+        title: "盯机票价格",
+        created_by: "owner",
+        check_every_minutes: 60,
+      })) as { value: { task: string; subthread: string } }
+    ).value;
+    expect(created.subthread).toMatch(/^thread:subthread:/u);
+    const [row] = conditions(f);
+    expect(row?.timer_id).toMatch(/^timer:/u);
+    expect(timers(f)).toEqual([
+      { status: "active", next_at: "2026-11-25T01:00:00.000Z", run_count: 0, created_by: "owner" },
+    ]);
+    expect(await f.subthreads.conditionBoard(main, true)).toContain(
+      `定时子线程 ${created.subthread} 每 60 分钟查一次`,
+    );
+    expect(conditions(f)[0]?.last_checked_at).toBeNull();
+    f.setNow("2026-11-25T01:00:05.000Z");
+    await f.subthreads.tickTimers();
+    const delivered = await f.started(created.subthread);
+    const first = await f.lastMessage(delivered.runId);
+    expect(first).toContain(`这是条件任务 ${created.task}`);
+    expect(first).toContain("东京到大阪的机票降到五千日元以下");
+    expect(first).toContain("没满足的，这一趟不用告诉主对话");
+    expect(first).toContain("用 return_result 交回");
+    await f.settle(delivered);
+    await expect(
+      f.call(said.runId, "update_condition_task", { task: created.task, condition: "改成四千" }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await f.call(said.runId, "update_condition_task", {
+      task: created.task,
+      met_note: "查到 4800 日元",
+    });
+    expect(conditions(f)[0]?.status).toBe("done");
+    expect(timers(f)[0]?.status).toBe("cancelled");
+    expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+  });
+
+  it("[ADR-0319] lists condition tasks with the timed ones for the App, without the timer that checks them, and lets the owner stop one", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays("both", "山田回信了告诉我，机票降价也告诉我");
+    await f.call(said.runId, "schedule_task", {
+      task: "查东京明天会不会下雨",
+      schedule: { daily_at: "21:00" },
+      created_by: "owner",
+      matter: "带伞",
+      title: "查明天带伞",
+    });
+    const pushed = (
+      (await f.call(said.runId, "create_condition_task", {
+        condition: "山田回了报价的信",
+        action: "告诉主人",
+        repeat: "once",
+        title: "等山田回信",
+        created_by: "owner",
+        owner_messages: [said.messageId],
+      })) as { value: { task: string } }
+    ).value.task;
+    const polled = (
+      (await f.call(said.runId, "create_condition_task", {
+        condition: "机票降到五千以下",
+        action: "告诉主人价格",
+        repeat: "every",
+        title: "盯机票",
+        created_by: "agreed",
+        check_every_minutes: 30,
+      })) as { value: { task: string } }
+    ).value.task;
+    await f.call(said.runId, "update_condition_task", { task: polled, met_note: "降到 4800" });
+    const control = new ProductionTimerControl({
+      subthreads: f.subthreads,
+      scope,
+      clock: { now: () => START },
+    });
+    const read = async () => {
+      const snapshot = await control.query({
+        kind: "query",
+        type: "timers.read",
+        payload: {},
+      } as never);
+      return (
+        gatewayV2MessageSchema.parseJson(
+          gatewayV2MessageSchema.serialize(
+            contractFixture("snapshot", "timers.snapshot", snapshot.payload) as never,
+          ),
+        ) as unknown as { payload: { timers: Record<string, unknown>[] } }
+      ).payload.timers;
+    };
+    const rows = await read();
+    expect(rows.map(({ kind, title }) => `${kind}:${title}`).sort()).toEqual([
+      "condition:盯机票",
+      "condition:等山田回信",
+      "recurring:查明天带伞",
+    ]);
+    expect(rows.find(({ timerId }) => timerId === pushed)).toMatchObject({
+      status: "active",
+      condition: "山田回了报价的信",
+      task: "告诉主人",
+      ownerWords: "- 山田回信了告诉我，机票降价也告诉我",
+      createdBy: "owner",
+      checkEveryMinutes: null,
+      runCount: 0,
+      lastResult: null,
+    });
+    expect(rows.find(({ timerId }) => timerId === polled)).toMatchObject({
+      createdBy: "agreed",
+      checkEveryMinutes: 30,
+      runCount: 1,
+      lastResult: { text: "降到 4800" },
+      nextAt: "2026-11-25T00:30:00.000Z",
+    });
+    const change = (timerId: string, action: "cancel" | "pause") =>
+      control.execute({
+        kind: "command",
+        type: "timers.change",
+        actor: { actorType: "owner", actorId: OWNER_ID },
+        scope,
+        payload: { timerId, action },
+      } as never);
+    await expect(change(polled, "pause")).rejects.toMatchObject({
+      message: expect.stringContaining("TIMER_ACTION_NOT_SUPPORTED"),
+    });
+    await change(polled, "cancel");
+    const after = await read();
+    expect(after.find(({ timerId }) => timerId === polled)?.["status"]).toBe("cancelled");
+    expect(
+      timers(f)
+        .map(({ status }) => status)
+        .sort(),
+    ).toEqual(["active", "cancelled"]);
+    await expect(change("c-0000000000", "cancel")).rejects.toMatchObject({
+      message: expect.stringContaining("TIMER_NOT_FOUND"),
+    });
   });
 
   it("[ADR-0320] stopping a subthread withdraws the approval card its run was waiting on", async () => {

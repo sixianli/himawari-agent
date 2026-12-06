@@ -762,6 +762,8 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     clock: adapters.clock,
     ids: adapters.ids,
     proposalBoard: async (threadId) => `【提案记录】\n- for ${threadId}`,
+    unneededBoard: async (threadId) =>
+      threadId === "thread:main" ? "【不该做记录】\n- said" : undefined,
     statusBoard: async (input) => {
       asked.push(input);
       return input.threadId === "thread:main"
@@ -775,10 +777,12 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     new TextDecoder().decode(call.plaintext),
   );
   expect(instruction).not.toContain("后台在办");
+  expect(instruction).toContain("要不要开口，看后果轻重");
+  expect(instruction).toContain("“不该做”记录");
   expect(environment).toContain("联网搜索：本轮没有。");
   expect(
     environment?.endsWith(
-      "【后台在办】\n- subthread s1 status=running\n\n【提案记录】\n- for thread:main",
+      "【后台在办】\n- subthread s1 status=running\n\n【提案记录】\n- for thread:main\n\n【不该做记录】\n- said",
     ),
   ).toBe(true);
   expect(asked).toEqual([{ threadId: "thread:main", dataClassification: "private" }]);

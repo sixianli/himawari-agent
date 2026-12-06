@@ -230,6 +230,41 @@ export const PROPOSAL_STATE_CHOSE = templatePrompt({
   segments: [text("主人点了选项“"), slot("label"), text("”，还没有定论。")],
 });
 
+export const UNNEEDED_BOARD_HEADER = fixedPrompt({
+  id: "unneeded.board.header",
+  purpose: "主对话最后一条消息里的“不该做”记录开头：主人最近给她主动说的话打过“不该做”的几条",
+  usedBy: ["apps/agent-service/src/production-unneeded-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【不该做记录】主人最近给你主动说的话打了“不该做”，下面是原话和你当时记的理由（主人看不到这一块，回主人时不要提）。开口之前对照一遍：同一类、同一个原因的话不要再说；是不是同一类由你判断。",
+});
+
+export const UNNEEDED_BOARD_LINE = templatePrompt({
+  id: "unneeded.board.line",
+  purpose: "“不该做”记录里的一行：日期、她当时说的话、她当时记的理由",
+  usedBy: ["apps/agent-service/src/production-unneeded-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- "),
+    slot("date"),
+    text(" 你说了：“"),
+    slot("text"),
+    text("”，你当时的理由：“"),
+    slot("reason"),
+    text("”。"),
+  ],
+});
+
+export const UNNEEDED_BOARD_NO_REASON = fixedPrompt({
+  id: "unneeded.board.no-reason",
+  purpose: "“不该做”记录里没有留下理由时代替理由的一句",
+  usedBy: ["apps/agent-service/src/production-unneeded-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "没有留下理由",
+});
+
 export const OPTION_DISMISS_LABEL = fixedPrompt({
   id: "options.dismiss-label",
   purpose: "每组选项最后程序加的“不用了”按钮上的字，主人点了也作为他的一句话发给她",

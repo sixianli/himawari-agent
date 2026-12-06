@@ -114,6 +114,11 @@ enum TimerText {
     static func when(_ date: Date, now: Date) -> String { M.timerWhen(TimerWhen(date, now: now)) }
 
     static func line(_ timer: OwnerTimer, now: Date) -> String {
+        if timer.kind == .condition {
+            var parts = [M.conditionCheck(timer.checkEveryMinutes), M.timerBy(timer.createdBy)]
+            if timer.runCount > 0 { parts.append(M.conditionMet(timer.runCount)) }
+            return parts.joined(separator: " · ")
+        }
         var parts: [String] = []
         if timer.status == .paused {
             parts.append(M.timerPaused)
@@ -123,6 +128,12 @@ enum TimerText {
         if timer.kind == .recurring { parts.append(timer.schedule) }
         parts.append(M.timerBy(timer.createdBy))
         if timer.runCount > 0 { parts.append(M.timerRan(timer.runCount, timer.spentMicros)) }
+        return parts.joined(separator: " · ")
+    }
+
+    static func checkDetail(_ timer: OwnerTimer, now: Date) -> String {
+        var parts = [M.conditionCheck(timer.checkEveryMinutes)]
+        if let last = timer.lastAt { parts.append(M.conditionChecked(when(last, now: now))) }
         return parts.joined(separator: " · ")
     }
 
