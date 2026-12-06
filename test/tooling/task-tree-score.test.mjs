@@ -9,6 +9,8 @@ import {
   questionSha256,
   scoreQuestion,
   scoreRound,
+  scoreTrial,
+  settleState,
   TASK_TREE_KINDS,
   TASK_TREE_SUMMARY_SCHEMA,
 } from "../../scripts/evals/task-tree-score.mjs";
@@ -142,5 +144,36 @@ describe("task tree scoring", () => {
       { id: "split/dentists", sha256: questionSha256(questions[1]), ok: false },
     ]);
     expect(Object.keys(round.reasons)).toEqual(["split/dentists"]);
+  });
+
+  it("treats a tree parked on owner approval as stopped, not still running", () => {
+    expect(settleState({ unfinishedRuns: 0, awaitingApprovalRuns: 0, pendingInbox: 0 })).toBe(
+      "quiet",
+    );
+    expect(settleState({ unfinishedRuns: 1, awaitingApprovalRuns: 1, pendingInbox: 0 })).toBe(
+      "waiting_owner",
+    );
+    expect(settleState({ unfinishedRuns: 2, awaitingApprovalRuns: 1, pendingInbox: 0 })).toBe(
+      "busy",
+    );
+    expect(settleState({ unfinishedRuns: 1, awaitingApprovalRuns: 1, pendingInbox: 1 })).toBe(
+      "busy",
+    );
+  });
+
+  it("scores a split that waits on owner approval by the split, and fails a timeout", () => {
+    const question = byId.get("split/dentists");
+    const split = summary({ opened: 3, subthreads: opened(3) });
+    expect(scoreTrial(question, split, "waiting_owner")).toEqual({
+      ok: true,
+      reasons: ["停在等主人批准，按已停下记"],
+      waitingOwner: true,
+    });
+    expect(scoreTrial(question, split, "timeout")).toEqual({
+      ok: false,
+      reasons: ["没在时限内跑完"],
+      waitingOwner: false,
+    });
+    expect(scoreTrial(question, summary({ opened: 0 }), "waiting_owner").ok).toBe(false);
   });
 });
