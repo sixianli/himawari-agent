@@ -29,5 +29,13 @@ struct TranscriptHeightsTests {
             #expect(heights.height(of: "row", model: growing, width: 390) == nil)
         }
     }
+
+    @Test func aLongAnswerIsLaidOutAsSeveralSmallCellsWithCodeAndTablesOnTheirOwn() {
+        let paragraph = String(repeating: "大阪站附近的午餐选择很多。", count: 25)
+        let blocks: [AnswerBlock] = [.paragraph(paragraph), .paragraph(paragraph), .code(language: "swift", text: "let a = 1"), .paragraph("好的"), .table(header: ["A"], rows: [["x"]])]
+        #expect(AnswerParts.chunks(blocks) == [0..<1, 1..<2, 2..<3, 3..<4, 4..<5])
+        #expect(AnswerParts.chunks([.paragraph("一"), .paragraph("二"), .heading(level: 2, text: "三")]) == [0..<3])
+        #expect(AnswerParts.chunks([]) == [])
+    }
 }
 #endif

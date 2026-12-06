@@ -1,4 +1,5 @@
 #if os(iOS)
+import HimawariCore
 import HimawariDesign
 import SwiftUI
 import UIKit
@@ -169,9 +170,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             view.verticalScrollIndicatorInsets = insets
         }
 
-        let newOrder = transcript.models.map(\.row.id)
+        let expanded = transcript.models.flatMap(AnswerParts.split)
+        let newOrder = expanded.map(\.itemId)
         var newModels: [String: ChatRowModel] = [:]
-        for model in transcript.models { newModels[model.row.id] = model }
+        for model in expanded { newModels[model.itemId] = model }
         let changed = newOrder.filter { id in lookChanged ? models[id] != nil : models[id].map { $0 != newModels[id] } ?? false }
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
         let keepFromBottom = prepended ? view.contentSize.height - view.contentOffset.y : nil
@@ -397,4 +399,70 @@ final class TranscriptCell: UICollectionViewCell {
         return attributes
     }
 }
+enum AnswerParts {
+    static let partCharacters = 360
+
+    static func split(_ model: ChatRowModel) -> [ChatRowModel] {
+        guard case let .message(message) = model.row, message.role == .agent, !model.selecting, let text = model.text else { return [model] }
+        let ranges = chunks(AnswerMarkdown.blocks(text))
+        guard ranges.count > 1 else { return [model] }
+        return ranges.enumerated().map { index, range in
+            var part = model
+            part.part = AnswerPart(blocks: range, first: index == 0, last: index == ranges.count - 1)
+            if index > 0 {
+                part.placement = BubblePlacement(timeAbove: nil, gapAbove: .none)
+            }
+            if index < ranges.count - 1 {
+                part.why = .none
+                part.recalled = []
+            }
+            return part
+        }
+    }
+
+    static func chunks(_ blocks: [AnswerBlock]) -> [Range<Int>] {
+        var ranges: [Range<Int>] = []
+        var start = 0
+        var size = 0
+        for (index, block) in blocks.enumerated() {
+            let weight = characters(of: block)
+            let alone = isHeavy(block)
+            if index > start, alone || size + weight > partCharacters {
+                ranges.append(start..<index)
+                start = index
+                size = 0
+            }
+            size += weight
+            if alone {
+                ranges.append(start..<(index + 1))
+                start = index + 1
+                size = 0
+            }
+        }
+        if start < blocks.count { ranges.append(start..<blocks.count) }
+        return ranges
+    }
+
+    private static func isHeavy(_ block: AnswerBlock) -> Bool {
+        switch block {
+        case .code, .table: true
+        default: false
+        }
+    }
+
+    private static func characters(of block: AnswerBlock) -> Int {
+        AnswerText.inlineSources(of: [block]).reduce(0) { $0 + $1.count } + {
+            if case let .code(_, text) = block { return text.count }
+            return 0
+        }()
+    }
+}
+
+extension ChatRowModel {
+    var itemId: String {
+        guard let part, !part.first else { return row.id }
+        return "\(row.id)#\(part.blocks.lowerBound)"
+    }
+}
+
 #endif
