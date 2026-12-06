@@ -597,7 +597,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(required.required ?? []).not.toContain("owner_messages");
     expect(text).toContain("owner_messages 一般不填");
     expect(text).toContain("每一样开一个子线程同时做");
-    expect(HIMAWARI_IDENTITY).toContain("用 subthread_open 每一样开一个子线程同时去办");
+    expect(HIMAWARI_IDENTITY).toContain("用 subthread_open 每一件开一个子线程同时去办");
   });
 
   it("[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time", async () => {
