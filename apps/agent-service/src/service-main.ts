@@ -891,7 +891,6 @@ export async function startTenantRuntime(
         await runDrain;
       } finally {
         await runs?.titles?.stop();
-        await runs?.memoryCapture?.stop();
         await runs?.memoryEpisodes?.stop();
         await runs?.memoryConsolidation?.stop();
         await webPush?.stop();
@@ -1731,24 +1730,21 @@ export async function startTenantRuntime(
         limits: memoryWriteLimits,
         ledger: repository.decisionLedger(),
       });
-      const memoryWrite =
-        memoryWriteSettings?.enabled === false
-          ? undefined
-          : {
-              limits: memoryWriteLimits,
-              tools: new ProductionMemoryWriteTools({
-                writer: memoryWriter,
-                onAudit: (record) =>
-                  writeServiceDiagnostic(errorOutput, {
-                    component: "agent-service",
-                    event: "memory-write.audit",
-                    action: record.action,
-                    outcome: record.outcome,
-                    code: record.code ?? "none",
-                    runId: record.runId,
-                  }),
-              }),
-            };
+      const memoryWrite = {
+        limits: memoryWriteLimits,
+        tools: new ProductionMemoryWriteTools({
+          writer: memoryWriter,
+          onAudit: (record) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "memory-write.audit",
+              action: record.action,
+              outcome: record.outcome,
+              code: record.code ?? "none",
+              runId: record.runId,
+            }),
+        }),
+      };
       const ownerRuleWriter = new ProductionOwnerRuleWriter({
         configuration,
         rules: repository.ownerRules(),
@@ -2144,7 +2140,7 @@ export async function startTenantRuntime(
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
         reminders: reminderTools,
-        ...(memoryWrite ? { memoryWrite } : {}),
+        memoryWrite,
         ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
@@ -3552,7 +3548,6 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateText
           ? {
               memoryCapture: {
-                extract: configuration.memory.write?.enabled === false,
                 product: durableMemory,
                 approvals: repository.sensitiveMemoryApprovals(),
                 ...(configuration.runPolicy?.timeZone
@@ -3605,7 +3600,7 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
-                ...(memoryWrite && configuration.memory.dream?.enabled !== false
+                ...(configuration.memory.dream?.enabled !== false
                   ? {
                       dream: {
                         settings: () => ({
@@ -3660,7 +3655,7 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
-                ...(memoryWrite && configuration.memory.cascade?.enabled !== false
+                ...(configuration.memory.cascade?.enabled !== false
                   ? {
                       cascade: {
                         settings: () => ({
@@ -3760,22 +3755,6 @@ export async function startTenantRuntime(
                     errorPrefix: "MEMORY_CAPTURE",
                   });
                 },
-                onAudit: (record) => {
-                  writeServiceDiagnostic(errorOutput, {
-                    component: "agent-service",
-                    event: "memory-capture.audit",
-                    outcome: record.outcome,
-                    candidateOrdinal: record.candidateOrdinal ?? -1,
-                    classification: record.classification,
-                  });
-                },
-                onFailure: (error) =>
-                  writeServiceDiagnostic(errorOutput, {
-                    component: "agent-service",
-                    event: "memory-capture.failed",
-                    code: stableErrorCode(error),
-                    ...siteField(error),
-                  }),
               },
             }
           : {}),

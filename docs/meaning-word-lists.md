@@ -3,7 +3,7 @@ status: active
 supersedes: ""
 superseded_by: ""
 date: "2026-11-13"
-covers: "apps/agent-service/src/production-owner-rules.ts, packages/application/src/services/thread-prompt-bundle-service.ts, packages/integration-web/src/untrusted-content.ts, packages/memory-engine/src/segmentation.ts, packages/sensitive-capture/src/external.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/secret-like.ts, scripts/check-meaning-word-lists.mjs, scripts/evals/memory-capture-live.eval.ts, scripts/model-review/opencode-review.mjs"
+covers: "apps/agent-service/src/production-owner-rules.ts, packages/application/src/services/thread-prompt-bundle-service.ts, packages/integration-web/src/untrusted-content.ts, packages/memory-engine/src/segmentation.ts, packages/sensitive-capture/src/external.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/secret-like.ts, scripts/check-meaning-word-lists.mjs, scripts/model-review/opencode-review.mjs"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -58,7 +58,7 @@ Andy 在 2026-11-12 定的原则（[ADR 0249](adr/0249-the-model-judges-meaning-
 <a id="outside"></a>
 ## 没有进来的地方
 
-- 脚本不扫 `scripts/`、`evals/`、测试和 `packages/prompt-catalog`（给模型的提示词）。开发工具里解析复核模型输出格式的几处（例如 `scripts/model-review/opencode-review.mjs` 的 `LOW_MODEL_SEVERITY`）和评测里的“关键词预筛”对照组（`scripts/evals/memory-capture-live.eval.ts` 的 `TRIGGERS`，用来证明预筛会漏）不判断主人的话。
+- 脚本不扫 `scripts/`、`evals/`、测试和 `packages/prompt-catalog`（给模型的提示词）。开发工具里解析复核模型输出格式的几处（例如 `scripts/model-review/opencode-review.mjs` 的 `LOW_MODEL_SEVERITY`）不判断主人的话。
 - 脚本也不扫 [apps/control-center/src/i18n/](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/i18n)（界面文案）。并列词正则只在里面有中日文字符，或有少数几个常见英文词时才算命中，所以只写英文单词的并列正则（例如 `always|never|sometimes`）抓不到（Andy 2026-11-14 定暂不补）。
 - 脚本是静态扫描，看不到运行时拼出来的词表，也看不到写在数据文件里的词。它拦的是最常见的写法，不是证明；评审时仍要问一句“这里是不是在猜用户的意思”。
 - 唤醒名（例如苹果端主人叫 Himawari 才唤醒）只比主人配置的名字，不是词表；设备常开监听不能每句话送模型。

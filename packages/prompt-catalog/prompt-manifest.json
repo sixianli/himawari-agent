@@ -659,20 +659,6 @@
     "changedIn": "主动提议第 0 步",
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
-  "memory.capture": {
-    "sha256": "4c6f5072d66911986b59ce376122dd8d6fc2a4ab2b53ddbfafc6302ec48f0932",
-    "changedIn": "I-261130-2ebc",
-    "reason": "有钟点的提醒默认准点，提前量用 remindBefore（分钟）由模型按主人的话和事情本身判断，不再写死最多提前 1 小时；记忆候选同样加 remindBefore",
-    "emphasis": {
-      "kind": "hard-condition",
-      "phrases": ["必须填 existingMemoryId", "每条都必须填"],
-      "evidence": [
-        "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
-        "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
-      ],
-      "reason": "解析函数的硬要求：非 create 的候选没有有效的 existingMemoryId 整条作废；非 unchanged、非 restricted 的候选 quote 对不上原话会被拒。“unchanged 也要填”是给模型的统一要求，代码对 unchanged 和 restricted 不拦"
-    }
-  },
   "memory.cascade": {
     "sha256": "635a5ae1f1c89b8b216bb228a7c3289e4429bce03c6a479eaf93dcd57fccd339",
     "changedIn": "ADR 0318",
@@ -746,8 +732,8 @@
       "kind": "hard-condition",
       "phrases": ["supersede 和 unchanged 必须填 existingMemoryId", "每条都必须填"],
       "evidence": [
-        "apps/agent-service/src/production-memory-capture.ts#(requestedDecision !== \"create\" && existing === null)",
-        "apps/agent-service/src/production-memory-capture.ts#const evidenceRejected"
+        "apps/agent-service/src/production-memory-candidates.ts#(requestedDecision !== \"create\" && existing === null)",
+        "apps/agent-service/src/production-memory-candidates.ts#const evidenceRejected"
       ],
       "reason": "回看把每条候选交给每轮抽取同一个解析函数：非 create 的候选没有有效的 existingMemoryId 整条作废；quote 对不上 messageId 那条主人消息的原话会被拒"
     }
