@@ -12,6 +12,7 @@ export default defineConfig({
       "scripts/evals/proactive-live.eval.ts",
       "scripts/evals/memory-write-live.eval.ts",
       "scripts/evals/tool-use-live.eval.ts",
+      "scripts/evals/task-tree-live.eval.ts",
       "scripts/evals/memory-dream-live.eval.ts",
       "scripts/evals/memory-cascade-live.eval.ts",
     ],
