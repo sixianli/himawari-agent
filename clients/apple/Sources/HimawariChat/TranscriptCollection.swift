@@ -106,6 +106,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             collection.dequeueConfiguredReusableCell(using: registration, for: path, item: id)
         }
         view.sizeChanged = { [weak self] in self?.contentSizeChanged() }
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (_: TranscriptCollectionView, _: UITraitCollection) in
+            self?.redrawAll()
+        }
         sizeWatch = view.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.contentSizeChanged() }
         }
@@ -208,6 +211,15 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 self?.scrollToTop()
             }
         }
+    }
+
+    private func redrawAll() {
+        guard let view, let source, !order.isEmpty else { return }
+        var snapshot = source.snapshot()
+        snapshot.reconfigureItems(snapshot.itemIdentifiers)
+        source.apply(snapshot, animatingDifferences: false)
+        view.collectionViewLayout.invalidateLayout()
+        if pinned || !landed { scrollToLatest(animated: false) }
     }
 
     private func scrollToTop() {
