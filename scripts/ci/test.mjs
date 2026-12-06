@@ -7,6 +7,12 @@ import { resolvePolicySource, validateVitestProjects } from "./check-policy.mjs"
 import { outputPath, verifyContext } from "./context.mjs";
 import { parseArguments, repositoryRoot } from "./contracts.mjs";
 import { execute, sumCounts, vitestCounts } from "./execute.mjs";
+import {
+  oomKillCount,
+  readKernelLog,
+  signalsReaching,
+  startSignalTrace,
+} from "./kernel-evidence.mjs";
 import { artifactPlatformKey } from "./platforms.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 import { zeroCounts } from "./test-scope.mjs";
@@ -93,6 +99,8 @@ export async function runTests({
     const log = path.join(destination, `${id}.log`);
     const exits = path.join(destination, `${id}-exits`);
     await mkdir(exits, { recursive: true });
+    const oomBefore = oomKillCount();
+    const signals = startSignalTrace(path.join(destination, `${id}-signals.log`));
     const outcome = await execute(
       process.execPath,
       [
@@ -126,6 +134,7 @@ export async function runTests({
         },
       },
     );
+    await signals.stop();
     outcomes.push({ id, ...outcome });
     if (outcome.termination || outcome.error || outcome.signal)
       throw new Error(
@@ -136,13 +145,32 @@ export async function runTests({
     try {
       counts = parseVitestReport(report);
     } catch (error) {
-      if (!error.message.startsWith("CI_TEST_WORKER_DIED:")) throw error;
-      const died = workerExits(exits, root)
-        .map((entry) => `${entry.file}=exit-${entry.exit}`)
+      if (
+        !error.message.startsWith("CI_TEST_WORKER_DIED:") &&
+        !error.message.startsWith("CI_TEST_FILE_EMPTY:")
+      )
+        throw error;
+      const dead = workerExits(exits, root);
+      const died = dead
+        .map((entry) => `${entry.file}=exit-${entry.exit}:pid-${entry.pid}`)
         .join(",");
       const evidence = workerDeathEvidence(await readFile(log, "utf8").catch(() => ""));
+      const oomAfter = oomKillCount();
+      const kernel = readKernelLog();
+      const signalLines = signalsReaching(
+        signals.read(),
+        dead.map((entry) => entry.pid),
+      );
       throw new Error(
-        `${error.message} workers=${died || "unrecorded"} after=${Math.round(outcome.durationMs / 1000)}s log=${evidence || "none"}`,
+        [
+          error.message,
+          `workers=${died || "unrecorded"}`,
+          `after=${Math.round(outcome.durationMs / 1000)}s`,
+          `oom_kill=${oomBefore ?? "?"}->${oomAfter ?? "?"}`,
+          `signals=${signalLines.join(" ; ") || "none"}`,
+          `kernel=${kernel === undefined ? "unreadable" : kernel.join(" ; ") || "none"}`,
+          `log=${evidence || "none"}`,
+        ].join(" "),
       );
     }
     if (outcome.exitCode === 0 && (counts.failed || counts.skipped))

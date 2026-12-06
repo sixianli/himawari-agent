@@ -307,6 +307,14 @@ jobs:
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
       - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+      - name: 装内核信号跟踪工具，测试子进程被谁杀掉时留下证据（装不上就不跟踪，不影响测试）
+        if: ${{ matrix.key != 'others' }}
+        run: |
+          if sudo apt-get install -y -q --no-install-recommends bpftrace; then
+            echo "HIMAWARI_CI_SIGNAL_TRACE=1" >> "$GITHUB_ENV"
+          else
+            echo "CI_SIGNAL_TRACE_INSTALL_FAILED"
+          fi
       - name: 安装集成测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install --only-shell chromium
       - name: 从本次运行的缓存取 Linux 构建
