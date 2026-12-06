@@ -8,7 +8,7 @@ import {
   JINA_V5_SMALL_INT8_PROFILE,
   QWEN3_EMBEDDING_8B_PROFILE,
 } from "@himawari-agent/application";
-import { consolidationPrompt, episodeSummaryPrompt } from "@himawari-agent/memory-engine";
+import { episodeSummaryPrompt } from "@himawari-agent/memory-engine";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import {
   MEMORY_EMBEDDING_QUERY_INSTRUCTION,
@@ -17,7 +17,6 @@ import {
 import { describe, expect, it } from "vitest";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
 import { cascadePrompt } from "../src/production-memory-cascade.js";
-import { conversationReviewPrompt } from "../src/production-memory-conversation-review.js";
 import { dreamPrompt } from "../src/production-memory-dream.js";
 import { memoryRecallDescriptor } from "../src/production-memory-recall.js";
 import { reminderToolDescriptors } from "../src/production-reminder-writer.js";
@@ -41,8 +40,6 @@ const GOLDEN_NAMES = [
   "chat.runtime-environment.plain",
   "chat.runtime-environment.search",
   "memory.cascade",
-  "memory.consolidation",
-  "memory.conversation-review",
   "memory.dream",
   "memory.embedding-query-instruction",
   "memory.episode-summary",
@@ -54,13 +51,6 @@ const golden = (name: string) => {
   if (!existsSync(path)) throw new Error(`PROMPT_GOLDEN_MISSING ${name}`);
   return path;
 };
-
-const memory = (validFrom: string) =>
-  ({
-    attributes: { validFrom },
-    recordedAt: validFrom,
-    updatedAt: validFrom,
-  }) as unknown as Parameters<typeof consolidationPrompt>[1][number]["memory"];
 
 const SANDBOX = {
   available: ["bash", "node", "rg", "python3"],
@@ -137,64 +127,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
   });
 
   it("keeps the background prompts with their data in place", async () => {
-    await expect(
-      consolidationPrompt(
-        [
-          {
-            label: "A",
-            fresh: { label: "A1", memory: memory("2026-11-03"), text: "主人喜欢喝乌龙茶。" },
-            neighbours: [
-              {
-                label: "A2",
-                memory: memory("2026-10-01"),
-                text: "主人爱喝乌龙茶。",
-                quote: "我最近只喝乌龙茶",
-              },
-            ],
-          },
-        ],
-        [{ label: "N1", memory: memory("2026-11-04"), text: "主人周末常去爬山。" }],
-      ),
-    ).toMatchFileSnapshot(golden("memory.consolidation"));
-    await expect(
-      conversationReviewPrompt({
-        messages: [
-          {
-            id: "message-1",
-            role: "owner",
-            messageSentAt: "2026-11-10T01:01:00.000Z",
-            text: "下周三我要去大阪出差。",
-          },
-          {
-            id: "message-2",
-            role: "agent",
-            messageSentAt: "2026-11-10T01:02:00.000Z",
-            text: "好的，记得带充电器。",
-          },
-          {
-            id: "message-3",
-            role: "owner",
-            messageSentAt: "2026-11-10T01:03:00.000Z",
-            text: "大阪取消了，改成去京都。",
-          },
-        ],
-        existing: [
-          {
-            id: "memory-1" as Parameters<
-              typeof conversationReviewPrompt
-            >[0]["existing"][number]["id"],
-            recordedOn: "2026-11-03",
-            text: "主人下周三去大阪出差",
-            stance: null,
-            tentative: false,
-          },
-        ],
-        subCategories: { work: ["出差"] },
-        people: [],
-        timeZone: "Asia/Tokyo",
-        day: "2026-11-11",
-      }),
-    ).toMatchFileSnapshot(golden("memory.conversation-review"));
     await expect(
       dreamPrompt({
         memories: [

@@ -494,7 +494,6 @@ export class ProductionMemoryWriter {
       },
       generation,
       undefined,
-      undefined,
       checked.derivation,
     );
     await this.#afterWrite(
@@ -577,7 +576,6 @@ export class ProductionMemoryWriter {
           sourceThreadId: input.threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
         },
         generation,
-        undefined,
         undefined,
         checked.derivation,
       );

@@ -58,8 +58,6 @@
     "memory.import.duplicates.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "decision.chain.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "memory.approval.respond": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.tidy.undo": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.conversationReview.undo": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "memory.reminder.respond": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "memory.reminder.create": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "memory.review.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",

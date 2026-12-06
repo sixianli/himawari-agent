@@ -3,7 +3,7 @@ status: active
 supersedes: ""
 superseded_by: ""
 date: "2026-11-05"
-covers: ".agents/instructions/prompt-prefix.md, apps/agent-service/src/cache-hit-monitor.ts, apps/agent-service/test/__prompt_golden__/memory.conversation-review.txt, packages/application/src/ports/model-usage.ts, packages/application/src/services/model-egress.ts, packages/application/src/services/perception-extraction.ts, packages/prompt-catalog/src/trusted.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/egress-context.ts, packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts, packages/runtime-pi/test/prompt-prefix.compat.test.ts, packages/runtime-pi/test/runtime-environment-block.unit.test.ts, packages/sensitive-capture/src/redaction.ts, test/integration/production-http-composition-process.test.ts, test/integration/thread-prompt-bundles.test.ts"
+covers: ".agents/instructions/prompt-prefix.md, apps/agent-service/src/cache-hit-monitor.ts, packages/application/src/ports/model-usage.ts, packages/application/src/services/model-egress.ts, packages/application/src/services/perception-extraction.ts, packages/prompt-catalog/src/trusted.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/egress-context.ts, packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts, packages/runtime-pi/test/prompt-prefix.compat.test.ts, packages/runtime-pi/test/runtime-environment-block.unit.test.ts, packages/sensitive-capture/src/redaction.ts, test/integration/production-http-composition-process.test.ts, test/integration/thread-prompt-bundles.test.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -69,7 +69,7 @@ Andy 在 2026-11-05 要求把这些做法整理成最佳实践，用来指导 Hi
 | 12 | 压缩集中做、少做，用总输入费用判断是否值得 | S2、S8 | 压缩由 Pi 自动触发；没有按费用评估 |
 | 13 | 压缩请求沿用原对话的系统提示和工具 | S5、S6 | 做到（[ADR 0294](adr/0294-building-on-pi.md)：摘要请求用上一次普通请求的系统提示、工具和切点前的历史，末尾追加总结指令；拆分轮、溢出压缩、对不上或放不进窗口时退回 Pi 默认请求） |
 | 14 | 清理旧工具结果要成批、少做、能恢复 | S7、S8 | 做到（[ADR 0285](adr/0285-one-main-thread-subthreads-and-one-inbox.md) 第 8 条）：Pi 的 `context` 钩子在压缩线的三分之二（15 万时是 10 万）以上、留最近 3 次、一次至少清 5000 token 时，把较早的工具结果换成占位；清了哪些由历史逐条重放算出，字节确定；`tool_result_get` 按编号取回原文；压缩线从 20 万改成 15 万 |
-| 15 | 后台调用也是固定的在前、会变的在后 | S2、S4 | 大体做到（例如邮件判断把当前时间放在最后）；遮盖占位符说明作为后台调用的系统提示放在最前面（`packages/runtime-pi/src/egress-context.ts` 的 `backgroundModelContext`，[ADR 0303](adr/0303-what-the-model-is-sent.md)），原来接在整段提示最后、排在当前时间之后；感知抽取（`packages/application/src/services/perception-extraction.ts`）按同样的顺序排：固定说明、资料包装、这一段的记录（按时间和编号排序）、还没完成的待办（按编号排序）、日历表、当前时间；没有统一检查。回看对话（`memory.conversation-review`，[ADR 0231](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0231-review-past-conversations-to-fix-memory.md)）按固定指令、本段数据 JSON、最后一行当地日期的顺序排，提示渲染黄金文件 `apps/agent-service/test/__prompt_golden__/memory.conversation-review.txt` 锁住固定部分 |
+| 15 | 后台调用也是固定的在前、会变的在后 | S2、S4 | 大体做到（例如邮件判断把当前时间放在最后）；遮盖占位符说明作为后台调用的系统提示放在最前面（`packages/runtime-pi/src/egress-context.ts` 的 `backgroundModelContext`，[ADR 0303](adr/0303-what-the-model-is-sent.md)），原来接在整段提示最后、排在当前时间之后；感知抽取（`packages/application/src/services/perception-extraction.ts`）按同样的顺序排：固定说明、资料包装、这一段的记录（按时间和编号排序）、还没完成的待办（按编号排序）、日历表、当前时间；没有统一检查。做梦（`memory.dream`）和级联（`memory.cascade`）由提示渲染黄金文件 `apps/agent-service/test/__prompt_golden__/memory.dream.txt`、`memory.cascade.txt` 锁住固定部分（原来的回看对话 `memory.conversation-review` 已在 2026-12-06 删除） |
 | 16 | 分叉出去的辅助计算沿用父对话的开头 | S5 | 没做（对话标题、记忆捕获各自另起开头） |
 | 17 | 开头相同的并发请求，等第一个开始返回再发 | S1 | 同一对话一般不并发，未专门处理 |
 

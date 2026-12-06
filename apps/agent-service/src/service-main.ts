@@ -50,11 +50,7 @@ import {
   SRT_TASK_ENVIRONMENT_BACKEND_REF,
   SRT_TASK_ENVIRONMENT_GUARANTEES,
 } from "@himawari-agent/execution-contracts";
-import {
-  ConversationTurnService,
-  MemoryConsolidationService,
-  MemoryEpisodeService,
-} from "@himawari-agent/memory-engine";
+import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
   type SqliteExtraReadThreadBudget,
@@ -179,9 +175,7 @@ import {
   outsideRunQueryPrefetch,
   type ProductionMemoryComposition,
 } from "./production-memory-composition.js";
-import { quoteRefOfMemory } from "./production-memory-consolidation.js";
 import { expandMemoryReviews, findSourceMessageIds } from "./production-memory-control.js";
-import { DEFAULT_CONVERSATION_REVIEW_SETTINGS } from "./production-memory-conversation-review.js";
 import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
 import {
   importDuplicateFailureCode,
@@ -892,7 +886,6 @@ export async function startTenantRuntime(
       } finally {
         await runs?.titles?.stop();
         await runs?.memoryEpisodes?.stop();
-        await runs?.memoryConsolidation?.stop();
         await webPush?.stop();
         applePushSender?.close();
         await proactive?.stop();
@@ -2319,71 +2312,8 @@ export async function startTenantRuntime(
           },
           operation,
         );
-      const consolidationPayloads = repository.payloadStore(
-        configuration.ownerId,
-        configuration.agentId,
-      );
-      const consolidationJobs = repository.memoryProjectionJobs();
-      const consolidationState = repository.productMemoryState();
-      const memoryConsolidation =
-        memoryComposition && episodeProtector && durableMemory
-          ? new MemoryConsolidationService({
-              store: repository.memoryConsolidation(),
-              state: consolidationState,
-              memory: durableMemory,
-              generationFor: async (memoryId) =>
-                (await consolidationJobs.listByMemory(memoryId)).at(-1)?.generationId,
-              readText: async (record) => {
-                const payload = await consolidationPayloads.get(record.contentRef);
-                if (!payload || payload.contentType !== "text/plain") return undefined;
-                return new TextDecoder("utf-8", { fatal: true }).decode(
-                  await episodeProtector.unprotect({
-                    ownerId: configuration.ownerId,
-                    agentId: configuration.agentId,
-                    payload,
-                  }),
-                );
-              },
-              readQuote: async (record) => {
-                const events = await consolidationState.listHistory({
-                  ownerId: configuration.ownerId,
-                  agentId: configuration.agentId,
-                  memoryIds: [record.id],
-                });
-                const quoteRef = quoteRefOfMemory(events, record.contentRef);
-                if (!quoteRef) return undefined;
-                const payload = await consolidationPayloads.get(quoteRef);
-                if (!payload || payload.contentType !== "text/plain") return undefined;
-                return new TextDecoder("utf-8", { fatal: true }).decode(
-                  await episodeProtector.unprotect({
-                    ownerId: configuration.ownerId,
-                    agentId: configuration.agentId,
-                    payload,
-                  }),
-                );
-              },
-              storeText: async (input) => {
-                const ref = `memory-content:${createHash("sha256").update(input.key).digest("hex")}`;
-                await putPayloadOnce(consolidationPayloads, ref, () =>
-                  episodeProtector.protect({
-                    ownerId: input.ownerId,
-                    agentId: input.agentId,
-                    ref,
-                    contentType: "text/plain",
-                    dataClassification: input.dataClassification,
-                    plaintext: new TextEncoder().encode(input.text),
-                    createdAt: input.createdAt,
-                  }),
-                );
-                return ref;
-              },
-              now: () => clock.now(),
-              ...(configuration.runPolicy?.timeZone
-                ? { timeZone: configuration.runPolicy.timeZone }
-                : {}),
-            })
-          : undefined;
-      const consolidationProjection = memoryComposition.projection;
+      const memoryPayloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
+      const memoryProjection = memoryComposition.projection;
       runMemoryEpisodes = memoryEpisodes;
       const localEmbedding = memoryComposition.localRuntime;
       if (localEmbedding) {
@@ -2619,7 +2549,7 @@ export async function startTenantRuntime(
         };
         const checkupJobs = repository.memoryProjectionJobs();
         const checkupBook = repository.memoryBook();
-        const checkupConsolidation = repository.memoryConsolidation();
+        const checkupBasis = repository.memoryBasis();
         const checkup = durableMemory
           ? new MemoryCheckupService({
               scope: checkupScope,
@@ -2635,15 +2565,9 @@ export async function startTenantRuntime(
               sourceMessageIds: (records) =>
                 findSourceMessageIds(checkupBook, checkupScope, records),
               pairs: async () =>
-                (
-                  await checkupConsolidation.listHeldPairs({
-                    ...checkupScope,
-                    openOnly: true,
-                  })
-                ).map(([memoryId, relatedMemoryId]) => ({
-                  memoryId,
-                  relatedMemoryId,
-                })),
+                (await checkupBasis.listHeldPairs(checkupScope)).map(
+                  ([memoryId, relatedMemoryId]) => ({ memoryId, relatedMemoryId }),
+                ),
               unusedDays: proactiveConfiguration.reviewMemoryUnusedDays,
               lowConfidenceThreshold: (category) => autoCommitThreshold(category),
               capacity: () =>
@@ -3215,7 +3139,7 @@ export async function startTenantRuntime(
           )[messageId];
         const pushSources = hostModelSources(configuration);
         const readPlain = async (ref: string) => {
-          const payload = await consolidationPayloads.get(ref);
+          const payload = await memoryPayloads.get(ref);
           if (!payload || payload.contentType !== "text/plain") return undefined;
           return new TextDecoder("utf-8", { fatal: true }).decode(
             await episodeProtector.unprotect({
@@ -3570,36 +3494,6 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
-                ...(memoryConsolidation
-                  ? {
-                      consolidation: {
-                        service: memoryConsolidation,
-                        search: (request, query, limit) =>
-                          consolidationProjection.search({
-                            ownerId: request.ownerId,
-                            agentId: request.agentId,
-                            query,
-                            limit,
-                          }),
-                        embedWithin: (request, slot, operation) =>
-                          embedWithin(request, slot, operation, request.dataClassification),
-                        onResult: (result) =>
-                          writeServiceDiagnostic(errorOutput, {
-                            component: "agent-service",
-                            event: "memory-consolidation.completed",
-                            modelCalled: result.modelCalled,
-                            changes: result.changes.length,
-                          }),
-                        onFailure: (error) =>
-                          writeServiceDiagnostic(errorOutput, {
-                            component: "agent-service",
-                            event: "memory-consolidation.failed",
-                            code: stableErrorCode(error),
-                            ...siteField(error),
-                          }),
-                      },
-                    }
-                  : {}),
                 ...(configuration.memory.dream?.enabled !== false
                   ? {
                       dream: {
@@ -3618,7 +3512,7 @@ export async function startTenantRuntime(
                             request,
                             `memory-dream-search:${request.runId}`,
                             () =>
-                              consolidationProjection.search({
+                              memoryProjection.search({
                                 ownerId: request.ownerId,
                                 agentId: request.agentId,
                                 query,
@@ -3668,7 +3562,7 @@ export async function startTenantRuntime(
                             request,
                             `memory-cascade-search:${request.runId}`,
                             () =>
-                              consolidationProjection.search({
+                              memoryProjection.search({
                                 ownerId: request.ownerId,
                                 agentId: request.agentId,
                                 query,
@@ -3703,44 +3597,6 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
-                conversationReview: {
-                  settings: () => ({
-                    ...DEFAULT_CONVERSATION_REVIEW_SETTINGS,
-                    ...configuration.memory.conversationReview,
-                  }),
-                  search: (request, query, limit) =>
-                    embedWithin(
-                      request,
-                      `memory-conversation-review-search:${request.runId}`,
-                      () =>
-                        consolidationProjection.search({
-                          ownerId: request.ownerId,
-                          agentId: request.agentId,
-                          query,
-                          limit,
-                          includeTentative: true,
-                        }),
-                      request.dataClassification,
-                    ),
-                  onResult: (result) =>
-                    writeServiceDiagnostic(errorOutput, {
-                      component: "agent-service",
-                      event: "memory-conversation-review.completed",
-                      changes: result.changes.length,
-                      ...Object.fromEntries(
-                        Object.entries(result.skipped).map(([reason, count]) => [
-                          `skipped_${reason}`,
-                          count,
-                        ]),
-                      ),
-                    }),
-                  onFailure: (error) =>
-                    writeServiceDiagnostic(errorOutput, {
-                      component: "agent-service",
-                      event: "memory-conversation-review.failed",
-                      code: stableErrorCode(error),
-                    }),
-                },
                 generate: (request, prompt, gate, purpose = "memory-capture", call) => {
                   const generateText = modelComposition?.composition.generateText;
                   if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
