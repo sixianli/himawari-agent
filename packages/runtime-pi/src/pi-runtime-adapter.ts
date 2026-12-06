@@ -239,6 +239,10 @@ export interface PiAgentRuntimeAdapterDependencies {
     request: RuntimeRequest,
     message: { readonly timestamp: unknown; readonly text: string },
   ) => void;
+  readonly onToolCallProgress?: (
+    request: RuntimeRequest,
+    progress: RuntimeToolCallProgress,
+  ) => void;
   readonly onModelAdmissionFailed?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly reason: string | null },
@@ -314,6 +318,57 @@ function withToolCallProgress<T extends { readonly role: string }>(message: T): 
       };
     }),
   };
+}
+
+export interface RuntimeToolCallProgress {
+  readonly timestamp: unknown;
+  readonly calls: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly arguments: Readonly<Record<string, unknown>>;
+    readonly lines: number;
+  }[];
+}
+
+function toolCallProgress(message: { readonly role: string }): RuntimeToolCallProgress {
+  const streamed = withToolCallProgress(message) as unknown as {
+    readonly timestamp?: unknown;
+    readonly content?: readonly unknown[];
+  };
+  const calls: RuntimeToolCallProgress["calls"][number][] = [];
+  for (const block of streamed.content ?? []) {
+    const call = block as {
+      readonly type?: unknown;
+      readonly id?: unknown;
+      readonly name?: unknown;
+      readonly arguments?: Readonly<Record<string, unknown>>;
+      readonly streaming?: { readonly lines?: unknown };
+    };
+    if (call.type !== "toolCall" || typeof call.id !== "string" || typeof call.name !== "string")
+      continue;
+    calls.push({
+      id: call.id,
+      name: call.name,
+      arguments: call.arguments ?? {},
+      lines: typeof call.streaming?.lines === "number" ? call.streaming.lines : 0,
+    });
+  }
+  return { timestamp: streamed.timestamp, calls };
+}
+
+function withoutStreamedContent<T extends { readonly role: string }>(message: T): T {
+  if (message.role !== "assistant") return message;
+  const assistant = withToolCallProgress(message) as unknown as AssistantMessage;
+  return {
+    ...assistant,
+    content: assistant.content.map((block) =>
+      block.type === "text"
+        ? { ...block, text: "" }
+        : block.type === "thinking"
+          ? { ...block, thinking: "" }
+          : block,
+    ),
+  } as unknown as T;
 }
 
 function contentBoundary(
@@ -1383,9 +1438,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let unknownTool: Extract<RuntimeEvent, { type: "runtime.result_unknown" }> | undefined;
     const parallelToolsInFlight = new Set<string>();
     let abortWhenToolsSettle = false;
-    let pendingUpdate: { event: AgentSessionEvent; occurredAt: string } | undefined;
+    let shownToolProgress = "";
     const enqueue = (operation: () => Promise<void> | void): Promise<void> => {
-      pendingUpdate = undefined;
       eventChain = eventChain.then(operation);
       return eventChain;
     };
@@ -1970,6 +2024,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           } catch {}
         }
 
+        if (event.type === "message_update" || event.type === "message_end")
+          this.#reportToolCallProgress(request, event, shownToolProgress, (shown) => {
+            shownToolProgress = shown;
+          });
+        if (
+          event.type === "message_update" &&
+          !Object.hasOwn(contentBoundaries, event.assistantMessageEvent?.type ?? "")
+        )
+          return;
         const observed = {
           event:
             event.type === "message_start" ||
@@ -1979,15 +2042,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               : event,
           occurredAt: this.now(),
         };
-        const coalescible =
-          event.type === "message_update" &&
-          !Object.hasOwn(contentBoundaries, event.assistantMessageEvent?.type ?? "");
-        if (coalescible && pendingUpdate) {
-          Object.assign(pendingUpdate, observed);
-          return;
-        }
         void enqueue(async () => {
-          if (pendingUpdate === observed) pendingUpdate = undefined;
           const event = observed.event;
           if (suspended) return;
           if (restored && event.type === "agent_end") settled = true;
@@ -2030,7 +2085,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           failed ||= mapped.failed;
           aborted ||= mapped.aborted;
         });
-        if (coalescible) pendingUpdate = observed;
       });
 
       try {
@@ -2428,6 +2482,27 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     };
   }
 
+  #reportToolCallProgress(
+    request: RuntimeRequest,
+    event: Extract<AgentSessionEvent, { type: "message_update" | "message_end" }>,
+    shown: string,
+    remember: (shown: string) => void,
+  ): void {
+    const report = this.#dependencies.onToolCallProgress;
+    if (!report || event.message.role !== "assistant") return;
+    const progress: RuntimeToolCallProgress =
+      event.type === "message_end"
+        ? { timestamp: event.message.timestamp, calls: [] }
+        : toolCallProgress(event.message);
+    if (progress.calls.length === 0 && shown === "") return;
+    const key = progress.calls.length === 0 ? "" : JSON.stringify(progress);
+    if (key === shown) return;
+    remember(key);
+    try {
+      report(request, progress);
+    } catch {}
+  }
+
   private async mapEvent(
     request: RuntimeRequest,
     event: AgentSessionEvent,
@@ -2476,7 +2551,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       case "message_update":
       case "message_end": {
         const observation = redactObservation(
-          event.type === "message_update" ? withToolCallProgress(event.message) : event.message,
+          event.type === "message_update" ? withoutStreamedContent(event.message) : event.message,
         );
         const servedModel =
           event.type === "message_end" && event.message.role === "assistant"
