@@ -125,10 +125,16 @@ export interface ConfiguredMemoryRetrieval {
   readonly dedupeSameSource?: boolean;
 }
 
+export interface IsolatedFailureBudgetConfiguration {
+  readonly maximum: number;
+  readonly windowMs: number;
+}
+
 export interface ConcurrencyConfiguration {
   readonly totalRuns: number;
   readonly foregroundReserved: number;
   readonly perCategory: Readonly<Record<string, number>>;
+  readonly isolatedFailures?: IsolatedFailureBudgetConfiguration;
 }
 
 export interface DeadlineConfiguration {
