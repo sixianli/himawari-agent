@@ -5733,6 +5733,18 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       expect(await status(other.message.runId)).toBe("accepted");
     });
 
+    it("folds a message that named no model into the one before it, since it keeps that model", async () => {
+      const { send, inputFor, status } = await foldFixture();
+      const chosen = { modelRef: "other-model", thinkingLevel: "low" } as const;
+      const first = await send("a", "一", { modelSelection: chosen });
+      const plain = await send("b", "二");
+      const run = await inputFor(first.message.runId as RunId);
+      expect(run.source.modelSelection).toEqual(chosen);
+      const input = await run.create();
+      expect(await run.read(input.context.trigger.payloadRef)).toContain("二");
+      expect(await status(plain.message.runId)).toBe("completed");
+    });
+
     it("does not fold an owner message into a Run that an outside event started", async () => {
       const { send, inputFor, status } = await foldFixture();
       const event = await send("event", "新邮件", {

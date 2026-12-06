@@ -5,6 +5,7 @@ import {
   type PayloadProtectorPort,
   PORT_ERROR_CODES,
   ProductThreadGatewayAdapter,
+  type RunModelSelection,
   ThreadCommandService,
   ThreadQueryService,
 } from "@himawari-agent/application";
@@ -191,10 +192,11 @@ async function fixture() {
   mainId = main;
   const revision = async () => (await threads.read(OWNER_ID, AGENT_ID, main))?.revision ?? 0;
   let said = 0;
-  const ownerSays = async (words: string) => {
+  const ownerSays = async (words: string, modelSelection?: RunModelSelection) => {
     said += 1;
     await write(`owner-words-${said}`, words);
     await commands.admitOwnerMessage({
+      ...(modelSelection ? { modelSelection } : {}),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       threadId: main,
@@ -358,6 +360,9 @@ async function fixture() {
     detail,
     choose,
     agentMessage,
+    modelOf: async (runId: string) =>
+      (await repository.runExecutionSource(OWNER_ID, AGENT_ID).read(createRunId(runId)))
+        ?.modelSelection,
     authorize,
     text,
     query,
@@ -421,6 +426,29 @@ describe("options under her messages", () => {
       "open",
       "open",
     ]);
+  });
+
+  it("[OPTIONS-MODEL-1] answers a tapped option with the model and depth the owner chose for the conversation", async () => {
+    const f: Fixture = await fixture();
+    const chosen = { modelRef: "opencode-go-flash", thinkingLevel: "low" } as const;
+    const run = await f.ownerSays("新 iPhone 什么时候发售", chosen);
+    const offered = await f.offer(run, [{ label: "查哪家最便宜" }]);
+    await f.answer(run, "9 月 19 日发售。");
+    const message = await f.agentMessage(run);
+    expect((await f.choose(message.messageId, offered.setId, "o1")).kind).toBe("result");
+    const [tapped] = f.query<{ id: string }>("SELECT id FROM runs WHERE id LIKE 'run:option:%'");
+    expect(await f.modelOf(tapped?.id as string)).toEqual({ ...chosen, inherited: true });
+  });
+
+  it("[OPTIONS-MODEL-2] leaves a tapped option on the server default when the owner never chose a model", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("新 iPhone 什么时候发售");
+    const offered = await f.offer(run, [{ label: "查哪家最便宜" }]);
+    await f.answer(run, "9 月 19 日发售。");
+    const message = await f.agentMessage(run);
+    expect((await f.choose(message.messageId, offered.setId, "o1")).kind).toBe("result");
+    const [tapped] = f.query<{ id: string }>("SELECT id FROM runs WHERE id LIKE 'run:option:%'");
+    expect(await f.modelOf(tapped?.id as string)).toBeUndefined();
   });
 
   it("[OPTIONS-LAUNCH-1] shows a connect-Gmail button that is not a tool action and not an owner sentence", async () => {
