@@ -41,10 +41,8 @@ export interface SandboxExecutionProjectionContext {
   readonly resultDeliveryDeadlineAt?: string;
   readonly now: string;
   readonly environment: SandboxEnvironment;
-  /** Resolve by capability/version from the trusted catalog, not request arguments. */
   readonly operationContract: SandboxOperationContract;
   readonly verification: SandboxExecutionVerification | null;
-  /** From the trusted journal only. It proves cleanup, never current disclosure or execution rights. */
   readonly releaseReceipt?: SandboxReleaseReceipt | null;
   readonly currentResourceSequence: number;
   readonly runState: "active" | "cancelled" | "expired" | "terminated";
@@ -95,8 +93,6 @@ function snapshotVerified(
     (effect.kind !== "verified" || Date.parse(effect.occurredAt) <= Date.parse(proof.checkedAt))
   );
 }
-/** A fresh host observation proves supervision independently of execution rights
- * or the environment deadline. Expired authority may still require safe cleanup. */
 export function hasVerifiedSandboxSupervision(
   plan: SandboxExecutionPlanV2,
   input: SandboxExecutionFacts,
@@ -115,9 +111,6 @@ export function hasVerifiedSandboxSupervision(
     )
   );
 }
-/** Shared read projection for Worker, Run and UI. It grants no authority and performs no dispatch.
- * Consumers must CAS the returned decision against the current sequence/fence, then recheck at dispatch.
- */
 export function projectSandboxExecution(
   plan: SandboxExecutionPlanV2,
   input: SandboxExecutionFacts,
@@ -225,7 +218,6 @@ export function projectSandboxExecution(
     now < Date.parse(context.resultDeliveryDeadlineAt);
   return Object.freeze({
     conclusion,
-    // Known output remains visible after resource loss; user and model disclosure are independent.
     showResult: context.userDisclosureAllowed && outputProtected,
     deliverToolResult:
       ((active && disclosureAllowed) || canRecoverResult) && !context.resultAlreadyDelivered,
@@ -253,9 +245,6 @@ export function projectSandboxExecution(
   });
 }
 
-/** A Run can own many operations and resources. Completeness comes from its existing coordinator.
- * This is permission to finish normally, not an inference that the user's goal succeeded.
- */
 export function projectSandboxRunCompletion(input: {
   readonly runState: SandboxExecutionProjectionContext["runState"];
   readonly inventoryComplete: boolean;

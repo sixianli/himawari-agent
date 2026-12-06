@@ -1,7 +1,6 @@
 import type { AgentId, MessageId, OwnerId, ThreadId } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 
-/** Metadata only: canonical text remains in the scoped protected Payload store. */
 export type ThreadSearchProjectionSource = {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;

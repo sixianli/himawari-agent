@@ -1,6 +1,5 @@
 import { quoteJobArgument } from "./job-host-protocol.ts";
 
-/** Normalize SRT-owned proxy URLs before optionally replacing the namespace shell. */
 export function jobCommand(executable: string, args: readonly string[], replaceShell: boolean) {
   const numericProxyHosts = [
     "HTTP_PROXY",

@@ -27,8 +27,6 @@ const hash = (value: unknown) =>
       ),
     )
     .digest("hex");
-/** Validate the installed runner's actual read-back proof against the original
- * admitted input and scope. This authenticates retained evidence, never replays I/O. */
 export function verifyPiWriteEvidence(input: {
   readonly bytes: Uint8Array;
   readonly parameters: unknown;

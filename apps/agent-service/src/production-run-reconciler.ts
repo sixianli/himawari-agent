@@ -10,7 +10,6 @@ import {
 } from "@himawari-agent/application";
 import type { ProductionRunReconciler } from "./production-run-dispatcher.js";
 
-/** Records uncertainty without calling a provider, replaying a tool or inventing a result. */
 export function createProductionRunReconciler(options: {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;

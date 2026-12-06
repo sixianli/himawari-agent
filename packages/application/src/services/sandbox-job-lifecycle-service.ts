@@ -19,9 +19,7 @@ export interface SandboxJobLifecycleOptions {
   readonly journal: Pick<SandboxJobJournalPort, "read" | "append">;
   readonly authority: () => CapabilityInvocationAuthority;
   readonly now: () => string;
-  /** Revalidate protected scope, current directory/network authority and host qualification. */
   readonly verify: (plan: SandboxExecutionPlan) => Promise<void>;
-  /** Prepare trusted infrastructure only; the task must wait for start(). */
   readonly prepareHost: (plan: SandboxExecutionPlan) => Promise<SandboxHostSession>;
 }
 
@@ -34,9 +32,6 @@ const unknown: SandboxHostObservation = {
   reasonCode: "SANDBOX_HOST_RESULT_UNKNOWN",
 };
 
-/** Coordinates the existing durable job ledger; does not own an Agent loop or
- * create permissions. Process-local serialization supplements, never replaces,
- * the journal's transactional start CAS and authority checks. */
 export class SandboxJobLifecycleService implements SandboxExecutionPort {
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly sessions = new Map<string, SandboxHostSession>();
@@ -103,7 +98,6 @@ export class SandboxJobLifecycleService implements SandboxExecutionPort {
       await this.options.verify(record.plan);
       const host = await this.options.prepareHost(record.plan);
       this.sessions.set(key, host);
-      // Consume both success and rejection immediately, including preparation failure.
       const completion = host.result
         .catch(() => unknown)
         .then((result) =>
@@ -113,7 +107,7 @@ export class SandboxJobLifecycleService implements SandboxExecutionPort {
           }),
         );
       this.completions.set(key, completion);
-      void completion.catch(() => {}); // wait() exposes persistence failures to the Worker.
+      void completion.catch(() => {});
       try {
         if (this.cancellations.has(key)) host.cancel();
         await host.ready;
@@ -134,7 +128,6 @@ export class SandboxJobLifecycleService implements SandboxExecutionPort {
           return admitted.record.observation;
         }
         this.claimed.set(key, host);
-        // Cancellation can race the durable append. Never launch after that request.
         if (this.cancellations.has(key)) {
           host.cancel();
           return admitted.record.observation;
@@ -172,7 +165,6 @@ export class SandboxJobLifecycleService implements SandboxExecutionPort {
   async observe(identity: SandboxJobIdentity): Promise<SandboxJobReceipt> {
     return (await this.read(identity)).observation;
   }
-  /** Await this process's observation persistence; a restart only reads the ledger. */
   async wait(value: SandboxJobIdentity): Promise<SandboxJobReceipt> {
     const identity = sandboxJobIdentitySchema.parse(value);
     await this.completions.get(this.key(identity));

@@ -539,7 +539,6 @@ export class NodeCapabilityRuntimePort implements CapabilityPort {
         );
         return;
       }
-      // Secret resolution is asynchronous; permission and time may have changed.
       await this.assertCurrent(request, signal);
       if (timeout.aborted || performance.now() >= deadline) {
         yield failed(

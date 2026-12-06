@@ -64,7 +64,6 @@ it("keeps a currently observed execution active until its missing result becomes
         itemId: (id) => id,
       });
     const running = await read();
-    // Same contract as the real Job Host observation: valid control, no final output yet.
     expect(running.phase).toBe("executing");
     const run = {
       runId: createRunId(record.plan.identity.runId),

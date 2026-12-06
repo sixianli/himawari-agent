@@ -892,8 +892,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
         response,
       });
     } catch (error) {
-      // Concurrent devices may both have read pending. Only acknowledge the
-      // exact decision that won storage arbitration; never issue another grant.
       if (!(error instanceof ApplicationPortError) || error.code !== PORT_ERROR_CODES.CONFLICT)
         throw error;
       const winner = await this.#dependencies.authorization.getApproval(current.id);

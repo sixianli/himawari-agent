@@ -16,11 +16,8 @@ import {
 } from "./validation.ts";
 
 export const PI_RUNNER_CONTRACT = Object.freeze({ ref: "pi-coding-tool", version: "1" });
-/** Version 2 fixes the target and carries the host's pre-execution file version. */
 export const PI_FIXED_FILE_CONTRACT = Object.freeze({ ref: "pi-coding-tool", version: "2" });
-/** Version 3 prepares write/edit candidates before workspace admission. */
 export const PI_PREPARED_FILE_CONTRACT = Object.freeze({ ref: "pi-coding-tool", version: "3" });
-/** Product-owned directory move; built-in Pi tool definitions remain unchanged. */
 export const FIXED_FILE_COMPLETION_GUARANTEE = "fixed-file-terminal-no-writer.v1";
 export const PI_DIRECTORY_MOVE_CONTRACT = Object.freeze({ ref: "pi-coding-tool", version: "4" });
 export const PI_COPY_SAVE_CONTRACT = Object.freeze({ ref: "pi-coding-tool", version: "5" });
@@ -34,7 +31,6 @@ export const DIRECTORY_MOVE_VERIFIER = Object.freeze({
   version: "1",
   targetRef: "pi-input:source-destination",
 });
-/** Protected Agent artifact; separate from the original Worker's immutable output. */
 export const piFileRecoveryOperationKey = (invocationId: string) =>
   `pi-file-recovery:${invocationId}`;
 export const PI_WRITE_VERIFIER = Object.freeze({
@@ -110,8 +106,6 @@ const text: Schema<string> = {
 export const PI_RESIDENT_RUNNER_FLAG = "--resident";
 export const PI_RESIDENT_OUTPUT_CHUNK_BYTES = 48 * 1024;
 export const PI_RESIDENT_FRAME_LIMIT_BYTES = 256 * 1024;
-/** Constructed by the Worker from the resolved scope and frozen input. These
- * fields are never accepted as model parameters or a new authority source. */
 const runnerInput = object({
   schemaVersion: literal("pi-runner.v1"),
   workerInstanceId: machineString,

@@ -86,7 +86,6 @@ export function registerBuiltInIdentityRoutes(
       throw new BuiltInAuthenticationError();
     return authentication;
   };
-  // Encapsulation prevents route-specific error handling from changing Gateway semantics.
   app.register(async (routes) => {
     await routes.register(cookiePlugin);
     routes.addHook("onRequest", async (_request, reply) => {

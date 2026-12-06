@@ -1,6 +1,3 @@
-/** Correlated with sandbox_execution_records r, bound with @recoveryNow.
- * This predicate only discovers a stop obligation. It never grants execution,
- * refunds a consumed use, or supplies proof that a resource has stopped. */
 export const SANDBOX_AUTHORITY_WITHDRAWN_SQL = `NOT EXISTS (
   SELECT 1 FROM capability_handles h
   JOIN capability_declarations c ON c.id=h.capability_id

@@ -11,7 +11,6 @@ const assert = (condition, message) => {
   if (!condition) throw new Error(message);
 };
 
-/** Project the locked dependency graph; npm must not resolve new versions. */
 export function gateLock(lock) {
   assert(lock.lockfileVersion === 3 && lock.packages, "GATE_LOCK_VERSION");
   const packages = {};

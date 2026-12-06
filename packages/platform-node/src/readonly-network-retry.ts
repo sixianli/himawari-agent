@@ -8,8 +8,6 @@ const transientCodes = new Set([
   "UND_ERR_HEADERS_TIMEOUT",
 ]);
 
-/** Classification only: callers must prove read-only semantics, cap attempts,
- * retain the original deadline and recheck authority before another send. */
 export function readonlyNetworkRetryDelay(
   response: Pick<Response, "status" | "headers"> | undefined,
   error?: unknown,
@@ -21,7 +19,6 @@ export function readonlyNetworkRetryDelay(
       const milliseconds = /^\d+$/.test(header)
         ? Number(header) * 1000
         : Date.parse(header) - Date.now();
-      // An invalid server delay must not silently become an aggressive retry.
       if (!Number.isFinite(milliseconds)) return null;
       return Math.max(250, milliseconds);
     }

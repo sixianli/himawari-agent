@@ -294,7 +294,7 @@ export class SqliteAuthorizationReservations {
     const row = this.db
       .prepare("SELECT id FROM authorization_reservations WHERE handle_ref=?")
       .get(handleRef) as { id: string } | undefined;
-    if (!row) return; // Pre-migration Handles retain their already consumed quota.
+    if (!row) return;
     const record = this.get(row.id);
     if (!record) this.fail("PORT_NOT_FOUND", "Reservation disappeared during commit");
     if (record.status === "committed" && record.invocationRef === invocationRef) return;

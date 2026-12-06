@@ -40,7 +40,6 @@ export class ProductionMemoryWorker {
       if (this.#stopped) return;
       await this.#assertActive();
       if (this.#stopped) return;
-      // One claim at a time makes authority checks apply before each new job.
       await this.#service.runProjectionBatch(1);
       if (!this.#stopped) {
         this.#timer = setTimeout(() => {

@@ -89,12 +89,10 @@ export interface CapabilityDeploymentEntry {
 export interface CapabilityDeploymentSnapshot {
   readonly schemaVersion: typeof CAPABILITY_DEPLOYMENT_SCHEMA_VERSION;
   readonly capabilities: readonly CapabilityDeploymentEntry[];
-  /** Required by the production composition for Linux process runtimes. */
   readonly hostIsolation?: CapabilityHostIsolationBinding;
 }
 
 export interface CapabilityDeploymentAdapter {
-  /** Shape-compatible with the Worker’s boot-scoped RegisteredWorkerAdapter. */
   readonly capabilityId: string;
   readonly capabilityVersion: string;
   readonly operations: readonly string[];
@@ -1474,9 +1472,6 @@ export function loadCapabilityDeploymentSnapshot(
   return new CapabilityDeploymentSnapshotLoader(options).load();
 }
 
-/** Recheck an immutable deployment admitted during this process boot. Qualification
- * freshness gates admission; subsequent jobs still verify snapshot bytes and the
- * actual host/runtime binding. This does not admit a new or changed installation. */
 export async function revalidateCapabilityDeploymentSnapshot(
   admitted: LoadedCapabilityDeployment,
 ): Promise<LoadedCapabilityDeployment> {
@@ -1495,9 +1490,6 @@ export type SealedCapabilityMembership =
   | "capability_deployment_snapshot_digest_mismatch"
   | "capability_not_in_deployment_snapshot";
 
-/** Runtime check for an already admitted deployment: the sealed snapshot bytes still
- * match the configured digest and carry exactly this capability identity. It does not
- * judge qualification freshness and never admits a new or changed installation. */
 export async function checkSealedCapabilityMembership(input: {
   readonly snapshotPath: string;
   readonly sha256: string;
