@@ -3222,7 +3222,7 @@ it("[ADR-0325] puts a Himawari tool's guidelines into the system prompt next to 
   vi.spyOn(tools, "listAuthorized").mockResolvedValue([
     {
       name: "memory_create",
-      capabilityRef: "memory.create",
+      capabilityRef: "test.guidelines.create",
       capabilityHandleRef: null,
       description: "存一条长期记忆",
       parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -3230,7 +3230,7 @@ it("[ADR-0325] puts a Himawari tool's guidelines into the system prompt next to 
     },
     {
       name: "memory_search",
-      capabilityRef: "memory.search",
+      capabilityRef: "test.guidelines.search",
       capabilityHandleRef: null,
       description: "搜长期记忆",
       parameters: { type: "object", properties: {}, additionalProperties: false },
