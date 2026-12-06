@@ -39,6 +39,7 @@ import {
   historyKeptSince,
   PiAgentRuntimeAdapter,
   type PiModelBindingPort,
+  type RuntimeToolCallProgress,
 } from "@himawari-agent/runtime-pi";
 import {
   type ContextExternalContent,
@@ -171,7 +172,7 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly prepareQueuedSandboxExecutions?: (request: RuntimeRequest) => Promise<void>;
   readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
-  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed">;
+  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
   readonly modelUsage?: ModelUsageRecording;
   readonly onModelAdmissionFailed?: (
     request: RuntimeRequest,
@@ -509,6 +510,12 @@ export function createProductionRunComposition(options: ProductionRunComposition
               threadId: request.threadId,
               runId: request.runId,
               ...message,
+            }),
+          onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
+            options.live?.toolProgress({
+              threadId: request.threadId,
+              runId: request.runId,
+              calls: progress.calls,
             }),
         }
       : {}),
