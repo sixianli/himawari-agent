@@ -2042,6 +2042,8 @@ export const MEMORY_CHANGE_BATCH_ITEM_ACTIONS = [
   "unsure",
 ] as const;
 
+export const MEMORY_CHANGE_BATCH_RULE_ACTIONS = ["updated", "suspended", "unsure"] as const;
+
 export const MEMORY_HISTORY_KIND_NAMES = [
   "created",
   "updated",
@@ -2483,6 +2485,15 @@ const memoryOverviewSnapshotSchema = object({
             action: enumeration(MEMORY_CHANGE_BATCH_ITEM_ACTIONS),
             text: nullable(boundedString(2000)),
             beforeText: nullable(boundedString(2000)),
+            undone: booleanValue,
+          }),
+        ),
+        rules: array(
+          object({
+            ruleId: machineString,
+            action: enumeration(MEMORY_CHANGE_BATCH_RULE_ACTIONS),
+            summary: boundedString(200),
+            beforeSummary: nullable(boundedString(200)),
             undone: booleanValue,
           }),
         ),

@@ -102,6 +102,22 @@ export const MEMORY_CASCADE = fixedPrompt({
   ].join("\n"),
 });
 
+export const MEMORY_CASCADE_RULES = fixedPrompt({
+  id: "memory.cascade.rules",
+  purpose:
+    "级联修改时主人有长期规则才加的一段：规则的匹配条件写的正是被改掉的事实时给出改好的条件，拿不准的标出来",
+  usedBy: ["apps/agent-service/src/production-memory-cascade.ts"],
+  layer: "background",
+  output: "json",
+  parser: "parseCascade",
+  text: [
+    "JSON 里还有 rules：主人立下、由程序执行的长期规则（id 是规则编号，summary 是说明，type 是规则类型，params 是匹配条件）。规则是主人定的，事实变了不等于主人的意愿变了。",
+    "只有某条规则的匹配条件写的正是这次被改掉的那个事实（例如规则按主人旧公司的邮箱域名匹配，而主人换了公司），才给它一项 update：type 照抄原来的类型，params 按改后的事实改好匹配条件，其余条件原样保留，summary 用一句话说明改后的规则；写法见下面“立规则时的说明”，那段说明里关于 quote、inferred 和工具返回的话与这次无关。",
+    "觉得某条规则可能受这次改动影响、但拿不准该不该改或该改成什么，给它一项 unsure；不受影响的规则不输出。",
+    '规则的项和记忆的项放在同一个 changes 数组里，用 rule 代替 number：{"rule":"R1","action":"update","type":"...","params":{...},"summary":"..."} 或 {"rule":"R2","action":"unsure"}。',
+  ].join("\n"),
+});
+
 export const MEMORY_CASCADE_NOW = templatePrompt({
   id: "memory.cascade.now",
   purpose: "级联修改提示词的最后一行，带现在的时间；每次都会变，所以放在最后",
