@@ -10,8 +10,6 @@ export interface ProductionTitledRuntimeOptions {
   readonly titles?: BackgroundStart;
   readonly uploads?: BackgroundStart;
   readonly memoryEpisodes?: BackgroundStart;
-  readonly memoryConsolidation?: BackgroundStart;
-  readonly memoryConversationReview?: BackgroundStart;
   readonly memoryDream?: BackgroundStart;
   readonly memoryCascade?: BackgroundStart;
   readonly memoryPaused: () => Promise<boolean>;
@@ -26,16 +24,7 @@ const ADMISSION_BARRIER_EVENTS = new Set([
 export function createProductionTitledRuntime(
   options: ProductionTitledRuntimeOptions,
 ): AgentRuntimePort {
-  const {
-    runtime,
-    titles,
-    memoryEpisodes,
-    memoryConsolidation,
-    memoryConversationReview,
-    memoryDream,
-    memoryCascade,
-    memoryPaused,
-  } = options;
+  const { runtime, titles, memoryEpisodes, memoryDream, memoryCascade, memoryPaused } = options;
   return {
     cancel: (runId) => runtime.cancel(runId),
     async *run(request: RuntimeRequest) {
@@ -48,18 +37,10 @@ export function createProductionTitledRuntime(
         if (!requested && event.type === "runtime.message" && event.role === "assistant") {
           requested = true;
           titleAdmission = titles?.start(request);
-          if (
-            memoryEpisodes ||
-            memoryConsolidation ||
-            memoryConversationReview ||
-            memoryDream ||
-            memoryCascade
-          )
+          if (memoryEpisodes || memoryDream || memoryCascade)
             memoryAdmission = memoryPaused().then(async (paused) => {
               if (paused) return;
               await memoryEpisodes?.start(request);
-              await memoryConsolidation?.start(request);
-              await memoryConversationReview?.start(request);
               await memoryDream?.start(request);
               await memoryCascade?.start(request);
             });

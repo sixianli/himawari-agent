@@ -87,8 +87,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "decision.stats.read",
   "decision.stats.snapshot",
   "memory.approval.respond",
-  "memory.tidy.undo",
-  "memory.conversationReview.undo",
   "memory.batch.undo",
   "memory.reminder.respond",
   "memory.reminder.create",
@@ -2473,18 +2471,6 @@ const memoryOverviewSnapshotSchema = object({
         ),
       }),
     ),
-    tidyUps: array(
-      object({
-        changeId: machineString,
-        memoryId: machineString,
-        action: enumeration(["merge", "supersede", "archive", "reflect", "hold"]),
-        text: boundedString(2000),
-        relatedText: nullable(boundedString(2000)),
-        createdAt: timestamp,
-        undone: booleanValue,
-        undoable: booleanValue,
-      }),
-    ),
     changeBatches: array(
       object({
         batchId: machineString,
@@ -2498,20 +2484,6 @@ const memoryOverviewSnapshotSchema = object({
             text: nullable(boundedString(2000)),
             beforeText: nullable(boundedString(2000)),
             undone: booleanValue,
-          }),
-        ),
-      }),
-    ),
-    conversationReviews: array(
-      object({
-        reviewId: machineString,
-        finishedAt: timestamp,
-        undone: booleanValue,
-        undoable: booleanValue,
-        changes: array(
-          object({
-            memoryId: machineString,
-            action: enumeration(["created", "superseded", "confirmed"]),
           }),
         ),
       }),
@@ -2665,17 +2637,9 @@ const memoryOverviewSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
-const memoryTidyUndoCommandSchema = object({
-  ...commandEnvelope("memory.tidy.undo"),
-  payload: object({ changeId: machineString }),
-});
 const memoryBatchUndoCommandSchema = object({
   ...commandEnvelope("memory.batch.undo"),
   payload: object({ batchId: machineString }),
-});
-const memoryConversationReviewUndoCommandSchema = object({
-  ...commandEnvelope("memory.conversationReview.undo"),
-  payload: object({ reviewId: machineString }),
 });
 const memoryReminderRespondCommandSchema = object({
   ...commandEnvelope("memory.reminder.respond"),
@@ -3987,8 +3951,6 @@ const schemasByType = {
   "decision.stats.read": decisionStatsQuerySchema,
   "decision.stats.snapshot": decisionStatsSnapshotSchema,
   "memory.approval.respond": memoryApprovalRespondCommandSchema,
-  "memory.tidy.undo": memoryTidyUndoCommandSchema,
-  "memory.conversationReview.undo": memoryConversationReviewUndoCommandSchema,
   "memory.batch.undo": memoryBatchUndoCommandSchema,
   "memory.reminder.respond": memoryReminderRespondCommandSchema,
   "memory.reminder.create": memoryReminderCreateCommandSchema,

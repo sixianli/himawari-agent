@@ -55,10 +55,7 @@ function control(
     configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
     ...(installed
       ? {
-          consolidation: {
-            store: { listChanges: async () => [], readBasisChain },
-            undo: async () => undefined,
-          },
+          basis: { readBasisChain },
         }
       : {}),
   } as never);

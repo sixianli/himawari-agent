@@ -299,7 +299,7 @@ beforeEach(() => {
     "mcpOAuth",
     "mcpConnections",
     "proactive",
-    "memoryConsolidation",
+    "memoryBasis",
     "threadRepository",
     "sensitiveInterceptions",
   ])
@@ -1187,7 +1187,7 @@ describe("service request readiness and runtime callbacks", () => {
       "thread-title.failed",
       "memory-dream.failed",
       "memory-episode.failed",
-      "memory-consolidation.failed",
+      "memory-cascade.failed",
       "conversation-turn.failed",
     ]) {
       const start = source.indexOf(`event: "${event}"`);

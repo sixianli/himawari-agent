@@ -74,8 +74,8 @@ import type {
   TraceQuery,
 } from "@himawari-agent/gateway-contracts";
 import type Database from "better-sqlite3";
-import { SqliteAppConnectionOperations } from "./sqlite-app-connection-operations.ts";
 import { SqliteActionLedgerOperations } from "./sqlite-action-ledger-operations.ts";
+import { SqliteAppConnectionOperations } from "./sqlite-app-connection-operations.ts";
 import {
   disablePushForRevokedDevices,
   SqliteApplePushOperations,
@@ -97,12 +97,11 @@ import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
 import { SqliteMcpConnectionOperations } from "./sqlite-mcp-connection-operations.ts";
 import { SqliteMcpMemorySyncOperations } from "./sqlite-mcp-memory-sync-operations.ts";
 import { SqliteMcpOAuthOperations } from "./sqlite-mcp-oauth-operations.ts";
+import { SqliteMemoryBasisOperations } from "./sqlite-memory-basis-operations.ts";
 import { SqliteMemoryBookOperations } from "./sqlite-memory-book-operations.ts";
 import { SqliteMemoryCaptureBacklogOperations } from "./sqlite-memory-capture-backlog-operations.ts";
 import { SqliteMemoryChangeBatchOperations } from "./sqlite-memory-change-batch-operations.ts";
 import { SqliteMemoryCheckupOperations } from "./sqlite-memory-checkup-operations.ts";
-import { SqliteMemoryConsolidationOperations } from "./sqlite-memory-consolidation-operations.ts";
-import { SqliteMemoryConversationReviewOperations } from "./sqlite-memory-conversation-review-operations.ts";
 import { SqliteMemoryOperations, type SqliteVectorEngine } from "./sqlite-memory-operations.ts";
 import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operations.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
@@ -388,7 +387,7 @@ export class SqliteDurableOperations {
   private readonly capabilityInvocations: SqliteCapabilityInvocationOperations;
   private readonly memory: SqliteMemoryOperations;
   private readonly conversationTurns: SqliteConversationTurnOperations;
-  private readonly memoryConsolidation: SqliteMemoryConsolidationOperations;
+  private readonly memoryBasis: SqliteMemoryBasisOperations;
   private readonly memoryReminders: SqliteMemoryReminderOperations;
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
@@ -397,7 +396,6 @@ export class SqliteDurableOperations {
   private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
   private readonly memoryCheckup: SqliteMemoryCheckupOperations;
   private readonly memoryChangeBatch: SqliteMemoryChangeBatchOperations;
-  private readonly memoryConversationReview: SqliteMemoryConversationReviewOperations;
   private readonly reviewPrereview: SqliteReviewPrereviewOperations;
   private readonly externalMemoryProposals: SqliteExternalMemoryProposalOperations;
   private readonly mcpConnections: SqliteMcpConnectionOperations;
@@ -490,11 +488,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
       vectorEngine,
     );
-    this.memoryConsolidation = new SqliteMemoryConsolidationOperations(
-      database,
-      fail,
-      assertDiskHeadroom,
-    );
+    this.memoryBasis = new SqliteMemoryBasisOperations(database, fail);
     this.memoryReminders = new SqliteMemoryReminderOperations(database, fail, assertDiskHeadroom);
     this.ownerRules = new SqliteOwnerRuleOperations(database, fail, assertDiskHeadroom);
     this.inbox = new SqliteInboxOperations(database, fail, assertDiskHeadroom);
@@ -511,11 +505,6 @@ export class SqliteDurableOperations {
     );
     this.memoryCheckup = new SqliteMemoryCheckupOperations(database, fail, assertDiskHeadroom);
     this.memoryChangeBatch = new SqliteMemoryChangeBatchOperations(
-      database,
-      fail,
-      assertDiskHeadroom,
-    );
-    this.memoryConversationReview = new SqliteMemoryConversationReviewOperations(
       database,
       fail,
       assertDiskHeadroom,
@@ -716,8 +705,7 @@ export class SqliteDurableOperations {
     }
     if (operation.startsWith("conversationTurn."))
       return this.conversationTurns.execute(operation, payload);
-    if (operation.startsWith("memoryConsolidation."))
-      return this.memoryConsolidation.execute(operation, payload);
+    if (operation.startsWith("memoryBasis.")) return this.memoryBasis.execute(operation, payload);
     if (operation.startsWith("memoryReminder."))
       return this.memoryReminders.execute(operation, payload);
     if (operation.startsWith("memoryCaptureBacklog."))
@@ -726,8 +714,6 @@ export class SqliteDurableOperations {
       return this.memoryCheckup.execute(operation, payload);
     if (operation.startsWith("memoryChangeBatch."))
       return this.memoryChangeBatch.execute(operation, payload);
-    if (operation.startsWith("memoryConversationReview."))
-      return this.memoryConversationReview.execute(operation, payload);
     if (operation.startsWith("reviewPrereview."))
       return this.reviewPrereview.execute(operation, payload);
     if (operation.startsWith("externalMemoryProposal."))

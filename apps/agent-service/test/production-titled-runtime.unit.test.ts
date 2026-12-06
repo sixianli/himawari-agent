@@ -67,7 +67,7 @@ it("completes the Run once the memory dream is admitted, without waiting for the
 it("still holds the Run until every background model call is admitted under its lease", async () => {
   const titleAdmitted = deferred();
   const memoryAdmitted = deferred();
-  const consolidationAdmitted = deferred();
+  const cascadeAdmitted = deferred();
   const order: string[] = [];
   const runtime = createProductionTitledRuntime({
     runtime: runtimeOf(events),
@@ -75,10 +75,10 @@ it("still holds the Run until every background model call is admitted under its 
     memoryEpisodes: {
       start: async () => void order.push("episodes"),
     },
-    memoryConsolidation: {
-      start: () => consolidationAdmitted.promise.then(() => void order.push("consolidation")),
-    },
     memoryDream: { start: () => memoryAdmitted.promise.then(() => void order.push("dream")) },
+    memoryCascade: {
+      start: () => cascadeAdmitted.promise.then(() => void order.push("cascade")),
+    },
     memoryPaused: async () => false,
   });
   const seen: string[] = [];
@@ -91,14 +91,14 @@ it("still holds the Run until every background model call is admitted under its 
   memoryAdmitted.resolve();
   await new Promise((done) => setTimeout(done, 20));
   expect(seen).toEqual(["runtime.message"]);
-  consolidationAdmitted.resolve();
+  cascadeAdmitted.resolve();
   await new Promise((done) => setTimeout(done, 20));
   expect(seen).toEqual(["runtime.message"]);
   titleAdmitted.resolve();
   await reading;
 
   expect(seen).toEqual(["runtime.message", "runtime.completed"]);
-  expect(order).toEqual(["episodes", "consolidation", "dream", "title"]);
+  expect(order).toEqual(["episodes", "dream", "cascade", "title"]);
 });
 
 it("keeps the memory chain after a turn running when the main model saves memories itself and extraction is off", async () => {
@@ -106,15 +106,15 @@ it("keeps the memory chain after a turn running when the main model saves memori
   const runtime = createProductionTitledRuntime({
     runtime: runtimeOf(events),
     memoryEpisodes: { start: async () => void order.push("episodes") },
-    memoryConsolidation: { start: async () => void order.push("consolidation") },
-    memoryConversationReview: { start: async () => void order.push("review") },
+    memoryDream: { start: async () => void order.push("dream") },
+    memoryCascade: { start: async () => void order.push("cascade") },
     memoryPaused: async () => false,
   });
 
   const seen = await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
 
   expect(seen).toEqual(["runtime.message", "runtime.completed"]);
-  expect(order).toEqual(["episodes", "consolidation", "review"]);
+  expect(order).toEqual(["episodes", "dream", "cascade"]);
 });
 
 it("dreams after the rest of the memory chain, and not while memory is paused", async () => {
