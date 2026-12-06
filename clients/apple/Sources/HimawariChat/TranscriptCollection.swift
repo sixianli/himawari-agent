@@ -74,6 +74,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var topScrollScheduled = false
     private var threadId: String?
     private var look: Look?
+    private let heights = TranscriptHeights()
 
     private struct Look: Equatable {
         let colorScheme: ColorScheme
@@ -101,6 +102,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.accessibilityIdentifier = "chat.transcript"
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
+            cell.heights = self?.heights
+            cell.key = id
+            cell.model = self?.models[id]
             self?.configure(cell, id: id)
             TranscriptCost.shared.configured(since: started)
         }
@@ -150,6 +154,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
+        if lookChanged { heights.removeAll() }
         self.look = look
         self.environment = environment
         actions = transcript.actions
@@ -217,6 +222,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     private func redrawAll() {
         guard let view, let source, !order.isEmpty else { return }
+        heights.removeAll()
         var snapshot = source.snapshot()
         snapshot.reconfigureItems(snapshot.itemIdentifiers)
         source.apply(snapshot, animatingDifferences: false)
@@ -310,11 +316,66 @@ public final class TranscriptCost {
     }
 }
 
+@MainActor
+final class TranscriptHeights {
+    private struct Entry {
+        let model: ChatRowModel
+        let width: CGFloat
+        let height: CGFloat
+    }
+
+    private var entries: [String: Entry] = [:]
+
+    func height(of key: String, model: ChatRowModel, width: CGFloat) -> CGFloat? {
+        guard let entry = entries[key], entry.width == width, entry.model == model else { return nil }
+        return entry.height
+    }
+
+    func remember(_ height: CGFloat, of key: String, model: ChatRowModel, width: CGFloat) {
+        guard Self.fixedByModel(model) else {
+            entries[key] = nil
+            return
+        }
+        entries[key] = Entry(model: model, width: width, height: height)
+    }
+
+    func removeAll() {
+        entries.removeAll()
+    }
+
+    static func fixedByModel(_ model: ChatRowModel) -> Bool {
+        switch model.row {
+        case let .message(message):
+            message.files.isEmpty && model.why == .none && (message.options == nil || model.optionsAnswered)
+        case .sent, .queued:
+            true
+        case let .process(_, line, _):
+            if case .waiting = line { false } else { true }
+        case .streaming, .awaiting:
+            false
+        }
+    }
+}
+
 final class TranscriptCell: UICollectionViewCell {
+    var heights: TranscriptHeights?
+    var key: String?
+    var model: ChatRowModel?
+
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
+        let width = layoutAttributes.size.width
+        if let heights, let key, let model, let height = heights.height(of: key, model: model, width: width) {
+            let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
+            attributes.size.height = height
+            return attributes
+        }
         let started = CACurrentMediaTime()
-        defer { TranscriptCost.shared.sized(since: started) }
-        return super.preferredLayoutAttributesFitting(layoutAttributes)
+        let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
+        TranscriptCost.shared.sized(since: started)
+        if let heights, let key, let model {
+            heights.remember(attributes.size.height, of: key, model: model, width: width)
+        }
+        return attributes
     }
 }
 #endif
