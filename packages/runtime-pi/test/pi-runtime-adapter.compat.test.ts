@@ -3215,7 +3215,7 @@ it("replaces Pi's coding identity with the product policy, keeps Pi's tool snipp
   expect(tools.execute).not.toHaveBeenCalled();
 });
 
-it("[ADR-0325] puts a Himawari tool's guidelines into the system prompt next to Pi's tool list, and REVERSE: a tool without guidelines adds none", async () => {
+it("[ADR-0326] puts a Himawari tool's guidelines into the system prompt next to Pi's tool list, and REVERSE: a tool without guidelines adds none", async () => {
   const model = await createFauxModelFixture("工具守则已带上");
   const tools = new RecordingRuntimeTools();
   const guideline = "用户说“记住”的事，先用 memory_create 存下来再回答。";

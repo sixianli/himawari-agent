@@ -10,7 +10,7 @@ verified_at: "83ed6acf0034135ee8120adaf62f5397455be2b0"
 implementation: in_progress
 ---
 
-# ADR 0325：工具按“对象_动作”命名，主对话提示词按大厂结构重写
+# ADR 0326：工具按“对象_动作”命名，主对话提示词按大厂结构重写
 
 <a id="contents"></a>
 
