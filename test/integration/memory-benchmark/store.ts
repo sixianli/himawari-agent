@@ -4,22 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   DurableMemoryService,
-  type MemoryExtractionAuditRecord,
   modelVisibleCeiling,
   modelVisibleClassifications,
   OwnerProfileService,
-  type RunExecutionSourcePort,
   type RuntimeRequest,
-  type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import {
-  createAgentId,
-  createMessageId,
-  createOwnerId,
-  createRunId,
-  createThreadId,
-  type MemoryId,
-} from "@himawari-agent/domain";
+import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
 import {
   ConversationTurnService,
   conversationRecallText,
@@ -39,10 +29,16 @@ import {
   ProductionConversationTools,
   toolResultCharacters,
 } from "../../../apps/agent-service/src/production-conversation-tools.ts";
+import type { MemoryCaptureCall } from "../../../apps/agent-service/src/production-memory-candidates.ts";
 import {
-  type MemoryCaptureCall,
-  ProductionMemoryCapture,
-} from "../../../apps/agent-service/src/production-memory-capture.ts";
+  DEFAULT_DREAM_SETTINGS,
+  ProductionMemoryDream,
+} from "../../../apps/agent-service/src/production-memory-dream.ts";
+import {
+  DEFAULT_MEMORY_WRITE_CHARACTERS,
+  DEFAULT_MEMORY_WRITES_PER_RUN,
+  ProductionMemoryWriter,
+} from "../../../apps/agent-service/src/production-memory-write.ts";
 import type { BenchmarkStore } from "./datasets.ts";
 
 export const PRODUCTION_RELATED_MEMORY_LIMIT = 20;
@@ -53,8 +49,6 @@ export interface ConversationToolOutcome {
   readonly output: Record<string, unknown>;
   readonly sessionIds: readonly string[];
 }
-
-type ThreadMessage = Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number];
 
 export type CaptureModel = (prompt: string, call: MemoryCaptureCall) => Promise<string>;
 
@@ -119,6 +113,13 @@ const captureTag = (kind: string, value: string) =>
   [...createHash("sha256").update(`${kind}\0${value}`).digest("hex").slice(0, 8)]
     .map((digit) => String.fromCharCode(97 + Number.parseInt(digit, 16)))
     .join("");
+
+function nextDayStart(at: string): string {
+  const day = new Date(Date.parse(at));
+  return new Date(
+    Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1),
+  ).toISOString();
+}
 
 function stableErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -214,42 +215,7 @@ export async function ingestStore(input: {
     workerId: "memory-benchmark",
     now,
   });
-  const messages: ThreadMessage[] = [];
   const sessionOfRef = new Map<string, string>();
-  const relevant = new Map<string, readonly MemoryId[]>();
-  const runSources: RunExecutionSourcePort = {
-    read: async (runId) => {
-      const owner = messages.find((item) => item.role === "owner" && item.runId === runId);
-      if (!owner) return undefined;
-      return {
-        ownerId,
-        agentId,
-        runId,
-        sessionId: "session" as never,
-        threadId,
-        triggerId: `trigger-${runId}` as never,
-        sourceType: "user_message",
-        sourceId: owner.id,
-        payloadRef: owner.contentRef,
-        dataClassification: "private",
-        occurredAt: owner.committedAt ?? now(),
-      };
-    },
-  };
-  const threads = {
-    listMessages: async (
-      _owner: unknown,
-      _agent: unknown,
-      _thread: unknown,
-      after: number,
-      limit: number,
-    ) => messages.filter(({ sequence }) => sequence > after).slice(0, limit),
-    readCommittedMessagesByIds: async ({
-      messageIds,
-    }: {
-      readonly messageIds: readonly string[];
-    }) => messages.filter(({ id }) => messageIds.includes(id)),
-  };
   const audits: Record<string, number> = {};
   const failures: string[] = [];
   const allowed = modelVisibleClassifications();
@@ -264,6 +230,69 @@ export async function ingestStore(input: {
   const project = async () => {
     for (let round = 0; round < 20; round += 1)
       if ((await memory.runProjectionBatch(50)).length === 0) return;
+  };
+  const writer = new ProductionMemoryWriter({
+    configuration: { ownerId, agentId },
+    memory,
+    state: repository.productMemoryState(),
+    book: repository.memoryBook(),
+    ledger: repository.decisionLedger(),
+    threads: repository.threadRepository(),
+    payloads,
+    protector,
+    clock: { now },
+    limits: {
+      maximumCharacters: DEFAULT_MEMORY_WRITE_CHARACTERS,
+      maximumWritesPerRun: DEFAULT_MEMORY_WRITES_PER_RUN,
+    },
+  });
+  const dream = new ProductionMemoryDream({
+    settings: () => DEFAULT_DREAM_SETTINGS,
+    contextWindow: PRODUCTION_CONTEXT_WINDOW,
+    store: repository.memoryChangeBatches(),
+    state: repository.productMemoryState(),
+    writer,
+    memory,
+    search: async (_request, query, limit) =>
+      (await search(query)).slice(0, limit).map(({ memory: found }) => ({
+        productMemoryId: found.id,
+      })),
+    book: repository.memoryBook(),
+    payloads,
+    protector,
+    clock: { now },
+    timeZone: BENCHMARK_TIME_ZONE,
+    assertActive: async () => {},
+    externalTag: async () => captureTag,
+    generate: async (_request, prompt, onAdmitted, call) => {
+      onAdmitted();
+      return timed("model", () => input.generate(prompt, call));
+    },
+    onFailure: (error) => failures.push(stableErrorCode(error)),
+  });
+  const dreamDue = async (runId: string) => {
+    const result = await timed("capture", () =>
+      dream
+        .runDue({
+          ownerId,
+          agentId,
+          runId: createRunId(runId),
+          threadId,
+          modelRef: "benchmark-dream",
+          dataClassification: "private",
+        } as unknown as RuntimeRequest)
+        .catch((error: unknown) => {
+          failures.push(stableErrorCode(error));
+          return undefined;
+        }),
+    );
+    if (!result) return false;
+    for (const [action, count] of Object.entries(result.written))
+      audits[`written_${action}`] = (audits[`written_${action}`] ?? 0) + count;
+    for (const [reason, count] of Object.entries(result.skipped))
+      audits[`skipped_${reason}`] = (audits[`skipped_${reason}`] ?? 0) + count;
+    await timed("projection", project);
+    return true;
   };
   let ownerTurns = 0;
   const phaseMs = { search: 0, capture: 0, model: 0, projection: 0 };
@@ -282,6 +311,11 @@ export async function ingestStore(input: {
       await repository.close();
       await rm(stateRoot, { recursive: true, force: true });
       throw stop;
+    }
+    const previous = store.turns[index - 1]?.at;
+    if (previous !== undefined && turn.at.slice(0, 10) !== previous.slice(0, 10)) {
+      clock.value = nextDayStart(previous);
+      while (await dreamDue(`run-dream-day-${index}`));
     }
     clock.value = turn.at;
     const sequence = index + 1;
@@ -311,20 +345,6 @@ export async function ingestStore(input: {
       contentRef,
       turn.at,
     );
-    messages.push({
-      id: createMessageId(`message-${sequence}`),
-      ownerId,
-      agentId,
-      threadId,
-      turnId: null,
-      runId,
-      sequence,
-      role,
-      contentRef,
-      dataClassification: "private",
-      status: "committed",
-      committedAt: turn.at,
-    } as ThreadMessage);
     if (runId === null) continue;
     ownerTurns += 1;
     insertTrigger.run(
@@ -338,53 +358,12 @@ export async function ingestStore(input: {
       turn.at,
     );
     insertRun.run(runId, ownerId, agentId, threadId, `trigger-${runId}`, turn.at, turn.at);
-    relevant.set(
-      runId,
-      (await timed("search", () => search(turn.text))).map(({ memory: found }) => found.id),
-    );
-    const capture = new ProductionMemoryCapture({
-      sources: runSources,
-      threads,
-      generations: repository.threadDistillationState(),
-      state: repository.productMemoryState(),
-      relevantMemoryIds: (id) => relevant.get(id) ?? [],
-      product: memory,
-      approvals: repository.sensitiveMemoryApprovals(),
-      reminders: repository.memoryReminders(),
-      book: repository.memoryBook(),
-      ledger: repository.decisionLedger(),
-      unitOfWork: repository.unitOfWork(),
-      timeZone: BENCHMARK_TIME_ZONE,
-      payloads,
-      protector,
-      clock: { now },
-      assertActive: async () => {},
-      externalTag: async () => captureTag,
-      generate: async (_request, prompt, onAdmitted, call) => {
-        onAdmitted();
-        return timed("model", () => input.generate(prompt, call));
-      },
-      onAudit: (record: MemoryExtractionAuditRecord) => {
-        audits[record.outcome] = (audits[record.outcome] ?? 0) + 1;
-      },
-      onFailure: (error) => failures.push(stableErrorCode(error)),
-    });
-    const captureStarted = performance.now();
-    await capture.start({
-      ownerId,
-      agentId,
-      runId,
-      threadId,
-      modelRef: "benchmark-capture",
-      dataClassification: "private",
-    } as unknown as RuntimeRequest);
-    await capture.stop();
-    phaseMs.capture += performance.now() - captureStarted;
-    relevant.delete(runId);
-    await timed("projection", project);
+    await dreamDue(runId);
     input.onTurn?.(index + 1, store.turns.length);
   }
   rows.close();
+  clock.value = nextDayStart(store.turns.at(-1)?.at ?? first);
+  while (await dreamDue("run-dream-final"));
   const turnIndex = new ConversationTurnService({
     store: repository.conversationTurns(),
     threads: repository.threadRepository(),

@@ -8,17 +8,20 @@ import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import * as promptCatalog from "@himawari-agent/prompt-catalog";
 import {
-  MEMORY_CAPTURE,
+  CHAT_IDENTITY,
+  REVIEW_PREREVIEW,
   renderPrompt,
   TRUSTED_PROMPT_TEXTS,
   trustedPromptTexts,
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
-import { memoryCapturePrompt } from "../src/production-memory-capture.js";
 import { createProductionModelEgress } from "../src/production-model-egress.js";
 
 const PLACEHOLDER = /\[(?:密码|验证码|证件号|银行卡 尾号\d{4})#[a-z]{8}\]|\[密钥\]/u;
-const CONFIDENCE = "confidence 是 0 到 1000 的整数";
+const CONFIDENCE = "0 到 1000 的整数";
+const FIXED = REVIEW_PREREVIEW.text;
+const fixedWithData = (ownerMessage: string) =>
+  [FIXED, JSON.stringify({ ownerMessage })].join("\n");
 
 const isEntry = (value: unknown): value is PromptEntry =>
   typeof value === "object" &&
@@ -94,8 +97,8 @@ const background = (prompt: string) => [
 ];
 
 describe("Himawari's own fixed prompt text on the way to the model", () => {
-  it("[I-78] sends the memory capture instructions unchanged and records nothing for them", async () => {
-    const prompt = memoryCapturePrompt("写一个小游戏", []);
+  it("[I-78] sends a background prompt's fixed instructions unchanged and records nothing for them", async () => {
+    const prompt = fixedWithData("写一个小游戏");
     const { messages, reports } = await sent(background(prompt));
     expect(messages.at(-1)?.content).toBe(prompt);
     expect(messages.at(-1)?.content).toContain(CONFIDENCE);
@@ -137,16 +140,16 @@ describe("Himawari's own fixed prompt text on the way to the model", () => {
   });
 
   it("[I-78] does not let a keyword in the fixed text reach a number in the data right after it", async () => {
-    expect(TRUSTED_PROMPT_TEXTS).toContain(MEMORY_CAPTURE.text);
+    expect(TRUSTED_PROMPT_TEXTS).toContain(FIXED);
     const data = '{"ownerMessage":"房间号 123456"}';
-    const trusted = await sent(background(`验证码由下面说明决定：${MEMORY_CAPTURE.text}${data}`));
+    const trusted = await sent(background(`验证码由下面说明决定：${FIXED}${data}`));
     expect(trusted.messages.at(-1)?.content).toContain("123456");
-    const glued = await sent(background(`${MEMORY_CAPTURE.text.slice(0, -1)}验证码。${data}`));
+    const glued = await sent(background(`${FIXED.slice(0, -1)}验证码。${data}`));
     expect(glued.body).not.toContain("123456");
   });
 
   it("[I-78] still masks a code the owner wrote inside the data, and records it", async () => {
-    const prompt = memoryCapturePrompt("我的验证码是 482910", []);
+    const prompt = fixedWithData("我的验证码是 482910");
     const { messages, reports, body } = await sent(background(prompt));
     expect(body).not.toContain("482910");
     expect(messages.at(-1)?.content).toContain(CONFIDENCE);
@@ -165,39 +168,37 @@ describe("Himawari's own fixed prompt text on the way to the model", () => {
   });
 
   it("[I-78] masks a code named after the fixed text in the same message also before it", async () => {
-    const before = `${MEMORY_CAPTURE.text}\n旧号码 482910`;
-    const prompt = `${before}\n${MEMORY_CAPTURE.text}\n482910 是验证码`;
+    const before = `${FIXED}\n旧号码 482910`;
+    const prompt = `${before}\n${FIXED}\n482910 是验证码`;
     const { body, messages } = await sent([{ role: "user", content: prompt }]);
     expect(body).not.toContain("482910");
-    expect(messages[0]?.content.startsWith(`${MEMORY_CAPTURE.text}\n旧号码 [验证码#`)).toBe(true);
+    expect(messages[0]?.content.startsWith(`${FIXED}\n旧号码 [验证码#`)).toBe(true);
   });
 
   it("[I-78] keeps trusted text unchanged next to a machine secret marker and still masks the secret", async () => {
-    const prompt = `${MEMORY_CAPTURE.text}\n[MACHINE_SECRET_REDACTED] 验证码 482910`;
+    const prompt = `${FIXED}\n[MACHINE_SECRET_REDACTED] 验证码 482910`;
     const { messages, body } = await sent(background(prompt));
-    expect(
-      messages.at(-1)?.content.startsWith(`${MEMORY_CAPTURE.text}\n[密钥] 验证码 [验证码#`),
-    ).toBe(true);
+    expect(messages.at(-1)?.content.startsWith(`${FIXED}\n[密钥] 验证码 [验证码#`)).toBe(true);
     expect(body).not.toContain("482910");
   });
 
   it("[I-78] masks a private key that wraps a fixed text instead of refusing the request", async () => {
     const fence = (word: string) =>
       `${"-".repeat(5)}${word} ${["PRIVATE", "KEY"].join(" ")}${"-".repeat(5)}`;
-    const prompt = `${fence("BEGIN")}\n${MEMORY_CAPTURE.text}\n${fence("END")}`;
+    const prompt = `${fence("BEGIN")}\n${FIXED}\n${fence("END")}`;
     const { messages } = await sent([{ role: "user", content: prompt }]);
     expect(messages[0]?.content).toBe("[密钥]");
   });
 
-  it("[I-78] keeps the memory capture instructions unchanged when the owner's message holds an odd character", async () => {
-    const prompt = memoryCapturePrompt("\uFFFF写一个小游戏", []);
+  it("[I-78] keeps a background prompt's fixed instructions unchanged when the owner's message holds an odd character", async () => {
+    const prompt = fixedWithData("\uFFFF写一个小游戏");
     const { messages, reports } = await sent(background(prompt));
     expect(messages.at(-1)?.content).toBe(prompt);
     expect(reports).toEqual([]);
   });
 
   it("[I-78] masks the same content to the same bytes every time", async () => {
-    const prompt = memoryCapturePrompt("我的验证码是 482910", []);
+    const prompt = fixedWithData("我的验证码是 482910");
     const first = await sent(background(prompt));
     const second = await sent(background(prompt));
     expect(second.body).toBe(first.body);

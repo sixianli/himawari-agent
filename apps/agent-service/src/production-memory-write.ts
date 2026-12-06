@@ -25,7 +25,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
 import { externalContentSourceRefs } from "./context-external-content.js";
-import { quoteFromOwnerMessage } from "./production-memory-capture.js";
+import { quoteFromOwnerMessage } from "./production-memory-candidates.js";
 
 export const MEMORY_SAVE_CAPABILITY_REF = "memory.save";
 export const MEMORY_UPDATE_CAPABILITY_REF = "memory.update";
@@ -262,14 +262,19 @@ export class ProductionMemoryWriter {
   async #ownerSaid(
     input: MemoryWriteInput,
     quote: string,
-  ): Promise<{ readonly said: boolean; readonly agreedTo: string | null }> {
+  ): Promise<{
+    readonly said: boolean;
+    readonly ownerMessage: string | null;
+    readonly agreedTo: string | null;
+  }> {
     if (input.ownerTexts)
       return {
         said: input.ownerTexts.some((text) => quoteFromOwnerMessage(quote, text)),
+        ownerMessage: null,
         agreedTo: null,
       };
     const threadId = input.threadId;
-    const missing = { said: false, agreedTo: null };
+    const missing = { said: false, ownerMessage: null, agreedTo: null };
     if (threadId === null) return missing;
     const { ownerId, agentId } = this.#scope();
     const thread = await this.#options.threads.read(
@@ -294,6 +299,7 @@ export class ProductionMemoryWriter {
       const agent = before.find(({ role }) => role === "agent" || role === "owner");
       return {
         said: true,
+        ownerMessage: String(message.contentRef),
         agreedTo: agent?.role === "agent" ? String(agent.contentRef) : null,
       };
     }
@@ -327,6 +333,7 @@ export class ProductionMemoryWriter {
     readonly derivation: MemoryDerivationWrite | undefined;
     readonly tentative: boolean;
     readonly source: MemorySource;
+    readonly ownerMessage: string | null;
     readonly agreedTo: string | null;
   }> {
     const text = input.text.trim();
@@ -346,9 +353,11 @@ export class ProductionMemoryWriter {
     if (quote.length === 0 && basedOn.length === 0 && !external)
       throw new MemoryWriteError("MEMORY_WRITE_EVIDENCE_MISSING");
     let agreedTo: string | null = null;
+    let ownerMessage: string | null = null;
     if (quote.length > 0 && !external) {
       const evidence = await this.#ownerSaid(input, quote);
       if (!evidence.said) throw new MemoryWriteError("MEMORY_WRITE_QUOTE_NOT_OWNER");
+      ownerMessage = evidence.ownerMessage;
       agreedTo = source === "owner_agreed" ? evidence.agreedTo : null;
     }
     let derivation: MemoryDerivationWrite | undefined;
@@ -376,6 +385,7 @@ export class ProductionMemoryWriter {
       derivation,
       tentative: external || source === "owner_agreed",
       source,
+      ownerMessage,
       agreedTo,
     };
   }
@@ -462,6 +472,7 @@ export class ProductionMemoryWriter {
           sourceThreadId: input.threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
           sourceRefs: [
             contentRef,
+            ...(checked.ownerMessage ? [checked.ownerMessage] : []),
             ...(checked.agreedTo ? [checked.agreedTo] : []),
             ...externalContentSourceRefs(memoryId, input.externalOrigins ?? []),
           ],
@@ -539,6 +550,7 @@ export class ProductionMemoryWriter {
           contentRef,
           sourceRefs: [
             contentRef,
+            ...(checked.ownerMessage ? [checked.ownerMessage] : []),
             ...(checked.agreedTo ? [checked.agreedTo] : []),
             ...externalContentSourceRefs(target.id, input.externalOrigins ?? []),
           ],

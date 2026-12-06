@@ -41,8 +41,7 @@
       "includes": [
         "test/qualification/evidence/**",
         "test/fixtures/memory-evaluation/embeddings-*.json",
-        "evals/owner-rule/*.json",
-        "evals/memory-capture/*.json"
+        "evals/owner-rule/*.json"
       ],
       "formatter": {
         "enabled": false

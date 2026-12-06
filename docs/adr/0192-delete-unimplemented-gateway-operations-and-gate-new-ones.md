@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-11-09"
-covers: "ci/operations-pending.json, ci/operations-removed.json, packages/gateway-contracts/src/contracts-v2.ts, packages/persistence-sqlite/test/memory-reminder-cancelled-migration.contract.test.ts, packages/persistence-sqlite/test/migration-engine.contract.test.ts, scripts/check-operations.mjs, test/integration/production-memory-capture.test.ts, test/tooling/operations-check.test.mjs"
+covers: "ci/operations-pending.json, ci/operations-removed.json, packages/gateway-contracts/src/contracts-v2.ts, packages/persistence-sqlite/test/memory-reminder-cancelled-migration.contract.test.ts, packages/persistence-sqlite/test/migration-engine.contract.test.ts, scripts/check-operations.mjs, test/integration/memory-page-and-rules.test.ts, test/tooling/operations-check.test.mjs"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -88,7 +88,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 门槛（会自动拦下的测试）：
   - `npm run check:operations`：真实仓库零报红；`test/tooling/operations-check.test.mjs` 的 `[P1-4]` 用例带反向输入：缺后端、缺调用方（界面文案同名不算）、缺测试（夹具不算）、名单里的操作已齐全、名单项没理由或不在约定里、安装名单里有约定外的名字，都必须报红。
-  - `test/integration/production-memory-capture.test.ts`：取消写 `cancelled`、忽略写 `dismissed`，两者可区分；年度提醒取消后不再顺延；`reminder_cancel` 工具同样写 `cancelled`。去掉这次修改时这些断言失败。
+  - [test/integration/production-memory-capture.test.ts](https://github.com/sixianli/himawari-agent/blob/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/test/integration/production-memory-capture.test.ts)：取消写 `cancelled`、忽略写 `dismissed`，两者可区分；年度提醒取消后不再顺延；`reminder_cancel` 工具同样写 `cancelled`。去掉这次修改时这些断言失败。
   - `test/tooling/operations-check.test.mjs` 的已删除名单用例：已删操作以 `type:`、`case`、`send(...)` 等字面量残留、已删操作或回执回到约定都报红，界面文案 id 和计时标签不误报。
   - `packages/persistence-sqlite/test/memory-reminder-cancelled-migration.contract.test.ts`：旧的待办和已忽略提醒整行保留，外键、索引、约束仍在。
   - `packages/persistence-sqlite/test/migration-engine.contract.test.ts` 等迁移测试：0085 能在旧库上应用，当前版本号是 85。
