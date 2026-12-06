@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PROACTIVE_SOURCE_NAMES, type ProactiveMail } from "@himawari-agent/application";
-import type { CaseHistoryTurn, CaseMemory } from "../jarvis-test/cases.ts";
+import type { CaseHistoryTurn, CaseMemory, CaseToolResult } from "../jarvis-test/cases.ts";
 import type { CaseFile } from "../jarvis-test/graders.ts";
 import type { CalibrationSample, JudgeRule } from "../jarvis-test/judge.ts";
 import type { ConversationFile, SeedReminder } from "./tools.ts";
@@ -65,7 +65,7 @@ export interface ToolUseQuestion {
   readonly history?: readonly CaseHistoryTurn[];
   readonly memories?: readonly CaseMemory[];
   readonly files?: readonly CaseFile[];
-  readonly web?: readonly { readonly tool: string; readonly outputs: readonly string[] }[];
+  readonly web?: readonly CaseToolResult[];
   readonly mailbox?: readonly TestMail[];
   readonly reminders?: readonly SeedReminder[];
   readonly conversationFiles?: readonly ConversationFile[];
