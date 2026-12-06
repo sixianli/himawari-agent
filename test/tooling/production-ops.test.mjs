@@ -361,6 +361,12 @@ db.exec("CREATE TABLE capability_invocation_receipts (run_id TEXT, capability_re
 db.exec("CREATE TABLE sandbox_execution_records (run_id TEXT, sequence INTEGER, plan_json TEXT, started_at TEXT)");
 db.exec("CREATE TABLE subthreads (status TEXT, created_at TEXT)");
 db.exec("CREATE TABLE thread_messages (thread_id TEXT)");
+db.exec("CREATE TABLE run_payload_artifacts (run_id TEXT, purpose TEXT, operation_key TEXT, payload_ref TEXT)");
+db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+for (const [key, ref, size] of [["runtime:run:a:message:p1", "p1", 10], ["runtime:run:a:message:p2", "p2", 30], ["runtime:run:a:tool_result:p3", "p3", 5]]) {
+  db.prepare("INSERT INTO run_payload_artifacts VALUES ('run:a', 'trace', ?, ?)").run(key, ref);
+  db.prepare("INSERT INTO payloads VALUES (?, ?)").run(ref, new Uint8Array(size));
+}
 db.exec("INSERT INTO thread_messages VALUES ('thread:a'), ('thread:a')");
 db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:a', 'completed', ?, ?)").run(times[0], times[3]);
 for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2]])
@@ -397,6 +403,9 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_SUBTHREADS [{"status":"open","created_at_ms":1500}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_PAYLOADS [{"purpose":"trace","kind":"message","n":2,"bytes":40,"max_bytes":30},{"purpose":"trace","kind":"tool_result","n":1,"bytes":5,"max_bytes":5}]',
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":4,"messages":2}]',
