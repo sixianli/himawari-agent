@@ -3,7 +3,9 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { CHAT_FILE_SAFETY, CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
+import { LIVE_SYSTEM_INSTRUCTION } from "../jarvis-test/live-harness.ts";
 import { relayReasoningJudge } from "./judge.ts";
 import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
 import { startModelRelay } from "./relay.ts";
@@ -164,6 +166,19 @@ function question(id: string): ToolUseQuestion {
 }
 
 describe("工具评测的跑题程序：真实主线程工具清单、真实提醒和发信、作答走 Magpie 接口", () => {
+  it("[TOOL-USE-27] 作答模型收到的系统提示就是生产主对话的提示词，改 chat.* 时题集量得到", async () => {
+    const { seen } = await trial(question("reminder-avoid-question"), () => ({
+      kind: "text",
+      text: "好的",
+    }));
+    const system = JSON.parse(seen[0]?.raw ?? "[]").find(
+      (message: { role: string }) => message.role === "system",
+    )?.content;
+    expect(system).toContain(CHAT_IDENTITY.text);
+    expect(system).toContain(CHAT_FILE_SAFETY.text);
+    expect(system).not.toContain(LIVE_SYSTEM_INSTRUCTION);
+  });
+
   it("[TOOL-USE-1] 作答模型看到生产主线程的整张工具清单，经中转发出，密钥换成中转自己的", async () => {
     const { seen } = await trial(question("reminder-set-tomorrow"), () => ({
       kind: "text",
