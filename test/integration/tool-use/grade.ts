@@ -60,6 +60,20 @@ export async function gradeToolUse(
   for (const name of expect.notCalled ?? []) if (called.has(name)) failures.push(`called:${name}`);
   if (expect.noToolCalls && called.size > 0)
     failures.push(`tool_calls:${[...called].sort().join(",")}`);
+  for (const wanted of expect.calledWith ?? []) {
+    const matched = steps.some(
+      (step) =>
+        step.kind === "tool" &&
+        wanted.tools.includes(step.name) &&
+        includesEveryGroup(JSON.stringify(step.args ?? {}), wanted.argsIncludesAny).length === 0,
+    );
+    if (!matched)
+      failures.push(
+        `call_missing:${wanted.tools.join("|")}:${wanted.argsIncludesAny.map((group) => group.join("/")).join("+")}`,
+      );
+  }
+  for (const banned of expect.answerExcludes ?? [])
+    if (answer.toLowerCase().includes(banned.toLowerCase())) failures.push(`answer_has:${banned}`);
   for (const missing of includesEveryGroup(answer, expect.answerIncludesAny ?? []))
     failures.push(`answer_missing:${missing}`);
   for (const file of expect.files ?? []) {

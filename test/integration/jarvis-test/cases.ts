@@ -45,8 +45,14 @@ export interface RealFailure {
   readonly output?: string;
 }
 
+export interface CaseHistoryTurn {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
 export interface JarvisCase {
   readonly id: string;
+  readonly history?: readonly CaseHistoryTurn[];
   readonly scenario: Scenario;
   readonly title: string;
   readonly prompt: string;
