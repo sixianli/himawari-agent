@@ -49,12 +49,12 @@ async function collect(iterable: AsyncIterable<RuntimeEvent>, settle: Promise<un
   return seen;
 }
 
-it("completes the Run once memory capture is admitted, without waiting for the thread title to finish", async () => {
+it("completes the Run once the memory dream is admitted, without waiting for the thread title to finish", async () => {
   const memoryStart = vi.fn(async () => undefined);
   const runtime = createProductionTitledRuntime({
     runtime: runtimeOf(events),
     titles: { start: vi.fn(async () => undefined) },
-    memoryCapture: { start: memoryStart },
+    memoryDream: { start: memoryStart },
     memoryPaused: async () => false,
   });
 
@@ -72,13 +72,13 @@ it("still holds the Run until every background model call is admitted under its 
   const runtime = createProductionTitledRuntime({
     runtime: runtimeOf(events),
     titles: { start: () => titleAdmitted.promise.then(() => void order.push("title")) },
-    memoryCapture: { start: () => memoryAdmitted.promise.then(() => void order.push("memory")) },
     memoryEpisodes: {
       start: async () => void order.push("episodes"),
     },
     memoryConsolidation: {
       start: () => consolidationAdmitted.promise.then(() => void order.push("consolidation")),
     },
+    memoryDream: { start: () => memoryAdmitted.promise.then(() => void order.push("dream")) },
     memoryPaused: async () => false,
   });
   const seen: string[] = [];
@@ -98,7 +98,7 @@ it("still holds the Run until every background model call is admitted under its 
   await reading;
 
   expect(seen).toEqual(["runtime.message", "runtime.completed"]);
-  expect(order).toEqual(["memory", "episodes", "consolidation", "title"]);
+  expect(order).toEqual(["episodes", "consolidation", "dream", "title"]);
 });
 
 it("keeps the memory chain after a turn running when the main model saves memories itself and extraction is off", async () => {

@@ -29,6 +29,10 @@ node "$root/scripts/check-prompt-docs.mjs" >&2 || {
   echo "PUSH_PROMPT_DOCS_STALE docs/prompts 下的提示词副本和代码对不上或脚本缺失，先运行 npm run docs:prompts 再推送" >&2
   exit 1
 }
+node "$root/scripts/check-eval-suites.mjs" >&2 || {
+  echo "PUSH_EVAL_SUITES_FAILED 评测题集清单检查失败（例如 watch 里写着已删掉的文件）或脚本缺失，推送被拦下" >&2
+  exit 1
+}
 node "$root/scripts/check-incident-gates.mjs" >&2 || {
   echo "PUSH_INCIDENT_GATES_FAILED 事故清单检查失败（浅克隆先运行 git fetch --unshallow origin），推送被拦下" >&2
   exit 1

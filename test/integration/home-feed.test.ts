@@ -35,7 +35,7 @@ import { createReferenceAdapterSet, DeterministicIdGenerator } from "@himawari-a
 import { afterEach, describe, expect, it } from "vitest";
 import { HOME_TEXT, ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
 import { ProductionMcpMemoryWriter } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
-import { protectedMemoryCandidates } from "../../apps/agent-service/src/production-memory-capture.ts";
+import { protectedMemoryCandidates } from "../../apps/agent-service/src/production-memory-candidates.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionOwnerRuleWriter } from "../../apps/agent-service/src/production-owner-rules.ts";
 import {

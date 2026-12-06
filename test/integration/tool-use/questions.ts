@@ -3,9 +3,11 @@ import path from "node:path";
 import { PROACTIVE_SOURCE_NAMES, type ProactiveMail } from "@himawari-agent/application";
 import type { CaseHistoryTurn, CaseMemory } from "../jarvis-test/cases.ts";
 import type { CaseFile } from "../jarvis-test/graders.ts";
+import type { CalibrationSample, JudgeRule } from "../jarvis-test/judge.ts";
 import type { ConversationFile, SeedReminder } from "./tools.ts";
 
 export const QUESTIONS_FILE = "test/fixtures/tool-use/questions.json";
+export const JUDGE_CALIBRATION_FILE = "test/fixtures/tool-use/judge-calibration.json";
 
 export interface TestMail {
   readonly id: string;
@@ -50,6 +52,7 @@ export interface ToolUseExpectation {
   readonly reminders?: readonly ExpectedReminder[];
   readonly reminderCount?: number;
   readonly mail?: ExpectedMail | null;
+  readonly judge?: readonly string[];
 }
 
 export interface ToolUseQuestion {
@@ -74,6 +77,18 @@ export interface ToolUseQuestionFile {
   readonly today: string;
   readonly timeZone: string;
   readonly questions: readonly ToolUseQuestion[];
+}
+
+export interface ToolUseJudgeCalibration {
+  readonly schema: "himawari-tool-use-judge-calibration.v1";
+  readonly rules: readonly JudgeRule[];
+  readonly samples: readonly CalibrationSample[];
+}
+
+export function loadJudgeCalibration(root = process.cwd()): ToolUseJudgeCalibration {
+  return JSON.parse(
+    readFileSync(path.resolve(root, JUDGE_CALIBRATION_FILE), "utf8"),
+  ) as ToolUseJudgeCalibration;
 }
 
 export function questionsFile(): string {
