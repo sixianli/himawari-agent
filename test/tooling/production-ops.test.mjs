@@ -8,8 +8,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  writeFileSync,
   utimesSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import os from "node:os";
@@ -258,7 +258,11 @@ describe("production-ops", () => {
       utimesSync(file, seconds, seconds);
       return file;
     };
-    const kept = copy("first-20261203-evidence", { systemInstruction: "删文件前先问清楚" }, 1_000_000);
+    const kept = copy(
+      "first-20261203-evidence",
+      { systemInstruction: "删文件前先问清楚" },
+      1_000_000,
+    );
     for (let index = 0; index < 7; index += 1)
       copy(`later${index}-20261206-evidence`, { version: `v${index}` }, 2_000_000 + index);
     const { child, privateKey } = run("diagnose", directory, {
