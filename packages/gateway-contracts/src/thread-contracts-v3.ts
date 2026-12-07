@@ -448,6 +448,9 @@ export const messageMemoryNoticeV3Schema = object({
   trashed: integer(0),
   unsure: integer(0),
   stale: integer(0),
+  rulesChanged: integer(0),
+  rulesWaiting: integer(0),
+  rulesUnsure: integer(0),
 });
 export type MessageMemoryNoticeV3 = InferSchema<typeof messageMemoryNoticeV3Schema>;
 

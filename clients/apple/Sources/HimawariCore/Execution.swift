@@ -131,11 +131,12 @@ public enum ProcessIcon: String, CaseIterable, Sendable {
     case terminal2 = "terminal-2", calculator, creditCard = "credit-card", download, users, puzzle
     case ear, eye, currentLocation = "current-location", heartbeat, deviceMobile = "device-mobile", homeBolt = "home-bolt"
     case handStop = "hand-stop", alertCircle = "alert-circle", playerStop = "player-stop", check
+    case point
 
     public static let outcomes: Set<ProcessIcon> = [.handStop, .alertCircle, .playerStop, .check]
 
     public static func chosen(_ name: String?) -> ProcessIcon {
-        guard let name, let icon = ProcessIcon(rawValue: name), !outcomes.contains(icon) else { return .puzzle }
+        guard let name, let icon = ProcessIcon(rawValue: name), !outcomes.contains(icon), icon != .puzzle else { return .point }
         return icon
     }
 }
@@ -147,6 +148,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public let phase: ExecutionPhase
     public let startedAt: Date
     public let endedAt: Date
+    public var writtenBytes: Int? = nil
 }
 
 public struct RunFailure: Sendable, Equatable {
@@ -176,13 +178,26 @@ public enum ProcessLine: Sendable, Equatable {
     case finished(steps: [ProcessStep], seconds: Int)
     case failed(steps: [ProcessStep], seconds: Int, failure: RunFailure?)
     case stopped(steps: [ProcessStep], seconds: Int)
+    case unconfirmed(steps: [ProcessStep])
 
+    public static let unconfirmedRunStatus = "reconciling_external_result"
     public static let terminalRunStatuses: Set<String> = ["completed", "failed", "cancelled"]
+    public static let writingRecordName = "runtime.tool_call.writing"
+
+    public static func startedAt(records: [ExecutionRecord]) -> Date? {
+        records.map(\.occurredAt).min()
+    }
 
     public static func steps(from records: [ExecutionRecord]) -> [ProcessStep] {
         var order: [String] = []
         var latest: [String: ExecutionRecord] = [:]
         var first: [String: ExecutionRecord] = [:]
+        var written: [String: (sequence: Int, bytes: Int)] = [:]
+        for record in records where record.kind == .status && record.name == writingRecordName {
+            guard let bytes = Int(record.text), bytes >= 0 else { continue }
+            if let seen = written[record.itemId], seen.sequence > record.sequence { continue }
+            written[record.itemId] = (record.sequence, bytes)
+        }
         for record in records.sorted(by: { $0.sequence < $1.sequence }) where record.kind == .tool || record.kind == .unrecognized {
             if latest[record.itemId] == nil {
                 order.append(record.itemId)
@@ -207,10 +222,11 @@ public enum ProcessLine: Sendable, Equatable {
             return ProcessStep(
                 id: itemId,
                 title: last.activity ?? last.name,
-                icon: last.kind == .unrecognized ? .puzzle : ProcessIcon.chosen(last.activityIcon),
+                icon: last.kind == .unrecognized ? .point : ProcessIcon.chosen(last.activityIcon),
                 phase: last.kind == .unrecognized ? .unrecognized : last.phase,
                 startedAt: start.occurredAt,
-                endedAt: last.occurredAt
+                endedAt: last.occurredAt,
+                writtenBytes: written[itemId].flatMap { $0.sequence >= last.sequence ? $0.bytes : nil }
             )
         }
     }
@@ -234,6 +250,7 @@ public enum ProcessLine: Sendable, Equatable {
             default: return .finished(steps: steps, seconds: seconds)
             }
         }
+        if runStatus == unconfirmedRunStatus { return .unconfirmed(steps: steps) }
         if let latest = sorted.last, latest.phase == .waiting, latest.kind == .tool || latest.kind == .status {
             let step = (latest.kind == .tool ? steps.first(where: { $0.id == latest.itemId }) : steps.last)
                 ?? ProcessStep(id: latest.itemId, title: Self.present(latest.activity) ?? "", icon: ProcessIcon.chosen(latest.activityIcon), phase: .waiting, startedAt: latest.occurredAt, endedAt: latest.occurredAt)
@@ -245,7 +262,7 @@ public enum ProcessLine: Sendable, Equatable {
         }
         let latestUnknownStatus = sorted.last(where: { $0.kind == .status && $0.phase == .unrecognized })
         if let unknown = latestUnknownStatus, unknown == sorted.last || steps.isEmpty {
-            return .working(current: ProcessStep(id: unknown.itemId, title: Self.present(unknown.activity) ?? unknown.name, icon: .puzzle, phase: .unrecognized, startedAt: unknown.occurredAt, endedAt: unknown.occurredAt), setback: nil)
+            return .working(current: ProcessStep(id: unknown.itemId, title: Self.present(unknown.activity) ?? unknown.name, icon: .point, phase: .unrecognized, startedAt: unknown.occurredAt, endedAt: unknown.occurredAt), setback: nil)
         }
         guard let current = steps.last else { return .thinking }
         let setback = steps.dropLast().last.flatMap { $0.phase == .failed || $0.phase == .unavailable ? $0 : nil }
@@ -265,7 +282,14 @@ public extension ProcessLine {
     public var isInProgress: Bool {
         switch self {
         case .thinking, .working: true
-        case .waiting, .finished, .failed, .stopped: false
+        case .waiting, .finished, .failed, .stopped, .unconfirmed: false
+        }
+    }
+
+    public var offersRetry: Bool {
+        switch self {
+        case .failed, .unconfirmed: true
+        case .thinking, .working, .waiting, .finished, .stopped: false
         }
     }
 
@@ -306,7 +330,7 @@ public enum TranscriptLayout {
             }
             entries.append(.message(message))
             if message.role == .owner, let runId = message.runId, let ended = status[runId], !answered.contains(runId),
-               unansweredEndings.contains(ended), shown.insert(runId).inserted {
+               unansweredEndings.contains(ended) || ended == ProcessLine.unconfirmedRunStatus, shown.insert(runId).inserted {
                 entries.append(.process(runId: runId))
             }
         }
@@ -319,6 +343,11 @@ public enum TranscriptLayout {
 
     public static func awaitsReply(runs: [ThreadRunSummary], acceptedNotShown: Bool) -> Bool {
         acceptedNotShown && !runs.contains { !ProcessLine.terminalRunStatuses.contains($0.status) }
+    }
+
+    public static func resendableQuestion(of runId: String, in messages: [ThreadMessage]) -> ThreadMessage? {
+        guard let question = messages.last(where: { $0.role == .owner }), question.runId == runId, question.files.isEmpty else { return nil }
+        return question
     }
 
     public static func line(records: [ExecutionRecord]?, runStatus: String) -> ProcessLine? {

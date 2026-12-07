@@ -47,8 +47,6 @@ function expectedRace(error: unknown): boolean {
   );
 }
 
-/** Resource-only work over the existing journal. No model, tool dispatch or grant port.
- * The cursor advances across paused/foreign-host records so they cannot starve later work. */
 export class SandboxResourceRecoveryService {
   private readonly options: Options;
   private afterJobId: string | null = null;

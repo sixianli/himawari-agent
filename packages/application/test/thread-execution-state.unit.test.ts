@@ -906,7 +906,7 @@ it.each([true, false])(
 );
 
 describe("streamed tool call progress", () => {
-  it("turns a streamed file write into a write step with the lines written so far", async () => {
+  it("turns a streamed file write into a step that names the file, has the write icon, and the bytes written so far", async () => {
     const payloadValues = new Map<string, unknown>([
       ["outer", { role: "assistant", phase: "updated", payloadRef: "snapshot" }],
       [
@@ -921,7 +921,7 @@ describe("streamed tool call progress", () => {
               id: "call-write",
               name: "write",
               arguments: { path: "game.html" },
-              streaming: { characters: 18000, lines: 312 },
+              streaming: { characters: 18000, bytes: 17400 },
             },
           ],
         },
@@ -981,7 +981,8 @@ describe("streamed tool call progress", () => {
     const writing = records.find((record) => record.name === "runtime.tool_call.writing");
     expect(tool).toMatchObject({ name: "write", phase: "updated" });
     expect(JSON.parse(tool?.input ?? "{}")).toEqual({ path: "game.html" });
-    expect(writing).toMatchObject({ itemId: tool?.itemId, kind: "status", text: "312" });
+    expect(tool).toMatchObject({ activity: "写 game.html", activityIcon: "file-pencil" });
+    expect(writing).toMatchObject({ itemId: tool?.itemId, kind: "status", text: "17400" });
     expect(tool?.sequence).toBe(writing?.sequence);
     const state = projectThreadExecutionState(run, records, true);
     expect(state.displayPhase.startsWith("model_")).toBe(true);

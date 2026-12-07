@@ -36,24 +36,32 @@ struct LaunchCover: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onChange(of: chatReady, initial: true) { _, now in ready = now }
+        .onChange(of: chatReady, initial: true) { _, now in
+            withAnimation(.smooth(duration: Double(DesignTokens.Chat.launchSeconds))) { ready = now }
+        }
         .task { await run() }
     }
 
     private func run() async {
-        let started = Date()
-        try? await Task.sleep(for: .seconds(Double(DesignTokens.Chat.launchDwell)))
-        while !ready, Date().timeIntervalSince(started) < Double(DesignTokens.Chat.launchLongestWait) {
-            try? await Task.sleep(for: .milliseconds(50))
+        for step in LaunchTimeline.steps(reduceMotion: reduceMotion) {
+            withAnimation(step.animation) { stage = step.stage }
+            try? await Task.sleep(for: .seconds(step.lasts))
         }
-        let fade = Double(DesignTokens.Chat.launchFadeSeconds)
-        if !reduceMotion {
-            let move = Double(DesignTokens.Chat.launchSeconds)
-            withAnimation(.smooth(duration: move)) { stage = .landing }
-            try? await Task.sleep(for: .seconds(move))
-        }
-        withAnimation(.easeOut(duration: fade)) { stage = .leaving }
-        try? await Task.sleep(for: .seconds(fade))
         finished()
+    }
+}
+
+enum LaunchTimeline {
+    struct Step: Equatable {
+        let stage: LaunchCover.Stage
+        let lasts: Double
+        let animation: Animation
+    }
+
+    static func steps(reduceMotion: Bool) -> [Step] {
+        let move = Double(DesignTokens.Chat.launchSeconds)
+        let fade = Double(DesignTokens.Chat.launchFadeSeconds)
+        let leave = Step(stage: .leaving, lasts: fade, animation: .easeOut(duration: fade))
+        return reduceMotion ? [leave] : [Step(stage: .landing, lasts: move, animation: .smooth(duration: move)), leave]
     }
 }

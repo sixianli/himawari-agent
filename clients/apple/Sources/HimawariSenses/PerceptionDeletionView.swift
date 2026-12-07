@@ -35,7 +35,7 @@ public struct PerceptionDeletionView: View {
                 }
             }
         }
-        .task { await model.load() }
+        .task { await model.keepLoaded() }
         .confirmationDialog(confirming?.title ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
             if let pending = confirming {
                 Button(L.text("detail.delete"), role: .destructive) {
@@ -244,7 +244,7 @@ struct PerceptionEpisodeDeletionView: View {
                 PerceptionDeletionFooter()
             }
         }
-        .task { await load() }
+        .task { await ReadRetry.keepTrying { await loadOnce() } }
         .confirmationDialog(L.text("delete.confirmThisEpisode"), isPresented: $confirming, titleVisibility: .visible) {
             Button(L.text("detail.delete"), role: .destructive) {
                 back()
@@ -256,11 +256,14 @@ struct PerceptionEpisodeDeletionView: View {
         }
     }
 
-    private func load() async {
+    private func loadOnce() async -> Bool {
         do {
             snapshot = try await model.episode(episodeId)
+            failed = false
+            return true
         } catch {
-            failed = true
+            if !Task.isCancelled { failed = true }
+            return false
         }
     }
 

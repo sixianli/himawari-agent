@@ -87,7 +87,7 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testStaysConnectedWhileIdle() async throws {
-        let offline = [AppStrings.text("chat.offline"), AppStrings.text("main.retry"), AppStrings.text("chat.queued.offline")]
+        let offline = [AppStrings.text("chat.offline"), AppStrings.text("main.connecting"), AppStrings.text("chat.reconnecting"), AppStrings.text("chat.queued.offline")]
         let shownOffline = app.waitFor(20, poll: 0.5) {
             offline.contains { app.texts(containing: $0).firstMatch.exists } || app.composer.placeholderValue == offline[0]
         }
@@ -114,6 +114,29 @@ final class EndToEndTests: XCTestCase {
         )
         let sent = try await waitForStored(text)
         XCTAssertEqual(sent, 1, "the server stored the offline message \(sent) times")
+    }
+
+    func testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart() async throws {
+        XCTAssertTrue(app.waitFor(60) { app.composer.exists }, "the main chat never opened while the server was up")
+        app.terminate()
+        try await backend.goOffline()
+        app.launch()
+        let reconnecting = AppStrings.text("chat.reconnecting")
+        XCTAssertTrue(
+            app.waitFor(5) { app.composer.exists },
+            "the main chat from the last launch did not show at once while the server was down"
+        )
+        XCTAssertFalse(app.texts(containing: AppStrings.text("main.connecting")).firstMatch.exists, "the app waited for the server instead of showing the remembered chat")
+        XCTAssertTrue(
+            app.waitFor(30) { app.texts(containing: reconnecting).firstMatch.exists },
+            "the chat did not say it was reconnecting while the server was down"
+        )
+        try await backend.goOnline()
+        XCTAssertTrue(
+            app.waitFor(60) { !app.texts(containing: reconnecting).firstMatch.exists },
+            "the chat still says it is reconnecting after the server came back"
+        )
+        XCTAssertTrue(app.composer.exists, "the main chat went away after the server came back")
     }
 
     func testLongPressOnAMessageOpensItsMenu() async throws {

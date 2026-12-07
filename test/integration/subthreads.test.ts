@@ -50,6 +50,7 @@ import { ProductionInboxWorker } from "../../apps/agent-service/src/production-i
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import {
+  cancelSubthreadRuns,
   childSubthreadDescriptors,
   mainSubthreadDescriptors,
   ProductionSubthreads,
@@ -247,35 +248,27 @@ describe("subthreads opened by the main conversation", () => {
     });
     subthreads.registerSources(inbox.sources);
     const cancelled: string[] = [];
+    const cancelFailures: { runId: string; error: unknown }[] = [];
     const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
     subthreads.attach({
       inbox,
-      cancelThreadRuns: async (threadId) => {
+      cancelThreadRuns: async (threadId, reasonRef) => {
         cancelled.push(threadId);
-        for (const run of await threads.listRuns(OWNER_ID, AGENT_ID, threadId as never)) {
-          if (["completed", "failed", "cancelled"].includes(run.status)) continue;
-          const current = await lifecycle.readRun(run.runId);
-          if (!current) continue;
-          await payloads.put(
-            await protector.protect({
+        await cancelSubthreadRuns({
+          listRuns: (id) => threads.listRuns(OWNER_ID, AGENT_ID, id as never),
+          cancelRun: async ({ runId, command }) => {
+            const current = await lifecycle.readRun(runId);
+            if (!current) return;
+            await lifecycle.cancelRun({
               ...scope,
-              ref: `subthread-stop:${run.runId}`,
-              contentType: "text/plain",
-              dataClassification: "private",
-              plaintext: new TextEncoder().encode("stop"),
-              createdAt: now(),
-            }),
-          );
-          await lifecycle.cancelRun({
-            ...scope,
-            runId: run.runId,
-            authority: { leaseId: LEASE_ID, fencingToken: 1 },
-            expectedRevision: current.revision,
-            idempotencyKey: createIdempotencyKey(`subthread-stop:${run.runId}`),
-            commandFingerprint: `subthread-stop:${run.runId}`,
-            payloadRef: `subthread-stop:${run.runId}` as never,
-          });
-        }
+              runId,
+              authority: { leaseId: LEASE_ID, fencingToken: 1 },
+              expectedRevision: current.revision,
+              ...command,
+            });
+          },
+          onFailure: (runId, error) => cancelFailures.push({ runId, error }),
+        })(threadId, reasonRef);
       },
     });
     const worker = new ProductionInboxWorker({
@@ -561,6 +554,7 @@ describe("subthreads opened by the main conversation", () => {
       settle,
       lastMessage,
       cancelled,
+      cancelFailures,
       setNow,
     };
   }
@@ -1289,6 +1283,20 @@ describe("subthreads opened by the main conversation", () => {
     ]);
     await f.finish(subthread, first.runId);
     await first.handled;
+  });
+
+  it("cancels the subthread's run that is still working the moment the main conversation stops it", async () => {
+    const f = await fixture();
+    const { subthread, runId } = await f.open();
+    const working = await f.deliverOne();
+    expect(working.threadId).toBe(subthread);
+    const status = () =>
+      f.query<{ status: string }>("SELECT status FROM runs WHERE id = ?", working.runId)[0]?.status;
+    expect(["completed", "failed", "cancelled"]).not.toContain(status());
+    await f.call(runId, "stop_subthread", { subthread, reason: "主人说全部停下" });
+    expect(f.cancelFailures).toEqual([]);
+    expect(status()).toBe("cancelled");
+    await working.handled.catch(() => undefined);
   });
 
   it("forwards new words to the subthread and stops it so nothing more is delivered", async () => {
@@ -2865,11 +2873,17 @@ describe("subthreads opened by the main conversation", () => {
     });
     await f.traceTool(childRun.runId, "runtime.tool_intent", {
       toolCallId: "write-1",
-      toolName: "file_write",
+      toolName: "write",
       arguments: { path: "notes.md", [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: "not-an-icon" },
     });
-    expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
-    expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
+    expect((await doing())[child]).toEqual({ text: null, icon: "file-pencil" });
+    expect((await doing())[child]).toEqual({ text: null, icon: "file-pencil" });
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "other-1",
+      toolName: "restaurant_search",
+      arguments: { [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: PROCESS_ACTIVITY_FALLBACK_ICON },
+    });
+    expect((await doing())[child]).toEqual({ text: null, icon: "point" });
   });
 
   it("[ADR-0320] sums up one main conversation run's task tree for evals from the database alone", async () => {

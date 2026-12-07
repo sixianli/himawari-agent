@@ -2,8 +2,6 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
 
-// Build entrypoints load ES modules by explicit relative filenames. Follow those
-// imports instead of coupling artifacts to unrelated test/security executors.
 export async function relativeModuleClosure(root, entrypoints) {
   const canonicalRoot = await realpath(root);
   const pending = [...entrypoints];

@@ -99,7 +99,6 @@ export interface ReferenceAdapterOptions {
 export interface ReferenceAdapterSet {
   readonly state: StateStorePort;
   readonly runCheckpoints: RunCheckpointStore;
-  /** 仅作为无权威 reference 替身；生产归属、租约和 Run 状态由 SQLite 端口校验。 */
   readonly runPayloadArtifacts: RunPayloadArtifactPort;
   readonly reliableEvents: ReliableEventPort;
   readonly productState: ProductStateRepositoryPort;

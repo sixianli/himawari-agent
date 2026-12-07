@@ -119,9 +119,60 @@ export const PROCESS_STEP_TEXT: Readonly<
   },
 };
 
-export function processStepText(toolName: string, locale: string): string {
-  const texts = (PROCESS_STEP_LOCALES as readonly string[]).includes(locale)
-    ? PROCESS_STEP_TEXT[locale as ProcessStepLocale]
-    : PROCESS_STEP_TEXT["zh-CN"];
-  return texts[processStepKind(toolName)];
+export const PROCESS_STEP_ICON: Readonly<Record<ProcessStepKind, string>> = {
+  search: "world-search",
+  recall: "history",
+  reminder: "bell",
+  rule: "list-check",
+  fetch: "world",
+  read: "file-text",
+  write: "file-pencil",
+  edit: "file-pencil",
+  list: "stack-2",
+  find: "stack-2",
+  grep: "file-text",
+  command: "terminal-2",
+  move: "stack-2",
+  save: "download",
+  taskStart: "terminal-2",
+  task: "terminal-2",
+  authorized: "point",
+  other: "point",
+};
+
+export function processStepIcon(toolName: string): string {
+  return PROCESS_STEP_ICON[processStepKind(toolName)];
+}
+
+const FILE_STEP_TEXT: Readonly<
+  Record<ProcessStepLocale, Partial<Readonly<Record<ProcessStepKind, (file: string) => string>>>>
+> = {
+  "zh-CN": {
+    read: (file) => `读 ${file}`,
+    write: (file) => `写 ${file}`,
+    edit: (file) => `改 ${file}`,
+  },
+  en: {
+    read: (file) => `Reading ${file}`,
+    write: (file) => `Writing ${file}`,
+    edit: (file) => `Editing ${file}`,
+  },
+  ja: {
+    read: (file) => `${file} を読む`,
+    write: (file) => `${file} を書く`,
+    edit: (file) => `${file} を直す`,
+  },
+};
+
+function stepLocale(locale: string): ProcessStepLocale {
+  return (PROCESS_STEP_LOCALES as readonly string[]).includes(locale)
+    ? (locale as ProcessStepLocale)
+    : "zh-CN";
+}
+
+export function processStepText(toolName: string, locale: string, path?: string): string {
+  const kind = processStepKind(toolName);
+  const file = path?.split("/").filter(Boolean).at(-1);
+  const named = file ? FILE_STEP_TEXT[stepLocale(locale)][kind] : undefined;
+  return named && file ? named(file) : PROCESS_STEP_TEXT[stepLocale(locale)][kind];
 }

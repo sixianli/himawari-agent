@@ -25,7 +25,7 @@ export interface ExecutionLiveToolProgress {
     readonly id: string;
     readonly name: string;
     readonly arguments: Readonly<Record<string, unknown>>;
-    readonly lines: number;
+    readonly bytes: number;
   }[];
 }
 

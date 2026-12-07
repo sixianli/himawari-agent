@@ -85,11 +85,14 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot() {
         let notice = SourceText.zh("HimawariChat", "chat.offline")
+        let reconnecting = SourceText.zh("HimawariChat", "chat.reconnecting")
         let offline = DemoApp.launch("16-chat-states-4-offline")
         XCTAssertTrue(shows(notice, in: offline), "the chat without a connection does not say \(notice)")
+        XCTAssertTrue(labelled(reconnecting, in: offline).waitForExistence(timeout: 10), "the chat without a connection has no \(reconnecting) capsule under the mark")
         offline.terminate()
         let online = DemoApp.launch("04-chat")
         XCTAssertFalse(shows(notice, in: online), "the connected chat says \(notice)")
+        XCTAssertFalse(labelled(reconnecting, in: online).exists, "the connected chat shows \(reconnecting)")
     }
 
     func testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing() {
@@ -102,6 +105,55 @@ final class ChatComposerTests: XCTestCase {
         let connected = DemoApp.launch("16-chat-states-5-answering")
         XCTAssertTrue(labelled(working, in: connected).waitForExistence(timeout: 10), "the connected answer does not say \(working)")
         XCTAssertFalse(labelled(notice, in: connected).exists, "the connected answer says \(notice)")
+    }
+
+    func testARoundThatWentWrongSaysSoAndOffersRetryWhileAnAnsweredOneDoesNot() {
+        let retry = SourceText.zh("HimawariChat", "process.retry")
+        let thinking = SourceText.zh("HimawariChat", "process.thinking")
+        let unconfirmed = DemoApp.launch("16-chat-states-9-result-unconfirmed")
+        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.unconfirmedWithSteps"), in: unconfirmed).waitForExistence(timeout: 10), "a round whose result is unconfirmed does not say something went wrong")
+        XCTAssertFalse(labelled(thinking, in: unconfirmed).exists, "a round whose result is unconfirmed still says \(thinking)")
+        XCTAssertTrue(unconfirmed.buttons[retry].exists, "a round whose result is unconfirmed offers no \(retry)")
+        unconfirmed.terminate()
+        let failed = DemoApp.launch("16-chat-states-10-failed")
+        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.failed"), in: failed).waitForExistence(timeout: 10), "a round that failed before starting does not say it failed")
+        XCTAssertTrue(failed.buttons[retry].exists, "a round that failed before starting offers no \(retry)")
+        failed.terminate()
+        let answered = DemoApp.launch("04-chat")
+        XCTAssertTrue(answered.staticTexts.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(answered.buttons[retry].exists, "an answered round offers \(retry)")
+    }
+
+    func testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps() {
+        let app = DemoApp.launch("16-chat-states-8-writing-file")
+        XCTAssertTrue(labelled("写 大阪周末行程.pdf", in: app).waitForExistence(timeout: 10), "the row does not name the file being written")
+        XCTAssertFalse(labelled("写入文件", in: app).exists, "the row still says the tool's generic name")
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the row cannot be tapped")
+        XCTAssertTrue(row.label.contains("已写 13 KB"), "the row does not say how much is written: \(row.label)")
+        XCTAssertTrue(row.label.contains("1:23"), "the row does not say how long the round has run: \(row.label)")
+        row.tap()
+        let steps = SourceText.zh("HimawariChat", "process.sheet.title")
+        XCTAssertTrue(app.navigationBars[steps].waitForExistence(timeout: 5), "tapping the row did not open this round's steps")
+        XCTAssertTrue(labelled("翻看你去大阪时记下的偏好", in: app).waitForExistence(timeout: 5), "the steps page does not list the earlier step")
+    }
+
+    func testAShortRoundShowsNoClockAndNoSize() {
+        let app = DemoApp.launch("16-chat-states-5-answering")
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the answering row is not on screen")
+        XCTAssertTrue(row.label.contains("正在查路线"), "the answering row says \(row.label)")
+        XCTAssertFalse(row.label.contains("·"), "a six-second round shows a clock or a size: \(row.label)")
+    }
+
+    func testTypingWhileItWorksKeepsStopBesideSend() {
+        let app = DemoApp.launch("16-chat-states-8-writing-file")
+        let field = input(in: app)
+        XCTAssertTrue(app.buttons["chat.stop"].firstMatch.exists, "no stop button while it works")
+        field.tap()
+        field.typeText("顺便看看奈良")
+        XCTAssertTrue(sendButton(in: app).waitForExistence(timeout: 5), "typing did not bring up send")
+        XCTAssertTrue(app.descendants(matching: .any)["chat.stopBesideSend"].firstMatch.exists, "typing while it works hid the stop button")
     }
 
     private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {

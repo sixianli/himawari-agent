@@ -42,6 +42,7 @@ public struct HerPage: View {
         case workSettings
         case workSetting(String)
         case serverStatus
+        case developer
         case yourData
         case exportData
         case importData
@@ -66,6 +67,7 @@ public struct HerPage: View {
     @State private var dataExport: DataExportStore
     @State private var memoryImport: MemoryImportStore
     @State private var serverStatus: ServerStatusStore
+    @State private var developer: DeveloperStore
     @State private var passkeys: PasskeyStore?
     @State private var path: [Page]
     @State private var vaultCount: HerVaultCount = .unknown
@@ -125,6 +127,7 @@ public struct HerPage: View {
         _dataExport = State(initialValue: DataExportStore(gateway: gateway, download: { try await api.dataExportArchive(exportId: $0) }))
         _memoryImport = State(initialValue: MemoryImportStore(gateway: gateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: gateway))
+        _developer = State(initialValue: DeveloperStore(gateway: gateway))
         _passkeys = State(initialValue: passkeyCeremony.map { PasskeyStore(api: api, ceremony: $0) })
         self.listening = listening
         self.actions = actions
@@ -168,6 +171,7 @@ public struct HerPage: View {
         _dataExport = State(initialValue: DataExportStore(gateway: demoGateway, download: { _ in Data() }))
         _memoryImport = State(initialValue: memoryImport ?? MemoryImportStore(gateway: demoGateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: demoGateway))
+        _developer = State(initialValue: DeveloperStore(gateway: demoGateway))
         _path = State(initialValue: path)
         self.listening = listening
         self.actions = actions
@@ -269,6 +273,7 @@ public struct HerPage: View {
         case .yourData: .yourData
         case .devices: .devices
         case .about: .about
+        case .developer: .developer
         }
     }
 
@@ -281,6 +286,7 @@ public struct HerPage: View {
         case .voice: listening != nil
         case .dataAndApps: connections.phase == .loaded || agents.phase == .loaded || actions != nil || senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported
+        case .developer: developer.confirmed
         }
     }
 
@@ -332,7 +338,9 @@ public struct HerPage: View {
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
         case .about:
-            AboutPage(server: server, openStatus: { path.append(.serverStatus) }) { path.removeLast() }
+            AboutPage(server: server, status: serverStatus) { path.removeLast() }
+        case .developer:
+            DeveloperPage(store: developer) { path.append(.serverStatus) }
         case .serverStatus:
             ServerStatusPage(store: serverStatus) { path.removeLast() }
         case .exportData:
@@ -383,9 +391,10 @@ public struct HerPage: View {
         async let personalLoaded: Void = personal.load()
         async let connectionsLoaded: Void = connections.load()
         async let agentsLoaded: Void = agents.load()
+        async let developerLoaded: Void = developer.load()
         await actions?.refreshPermissions()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded)
+        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 }
 

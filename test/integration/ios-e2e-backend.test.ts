@@ -9,7 +9,13 @@ import {
   SoftwarePasskey,
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ANSWER_ENDING, ANSWER_OPENING, TOOL_ACTIVITY, TOOL_REQUEST } from "../ios-e2e/answers.ts";
+import {
+  ANSWER_ENDING,
+  ANSWER_OPENING,
+  LONG_REQUEST,
+  TOOL_ACTIVITY,
+  TOOL_REQUEST,
+} from "../ios-e2e/answers.ts";
 import { arrivalTime, type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
@@ -108,7 +114,11 @@ async function signIn() {
     credential: new SoftwarePasskey(backend.origin).create(started.publicKey),
   });
   expect(finished.status, finished.text).toBe(201);
-  const device = { id: (JSON.parse(finished.text) as { device: { id: string } }).device.id, keys };
+  const device = {
+    id: (JSON.parse(finished.text) as { device: { id: string } }).device.id,
+    keys,
+    confirmKeys,
+  };
   const config = signed(device, "GET", "/api/device/v1/config");
   const reply = await call(config.url, config.init);
   expect(reply.status, reply.text).toBe(200);
@@ -200,6 +210,97 @@ describe("iPhone end-to-end backend", () => {
       messages: { role: string; text: string }[];
     };
     expect(listed.messages.filter((entry) => entry.text === "你好")).toHaveLength(1);
+  }, 120_000);
+
+  it("stops a long answer when the phone taps stop while it is still arriving", async () => {
+    const device = await signIn();
+    const thread = await mainThread(device);
+    const request = `${LONG_REQUEST} stop`;
+    let arriving = "";
+    const stream = signed(
+      device,
+      "GET",
+      `/api/device/v1/threads/${thread.threadId}/execution-stream`,
+    );
+    const started = call(stream.url, stream.init, (chunk) => {
+      for (const line of chunk.split("\n"))
+        if (line.startsWith("data:") && line.includes("thread.execution_text"))
+          arriving += (JSON.parse(line.slice(5)) as { payload: { text: string } }).payload.text;
+      return arriving.includes(request);
+    });
+    const message = signed(device, "POST", "/api/device/v1/messages", {
+      messageId: "device-message-e2e-stop",
+      threadId: thread.threadId,
+      expectedRevision: thread.revision,
+      text: request,
+    });
+    const sent = await call(message.url, message.init);
+    expect(sent.status, sent.text).toBe(200);
+    await started;
+    const read = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}`);
+    const detail = JSON.parse((await call(read.url, read.init)).text) as {
+      payload: { runs: { runId: string; revision: number; status: string }[] };
+    };
+    const run = detail.payload.runs.findLast((entry) => entry.status === "running");
+    expect(run, JSON.stringify(detail.payload.runs)).toBeDefined();
+    const upload = signed(device, "POST", "/api/device/v1/payloads/text/new", {
+      idempotencyKey: "device-text-key-e2e-stop-padding",
+      content: "thread-action:stop",
+      dataClassification: "private",
+    });
+    const uploaded = await call(upload.url, upload.init);
+    expect(uploaded.status, uploaded.text).toBe(201);
+    const ask = signed(device, "POST", "/api/device/v1/approvals/challenge", {});
+    const issued = await call(ask.url, ask.init);
+    expect(issued.status, issued.text).toBe(201);
+    const body = JSON.stringify({
+      gateway: "thread-v3",
+      type: "thread.run.cancel",
+      messageId: "device-message-e2e-stop-cancel",
+      idempotencyKey: "device-idempotency-e2e-stop-cancel",
+      payload: {
+        threadId: thread.threadId,
+        runId: run?.runId,
+        expectedRunRevision: run?.revision,
+        resultRef: (JSON.parse(uploaded.text) as { payloadRef: string }).payloadRef,
+      },
+    });
+    const cancel = buildDeviceTestRequest({
+      origin: backend.origin,
+      deviceId: device.id,
+      deviceKey: device.keys.privateKey,
+      confirmKey: device.confirmKeys.privateKey,
+      nonce: (JSON.parse(issued.text) as { challenge: string }).challenge,
+      method: "POST",
+      path: "/api/device/v1/gateway",
+      body,
+    });
+    const cancelled = await call(cancel.url, {
+      method: "POST",
+      headers: cancel.headers,
+      ...(cancel.body ? { body: cancel.body } : {}),
+    });
+    expect(cancelled.status, cancelled.text).toBe(200);
+    let status = "running";
+    for (let attempt = 0; attempt < 100 && status === "running"; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const again = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}`);
+      const runs = (
+        JSON.parse((await call(again.url, again.init)).text) as {
+          payload: { runs: { runId: string; status: string }[] };
+        }
+      ).payload.runs;
+      status = runs.find((entry) => entry.runId === run?.runId)?.status ?? "missing";
+    }
+    expect(status).toBe("cancelled");
+    const listed = JSON.parse((await call(`${backend.controlOrigin}/messages`)).text) as {
+      messages: { role: string; text: string }[];
+    };
+    expect(
+      listed.messages.some(
+        (entry) => entry.text.includes(request) && entry.text.includes(ANSWER_ENDING),
+      ),
+    ).toBe(false);
   }, 120_000);
 
   it("answers a tool request after one tool step whose activity the phone can show", async () => {

@@ -8,18 +8,20 @@ public struct MainChatPane: View {
     private let model: AppModel
     private let chat: ChatStore
     private let draft: String
-    @State private var mainThreadId: String?
-    @State private var lookupFailed = false
+    @State private var lookup: MainThreadLookup
+    @State private var lookupAttempt = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(model: AppModel, chat: ChatStore, draft: String = "") {
         self.model = model
         self.chat = chat
         self.draft = draft
+        _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
         Group {
-            if let mainThreadId {
+            if let mainThreadId = lookup.threadId {
                 ChatView(store: chat, threadId: mainThreadId, draft: draft)
                     .environment(\.chatStopRun, stopRun)
                     .environment(\.chatStopBackground, stopBackground)
@@ -28,21 +30,14 @@ public struct MainChatPane: View {
                     .environment(\.chatOwnerAwaited, (model.actions?.waitingCount ?? 0) > 0)
                     .environment(\.chatAttachLimits, model.configuration?.attachments)
             } else {
-                MainThreadWaiting(failed: lookupFailed) { Task { await findMainThread() } }
+                MainThreadConnecting()
             }
         }
-        .task {
-            guard mainThreadId == nil else { return }
-            await findMainThread()
+        .task(id: lookupAttempt) {
+            await lookup.keepLooking()
         }
-    }
-
-    private func findMainThread() async {
-        lookupFailed = false
-        do {
-            mainThreadId = try await MainThreadLocator(api: model.api, confirmKey: model.confirmKey).mainThreadId()
-        } catch {
-            lookupFailed = true
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { lookupAttempt += 1 }
         }
     }
 

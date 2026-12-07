@@ -87,7 +87,6 @@ export interface ExecutionAdmissionUdsServerOptions {
   readonly runtimeDirectory: string;
   readonly socketName?: string;
   readonly credential: ExecutionAdmissionCredential;
-  /** Binding obtained from the already authenticated positive Worker handshake. */
   readonly trustedPeerBinding: () => ExecutionAdmissionPeerBinding;
   readonly maximumBodyBytes: number;
   readonly requestTimeoutMs: number;
@@ -99,7 +98,6 @@ export interface ExecutionAdmissionUdsServerOptions {
 export interface ExecutionAdmissionUdsClientOptions {
   readonly socketPath: string;
   readonly credential: ExecutionAdmissionCredential;
-  /** The Worker's previously accepted Agent/Worker/authority binding. */
   readonly peerBinding: ExecutionAdmissionPeerBinding;
   readonly maximumBodyBytes: number;
   readonly requestTimeoutMs: number;
@@ -280,8 +278,6 @@ function sameHandleAuthorizationRef(
   handleAuthorizationRef: string,
   projectedAuthorizationRef: string | null,
 ): boolean {
-  // A low-risk request may omit an authorizationRef; the durable Handle still
-  // carries its authoritative non-null authorization reference.
   return projectedAuthorizationRef === null
     ? handleAuthorizationRef.length > 0
     : handleAuthorizationRef === projectedAuthorizationRef;
@@ -490,8 +486,6 @@ export class ExecutionAdmissionUdsServer {
           ),
           payload: {
             requestMessageId: message.payload.execute.messageId,
-            // Keep the original session binding so the caller can correlate an
-            // unknown result after the trusted binding changed mid-flight.
             peer: trustedPeer,
             ...result,
           },

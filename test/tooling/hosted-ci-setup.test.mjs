@@ -310,6 +310,16 @@ describe("iPhone 工作流", () => {
     expect(bench).toContain("idle-realistic-still");
     expect(steps.some((step) => step.with?.name === "scroll-bench")).toBe(true);
   });
+  it("iPhone 作业的滚动门槛对照同机简单列表看掉帧，并给静止场景的主线程 CPU 设上限", () => {
+    const gate =
+      workflow.jobs.iphone.steps.find((step) =>
+        step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"),
+      )?.run ?? "";
+    expect(gate).toContain("--baseline baseline");
+    expect(gate).toMatch(/--loads baseline,/);
+    expect(gate).toMatch(/--max-over-baseline realistic=\d+/);
+    expect(gate).toMatch(/--max-main-cpu idle-realistic-still=\d+/);
+  });
   it("跑 HimawariCore 单元测试，用本机临时签名、不用苹果证书编译 iPhone 的 Himawari scheme", () => {
     const steps = workflow.jobs.iphone.steps;
     expect(steps.find((step) => step.run === "swift test")?.["working-directory"]).toBe(

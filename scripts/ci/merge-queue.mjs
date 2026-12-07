@@ -14,6 +14,13 @@ export const batchLimit = 5;
 export const runGraceMs = 15 * 60_000;
 export const candidateTimeoutMs = 3 * 3600_000;
 export const requiredJobName = "ci/required";
+export const holdLabel = "hold";
+export const nudgeMarker = "<!-- merge-queue-nudge -->";
+export const requiredContexts = [
+  { name: requiredJobName, kind: "check", passOnSkipped: false },
+  { name: "apple/iphone", kind: "check", passOnSkipped: true },
+  { name: "eval-integrity", kind: "status", passOnSkipped: false },
+];
 export const reviewTimeoutMs = 5 * 60_000;
 export const undecidedLimit = 3;
 const workflowFile = "ci.yml";
@@ -270,20 +277,46 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       }
       return latest;
     },
-    async requiredCheck(sha) {
-      const data = await get(
-        `/commits/${sha}/check-runs?check_name=${encodeURIComponent(requiredJobName)}&per_page=100`,
-      );
-      const runs = (data.check_runs ?? []).filter(
-        (run) => run.name === requiredJobName && run.head_sha === sha,
-      );
-      if (runs.length === 0) return { state: "missing" };
-      const latest = runs.reduce((a, b) => (b.id > a.id ? b : a));
-      if (latest.status !== "completed") return { state: "pending", url: latest.html_url };
-      return {
-        state: latest.conclusion === "success" ? "success" : "failure",
-        url: latest.html_url,
-      };
+    async requiredStates(sha) {
+      const data = await get(`/commits/${sha}/check-runs?per_page=100`);
+      const combined = await get(`/commits/${sha}/status?per_page=100`);
+      const runs = (data.check_runs ?? []).filter((run) => run.head_sha === sha);
+      return requiredContexts.map(({ name, kind, passOnSkipped }) => {
+        if (kind === "status") {
+          const status = (combined.statuses ?? []).find((entry) => entry.context === name);
+          if (!status) return { name, state: "missing" };
+          if (status.state === "success") return { name, state: "success", url: status.target_url };
+          return {
+            name,
+            state: status.state === "pending" ? "pending" : "failure",
+            url: status.target_url,
+          };
+        }
+        const named = runs.filter((run) => run.name === name);
+        if (named.length === 0) return { name, state: "missing" };
+        const latest = named.reduce((a, b) => (b.id > a.id ? b : a));
+        if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
+        const passed =
+          latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");
+        return { name, state: passed ? "success" : "failure", url: latest.html_url };
+      });
+    },
+    async listOpenPulls() {
+      const pulls = [];
+      for (let page = 1; page <= 5; page += 1) {
+        const batch = await get(`/pulls?state=open&base=main&per_page=100&page=${page}`);
+        pulls.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return pulls;
+    },
+    async hasComment(number, marker) {
+      for (let page = 1; page <= 10; page += 1) {
+        const comments = await get(`/issues/${number}/comments?per_page=100&page=${page}`);
+        if (comments.some((comment) => String(comment.body ?? "").includes(marker))) return true;
+        if (comments.length < 100) break;
+      }
+      return false;
     },
     async dispatch(branch, baseSha) {
       await call("POST", `/actions/workflows/${workflowFile}/dispatches`, {
@@ -382,13 +415,19 @@ export function reviewChecker({
 
 function livePrProblem(pr, repository, head) {
   if (pr.state !== "open") return "closed";
-  if (pr.draft) return "draft";
   if (pr.base?.ref !== "main" || pr.base?.repo?.full_name !== repository) return "base";
   if (pr.head?.repo?.full_name !== repository) return "fork";
   if (head && pr.head?.sha !== head) return "head-moved";
   if (!(pr.labels ?? []).some((label) => label.name === queueLabel)) return "unlabeled";
   return null;
 }
+
+export function blockingChecks(states) {
+  return states.filter((entry) => entry.state !== "success");
+}
+
+export const describeChecks = (states) =>
+  states.map((entry) => `${entry.name}=${entry.state}`).join(",");
 
 export async function processQueue({
   github,
@@ -438,8 +477,12 @@ export async function processQueue({
   const mergeCandidate = async (candidate, run, main) => {
     if (main !== candidate.base) return drop("main-moved");
     for (const pr of candidate.prs) {
-      const problem = livePrProblem(await github.pull(pr.number), github.repository, pr.head);
+      const live = await github.pull(pr.number);
+      const problem = livePrProblem(live, github.repository, pr.head) ?? (live.draft && "draft");
       if (problem) return drop(`pr-${problem} #${pr.number}`);
+      const waiting = blockingChecks(await github.requiredStates(pr.head));
+      if (waiting.length > 0)
+        return drop(`checks-not-green #${pr.number} ${describeChecks(waiting)}`);
     }
     let expected = candidate.base;
     const merged = [];
@@ -526,6 +569,7 @@ export async function processQueue({
     const pr = await github.pull(number);
     const problem = livePrProblem(pr, github.repository);
     if (problem === "closed" || problem === "unlabeled") return { skip: true };
+    if (!problem && pr.draft) return { skip: true };
     if (problem) return { eject: `PR 状态不满足排队条件（${problem}）` };
     const head = repo.fetchPull(number);
     if (head !== pr.head.sha) return { skip: true };
@@ -534,10 +578,11 @@ export async function processQueue({
       return {
         eject: `它改了 CI 自身的文件（${protectedFiles.slice(0, 5).join("、")}），候选的完整 CI 会用到这些改动，不能自己证明自己；请按原流程等 PR 上的 CI 和 main 确认后手动合并。`,
       };
-    const check = await github.requiredCheck(head);
-    if (check.state === "pending" || check.state === "missing") return { skip: true };
-    if (check.state !== "success")
-      return { eject: `PR 最新提交上的 ci/required 没过：${check.url}` };
+    const waiting = blockingChecks(await github.requiredStates(head));
+    if (waiting.length > 0) {
+      log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
+      return { skip: true };
+    }
     const review = checkReview(number, head, main);
     if (review.broken) {
       const first = (review.output.split("\n")[0] ?? "").slice(0, 200);
@@ -623,6 +668,26 @@ export async function processQueue({
     log(`MQ_CANDIDATE ${branch} ${built.sha} prs=${built.merged.map((pr) => pr.number).join(",")}`);
   };
 
+  const nudgeUndeclared = async () => {
+    const main = repo.fetchMain();
+    for (const pr of await github.listOpenPulls()) {
+      if (pr.draft || pr.base?.ref !== "main" || pr.head?.repo?.full_name !== github.repository)
+        continue;
+      const names = (pr.labels ?? []).map((label) => label.name);
+      if (names.some((name) => [queueLabel, holdLabel, failedLabel].includes(name))) continue;
+      if (blockingChecks(await github.requiredStates(pr.head.sha)).length > 0) continue;
+      const head = repo.fetchPull(pr.number);
+      if (head !== pr.head.sha) continue;
+      if (touchesProtected(repo.changedFiles(main, head)).length > 0) continue;
+      if (await github.hasComment(pr.number, nudgeMarker)) continue;
+      await github.comment(
+        pr.number,
+        `${nudgeMarker}\n这个 PR 的 ${requiredContexts.map((entry) => `\`${entry.name}\``).join("、")} 都已通过，但它没有声明进合并队列，所以不会自动合并。要合并请加 \`${queueLabel}\` 标签（队列会在最新 main 上重测后合入）；要等人先看请加 \`${holdLabel}\` 标签。这条提醒只发一次。`,
+      );
+      log(`MQ_NUDGE #${pr.number}`);
+    }
+  };
+
   if (state.stopped && resume) {
     log(`MQ_RESUMED ${state.stopped.reason}`);
     state = { ...state, stopped: null, undecided: 0, reviewBroken: 0 };
@@ -639,6 +704,12 @@ export async function processQueue({
   }
   if (state.candidate) await advance();
   if (!state.candidate && !state.stopped) await start();
+  if (!state.stopped)
+    try {
+      await nudgeUndeclared();
+    } catch (error) {
+      log(`MQ_NUDGE_FAILED ${String(error.message).slice(0, 200)}`);
+    }
   if (JSON.stringify(state) !== original) repo.saveState(state, loaded.parent);
   return state;
 }

@@ -2,9 +2,6 @@ import type { CapabilityInvocationAuthority } from "../ports/capability-invocati
 import type { SandboxJobJournalPort } from "../ports/sandbox-execution.js";
 import { SandboxJobLifecycleService } from "./sandbox-job-lifecycle-service.js";
 
-/** Run under the new Agent Service authority before exposing admission or HTTP.
- * Recovery has no launch capability. Old Worker boot credentials are not reused.
- * This records uncertainty; it does not claim that old descendants have stopped. */
 export async function recoverSandboxJobsAtStartup(options: {
   readonly journal: SandboxJobJournalPort;
   readonly authority: () => CapabilityInvocationAuthority;
@@ -54,10 +51,6 @@ export async function recoverSandboxJobsAtStartup(options: {
   }
 }
 
-/** Invalidate observations from an earlier supervisor before opening v2 admission.
- * This entry has no process or launch port. Existing operation/effect facts are
- * preserved and intersecting workspace claims remain held by the same journal.
- */
 export async function recoverSandboxExecutionsAtStartup(options: {
   readonly journal: import("../ports/sandbox-execution-journal.js").SandboxExecutionJournalPort;
   readonly preparations: import("../ports/sandbox-execution-journal.js").SandboxExecutionPreparationPort;
@@ -97,8 +90,6 @@ export async function recoverSandboxExecutionsAtStartup(options: {
       afterJobId = record.plan.identity.jobId;
       examined++;
       const previous = record.facts.resource;
-      // Register finite recovery even for released-but-blocked historical records.
-      // This boot has no proof allowing it to release or restart the old process.
       await options.journal.interruptRecovery({
         identity: record.plan.identity,
         expectedSequence: previous.sequence,

@@ -32,6 +32,7 @@ export interface CaseFailure {
 export interface CaseToolResult {
   readonly tool: string;
   readonly outputs: readonly string[];
+  readonly pages?: Readonly<Record<string, string>>;
 }
 
 export interface CasePermissions {

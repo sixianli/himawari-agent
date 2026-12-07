@@ -81,7 +81,7 @@ def file_facts():
 def main():
     assert os.geteuid()==0 and socket.gethostname()=='hermes-home'
     assert os.environ.get('INVOCATION_ID') and not os.isatty(0)
-    OUTPUT.mkdir(mode=0o711)  # Exclusive attempt; preserve previous evidence.
+    OUTPUT.mkdir(mode=0o711)
     for _ in range(720):
         report = observe(ROOT / 'state/data/product.sqlite')
         report['files'] = file_facts()

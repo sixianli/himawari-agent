@@ -11,7 +11,11 @@
 "process.waiting" = "等你同意";
 "process.expand" = "点开看每一步";
 "process.didThings" = "做了 %d 件事";
+"process.written" = "已写 %@";
 "process.failed" = "没做成";
+"process.unconfirmed" = "出错了，没拿到结果";
+"process.unconfirmedWithSteps" = "出错了，可能已经做了一部分，先点开看看每一步再决定要不要重试";
+"process.retry" = "重试";
 "process.failedBecause" = "没做成：%@";
 "process.failedRetried" = "没做成：%@（已自动重试一次）";
 "process.failure.PI_MODEL_RATE_LIMITED" = "模型那边请求太多，暂时被限流";
@@ -28,6 +32,7 @@
 "process.sheet.title" = "Himawari 做了什么";
 "process.sheet.close" = "关闭";
 "chat.offline" = "没连上，写的话连上后发";
+"chat.reconnecting" = "正在重连…";
 "chat.queued.offline" = "没发出去，连上后自动重发";
 "chat.queued.retryNow" = "现在重发";
 "chat.herPage" = "Himawari";
@@ -129,6 +134,9 @@
 "chat.memory.cascade.unsureOnly" = "有 %d 条记忆拿不准要不要改";
 "chat.memory.cascade.stale" = "%d 条可能过时了";
 "chat.memory.cascade.staleOnly" = "有 %d 条记忆可能过时了";
+"chat.memory.cascade.rulesChanged" = "改了 %d 条规则";
+"chat.memory.cascade.rulesWaiting" = "%d 条规则先停了，等你确认";
+"chat.memory.cascade.rulesUnsure" = "%d 条规则拿不准要不要改";
 "chat.memory.dream.trashed" = "整理时作废了 %d 条记忆";
 "chat.memory.separator" = "，";
 "chat.memory.dot" = " · ";

@@ -67,6 +67,7 @@ public enum DesignTokens {
         public static let badge: CGFloat = 18
         public static let bubbleMaxWidth: CGFloat = 290
         public static let cardPaddingX: CGFloat = 20
+        public static let chartHeight: CGFloat = 160
         public static let chatPaddingX: CGFloat = 20
         public static let composerBottom: CGFloat = 30
         public static let composerButton: CGFloat = 46
@@ -120,6 +121,9 @@ public enum DesignTokens {
     }
 
     public enum ProcessRow {
+        public static let breathLowOpacity: CGFloat = 0.45
+        public static let breathSeconds: CGFloat = 1.6
+        public static let elapsedAfterSeconds: CGFloat = 10
         public static let fontSize: CGFloat = 17
         public static let gap: CGFloat = 10
         public static let shimmerSeconds: CGFloat = 2.4
@@ -349,9 +353,7 @@ public enum DesignTokens {
         public static let headerFadeWithBackgroundSolid: CGFloat = 156
         public static let inlineCodePadding: CGFloat = 3
         public static let inlineCodeRadius: CGFloat = 4
-        public static let launchDwell: CGFloat = 0.35
         public static let launchFadeSeconds: CGFloat = 0.25
-        public static let launchLongestWait: CGFloat = 1.5
         public static let launchSeconds: CGFloat = 0.6
         public static let launchSize: CGFloat = 160
         public static let listGap: CGFloat = 4

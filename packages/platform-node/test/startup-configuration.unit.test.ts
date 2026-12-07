@@ -1198,6 +1198,25 @@ it("validates the versioned Run policy", () => {
   expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
 });
 
+it("[ADR-0327] reads the operator switch only as a boolean and leaves it off when absent", () => {
+  const raw = config("/tmp/himawari-operator-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.operator).toBe(
+    undefined,
+  );
+  raw["runPolicy"] = { ...policy, operator: true };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.operator).toBe(true);
+  for (const operator of ["yes", 1, {}]) {
+    raw["runPolicy"] = { ...policy, operator };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow(
+      expect.objectContaining({
+        details: { field: "configuration.runPolicy.operator", reason: "must be boolean" },
+      }),
+    );
+  }
+});
+
 it("[HOME-settings] fills home feed settings from the defaults and rejects values outside their bounds", () => {
   const raw = config("/tmp/himawari-home-feed-config");
   const policy = {

@@ -116,7 +116,7 @@ public struct RoundPage: View {
                     ForEach(steps) { step in
                         HStack(spacing: DesignTokens.Size.rowGap) {
                             Icon(
-                                step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .puzzle : ProcessRowView.icon(step.icon),
+                                step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
                                 size: DesignTokens.IconSize.listRow
                             )
                             .foregroundStyle(Color.hmText)
@@ -138,7 +138,7 @@ public struct RoundPage: View {
                         NavigationLink {
                             SubthreadPage(store: store, route: SubthreadRoute(matter: matter.matter, subthreadId: subthread.subthreadId), tree: tree)
                         } label: {
-                            SubthreadRow(subthread: subthread, icon: subthread.doingIcon.map(ProcessRowView.icon) ?? .puzzle)
+                            SubthreadRow(subthread: subthread, icon: subthread.doingIcon.map(ProcessRowView.icon) ?? .point)
                                 .padding(.leading, CGFloat(matter.depth(of: subthread)) * DesignTokens.Chat.backgroundLayerIndent)
                         }
                         .accessibilityIdentifier("tasks.subthread")
