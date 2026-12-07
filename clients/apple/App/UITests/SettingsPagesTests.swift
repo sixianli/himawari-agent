@@ -128,6 +128,8 @@ final class SettingsPagesTests: XCTestCase {
         entry.tap()
         XCTAssertTrue(app.staticTexts["结束的任务"].firstMatch.waitForExistence(timeout: 10), "the developer page shows no task count")
         XCTAssertTrue(app.staticTexts["95%"].firstMatch.exists, "the success rate is not shown")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["开始出字"].firstMatch, in: app), "the developer page shows no time to first text")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["web_search"].firstMatch, in: app), "the developer page lists no tool calls")
         let status = app.buttons["服务器状态"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(status, in: app), "the developer page has no server status row")
         status.tap()

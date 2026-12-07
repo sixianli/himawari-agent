@@ -342,7 +342,9 @@ enum ManageDemo {
      "actions":{"byTool":[{"tool":"gmail.send","total":3,"byState":[{"state":"done","count":3}]}],"byUndo":[{"undo":"program","count":3}]},
      "proposals":{"byOutcome":[],"byRating":[]},
      "conditionTasks":{"byStatus":[{"status":"waiting","count":2}],"byCreator":[{"createdBy":"owner","count":2}],"metCount":1},
-     "memory":{"active":214,"batches":[{"kind":"dream","status":"completed","undone":false,"count":7,"created":12,"updated":5,"trashed":2}]}}}
+     "speed":{"firstText":{"count":36,"median":2100,"p95":9800},"previousFirstText":{"count":30,"median":2600,"p95":12000}},
+     "tools":[{"tool":"web_search","calls":48,"failed":2,"notDispatched":0,"unresolved":0,"duration":{"count":48,"median":1300,"p95":4200}},{"tool":"gmail_send","calls":3,"failed":0,"notDispatched":1,"unresolved":0,"duration":{"count":2,"median":900,"p95":1100}}],
+     "memory":{"active":214,"changes":[{"kind":"created","count":12},{"kind":"edited","count":2},{"kind":"updated","count":5}],"retired":2,"batches":[{"kind":"dream","status":"completed","undone":false,"count":7,"created":12,"updated":5,"trashed":2}]}}}
     """#
 
     private static let serverStatus = #"{"payload":{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#

@@ -36,12 +36,14 @@ public struct ProcessRowView: View {
             break
         case (_, .waiting):
             Haptics.shared.report(.approvalNeeded, ownerViewingThisPage: true)
-        case (.finished, .finished), (.stopped, .stopped), (.failed, .failed):
+        case (.finished, .finished), (.stopped, .stopped), (.failed, .failed), (.unconfirmed, .unconfirmed):
             break
         case let (_, .finished(_, seconds)):
             Haptics.shared.report(failed ? .taskFailed : .longTaskFinished, ownerViewingThisPage: true, waitedSeconds: TimeInterval(seconds))
         case let (_, .failed(_, seconds, _)):
             Haptics.shared.report(.taskFailed, ownerViewingThisPage: true, waitedSeconds: TimeInterval(seconds))
+        case (_, .unconfirmed):
+            Haptics.shared.report(.taskFailed, ownerViewingThisPage: true)
         default:
             break
         }
@@ -90,6 +92,8 @@ public struct ProcessRowView: View {
             summary(icon: .stop, text: L.text("process.stopped"), steps: steps)
         case let .failed(steps, _, failure):
             summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps)
+        case let .unconfirmed(steps):
+            summary(icon: .alertCircle, text: L.text(steps.isEmpty ? "process.unconfirmed" : "process.unconfirmedWithSteps"), steps: steps)
         }
     }
 

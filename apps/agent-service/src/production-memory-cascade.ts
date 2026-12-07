@@ -1,6 +1,7 @@
 import {
   type ClockPort,
   type DataClassification,
+  enforceableOwnerRule,
   highestClassification,
   isModelVisible,
   MEMORY_CHANGE_BATCH_MAX_ATTEMPTS,
@@ -10,16 +11,24 @@ import {
   type MemoryChangeBatch,
   type MemoryChangeBatchStorePort,
   type MemoryChangeFlag,
+  type OwnerRuleParameters,
+  type OwnerRuleStorePort,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
+  parseOwnerRuleParameters,
+  RuleTypeError,
   type RuntimeRequest,
+  ruleChangeNeedsOwner,
 } from "@himawari-agent/application";
 import {
   MEMORY_CASCADE,
   MEMORY_CASCADE_NOW,
+  MEMORY_CASCADE_RULES,
+  RULE_REVIEW_INSTRUCTIONS_HEADER,
   renderPrompt,
+  TOOL_RULE_SET,
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
 import {
@@ -69,16 +78,33 @@ export interface CascadeChanged {
   readonly after: string | null;
 }
 
+export interface CascadeRule {
+  readonly id: string;
+  readonly summary: string;
+  readonly type: string;
+  readonly params: unknown;
+}
+
 export function cascadePrompt(input: {
   readonly changed: CascadeChanged;
   readonly derived: readonly CascadeDerivedMemory[];
   readonly related: readonly CascadeMemory[];
+  readonly rules?: readonly CascadeRule[];
   readonly now: string;
   readonly timeZone: string;
 }): string {
+  const rules = input.rules ?? [];
   return [
     MEMORY_CASCADE.text,
-    JSON.stringify({ changed: input.changed, derived: input.derived, related: input.related }),
+    ...(rules.length > 0
+      ? [MEMORY_CASCADE_RULES.text, RULE_REVIEW_INSTRUCTIONS_HEADER.text, TOOL_RULE_SET.text]
+      : []),
+    JSON.stringify({
+      changed: input.changed,
+      derived: input.derived,
+      related: input.related,
+      ...(rules.length > 0 ? { rules } : {}),
+    }),
     renderPrompt(MEMORY_CASCADE_NOW, { now: input.now, timeZone: input.timeZone }),
   ].join("\n");
 }
@@ -87,8 +113,13 @@ export type CascadeChange =
   | { readonly action: "update"; readonly number: number; readonly text: string }
   | { readonly action: MemoryChangeFlag; readonly number: number };
 
+export type CascadeRuleChange =
+  | { readonly action: "update"; readonly rule: string; readonly proposal: unknown }
+  | { readonly action: "unsure"; readonly rule: string };
+
 export interface ParsedCascade {
   readonly changes: readonly CascadeChange[];
+  readonly rules: readonly CascadeRuleChange[];
   readonly invalid: number;
 }
 
@@ -103,20 +134,60 @@ function jsonObject(output: string): unknown {
   }
 }
 
+function restoreStrings(value: unknown, restore: (text: string) => string): unknown {
+  if (typeof value === "string") return restore(value);
+  if (Array.isArray(value)) return value.map((item) => restoreStrings(item, restore));
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, restoreStrings(item, restore)]),
+    );
+  return value;
+}
+
 export function parseCascade(input: {
   readonly output: string;
   readonly derived: ReadonlySet<number>;
   readonly related: ReadonlySet<number>;
+  readonly rules?: ReadonlySet<string>;
   readonly restore?: (text: string) => string;
 }): ParsedCascade {
   const restore = input.restore ?? ((text: string) => text);
   const parsed = jsonObject(input.output) as { changes?: unknown } | undefined;
   if (!parsed || !Array.isArray(parsed.changes)) throw new Error("MEMORY_CASCADE_RESPONSE_INVALID");
   const changes: CascadeChange[] = [];
+  const rules: CascadeRuleChange[] = [];
   const touched = new Set<number>();
+  const touchedRules = new Set<string>();
   let invalid = 0;
   for (const raw of parsed.changes) {
     const change = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    const rule = change["rule"];
+    if (rule !== undefined) {
+      const action = change["action"];
+      if (typeof rule !== "string" || !input.rules?.has(rule) || touchedRules.has(rule)) {
+        invalid += 1;
+        continue;
+      }
+      if (action === "update") {
+        touchedRules.add(rule);
+        rules.push({
+          action,
+          rule,
+          proposal: restoreStrings(
+            { type: change["type"], params: change["params"], summary: change["summary"] },
+            restore,
+          ),
+        });
+        continue;
+      }
+      if (action === "unsure") {
+        touchedRules.add(rule);
+        rules.push({ action, rule });
+        continue;
+      }
+      invalid += 1;
+      continue;
+    }
     const number = change["number"];
     const action = change["action"];
     const derived = typeof number === "number" && input.derived.has(number);
@@ -142,7 +213,7 @@ export function parseCascade(input: {
     }
     invalid += 1;
   }
-  return { changes, invalid };
+  return { changes, rules, invalid };
 }
 
 export interface CascadeResult {
@@ -150,6 +221,9 @@ export interface CascadeResult {
   readonly updated: number;
   readonly stale: number;
   readonly unsure: number;
+  readonly rulesUpdated: number;
+  readonly rulesSuspended: number;
+  readonly rulesUnsure: number;
   readonly skipped: Readonly<Record<string, number>>;
 }
 
@@ -161,6 +235,7 @@ export interface ProductionMemoryCascadeOptions {
     "read" | "numbers" | "byNumber" | "downstreamOf" | "upstreamOf"
   >;
   readonly writer: Pick<ProductionMemoryWriter, "update">;
+  readonly rules?: Pick<OwnerRuleStorePort, "list">;
   readonly search: (
     request: RuntimeRequest,
     query: string,
@@ -195,6 +270,13 @@ interface DerivedCandidate extends Candidate {
   readonly viaNumber: number;
 }
 
+interface RuleCandidate {
+  readonly key: string;
+  readonly ruleId: string;
+  readonly revision: number;
+  readonly current: OwnerRuleParameters;
+}
+
 interface CascadePlan {
   readonly request: RuntimeRequest;
   readonly changed: ProductMemoryRecord;
@@ -202,7 +284,16 @@ interface CascadePlan {
   readonly trashed: boolean;
   readonly derived: readonly DerivedCandidate[];
   readonly related: readonly Candidate[];
+  readonly rules: readonly RuleCandidate[];
   readonly prompt: string;
+}
+
+function sameParameters(left: OwnerRuleParameters, right: OwnerRuleParameters): boolean {
+  return (
+    left.type === right.type &&
+    JSON.stringify(left.params) === JSON.stringify(right.params) &&
+    left.summary === right.summary
+  );
 }
 
 function oneLine(text: string): string {
@@ -396,6 +487,27 @@ export class ProductionMemoryCascade {
     );
   }
 
+  async #ruleCandidates(request: RuntimeRequest): Promise<readonly RuleCandidate[]> {
+    if (!this.#options.rules) return [];
+    const stored = await this.#options.rules.list({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      includeRetired: false,
+    });
+    const candidates: RuleCandidate[] = [];
+    for (const rule of stored) {
+      if (rule.status !== "active" || !enforceableOwnerRule(rule)) continue;
+      const parsed = parseOwnerRuleParameters(rule.parameters);
+      candidates.push({
+        key: `R${candidates.length + 1}`,
+        ruleId: rule.ruleId,
+        revision: rule.revision,
+        current: { type: parsed.type, params: parsed.params, summary: parsed.summary },
+      });
+    }
+    return candidates;
+  }
+
   async #plan(
     request: RuntimeRequest,
     item: MemoryCascadeRequest,
@@ -472,7 +584,8 @@ export class ProductionMemoryCascade {
       if (number === undefined || text === undefined) continue;
       related.push({ record, number, text });
     }
-    if (derived.length === 0 && related.length === 0) return undefined;
+    const rules = await this.#ruleCandidates(request);
+    if (derived.length === 0 && related.length === 0 && rules.length === 0) return undefined;
     const dataClassification = highestClassification("private", [
       changed.dataClassification,
       ...derived.map(({ record }) => record.dataClassification),
@@ -485,10 +598,17 @@ export class ProductionMemoryCascade {
       trashed: item.trashed,
       derived,
       related,
+      rules,
       prompt: cascadePrompt({
         changed: { number: changedNumber, before, after },
         derived: derived.map(({ number, text, viaNumber }) => ({ number, text, from: viaNumber })),
         related: related.map(({ number, text }) => ({ number, text })),
+        rules: rules.map(({ key, current }) => ({
+          id: key,
+          summary: current.summary,
+          type: current.type,
+          params: current.params,
+        })),
         now: this.#options.clock.now(),
         timeZone: this.#timeZone(),
       }),
@@ -555,10 +675,12 @@ export class ProductionMemoryCascade {
     });
     const derivedByNumber = new Map(plan.derived.map((item) => [item.number, item]));
     const relatedByNumber = new Map(plan.related.map((item) => [item.number, item]));
+    const rulesByKey = new Map(plan.rules.map((rule) => [rule.key, rule]));
     const parsed = parseCascade({
       output: output.text,
       derived: new Set(derivedByNumber.keys()),
       related: new Set(relatedByNumber.keys()),
+      rules: new Set(rulesByKey.keys()),
       restore: (text) => restorePlaceholders(text, table),
     });
     if (output.fresh) await this.#keep(plan, batch, output.text);
@@ -582,7 +704,71 @@ export class ProductionMemoryCascade {
         skipped[code] = (skipped[code] ?? 0) + 1;
       }
     }
-    return { batchId: batch.id, ...counts, skipped };
+    const ruleCounts = { rulesUpdated: 0, rulesSuspended: 0, rulesUnsure: 0 };
+    for (const change of parsed.rules) {
+      if (this.#stopping) throw new Error("MEMORY_CASCADE_STOPPING");
+      const rule = rulesByKey.get(change.rule);
+      if (!rule) continue;
+      try {
+        const action = await this.#applyRule(batch, change, rule);
+        if (action === "updated") ruleCounts.rulesUpdated += 1;
+        if (action === "suspended") ruleCounts.rulesSuspended += 1;
+        if (action === "unsure") ruleCounts.rulesUnsure += 1;
+        if (action === undefined) skipped["RULE_UNCHANGED"] = (skipped["RULE_UNCHANGED"] ?? 0) + 1;
+      } catch (error) {
+        const code = error instanceof RuleTypeError ? error.code : captureErrorCode(error);
+        skipped[code] = (skipped[code] ?? 0) + 1;
+      }
+    }
+    return { batchId: batch.id, ...counts, ...ruleCounts, skipped };
+  }
+
+  async #applyRule(
+    batch: MemoryChangeBatch,
+    change: CascadeRuleChange,
+    rule: RuleCandidate,
+  ): Promise<"updated" | "suspended" | "unsure" | undefined> {
+    const now = this.#options.clock.now();
+    if (change.action === "unsure") {
+      const kept = await this.#options.store.changeRule({
+        batchId: batch.id,
+        ruleId: rule.ruleId,
+        expectedRevision: rule.revision,
+        action: "unsure",
+        parameters: null,
+        now,
+      });
+      if (!kept) throw new Error("MEMORY_CASCADE_RULE_CHANGED");
+      return kept.action;
+    }
+    const parsed = parseOwnerRuleParameters(change.proposal);
+    if (parsed.type !== rule.current.type) throw new Error("MEMORY_CASCADE_RULE_TYPE_CHANGED");
+    const proposal: OwnerRuleParameters = {
+      type: parsed.type,
+      params: parsed.params,
+      summary: parsed.summary,
+    };
+    if (
+      !enforceableOwnerRule({
+        ruleId: rule.ruleId,
+        revision: rule.revision,
+        status: "active",
+        source: "cascade",
+        parameters: proposal,
+      })
+    )
+      throw new Error("MEMORY_CASCADE_RULE_UNENFORCEABLE");
+    if (sameParameters(proposal, rule.current)) return undefined;
+    const kept = await this.#options.store.changeRule({
+      batchId: batch.id,
+      ruleId: rule.ruleId,
+      expectedRevision: rule.revision,
+      action: ruleChangeNeedsOwner([proposal.type]) ? "suspended" : "updated",
+      parameters: { type: proposal.type, params: proposal.params, summary: proposal.summary },
+      now,
+    });
+    if (!kept) throw new Error("MEMORY_CASCADE_RULE_CHANGED");
+    return kept.action;
   }
 
   async #flag(

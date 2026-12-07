@@ -22,6 +22,7 @@ import {
   type MemoryReviewStorePort,
   type MemorySourceMessage,
   modelVisibleCeiling,
+  OWNER_RULE_SUMMARY_LIMIT,
   type OwnerProfileService,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -134,6 +135,13 @@ const PINNABLE_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
 ]);
 const CHANGE_BATCHES_LISTED = 20;
 const CHANGE_BATCHES_SHOWN_MS = 7 * 24 * 60 * 60_000;
+
+function ruleSummary(parameters: unknown, ruleId: string): string {
+  const summary = (parameters as { readonly summary?: unknown } | null)?.summary;
+  return typeof summary === "string" && summary.trim().length > 0
+    ? summary.trim().slice(0, OWNER_RULE_SUMMARY_LIMIT)
+    : ruleId;
+}
 const REMINDERS_SHOWN = 10;
 const UPCOMING_SHOWN = 20;
 const UPCOMING_WINDOW_MS = 60 * 24 * 3_600_000;
@@ -264,7 +272,10 @@ export class ProductionMemoryControl {
     readonly profile?: Pick<OwnerProfileService, "outline">;
     readonly basis?: Pick<MemoryBasisStorePort, "readBasisChain">;
     readonly changeBatches?: {
-      readonly store: Pick<MemoryChangeBatchStorePort, "list" | "listItems" | "listFlags" | "read">;
+      readonly store: Pick<
+        MemoryChangeBatchStorePort,
+        "list" | "listItems" | "listFlags" | "listRules" | "read"
+      >;
       readonly undo: (batchId: string) => Promise<unknown>;
     };
     readonly reminders?: Pick<
@@ -719,13 +730,22 @@ export class ProductionMemoryControl {
           beforeText: null,
           undone: false,
         });
-      if (rows.length === 0 || batch.finishedAt === null) continue;
+      const rules = (await changeBatches.store.listRules(batch.id)).map((rule) => ({
+        ruleId: rule.ruleId,
+        action: rule.action,
+        summary: ruleSummary(rule.afterParameters ?? rule.beforeParameters, rule.ruleId),
+        beforeSummary:
+          rule.action === "unsure" ? null : ruleSummary(rule.beforeParameters, rule.ruleId),
+        undone: rule.undoneRevision !== null,
+      }));
+      if ((rows.length === 0 && rules.length === 0) || batch.finishedAt === null) continue;
       views.push({
         batchId: batch.id,
         kind: batch.kind,
         finishedAt: batch.finishedAt,
         undone: batch.undoneAt !== null,
         items: rows,
+        rules,
       });
     }
     return views;

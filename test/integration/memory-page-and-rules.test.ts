@@ -2175,7 +2175,7 @@ describe("memory page, reminders and rules", () => {
     expect((await listed()).map(({ ruleId }) => ruleId)).toEqual([afterDeleteChoice["ruleId"]]);
   });
 
-  it("[P4-1] flags a three-level chain after an edit, leaves an unrelated memory alone, suspends the rule whose source changed and counts what the Owner agreed with", async () => {
+  it("[P4-1][ADR-0318-rules] flags a three-level chain after an edit, leaves an unrelated memory alone, applies the owner's edit to the reminder-only rule whose source changed and counts what the Owner agreed with", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const texts = {
@@ -2430,44 +2430,21 @@ describe("memory page, reminders and rules", () => {
       model,
       nextInvocationId: () => `rule-review-${prompts.length}`,
     });
-    expect(await reviewer.run()).toEqual([{ ruleId, outcome: "suspended" }]);
+    expect(await reviewer.run()).toEqual([{ ruleId, outcome: "updated" }]);
     expect(prompts[0]).toContain("日本和韩国入管局相关的邮件以后必须通知我");
-    expect(await rules()).toMatchObject([{ ruleId, status: "suspended", enforced: false }]);
-    const [suspended] = (await review()).rules;
-    expect(suspended).toMatchObject({
-      ruleId,
-      status: "suspended",
-      suspendReason: "parameters_changed",
-      suggestion: "日本和韩国入管局的邮件一律提醒",
-      suggestionConditions: [{ field: "senderDomains", values: ["isa.go.jp", "moj.go.kr"] }],
-    });
-    if (!suspended) throw new Error("suspended");
-    await expect(
-      command(
-        context.control,
-        "memory.review.respond",
-        { target: ruleId, action: "adopt", expectedRevision: suspended.revision - 1 },
-        "adopt-stale",
-      ),
-    ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
-    expect(await rules()).toMatchObject([{ ruleId, status: "suspended" }]);
-    await command(
-      context.control,
-      "memory.review.respond",
-      { target: ruleId, action: "adopt", expectedRevision: suspended.revision },
-      "adopt",
-    );
     expect(await rules()).toMatchObject([{ ruleId, status: "active", enforced: true }]);
+    expect((await review()).rules).toEqual([]);
     const stored = await context.repository
       .ownerRules()
       .read({ ownerId: OWNER_ID, agentId: AGENT_ID, ruleId } as never);
     expect(stored?.parameters).toMatchObject({
+      summary: "日本和韩国入管局的邮件一律提醒",
       params: { senderDomains: ["isa.go.jp", "moj.go.kr"] },
     });
     expect(await reviewer.run()).toEqual([]);
     expect((await review()).agreement).toEqual({
-      handled: 3,
-      agreed: 2,
+      handled: 2,
+      agreed: 1,
       missed: 1,
       openMemories: 2,
       openRules: 0,

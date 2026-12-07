@@ -1,4 +1,3 @@
-import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
@@ -82,6 +81,8 @@ import type {
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
+import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
+import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
 import type {
   EventSubscription,
@@ -1201,6 +1202,9 @@ export class SqliteDurableAdapters {
       writtenByBatch: (input) => this.context.read("memoryChangeBatch.writtenByBatch", input),
       recordFlag: (input) => this.context.write("memoryChangeBatch.recordFlag", input),
       listFlags: (batchId) => this.context.read("memoryChangeBatch.listFlags", { batchId }),
+      changeRule: (input) => this.context.write("memoryChangeBatch.changeRule", input),
+      listRules: (batchId) => this.context.read("memoryChangeBatch.listRules", { batchId }),
+      undoRule: (input) => this.context.write("memoryChangeBatch.undoRule", input),
     });
   }
 
@@ -1335,6 +1339,13 @@ export class SqliteDurableAdapters {
     return Object.freeze<ModelUsageStorePort>({
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
+    });
+  }
+
+  runObservations(): RunObservationStorePort {
+    return Object.freeze<RunObservationStorePort>({
+      recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
+      recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
     });
   }
 
