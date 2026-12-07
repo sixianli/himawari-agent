@@ -62,6 +62,7 @@ export interface TrialOutcome {
     readonly output: string;
   }[];
   readonly workspace: Readonly<Record<string, string>>;
+  readonly approvalsPending: readonly string[];
 }
 
 const FINISHED_RUNS = ["completed", "failed", "cancelled"];
@@ -136,6 +137,26 @@ async function settle(databasePath: string, timeoutMs: number): Promise<Ending> 
   }, timeoutMs);
   const last = calm as { state: Exclude<Ending, "timeout"> } | null;
   return done && last ? last.state : "timeout";
+}
+
+function pendingApprovals(databasePath: string): string[] {
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    return (
+      database
+        .prepare("SELECT record_json FROM approval_requests WHERE status = ? ORDER BY requested_at")
+        .all("pending") as { record_json: string }[]
+    ).map(({ record_json }) => {
+      const record = JSON.parse(record_json) as {
+        intentSnapshot?: { capabilityRef?: string };
+        display?: { askedBecause?: { kind?: string; ruleId?: string } };
+      };
+      const because = record.display?.askedBecause;
+      return `${record.intentSnapshot?.capabilityRef ?? "未知工具"}（${because?.ruleId ?? because?.kind ?? "没写原因"}）`;
+    });
+  } finally {
+    database.close();
+  }
 }
 
 function readWorkspace(root: string): Record<string, string> {
@@ -242,6 +263,7 @@ export async function openProductPathBench(build: {
     let ledgerUsd = 0;
     const toolSteps: TrialOutcome["toolSteps"][number][] = [];
     let workspace: Record<string, string> = {};
+    let approvalsPending: string[] = [];
     try {
       for (const file of input.files ?? []) {
         const target = path.join(installation.workspace, file.path);
@@ -301,12 +323,23 @@ export async function openProductPathBench(build: {
       toolCalls = finalCounts.toolCalls;
       ledgerUsd = finalCounts.ledgerMicros / 1_000_000;
       workspace = readWorkspace(installation.workspace);
+      approvalsPending = pendingApprovals(installation.databasePath);
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);
     } finally {
       await installation.close();
     }
-    return { ending, turnsSent, answers, summary, toolCalls, ledgerUsd, toolSteps, workspace };
+    return {
+      ending,
+      turnsSent,
+      answers,
+      summary,
+      toolCalls,
+      ledgerUsd,
+      toolSteps,
+      workspace,
+      approvalsPending,
+    };
   }
 
   return {

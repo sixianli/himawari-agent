@@ -153,6 +153,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           judgements: readonly Judgement[];
           answers: readonly string[];
           files: readonly string[];
+          approvalsPending: readonly string[];
           toolSteps: unknown;
           summary: unknown;
         }[];
@@ -200,6 +201,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               judgements,
               answers: outcome.answers,
               files: Object.keys(outcome.workspace).filter((file) => !seeded.has(file)),
+              approvalsPending: outcome.approvalsPending,
               toolSteps: outcome.toolSteps,
               summary: outcome.summary,
             });

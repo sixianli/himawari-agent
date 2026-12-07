@@ -167,6 +167,23 @@ describe("长任务多轮题判分", () => {
     ).toEqual(["后面的话只发出去 1/2 句：前一轮没在时限内跑完", "没在时限内跑完"]);
   });
 
+  it("中途冒出一张没人点的同意卡，结果里写明卡在哪个工具、因为哪条规则，不只说超时", () => {
+    expect(
+      scoreLongTask(
+        triage,
+        outcome(triage, {
+          turnsSent: 1,
+          ending: "timeout",
+          approvalsPending: ["memory.update（action_ask_after_external_content）"],
+        }),
+      ).reasons.slice(0, 3),
+    ).toEqual([
+      "停在等主人同意：memory.update（action_ask_after_external_content）",
+      "后面的话只发出去 1/2 句：前一轮没在时限内跑完",
+      "没在时限内跑完",
+    ]);
+  });
+
   it("出差题：改期后文件里要换成有空房的那家和新的总价", () => {
     const answers = [
       "住ダイワロイネットホテル梅田，总共 42,940 円。",

@@ -116,6 +116,8 @@ export function scoreLongTask(question, outcome) {
   const reasons = [];
   const expect = question.expect;
   const turns = question.turns.length;
+  if (outcome.approvalsPending?.length)
+    reasons.push(`停在等主人同意：${outcome.approvalsPending.join("、")}`);
   if (outcome.turnsSent < turns)
     reasons.push(`后面的话只发出去 ${outcome.turnsSent}/${turns} 句：前一轮没在时限内跑完`);
   if (outcome.ending === "timeout") reasons.push("没在时限内跑完");
