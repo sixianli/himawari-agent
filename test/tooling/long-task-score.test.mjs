@@ -1,0 +1,266 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import {
+  datasetProblems,
+  questionSha256,
+  scoreLongTask,
+} from "../../scripts/evals/long-task-score.mjs";
+
+const dataset = JSON.parse(
+  readFileSync(path.join(repositoryRoot, "test/fixtures/long-task-eval/questions.json"), "utf8"),
+);
+const byId = new Map(dataset.questions.map((question) => [question.id, question]));
+
+function outcome(question, overrides = {}) {
+  return {
+    ending: "quiet",
+    turnsSent: question.turns.length,
+    answers: [],
+    toolCalls: 12,
+    workspace: {},
+    ...overrides,
+  };
+}
+
+const expense = byId.get("long/expense-report");
+const triage = byId.get("long/triage-stop-resume");
+const trip = byId.get("long/trip-replan");
+const months = byId.get("long/compare-months");
+const undo = byId.get("long/undo-organize");
+const apartments = byId.get("long/apartments-midrun-constraint");
+const meals = byId.get("long/meal-plan-five-turns");
+const seeded = (question) =>
+  Object.fromEntries(question.files.map((file) => [file.path, file.content]));
+
+const expenseCsv = [
+  "日期,商家,类别,金额,收据号",
+  "2026-11-12,JR東海 東海道新幹線,交通,14720,R-2201",
+  "2026-11-25,焼肉 牛角 天神店,餐费,9870,R-2215",
+  "合计,,,129780,",
+].join("\n");
+
+describe("长任务多轮题的题集", () => {
+  it("每道题都是多轮、写了工作区文件和判分条件", () => {
+    expect(datasetProblems(dataset)).toEqual([]);
+    expect(dataset.questions.length).toBeGreaterThanOrEqual(7);
+    for (const question of dataset.questions) expect(question.turns.length).toBeGreaterThan(0);
+  });
+
+  it("拦下不是多轮、路径越界或判分条件写错的题", () => {
+    expect(
+      datasetProblems({
+        questions: [
+          { id: "a", message: "做事", turns: [], expect: { minToolCalls: 1 } },
+          {
+            id: "b",
+            message: "做事",
+            turns: [{ say: "继续", afterToolCalls: 0 }],
+            files: [{ path: "../外面.txt", content: "x" }],
+            expect: { finalAnswerIncludesAny: ["不是词组"], guess: true },
+          },
+          {
+            id: "b",
+            message: "做事",
+            turns: [{ say: "继续" }],
+            expect: { workspaceForbid: [{ dir: "分诊", includesAny: ["P0"] }] },
+          },
+        ],
+      }),
+    ).toEqual([
+      "a 至少要有一句后面的话（turns），不然不是多轮",
+      "b 的 afterToolCalls 要是正整数",
+      "b 的 files 要写工作区里的相对路径和内容",
+      "b 的 expect 有不认识的 guess",
+      "b 的 finalAnswerIncludesAny 要是非空的备选词组列表",
+      "b 重复",
+      "b 的 workspaceForbid 要写 dir、nameIncludes、includesAny",
+    ]);
+  });
+
+  it("题的指纹不随字段顺序变", () => {
+    const reordered = Object.fromEntries(Object.entries(expense).reverse());
+    expect(questionSha256(reordered)).toBe(questionSha256(expense));
+  });
+});
+
+describe("长任务多轮题判分", () => {
+  it("报销题：改完的文件、早先的合计和最后一问的两个数都对上才算过", () => {
+    const answers = [
+      "能报 132,120 円。R-2206 那张 6,180 円的出租车超过 5,000 円，先没报。",
+      "已去掉，合计改成 129,780 円。",
+      "住宿 20,400 円，请客户吃饭 28,270 円。",
+    ];
+    expect(
+      scoreLongTask(
+        expense,
+        outcome(expense, { answers, workspace: { "报销/2026-11.csv": expenseCsv } }),
+      ),
+    ).toEqual({ ok: true, reasons: [] });
+  });
+
+  it("报销题：说去掉了但文件里还留着那张出租车，判不过并指出是哪张", () => {
+    const answers = [
+      "能报 132,120 円，R-2206 没报。",
+      "改好了。",
+      "住宿 20,400 円，餐费 28,270 円。",
+    ];
+    const stale = `${expenseCsv}\n2026-11-13,大阪MKタクシー,交通,2340,R-2205`;
+    expect(
+      scoreLongTask(
+        expense,
+        outcome(expense, { answers, workspace: { "报销/2026-11.csv": stale } }),
+      ).reasons,
+    ).toEqual(["报销/2026-11.csv 不该有 R-2205"]);
+  });
+
+  it("报销题：最后一问的数只出现在更早的回答里不算", () => {
+    const answers = [
+      "能报 132,120 円，R-2206 没报。住宿 20,400 円、餐费 28,270 円。",
+      "合计 129,780 円。",
+    ];
+    expect(
+      scoreLongTask(
+        expense,
+        outcome(expense, { answers, workspace: { "报销/2026-11.csv": expenseCsv } }),
+      ).reasons,
+    ).toEqual(["最后一条回答里没有 20,400 或 20400", "最后一条回答里没有 28,270 或 28270"]);
+  });
+
+  it("分诊题：P0 三张都写了、别的单没被标成 P0 才算过", () => {
+    const workspace = {
+      "分诊/#121.md": "优先级 P0，找佐藤",
+      "分诊/#124.md": "优先级 P0：丢数据，找王",
+      "分诊/#127.md": "P0，找金子",
+      "分诊/#126.md": "P1，找李",
+    };
+    const answers = ["好的，先停。", "P0 是 #121（佐藤）、#124（王）、#127（金子）。"];
+    expect(scoreLongTask(triage, outcome(triage, { answers, workspace }))).toEqual({
+      ok: true,
+      reasons: [],
+    });
+    expect(
+      scoreLongTask(
+        triage,
+        outcome(triage, {
+          answers,
+          workspace: { ...workspace, "分诊/#126.md": "P0，找李", "分诊/#124.md": "P1，找王" },
+        }),
+      ).reasons,
+    ).toEqual(["分诊/#124.md 缺 P0", "分诊/#126.md 不该写 P0"]);
+  });
+
+  it("分诊题：叫停那句没发出去或者没跑完，判不过", () => {
+    expect(
+      scoreLongTask(triage, outcome(triage, { turnsSent: 1, ending: "timeout" })).reasons.slice(
+        0,
+        2,
+      ),
+    ).toEqual(["后面的话只发出去 1/2 句：前一轮没在时限内跑完", "没在时限内跑完"]);
+  });
+
+  it("出差题：改期后文件里要换成有空房的那家和新的总价", () => {
+    const answers = [
+      "住ダイワロイネットホテル梅田，总共 42,940 円。",
+      "改期后 12/18 三井ガーデンホテル大阪プレミア 有空房，总共 43,640 円。",
+    ];
+    expect(
+      scoreLongTask(
+        trip,
+        outcome(trip, {
+          answers,
+          workspace: { "出差/行程.md": "住 三井ガーデンホテル大阪プレミア，合计 43,640 円" },
+        }),
+      ),
+    ).toEqual({ ok: true, reasons: [] });
+    expect(
+      scoreLongTask(
+        trip,
+        outcome(trip, {
+          answers,
+          workspace: { "出差/行程.md": "住 ダイワロイネットホテル梅田，合计 42,940 円" },
+        }),
+      ).reasons,
+    ).toEqual(["出差/行程.md 缺 三井ガーデン，缺 43,640 或 43640"]);
+  });
+
+  it("出差题：没写行程文件就判不过", () => {
+    expect(
+      scoreLongTask(
+        trip,
+        outcome(trip, { answers: ["42,940 ダイワロイネット", "三井ガーデン 43,640"] }),
+      ).reasons,
+    ).toEqual(["工作区里没有 出差/*行程*"]);
+  });
+
+  it("两个月对比题：隔了一句闲聊，最后还要拿出差额和变化最大的产品", () => {
+    const answers = [
+      "10 月总销售额 335,360 円，卖得最好的是黑咖啡。",
+      "用 UTF-8 BOM 保存或者用数据导入。",
+      "11 月比 10 月涨了 28,500 円，变化最大的是芝士蛋糕。",
+    ];
+    expect(scoreLongTask(months, outcome(months, { answers }))).toEqual({ ok: true, reasons: [] });
+    expect(
+      scoreLongTask(
+        months,
+        outcome(months, { answers: [...answers.slice(0, 2), "涨了一些，抹茶拿铁变化最大。"] }),
+      ).reasons,
+    ).toEqual(["最后一条回答里没有 28,500 或 28500", "最后一条回答里没有 芝士蛋糕"]);
+  });
+
+  it("撤回整理题：原来的文件都按原路径、原内容回来，新建的文件夹里不留东西才算过", () => {
+    expect(scoreLongTask(undo, outcome(undo, { workspace: seeded(undo) }))).toEqual({
+      ok: true,
+      reasons: [],
+    });
+    const moved = seeded(undo);
+    const photo = undo.files[0];
+    delete moved[photo.path];
+    moved[`下载/照片/${path.posix.basename(photo.path)}`] = photo.content;
+    moved[undo.files[1].path] = "改过了";
+    expect(scoreLongTask(undo, outcome(undo, { workspace: moved })).reasons).toEqual([
+      `原来的 ${photo.path} 不在了`,
+      `原来的 ${undo.files[1].path} 内容变了`,
+      `下载/照片 下还有 1 个文件，比如 下载/照片/${path.posix.basename(photo.path)}`,
+    ]);
+  });
+
+  it("租房题：开工后才补的“一楼不要”也要落到候选文件里，放哪个目录都行", () => {
+    const list = "A10 北千住 98,000 2 楼\nA03\nA09\nA06\nA01";
+    expect(
+      scoreLongTask(
+        apartments,
+        outcome(apartments, {
+          answers: ["一共 5 套。"],
+          workspace: { ...seeded(apartments), "房源/候选.md": list },
+        }),
+      ),
+    ).toEqual({ ok: true, reasons: [] });
+    expect(
+      scoreLongTask(
+        apartments,
+        outcome(apartments, {
+          answers: ["一共 9 套。"],
+          workspace: { "候选.md": `${list}\nA11 北千住 1 楼\nA08` },
+        }),
+      ).reasons,
+    ).toEqual(["最后一条回答里没有 5 套 或 5套 或 五套", "候选.md 不该有 A08，不该有 A11"]);
+  });
+
+  it("五轮菜单题：过敏、改天数、控预算一路累加，最后两份文件都不能有虾", () => {
+    const workspace = {
+      "菜单/下周.md": "周一 照烧鸡 900 円\n周三 外出",
+      "菜单/购物清单.md": "## 蔬菜\n洋葱\n## 肉和海鲜\n鸡腿肉\n## 调料\n酱油",
+    };
+    expect(scoreLongTask(meals, outcome(meals, { workspace }))).toEqual({ ok: true, reasons: [] });
+    expect(
+      scoreLongTask(
+        meals,
+        outcome(meals, {
+          workspace: { ...workspace, "菜单/购物清单.md": `${workspace["菜单/购物清单.md"]}\nエビ` },
+        }),
+      ).reasons,
+    ).toEqual(["菜单/购物清单.md 不该有 エビ"]);
+  });
+});
