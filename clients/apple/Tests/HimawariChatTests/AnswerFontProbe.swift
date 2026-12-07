@@ -32,36 +32,22 @@ struct AnswerFontProbe {
     @Test func probe() {
         _ = AnswerFont.registered
         let answer = AnswerFont.make(size: 17, semibold: false)
-        let noto = CTFontCreateWithName(AnswerFont.chineseRegular as CFString, 17, nil)
-        let fonts: [(String, CTFont)] = [
-            ("answer", answer),
-            ("noto", noto),
-            ("pingfang", CTFontCreateWithName("PingFangSC-Regular" as CFString, 17, nil)),
-            ("songti", CTFontCreateWithName("STSongti-SC-Regular" as CFString, 17, nil)),
-            ("hiraginoMincho", CTFontCreateWithName("HiraMinProN-W3" as CFString, 17, nil)),
-            ("noto+halt", withFeatures(noto, [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]])),
-            ("noto+fwid", withFeatures(noto, [[kCTFontOpenTypeFeatureTag as String: "fwid", kCTFontOpenTypeFeatureValue as String: 1]])),
-            ("noto+spacing0", withFeatures(noto, [[kCTFontFeatureTypeIdentifierKey as String: 22, kCTFontFeatureSelectorIdentifierKey as String: 0]])),
-            ("noto+spacing1", withFeatures(noto, [[kCTFontFeatureTypeIdentifierKey as String: 22, kCTFontFeatureSelectorIdentifierKey as String: 1]])),
-            ("noto+spacing7", withFeatures(noto, [[kCTFontFeatureTypeIdentifierKey as String: 22, kCTFontFeatureSelectorIdentifierKey as String: 7]])),
-            ("answer+halt", withFeatures(answer, [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]])),
-        ]
-        for (name, font) in fonts {
-            print("FONTPROBE postscript \(name)=\(CTFontCopyPostScriptName(font))")
-            for language in [nil, "zh-Hans", "ja"] as [String?] {
-                row("ct \(name) lang=\(language ?? "none")") { ctWidth($0, font: font, language: language) }
-            }
+        for mark in ["（", "）", "「", "。", "：", "—", "…", "“"] {
+            let used = CTFontCreateForString(answer, mark as CFString, CFRange(location: 0, length: 1))
+            print("FONTPROBE drawnby \(mark)=\(CTFontCopyPostScriptName(used))")
+        }
+        for language in [nil, "zh-Hans", "ja", "en"] as [String?] {
+            row("ct fixedanswer lang=\(language ?? "none")") { ctWidth($0, font: answer, language: language) }
         }
         for language in ["zh-Hans", "ja", "en"] {
-            row("swiftui answerType typesetting=\(language)") { swiftUIWidth(Text($0).answerType(DesignTokens.TypeScale.answer).typesettingLanguage(Locale.Language(identifier: language))) }
-            row("swiftui system typesetting=\(language)") { swiftUIWidth(Text($0).font(.system(size: 17)).typesettingLanguage(Locale.Language(identifier: language))) }
+            row("swiftui fixed answerType outer=\(language)") { swiftUIWidth(Text($0).answerType(DesignTokens.TypeScale.answer).typesettingLanguage(Locale.Language(identifier: language))) }
+            row("swiftui system outer=\(language)") { swiftUIWidth(Text($0).font(.system(size: 17)).typesettingLanguage(Locale.Language(identifier: language))) }
         }
-        let attributed = { (text: String, language: String) -> Double in
-            var string = AttributedString(text)
-            string.languageIdentifier = language
-            return self.swiftUIWidth(Text(string).answerType(DesignTokens.TypeScale.answer))
+        let english = "The quick brown fox jumps over the lazy dog while reading internationalization documentation carefully."
+        for language in ["en", "zh-Hans"] {
+            let host = UIHostingController(rootView: AnyView(Text(english).font(Font(answer)).typesettingLanguage(Locale.Language(identifier: language)).frame(width: 200).fixedSize(horizontal: false, vertical: true)))
+            print("FONTPROBE englishwrap \(language) height=\(host.sizeThatFits(in: CGSize(width: 200, height: 2000)).height)")
         }
-        row("swiftui attributed languageIdentifier=zh-Hans") { attributed($0, "zh-Hans") }
     }
 }
 #endif

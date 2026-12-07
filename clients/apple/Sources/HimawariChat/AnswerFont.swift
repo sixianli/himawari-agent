@@ -11,6 +11,7 @@ import AppKit
 enum AnswerFont {
     static let chineseRegular = "NotoSerifSC-Regular"
     static let chineseSemibold = "NotoSerifSC-SemiBold"
+    static let chineseTypesetting = "zh-Hans"
 
     static let registered: Bool = {
         let urls = [chineseRegular, chineseSemibold].compactMap {
@@ -30,18 +31,20 @@ enum AnswerFont {
         return font
     }
 
+    private static let halfWidthPunctuation: [[String: Any]] = [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]]
+
     private static func build(size: CGFloat, semibold: Bool) -> CTFont {
         _ = registered
         let chinese = semibold ? chineseSemibold : chineseRegular
         #if canImport(UIKit)
         let system = UIFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular).fontDescriptor
         let serif = system.withDesign(.serif) ?? system
-        let cascaded = serif.addingAttributes([.cascadeList: [UIFontDescriptor(name: chinese, size: size)]])
+        let cascaded = serif.addingAttributes([.cascadeList: [UIFontDescriptor(name: chinese, size: size).addingAttributes([.featureSettings: halfWidthPunctuation])]])
         return UIFont(descriptor: cascaded, size: size) as CTFont
         #else
         let system = NSFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular).fontDescriptor
         let serif = system.withDesign(.serif) ?? system
-        let cascaded = serif.addingAttributes([.cascadeList: [NSFontDescriptor(name: chinese, size: size)]])
+        let cascaded = serif.addingAttributes([.cascadeList: [NSFontDescriptor(name: chinese, size: size).addingAttributes([.featureSettings: halfWidthPunctuation])]])
         return (NSFont(descriptor: cascaded, size: size) ?? NSFont.systemFont(ofSize: size)) as CTFont
         #endif
     }
@@ -57,6 +60,7 @@ struct AnswerType: ViewModifier {
         content
             .font(Font(AnswerFont.make(size: token.size * ratio, semibold: semibold)))
             .tracking(token.tracking)
+            .typesettingLanguage(Locale.Language(identifier: AnswerFont.chineseTypesetting))
             .hmLineHeight(token.lineHeight.map { $0 * ratio })
     }
 }

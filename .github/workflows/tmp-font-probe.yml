@@ -2,7 +2,7 @@ name: tmp-font-probe
 on:
   push:
     branches: [claude/project-thread-ipcqbt]
-    paths: [.github/workflows/tmp-font-probe.yml, clients/apple/Tests/HimawariChatTests/AnswerFontProbe.swift]
+    paths: [.github/workflows/tmp-font-probe.yml, clients/apple/Tests/HimawariChatTests/AnswerFontProbe.swift, clients/apple/Sources/HimawariChat/AnswerFont.swift]
 permissions:
   contents: read
 jobs:
@@ -27,4 +27,8 @@ jobs:
           ')"
           xcodebuild -list | head -40
           set -o pipefail
-          xcodebuild test -scheme HimawariKit-Package -destination "id=$udid" -only-testing:HimawariChatTests/AnswerFontProbe -only-testing:HimawariChatTests/AnswerFontTests 2>&1 | tee probe.log | grep -E "FONTPROBE|error:|passed|failed" | head -200
+          xcodebuild test -scheme HimawariKit-Package -destination "id=$udid" -only-testing:HimawariChatTests/AnswerFontProbe -only-testing:HimawariChatTests/AnswerFontTests 2>&1 | tee probe.log | grep -E "FONTPROBE|error:|passed|failed" | head -300
+      - name: mac
+        if: always()
+        working-directory: clients/apple
+        run: swift test --filter AnswerFontTests 2>&1 | grep -E "error|✘|✔|passed|failed" | head -80
