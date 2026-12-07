@@ -670,9 +670,9 @@
     "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
   },
   "memory.conversation-recall.header": {
-    "sha256": "834258b1bf69d6f15c3bf64b8ad95ea45ad0bd9edd3881fb00c426cedc691cd7",
+    "sha256": "668750f864f3c2106f033367eddd196966193ad11dfc7047405553e38832f185",
     "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "reason": "发给主模型的指令里改称“用户”，不称“主人”"
   },
   "memory.conversation-recall.line-day": {
     "sha256": "6c7fef2e555cc9d33c33894cf2c8944f2b49f7f2bad40b5be90f92afb7a81cfb",
