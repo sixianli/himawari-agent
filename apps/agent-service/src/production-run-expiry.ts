@@ -41,7 +41,16 @@ export function createProductionRunExpiry(options: {
       purpose: "context",
       operationKey: "run-execution-input:v1",
     });
-    if (!artifact) throw new Error("RUN_EXPIRY_INPUT_UNAVAILABLE");
+    if (!artifact) {
+      const failed = await recovery.failUnstarted({
+        runId: candidate.runId,
+        expectedRunRevision: candidate.runRevision,
+        expectedLeaseRevision: candidate.leaseRevision,
+        reasonCode: saved.checkpoint.diagnosticCode ?? "RUN_EXECUTION_FAILED_WITHOUT_RESULT",
+        at: options.clock.now(),
+      });
+      return failed.settled;
+    }
     const payload = await payloads.get(artifact.payloadRef);
     if (
       !payload ||

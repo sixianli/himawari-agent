@@ -63,6 +63,7 @@ export * from "./proactive-source-runtime.js";
 export * from "./product-thread-gateway-adapter.js";
 export * from "./real-memory-eval.js";
 export * from "./real-memory-eval-service.js";
+export * from "./recall-citations.js";
 export * from "./recent-authentication-service.js";
 export * from "./reliable-event-publisher.js";
 export * from "./remote-execution-backend.js";

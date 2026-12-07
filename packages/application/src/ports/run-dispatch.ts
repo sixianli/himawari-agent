@@ -198,4 +198,12 @@ export interface RunReconciliationPort {
     readonly reasonCode: string;
     readonly at: string;
   }): Promise<void>;
+  failUnstarted(input: {
+    readonly runId: RunId;
+    readonly expectedRunRevision: number;
+    readonly expectedLeaseRevision: number;
+    readonly executionLeaseId?: RunExecutionLeaseId;
+    readonly reasonCode: string;
+    readonly at: string;
+  }): Promise<{ readonly settled: boolean }>;
 }

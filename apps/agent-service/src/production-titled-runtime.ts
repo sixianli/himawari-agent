@@ -10,11 +10,10 @@ export interface ProductionTitledRuntimeOptions {
   readonly titles?: BackgroundStart;
   readonly uploads?: BackgroundStart;
   readonly memoryEpisodes?: BackgroundStart;
-  readonly memoryConsolidation?: BackgroundStart;
-  readonly memoryConversationReview?: BackgroundStart;
   readonly memoryDream?: BackgroundStart;
   readonly memoryCascade?: BackgroundStart;
   readonly memoryPaused: () => Promise<boolean>;
+  readonly beforeCompleted?: (request: RuntimeRequest) => Promise<void>;
 }
 
 const ADMISSION_BARRIER_EVENTS = new Set([
@@ -26,16 +25,7 @@ const ADMISSION_BARRIER_EVENTS = new Set([
 export function createProductionTitledRuntime(
   options: ProductionTitledRuntimeOptions,
 ): AgentRuntimePort {
-  const {
-    runtime,
-    titles,
-    memoryEpisodes,
-    memoryConsolidation,
-    memoryConversationReview,
-    memoryDream,
-    memoryCascade,
-    memoryPaused,
-  } = options;
+  const { runtime, titles, memoryEpisodes, memoryDream, memoryCascade, memoryPaused } = options;
   return {
     cancel: (runId) => runtime.cancel(runId),
     async *run(request: RuntimeRequest) {
@@ -48,22 +38,16 @@ export function createProductionTitledRuntime(
         if (!requested && event.type === "runtime.message" && event.role === "assistant") {
           requested = true;
           titleAdmission = titles?.start(request);
-          if (
-            memoryEpisodes ||
-            memoryConsolidation ||
-            memoryConversationReview ||
-            memoryDream ||
-            memoryCascade
-          )
+          if (memoryEpisodes || memoryDream || memoryCascade)
             memoryAdmission = memoryPaused().then(async (paused) => {
               if (paused) return;
               await memoryEpisodes?.start(request);
-              await memoryConsolidation?.start(request);
-              await memoryConversationReview?.start(request);
               await memoryDream?.start(request);
               await memoryCascade?.start(request);
             });
         }
+        if (event.type === "runtime.completed" && options.beforeCompleted)
+          await options.beforeCompleted(request).catch(() => undefined);
         if (ADMISSION_BARRIER_EVENTS.has(event.type)) {
           await uploadsRecorded;
           await titleAdmission;

@@ -148,11 +148,11 @@ describe.each(["worker", "direct"] as const)("memory derivations through %s", (e
 
   async function chain(memory: DurableMemoryService) {
     await memory.applyProposal(create("m-city"), GENERATION_ID);
-    await memory.applyProposal(create("m-weekend"), GENERATION_ID, undefined, undefined, {
+    await memory.applyProposal(create("m-weekend"), GENERATION_ID, undefined, {
       batchId: "batch-1",
       basis: basis("m-city"),
     });
-    await memory.applyProposal(create("m-habit"), GENERATION_ID, undefined, undefined, {
+    await memory.applyProposal(create("m-habit"), GENERATION_ID, undefined, {
       batchId: "batch-2",
       basis: basis("m-city", "m-weekend"),
     });
@@ -212,7 +212,6 @@ describe.each(["worker", "direct"] as const)("memory derivations through %s", (e
           } as never,
           GENERATION_ID,
           undefined,
-          undefined,
           derivation,
         );
       await expect(revise({ batchId: "bad-1", basis: basis("m-habit") })).rejects.toThrow();
@@ -232,7 +231,6 @@ describe.each(["worker", "direct"] as const)("memory derivations through %s", (e
             },
           },
           GENERATION_ID,
-          undefined,
           undefined,
           { batchId: "bad-5", basis: basis("m-city") },
         ),
@@ -263,7 +261,6 @@ describe.each(["worker", "direct"] as const)("memory derivations through %s", (e
           policyVersion: "memory-policy-v1",
         } as never,
         GENERATION_ID,
-        undefined,
         undefined,
         { batchId: "batch-3", basis: basis("m-latte") },
       );

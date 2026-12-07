@@ -37,12 +37,11 @@ import type {
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
+  MemoryBasisStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
-  MemoryConsolidationStorePort,
-  MemoryConversationReviewStorePort,
   MemoryEpisodeStorePort,
   MemoryIndexStorePort,
   MemoryProjectionJobStatePort,
@@ -606,8 +605,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.memoryEpisodes();
   }
 
-  memoryConsolidation(): MemoryConsolidationStorePort {
-    return this.durable.memoryConsolidation();
+  memoryBasis(): MemoryBasisStorePort {
+    return this.durable.memoryBasis();
   }
 
   ownerRules(): OwnerRuleStorePort {
@@ -668,10 +667,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryChangeBatches(): MemoryChangeBatchStorePort {
     return this.durable.memoryChangeBatches();
-  }
-
-  memoryConversationReviews(): MemoryConversationReviewStorePort {
-    return this.durable.memoryConversationReviews();
   }
 
   modelUsage(): ModelUsageStorePort {
