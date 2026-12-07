@@ -136,6 +136,23 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(sent, 1, "the server stored the offline message \(sent) times")
     }
 
+    func testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart() async throws {
+        app.terminate()
+        try await backend.goOffline()
+        app.launch()
+        let retry = AppStrings.text("main.retry")
+        XCTAssertTrue(
+            app.waitFor(30) { app.texts(containing: retry).firstMatch.exists },
+            "the app did not say it could not reach Himawari while the server was down"
+        )
+        try await backend.goOnline()
+        XCTAssertTrue(
+            app.waitFor(60) { app.composer.exists },
+            "the main chat did not open by itself after the server came back; it waited for a tap"
+        )
+        XCTAssertFalse(app.texts(containing: retry).firstMatch.exists, "the app still says it cannot reach Himawari after the server came back")
+    }
+
     func testLongPressOnAMessageOpensItsMenu() async throws {
         let text = "menu \(UUID().uuidString.prefix(6))"
         send(text)

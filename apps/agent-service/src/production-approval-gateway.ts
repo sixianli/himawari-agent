@@ -91,6 +91,10 @@ import {
   type ProductionSensitiveInterceptionsControl,
 } from "./production-sensitive-interceptions-control.js";
 import {
+  PRODUCTION_DEVELOPER_OPERATIONS,
+  type ProductionDeveloperControl,
+} from "./production-developer-control.js";
+import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   type ProductionServerStatusControl,
 } from "./production-server-status-control.js";
@@ -141,6 +145,7 @@ export function createProductionApprovalGateway(options: {
   readonly quietHoursControl?: ProductionQuietHoursControl;
   readonly sensitiveInterceptionsControl?: ProductionSensitiveInterceptionsControl;
   readonly serverStatusControl?: ProductionServerStatusControl;
+  readonly developerControl?: Pick<ProductionDeveloperControl, "query">;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly deviceControl?: Pick<ProductionDeviceControl, "query" | "execute">;
   readonly homeControl?: Pick<ProductionHomeControl, "query">;
@@ -218,23 +223,27 @@ export function createProductionApprovalGateway(options: {
                                   : query.type.startsWith("server.status.") &&
                                       options.serverStatusControl
                                     ? options.serverStatusControl.query(query)
-                                    : query.type.startsWith("data.export.") &&
-                                        options.dataExportControl
-                                      ? options.dataExportControl.query(query)
-                                      : query.type.startsWith("files.") && options.filesControl
-                                        ? options.filesControl.query(query, context)
-                                        : query.type.startsWith("device.") && options.deviceControl
-                                          ? options.deviceControl.query(query)
-                                          : query.type.startsWith("perception.") &&
-                                              options.perceptionControl
-                                            ? options.perceptionControl.query(query)
-                                            : query.type.startsWith("think.") &&
-                                                options.inboxControl
-                                              ? options.inboxControl.query(query)
-                                              : query.type.startsWith("timers.") &&
-                                                  options.timerControl
-                                                ? options.timerControl.query(query)
-                                                : searchAuthorization.query(query),
+                                    : query.type.startsWith("developer.") &&
+                                        options.developerControl
+                                      ? options.developerControl.query(query)
+                                      : query.type.startsWith("data.export.") &&
+                                          options.dataExportControl
+                                        ? options.dataExportControl.query(query)
+                                        : query.type.startsWith("files.") && options.filesControl
+                                          ? options.filesControl.query(query, context)
+                                          : query.type.startsWith("device.") &&
+                                              options.deviceControl
+                                            ? options.deviceControl.query(query)
+                                            : query.type.startsWith("perception.") &&
+                                                options.perceptionControl
+                                              ? options.perceptionControl.query(query)
+                                              : query.type.startsWith("think.") &&
+                                                  options.inboxControl
+                                                ? options.inboxControl.query(query)
+                                                : query.type.startsWith("timers.") &&
+                                                    options.timerControl
+                                                  ? options.timerControl.query(query)
+                                                  : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -413,6 +422,7 @@ export function createProductionApprovalGateway(options: {
         ? PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS
         : []),
       ...(options.serverStatusControl ? PRODUCTION_SERVER_STATUS_OPERATIONS : []),
+      ...(options.developerControl ? PRODUCTION_DEVELOPER_OPERATIONS : []),
       ...PRODUCTION_CAPABILITY_OPERATIONS,
       ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
       ...(options.deviceControl ? PRODUCTION_DEVICE_OPERATIONS : []),

@@ -1,0 +1,68 @@
+export interface DeveloperMetricsInput {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly since: string;
+  readonly until: string;
+  readonly stuckBefore: string;
+}
+
+export interface DeveloperMetricsSample {
+  readonly ownerCount: number;
+  readonly activeOwnerCount: number;
+  readonly stuckRuns: number;
+  readonly runs: readonly {
+    readonly source: string;
+    readonly status: string;
+    readonly createdAt: string;
+    readonly durationMs: number | null;
+  }[];
+  readonly runsTruncated: boolean;
+  readonly approvals: readonly {
+    readonly status: string;
+    readonly count: number;
+    readonly responseMs: readonly number[];
+  }[];
+  readonly modelUsage: readonly {
+    readonly provider: string;
+    readonly model: string;
+    readonly purpose: string;
+    readonly calls: number;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cacheReadTokens: number;
+    readonly cacheWriteTokens: number;
+    readonly cacheReportedCalls: number;
+    readonly cacheReportedInputTokens: number;
+  }[];
+  readonly actions: readonly {
+    readonly tool: string;
+    readonly state: string;
+    readonly undo: string;
+    readonly count: number;
+  }[];
+  readonly proposals: readonly {
+    readonly outcome: string | null;
+    readonly rating: string | null;
+    readonly count: number;
+  }[];
+  readonly conditionTasks: readonly {
+    readonly status: string;
+    readonly createdBy: string;
+    readonly count: number;
+    readonly metCount: number;
+  }[];
+  readonly memoryBatches: readonly {
+    readonly kind: string;
+    readonly status: string;
+    readonly undone: boolean;
+    readonly count: number;
+    readonly created: number;
+    readonly updated: number;
+    readonly trashed: number;
+  }[];
+  readonly activeMemories: number;
+}
+
+export interface DeveloperMetricsPort {
+  read(input: DeveloperMetricsInput): Promise<DeveloperMetricsSample>;
+}

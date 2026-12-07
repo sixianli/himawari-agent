@@ -10,6 +10,7 @@ final class DeletingSensesService: SensesService {
     var operations: Set<String> { [SenseOperation.deleteRecords] }
     var totals: [String: Int] = [:]
     var cancels = false
+    var pageFailuresLeft = 0
     private(set) var asked: [String?] = []
     private(set) var deleted: [PerceptionDeletionTarget] = []
 
@@ -34,6 +35,10 @@ final class DeletingSensesService: SensesService {
 
     func dayPage(_ day: String?, cursor: String?) async throws -> PerceptionDaySnapshot {
         asked.append(day)
+        if pageFailuresLeft > 0 {
+            pageFailuresLeft -= 1
+            throw URLError(.cannotConnectToHost)
+        }
         let total = day.flatMap { totals[$0] } ?? 0
         let rows = total == 0 ? "[]" : #"[{"kind":"episode","at":"2027-01-15T01:00:00Z","episode":{"id":"episode:00000000000000000000000000000001","startedAt":"2027-01-15T01:00:00Z","endedAt":"2027-01-15T01:45:00Z","recordCount":2,"senses":["hearing"],"types":["hearing.utterance"],"preview":"Meeting","summary":null},"record":null}]"#
         let json = #"{"day":"\#(day ?? "")","total":\#(total),"rows":\#(rows),"nextCursor":null}"#
@@ -95,5 +100,27 @@ struct PerceptionDeletionModelTests {
         #expect(service.deleted.isEmpty)
         #expect(model.notice == nil)
         #expect(model.days.map(\.day) == ["2027-01-15"])
+    }
+
+    @Test func aPageThatCouldNotReachTheServerKeepsTryingUntilItAnswers() async {
+        let service = DeletingSensesService()
+        service.totals = ["2027-01-15": 4]
+        service.pageFailuresLeft = 4
+        let model = model(service)
+        var waits: [TimeInterval] = []
+        await model.keepLoaded { waits.append($0) }
+        #expect(waits.count >= 1)
+        #expect(waits.first == 2)
+        #expect(model.groupsLoad == .loaded)
+        #expect(model.daysLoad == .loaded)
+        #expect(model.days.map(\.day) == ["2027-01-15"])
+    }
+
+    @Test func retryingStopsWhenTheDeletionPageGoesAway() async {
+        let service = DeletingSensesService()
+        service.pageFailuresLeft = Int.max
+        let model = model(service)
+        await model.keepLoaded { _ in throw CancellationError() }
+        #expect(model.groupsLoad == .failed)
     }
 }
