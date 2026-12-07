@@ -1,8 +1,6 @@
 import { ConstrainedHostFileSystem } from "@himawari-agent/platform-node";
 import { executeHostFileReadCapability } from "./host-file-read.js";
 
-// Run only as a registered program under the existing qualified isolation backend.
-// These host identities come from the deployment's fixed argv, never from stdin.
 const [hostId, workerInstanceId, ...extra] = process.argv.slice(2);
 try {
   if (!hostId || !workerInstanceId || extra.length) throw new Error("HOST_FILE_BINDING_INVALID");
@@ -25,7 +23,6 @@ try {
   });
   process.stdout.write(result);
 } catch {
-  // Errors may contain private paths or file content. The Worker reports process failure.
   process.stderr.write("HOST_FILE_EXECUTION_FAILED\n");
   process.exitCode = 1;
 }

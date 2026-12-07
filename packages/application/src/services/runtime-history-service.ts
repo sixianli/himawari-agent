@@ -34,7 +34,6 @@ export function isRuntimeHistoryReference(value: unknown): value is RuntimeHisto
   return reference(value);
 }
 
-/** Persist native messages separately from presentation traces, without rewriting their fields. */
 export class RuntimeHistoryService implements RuntimeHistoryPort {
   private readonly known = new Map<string, RuntimeHistoryReference>();
   private readonly dependencies: Dependencies;
@@ -119,8 +118,6 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       plaintext: new TextEncoder().encode(JSON.stringify(value)),
       createdAt: this.dependencies.clock.now(),
     });
-    // Message content is immutable and deduplicated. Snapshots have fresh identities:
-    // returning to an earlier context must still advance the canonical snapshot order.
     const operationKey =
       kind === "message"
         ? `${kind}:${dataClassification}:${payload.contentDigest}`

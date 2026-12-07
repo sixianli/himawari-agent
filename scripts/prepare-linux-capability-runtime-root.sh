@@ -1,8 +1,5 @@
 #!/bin/sh
 
-# Prepare only the disposable qualification root on Hermes. This script must
-# never be pointed at a product runtime or a broad filesystem path: the fixed
-# directory is the explicit, user-authorized qualification target.
 
 set -eu
 

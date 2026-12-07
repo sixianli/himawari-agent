@@ -619,7 +619,7 @@ public struct ChatView: View {
                 rows.append(.message(message))
             case let .process(runId):
                 if let line = store.processLine(for: runId, in: threadId), line.showsInTranscript {
-                    rows.append(.process(runId: runId, line: line, failed: store.run(runId, in: threadId)?.status == "failed"))
+                    rows.append(.process(runId: runId, line: line, failed: store.run(runId, in: threadId)?.status == "failed", since: line.isInProgress ? ProcessLine.startedAt(records: store.executions[runId] ?? []) : nil, resendable: line.offersRetry && store.resendableText(forRun: runId, in: threadId) != nil))
                 }
             }
         }
@@ -673,6 +673,7 @@ public struct ChatView: View {
             choose: { choose(for: $0) },
             jump: jump,
             retry: { id in Task { await store.retry(id) } },
+            resend: { [store, threadId] runId in Task { await store.resend(run: runId, in: threadId) } },
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
@@ -681,6 +682,7 @@ public struct ChatView: View {
             explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
             openApprovals: openHerPage,
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
+            openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
             streamingBubble: { [store, threadId] width in AnyView(StreamingBubble(store: store, threadId: threadId, maxWidth: width)) },
             endSelect: { selecting = nil }
         )
@@ -877,6 +879,7 @@ struct ChatRowActions {
     let choose: (ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)?
     let jump: (String) -> Void
     let retry: (String) -> Void
+    let resend: (String) -> Void
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let toggleWhy: (ThreadMessage) -> Void
@@ -885,6 +888,7 @@ struct ChatRowActions {
     let explanation: (ThreadMessage) -> AnyView?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
+    let openSteps: (String) -> Void
     let streamingBubble: (CGFloat) -> AnyView
     let endSelect: () -> Void
 }
@@ -930,8 +934,18 @@ struct ChatRowView: View, @MainActor Equatable {
                 .task(id: message.messageId) {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
-        case let .process(runId, line, failed):
-            processRow(runId: runId, line: line, failed: failed)
+        case let .process(runId, line, failed, since, resendable):
+            if resendable {
+                VStack(alignment: .leading, spacing: DesignTokens.ProcessRow.gap) {
+                    processRow(runId: runId, line: line, failed: failed, since: since)
+                    Button(L.text("process.retry")) { actions.resend(runId) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("process.retry")
+                }
+            } else {
+                processRow(runId: runId, line: line, failed: failed, since: since)
+            }
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
@@ -948,7 +962,7 @@ struct ChatRowView: View, @MainActor Equatable {
     }
 
     @ViewBuilder
-    private func processRow(runId: String, line: ProcessLine, failed: Bool) -> some View {
+    private func processRow(runId: String, line: ProcessLine, failed: Bool, since: Date?) -> some View {
         if case .waiting = line, let card = actions.approvalCard {
             VStack(alignment: .leading, spacing: 12) {
                 ProcessRowView(line: line, failed: failed)
@@ -966,7 +980,7 @@ struct ChatRowView: View, @MainActor Equatable {
             .tint(Color.hmSun)
             .task(id: runId) { await actions.showExecution(runId) }
         } else {
-            ProcessRowView(line: line, failed: failed)
+            ProcessRowView(line: line, failed: failed, since: since, openSteps: { actions.openSteps(runId) })
                 .task(id: runId) { await actions.showExecution(runId) }
         }
     }
@@ -1035,7 +1049,7 @@ extension ChatRowView {
 
 enum ChatRow: Identifiable, Equatable {
     case message(ThreadMessage)
-    case process(runId: String, line: ProcessLine, failed: Bool)
+    case process(runId: String, line: ProcessLine, failed: Bool, since: Date?, resendable: Bool)
     case streaming
     case queued(OutboxItem)
     case sent(OutgoingMessage)
@@ -1071,7 +1085,7 @@ enum ChatRow: Identifiable, Equatable {
     var id: String {
         switch self {
         case let .message(message): TranscriptItem.id(ofMessage: message.messageId)
-        case let .process(runId, _, _): "process:\(runId)"
+        case let .process(runId, _, _, _, _): "process:\(runId)"
         case .streaming: "streaming"
         case let .queued(item): "queued:\(item.id)"
         case let .sent(message): "sent:\(message.messageId)"

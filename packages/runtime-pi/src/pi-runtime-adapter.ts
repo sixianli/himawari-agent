@@ -79,6 +79,8 @@ import {
   TOOL_POLICY_BLOCKED_HANDLE,
   TOOL_POLICY_BLOCKED_MEMORY_RECALL,
   TOOL_POLICY_BLOCKED_OTHER,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+  TOOL_ACTIVITY_PARAMETER_NAME,
   TOOL_POLICY_BLOCKED_REMINDER,
   TOOL_POLICY_BLOCKED_TASK_MANAGEMENT,
   TOOL_RESULT_RECALL,
@@ -285,13 +287,33 @@ const contentBoundaries = {
   toolcall_start: { field: "outputBoundary", value: { kind: "toolCall" } },
 } as const;
 
-function argumentLines(value: unknown): number {
-  if (typeof value === "string") return value.length ? value.split("\n").length : 0;
+const PROGRESS_LABEL_ARGUMENTS = [
+  TOOL_ACTIVITY_PARAMETER_NAME,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+] as const;
+const PROGRESS_LABEL_MAX_LENGTH = 200;
+
+function argumentBytes(value: unknown, key?: string): number {
+  if (key === "path" || (PROGRESS_LABEL_ARGUMENTS as readonly (string | undefined)[]).includes(key))
+    return 0;
+  if (typeof value === "string") return Buffer.byteLength(value, "utf8");
   if (value === null || typeof value !== "object") return 0;
   return Object.entries(value).reduce(
-    (total, [key, entry]) => total + (key === "path" ? 0 : argumentLines(entry)),
+    (total, [entryKey, entry]) => total + argumentBytes(entry, entryKey),
     0,
   );
+}
+
+function progressArguments(
+  value: Readonly<Record<string, unknown>> | undefined,
+): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const key of ["path", ...PROGRESS_LABEL_ARGUMENTS]) {
+    const entry = value?.[key];
+    if (typeof entry === "string")
+      kept[key] = [...entry].slice(0, PROGRESS_LABEL_MAX_LENGTH).join("");
+  }
+  return kept;
 }
 
 function withToolCallProgress<T extends { readonly role: string }>(message: T): T {
@@ -302,18 +324,17 @@ function withToolCallProgress<T extends { readonly role: string }>(message: T): 
     content: assistant.content.map((block) => {
       if (block.type !== "toolCall") return block;
       const partial = (block as { readonly partialArgs?: unknown }).partialArgs;
-      const path = block.arguments?.["path"];
       return {
         type: "toolCall",
         id: block.id,
         name: block.name,
-        arguments: typeof path === "string" ? { path } : {},
+        arguments: progressArguments(block.arguments),
         streaming: {
           characters:
             typeof partial === "string"
               ? partial.length
               : JSON.stringify(block.arguments ?? {}).length,
-          lines: argumentLines(block.arguments),
+          bytes: argumentBytes(block.arguments),
         },
       };
     }),
@@ -326,7 +347,7 @@ export interface RuntimeToolCallProgress {
     readonly id: string;
     readonly name: string;
     readonly arguments: Readonly<Record<string, unknown>>;
-    readonly lines: number;
+    readonly bytes: number;
   }[];
 }
 
@@ -342,7 +363,7 @@ function toolCallProgress(message: { readonly role: string }): RuntimeToolCallPr
       readonly id?: unknown;
       readonly name?: unknown;
       readonly arguments?: Readonly<Record<string, unknown>>;
-      readonly streaming?: { readonly lines?: unknown };
+      readonly streaming?: { readonly bytes?: unknown };
     };
     if (call.type !== "toolCall" || typeof call.id !== "string" || typeof call.name !== "string")
       continue;
@@ -350,7 +371,7 @@ function toolCallProgress(message: { readonly role: string }): RuntimeToolCallPr
       id: call.id,
       name: call.name,
       arguments: call.arguments ?? {},
-      lines: typeof call.streaming?.lines === "number" ? call.streaming.lines : 0,
+      bytes: typeof call.streaming?.bytes === "number" ? call.streaming.bytes : 0,
     });
   }
   return { timestamp: streamed.timestamp, calls };

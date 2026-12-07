@@ -67,9 +67,6 @@ interface CandidateRecord {
   readonly manifest: CandidateManifest;
 }
 
-/** File storage for authorized current-content copies. It cannot execute commands
- * or certify isolation. Production execution must still pass the SRT/Worker authority path.
- * The legacy candidate subclass retains its separate high-isolation requirements. */
 export class WorkspaceCopyStore implements WorkspaceCopyPort {
   protected readonly candidateRoot: string;
   protected readonly protectPayload: (
@@ -170,7 +167,6 @@ export class WorkspaceCopyStore implements WorkspaceCopyPort {
       const before = manifest.baseEntries.find((entry) => entry.path === relative);
       const after = entries.find((entry) => entry.path === relative);
       if ((after ?? before)?.kind === "directory") continue;
-      // Every save target must have been observed (including absence) in the approved baseline.
       if (!baseline.files.some((file) => file.path === relative))
         throw new Error("CANDIDATE_TARGET_NOT_IN_BASELINE");
       if (before && after && before.mode !== after.mode)
@@ -489,7 +485,6 @@ export class QualifiedCandidateWorkspace
     try {
       const staging = path.join(temporary, "tree");
       await mkdir(staging, { mode: 0o700 });
-      // Archive only captured, checked bytes. Never reread mutable source files for publication.
       for (const entry of frozen) {
         const destination = path.join(staging, entry.path);
         if (entry.kind === "directory") await mkdir(destination, { recursive: true, mode: 0o700 });
@@ -516,7 +511,6 @@ export class QualifiedCandidateWorkspace
         artifactDigest: digest(archive),
       });
     } finally {
-      // These directories contain only manager-created frozen bytes, outside the sandbox.
       for (const entry of frozen)
         if (entry.kind === "directory")
           await chmod(path.join(temporary, "tree", entry.path), 0o700).catch(missing);
@@ -663,7 +657,6 @@ function treeScopePreserved(manifest: CandidateManifest, after: readonly TreeEnt
     const current = afterByPath.get(relative);
     if (before && current && before.kind !== current.kind) return false;
     if (candidatePathsWithinScopes([relative], manifest.allowedPaths)) return true;
-    // Creating/removing a structural parent directory is necessary for an explicitly allowed child.
     return (
       (!before || !current) &&
       (before ?? current)?.kind === "directory" &&
@@ -708,7 +701,6 @@ function missing(error: unknown): undefined {
   throw error;
 }
 
-/** Manager-owned scratch never enters a sandbox; links are removed without following their target. */
 async function removeManagerScratch(filename: string): Promise<void> {
   const info = await lstat(filename).catch(missing);
   if (!info) return;

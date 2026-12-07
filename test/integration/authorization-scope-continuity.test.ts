@@ -283,7 +283,6 @@ it("binds a real coding approval to exact content and keeps changed content unap
         values.set(key, value);
         return { ref: artifact.ref, value };
       },
-      // Controlled Worker boundary: consume the real Handle, never claim a file write.
       phase: async (handle, _phase, inputRef) => {
         const request = {
           ...f.input,

@@ -5,6 +5,7 @@ enum HerEntryGroup: String, CaseIterable, Sendable {
     case using
     case guarding
     case about
+    case developer
 }
 
 enum HerEntry: String, CaseIterable, Sendable {
@@ -19,6 +20,7 @@ enum HerEntry: String, CaseIterable, Sendable {
     case yourData
     case devices
     case about
+    case developer
 
     var group: HerEntryGroup {
         switch self {
@@ -26,6 +28,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .personalization, .notifications, .voice, .dataAndApps: .using
         case .passwords, .noMoreAsking, .yourData, .devices: .guarding
         case .about: .about
+        case .developer: .developer
         }
     }
 
@@ -42,6 +45,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .yourData: M.yourDataTitle
         case .devices: M.devicesTitle
         case .about: M.aboutTitle
+        case .developer: M.developerTitle
         }
     }
 
@@ -58,6 +62,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .yourData: .download
         case .devices: .deviceMobilePlain
         case .about: .infoCircle
+        case .developer: .code
         }
     }
 

@@ -9,6 +9,8 @@ export type MemoryChangeBatchStatus = "running" | "completed" | "failed" | "gave
 
 export type MemoryChangeBatchAction = "created" | "updated" | "trashed";
 
+export type MemoryChangeBatchRuleAction = "updated" | "suspended" | "unsure";
+
 export const MEMORY_CHANGE_BATCH_MAX_ATTEMPTS = 3;
 
 export interface MemoryChangeBatchPosition {
@@ -42,6 +44,19 @@ export interface MemoryChangeBatchItem {
   readonly beforeContentRef: string | null;
   readonly beforeStance: string | null;
   readonly afterRevision: number;
+  readonly undoneRevision: number | null;
+}
+
+export interface MemoryChangeBatchRule {
+  readonly batchId: string;
+  readonly ruleId: string;
+  readonly action: MemoryChangeBatchRuleAction;
+  readonly beforeRevision: number;
+  readonly beforeStatus: string;
+  readonly beforeParameters: unknown;
+  readonly afterRevision: number;
+  readonly afterParameters: unknown;
+  readonly recordedAt: string;
   readonly undoneRevision: number | null;
 }
 
@@ -134,4 +149,18 @@ export interface MemoryChangeBatchStorePort {
   }): Promise<boolean>;
   recordFlag(input: MemoryChangeBatchFlagRecord): Promise<void>;
   listFlags(batchId: string): Promise<readonly MemoryChangeBatchFlagRecord[]>;
+  changeRule(input: {
+    readonly batchId: string;
+    readonly ruleId: string;
+    readonly expectedRevision: number;
+    readonly action: MemoryChangeBatchRuleAction;
+    readonly parameters: Readonly<Record<string, unknown>> | null;
+    readonly now: string;
+  }): Promise<MemoryChangeBatchRule | undefined>;
+  listRules(batchId: string): Promise<readonly MemoryChangeBatchRule[]>;
+  undoRule(input: {
+    readonly batchId: string;
+    readonly ruleId: string;
+    readonly now: string;
+  }): Promise<boolean>;
 }

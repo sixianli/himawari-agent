@@ -33,7 +33,6 @@ export interface RunCheckpoint {
 }
 
 export interface StoredRunCheckpoint {
-  /** Derived from current unadmitted queue facts, never accepted from checkpoint writes. */
   readonly queuedToolBatch?: import("./sandbox-execution-journal.js").SandboxQueuedToolBatch;
   readonly runId: RunId;
   readonly revision: number;
@@ -44,7 +43,6 @@ export interface CompareAndSetRunCheckpointInput {
   readonly runId: RunId;
   readonly expectedRevision: number | null;
   readonly checkpoint: RunCheckpoint;
-  /** Required for execution-owned checkpoint writes. */
   readonly executionLease?: RunExecutionLeaseClaim;
 }
 

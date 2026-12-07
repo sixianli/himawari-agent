@@ -32,7 +32,6 @@ export function automaticReviewDelegationCovers(
   );
 }
 
-/** Parse only a recommendation for this exact request. Text never becomes authority. */
 export function parseAutomaticReviewDecision(
   request: AutomaticReviewRequest,
   value: unknown,
@@ -66,7 +65,6 @@ export function parseAutomaticReviewDecision(
   const reasonCode = record["reasonCode"];
   if (typeof reasonCode !== "string" || !/^[A-Z][A-Z0-9_]{0,79}$/.test(reasonCode))
     return invalid();
-  // A reported confidence must be a real probability; anything else is malformed output.
   const confidence = record["confidence"];
   if (
     confidence !== undefined &&

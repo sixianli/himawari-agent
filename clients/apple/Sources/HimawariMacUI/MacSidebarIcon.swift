@@ -20,6 +20,8 @@ struct MacSidebarIcon: View {
             Image(systemName: "key")
         case .her(.noMoreAsking):
             Image(systemName: "checkmark.shield")
+        case .her(.developer):
+            Image(systemName: "hammer")
         case .her(.about):
             Image(systemName: "info.circle")
         }

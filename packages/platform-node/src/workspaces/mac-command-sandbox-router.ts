@@ -9,10 +9,6 @@ export const MAC_COMMAND_SANDBOX_ROUTER_ERROR_CODES = Object.freeze({
   TIER_UNSUPPORTED: "COMMAND_SANDBOX_TIER_UNSUPPORTED",
 } as const);
 
-/**
- * Routes a frozen Mac command to a signed App Sandbox/XPC helper or Apple
- * container. A failed tier is never retried through the weaker tier.
- */
 export class MacCommandSandboxRouter implements CommandSandboxPort {
   readonly #nativeLowRisk: CommandSandboxPort;
   readonly #isolatedHighRisk: CommandSandboxPort;

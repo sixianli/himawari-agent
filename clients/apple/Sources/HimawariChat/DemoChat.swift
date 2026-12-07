@@ -214,6 +214,26 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func resultUnconfirmed() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", runId: "run:0a", at: start)],
+            runs: [("run:0a", "reconciling_external_result")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0a"] = steps(runId: "run:0a", start: start)
+        return state
+    }
+
+    public static func failedBeforeStarting() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: "run:0a", at: start)],
+            runs: [("run:0a", "failed")],
+            texts: ["text:m1": question]
+        )
+    }
+
     public static func memoryNoticed() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
@@ -378,6 +398,22 @@ public enum DemoChatFixtures {
         var reply = StreamingReply(runId: "run:0b")
         reply.apply(chunk)
         state.streaming[osakaThreadId] = reply
+        return state
+    }
+
+    public static func writingFile() -> DemoChatState {
+        let start = now.addingTimeInterval(-83)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start)],
+            runs: [("run:0c", "running")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0c"] = [
+            ExecutionRecord(id: "run:0c-0", sequence: 1, itemId: "memory", kind: .tool, phase: .started, name: "recall", occurredAt: start, activity: "翻看你去大阪时记下的偏好", activityIcon: "history"),
+            ExecutionRecord(id: "run:0c-1", sequence: 2, itemId: "memory", kind: .tool, phase: .completed, name: "recall", occurredAt: start.addingTimeInterval(9)),
+            ExecutionRecord(id: "live:plan:call", sequence: 2, itemId: "plan", kind: .tool, phase: .updated, name: "write", occurredAt: start.addingTimeInterval(20), activity: "写 大阪周末行程.pdf", activityIcon: "file-pencil"),
+            ExecutionRecord(id: "live:plan:writing", sequence: 2, itemId: "plan", kind: .status, phase: .updated, name: ProcessLine.writingRecordName, text: "12800", occurredAt: start.addingTimeInterval(80)),
+        ]
         return state
     }
 

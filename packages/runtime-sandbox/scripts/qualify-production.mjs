@@ -1,6 +1,3 @@
-// Source integration qualification with controlled test identity and temporary data.
-// Existing component probes separately verify the packaged Job Host entry.
-
 import { Console } from "node:console";
 import { realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -12,7 +9,6 @@ const installed = process.env.HIMAWARI_QUALIFY_INSTALLED_RUNTIME
   : null;
 const installedRequire = installed ? createRequire(path.join(installed, "package.json")) : null;
 const resolvedModules = new Set();
-// Product diagnostics belong on stderr; stdout is the single machine-readable report.
 const originalConsole = globalThis.console;
 
 if (
@@ -22,7 +18,6 @@ if (
   throw new Error("SANDBOX_PROBE_OPT_IN_REQUIRED");
 const server = await createServer({
   configFile: false,
-  // Qualification consumers parse all stdout as JSON, including on a cold cache.
   customLogger: createLogger("info", {
     console: new Console({ stdout: process.stderr, stderr: process.stderr }),
     allowClearScreen: false,

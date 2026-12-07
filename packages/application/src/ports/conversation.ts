@@ -90,10 +90,6 @@ export interface ThreadDistillationWork {
   readonly policyVersion: string;
   readonly modelDescriptorRef: string;
   readonly trigger: ThreadCheckpointTrigger;
-  /**
-   * For `pre_compaction`, this is Pi's already protected compaction summary.
-   * After completion it is also the canonical published summary reference.
-   */
   readonly summaryRef: PayloadRef | null;
   readonly summaryClassification: DataClassification | null;
   readonly status: "pending" | "running" | "completed" | "retry_wait" | "failed_terminal";
@@ -202,7 +198,6 @@ export interface ThreadDistillationModelPort {
       readonly dataClassification: DataClassification;
     };
   }): Promise<{
-    /** Must be null when `preparedSummary` is supplied; Pi already summarized the context. */
     readonly summaryText: string | null;
     readonly summaryClassification: DataClassification | null;
     readonly candidates: readonly ThreadDistillationModelCandidate[];

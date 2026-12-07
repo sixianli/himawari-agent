@@ -44,16 +44,10 @@ export interface CapabilityFilesystemBinding {
 }
 
 export interface CapabilityResourceLimitExecutableBinding {
-  /** An absolute path inside runtimeRoot; it is never sourced from the host. */
   readonly sandboxPath: string;
-  /** The frozen SHA-256 digest of the executable bytes at sandboxPath. */
   readonly sha256: string;
 }
 
-/**
- * Host-side helper identity is part of the deployment snapshot.  The
- * executable is never discovered through PATH or an environment variable.
- */
 export interface CapabilityHostExecutableBinding {
   readonly hostPath: string;
   readonly sha256: string;

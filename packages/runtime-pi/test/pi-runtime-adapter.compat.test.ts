@@ -1618,14 +1618,15 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     ]);
   });
 
-  it("reports a streamed file write as its path and line count without storing each moment of it", async () => {
+  it("reports a streamed file write as its path, the model's words and icon, and the bytes written, without storing each moment of it", async () => {
     const projection = new RecordingProjection();
-    const reported: { calls: { arguments: unknown; lines: number }[] }[] = [];
+    const reported: { calls: { arguments: unknown; bytes: number }[] }[] = [];
+    const label = { activity: "写 广西 7 日行程", activityIcon: "file-pencil" };
     const lines = Array.from(
       { length: 400 },
       (_, index) => `const row${index} = "${"x".repeat(60)}";`,
     );
-    const finalArguments = { path: "game.html", content: lines.join("\n") };
+    const finalArguments = { path: "game.html", ...label, content: lines.join("\n") };
     const snapshot = (written: number) => {
       const content = lines.slice(0, written).join("\n");
       return {
@@ -1637,8 +1638,8 @@ describe("Pi Agent Runtime adapter compatibility", () => {
             type: "toolCall",
             id: "call-1",
             name: "write",
-            arguments: { path: "game.html", content },
-            partialArgs: JSON.stringify({ path: "game.html", content }),
+            arguments: { path: "game.html", ...label, content },
+            partialArgs: JSON.stringify({ path: "game.html", ...label, content }),
           },
         ],
       };
@@ -1692,12 +1693,16 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const streamed = calls.filter((block) => block["streaming"] !== undefined);
     const completed = calls.filter((block) => block["streaming"] === undefined);
     expect(streamed).toHaveLength(1);
-    expect(streamed[0]?.["arguments"]).toEqual({ path: "game.html" });
+    expect(streamed[0]?.["arguments"]).toEqual({ path: "game.html", ...label });
     expect(completed.at(-1)?.["arguments"]).toEqual(finalArguments);
-    const written = reported.flatMap((progress) => progress.calls.map((call) => call.lines));
-    expect(written).toEqual(Array.from({ length: lines.length + 1 }, (_, index) => index));
+    const written = reported.flatMap((progress) => progress.calls.map((call) => call.bytes));
+    expect(written).toEqual(
+      Array.from({ length: lines.length + 1 }, (_, index) =>
+        Buffer.byteLength(lines.slice(0, index).join("\n"), "utf8"),
+      ),
+    );
     for (const progress of reported.slice(0, -1))
-      expect(progress.calls[0]?.arguments).toEqual({ path: "game.html" });
+      expect(progress.calls[0]?.arguments).toEqual({ path: "game.html", ...label });
     expect(reported.at(-1)?.calls).toEqual([]);
   });
 

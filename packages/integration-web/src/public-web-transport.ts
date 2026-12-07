@@ -4,7 +4,6 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { Readable } from "node:stream";
 
-/** A transport must connect only to address, preserving the URL's HTTP/TLS identity. */
 export interface PublicWebTransport {
   request(input: {
     readonly url: string;
@@ -34,8 +33,6 @@ export class NodePublicWebTransport implements PublicWebTransport {
           method: "GET",
           agent: false,
           signal: input.signal,
-          // Keep hostname/SNI/certificate validation on the original URL. DNS is
-          // replaced with the already authorized address, including lookup-all.
           lookup: (_hostname, options, callback) => {
             if (options.all) callback(null, [{ address: input.address, family }]);
             else callback(null, input.address, family);

@@ -42,14 +42,10 @@ export type ProductionRunDispatchLoopState =
 
 export interface ProductionRunDispatchLoopOptions {
   readonly dispatcher: Pick<ProductionRunDispatcher, "drain"> & {
-    /** Only completion matters here; resource-only services have no Run pump. */
     pump(): Promise<unknown>;
   } & Partial<Pick<ProductionRunDispatcher, "recover">>;
-  /** The bounded fallback scan interval. It is always unref'ed. */
   readonly fallbackScanIntervalMs: number;
-  /** A separate, single-flight resource scan; never replays a Run or blocks Run admission. */
   readonly recoverResources?: (signal: AbortSignal) => Promise<void>;
-  /** Called once for the first pump or drain failure. It must not restart the loop. */
   readonly onFailure?: (failure: ProductionRunDispatchLoopFailure) => void;
 }
 
@@ -135,10 +131,6 @@ export class ProductionRunDispatchLoop {
     return this.#failure;
   }
 
-  /**
-   * Claims no work until the initial recovery scan has completed. A wakeup
-   * arriving during that scan is retained as one coalesced follow-up scan.
-   */
   start(): Promise<void> {
     if (this.#state === "running") return Promise.resolve();
     if (this.#state === "starting") {
@@ -188,10 +180,6 @@ export class ProductionRunDispatchLoop {
     return startup;
   }
 
-  /**
-   * Requests one scan. Concurrent requests collapse into one follow-up scan;
-   * a request is rejected after stop, failure, or before start.
-   */
   wakeup(): boolean {
     return this.#requestWakeup("wakeup");
   }
@@ -248,9 +236,6 @@ export class ProductionRunDispatchLoop {
       return active;
     }
 
-    // Install the active promise before invoking the dispatcher. This keeps
-    // re-entrant wakeups single-flight even when a test or adapter calls back
-    // synchronously from pump().
     const completion = deferred<void>();
     const operation = completion.promise;
     this.#activePump = operation;
@@ -283,8 +268,6 @@ export class ProductionRunDispatchLoop {
     this.#pendingWake = false;
     this.#pendingPhase = undefined;
     if (this.#state === "starting" || this.#state === "running" || this.#state === "stopping") {
-      // A wake accepted before stop is drained as a no-op by the underlying
-      // dispatcher after it has rejected further claims.
       this.#schedulePump(phase, this.#state === "stopping");
     }
   }
@@ -359,10 +342,7 @@ export class ProductionRunDispatchLoop {
     this.#state = "failed";
     try {
       this.#onFailure?.(this.#failure);
-    } catch {
-      // A diagnostic callback cannot reopen a failed dispatch loop or replace
-      // the original failure exposed through the stable state property.
-    }
+    } catch {}
   }
 
   async #stopInternal(timeoutMs: number): Promise<ProductionRunDispatchDrainResult> {

@@ -1,4 +1,3 @@
-// Fixed synthetic commands only. This probes Job Host, not production authority.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -83,7 +82,6 @@ try {
   assert.deepEqual(Buffer.from(inputResult.stdout), inputBytes);
   assert.equal(inputResult.stderr.byteLength, 0);
   assert.equal(inputResult.taskTreeCleanup, "unknown");
-  // Readiness never executes the command, and argv contents keep their literal meaning.
   const marker = path.join(policy.workspace, "marker");
   const host = prepareSandboxJobHost({
     jobId: "prepare-probe",
@@ -147,8 +145,6 @@ try {
   assert.equal(cancelled.reason, "cancelled");
   const deadline = await run("/bin/sleep 10", { deadlineMs: 2000 });
   assert.equal(deadline.reason, "deadline");
-  // A bounded detached descendant demonstrates why group exit is not tree cleanup.
-  // Both branches self-terminate; the child only writes this synthetic marker.
   await writeFile(
     path.join(policy.workspace, "detached.pl"),
     `use POSIX qw(setsid);

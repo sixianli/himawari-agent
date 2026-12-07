@@ -121,9 +121,7 @@ async function readBody(
   } finally {
     try {
       reader.releaseLock();
-    } catch {
-      // The abort path may still be settling the pending read.
-    }
+    } catch {}
   }
   const body = new Uint8Array(total);
   let offset = 0;

@@ -118,4 +118,31 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(plain.navigationBars.firstMatch.waitForExistence(timeout: 10), "the memory page did not show")
         XCTAssertFalse(plain.staticTexts["最近的整理"].firstMatch.exists, "a memory page without batches shows the recent tidy-ups group")
     }
+
+    func testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus() {
+        let app = DemoApp.launch("next-3-her")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
+        let entry = page.buttons["开发者"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "an operator instance shows no developer entry")
+        entry.tap()
+        XCTAssertTrue(app.staticTexts["结束的任务"].firstMatch.waitForExistence(timeout: 10), "the developer page shows no task count")
+        XCTAssertTrue(app.staticTexts["95%"].firstMatch.exists, "the success rate is not shown")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["开始出字"].firstMatch, in: app), "the developer page shows no time to first text")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["web_search"].firstMatch, in: app), "the developer page lists no tool calls")
+        let status = app.buttons["服务器状态"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(status, in: app), "the developer page has no server status row")
+        status.tap()
+        XCTAssertTrue(app.staticTexts["一切正常"].firstMatch.waitForExistence(timeout: 10), "the server status page did not open from the developer page")
+        app.terminate()
+
+        let owner = DemoApp.launch("next-14-her-no-developer")
+        let ownerPage = owner.collectionViews.firstMatch
+        XCTAssertTrue(ownerPage.waitForExistence(timeout: 10), "the Himawari page has no list")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(ownerPage.buttons["关于"].firstMatch, in: owner), "the about entry is missing")
+        XCTAssertFalse(ownerPage.buttons["开发者"].exists, "an instance without the developer operation shows the developer entry")
+        ownerPage.buttons["关于"].firstMatch.tap()
+        XCTAssertTrue(owner.staticTexts["服务"].firstMatch.waitForExistence(timeout: 10), "the about page has no one-line service status")
+        XCTAssertFalse(owner.buttons["服务器状态"].exists, "the about page still links to the full server status")
+    }
 }

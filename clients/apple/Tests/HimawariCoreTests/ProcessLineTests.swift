@@ -86,13 +86,37 @@ import Testing
         #expect(setback?.title == "时刻表没打开，换个地方查")
     }
 
-    @Test func iconsOutsideTheTableOrOutcomeIconsFallBackToTools() {
-        #expect(ProcessIcon.chosen("rocket") == .puzzle)
-        #expect(ProcessIcon.chosen(nil) == .puzzle)
-        #expect(ProcessIcon.chosen("check") == .puzzle)
-        #expect(ProcessIcon.chosen("hand-stop") == .puzzle)
+    @Test func iconsOutsideTheTableOrOutcomeIconsFallBackToAPlainDotNeverAPuzzle() {
+        #expect(ProcessIcon.chosen("rocket") == .point)
+        #expect(ProcessIcon.chosen(nil) == .point)
+        #expect(ProcessIcon.chosen("check") == .point)
+        #expect(ProcessIcon.chosen("hand-stop") == .point)
+        #expect(ProcessIcon.chosen("puzzle") == .point)
         #expect(ProcessIcon.chosen("world-search") == .worldSearch)
-        #expect(ProcessIcon.allCases.count == 40)
+        #expect(ProcessIcon.chosen("file-pencil") == .filePencil)
+        #expect(ProcessIcon.allCases.count == 41)
+    }
+
+    @Test func aFileBeingWrittenShowsTheBytesWrittenSoFarAndDropsThemOnceTheCallIsMade() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let writing = try decoder.decode([ExecutionRecord].self, from: Data(#"""
+        [{"id":"r0","sequence":1,"itemId":"run","kind":"status","phase":"started","name":"runtime.started","text":"","occurredAt":"2026-12-07T00:00:00Z"},
+         {"id":"live:c:call","sequence":4,"itemId":"c","kind":"tool","phase":"updated","name":"write","text":"","activity":"写 广西 7 日行程.pdf","activityIcon":"file-pencil","occurredAt":"2026-12-07T00:01:00Z"},
+         {"id":"live:c:writing","sequence":4,"itemId":"c","kind":"status","phase":"updated","name":"runtime.tool_call.writing","text":"12800","occurredAt":"2026-12-07T00:01:00Z"}]
+        """#.utf8))
+        guard case let .working(current, _) = ProcessLine.make(records: writing, runStatus: "running") else {
+            Issue.record("expected working")
+            return
+        }
+        #expect(current.title == "写 广西 7 日行程.pdf")
+        #expect(current.icon == .filePencil)
+        #expect(current.writtenBytes == 12800)
+        #expect(ProcessLine.startedAt(records: writing) == ISO8601DateFormatter().date(from: "2026-12-07T00:00:00Z"))
+        let grown = writing.dropLast() + [try decoder.decode(ExecutionRecord.self, from: Data(#"{"id":"live:c:writing","sequence":4,"itemId":"c","kind":"status","phase":"updated","name":"runtime.tool_call.writing","text":"40960","occurredAt":"2026-12-07T00:01:05Z"}"#.utf8))]
+        #expect(ProcessLine.steps(from: Array(grown)).last?.writtenBytes == 40960)
+        let called = writing + [try decoder.decode(ExecutionRecord.self, from: Data(#"{"id":"r5","sequence":5,"itemId":"c","kind":"tool","phase":"started","name":"write","text":"","occurredAt":"2026-12-07T00:02:00Z"}"#.utf8))]
+        #expect(ProcessLine.steps(from: called).last?.writtenBytes == nil)
     }
 
     @Test func emptyValuesOnLaterRecordsDoNotEraseTheSentence() {

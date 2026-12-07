@@ -84,11 +84,7 @@ function scopeMatches(
 }
 
 export interface WorkerDelegationAdmissionServiceOptions {
-  /** Agent-scoped atomic consume port backed by the durable authority owner. */
   readonly invocations: CapabilityInvocationReceiptPort;
-  /** Trusted composition selects this mode only for SRT executions. Preparation
-   * resolves authorized scope/qualification; failure never falls back to consume.
-   * It must return a stable persisted job identity when handling a replay. */
   readonly sandbox?: {
     readonly appliesTo?: (invocation: ConsumeCapabilityInvocationInput) => boolean;
     readonly journal: Pick<SandboxJobJournalPort, "admit">;
@@ -111,11 +107,9 @@ export interface WorkerDelegationAdmissionServiceOptions {
       prepared: Omit<Parameters<SandboxExecutionPreparationPort["reserve"]>[0], "invocation">,
     ) => Promise<void>;
   };
-  /** Trusted current Agent/Worker attempt and product lease identity. */
   readonly invocationAuthority: () => CapabilityInvocationAuthority;
   readonly now: () => string;
   readonly nextId: (scope: string) => string;
-  /** Injectable wait for deterministic queue tests; authority is rechecked after every wait. */
   readonly waitForWorkspace?: (milliseconds: number) => Promise<void>;
 }
 
@@ -126,22 +120,15 @@ export interface WorkerDelegationProjection {
 
 export type WorkerDelegationAdmissionResult =
   | {
-      /** A new durable receipt was consumed and has not been sent to the Worker yet. */
       readonly disposition: "consumed";
       readonly receipt: FrozenCapabilityInvocationReceipt;
       readonly projection: WorkerDelegationProjection;
     }
   | {
-      /** The durable receipt already existed; this does not prove delivery or execution. */
       readonly disposition: "replayed";
       readonly receipt: FrozenCapabilityInvocationReceipt;
     };
 
-/**
- * Performs durable capability-invocation admission without sending a Worker
- * message. A replay only returns the existing receipt, so callers cannot
- * accidentally turn uncertain delivery into a second executable projection.
- */
 export class WorkerDelegationAdmissionService {
   readonly #options: WorkerDelegationAdmissionServiceOptions;
 
@@ -300,7 +287,6 @@ export class WorkerDelegationAdmissionService {
         sandboxExecution: undefined,
       };
     }
-    // Keep the request used for admission separate from the async resolver's copy.
     const prepared = await sandbox.prepare(structuredClone(input), structuredClone(request));
     if ("reservation" in prepared) {
       if (!sandbox.preparations)
@@ -422,10 +408,6 @@ export interface WorkerDelegationServiceOptions extends WorkerDelegationAdmissio
   readonly transport: ExecutionTransportPort;
 }
 
-/**
- * Consumes durable Agent Service authority before projecting an attenuated,
- * one-use Handle into the isolated Worker process.
- */
 export class WorkerDelegationService {
   readonly #options: WorkerDelegationServiceOptions;
   readonly #admission: WorkerDelegationAdmissionService;
@@ -458,8 +440,6 @@ export class WorkerDelegationService {
         "Worker did not accept the attenuated Capability Handle",
       );
     }
-    // Admission and Handle delivery can await slow I/O. The caller must still
-    // own a live deadline/Run immediately before the first executable message.
     await beforeExecute?.();
     const response = await this.#options.transport.request(projection.execute);
     if (response !== null) {
