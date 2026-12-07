@@ -16,6 +16,16 @@ enum DemoApp {
         return app
     }
 
+    static func flip(_ toggle: XCUIElement, to expected: String, patience: TimeInterval = 5) -> Bool {
+        _ = waitUntil(timeout: 10) { toggle.isHittable }
+        for _ in 0..<2 {
+            if toggle.value as? String == expected { return true }
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            if waitUntil(timeout: patience, { toggle.value as? String == expected }) { return true }
+        }
+        return toggle.value as? String == expected
+    }
+
     static func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
