@@ -100,6 +100,9 @@ public struct ChatView: View {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
+            #if os(iOS)
+            headerFade
+            #endif
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
             #if DEBUG
@@ -111,6 +114,19 @@ public struct ChatView: View {
         .simultaneousGesture(TapGesture().onEnded { selecting = nil }, including: selecting == nil ? .subviews : .all)
         #endif
     }
+
+    #if os(iOS)
+    private var headerFade: some View {
+        GeometryReader { proxy in
+            let inset = proxy.safeAreaInsets.top
+            let height = inset + headerHeight + DesignTokens.Chat.puckContentGap
+            EdgeFade(.top, height: height, solid: (inset + headerHeight) / height)
+                .offset(y: -inset)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+    #endif
 
     private var showsEmptyFlower: Bool {
         close == nil
