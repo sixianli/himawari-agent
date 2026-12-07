@@ -11,11 +11,9 @@ type ReviewModelAuthority = Pick<
   "dataClassification" | "allowedDisclosureRef" | "secretHandleRefs"
 >;
 export interface ModelActionReviewerDependencies {
-  /** Production supplies TrustedModelProviderAdapter, retaining durable admission and budget. */
   readonly model: ModelPort;
   readonly descriptor: ModelDescriptor;
   readonly configurationVersion: string;
-  /** Host validates approved disclosure and issues scoped secret handles. No model output is input here. */
   readonly authorize: (
     request: AutomaticReviewRequest,
     descriptor: ModelDescriptor,
@@ -26,8 +24,6 @@ export interface ModelActionReviewerDependencies {
   readonly maxOutputBytes?: number;
 }
 
-/** A tool-free, single-model adapter over the existing product model boundary.
- * It never chooses a fallback, creates a Grant, or starts an executable tool. */
 export class ModelActionReviewer implements AutomaticActionReviewerPort {
   private readonly dependencies: ModelActionReviewerDependencies;
   private readonly descriptor: ModelDescriptor;
@@ -116,7 +112,6 @@ export class ModelActionReviewer implements AutomaticActionReviewerPort {
       }
       assertCurrent();
       if (!completed) throw new Error("AUTOMATIC_REVIEW_MODEL_INCOMPLETE");
-      // Structural binding is checked by AutomaticActionReviewService before any durable decision.
       return JSON.parse(text) as unknown;
     } finally {
       clearTimeout(timer);

@@ -113,7 +113,6 @@ export interface ProtectedMirrorRecord {
   readonly contentType: string;
 }
 
-/** Bounded, content-addressed ciphertext cache. It never invokes git or stores tokens. */
 export class GitHubMirrorStore {
   private readonly root: string;
   private readonly maxBytes: number;
@@ -253,7 +252,6 @@ export interface GitHubBudgetBlockSink {
   }): Promise<void>;
 }
 
-/** Sends every admitted event through model relevance and then the shared Attention state. */
 export class GitHubAttentionIngestionService {
   private readonly relevance: GitHubEventRelevancePort;
   private readonly attention: AttentionPort;

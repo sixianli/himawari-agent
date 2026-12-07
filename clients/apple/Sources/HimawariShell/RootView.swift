@@ -110,7 +110,7 @@ struct MainShell: View {
         self.chat = chat
         actionsOverride = actions
         fixedThreadId = threadId
-        _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey)))
+        _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
         _herOpen = State(initialValue: herOpen)
     }
 
@@ -132,7 +132,7 @@ struct MainShell: View {
                     .id(draft.nonce)
                 #endif
             } else {
-                MainThreadWaiting(failed: lookup.failed) { lookupAttempt += 1 }
+                MainThreadConnecting()
             }
         }
         .task(id: lookupAttempt) {
@@ -140,7 +140,7 @@ struct MainShell: View {
             await lookup.keepLooking()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, lookup.threadId == nil { lookupAttempt += 1 }
+            if phase == .active { lookupAttempt += 1 }
         }
         .overlay(alignment: .bottom) {
             if let listening {
@@ -148,7 +148,8 @@ struct MainShell: View {
             }
         }
         .sheet(isPresented: $herOpen) {
-            herPage
+            StableContent(key: herSheetKey) { herPage }
+                .equatable()
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -194,6 +195,19 @@ struct MainShell: View {
             NotificationRouter.shared.vaultRequested = false
         }
         #endif
+    }
+
+    private var herSheetKey: HerSheetKey {
+        HerSheetKey(
+            listening: listening.map(ObjectIdentifier.init),
+            actions: actions.map(ObjectIdentifier.init),
+            senses: model.senses.map(ObjectIdentifier.init),
+            passkeys: model.passkeyCeremony != nil,
+            opensDevices: herOpensDevices,
+            highlightsDevice: herHighlightsDevice,
+            opensMemoryBatch: herOpensMemoryBatch,
+            threadId: fixedThreadId ?? lookup.threadId
+        )
     }
 
     private var herPage: some View {
@@ -317,24 +331,21 @@ struct MainChat: View {
     }
 }
 
-struct MainThreadWaiting: View {
-    let failed: Bool
-    let retry: () -> Void
-
+struct MainThreadConnecting: View {
     var body: some View {
-        VStack(spacing: DesignTokens.Avatar.wordmarkGap) {
-            HimawariAvatar(busy: !failed)
-            if failed {
-                Button(action: retry) {
-                    Text(L.text("main.retry"))
-                        .hmType(DesignTokens.TypeScale.body)
-                        .foregroundStyle(Color.hmSun)
-                        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-                }
-                .buttonStyle(.pressable)
-            }
+        VStack(spacing: DesignTokens.Chat.puckBannerGap) {
+            GlassMark(
+                side: DesignTokens.Chat.puckSize,
+                mark: DesignTokens.Chat.puckMark,
+                motion: .idling,
+                seeds: Int(DesignTokens.Chat.puckSeeds)
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "Himawari"))
+            ConnectionCapsule(text: L.text("main.connecting"))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, DesignTokens.Chat.puckTop)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .himawariScreenBackground()
     }
 }

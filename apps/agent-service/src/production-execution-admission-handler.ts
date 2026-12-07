@@ -18,14 +18,10 @@ type ExecuteScope = ExecuteRequest["scope"];
 type DataClassification = ExecuteRequest["dataClassification"];
 
 export interface ProductionExecutionAdmissionParentBinding {
-  /** The immutable parent message that authorized this nested execution. */
   readonly parentMessageId: string;
   readonly parentCorrelationId: string;
-  /** Monotonic identity of the trusted parent registration. */
   readonly bindingRevision: number;
-  /** Digest of the complete trusted parent registration. */
   readonly bindingDigest: string;
-  /** Complete owner, Agent, Run and Worker Run scope. */
   readonly scope: {
     readonly deploymentId: string;
     readonly authorityEpoch: number;
@@ -35,31 +31,21 @@ export interface ProductionExecutionAdmissionParentBinding {
     readonly runId: string;
     readonly workerRunId: string;
   };
-  /** Binding captured from the authenticated Worker session and Agent authority. */
   readonly authority: ExecutionAdmissionPeerBinding;
-  /** Maximum classification and resources allowed for a child admission. */
   readonly dataClassification: DataClassification;
   readonly resourceCeiling: ResourceCeiling;
   readonly deadlineAt: string;
-  /** Handle/context references are attenuable; secret authority stays in the Handle. */
   readonly capabilityHandleRefs: readonly string[];
   readonly delegatedContextRefs: readonly string[];
 }
 
-/**
- * Read-only lookup supplied by the trusted Agent composition. There is
- * deliberately no registration method on the handler boundary: the sender
- * cannot create or replace the parent it is asking to use.
- */
 export interface ProductionExecutionAdmissionParentBindingLookup {
   lookup(parentMessageId: string): Promise<ProductionExecutionAdmissionParentBinding | undefined>;
 }
 
 export interface ProductionExecutionAdmissionHandlerOptions {
-  /** The sole durable admission owner; this handler never owns DB or KEK state. */
   readonly admission: Pick<WorkerDelegationAdmissionService, "admit">;
   readonly parentBindings: ProductionExecutionAdmissionParentBindingLookup;
-  /** Current binding from the authenticated Worker session, not request fields. */
   readonly trustedPeerBinding: () => ExecutionAdmissionPeerBinding;
 }
 

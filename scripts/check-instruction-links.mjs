@@ -17,6 +17,13 @@ export const NOT_REPOSITORY_PATHS = Object.freeze(["docs/TODO.md", "assets/templ
 const LOOKS_LIKE_FILE_OR_DIRECTORY = /(\/|\.[A-Za-z0-9]+)$/;
 const EXPLICIT_ANCHOR = /<a id="([^"]+)"><\/a>/g;
 const HEADING = /^#{1,6}\s+(.+)$/gm;
+const NPM_SCRIPT = /`npm run ([A-Za-z0-9:_-]+)/g;
+
+function npmScripts(root) {
+  const manifest = path.join(root, "package.json");
+  if (!existsSync(manifest)) return new Set();
+  return new Set(Object.keys(JSON.parse(readFileSync(manifest, "utf8")).scripts ?? {}));
+}
 
 export function instructionFiles(root = repositoryRoot) {
   const files = [];
@@ -49,6 +56,7 @@ function anchorsOf(text) {
 export function checkInstructionLinks({ root = repositoryRoot } = {}) {
   const errors = [];
   let checked = 0;
+  const scripts = npmScripts(root);
   for (const file of instructionFiles(root)) {
     const text = readFileSync(path.join(root, file), "utf8");
     const directory = path.dirname(path.join(root, file));
@@ -74,6 +82,11 @@ export function checkInstructionLinks({ root = repositoryRoot } = {}) {
       checked += 1;
       if (!existsSync(path.join(root, relative)))
         errors.push(`INSTRUCTION_PATH_MISSING ${file} -> ${relative}`);
+    }
+    for (const [, name] of text.matchAll(NPM_SCRIPT)) {
+      checked += 1;
+      if (!scripts.has(name))
+        errors.push(`INSTRUCTION_NPM_SCRIPT_MISSING ${file} -> npm run ${name}`);
     }
   }
   return { checked, errors };

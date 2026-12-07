@@ -104,7 +104,6 @@ export class DurableWebStateAdapter implements WebStatePort {
     const record = await this.#state.read(key("operation", operationId));
     if (!record) return undefined;
     const value = record.value as unknown as WebOperationRecord;
-    // Legacy records acquire the durable store version; they have no live lease.
     return {
       ...value,
       revision: record.revision,

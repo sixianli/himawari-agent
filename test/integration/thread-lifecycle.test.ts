@@ -153,8 +153,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
           dataClassification: "private" as const,
           resultRef: "payload-result-commit",
         };
-        // Deterministically insert a real committed answer between the old
-        // separate message and run reads. No sleeps or synthetic completion state.
         const raced = new ThreadQueryService({
           ...threads,
           listMessages: async (...args) => {

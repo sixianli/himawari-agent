@@ -39,7 +39,6 @@ type Journal = JournalBasis &
 
 const activeIndexes = new Set<string>();
 
-/** Owns the real index lock and the recoverable HEAD/index publication boundary. */
 interface TransactionDependencies {
   readonly git: Git;
   readonly indexPath: string;
@@ -90,8 +89,6 @@ export class GitIndexTransaction {
         processId: process.pid,
         result: null,
       };
-      // The inode is durable before it can become Git's public lock. A process kill
-      // can leave a private orphan, but can never leave an unidentifiable index.lock.
       await lock.sync();
       await durableCreate(this.journalPath(), Buffer.from(JSON.stringify(preparing)));
       await syncDirectory(path.dirname(this.journalPath()));
@@ -118,7 +115,6 @@ export class GitIndexTransaction {
         .split("\0")
         .filter(Boolean);
       if (taskPaths.length === 0) throw new Error("WORKSPACE_STAGING_SCOPE_CHANGED");
-      // No Owner staged entry at a task path may be replaced, even if it existed before preview.
       if (
         (
           await git([
@@ -214,7 +210,6 @@ export class GitIndexTransaction {
     try {
       await this.removePrivateLock(journal.lockIdentity);
       if (journal.phase === "preparing") {
-        // No reference publication is possible before the prepared phase is durable.
         await this.removeOwnedLock(journal.lockIdentity);
         return null;
       }

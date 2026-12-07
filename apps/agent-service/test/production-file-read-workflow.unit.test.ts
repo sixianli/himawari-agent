@@ -482,7 +482,6 @@ describe("production file read workflow through the Worker transport", () => {
       const f = await fixture();
       f.permitted.delete("read");
       await (await f.open()).execute(f.call);
-      // Simulate a corrupted Worker result at the trusted payload boundary, before disclosure.
       const artifact = [...f.artifacts.values()].find(({ operationKey }) =>
         operationKey.startsWith("runtime-tool-result:"),
       );
@@ -619,7 +618,6 @@ describe("production file read workflow through the Worker transport", () => {
       ...f.options.transport,
       request: async (message) => {
         const response = await request(message);
-        // The Worker has run, but the connection dies before an acknowledged result.
         if (message.type === "work.execute" && message.payload.operation === phase)
           throw new Error("test connection lost after execution");
         return response;

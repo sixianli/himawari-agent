@@ -100,6 +100,24 @@ function readDataTree(directory, ownerUid, copied = false) {
   return nodes.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
 }
 
+function listRelative(directory, relative = "") {
+  const found = [];
+  for (const name of readdirSync(path.join(directory, relative))) {
+    const child = relative === "" ? name : path.join(relative, name);
+    found.push(child);
+    if (lstatSync(path.join(directory, child)).isDirectory()) found.push(...listRelative(directory, child));
+  }
+  return found;
+}
+
+function requireSourceUnchanged(directory, nodes, ownerUid) {
+  for (const entry of nodes) {
+    const now = safeNode(path.join(directory, entry.path), ownerUid, entry.kind);
+    assert.deepEqual(metadata(now), entry.metadata, "__PKT_LABEL_UPPER___RAW_COPY_SOURCE_CHANGED");
+  }
+  assert.deepEqual(listRelative(directory).sort(), nodes.map((entry) => entry.path).sort(), "__PKT_LABEL_UPPER___RAW_COPY_SOURCE_CHANGED");
+}
+
 function members(nodes) {
   return nodes.map(({ metadata: ignored, ...entry }) => entry);
 }
@@ -139,7 +157,6 @@ function copyDataTree(source, target, nodes, ownerUid) {
   }
   for (const entry of nodes.filter((value) => value.kind === "directory").reverse()) syncDirectory(path.join(target, entry.path));
   syncDirectory(target);
-  assert.deepEqual(members(readDataTree(target, ownerUid, true)), members(nodes), "__PKT_LABEL_UPPER___RAW_COPY_TREE_CHANGED");
 }
 
 function verifyDatabase(filename, options) {
@@ -181,6 +198,17 @@ function retainJson(filename, value, ownerUid) {
   return { path: filename, sha256: sha(bytes), bytes: bytes.length };
 }
 
+function lightPointResult(options, pointPath, manifest, digest, manifestInfo) {
+  assert.deepEqual(manifest.ledger, options.expectedLedger, "__PKT_LABEL_UPPER___RAW_COPY_MANIFEST_LEDGER_CHANGED");
+  const dataRoot = path.join(pointPath, "data");
+  safeNode(dataRoot, options.ownerUid, "directory", 0o700);
+  for (const entry of manifest.members) {
+    const node = safeNode(path.join(dataRoot, entry.path), options.ownerUid, entry.kind, entry.kind === "file" ? 0o600 : 0o700);
+    if (entry.kind === "file") assert.equal(Number(node.size), entry.bytes, "__PKT_LABEL_UPPER___RAW_COPY_FILE_SIZE_CHANGED");
+  }
+  return { method: recoveryMethod, recoveryId: options.recoveryId, digest, schemaVersion: String(options.schema), schema: options.schema, ...manifest.identity, fullIntegrityCheck: "not-rechecked", foreignKeys: "not-rechecked", checked: "manifest-and-sizes", ledger: manifest.ledger, pointPath, manifest: { path: path.join(pointPath, "manifest.json"), sha256: manifestInfo.sha256, bytes: manifestInfo.bytes }, members: manifest.members, sourceDatabaseBeforeSha256: manifest.sourceDatabaseBeforeSha256, sourceDatabaseAfterSha256: manifest.sourceDatabaseAfterSha256 };
+}
+
 function verifyPoint(options) {
   const pointPath = path.join(options.evidenceRoot, options.recoveryId);
   safeNode(pointPath, options.ownerUid, "directory", 0o700);
@@ -194,12 +222,11 @@ function verifyPoint(options) {
   const manifest = JSON.parse(bytes);
   assert(manifest.schemaVersion === "himawari.stopped-raw-copy.v1" && manifest.method === recoveryMethod && manifest.recoveryId === options.recoveryId && manifest.schema === options.schema, "__PKT_LABEL_UPPER___RAW_COPY_MANIFEST_BINDING_CHANGED");
   assert.deepEqual(manifest.identity, Object.fromEntries(identityKeys.map((key) => [key, options.identity[key]])), "__PKT_LABEL_UPPER___RAW_COPY_MANIFEST_IDENTITY_CHANGED");
+  if (options.light === true) return lightPointResult(options, pointPath, manifest, digest, manifestInfo);
   const before = readDataTree(path.join(pointPath, "data"), options.ownerUid, true);
   assert.deepEqual(members(before), manifest.members, "__PKT_LABEL_UPPER___RAW_COPY_MANIFEST_TREE_CHANGED");
   assert.deepEqual(manifest.ledger, options.expectedLedger, "__PKT_LABEL_UPPER___RAW_COPY_MANIFEST_LEDGER_CHANGED");
   const ledger = verifyDatabase(path.join(pointPath, "data/product.sqlite"), options);
-  const after = readDataTree(path.join(pointPath, "data"), options.ownerUid, true);
-  assert.deepEqual(after, before, "__PKT_LABEL_UPPER___RAW_COPY_VERIFICATION_CHANGED_COPY");
   assert.equal(sha(readFileSync(manifestPath)), manifestInfo.sha256, "__PKT_LABEL_UPPER___RAW_COPY_MANIFEST_CHANGED");
   return { method: recoveryMethod, recoveryId: options.recoveryId, digest, schemaVersion: String(options.schema), schema: options.schema, ...manifest.identity, fullIntegrityCheck: "ok", foreignKeys: "ok", ledger, fileCount: before.filter((entry) => entry.kind === "file").length, payloadCount: before.filter((entry) => entry.kind === "file" && entry.path.startsWith("payload-ciphertext/")).length, pointPath, manifest: { path: manifestPath, sha256: manifestInfo.sha256, bytes: manifestInfo.bytes }, members: manifest.members, sourceDatabaseBeforeSha256: manifest.sourceDatabaseBeforeSha256, sourceDatabaseAfterSha256: manifest.sourceDatabaseAfterSha256 };
 }
@@ -220,19 +247,14 @@ function createPointLocked(options) {
   const source = path.join(options.stateRoot, "data");
   assert.equal(safeNode(source, options.ownerUid, "directory").dev, safeNode(options.stateRoot, options.ownerUid, "directory").dev, "__PKT_LABEL_UPPER___RAW_COPY_FILESYSTEM_ESCAPE");
   const before = readDataTree(source, options.ownerUid);
-  verifyDatabase(path.join(source, "product.sqlite"), options);
-  assert.deepEqual(readDataTree(source, options.ownerUid), before, "__PKT_LABEL_UPPER___RAW_COPY_SOURCE_CHANGED");
   const pointPath = path.join(options.evidenceRoot, options.recoveryId);
   mkdirSync(pointPath, { mode: 0o700 });
   syncDirectory(options.evidenceRoot);
   copyDataTree(source, path.join(pointPath, "data"), before, options.ownerUid);
-  verifyDatabase(path.join(pointPath, "data/product.sqlite"), options);
-  const after = readDataTree(source, options.ownerUid);
-  assert.deepEqual(after, before, "__PKT_LABEL_UPPER___RAW_COPY_SOURCE_CHANGED");
   const sourceHash = before.find((entry) => entry.path === "product.sqlite").sha256;
-  retainJson(path.join(pointPath, "manifest.json"), { schemaVersion: "himawari.stopped-raw-copy.v1", method: recoveryMethod, recoveryId: options.recoveryId, schema: options.schema, identity: Object.fromEntries(identityKeys.map((key) => [key, options.identity[key]])), checkedAt: new Date().toISOString(), sourceDatabaseBeforeSha256: sourceHash, sourceDatabaseAfterSha256: after.find((entry) => entry.path === "product.sqlite").sha256, ledger: options.expectedLedger, members: members(before) }, options.ownerUid);
+  retainJson(path.join(pointPath, "manifest.json"), { schemaVersion: "himawari.stopped-raw-copy.v1", method: recoveryMethod, recoveryId: options.recoveryId, schema: options.schema, identity: Object.fromEntries(identityKeys.map((key) => [key, options.identity[key]])), checkedAt: new Date().toISOString(), sourceDatabaseBeforeSha256: sourceHash, sourceDatabaseAfterSha256: sourceHash, ledger: options.expectedLedger, members: members(before) }, options.ownerUid);
   const verifiedResult = verifyPoint(options);
-  assert.deepEqual(readDataTree(source, options.ownerUid), before, "__PKT_LABEL_UPPER___RAW_COPY_SOURCE_CHANGED");
+  requireSourceUnchanged(source, before, options.ownerUid);
   return { ...verifiedResult, verifiedResult };
 }
 

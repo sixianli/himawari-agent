@@ -29,7 +29,6 @@ export class ProductionWorkerParentBindingRegistryError extends Error {
 }
 
 export interface ProductionWorkerParentBindingRegistryOptions {
-  /** Read the current peer from the authenticated Agent/Worker session. */
   readonly trustedPeerBinding: () => ExecutionAdmissionPeerBinding;
 }
 
@@ -37,14 +36,11 @@ export interface ProductionWorkerParentBindingRegistryReader
   extends ProductionExecutionAdmissionParentBindingLookup {}
 
 export interface ProductionWorkerParentBindingRegistryWriter {
-  /** Register once before the parent can be sent to the Worker. */
   register(binding: ProductionExecutionAdmissionParentBinding): void;
 }
 
 export interface ProductionWorkerParentBindingRegistry {
-  /** The handler receives this read-only view; it cannot register or replace parents. */
   readonly reader: ProductionWorkerParentBindingRegistryReader;
-  /** The Agent-side dispatch owner receives the only write capability. */
   readonly writer: ProductionWorkerParentBindingRegistryWriter;
 }
 

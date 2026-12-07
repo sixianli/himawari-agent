@@ -1,5 +1,3 @@
-// Fault injection selects an occupied loopback port; the OS produces real EADDRINUSE.
-// The installed Job Host and egress implementations are not changed.
 import assert from "node:assert/strict";
 import * as childProcess from "node:child_process";
 import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -67,9 +65,7 @@ try {
       cleanupTimeoutMs: 2000,
     },
     path.join(root, "control"),
-    async () => {
-      /* Explicit probe authority; no production Grant claim. */
-    },
+    async () => {},
   );
   let rejected = false;
   try {

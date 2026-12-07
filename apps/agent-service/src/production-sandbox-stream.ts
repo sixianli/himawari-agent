@@ -25,8 +25,6 @@ export async function sandboxStreamResultUnrecoverable(
   return isSandboxUnrecoverableTermination(termination.reasonCode);
 }
 const key = (value: unknown) => hash(Buffer.from(JSON.stringify(value)));
-/** Immutable, contiguous protected chunks. Polling an issued cursor performs only
- * artifact reads; neither process liveness nor execution authority comes from it. */
 export function createProductionSandboxStream(
   options: Parameters<typeof createProductionSandboxOutput>[0],
 ) {

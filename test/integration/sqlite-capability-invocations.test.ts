@@ -324,7 +324,6 @@ describe("SQLite capability invocation authority", () => {
             modelIdentity: "model:test:fixed",
           }),
           issue: (input) => handles.issue(input),
-          // This test isolates SQLite durability. Policy/approval semantics are tested with ActionPolicyService separately.
           authorize: async (intent) => ({
             decision: "ALLOW",
             basis: { type: "policy", ref: "policy:fixture" },
@@ -2055,7 +2054,6 @@ describe("durable sandbox invocation journal", () => {
           reasonCode: "WORKER_DISCONNECTED",
         };
         await client.sandboxJob(identity, fixture.plan.identity, quarantined);
-        // Replaying an older observation returns the latest durable record without a new write.
         expect(await client.sandboxJob(identity, fixture.plan.identity, starting)).toMatchObject({
           applied: false,
           record: { observation: quarantined },
@@ -2201,7 +2199,6 @@ describe("durable sandbox invocation journal", () => {
       const second = new SandboxJobLifecycleService(options);
       await Promise.all([first.start(fixture.plan.identity), second.start(fixture.plan.identity)]);
       expect(starts).toBe(1);
-      // The cancelled losing host must not quarantine the winner's running job.
       expect((await journal.read(fixture.plan.identity))?.observation.state).toBe("starting");
       for (const resolve of outcomes) resolve(unknownResult);
       await Promise.all([first.wait(fixture.plan.identity), second.wait(fixture.plan.identity)]);
@@ -2394,7 +2391,6 @@ describe("durable sandbox invocation journal", () => {
       await expect(execution.read(candidate, fixture.scope.parentRequestId)).rejects.toThrow(
         "SANDBOX_SCOPE_UNAVAILABLE",
       );
-      // History still belongs to the original operation; it never invokes the live grant reader.
       expect(await readSandboxScopeSnapshot(candidate, dependencies)).toEqual(fixture.scope);
       await expect(
         readSandboxScopeSnapshot(

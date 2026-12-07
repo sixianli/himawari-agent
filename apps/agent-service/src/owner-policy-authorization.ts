@@ -60,7 +60,6 @@ export async function applyOwnerPolicyAuthorization(input: {
     });
     return;
   }
-  // An explicit rejection or an already requested human decision is never overridden.
   if (approval && (!approval.policyAuthorization || approval.status !== "pending")) return;
   const policyAuthorization = { key: input.key, revision: input.revision };
   if (

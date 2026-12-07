@@ -1,7 +1,5 @@
 import { lstat, readdir, readFile, readlink } from "node:fs/promises";
 
-/** Identity of PID 1 in the innermost task namespace, captured before user code.
- * Kernel termination of namespace PID 1 kills the remaining namespace members. */
 export interface LinuxNamespaceIdentity {
   readonly namespaceId: string;
   readonly initPid: number;
@@ -65,7 +63,6 @@ export async function captureLinuxNamespace(
   const names = (await readdir("/proc")).filter((name) => /^\d+$/.test(name));
   if (names.length > 16384) throw new Error("NAMESPACE_CAPTURE_CAPACITY");
   const processes: ProcessIdentity[] = [];
-  // Bounded batches avoid exhausting file descriptors on busy hosts.
   for (let offset = 0; offset < names.length; offset += 64) {
     const batch = await Promise.all(
       names.slice(offset, offset + 64).map(async (name) => {
@@ -106,8 +103,6 @@ export async function captureLinuxNamespace(
   if ((await readLinuxNamespaceState(proof)) !== "alive") throw new Error("NAMESPACE_INIT_CHANGED");
   return Object.freeze(proof);
 }
-/** Read-only: never signal a recycled PID. A different birth marker proves the
- * old namespace init exited; same-birth inconsistent namespace remains unknown. */
 export async function readLinuxNamespaceState(
   identity: LinuxNamespaceIdentity,
 ): Promise<"alive" | "released" | "unknown"> {

@@ -71,8 +71,6 @@ export type CapabilityInvocationEvent =
       readonly occurredAt: string;
     };
 
-/** Current Agent-owned permission for an already admitted invocation. A successful
- * check is not a reusable grant and does not consume another use. */
 export interface CapabilityInvocationAuthorityPort {
   assertCurrent(input: {
     readonly handleRef: string;
@@ -149,7 +147,6 @@ export interface CapabilityArtifactVerification {
 }
 
 export interface CapabilityRuntimeQualification {
-  /** SRT evidence is explicit; legacy enforcement booleans must remain truthful. */
   readonly sandbox?: SandboxRuntimeQualification;
   readonly qualificationVersion: "capability-runtime-qualification.v1";
   readonly platform: "darwin" | "linux" | "other";
@@ -299,15 +296,12 @@ export interface CapabilityRegistryStorePort {
     record: CapabilityRegistryRecord,
     expectedRevision: number,
   ): Promise<CapabilityRegistryRecord>;
-  /** Atomically persists a disabling lifecycle and invalidates dependent runtime authority. */
   invalidateCapabilityAuthority?(
     record: CapabilityRegistryRecord,
     expectedRevision: number,
     revokedAt: string,
   ): Promise<CapabilityRegistryRecord>;
-  /** Lists the scheduled jobs still depending on the capability (not cancelled). */
   listScheduledJobRefs?(capabilityRef: string): Promise<readonly string[]>;
-  /** Atomically switches a capability version and revokes Handles bound to the previous version. */
   switchCapabilityVersion?(
     record: CapabilityRegistryRecord,
     expectedRevision: number,
@@ -384,7 +378,6 @@ export interface ConsumeCapabilityExecutionHandleInput {
 }
 
 export interface CapabilityExecutionHandleStorePort {
-  /** Enumerate only persisted handles belonging to this Run; consumers revalidate before use. */
   listRunExecutionHandles?(runId: RunId, at: string): Promise<readonly CapabilityExecutionHandle[]>;
   createExecutionHandle(
     handle: CapabilityExecutionHandle,

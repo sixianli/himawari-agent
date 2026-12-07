@@ -21,8 +21,6 @@ export interface WorkspaceCopySaveSnapshot {
   readonly dependencies: readonly PreparedFileOperation[];
   readonly candidate: HostFilePublication | null;
 }
-/** Uses the existing per-file algorithms and durable fixed-runner receipt format.
- * Only the host stages this snapshot. It is never accepted from tool arguments. */
 export async function readWorkspaceCopySaveSnapshot(input: {
   scope: SandboxScope;
   workspace: string;
@@ -164,7 +162,6 @@ export async function createWorkspaceCopyPublication(input: {
   });
   return {
     async execute() {
-      // A reopened runner must not turn uncertain prior effects into a second write.
       if (sequence) throw new Error("COPY_SAVE_ALREADY_STARTED");
       await persist();
       const request = { operationId: operation.id, expectedHash: operation.canonicalHash };
@@ -198,7 +195,6 @@ export async function createWorkspaceCopyPublication(input: {
       const source = await platform.inspect(grant, operation.relativePath);
       if (operation.operation === "create" || operation.operation === "update") {
         if (!operation.publication) return;
-        // Recover only this publication's inode. Never call create/replace again.
         const identity = await platform.recoverPublication(
           grant,
           operation.relativePath,
