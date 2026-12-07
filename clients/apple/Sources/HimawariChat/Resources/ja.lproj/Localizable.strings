@@ -11,6 +11,7 @@
 "process.waiting" = "同意待ち";
 "process.expand" = "各ステップを表示";
 "process.didThings" = "%d 件やりました";
+"process.written" = "%@ 書いた";
 "process.failed" = "できませんでした";
 "process.failedBecause" = "できませんでした：%@";
 "process.failedRetried" = "できませんでした：%@（自動で1回やり直しました）";

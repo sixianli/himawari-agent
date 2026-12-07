@@ -135,6 +135,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.stillFrames, environment.stillFrames)
                 .environment(\.processOffline, environment.processOffline)
                 .environment(\.processStepsOpenAfter, environment.processStepsOpenAfter)
+                .environment(\.listClock, environment.listClock)
                 .environment(\.timeRevealWidth, environment.timeRevealWidth)
                 .environment(\.chatAttachmentImage, environment.chatAttachmentImage)
                 .environment(\.chatFilePreview, environment.chatFilePreview)

@@ -48,7 +48,7 @@ import Testing
         let records = try decoder.decode([ExecutionRecord].self, from: Data(json.utf8))
         let steps = ProcessLine.steps(from: records)
         #expect(steps.count == 1)
-        #expect(steps.first?.icon == .puzzle)
+        #expect(steps.first?.icon == .point)
         #expect(steps.first?.phase == .unrecognized)
         #expect(steps.first?.title == "交给 Mac")
         guard case let .finished(finished, _) = ProcessLine.make(records: records, runStatus: "completed") else {
@@ -82,7 +82,7 @@ import Testing
                 continue
             }
             #expect(current.phase == .unrecognized)
-            #expect(current.icon == .puzzle)
+            #expect(current.icon == .point)
         }
     }
 
@@ -104,7 +104,7 @@ import Testing
         }
         #expect(current.phase == .unrecognized)
         #expect(current.title == "等你补充")
-        #expect(current.icon == .puzzle)
+        #expect(current.icon == .point)
         let followed = try records(#"[{"id":"r1","sequence":1,"itemId":"s","kind":"status","phase":"waiting_for_input","name":"等你补充","text":"","occurredAt":"2026-11-13T00:00:00Z"},{"id":"r2","sequence":2,"itemId":"m","kind":"message","phase":"updated","name":"answer","text":"","occurredAt":"2026-11-13T00:00:01Z"}]"#)
         guard case let .working(later, _) = ProcessLine.make(records: followed, runStatus: "running") else {
             Issue.record("a later message must not bring the thinking spinner back")
