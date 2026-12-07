@@ -235,7 +235,7 @@ enum SelectableText {
                     font = UIFont(descriptor: italic, size: font.pointSize)
                 }
                 var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-                if message.fromAgent { attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = AnswerFont.chineseTypesetting }
+                if message.fromAgent { attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = AnswerFont.fullWidthPunctuationTypesetting }
                 if let link = run.link { attributes[.link] = link }
                 out.append(NSAttributedString(string: piece, attributes: attributes))
             }

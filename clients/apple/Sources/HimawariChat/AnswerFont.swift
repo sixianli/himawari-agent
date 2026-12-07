@@ -11,7 +11,7 @@ import AppKit
 enum AnswerFont {
     static let chineseRegular = "NotoSerifSC-Regular"
     static let chineseSemibold = "NotoSerifSC-SemiBold"
-    static let chineseTypesetting = "zh-Hans"
+    static let fullWidthPunctuationTypesetting = "en"
 
     static let registered: Bool = {
         let urls = [chineseRegular, chineseSemibold].compactMap {
@@ -31,12 +31,6 @@ enum AnswerFont {
         return font
     }
 
-    private static func withHalfWidthPunctuation(_ font: CTFont) -> CTFont {
-        let halt: [[String: Any]] = [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]]
-        let descriptor = CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(font), [kCTFontFeatureSettingsAttribute: halt] as CFDictionary)
-        return CTFontCreateCopyWithAttributes(font, 0, nil, descriptor)
-    }
-
     private static func build(size: CGFloat, semibold: Bool) -> CTFont {
         _ = registered
         let chinese = semibold ? chineseSemibold : chineseRegular
@@ -44,12 +38,12 @@ enum AnswerFont {
         let system = UIFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular).fontDescriptor
         let serif = system.withDesign(.serif) ?? system
         let cascaded = serif.addingAttributes([.cascadeList: [UIFontDescriptor(name: chinese, size: size)]])
-        return withHalfWidthPunctuation(UIFont(descriptor: cascaded, size: size) as CTFont)
+        return UIFont(descriptor: cascaded, size: size) as CTFont
         #else
         let system = NSFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular).fontDescriptor
         let serif = system.withDesign(.serif) ?? system
         let cascaded = serif.addingAttributes([.cascadeList: [NSFontDescriptor(name: chinese, size: size)]])
-        return withHalfWidthPunctuation((NSFont(descriptor: cascaded, size: size) ?? NSFont.systemFont(ofSize: size)) as CTFont)
+        return (NSFont(descriptor: cascaded, size: size) ?? NSFont.systemFont(ofSize: size)) as CTFont
         #endif
     }
 }
@@ -64,7 +58,7 @@ struct AnswerType: ViewModifier {
         content
             .font(Font(AnswerFont.make(size: token.size * ratio, semibold: semibold)))
             .tracking(token.tracking)
-            .typesettingLanguage(Locale.Language(identifier: AnswerFont.chineseTypesetting))
+            .typesettingLanguage(Locale.Language(identifier: AnswerFont.fullWidthPunctuationTypesetting))
             .hmLineHeight(token.lineHeight.map { $0 * ratio })
     }
 }
