@@ -40,6 +40,16 @@
       "uncovered": "演示场景里发消息不会真发出去；发送中、回答中、发两次只发一条、断网后补发，由端到端测试 EndToEndTests 用设置码和通行密钥登录真测试服务器后覆盖，这几个演示场景只用来截图"
     },
     {
+      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；进行中打字时停止和发送并排",
+      "scenes": ["16-chat-states-8-writing-file"],
+      "checks": "写文件时那一行写“写 文件名”，不写“写入文件”；后面跟“已写 N KB · m:ss”；只跑了几秒的一轮不显示用时和大小；点这一行进这一轮的步骤页；进行中打字后停止钮还在，发送钮在它旁边",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps",
+        "HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
+        "HimawariUITests/ChatComposerTests/testTypingWhileItWorksKeepsStopBesideSend"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选中全文（不另开一页），点别处结束选择",

@@ -1142,7 +1142,10 @@ export class ProductionSubthreads {
         if (event.eventType !== "runtime.tool_intent") continue;
         const envelope = await this.#tracePayload(event, event.payloadRef);
         const tool = await this.#tracePayload(event, envelope["payloadRef"]);
-        step = modelToolActivity(tool["arguments"]);
+        step = modelToolActivity(
+          tool["arguments"],
+          typeof tool["toolName"] === "string" ? tool["toolName"] : "",
+        );
       }
       if (events.length < STOP_TRACE_PAGE) break;
     }

@@ -735,8 +735,12 @@ describe("[P1-1] device client routes", () => {
     await expect.poll(changes, { timeout: 3000 }).toBeGreaterThan(0);
     const changesBefore = changes();
 
-    const call = { id: "call-brief", name: "write", arguments: { path: "brief.html" } };
-    live.toolProgress({ threadId, runId, calls: [{ ...call, lines: 3 }] });
+    const call = {
+      id: "call-brief",
+      name: "write",
+      arguments: { path: "brief.html", activity: "写各国新闻简报", activityIcon: "puzzle" },
+    };
+    live.toolProgress({ threadId, runId, calls: [{ ...call, bytes: 3 }] });
     const first = await get(h, client, `threads/${threadId}/runs/${runId}/execution`, "after=0");
     expect(first.statusCode, first.body).toBe(200);
     const writingItem = (first.json().payload.records as { name: string; itemId: string }[]).find(
@@ -744,12 +748,17 @@ describe("[P1-1] device client routes", () => {
     )?.itemId;
     expect(writingItem).toBeDefined();
     expect(await writing()).toEqual([
-      expect.objectContaining({ kind: "tool", name: "write" }),
+      expect.objectContaining({
+        kind: "tool",
+        name: "write",
+        activity: "写各国新闻简报",
+        activityIcon: "file-pencil",
+      }),
       expect.objectContaining({ kind: "status", name: "runtime.tool_call.writing", text: "3" }),
     ]);
     await expect.poll(changes, { timeout: 3000 }).toBeGreaterThan(changesBefore);
 
-    live.toolProgress({ threadId, runId, calls: [{ ...call, lines: 40 }] });
+    live.toolProgress({ threadId, runId, calls: [{ ...call, bytes: 40 }] });
     expect(await writing()).toContainEqual(
       expect.objectContaining({ name: "runtime.tool_call.writing", text: "40" }),
     );
@@ -789,7 +798,7 @@ describe("[P1-1] device client routes", () => {
     live.toolProgress({
       threadId,
       runId: run.runId,
-      calls: [{ id: "call-late", name: "write", arguments: { path: "late.html" }, lines: 9 }],
+      calls: [{ id: "call-late", name: "write", arguments: { path: "late.html" }, bytes: 9 }],
     });
     const records = (
       await get(h, client, `threads/${threadId}/runs/${run.runId}/execution`, "after=0")
