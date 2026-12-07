@@ -19,7 +19,7 @@ enum ScrollBench {
 
     enum Target: Equatable {
         case chat(DemoChatFixtures.ScrollLoad)
-        case sheet(SheetPage, overChat: Bool)
+        case sheet(SheetPage, overChat: Bool, parentRedraws: Bool)
         case idle(IdleScene, still: Bool)
         case baseline
 
@@ -39,8 +39,9 @@ enum ScrollBench {
             case "sheet":
                 guard let page = SheetPage(rawValue: parts[1]) else { return nil }
                 switch modifier {
-                case nil: self = .sheet(page, overChat: true)
-                case "alone": self = .sheet(page, overChat: false)
+                case nil: self = .sheet(page, overChat: true, parentRedraws: true)
+                case "alone": self = .sheet(page, overChat: false, parentRedraws: true)
+                case "still": self = .sheet(page, overChat: false, parentRedraws: false)
                 default: return nil
                 }
             case "idle":
@@ -60,6 +61,7 @@ enum ScrollBench {
         case memory
         case models
         case her
+        case list
     }
 
     enum IdleScene: String {
@@ -106,8 +108,8 @@ struct ScrollBenchView: View {
         switch target {
         case .chat(let load):
             ChatScrollBench(load: load, label: label)
-        case .sheet(let page, let overChat):
-            SheetScrollBench(page: page, overChat: overChat, label: label)
+        case .sheet(let page, let overChat, let parentRedraws):
+            SheetScrollBench(page: page, overChat: overChat, parentRedraws: parentRedraws, label: label)
         case .idle(let scene, let still):
             IdleBench(scene: scene, still: still, label: label)
         case .baseline:
@@ -174,6 +176,7 @@ private struct ChatScrollBench: View {
 private struct SheetScrollBench: View {
     let page: ScrollBench.SheetPage
     let overChat: Bool
+    let parentRedraws: Bool
     let label: String
     @State private var store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic))
     @State private var open = false
@@ -190,15 +193,18 @@ private struct SheetScrollBench: View {
         }
         .environment(\.listClock, DemoChatFixtures.now)
         .sheet(isPresented: $open) {
-            sheet.presentationDetents([.large])
+            StableContent(key: page) { sheet }
+                .equatable()
+                .presentationDetents([.large])
         }
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
             if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
             open = true
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+            let redrawing = parentRedraws
             let ticking = Task {
-                while !Task.isCancelled {
+                while redrawing, !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(ScrollBench.parentRedrawSeconds))
                     redraws += 1
                 }
@@ -214,6 +220,10 @@ private struct SheetScrollBench: View {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage()
+        case .list:
+            List(0..<ScrollBench.baselineRows, id: \.self) { row in
+                Text("Row \(row)")
+            }
         }
     }
 }
@@ -277,10 +287,20 @@ struct CPUSpan {
     var mainSeconds: Double = 0
     var processSeconds: Double = 0
     var wallSeconds: Double = 0
+    var sizingSeconds: Double = 0
+    var sizings = 0
+    var configureSeconds: Double = 0
+    var configures = 0
+    var layoutSeconds: Double = 0
+    var longestLayoutSeconds: Double = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
+    private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
 
     @MainActor
     mutating func start() {
+        let cost = TranscriptCost.shared
+        cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
+        cost.resetLongest()
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
@@ -291,11 +311,30 @@ struct CPUSpan {
         processSeconds = CPUClock.process() - started.process
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
+        if let cellsAtStart {
+            let cost = TranscriptCost.shared
+            sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
+            sizings = cost.sizings - cellsAtStart.sizings
+            configureSeconds = cost.configureSeconds - cellsAtStart.configure
+            configures = cost.configures - cellsAtStart.configures
+            layoutSeconds = cost.layoutSeconds - cellsAtStart.layout
+            longestLayoutSeconds = cost.longestLayoutSeconds
+        }
     }
 
     var json: [String: Any] {
         let per = { (seconds: Double) in wallSeconds > 0 ? ((seconds * 1000 / wallSeconds) * 10).rounded() / 10 : 0 }
-        return ["mainCpuMsPerS": per(mainSeconds), "processCpuMsPerS": per(processSeconds), "wallSeconds": (wallSeconds * 1000).rounded() / 1000]
+        return [
+            "mainCpuMsPerS": per(mainSeconds),
+            "processCpuMsPerS": per(processSeconds),
+            "wallSeconds": (wallSeconds * 1000).rounded() / 1000,
+            "cellSizingMsPerS": per(sizingSeconds),
+            "cellSizings": sizings,
+            "cellConfigureMsPerS": per(configureSeconds),
+            "cellConfigures": configures,
+            "cellLayoutMsPerS": per(layoutSeconds),
+            "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
+        ]
     }
 }
 
