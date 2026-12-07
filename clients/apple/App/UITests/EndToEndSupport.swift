@@ -18,6 +18,17 @@ struct EndToEndBackend: Sendable {
         let longRequest: String
         let toolRequest: String
         let toolActivity: String
+        let approvalRequest: String
+        let sent: String
+        let notSent: String
+        let fileRequest: String
+        let fileBody: String
+    }
+
+    struct Approval: Decodable, Sendable {
+        let id: String
+        let runId: String
+        let status: String
     }
 
     struct StoredMessage: Decodable, Sendable {
@@ -59,6 +70,23 @@ struct EndToEndBackend: Sendable {
             throw URLError(.badServerResponse)
         }
         return try JSONDecoder().decode(Seeded.self, from: data).messages
+    }
+
+    func approvals() async throws -> [Approval] {
+        struct Listed: Decodable { let approvals: [Approval] }
+        let listed: Listed = try await call("GET", "approvals")
+        return listed.approvals
+    }
+
+    func startBackgroundRound(saying text: String) async throws {
+        struct Started: Decodable { let started: Bool }
+        let _: Started = try await call("POST", "background", query: [URLQueryItem(name: "text", value: text)])
+    }
+
+    func backgroundRoundState(saying text: String) async throws -> String {
+        struct State: Decodable { let state: String }
+        let state: State = try await call("GET", "background", query: [URLQueryItem(name: "text", value: text)])
+        return state.state
     }
 
     func goOffline() async throws {

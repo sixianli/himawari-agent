@@ -354,7 +354,102 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
     }
 
-    private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
+    func testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.approvalRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let agree = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.confirm"))).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(60) { reveal(agree) }, "no approval card with an agree button in the chat while the step waits for the owner")
+        XCTAssertFalse(shownAnswer(to: text).contains(answers.sent), "the answer said the email was sent before the owner agreed")
+        attachScreenshot("approval card in the chat", app: app)
+        agree.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after agreeing on the card")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.sent), "after agreeing the answer does not say the email was sent")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.map(\.status), ["approved"], "the server did not record exactly one approved approval for this step")
+    }
+
+    func testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.approvalRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let decline = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.deny"))).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(60) { reveal(decline) }, "no approval card with a decline button in the chat while the step waits for the owner")
+        decline.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after declining on the card")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.notSent), "after declining the answer does not say the email was not sent")
+        XCTAssertFalse(shownAnswer(to: text).contains(answers.sent), "after declining the answer still says the email was sent")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one denied approval for this step")
+    }
+
+    func testWhatABackgroundRoundWritesStaysOutOfTheMainConversation() async throws {
+        let marker = "后台记号 \(UUID().uuidString.prefix(6))"
+        try await backend.startBackgroundRound(saying: marker)
+        var state = "running"
+        let deadline = Date().addingTimeInterval(90)
+        while state == "running", Date() < deadline {
+            try await Task.sleep(for: .milliseconds(500))
+            state = try await backend.backgroundRoundState(saying: marker)
+        }
+        XCTAssertEqual(state, "finished", "the background round did not finish on the server")
+        _ = try await backend.firstCharacterArrival(of: marker)
+        let leaked = app.waitFor(5, poll: 1) { app.texts(containing: marker).firstMatch.exists }
+        attachScreenshot("main conversation after a background round", app: app)
+        XCTAssertFalse(leaked, "the words a background round wrote showed up in the main conversation")
+
+        send(marker)
+        XCTAssertTrue(
+            app.waitFor(60) { app.texts(containing: "\(answers.opening)“\(marker)”").firstMatch.exists },
+            "the same words as the owner's own message were not answered in the main conversation"
+        )
+    }
+
+    func testAFileHimawariWroteOpensFromItsAnswer() async throws {
+        let tag = String(UUID().uuidString.prefix(6))
+        let name = "e2e-\(tag).txt"
+        let text = "\(answers.fileRequest) \(tag)"
+        send(text)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        let fileRows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.file."))
+        let file = fileRows.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(30) { reveal(file) }, "the answer has no attachment row for \(name)")
+        attachScreenshot("answer with a file", app: app)
+        file.tap()
+        XCTAssertTrue(
+            app.waitFor(30) { app.texts(containing: answers.fileBody).firstMatch.exists },
+            "opening \(name) did not show what Himawari wrote in it"
+        )
+        attachScreenshot("the file Himawari wrote", app: app)
+        app.buttons[AppStrings.text("fileViewer.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(10) { !app.texts(containing: answers.fileBody).firstMatch.exists }, "the file viewer did not close")
+
+        let shownBefore = fileRows.count
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        dismissKeyboard()
+        XCTAssertLessThanOrEqual(fileRows.count, shownBefore, "an answer that wrote no file shows an attachment row")
+    }
+
+    private func shownAnswer(to text: String) -> String {
+        let answer = answer(to: text)
+        guard answer.exists else { return "" }
+        return [answer.label, answer.value as? String ?? ""].joined()
+    }
+
+    private func reveal(_ element: XCUIElement) -> Bool {
+        if element.exists, element.isHittable { return true }
+        if element.exists { app.swipeUp(velocity: .slow) }
+        return false
+    }
+
+    private func dismissKeyboard() {
         if app.keyboards.firstMatch.exists {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
         }
@@ -363,6 +458,10 @@ final class EndToEndTests: XCTestCase {
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
         }
         XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
+    }
+
+    private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
+        dismissKeyboard()
         _ = app.waitFor(10) {
             if app.shows(bubble) { return true }
             app.swipeUp(velocity: .slow)

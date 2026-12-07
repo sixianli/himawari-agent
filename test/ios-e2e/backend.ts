@@ -7,8 +7,9 @@ import { connect, createServer as createTcpServer, type Server, type Socket } fr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect } from "node:tls";
-import { ExecutionLiveFeed } from "@himawari-agent/application";
+import { ExecutionLiveFeed, ThreadCommandService } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
@@ -16,6 +17,13 @@ import {
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
+import {
+  InboxRunRegistry,
+  ProductionInboxDelivery,
+} from "../../apps/agent-service/src/production-inbox-delivery.ts";
+import type { InboxDeliveryResult } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import {
   agentId,
@@ -30,12 +38,23 @@ import {
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  APPROVAL_REQUEST,
+  APPROVAL_TOOL,
   e2eAnswer,
+  FILE_BODY,
+  FILE_REQUEST,
+  FILE_TOOL,
+  fileNameFor,
   LONG_REQUEST,
+  NOT_SENT,
+  SENT,
   TOOL_ACTIVITY,
   TOOL_NAME,
   TOOL_REQUEST,
+  type ToolOutcome,
+  WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { e2eTools } from "./tools.ts";
 
 class LiveClock extends ManualClock {
   override now(): string {
@@ -165,18 +184,15 @@ async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: ne
     tokenSize: { min: 1, max: 2 },
   });
   const respond = (context: unknown) => {
-    const owner = lastOwnerText(context);
-    if (owner.trim().startsWith(TOOL_REQUEST) && !toolAnsweredSinceOwner(context)) {
+    const owner = lastOwnerText(context).trim();
+    const tool = toolOutcomeSinceOwner(context);
+    const call = toolCallFor(owner);
+    if (call && tool === "none")
       return ai.fauxAssistantMessage(
-        ai.fauxToolCall(
-          TOOL_NAME,
-          { activity: TOOL_ACTIVITY, activityIcon: "world-search" },
-          { id: `e2e-tool-${randomUUID()}` },
-        ),
+        ai.fauxToolCall(call.name, call.input, { id: `e2e-tool-${randomUUID()}` }),
         { stopReason: "toolUse" },
       );
-    }
-    return ai.fauxAssistantMessage(e2eAnswer(owner));
+    return ai.fauxAssistantMessage(e2eAnswer(owner, tool));
   };
   const refill = () => faux.setResponses(Array.from({ length: 500 }, () => respond));
   refill();
@@ -215,10 +231,33 @@ async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: ne
   return { models, descriptor: descriptor as never };
 }
 
-function toolAnsweredSinceOwner(context: unknown): boolean {
-  const messages = (context as { messages?: readonly { role?: string }[] }).messages ?? [];
+function toolCallFor(owner: string): { name: string; input: Record<string, string> } | null {
+  if (owner.startsWith(TOOL_REQUEST))
+    return { name: TOOL_NAME, input: { activity: TOOL_ACTIVITY, activityIcon: "world-search" } };
+  if (owner.startsWith(APPROVAL_REQUEST))
+    return {
+      name: APPROVAL_TOOL,
+      input: { subject: owner, activity: "发邮件", activityIcon: "mail" },
+    };
+  if (owner.startsWith(FILE_REQUEST))
+    return {
+      name: FILE_TOOL,
+      input: {
+        name: fileNameFor(owner),
+        activity: WRITE_FILE_ACTIVITY,
+        activityIcon: "file-pencil",
+      },
+    };
+  return null;
+}
+
+function toolOutcomeSinceOwner(context: unknown): ToolOutcome {
+  const messages =
+    (context as { messages?: readonly { role?: string; isError?: boolean }[] }).messages ?? [];
   const owner = messages.map((message) => message.role).lastIndexOf("user");
-  return messages.slice(owner + 1).some((message) => message.role === "toolResult");
+  const result = messages.slice(owner + 1).findLast((message) => message.role === "toolResult");
+  if (!result) return "none";
+  return result.isError ? "failed" : "succeeded";
 }
 
 export function lastOwnerText(context: unknown): string {
@@ -427,6 +466,17 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     clock,
     live,
     mainThread: true,
+    messageFiles: ({ repository }) => threadMessageFilesReader(repository.threadArtifacts()),
+    files: ({ repository, protector }) =>
+      new BrowserThreadFiles({
+        ownerId,
+        agentId,
+        store: repository.threadArtifacts(),
+        payloads: () => repository.payloadStore(ownerId, agentId),
+        protector,
+        ticketKey: new Uint8Array(32).fill(7),
+        now: () => clock.now(),
+      }),
     beforeReady: (app) => {
       app.addHook("onRequest", async (request) => {
         if (request.url.includes("-stream")) note(`STREAM_OPEN ${request.url.split("?")[0]}`);
@@ -466,6 +516,10 @@ export async function startE2eBackend(): Promise<E2eBackend> {
   const stateDirectory = path.join(root, "pi");
   await mkdir(stateDirectory, { recursive: true });
   const failures: unknown[] = [];
+  const ids = { next: (namespace: string) => `${namespace}:${randomUUID()}` };
+  const workspace = path.join(root, "workspace");
+  await mkdir(workspace, { recursive: true });
+  const tools = e2eTools({ h, clock, workspace, ids });
   const runs = createProductionRunComposition({
     egress: testModelEgress(),
     configuration: {
@@ -485,29 +539,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     modelRegistry: [model.descriptor],
     protector: h.protector,
     memory: adapters.memory,
-    tools: {
-      listAuthorized: async () => [
-        {
-          name: TOOL_NAME,
-          capabilityRef: "ios-e2e-lookup",
-          capabilityHandleRef: "ios-e2e-handle",
-          description: "Look something up for the end-to-end test.",
-          parameters: { type: "object", properties: {} },
-        },
-      ],
-      preflight: async () => ({
-        allowed: true,
-        permissionDecisionRef: "ios-e2e-policy",
-        reasonCode: "ios_e2e",
-      }),
-      execute: async () => ({
-        outcome: "succeeded",
-        resultRef: null,
-        errorCode: null,
-        externalActionId: null,
-        modelContent: "查到了。",
-      }),
-    },
+    tools: tools.port,
     workers: new ScriptedWorkerRunPort(),
     live,
     policy: async () => ({
@@ -520,7 +552,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       memoryLimit: 5,
     }),
     clock,
-    ids: { next: (namespace: string) => `${namespace}:${randomUUID()}` },
+    ids,
     instanceId: "ios-e2e",
     cwd: stateDirectory,
     agentDir: path.join(stateDirectory, "agent"),
@@ -530,6 +562,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     },
   });
   void runs.loop.start();
+  const background = backgroundRuns(h, clock);
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();
   const control = createHttpServer((request, response) => {
@@ -557,6 +590,11 @@ export async function startE2eBackend(): Promise<E2eBackend> {
           longRequest: LONG_REQUEST,
           toolRequest: TOOL_REQUEST,
           toolActivity: TOOL_ACTIVITY,
+          approvalRequest: APPROVAL_REQUEST,
+          sent: SENT,
+          notSent: NOT_SENT,
+          fileRequest: FILE_REQUEST,
+          fileBody: FILE_BODY,
         });
       if (route.startsWith("POST /seed?count=")) {
         const count = Number(route.split("=")[1]);
@@ -572,6 +610,22 @@ export async function startE2eBackend(): Promise<E2eBackend> {
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
+      if (url.pathname === "/background") {
+        const text = url.searchParams.get("text") ?? "";
+        if (!text) return reply(400, { error: "text_required" });
+        if (request.method === "POST") return reply(202, background.start(text));
+        if (request.method === "GET") {
+          const state = background.state(text);
+          return state ? reply(200, state) : reply(404, { error: "not_started" });
+        }
+      }
+      if (route === "GET /approvals")
+        return reply(200, {
+          approvals: (await h.repository.authorizationStore().listApprovals(ownerId, agentId)).map(
+            (approval) => ({ id: approval.id, runId: approval.runId, status: approval.status }),
+          ),
+        });
+      if (route === "GET /files") return reply(200, { written: tools.written() });
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });
       return reply(404, { error: "not_found" });
@@ -587,6 +641,111 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       await front.stop();
       await new Promise<void>((resolve) => control.close(() => resolve()));
       await h.app.close();
+    },
+  };
+}
+
+function backgroundRuns(h: Harness, clock: LiveClock) {
+  const threads = h.repository.threadRepository();
+  const commands = new ThreadCommandService({
+    repository: threads,
+    clock,
+    authority: () => authority,
+  });
+  const delivery = new ProductionInboxDelivery({
+    ownerId,
+    agentId,
+    mainThread: new ProductionMainThread({
+      ownerId,
+      agentId,
+      threads,
+      commands,
+      payloads: h.repository.payloadStore(ownerId, agentId),
+      protector: h.protector,
+      clock,
+    }),
+    threads,
+    commands,
+    runs: h.repository.runLifecycle(ownerId, agentId, authority),
+    ledger: h.repository.decisionLedger(),
+    externalContent: h.externalContent,
+    registry: new InboxRunRegistry(),
+    payloads: h.repository.payloadStore(ownerId, agentId),
+    protector: h.protector,
+    clock,
+    checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
+  });
+  const started = new Map<string, { result: InboxDeliveryResult | null; error: string | null }>();
+  return {
+    start(text: string) {
+      const known = started.get(text);
+      if (known) return { started: false };
+      const entry: { result: InboxDeliveryResult | null; error: string | null } = {
+        result: null,
+        error: null,
+      };
+      started.set(text, entry);
+      const now = clock.now();
+      const eventId = `ios-e2e-inbox:${randomUUID()}`;
+      const deliver = async () => {
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          const result = await delivery.deliver({
+            threadId: null,
+            fromOwner: false,
+            signal: AbortSignal.timeout(120_000),
+            events: [
+              {
+                entry: {
+                  id: eventId,
+                  sourceKind: "ios_e2e",
+                  sourceRef: "ios-e2e",
+                  sourceVersion: "1",
+                  externalContent: false,
+                  fromOwner: false,
+                  priority: 0,
+                  threadId: null,
+                  summaryRef: null,
+                  status: "running",
+                  outcome: null,
+                  reasonCode: null,
+                  runId: null,
+                  attempts: 0,
+                  createdAt: now,
+                  updatedAt: now,
+                },
+                source: {
+                  kind: "ios_e2e",
+                  describe: "端到端测试的后台事件",
+                  externalContent: false,
+                  fromOwner: false,
+                  priority: 0,
+                },
+                summary: text,
+              },
+            ],
+          });
+          if (result.status !== "yield") return result;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        throw new Error("IOS_E2E_BACKGROUND_NEVER_RAN");
+      };
+      deliver()
+        .then((result) => {
+          entry.result = result;
+          note(`BACKGROUND ${JSON.stringify(result)}`);
+        })
+        .catch((error: unknown) => {
+          entry.error = String(error);
+          note(`BACKGROUND_FAILED ${entry.error}`);
+        });
+      return { started: true };
+    },
+    state(text: string) {
+      const entry = started.get(text);
+      if (!entry) return null;
+      if (entry.error) return { state: "failed", error: entry.error };
+      if (!entry.result) return { state: "running" };
+      return { state: "finished", result: entry.result };
     },
   };
 }
