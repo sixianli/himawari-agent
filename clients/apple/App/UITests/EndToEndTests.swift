@@ -91,8 +91,7 @@ final class EndToEndTests: XCTestCase {
 
     func testTappingSendTwiceQuicklySendsTheMessageOnce() async throws {
         let text = "twice \(UUID().uuidString.prefix(6))"
-        let composer = app.composer
-        composer.tap()
+        let composer = focusedComposer()
         composer.typeText(text)
         XCTAssertTrue(app.waitFor(5) { app.sendButton.exists }, "no send button after typing")
         app.sendButton.doubleTap()
@@ -508,10 +507,20 @@ final class EndToEndTests: XCTestCase {
         return answer.exists && [answer.label, answer.value as? String ?? ""].joined().contains(answers.ending)
     }
 
-    private func send(_ text: String) {
+    private func focusedComposer() -> XCUIElement {
         let composer = app.composer
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "no chat input box")
-        composer.tap()
+        let focused = app.waitFor(20, poll: 1) {
+            if (composer.value(forKey: "hasKeyboardFocus") as? Bool) == true { return true }
+            if composer.isHittable { composer.tap() }
+            return false
+        }
+        XCTAssertTrue(focused, "the chat input box did not take keyboard focus after tapping it for 20 seconds")
+        return composer
+    }
+
+    private func send(_ text: String) {
+        let composer = focusedComposer()
         composer.typeText(text)
         XCTAssertTrue(app.waitFor(5) { app.sendButton.exists }, "no send button after typing")
         app.sendButton.tap()
