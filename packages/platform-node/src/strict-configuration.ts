@@ -1711,6 +1711,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "toolRefusals",
       "ownerIntentCheck",
       "freezeThreadPrompts",
+      "operator",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1803,6 +1804,11 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             input["freezeThreadPrompts"],
             "configuration.runPolicy.freezeThreadPrompts",
           ),
+        }),
+    ...(input["operator"] === undefined
+      ? {}
+      : {
+          operator: boolean(input["operator"], "configuration.runPolicy.operator"),
         }),
     memoryLimit,
   });
@@ -2052,9 +2058,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const concurrency = record(input["concurrency"], "configuration.concurrency");
   rejectUnknown(
     concurrency,
-    ["totalRuns", "foregroundReserved", "perCategory"],
+    ["totalRuns", "foregroundReserved", "perCategory", "isolatedFailures"],
     "configuration.concurrency",
   );
+  const isolatedFailures =
+    concurrency["isolatedFailures"] === undefined
+      ? undefined
+      : record(concurrency["isolatedFailures"], "configuration.concurrency.isolatedFailures");
+  if (isolatedFailures)
+    rejectUnknown(
+      isolatedFailures,
+      ["maximum", "windowMs"],
+      "configuration.concurrency.isolatedFailures",
+    );
   const totalRuns = integer(
     concurrency["totalRuns"],
     "configuration.concurrency.totalRuns",
@@ -2200,6 +2216,24 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
         concurrency["perCategory"],
         "configuration.concurrency.perCategory",
       ),
+      ...(isolatedFailures === undefined
+        ? {}
+        : {
+            isolatedFailures: Object.freeze({
+              maximum: integer(
+                isolatedFailures["maximum"],
+                "configuration.concurrency.isolatedFailures.maximum",
+                1,
+                10_000,
+              ),
+              windowMs: integer(
+                isolatedFailures["windowMs"],
+                "configuration.concurrency.isolatedFailures.windowMs",
+                1000,
+                86_400_000,
+              ),
+            }),
+          }),
     }),
     deadlines: Object.freeze({
       runMs: integer(deadlines["runMs"], "configuration.deadlines.runMs", 100, 86_400_000),

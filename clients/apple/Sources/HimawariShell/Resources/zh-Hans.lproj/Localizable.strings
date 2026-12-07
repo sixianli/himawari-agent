@@ -1,6 +1,6 @@
 "talk" = "跟 Himawari 说";
 "common.close" = "关闭";
-"main.retry" = "连不上 Himawari，点这里再试";
+"main.retry" = "暂时连不上 Himawari，正在自动重连；点这里马上再试";
 "push.approve" = "同意";
 "push.deny" = "不同意";
 "signIn.hello" = "你好，我是 Himawari";

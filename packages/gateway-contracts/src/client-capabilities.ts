@@ -206,6 +206,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "device.rename"),
   change("v2", "device.revoke"),
   query("v2", "server.status.read"),
+  query("v2", "developer.overview.read"),
   query("v2", "login.devices.read"),
   change("v2", "login.device.revoke"),
   change("v2", "login.devices.revoke_others"),

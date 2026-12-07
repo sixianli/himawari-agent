@@ -116,6 +116,23 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(sent, 1, "the server stored the offline message \(sent) times")
     }
 
+    func testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart() async throws {
+        app.terminate()
+        try await backend.goOffline()
+        app.launch()
+        let retry = AppStrings.text("main.retry")
+        XCTAssertTrue(
+            app.waitFor(30) { app.texts(containing: retry).firstMatch.exists },
+            "the app did not say it could not reach Himawari while the server was down"
+        )
+        try await backend.goOnline()
+        XCTAssertTrue(
+            app.waitFor(60) { app.composer.exists },
+            "the main chat did not open by itself after the server came back; it waited for a tap"
+        )
+        XCTAssertFalse(app.texts(containing: retry).firstMatch.exists, "the app still says it cannot reach Himawari after the server came back")
+    }
+
     func testLongPressOnAMessageOpensItsMenu() async throws {
         let text = "menu \(UUID().uuidString.prefix(6))"
         send(text)
@@ -124,9 +141,8 @@ final class EndToEndTests: XCTestCase {
             "no finished answer for \"\(text)\""
         )
         let bubble = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        pressWhenStill(bubble)
         let copy = app.buttons[AppStrings.text("chat.menu.copy")]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
+        XCTAssertTrue(pressWhenStill(bubble, until: copy), "long press did not open the message menu")
         attachScreenshot("message menu", app: app)
         XCTAssertTrue(app.buttons[AppStrings.text("chat.menu.reply")].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
@@ -137,9 +153,8 @@ final class EndToEndTests: XCTestCase {
         let text = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
         send(text)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
-        pressWhenStill(answer(to: text))
         let steps = app.buttons[AppStrings.text("chat.menu.steps")]
-        XCTAssertTrue(steps.waitForExistence(timeout: 5), "the menu of an answer that used a tool has no steps item")
+        XCTAssertTrue(pressWhenStill(answer(to: text), until: steps), "the menu of an answer that used a tool has no steps item")
         attachScreenshot("menu of an answer that used a tool", app: app)
         steps.tap()
         XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the steps sheet does not show the tool step")
@@ -150,9 +165,8 @@ final class EndToEndTests: XCTestCase {
         let plain = "plain \(UUID().uuidString.prefix(6))"
         send(plain)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
-        pressWhenStill(answer(to: plain))
         let copy = app.buttons[AppStrings.text("chat.menu.copy")]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
+        XCTAssertTrue(pressWhenStill(answer(to: plain), until: copy), "long press did not open the message menu")
         XCTAssertFalse(app.buttons[AppStrings.text("chat.menu.steps")].exists, "an answer that used no tool offers steps")
         attachScreenshot("menu of an answer that used no tool", app: app)
     }
@@ -341,7 +355,23 @@ final class EndToEndTests: XCTestCase {
         )
     }
 
-    private func pressWhenStill(_ bubble: XCUIElement) {
+    func testAStopButtonShowsWhileAnsweringAndStopsTheAnswer() async throws {
+        let text = "\(answers.longRequest) stop \(UUID().uuidString.prefix(6))"
+        send(text)
+        let opening = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
+        XCTAssertTrue(app.waitFor(60) { opening.exists }, "the answer did not start")
+        let stop = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
+        XCTAssertTrue(app.waitFor(5) { stop.exists && stop.isEnabled }, "no stop button while Himawari is answering")
+        XCTAssertFalse(answerFinished(to: text), "the answer finished before the stop button could be tested")
+        stop.tap()
+        XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
+        try await Task.sleep(for: .seconds(8))
+        XCTAssertFalse(answerFinished(to: text), "the answer kept arriving after tapping stop")
+        let stored = try await backend.messages().filter { $0.role == "agent" && $0.text.contains(text) }
+        XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
+    }
+
+    private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
         if app.keyboards.firstMatch.exists {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
         }
@@ -362,7 +392,7 @@ final class EndToEndTests: XCTestCase {
             return frame == lastFrame
         }
         XCTAssertTrue(settled, "the message did not stay still on screen long enough to press")
-        bubble.press(forDuration: 1.0)
+        return DemoApp.longPress(bubble, for: 1.0, until: menuItem)
     }
 
     private func answer(to text: String) -> XCUIElement {

@@ -11,7 +11,11 @@
 "process.waiting" = "同意待ち";
 "process.expand" = "各ステップを表示";
 "process.didThings" = "%d 件やりました";
+"process.written" = "%@ 書いた";
 "process.failed" = "できませんでした";
+"process.unconfirmed" = "エラーが起きて、結果を受け取れませんでした";
+"process.unconfirmedWithSteps" = "エラーが起きました。一部はもう済んでいるかもしれないので、各ステップを確かめてから再試行してください";
+"process.retry" = "再試行";
 "process.failedBecause" = "できませんでした：%@";
 "process.failedRetried" = "できませんでした：%@（自動で1回やり直しました）";
 "process.failure.PI_MODEL_RATE_LIMITED" = "モデル側が混み合っていて制限されました";

@@ -730,6 +730,49 @@ it("selects trusted Run policy and binds instruction content across configuratio
   );
 });
 
+it("keeps a conversation on the model the owner chose, and falls back to the default only when that model is gone", async () => {
+  const adapters = createReferenceAdapterSet();
+  const configuration = {
+    ...selectedEmbeddingConfiguration(temporaryDirectory),
+    runPolicy: { version: "policy-v1", timeZone: "Asia/Tokyo", memoryLimit: 10 },
+  };
+  const source: RunExecutionSource = {
+    ownerId: configuration.ownerId,
+    agentId: configuration.agentId,
+    runId: "model-run" as RunExecutionSource["runId"],
+    sessionId: "model-session" as RunExecutionSource["sessionId"],
+    threadId: null,
+    triggerId: "model-trigger" as RunExecutionSource["triggerId"],
+    sourceType: "user_message",
+    sourceId: "owner-message",
+    payloadRef: "owner-content",
+    dataClassification: "private",
+    occurredAt: "2026-09-10T23:04:00.000Z",
+  };
+  const policy = createProductionRunPolicy({
+    configuration,
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    handles: { listRunExecutionHandles: async () => [] },
+    clock: adapters.clock,
+    ids: adapters.ids,
+  });
+  const kept = await policy({
+    ...source,
+    modelSelection: { modelRef: "model-primary", thinkingLevel: "high", inherited: true },
+  });
+  expect(kept).toMatchObject({ modelRef: "model-primary", thinkingLevel: "high" });
+  const gone = await policy({
+    ...source,
+    modelSelection: { modelRef: "retired-model", thinkingLevel: "low", inherited: true },
+  });
+  expect(gone.modelRef).toBe("model-primary");
+  expect(gone).not.toHaveProperty("thinkingLevel");
+  await expect(
+    policy({ ...source, modelSelection: { modelRef: "retired-model", thinkingLevel: "low" } }),
+  ).rejects.toThrow("RUN_POLICY_MODEL_DISCLOSURE_DENIED");
+});
+
 it("[ADR-0285] puts the subthread status board only in the main conversation's runtime environment, never in the system prompt", async () => {
   const adapters = createReferenceAdapterSet();
   const configuration = {

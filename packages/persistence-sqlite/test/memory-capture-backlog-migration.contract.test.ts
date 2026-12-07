@@ -116,8 +116,15 @@ async function openMigrated() {
     database,
     path.join(directory, "snapshot.sqlite"),
   );
-  applyMigrations(database, migrations, { snapshot });
-  return { database, before };
+  applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
+  const afterRebuild = dumpLedgerTables(database);
+  applyMigrations(database, migrations, {
+    snapshot: await createVerifiedMigrationSnapshot(
+      database,
+      path.join(directory, "later-snapshot.sqlite"),
+    ),
+  });
+  return { database, before, afterRebuild };
 }
 
 function insertCaptureDecision(database: Database, id: string, outcome: string) {
@@ -141,8 +148,8 @@ function insertBacklog(database: Database, generationId: string, sourceRunId: st
 
 describe("memory capture backlog migration", () => {
   it("[P3-5] keeps every decision record and the five tables that point at it when the ledger is rebuilt", async () => {
-    const { database, before } = await openMigrated();
-    expect(dumpLedgerTables(database)).toEqual(before);
+    const { database, before, afterRebuild } = await openMigrated();
+    expect(afterRebuild).toEqual(before);
     expect(() => database.prepare("UPDATE decision_signals SET delay_ms = 9").run()).toThrow(
       /DECISION_SIGNAL_IMMUTABLE/u,
     );

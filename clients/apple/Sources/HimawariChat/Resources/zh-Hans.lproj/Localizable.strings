@@ -11,7 +11,11 @@
 "process.waiting" = "等你同意";
 "process.expand" = "点开看每一步";
 "process.didThings" = "做了 %d 件事";
+"process.written" = "已写 %@";
 "process.failed" = "没做成";
+"process.unconfirmed" = "出错了，没拿到结果";
+"process.unconfirmedWithSteps" = "出错了，可能已经做了一部分，先点开看看每一步再决定要不要重试";
+"process.retry" = "重试";
 "process.failedBecause" = "没做成：%@";
 "process.failedRetried" = "没做成：%@（已自动重试一次）";
 "process.failure.PI_MODEL_RATE_LIMITED" = "模型那边请求太多，暂时被限流";
@@ -68,7 +72,7 @@
 "chat.why.hide" = "收起";
 "chat.why.open" = "已展开";
 "chat.why.closed" = "已收起";
-"chat.why.conversations" = "参考了以前的这些对话";
+"chat.why.conversations" = "这条回答用到了以前的这些对话";
 "chat.why.conversations.open" = "跳到对话里的那条消息";
 "chat.reply.toAgent" = "回复 Himawari";
 "chat.reply.toOwner" = "回复你自己";

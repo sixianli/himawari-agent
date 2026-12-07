@@ -91,6 +91,7 @@ import { SqliteCheckpointOperations } from "./sqlite-checkpoint-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
 import { SqliteCorrectionReviewOperations } from "./sqlite-correction-review-operations.ts";
 import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operations.ts";
+import { SqliteDeveloperMetricsOperations } from "./sqlite-developer-metrics-operations.ts";
 import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.ts";
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
@@ -122,6 +123,7 @@ import { SqliteReviewPrereviewOperations } from "./sqlite-review-prereview-opera
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
 import { SqliteRunLifecycleOperations } from "./sqlite-run-lifecycle-operations.ts";
+import { SqliteRunObservationOperations } from "./sqlite-run-observation-operations.ts";
 import { SqliteRunPayloadArtifactOperations } from "./sqlite-run-payload-artifact-operations.ts";
 import { SqliteSensitiveInterceptionOperations } from "./sqlite-sensitive-interception-operations.ts";
 import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
@@ -406,10 +408,12 @@ export class SqliteDurableOperations {
   private readonly appConnections: SqliteAppConnectionOperations;
   private readonly pendingAuthorizations: SqlitePendingAuthorizationOperations;
   private readonly actionLedger: SqliteActionLedgerOperations;
+  private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
   private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelUsage: SqliteModelUsageOperations;
+  private readonly runObservations: SqliteRunObservationOperations;
   private readonly realEval: SqliteRealEvalOperations;
   private readonly webPush: SqliteWebPushOperations;
   private readonly pairedDevices: SqlitePairedDeviceOperations;
@@ -532,6 +536,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
+    this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
     this.ledgerObservation = new SqliteLedgerObservationOperations(
       database,
@@ -544,6 +549,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.modelUsage = new SqliteModelUsageOperations(database, fail, assertDiskHeadroom);
+    this.runObservations = new SqliteRunObservationOperations(database, fail, assertDiskHeadroom);
     this.realEval = new SqliteRealEvalOperations(database, fail, assertDiskHeadroom);
     this.webPush = new SqliteWebPushOperations(database, fail, assertDiskHeadroom);
     this.pairedDevices = new SqlitePairedDeviceOperations(database, fail, assertDiskHeadroom);
@@ -730,6 +736,8 @@ export class SqliteDurableOperations {
     if (operation.startsWith("pendingAuthorizations."))
       return this.pendingAuthorizations.execute(operation, payload);
     if (operation.startsWith("actionLedger.")) return this.actionLedger.execute(operation, payload);
+    if (operation.startsWith("developerMetrics."))
+      return this.developerMetrics.execute(operation, payload);
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
@@ -742,6 +750,8 @@ export class SqliteDurableOperations {
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
     if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
+    if (operation.startsWith("runObservations."))
+      return this.runObservations.execute(operation, payload);
     if (operation.startsWith("realEval.")) return this.realEval.execute(operation, payload);
     if (operation.startsWith("webPush.")) return this.webPush.execute(operation, payload);
     if (operation.startsWith("applePush.")) return this.applePush.execute(operation, payload);

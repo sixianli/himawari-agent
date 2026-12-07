@@ -8,6 +8,7 @@ import {
   ContextFormationService,
   claimFromRunExecutionLease,
   type ExecuteCoordinatedRunInput,
+  ExecutionLiveFeed,
   type ModelInvocationAdmissionPort,
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
@@ -71,6 +72,7 @@ import {
 } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.js";
+import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
@@ -3250,7 +3252,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(await projection.read(query)).toEqual(page);
   });
 
-  it("shows the owner which memories and old conversations the context formation brought to the model", async () => {
+  it("shows the owner which memories the context formation brought, and only the old conversations the answer cited", async () => {
     const setup = await executionFixture();
     const payloads = setup.repository.payloadStore(ownerId, agentId);
     const storeText = async (
@@ -3308,6 +3310,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       "private",
     );
     let issued = 0;
+    const citations = new ProductionRecallCitations((input) => setup.trace.record(input));
     const context = new ContextFormationService({
       memory: {
         search: async () => [
@@ -3339,7 +3342,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         },
       },
       threads: setup.repository.threadRepository(),
-      conversations: {
+      conversations: citations.conversations({
         recall: async () => ({
           payloadRef: "payload-conversation-recall",
           dataClassification: "private" as const,
@@ -3361,7 +3364,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             },
           ],
         }),
-      },
+      }),
       profile: {
         compose: async () => {
           const memoryIds = ["memory-color", "memory-city", "memory-health"].map(createMemoryId);
@@ -3415,29 +3418,35 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       text: "3",
       output: "- 主人最喜欢的颜色是 蓝色",
     });
-    expect(records.find((record) => record.name === "conversation.recall")).toMatchObject({
-      kind: "status",
-      phase: "completed",
-      text: "2",
-      output: [
-        JSON.stringify({
-          day: "2026-11-18",
-          conversationId: "thread-books",
-          sequence: 3,
-          preview: "推荐一本好看的科幻小说",
-          files: [],
-        }),
-        JSON.stringify({
+    expect(records.some((record) => record.name === "conversation.recall")).toBe(false);
+    expect(reads).toEqual([["memory-tea"], ["memory-color", "memory-city", "memory-health"]]);
+    expect(
+      citations.finalAnswer(setup.runId, "就是《三体》。\n〔引用 thread-main#41, thread-gone#2〕"),
+    ).toBe("就是《三体》。");
+    await citations.recordUsed(setup.input.runtime);
+    const cited = await projection.read({
+      ownerId,
+      agentId,
+      threadId: setup.admitted.thread.id,
+      runId: setup.runId,
+      afterSequence: 0,
+      limit: 100,
+    });
+    expect(cited.records.filter((record) => record.name === "conversation.recall")).toEqual([
+      expect.objectContaining({
+        kind: "status",
+        phase: "completed",
+        text: "1",
+        output: JSON.stringify({
           day: "2026-11-30",
           conversationId: "thread-main",
           sequence: 41,
           preview: "这个不是吗？",
           files: [{ name: "スクリーンショット 2026-11-30 15.00.46.png", kind: "file" }],
         }),
-      ].join("\n"),
-    });
-    expect(reads).toEqual([["memory-tea"], ["memory-color", "memory-city", "memory-health"]]);
-    expect(JSON.stringify(records)).not.toContain("PRIVATE_");
+      }),
+    ]);
+    expect(JSON.stringify([records, cited.records])).not.toContain("PRIVATE_");
   });
 
   it("[UI-9] projects encrypted execution history with owner isolation and no raw reasoning or credentials", async () => {
@@ -3947,10 +3956,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(tools).toHaveLength(6);
     expect(tools.map(({ activity, activityIcon }) => [activity, activityIcon])).toEqual([
       ["查东京 明天的 天气", "cloud"],
-      ["查资料", "puzzle"],
+      ["查资料", "world-search"],
       ["搜索网页", "cloud"],
       ["查东京 明天的 天气", "cloud"],
-      ["查资料", "puzzle"],
+      ["查资料", "world-search"],
       ["搜索网页", "cloud"],
     ]);
     for (const tool of tools) {
@@ -5027,6 +5036,202 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(failure).not.toHaveBeenCalled();
   });
 
+  it("[参考了] lists under a reply only the old conversations it cited, and REVERSE shows no card and never the citation line when nothing was cited", async () => {
+    const { createFauxModelFixture } = await import(
+      "../../packages/runtime-pi/test/faux-model-fixture.js"
+    );
+    const { createProductionRunComposition } = await import(
+      "../../apps/agent-service/src/production-run-composition.js"
+    );
+    const setup = await executionFixture();
+    const adapters = createReferenceAdapterSet({ clock });
+    const model = await createFauxModelFixture(
+      "上次推荐的是《三体》。\n〔引用 thread-books#3〕",
+      undefined,
+      [],
+      ["好的，明天 7:00 提醒你带伞。"],
+    );
+    const payloads = setup.repository.payloadStore(ownerId, agentId);
+    for (const [ref, text] of [
+      ["cite-ask-1", "上次你推荐的那本科幻小说叫什么？"],
+      ["cite-ask-2", "明天早上 7:00 提醒我带伞"],
+      ["cite-recall", "以前对话里和主人这句话相关的原话"],
+      ["cite-system", "你是助手。"],
+    ] as const)
+      await payloads.put(
+        await setup.protector.protect({
+          ownerId,
+          agentId,
+          ref,
+          dataClassification: "private",
+          contentType: "text/plain",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: clock.now(),
+        }),
+      );
+    const recalledTurns = [
+      {
+        conversationId: "thread-books",
+        sequence: 3,
+        day: "2026-11-18",
+        startedAt: "2026-11-18T01:00:00.000Z",
+        preview: "推荐一本好看的科幻小说",
+      },
+      {
+        conversationId: "thread-sleep",
+        sequence: 7,
+        day: "2026-11-28",
+        startedAt: "2026-11-28T01:00:00.000Z",
+        preview: "查一下我昨天晚上的睡眠情况",
+      },
+    ];
+    const live = new ExecutionLiveFeed(() => clock.now());
+    const streamed: string[] = [];
+    live.subscribe((event) => {
+      if (event.kind === "text") streamed.push(event.text);
+    });
+    const failure = vi.fn();
+    const composed = createProductionRunComposition({
+      egress: testModelEgress(),
+      live,
+      conversationRecall: {
+        recall: async () => ({
+          payloadRef: "cite-recall",
+          dataClassification: "private" as const,
+          turns: recalledTurns,
+        }),
+      },
+      configuration: {
+        ownerId,
+        agentId,
+        concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
+        deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
+      },
+      repository: setup.repository,
+      authority: {
+        authorityFence: () => authority,
+        authorityLease: () => lease,
+        assertActive: async () => undefined,
+        isAccepting: () => true,
+      },
+      models: model.models,
+      modelRegistry: [model.descriptor],
+      protector: setup.protector,
+      memory: adapters.memory,
+      tools: {
+        listAuthorized: async () => [],
+        preflight: async () => ({
+          allowed: true,
+          permissionDecisionRef: "test-policy",
+          reasonCode: "test",
+        }),
+        execute: async () => {
+          throw new Error("no tool expected");
+        },
+      },
+      workers: new ScriptedWorkerRunPort(),
+      policy: async () => ({
+        modelRef: model.descriptor.ref,
+        systemInstructionRef: "cite-system",
+        policyVersion: "cite-test-policy",
+        policies: [],
+        capabilities: [],
+        capabilityHandleRefs: [],
+        memoryLimit: 5,
+      }),
+      clock,
+      ids: adapters.ids,
+      instanceId: "cite-composition-test",
+      cwd: setup.stateRoot,
+      agentDir: path.join(setup.stateRoot, "pi-agent"),
+      onFailure: failure,
+    });
+    const projection = new ThreadExecutionProjection({
+      threads: setup.repository.threadRepository(),
+      trace: setup.repository.traceStore(),
+      payloads: () => payloads,
+      protector: setup.protector,
+    });
+    const thread = await setup.commands.create({
+      ownerId,
+      agentId,
+      idempotencyKey: "cite-thread",
+      resultRef: "cite-ask-1",
+    });
+    const ask = async (index: number) => {
+      const current = await setup.repository
+        .threadRepository()
+        .read(ownerId, agentId, thread.thread.id);
+      if (!current) throw new Error("thread missing");
+      const admitted = await setup.commands.admitOwnerMessage({
+        ownerId,
+        agentId,
+        threadId: thread.thread.id,
+        expectedThreadRevision: current.revision,
+        sessionId: createSessionId("cite-session"),
+        idempotencyKey: `cite-message-${index}`,
+        contentRef: `cite-ask-${index}`,
+        sourceProofRef: "owner:cite-test",
+        dataClassification: "private",
+        resultRef: `cite-ask-${index}`,
+      });
+      const runId = admitted.message.runId;
+      if (!runId) throw new Error("missing run");
+      await composed.dispatcher.pump();
+      expect((await setup.runs.readRun(runId))?.run.status).toBe("completed");
+      const { records } = await projection.read({
+        ownerId,
+        agentId,
+        threadId: thread.thread.id,
+        runId,
+        afterSequence: 0,
+        limit: 1000,
+      });
+      const messages = await setup.repository
+        .threadRepository()
+        .listMessages(ownerId, agentId, thread.thread.id, 0, 100);
+      const reply = messages.filter(
+        (message) => message.runId === runId && message.role === "agent",
+      );
+      const texts = await Promise.all(
+        reply.map(async ({ contentRef }) => {
+          const payload = await payloads.get(contentRef);
+          if (!payload) throw new Error("reply payload missing");
+          return new TextDecoder().decode(
+            await setup.protector.unprotect({ ownerId, agentId, payload }),
+          );
+        }),
+      );
+      return {
+        texts,
+        recalled: records.filter((record) => record.name === "conversation.recall"),
+        shown: records.map((record) => record.text).join("\n"),
+      };
+    };
+
+    const cited = await ask(1);
+    expect(cited.texts).toEqual(["上次推荐的是《三体》。"]);
+    expect(cited.recalled).toEqual([
+      expect.objectContaining({
+        text: "1",
+        output: JSON.stringify({
+          day: "2026-11-18",
+          conversationId: "thread-books",
+          sequence: 3,
+          preview: "推荐一本好看的科幻小说",
+          files: [],
+        }),
+      }),
+    ]);
+
+    const uncited = await ask(2);
+    expect(uncited.texts).toEqual(["好的，明天 7:00 提醒你带伞。"]);
+    expect(uncited.recalled).toEqual([]);
+    expect(`${cited.shown}\n${uncited.shown}\n${streamed.join("")}`).not.toContain("〔引用");
+    expect(streamed.join("")).toContain("上次推荐的是《三体》。");
+    expect(failure).not.toHaveBeenCalled();
+  });
+
   it("[BG-3] answers, takes the next message while a command runs, then reports it in a new turn", async () => {
     const { createFauxModelFixture } = await import(
       "../../packages/runtime-pi/test/faux-model-fixture.js"
@@ -5663,6 +5868,18 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       const input = await run.create();
       expect(input.context.trigger.payloadRef).toBe(run.source.payloadRef);
       expect(await status(other.message.runId)).toBe("accepted");
+    });
+
+    it("folds a message that named no model into the one before it, since it keeps that model", async () => {
+      const { send, inputFor, status } = await foldFixture();
+      const chosen = { modelRef: "other-model", thinkingLevel: "low" } as const;
+      const first = await send("a", "一", { modelSelection: chosen });
+      const plain = await send("b", "二");
+      const run = await inputFor(first.message.runId as RunId);
+      expect(run.source.modelSelection).toEqual(chosen);
+      const input = await run.create();
+      expect(await run.read(input.context.trigger.payloadRef)).toContain("二");
+      expect(await status(plain.message.runId)).toBe("completed");
     });
 
     it("does not fold an owner message into a Run that an outside event started", async () => {

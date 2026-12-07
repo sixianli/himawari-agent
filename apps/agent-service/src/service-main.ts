@@ -139,6 +139,7 @@ import { createProductionDeviceActions } from "./production-device-actions.js";
 import { ProductionExecutionAdmissionHandler } from "./production-execution-admission-handler.js";
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
+import { FailureIsolation } from "./production-failure-isolation.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
@@ -1013,6 +1014,36 @@ export async function startTenantRuntime(
     });
     await authorityLifecycle.start();
     writeStartupStep(output, "authority-claimed");
+    const activeAuthorityLifecycle = authorityLifecycle;
+    const failureIsolation = new FailureIsolation({
+      sharedResourcesHealthy: async () => {
+        if (authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
+        await activeAuthorityLifecycle.assertActive();
+        if (authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
+        if (worker && !(await worker.checkReadiness()))
+          throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_UNAVAILABLE);
+      },
+      ...isolatedFailureBudget(configuration),
+      nowMs: () => Date.parse(productionClock().now()),
+      onIsolated: (failure) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "failure.isolated",
+          ...failure,
+        }),
+      onRecentChanged: (recent) =>
+        health?.observe({
+          name: "isolated-failures",
+          required: false,
+          status: recent > 0 ? "degraded" : "healthy",
+          reasonCode: recent > 0 ? "RECENT_ISOLATED_FAILURES" : null,
+        }),
+    });
+    lifecycle.register({
+      name: "failure-isolation",
+      stopAccepting: () => failureIsolation.stop(),
+      close: () => undefined,
+    });
     authorityLifecycle.startAutomaticRenewal(AUTHORITY_RENEWAL_INTERVAL_MS);
     const stallMonitor = startEventLoopStallMonitor({
       thresholdMs: Math.floor(AUTHORITY_RENEWAL_INTERVAL_MS / 10),
@@ -1234,6 +1265,7 @@ export async function startTenantRuntime(
     const taskEnvironmentConfiguration = configuration.taskEnvironments;
     const sandboxServices = await createProductionSandboxServices({
       diagnosticOutput: errorOutput,
+      isolateFailure: (error) => failureIsolation.isolate(error, "sandbox_resource_recovery"),
       backgroundCommandMs: backgroundCommandLimits(configuration.deadlines).maximumMs,
       createPiFilePreparation: () => {
         const sharedPool = input.shared?.piFilePreparationPool;
@@ -1531,6 +1563,7 @@ export async function startTenantRuntime(
       if (!memoryComposition.localRuntime) await requeueStaleMemoryVectors();
       memoryWorker = new ProductionMemoryWorker({
         service: memory,
+        isolateFailure: (error) => failureIsolation.isolate(error, "memory_projection"),
         assertActive: async () => {
           if (!authorityLifecycle) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
           await authorityLifecycle.assertActive();
@@ -3405,6 +3438,15 @@ export async function startTenantRuntime(
               code: stableErrorCode(error),
             }),
         },
+        runObservations: {
+          store: activeRepository.runObservations(),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run-observation.record_failed",
+              code: stableErrorCode(error),
+            }),
+        },
         onModelAdmissionFailed: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -3698,6 +3740,7 @@ export async function startTenantRuntime(
           ? { timeZone: configuration.runPolicy.timeZone }
           : {}),
         onFailure: ({ phase, error }) => failRuntime(error, phase),
+        isolateFailure: (error, source) => failureIsolation.isolate(error, source),
       });
       const configuredPiModels = modelComposition.composition.piModels;
       const tiers = priceTiers(magpieModels.prices);
@@ -4100,6 +4143,16 @@ export async function startTenantRuntime(
     await lifecycle.shutdown().catch(() => undefined);
     throw error;
   }
+}
+
+export function isolatedFailureBudget(
+  configuration: Pick<ProductConfiguration, "concurrency" | "deadlines">,
+): { readonly maximumFailures: number; readonly windowMs: number } {
+  const configured = configuration.concurrency.isolatedFailures;
+  return {
+    maximumFailures: configured?.maximum ?? configuration.concurrency.totalRuns + 1,
+    windowMs: configured?.windowMs ?? configuration.deadlines.runMs,
+  };
 }
 
 function requireValue<T>(value: T | undefined): T {

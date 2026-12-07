@@ -146,7 +146,7 @@ import Testing
         #expect(now.currentDoing == "在查新干线时刻")
         #expect(now.doingIcon == .train)
         let unnamed = work.matters[0].subthreads[2]
-        #expect(unnamed.doingIcon == .puzzle)
+        #expect(unnamed.doingIcon == .point)
         #expect(unnamed.currentDoing == nil)
         #expect(work.matters[0].subthreads[3].doingIcon == nil)
         #expect(BackgroundWork(matters: [.init(matter: "x", subthreads: [work.matters[0].subthreads[1], work.matters[0].subthreads[3]])]).workingNow == nil)

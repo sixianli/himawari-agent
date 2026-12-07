@@ -148,6 +148,33 @@ describe("strict product configuration", () => {
     expect(() => parseProductConfiguration(input, "2026-10-06T00:00:00.000Z")).toThrow();
   });
 
+  it("accepts an isolated failure budget only with a positive maximum and a window of at least a second", () => {
+    const withBudget = (isolatedFailures: unknown) => {
+      const input = config(path.join(tmpdir(), "himawari-isolated-failures"));
+      input["concurrency"] = {
+        ...(input["concurrency"] as Record<string, unknown>),
+        isolatedFailures,
+      };
+      return input;
+    };
+    const at = "2026-12-06T00:00:00.000Z";
+    expect(
+      parseProductConfiguration(withBudget({ maximum: 4, windowMs: 300_000 }), at).concurrency
+        .isolatedFailures,
+    ).toEqual({ maximum: 4, windowMs: 300_000 });
+    expect(
+      parseProductConfiguration(config(path.join(tmpdir(), "himawari-isolated-failures")), at)
+        .concurrency.isolatedFailures,
+    ).toBeUndefined();
+    for (const invalid of [
+      { maximum: 0, windowMs: 300_000 },
+      { maximum: 4, windowMs: 999 },
+      { maximum: 4 },
+      { maximum: 4, windowMs: 300_000, extra: true },
+    ])
+      expect(() => parseProductConfiguration(withBudget(invalid), at)).toThrow();
+  });
+
   it("[I-23] accepts a memory relevance threshold only between 0 and 1", () => {
     const withThreshold = (minimumSimilarity: unknown) => {
       const input = config(path.join(tmpdir(), "himawari-memory-threshold"));
@@ -1169,6 +1196,25 @@ it("validates the versioned Run policy", () => {
     allowUntrustedTools: true,
   };
   expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+});
+
+it("[ADR-0327] reads the operator switch only as a boolean and leaves it off when absent", () => {
+  const raw = config("/tmp/himawari-operator-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.operator).toBe(
+    undefined,
+  );
+  raw["runPolicy"] = { ...policy, operator: true };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.operator).toBe(true);
+  for (const operator of ["yes", 1, {}]) {
+    raw["runPolicy"] = { ...policy, operator };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow(
+      expect.objectContaining({
+        details: { field: "configuration.runPolicy.operator", reason: "must be boolean" },
+      }),
+    );
+  }
 });
 
 it("[HOME-settings] fills home feed settings from the defaults and rejects values outside their bounds", () => {
