@@ -1,0 +1,30 @@
+name: tmp-font-probe
+on:
+  push:
+    branches: [claude/project-thread-ipcqbt]
+    paths: [.github/workflows/tmp-font-probe.yml, clients/apple/Tests/HimawariChatTests/AnswerFontProbe.swift]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: probe
+        working-directory: clients/apple
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json, re, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          def version(key):
+              return [int(part) for part in re.findall(r"\d+", key.rsplit(".", 1)[-1])]
+          ios = sorted((key for key in runtimes if ".SimRuntime.iOS-" in key), key=version)
+          phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("iPhone")]
+          print(phones[0]["udid"])
+          ')"
+          xcodebuild -list | head -40
+          set -o pipefail
+          xcodebuild test -scheme HimawariKit-Package -destination "id=$udid" -only-testing:HimawariChatTests/AnswerFontProbe -only-testing:HimawariChatTests/AnswerFontTests 2>&1 | tee probe.log | grep -E "FONTPROBE|error:|passed|failed" | head -200
