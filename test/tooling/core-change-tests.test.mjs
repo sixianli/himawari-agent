@@ -259,7 +259,9 @@ describe("judgeCoreChanges narrowing", () => {
     ]);
     const judge = (reverted) =>
       judgeCoreChanges({
-        changes: [{ file: "src/x.ts", before: "export const x = 1;", after: "export const x = 2;" }],
+        changes: [
+          { file: "src/x.ts", before: "export const x = 1;", after: "export const x = 2;" },
+        ],
         tests: ["t/a.test.ts", "t/b.test.ts"],
         declared: new Map(),
         runTests: (_files, options) => (options?.stopAtFirstFailure ? reverted : baseline),
@@ -267,7 +269,9 @@ describe("judgeCoreChanges narrowing", () => {
       });
     const stopped = judge(new Map([["t/a.test.ts::a", "failed"]]));
     expect(stopped.errors).toEqual([]);
-    expect(stopped.notices.some((notice) => notice.startsWith("CORE_CHANGE_CAUGHT src/x.ts"))).toBe(true);
+    expect(stopped.notices.some((notice) => notice.startsWith("CORE_CHANGE_CAUGHT src/x.ts"))).toBe(
+      true,
+    );
     const green = judge(baseline);
     expect(green.errors).toEqual([
       "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
