@@ -822,17 +822,11 @@ function himawariSummaryContext(requested: TranscriptContext): Context | undefin
 }
 
 function piSessionId(request: RuntimeRequest): string {
-  return `himawari-${createHash("sha256")
-    .update(
-      JSON.stringify([
-        "pi-session.v1",
-        request.ownerId,
-        request.agentId,
-        request.sessionId,
-        request.threadId,
-      ]),
-    )
-    .digest("hex")}`;
+  const conversation =
+    request.threadId === null
+      ? ["pi-session.v1", request.ownerId, request.agentId, request.sessionId, request.threadId]
+      : ["pi-thread.v1", request.ownerId, request.agentId, request.threadId];
+  return `himawari-${createHash("sha256").update(JSON.stringify(conversation)).digest("hex")}`;
 }
 
 function prehydrateSession(

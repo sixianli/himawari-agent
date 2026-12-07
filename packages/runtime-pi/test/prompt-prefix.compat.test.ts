@@ -72,9 +72,12 @@ async function readBody(incoming: IncomingMessage): Promise<string> {
 
 async function loopback(reply: (index: number, body: string) => Reply) {
   const bodies: string[] = [];
+  const affinities: (string | undefined)[] = [];
   const server = createServer(async (incoming, response) => {
     const raw = await readBody(incoming);
     const index = bodies.push(raw) - 1;
+    const affinity = incoming.headers["x-session-affinity"];
+    affinities.push(typeof affinity === "string" ? affinity : undefined);
     const answer = reply(index, raw);
     if ("status" in answer) {
       response.writeHead(answer.status, {
@@ -127,7 +130,7 @@ async function loopback(reply: (index: number, body: string) => Reply) {
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies };
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies, affinities };
 }
 
 interface Turn {
@@ -135,6 +138,8 @@ interface Turn {
   readonly blocks?: readonly RuntimeProjectionContextBlock[];
   readonly occurredAt?: string;
   readonly systemInstruction?: string;
+  readonly sessionId?: string;
+  readonly threadId?: string;
 }
 
 class ConversationProjection implements RuntimeProjectionPort {
@@ -463,6 +468,8 @@ async function conversation(
     for await (const event of adapter.run({
       ...runRequest(`run-prefix-${index + 1}`),
       modelRef: "loopback-primary",
+      ...(turn.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
+      ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }),
     } as RuntimeRequest))
       events.push(event);
     if (expectCompleted)
@@ -470,7 +477,13 @@ async function conversation(
     turnEvents.push(events);
     requestsPerTurn.push(server.bodies.length - before);
   }
-  return { bodies: server.bodies, requestsPerTurn, projection, turnEvents };
+  return {
+    bodies: server.bodies,
+    affinities: server.affinities,
+    requestsPerTurn,
+    projection,
+    turnEvents,
+  };
 }
 
 const memoryBlock = (content: string, ref = "memory-1"): RuntimeProjectionContextBlock => ({
@@ -508,6 +521,34 @@ const THREE_TURNS: readonly Turn[] = [
     occurredAt: "2026-11-02T00:50:00.000Z",
   },
 ];
+
+describe("[CACHE-ROUTE] every run of a conversation asks the provider for the same cache", () => {
+  it("sends one routing key for every run of a thread, whichever entry point started the run", async () => {
+    const { affinities, requestsPerTurn } = await conversation(
+      [
+        { prompt: "明天是否需要带伞", sessionId: "session:device-login" },
+        { prompt: "后台结果到了", sessionId: "session:inbox:result-1" },
+        { prompt: "选第二个", sessionId: "session:option:device" },
+      ],
+      () => ({ text: "好的" }),
+    );
+    expect(requestsPerTurn).toEqual([1, 1, 1]);
+    expect(new Set(affinities).size).toBe(1);
+    expect(affinities[0]).toMatch(/^himawari-[0-9a-f]{64}$/u);
+  });
+
+  it("REVERSE: gives another conversation another routing key", async () => {
+    const { affinities } = await conversation(
+      [
+        { prompt: "明天是否需要带伞", threadId: "thread-a" },
+        { prompt: "明天是否需要带伞", threadId: "thread-b" },
+      ],
+      () => ({ text: "好的" }),
+    );
+    expect(affinities).toHaveLength(2);
+    expect(affinities[0]).not.toBe(affinities[1]);
+  });
+});
 
 describe("[I-66] PROMPT-PREFIX every request only appends to the one before it", () => {
   it("keeps a plain multi-turn chat with changing time and memories append-only", async () => {
