@@ -241,7 +241,8 @@ describe("one Run failing does not stop the service", () => {
         recent: 1,
       }),
     );
-    expect(await f.status(first)).toBe("reconciling_external_result");
+    expect(await f.status(first)).toBe("failed");
+    expect(await f.diagnostic(first)).toBe("RUN_EXECUTION_FAILED_WITHOUT_RESULT");
     const second = await f.ownerMessage();
     await expect(f.composed.dispatcher.pump()).resolves.toMatchObject({
       claimed: 1,
