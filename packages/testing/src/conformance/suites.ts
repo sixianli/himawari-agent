@@ -826,8 +826,8 @@ export function agentRuntimePortConformance(
 
     it("makes cancellation idempotent and observable", async () => {
       await withConfiguredPort(harness, { events: [] }, async (port) => {
-        await port.cancel(RUN_ID);
-        await port.cancel(RUN_ID);
+        await port.cancel(RUN_ID, "run_cancelled");
+        await port.cancel(RUN_ID, "run_cancelled");
         expect(await collect(port.run(request))).toEqual([
           {
             type: "runtime.cancelled",

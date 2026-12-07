@@ -5,6 +5,7 @@ import {
   RunCoordinator,
   type RunExecutionLeaseClaim,
   RunStateCommitCoordinator,
+  type RuntimeCancelReason,
   type RuntimeEvent,
   type RuntimeRequest,
   type RuntimeToolInvocation,
@@ -347,7 +348,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       await running;
       await vi.advanceTimersByTimeAsync(1000);
       await rejected;
-      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(runId, "execution_interrupted");
       expect((await setup.runs.readRun(runId))?.run.status).toBe("running");
       expect((await setup.adapters.runCheckpoints.read(runId))?.checkpoint).toMatchObject({
         phase: "runtime_running",
@@ -863,7 +864,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     const released = new Promise<void>((resolve) => {
       releaseRuntime = resolve;
     });
-    let cancelled = false;
+    let cancelled: RuntimeCancelReason | undefined;
     const blockingRuntime: AgentRuntimePort = {
       async *run(_request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
         signalStarted?.();
@@ -877,8 +878,8 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
           };
         }
       },
-      async cancel(cancelledRunId) {
-        if (cancelledRunId === runId) cancelled = true;
+      async cancel(cancelledRunId, reason) {
+        if (cancelledRunId === runId) cancelled = reason;
         releaseRuntime?.();
       },
     };
@@ -898,7 +899,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       run: { run: { status: "cancelled" } },
       checkpoint: { terminalStatus: "cancelled" },
     });
-    expect(cancelled).toBe(true);
+    expect(cancelled).toBe("run_cancelled");
   });
 });
 
