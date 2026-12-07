@@ -115,7 +115,11 @@ function requireSourceUnchanged(directory, nodes, ownerUid) {
     const now = safeNode(path.join(directory, entry.path), ownerUid, entry.kind);
     assert.deepEqual(metadata(now), entry.metadata, "__PKT_LABEL_UPPER___RAW_COPY_SOURCE_CHANGED");
   }
-  assert.deepEqual(listRelative(directory).sort(), nodes.map((entry) => entry.path).sort(), "__PKT_LABEL_UPPER___RAW_COPY_SOURCE_CHANGED");
+  const payload = "payload-ciphertext";
+  const expected = nodes.map((entry) => entry.path).filter((member) => member.startsWith(payload + path.sep));
+  const listed = listRelative(path.join(directory, payload)).map((member) => path.join(payload, member));
+  assert.deepEqual(listed.sort(), expected.sort(), "__PKT_LABEL_UPPER___RAW_COPY_SOURCE_CHANGED");
+  requireNoDatabaseSidecars(path.join(directory, "product.sqlite"));
 }
 
 function members(nodes) {
