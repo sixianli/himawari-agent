@@ -190,7 +190,7 @@ final class DataTransferTests: XCTestCase {
             gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
             makeBatchId: { "memory-import-paste" }
         )
-        await store.paste("- 我住在东京\n- 我喜欢跑步\n- 我女儿上二年级", name: "AI", reason: "r")
+        await store.paste("- 我住在东京\r\n- 我喜欢跑步\r- 我女儿上二年级\u{0007}", name: "AI", reason: "r")
         XCTAssertEqual(store.phase, .done(3))
         let sent = await server.sent
         XCTAssertNil(sent.first { $0["type"] == .string("memory.import.preview.read") })

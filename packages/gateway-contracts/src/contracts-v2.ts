@@ -3039,7 +3039,7 @@ const memoryImportPasteCommandSchema = object({
   ...commandEnvelope("memory.import.paste"),
   payload: object({
     batchId: machineString,
-    text: boundedString(MEMORY_IMPORT_PASTE_TEXT_MAXIMUM),
+    text: codePointString(MEMORY_IMPORT_PASTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
   }),
 });
 const memoryImportUndoCommandSchema = object({

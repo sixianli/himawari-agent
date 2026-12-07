@@ -162,9 +162,17 @@ public final class MemoryImportStore {
         let imports: [Batch]
     }
 
-    public func paste(_ text: String, name: String, reason: String) async {
+    static func plainLines(_ text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        return String(String.UnicodeScalarView(lines.unicodeScalars.filter { scalar in
+            scalar == "\n" || scalar == "\t" || (scalar.value >= 0x20 && scalar.value != 0x7f)
+        }))
+    }
+
+    public func paste(_ pasted: String, name: String, reason: String) async {
         reset()
         source = .assistant
+        let text = Self.plainLines(pasted)
         let maximum = ClientCapabilities.memoryImportPasteMaximum
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             phase = .problem(.nothingFound)
