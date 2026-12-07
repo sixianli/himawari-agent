@@ -7,8 +7,9 @@ import { connect, createServer as createTcpServer, type Server, type Socket } fr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect } from "node:tls";
-import { ExecutionLiveFeed } from "@himawari-agent/application";
+import { ExecutionLiveFeed, ThreadCommandService } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
@@ -16,6 +17,13 @@ import {
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
+import {
+  InboxRunRegistry,
+  ProductionInboxDelivery,
+} from "../../apps/agent-service/src/production-inbox-delivery.ts";
+import type { InboxDeliveryResult } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import {
   agentId,
@@ -30,12 +38,23 @@ import {
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  APPROVAL_REQUEST,
+  APPROVAL_TOOL,
   e2eAnswer,
+  FILE_BODY,
+  FILE_REQUEST,
+  FILE_TOOL,
+  fileNameFor,
   LONG_REQUEST,
+  NOT_SENT,
+  SENT,
   TOOL_ACTIVITY,
   TOOL_NAME,
   TOOL_REQUEST,
+  type ToolOutcome,
+  WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { e2eTools } from "./tools.ts";
 
 class LiveClock extends ManualClock {
   override now(): string {
@@ -58,7 +77,10 @@ function openssl(args: readonly string[]) {
   if (result.status !== 0) throw new Error(`IOS_E2E_OPENSSL_FAILED ${result.stderr}`);
 }
 
+let logging = false;
+
 function note(line: string) {
+  if (!logging) return;
   process.stdout.write(`IOS_E2E_${line} at=${new Date().toISOString()}\n`);
 }
 
@@ -76,7 +98,10 @@ function gatewayType(body: unknown): string {
 }
 
 async function certificates(root: string) {
-  const ca = { key: path.join(root, "ca-key.pem"), cert: path.join(root, "ca.pem") };
+  const ca = {
+    key: path.join(root, "ca-key.pem"),
+    cert: path.join(root, "ca.pem"),
+  };
   openssl([
     "req",
     "-x509",
@@ -133,7 +158,11 @@ async function certificates(root: string) {
     "-extfile",
     ext,
   ]);
-  return { caPath: ca.cert, key: await readFile(key), cert: await readFile(cert) };
+  return {
+    caPath: ca.cert,
+    key: await readFile(key),
+    cert: await readFile(cert),
+  };
 }
 
 async function freePort(): Promise<number> {
@@ -148,7 +177,10 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: never }> {
+async function fauxModel(): Promise<{
+  models: PiModelBindingPort;
+  descriptor: never;
+}> {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
     fauxProvider(options: { tokensPerSecond: number; tokenSize: { min: number; max: number } }): {
@@ -165,18 +197,17 @@ async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: ne
     tokenSize: { min: 1, max: 2 },
   });
   const respond = (context: unknown) => {
-    const owner = lastOwnerText(context);
-    if (owner.trim().startsWith(TOOL_REQUEST) && !toolAnsweredSinceOwner(context)) {
+    const owner = lastOwnerText(context).trim();
+    const tool = toolOutcomeSinceOwner(context);
+    const call = toolCallFor(owner);
+    if (call && tool === "none")
       return ai.fauxAssistantMessage(
-        ai.fauxToolCall(
-          TOOL_NAME,
-          { activity: TOOL_ACTIVITY, activityIcon: "world-search" },
-          { id: `e2e-tool-${randomUUID()}` },
-        ),
+        ai.fauxToolCall(call.name, call.input, {
+          id: `e2e-tool-${randomUUID()}`,
+        }),
         { stopReason: "toolUse" },
       );
-    }
-    return ai.fauxAssistantMessage(e2eAnswer(owner));
+    return ai.fauxAssistantMessage(e2eAnswer(owner, tool));
   };
   const refill = () => faux.setResponses(Array.from({ length: 500 }, () => respond));
   refill();
@@ -215,10 +246,36 @@ async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: ne
   return { models, descriptor: descriptor as never };
 }
 
-function toolAnsweredSinceOwner(context: unknown): boolean {
-  const messages = (context as { messages?: readonly { role?: string }[] }).messages ?? [];
+function toolCallFor(owner: string): { name: string; input: Record<string, string> } | null {
+  if (owner.startsWith(TOOL_REQUEST))
+    return {
+      name: TOOL_NAME,
+      input: { activity: TOOL_ACTIVITY, activityIcon: "world-search" },
+    };
+  if (owner.startsWith(APPROVAL_REQUEST))
+    return {
+      name: APPROVAL_TOOL,
+      input: { subject: owner, activity: "发邮件", activityIcon: "mail" },
+    };
+  if (owner.startsWith(FILE_REQUEST))
+    return {
+      name: FILE_TOOL,
+      input: {
+        name: fileNameFor(owner),
+        activity: WRITE_FILE_ACTIVITY,
+        activityIcon: "file-pencil",
+      },
+    };
+  return null;
+}
+
+function toolOutcomeSinceOwner(context: unknown): ToolOutcome {
+  const messages =
+    (context as { messages?: readonly { role?: string; isError?: boolean }[] }).messages ?? [];
   const owner = messages.map((message) => message.role).lastIndexOf("user");
-  return messages.slice(owner + 1).some((message) => message.role === "toolResult");
+  const result = messages.slice(owner + 1).findLast((message) => message.role === "toolResult");
+  if (!result) return "none";
+  return result.isError ? "failed" : "succeeded";
 }
 
 export function lastOwnerText(context: unknown): string {
@@ -413,7 +470,8 @@ async function seedMainThread(h: Harness, stateRoot: string, count: number): Pro
   }
 }
 
-export async function startE2eBackend(): Promise<E2eBackend> {
+export async function startE2eBackend(options: { log?: boolean } = {}): Promise<E2eBackend> {
+  logging = options.log ?? false;
   const root = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-"));
   const tls = await certificates(root);
   const frontPort = await freePort();
@@ -428,6 +486,17 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     clock,
     live,
     mainThread: true,
+    messageFiles: ({ repository }) => threadMessageFilesReader(repository.threadArtifacts()),
+    files: ({ repository, protector }) =>
+      new BrowserThreadFiles({
+        ownerId,
+        agentId,
+        store: repository.threadArtifacts(),
+        payloads: () => repository.payloadStore(ownerId, agentId),
+        protector,
+        ticketKey: new Uint8Array(32).fill(7),
+        now: () => clock.now(),
+      }),
     cancelRun: async (input) => {
       if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
       if (await stoppable.background?.cancel(input.runId)) return;
@@ -460,7 +529,10 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     run.steps.push({ at: Date.now(), length: run.text.length });
     arrivals.set(event.runId, run);
   });
-  h.configuration.current = { ...h.configuration.current, heartbeatSeconds: 15 };
+  h.configuration.current = {
+    ...h.configuration.current,
+    heartbeatSeconds: 15,
+  };
   await h.app.listen({ host: "127.0.0.1", port: appPort });
   const payloads = h.repository.payloadStore(ownerId, agentId);
   await payloads.put(
@@ -479,13 +551,21 @@ export async function startE2eBackend(): Promise<E2eBackend> {
   const stateDirectory = path.join(root, "pi");
   await mkdir(stateDirectory, { recursive: true });
   const failures: unknown[] = [];
+  const ids = { next: (namespace: string) => `${namespace}:${randomUUID()}` };
+  const workspace = path.join(root, "workspace");
+  await mkdir(workspace, { recursive: true });
+  const tools = e2eTools({ h, clock, workspace, ids });
   const runs = createProductionRunComposition({
     egress: testModelEgress(),
     configuration: {
       ownerId,
       agentId,
       concurrency: { totalRuns: 2, foregroundReserved: 1, perCategory: {} },
-      deadlines: { runMs: 120_000, workerRequestMs: 10_000, providerRequestMs: 60_000 },
+      deadlines: {
+        runMs: 120_000,
+        workerRequestMs: 10_000,
+        providerRequestMs: 60_000,
+      },
     },
     repository: h.repository,
     authority: {
@@ -498,29 +578,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     modelRegistry: [model.descriptor],
     protector: h.protector,
     memory: adapters.memory,
-    tools: {
-      listAuthorized: async () => [
-        {
-          name: TOOL_NAME,
-          capabilityRef: "ios-e2e-lookup",
-          capabilityHandleRef: "ios-e2e-handle",
-          description: "Look something up for the end-to-end test.",
-          parameters: { type: "object", properties: {} },
-        },
-      ],
-      preflight: async () => ({
-        allowed: true,
-        permissionDecisionRef: "ios-e2e-policy",
-        reasonCode: "ios_e2e",
-      }),
-      execute: async () => ({
-        outcome: "succeeded",
-        resultRef: null,
-        errorCode: null,
-        externalActionId: null,
-        modelContent: "查到了。",
-      }),
-    },
+    tools: tools.port,
     workers: new ScriptedWorkerRunPort(),
     live,
     policy: async () => ({
@@ -533,7 +591,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       memoryLimit: 5,
     }),
     clock,
-    ids: { next: (namespace: string) => `${namespace}:${randomUUID()}` },
+    ids,
     instanceId: "ios-e2e",
     cwd: stateDirectory,
     agentDir: path.join(stateDirectory, "agent"),
@@ -544,6 +602,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
   });
   stoppable = runs;
   void runs.loop.start();
+  const background = backgroundRuns(h, clock);
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();
   const control = createHttpServer((request, response) => {
@@ -553,7 +612,8 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     };
     const url = new URL(request.url ?? "/", "http://control");
     const route = `${request.method} ${url.pathname}${url.pathname === "/arrival" ? "" : url.search}`;
-    note(`CONTROL ${route}`);
+    if (route !== "GET /background" && !route.startsWith("GET /background?"))
+      note(`CONTROL ${route}`);
     (async () => {
       if (route === "POST /setup-code") return reply(201, { code: await issueSetupCode(h) });
       if (route === "POST /offline") {
@@ -571,10 +631,17 @@ export async function startE2eBackend(): Promise<E2eBackend> {
           longRequest: LONG_REQUEST,
           toolRequest: TOOL_REQUEST,
           toolActivity: TOOL_ACTIVITY,
+          approvalRequest: APPROVAL_REQUEST,
+          sent: SENT,
+          notSent: NOT_SENT,
+          fileRequest: FILE_REQUEST,
+          fileBody: FILE_BODY,
         });
       if (route.startsWith("POST /seed?count=")) {
         const count = Number(route.split("=")[1]);
-        return reply(200, { messages: await seedMainThread(h, h.stateRoot, count) });
+        return reply(200, {
+          messages: await seedMainThread(h, h.stateRoot, count),
+        });
       }
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
@@ -586,10 +653,32 @@ export async function startE2eBackend(): Promise<E2eBackend> {
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
+      if (url.pathname === "/background") {
+        const text = url.searchParams.get("text") ?? "";
+        if (!text) return reply(400, { error: "text_required" });
+        if (request.method === "POST") return reply(202, background.start(text));
+        if (request.method === "GET") {
+          const state = background.state(text);
+          return state ? reply(200, state) : reply(404, { error: "not_started" });
+        }
+      }
+      if (route === "GET /approvals")
+        return reply(200, {
+          approvals: (await h.repository.authorizationStore().listApprovals(ownerId, agentId)).map(
+            (approval) => ({
+              id: approval.id,
+              runId: approval.runId,
+              status: approval.status,
+            }),
+          ),
+        });
+      if (route === "GET /files") return reply(200, { written: tools.written() });
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });
       return reply(404, { error: "not_found" });
-    })().catch((error) => reply(500, { error: String(error) }));
+    })().catch((error) => {
+      if (!response.headersSent) reply(500, { error: String(error) });
+    });
   });
   await new Promise<void>((resolve) => control.listen(controlPort, "127.0.0.1", () => resolve()));
   return {
@@ -605,8 +694,147 @@ export async function startE2eBackend(): Promise<E2eBackend> {
   };
 }
 
+const BACKGROUND_WAIT_MS = 200_000;
+
+function backgroundRuns(h: Harness, clock: LiveClock) {
+  const threads = h.repository.threadRepository();
+  const commands = new ThreadCommandService({
+    repository: threads,
+    clock,
+    authority: () => authority,
+  });
+  const mainThread = new ProductionMainThread({
+    ownerId,
+    agentId,
+    threads,
+    commands,
+    payloads: h.repository.payloadStore(ownerId, agentId),
+    protector: h.protector,
+    clock,
+  });
+  const delivery = new ProductionInboxDelivery({
+    ownerId,
+    agentId,
+    mainThread,
+    threads,
+    commands,
+    runs: h.repository.runLifecycle(ownerId, agentId, authority),
+    ledger: h.repository.decisionLedger(),
+    externalContent: h.externalContent,
+    registry: new InboxRunRegistry(),
+    payloads: h.repository.payloadStore(ownerId, agentId),
+    protector: h.protector,
+    clock,
+    checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
+  });
+  type Entry = {
+    result: InboxDeliveryResult | null;
+    error: string | null;
+    yields: number;
+    busy: string[];
+    startedAt: number;
+    deliveringSince: number | null;
+  };
+  const started = new Map<string, Entry>();
+  const busyRuns = async () =>
+    (await threads.listRuns(ownerId, agentId, await mainThread.ensure()))
+      .filter((run) => !["completed", "failed", "cancelled"].includes(run.status))
+      .map((run) => `${run.runId}:${run.status}`);
+  return {
+    start(text: string) {
+      if (started.has(text)) return { started: false };
+      const entry: Entry = {
+        result: null,
+        error: null,
+        yields: 0,
+        busy: [],
+        startedAt: Date.now(),
+        deliveringSince: null,
+      };
+      started.set(text, entry);
+      const now = clock.now();
+      const eventId = `ios-e2e-inbox:${randomUUID()}`;
+      const deliver = async () => {
+        const deadline = Date.now() + BACKGROUND_WAIT_MS;
+        while (Date.now() < deadline) {
+          entry.deliveringSince = Date.now();
+          const result = await delivery.deliver({
+            threadId: null,
+            fromOwner: false,
+            signal: AbortSignal.timeout(BACKGROUND_WAIT_MS),
+            events: [
+              {
+                entry: {
+                  id: eventId,
+                  sourceKind: "ios_e2e",
+                  sourceRef: "ios-e2e",
+                  sourceVersion: "1",
+                  externalContent: false,
+                  fromOwner: false,
+                  priority: 0,
+                  threadId: null,
+                  summaryRef: null,
+                  status: "running",
+                  outcome: null,
+                  reasonCode: null,
+                  runId: null,
+                  attempts: 0,
+                  createdAt: now,
+                  updatedAt: now,
+                },
+                source: {
+                  kind: "ios_e2e",
+                  describe: "端到端测试的后台事件",
+                  externalContent: false,
+                  fromOwner: false,
+                  priority: 0,
+                },
+                summary: text,
+              },
+            ],
+          });
+          entry.deliveringSince = null;
+          if (result.status !== "yield") return result;
+          entry.yields += 1;
+          entry.busy = await busyRuns();
+          if (entry.yields === 1 || entry.yields % 20 === 0)
+            note(`BACKGROUND_YIELD yields=${entry.yields} busy=${entry.busy.join(",")}`);
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        throw new Error(`IOS_E2E_BACKGROUND_NEVER_RAN busy=${entry.busy.join(",")}`);
+      };
+      deliver()
+        .then((result) => {
+          entry.result = result;
+          note(`BACKGROUND ${JSON.stringify(result)} ms=${Date.now() - entry.startedAt}`);
+        })
+        .catch((error: unknown) => {
+          entry.error = String(error);
+          note(`BACKGROUND_FAILED ${entry.error} ms=${Date.now() - entry.startedAt}`);
+        });
+      return { started: true };
+    },
+    state(text: string) {
+      const entry = started.get(text);
+      if (!entry) return null;
+      const detail = {
+        yields: entry.yields,
+        busy: entry.busy,
+        elapsedMs: Date.now() - entry.startedAt,
+        deliveringMs: entry.deliveringSince === null ? null : Date.now() - entry.deliveringSince,
+      };
+      if (entry.error) return { state: "failed", error: entry.error, ...detail };
+      if (!entry.result) return { state: "running", ...detail };
+      return { state: "finished", result: entry.result, ...detail };
+    },
+  };
+}
+
 export function arrivalTime(
-  runs: Iterable<{ text: string; steps: readonly { at: number; length: number }[] }>,
+  runs: Iterable<{
+    text: string;
+    steps: readonly { at: number; length: number }[];
+  }>,
   text: string,
   edge: "start" | "end" = "end",
 ): number | null {
@@ -626,7 +854,12 @@ export async function connectivityProbe(origin: string, caPath: string): Promise
   const ca = await readFile(caPath);
   await new Promise<void>((resolve, reject) => {
     const socket = tlsConnect(
-      { host: "127.0.0.1", port: Number(url.port), servername: "localhost", ca },
+      {
+        host: "127.0.0.1",
+        port: Number(url.port),
+        servername: "localhost",
+        ca,
+      },
       () => {
         socket.end();
         resolve();
