@@ -971,10 +971,31 @@ export async function startTenantRuntime(
           event: "sqlite.slow_operation",
           ...operation,
         }),
-      onOperation: ({ queueWaitMs, runMs }) => {
+      onOperation: ({ operation, queueWaitMs, runMs }) => {
         recordInCurrentRun("db.queue", queueWaitMs);
         recordInCurrentRun("db.run", runMs);
+        if (operation === "authority.renew")
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "sqlite.authority_renew",
+            queueWaitMs: Math.round(queueWaitMs),
+            runMs: Math.round(runMs),
+          });
       },
+      onCheckpoint: (checkpoint) => {
+        if (checkpoint.checkpointed > 0 || checkpoint.busy > 0)
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "sqlite.checkpoint",
+            ...checkpoint,
+          });
+      },
+      onCheckpointFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "sqlite.checkpoint_failed",
+          code: String((error as { code?: unknown })?.code ?? "UNKNOWN"),
+        }),
     });
     writeStartupStep(output, "state-opened");
     const activeRepository = repository;
