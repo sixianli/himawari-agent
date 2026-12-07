@@ -166,6 +166,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       const keyFile = path.join(scratch, "magpie-key");
       writeFileSync(keyFile, API_KEY, { mode: 0o600 });
       let spent = 0;
+      let costliestTrial = 0;
       const outcomes: {
         id: string;
         trials: {
@@ -181,7 +182,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       try {
         for (const question of questions) {
           const trials: (typeof outcomes)[number]["trials"] = [];
-          for (let trial = 1; trial <= RUNS && spent < CAP_USD; trial += 1) {
+          for (let trial = 1; trial <= RUNS && spent + costliestTrial <= CAP_USD; trial += 1) {
             const installation = await installProductPath({
               artifact: ARTIFACT as string,
               context: CONTEXT as string,
@@ -253,7 +254,9 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             } finally {
               await installation.close();
             }
-            spent += spentUsd(summary);
+            const trialCost = spentUsd(summary);
+            spent += trialCost;
+            costliestTrial = Math.max(costliestTrial, trialCost);
             const scored = scoreTrial(question, summary, ending, answers);
             const notes = [
               ...scored.reasons,
@@ -273,6 +276,10 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               `${question.id} 第 ${trial} 次 ${ok ? "过" : "不过"}${notes.length ? ` ${notes.join("；")}` : ""}（累计 $${spent.toFixed(3)}）`,
             );
           }
+          if (trials.length < RUNS)
+            console.log(
+              `${question.id} 只跑了 ${trials.length}/${RUNS} 次：再跑一次预计超过上限 $${CAP_USD}（累计 $${spent.toFixed(3)}，最贵一次 $${costliestTrial.toFixed(3)}）`,
+            );
           outcomes.push({ id: question.id, trials });
         }
       } finally {
