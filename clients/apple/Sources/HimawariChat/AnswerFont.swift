@@ -54,7 +54,7 @@ enum AnswerFont {
 
 #if DEBUG
 public enum AnswerFontBench {
-    @MainActor public static var systemFont = false
+    nonisolated(unsafe) public static var systemFont = false
 }
 #endif
 
