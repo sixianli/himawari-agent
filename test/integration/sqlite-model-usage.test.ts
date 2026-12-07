@@ -10,6 +10,7 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
+  schemaCatalog,
 } from "@himawari-agent/persistence-sqlite";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
@@ -376,6 +377,16 @@ describe("[MU-1] model usage observations", () => {
           requestShape: { ...shape([]), messages: ["not a digest"] },
         }),
       ).rejects.toThrow();
+      expect(
+        schemaCatalog
+          .filter((entry) =>
+            ["model_request_shapes", "service_release_starts"].includes(entry.table),
+          )
+          .map((entry) => [entry.table, entry.productPort]),
+      ).toEqual([
+        ["model_request_shapes", "ModelUsageStorePort"],
+        ["service_release_starts", "DeveloperMetricsPort"],
+      ]);
       const sample = await metrics.read({
         ...scope,
         since: "2026-10-30T00:00:00.000Z",
