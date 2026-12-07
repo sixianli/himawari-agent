@@ -5,7 +5,10 @@ import type { SandboxExecutionRunInventory } from "../src/ports/sandbox-executio
 import { ExecutionLiveFeed } from "../src/services/execution-live-feed.js";
 import { ProductThreadGatewayAdapter } from "../src/services/product-thread-gateway-adapter.js";
 import type { ThreadExecutionObservation } from "../src/services/thread-execution-projection.js";
-import { ThreadExecutionProjection } from "../src/services/thread-execution-projection.js";
+import {
+  executionToolItemId,
+  ThreadExecutionProjection,
+} from "../src/services/thread-execution-projection.js";
 import { nextThreadExecutionResourceChangeAt } from "../src/services/thread-execution-resources.js";
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 9, 25, 0, 0, seconds)).toISOString();
@@ -342,7 +345,9 @@ describe("product thread execution watch", () => {
       seen.push(
         event.type === "thread.execution_text"
           ? ["text", event.payload.offset, event.payload.text]
-          : ["changed", event.payload.traceSequence],
+          : event.type === "thread.execution_changed"
+            ? ["changed", event.payload.traceSequence]
+            : ["written", event.payload.offset, event.payload.text],
       );
       if (seen.length === 2) {
         live.assistantText({
@@ -420,6 +425,51 @@ describe("product thread execution watch", () => {
     expect(stamps).toEqual([
       ["好的", "2026-11-26T03:00:01.000Z", at(30)],
       ["，查到了", "2026-11-26T03:00:02.000Z", at(30)],
+    ]);
+  });
+  it("sends a joining watcher what the file has so far, then only the new text, on the step's own item", async () => {
+    const live = new ExecutionLiveFeed();
+    const controller = new AbortController();
+    const adapter = new ProductThreadGatewayAdapter({
+      repository: {
+        read: async () => ({ id: "thread-watch", status: "active" }),
+        listRuns: async () => [
+          {
+            runId: createRunId("run-live"),
+            revision: 1,
+            status: "running",
+            createdAt: at(0),
+            updatedAt: at(0),
+          },
+        ],
+      },
+      execution: { read: vi.fn(), observeRun: vi.fn(async () => observation()) },
+      clock: { now: () => at(0) },
+      executionPollMilliseconds: 60_000,
+      live,
+    } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
+    const write = (content: string) =>
+      live.toolProgress({
+        threadId: "thread-watch",
+        runId: "run-live",
+        calls: [{ id: "call-1", name: "write", arguments: { path: "a.html" }, bytes: 1, content }],
+      });
+    write("<html>");
+    const written: unknown[] = [];
+    for await (const event of adapter.watchExecution({
+      authentication,
+      subscription: subscription as never,
+      signal: controller.signal,
+    })) {
+      if (event.type !== "thread.execution_tool_content") continue;
+      written.push([event.payload.itemId, event.payload.offset, event.payload.text]);
+      if (written.length === 1) write("<html><p>Hi");
+      if (written.length === 2) controller.abort();
+    }
+    const item = executionToolItemId("call-1");
+    expect(written).toEqual([
+      [item, 0, "<html>"],
+      [item, 6, "<p>Hi"],
     ]);
   });
 });

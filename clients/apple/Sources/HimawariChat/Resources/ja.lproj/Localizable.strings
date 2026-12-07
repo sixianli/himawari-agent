@@ -141,3 +141,5 @@
 "chat.memory.separator" = "、";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "見る";
+"process.file.writing" = "書いています";
+"process.file.open" = "書けた部分を開きます";

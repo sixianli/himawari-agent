@@ -45,6 +45,7 @@ public final class ChatStore {
         didSet { notice?.connectionChanged(online: connection == .online) }
     }
     public internal(set) var offlineShown = false
+    public internal(set) var written: [String: WrittenText] = [:]
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
@@ -556,6 +557,11 @@ public final class ChatStore {
             reply.apply(chunk)
             streaming[chunk.threadId] = reply
             StreamingLog.received(chunk, kept: true, shown: reply.text.count, fresh: existing == nil)
+        case let .executionWritten(chunk):
+            var text = written[chunk.itemId] ?? WrittenText(runId: chunk.runId)
+            text.apply(offset: chunk.offset, chunk.text)
+            written = written.filter { $0.value.runId == chunk.runId }
+            written[chunk.itemId] = text
         case let .executionChanged(threadId, runId):
             Task { [weak self] in
                 guard let self else { return }

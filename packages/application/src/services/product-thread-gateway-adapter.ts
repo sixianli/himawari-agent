@@ -38,7 +38,10 @@ import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import type { CancelCoordinatedRunInput } from "./run-coordinator.js";
 import { type ThreadCommandService, threadCommandFingerprint } from "./thread-command-service.js";
 import type { ThreadDeletionCoordinationService } from "./thread-deletion-coordination-service.js";
-import type { ThreadExecutionObservation } from "./thread-execution-projection.js";
+import {
+  executionToolItemId,
+  type ThreadExecutionObservation,
+} from "./thread-execution-projection.js";
 import type { ThreadForkService } from "./thread-fork-service.js";
 import type { ThreadQueryService } from "./thread-query-service.js";
 
@@ -165,12 +168,13 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly waitForEvents?: (milliseconds: number) => Promise<void>;
   readonly eventPollMilliseconds?: number;
   readonly executionPollMilliseconds?: number;
-  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current">;
+  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "toolContents">;
 }
 
 interface PendingText {
   readonly runId: string;
   readonly itemId: string;
+  readonly written?: boolean;
   readonly offset: number;
   text: string;
   emittedAt?: string;
@@ -762,7 +766,12 @@ export class ProductThreadGatewayAdapter
     };
     const queueText = (text: PendingText) => {
       const last = pendingTexts.at(-1);
-      if (last && last.runId === text.runId && last.itemId === text.itemId) {
+      if (
+        last &&
+        last.runId === text.runId &&
+        last.itemId === text.itemId &&
+        Boolean(last.written) === Boolean(text.written)
+      ) {
         if (text.offset === 0)
           pendingTexts[pendingTexts.length - 1] = {
             ...text,
@@ -774,10 +783,27 @@ export class ProductThreadGatewayAdapter
     };
     for (const current of live?.current(threadId) ?? [])
       queueText({ runId: current.runId, itemId: current.itemId, offset: 0, text: current.text });
+    for (const current of live?.toolContents(threadId) ?? [])
+      queueText({
+        runId: current.runId,
+        itemId: executionToolItemId(current.toolCallId),
+        written: true,
+        offset: 0,
+        text: current.text,
+      });
     const unsubscribe = live?.subscribe((event) => {
       if (event.kind === "text") {
         if (event.threadId !== threadId) return;
         queueText(event);
+      } else if (event.kind === "toolContent") {
+        if (event.threadId !== threadId) return;
+        queueText({
+          runId: event.runId,
+          itemId: executionToolItemId(event.toolCallId),
+          written: true,
+          offset: event.offset,
+          text: event.text,
+        });
       } else changedRuns = true;
       signalled();
     });
@@ -814,7 +840,11 @@ export class ProductThreadGatewayAdapter
         actor: { actorType: "system", actorId: "thread-gateway" },
         payload,
       });
-      if (parsed.type !== "thread.execution_changed" && parsed.type !== "thread.execution_text")
+      if (
+        parsed.type !== "thread.execution_changed" &&
+        parsed.type !== "thread.execution_text" &&
+        parsed.type !== "thread.execution_tool_content"
+      )
         throw new ApplicationPortError(
           PORT_ERROR_CODES.INVALID_OPERATION,
           "Thread execution watcher produced an invalid message",
@@ -839,18 +869,30 @@ export class ProductThreadGatewayAdapter
           if (!text) break;
           if (!(await shownToOwner(text.runId))) continue;
           for (let start = 0; start === 0 || start < text.text.length; start += 60000)
-            yield message(
-              {
-                threadId,
-                runId: text.runId,
-                itemId: text.itemId,
-                offset: text.offset + start,
-                text: text.text.slice(start, start + 60000),
-                emittedAt: text.emittedAt ?? null,
-                observedAt: this.#dependencies.clock.now(),
-              },
-              "thread.execution_text",
-            );
+            yield text.written
+              ? message(
+                  {
+                    threadId,
+                    runId: text.runId,
+                    itemId: text.itemId,
+                    offset: text.offset + start,
+                    text: text.text.slice(start, start + 60000),
+                    observedAt: this.#dependencies.clock.now(),
+                  },
+                  "thread.execution_tool_content",
+                )
+              : message(
+                  {
+                    threadId,
+                    runId: text.runId,
+                    itemId: text.itemId,
+                    offset: text.offset + start,
+                    text: text.text.slice(start, start + 60000),
+                    emittedAt: text.emittedAt ?? null,
+                    observedAt: this.#dependencies.clock.now(),
+                  },
+                  "thread.execution_text",
+                );
           if (input.signal?.aborted) return;
         }
         if (changedRuns || Date.now() >= nextPollAt) {

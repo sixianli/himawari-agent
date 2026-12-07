@@ -47,11 +47,12 @@
       "uncovered": "演示场景里发消息不会真发出去；发送中、回答中、发两次只发一条、断网后补发，由端到端测试 EndToEndTests 用设置码和通行密钥登录真测试服务器后覆盖，这几个演示场景只用来截图"
     },
     {
-      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；进行中打字时停止和发送并排",
+      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；写文件时那一行变成文件卡片，点开看已写的部分；进行中打字时停止和发送并排",
       "scenes": ["16-chat-states-8-writing-file"],
-      "checks": "写文件时那一行写“写 文件名”，不写“写入文件”；后面跟“已写 N KB · m:ss”；只跑了几秒的一轮不显示用时和大小；点这一行进这一轮的步骤页；进行中打字后停止钮还在，发送钮在它旁边",
+      "checks": "写文件时那一行变成文件卡片：文件名、“正在写 · 已写 N KB · m:ss”，不写“写入文件”；点卡片看到已写的部分（网页不露标签）；不写文件的一轮没有卡片，点那一行进这一轮的步骤页；只跑了几秒的一轮不显示用时和大小；进行中打字后停止钮还在，发送钮在它旁边",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps",
+        "HimawariUITests/ChatComposerTests/testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar",
+        "HimawariUITests/ChatComposerTests/testTheWorkingRowOpensThisRoundsSteps",
         "HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
         "HimawariUITests/ChatComposerTests/testTypingWhileItWorksKeepsStopBesideSend"
       ]

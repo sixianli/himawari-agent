@@ -348,7 +348,16 @@ export interface RuntimeToolCallProgress {
     readonly name: string;
     readonly arguments: Readonly<Record<string, unknown>>;
     readonly bytes: number;
+    readonly content?: string;
   }[];
+}
+
+function writtenContent(message: { readonly role: string }, id: string): string | undefined {
+  const block = (message as unknown as AssistantMessage).content.find(
+    (entry) => entry.type === "toolCall" && entry.id === id,
+  ) as { readonly arguments?: Readonly<Record<string, unknown>> } | undefined;
+  const content = block?.arguments?.["content"];
+  return typeof content === "string" ? content : undefined;
 }
 
 function toolCallProgress(message: { readonly role: string }): RuntimeToolCallProgress {
@@ -367,11 +376,13 @@ function toolCallProgress(message: { readonly role: string }): RuntimeToolCallPr
     };
     if (call.type !== "toolCall" || typeof call.id !== "string" || typeof call.name !== "string")
       continue;
+    const content = writtenContent(message, call.id);
     calls.push({
       id: call.id,
       name: call.name,
       arguments: call.arguments ?? {},
       bytes: typeof call.streaming?.bytes === "number" ? call.streaming.bytes : 0,
+      ...(content === undefined ? {} : { content }),
     });
   }
   return { timestamp: streamed.timestamp, calls };
@@ -2510,7 +2521,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         ? { timestamp: event.message.timestamp, calls: [] }
         : toolCallProgress(event.message);
     if (progress.calls.length === 0 && shown === "") return;
-    const key = progress.calls.length === 0 ? "" : JSON.stringify(progress);
+    const key =
+      progress.calls.length === 0
+        ? ""
+        : JSON.stringify({
+            timestamp: progress.timestamp,
+            calls: progress.calls.map(({ content: _content, ...call }) => call),
+          });
     if (key === shown) return;
     remember(key);
     try {

@@ -141,3 +141,5 @@
 "chat.memory.separator" = ", ";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "View";
+"process.file.writing" = "Writing";
+"process.file.open" = "Opens what is written so far";

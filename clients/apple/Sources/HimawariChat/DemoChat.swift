@@ -11,6 +11,7 @@ public struct DemoChatState {
     public var connection: ChatConnection = .online
     public var executions: [String: [ExecutionRecord]] = [:]
     public var backgroundWork: BackgroundWork?
+    public var written: [String: WrittenText] = [:]
 
     public init() {}
 }
@@ -65,6 +66,7 @@ extension ChatStore {
         store.offlineShown = state.connection != .online
         store.executions = state.executions
         store.backgroundWork = state.backgroundWork
+        store.written = state.written
         return store
     }
 }
@@ -411,11 +413,23 @@ public enum DemoChatFixtures {
         state.executions["run:0c"] = [
             ExecutionRecord(id: "run:0c-0", sequence: 1, itemId: "memory", kind: .tool, phase: .started, name: "recall", occurredAt: start, activity: "翻看你去大阪时记下的偏好", activityIcon: "history"),
             ExecutionRecord(id: "run:0c-1", sequence: 2, itemId: "memory", kind: .tool, phase: .completed, name: "recall", occurredAt: start.addingTimeInterval(9)),
-            ExecutionRecord(id: "live:plan:call", sequence: 2, itemId: "plan", kind: .tool, phase: .updated, name: "write", occurredAt: start.addingTimeInterval(20), activity: "写 大阪周末行程.pdf", activityIcon: "file-pencil"),
+            ExecutionRecord(id: "live:plan:call", sequence: 2, itemId: "plan", kind: .tool, phase: .updated, name: "write", occurredAt: start.addingTimeInterval(20), activity: "写 大阪周末行程.pdf", activityIcon: "file-pencil", input: #"{"path": "trips/大阪周末行程.pdf"}"#),
             ExecutionRecord(id: "live:plan:writing", sequence: 2, itemId: "plan", kind: .status, phase: .updated, name: ProcessLine.writingRecordName, text: "12800", occurredAt: start.addingTimeInterval(80)),
         ]
+        var plan = WrittenText(runId: "run:0c")
+        plan.apply(offset: 0, writtenPlan)
+        state.written["plan"] = plan
         return state
     }
+
+    static let writtenPlan = """
+    <html><body><h1>大阪周末行程 · 12/13 – 12/14</h1>
+    <p>关西机场进出，住难波，两天都走路加地铁。</p>
+    <h2>周六 · 难波和道顿堀</h2>
+    <p>上午黑门市场吃早饭，下午心斋桥，傍晚道顿堀看招牌。</p>
+    <h2>周日 · 大阪城</h2>
+    <p>大阪城公园早上人少
+    """
 
     public static func answeringOffline() -> DemoChatState {
         var state = answering()

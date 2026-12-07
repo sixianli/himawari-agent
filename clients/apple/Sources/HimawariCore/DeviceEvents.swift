@@ -4,6 +4,7 @@ public enum DeviceStreamEvent: Sendable, Equatable {
     case connected
     case thread(ThreadEvent)
     case executionText(ExecutionText)
+    case executionWritten(ExecutionText)
     case executionChanged(threadId: String, runId: String)
     case notificationDeliver(DeviceNotification)
     case notificationWithdraw(id: String)
@@ -20,7 +21,7 @@ public enum DeviceEventDecoder {
     public static func decode(_ event: ServerSentEvent) -> DeviceStreamEvent? {
         let data = Data(event.data.utf8)
         switch event.event {
-        case "message", "thread.execution_text", "thread.execution_changed":
+        case "message", "thread.execution_text", "thread.execution_tool_content", "thread.execution_changed":
             struct Head: Decodable { let type: String }
             guard let head = try? JSONDecoder().decode(Head.self, from: data) else { return nil }
             switch head.type {
@@ -28,6 +29,8 @@ public enum DeviceEventDecoder {
                 return (try? JSONDecoder().decode(GatewayEnvelope<ThreadEvent>.self, from: data)).map { .thread($0.payload) }
             case "thread.execution_text":
                 return (try? JSONDecoder().decode(GatewayEnvelope<ExecutionText>.self, from: data)).map { .executionText($0.payload) }
+            case "thread.execution_tool_content":
+                return (try? JSONDecoder().decode(GatewayEnvelope<ExecutionText>.self, from: data)).map { .executionWritten($0.payload) }
             case "thread.execution_changed":
                 struct Changed: Decodable { let threadId: String; let runId: String }
                 return (try? JSONDecoder().decode(GatewayEnvelope<Changed>.self, from: data)).map {

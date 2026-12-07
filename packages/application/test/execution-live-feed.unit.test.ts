@@ -106,6 +106,39 @@ describe("execution live feed", () => {
     expect(feed.toolProgressOf("run-2")).toBeNull();
   });
 
+  it("pushes only the new text of a file being written, keeps the latest for late watchers, and never stores it as progress", () => {
+    const { feed, events } = recorded();
+    const call = { id: "call-1", name: "write", arguments: { path: "brief.html" } };
+    for (const content of ["<html>", "<html><body>", "<html><body>Hi"])
+      feed.toolProgress({
+        threadId: "thread-1",
+        runId: "run-1",
+        calls: [{ ...call, bytes: content.length, content }],
+      });
+    feed.toolProgress({
+      threadId: "thread-1",
+      runId: "run-1",
+      calls: [{ ...call, bytes: 14, content: "<html><body>Hi" }],
+    });
+    const written = events.flatMap((event) =>
+      event.kind === "toolContent"
+        ? [{ toolCallId: event.toolCallId, offset: event.offset, text: event.text }]
+        : [],
+    );
+    expect(written).toEqual([
+      { toolCallId: "call-1", offset: 0, text: "<html>" },
+      { toolCallId: "call-1", offset: 6, text: "<body>" },
+      { toolCallId: "call-1", offset: 12, text: "Hi" },
+    ]);
+    expect(feed.toolContents("thread-1")).toEqual([
+      { runId: "run-1", toolCallId: "call-1", text: "<html><body>Hi" },
+    ]);
+    expect(feed.toolContents("thread-2")).toEqual([]);
+    expect(JSON.stringify(feed.toolProgressOf("run-1"))).not.toContain("<body>");
+    feed.toolProgress({ threadId: "thread-1", runId: "run-1", calls: [] });
+    expect(feed.toolContents("thread-1")).toEqual([]);
+  });
+
   it("ignores runs outside a thread", () => {
     const { feed, events } = recorded();
     feed.assistantText({ threadId: null, runId: "run-1", timestamp: 1, text: "后台" });

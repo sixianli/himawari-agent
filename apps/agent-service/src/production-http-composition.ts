@@ -310,7 +310,7 @@ export interface ProductionHttpCompositionOptions {
   }[];
   readonly live?: Pick<
     ExecutionLiveFeed,
-    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf"
+    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,

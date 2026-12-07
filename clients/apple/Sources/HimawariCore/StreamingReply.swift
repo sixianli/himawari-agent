@@ -50,3 +50,23 @@ public extension StreamingReply {
         return !ProcessLine.terminalRunStatuses.contains(run.status)
     }
 }
+
+public struct WrittenText: Sendable, Equatable {
+    public let runId: String
+    public private(set) var text = ""
+
+    public init(runId: String) {
+        self.runId = runId
+    }
+
+    public mutating func apply(offset: Int, _ piece: String) {
+        let units = text.utf16
+        if offset == 0 {
+            text = piece
+        } else if offset == units.count {
+            text += piece
+        } else if offset < units.count {
+            text = String(decoding: Array(units.prefix(offset)), as: UTF16.self) + piece
+        }
+    }
+}

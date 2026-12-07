@@ -317,6 +317,7 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
       "thread.event",
       "thread.execution_changed",
       "thread.execution_text",
+      "thread.execution_tool_content",
     ],
   });
 

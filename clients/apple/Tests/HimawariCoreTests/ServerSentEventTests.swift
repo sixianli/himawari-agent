@@ -76,4 +76,25 @@ import Testing
             == .executionText(ExecutionText(threadId: "t1", runId: "r1", itemId: "i1", offset: 0, text: "好")))
         #expect(DeviceEventDecoder.decode(ServerSentEvent(event: "thread.execution_unavailable", data: "{\"code\":\"NOT_FOUND\"}", id: nil)) == .unavailable)
     }
+
+    @Test func decodesWhatAFileHasSoFarApartFromTheAnswer() {
+        let written = """
+        {"type":"thread.execution_tool_content","payload":{"threadId":"t1","runId":"r1","itemId":"tool:a","offset":6,"text":"<p>","observedAt":"2026-11-12T00:00:00Z"}}
+        """
+        #expect(DeviceEventDecoder.decode(ServerSentEvent(event: "thread.execution_tool_content", data: written, id: nil))
+            == .executionWritten(ExecutionText(threadId: "t1", runId: "r1", itemId: "tool:a", offset: 6, text: "<p>")))
+    }
+
+    @Test func aFileBeingWrittenGrowsByItsNewTextAndStartsOverFromAFullCopy() {
+        var text = WrittenText(runId: "r1")
+        text.apply(offset: 0, "大阪")
+        text.apply(offset: 2, "周末")
+        #expect(text.text == "大阪周末")
+        text.apply(offset: 9, "跳过的")
+        #expect(text.text == "大阪周末")
+        text.apply(offset: 2, "两日")
+        #expect(text.text == "大阪两日")
+        text.apply(offset: 0, "重新")
+        #expect(text.text == "重新")
+    }
 }

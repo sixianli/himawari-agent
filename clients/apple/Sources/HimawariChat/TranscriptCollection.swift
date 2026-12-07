@@ -127,6 +127,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.openURL, environment.openURL)
                 .environment(\.stillFrames, environment.stillFrames)
                 .environment(\.processOffline, environment.processOffline)
+                .environment(\.writtenSoFar, environment.writtenSoFar)
                 .environment(\.processStepsOpenAfter, environment.processStepsOpenAfter)
                 .environment(\.listClock, environment.listClock)
                 .environment(\.timeRevealWidth, environment.timeRevealWidth)

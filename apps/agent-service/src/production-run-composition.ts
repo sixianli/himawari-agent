@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { processStepKind } from "@himawari-agent/gateway-contracts";
 import {
   type ClockPort,
   type ContextConversationRecallPort,
@@ -523,7 +524,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
             options.live?.toolProgress({
               threadId: request.threadId,
               runId: request.runId,
-              calls: progress.calls,
+              calls: progress.calls.map(({ content, ...call }) =>
+                content !== undefined && processStepKind(call.name) === "write"
+                  ? { ...call, content }
+                  : call,
+              ),
             }),
         }
       : {}),

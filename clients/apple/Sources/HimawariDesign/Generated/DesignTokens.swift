@@ -124,6 +124,12 @@ public enum DesignTokens {
         public static let breathLowOpacity: CGFloat = 0.45
         public static let breathSeconds: CGFloat = 1.6
         public static let elapsedAfterSeconds: CGFloat = 10
+        public static let fileBarHeight: CGFloat = 3
+        public static let fileBarSeconds: CGFloat = 1.4
+        public static let fileCardPaddingX: CGFloat = 14
+        public static let fileCardPaddingY: CGFloat = 12
+        public static let fileCardWidth: CGFloat = 300
+        public static let fileShownCharacters: CGFloat = 30000
         public static let fontSize: CGFloat = 17
         public static let gap: CGFloat = 10
         public static let shimmerSeconds: CGFloat = 2.4

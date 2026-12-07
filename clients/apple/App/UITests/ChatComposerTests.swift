@@ -103,18 +103,34 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(answered.buttons[retry].exists, "an answered round offers \(retry)")
     }
 
-    func testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps() {
+    func testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar() {
         let app = DemoApp.launch("16-chat-states-8-writing-file")
-        XCTAssertTrue(labelled("写 大阪周末行程.pdf", in: app).waitForExistence(timeout: 10), "the row does not name the file being written")
-        XCTAssertFalse(labelled("写入文件", in: app).exists, "the row still says the tool's generic name")
+        let card = app.descendants(matching: .any)["chat.file.writing"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "the file being written is not a card")
+        XCTAssertTrue(card.label.contains("大阪周末行程.pdf"), "the card does not name the file: \(card.label)")
+        XCTAssertTrue(card.label.contains(SourceText.zh("HimawariChat", "process.file.writing")), "the card does not say it is being written: \(card.label)")
+        XCTAssertTrue(card.label.contains("已写 13 KB"), "the card does not say how much is written: \(card.label)")
+        XCTAssertTrue(card.label.contains("1:23"), "the card does not say how long the round has run: \(card.label)")
+        XCTAssertFalse(labelled("写入文件", in: app).exists, "the chat still says the tool's generic name")
+        attachScreenshot("file being written", app: app)
+        card.tap()
+        let written = app.descendants(matching: .any)["chat.file.writing.text"].firstMatch
+        XCTAssertTrue(written.waitForExistence(timeout: 5), "tapping the card did not open what is written so far")
+        XCTAssertTrue(written.label.contains("大阪城公园早上人少"), "the viewer does not show the latest written text: \(written.label)")
+        XCTAssertFalse(written.label.contains("<h2>"), "the viewer shows raw markup: \(written.label)")
+        attachScreenshot("what is written so far", app: app)
+        app.buttons[SourceText.zh("HimawariChat", "common.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !written.exists }, "the viewer did not close")
+    }
+
+    func testTheWorkingRowOpensThisRoundsSteps() {
+        let app = DemoApp.launch("16-chat-states-5-answering")
         let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the row cannot be tapped")
-        XCTAssertTrue(row.label.contains("已写 13 KB"), "the row does not say how much is written: \(row.label)")
-        XCTAssertTrue(row.label.contains("1:23"), "the row does not say how long the round has run: \(row.label)")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the working row cannot be tapped")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.file.writing"].firstMatch.exists, "a round that writes no file shows a file card")
         row.tap()
         let steps = SourceText.zh("HimawariChat", "process.sheet.title")
         XCTAssertTrue(app.navigationBars[steps].waitForExistence(timeout: 5), "tapping the row did not open this round's steps")
-        XCTAssertTrue(labelled("翻看你去大阪时记下的偏好", in: app).waitForExistence(timeout: 5), "the steps page does not list the earlier step")
     }
 
     func testAShortRoundShowsNoClockAndNoSize() {

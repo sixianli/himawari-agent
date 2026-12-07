@@ -141,3 +141,5 @@
 "chat.memory.separator" = "，";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "查看";
+"process.file.writing" = "正在写";
+"process.file.open" = "点开看已写的部分";

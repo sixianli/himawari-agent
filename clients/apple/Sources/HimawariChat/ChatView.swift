@@ -192,6 +192,7 @@ public struct ChatView: View {
     private var withLifecycle: some View {
         layers
             .environment(\.processOffline, store.offlineShown)
+            .environment(\.writtenSoFar, { [store] itemId in store.written[itemId]?.text })
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .himawariScreenBackground()
             .task(id: threadId) {

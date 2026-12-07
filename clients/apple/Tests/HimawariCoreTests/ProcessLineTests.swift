@@ -102,7 +102,7 @@ import Testing
         decoder.dateDecodingStrategy = .iso8601
         let writing = try decoder.decode([ExecutionRecord].self, from: Data(#"""
         [{"id":"r0","sequence":1,"itemId":"run","kind":"status","phase":"started","name":"runtime.started","text":"","occurredAt":"2026-12-07T00:00:00Z"},
-         {"id":"live:c:call","sequence":4,"itemId":"c","kind":"tool","phase":"updated","name":"write","text":"","activity":"写 广西 7 日行程.pdf","activityIcon":"file-pencil","occurredAt":"2026-12-07T00:01:00Z"},
+         {"id":"live:c:call","sequence":4,"itemId":"c","kind":"tool","phase":"updated","name":"write","text":"","input":"{\n  \"path\": \"trips/广西 7 日行程.pdf\"\n}","activity":"写 广西 7 日行程.pdf","activityIcon":"file-pencil","occurredAt":"2026-12-07T00:01:00Z"},
          {"id":"live:c:writing","sequence":4,"itemId":"c","kind":"status","phase":"updated","name":"runtime.tool_call.writing","text":"12800","occurredAt":"2026-12-07T00:01:00Z"}]
         """#.utf8))
         guard case let .working(current, _) = ProcessLine.make(records: writing, runStatus: "running") else {
@@ -112,11 +112,13 @@ import Testing
         #expect(current.title == "写 广西 7 日行程.pdf")
         #expect(current.icon == .filePencil)
         #expect(current.writtenBytes == 12800)
+        #expect(current.writingFile == "广西 7 日行程.pdf")
         #expect(ProcessLine.startedAt(records: writing) == ISO8601DateFormatter().date(from: "2026-12-07T00:00:00Z"))
         let grown = writing.dropLast() + [try decoder.decode(ExecutionRecord.self, from: Data(#"{"id":"live:c:writing","sequence":4,"itemId":"c","kind":"status","phase":"updated","name":"runtime.tool_call.writing","text":"40960","occurredAt":"2026-12-07T00:01:05Z"}"#.utf8))]
         #expect(ProcessLine.steps(from: Array(grown)).last?.writtenBytes == 40960)
         let called = writing + [try decoder.decode(ExecutionRecord.self, from: Data(#"{"id":"r5","sequence":5,"itemId":"c","kind":"tool","phase":"started","name":"write","text":"","occurredAt":"2026-12-07T00:02:00Z"}"#.utf8))]
         #expect(ProcessLine.steps(from: called).last?.writtenBytes == nil)
+        #expect(ProcessLine.steps(from: called).last?.writingFile == nil)
     }
 
     @Test func emptyValuesOnLaterRecordsDoNotEraseTheSentence() {
