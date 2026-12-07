@@ -306,7 +306,8 @@ describe("iPhone 工作流", () => {
     const bench =
       steps.find((step) => step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"))
         ?.run ?? "";
-    expect(bench).toContain("--loads baseline,realistic,plain");
+    expect(bench).toContain("--loads baseline,realistic,");
+    expect(bench).toContain(",plain,");
     expect(bench).toContain("idle-realistic-still");
     expect(steps.some((step) => step.with?.name === "scroll-bench")).toBe(true);
   });
