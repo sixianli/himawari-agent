@@ -78,6 +78,8 @@ enum DemoScene: String, CaseIterable {
     case chatSteps = "16-chat-states-6-steps"
     case chatAnsweringOffline = "16-chat-states-7-answering-offline"
     case chatWritingFile = "16-chat-states-8-writing-file"
+    case chatResultUnconfirmed = "16-chat-states-9-result-unconfirmed"
+    case chatFailedBeforeStarting = "16-chat-states-10-failed"
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
     case chatRich = "next-5-chat-rich"
@@ -210,6 +212,10 @@ struct DemoSceneView: View {
                 .environment(\.chatStopRun, { _, _ in })
         case .chatAnsweringOffline:
             chat(DemoChatFixtures.answeringOffline())
+        case .chatResultUnconfirmed:
+            chat(DemoChatFixtures.resultUnconfirmed())
+        case .chatFailedBeforeStarting:
+            chat(DemoChatFixtures.failedBeforeStarting())
         case .chatFormat:
             chat(DemoChatFixtures.formatted())
         case .chatFormatStreaming:

@@ -68,4 +68,39 @@ describe("memory change batches migration", () => {
     ).toEqual({ count: 0 });
     database.close();
   });
+
+  it("[ADR-0318-rules] records a rule a batch changed only with its before and after, and drops the record with the rule", async () => {
+    const database = await migrated();
+    const tables = new Map(schemaCatalog.map((entry) => [entry.table, entry]));
+    for (const table of ["memory_change_batch_rule_actions", "memory_change_batch_rules"])
+      expect(tables.get(table)?.productPort).toBe("MemoryChangeBatchStorePort");
+    database
+      .prepare(
+        `INSERT INTO memory_change_batches (id, owner_id, agent_id, kind, status, attempts, started_at)
+         VALUES ('cascade-1', ?, ?, 'cascade', 'completed', 1, ?)`,
+      )
+      .run(OWNER, AGENT, T0);
+    database
+      .prepare(
+        `INSERT INTO rule_book_rules (owner_id, agent_id, rule_id, revision, parameters, status,
+          source, updated_at) VALUES (?, ?, 'owner:r', 2, '{}', 'active', 'owner', ?)`,
+      )
+      .run(OWNER, AGENT, T0);
+    const record = database.prepare(
+      `INSERT INTO memory_change_batch_rules (batch_id, owner_id, agent_id, rule_id, action,
+        before_revision, before_status, before_parameters, after_revision, after_parameters,
+        recorded_at) VALUES ('cascade-1', ?, ?, 'owner:r', ?, 1, 'active', '{}', ?, ?, ?)`,
+    );
+    expect(() => record.run(OWNER, AGENT, "guess", 2, "{}", T0)).toThrow(/FOREIGN KEY/u);
+    expect(() => record.run(OWNER, AGENT, "unsure", 2, null, T0)).toThrow(/CHECK/u);
+    expect(() => record.run(OWNER, AGENT, "unsure", 1, "{}", T0)).toThrow(/CHECK/u);
+    expect(() => record.run(OWNER, AGENT, "updated", 1, "{}", T0)).toThrow(/CHECK/u);
+    expect(() => record.run(OWNER, AGENT, "updated", 2, "[]", T0)).toThrow(/CHECK/u);
+    record.run(OWNER, AGENT, "updated", 2, "{}", T0);
+    database.prepare("DELETE FROM rule_book_rules WHERE rule_id = 'owner:r'").run();
+    expect(
+      database.prepare("SELECT count(*) AS count FROM memory_change_batch_rules").get(),
+    ).toEqual({ count: 0 });
+    database.close();
+  });
 });

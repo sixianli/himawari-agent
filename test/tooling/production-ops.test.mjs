@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -1306,6 +1307,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("HIDDEN_VALUE");
     expect(child.stdout).not.toContain("HIDDEN-VALUE");
     expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_MOUNT \S+ \S+ /);
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_DEVICE device=\S+ scheduler=.+ cgroup=\S+/);
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_REFLINK (yes|no)\n/);
+    expect(readdirSync(state).filter((name) => name.startsWith(".reflink-probe"))).toEqual([]);
     expect(child.stdout).toContain("OPS_DONE");
   });
 

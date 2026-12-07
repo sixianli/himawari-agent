@@ -30,6 +30,7 @@ import type {
   TraceStorePort,
 } from "../ports/observability.js";
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
+import { toolResultOutcome } from "../ports/run-observations.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
@@ -492,41 +493,15 @@ export class ThreadExecutionProjection {
         ) {
           const tool = object(await this.readPayload(event, envelope["payloadRef"]));
           const ended = event.eventType === "runtime.tool_result";
-          const result = object(tool["result"]);
-          const details = object(result["details"]);
-          const productError = text(details["errorCode"]);
-          const productOutcome = text(details["productOutcome"]);
-          const dispatchState = text(details["dispatchState"]);
-          const legacyNotDispatched = [
-            "WORKER_ADMISSION_CONFLICT",
-            "WORKER_NOT_DISPATCHED",
-            "RUNTIME_TOOL_CHECKPOINT_FAILED",
-            "FILE_VERSION_CONFLICT",
-          ].includes(productError);
-          const notDispatched =
-            dispatchState === "not_sent" || (dispatchState === "" && legacyNotDispatched);
-          const unresolved =
-            productOutcome === "result_unknown" ||
-            (productOutcome === "succeeded" && notDispatched) ||
-            (legacyNotDispatched && ["possibly_sent", "accepted"].includes(dispatchState)) ||
-            (details["dispatchState"] !== undefined &&
-              !["not_sent", "possibly_sent", "accepted"].includes(dispatchState)) ||
-            ["RUNTIME_TOOL_EXECUTION_UNRESOLVED", "WORKER_RESULT_RECONCILIATION_REQUIRED"].includes(
-              productError,
-            );
-          const failed =
-            tool["isError"] === true ||
-            productOutcome === "failed" ||
-            notDispatched ||
-            unresolved ||
-            !!productError;
+          const judged = toolResultOutcome(tool);
+          const productError = judged.errorCode;
+          const productOutcome = judged.productOutcome;
+          const failed = judged.outcome !== "succeeded";
           const lifecycle = !ended
             ? "preparing"
-            : unresolved
-              ? "unresolved"
-              : notDispatched
-                ? "not_dispatched"
-                : null;
+            : judged.outcome === "unresolved" || judged.outcome === "not_dispatched"
+              ? judged.outcome
+              : null;
           if (lifecycle)
             records.push({
               ...base,
@@ -545,18 +520,10 @@ export class ThreadExecutionProjection {
               phase: "updated",
               name: `runtime.tool_reason.${productError}`,
             });
-          const timing = object(details["executionTiming"]);
-          const start = text(timing["startedAt"]),
-            end = text(timing["endedAt"]);
-          if (
-            ended &&
-            Number.isFinite(Date.parse(start)) &&
-            Number.isFinite(Date.parse(end)) &&
-            Date.parse(end) >= Date.parse(start)
-          ) {
+          if (ended && judged.execution) {
             for (const [phase, at] of [
-              ["started", start],
-              ["ended", end],
+              ["started", judged.execution.startedAt],
+              ["ended", judged.execution.endedAt],
             ] as const)
               records.push({
                 ...base,
@@ -581,7 +548,7 @@ export class ThreadExecutionProjection {
                   text(tool["toolName"]) || text(envelope["capabilityRef"]),
                   thread.answerLocale,
                 )),
-            output: ended ? text(visibleText(result["content"])) : "",
+            output: ended ? text(visibleText(object(tool["result"])["content"])) : "",
           });
         } else if (
           [

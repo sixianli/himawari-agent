@@ -339,7 +339,17 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     const thrown = await loud.dream.runDue(loud.request);
     const notices = memoryNoticesReader(loud.batches);
     expect((await notices.notices({ ...scope, messages: reply } as never)).get("reply")).toEqual([
-      { batchId: thrown?.batchId, kind: "dream", changed: 0, trashed: 1, unsure: 0, stale: 0 },
+      {
+        batchId: thrown?.batchId,
+        kind: "dream",
+        changed: 0,
+        trashed: 1,
+        unsure: 0,
+        stale: 0,
+        rulesChanged: 0,
+        rulesWaiting: 0,
+        rulesUnsure: 0,
+      },
     ]);
     await loud.undo(thrown?.batchId ?? "");
     expect((await notices.notices({ ...scope, messages: reply } as never)).size).toBe(0);
@@ -370,7 +380,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       ({ action }) => action === "created",
     );
     const undone = await world.undo(batchId);
-    expect(undone).toEqual({ undone: 3, skipped: [] });
+    expect(undone).toEqual({ undone: 3, skipped: [], rulesUndone: 0, skippedRules: [] });
     expect((await world.textOf(world.osaka.number)).text).toBe("主人住在大阪");
     expect((await world.textOf(world.coffeeAgain.number)).record?.status).toBe("active");
     expect((await world.state.read(created?.memoryId as never))?.status).toBe("trashed");

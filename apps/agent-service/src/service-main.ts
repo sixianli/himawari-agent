@@ -3438,6 +3438,15 @@ export async function startTenantRuntime(
               code: stableErrorCode(error),
             }),
         },
+        runObservations: {
+          store: activeRepository.runObservations(),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run-observation.record_failed",
+              code: stableErrorCode(error),
+            }),
+        },
         onModelAdmissionFailed: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
