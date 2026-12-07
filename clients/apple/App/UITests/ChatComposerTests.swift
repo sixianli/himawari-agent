@@ -83,6 +83,23 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(labelled(notice, in: connected).exists, "the connected answer says \(notice)")
     }
 
+    func testARoundThatWentWrongSaysSoAndOffersRetryWhileAnAnsweredOneDoesNot() {
+        let retry = SourceText.zh("HimawariChat", "process.retry")
+        let thinking = SourceText.zh("HimawariChat", "process.thinking")
+        let unconfirmed = DemoApp.launch("16-chat-states-9-result-unconfirmed")
+        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.unconfirmedWithSteps"), in: unconfirmed).waitForExistence(timeout: 10), "a round whose result is unconfirmed does not say something went wrong")
+        XCTAssertFalse(labelled(thinking, in: unconfirmed).exists, "a round whose result is unconfirmed still says \(thinking)")
+        XCTAssertTrue(unconfirmed.buttons[retry].exists, "a round whose result is unconfirmed offers no \(retry)")
+        unconfirmed.terminate()
+        let failed = DemoApp.launch("16-chat-states-10-failed")
+        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.failed"), in: failed).waitForExistence(timeout: 10), "a round that failed before starting does not say it failed")
+        XCTAssertTrue(failed.buttons[retry].exists, "a round that failed before starting offers no \(retry)")
+        failed.terminate()
+        let answered = DemoApp.launch("04-chat")
+        XCTAssertTrue(answered.staticTexts.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(answered.buttons[retry].exists, "an answered round offers \(retry)")
+    }
+
     func testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps() {
         let app = DemoApp.launch("16-chat-states-8-writing-file")
         XCTAssertTrue(labelled("写 大阪周末行程.pdf", in: app).waitForExistence(timeout: 10), "the row does not name the file being written")
