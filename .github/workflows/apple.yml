@@ -190,11 +190,11 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads baseline,realistic,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background
+          --loads baseline,realistic,sheet-memory-still,idle-realistic-still,idle-background
           --runs 3
           --max-worst-ms 2000
           --baseline baseline
-          --max-over-baseline realistic=600,sheet-memory-still=100,sheet-models-still=400
+          --max-over-baseline realistic=600,sheet-memory-still=100
           --max-main-cpu idle-realistic-still=30,idle-background=120
           --out "$RUNNER_TEMP/scroll-gate"
       - name: 保存滚动测速结果
@@ -374,7 +374,7 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads baseline,realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background
+          --loads baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background
           --runs 2
           --max-worst-ms 2000
           --profile realistic

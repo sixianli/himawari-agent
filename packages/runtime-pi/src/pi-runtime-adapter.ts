@@ -124,6 +124,7 @@ import {
   observeProviderRejections,
   type ProviderRejection,
 } from "./provider-rejection-observation.js";
+import { observeRequestShape } from "./request-shape-observation.js";
 import {
   contextBlockMarker,
   runtimeEnvironmentAfterCompaction,
@@ -823,17 +824,11 @@ function himawariSummaryContext(requested: TranscriptContext): Context | undefin
 }
 
 function piSessionId(request: RuntimeRequest): string {
-  return `himawari-${createHash("sha256")
-    .update(
-      JSON.stringify([
-        "pi-session.v1",
-        request.ownerId,
-        request.agentId,
-        request.sessionId,
-        request.threadId,
-      ]),
-    )
-    .digest("hex")}`;
+  const conversation =
+    request.threadId === null
+      ? ["pi-session.v1", request.ownerId, request.agentId, request.sessionId, request.threadId]
+      : ["pi-thread.v1", request.ownerId, request.agentId, request.threadId];
+  return `himawari-${createHash("sha256").update(JSON.stringify(conversation)).digest("hex")}`;
 }
 
 function prehydrateSession(
@@ -1268,9 +1263,10 @@ async function admitPiStream(
       purpose: "chat",
       ...(redactionRuleset === undefined ? {} : { redactionRuleset }),
     });
+    const requestShape = observeRequestShape(options?.fetch ?? globalThis.fetch);
     const cacheFields = observeCacheFields(
       observeProviderRejections(
-        exchange.wrapFetch(options?.fetch ?? globalThis.fetch),
+        exchange.wrapFetch(requestShape.fetch),
         onRequestRejected === undefined
           ? undefined
           : (rejection) => onRequestRejected(request, rejection),
@@ -1325,6 +1321,7 @@ async function admitPiStream(
       cacheReported: boolean,
     ): Promise<void> => {
       if (usageRecording === undefined) return;
+      const shape = requestShape.latest();
       try {
         await usageRecording.store.record({
           ownerId: request.ownerId,
@@ -1341,6 +1338,7 @@ async function admitPiStream(
           cacheWriteTokens: cacheReported ? usage.cacheWriteTokens : 0,
           cacheReported,
           occurredAt: new Date().toISOString(),
+          ...(shape === undefined ? {} : { requestShape: shape }),
         });
       } catch (error) {
         usageRecording.onFailure(error);

@@ -139,6 +139,26 @@ public struct DeveloperOverview: Decodable, Sendable, Equatable {
         public let previousFirstText: Durations?
     }
 
+    public struct OwnerStops: Decodable, Sendable, Equatable {
+        public let finished: Int
+        public let stopped: Int
+        public let rate: Double?
+    }
+
+    public struct MemoryUndo: Decodable, Sendable, Equatable {
+        public let batches: Int
+        public let undone: Int
+        public let rate: Double?
+    }
+
+    public struct Quality: Decodable, Sendable, Equatable {
+        public let costPerCompletedTaskUsd: Double?
+        public let previousCostPerCompletedTaskUsd: Double?
+        public let toolCallsPerTask: Durations?
+        public let ownerStops: OwnerStops
+        public let memoryUndo: MemoryUndo
+    }
+
     public struct ToolCalls: Decodable, Sendable, Equatable {
         public let tool: String
         public let calls: Int
@@ -146,6 +166,57 @@ public struct DeveloperOverview: Decodable, Sendable, Equatable {
         public let notDispatched: Int
         public let unresolved: Int
         public let duration: Durations?
+    }
+
+    public struct CacheDay: Decodable, Sendable, Equatable {
+        public let date: String
+        public let provider: String
+        public let model: String
+        public let calls: Int
+        public let inputTokens: Int
+        public let cacheReadTokens: Int
+        public let hitRate: Double?
+
+        public var key: String { "\(provider)/\(model)" }
+    }
+
+    public struct Release: Decodable, Sendable, Equatable {
+        public let release: String
+        public let startedAt: String
+        public let date: String
+    }
+
+    public struct CacheMiss: Decodable, Sendable, Equatable {
+        public let cause: String
+        public let count: Int
+        public let missedTokens: Int
+    }
+
+    public struct ReleaseCache: Decodable, Sendable, Equatable {
+        public let release: String
+        public let calls: Int
+        public let inputTokens: Int
+        public let cacheReadTokens: Int
+        public let hitRate: Double?
+        public let dropped: Bool
+        public let misses: [CacheMiss]
+    }
+
+    public struct Cache: Decodable, Sendable, Equatable {
+        public let floor: Double
+        public let drop: Double
+        public let hitRate: Double?
+        public let previousHitRate: Double?
+        public let unreportedCalls: Int
+        public let daily: [CacheDay]
+        public let releases: [Release]
+        public let byRelease: [ReleaseCache]
+        public let misses: [CacheMiss]
+
+        public func belowFloor(_ rate: Double?) -> Bool {
+            guard let rate else { return false }
+            return rate < floor
+        }
     }
 
     public let periodDays: Int
@@ -164,6 +235,8 @@ public struct DeveloperOverview: Decodable, Sendable, Equatable {
     public let conditionTasks: ConditionTasks
     public let speed: Speed
     public let tools: [ToolCalls]
+    public let quality: Quality
+    public let cache: Cache
     public let memory: Memory
 
     public var approvalTotal: Int { approvals.byStatus.reduce(0) { $0 + $1.count } }

@@ -33,6 +33,41 @@ export interface ModelUsageObservation {
   readonly cacheWriteTokens: number;
   readonly cacheReported: boolean;
   readonly occurredAt: string;
+  readonly requestShape?: ModelRequestShape;
+}
+
+export interface ModelRequestShape {
+  readonly system: string;
+  readonly tools: string;
+  readonly settings: string;
+  readonly messages: readonly string[];
+  readonly compactionSummaryAt: number | null;
+}
+
+export const CACHE_MISS_CAUSES = [
+  "model_changed",
+  "system_changed",
+  "tools_changed",
+  "compacted",
+  "messages_changed",
+  "settings_changed",
+  "expired_or_short",
+] as const;
+
+export type CacheMissCause = (typeof CACHE_MISS_CAUSES)[number];
+
+export interface CacheComparisonCall {
+  readonly provider: string;
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheReported: boolean;
+  readonly shape: ModelRequestShape;
+}
+
+export interface CacheMiss {
+  readonly cause: CacheMissCause;
+  readonly missedTokens: number;
 }
 
 export interface ModelUsageStorePort {
@@ -56,6 +91,41 @@ export function lowCacheHitRate(observation: ModelUsageObservation): number | nu
     return null;
   const rate = observation.cacheReadTokens / observation.inputTokens;
   return rate < FOLLOW_UP_CACHE_HIT_FLOOR ? rate : null;
+}
+
+function firstChangedMessage(
+  previous: readonly string[],
+  current: readonly string[],
+): number | null {
+  for (let index = 0; index < previous.length; index += 1) {
+    if (previous[index] !== current[index]) return index;
+  }
+  return null;
+}
+
+export function cacheMiss(
+  previous: CacheComparisonCall,
+  current: CacheComparisonCall,
+): CacheMiss | null {
+  if (!current.cacheReported) return null;
+  const missedTokens = Math.max(0, previous.inputTokens - current.cacheReadTokens);
+  const changed = (cause: CacheMissCause): CacheMiss => ({ cause, missedTokens });
+  if (previous.provider !== current.provider || previous.model !== current.model)
+    return changed("model_changed");
+  if (previous.shape.system !== current.shape.system) return changed("system_changed");
+  if (previous.shape.tools !== current.shape.tools) return changed("tools_changed");
+  const changedAt = firstChangedMessage(previous.shape.messages, current.shape.messages);
+  if (changedAt !== null)
+    return changed(
+      current.shape.compactionSummaryAt !== null &&
+        current.shape.compactionSummaryAt !== previous.shape.compactionSummaryAt
+        ? "compacted"
+        : "messages_changed",
+    );
+  if (current.cacheReadTokens >= previous.inputTokens * FOLLOW_UP_CACHE_HIT_FLOOR) return null;
+  return changed(
+    previous.shape.settings !== current.shape.settings ? "settings_changed" : "expired_or_short",
+  );
 }
 
 export function modelUsagePurpose(value: string): ModelUsagePurpose {

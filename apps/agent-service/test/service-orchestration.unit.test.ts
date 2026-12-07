@@ -302,6 +302,7 @@ beforeEach(() => {
     "memoryBasis",
     "threadRepository",
     "sensitiveInterceptions",
+    "developerMetrics",
   ])
     repository[key] = vi.fn(() => ({}));
   repository["ledgerObservation"] = vi.fn(() => ({
