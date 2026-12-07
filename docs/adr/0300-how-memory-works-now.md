@@ -5,8 +5,8 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0075-self-built-memory-engine.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0112-memory-page-carried-memories-and-topic-browsing.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0113-memory-history-events-and-stance.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0115-memory-search-relevance-threshold-and-retrieval-eval.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0123-cut-off-embedding-attempt-charged-at-its-ceiling.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0129-compaction-summary-not-fed-to-memory-engine.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0179-keep-low-confidence-memory-candidates-as-tentative.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0186-memory-jumps-to-the-owners-original-message.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0193-memory-is-visible-to-the-model.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0194-record-the-whole-basis-chain-of-a-memory-tidy-up.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0196-index-sensitive-memory-after-masking-and-stop-idle-archiving.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0199-show-memory-dates-to-the-model.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0217-restore-memory-to-any-version.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0218-weekly-memory-checkup-in-daily-rating.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0220-consolidation-conflicts-wait-for-the-owner.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0221-memory-retrieval-relevance-cutoff-and-same-source-dedupe.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0222-retry-and-queue-failed-memory-capture.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0223-chat-memory-lookup-falls-back-to-keywords.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0224-memory-embedding-runs-on-the-host.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0232-memory-corrections-flag-derived-memories-and-recheck-rules.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0240-capture-writes-in-one-transaction.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0260-memory-classification-on-the-server.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0262-memory-time-scope-comes-from-the-model.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0271-memory-import-duplicates-judged-by-the-model.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "packages/memory-engine/src/hybrid-memory-provider.ts, packages/memory-engine/src/relevance.ts, packages/memory-engine/src/time-scope.ts, packages/application/src/embedding-profiles.ts, packages/application/src/services/model-visibility.ts, packages/application/src/ports/memory-dates.ts, apps/agent-service/src/production-run-memory.ts, apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-memory-classification.ts"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
+covers: "apps/agent-service/src/production-memory-cascade.ts, packages/memory-engine/src/hybrid-memory-provider.ts, packages/memory-engine/src/relevance.ts, packages/memory-engine/src/time-scope.ts, packages/application/src/embedding-profiles.ts, packages/application/src/services/model-visibility.ts, packages/application/src/ports/memory-dates.ts, apps/agent-service/src/production-run-memory.ts, apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-memory-classification.ts"
+verified_at: "5aeedf0d60be2af5ee74305b06342d53f5cb3ffa"
 ---
 
 # ADR 0300：记忆现在怎样工作
@@ -25,7 +25,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - [历史、恢复和出处](#history)
   - [主人在记忆页能做什么](#owner-page)
   - [给模型看的内容](#model-view)
-  - [改了记忆，推出来的东西跟着重审](#downstream)
+  - [改了记忆，推出来的东西跟着改](#downstream)
 - [和 ADR 0286 的关系](#adr-0286)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
@@ -79,6 +79,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 抽取失败时同轮重试一次；再失败放进待补队列 `memory_capture_backlog`，下一轮补做一条，最多补 3 次。整轮写库在一个数据库事务里，出队和写记忆同时提交。
 - 分数不够自动存入门槛、但有原话的新记忆，存成待确认记忆；转正必须有主人自己的原话。
 - 手动添加和导入的记忆，类别由服务端的模型判断（`memory.classify.read`），不再判断是否敏感：含密码、密钥、验证码的存成 restricted，其他一律存成 private；导入时“是不是已经记着了”也由服务端的模型判断（`memory.import.duplicates.read`，用 Jev），不用词表。
+- 粘贴导入（网关命令 `memory.import.paste`）：主人把别家 AI 列出的记忆整段贴回来，模型拆成一句一条并判类别，整次导入是一批，可以整批撤回，没有预览页。含密码、密钥的行在发给模型之前就丢掉，不存；重复的跳过；任何一段拆不出来就整次失败，什么都不留。和已有记忆冲突的不覆盖，见[改了记忆，推出来的东西跟着改](#downstream)。
 
 <a id="consolidation"></a>
 
@@ -111,11 +112,23 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 <a id="downstream"></a>
 
-### 改了记忆，推出来的东西跟着重审
+### 改了记忆，推出来的东西跟着改
 
-- 改了或删了一条记忆，数据库触发器标出直接从它推出来的记忆，程序再沿依据链往下展开。
-- 指向它的主人规则改成待重审，由模型重读来源后核对；对不上就暂停（`suspended`），暂停的规则不执行，在记忆页“改了记忆后待重审”一区等主人处理。
-- [ADR 0318](0318-memory-corrections-cascade-and-memory-import.md) 已定新做法（写入时记依据、两档自动改、整批撤回），正在编码；做完后本节按它改写。
+照 [ADR 0318](0318-memory-corrections-cascade-and-memory-import.md) 做。
+
+- **写的时候记依据。** 主模型的存改工具和做梦写记忆时，带主人原话引文，或者带推出它的那几条记忆的编号和版本。推导关系存成边表 `memory_derivations`，旧边不删，只记失效时间。导入的记忆不走这段写入代码：它既不是主人在这里说的原话，也不是推出来的，出处是它所在的导入批次（`importBatchId`）。
+- **改了就排一次级联。** 一条记忆的说法变了或被删了，数据库触发器 `memory_change_requests_cascade` 往 `memory_cascade_requests` 排一条请求；分到规则类的记忆不排。后台级联（`apps/agent-service/src/production-memory-cascade.ts`）在回答之后跑，不拖慢回答。层数、每批条数、候选数的上限在配置 `memory.cascade` 里，关掉它就不跑。
+  - 第一档，有推导记录的：沿边找到全部下游，模型带着新依据重写；推不出新说法的只标“已过时”。
+  - 第二档，没有推导记录的：用三路检索找相关记忆，模型对每条选改、拿不准或无关。改了的补一条边，拿不准的列给主人。
+- **规则按后果分开。** 主人有生效中的长期规则时，规则一起交给模型。规则的匹配条件写的正是被改掉的事实时，模型给出改好的条件。
+  - 只提醒、不对外动手的规则直接改好，仍然生效。
+  - 会对外动手的先停用，附上改好的版本，等主人采用。
+  - 拿不准的标出来，不改。
+  - 算不算对外动手，由 `packages/application/src/rules/rule-types.ts` 里每种规则类型登记的 `actsOutside` 决定。现有规则类型都只提醒，所以眼下级联只会直接改好或标拿不准，不会产生停用的规则，规则页也就还没有“采用”按钮。
+- **一次级联是一批。** 改了的记忆、标出的记忆、改了的规则记在同一批（`memory_change_batches`、`memory_change_batch_rules`），可以整批撤回；之后又被改过的条目跳过。连带改了别的记忆或规则时，回答下面多一行说改了几条、几条拿不准，带撤回；记忆页“最近的整理”按批列出。
+- **主人改了规则出处那句话。** 规则的出处是一条规则类记忆，这条记忆变了，触发器 `memory_change_flags_downstream` 把规则改成待重审，由模型重读那句话核对。只提醒的规则直接换成新条件、保持生效；对不上又会对外动手的暂停（`suspended`），暂停的规则不执行，连同待重审的记忆经 `memory.review.read` 列给主人处理。
+- **旧整理的推断。** 旧整理推断出的记忆，依据记在只读保留的 `memory_consolidation_change_basis` 里。它的上游变了，同一个触发器把它标出来待重审，不自动改。
+- **导入的新记忆。** 每条导入的记忆也排一次级联，请求里没有改前版本。这时级联不看规则，提示词追加一段说明它是刚导入的，程序再把对相关记忆的“改”一律换成“拿不准”：导入的说法不是主人在这里亲口说的，不能拿它覆盖主人已有的记忆。
 
 [返回目录](#contents)
 
@@ -127,7 +140,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 第 3 步的“主模型自己存”已上线：后台抽取和确认裁判随之关掉；主人在记忆页暂停记忆时，写工具同样不存、不改、不作废。主模型存、改时必须写明来源（`source`）：主人亲口说的、主人只是认可了 Himawari 说的话、Himawari 自己推断的；认可来的先存成待确认，并记下主人认可的那句 Himawari 的话，等做梦核对；推断的不能改带主人原话的记忆（`MEMORY_WRITE_OWNER_WORDS_KEPT`）。作废后在同一条回复里告诉主人作废了哪条；写入沿用后台抽取那条路上的人物记录和决策记录，供每日回看列出。待补队列里已有的条目不再处理，原话仍可搜到。
 
-每日回看也已换成做梦（ADR 0286 第 3 条）：主模型写记忆开着时，每天主人第一次聊完后，以及同一天又攒够配置里 `memory.dream.extraDreamOwnerMessages` 条主人消息时，后台带着上次做梦以来的对话原话，和与这些话相关的记忆（规则除外）：按每句主人的话搜出的相关记忆，加上上次做梦以来新记、新改的记忆，不再送全部记忆（照 Anthropic 说的“持续检查全部记忆不现实”，<https://www.anthropic.com/engineering/components-of-agent-memory>）。做梦先核对新记、新改的那些：主人自己的话确实说出或认可了的，标成已核实；没有的，改成待确认，只当线索不当事实。然后补漏记的、改过时的、合并重复的。每条改动走主模型存改工具同一段写入代码，引的原话逐字核对是不是主人说的；一次做梦读的原话不超过主模型上下文窗口的一半（`memory.dream.windowShare`），放不下的留到下一次。一次做梦的全部改动记成一批（`memory_change_batches`），可以整批撤回，撤回时之后又被改过的条目跳过。旧的回看和旧的每日整理（合并重复、新说法取代旧说法、推断新记忆）已经删除，只剩做梦。一次做梦失败后重试，只处理第一次看到的那些对话，之后新来的留给下一次做梦，不会没被模型看过就标成做过。记忆页上按批列出和撤回的按钮还没做，随 ADR 0318 第 3 步一起做。
+每日回看也已换成做梦（ADR 0286 第 3 条）：主模型写记忆开着时，每天主人第一次聊完后，以及同一天又攒够配置里 `memory.dream.extraDreamOwnerMessages` 条主人消息时，后台带着上次做梦以来的对话原话，和与这些话相关的记忆（规则除外）：按每句主人的话搜出的相关记忆，加上上次做梦以来新记、新改的记忆，不再送全部记忆（照 Anthropic 说的“持续检查全部记忆不现实”，<https://www.anthropic.com/engineering/components-of-agent-memory>）。做梦先核对新记、新改的那些：主人自己的话确实说出或认可了的，标成已核实；没有的，改成待确认，只当线索不当事实。然后补漏记的、改过时的、合并重复的。每条改动走主模型存改工具同一段写入代码，引的原话逐字核对是不是主人说的；一次做梦读的原话不超过主模型上下文窗口的一半（`memory.dream.windowShare`），放不下的留到下一次。一次做梦的全部改动记成一批（`memory_change_batches`），可以整批撤回，撤回时之后又被改过的条目跳过。旧的回看和旧的每日整理（合并重复、新说法取代旧说法、推断新记忆）已经删除，只剩做梦。一次做梦失败后重试，只处理第一次看到的那些对话，之后新来的留给下一次做梦，不会没被模型看过就标成做过。记忆页“最近的整理”按批列出做梦和级联的改动，每批可以撤回。
 
 其中自动整理记忆这一处已经先改：模型标成“敏感”的健康、财务、证件号、银行卡号直接记成普通私人记忆，不再挂起等主人批准；含密码、密钥、验证码的（包括主人明说“记住”的）一律拒存，决策记录里也不留原文。2026-11-28 起（I-129），手动添加、导入、提醒、外部 agent 推送和同步也一样，不再判断“敏感”、不再要主人批准；改动前已经存成 sensitive 的记录照旧可读。
 
@@ -150,6 +163,6 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 记忆数据和向量都在主人自己的机器上。
 - 找不到相关记忆时宁可一条不带，也不凑数。
-- 记忆改了，推出来的记忆和规则会被标出来重审，不会悄悄带着旧依据继续生效。
+- 记忆改了，推出来的记忆和只提醒的规则自动跟着改，拿不准的列给主人，整批可以撤回；不会悄悄带着旧依据继续生效。
 
 [返回目录](#contents)
