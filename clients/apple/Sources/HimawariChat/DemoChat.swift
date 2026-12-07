@@ -214,6 +214,26 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func resultUnconfirmed() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", runId: "run:0a", at: start)],
+            runs: [("run:0a", "reconciling_external_result")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0a"] = steps(runId: "run:0a", start: start)
+        return state
+    }
+
+    public static func failedBeforeStarting() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: "run:0a", at: start)],
+            runs: [("run:0a", "failed")],
+            texts: ["text:m1": question]
+        )
+    }
+
     public static func memoryNoticed() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
