@@ -20,5 +20,6 @@ struct HerSheetKey: Equatable {
     let passkeys: Bool
     let opensDevices: Bool
     let highlightsDevice: String?
+    let opensMemoryBatch: String?
     let threadId: String?
 }

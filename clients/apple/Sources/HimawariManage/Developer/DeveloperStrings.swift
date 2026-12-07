@@ -1,0 +1,164 @@
+import Foundation
+
+extension M {
+    static var developerTitle: String { text("开发者", ja: "デベロッパ", en: "Developer") }
+    static func developerPeriod(_ days: Int) -> String {
+        days == 1
+            ? text("今天", ja: "今日", en: "Today")
+            : text("\(days) 天", ja: "\(days) 日", en: "\(days) days")
+    }
+    static var developerNoData: String { text("没有数据", ja: "データなし", en: "No data") }
+    static var developerUnavailable: String { text("读不到开发者数据", ja: "デベロッパ用のデータを読めません", en: "Couldn't read developer data") }
+    static func developerPrevious(_ value: String) -> String {
+        text("上一段 \(value)", ja: "前の期間 \(value)", en: "Previous \(value)")
+    }
+    static func developerRate(_ value: Double?) -> String {
+        guard let value else { return developerNoData }
+        return value.formatted(.percent.precision(.fractionLength(0)))
+    }
+    static func developerDuration(milliseconds: Int) -> String {
+        let seconds = Double(milliseconds) / 1000
+        if seconds < 60 {
+            return text(
+                "\(seconds.formatted(.number.precision(.fractionLength(1)))) 秒",
+                ja: "\(seconds.formatted(.number.precision(.fractionLength(1)))) 秒",
+                en: "\(seconds.formatted(.number.precision(.fractionLength(1)))) s")
+        }
+        return statusDuration(seconds)
+    }
+    static func developerDollars(_ value: Double) -> String {
+        value.formatted(.currency(code: "USD").precision(.fractionLength(value < 1 ? 4 : 2)))
+    }
+
+    static var developerTasks: String { text("任务", ja: "タスク", en: "Tasks") }
+    static var developerTaskCount: String { text("结束的任务", ja: "終わったタスク", en: "Finished tasks") }
+    static var developerSuccessRate: String { text("成功率", ja: "成功率", en: "Success rate") }
+    static var developerStuck: String { text("卡住的任务", ja: "止まっているタスク", en: "Stuck tasks") }
+    static var developerOpen: String { text("还没结束", ja: "まだ終わっていない", en: "Still running") }
+    static var developerDurations: String { text("完成用时", ja: "完了までの時間", en: "Time to finish") }
+    static func developerDurationsValue(median: Int, p95: Int) -> String {
+        let middle = developerDuration(milliseconds: median)
+        let slow = developerDuration(milliseconds: p95)
+        return text("中位 \(middle)，最慢 5% \(slow)", ja: "中央値 \(middle)、遅い 5% \(slow)", en: "Median \(middle), slowest 5% \(slow)")
+    }
+    static var developerTruncated: String {
+        text("这段时间的任务太多，只算了最早的 50,000 个", ja: "この期間のタスクが多すぎるため、最初の 50,000 件だけを数えました", en: "Too many tasks in this period; only the first 50,000 were counted")
+    }
+    static var developerTasksFooter: String {
+        text(
+            "结束的任务：这段时间里开始、已经完成、失败或被取消的任务。成功率：完成 ÷（完成 + 失败），取消的不算。卡住的任务：超过一次运行的时间上限还没结束的。完成用时：从开始到完成。",
+            ja: "終わったタスク：この期間に始まり、完了・失敗・取り消しになったタスク。成功率：完了 ÷（完了 + 失敗）。取り消しは数えません。止まっているタスク：1 回の実行の上限時間を過ぎても終わっていないもの。完了までの時間：開始から完了まで。",
+            en: "Finished tasks: started in this period and completed, failed or cancelled. Success rate: completed ÷ (completed + failed); cancelled ones don't count. Stuck tasks: still running past the per-run time limit. Time to finish: from start to completion.")
+    }
+    static var developerChartCompleted: String { text("完成", ja: "完了", en: "Completed") }
+    static var developerChartFailed: String { text("失败", ja: "失敗", en: "Failed") }
+    static var developerChartCancelled: String { text("取消", ja: "取り消し", en: "Cancelled") }
+    static var developerChartDay: String { text("日期", ja: "日付", en: "Day") }
+    static var developerChartCount: String { text("个数", ja: "件数", en: "Count") }
+    static func developerSource(_ source: String) -> String {
+        switch source {
+        case "user_message": text("你发起", ja: "あなたから", en: "From you")
+        case "schedule": text("定时", ja: "定期", en: "Scheduled")
+        case "external_event": text("外部事件", ja: "外部の出来事", en: "External event")
+        default: source
+        }
+    }
+    static func developerSourceValue(finished: Int, completed: Int) -> String {
+        text("\(finished) 个，完成 \(completed)", ja: "\(finished) 件、完了 \(completed)", en: "\(finished), \(completed) completed")
+    }
+
+    static var developerPeople: String { text("用户", ja: "ユーザー", en: "Users") }
+    static var developerOwners: String { text("用户数", ja: "ユーザー数", en: "Users") }
+    static var developerActiveOwners: String { text("活跃用户", ja: "アクティブなユーザー", en: "Active users") }
+    static var developerPeopleFooter: String {
+        text(
+            "用户数：服务器上登记的人数。活跃用户：这段时间里自己发过至少一条消息的人数。别人只看人数，不看内容。",
+            ja: "ユーザー数：サーバーに登録された人数。アクティブなユーザー：この期間に自分でメッセージを 1 件以上送った人数。他の人については人数だけで、内容は見ません。",
+            en: "Users: people registered on the server. Active users: people who sent at least one message themselves in this period. For others you see counts only, never content.")
+    }
+
+    static var developerApprovals: String { text("先问你", ja: "あなたへの確認", en: "Asked you first") }
+    static var developerApprovalCount: String { text("问你的次数", ja: "確認した回数", en: "Times asked") }
+    static var developerApprovalRate: String { text("同意率", ja: "承認率", en: "Approval rate") }
+    static var developerApprovalResponse: String { text("回应用时中位数", ja: "応答までの中央値", en: "Median time to answer") }
+    static func developerApprovalStatus(_ status: String) -> String {
+        switch status {
+        case "approved": text("同意", ja: "承認", en: "Approved")
+        case "denied": text("拒绝", ja: "拒否", en: "Denied")
+        case "expired": text("过期没回", ja: "期限切れ", en: "Expired")
+        case "pending": text("还在等", ja: "待機中", en: "Waiting")
+        default: status
+        }
+    }
+    static var developerApprovalsFooter: String {
+        text(
+            "同意率：同意 ÷（同意 + 拒绝），过期没回的不算。回应用时：从问你到你点同意或拒绝。",
+            ja: "承認率：承認 ÷（承認 + 拒否）。期限切れは数えません。応答までの時間：確認を出してからあなたが承認か拒否を押すまで。",
+            en: "Approval rate: approved ÷ (approved + denied); expired ones don't count. Time to answer: from the request until you approved or denied.")
+    }
+
+    static var developerModels: String { text("模型和花费", ja: "モデルと費用", en: "Models and spend") }
+    static var developerSpend: String { text("估算花费", ja: "推定費用", en: "Estimated spend") }
+    static func developerModelDetail(calls: Int, input: Int, output: Int, cacheHit: Double?) -> String {
+        let cache = cacheHit.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? developerNoData
+        return text(
+            "\(calls) 次 · 输入 \(input.formatted()) · 输出 \(output.formatted()) · 缓存命中 \(cache)",
+            ja: "\(calls) 回 · 入力 \(input.formatted()) · 出力 \(output.formatted()) · キャッシュ \(cache)",
+            en: "\(calls) calls · in \(input.formatted()) · out \(output.formatted()) · cache \(cache)")
+    }
+    static var developerUnpriced: String { text("没配价格", ja: "価格未設定", en: "No price set") }
+    static var developerModelsFooter: String {
+        text(
+            "按模型列出调用次数和 token 数。缓存命中：服务方报了缓存的调用里，从缓存读的输入占输入的比例。估算花费：按配置里每个模型的单价算，没配价格的模型不计入。",
+            ja: "モデルごとの呼び出し回数とトークン数。キャッシュ：キャッシュを報告した呼び出しのうち、キャッシュから読んだ入力の割合。推定費用：設定にある各モデルの単価で計算し、価格のないモデルは含めません。",
+            en: "Calls and tokens per model. Cache: share of input read from cache, among calls whose provider reported caching. Estimated spend: priced from each model's configured rates; models without a price are left out.")
+    }
+
+    static var developerActions: String { text("做过的事", ja: "やったこと", en: "Actions taken") }
+    static func developerActionState(_ state: String) -> String {
+        switch state {
+        case "asked": text("等你同意", ja: "確認待ち", en: "Asked")
+        case "started": text("在做", ja: "実行中", en: "Started")
+        case "done": text("做成", ja: "完了", en: "Done")
+        case "not_done": text("没做成", ja: "未完了", en: "Not done")
+        case "unknown": text("结果不明", ja: "結果不明", en: "Unknown")
+        default: state
+        }
+    }
+    static var developerActionsFooter: String {
+        text(
+            "有后果的对外动作（发邮件、改日程这类），按工具分开数，工具名从记录里读。",
+            ja: "外に影響する操作（メール送信、予定の変更など）をツールごとに数えます。ツール名は記録から読みます。",
+            en: "Actions with outside effects (sending mail, changing events and so on), counted per tool; tool names come from the record.")
+    }
+
+    static var developerProposals: String { text("提案", ja: "提案", en: "Proposals") }
+    static var developerConditionTasks: String { text("条件任务", ja: "条件タスク", en: "Condition tasks") }
+    static var developerConditionMet: String { text("触发次数", ja: "条件成立の回数", en: "Times met") }
+    static var developerConditionFooter: String {
+        text("现在每种状态各有几个，不按时段切。", ja: "今それぞれの状態にある件数です。期間では区切りません。", en: "How many are in each state now, not cut by period.")
+    }
+
+    static var developerMemory: String { text("记忆", ja: "記憶", en: "Memory") }
+    static var developerActiveMemories: String { text("现有记忆", ja: "今ある記憶", en: "Active memories") }
+    static func developerBatchTitle(kind: String, undone: Bool) -> String {
+        undone ? text("\(kind)（已撤回）", ja: "\(kind)（取り消し済み）", en: "\(kind) (undone)") : kind
+    }
+    static func developerBatchValue(count: Int, created: Int, updated: Int, trashed: Int) -> String {
+        text(
+            "\(count) 批：新增 \(created)、修改 \(updated)、作废 \(trashed)",
+            ja: "\(count) 回：追加 \(created)、変更 \(updated)、破棄 \(trashed)",
+            en: "\(count) batches: \(created) added, \(updated) changed, \(trashed) trashed")
+    }
+    static var developerMemoryFooter: String {
+        text(
+            "现有记忆：状态为有效的条数。下面按整理的种类列这段时间开始的批次，种类从服务器的种类表读。",
+            ja: "今ある記憶：有効な状態の件数。下には、この期間に始まった整理を種類ごとに並べます。種類はサーバーの一覧から読みます。",
+            en: "Active memories: entries in the active state. Below are batches started in this period by kind; kinds come from the server's list.")
+    }
+
+    static var developerStatus: String { text("状态", ja: "状態", en: "Status") }
+    static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
+    static var aboutServiceNormal: String { text("正常", ja: "正常", en: "Normal") }
+    static var aboutServiceTrouble: String { text("有问题", ja: "問題あり", en: "Having trouble") }
+}

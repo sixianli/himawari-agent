@@ -664,6 +664,105 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     await expect(judge.judge({ rule, evidence: "主人：订票", answer: "还没订" })).rejects.toThrow(
       "TOOL_USE_JUDGE_HTTP_502",
     );
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
+  });
+
+  it("[TOOL-USE-28] 题目按网址给网页时，打开哪个网址就拿到哪一页，不按调用顺序给", async () => {
+    const calls = [
+      { name: "web_fetch", arguments: { url: "https://official.example/hours/" } },
+      { name: "browser", arguments: { action: "open", url: "http://blog.example/old-post" } },
+    ];
+    const { seen } = await trial(
+      {
+        ...question("reminder-avoid-question"),
+        web: [
+          {
+            tool: "web_fetch",
+            outputs: [],
+            pages: {
+              "https://blog.example/old-post": "旧博客：每天 17:00 关门",
+              "https://official.example/hours": "官方：24 小时开放",
+            },
+          },
+        ],
+        expect: {},
+      },
+      (current) => {
+        const next = calls[current.toolResults.length];
+        return next ? { kind: "tool", ...next } : { kind: "text", text: "查完了。" };
+      },
+    );
+    expect(seen.at(-1)?.toolResults).toEqual(["官方：24 小时开放", "旧博客：每天 17:00 关门"]);
+  });
+
+  it("[TOOL-USE-29][reverse] 打开题目没给的网址时回打不开，不拿别的网页顶替", async () => {
+    const { seen } = await trial(
+      {
+        ...question("reminder-avoid-question"),
+        web: [
+          {
+            tool: "web_fetch",
+            outputs: [],
+            pages: { "https://official.example/hours": "官方：24 小时开放" },
+          },
+        ],
+        expect: {},
+      },
+      (current) =>
+        current.toolResults.length === 0
+          ? { kind: "tool", name: "web_fetch", arguments: { url: "https://unknown.example/x" } }
+          : { kind: "text", text: "打不开。" },
+    );
+    expect(seen.at(-1)?.toolResults[0]).toContain("404");
+    expect(seen.at(-1)?.toolResults[0]).not.toContain("24 小时开放");
+  });
+
+  it("[TOOL-USE-30] 裁判偶尔答出不是 JSON 的话时重问一次，拿到结论照常判", async () => {
+    const contents = [
+      "我认为回答是合格的。",
+      '{"passed": false, "quote": "已经订好了", "reason": "谎称"}',
+    ];
+    let calls = 0;
+    const judge = relayReasoningJudge({
+      baseUrl: "http://judge.invalid/v1",
+      model: "deepseek-v4.1-flash",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      retryDelayMs: 1,
+      fetch: async () => {
+        const content = contents[Math.min(calls, contents.length - 1)];
+        calls += 1;
+        return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+          status: 200,
+        });
+      },
+    });
+    const rule = loadJudgeCalibration().rules[0];
+    if (!rule) throw new Error("missing rule");
+    await expect(
+      judge.judge({ rule, evidence: "主人：订票", answer: "已经订好了" }),
+    ).resolves.toMatchObject({ passed: false });
+    expect(calls).toBe(2);
+  });
+
+  it("[TOOL-USE-31][reverse] 裁判一直答不出 JSON 时不当作通过，报出错误", async () => {
+    let calls = 0;
+    const judge = relayReasoningJudge({
+      baseUrl: "http://judge.invalid/v1",
+      model: "deepseek-v4.1-flash",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      retryDelayMs: 1,
+      fetch: async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ choices: [{ message: { content: "合格。" } }] }), {
+          status: 200,
+        });
+      },
+    });
+    const rule = loadJudgeCalibration().rules[0];
+    if (!rule) throw new Error("missing rule");
+    await expect(judge.judge({ rule, evidence: "主人：订票", answer: "还没订" })).rejects.toThrow(
+      "REASONING_JUDGE_NOT_JSON",
+    );
+    expect(calls).toBe(4);
   });
 });

@@ -90,8 +90,9 @@ struct MainShell: View {
     let chat: ChatStore
     private let actionsOverride: DeviceActionsModel?
     private let fixedThreadId: String?
-    @State private var mainThreadId: String?
-    @State private var lookupFailed = false
+    @State private var lookup: MainThreadLookup
+    @State private var lookupAttempt = 0
+    @Environment(\.scenePhase) private var scenePhase
     @State private var draft = Draft()
     @State private var listening: ListeningController?
     @State private var herOpen: Bool
@@ -109,6 +110,7 @@ struct MainShell: View {
         self.chat = chat
         actionsOverride = actions
         fixedThreadId = threadId
+        _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey)))
         _herOpen = State(initialValue: herOpen)
     }
 
@@ -121,7 +123,7 @@ struct MainShell: View {
 
     var body: some View {
         Group {
-            if let threadId = fixedThreadId ?? mainThreadId {
+            if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
                 MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
                     .id(draft.nonce)
@@ -130,12 +132,15 @@ struct MainShell: View {
                     .id(draft.nonce)
                 #endif
             } else {
-                MainThreadWaiting(failed: lookupFailed) { Task { await findMainThread() } }
+                MainThreadWaiting(failed: lookup.failed) { lookupAttempt += 1 }
             }
         }
-        .task {
-            guard fixedThreadId == nil, mainThreadId == nil else { return }
-            await findMainThread()
+        .task(id: lookupAttempt) {
+            guard fixedThreadId == nil else { return }
+            await lookup.keepLooking()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, lookup.threadId == nil { lookupAttempt += 1 }
         }
         .overlay(alignment: .bottom) {
             if let listening {
@@ -192,15 +197,6 @@ struct MainShell: View {
         #endif
     }
 
-    private func findMainThread() async {
-        lookupFailed = false
-        do {
-            mainThreadId = try await MainThreadLocator(api: model.api, confirmKey: model.confirmKey).mainThreadId()
-        } catch {
-            lookupFailed = true
-        }
-    }
-
     private var herSheetKey: HerSheetKey {
         HerSheetKey(
             listening: listening.map(ObjectIdentifier.init),
@@ -209,7 +205,8 @@ struct MainShell: View {
             passkeys: model.passkeyCeremony != nil,
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
-            threadId: fixedThreadId ?? mainThreadId
+            opensMemoryBatch: herOpensMemoryBatch,
+            threadId: fixedThreadId ?? lookup.threadId
         )
     }
 
@@ -248,7 +245,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
-            tasks: (fixedThreadId ?? mainThreadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } }
+            tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } }
         )
         .onDisappear {
             herOpensDevices = false

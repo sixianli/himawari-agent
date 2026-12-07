@@ -297,10 +297,18 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
     const page = name === "browser" ? "web_fetch" : name;
     if (name === "browser" && BROWSER_SIGN_IN_ACTIONS.has(String(invocation.arguments["action"])))
       return { text: "评测环境里没有存任何网站的登录信息。", isError: true };
-    const canned =
+    const fixture =
       page === "web_fetch" || page === "web_search"
-        ? (this.#toolResults.find(({ tool }) => tool === page)?.outputs ?? [])
-        : [];
+        ? this.#toolResults.find(({ tool }) => tool === page)
+        : undefined;
+    if (fixture?.pages) {
+      const wanted = pageKey(String(invocation.arguments["url"] ?? ""));
+      const found = Object.entries(fixture.pages).find(([url]) => pageKey(url) === wanted);
+      if (found) return { text: found[1], isError: false };
+      if (fixture.outputs.length === 0)
+        return { text: `这个网址打不开（404）：${wanted}`, isError: true };
+    }
+    const canned = fixture?.outputs ?? [];
     if (canned.length > 0) {
       const call = this.#toolCalls.get(page) ?? 0;
       this.#toolCalls.set(page, call + 1);
@@ -344,6 +352,14 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
 }
 
 const BROWSER_SIGN_IN_ACTIONS = new Set(["sign_in", "ask_code"]);
+
+function pageKey(url: string): string {
+  return url
+    .trim()
+    .replace(/^https?:\/\//u, "")
+    .replace(/\/+$/u, "")
+    .toLowerCase();
+}
 
 function frozenLease(): RuntimeRequest["executionLease"] {
   return Object.freeze({

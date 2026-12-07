@@ -1964,6 +1964,164 @@ describe("production HTTP composition", () => {
       await running.repository.close();
     }
   });
+
+  it("[ADR-0327] answers the developer overview only on an operator instance", async () => {
+    const paths = await fixture();
+    const keyPair = {
+      privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
+      publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
+    };
+    const jwks: JSONWebKeySet = {
+      keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" }],
+    };
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setSubject("subject-production-http")
+      .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
+      .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
+      .sign(keyPair.privateKey);
+    const withOperator = (operator: boolean | undefined) =>
+      parseProductConfiguration(
+        {
+          ...rawConfiguration(paths),
+          runPolicy: {
+            version: "policy-v1",
+            memoryLimit: 10,
+            ...(operator === undefined ? {} : { operator }),
+          },
+        },
+        NOW.toISOString(),
+      );
+    const start = async (config: ProductConfiguration, sessionToken: string) => {
+      const repository = await SqliteProductStateRepository.open({
+        stateRoot: paths.stateRoot,
+        databasePath: paths.databasePath,
+        minimumFreeBytes: 0,
+        now: () => NOW.toISOString(),
+      });
+      const composition = await createProductionHttpComposition({
+        configuration: config,
+        repository,
+        authority: () => authority(config),
+        secretSources: secretSources(),
+        jwksFetcher: { fetch: async () => jwks },
+        identityFetcher: {
+          fetch: async () => ({
+            user_uuid: "subject-production-http",
+            iat: Math.floor(NOW.valueOf() / 1000),
+          }),
+        },
+        now: () => new Date(NOW),
+        createSessionToken: () => sessionToken,
+        executionAuthority: () => ({
+          leaseId: "lease-developer" as AuthorityFence["leaseId"],
+          fencingToken: AUTHORITY.fencingToken,
+        }),
+      });
+      return { repository, composition };
+    };
+    const signIn = async (running: Awaited<ReturnType<typeof start>>, sessionToken: string) => {
+      const session = await running.composition.app.inject({
+        method: "POST",
+        url: "/api/identity/v1/sessions",
+        headers: requestHeaders(token, "", undefined),
+        payload: { deviceLabel: "developer fixture" },
+      });
+      expect(session.statusCode, session.body).toBe(201);
+      return {
+        cookie: `himawari_session=${sessionToken}`,
+        authenticationRef: (session.json() as { session: { authenticationRef: string } }).session
+          .authenticationRef,
+      };
+    };
+    const overview = (
+      running: Awaited<ReturnType<typeof start>>,
+      signedIn: { cookie: string; authenticationRef: string },
+      periodDays: number | null,
+    ) =>
+      running.composition.app.inject({
+        method: "POST",
+        url: "/api/gateway/v2/queries",
+        headers: requestHeaders(token, signedIn.cookie),
+        payload: {
+          schemaVersion: "gateway.v2",
+          scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+          authority: authority(withOperator(true)),
+          actor: { actorType: "owner", actorId: OWNER_ID },
+          dataClassification: "private",
+          risk: "medium",
+          authorizationRef: signedIn.authenticationRef,
+          correlationId: "correlation-developer-overview",
+          causationId: null,
+          messageId: `message-developer-overview-${randomUUID()}`,
+          type: "developer.overview.read",
+          kind: "query",
+          payload: { periodDays },
+        },
+      });
+
+    const running = await start(withOperator(true), "session-token-developer-01");
+    try {
+      const bootstrap = await running.composition.app.inject({
+        method: "POST",
+        url: "/bootstrap",
+        headers: { host: "agent.example.test" },
+        payload: {
+          token: "bootstrap-token-production-fixture",
+          ownerId: OWNER_ID,
+          assertionToken: token,
+        },
+      });
+      expect(bootstrap.statusCode).toBe(201);
+      const operatorSession = await signIn(running, "session-token-developer-01");
+      const response = await overview(running, operatorSession, 7);
+      expect(response.statusCode, response.body).toBe(200);
+      const snapshot = gatewayV2MessageSchema.parseJson(response.body);
+      if (snapshot.type !== "developer.overview.snapshot") throw new Error(snapshot.type);
+      expect(snapshot.payload.periodDays).toBe(7);
+      expect(snapshot.payload.ownerCount).toBe(1);
+      expect(Date.parse(snapshot.payload.until) - Date.parse(snapshot.payload.since)).toBe(
+        7 * 86_400_000,
+      );
+      expect(snapshot.payload.until).toBe(NOW.toISOString());
+      expect(snapshot.payload.tasks.total).toEqual({
+        finished: 0,
+        completed: 0,
+        failed: 0,
+        cancelled: 0,
+        open: 0,
+      });
+      expect(snapshot.payload.tasks.successRate).toBeNull();
+      expect(snapshot.payload.models).toEqual([]);
+      expect((await overview(running, operatorSession, 2)).statusCode).toBe(400);
+      const chosenByServer = gatewayV2MessageSchema.parseJson(
+        (await overview(running, operatorSession, null)).body,
+      );
+      if (chosenByServer.type !== "developer.overview.snapshot")
+        throw new Error(chosenByServer.type);
+      expect(chosenByServer.payload.periodDays).toBe(7);
+      expect(chosenByServer.payload.periodChoices).toEqual([1, 7, 30]);
+    } finally {
+      await running.composition.close();
+      await running.repository.close();
+    }
+    for (const [operator, sessionToken] of [
+      [false, "session-token-developer-02"],
+      [undefined, "session-token-developer-03"],
+    ] as const) {
+      const owner = await start(withOperator(operator), sessionToken);
+      try {
+        const refused = await overview(owner, await signIn(owner, sessionToken), 7);
+        expect(refused.statusCode, refused.body).toBe(501);
+        expect(refused.json()).toMatchObject({ error: { code: "PORT_OPERATION_NOT_INSTALLED" } });
+      } finally {
+        await owner.composition.close();
+        await owner.repository.close();
+      }
+    }
+  });
 });
 
 describe("production HTTP startup rejection contracts", () => {

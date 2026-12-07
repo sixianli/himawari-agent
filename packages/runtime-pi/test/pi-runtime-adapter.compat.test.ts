@@ -1262,6 +1262,43 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(projection.finalAnswers[0]?.text).toBe("东京今天晴，21°C。");
   });
 
+  it("[I-261130-3mkp] keeps what the model told the owner in the same message as its tool calls", async () => {
+    const plan =
+      "默认方案：桂林进、南宁出，一人中档。四个问题：1. 几个人？2. 预算？3. 要不要海岛？4. 几号到？";
+    const projection = new RecordingProjection();
+    const adapter = createAdapter(
+      projection,
+      new RecordingRuntimeTools(),
+      fakeSessionFactory((emit) => {
+        emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            stopReason: "toolUse",
+            content: [
+              { type: "text", text: plan },
+              { type: "toolCall", id: "call-1", name: "web_search", arguments: {} },
+            ],
+          },
+        });
+        emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            stopReason: "stop",
+            content: [{ type: "text", text: "默认方案和四个问题都在上面了。" }],
+          },
+        });
+        emit({ type: "agent_settled" });
+      }),
+    );
+    expect((await collect(adapter.run(request))).at(-1)).toMatchObject({
+      type: "runtime.completed",
+      output: { kind: "assistant-answer" },
+    });
+    expect(projection.finalAnswers[0]?.text).toBe(`${plan}\n\n默认方案和四个问题都在上面了。`);
+  });
+
   it("captures final plain text separately and excludes machine secrets across text parts", async () => {
     const projection = new RecordingProjection();
     const secret = ["sk-", "a".repeat(40)];

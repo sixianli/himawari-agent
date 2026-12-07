@@ -1,0 +1,52 @@
+{
+  "rule": "界面上每一句“连不上”都要在这里登记：会停在这个状态的页面，登记至少一条证明服务器回来后它自己恢复（不用点、不用重开）的测试；只是某次操作的结果提示、或不是页面会停住的状态，写明 notAPage 理由。由 clients/apple/scripts/check-unreachable-recovers.mjs 检查，起因 I-261129-45rf 第二次出现（2026-12-07 上线停服时主对话停在“连不上”）",
+  "texts": {
+    "HimawariShell:main.retry": {
+      "recovers": [
+        "clients/apple/Tests/HimawariManageTests/MainThreadLookupTests.swift::theMainChatOpensByItselfOnceTheServerIsBackAfterARestart",
+        "clients/apple/App/UITests/EndToEndTests.swift::testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart"
+      ]
+    },
+    "HimawariSenses:detail.loadFailed": {
+      "recovers": [
+        "clients/apple/Tests/HimawariSensesTests/SensesReconcileTests.swift::aFailedDayLoadRetriesUntilTheServerAnswers"
+      ]
+    },
+    "HimawariSenses:delete.loadFailed": {
+      "recovers": [
+        "clients/apple/Tests/HimawariSensesTests/PerceptionDeletionModelTests.swift::aPageThatCouldNotReachTheServerKeepsTryingUntilItAnswers"
+      ]
+    },
+    "HimawariMacUI:input.offline": {
+      "recovers": [
+        "clients/apple/App/UITests/EndToEndTests.swift::testAMessageWrittenOfflineIsSentOnceTheServerIsBack"
+      ]
+    },
+    "Sources/HimawariManage/Transfer/TransferStrings.swift#从 \\(time) 起连不上，每 \\(retrySeconds) 秒自动再查一次": {
+      "recovers": [
+        "clients/apple/Tests/HimawariManageTests/DataTransferTests.swift::testServerStatusRetriesAfterAFailureAndRefreshesEveryFewSecondsWhileReachable"
+      ]
+    },
+    "Sources/HimawariManage/Transfer/TransferStrings.swift#连不上模型路由": {
+      "notAPage": "服务器自检报告里“模型路由”这一项的状态名，页面本身已经读到服务器，跟着服务器状态页一起刷新"
+    },
+    "Sources/HimawariManage/ManageStrings.swift#连不上这个网址，或者它不是 MCP 服务器": {
+      "notAPage": "用户填网址点“添加”之后这一次操作的结果提示，用户改网址或再点一次即重试，页面不会停住"
+    },
+    "HimawariShell:signIn.unreachable": {
+      "notAPage": "登录时点按钮后这一次操作的结果提示，再点登录即重试"
+    },
+    "HimawariShell:signIn.unreachableHost": {
+      "notAPage": "登录时点按钮后这一次操作的结果提示，再点登录即重试"
+    },
+    "HimawariShell:signIn.server.unreachable": {
+      "notAPage": "填服务器地址后这一次检查的结果提示，改地址或再点即重试"
+    },
+    "HimawariWatchUI:problem.unreachable": {
+      "notAPage": "watchOS 已暂停（产品方向），恢复手表开发时必须改成登记恢复测试"
+    },
+    "HimawariWatchUI:offline": {
+      "notAPage": "watchOS 已暂停（产品方向），恢复手表开发时必须改成登记恢复测试"
+    }
+  }
+}

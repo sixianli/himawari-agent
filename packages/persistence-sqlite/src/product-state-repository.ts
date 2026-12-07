@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
+import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
@@ -719,6 +720,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   actionLedger(): ActionLedgerStorePort {
     return this.durable.actionLedger();
+  }
+
+  developerMetrics(): DeveloperMetricsPort {
+    return this.durable.developerMetrics();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {
