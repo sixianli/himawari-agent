@@ -249,6 +249,8 @@ describe("one Run failing does not stop the service", () => {
     });
     expect(await f.diagnostic(second)).toBe(null);
     expect(await f.status(second)).toBe("completed");
+    expect(await f.status(first)).toBe("failed");
+    expect(await f.diagnostic(first)).toBe("RUN_EXECUTION_FAILED_WITHOUT_RESULT");
     expect(f.failure).not.toHaveBeenCalled();
   });
 

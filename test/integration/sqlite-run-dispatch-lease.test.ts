@@ -1283,6 +1283,80 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
+    it("fails a quarantined Run that never started and refuses one that may have", async () => {
+      const unstarted = await fixture();
+      const db = openQualifiedDatabase(unstarted.databasePath);
+      try {
+        const recovery = dispatch(db, scope("recovery"));
+        await recovery.quarantine({
+          runId: unstarted.runId,
+          expectedRunRevision: 1,
+          expectedLeaseRevision: 0,
+          reasonCode: "RUN_EXECUTION_FAILED_WITHOUT_RESULT",
+          at: LATER,
+        });
+        await expect(
+          recovery.failUnstarted({
+            runId: unstarted.runId,
+            expectedRunRevision: 2,
+            expectedLeaseRevision: 0,
+            reasonCode: "RUN_EXECUTION_FAILED_WITHOUT_RESULT",
+            at: LATER,
+          }),
+        ).resolves.toEqual({ settled: true });
+        expect(db.prepare("SELECT status FROM runs WHERE id = ?").get(unstarted.runId)).toEqual({
+          status: "failed",
+        });
+        expect(
+          db
+            .prepare(
+              "SELECT phase, terminal_status, diagnostic_code FROM run_coordination_checkpoints WHERE run_id = ?",
+            )
+            .get(unstarted.runId),
+        ).toEqual({
+          phase: "failed",
+          terminal_status: "failed",
+          diagnostic_code: "RUN_EXECUTION_FAILED_WITHOUT_RESULT",
+        });
+        expect(
+          db.prepare("SELECT topic FROM reliable_events WHERE topic = 'run.failed'").all(),
+        ).toEqual([{ topic: "run.failed" }]);
+        await expect(
+          recovery.listReconciliationRequired({ now: LATER, limit: 10 }),
+        ).resolves.toEqual([]);
+      } finally {
+        db.close();
+      }
+
+      const started = await fixture({ contextPhase: "runtime_running" });
+      const startedDb = openQualifiedDatabase(started.databasePath);
+      try {
+        startedDb.prepare("UPDATE run_coordination_checkpoints SET runtime_event_count = 3").run();
+        const recovery = dispatch(startedDb, scope("recovery"));
+        await recovery.quarantine({
+          runId: started.runId,
+          expectedRunRevision: 1,
+          expectedLeaseRevision: 0,
+          reasonCode: "RUN_EXECUTION_FAILED_WITHOUT_RESULT",
+          at: LATER,
+        });
+        await expect(
+          recovery.failUnstarted({
+            runId: started.runId,
+            expectedRunRevision: 2,
+            expectedLeaseRevision: 0,
+            reasonCode: "RUN_EXECUTION_FAILED_WITHOUT_RESULT",
+            at: LATER,
+          }),
+        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
+        expect(
+          startedDb.prepare("SELECT status FROM runs WHERE id = ?").get(started.runId),
+        ).toEqual({ status: "reconciling_external_result" });
+      } finally {
+        startedDb.close();
+      }
+    });
+
     it("rejects a competing live lease and atomically fences its own interrupted execution", async () => {
       const resource = await fixture();
       const db = openQualifiedDatabase(resource.databasePath);

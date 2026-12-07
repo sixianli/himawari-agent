@@ -195,6 +195,10 @@ export class SqliteRunDispatchOperations {
           );
         case "runDispatch.quarantine":
           return this.quarantineSync(value as Parameters<RunReconciliationPort["quarantine"]>[0]);
+        case "runDispatch.failUnstarted":
+          return this.failUnstartedSync(
+            value as Parameters<RunReconciliationPort["failUnstarted"]>[0],
+          );
         case "runDispatch.claim":
           return this.claimSync(value as Parameters<SqliteRunDispatchOperations["claim"]>[0]);
         case "runDispatch.renew":
@@ -635,6 +639,103 @@ export class SqliteRunDispatchOperations {
           ELSE excluded.diagnostic_code END,
         updated_at = excluded.updated_at`)
           .run(runId, this.scope.ownerId, this.scope.agentId, reasonCode, at);
+      })
+      .immediate();
+  }
+
+  async failUnstarted(input: Parameters<RunReconciliationPort["failUnstarted"]>[0]) {
+    return this.failUnstartedSync(input);
+  }
+
+  private failUnstartedSync(input: Parameters<RunReconciliationPort["failUnstarted"]>[0]) {
+    const runId = createRunId(input.runId);
+    const at = instant(input.at, "at");
+    const revision = safeInteger(input.expectedRunRevision, "expectedRunRevision", 1);
+    const leaseRevision = safeInteger(input.expectedLeaseRevision, "expectedLeaseRevision");
+    const reasonCode = machineText(input.reasonCode, "reasonCode");
+    return this.database
+      .transaction((): { readonly settled: boolean } => {
+        this.assertCurrentAuthority(at);
+        const run = this.readRun(runId);
+        if (!run) return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope");
+        if (["completed", "failed", "cancelled"].includes(run.status)) return { settled: false };
+        if (run.revision !== revision || run.leaseRevision !== leaseRevision)
+          return this.fail("PORT_CONFLICT", "Run changed before it was failed", { runId });
+        if (
+          !["accepted", "building_context", "running", "reconciling_external_result"].includes(
+            run.status,
+          )
+        )
+          return this.fail("PORT_CONFLICT", "Run is not eligible to fail unstarted", { runId });
+        const lease = this.readLease(runId);
+        if (lease && lease.releasedAt === null && isAfter(lease.expiresAt, at)) {
+          this.assertLeaseScope(lease, true);
+          if (lease.executionLeaseId !== input.executionLeaseId)
+            return this.fail("PORT_CONFLICT", "Cannot fail another live execution", { runId });
+        }
+        const started = this.database
+          .prepare(`SELECT 1 FROM runs r WHERE r.id=@runId AND r.owner_id=@ownerId AND r.agent_id=@agentId AND (
+            EXISTS (SELECT 1 FROM run_payload_artifacts input
+              WHERE input.owner_id=r.owner_id AND input.agent_id=r.agent_id AND input.run_id=r.id
+                AND input.operation_key='run-execution-input:v1')
+            OR EXISTS (SELECT 1 FROM model_invocation_identities model
+              WHERE model.owner_id=r.owner_id AND model.agent_id=r.agent_id AND model.run_id=r.id)
+            OR EXISTS (SELECT 1 FROM sandbox_execution_records sandbox
+              WHERE sandbox.owner_id=r.owner_id AND sandbox.agent_id=r.agent_id AND sandbox.run_id=r.id)
+            OR EXISTS (SELECT 1 FROM run_coordination_checkpoints c
+              WHERE c.owner_id=r.owner_id AND c.agent_id=r.agent_id AND c.run_id=r.id
+                AND (c.output_kind IS NOT NULL OR c.runtime_event_count>0)))`)
+          .get({ runId, ownerId: this.scope.ownerId, agentId: this.scope.agentId });
+        if (started) return this.fail("PORT_CONFLICT", "Run may have started executing", { runId });
+        const trigger = this.database
+          .prepare(`SELECT t.payload_ref FROM triggers t
+            JOIN payloads p ON p.ref=t.payload_ref AND p.owner_id=t.owner_id AND p.agent_id=t.agent_id
+            WHERE t.id=? AND t.owner_id=? AND t.agent_id=? AND p.lifecycle_state='active'`)
+          .get(run.triggerId, this.scope.ownerId, this.scope.agentId);
+        if (!trigger)
+          return this.fail("PORT_CONFLICT", "Run trigger payload is unavailable", { runId });
+        const payloadRef = text(record(trigger)["payload_ref"], "payload_ref");
+        if (lease && lease.releasedAt === null)
+          this.database
+            .prepare(`UPDATE run_execution_leases SET revision = revision + 1, released_at = ?
+          WHERE run_id = ? AND owner_id = ? AND agent_id = ?`)
+            .run(at, runId, this.scope.ownerId, this.scope.agentId);
+        this.database
+          .prepare(`UPDATE runs SET status='failed',revision=revision+1,updated_at=?
+        WHERE id=? AND owner_id=? AND agent_id=? AND revision=?`)
+          .run(at, runId, this.scope.ownerId, this.scope.agentId, revision);
+        this.database
+          .prepare(`INSERT INTO run_coordination_checkpoints
+        (run_id, owner_id, agent_id, revision, phase, terminal_status, runtime_event_count, diagnostic_code, updated_at)
+        VALUES (?, ?, ?, 1, 'failed', 'failed', 0, ?, ?)
+        ON CONFLICT(run_id) DO UPDATE SET revision = revision + 1, phase = 'failed',
+          terminal_status = 'failed', diagnostic_code = excluded.diagnostic_code,
+          updated_at = excluded.updated_at`)
+          .run(runId, this.scope.ownerId, this.scope.agentId, reasonCode, at);
+        const identity = createHash("sha256")
+          .update(JSON.stringify([this.scope.ownerId, this.scope.agentId, runId, revision]))
+          .digest("hex");
+        writeRunReceiptInTransaction(
+          this.database,
+          {
+            ownerId: createOwnerId(this.scope.ownerId),
+            agentId: createAgentId(this.scope.agentId),
+            runId,
+            expectedRevision: revision,
+            nextStatus: "failed",
+            idempotencyKey: createIdempotencyKey(`run-unstarted-failure:${identity}`),
+            commandFingerprint: `run-unstarted-failure:v1:${reasonCode}`,
+            payloadRef,
+            authority: {
+              leaseId: createAuthorityLeaseId(this.scope.authorityLease.leaseId),
+              fencingToken: this.scope.authorityLease.fencingToken,
+            },
+          },
+          this.scope.authority,
+          at,
+          revision + 1,
+        );
+        return { settled: true };
       })
       .immediate();
   }
