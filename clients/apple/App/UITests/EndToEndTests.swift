@@ -238,9 +238,15 @@ final class EndToEndTests: XCTestCase {
         send(long)
         XCTAssertTrue(app.waitFor(120) { answerFinished(to: long) }, "the long answer did not finish")
         let start = app.staticTexts.matching(NSPredicate(format: "label == %@", first)).firstMatch
-        let reachedStart = app.waitFor(90, poll: 0.1) {
-            if app.shows(start) { return true }
-            for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        dismissKeyboard()
+        let window = app.frame
+        let reachedStart = app.waitFor(120, poll: 0.1) {
+            guard let frame = try? start.snapshot().frame, !frame.isEmpty else {
+                app.swipeDown()
+                return false
+            }
+            if frame.minY >= window.minY, frame.maxY <= window.maxY { return true }
+            if frame.minY > window.midY { app.swipeUp() } else { app.swipeDown() }
             return false
         }
         XCTAssertTrue(reachedStart, "could not scroll back to the start of the conversation")
