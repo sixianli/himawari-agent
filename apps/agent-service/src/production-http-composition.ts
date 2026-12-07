@@ -53,7 +53,6 @@ import {
   type ThreadGatewayAccessPolicyPort,
   type ThreadMessageOptionsPort,
   ThreadQueryService,
-  threadCommandFingerprint,
   type VaultService,
 } from "@himawari-agent/application";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
@@ -241,6 +240,7 @@ import {
   spokenMessagesReader,
 } from "./production-spoken-decisions.js";
 import {
+  cancelSubthreadRuns,
   DEFAULT_TIMER_TIME_ZONE,
   localTime,
   type ProductionSubthreads,
@@ -1476,22 +1476,22 @@ export async function createProductionHttpComposition(
       inbox: inbox.inbox,
       ...(cancelRun
         ? {
-            cancelThreadRuns: async (threadId: string) => {
-              const runs = await threads.listRuns(ownerId, agentId, threadId as never);
-              for (const run of runs)
-                if (!["completed", "failed", "cancelled"].includes(run.status))
-                  await cancelRun({
-                    runId: run.runId,
-                    command: {
-                      idempotencyKey: `subthread-stop:${run.runId}` as never,
-                      commandFingerprint: threadCommandFingerprint({
-                        type: "subthread.stop",
-                        runId: run.runId,
-                      }),
-                      payloadRef: run.runId as never,
-                    },
-                  }).catch(() => undefined);
-            },
+            cancelThreadRuns: cancelSubthreadRuns({
+              listRuns: (threadId) => threads.listRuns(ownerId, agentId, threadId as never),
+              cancelRun,
+              onFailure: (runId, error) =>
+                options.inbox?.onDiagnostic?.({
+                  event: "subthread.run_cancel_failed",
+                  runId,
+                  code:
+                    error instanceof ApplicationPortError
+                      ? error.code
+                      : error instanceof Error
+                        ? error.name
+                        : "unknown",
+                  error: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+                }),
+            }),
           }
         : {}),
     });
