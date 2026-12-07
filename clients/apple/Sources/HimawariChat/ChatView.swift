@@ -412,6 +412,10 @@ public struct ChatView: View {
             }
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 ChatPuck(busy: avatarBusy, open: openHerPage)
+                if store.offlineShown {
+                    ConnectionCapsule.reconnecting
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
                 if let work = shownBackgroundWork {
                     BackgroundWorkCapsule(work: work) { backgroundOpen = true }
                         .transition(reduceMotion ? .identity : .opacity)
@@ -430,6 +434,7 @@ public struct ChatView: View {
 
     private var headerHeight: CGFloat {
         DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+            + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
             + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
     }
 

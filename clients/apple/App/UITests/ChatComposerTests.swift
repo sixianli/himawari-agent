@@ -64,11 +64,14 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot() {
         let notice = SourceText.zh("HimawariChat", "chat.offline")
+        let reconnecting = SourceText.zh("HimawariChat", "chat.reconnecting")
         let offline = DemoApp.launch("16-chat-states-4-offline")
         XCTAssertTrue(shows(notice, in: offline), "the chat without a connection does not say \(notice)")
+        XCTAssertTrue(labelled(reconnecting, in: offline).waitForExistence(timeout: 10), "the chat without a connection has no \(reconnecting) capsule under the mark")
         offline.terminate()
         let online = DemoApp.launch("04-chat")
         XCTAssertFalse(shows(notice, in: online), "the connected chat says \(notice)")
+        XCTAssertFalse(labelled(reconnecting, in: online).exists, "the connected chat shows \(reconnecting)")
     }
 
     func testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing() {

@@ -29,6 +29,7 @@
 "process.sheet.title" = "What it did";
 "process.sheet.close" = "Close";
 "chat.offline" = "Not connected. What you write will be sent once connected";
+"chat.reconnecting" = "Reconnecting…";
 "chat.queued.offline" = "Not sent. Will resend once connected";
 "chat.queued.retryNow" = "Resend now";
 "chat.herPage" = "Himawari";

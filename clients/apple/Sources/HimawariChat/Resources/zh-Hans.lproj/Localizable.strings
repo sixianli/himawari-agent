@@ -29,6 +29,7 @@
 "process.sheet.title" = "Himawari 做了什么";
 "process.sheet.close" = "关闭";
 "chat.offline" = "没连上，写的话连上后发";
+"chat.reconnecting" = "正在重连…";
 "chat.queued.offline" = "没发出去，连上后自动重发";
 "chat.queued.retryNow" = "现在重发";
 "chat.herPage" = "Himawari";
