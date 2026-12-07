@@ -16,8 +16,6 @@ import {
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const key = (value: unknown) => digest(Buffer.from(JSON.stringify(value)));
-/** Pages are immutable protected artifacts. A cursor names an issued position in
- * one result snapshot; it never denotes a host file, process, or execution right. */
 export function createProductionSandboxOutput(options: {
   ownerId: ProductConfiguration["ownerId"];
   agentId: ProductConfiguration["agentId"];

@@ -86,10 +86,6 @@ export interface PermissionPolicyRule {
   readonly reasonCode: string;
 }
 
-/** Host-owned review outcome. It reports what the coordinator durably committed; it is never an
- * execution grant, and "alternative" carries untrusted text that can only seed a new request.
- * A coordinator that only persists its decision may resolve to `undefined`; absence is never
- * an approval. */
 export type AutomaticReviewOutcome =
   | { readonly decision: "approve" | "deny" | "human" }
   | {
@@ -98,12 +94,6 @@ export type AutomaticReviewOutcome =
       readonly suggestionRef: string | null;
     };
 
-/** Host-owned review coordinator, not an untrusted model response or execution grant.
- * It may persist a validated decision through the original Approval/Grant boundary.
- * Apply only while the signal, request deadline and delegated policy remain current;
- * repeated or late results must never overwrite another decision or repeat execution.
- * A missing or unreadable outcome leaves the original human/deny path untouched.
- * A coordinator that persists nothing returns undefined: absence is never an approval. */
 export interface AutomaticActionReviewPort {
   readonly maximumWaitMs: number;
   review(
@@ -206,8 +196,6 @@ export interface ApprovalDisplayOrigin {
   readonly subthread?: string | null;
 }
 
-/** Owner-readable facts frozen when the approval is requested. Later rule or thread renames
- * never rewrite them. Approvals created before this field existed carry none. */
 export interface ApprovalDisplay {
   readonly displayTitle: string | null;
   readonly bodyPreview: string | null;
@@ -333,8 +321,6 @@ export interface PermissionDenyDecision {
   readonly decision: "DENY";
   readonly reasonCode: string;
   readonly alternativesAllowed: boolean;
-  /** Set only when a host review coordinator durably recorded a safer alternative for this
-   * exact request. The referenced text is untrusted and may only seed a new request. */
   readonly automaticReview?: {
     readonly outcome: "alternative";
     readonly reasonCode: string;

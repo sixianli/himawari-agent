@@ -3,7 +3,6 @@ import type { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 
-/** Execute on the target Worker only; Pi owns offset/limit and truncation semantics. */
 export async function executeGovernedPiRead(input: {
   readonly cwd: string;
   readonly path: string;

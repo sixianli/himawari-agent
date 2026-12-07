@@ -10,8 +10,6 @@ import type {
   ThreadResourcePhase,
 } from "./thread-execution-resources.js";
 
-// Keep the v3 wire enum readable by already installed clients. Detailed resource
-// facts travel through its existing reasonCode; old clients stay conservative.
 function resourceDisplayPhase(phase: ThreadResourcePhase): ThreadExecutionState["displayPhase"] {
   return ["queued", "preparing", "executing"].includes(phase) ? "preparing" : "unresolved";
 }
@@ -50,7 +48,6 @@ export const SAFE_TOOL_REASON_CODES = new Set([
   "SANDBOX_STRICT_MODE_UNAVAILABLE",
 ]);
 
-/** Only complete persisted intervals qualify. Parallel intervals contribute their union. */
 function intervals(records: readonly ThreadExecutionRecord[], prefix: string): Interval[] {
   const starts = new Map<string, ThreadExecutionRecord>();
   const result: Interval[] = [];
@@ -86,7 +83,6 @@ function unionDuration(values: readonly Interval[]): number | null {
   return total;
 }
 
-/** One owner-scoped backend conclusion. No browser state, elapsed wall time or dispatch inference. */
 export function projectThreadExecutionState(
   run: ThreadRunSummaryRecord,
   input: readonly ThreadExecutionRecord[],

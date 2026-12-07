@@ -19,21 +19,8 @@ import { ProtectedPiModelPayloadBoundary } from "@himawari-agent/runtime-pi";
 
 import { configuredReviewDisclosureIdentity } from "./production-model-disclosure.js";
 
-/**
- * Compose automatic review from explicit configuration only. Absent
- * `runPolicy.automaticReview` returns undefined, so production keeps the
- * original human/deny path and never discloses input or spends budget.
- *
- * Reused Pi/product capabilities: the product `ModelPort` and
- * `TrustedModelProviderAdapter` (durable admission, budget, provider routing),
- * `ProtectedPiModelPayloadBoundary` (protected input/output payloads), and the
- * existing durable review store plus Approval/Grant boundary. Himawari adds only
- * the review identity, the host-owned disclosure decision and the binding of an
- * untrusted response to the exact frozen request.
- */
 export interface ProductionAutomaticReviewOptions {
   readonly configuration: ProductConfiguration;
-  /** The same admitted product model boundary the Run uses. */
   readonly model: ModelPort;
   readonly descriptors: readonly ModelDescriptor[];
   readonly handles: SecretPort;
@@ -68,9 +55,6 @@ export function createProductionAutomaticReview(
     clock: options.clock,
   });
   const disclosureRef = configuredReviewDisclosureIdentity(configured, review.configurationVersion);
-  // Only the host's frozen summary reaches the reviewer: identity, versions,
-  // operation, target kinds and the request digest. No file contents, local
-  // paths, credentials or conversation text are disclosed.
   const prepareInput = async (
     intent: GovernedActionIntent,
     envelope: Omit<AutomaticReviewRequest, "inputRef">,
@@ -104,8 +88,6 @@ export function createProductionAutomaticReview(
     maxOutputBytes: review.maxOutputBytes,
     clock: options.clock,
     authorize: async (request) => {
-      // Host-owned disclosure decision: the reviewer only speaks for the configured
-      // model, and only about a request it already accepted.
       if (
         request.modelRef !== review.modelRef ||
         request.configurationVersion !== review.configurationVersion
@@ -141,8 +123,6 @@ export function createProductionAutomaticReview(
     configurationVersion: review.configurationVersion,
     modelRef: review.modelRef,
     delegationKey: review.delegationKey,
-    // A calibrated approval below this boundary becomes human confirmation. The
-    // documented default is 0.8 when the configuration omits it.
     confidenceThreshold: review.confidenceThreshold ?? 0.8,
     store: options.store,
     reviewer,
@@ -150,8 +130,6 @@ export function createProductionAutomaticReview(
     ids: options.ids,
     executionLease: options.executionLease,
     prepareInput,
-    // The saved output is the decision plus, for an alternative, the untrusted
-    // suggestion text. It stays protected and never becomes authority.
     saveOutput: (request, decision) =>
       boundary.writeText({
         invocationId: request.reviewId,
