@@ -166,7 +166,11 @@
     {
       "feature": "要你同意：点同意、点不用、面容 ID 同意",
       "scenes": ["17-today-more-3-detail-face-id"],
-      "uncovered": "演示场景里没有服务器，点同意、点不用不会改任何东西；端到端测试已能登录真测试服务器，但测试后端还没有会发起“要你同意”的工具，接上后补"
+      "checks": "聊天里等你同意的那一步下面出现同意卡：点“同意”后同一步接着做完、回答说做成了、服务器记成同意；点“不用”后这一步没做、回答说没做成、服务器记成不同意（演示场景里没有服务器，这两条由端到端测试在真测试服务器上点；面容 ID 那一下在模拟器里测不了）",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+        "HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone"
+      ]
     },
     {
       "feature": "通知设置",

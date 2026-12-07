@@ -31,6 +31,7 @@ import { coverageProjects, strategyDigest, validateCoveragePolicy } from "./cove
 import { execute, sumCounts, vitestCounts } from "./execute.mjs";
 import { startHostLoad } from "./host-load.mjs";
 import { isolatedEnvironment, verifyInstalledTools } from "./install-tools.mjs";
+import { signalTraceVariable } from "./kernel-evidence.mjs";
 import { artifactPlatformKey, hostArch, hostOs } from "./platforms.mjs";
 import { observeResources } from "./resources.mjs";
 import { redactText } from "./security-redaction.mjs";
@@ -38,6 +39,18 @@ import { runTests } from "./test.mjs";
 import { planTestScope, zeroCounts } from "./test-scope.mjs";
 import { cacheEnvironment } from "./verified-download.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
+
+export const passedThroughEnvironment = [
+  "HIMAWARI_TEST_TEMP_ROOT",
+  signalTraceVariable,
+  "GITHUB_ACTIONS",
+  "GITHUB_EVENT_NAME",
+  "GITHUB_EVENT_PATH",
+  "GITHUB_SHA",
+  "GITHUB_REPOSITORY",
+  "GITHUB_RUN_ID",
+  "GITHUB_RUN_ATTEMPT",
+];
 
 const json = (filename, value) =>
   writeFileSync(filename, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx" });
@@ -158,16 +171,7 @@ export async function runCheck({
         { temporaryDirectory },
       ),
       ...Object.fromEntries(
-        [
-          "HIMAWARI_TEST_TEMP_ROOT",
-          "GITHUB_ACTIONS",
-          "GITHUB_EVENT_NAME",
-          "GITHUB_EVENT_PATH",
-          "GITHUB_SHA",
-          "GITHUB_REPOSITORY",
-          "GITHUB_RUN_ID",
-          "GITHUB_RUN_ATTEMPT",
-        ]
+        passedThroughEnvironment
           .filter((key) => process.env[key] !== undefined)
           .map((key) => [key, process.env[key]]),
       ),

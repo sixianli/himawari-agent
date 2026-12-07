@@ -67,6 +67,27 @@ extension M {
         text("\(finished) 个，完成 \(completed)", ja: "\(finished) 件、完了 \(completed)", en: "\(finished), \(completed) completed")
     }
 
+    static var developerQuality: String { text("任务质量", ja: "タスクの質", en: "Task quality") }
+    static var developerCostPerTask: String { text("每完成一个任务的花费", ja: "完了 1 件あたりの費用", en: "Cost per completed task") }
+    static var developerToolCallsPerTask: String { text("每个任务调用工具", ja: "1 件あたりのツール呼び出し", en: "Tool calls per task") }
+    static func developerCallsValue(median: Int, p95: Int) -> String {
+        text("中位 \(median) 次，最多 5% \(p95) 次", ja: "中央値 \(median) 回、多い 5% \(p95) 回", en: "Median \(median), top 5% \(p95)")
+    }
+    static var developerOwnerStops: String { text("你按停止", ja: "あなたが止めた", en: "Stopped by you") }
+    static func developerOfTasks(_ part: Int, _ whole: Int) -> String {
+        text("\(part) / \(whole) 个任务", ja: "\(part) / \(whole) 件", en: "\(part) of \(whole) tasks")
+    }
+    static var developerMemoryUndo: String { text("你撤回的记忆改动", ja: "あなたが取り消した記憶の変更", en: "Memory changes you undid") }
+    static func developerOfBatches(_ part: Int, _ whole: Int) -> String {
+        text("\(part) / \(whole) 批", ja: "\(part) / \(whole) 回", en: "\(part) of \(whole) batches")
+    }
+    static var developerQualityFooter: String {
+        text(
+            "每完成一个任务的花费：这段时间所有模型调用（包括记忆整理等后台调用）的估算费用，除以完成的任务数；有模型没配价格时不算。每个任务调用工具：每个结束的任务调用了几次工具。你按停止：结束的任务里，你在 App 里按了停止的比例。你撤回的记忆改动：Himawari 这段时间改记忆的批次里，被你撤回的比例。批准率在下面“批准”里。后三项从开始记录的那一版之后的任务算起。",
+            ja: "完了 1 件あたりの費用：この期間のすべてのモデル呼び出し（記憶の整理などバックグラウンドの呼び出しを含む）の見積もり費用を、完了したタスク数で割ったもの。価格が設定されていないモデルがあるときは出しません。1 件あたりのツール呼び出し：終わったタスクごとのツール呼び出し回数。あなたが止めた：終わったタスクのうち、あなたがアプリで止めた割合。あなたが取り消した記憶の変更：この期間に Himawari が記憶を変えた回のうち、あなたが取り消した割合。承認率は下の「承認」にあります。後の 3 つは記録を始めた版より後のタスクから数えます。",
+            en: "Cost per completed task: the estimated cost of every model call in this period, background ones such as memory upkeep included, divided by completed tasks; not shown when a model has no price. Tool calls per task: how many tool calls each finished task made. Stopped by you: the share of finished tasks you stopped in the app. Memory changes you undid: the share of Himawari's memory change batches in this period that you undid. Approval rate is under Approvals below. The last three count tasks from the release that started recording them.")
+    }
+
     static var developerSpeed: String { text("回答速度", ja: "応答の速さ", en: "Response speed") }
     static var developerFirstText: String { text("开始出字", ja: "書き始めまで", en: "Time to first text") }
     static var developerFirstTextCount: String { text("算进去的回答", ja: "数えた応答", en: "Answers counted") }
@@ -197,4 +218,51 @@ extension M {
     static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
     static var aboutServiceNormal: String { text("正常", ja: "正常", en: "Normal") }
     static var aboutServiceTrouble: String { text("有问题", ja: "問題あり", en: "Having trouble") }
+
+    static var developerCache: String { text("缓存命中", ja: "キャッシュ", en: "Prompt cache") }
+    static var developerCacheHitRate: String { text("命中率", ja: "ヒット率", en: "Hit rate") }
+    static var developerCacheUnreported: String { text("没报缓存的调用", ja: "キャッシュ未報告の呼び出し", en: "Calls without cache data") }
+    static var developerCacheReleases: String { text("按版本", ja: "バージョン別", en: "By release") }
+    static var developerCacheMisses: String { text("没命中的原因", ja: "ヒットしなかった理由", en: "Why the cache missed") }
+    static var developerChartRate: String { text("命中率", ja: "ヒット率", en: "Hit rate") }
+    static var developerChartModel: String { text("模型", ja: "モデル", en: "Model") }
+    static var developerChartRelease: String { text("上线", ja: "リリース", en: "Release") }
+    static func developerReleaseName(_ release: String) -> String {
+        let parts = release.split(separator: "-")
+        guard parts.count >= 4 else { return release }
+        return "\(parts[1])-\(parts[2]) \(parts[3].prefix(7))"
+    }
+    static func developerReleaseDetail(calls: Int, top: DeveloperOverview.CacheMiss?) -> String {
+        guard let top else {
+            return text("\(calls) 次调用 · 没有没命中", ja: "\(calls) 回 · ヒット漏れなし", en: "\(calls) calls · no misses")
+        }
+        let cause = developerCacheCause(top.cause)
+        return text(
+            "\(calls) 次调用 · 最多：\(cause) \(top.count) 次",
+            ja: "\(calls) 回 · 最多：\(cause) \(top.count) 回",
+            en: "\(calls) calls · most: \(cause) ×\(top.count)")
+    }
+    static func developerMissedTokens(_ tokens: Int) -> String {
+        text("白算 \(tokens.formatted()) token", ja: "再計算 \(tokens.formatted()) トークン", en: "\(tokens.formatted()) tokens recomputed")
+    }
+    static func developerCacheCause(_ cause: String) -> String {
+        switch cause {
+        case "model_changed": text("换了模型", ja: "モデルが変わった", en: "Model changed")
+        case "system_changed": text("系统提示变了", ja: "システムプロンプトが変わった", en: "System prompt changed")
+        case "tools_changed": text("工具定义变了", ja: "ツール定義が変わった", en: "Tools changed")
+        case "compacted": text("对话被压缩", ja: "会話が圧縮された", en: "Conversation compacted")
+        case "messages_changed": text("历史消息被改", ja: "履歴が書き換えられた", en: "History rewritten")
+        case "settings_changed": text("请求设置变了", ja: "リクエスト設定が変わった", en: "Request settings changed")
+        case "expired_or_short": text("缓存过期或内容太短", ja: "期限切れか短すぎる", en: "Expired or too short")
+        default: cause
+        }
+    }
+    static func developerCacheFooter(floor: Double, drop: Double) -> String {
+        let line = floor.formatted(.percent.precision(.fractionLength(0)))
+        let points = Int((drop * 100).rounded())
+        return text(
+            "命中率：服务方报了缓存的调用里，从缓存读的输入占全部输入的比例，按天、按模型画，竖线是每次上线。低于 \(line) 标红；某一版比上一版低 \(points) 个百分点以上，也标红。没命中的原因：把每次请求和同一对话上一次请求逐段比对（只比哈希，不看原文），报最早不一样的那一段；什么都没变却没命中，算缓存过期或内容太短。白算：上一次的输入里没能从缓存读的部分。",
+            ja: "ヒット率：キャッシュを報告した呼び出しのうち、キャッシュから読んだ入力の割合。日別・モデル別に描き、縦線はリリース。\(line) 未満は赤。前の版より \(points) ポイント以上下がった版も赤。理由：各リクエストを同じ会話の前回とパートごとに比べ（ハッシュのみ、本文は見ない）、最初に違った部分を示します。何も変わらずヒットしなければ期限切れか短すぎ。再計算：前回の入力のうちキャッシュから読めなかった分。",
+            en: "Hit rate: share of input read from cache, among calls whose provider reported caching, per day and model; vertical lines mark releases. Below \(line) is red, and so is a release more than \(points) points below the one before it. Why it missed: each request is compared part by part with the previous one in the same conversation (hashes only, never content), and the earliest difference is shown; no difference but a miss means it expired or was too short. Recomputed: the part of the previous input that wasn't read from cache.")
+    }
 }

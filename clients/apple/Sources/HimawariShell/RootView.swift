@@ -148,7 +148,8 @@ struct MainShell: View {
             }
         }
         .sheet(isPresented: $herOpen) {
-            herPage
+            StableContent(key: herSheetKey) { herPage }
+                .equatable()
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -194,6 +195,19 @@ struct MainShell: View {
             NotificationRouter.shared.vaultRequested = false
         }
         #endif
+    }
+
+    private var herSheetKey: HerSheetKey {
+        HerSheetKey(
+            listening: listening.map(ObjectIdentifier.init),
+            actions: actions.map(ObjectIdentifier.init),
+            senses: model.senses.map(ObjectIdentifier.init),
+            passkeys: model.passkeyCeremony != nil,
+            opensDevices: herOpensDevices,
+            highlightsDevice: herHighlightsDevice,
+            opensMemoryBatch: herOpensMemoryBatch,
+            threadId: fixedThreadId ?? lookup.threadId
+        )
     }
 
     private var herPage: some View {

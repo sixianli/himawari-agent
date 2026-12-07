@@ -17,6 +17,7 @@ import type {
   RunCheckpointStore,
   RunExecutionLeaseClaim,
   RunLifecyclePort,
+  RuntimeCancelReason,
   RuntimeEvent,
   RuntimeRequest,
   StoredRun,
@@ -281,11 +282,11 @@ export class RunCoordinator {
     if (attempt.runtimeActive && !attempt.runtimeCancellationIssued) {
       attempt.runtimeCancellationIssued = true;
       cancellations.push(
-        this.requestCleanup(() => this.dependencies.runtime.cancel(input.runId)).catch(
-          (error: unknown) => {
-            failures.push({ target: "runtime", error });
-          },
-        ),
+        this.requestCleanup(() =>
+          this.dependencies.runtime.cancel(input.runId, "execution_interrupted"),
+        ).catch((error: unknown) => {
+          failures.push({ target: "runtime", error });
+        }),
       );
     }
     for (const workerRunId of workerRunIds) {
@@ -809,7 +810,11 @@ export class RunCoordinator {
       if (existing.run.status === "cancelled" || existing.run.status === "failed")
         await this.cancelExecutionTargets(
           input,
-          this.executionAttempts.get(input.runId)?.runtimeActive === true,
+          this.executionAttempts.get(input.runId)?.runtimeActive === true
+            ? existing.run.status === "cancelled"
+              ? "run_cancelled"
+              : "execution_interrupted"
+            : null,
         );
       return existing;
     }
@@ -827,7 +832,7 @@ export class RunCoordinator {
     if (storedRun.run.status !== "cancelled") return storedRun;
     this.cancelledRuns.add(input.runId);
     this.executionAttempts.get(input.runId)?.cancellation.abort();
-    await this.cancelExecutionTargets(input, true);
+    await this.cancelExecutionTargets(input, "run_cancelled");
     return storedRun;
   }
 
@@ -854,11 +859,13 @@ export class RunCoordinator {
 
   private async cancelExecutionTargets(
     input: Pick<CancelCoordinatedRunInput, "runId" | "reasonCode">,
-    cancelRuntime: boolean,
+    runtimeReason: RuntimeCancelReason | null,
   ): Promise<void> {
     const resources = this.dependencies.resources;
     const stops: (() => Promise<unknown>)[] = [
-      ...(cancelRuntime ? [() => this.dependencies.runtime.cancel(input.runId)] : []),
+      ...(runtimeReason === null
+        ? []
+        : [() => this.dependencies.runtime.cancel(input.runId, runtimeReason)]),
       ...(resources ? [() => resources.stopRun(input.runId, "run_cancelled")] : []),
       ...[...(this.activeWorkers.get(input.runId) ?? [])].map(
         (workerRunId) => () => this.requireWorkers().cancel(workerRunId, input.reasonCode),

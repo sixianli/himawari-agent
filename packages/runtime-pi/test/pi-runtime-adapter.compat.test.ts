@@ -27,11 +27,11 @@ import type {
   ModelInvocationPermit,
   ModelUsageObservation,
   RuntimeBackgroundCommandNotice,
-  RuntimeSteerNote,
   RuntimeEvent,
   RuntimeProjection,
   RuntimeProjectionPort,
   RuntimeRequest,
+  RuntimeSteerNote,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,
   RuntimeToolPort,
@@ -2243,7 +2243,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
 
     const running = collect(adapter.run(request));
     await vi.waitFor(() => expect(releasePrompt).toBeDefined());
-    await adapter.cancel(request.runId);
+    await adapter.cancel(request.runId, "run_cancelled");
     releasePrompt?.();
     const events = await running;
 
@@ -3952,7 +3952,7 @@ it("waits for cancelled native history persistence before acknowledging cancel",
   });
   const running = collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
   await started;
-  const cancelled = adapter.cancel(request.runId);
+  const cancelled = adapter.cancel(request.runId, "run_cancelled");
   releaseTool();
   await cancelled;
   expect(saved).toContainEqual(
@@ -4796,7 +4796,7 @@ it("preserves owner cancellation during admission of the loop summary", async ()
     cwd: process.cwd(),
     now: () => NOW,
     admission: async (scope) => {
-      if (++admissions === 5) cancellation = adapter.cancel(request.runId);
+      if (++admissions === 5) cancellation = adapter.cancel(request.runId, "run_cancelled");
       return allowAdmission(scope);
     },
     logicalSlot: (_request, ordinal) => `cancel-summary:${ordinal}`,
@@ -5052,14 +5052,14 @@ it("forwards Pi cancellation to a product tool without persisting the signal in 
   try {
     expect(signal).toBeInstanceOf(AbortSignal);
     expect(identity).not.toHaveProperty("signal");
-    await adapter.cancel(request.runId);
+    await adapter.cancel(request.runId, "run_cancelled");
     expect(signal?.aborted).toBe(true);
     expect((await pending).at(-1)?.type).toBe("runtime.cancelled");
     expect(execute).toHaveBeenCalledTimes(1);
     expect(model.observed).toHaveLength(1);
   } finally {
     release();
-    await adapter.cancel(request.runId);
+    await adapter.cancel(request.runId, "run_cancelled");
     await pending;
   }
 });

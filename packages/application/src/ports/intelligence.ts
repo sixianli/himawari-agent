@@ -278,9 +278,11 @@ export type RuntimeEvent =
       readonly occurredAt: string;
     };
 
+export type RuntimeCancelReason = "run_cancelled" | "execution_interrupted";
+
 export interface AgentRuntimePort {
   run(request: RuntimeRequest): AsyncIterable<RuntimeEvent>;
-  cancel(runId: RunId): Promise<void>;
+  cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
 }
 
 export interface RuntimeProjectionCapture {

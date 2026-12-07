@@ -16,6 +16,16 @@ enum DemoApp {
         return app
     }
 
+    static func flip(_ toggle: XCUIElement, to expected: String, patience: TimeInterval = 5) -> Bool {
+        _ = waitUntil(timeout: 10) { toggle.isHittable }
+        for _ in 0..<2 {
+            if toggle.value as? String == expected { return true }
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            if waitUntil(timeout: patience, { toggle.value as? String == expected }) { return true }
+        }
+        return toggle.value as? String == expected
+    }
+
     static func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -57,17 +67,18 @@ enum DemoApp {
     }
 
     static func scrollUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
+        let window = app.windows.firstMatch.frame
         for _ in 0..<(swipes * 3) {
-            if onScreen(element, in: app) { return true }
-            let above = (try? element.snapshot().frame.minY).map { $0 < app.windows.firstMatch.frame.minY } ?? false
-            drag(app, contentUp: !above)
+            let frame = try? element.snapshot().frame
+            if let frame, frame.minY >= window.minY, frame.maxY <= window.maxY + 1, element.isHittable { return true }
+            drag(app, contentUp: !(frame.map { $0.minY < window.minY } ?? false))
         }
         return onScreen(element, in: app)
     }
 
     static func drag(_ app: XCUIApplication, contentUp: Bool) {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.6 : 0.45))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.45 : 0.6))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.7 : 0.3))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.3 : 0.7))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 

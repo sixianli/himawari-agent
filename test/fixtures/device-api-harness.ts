@@ -28,6 +28,7 @@ import {
   ThreadDeletionCoordinationService,
   ThreadExecutionProjection,
   ThreadForkService,
+  type ThreadMessageFilesPort,
   ThreadQueryService,
   VaultService,
   type VoiceGates,
@@ -201,6 +202,9 @@ export async function harness(
     readonly clock?: ManualClock;
     readonly live?: ExecutionLiveFeed;
     readonly mainThread?: boolean;
+    readonly messageFiles?: (input: {
+      readonly repository: SqliteProductStateRepository;
+    }) => ThreadMessageFilesPort;
     readonly cancelRun?: ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["cancelRun"];
     readonly beforeReady?: (app: FastifyInstance) => void;
     readonly exportArchive?: NonNullable<
@@ -366,6 +370,7 @@ export async function harness(
           : {}),
         waitForEvents: async () => new Promise((resolve) => setTimeout(resolve, 20)),
         ...(options.live ? { live: options.live } : {}),
+        ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
         ...(options.mainThread
           ? {

@@ -1,0 +1,32 @@
+name: Capacity retry
+on:
+  workflow_run:
+    workflows: [Apple, TestFlight]
+    types: [completed]
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+  pull-requests: read
+concurrency:
+  group: capacity-retry
+  cancel-in-progress: false
+jobs:
+  capacity-retry:
+    name: capacity/retry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: Mac 作业因 GitHub 机器容量不够被取消时自动重跑（最多重跑 3 次，只重跑还是最新的那一轮）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/capacity-retry.mjs
