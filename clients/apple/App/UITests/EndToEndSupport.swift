@@ -194,6 +194,18 @@ extension XCUIApplication {
         return value
     }
 
+    func networkArrivals() -> [(at: Date, end: Int)] {
+        let probe = descendants(matching: .any).matching(identifier: "e2e.network").firstMatch
+        guard probe.exists, let value = probe.value as? String else { return [] }
+        var arrivals: [(at: Date, end: Int)] = []
+        for line in value.split(separator: "\n") {
+            let parts = line.split(separator: "|").map(String.init)
+            guard parts.count == 4, let ms = Double(parts[0]), let offset = Int(parts[1]), let count = Int(parts[2]) else { continue }
+            arrivals.append((Date(timeIntervalSince1970: ms / 1000), offset + count))
+        }
+        return arrivals
+    }
+
     func shownSteps(containing text: String) -> [(at: Date, length: Int)] {
         guard let value = timingProbeValue() else { return [] }
         var steps: [(at: Date, length: Int)] = []

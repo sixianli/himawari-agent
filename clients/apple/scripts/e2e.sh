@@ -100,7 +100,7 @@ TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
   -default-test-execution-time-allowance 300 \
   >"$work/test.log" 2>&1
 status=$?
-grep -E 'error:|Test Case .* (passed|failed|skipped)|\*\* TEST' "$work/test.log"
+grep -E 'error:|Test Case .* (passed|failed|skipped)|\*\* TEST|E2E_[A-Z_]+_MS|UI_QUERY_SLOW|UI_WAIT_TIMEOUT' "$work/test.log"
 xcrun simctl spawn "$udid" log show --last 60m --style compact \
   --predicate 'process == "Himawari" AND (messageType == error OR messageType == fault OR eventMessage CONTAINS[c] "error" OR eventMessage CONTAINS[c] "fail")' \
   >"$work/app.log" 2>&1

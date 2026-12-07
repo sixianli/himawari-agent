@@ -63,10 +63,31 @@ final class EndToEndTests: XCTestCase {
         let shownAt = try XCTUnwrap(app.firstShown(startingWith: opening), "the app did not record when it first showed the start of \"\(opening)\"")
         let latency = shownAt.timeIntervalSince(modelAt)
         print("E2E_FIRST_TEXT_LATENCY_MS \(Int(latency * 1000)) probed=\(Int((firstShown?.timeIntervalSince(modelAt) ?? 0) * 1000))")
+        reportNetworkTiming(steps: steps, from: modelAt)
         XCTAssertLessThan(latency, Self.firstTextLatencyLimit, "the phone showed the first text of \"\(opening)\" \(Int(latency * 1000)) ms after the model wrote its first character")
     }
 
     static let firstTextLatencyLimit: TimeInterval = 3
+
+    private func reportNetworkTiming(steps: [(at: Date, length: Int)], from modelAt: Date) {
+        guard let last = steps.last?.at else { return }
+        let arrivals = app.networkArrivals().filter {
+            $0.at >= modelAt.addingTimeInterval(-1) && $0.at <= last.addingTimeInterval(1)
+        }
+        guard arrivals.count > 1 else {
+            print("E2E_NETWORK_INTERVAL_MS none arrivals=\(arrivals.count)")
+            return
+        }
+        let gaps = zip(arrivals, arrivals.dropFirst()).map { $1.at.timeIntervalSince($0.at) }.sorted()
+        print("E2E_NETWORK_INTERVAL_MS max=\(Int((gaps.last ?? 0) * 1000)) median=\(Int(gaps[gaps.count / 2] * 1000)) arrivals=\(arrivals.count)")
+        let lags = steps.compactMap { step -> TimeInterval? in
+            guard let arrival = arrivals.first(where: { $0.end >= step.length }) else { return nil }
+            return step.at.timeIntervalSince(arrival.at)
+        }.sorted()
+        if let worst = lags.last {
+            print("E2E_NETWORK_TO_SCREEN_MS max=\(Int(worst * 1000)) median=\(Int(lags[lags.count / 2] * 1000)) matched=\(lags.count)")
+        }
+    }
 
     func testTappingSendTwiceQuicklySendsTheMessageOnce() async throws {
         let text = "twice \(UUID().uuidString.prefix(6))"
