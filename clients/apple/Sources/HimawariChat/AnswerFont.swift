@@ -31,7 +31,7 @@ enum AnswerFont {
         return font
     }
 
-    private static let halfWidthPunctuation: [[String: Any]] = [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]]
+    private static var halfWidthPunctuation: [[String: Any]] { [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]] }
 
     private static func build(size: CGFloat, semibold: Bool) -> CTFont {
         _ = registered
