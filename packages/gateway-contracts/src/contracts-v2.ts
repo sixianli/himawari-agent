@@ -105,6 +105,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.page.viewed",
   "memory.person.respond",
   "memory.import.commit",
+  "memory.import.paste",
   "memory.import.undo",
   "memory.external.respond",
   "memory.external.undo",
@@ -3081,6 +3082,14 @@ const memoryImportCommitCommandSchema = object({
     },
   }),
 });
+export const MEMORY_IMPORT_PASTE_TEXT_MAXIMUM = 50_000;
+const memoryImportPasteCommandSchema = object({
+  ...commandEnvelope("memory.import.paste"),
+  payload: object({
+    batchId: machineString,
+    text: codePointString(MEMORY_IMPORT_PASTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
+  }),
+});
 const memoryImportUndoCommandSchema = object({
   ...commandEnvelope("memory.import.undo"),
   payload: object({ batchId: machineString }),
@@ -4166,6 +4175,7 @@ const schemasByType = {
   "memory.page.viewed": memoryPageViewedCommandSchema,
   "memory.person.respond": memoryPersonRespondCommandSchema,
   "memory.import.commit": memoryImportCommitCommandSchema,
+  "memory.import.paste": memoryImportPasteCommandSchema,
   "memory.import.undo": memoryImportUndoCommandSchema,
   "memory.external.respond": memoryExternalRespondCommandSchema,
   "memory.external.undo": memoryExternalUndoCommandSchema,

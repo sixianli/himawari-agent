@@ -1,0 +1,4 @@
+{
+  "alters": ["memory_cascade_requests"],
+  "rebuilds": ["memory_cascade_requests"]
+}

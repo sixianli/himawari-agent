@@ -65,7 +65,8 @@ extension M {
     static var copyPrompt: String { text("复制这段话", ja: "この文をコピー", en: "Copy this text") }
     static var copied: String { text("已复制", ja: "コピーしました", en: "Copied") }
     static var aiStep2: String { text("第 2 步：把它的回答整段贴到这里。", ja: "ステップ 2：その回答をまるごとここに貼り付けます。", en: "Step 2: Paste its whole answer here.") }
-    static var splitIntoItems: String { text("拆成一条条", ja: "項目に分ける", en: "Split into items") }
+    static var importPasted: String { text("导入", ja: "インポート", en: "Import") }
+    static var confirmImportPasted: String { text("从别的 AI 导入记忆", ja: "ほかの AI から記憶をインポート", en: "Import memories from another AI") }
     static var importReading: String { text("正在拆分、分类、核对是否已经记着……", ja: "分けて、分類して、もう覚えているか確かめています……", en: "Splitting, sorting and checking what's already remembered…") }
     static func importSummary(found: Int, shown: Int, on: Int) -> String {
         if found > shown {

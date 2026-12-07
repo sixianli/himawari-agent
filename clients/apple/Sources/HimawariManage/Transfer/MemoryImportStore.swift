@@ -153,6 +153,55 @@ public final class MemoryImportStore {
         }
     }
 
+    struct ImportedBatches: Decodable {
+        struct Batch: Decodable {
+            let batchId: String
+            let itemCount: Int
+        }
+
+        let imports: [Batch]
+    }
+
+    static func plainLines(_ text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        return String(String.UnicodeScalarView(lines.unicodeScalars.filter { scalar in
+            scalar == "\n" || scalar == "\t" || (scalar.value >= 0x20 && scalar.value != 0x7f)
+        }))
+    }
+
+    public func paste(_ pasted: String, name: String, reason: String) async {
+        reset()
+        source = .assistant
+        let text = Self.plainLines(pasted)
+        let maximum = ClientCapabilities.memoryImportPasteMaximum
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            phase = .problem(.nothingFound)
+            return
+        }
+        guard text.utf16.count <= maximum else {
+            phase = .problem(.tooLong(name: name, maximum: maximum))
+            return
+        }
+        phase = .reading
+        let batchId = makeBatchId()
+        do {
+            _ = try await gateway.command(
+                .v2,
+                "memory.import.paste",
+                payload: ["batchId": .string(batchId), "text": .string(text)],
+                options: ManageCommandOptions(risk: "medium", confirmReason: reason)
+            )
+            let data = try await gateway.read(.v2, "memory.overview.read")
+            let imported = try JSONDecoder().decode(Snapshot<ImportedBatches>.self, from: data).payload
+            let count = imported.imports.first { $0.batchId == batchId }?.itemCount ?? 0
+            phase = count > 0 ? .done(count) : .problem(.nothingFound)
+        } catch let ManageGatewayError.rejected(_, code, _) {
+            phase = .problem(.failed(code))
+        } catch {
+            phase = .problem(.failed(nil))
+        }
+    }
+
     @discardableResult
     public func commit(reason: String) async -> Bool {
         let picked = chosen

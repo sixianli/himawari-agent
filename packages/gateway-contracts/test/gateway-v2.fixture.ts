@@ -1663,6 +1663,10 @@ export const governanceMessages = [
     items: [{ contentRef: "payload-04", category: "rule", subCategory: null, topic: null }],
   }),
   fixture("command", "memory.import.undo", { batchId: "memory-import-01" }),
+  fixture("command", "memory.import.paste", {
+    batchId: "memory-import-02",
+    text: "- 主人住在东京\n- 主人喜欢喝抹茶拿铁",
+  }),
   fixture("command", "memory.external.respond", {
     items: [
       { proposalId: "external-proposal-01", decision: "keep", editedText: null },
