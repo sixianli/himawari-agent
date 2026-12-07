@@ -389,6 +389,7 @@ final class ScrollDriver: NSObject {
     private var finish: CheckedContinuation<ScrollReport, Never>?
     private var started: CFTimeInterval = 0
     private static let limitSeconds: CFTimeInterval = 60
+    static let minimumSeconds: CFTimeInterval = 6
 
     init(speed: CGFloat, inSheet: Bool = false) {
         self.speed = speed
@@ -434,8 +435,11 @@ final class ScrollDriver: NSObject {
             offset.y = min(bottom, offset.y + step)
             if offset.y >= bottom {
                 report.reachedBottom = true
-                scrollView.setContentOffset(offset, animated: false)
-                return stop(problem: nil)
+                if now - started >= Self.minimumSeconds {
+                    scrollView.setContentOffset(offset, animated: false)
+                    return stop(problem: nil)
+                }
+                goingUp = true
             }
         }
         scrollView.setContentOffset(offset, animated: false)
