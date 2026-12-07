@@ -1296,6 +1296,11 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           at: LATER,
         });
         await expect(
+          recovery.listReconciliationRequired({ now: LATER, limit: 10 }),
+        ).resolves.toEqual([
+          expect.objectContaining({ runId: unstarted.runId, action: "reconcile", runRevision: 2 }),
+        ]);
+        await expect(
           recovery.failUnstarted({
             runId: unstarted.runId,
             expectedRunRevision: 2,
