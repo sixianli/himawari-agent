@@ -124,6 +124,15 @@ if (api) {
     assert.deepEqual(readFileSync(value.databasePath), before);
     assert.equal(value.held(), false);
   });
+  await check("G69 copies when the data directory also holds unrelated leftovers such as pre-migration copies", async () => {
+    const value = fixture("data-leftovers");
+    mkdirSync(path.join(value.stateRoot, "data/pre-migration-abc123"), { mode: 0o700 });
+    writeFileSync(path.join(value.stateRoot, "data/pre-migration-abc123/product.sqlite"), "old copy", { mode: 0o600 });
+    writeFileSync(path.join(value.stateRoot, "data/notes.txt"), "leftover", { mode: 0o600 });
+    const result = await api.createRawRecoveryPoint(value.options);
+    assert.equal(result.method, "stopped-raw-copy-v1");
+    assert(!existsSync(path.join(result.pointPath, "data/pre-migration-abc123")));
+  });
   await check("G69 recovery ID is exclusive and existing manifest remains unchanged", async () => {
     const value = fixture("exclusive");
     const point = await api.createRawRecoveryPoint(value.options);
