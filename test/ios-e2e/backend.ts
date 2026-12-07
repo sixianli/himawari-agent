@@ -95,7 +95,10 @@ function gatewayType(body: unknown): string {
 }
 
 async function certificates(root: string) {
-  const ca = { key: path.join(root, "ca-key.pem"), cert: path.join(root, "ca.pem") };
+  const ca = {
+    key: path.join(root, "ca-key.pem"),
+    cert: path.join(root, "ca.pem"),
+  };
   openssl([
     "req",
     "-x509",
@@ -152,7 +155,11 @@ async function certificates(root: string) {
     "-extfile",
     ext,
   ]);
-  return { caPath: ca.cert, key: await readFile(key), cert: await readFile(cert) };
+  return {
+    caPath: ca.cert,
+    key: await readFile(key),
+    cert: await readFile(cert),
+  };
 }
 
 async function freePort(): Promise<number> {
@@ -167,7 +174,10 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: never }> {
+async function fauxModel(): Promise<{
+  models: PiModelBindingPort;
+  descriptor: never;
+}> {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
     fauxProvider(options: { tokensPerSecond: number; tokenSize: { min: number; max: number } }): {
@@ -189,7 +199,9 @@ async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: ne
     const call = toolCallFor(owner);
     if (call && tool === "none")
       return ai.fauxAssistantMessage(
-        ai.fauxToolCall(call.name, call.input, { id: `e2e-tool-${randomUUID()}` }),
+        ai.fauxToolCall(call.name, call.input, {
+          id: `e2e-tool-${randomUUID()}`,
+        }),
         { stopReason: "toolUse" },
       );
     return ai.fauxAssistantMessage(e2eAnswer(owner, tool));
@@ -233,7 +245,10 @@ async function fauxModel(): Promise<{ models: PiModelBindingPort; descriptor: ne
 
 function toolCallFor(owner: string): { name: string; input: Record<string, string> } | null {
   if (owner.startsWith(TOOL_REQUEST))
-    return { name: TOOL_NAME, input: { activity: TOOL_ACTIVITY, activityIcon: "world-search" } };
+    return {
+      name: TOOL_NAME,
+      input: { activity: TOOL_ACTIVITY, activityIcon: "world-search" },
+    };
   if (owner.startsWith(APPROVAL_REQUEST))
     return {
       name: APPROVAL_TOOL,
@@ -497,7 +512,10 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     run.steps.push({ at: Date.now(), length: run.text.length });
     arrivals.set(event.runId, run);
   });
-  h.configuration.current = { ...h.configuration.current, heartbeatSeconds: 15 };
+  h.configuration.current = {
+    ...h.configuration.current,
+    heartbeatSeconds: 15,
+  };
   await h.app.listen({ host: "127.0.0.1", port: appPort });
   const payloads = h.repository.payloadStore(ownerId, agentId);
   await payloads.put(
@@ -526,7 +544,11 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       ownerId,
       agentId,
       concurrency: { totalRuns: 2, foregroundReserved: 1, perCategory: {} },
-      deadlines: { runMs: 120_000, workerRequestMs: 10_000, providerRequestMs: 60_000 },
+      deadlines: {
+        runMs: 120_000,
+        workerRequestMs: 10_000,
+        providerRequestMs: 60_000,
+      },
     },
     repository: h.repository,
     authority: {
@@ -572,7 +594,8 @@ export async function startE2eBackend(): Promise<E2eBackend> {
     };
     const url = new URL(request.url ?? "/", "http://control");
     const route = `${request.method} ${url.pathname}${url.pathname === "/arrival" ? "" : url.search}`;
-    note(`CONTROL ${route}`);
+    if (route !== "GET /background" && !route.startsWith("GET /background?"))
+      note(`CONTROL ${route}`);
     (async () => {
       if (route === "POST /setup-code") return reply(201, { code: await issueSetupCode(h) });
       if (route === "POST /offline") {
@@ -598,7 +621,9 @@ export async function startE2eBackend(): Promise<E2eBackend> {
         });
       if (route.startsWith("POST /seed?count=")) {
         const count = Number(route.split("=")[1]);
-        return reply(200, { messages: await seedMainThread(h, h.stateRoot, count) });
+        return reply(200, {
+          messages: await seedMainThread(h, h.stateRoot, count),
+        });
       }
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
@@ -622,7 +647,11 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       if (route === "GET /approvals")
         return reply(200, {
           approvals: (await h.repository.authorizationStore().listApprovals(ownerId, agentId)).map(
-            (approval) => ({ id: approval.id, runId: approval.runId, status: approval.status }),
+            (approval) => ({
+              id: approval.id,
+              runId: approval.runId,
+              status: approval.status,
+            }),
           ),
         });
       if (route === "GET /files") return reply(200, { written: tools.written() });
@@ -645,6 +674,8 @@ export async function startE2eBackend(): Promise<E2eBackend> {
   };
 }
 
+const BACKGROUND_WAIT_MS = 200_000;
+
 function backgroundRuns(h: Harness, clock: LiveClock) {
   const threads = h.repository.threadRepository();
   const commands = new ThreadCommandService({
@@ -652,18 +683,19 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
     clock,
     authority: () => authority,
   });
+  const mainThread = new ProductionMainThread({
+    ownerId,
+    agentId,
+    threads,
+    commands,
+    payloads: h.repository.payloadStore(ownerId, agentId),
+    protector: h.protector,
+    clock,
+  });
   const delivery = new ProductionInboxDelivery({
     ownerId,
     agentId,
-    mainThread: new ProductionMainThread({
-      ownerId,
-      agentId,
-      threads,
-      commands,
-      payloads: h.repository.payloadStore(ownerId, agentId),
-      protector: h.protector,
-      clock,
-    }),
+    mainThread,
     threads,
     commands,
     runs: h.repository.runLifecycle(ownerId, agentId, authority),
@@ -675,24 +707,41 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
     clock,
     checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
   });
-  const started = new Map<string, { result: InboxDeliveryResult | null; error: string | null }>();
+  type Entry = {
+    result: InboxDeliveryResult | null;
+    error: string | null;
+    yields: number;
+    busy: string[];
+    startedAt: number;
+    deliveringSince: number | null;
+  };
+  const started = new Map<string, Entry>();
+  const busyRuns = async () =>
+    (await threads.listRuns(ownerId, agentId, await mainThread.ensure()))
+      .filter((run) => !["completed", "failed", "cancelled"].includes(run.status))
+      .map((run) => `${run.runId}:${run.status}`);
   return {
     start(text: string) {
-      const known = started.get(text);
-      if (known) return { started: false };
-      const entry: { result: InboxDeliveryResult | null; error: string | null } = {
+      if (started.has(text)) return { started: false };
+      const entry: Entry = {
         result: null,
         error: null,
+        yields: 0,
+        busy: [],
+        startedAt: Date.now(),
+        deliveringSince: null,
       };
       started.set(text, entry);
       const now = clock.now();
       const eventId = `ios-e2e-inbox:${randomUUID()}`;
       const deliver = async () => {
-        for (let attempt = 0; attempt < 120; attempt += 1) {
+        const deadline = Date.now() + BACKGROUND_WAIT_MS;
+        while (Date.now() < deadline) {
+          entry.deliveringSince = Date.now();
           const result = await delivery.deliver({
             threadId: null,
             fromOwner: false,
-            signal: AbortSignal.timeout(120_000),
+            signal: AbortSignal.timeout(BACKGROUND_WAIT_MS),
             events: [
               {
                 entry: {
@@ -724,34 +773,48 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
               },
             ],
           });
+          entry.deliveringSince = null;
           if (result.status !== "yield") return result;
+          entry.yields += 1;
+          entry.busy = await busyRuns();
+          if (entry.yields === 1 || entry.yields % 20 === 0)
+            note(`BACKGROUND_YIELD yields=${entry.yields} busy=${entry.busy.join(",")}`);
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
-        throw new Error("IOS_E2E_BACKGROUND_NEVER_RAN");
+        throw new Error(`IOS_E2E_BACKGROUND_NEVER_RAN busy=${entry.busy.join(",")}`);
       };
       deliver()
         .then((result) => {
           entry.result = result;
-          note(`BACKGROUND ${JSON.stringify(result)}`);
+          note(`BACKGROUND ${JSON.stringify(result)} ms=${Date.now() - entry.startedAt}`);
         })
         .catch((error: unknown) => {
           entry.error = String(error);
-          note(`BACKGROUND_FAILED ${entry.error}`);
+          note(`BACKGROUND_FAILED ${entry.error} ms=${Date.now() - entry.startedAt}`);
         });
       return { started: true };
     },
     state(text: string) {
       const entry = started.get(text);
       if (!entry) return null;
-      if (entry.error) return { state: "failed", error: entry.error };
-      if (!entry.result) return { state: "running" };
-      return { state: "finished", result: entry.result };
+      const detail = {
+        yields: entry.yields,
+        busy: entry.busy,
+        elapsedMs: Date.now() - entry.startedAt,
+        deliveringMs: entry.deliveringSince === null ? null : Date.now() - entry.deliveringSince,
+      };
+      if (entry.error) return { state: "failed", error: entry.error, ...detail };
+      if (!entry.result) return { state: "running", ...detail };
+      return { state: "finished", result: entry.result, ...detail };
     },
   };
 }
 
 export function arrivalTime(
-  runs: Iterable<{ text: string; steps: readonly { at: number; length: number }[] }>,
+  runs: Iterable<{
+    text: string;
+    steps: readonly { at: number; length: number }[];
+  }>,
   text: string,
   edge: "start" | "end" = "end",
 ): number | null {
@@ -771,7 +834,12 @@ export async function connectivityProbe(origin: string, caPath: string): Promise
   const ca = await readFile(caPath);
   await new Promise<void>((resolve, reject) => {
     const socket = tlsConnect(
-      { host: "127.0.0.1", port: Number(url.port), servername: "localhost", ca },
+      {
+        host: "127.0.0.1",
+        port: Number(url.port),
+        servername: "localhost",
+        ca,
+      },
       () => {
         socket.end();
         resolve();

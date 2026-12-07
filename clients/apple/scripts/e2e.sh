@@ -114,8 +114,12 @@ node "$here/trust-stalls.mjs" "$work/network.log"
 trust=$?
 set -e
 echo "IOS_E2E_BACKEND_LOG"
-grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT) ' | head -80 || true
+grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT|CONTROL|STREAM_OPEN) ' | head -120 || true
+echo "IOS_E2E_CONTROL_TAIL"
+grep -E 'IOS_E2E_(CONTROL|STREAM_OPEN) ' "$log" | tail -60 || true
 echo "IOS_E2E_LIVE_TEXT_EVENTS $(grep -c 'IOS_E2E_LIVE_TEXT ' "$log" || true)"
+echo "IOS_E2E_APP_STALLS"
+grep 'main-thread-stall' "$work/app-own.log" || true
 echo "IOS_E2E_APP_LOG"
 tail -60 "$work/app-own.log" || true
 if grep -q "skipped" "$work/test.log" && ! grep -q "passed" "$work/test.log"; then

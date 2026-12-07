@@ -83,10 +83,17 @@ struct EndToEndBackend: Sendable {
         let _: Started = try await call("POST", "background", query: [URLQueryItem(name: "text", value: text)])
     }
 
-    func backgroundRoundState(saying text: String) async throws -> String {
-        struct State: Decodable { let state: String }
-        let state: State = try await call("GET", "background", query: [URLQueryItem(name: "text", value: text)])
-        return state.state
+    struct BackgroundRound: Decodable {
+        let state: String
+        let error: String?
+        let yields: Int
+        let busy: [String]
+        let elapsedMs: Int
+        let deliveringMs: Int?
+    }
+
+    func backgroundRound(saying text: String) async throws -> BackgroundRound {
+        try await call("GET", "background", query: [URLQueryItem(name: "text", value: text)])
     }
 
     func goOffline() async throws {
@@ -270,7 +277,7 @@ extension XCUIApplication {
             evaluations += 1
             slowest = max(slowest, took)
             if took > 3 {
-                print("UI_QUERY_SLOW seconds=\(Int(took)) after=\(Int(begun.timeIntervalSince(started)))s timeout=\(Int(timeout))s")
+                print("UI_QUERY_SLOW seconds=\(Int(took)) after=\(Int(begun.timeIntervalSince(started)))s timeout=\(Int(timeout))s at=\(Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(begun))")
             }
             return result
         }

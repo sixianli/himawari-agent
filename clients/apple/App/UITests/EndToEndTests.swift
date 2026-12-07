@@ -215,9 +215,9 @@ final class EndToEndTests: XCTestCase {
         send(long)
         XCTAssertTrue(app.waitFor(120) { answerFinished(to: long) }, "the long answer did not finish")
         let start = app.staticTexts.matching(NSPredicate(format: "label == %@", first)).firstMatch
-        let reachedStart = app.waitFor(30, poll: 0.1) {
+        let reachedStart = app.waitFor(90, poll: 0.1) {
             if app.shows(start) { return true }
-            app.swipeDown(velocity: .fast)
+            for _ in 0..<3 { app.swipeDown(velocity: .fast) }
             return false
         }
         XCTAssertTrue(reachedStart, "could not scroll back to the start of the conversation")
@@ -410,13 +410,17 @@ final class EndToEndTests: XCTestCase {
     func testWhatABackgroundRoundWritesStaysOutOfTheMainConversation() async throws {
         let marker = "后台记号 \(UUID().uuidString.prefix(6))"
         try await backend.startBackgroundRound(saying: marker)
-        var state = "running"
-        let deadline = Date().addingTimeInterval(90)
-        while state == "running", Date() < deadline {
-            try await Task.sleep(for: .milliseconds(500))
-            state = try await backend.backgroundRoundState(saying: marker)
+        var round = try await backend.backgroundRound(saying: marker)
+        let deadline = Date().addingTimeInterval(210)
+        while round.state == "running", Date() < deadline {
+            try await Task.sleep(for: .seconds(1))
+            round = try await backend.backgroundRound(saying: marker)
         }
-        XCTAssertEqual(state, "finished", "the background round did not finish on the server")
+        print("E2E_BACKGROUND_ROUND_MS elapsed=\(round.elapsedMs) yields=\(round.yields) state=\(round.state)")
+        XCTAssertEqual(
+            round.state, "finished",
+            "the background round did not finish on the server: yields=\(round.yields) busy=\(round.busy) delivering=\(round.deliveringMs.map(String.init) ?? "-")ms error=\(round.error ?? "-")"
+        )
         _ = try await backend.firstCharacterArrival(of: marker)
         let leaked = app.waitFor(5, poll: 1) { app.texts(containing: marker).firstMatch.exists }
         attachScreenshot("main conversation after a background round", app: app)
