@@ -187,7 +187,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 process.env["EVAL_LOG_DIR"] ?? scratch,
                 `${question.id.replace(/\W/gu, "-")}-${trial}`,
               ),
-              approval: "ask",
+              approval: "workspace_auto",
               webSearch: true,
               realMagpie: {
                 url: relay.baseUrl,

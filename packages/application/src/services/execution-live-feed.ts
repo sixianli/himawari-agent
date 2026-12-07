@@ -18,6 +18,17 @@ export interface ExecutionLiveText {
   readonly text: string;
 }
 
+export interface ExecutionLiveToolProgress {
+  readonly revision: number;
+  readonly emittedAt: string;
+  readonly calls: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly arguments: Readonly<Record<string, unknown>>;
+    readonly lines: number;
+  }[];
+}
+
 const RETAINED_RUNS = 200;
 
 export class ExecutionLiveFeed {
@@ -29,6 +40,8 @@ export class ExecutionLiveFeed {
   >();
 
   readonly #firstEmittedAt = new Map<string, string>();
+  readonly #toolProgress = new Map<string, ExecutionLiveToolProgress>();
+  #toolProgressRevision = 0;
 
   constructor(now: () => string = () => new Date().toISOString()) {
     this.#now = now;
@@ -83,12 +96,40 @@ export class ExecutionLiveFeed {
     return this.#firstEmittedAt.get(runId) ?? null;
   }
 
+  toolProgress(input: {
+    readonly threadId: string | null;
+    readonly runId: string;
+    readonly calls: ExecutionLiveToolProgress["calls"];
+  }): void {
+    if (!input.threadId) return;
+    if (input.calls.length === 0) {
+      if (!this.#toolProgress.delete(input.runId)) return;
+    } else {
+      this.#toolProgress.delete(input.runId);
+      this.#toolProgress.set(input.runId, {
+        revision: ++this.#toolProgressRevision,
+        emittedAt: this.#now(),
+        calls: input.calls,
+      });
+      if (this.#toolProgress.size > RETAINED_RUNS) {
+        const oldest = this.#toolProgress.keys().next().value;
+        if (oldest !== undefined) this.#toolProgress.delete(oldest);
+      }
+    }
+    this.#emit({ kind: "changed", runId: input.runId });
+  }
+
+  toolProgressOf(runId: string): ExecutionLiveToolProgress | null {
+    return this.#toolProgress.get(runId) ?? null;
+  }
+
   changed(runId: string): void {
     this.#emit({ kind: "changed", runId });
   }
 
   finished(runId: string): void {
     this.#texts.delete(runId);
+    this.#toolProgress.delete(runId);
   }
 
   current(threadId: string): readonly ExecutionLiveText[] {

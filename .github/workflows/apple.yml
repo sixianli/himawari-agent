@@ -38,6 +38,8 @@ jobs:
     outputs:
       client: ${{ steps.scope.outputs.client }}
       e2e: ${{ steps.scope.outputs.e2e }}
+      mac: ${{ steps.scope.outputs.mac }}
+      scroll: ${{ steps.scope.outputs.scroll }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -69,6 +71,8 @@ jobs:
     timeout-minutes: 120
     env:
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
+      MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
+      SCROLL: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.scroll == 'true' && inputs.only != 'iphone-e2e' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -181,7 +185,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - name: 长对话垫在底下时滚聊天、记忆页和模型列表，最长的一帧超过 2 秒就失败（事故 I-261205-4ysa）
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.CLIENT == 'true' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SCROLL == 'true' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
@@ -198,7 +202,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - name: 不签名编译原生 Mac App
-        if: ${{ env.CLIENT == 'true' }}
+        if: ${{ env.MAC == 'true' }}
         run: >-
           xcodebuild build
           -project clients/apple/App/Himawari.xcodeproj

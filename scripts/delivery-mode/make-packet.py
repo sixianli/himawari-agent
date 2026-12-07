@@ -526,15 +526,26 @@ def secret_references_target(app_connections, apple_push=None):
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
 
 
-def run_policy_target(target, app_connections=None, apple_push=None):
+def operator_target(target):
+    if target is None:
+        return None
+    if target is not True:
+        refuse('PACKET_OPERATOR_TARGET_INVALID', target)
+    return True
+
+
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None):
     connections = app_connections_target(app_connections)[0]
     push = apple_push_target(apple_push)[0]
+    is_operator = operator_target(operator)
     if target is None:
         additions = {}
         if connections is not None:
             additions['appConnections'] = connections
         if push is not None:
             additions['applePush'] = push
+        if is_operator:
+            additions['operator'] = True
         return json.dumps(additions, separators=(',', ':'), ensure_ascii=False) if additions else '{}'
     if not isinstance(target, dict) or set(target) != {'browser'}:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
@@ -549,6 +560,8 @@ def run_policy_target(target, app_connections=None, apple_push=None):
         additions['appConnections'] = connections
     if push is not None:
         additions['applePush'] = push
+    if is_operator:
+        additions['operator'] = True
     return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
 
 
@@ -666,7 +679,7 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator')),
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush')),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),
         'STARTUP_PHASE_BASELINE_MS': startup_phase_baseline(instance),

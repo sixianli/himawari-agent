@@ -137,6 +137,7 @@ export interface ContextConversationRecallRequest {
 export interface ContextRecalledConversationTurn {
   readonly conversationId: string;
   readonly sequence: number;
+  readonly shownFrom?: number;
   readonly day: string;
   readonly startedAt: string;
   readonly preview: string;

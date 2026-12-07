@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
   AuthorizationStorePort,
+  CancelCoordinatedRunInput,
   ClockPort,
   DataClassification,
   OwnerRuleScope,
@@ -34,6 +35,7 @@ import {
   modelToolActivity,
   PORT_ERROR_CODES,
   subthreadLayer,
+  threadCommandFingerprint,
 } from "@himawari-agent/application";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import {
@@ -471,7 +473,38 @@ function onlyArguments(args: Readonly<Record<string, unknown>>, allowed: readonl
 
 export interface SubthreadInboxAttachment {
   readonly inbox: Pick<ProductionInbox, "submit">;
-  readonly cancelThreadRuns?: (threadId: string) => Promise<void>;
+  readonly cancelThreadRuns?: (threadId: string, reasonRef: string) => Promise<void>;
+}
+
+const ENDED_RUN_STATUSES: readonly string[] = ["completed", "failed", "cancelled"];
+
+export function cancelSubthreadRuns(options: {
+  readonly listRuns: (
+    threadId: string,
+  ) => Promise<readonly { readonly runId: string; readonly status: string }[]>;
+  readonly cancelRun: (
+    input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
+  ) => Promise<unknown>;
+  readonly onFailure: (runId: string, error: unknown) => void;
+}): (threadId: string, reasonRef: string) => Promise<void> {
+  return async (threadId, reasonRef) => {
+    for (const run of await options.listRuns(threadId)) {
+      if (ENDED_RUN_STATUSES.includes(run.status)) continue;
+      await options
+        .cancelRun({
+          runId: run.runId as CancelCoordinatedRunInput["runId"],
+          command: {
+            idempotencyKey: `subthread-stop:${run.runId}` as never,
+            commandFingerprint: threadCommandFingerprint({
+              type: "subthread.stop",
+              runId: run.runId,
+            }),
+            payloadRef: reasonRef as never,
+          },
+        })
+        .catch((error: unknown) => options.onFailure(run.runId, error));
+    }
+  };
 }
 
 function nameArgument(value: unknown): string {
@@ -1576,7 +1609,7 @@ export class ProductionSubthreads {
         node.threadId as Parameters<ThreadRepositoryPort["listRuns"]>[2],
       ))
         runs.set(run.runId, node.threadId);
-      await this.#attached?.cancelThreadRuns?.(node.threadId);
+      await this.#attached?.cancelThreadRuns?.(node.threadId, node.briefRef);
     }
     const withdrawnApprovals = await this.#withdrawApprovals(runs, now);
     for (const node of nodes) {

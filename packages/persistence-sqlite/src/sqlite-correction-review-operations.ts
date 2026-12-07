@@ -14,10 +14,7 @@ import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { insertLedgerRow } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
-import {
-  derivedMemories,
-  MEMORY_BASIS_CHAIN_MAX_DEPTH,
-} from "./sqlite-memory-consolidation-operations.ts";
+import { derivedMemories, MEMORY_BASIS_CHAIN_MAX_DEPTH } from "./sqlite-memory-basis-operations.ts";
 
 type RuleInput<TName extends keyof RuleReviewStorePort> = Parameters<RuleReviewStorePort[TName]>[0];
 type OwnerInput<TName extends keyof RuleReviewOwnerStorePort> = Parameters<

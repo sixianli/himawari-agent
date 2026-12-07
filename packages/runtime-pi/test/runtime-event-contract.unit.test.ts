@@ -189,7 +189,6 @@ describe("product runtime event and tool contracts", () => {
       "runtime.model_started",
       "runtime.turn_started",
       "runtime.message",
-      "runtime.message",
       "runtime.tool_intent",
       "runtime.tool_result",
       "runtime.turn_completed",

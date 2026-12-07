@@ -16,6 +16,7 @@ import {
 } from "@himawari-agent/application";
 import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
+import { FailureIsolation, type FailureSource } from "../src/production-failure-isolation.js";
 import {
   ProductionRunDispatcher,
   type ProductionRunInputFactory,
@@ -252,6 +253,7 @@ function dispatcher(
       adopt(lease: RunExecutionLease): void;
       recover(): Promise<number>;
     };
+    readonly isolation?: FailureIsolation;
   } = {},
 ): ProductionRunDispatcher {
   const boundCoordinator = {
@@ -286,6 +288,23 @@ function dispatcher(
       ? { prepareToolResultRecovery: options.prepareToolResultRecovery }
       : {}),
     ...(options.background ? { background: options.background } : {}),
+    ...(options.isolation
+      ? {
+          isolateFailure: (error: unknown, source: FailureSource) =>
+            options.isolation?.isolate(error, source) ?? Promise.reject(error),
+        }
+      : {}),
+  });
+}
+
+function isolation(healthy: () => boolean = () => true, maximumFailures = 10): FailureIsolation {
+  return new FailureIsolation({
+    sharedResourcesHealthy: async () => {
+      if (!healthy()) throw new Error("AGENT_AUTHORITY_LOST");
+    },
+    maximumFailures,
+    windowMs: 60_000,
+    nowMs: () => Date.parse(NOW),
   });
 }
 
@@ -563,19 +582,23 @@ describe("ProductionRunDispatcher", () => {
 });
 
 describe("[R2-P2] per-record failure isolation", () => {
-  it("[R2-P2] records one Run's recovery failure without surfacing it as a service failure", async () => {
+  it("[R2-P2] isolates a Run failure it has never seen when the shared resources are healthy", async () => {
     const dispatch = new DispatchFixture([candidate()]);
     const quarantined: string[] = [];
     const service = dispatcher(
       dispatch,
       {
         execute: async () => {
-          throw new Error("SANDBOX_CONTROL_BINDING_UNAVAILABLE");
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.DUPLICATE,
+            "Payload memory-snapshot:run already exists",
+          );
         },
       },
       async ({ reasonCode }) => {
         quarantined.push(reasonCode);
       },
+      { isolation: isolation() },
     );
     await expect(service.pump()).resolves.toMatchObject({ claimed: 1, unknown: 1 });
     expect(quarantined).toEqual(["RUN_EXECUTION_FAILED_WITHOUT_RESULT"]);
@@ -593,6 +616,7 @@ describe("[R2-P2] per-record failure isolation", () => {
         quarantined.push(reasonCode);
       },
       {
+        isolation: isolation(),
         prepareToolResultRecovery: async () => {
           throw new Error("SANDBOX_CONTROL_BINDING_UNAVAILABLE");
         },
@@ -602,82 +626,99 @@ describe("[R2-P2] per-record failure isolation", () => {
     expect(quarantined).toEqual(["TOOL_RESULT_RECOVERY_FAILED"]);
   });
 
-  it("[R2-P2] still surfaces authority loss during per-record handling", async () => {
+  it.each([
+    [
+      "a busy database",
+      new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "SQLite writer remained busy", {
+        sqliteCode: "SQLITE_BUSY",
+      }),
+    ],
+    [
+      "an authority fence",
+      new ApplicationPortError(
+        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+        "Authority fence does not match",
+      ),
+    ],
+    ["an unavailable host", new Error("SANDBOX_HOST_UNAVAILABLE")],
+  ])(
+    "[R2-P2] leaves %s failure to the service when the shared resources are no longer healthy",
+    async (_name, failure) => {
+      const dispatch = new DispatchFixture([candidate()]);
+      const quarantined: string[] = [];
+      const service = dispatcher(
+        dispatch,
+        {
+          execute: async () => {
+            throw failure;
+          },
+        },
+        async ({ reasonCode }) => {
+          quarantined.push(reasonCode);
+        },
+        { isolation: isolation(() => false) },
+      );
+      await expect(service.pump()).rejects.toBe(failure);
+      expect(quarantined).toEqual(["RUN_EXECUTION_FAILED_WITHOUT_RESULT"]);
+    },
+  );
+
+  it("[R2-P2] stops on every Run failure when no isolation is configured", async () => {
     const dispatch = new DispatchFixture([candidate()]);
     const service = dispatcher(
       dispatch,
       {
         execute: async () => {
-          throw new Error("AGENT_AUTHORITY_LOST");
+          throw new Error("SANDBOX_CONTROL_BINDING_UNAVAILABLE");
         },
       },
       async () => undefined,
     );
-    await expect(service.pump()).rejects.toThrow("AGENT_AUTHORITY_LOST");
+    await expect(service.pump()).rejects.toThrow("SANDBOX_CONTROL_BINDING_UNAVAILABLE");
   });
 
-  it("[R2-P2] leaves a busy or full database failure to the service instead of isolating the Run", async () => {
+  it("[R2-P2] stops once isolated failures exceed the budget", async () => {
     const dispatch = new DispatchFixture([candidate()]);
-    const quarantined: string[] = [];
     const service = dispatcher(
       dispatch,
       {
         execute: async () => {
-          throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "SQLite writer remained busy", {
-            sqliteCode: "SQLITE_BUSY",
-          });
+          throw new Error("RUN_INPUT_BROKEN");
         },
       },
-      async ({ reasonCode }) => {
-        quarantined.push(reasonCode);
-      },
+      async () => undefined,
+      { isolation: isolation(() => true, 1) },
     );
-    await expect(service.pump()).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
-    expect(quarantined).toEqual(["RUN_EXECUTION_FAILED_WITHOUT_RESULT"]);
-  });
-
-  it("[R2-P2] leaves an authority or fence failure to the service instead of isolating the Run", async () => {
-    const dispatch = new DispatchFixture([candidate()]);
-    const quarantined: string[] = [];
-    const service = dispatcher(
-      dispatch,
-      {
-        execute: async () => {
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "Authority fence does not match",
-          );
-        },
-      },
-      async ({ reasonCode }) => {
-        quarantined.push(reasonCode);
-      },
-    );
+    await expect(service.pump()).resolves.toMatchObject({ unknown: 1 });
+    dispatch.candidates.push(candidate());
     await expect(service.pump()).rejects.toMatchObject({
-      code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+      code: "ISOLATED_FAILURE_BUDGET_EXHAUSTED",
     });
-    expect(quarantined).toEqual(["RUN_EXECUTION_FAILED_WITHOUT_RESULT"]);
   });
 
-  it("[R2-P2] leaves a temporarily unavailable host to the service instead of isolating the Run", async () => {
-    const dispatch = new DispatchFixture([candidate()]);
-    const quarantined: string[] = [];
+  it("[R2-P2] sets a Run aside when recording its failure also fails, without stopping or retrying it", async () => {
+    const dispatch = new DispatchFixture([]);
+    dispatch.reconciliation.push({ ...candidate("resume"), action: "reconcile" });
+    let calls = 0;
     const service = dispatcher(
       dispatch,
       {
-        execute: async () => {
-          throw new Error("SANDBOX_HOST_UNAVAILABLE");
-        },
+        execute: async () => result("completed"),
       },
-      async ({ reasonCode }) => {
-        quarantined.push(reasonCode);
+      async () => {
+        calls += 1;
+        throw new Error("RUN_EXPIRY_INPUT_UNAVAILABLE");
       },
+      { isolation: isolation() },
     );
-    await expect(service.pump()).rejects.toThrow("SANDBOX_HOST_UNAVAILABLE");
-    expect(quarantined).toEqual(["RUN_EXECUTION_FAILED_WITHOUT_RESULT"]);
+    await expect(service.pump()).resolves.toMatchObject({ claimed: 0 });
+    expect(calls).toBe(2);
+    dispatch.reconciliation.push({ ...candidate("resume"), action: "reconcile" });
+    await expect(service.pump()).resolves.toMatchObject({ claimed: 0 });
+    expect(calls).toBe(2);
   });
 
-  it("[R2-P2] leaves the service failing when writing the record isolation itself fails", async () => {
+  it("[R2-P2] leaves the service failing when recording a failure fails and the shared resources are unhealthy", async () => {
     const dispatch = new DispatchFixture([]);
     dispatch.reconciliation.push({ ...candidate("resume"), action: "reconcile" });
     let calls = 0;
@@ -691,6 +732,7 @@ describe("[R2-P2] per-record failure isolation", () => {
         if (calls === 1) throw new Error("SANDBOX_CONTROL_BINDING_UNAVAILABLE");
         throw new Error("PORT_CONFLICT");
       },
+      { isolation: isolation(() => calls < 2) },
     );
     await expect(service.pump()).rejects.toThrow("PORT_CONFLICT");
   });

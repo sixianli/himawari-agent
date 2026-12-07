@@ -13,7 +13,11 @@
     { "id": "G8", "text": "看这台 iPhone 连着哪台服务器、断开" },
     { "id": "G9", "text": "看版本" },
     { "id": "G10", "text": "收回我点过的“以后都行”" },
-    { "id": "G11", "text": "看 Himawari 每一轮替我做了哪些步骤、分出了哪些子任务" }
+    { "id": "G11", "text": "看 Himawari 每一轮替我做了哪些步骤、分出了哪些子任务" },
+    {
+      "id": "G12",
+      "text": "运营者看服务跑得怎么样：任务、先问你、模型花费、记忆这些合计数，和服务器状态"
+    }
   ],
   "groups": [
     {
@@ -30,7 +34,11 @@
     },
     {
       "id": "about",
-      "why": "版本和服务器状况，和 iOS 设置里“关于”一样单独放最后"
+      "why": "版本和服务器有没有问题，和 iOS 设置里“关于”一样放在人人都有的几组最后"
+    },
+    {
+      "id": "developer",
+      "why": "只给运营者看的开发者数据，照 iOS 设置里“开发者”单独一组放在最后；普通用户的实例没有这个接口，整组不出现"
     }
   ],
   "entries": [
@@ -121,8 +129,18 @@
       "id": "about",
       "group": "about",
       "goal": "G9",
-      "why": "版本号和服务器状态没人天天看，照 iOS“通用 > 关于”放最后",
+      "why": "版本号和服务有没有问题没人天天看，照 iOS“通用 > 关于”放最后",
       "benchmark": ["https://support.apple.com/HT201685"]
+    },
+    {
+      "id": "developer",
+      "group": "developer",
+      "goal": "G12",
+      "why": "服务器认定是运营者才显示（ADR 0327），所以不和人人都有的“关于”放一组；服务器状态页从“关于”挪到这里，“关于”只留一行正常或有问题",
+      "benchmark": [
+        "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device",
+        "https://docs.smith.langchain.com/observability/how_to_guides/dashboards"
+      ]
     }
   ]
 }

@@ -155,9 +155,19 @@ extension XCUIApplication {
         return app
     }
 
+    func timingProbeValue() -> String? {
+        var value: String?
+        _ = waitFor(20) {
+            let probe = descendants(matching: .any).matching(identifier: "e2e.timing").firstMatch
+            guard probe.exists, let text = probe.value as? String, !text.isEmpty else { return false }
+            value = text
+            return true
+        }
+        return value
+    }
+
     func shownSteps(containing text: String) -> [(at: Date, length: Int)] {
-        let probe = descendants(matching: .any).matching(identifier: "e2e.timing").firstMatch
-        guard probe.exists, let value = probe.value as? String else { return [] }
+        guard let value = timingProbeValue() else { return [] }
         var steps: [(at: Date, length: Int)] = []
         for line in value.split(separator: "\n") {
             let parts = line.split(separator: "|", maxSplits: 2).map(String.init)
@@ -169,8 +179,7 @@ extension XCUIApplication {
     }
 
     func firstShown(startingWith text: String) -> Date? {
-        let probe = descendants(matching: .any).matching(identifier: "e2e.timing").firstMatch
-        guard probe.exists, let value = probe.value as? String else { return nil }
+        guard let value = timingProbeValue() else { return nil }
         for line in value.split(separator: "\n") {
             let parts = line.split(separator: "|", maxSplits: 2).map(String.init)
             guard parts.count == 3, let ms = Double(parts[0]), let data = Data(base64Encoded: parts[2]) else { continue }

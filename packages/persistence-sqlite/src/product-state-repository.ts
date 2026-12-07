@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
+import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
@@ -37,12 +38,11 @@ import type {
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
+  MemoryBasisStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
-  MemoryConsolidationStorePort,
-  MemoryConversationReviewStorePort,
   MemoryEpisodeStorePort,
   MemoryIndexStorePort,
   MemoryProjectionJobStatePort,
@@ -606,8 +606,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.memoryEpisodes();
   }
 
-  memoryConsolidation(): MemoryConsolidationStorePort {
-    return this.durable.memoryConsolidation();
+  memoryBasis(): MemoryBasisStorePort {
+    return this.durable.memoryBasis();
   }
 
   ownerRules(): OwnerRuleStorePort {
@@ -670,10 +670,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.memoryChangeBatches();
   }
 
-  memoryConversationReviews(): MemoryConversationReviewStorePort {
-    return this.durable.memoryConversationReviews();
-  }
-
   modelUsage(): ModelUsageStorePort {
     return this.durable.modelUsage();
   }
@@ -724,6 +720,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   actionLedger(): ActionLedgerStorePort {
     return this.durable.actionLedger();
+  }
+
+  developerMetrics(): DeveloperMetricsPort {
+    return this.durable.developerMetrics();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {

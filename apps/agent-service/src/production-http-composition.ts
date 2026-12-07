@@ -53,13 +53,9 @@ import {
   type ThreadGatewayAccessPolicyPort,
   type ThreadMessageOptionsPort,
   ThreadQueryService,
-  threadCommandFingerprint,
   type VaultService,
 } from "@himawari-agent/application";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
-import { MemoryConsolidationService, undoConversationReview } from "@himawari-agent/memory-engine";
-import { undoMemoryChangeBatch } from "./production-memory-dream.js";
-import { memoryNoticesReader } from "./production-memory-notices.js";
 import {
   SqliteGovernedDeletionAdapter,
   type SqliteProductStateRepository,
@@ -178,7 +174,9 @@ import {
   PRODUCTION_MEMORY_OPERATIONS,
   ProductionMemoryControl,
 } from "./production-memory-control.js";
+import { undoMemoryChangeBatch } from "./production-memory-dream.js";
 import { ProductionMemoryInbox } from "./production-memory-inbox.js";
+import { memoryNoticesReader } from "./production-memory-notices.js";
 import {
   PRODUCTION_MEMORY_SEARCH_OPERATIONS,
   ProductionMemorySearch,
@@ -221,6 +219,10 @@ import {
   ProductionSensitiveInterceptionsControl,
 } from "./production-sensitive-interceptions-control.js";
 import {
+  PRODUCTION_DEVELOPER_OPERATIONS,
+  ProductionDeveloperControl,
+} from "./production-developer-control.js";
+import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   ProductionServerStatusControl,
   readServerDeployment,
@@ -238,6 +240,7 @@ import {
   spokenMessagesReader,
 } from "./production-spoken-decisions.js";
 import {
+  cancelSubthreadRuns,
   DEFAULT_TIMER_TIME_ZONE,
   localTime,
   type ProductionSubthreads,
@@ -305,7 +308,10 @@ export interface ProductionHttpCompositionOptions {
     price?: { input: number; output: number };
     priceTier?: "low" | "mid" | "high";
   }[];
-  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "firstEmittedAt">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf"
+  >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -883,6 +889,7 @@ function routeOptions(
   timersAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
+  const operatorInstance = configuration.runPolicy?.operator === true;
   if (!http || !configuration.identity) {
     return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
@@ -916,6 +923,7 @@ function routeOptions(
         ...(memoryAvailable ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
         ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
+        ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
         ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
         ...PRODUCTION_DEVICE_OPERATIONS,
@@ -981,6 +989,7 @@ export async function createProductionHttpComposition(
   const clock = () => now().toISOString();
   const ownerId = configuration.ownerId;
   const agentId = configuration.agentId;
+  const operatorInstance = configuration.runPolicy?.operator === true;
   const identityState = scopedIdentityState(repository.ownerIdentityState(), ownerId);
   const sessionsState = repository.sessionDeviceState();
   const deviceConfiguration = configuration.runPolicy?.device ?? {
@@ -1217,6 +1226,7 @@ export async function createProductionHttpComposition(
       trace: repository.traceStore(),
       payloads: () => repository.payloadStore(ownerId, agentId),
       protector: payloadProtector,
+      ...(options.live ? { live: options.live } : {}),
       resources: {
         readInventory: async (scope) => {
           if (scope.ownerId !== ownerId || scope.agentId !== agentId)
@@ -1351,21 +1361,6 @@ export async function createProductionHttpComposition(
       })
     : undefined;
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
-  const memoryJobs = repository.memoryProjectionJobs();
-  const memoryTidyUp = options.memory
-    ? new MemoryConsolidationService({
-        store: repository.memoryConsolidation(),
-        state: repository.productMemoryState(),
-        memory: options.memory.service,
-        generationFor: async (memoryId) =>
-          (await memoryJobs.listByMemory(memoryId)).at(-1)?.generationId,
-        readText: async () => undefined,
-        storeText: async () => {
-          throw new Error("MEMORY_CONSOLIDATION_WRITE_UNAVAILABLE");
-        },
-        now: clock,
-      })
-    : undefined;
   const inboxSettings = new ProductionInboxSettings({
     scope: { ownerId, agentId },
     store: repository.inbox(),
@@ -1481,22 +1476,22 @@ export async function createProductionHttpComposition(
       inbox: inbox.inbox,
       ...(cancelRun
         ? {
-            cancelThreadRuns: async (threadId: string) => {
-              const runs = await threads.listRuns(ownerId, agentId, threadId as never);
-              for (const run of runs)
-                if (!["completed", "failed", "cancelled"].includes(run.status))
-                  await cancelRun({
-                    runId: run.runId,
-                    command: {
-                      idempotencyKey: `subthread-stop:${run.runId}` as never,
-                      commandFingerprint: threadCommandFingerprint({
-                        type: "subthread.stop",
-                        runId: run.runId,
-                      }),
-                      payloadRef: run.runId as never,
-                    },
-                  }).catch(() => undefined);
-            },
+            cancelThreadRuns: cancelSubthreadRuns({
+              listRuns: (threadId) => threads.listRuns(ownerId, agentId, threadId as never),
+              cancelRun,
+              onFailure: (runId, error) =>
+                options.inbox?.onDiagnostic?.({
+                  event: "subthread.run_cancel_failed",
+                  runId,
+                  code:
+                    error instanceof ApplicationPortError
+                      ? error.code
+                      : error instanceof Error
+                        ? error.name
+                        : "unknown",
+                  error: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+                }),
+            }),
           }
         : {}),
     });
@@ -1553,27 +1548,7 @@ export async function createProductionHttpComposition(
             ? { timeZone: configuration.runPolicy.timeZone }
             : {}),
         }),
-        consolidation: {
-          store: repository.memoryConsolidation(),
-          undo: (changeId) => memoryTidyUp?.undo(changeId) ?? Promise.resolve(),
-        },
-        conversationReviews: {
-          store: repository.memoryConversationReviews(),
-          undo: (reviewId) =>
-            options.memory
-              ? undoConversationReview(
-                  {
-                    store: repository.memoryConversationReviews(),
-                    state: repository.productMemoryState(),
-                    memory: options.memory.service,
-                    generationFor: async (memoryId) =>
-                      (await memoryJobs.listByMemory(memoryId)).at(-1)?.generationId,
-                    now: clock,
-                  },
-                  reviewId,
-                )
-              : Promise.resolve(),
-        },
+        basis: repository.memoryBasis(),
         changeBatches: {
           store: repository.memoryChangeBatches(),
           undo: (batchId) =>
@@ -1961,6 +1936,19 @@ export async function createProductionHttpComposition(
         );
       },
     }),
+    ...(operatorInstance
+      ? {
+          developerControl: new ProductionDeveloperControl({
+            ownerId,
+            agentId,
+            timeZone: configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+            runDeadlineMs: configuration.deadlines.runMs,
+            modelDescriptors: configuration.modelDescriptors,
+            metrics: repository.developerMetrics(),
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     dataExportControl: new ProductionDataExportControl({
       configuration,
       jobs: dataExportJobs,

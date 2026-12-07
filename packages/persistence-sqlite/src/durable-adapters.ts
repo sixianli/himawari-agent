@@ -1,3 +1,4 @@
+import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
@@ -26,12 +27,11 @@ import type {
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
+  MemoryBasisStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
-  MemoryConsolidationStorePort,
-  MemoryConversationReviewStorePort,
   MemoryEpisodeStorePort,
   MemoryIndexStorePort,
   MemoryProjectionJobStatePort,
@@ -245,6 +245,8 @@ export class SqliteDurableAdapters {
       settleExpired: (input) =>
         this.context.write("runDispatch.settleExpired", { ...scope, input }),
       quarantine: (input) => this.context.write("runDispatch.quarantine", { ...scope, input }),
+      failUnstarted: (input) =>
+        this.context.write("runDispatch.failUnstarted", { ...scope, input }),
     });
   }
 
@@ -956,19 +958,11 @@ export class SqliteDurableAdapters {
     });
   }
 
-  memoryConsolidation(): MemoryConsolidationStorePort {
-    return Object.freeze<MemoryConsolidationStorePort>({
-      begin: (run) => this.context.write("memoryConsolidation.begin", { run }),
-      lastCompleted: (ownerId, agentId) =>
-        this.context.read("memoryConsolidation.lastCompleted", { ownerId, agentId }),
-      finish: (input) => this.context.write("memoryConsolidation.finish", input),
-      listChanges: (input) => this.context.read("memoryConsolidation.listChanges", input),
-      listHeldPairs: (input) => this.context.read("memoryConsolidation.listHeldPairs", input),
-      readChange: (id) => this.context.read("memoryConsolidation.readChange", { id }),
-      readBasis: (changeId) => this.context.read("memoryConsolidation.readBasis", { changeId }),
-      readBasisChain: (input) => this.context.read("memoryConsolidation.readBasisChain", input),
-      readDerived: (input) => this.context.read("memoryConsolidation.readDerived", input),
-      markUndone: (input) => this.context.write("memoryConsolidation.markUndone", input),
+  memoryBasis(): MemoryBasisStorePort {
+    return Object.freeze<MemoryBasisStorePort>({
+      readBasis: (changeId) => this.context.read("memoryBasis.readBasis", { changeId }),
+      readBasisChain: (input) => this.context.read("memoryBasis.readBasisChain", input),
+      listHeldPairs: (input) => this.context.read("memoryBasis.listHeldPairs", input),
     });
   }
 
@@ -1210,27 +1204,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  memoryConversationReviews(): MemoryConversationReviewStorePort {
-    return Object.freeze<MemoryConversationReviewStorePort>({
-      position: (input) => this.context.read("memoryConversationReview.position", input),
-      begin: (input) => this.context.write("memoryConversationReview.begin", input),
-      attachOutput: (input) => this.context.write("memoryConversationReview.attachOutput", input),
-      finish: (input) => this.context.write("memoryConversationReview.finish", input),
-      recordChange: (change) =>
-        this.context.write("memoryConversationReview.recordChange", { change }),
-      discardChange: (input) => this.context.write("memoryConversationReview.discardChange", input),
-      markChangeUndone: (input) =>
-        this.context.write("memoryConversationReview.markChangeUndone", input),
-      read: (id) => this.context.read("memoryConversationReview.read", { id }),
-      listWithChanges: (input) =>
-        this.context.read("memoryConversationReview.listWithChanges", input),
-      listChanges: (reviewId) =>
-        this.context.read("memoryConversationReview.listChanges", { reviewId }),
-      dayUsage: (input) => this.context.read("memoryConversationReview.dayUsage", input),
-      markUndone: (input) => this.context.write("memoryConversationReview.markUndone", input),
-    });
-  }
-
   memoryReminders(): MemoryReminderStorePort {
     return Object.freeze<MemoryReminderStorePort>({
       schedule: (reminder) => this.context.write("memoryReminder.schedule", { reminder }),
@@ -1299,6 +1272,11 @@ export class SqliteDurableAdapters {
       withdraw: (input) => this.context.write("actionLedger.withdraw", input),
       get: (input) => this.context.read("actionLedger.get", input),
       list: (input) => this.context.read("actionLedger.list", input),
+    });
+  }
+  developerMetrics(): DeveloperMetricsPort {
+    return Object.freeze<DeveloperMetricsPort>({
+      read: (input) => this.context.read("developerMetrics.read", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {
@@ -1550,8 +1528,6 @@ export class SqliteDurableAdapters {
       attachEmbedding: (input) => this.context.write("memoryEpisode.attachEmbedding", input),
       listUnsummarized: (input) => this.context.read("memoryEpisode.listUnsummarized", input),
       listDaySummaries: (input) => this.context.read("memoryEpisode.listDaySummaries", input),
-      listDaySummariesAfter: (input) =>
-        this.context.read("memoryEpisode.listDaySummariesAfter", input),
     });
   }
 

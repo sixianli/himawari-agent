@@ -700,6 +700,73 @@ export const governanceMessages = [
     disk: { availableBytes: 21474836480, totalBytes: 50000000000 },
     generatedAt: "2026-11-12T03:06:30.000Z",
   }),
+  fixture("query", "developer.overview.read", { periodDays: 7 }),
+  fixture("snapshot", "developer.overview.snapshot", {
+    periodDays: 7,
+    periodChoices: [1, 7, 30],
+    since: "2026-11-29T00:00:00.000Z",
+    until: "2026-12-06T00:00:00.000Z",
+    timeZone: "Asia/Tokyo",
+    ownerCount: 1,
+    activeOwnerCount: 1,
+    previousActiveOwnerCount: 1,
+    tasks: {
+      total: { finished: 10, completed: 9, failed: 1, cancelled: 0, open: 2 },
+      previousTotal: { finished: 4, completed: 3, failed: 1, cancelled: 0, open: 0 },
+      successRate: 0.9,
+      previousSuccessRate: 0.75,
+      bySource: [{ source: "chat", finished: 10, completed: 9, failed: 1, cancelled: 0, open: 2 }],
+      daily: [{ date: "2026-12-05", finished: 10, completed: 9, failed: 1, cancelled: 0, open: 2 }],
+      completedDurationMs: { count: 9, median: 4200, p95: 31000 },
+      truncated: false,
+      stuck: 0,
+    },
+    approvals: {
+      byStatus: [{ status: "approved", count: 3 }],
+      approvalRate: 1,
+      medianResponseMs: 12000,
+    },
+    models: [
+      {
+        provider: "magpie",
+        model: "group/himawari-main",
+        calls: 40,
+        inputTokens: 120000,
+        outputTokens: 8000,
+        cacheReadTokens: 90000,
+        cacheHitRate: 0.75,
+        estimatedCostUsd: 0.0123,
+        byPurpose: [{ purpose: "chat", calls: 40 }],
+      },
+    ],
+    actions: {
+      byTool: [{ tool: "gmail.send", total: 2, byState: [{ state: "done", count: 2 }] }],
+      byUndo: [{ undo: "undoable", count: 2 }],
+    },
+    proposals: {
+      byOutcome: [{ outcome: "accepted", count: 1 }],
+      byRating: [{ rating: "useful", count: 1 }],
+    },
+    conditionTasks: {
+      byStatus: [{ status: "active", count: 1 }],
+      byCreator: [{ createdBy: "owner", count: 1 }],
+      metCount: 0,
+    },
+    memory: {
+      active: 321,
+      batches: [
+        {
+          kind: "write",
+          status: "applied",
+          undone: false,
+          count: 5,
+          created: 4,
+          updated: 1,
+          trashed: 0,
+        },
+      ],
+    },
+  }),
   fixture("query", "files.list.read", {
     kind: null,
     origin: "uploaded",
@@ -1287,28 +1354,6 @@ export const governanceMessages = [
         },
       ],
     },
-    tidyUps: [
-      {
-        changeId: "memory-consolidation:agent-01:2026-09-11:c1",
-        memoryId: "memory-02",
-        action: "merge",
-        text: "主人的女儿叫小葵",
-        relatedText: "主人的女儿名叫小葵",
-        createdAt: "2026-09-11T00:00:00.000Z",
-        undone: false,
-        undoable: true,
-      },
-      {
-        changeId: "memory-consolidation:agent-01:2026-09-11:c2",
-        memoryId: "memory-03",
-        action: "hold",
-        text: "主人出差时喝便利店的牛奶",
-        relatedText: "主人平时喝明治的牛奶",
-        createdAt: "2026-09-11T00:00:01.000Z",
-        undone: false,
-        undoable: true,
-      },
-    ],
     changeBatches: [
       {
         batchId: "cascade:7",
@@ -1330,18 +1375,6 @@ export const governanceMessages = [
             beforeText: null,
             undone: false,
           },
-        ],
-      },
-    ],
-    conversationReviews: [
-      {
-        reviewId: "memory-review:episode:day_summary:thread-01:1",
-        finishedAt: "2026-09-11T00:00:02.000Z",
-        undone: false,
-        undoable: true,
-        changes: [
-          { memoryId: "memory-04", action: "created" },
-          { memoryId: "memory-02", action: "superseded" },
         ],
       },
     ],
@@ -1404,14 +1437,8 @@ export const governanceMessages = [
     manualAddReady: true,
     generatedAt: "2026-09-11T00:00:00.000Z",
   }),
-  fixture("command", "memory.tidy.undo", {
-    changeId: "memory-consolidation:agent-01:2026-09-11:c1",
-  }),
   fixture("command", "memory.batch.undo", {
     batchId: "cascade:7",
-  }),
-  fixture("command", "memory.conversationReview.undo", {
-    reviewId: "memory-review:episode:day_summary:thread-01:1",
   }),
   fixture("command", "memory.reminder.respond", {
     reminderId: "reminder:memory-01",

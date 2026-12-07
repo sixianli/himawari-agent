@@ -37,8 +37,26 @@ import {
 } from "@himawari-agent/application";
 import { REAL_EVAL_QUESTION } from "@himawari-agent/prompt-catalog";
 import { maskForExport } from "./export-masking.js";
-import { quoteRefOfMemory } from "./production-memory-consolidation.js";
 import type { MailEmbeddingContext } from "./production-run-memory.js";
+
+function quoteRefOfMemory(
+  events: readonly {
+    readonly contentRef: string;
+    readonly quoteRef: string | null;
+    readonly occurredAt: string;
+  }[],
+  contentRef: string,
+): string | undefined {
+  return (
+    events
+      .filter((event) => event.quoteRef && event.contentRef === contentRef)
+      .toSorted(
+        (left, right) =>
+          left.occurredAt.localeCompare(right.occurredAt) ||
+          (left.quoteRef ?? "").localeCompare(right.quoteRef ?? ""),
+      )[0]?.quoteRef ?? undefined
+  );
+}
 
 export const REAL_EVAL_TICK_MS = 60 * 60 * 1000;
 export const REAL_EVAL_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;

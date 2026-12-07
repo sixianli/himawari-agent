@@ -79,7 +79,6 @@ export interface ConfiguredMemoryDescriptor {
   readonly minimumSimilarity?: number;
   readonly toolResultShare?: number;
   readonly retrieval?: ConfiguredMemoryRetrieval;
-  readonly conversationReview?: ConfiguredConversationReview;
   readonly write?: ConfiguredMemoryWrite;
   readonly dream?: ConfiguredMemoryDream;
   readonly cascade?: ConfiguredMemoryCascade;
@@ -108,15 +107,6 @@ export interface ConfiguredMemoryWrite {
   readonly maximumWritesPerRun?: number;
 }
 
-export interface ConfiguredConversationReview {
-  readonly enabled?: boolean;
-  readonly maximumSegmentsPerDay?: number;
-  readonly maximumSourceCharacters?: number;
-  readonly maximumRelatedMemories?: number;
-  readonly maximumNewMemoriesPerDay?: number;
-  readonly maximumOutputTokens?: number;
-}
-
 export interface ConfiguredMemoryRetrieval {
   readonly keywordWeight?: number;
   readonly entityWeight?: number;
@@ -124,10 +114,16 @@ export interface ConfiguredMemoryRetrieval {
   readonly dedupeSameSource?: boolean;
 }
 
+export interface IsolatedFailureBudgetConfiguration {
+  readonly maximum: number;
+  readonly windowMs: number;
+}
+
 export interface ConcurrencyConfiguration {
   readonly totalRuns: number;
   readonly foregroundReserved: number;
   readonly perCategory: Readonly<Record<string, number>>;
+  readonly isolatedFailures?: IsolatedFailureBudgetConfiguration;
 }
 
 export interface DeadlineConfiguration {
@@ -503,6 +499,7 @@ export interface RunPolicyConfiguration {
   readonly automaticReview?: AutomaticReviewConfiguration;
   readonly version: string;
   readonly freezeThreadPrompts?: boolean;
+  readonly operator?: boolean;
   readonly memoryLimit: number;
 }
 
