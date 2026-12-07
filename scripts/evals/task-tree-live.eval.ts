@@ -38,6 +38,8 @@ interface TaskTreeQuestion {
   readonly kind: string;
   readonly message: string;
   readonly stop?: { readonly afterOpened: number; readonly say: string };
+  readonly followUps?: readonly { readonly afterOpened?: number; readonly say: string }[];
+  readonly files?: readonly { readonly path: string; readonly content: string }[];
   readonly expect: Record<string, unknown>;
 }
 
@@ -205,6 +207,11 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             let stopSent = false;
             let answers: string[] = [];
             try {
+              for (const file of question.files ?? []) {
+                const target = path.join(installation.workspace, file.path);
+                mkdirSync(path.dirname(target), { recursive: true });
+                writeFileSync(target, file.content);
+              }
               await installation.start();
               const device = await ProductPathDevice.connect(installation);
               await device.signIn(await installation.issueSetupCode());
@@ -218,18 +225,23 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 if (!mainRunId) await new Promise((resolve) => setTimeout(resolve, 500));
               }
               if (!mainRunId) throw new Error(`TASK_TREE_EVAL_NO_RUN ${question.id}`);
-              if (question.stop) {
-                const stop = question.stop;
-                const opened = await until(
-                  () => busy(installation.databasePath).subthreads >= stop.afterOpened,
-                  SETTLE_TIMEOUT_MS,
-                  250,
-                );
-                if (opened) {
-                  await device.send(main, stop.say);
-                  stopSent = true;
-                }
+              const followUps = question.stop ? [question.stop] : (question.followUps ?? []);
+              let sent = 0;
+              for (const followUp of followUps) {
+                const opened = followUp.afterOpened;
+                const ready =
+                  opened === undefined
+                    ? (await settle(installation.databasePath, SETTLE_TIMEOUT_MS)) !== "timeout"
+                    : await until(
+                        () => busy(installation.databasePath).subthreads >= opened,
+                        SETTLE_TIMEOUT_MS,
+                        250,
+                      );
+                if (!ready) break;
+                await device.send(main, followUp.say);
+                sent += 1;
               }
+              stopSent = sent === followUps.length;
               ending = await settle(installation.databasePath, SETTLE_TIMEOUT_MS);
               const replies = (await device.thread(main)).messages.filter(
                 (message) => message.role === "agent",
@@ -242,12 +254,12 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               await installation.close();
             }
             spent += spentUsd(summary);
-            const scored = scoreTrial(question, summary, ending);
+            const scored = scoreTrial(question, summary, ending, answers);
             const notes = [
               ...scored.reasons,
-              ...(question.stop && !stopSent ? ["没开够子线程，叫停没发出去"] : []),
+              ...(stopSent ? [] : ["后面的话没发出去：子线程没开够或前一轮没跑完"]),
             ];
-            const ok = scored.ok && !(question.stop && !stopSent);
+            const ok = scored.ok && stopSent;
             trials.push({
               ok,
               reasons: notes,

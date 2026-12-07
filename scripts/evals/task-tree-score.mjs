@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import path from "node:path";
 
 export const TASK_TREE_SUMMARY_SCHEMA = "himawari-task-tree-summary.v1";
 export const EVAL_RESULT_SCHEMA = "himawari-eval-result.v1";
@@ -7,6 +8,7 @@ export const TASK_TREE_KINDS = [
   "should_not_split",
   "only_known_after_doing",
   "stop_together",
+  "change_midway",
 ];
 const EXPECT_KEYS = [
   "minOpened",
@@ -15,6 +17,9 @@ const EXPECT_KEYS = [
   "maxOrphansAfterStop",
   "maxStoppedMs",
   "allStopped",
+  "minStopped",
+  "minReturned",
+  "answerIncludesAny",
 ];
 
 function sorted(value) {
@@ -49,12 +54,30 @@ export function datasetProblems(dataset) {
       if (!EXPECT_KEYS.includes(key)) problems.push(`${question.id} 的 expect 有不认识的 ${key}`);
     if ((question.kind === "stop_together") !== (question.stop !== undefined))
       problems.push(`${question.id} 只有“一起停”的题写 stop`);
+    if ((question.kind === "change_midway") !== (question.followUps !== undefined))
+      problems.push(`${question.id} 只有“中途改主意”的题写 followUps`);
+    for (const followUp of question.followUps ?? [])
+      if (typeof followUp?.say !== "string" || followUp.say.trim() === "")
+        problems.push(`${question.id} 的 followUps 每条都要有 say`);
+    for (const file of question.files ?? [])
+      if (
+        typeof file?.path !== "string" ||
+        file.path === "" ||
+        path.isAbsolute(file.path) ||
+        file.path.split(/[\\/]/u).includes("..") ||
+        typeof file.content !== "string"
+      )
+        problems.push(`${question.id} 的 files 要写工作区里的相对路径和内容`);
   }
   if (seen.size === 0) problems.push("没有题");
   return problems;
 }
 
-export function scoreQuestion(question, summary) {
+function countStatus(summary, status) {
+  return summary.subthreads.filter((row) => row.status === status).length;
+}
+
+export function scoreQuestion(question, summary, answers = []) {
   const reasons = [];
   if (summary?.schema !== TASK_TREE_SUMMARY_SCHEMA)
     return { ok: false, reasons: [`汇总不是 ${TASK_TREE_SUMMARY_SCHEMA}`] };
@@ -82,6 +105,18 @@ export function scoreQuestion(question, summary) {
   }
   if (expect.allStopped && summary.subthreads.some((row) => row.status === "open"))
     reasons.push("叫停后还有子线程开着");
+  if (expect.minStopped !== undefined && countStatus(summary, "stopped") < expect.minStopped)
+    reasons.push(
+      `停下的子线程 ${countStatus(summary, "stopped")} 个，至少该 ${expect.minStopped} 个`,
+    );
+  if (expect.minReturned !== undefined && countStatus(summary, "returned") < expect.minReturned)
+    reasons.push(
+      `交回结果的子线程 ${countStatus(summary, "returned")} 个，至少该 ${expect.minReturned} 个`,
+    );
+  const answer = answers.join("\n");
+  for (const group of expect.answerIncludesAny ?? [])
+    if (!group.some((needle) => answer.includes(needle)))
+      reasons.push(`回答里没有 ${group.join(" 或 ")}`);
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -91,8 +126,8 @@ export function settleState({ unfinishedRuns, awaitingApprovalRuns, pendingInbox
   return unfinishedRuns === awaitingApprovalRuns ? "waiting_owner" : "busy";
 }
 
-export function scoreTrial(question, summary, ending) {
-  const { ok, reasons } = scoreQuestion(question, summary);
+export function scoreTrial(question, summary, ending, answers = []) {
+  const { ok, reasons } = scoreQuestion(question, summary, answers);
   const notes = [...reasons];
   if (ending === "timeout") notes.push("没在时限内跑完");
   if (ending === "waiting_owner") notes.push("停在等主人批准，按已停下记");
