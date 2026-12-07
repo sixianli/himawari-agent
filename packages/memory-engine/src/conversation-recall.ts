@@ -16,6 +16,7 @@ import { localDay } from "./episodes.js";
 export interface RecalledConversationTurn {
   readonly conversationId: string;
   readonly sequence: number;
+  readonly shownFrom?: number;
   readonly day: string;
   readonly startedAt: string;
   readonly preview: string;
@@ -126,6 +127,7 @@ export function conversationRecallText(
       left.hit.turn.id.localeCompare(right.hit.turn.id),
   );
   const shownLines = new Set<string>();
+  const shownUnder = new Map<string, number>();
   const blocks = chosen.flatMap(({ hit, lines, limit }) => {
     const fresh = lines.filter((line) => {
       const key = `${hit.turn.threadId}\u0000${line.sequence}`;
@@ -134,6 +136,9 @@ export function conversationRecallText(
       return true;
     });
     const text = turnText(hit.turn.threadId, fresh, limit, options.timeZone);
+    const head = fresh[0]?.sequence;
+    if (text !== undefined && head !== undefined)
+      for (const line of fresh) shownUnder.set(`${hit.turn.threadId}\u0000${line.sequence}`, head);
     return text === undefined ? [] : [text];
   });
   return Object.freeze({
@@ -147,9 +152,11 @@ export function conversationRecallText(
         const shown = shownMessageText(
           (hit.lines.find((line) => line.role === "owner") ?? hit.lines[0])?.text ?? "",
         );
+        const from = shownUnder.get(`${hit.turn.threadId}\u0000${hit.turn.firstSequence}`);
         return Object.freeze({
           conversationId: hit.turn.threadId,
           sequence: hit.turn.firstSequence,
+          ...(from !== undefined && from !== hit.turn.firstSequence ? { shownFrom: from } : {}),
           day,
           startedAt: hit.turn.startedAt,
           preview: clipped(shown.text, PREVIEW_CHARACTERS),

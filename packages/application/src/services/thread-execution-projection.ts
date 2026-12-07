@@ -30,6 +30,11 @@ import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-jo
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
+import {
+  CONVERSATION_RECALL_USED_EVENT,
+  splitRecallCitations,
+  withoutPendingRecallCitation,
+} from "./recall-citations.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 import {
   nextThreadExecutionResourceChangeAt,
@@ -243,6 +248,7 @@ export class ThreadExecutionProjection {
           "memory.candidates",
           "memory.selection",
           "context.formed",
+          CONVERSATION_RECALL_USED_EVENT,
           DEVICE_VOICE_TIMING_EVENT,
         ].includes(event.eventType)
       )
@@ -298,8 +304,9 @@ export class ThreadExecutionProjection {
             text: String(memoryIds.length),
             output: await this.memoryLines(event, memoryIds),
           });
-          const turns = recalledConversationTurns(envelope["conversationRecall"]);
-          if (event.eventType === "context.formed" && turns.length > 0)
+        } else if (event.eventType === CONVERSATION_RECALL_USED_EVENT) {
+          const turns = recalledConversationTurns(envelope);
+          if (turns.length > 0)
             records.push({
               ...base,
               id: `${event.id}:conversations`,
@@ -340,7 +347,11 @@ export class ThreadExecutionProjection {
                     ? "stopped"
                     : "completed",
             name: text(message["model"]),
-            text: text(visibleText(message["content"])),
+            text: text(
+              envelope["phase"] === "ended"
+                ? splitRecallCitations(visibleText(message["content"])).answer
+                : withoutPendingRecallCitation(visibleText(message["content"])),
+            ),
           });
           const content = Array.isArray(message["content"]) ? message["content"] : [];
           if (envelope["phase"] === "ended") {
