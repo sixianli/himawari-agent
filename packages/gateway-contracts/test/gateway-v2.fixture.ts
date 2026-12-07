@@ -766,6 +766,50 @@ export const governanceMessages = [
         duration: { count: 12, median: 900, p95: 2400 },
       },
     ],
+    quality: {
+      costPerCompletedTaskUsd: 0.0042,
+      previousCostPerCompletedTaskUsd: 0.0051,
+      toolCallsPerTask: { count: 20, median: 2, p95: 7 },
+      ownerStops: { finished: 20, stopped: 1, rate: 0.05 },
+      memoryUndo: { batches: 8, undone: 1, rate: 0.125 },
+    },
+    cache: {
+      floor: 0.85,
+      drop: 0.05,
+      hitRate: 0.42,
+      previousHitRate: null,
+      unreportedCalls: 1,
+      daily: [
+        {
+          date: "2026-12-05",
+          provider: "magpie",
+          model: "himawari-main",
+          calls: 3,
+          inputTokens: 9000,
+          cacheReadTokens: 3780,
+          hitRate: 0.42,
+        },
+      ],
+      releases: [
+        {
+          release: "2026-12-04-bbb2222",
+          startedAt: "2026-12-04T20:00:00.000Z",
+          date: "2026-12-05",
+        },
+      ],
+      byRelease: [
+        {
+          release: "2026-12-04-bbb2222",
+          calls: 3,
+          inputTokens: 9000,
+          cacheReadTokens: 3780,
+          hitRate: 0.42,
+          dropped: false,
+          misses: [{ cause: "tools_changed", count: 2, missedTokens: 5000 }],
+        },
+      ],
+      misses: [{ cause: "tools_changed", count: 2, missedTokens: 5000 }],
+    },
     memory: {
       active: 321,
       changes: [{ kind: "created", count: 4 }],

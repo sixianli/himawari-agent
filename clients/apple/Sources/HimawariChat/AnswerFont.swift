@@ -32,6 +32,11 @@ enum AnswerFont {
     }
 
     private static func build(size: CGFloat, semibold: Bool) -> CTFont {
+        #if DEBUG && canImport(UIKit)
+        if AnswerFontBench.systemFont {
+            return UIFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular) as CTFont
+        }
+        #endif
         _ = registered
         let chinese = semibold ? chineseSemibold : chineseRegular
         #if canImport(UIKit)
@@ -47,6 +52,12 @@ enum AnswerFont {
         #endif
     }
 }
+
+#if DEBUG
+public enum AnswerFontBench {
+    nonisolated(unsafe) public static var systemFont = false
+}
+#endif
 
 struct AnswerType: ViewModifier {
     let token: TypeToken

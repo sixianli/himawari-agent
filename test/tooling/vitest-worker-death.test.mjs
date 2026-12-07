@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { vitestCounts } from "../../scripts/ci/execute.mjs";
@@ -10,9 +11,15 @@ import {
   oomKillCount,
   signalsReaching,
   signalTraceSummary,
+  signalTraceVariable,
   startSignalTrace,
 } from "../../scripts/ci/kernel-evidence.mjs";
-import { workerDeathEvidence, workerExits } from "../../scripts/ci/vitest-exit-summary.mjs";
+import { passedThroughEnvironment } from "../../scripts/ci/run.mjs";
+import {
+  forkExits,
+  workerDeathEvidence,
+  workerExits,
+} from "../../scripts/ci/vitest-exit-summary.mjs";
 
 function runDyingSuite() {
   const root = mkdtempSync(path.join(tmpdir(), "vitest-worker-death-"));
@@ -39,6 +46,8 @@ function runDyingSuite() {
   const run = spawnSync(
     process.execPath,
     [
+      "--import",
+      pathToFileURL(path.join(repositoryRoot, "scripts/ci/vitest-fork-trace.mjs")).href,
       path.join(repositoryRoot, "node_modules/vitest/vitest.mjs"),
       "run",
       "--root",
@@ -73,12 +82,31 @@ describe("测试子进程中途死掉", () => {
     ]);
   }, 60_000);
 
-  it("把 vitest 自己打印的子进程退出信息摘出来，写进 CI 的失败原因", () => {
-    const { output } = runDyingSuite();
-    const evidence = workerDeathEvidence(output);
-    expect(evidence).toMatch(/worker|exited|SIGKILL/i);
+  it("vitest 在 json 报告下对子进程被杀一个字都不打印，所以由父进程记下每个子进程怎么退出的（退出码和信号）", () => {
+    const { exits, output } = runDyingSuite();
+    expect(output).not.toMatch(/exited unexpectedly/u);
+    const [dead] = workerExits(exits);
+    const parent = forkExits(exits);
+    expect(parent.get(dead.pid)).toMatch(/^code=null,signal=SIGKILL,at=/u);
     expect(workerDeathEvidence("all fine\nnothing here")).toBe("");
   }, 60_000);
+
+  it("日志里满屏的 sign-in 请求行不算子进程死亡证据，真正的退出信息不被挤掉", () => {
+    const noise = Array.from(
+      { length: 20 },
+      (_, index) => `IOS_E2E_REQUEST POST /api/device/v1/sign-in/setup/finish 201 at=${index}`,
+    );
+    const log = [
+      "Error: Worker exited unexpectedly",
+      "FATAL ERROR: Reached heap limit Allocation failed",
+      ...noise,
+    ].join("\n");
+    const evidence = workerDeathEvidence(log);
+    expect(evidence).toContain("Worker exited unexpectedly");
+    expect(evidence).toContain("FATAL ERROR");
+    expect(evidence).not.toContain("sign-in");
+    expect(workerDeathEvidence(noise.join("\n"))).toBe("");
+  });
 
   it("有测试真的失败时照旧按失败计数", () => {
     expect(
@@ -140,19 +168,33 @@ describe("内核证据：谁杀了测试子进程", () => {
     "SIGNAL sig=9 from=1(systemd) to=3302(node) code=0",
     "SIGNAL sig=11 from=3303(node) to=3303(node) code=128",
     "OOM_VICTIM to=3304(node)",
+    "EXIT pid=3305(node) code=9",
   ].join("\n");
 
+  it("跟踪开关必须穿过 CI 给检查进程准备的白名单环境，否则 bpftrace 永远没启动（2026-12-07 两次死亡 signals=none 就是这样）", () => {
+    expect(passedThroughEnvironment).toContain(signalTraceVariable);
+    const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
+    const written = [
+      ...workflow.matchAll(/echo "(HIMAWARI_[A-Z_]+)=[^"]*" >> "\$GITHUB_ENV"/gu),
+    ].map((match) => match[1]);
+    expect(written).toContain(signalTraceVariable);
+    const readByOtherSteps = ["HIMAWARI_CI_SHARE"];
+    for (const name of written.filter((entry) => !readByOtherSteps.includes(entry)))
+      expect(passedThroughEnvironment).toContain(name);
+  });
+
   it("按死掉的进程号从信号记录里挑出发信号的是谁", () => {
-    expect(signalsReaching(trace, ["3302", "3304"])).toEqual([
+    expect(signalsReaching(trace, ["3302", "3304", "3305"])).toEqual([
       "SIGNAL sig=9 from=1(systemd) to=3302(node) code=0",
       "OOM_VICTIM to=3304(node)",
+      "EXIT pid=3305(node) code=9",
     ]);
     expect(signalsReaching(trace, ["9999"])).toEqual([]);
   });
 
   it("每次跟踪结束报一行：抓到多少次信号、有没有 bpftrace 自己的报错（附不上就看得见）", () => {
-    expect(signalTraceSummary(trace)).toBe("CI_SIGNAL_TRACE signals=3 oom_victims=1");
-    expect(signalTraceSummary("")).toBe("CI_SIGNAL_TRACE signals=0 oom_victims=0");
+    expect(signalTraceSummary(trace)).toBe("CI_SIGNAL_TRACE signals=3 oom_victims=1 exits=1");
+    expect(signalTraceSummary("")).toBe("CI_SIGNAL_TRACE signals=0 oom_victims=0 exits=0");
     expect(signalTraceSummary("ERROR: Could not resolve tracepoint\n")).toContain(
       "first_other_line=ERROR: Could not resolve tracepoint",
     );
@@ -195,6 +237,8 @@ describe("内核证据：谁杀了测试子进程", () => {
     expect(launched[0][1].slice(0, 3)).toEqual(["-n", "bpftrace", "-q"]);
     expect(launched[0][1].join(" ")).toContain("tracepoint:signal:signal_generate");
     expect(launched[0][1].join(" ")).toContain("tracepoint:oom:mark_victim");
+    expect(launched).toHaveLength(2);
+    expect(launched[1][1].join(" ")).toContain("tracepoint:sched:sched_process_exit");
     expect(on.read()).toBe("");
   });
 });

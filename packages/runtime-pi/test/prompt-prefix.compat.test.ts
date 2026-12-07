@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Context, Message } from "@earendil-works/pi-ai";
-import { createAgentSession, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, createAgentSession, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type {
   RuntimeEvent,
   RuntimeProjection,
@@ -13,6 +13,11 @@ import type {
   RuntimeRequest,
   RuntimeToolDescriptor,
   RuntimeToolPort,
+} from "@himawari-agent/application/runtime-port";
+import {
+  cacheMiss,
+  type ModelRequestShape,
+  type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -30,6 +35,7 @@ import {
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
 } from "../src/index.js";
+import { requestShapeOf } from "../src/request-shape-observation.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 import {
@@ -66,9 +72,12 @@ async function readBody(incoming: IncomingMessage): Promise<string> {
 
 async function loopback(reply: (index: number, body: string) => Reply) {
   const bodies: string[] = [];
+  const affinities: (string | undefined)[] = [];
   const server = createServer(async (incoming, response) => {
     const raw = await readBody(incoming);
     const index = bodies.push(raw) - 1;
+    const affinity = incoming.headers["x-session-affinity"];
+    affinities.push(typeof affinity === "string" ? affinity : undefined);
     const answer = reply(index, raw);
     if ("status" in answer) {
       response.writeHead(answer.status, {
@@ -121,7 +130,7 @@ async function loopback(reply: (index: number, body: string) => Reply) {
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies };
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies, affinities };
 }
 
 interface Turn {
@@ -129,6 +138,8 @@ interface Turn {
   readonly blocks?: readonly RuntimeProjectionContextBlock[];
   readonly occurredAt?: string;
   readonly systemInstruction?: string;
+  readonly sessionId?: string;
+  readonly threadId?: string;
 }
 
 class ConversationProjection implements RuntimeProjectionPort {
@@ -457,6 +468,8 @@ async function conversation(
     for await (const event of adapter.run({
       ...runRequest(`run-prefix-${index + 1}`),
       modelRef: "loopback-primary",
+      ...(turn.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
+      ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }),
     } as RuntimeRequest))
       events.push(event);
     if (expectCompleted)
@@ -464,7 +477,13 @@ async function conversation(
     turnEvents.push(events);
     requestsPerTurn.push(server.bodies.length - before);
   }
-  return { bodies: server.bodies, requestsPerTurn, projection, turnEvents };
+  return {
+    bodies: server.bodies,
+    affinities: server.affinities,
+    requestsPerTurn,
+    projection,
+    turnEvents,
+  };
 }
 
 const memoryBlock = (content: string, ref = "memory-1"): RuntimeProjectionContextBlock => ({
@@ -502,6 +521,34 @@ const THREE_TURNS: readonly Turn[] = [
     occurredAt: "2026-11-02T00:50:00.000Z",
   },
 ];
+
+describe("[CACHE-ROUTE] every run of a conversation asks the provider for the same cache", () => {
+  it("sends one routing key for every run of a thread, whichever entry point started the run", async () => {
+    const { affinities, requestsPerTurn } = await conversation(
+      [
+        { prompt: "明天是否需要带伞", sessionId: "session:device-login" },
+        { prompt: "后台结果到了", sessionId: "session:inbox:result-1" },
+        { prompt: "选第二个", sessionId: "session:option:device" },
+      ],
+      () => ({ text: "好的" }),
+    );
+    expect(requestsPerTurn).toEqual([1, 1, 1]);
+    expect(new Set(affinities).size).toBe(1);
+    expect(affinities[0]).toMatch(/^himawari-[0-9a-f]{64}$/u);
+  });
+
+  it("REVERSE: gives another conversation another routing key", async () => {
+    const { affinities } = await conversation(
+      [
+        { prompt: "明天是否需要带伞", threadId: "thread-a" },
+        { prompt: "明天是否需要带伞", threadId: "thread-b" },
+      ],
+      () => ({ text: "好的" }),
+    );
+    expect(affinities).toHaveLength(2);
+    expect(affinities[0]).not.toBe(affinities[1]);
+  });
+});
 
 describe("[I-66] PROMPT-PREFIX every request only appends to the one before it", () => {
   it("keeps a plain multi-turn chat with changing time and memories append-only", async () => {
@@ -1780,5 +1827,118 @@ describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary re
     expect(
       sharedSummaryOptions({ sessionId: "pi-fresh", cacheRetention: "none" }, undefined),
     ).toEqual({});
+  });
+});
+
+describe("[CACHE-DIAG] every model request records the shape the cache diagnosis compares", () => {
+  async function shapes(turns: readonly Turn[], reply: (index: number, body: string) => Reply) {
+    const observations: ModelUsageObservation[] = [];
+    const { bodies } = await conversation(turns, reply, undefined, {
+      usage: {
+        store: { record: async (observation) => void observations.push(observation) },
+        onFailure: (error) => {
+          throw error;
+        },
+      },
+    });
+    return { bodies, observations };
+  }
+
+  const followUp = (
+    previous: ModelUsageObservation,
+    current: ModelUsageObservation,
+    cacheReadTokens: number,
+  ) =>
+    cacheMiss(
+      {
+        provider: previous.provider,
+        model: previous.model,
+        inputTokens: previous.inputTokens,
+        cacheReadTokens: previous.cacheReadTokens,
+        cacheReported: true,
+        shape: previous.requestShape as ModelRequestShape,
+      },
+      {
+        provider: current.provider,
+        model: current.model,
+        inputTokens: current.inputTokens,
+        cacheReadTokens,
+        cacheReported: true,
+        shape: current.requestShape as ModelRequestShape,
+      },
+    );
+
+  it("records the shape of the bytes actually sent and finds no change across append-only turns with tools", async () => {
+    const { bodies, observations } = await shapes(THREE_TURNS, (index, body) => {
+      const lastRole = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
+      return lastRole === "tool"
+        ? { text: `回答${index}` }
+        : { tool: "web_search", input: JSON.stringify({ query: `查询${index}` }) };
+    });
+    expect(observations).toHaveLength(bodies.length);
+    expect(observations.map((observation) => observation.requestShape)).toEqual(
+      bodies.map((body) => requestShapeOf(body)),
+    );
+    for (let index = 1; index < observations.length; index += 1) {
+      const previous = observations[index - 1] as ModelUsageObservation;
+      const current = observations[index] as ModelUsageObservation;
+      expect(followUp(previous, current, previous.inputTokens)).toBeNull();
+      expect(followUp(previous, current, 0)).toEqual({
+        cause: "expired_or_short",
+        missedTokens: previous.inputTokens,
+      });
+    }
+  });
+
+  it("REVERSE: names the system prompt when a turn rewrites it", async () => {
+    const { observations } = await shapes(
+      THREE_TURNS.map((turn, index) => ({
+        ...turn,
+        systemInstruction: `你是 Himawari。现在是第 ${index} 轮。`,
+      })),
+      (index) => ({ text: `回答${index}` }),
+    );
+    const previous = observations[1] as ModelUsageObservation;
+    const current = observations[2] as ModelUsageObservation;
+    expect(followUp(previous, current, 0)?.cause).toBe("system_changed");
+  });
+
+  it("finds the compaction summary Pi writes and puts leading system messages with the system prompt", () => {
+    const [summary] = convertToLlm([
+      { role: "compactionSummary", summary: "之前聊了天气", tokensBefore: 10, timestamp: 0 },
+    ] as Parameters<typeof convertToLlm>[0]);
+    const body = (messages: unknown[]) =>
+      JSON.stringify({
+        model: "group/main",
+        messages: [{ role: "system", content: "你是 Himawari。" }, ...messages],
+        tools: [{ type: "function", function: { name: "web_search" } }],
+        stream: true,
+      });
+    const plain = requestShapeOf(body([{ role: "user", content: "你好" }]));
+    const compacted = requestShapeOf(body([summary, { role: "user", content: "你好" }]));
+    expect(plain).toMatchObject({ compactionSummaryAt: null });
+    expect(plain?.messages).toHaveLength(1);
+    expect(compacted).toMatchObject({ compactionSummaryAt: 0, system: plain?.system });
+    expect(
+      cacheMiss(
+        {
+          provider: "magpie",
+          model: "group/main",
+          inputTokens: 5000,
+          cacheReadTokens: 0,
+          cacheReported: true,
+          shape: plain as ModelRequestShape,
+        },
+        {
+          provider: "magpie",
+          model: "group/main",
+          inputTokens: 2000,
+          cacheReadTokens: 0,
+          cacheReported: true,
+          shape: compacted as ModelRequestShape,
+        },
+      ),
+    ).toEqual({ cause: "compacted", missedTokens: 5000 });
+    expect(requestShapeOf("not json")).toBeUndefined();
   });
 });

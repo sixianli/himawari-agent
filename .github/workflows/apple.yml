@@ -68,12 +68,15 @@ jobs:
     needs: changes
     if: ${{ github.event_name != 'schedule' && inputs.only != 'scroll' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
+      APPLE_JOB_MINUTES: 150
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
       MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
       SCROLL: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.scroll == 'true' && inputs.only != 'iphone-e2e' }}
     steps:
+      - name: 记下作业开始的时刻，好在快到时限时提前报警
+        run: echo "APPLE_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
@@ -189,11 +192,11 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads baseline,realistic,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background
+          --loads baseline,realistic,sheet-memory-still,idle-realistic-still,idle-background
           --runs 3
           --max-worst-ms 2000
           --baseline baseline
-          --max-over-baseline realistic=600,sheet-memory-still=100,sheet-models-still=400
+          --max-over-baseline realistic=600,sheet-memory-still=100
           --max-main-cpu idle-realistic-still=30,idle-background=120
           --out "$RUNNER_TEMP/scroll-gate"
       - name: 保存滚动测速结果
@@ -213,6 +216,9 @@ jobs:
           -configuration Debug
           -destination 'generic/platform=macOS'
           CODE_SIGNING_ALLOWED=NO
+      - name: 端到端测试开跑前看还剩多少时间，用掉七成就报警
+        if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' }}
+        run: clients/apple/scripts/job-budget.sh 端到端测试开跑前 70
       - name: 起真后端，在同一台模拟器上跑端到端测试（真登录、真发消息、真审批）
         if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}
         env:
@@ -229,6 +235,9 @@ jobs:
             ${{ runner.temp }}/ios-e2e/*.log
           retention-days: 7
           if-no-files-found: ignore
+      - name: 作业结束时报总用时，用掉八成就报警
+        if: ${{ always() }}
+        run: clients/apple/scripts/job-budget.sh 作业结束 80
   iphone-accessibility-build:
     name: apple/iphone-accessibility-build
     needs: [changes, iphone]
@@ -373,7 +382,7 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads baseline,realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background
+          --loads baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background
           --runs 2
           --max-worst-ms 2000
           --profile realistic

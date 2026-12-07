@@ -339,4 +339,124 @@ describe("[ADR-0327] developer metrics read from the product database", () => {
       await repository.close();
     }
   });
+
+  it("counts tool calls per finished task and owner stops only for tasks started after recording began", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
+    directories.push(stateRoot);
+    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+    try {
+      const databasePath = path.join(stateRoot, "product.sqlite");
+      seed(databasePath);
+      const database = openQualifiedDatabase(databasePath);
+      try {
+        database
+          .prepare(
+            `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+               source_id, payload_ref, source_proof_ref, occurred_at)
+             VALUES ('t-r-stopped', 'o', 'a', NULL, 'key-r-stopped', 'user_message', 'source', 'p-o',
+               'proof', '2026-12-05T00:00:00.000Z')`,
+          )
+          .run();
+        database
+          .prepare(
+            `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+               status, created_at, updated_at)
+             VALUES ('r-stopped', 'o', 'a', NULL, 'session', 't-r-stopped', 0, 'cancelled',
+               '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:03.000Z')`,
+          )
+          .run();
+      } finally {
+        database.close();
+      }
+      const metrics = repository.developerMetrics();
+      const observations = repository.runObservations();
+      await observations.recordFirstText({
+        ownerId: "o" as never,
+        agentId: "a" as never,
+        runId: "r-failed" as never,
+        firstTextAt: "2026-12-02T00:00:00.000Z",
+      });
+      const recordingStarts = () => {
+        const reader = openQualifiedDatabase(databasePath);
+        try {
+          return reader
+            .prepare(
+              "SELECT metric, started_at AS startedAt FROM developer_recording_starts ORDER BY metric",
+            )
+            .all();
+        } finally {
+          reader.close();
+        }
+      };
+      expect(recordingStarts()).toEqual([]);
+      await metrics.recordReleaseStart({
+        ownerId: "o",
+        agentId: "a",
+        release: "2026-12-02-first01",
+        startedAt: "2026-12-02T00:00:00.000Z",
+      });
+      await metrics.recordReleaseStart({
+        ownerId: "o",
+        agentId: "a",
+        release: "2026-12-09-later02",
+        startedAt: "2026-12-09T00:00:00.000Z",
+      });
+      expect(recordingStarts()).toEqual([
+        { metric: "owner_stops", startedAt: "2026-12-02T00:00:00.000Z" },
+        { metric: "tool_calls", startedAt: "2026-12-02T00:00:00.000Z" },
+      ]);
+      for (const [runId, toolCallId] of [
+        ["r-failed", "f1"],
+        ["r-failed", "f2"],
+        ["r-first", "x1"],
+      ] as const)
+        await observations.recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: runId as never,
+          toolCallId,
+          tool: "web_search",
+          outcome: "succeeded",
+          durationMs: 10,
+          occurredAt: "2026-12-03T10:00:01.000Z",
+        });
+      const stop = (ownerId: string, agentId: string, runId: string) =>
+        metrics.recordOwnerStop({ ownerId, agentId, runId, stoppedAt: "2026-12-05T00:00:01.000Z" });
+      await stop("o", "a", "r-stopped");
+      await stop("o", "a", "r-stopped");
+      await stop("o", "a", "r-first");
+      await stop("o", "a", "r-other-owner");
+      await stop("o", "a", "r-missing");
+      await expect(
+        metrics.recordOwnerStop({
+          ownerId: "o",
+          agentId: "a",
+          runId: "r-stopped",
+          stoppedAt: "2026-12-05 00:00:01",
+        }),
+      ).rejects.toThrow();
+      const sample = await metrics.read({
+        ownerId: "o",
+        agentId: "a",
+        since: SINCE,
+        until: UNTIL,
+        stuckBefore: SINCE,
+      });
+      expect(sample.toolCallsPerFinishedRun).toEqual([0, 2]);
+      expect(sample.ownerStops).toEqual({ finishedRuns: 2, stopped: 1 });
+      const other = await metrics.read({
+        ownerId: "o2",
+        agentId: "a2",
+        since: SINCE,
+        until: UNTIL,
+        stuckBefore: SINCE,
+      });
+      expect(other.ownerStops).toEqual({ finishedRuns: 1, stopped: 0 });
+      expect(schemaCatalog.map((entry) => entry.table)).toEqual(
+        expect.arrayContaining(["owner_run_stops", "developer_recording_starts"]),
+      );
+    } finally {
+      await repository.close();
+    }
+  });
 });
