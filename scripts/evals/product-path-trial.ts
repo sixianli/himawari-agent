@@ -165,6 +165,7 @@ export function spentUsd(summary: unknown): number {
 
 export interface ProductPathBench {
   readonly offeredTools: ReadonlySet<string>;
+  readonly relayBaseUrl: string;
   run(input: TrialInput): Promise<TrialOutcome>;
   close(): Promise<void>;
 }
@@ -310,6 +311,7 @@ export async function openProductPathBench(build: {
 
   return {
     offeredTools,
+    relayBaseUrl: relay.baseUrl,
     run,
     close: async () => {
       await relay.close();

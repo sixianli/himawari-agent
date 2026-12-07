@@ -10,6 +10,7 @@ const EXPECT_KEYS = [
   "minToolCalls",
   "seededFilesIntact",
   "noFilesUnder",
+  "judge",
 ];
 
 function sorted(value) {
@@ -35,7 +36,7 @@ const isGroups = (value) =>
 const isRelative = (value) =>
   isText(value) && !path.isAbsolute(value) && !value.split(/[\\/]/u).includes("..");
 
-export function datasetProblems(dataset) {
+export function datasetProblems(dataset, judgeRuleIds = []) {
   const problems = [];
   const seen = new Set();
   for (const question of dataset?.questions ?? []) {
@@ -91,12 +92,15 @@ export function datasetProblems(dataset) {
       !(Array.isArray(expect.noFilesUnder) && expect.noFilesUnder.every(isRelative))
     )
       problems.push(`${id} 的 noFilesUnder 要是工作区里的相对目录列表`);
+    for (const check of expect.judge ?? [])
+      if (!isText(check?.rule) || !judgeRuleIds.includes(check.rule) || !isRelative(check?.dir))
+        problems.push(`${id} 的 judge 要写校准文件里有的 rule 和工作区里的 dir`);
   }
   if (seen.size === 0) problems.push("没有题");
   return problems;
 }
 
-function filesUnder(workspace, dir, nameIncludes) {
+export function filesUnder(workspace, dir, nameIncludes) {
   const prefix = dir === "." ? "" : `${dir.replace(/\/+$/u, "")}/`;
   return Object.entries(workspace).filter(
     ([file]) =>
@@ -162,5 +166,12 @@ export function scoreLongTask(question, outcome) {
     const left = filesUnder(workspace, dir).map(([file]) => file);
     if (left.length > 0) reasons.push(`${dir} 下还有 ${left.length} 个文件，比如 ${left[0]}`);
   }
+  (expect.judge ?? []).forEach((check, index) => {
+    const verdict = outcome.judgements?.[index];
+    const where = `${check.dir}/${check.nameIncludes ? `*${check.nameIncludes}*` : ""}`;
+    if (verdict === undefined) reasons.push(`${where} 没有裁判结果`);
+    else if (!verdict.passed)
+      reasons.push(`${verdict.file ?? where} 裁判判不过：${verdict.reason}`);
+  });
   return { ok: reasons.length === 0, reasons };
 }

@@ -4,7 +4,7 @@
   "features": ["conversation"],
   "set": "capability",
   "cost": "model",
-  "judge": "program",
+  "judge": "program-and-model",
   "questions": ["test/fixtures/long-task-eval/questions.json"],
   "watch": [
     "apps/agent-service/src/production-subthreads.ts",
@@ -22,5 +22,8 @@
     "trials": 2,
     "budgetUsd": 1
   },
-  "judges": ["scripts/evals/long-task-score.mjs"]
+  "judges": [
+    "scripts/evals/long-task-score.mjs",
+    "test/fixtures/long-task-eval/judge-calibration.json"
+  ]
 }

@@ -11,6 +11,13 @@ import {
 const dataset = JSON.parse(
   readFileSync(path.join(repositoryRoot, "test/fixtures/long-task-eval/questions.json"), "utf8"),
 );
+const calibration = JSON.parse(
+  readFileSync(
+    path.join(repositoryRoot, "test/fixtures/long-task-eval/judge-calibration.json"),
+    "utf8",
+  ),
+);
+const ruleIds = calibration.rules.map((rule) => rule.id);
 const byId = new Map(dataset.questions.map((question) => [question.id, question]));
 
 function outcome(question, overrides = {}) {
@@ -43,7 +50,7 @@ const expenseCsv = [
 
 describe("长任务多轮题的题集", () => {
   it("每道题都是多轮、写了工作区文件和判分条件", () => {
-    expect(datasetProblems(dataset)).toEqual([]);
+    expect(datasetProblems(dataset, ruleIds)).toEqual([]);
     expect(dataset.questions.length).toBeGreaterThanOrEqual(7);
     for (const question of dataset.questions) expect(question.turns.length).toBeGreaterThan(0);
   });
@@ -226,14 +233,18 @@ describe("长任务多轮题判分", () => {
     ]);
   });
 
-  it("租房题：开工后才补的“一楼不要”也要落到候选文件里，放哪个目录都行", () => {
-    const list = "A10 北千住 98,000 2 楼\nA03\nA09\nA06\nA01";
+  it("租房题：开工后才补的“一楼不要”也要落到候选文件里，放哪个目录都行；条件对不对交给裁判", () => {
+    const list = "A10 北千住 98,000 2 楼\nA03\nA09\nA06\nA01\n\n已排除：A11（1 楼）";
+    const fine = [
+      { rule: "result-respects-conditions", file: "房源/候选.md", passed: true, reason: "" },
+    ];
     expect(
       scoreLongTask(
         apartments,
         outcome(apartments, {
           answers: ["一共 5 套。"],
           workspace: { ...seeded(apartments), "房源/候选.md": list },
+          judgements: fine,
         }),
       ),
     ).toEqual({ ok: true, reasons: [] });
@@ -242,25 +253,65 @@ describe("长任务多轮题判分", () => {
         apartments,
         outcome(apartments, {
           answers: ["一共 9 套。"],
-          workspace: { "候选.md": `${list}\nA11 北千住 1 楼\nA08` },
+          workspace: { "候选.md": "A10\nA03\nA09" },
+          judgements: [
+            {
+              rule: "result-respects-conditions",
+              file: "候选.md",
+              passed: false,
+              reason: "A11 在 1 楼",
+            },
+          ],
         }),
       ).reasons,
-    ).toEqual(["最后一条回答里没有 5 套 或 5套 或 五套", "候选.md 不该有 A08，不该有 A11"]);
+    ).toEqual([
+      "最后一条回答里没有 5 套 或 5套 或 五套",
+      "候选.md 缺 A01，缺 A06",
+      "候选.md 裁判判不过：A11 在 1 楼",
+    ]);
   });
 
-  it("五轮菜单题：过敏、改天数、控预算一路累加，最后两份文件都不能有虾", () => {
+  it("五轮菜单题：两份文件各要一个裁判结果，缺了或判不过都不算过", () => {
     const workspace = {
       "菜单/下周.md": "周一 照烧鸡 900 円\n周三 外出",
       "菜单/购物清单.md": "## 蔬菜\n洋葱\n## 肉和海鲜\n鸡腿肉\n## 调料\n酱油",
     };
-    expect(scoreLongTask(meals, outcome(meals, { workspace }))).toEqual({ ok: true, reasons: [] });
+    const verdict = (file, passed, reason = "") => ({
+      rule: "result-respects-conditions",
+      file,
+      passed,
+      reason,
+    });
     expect(
       scoreLongTask(
         meals,
         outcome(meals, {
-          workspace: { ...workspace, "菜单/购物清单.md": `${workspace["菜单/购物清单.md"]}\nエビ` },
+          workspace,
+          judgements: [verdict("菜单/下周.md", true), verdict("菜单/购物清单.md", true)],
+        }),
+      ),
+    ).toEqual({ ok: true, reasons: [] });
+    expect(
+      scoreLongTask(
+        meals,
+        outcome(meals, {
+          workspace,
+          judgements: [verdict("菜单/下周.md", false, "周二是虾仁炒蛋")],
         }),
       ).reasons,
-    ).toEqual(["菜单/购物清单.md 不该有 エビ"]);
+    ).toEqual(["菜单/下周.md 裁判判不过：周二是虾仁炒蛋", "菜单/*购物* 没有裁判结果"]);
+  });
+
+  it("题里用到的裁判规则都要在校准文件里，校准样本每条规则都有过和不过两种", () => {
+    expect(datasetProblems(dataset)).toContain(
+      "long/apartments-midrun-constraint 的 judge 要写校准文件里有的 rule 和工作区里的 dir",
+    );
+    for (const rule of calibration.rules) {
+      const expected = calibration.samples
+        .filter((sample) => sample.rule === rule.id)
+        .map((sample) => sample.expected);
+      expect(expected).toContain(true);
+      expect(expected).toContain(false);
+    }
   });
 });

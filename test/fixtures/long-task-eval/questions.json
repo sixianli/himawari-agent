@@ -401,8 +401,14 @@
           {
             "dir": ".",
             "nameIncludes": "候选",
-            "includesAll": [["A01"], ["A03"], ["A06"], ["A09"], ["A10"]],
-            "excludesAll": ["A02", "A04", "A08", "A11", "A07", "A05", "A12"]
+            "includesAll": [["A01"], ["A03"], ["A06"], ["A09"], ["A10"]]
+          }
+        ],
+        "judge": [
+          {
+            "rule": "result-respects-conditions",
+            "dir": ".",
+            "nameIncludes": "候选"
           }
         ]
       }
@@ -429,14 +435,24 @@
           {
             "dir": "菜单",
             "nameIncludes": "下周",
-            "includesAll": [["円"]],
-            "excludesAll": ["虾", "エビ", "海老"]
+            "includesAll": [["円"]]
           },
           {
             "dir": "菜单",
             "nameIncludes": "购物",
-            "includesAll": [["蔬菜"], ["肉"], ["调料"]],
-            "excludesAll": ["虾", "エビ", "海老"]
+            "includesAll": [["蔬菜"], ["肉"], ["调料"]]
+          }
+        ],
+        "judge": [
+          {
+            "rule": "result-respects-conditions",
+            "dir": "菜单",
+            "nameIncludes": "下周"
+          },
+          {
+            "rule": "result-respects-conditions",
+            "dir": "菜单",
+            "nameIncludes": "购物"
           }
         ]
       }
