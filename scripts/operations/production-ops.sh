@@ -41,7 +41,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -976,6 +976,46 @@ JS
   ) 2>&1 | cut -c1-12000
   echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
 }
+
+budget_ledger_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_BUDGET unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+console.log(`OPS_BUDGET_SINCE ${since}`);
+console.log(`OPS_BUDGET_ALLOCATIONS ${JSON.stringify(all("SELECT a.status, a.reason_code, r.status AS run_status, a.model_ref, count(*) AS n, sum(a.estimated_cost_micros) AS estimated_micros, sum(a.actual_cost_micros) AS actual_micros, min(a.reserved_at) AS first_at, max(a.reserved_at) AS last_at FROM model_budget_allocations a LEFT JOIN model_budget_accounts c ON c.owner_id = a.owner_id AND c.agent_id = a.agent_id AND c.account_id = a.account_id LEFT JOIN runs r ON r.id = c.run_id WHERE a.reserved_at >= ? GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4", since))}`);
+console.log(`OPS_BUDGET_ACCOUNTS ${JSON.stringify(all("SELECT c.status, r.status AS run_status, count(*) AS n, sum(c.reserved_cost_micros) AS reserved_micros, sum(c.spent_cost_micros) AS spent_micros FROM model_budget_accounts c JOIN runs r ON r.id = c.run_id WHERE r.created_at >= ? GROUP BY 1, 2 ORDER BY 1, 2", since))}`);
+const cancelled = all("SELECT id, created_at, updated_at FROM runs WHERE status = 'cancelled' AND updated_at >= ? ORDER BY updated_at DESC LIMIT 10", since);
+if (!Array.isArray(cancelled)) {
+  console.log(`OPS_BUDGET_CANCELLED ${JSON.stringify(cancelled)}`);
+  process.exit(0);
+}
+for (const run of cancelled) {
+  const allocations = all("SELECT a.status, a.reason_code, count(*) AS n, sum(a.estimated_cost_micros) AS estimated_micros, sum(a.actual_cost_micros) AS actual_micros FROM model_budget_allocations a JOIN model_budget_accounts c ON c.owner_id = a.owner_id AND c.agent_id = a.agent_id AND c.account_id = a.account_id WHERE c.run_id = ? GROUP BY 1, 2 ORDER BY 1, 2", run.id);
+  const observations = all("SELECT count(*) AS n FROM model_usage_observations WHERE run_id = ?", run.id);
+  const account = all("SELECT status, reserved_cost_micros AS reserved_micros, spent_cost_micros AS spent_micros FROM model_budget_accounts WHERE run_id = ?", run.id);
+  console.log(`OPS_BUDGET_CANCELLED ${JSON.stringify({ created_at: run.created_at, updated_at: run.updated_at, account, allocations, observations })}`);
+}
+JS
+  ) 2>&1 | cut -c1-12000
+}
+
+if [[ "$action" == budget-ledger ]]; then
+  budget_ledger_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 
 if [[ "$action" == run-timeline ]]; then
   run_timeline_report
