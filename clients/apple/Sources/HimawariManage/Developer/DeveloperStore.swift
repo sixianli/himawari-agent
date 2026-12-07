@@ -51,7 +51,7 @@ public struct DeveloperOverview: Decodable, Sendable, Equatable {
         public let count: Int
 
         enum CodingKeys: String, CodingKey {
-            case status, outcome, rating, createdBy, state, undo, count
+            case status, outcome, rating, createdBy, state, undo, kind, count
         }
 
         public init(name: String, count: Int) {
@@ -62,7 +62,7 @@ public struct DeveloperOverview: Decodable, Sendable, Equatable {
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             count = try container.decode(Int.self, forKey: .count)
-            let keys: [CodingKeys] = [.status, .outcome, .rating, .createdBy, .state, .undo]
+            let keys: [CodingKeys] = [.status, .outcome, .rating, .createdBy, .state, .undo, .kind]
             guard let key = keys.first(where: container.contains) else {
                 throw DecodingError.keyNotFound(CodingKeys.status, .init(codingPath: decoder.codingPath, debugDescription: "no name"))
             }
@@ -129,7 +129,23 @@ public struct DeveloperOverview: Decodable, Sendable, Equatable {
 
     public struct Memory: Decodable, Sendable, Equatable {
         public let active: Int
+        public let changes: [Count]
+        public let retired: Int
         public let batches: [MemoryBatch]
+    }
+
+    public struct Speed: Decodable, Sendable, Equatable {
+        public let firstText: Durations?
+        public let previousFirstText: Durations?
+    }
+
+    public struct ToolCalls: Decodable, Sendable, Equatable {
+        public let tool: String
+        public let calls: Int
+        public let failed: Int
+        public let notDispatched: Int
+        public let unresolved: Int
+        public let duration: Durations?
     }
 
     public let periodDays: Int
@@ -146,6 +162,8 @@ public struct DeveloperOverview: Decodable, Sendable, Equatable {
     public let actions: Actions
     public let proposals: Proposals
     public let conditionTasks: ConditionTasks
+    public let speed: Speed
+    public let tools: [ToolCalls]
     public let memory: Memory
 
     public var approvalTotal: Int { approvals.byStatus.reduce(0) { $0 + $1.count } }

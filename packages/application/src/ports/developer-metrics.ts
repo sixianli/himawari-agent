@@ -61,6 +61,18 @@ export interface DeveloperMetricsSample {
     readonly trashed: number;
   }[];
   readonly activeMemories: number;
+  readonly memoryChanges: readonly {
+    readonly kind: string;
+    readonly count: number;
+  }[];
+  readonly retiredMemories: number;
+  readonly toolCalls: readonly {
+    readonly tool: string;
+    readonly outcome: string;
+    readonly count: number;
+    readonly durationsMs: readonly number[];
+  }[];
+  readonly firstTextMs: readonly number[];
 }
 
 export interface DeveloperMetricsPort {

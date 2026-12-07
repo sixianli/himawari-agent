@@ -829,7 +829,7 @@ export class ProductionMemoryDream {
 export interface MemoryBatchUndoOptions {
   readonly store: Pick<
     MemoryChangeBatchStorePort,
-    "read" | "listItems" | "markItemUndone" | "markUndone"
+    "read" | "listItems" | "markItemUndone" | "markUndone" | "listRules" | "undoRule"
   >;
   readonly state: Pick<ProductMemoryStatePort, "read">;
   readonly memory: Pick<DurableMemoryService, "restoreVersion" | "trash" | "recover">;
@@ -840,6 +840,8 @@ export interface MemoryBatchUndoOptions {
 export interface MemoryBatchUndoResult {
   readonly undone: number;
   readonly skipped: readonly MemoryId[];
+  readonly rulesUndone: number;
+  readonly skippedRules: readonly string[];
 }
 
 export async function undoMemoryChangeBatch(
@@ -896,6 +898,14 @@ export async function undoMemoryChangeBatch(
     });
     undone += 1;
   }
+  let rulesUndone = 0;
+  const skippedRules: string[] = [];
+  for (const rule of await options.store.listRules(batchId)) {
+    if (rule.action === "unsure" || rule.undoneRevision !== null) continue;
+    if (await options.store.undoRule({ batchId, ruleId: rule.ruleId, now: options.clock.now() }))
+      rulesUndone += 1;
+    else skippedRules.push(rule.ruleId);
+  }
   await options.store.markUndone({ id: batchId, undoneAt: options.clock.now() });
-  return { undone, skipped };
+  return { undone, skipped, rulesUndone, skippedRules };
 }

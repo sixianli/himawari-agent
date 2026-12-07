@@ -36,6 +36,9 @@ struct MemoryNoticeLine: View {
             if changed > 0 { parts.append(L.format("chat.memory.cascade.changed", changed)) }
             if notice.unsure > 0 { parts.append(L.format(changed > 0 ? "chat.memory.cascade.unsure" : "chat.memory.cascade.unsureOnly", notice.unsure)) }
             if notice.stale > 0 { parts.append(L.format(parts.isEmpty ? "chat.memory.cascade.staleOnly" : "chat.memory.cascade.stale", notice.stale)) }
+            if notice.rulesChanged > 0 { parts.append(L.format("chat.memory.cascade.rulesChanged", notice.rulesChanged)) }
+            if notice.rulesWaiting > 0 { parts.append(L.format("chat.memory.cascade.rulesWaiting", notice.rulesWaiting)) }
+            if notice.rulesUnsure > 0 { parts.append(L.format("chat.memory.cascade.rulesUnsure", notice.rulesUnsure)) }
             return parts.joined(separator: L.text("chat.memory.separator"))
         }
     }

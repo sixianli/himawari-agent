@@ -18,6 +18,7 @@ struct MemoryBatchPage: View {
                 rows(batch.writes, label: M.batchChanged)
                 rows(batch.unsure, label: M.batchUnsure)
                 rows(batch.stale, label: M.batchStale)
+                ruleRows(batch.rules ?? [], showsKept: batch.undone)
                 if batch.undone {
                     Text(M.batchUndone)
                         .hmType(DesignTokens.TypeScale.caption)
@@ -25,7 +26,7 @@ struct MemoryBatchPage: View {
                         .padding(.horizontal, DesignTokens.Allowance.footInset)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .outsideRowCard()
-                } else if !batch.writes.isEmpty {
+                } else if batch.canUndo {
                     DestructiveRow(title: M.undoBatch) { confirming = true }
                         .disabled(working)
                 }
@@ -55,6 +56,16 @@ struct MemoryBatchPage: View {
         }
     }
 
+    @ViewBuilder private func ruleRows(_ rules: [MemoryChangeBatch.Rule], showsKept: Bool) -> some View {
+        if !rules.isEmpty {
+            SettingsGroup(label: M.batchRules) {
+                ForEach(Array(rules.enumerated()), id: \.offset) { _, rule in
+                    BatchRuleRow(rule: rule, showsKept: showsKept)
+                }
+            }
+        }
+    }
+
     private func undo() {
         guard let batch = store.changeBatch(batchId) else { return }
         working = true
@@ -67,6 +78,31 @@ struct MemoryBatchPage: View {
                 failed = true
             }
         }
+    }
+}
+
+struct BatchRuleRow: View {
+    let rule: MemoryChangeBatch.Rule
+    let showsKept: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Her.rowSubtitleGap) {
+            Text(rule.summary)
+                .hmType(SL.rowValue)
+                .foregroundStyle(Color.hmText)
+            Text(detail)
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        var parts = [M.batchRuleAction(rule.action)]
+        if let before = rule.beforeSummary, before != rule.summary { parts.append(M.batchBefore(before)) }
+        if showsKept, rule.isWrite, !rule.undone { parts.append(M.batchItemKept) }
+        return parts.joined(separator: " · ")
     }
 }
 

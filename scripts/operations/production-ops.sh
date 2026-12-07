@@ -767,6 +767,28 @@ deploy_entries() {
   done < <(find "$1" -mindepth 1 -maxdepth 1 2>/dev/null | sort | head -80)
 }
 
+deploy_storage_report() {
+  local mount source device scheduler rotational probe reflink
+  mount="$(findmnt -no TARGET,FSTYPE,SOURCE,OPTIONS -T "$state_root" 2>/dev/null | tr -s ' ' | cut -c1-300)"
+  echo "OPS_DEPLOY_STORAGE_MOUNT ${mount:-unavailable}"
+  source="$(findmnt -no SOURCE -T "$state_root" 2>/dev/null)"
+  device="$(lsblk -no PKNAME "$source" 2>/dev/null | head -1)"
+  [[ -n "$device" ]] || device="$(basename "$source" 2>/dev/null)"
+  scheduler="$(cat "/sys/block/$device/queue/scheduler" 2>/dev/null || echo unavailable)"
+  rotational="$(cat "/sys/block/$device/queue/rotational" 2>/dev/null || echo unavailable)"
+  echo "OPS_DEPLOY_STORAGE_DEVICE device=${device:-unavailable} scheduler=$scheduler rotational=$rotational cgroup=$(stat -fc %T /sys/fs/cgroup 2>/dev/null || echo unavailable)"
+  echo "OPS_DEPLOY_STORAGE_PRESSURE $(tr '\n' ';' < /proc/pressure/io 2>/dev/null || echo unavailable)"
+  echo "OPS_DEPLOY_STORAGE_DATABASE $(stat -c '%s' "$database" 2>/dev/null || echo missing) wal=$(stat -c '%s' "$database-wal" 2>/dev/null || echo missing)"
+  reflink=unavailable
+  probe="$(mktemp -p "$state_root" .reflink-probe.XXXXXX 2>/dev/null)"
+  if [[ -n "$probe" ]]; then
+    head -c 4096 /dev/zero > "$probe"
+    if cp --reflink=always "$probe" "$probe.copy" 2>/dev/null; then reflink=yes; else reflink=no; fi
+    rm -f "$probe" "$probe.copy"
+  fi
+  echo "OPS_DEPLOY_STORAGE_REFLINK $reflink"
+}
+
 deploy_host_report() {
   local config_directory
   config_directory="$(dirname "$config")"
@@ -795,6 +817,7 @@ deploy_host_report() {
   echo "OPS_DEPLOY_UNIT $("$systemctl_bin" show "$unit" --no-pager -p FragmentPath -p DropInPaths -p User -p Group -p ActiveState -p Result 2>&1 | tr '\n' ' ' | cut -c1-600)"
   echo "OPS_DEPLOY_UNIT_START $("$systemctl_bin" show "$unit" --no-pager -p ExecStart 2>&1 | grep -oE 'argv\[\]=[^;]+' | head -1 | cut -c1-600)"
   echo "OPS_DEPLOY_DISK $(df -h --output=target,avail,pcent / "$state_root" "$install_root" 2>/dev/null | tail -n +2 | tr -s ' ' | tr '\n' ';')"
+  deploy_storage_report
   if [[ -x "$node_bin" ]]; then
     (cd /tmp && "$node_bin" --no-warnings - "$config" "$state_root" <<'JS'
 const { readFileSync, readdirSync, statSync } = require("node:fs");

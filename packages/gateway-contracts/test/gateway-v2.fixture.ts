@@ -752,8 +752,24 @@ export const governanceMessages = [
       byCreator: [{ createdBy: "owner", count: 1 }],
       metCount: 0,
     },
+    speed: {
+      firstText: { count: 9, median: 1800, p95: 5200 },
+      previousFirstText: null,
+    },
+    tools: [
+      {
+        tool: "web_search",
+        calls: 12,
+        failed: 1,
+        notDispatched: 0,
+        unresolved: 0,
+        duration: { count: 12, median: 900, p95: 2400 },
+      },
+    ],
     memory: {
       active: 321,
+      changes: [{ kind: "created", count: 4 }],
+      retired: 1,
       batches: [
         {
           kind: "write",
@@ -1373,6 +1389,15 @@ export const governanceMessages = [
             action: "unsure",
             text: "主人常和同事在心斋桥吃饭",
             beforeText: null,
+            undone: false,
+          },
+        ],
+        rules: [
+          {
+            ruleId: "owner:osaka-school-mail",
+            action: "updated",
+            summary: "东京小学的来信要提醒我",
+            beforeSummary: "大阪小学的来信要提醒我",
             undone: false,
           },
         ],
