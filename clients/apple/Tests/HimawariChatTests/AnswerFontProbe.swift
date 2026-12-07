@@ -8,41 +8,60 @@ import UIKit
 
 @MainActor
 struct AnswerFontProbe {
-    private func ctWidth(_ text: String, language: String?) -> Double {
-        let font = AnswerFont.make(size: 17, semibold: false)
+    private func ctWidth(_ text: String, font: CTFont, language: String?) -> Double {
         var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         if let language { attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = language }
         return CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes)), nil, nil, nil)
     }
 
-    private func swiftUIWidth<V: View>(_ view: V, locale: String?) -> Double {
-        let host: UIHostingController<AnyView>
-        if let locale {
-            host = UIHostingController(rootView: AnyView(view.fixedSize().environment(\.locale, Locale(identifier: locale))))
-        } else {
-            host = UIHostingController(rootView: AnyView(view.fixedSize()))
-        }
-        return host.sizeThatFits(in: CGSize(width: 2000, height: 2000)).width
+    private func withFeatures(_ font: CTFont, _ features: [[String: Any]]) -> CTFont {
+        let descriptor = CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(font), [kCTFontFeatureSettingsAttribute: features] as CFDictionary)
+        return CTFontCreateCopyWithAttributes(font, 0, nil, descriptor)
+    }
+
+    private func swiftUIWidth<V: View>(_ view: V) -> Double {
+        UIHostingController(rootView: AnyView(view.fixedSize())).sizeThatFits(in: CGSize(width: 2000, height: 2000)).width
+    }
+
+    private let samples = ["价价价", "价。价", "价、价", "价，价", "价：价", "价。」价", "价。", "价「价」价", "价（价）价"]
+
+    private func row(_ name: String, _ measure: (String) -> Double) {
+        print("FONTPROBE \(name) " + samples.map { "\($0)=\(String(format: "%.2f", measure($0)))" }.joined(separator: " "))
     }
 
     @Test func probe() {
-        let samples = ["价价价", "价。价", "价、价", "价，价", "价：价", "了。票务、住宿"]
-        print("FONTPROBE preferred=\(Locale.preferredLanguages) current=\(Locale.current.identifier)")
-        for language in [nil, "en", "ja", "zh-Hans", "zh-Hant"] as [String?] {
-            print("FONTPROBE ct lang=\(language ?? "none") " + samples.map { "\($0)=\(String(format: "%.2f", ctWidth($0, language: language)))" }.joined(separator: " "))
+        _ = AnswerFont.registered
+        let answer = AnswerFont.make(size: 17, semibold: false)
+        let noto = CTFontCreateWithName(AnswerFont.chineseRegular as CFString, 17, nil)
+        let fonts: [(String, CTFont)] = [
+            ("answer", answer),
+            ("noto", noto),
+            ("pingfang", CTFontCreateWithName("PingFangSC-Regular" as CFString, 17, nil)),
+            ("songti", CTFontCreateWithName("STSongti-SC-Regular" as CFString, 17, nil)),
+            ("hiraginoMincho", CTFontCreateWithName("HiraMinProN-W3" as CFString, 17, nil)),
+            ("noto+halt", withFeatures(noto, [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]])),
+            ("noto+fwid", withFeatures(noto, [[kCTFontOpenTypeFeatureTag as String: "fwid", kCTFontOpenTypeFeatureValue as String: 1]])),
+            ("noto+spacing0", withFeatures(noto, [[kCTFontFeatureTypeIdentifierKey as String: 22, kCTFontFeatureSelectorIdentifierKey as String: 0]])),
+            ("noto+spacing1", withFeatures(noto, [[kCTFontFeatureTypeIdentifierKey as String: 22, kCTFontFeatureSelectorIdentifierKey as String: 1]])),
+            ("noto+spacing7", withFeatures(noto, [[kCTFontFeatureTypeIdentifierKey as String: 22, kCTFontFeatureSelectorIdentifierKey as String: 7]])),
+            ("answer+halt", withFeatures(answer, [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]])),
+        ]
+        for (name, font) in fonts {
+            print("FONTPROBE postscript \(name)=\(CTFontCopyPostScriptName(font))")
+            for language in [nil, "zh-Hans", "ja"] as [String?] {
+                row("ct \(name) lang=\(language ?? "none")") { ctWidth($0, font: font, language: language) }
+            }
         }
-        for locale in [nil, "en", "ja-JP", "zh-Hans-CN", "zh-Hans-JP"] as [String?] {
-            print("FONTPROBE text locale=\(locale ?? "none") " + samples.map { "\($0)=\(String(format: "%.2f", swiftUIWidth(Text($0).answerType(DesignTokens.TypeScale.answer), locale: locale)))" }.joined(separator: " "))
-            print("FONTPROBE answer locale=\(locale ?? "none") " + samples.map { "\($0)=\(String(format: "%.2f", swiftUIWidth(AnswerText(text: $0), locale: locale)))" }.joined(separator: " "))
-            print("FONTPROBE plainfont locale=\(locale ?? "none") " + samples.map { "\($0)=\(String(format: "%.2f", swiftUIWidth(Text($0).font(Font(AnswerFont.make(size: 17, semibold: false))), locale: locale)))" }.joined(separator: " "))
-            print("FONTPROBE noto locale=\(locale ?? "none") " + samples.map { "\($0)=\(String(format: "%.2f", swiftUIWidth(Text($0).font(.custom(AnswerFont.chineseRegular, fixedSize: 17)), locale: locale)))" }.joined(separator: " "))
+        for language in ["zh-Hans", "ja", "en"] {
+            row("swiftui answerType typesetting=\(language)") { swiftUIWidth(Text($0).answerType(DesignTokens.TypeScale.answer).typesettingLanguage(Locale.Language(identifier: language))) }
+            row("swiftui system typesetting=\(language)") { swiftUIWidth(Text($0).font(.system(size: 17)).typesettingLanguage(Locale.Language(identifier: language))) }
         }
-        let label = UILabel()
-        label.font = AnswerFont.make(size: 17, semibold: false) as UIFont
-        for sample in samples {
-            label.text = sample
-            print("FONTPROBE uilabel \(sample)=\(String(format: "%.2f", label.sizeThatFits(CGSize(width: 2000, height: 2000)).width))")
+        let attributed = { (text: String, language: String) -> Double in
+            var string = AttributedString(text)
+            string.languageIdentifier = language
+            return self.swiftUIWidth(Text(string).answerType(DesignTokens.TypeScale.answer))
         }
+        row("swiftui attributed languageIdentifier=zh-Hans") { attributed($0, "zh-Hans") }
     }
 }
 #endif
