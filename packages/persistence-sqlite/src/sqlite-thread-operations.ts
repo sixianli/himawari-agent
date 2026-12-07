@@ -1330,6 +1330,19 @@ export class SqliteThreadOperations {
         this.database
           .prepare("UPDATE runs SET model_selection_json = ? WHERE id = ?")
           .run(JSON.stringify(input.modelSelection), input.runId);
+      else
+        this.database
+          .prepare(
+            `UPDATE runs SET model_selection_json = (
+              SELECT json_set(previous.model_selection_json, '$.inherited', json('true'))
+              FROM runs previous
+              WHERE previous.owner_id = ? AND previous.agent_id = ? AND previous.thread_id = ?
+                AND previous.id != ? AND previous.model_selection_json IS NOT NULL
+              ORDER BY previous.created_at DESC, previous.rowid DESC
+              LIMIT 1
+            ) WHERE id = ?`,
+          )
+          .run(input.ownerId, input.agentId, input.threadId, input.runId, input.runId);
       this.database
         .prepare(
           `INSERT INTO turns (
@@ -1463,7 +1476,8 @@ export class SqliteThreadOperations {
       const alreadyFolded = new Set(existing.map(({ runId }) => runId as string));
       const head = this.database
         .prepare(
-          `SELECT r.status AS status, r.thread_id AS threadId, r.model_selection_json AS selection,
+          `SELECT r.status AS status, r.thread_id AS threadId,
+             json_remove(r.model_selection_json, '$.inherited') AS selection,
              t.source_type AS sourceType, u.turn_index AS turnIndex
            FROM runs r
            JOIN triggers t ON t.id = r.trigger_id
@@ -1489,7 +1503,8 @@ export class SqliteThreadOperations {
         return input.whileRunning ? [] : existing;
       const later = this.database
         .prepare(
-          `SELECT r.id AS runId, r.status AS status, r.model_selection_json AS selection,
+          `SELECT r.id AS runId, r.status AS status,
+             json_remove(r.model_selection_json, '$.inherited') AS selection,
              t.source_type AS sourceType, t.source_id AS messageId,
              EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started
            FROM turns u

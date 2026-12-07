@@ -2048,10 +2048,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (restored && event.type === "agent_end") settled = true;
           if (event.type === "message_end" && event.message.role === "assistant") {
             finalAssistant = event.message;
-            if (
-              (event.message.stopReason === "stop" || event.message.stopReason === "toolUse") &&
-              !event.message.content.some((part) => part.type === "toolCall")
-            ) {
+            if (event.message.stopReason === "stop" || event.message.stopReason === "toolUse") {
               const answered = event.message.content
                 .flatMap((part) => (part.type === "text" ? [part.text] : []))
                 .join("");
