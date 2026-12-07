@@ -1325,8 +1325,20 @@ const developerOverviewSnapshotSchema = object({
         duration: nullable(developerDurationSchema),
       }),
     ),
+    quality: object({
+      costPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
+      previousCostPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
+      toolCallsPerTask: nullable(developerDurationSchema),
+      ownerStops: object({
+        finished: developerCount,
+        stopped: developerCount,
+        rate: developerRate,
+      }),
+      memoryUndo: object({ batches: developerCount, undone: developerCount, rate: developerRate }),
+    }),
     cache: object({
       floor: numberInRange(0, 1),
+      drop: numberInRange(0, 1),
       hitRate: developerRate,
       previousHitRate: developerRate,
       unreportedCalls: developerCount,
@@ -1351,6 +1363,7 @@ const developerOverviewSnapshotSchema = object({
           inputTokens: developerCount,
           cacheReadTokens: developerCount,
           hitRate: developerRate,
+          dropped: booleanValue,
           misses: array(
             object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
           ),

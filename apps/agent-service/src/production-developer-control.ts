@@ -1,9 +1,12 @@
-import type { ClockPort, ConfiguredModelDescriptor } from "@himawari-agent/application";
+import type {
+  CacheAlertConfiguration,
+  ClockPort,
+  ConfiguredModelDescriptor,
+} from "@himawari-agent/application";
 import type {
   DeveloperMetricsPort,
   DeveloperMetricsSample,
 } from "@himawari-agent/application/developer-metrics";
-import { FOLLOW_UP_CACHE_HIT_FLOOR } from "@himawari-agent/application/model-usage";
 import {
   DEVELOPER_OVERVIEW_DEFAULT_PERIOD_DAYS,
   DEVELOPER_OVERVIEW_PERIOD_DAYS,
@@ -18,6 +21,11 @@ export const PRODUCTION_DEVELOPER_OPERATIONS = Object.freeze(["developer.overvie
 
 const DAY_MS = 86_400_000;
 const MICROS_PER_DOLLAR = 1_000_000;
+const PERMILLE = 1000;
+export const DEFAULT_CACHE_ALERT: CacheAlertConfiguration = Object.freeze({
+  floorPermille: 850,
+  dropPermille: 50,
+});
 
 export interface ProductionDeveloperControlOptions {
   readonly ownerId: string;
@@ -27,6 +35,7 @@ export interface ProductionDeveloperControlOptions {
   readonly modelDescriptors: readonly ConfiguredModelDescriptor[];
   readonly metrics: DeveloperMetricsPort;
   readonly clock: ClockPort;
+  readonly cacheAlert?: CacheAlertConfiguration;
 }
 
 function percentile(sorted: readonly number[], fraction: number): number {
@@ -227,6 +236,7 @@ export class ProductionDeveloperControl {
         previousFirstText: durationSummary(previous.firstTextMs),
       },
       tools: this.#tools(current.toolCalls),
+      quality: this.#quality(current, previous),
       cache: this.#cache(current, previous),
       memory: {
         active: current.activeMemories,
@@ -242,6 +252,33 @@ export class ProductionDeveloperControl {
           trashed: row.trashed,
         })),
       },
+    };
+  }
+
+  #quality(
+    current: DeveloperMetricsSample,
+    previous: DeveloperMetricsSample,
+  ): DeveloperOverview["quality"] {
+    const costPerCompleted = (sample: DeveloperMetricsSample) => {
+      const completed = taskTotals(sample.runs).completed;
+      const costs = this.#models(sample.modelUsage).map((model) => model.estimatedCostUsd);
+      if (completed === 0 || costs.includes(null)) return null;
+      return (costs as number[]).reduce((sum, cost) => sum + cost, 0) / completed;
+    };
+    const batches = current.memoryBatches.reduce((sum, row) => sum + row.count, 0);
+    const undone = current.memoryBatches
+      .filter((row) => row.undone)
+      .reduce((sum, row) => sum + row.count, 0);
+    return {
+      costPerCompletedTaskUsd: costPerCompleted(current),
+      previousCostPerCompletedTaskUsd: costPerCompleted(previous),
+      toolCallsPerTask: durationSummary(current.toolCallsPerFinishedRun),
+      ownerStops: {
+        finished: current.ownerStops.finishedRuns,
+        stopped: current.ownerStops.stopped,
+        rate: ratio(current.ownerStops.stopped, current.ownerStops.finishedRuns),
+      },
+      memoryUndo: { batches, undone, rate: ratio(undone, batches) },
     };
   }
 
@@ -296,8 +333,23 @@ export class ProductionDeveloperControl {
             right.missedTokens - left.missedTokens || left.cause.localeCompare(right.cause),
         );
     const started = new Map(current.releases.map((row) => [row.release, row.startedAt]));
+    const alert = this.#options.cacheAlert ?? DEFAULT_CACHE_ALERT;
+    const drop = alert.dropPermille / PERMILLE;
+    const byRelease = current.cacheByRelease
+      .map((row) => ({
+        release: row.release,
+        calls: row.calls,
+        inputTokens: row.inputTokens,
+        cacheReadTokens: row.cacheReadTokens,
+        hitRate: ratio(row.cacheReadTokens, row.inputTokens),
+        misses: misses(current.cacheMisses.filter((miss) => miss.release === row.release)),
+      }))
+      .sort((left, right) =>
+        (started.get(right.release) ?? "").localeCompare(started.get(left.release) ?? ""),
+      );
     return {
-      floor: FOLLOW_UP_CACHE_HIT_FLOOR,
+      floor: alert.floorPermille / PERMILLE,
+      drop,
       hitRate: hitRate(current),
       previousHitRate: hitRate(previous),
       unreportedCalls: current.cacheUnreportedCalls,
@@ -310,18 +362,13 @@ export class ProductionDeveloperControl {
         startedAt: row.startedAt,
         date: this.#dayFormat.format(new Date(row.startedAt)),
       })),
-      byRelease: current.cacheByRelease
-        .map((row) => ({
-          release: row.release,
-          calls: row.calls,
-          inputTokens: row.inputTokens,
-          cacheReadTokens: row.cacheReadTokens,
-          hitRate: ratio(row.cacheReadTokens, row.inputTokens),
-          misses: misses(current.cacheMisses.filter((miss) => miss.release === row.release)),
-        }))
-        .sort((left, right) =>
-          (started.get(right.release) ?? "").localeCompare(started.get(left.release) ?? ""),
-        ),
+      byRelease: byRelease.map((row, index) => {
+        const earlier = byRelease[index + 1]?.hitRate ?? null;
+        return {
+          ...row,
+          dropped: row.hitRate !== null && earlier !== null && row.hitRate < earlier - drop,
+        };
+      }),
       misses: misses(current.cacheMisses),
     };
   }

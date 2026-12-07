@@ -1,6 +1,7 @@
 import type {
   DeveloperMetricsInput,
   DeveloperMetricsSample,
+  OwnerRunStop,
   ServiceReleaseStart,
 } from "@himawari-agent/application/developer-metrics";
 import type Database from "better-sqlite3";
@@ -41,6 +42,8 @@ export class SqliteDeveloperMetricsOperations {
     if (operation === "developerMetrics.read") return this.read(scopedInput(payload, this.fail));
     if (operation === "developerMetrics.recordReleaseStart")
       return this.recordReleaseStart(payload as ServiceReleaseStart);
+    if (operation === "developerMetrics.recordOwnerStop")
+      return this.recordOwnerStop(payload as OwnerRunStop);
     this.fail("INVALID_INPUT", `Unknown developer metrics operation ${operation}`);
   }
 
@@ -56,6 +59,17 @@ export class SqliteDeveloperMetricsOperations {
       !TIME.test(input.startedAt)
     )
       this.fail("INVALID_INPUT", "A release start needs an owner, an agent, a release and a time");
+    this.database
+      .prepare(
+        `INSERT OR IGNORE INTO developer_recording_starts (metric, started_at)
+         VALUES ('owner_stops', @startedAt),
+           ('tool_calls', coalesce(
+             (SELECT min(at) FROM (
+               SELECT min(occurred_at) AS at FROM tool_call_observations
+               UNION ALL SELECT min(first_text_at) FROM run_first_text_observations)),
+             @startedAt))`,
+      )
+      .run({ startedAt: input.startedAt });
     const latest = this.database
       .prepare(
         `SELECT release FROM service_release_starts
@@ -69,6 +83,25 @@ export class SqliteDeveloperMetricsOperations {
          VALUES (?, ?, ?, ?)`,
       )
       .run(input.ownerId, input.agentId, input.release, input.startedAt);
+  }
+
+  private recordOwnerStop(input: OwnerRunStop): void {
+    if (
+      !input ||
+      typeof input.ownerId !== "string" ||
+      typeof input.agentId !== "string" ||
+      typeof input.runId !== "string" ||
+      input.runId.trim().length === 0 ||
+      typeof input.stoppedAt !== "string" ||
+      !TIME.test(input.stoppedAt)
+    )
+      this.fail("INVALID_INPUT", "An owner stop needs an owner, an agent, a run and a time");
+    this.database
+      .prepare(
+        `INSERT OR IGNORE INTO owner_run_stops (owner_id, agent_id, run_id, stopped_at)
+         SELECT owner_id, agent_id, id, ? FROM runs WHERE id = ? AND owner_id = ? AND agent_id = ?`,
+      )
+      .run(input.stoppedAt, input.runId, input.ownerId, input.agentId);
   }
 
   private read(input: DeveloperMetricsInput): DeveloperMetricsSample {
@@ -208,6 +241,31 @@ export class SqliteDeveloperMetricsOperations {
           GROUP BY tool, outcome ORDER BY tool, outcome`,
       )
       .all(scope) as { tool: string; outcome: string; count: number; durationsMs: string | null }[];
+    const recordedFinishedRuns = (metric: string) =>
+      `FROM runs r
+        WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
+          AND r.created_at >= @since AND r.created_at < @until
+          AND r.status IN (${TERMINAL_RUN_STATUSES.map((status) => `'${status}'`).join(", ")})
+          AND r.created_at >= (SELECT started_at FROM developer_recording_starts
+            WHERE metric = '${metric}')`;
+    const toolCallsPerFinishedRun = (
+      this.database
+        .prepare(
+          `SELECT (SELECT count(*) FROM tool_call_observations c
+                    WHERE c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id) AS calls
+             ${recordedFinishedRuns("tool_calls")}
+            ORDER BY calls`,
+        )
+        .all(scope) as { calls: number }[]
+    ).map((row) => row.calls);
+    const ownerStops = this.database
+      .prepare(
+        `SELECT count(*) AS finishedRuns,
+                coalesce(sum(EXISTS (SELECT 1 FROM owner_run_stops s
+                  WHERE s.owner_id = r.owner_id AND s.agent_id = r.agent_id AND s.run_id = r.id)), 0) AS stopped
+           ${recordedFinishedRuns("owner_stops")}`,
+      )
+      .get(scope) as DeveloperMetricsSample["ownerStops"];
     const firstText = this.database
       .prepare(
         `SELECT CAST(round((julianday(f.first_text_at) - julianday(r.created_at)) * 86400000) AS INTEGER) AS ms
@@ -307,6 +365,8 @@ export class SqliteDeveloperMetricsOperations {
         count: row.count,
         durationsMs: row.durationsMs === null ? [] : row.durationsMs.split(",").map(Number),
       })),
+      toolCallsPerFinishedRun,
+      ownerStops: { finishedRuns: ownerStops.finishedRuns, stopped: ownerStops.stopped },
       firstTextMs: firstText.map((row) => row.ms),
     });
   }

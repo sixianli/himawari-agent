@@ -51,6 +51,7 @@ struct DeveloperOverviewSections: View {
             }
         }
         tasks
+        if overview.tasks.total.finished > 0 { quality }
         if overview.speed.firstText != nil || overview.speed.previousFirstText != nil { speed }
         if overview.cache.hitRate != nil || overview.cache.unreportedCalls > 0 || !overview.cache.misses.isEmpty { cache }
         people
@@ -97,6 +98,31 @@ struct DeveloperOverviewSections: View {
         }
     }
 
+    private var quality: some View {
+        let quality = overview.quality
+        return Section {
+            DeveloperLine(
+                title: M.developerCostPerTask,
+                value: quality.costPerCompletedTaskUsd.map(M.developerDollars) ?? M.developerNoData,
+                detail: M.developerPrevious(quality.previousCostPerCompletedTaskUsd.map(M.developerDollars) ?? M.developerNoData))
+            DeveloperLine(
+                title: M.developerToolCallsPerTask,
+                value: quality.toolCallsPerTask.map { M.developerCallsValue(median: $0.median, p95: $0.p95) } ?? M.developerNoData)
+            DeveloperLine(
+                title: M.developerOwnerStops,
+                value: M.developerRate(quality.ownerStops.rate),
+                detail: M.developerOfTasks(quality.ownerStops.stopped, quality.ownerStops.finished))
+            DeveloperLine(
+                title: M.developerMemoryUndo,
+                value: M.developerRate(quality.memoryUndo.rate),
+                detail: M.developerOfBatches(quality.memoryUndo.undone, quality.memoryUndo.batches))
+        } header: {
+            Text(M.developerQuality)
+        } footer: {
+            Text(M.developerQualityFooter)
+        }
+    }
+
     private var speed: some View {
         Section {
             DeveloperLine(
@@ -133,7 +159,7 @@ struct DeveloperOverviewSections: View {
                     title: M.developerReleaseName(release.release),
                     value: M.developerRate(release.hitRate),
                     detail: M.developerReleaseDetail(calls: release.calls, top: release.misses.first),
-                    alert: cache.belowFloor(release.hitRate))
+                    alert: release.dropped || cache.belowFloor(release.hitRate))
             }
             ForEach(cache.misses, id: \.cause) { miss in
                 DeveloperLine(
@@ -144,7 +170,7 @@ struct DeveloperOverviewSections: View {
         } header: {
             Text(M.developerCache)
         } footer: {
-            Text(M.developerCacheFooter(floor: cache.floor))
+            Text(M.developerCacheFooter(floor: cache.floor, drop: cache.drop))
         }
     }
 

@@ -1392,6 +1392,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "owner_run_stops",
+    "DeveloperMetricsPort",
+    "one row per run the owner stopped from the app: the run and when",
+    "metadata_only",
+    "cascade with its run, Owner or Agent deletion",
+  ),
+  entry(
+    "developer_recording_starts",
+    "DeveloperMetricsPort",
+    "one row per developer metric: when this database started recording it",
+    "metadata_only",
+    "kept for the life of the database",
+  ),
+  entry(
     "run_first_text_observations",
     "RunObservationStorePort",
     "one row per run that streamed text: when the first answer text started",
