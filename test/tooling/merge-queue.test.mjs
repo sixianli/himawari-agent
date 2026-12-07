@@ -1,17 +1,21 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
   candidateTimeoutMs,
   createGithub,
   createRepo,
   emptyState,
   failedLabel,
+  holdLabel,
+  nudgeMarker,
   processQueue,
   queueLabel,
+  requiredContexts,
   reviewChecker,
   reviewPaused,
   runGraceMs,
@@ -79,13 +83,25 @@ class FakeGithub {
     this.scratch = scratch;
     this.prs = new Map();
     this.checks = new Map();
+    this.others = new Map();
     this.runs = [];
     this.calls = [];
     this.nextRun = 1000;
     this.clock = 0;
     this.mergeTamper = null;
   }
-  addPr(number, files, { check = "success", label = true, from = "main", moves = [] } = {}) {
+  addPr(
+    number,
+    files,
+    {
+      check = "success",
+      apple = "success",
+      evaluation = "success",
+      label = true,
+      from = "main",
+      moves = [],
+    } = {},
+  ) {
     git(this.scratch, ["fetch", "--quiet", "origin", "main"]);
     git(this.scratch, [
       "checkout",
@@ -114,6 +130,7 @@ class FakeGithub {
       labeledAt: `2026-11-14T00:00:${String(this.clock).padStart(2, "0")}Z`,
     });
     this.checks.set(head, check);
+    this.others.set(head, { apple, evaluation });
     return head;
   }
   async listQueued() {
@@ -128,9 +145,22 @@ class FakeGithub {
   async labeledAt(number) {
     return this.prs.get(number).labeledAt;
   }
-  async requiredCheck(sha) {
-    const state = this.checks.get(sha) ?? "missing";
-    return { state, url: `check-${sha.slice(0, 7)}` };
+  async requiredStates(sha) {
+    const others = this.others.get(sha) ?? { apple: "missing", evaluation: "missing" };
+    const states = [this.checks.get(sha) ?? "missing", others.apple, others.evaluation];
+    return requiredContexts.map((entry, index) => ({
+      name: entry.name,
+      state: states[index],
+      url: `check-${sha.slice(0, 7)}`,
+    }));
+  }
+  async listOpenPulls() {
+    return [...this.prs.values()]
+      .filter((pr) => pr.state === "open")
+      .map((pr) => structuredClone(pr));
+  }
+  async hasComment(number, marker) {
+    return this.calls.some((c) => c[0] === "comment" && c[1] === number && c[2].includes(marker));
   }
   async dispatch(branch, baseSha) {
     this.calls.push(["dispatch", branch, baseSha]);
@@ -336,17 +366,71 @@ describe("合并队列 [ADR-0268]", () => {
     expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
   });
 
-  it("PR 上的 ci/required 还在跑或还没有时不进候选也不移出；失败时移出", async () => {
+  it("PR 上三项必需检查（ci/required、apple/iphone、eval-integrity）没全过时不进候选，也不摘标签，失败的也一样；之后过了才进候选", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" }, { check: "pending" });
     env.fake.addPr(2, { "d.txt": "d\n" }, { check: "missing" });
     env.fake.addPr(3, { "e.txt": "e\n" }, { check: "failure" });
+    env.fake.addPr(4, { "f.txt": "f\n" }, { apple: "pending" });
+    env.fake.addPr(5, { "g.txt": "g\n" }, { apple: "missing" });
+    env.fake.addPr(6, { "h.txt": "h\n" }, { apple: "failure" });
+    env.fake.addPr(7, { "i.txt": "i\n" }, { evaluation: "pending" });
+    env.fake.addPr(8, { "j.txt": "j\n" }, { evaluation: "failure" });
     const state = await step(env);
     expect(state.candidate).toBeNull();
-    expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([queueLabel]);
-    expect(env.fake.prs.get(2).labels.map((l) => l.name)).toEqual([queueLabel]);
-    expect(env.fake.prs.get(3).labels.map((l) => l.name)).toEqual([failedLabel]);
+    for (let number = 1; number <= 8; number += 1) {
+      expect(env.fake.prs.get(number).labels.map((l) => l.name)).toEqual([queueLabel]);
+      expect(commentsFor(env.fake, number)).toEqual([]);
+    }
     expect(env.fake.calls.some((c) => c[0] === "dispatch")).toBe(false);
+    const head = env.fake.prs.get(4).head.sha;
+    env.fake.others.set(head, { apple: "success", evaluation: "success" });
+    const next = await step(env);
+    expect(next.candidate.prs.map((pr) => pr.number)).toEqual([4]);
+  });
+
+  it("早贴标签：apple/iphone 几小时后才变绿，期间队列不建候选、不跑完整 CI（2026-12-07 PR 1065 绿了 3 小时 51 分才有人贴标签）", async () => {
+    const env = setup();
+    const head = env.fake.addPr(1, { "c.txt": "c\n" }, { apple: "pending" });
+    for (let round = 0; round < 3; round += 1) {
+      const state = await step(env);
+      expect(state.candidate).toBeNull();
+    }
+    expect(env.fake.calls.some((c) => c[0] === "dispatch")).toBe(false);
+    env.fake.others.set(head, { apple: "success", evaluation: "success" });
+    const state = await step(env);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1]);
+  });
+
+  it("候选建好后、合并前 apple/iphone 又变成没过：不合并，丢掉候选，标签保留", async () => {
+    const env = setup();
+    const head = env.fake.addPr(1, { "c.txt": "c\n" });
+    await step(env);
+    env.fake.finish("success");
+    env.fake.others.set(head, { apple: "pending", evaluation: "success" });
+    await step(env);
+    expect(env.fake.calls.some((c) => c[0] === "merge")).toBe(false);
+    expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([queueLabel]);
+  });
+
+  it("绿了却没声明进队列的 PR 只提醒一次；已声明、要等人看、没全绿、草稿、改了 CI 文件的都不提醒", async () => {
+    const env = setup();
+    env.fake.addPr(1, { "c.txt": "c\n" }, { label: false });
+    env.fake.addPr(2, { "d.txt": "d\n" }, { label: false });
+    env.fake.prs.get(2).labels.push({ name: holdLabel });
+    env.fake.addPr(3, { "e.txt": "e\n" }, { label: false, apple: "pending" });
+    env.fake.addPr(4, { "f.txt": "f\n" }, { label: false });
+    env.fake.prs.get(4).draft = true;
+    env.fake.addPr(5, { ".github/workflows/x.yml": "x\n" }, { label: false });
+    env.fake.addPr(6, { "g.txt": "g\n" });
+    await step(env);
+    expect(commentsFor(env.fake, 1)).toHaveLength(1);
+    expect(commentsFor(env.fake, 1)[0]).toContain(nudgeMarker);
+    expect(commentsFor(env.fake, 1)[0]).toContain(queueLabel);
+    expect(commentsFor(env.fake, 1)[0]).toContain(holdLabel);
+    for (const number of [2, 3, 4, 5, 6]) expect(commentsFor(env.fake, number)).toEqual([]);
+    await step(env);
+    expect(commentsFor(env.fake, 1)).toHaveLength(1);
   });
 
   it("复核没覆盖最新提交的 PR 移出队列，评论里带上复核检查的输出", async () => {
@@ -579,7 +663,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(env.fake.calls.some((c) => c[0] === "dispatch")).toBe(false);
   });
 
-  it("草稿、来自 fork 或目标不是 main 的 PR 移出队列", async () => {
+  it("来自 fork 或目标不是 main 的 PR 移出队列；草稿只跳过、保留标签，转成准备合并后照常排队", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
     env.fake.addPr(2, { "d.txt": "d\n" });
@@ -589,8 +673,12 @@ describe("合并队列 [ADR-0268]", () => {
     env.fake.prs.get(3).base.ref = "dev";
     const state = await step(env);
     expect(state.candidate).toBeNull();
-    for (const n of [1, 2, 3])
+    expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([queueLabel]);
+    for (const n of [2, 3])
       expect(env.fake.prs.get(n).labels.map((l) => l.name)).toEqual([failedLabel]);
+    env.fake.prs.get(1).draft = false;
+    const next = await step(env);
+    expect(next.candidate.prs.map((pr) => pr.number)).toEqual([1]);
   });
 
   it("一批最多 5 个 PR", async () => {
@@ -757,6 +845,81 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(await github.merge(4, "a".repeat(40))).toEqual({ merged: false, status: 405 });
     const run = await github.findRun("mq/1", "a".repeat(40));
     expect(run).toMatchObject({ id: 7, attempt: 2, status: "in_progress" });
+  });
+
+  it("GitHub 接口：三项必需检查按同名最新一次判断；apple/iphone 按改动跳过算过，ci/required 跳过不算；eval-integrity 看提交状态", async () => {
+    const sha = "a".repeat(40);
+    const run = (id, name, status, conclusion) => ({
+      id,
+      name,
+      status,
+      conclusion,
+      head_sha: sha,
+      html_url: `run-${id}`,
+    });
+    const answer =
+      ({ runs, statuses }) =>
+      async (url) => ({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify(url.includes("/check-runs") ? { check_runs: runs } : { statuses }),
+      });
+    const states = async (input) => {
+      const github = createGithub({
+        token: "t",
+        repository,
+        request: answer(input),
+        sleep: async () => {},
+      });
+      return Object.fromEntries(
+        (await github.requiredStates(sha)).map((entry) => [entry.name, entry.state]),
+      );
+    };
+    expect(
+      await states({
+        runs: [
+          run(1, "ci/required", "completed", "success"),
+          run(2, "apple/iphone", "completed", "skipped"),
+        ],
+        statuses: [{ context: "eval-integrity", state: "success" }],
+      }),
+    ).toEqual({ "ci/required": "success", "apple/iphone": "success", "eval-integrity": "success" });
+    expect(
+      await states({
+        runs: [
+          run(1, "ci/required", "completed", "failure"),
+          run(9, "ci/required", "completed", "success"),
+          run(2, "apple/iphone", "completed", "skipped"),
+          run(8, "apple/iphone", "in_progress", null),
+        ],
+        statuses: [{ context: "eval-integrity", state: "pending" }],
+      }),
+    ).toEqual({ "ci/required": "success", "apple/iphone": "pending", "eval-integrity": "pending" });
+    expect(
+      await states({
+        runs: [
+          run(1, "ci/required", "completed", "skipped"),
+          run(2, "apple/iphone", "completed", "failure"),
+        ],
+        statuses: [{ context: "eval-integrity", state: "failure" }],
+      }),
+    ).toEqual({ "ci/required": "failure", "apple/iphone": "failure", "eval-integrity": "failure" });
+    expect(await states({ runs: [], statuses: [] })).toEqual({
+      "ci/required": "missing",
+      "apple/iphone": "missing",
+      "eval-integrity": "missing",
+    });
+  });
+
+  it("队列等的必需检查和 GitHub 规则集里设为必需的是同一份名单", () => {
+    const script = readFileSync(
+      path.join(repositoryRoot, "scripts/delivery-mode/github-ruleset.sh"),
+      "utf8",
+    );
+    const fast = script.slice(script.indexOf("fast)"), script.indexOf("full)"));
+    const names = [...fast.matchAll(/"context": "([^"]+)"/gu)].map((match) => match[1]);
+    expect(requiredContexts.map((entry) => entry.name)).toEqual(names);
   });
 
   it("GitHub 接口：读取遇 502 Server Error 或断网时退避重试，4xx 和写操作不重试（main 运行 47240555767 等三次）", async () => {
