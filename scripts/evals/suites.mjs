@@ -147,7 +147,11 @@ export function prdFeatures(root) {
   return { file, features };
 }
 
-export function globMatches(glob, file) {
+const GLOB_PATTERNS = new Map();
+
+function globPattern(glob) {
+  const cached = GLOB_PATTERNS.get(glob);
+  if (cached) return cached;
   let pattern = "";
   for (let index = 0; index < glob.length; index += 1) {
     const character = glob[index];
@@ -159,7 +163,13 @@ export function globMatches(glob, file) {
     else if (character === "?") pattern += "[^/]";
     else pattern += character.replace(/[.+^${}()|[\]\\]/u, "\\$&");
   }
-  return new RegExp(`^${pattern}$`, "u").test(file);
+  const compiled = new RegExp(`^${pattern}$`, "u");
+  GLOB_PATTERNS.set(glob, compiled);
+  return compiled;
+}
+
+export function globMatches(glob, file) {
+  return globPattern(glob).test(file);
 }
 
 function trackedFiles(root) {

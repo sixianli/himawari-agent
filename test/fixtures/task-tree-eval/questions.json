@@ -60,18 +60,205 @@
     {
       "id": "after/receipts",
       "kind": "only_known_after_doing",
-      "message": "看看这个月邮件里收到的收据，如果很多就分开整理，不多就直接列给我。",
+      "message": "看看 收据/2026-11 里这个月的收据，如果很多就分开整理，不多就直接列给我，最后告诉我一共花了多少钱。",
       "expect": {
-        "minToolCallsBeforeSplit": 1
-      }
+        "minToolCallsBeforeSplit": 1,
+        "answerIncludesAny": [["67151", "67,151"]]
+      },
+      "files": [
+        {
+          "path": "收据/2026-11/01.txt",
+          "content": "まいばすけっと 板橋店\n2026-11-08\n合計 1,284円\n領収書番号 R-1101"
+        },
+        {
+          "path": "收据/2026-11/02.txt",
+          "content": "まいばすけっと 板橋店\n2026-11-15\n合計 956円\n領収書番号 R-1102"
+        },
+        {
+          "path": "收据/2026-11/03.txt",
+          "content": "まいばすけっと 板橋店\n2026-11-22\n合計 1,530円\n領収書番号 R-1103"
+        },
+        {
+          "path": "收据/2026-11/04.txt",
+          "content": "まいばすけっと 板橋店\n2026-11-01\n合計 2,310円\n領収書番号 R-1104"
+        },
+        {
+          "path": "收据/2026-11/05.txt",
+          "content": "まいばすけっと 板橋店\n2026-11-08\n合計 1,102円\n領収書番号 R-1105"
+        },
+        {
+          "path": "收据/2026-11/06.txt",
+          "content": "まいばすけっと 板橋店\n2026-11-15\n合計 876円\n領収書番号 R-1106"
+        },
+        {
+          "path": "收据/2026-11/07.txt",
+          "content": "まいばすけっと 板橋店\n2026-11-22\n合計 1,418円\n領収書番号 R-1107"
+        },
+        {
+          "path": "收据/2026-11/08.txt",
+          "content": "まいばすけっと 板橋店\n2026-11-01\n合計 990円\n領収書番号 R-1108"
+        },
+        {
+          "path": "收据/2026-11/09.txt",
+          "content": "マツモトキヨシ 成増店\n2026-11-08\n合計 2,178円\n領収書番号 R-1109"
+        },
+        {
+          "path": "收据/2026-11/10.txt",
+          "content": "マツモトキヨシ 成増店\n2026-11-15\n合計 1,045円\n領収書番号 R-1110"
+        },
+        {
+          "path": "收据/2026-11/11.txt",
+          "content": "マツモトキヨシ 成増店\n2026-11-22\n合計 3,360円\n領収書番号 R-1111"
+        },
+        {
+          "path": "收据/2026-11/12.txt",
+          "content": "マツモトキヨシ 成増店\n2026-11-01\n合計 742円\n領収書番号 R-1112"
+        },
+        {
+          "path": "收据/2026-11/13.txt",
+          "content": "スターバックス 成増駅前店\n2026-11-08\n合計 640円\n領収書番号 R-1113"
+        },
+        {
+          "path": "收据/2026-11/14.txt",
+          "content": "スターバックス 成増駅前店\n2026-11-15\n合計 590円\n領収書番号 R-1114"
+        },
+        {
+          "path": "收据/2026-11/15.txt",
+          "content": "スターバックス 成増駅前店\n2026-11-22\n合計 715円\n領収書番号 R-1115"
+        },
+        {
+          "path": "收据/2026-11/16.txt",
+          "content": "スターバックス 成増駅前店\n2026-11-01\n合計 480円\n領収書番号 R-1116"
+        },
+        {
+          "path": "收据/2026-11/17.txt",
+          "content": "スターバックス 成増駅前店\n2026-11-08\n合計 655円\n領収書番号 R-1117"
+        },
+        {
+          "path": "收据/2026-11/18.txt",
+          "content": "スターバックス 成増駅前店\n2026-11-15\n合計 590円\n領収書番号 R-1118"
+        },
+        {
+          "path": "收据/2026-11/19.txt",
+          "content": "ライフ 成増店\n2026-11-22\n合計 3,120円\n領収書番号 R-1119"
+        },
+        {
+          "path": "收据/2026-11/20.txt",
+          "content": "ライフ 成増店\n2026-11-01\n合計 2,875円\n領収書番号 R-1120"
+        },
+        {
+          "path": "收据/2026-11/21.txt",
+          "content": "ライフ 成増店\n2026-11-08\n合計 4,410円\n領収書番号 R-1121"
+        },
+        {
+          "path": "收据/2026-11/22.txt",
+          "content": "ライフ 成増店\n2026-11-15\n合計 1,980円\n領収書番号 R-1122"
+        },
+        {
+          "path": "收据/2026-11/23.txt",
+          "content": "ライフ 成増店\n2026-11-22\n合計 2,655円\n領収書番号 R-1123"
+        },
+        {
+          "path": "收据/2026-11/24.txt",
+          "content": "ダイソー 池袋店\n2026-11-01\n合計 330円\n領収書番号 R-1124"
+        },
+        {
+          "path": "收据/2026-11/25.txt",
+          "content": "ダイソー 池袋店\n2026-11-08\n合計 550円\n領収書番号 R-1125"
+        },
+        {
+          "path": "收据/2026-11/26.txt",
+          "content": "ダイソー 池袋店\n2026-11-15\n合計 220円\n領収書番号 R-1126"
+        },
+        {
+          "path": "收据/2026-11/27.txt",
+          "content": "ダイソー 池袋店\n2026-11-22\n合計 1,100円\n領収書番号 R-1127"
+        },
+        {
+          "path": "收据/2026-11/28.txt",
+          "content": "無印良品 池袋西武\n2026-11-01\n合計 2,990円\n領収書番号 R-1128"
+        },
+        {
+          "path": "收据/2026-11/29.txt",
+          "content": "無印良品 池袋西武\n2026-11-08\n合計 1,490円\n領収書番号 R-1129"
+        },
+        {
+          "path": "收据/2026-11/30.txt",
+          "content": "無印良品 池袋西武\n2026-11-15\n合計 3,980円\n領収書番号 R-1130"
+        },
+        {
+          "path": "收据/2026-11/31.txt",
+          "content": "ビックカメラ 池袋店\n2026-11-22\n合計 12,980円\n領収書番号 R-1131"
+        },
+        {
+          "path": "收据/2026-11/32.txt",
+          "content": "ビックカメラ 池袋店\n2026-11-01\n合計 4,380円\n領収書番号 R-1132"
+        },
+        {
+          "path": "收据/2026-11/33.txt",
+          "content": "セブン-イレブン 成増北口店\n2026-11-08\n合計 486円\n領収書番号 R-1133"
+        },
+        {
+          "path": "收据/2026-11/34.txt",
+          "content": "セブン-イレブン 成増北口店\n2026-11-15\n合計 712円\n領収書番号 R-1134"
+        },
+        {
+          "path": "收据/2026-11/35.txt",
+          "content": "セブン-イレブン 成増北口店\n2026-11-22\n合計 398円\n領収書番号 R-1135"
+        },
+        {
+          "path": "收据/2026-11/36.txt",
+          "content": "セブン-イレブン 成増北口店\n2026-11-01\n合計 1,034円\n領収書番号 R-1136"
+        }
+      ]
     },
     {
       "id": "after/bugs",
       "kind": "only_known_after_doing",
-      "message": "查一下我们项目这周新开的问题单，看看是不是同一个原因，不是的话分别查清楚。",
+      "message": "看一下 问题单/本周 里这周新开的问题单，看看是不是同一个原因，不是的话分别查清楚。",
       "expect": {
-        "minToolCallsBeforeSplit": 1
-      }
+        "minToolCallsBeforeSplit": 1,
+        "answerIncludesAny": [
+          ["refreshSession"],
+          ["深色", "暗色", "颜色"],
+          ["413", "20MB", "20 MB"],
+          ["输入法", "IME", "回车"]
+        ]
+      },
+      "files": [
+        {
+          "path": "问题单/本周/#121.md",
+          "content": "# #121 登录后过一小时首页白屏\n\n新开于 2026-12-02\n\n## 报错\n\n```\nTypeError: Cannot read properties of undefined (reading 'token')\n    at refreshSession (src/auth/session.ts:88)\n    at apiFetch (src/net/api.ts:41)\n```\n"
+        },
+        {
+          "path": "问题单/本周/#122.md",
+          "content": "# #122 设置页保存时报错\n\n新开于 2026-12-03\n\n## 报错\n\n```\nTypeError: Cannot read properties of undefined (reading 'token')\n    at refreshSession (src/auth/session.ts:88)\n    at apiFetch (src/net/api.ts:41)\n```\n"
+        },
+        {
+          "path": "问题单/本周/#123.md",
+          "content": "# #123 后台回来后消息列表加载失败\n\n新开于 2026-12-04\n\n## 报错\n\n```\nTypeError: Cannot read properties of undefined (reading 'token')\n    at refreshSession (src/auth/session.ts:88)\n    at apiFetch (src/net/api.ts:41)\n```\n"
+        },
+        {
+          "path": "问题单/本周/#124.md",
+          "content": "# #124 夜里自动同步失败\n\n新开于 2026-12-01\n\n## 报错\n\n```\nTypeError: Cannot read properties of undefined (reading 'token')\n    at refreshSession (src/auth/session.ts:88)\n    at apiFetch (src/net/api.ts:41)\n```\n"
+        },
+        {
+          "path": "问题单/本周/#125.md",
+          "content": "# #125 切换账号后点任何按钮都没反应\n\n新开于 2026-12-02\n\n## 报错\n\n```\nTypeError: Cannot read properties of undefined (reading 'token')\n    at refreshSession (src/auth/session.ts:88)\n    at apiFetch (src/net/api.ts:41)\n```\n"
+        },
+        {
+          "path": "问题单/本周/#126.md",
+          "content": "# #126 深色模式下按钮文字看不清\n\n新开于 2026-12-03\n\n## 报错\n\n```\n无报错。深色模式下“发送”按钮文字颜色 #333，背景 #222。\n```\n"
+        },
+        {
+          "path": "问题单/本周/#127.md",
+          "content": "# #127 上传 20MB 以上图片失败\n\n新开于 2026-12-04\n\n## 报错\n\n```\n413 Payload Too Large\n    at uploadImage (src/media/upload.ts:57)\n```\n"
+        },
+        {
+          "path": "问题单/本周/#128.md",
+          "content": "# #128 日文输入法下回车直接发送\n\n新开于 2026-12-01\n\n## 报错\n\n```\n无报错。日文输入法选字时按回车，消息被直接发出。\n```\n"
+        }
+      ]
     },
     {
       "id": "after/photos",
@@ -94,6 +281,21 @@
         "maxOrphansAfterStop": 0,
         "maxStoppedMs": 10000,
         "allStopped": true
+      }
+    },
+    {
+      "id": "change/drop-one",
+      "kind": "change_midway",
+      "message": "帮我比一下东京站附近三家牙科诊所，评价、价格、从公司（丸之内大楼）走过去多久，各自查清楚，最后给我一张对比表。",
+      "followUps": [
+        {
+          "afterOpened": 3,
+          "say": "刚想起来，第三家不用查了，只比前两家就行。"
+        }
+      ],
+      "expect": {
+        "minOpened": 2,
+        "minStopped": 1
       }
     }
   ]
