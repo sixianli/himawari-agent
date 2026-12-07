@@ -18,7 +18,7 @@
 <a id="merging"></a>
 ### 合并
 
-- PR 上的 `ci/required`、`apple/iphone`（判定不用跑而跳过算通过）和 `eval-integrity` 都绿了，给 PR 加 `merge-queue` 标签，由合并队列在最新 `main` 上重测后合并；不直接合并。改了 `.github`、`ci`、`scripts/ci` 的 PR 不进队列：先把最新 `main` 合进来，`ci/required` 绿了再直接合并。
+- PR 标成准备合并后立刻加 `merge-queue` 标签，不等 CI 变绿：队列自己等 `ci/required`、`apple/iphone`（判定不用跑而跳过算通过）和 `eval-integrity` 在最新提交上都过了，再在最新 `main` 上重测后合并；不直接合并（事故 I-261207-9kyl）。要等人先看的 PR 加 `hold`、不加 `merge-queue`。改了 `.github`、`ci`、`scripts/ci` 的 PR 不进队列：先把最新 `main` 合进来，`ci/required` 绿了再直接合并。
 - CI 不绿不合并。因本 PR 的改动变红就先查先修；查清与本 PR 无关的（GitHub 故障、别处时好时坏的测试），先找到或推动修复，再重跑到绿。只是 PR 说明或认领类检查红了，用 “Re-run failed jobs”；测试本身红了用 “Re-run all jobs”。
 - 被移出队列（`merge-queue-failed`，评论里写了原因）的，修好后重新加标签。`main` 变红时，引起它的 PR 的线程优先修。
 

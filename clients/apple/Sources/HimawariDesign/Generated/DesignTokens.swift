@@ -121,6 +121,9 @@ public enum DesignTokens {
     }
 
     public enum ProcessRow {
+        public static let breathLowOpacity: CGFloat = 0.45
+        public static let breathSeconds: CGFloat = 1.6
+        public static let elapsedAfterSeconds: CGFloat = 10
         public static let fontSize: CGFloat = 17
         public static let gap: CGFloat = 10
         public static let shimmerSeconds: CGFloat = 2.4

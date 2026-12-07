@@ -246,3 +246,29 @@ it("catches the gold plates Andy rejected on 2026-12-05, where every row icon sa
     "RowIcon: row icons are bare text-colored lines with no plate, as in the Claude iOS app",
   );
 });
+
+function puzzleFallbacks(files) {
+  return files.flatMap(({ file, source }) =>
+    source
+      .split("\n")
+      .map((line, index) => ({ file, line: index + 1, text: line.trim() }))
+      .filter(({ text }) => /\.puzzle\b/u.test(text))
+      .filter(({ text }) => !/^case \.puzzle:/u.test(text) && !/icon != \.puzzle\b/u.test(text)),
+  );
+}
+
+it("never falls back to the puzzle icon on a step, whatever the step or tool (Andy 2026-12-07)", () => {
+  const files = swiftFiles(path.join(apple, "Sources")).map((file) => ({
+    file: path.relative(apple, file),
+    source: readFileSync(file, "utf8"),
+  }));
+  expect(puzzleFallbacks(files)).toEqual([]);
+  expect(
+    puzzleFallbacks([
+      {
+        file: "Sources/HimawariChat/ProcessRowView.swift",
+        source: "        IconName(rawValue: icon.rawValue) ?? .puzzle",
+      },
+    ]),
+  ).toHaveLength(1);
+});

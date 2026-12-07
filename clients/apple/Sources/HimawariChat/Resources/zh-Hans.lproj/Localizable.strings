@@ -11,6 +11,7 @@
 "process.waiting" = "等你同意";
 "process.expand" = "点开看每一步";
 "process.didThings" = "做了 %d 件事";
+"process.written" = "已写 %@";
 "process.failed" = "没做成";
 "process.failedBecause" = "没做成：%@";
 "process.failedRetried" = "没做成：%@（已自动重试一次）";

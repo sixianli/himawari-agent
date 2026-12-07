@@ -11,6 +11,7 @@
 "process.waiting" = "Needs your OK";
 "process.expand" = "Show each step";
 "process.didThings" = "Did %d things";
+"process.written" = "%@ written";
 "process.failed" = "Didn't finish";
 "process.failedBecause" = "Didn't finish: %@";
 "process.failedRetried" = "Didn't finish: %@ (tried once more automatically)";

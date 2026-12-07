@@ -92,17 +92,17 @@ describe("execution live feed", () => {
   it("keeps only the latest writing progress of a run and tells watchers it moved", () => {
     const { feed, events } = recorded();
     const call = { id: "call-1", name: "write", arguments: { path: "brief.html" } };
-    feed.toolProgress({ threadId: "thread-1", runId: "run-1", calls: [{ ...call, lines: 3 }] });
+    feed.toolProgress({ threadId: "thread-1", runId: "run-1", calls: [{ ...call, bytes: 3 }] });
     const first = feed.toolProgressOf("run-1");
-    feed.toolProgress({ threadId: "thread-1", runId: "run-1", calls: [{ ...call, lines: 9 }] });
-    expect(feed.toolProgressOf("run-1")).toMatchObject({ calls: [{ lines: 9 }] });
+    feed.toolProgress({ threadId: "thread-1", runId: "run-1", calls: [{ ...call, bytes: 9 }] });
+    expect(feed.toolProgressOf("run-1")).toMatchObject({ calls: [{ bytes: 9 }] });
     expect(feed.toolProgressOf("run-1")?.revision).toBeGreaterThan(first?.revision ?? 0);
     expect(events.filter((event) => event.kind === "changed")).toHaveLength(2);
     feed.toolProgress({ threadId: "thread-1", runId: "run-1", calls: [] });
     expect(feed.toolProgressOf("run-1")).toBeNull();
     feed.toolProgress({ threadId: "thread-1", runId: "run-1", calls: [] });
     expect(events.filter((event) => event.kind === "changed")).toHaveLength(3);
-    feed.toolProgress({ threadId: null, runId: "run-2", calls: [{ ...call, lines: 1 }] });
+    feed.toolProgress({ threadId: null, runId: "run-2", calls: [{ ...call, bytes: 1 }] });
     expect(feed.toolProgressOf("run-2")).toBeNull();
   });
 

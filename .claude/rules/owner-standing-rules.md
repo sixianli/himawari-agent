@@ -26,7 +26,7 @@
 
 - Andy 在项目聊天对协调者说的话，由协调者附原话转给线程，就算授权；唯一例外是删 Andy Mac 上的文件，只认他在 Mac 线程亲手打的字。
 - 上线、重启、回滚由线程自己做并报告结果。仍要先问的只有：删除或不可逆地改动生产数据、花钱超过上一节的预算，以及会删东西的上线里还没选完的选项。
-- 合并由做这个 PR 的线程执行：CI 绿了加 `merge-queue` 标签（[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)），不问 Andy 要不要合；Andy 点名要过目的 PR 等他看过。
+- 合并由做这个 PR 的线程执行：标成准备合并后立刻加 `merge-queue` 标签，不等 CI 变绿，队列自己等检查都过（[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)）；不问 Andy 要不要合；Andy 点名要过目的 PR 加 `hold`，等他看过。
 - 评测保护检查 `eval-integrity` 失败时，给协调者发一句话和 PR 链接，然后先做别的；不自己在 PR 里发 `/eval-ok`，不为让它通过而改它的范围。
 
 <a id="prompt-layout-for-the-kv-cache"></a>

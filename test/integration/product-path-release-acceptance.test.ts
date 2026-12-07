@@ -249,7 +249,7 @@ async function setSearchAuthorization(enabled: boolean) {
   );
 }
 
-function writingLines(records: readonly ExecutionRecord[]) {
+function writingBytes(records: readonly ExecutionRecord[]) {
   const counts = records
     .filter((record) => record.name === "runtime.tool_call.writing")
     .map((record) => Number(record.text))
@@ -279,7 +279,7 @@ async function watchWritingByPolling(turn: Turn, streamsBefore: number | null) {
   );
   const streamStartedAt = installation.toolStreamStartedAt ?? Date.now();
   const first = await until(
-    async () => writingLines(await device.execution(mainThreadId, turn.runId)),
+    async () => writingBytes(await device.execution(mainThreadId, turn.runId)),
     "first writing progress",
     30_000,
   );
@@ -287,7 +287,7 @@ async function watchWritingByPolling(turn: Turn, streamsBefore: number | null) {
   const seen = [first];
   await until(
     async () => {
-      const lines = writingLines(await device.execution(mainThreadId, turn.runId));
+      const lines = writingBytes(await device.execution(mainThreadId, turn.runId));
       if (lines !== undefined && lines !== seen.at(-1)) seen.push(lines);
       return lines !== undefined && lines > first ? true : undefined;
     },
@@ -330,7 +330,7 @@ async function watchWritingByStream(turn: Turn, streamsBefore: number | null) {
         setTimeout(resolve, 5_000);
       });
       if (changes.length === before) continue;
-      const lines = writingLines(await device.execution(mainThreadId, turn.runId));
+      const lines = writingBytes(await device.execution(mainThreadId, turn.runId));
       if (lines !== undefined && lines !== seen.at(-1)) seen.push(lines);
       if (seen.length > 1 && (seen.at(-1) as number) > (seen[0] as number)) break;
     }
