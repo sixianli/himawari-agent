@@ -77,7 +77,10 @@ function openssl(args: readonly string[]) {
   if (result.status !== 0) throw new Error(`IOS_E2E_OPENSSL_FAILED ${result.stderr}`);
 }
 
+let logging = false;
+
 function note(line: string) {
+  if (!logging) return;
   process.stdout.write(`IOS_E2E_${line} at=${new Date().toISOString()}\n`);
 }
 
@@ -467,7 +470,8 @@ async function seedMainThread(h: Harness, stateRoot: string, count: number): Pro
   }
 }
 
-export async function startE2eBackend(): Promise<E2eBackend> {
+export async function startE2eBackend(options: { log?: boolean } = {}): Promise<E2eBackend> {
+  logging = options.log ?? false;
   const root = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-"));
   const tls = await certificates(root);
   const frontPort = await freePort();
@@ -658,7 +662,9 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });
       return reply(404, { error: "not_found" });
-    })().catch((error) => reply(500, { error: String(error) }));
+    })().catch((error) => {
+      if (!response.headersSent) reply(500, { error: String(error) });
+    });
   });
   await new Promise<void>((resolve) => control.listen(controlPort, "127.0.0.1", () => resolve()));
   return {
