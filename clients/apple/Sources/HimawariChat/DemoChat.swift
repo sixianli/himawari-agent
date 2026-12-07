@@ -413,7 +413,7 @@ public enum DemoChatFixtures {
         state.executions["run:0c"] = [
             ExecutionRecord(id: "run:0c-0", sequence: 1, itemId: "memory", kind: .tool, phase: .started, name: "recall", occurredAt: start, activity: "翻看你去大阪时记下的偏好", activityIcon: "history"),
             ExecutionRecord(id: "run:0c-1", sequence: 2, itemId: "memory", kind: .tool, phase: .completed, name: "recall", occurredAt: start.addingTimeInterval(9)),
-            ExecutionRecord(id: "live:plan:call", sequence: 2, itemId: "plan", kind: .tool, phase: .updated, name: "write", occurredAt: start.addingTimeInterval(20), activity: "写 大阪周末行程.pdf", activityIcon: "file-pencil", input: #"{"path": "trips/大阪周末行程.pdf"}"#),
+            ExecutionRecord(id: "live:plan:call", sequence: 2, itemId: "plan", kind: .tool, phase: .updated, name: "write", occurredAt: start.addingTimeInterval(20), activity: "写 大阪周末行程.html", activityIcon: "file-pencil", input: #"{"path": "trips/大阪周末行程.html"}"#),
             ExecutionRecord(id: "live:plan:writing", sequence: 2, itemId: "plan", kind: .status, phase: .updated, name: ProcessLine.writingRecordName, text: "12800", occurredAt: start.addingTimeInterval(80)),
         ]
         var plan = WrittenText(runId: "run:0c")

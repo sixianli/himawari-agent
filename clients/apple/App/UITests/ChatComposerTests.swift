@@ -107,7 +107,7 @@ final class ChatComposerTests: XCTestCase {
         let app = DemoApp.launch("16-chat-states-8-writing-file")
         let card = app.descendants(matching: .any)["chat.file.writing"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), "the file being written is not a card")
-        XCTAssertTrue(card.label.contains("大阪周末行程.pdf"), "the card does not name the file: \(card.label)")
+        XCTAssertTrue(card.label.contains("大阪周末行程.html"), "the card does not name the file: \(card.label)")
         XCTAssertTrue(card.label.contains(SourceText.zh("HimawariChat", "process.file.writing")), "the card does not say it is being written: \(card.label)")
         XCTAssertTrue(card.label.contains("已写 13 KB"), "the card does not say how much is written: \(card.label)")
         XCTAssertTrue(card.label.contains("1:23"), "the card does not say how long the round has run: \(card.label)")
