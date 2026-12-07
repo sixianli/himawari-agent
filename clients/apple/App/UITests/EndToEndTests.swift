@@ -338,6 +338,22 @@ final class EndToEndTests: XCTestCase {
         )
     }
 
+    func testAStopButtonShowsWhileAnsweringAndStopsTheAnswer() async throws {
+        let text = "\(answers.longRequest) stop \(UUID().uuidString.prefix(6))"
+        send(text)
+        let opening = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
+        XCTAssertTrue(app.waitFor(60) { opening.exists }, "the answer did not start")
+        let stop = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
+        XCTAssertTrue(app.waitFor(5) { stop.exists && stop.isEnabled }, "no stop button while Himawari is answering")
+        XCTAssertFalse(answerFinished(to: text), "the answer finished before the stop button could be tested")
+        stop.tap()
+        XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
+        try await Task.sleep(for: .seconds(8))
+        XCTAssertFalse(answerFinished(to: text), "the answer kept arriving after tapping stop")
+        let stored = try await backend.messages().filter { $0.role == "agent" && $0.text.contains(text) }
+        XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
+    }
+
     private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
         if app.keyboards.firstMatch.exists {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
