@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import HimawariChat
 
+@MainActor
 struct WrittenPreviewTests {
     private let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
 

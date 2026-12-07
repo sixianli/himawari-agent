@@ -57,7 +57,7 @@ struct WritingFileCard: View {
         }
     }
 
-    static func meta(writtenBytes: Int?, since: Date?, now: Date) -> String {
+    nonisolated static func meta(writtenBytes: Int?, since: Date?, now: Date) -> String {
         [L.text("process.file.writing"), ProcessProgress.meta(writtenBytes: writtenBytes, since: since, now: now)]
             .compactMap { $0 }
             .joined(separator: " · ")
