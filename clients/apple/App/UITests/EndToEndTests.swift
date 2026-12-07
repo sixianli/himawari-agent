@@ -87,7 +87,7 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testStaysConnectedWhileIdle() async throws {
-        let offline = [AppStrings.text("chat.offline"), AppStrings.text("main.retry"), AppStrings.text("chat.queued.offline")]
+        let offline = [AppStrings.text("chat.offline"), AppStrings.text("main.connecting"), AppStrings.text("chat.reconnecting"), AppStrings.text("chat.queued.offline")]
         let shownOffline = app.waitFor(20, poll: 0.5) {
             offline.contains { app.texts(containing: $0).firstMatch.exists } || app.composer.placeholderValue == offline[0]
         }
@@ -117,20 +117,26 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart() async throws {
+        XCTAssertTrue(app.waitFor(60) { app.composer.exists }, "the main chat never opened while the server was up")
         app.terminate()
         try await backend.goOffline()
         app.launch()
-        let retry = AppStrings.text("main.retry")
+        let reconnecting = AppStrings.text("chat.reconnecting")
         XCTAssertTrue(
-            app.waitFor(30) { app.texts(containing: retry).firstMatch.exists },
-            "the app did not say it could not reach Himawari while the server was down"
+            app.waitFor(5) { app.composer.exists },
+            "the main chat from the last launch did not show at once while the server was down"
+        )
+        XCTAssertFalse(app.texts(containing: AppStrings.text("main.connecting")).firstMatch.exists, "the app waited for the server instead of showing the remembered chat")
+        XCTAssertTrue(
+            app.waitFor(30) { app.texts(containing: reconnecting).firstMatch.exists },
+            "the chat did not say it was reconnecting while the server was down"
         )
         try await backend.goOnline()
         XCTAssertTrue(
-            app.waitFor(60) { app.composer.exists },
-            "the main chat did not open by itself after the server came back; it waited for a tap"
+            app.waitFor(60) { !app.texts(containing: reconnecting).firstMatch.exists },
+            "the chat still says it is reconnecting after the server came back"
         )
-        XCTAssertFalse(app.texts(containing: retry).firstMatch.exists, "the app still says it cannot reach Himawari after the server came back")
+        XCTAssertTrue(app.composer.exists, "the main chat went away after the server came back")
     }
 
     func testLongPressOnAMessageOpensItsMenu() async throws {

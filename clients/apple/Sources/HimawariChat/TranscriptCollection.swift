@@ -1,4 +1,5 @@
 #if os(iOS)
+import HimawariCore
 import HimawariDesign
 import SwiftUI
 import UIKit
@@ -74,6 +75,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var topScrollScheduled = false
     private var threadId: String?
     private var look: Look?
+    private let heights = TranscriptHeights()
 
     private struct Look: Equatable {
         let colorScheme: ColorScheme
@@ -99,8 +101,13 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.topEdgeEffect.style = .soft
         view.delegate = self
         view.accessibilityIdentifier = "chat.transcript"
-        let registration = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, id in
+        let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
+            let started = CACurrentMediaTime()
+            cell.heights = self?.heights
+            cell.key = id
+            cell.model = self?.models[id]
             self?.configure(cell, id: id)
+            TranscriptCost.shared.configured(since: started)
         }
         source = UICollectionViewDiffableDataSource(collectionView: view) { collection, path, id in
             collection.dequeueConfiguredReusableCell(using: registration, for: path, item: id)
@@ -149,6 +156,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
+        if lookChanged { heights.removeAll() }
         self.look = look
         self.environment = environment
         actions = transcript.actions
@@ -163,9 +171,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             view.verticalScrollIndicatorInsets = insets
         }
 
-        let newOrder = transcript.models.map(\.row.id)
+        let expanded = transcript.models.flatMap(AnswerParts.split)
+        let newOrder = expanded.map(\.itemId)
         var newModels: [String: ChatRowModel] = [:]
-        for model in transcript.models { newModels[model.row.id] = model }
+        for model in expanded { newModels[model.itemId] = model }
         let changed = newOrder.filter { id in lookChanged ? models[id] != nil : models[id].map { $0 != newModels[id] } ?? false }
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
         let keepFromBottom = prepended ? view.contentSize.height - view.contentOffset.y : nil
@@ -216,6 +225,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     private func redrawAll() {
         guard let view, let source, !order.isEmpty else { return }
+        heights.removeAll()
         var snapshot = source.snapshot()
         snapshot.reconfigureItems(snapshot.itemIdentifiers)
         source.apply(snapshot, animatingDifferences: false)
@@ -289,4 +299,171 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         pinned = latestOffset(in: view) - view.contentOffset.y <= 1
     }
 }
+
+@MainActor
+public final class TranscriptCost {
+    public static let shared = TranscriptCost()
+    public private(set) var sizingSeconds: Double = 0
+    public private(set) var sizings = 0
+    public private(set) var configureSeconds: Double = 0
+    public private(set) var configures = 0
+    public private(set) var layoutSeconds: Double = 0
+    public private(set) var longestLayoutSeconds: Double = 0
+
+    func sized(since started: CFTimeInterval) {
+        sizingSeconds += CACurrentMediaTime() - started
+        sizings += 1
+    }
+
+    func laidOut(since started: CFTimeInterval) {
+        let spent = CACurrentMediaTime() - started
+        layoutSeconds += spent
+        longestLayoutSeconds = max(longestLayoutSeconds, spent)
+    }
+
+    public func resetLongest() {
+        longestLayoutSeconds = 0
+    }
+
+    func configured(since started: CFTimeInterval) {
+        configureSeconds += CACurrentMediaTime() - started
+        configures += 1
+    }
+}
+
+@MainActor
+final class TranscriptHeights {
+    private struct Entry {
+        let model: ChatRowModel
+        let width: CGFloat
+        let height: CGFloat
+    }
+
+    private var entries: [String: Entry] = [:]
+
+    func height(of key: String, model: ChatRowModel, width: CGFloat) -> CGFloat? {
+        guard let entry = entries[key], entry.width == width, entry.model == model else { return nil }
+        return entry.height
+    }
+
+    func remember(_ height: CGFloat, of key: String, model: ChatRowModel, width: CGFloat) {
+        guard Self.fixedByModel(model) else {
+            entries[key] = nil
+            return
+        }
+        entries[key] = Entry(model: model, width: width, height: height)
+    }
+
+    func removeAll() {
+        entries.removeAll()
+    }
+
+    static func fixedByModel(_ model: ChatRowModel) -> Bool {
+        switch model.row {
+        case let .message(message):
+            message.files.isEmpty && model.why == .none && (message.options == nil || model.optionsAnswered)
+        case .sent, .queued:
+            true
+        case let .process(_, line, _, since, _):
+            if case .waiting = line { false } else { since == nil }
+        case .streaming, .awaiting:
+            false
+        }
+    }
+}
+
+final class TranscriptCell: UICollectionViewCell {
+    var heights: TranscriptHeights?
+    var key: String?
+    var model: ChatRowModel?
+
+    override func layoutSubviews() {
+        let started = CACurrentMediaTime()
+        super.layoutSubviews()
+        contentView.layoutIfNeeded()
+        TranscriptCost.shared.laidOut(since: started)
+    }
+
+    override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
+        let width = layoutAttributes.size.width
+        if let heights, let key, let model, let height = heights.height(of: key, model: model, width: width) {
+            let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
+            attributes.size.height = height
+            return attributes
+        }
+        let started = CACurrentMediaTime()
+        let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
+        TranscriptCost.shared.sized(since: started)
+        if let heights, let key, let model {
+            heights.remember(attributes.size.height, of: key, model: model, width: width)
+        }
+        return attributes
+    }
+}
+enum AnswerParts {
+    static let partCharacters = 360
+
+    static func split(_ model: ChatRowModel) -> [ChatRowModel] {
+        guard case let .message(message) = model.row, message.role == .agent, !model.selecting, let text = model.text else { return [model] }
+        let ranges = chunks(AnswerMarkdown.blocks(text))
+        guard ranges.count > 1 else { return [model] }
+        return ranges.enumerated().map { index, range in
+            var part = model
+            part.part = AnswerPart(blocks: range, first: index == 0, last: index == ranges.count - 1)
+            if index > 0 {
+                part.placement = BubblePlacement(timeAbove: nil, gapAbove: .none)
+            }
+            if index < ranges.count - 1 {
+                part.why = .none
+                part.recalled = []
+            }
+            return part
+        }
+    }
+
+    static func chunks(_ blocks: [AnswerBlock]) -> [Range<Int>] {
+        var ranges: [Range<Int>] = []
+        var start = 0
+        var size = 0
+        for (index, block) in blocks.enumerated() {
+            let weight = characters(of: block)
+            let alone = isHeavy(block)
+            if index > start, alone || size + weight > partCharacters {
+                ranges.append(start..<index)
+                start = index
+                size = 0
+            }
+            size += weight
+            if alone {
+                ranges.append(start..<(index + 1))
+                start = index + 1
+                size = 0
+            }
+        }
+        if start < blocks.count { ranges.append(start..<blocks.count) }
+        return ranges
+    }
+
+    private static func isHeavy(_ block: AnswerBlock) -> Bool {
+        switch block {
+        case .code, .table: true
+        default: false
+        }
+    }
+
+    private static func characters(of block: AnswerBlock) -> Int {
+        AnswerText.inlineSources(of: [block]).reduce(0) { $0 + $1.count } + {
+            if case let .code(_, text) = block { return text.count }
+            return 0
+        }()
+    }
+}
+
+extension ChatRowModel {
+    var itemId: String {
+        guard let part, !part.first else { return row.id }
+        return "\(row.id)#\(part.blocks.lowerBound)"
+    }
+}
+
 #endif
