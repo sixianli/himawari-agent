@@ -364,8 +364,6 @@ describe("capability process isolation", () => {
           args: ["-e", "process.stdout.write('x'.repeat(10000))"],
           cwd: "/",
           environment: {},
-          // Give this output-quota assertion a separate wall deadline: cold Node startup
-          // must not satisfy a different resource limit before the child writes output.
           ceiling: { ...CEILING, maxWallTimeMs: 10_000, maxOutputBytes: 128 },
         },
         null,

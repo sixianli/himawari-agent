@@ -1,53 +1,46 @@
 <a id="delivery-mode"></a>
 # 交付模式
 
-在用户是唯一使用者、并需要把一个完整产品摆到投资人面前期间，开发不得等待演练和门槛。仓库根目录的文件 `DELIVERY_MODE` 只写一个词：
-
-- `fast`：快速模式。[快速模式](#fast-mode)中的规则替换它们所点名的规则，对所有代理都适用。
-- `full`、任何其他内容，或没有这个文件：完整模式。其他所有项目规则按原文适用。
-
-只有用户能切换模式。只有当用户用自己的话要求时才修改 `DELIVERY_MODE`，并且单独作为一个提交。
+仓库根目录的 `DELIVERY_MODE` 写 `fast` 时是快速模式，下面的规则替换它点名的规则；写别的或没有这个文件时是完整模式。只有 Andy 能切换模式，改它要单独一个提交。
 
 <a id="fast-mode"></a>
-
 ## 快速模式
 
-对产品代码、配置或测试的每一处改动，都保留以下基本检查：
+<a id="basic-checks"></a>
+### 每次提交前
 
-1. 针对这次改动的定向测试：新写的或复现问题的测试，以及 `python3 scripts/layer0-tests/check-layer0-tests.py derive` 列出的文件。修复缺陷仍然要先用一个测试复现该缺陷。
-2. `npm run check`（格式、lint（代码风格检查）、类型检查、模块边界、不变量检查、机器机密扫描、用锁定版本的 gitleaks（一个按规则找密钥的扫描程序）扫当前文件和当前提交的全部历史（`npm run check:gitleaks`，规则文件和白名单与 CI 的 security 作业是同一份 `ci/rules/gitleaks.toml`，所以误报在合并前就会被拦下；它比 CI 松的地方：不联网核对店主在 GitHub 上的批准评论（身份、批准记录、到期、PR 编号、来源提交是否在历史里），也不校验工作区里改过的 `ci/security-exceptions.json`，这些仍只有 CI 会拦；第一次运行时需要联网，按 `ci/toolchain-lock.json` 里的地址和摘要下载到 `~/.cache/himawari/gitleaks/<版本>/<平台>/`，可用 `HIMAWARI_GITLEAKS_CACHE` 改位置；基准提交默认是 `origin/main` 与 HEAD 的共同祖先，可用 `HIMAWARI_GITLEAKS_BASE` 指定，本地没有 `origin/main` 时要先 `git fetch origin main`）、指令文件里的链接和路径是否都还存在（`npm run check:instruction-links`）、`docs/` 里的相对链接和锚点是否都还存在（`npm run check:docs-links`））。网页已删除（[ADR 0309](../../docs/adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)），原来只查网页的几项检查随网页代码一起删了。它不包含文档的完整校验（只有上面几步查 `docs/` 的特定部分）；改动了 `docs/` 的提交另外手动运行文档校验，见下文。
+1. 这次改动的定向测试：先用一个测试复现缺陷再修；`python3 scripts/layer0-tests/check-layer0-tests.py derive --staged` 列出的文件都要跑，提交说明里每个写一行 `Layer-0-tests:`（钩子会拦）。
+2. `npm run check`。
 3. `npm run build`。
 
-按 [测试主机与生产主机](test-and-production-hosts.md#where-tests-run) 的规定，在云端线程的容器里运行它们；绝不在 MacBook 上运行。基本检查失败时，和以前一样阻止提交。
+在云端线程的容器里跑，绝不在 Andy 的 MacBook 上跑服务器端的构建和测试（[测试主机与生产主机](test-and-production-hosts.md#where-tests-run)）。基本检查看不到的风险（例如数据库迁移）再加跑更大范围的测试，写一行理由。提交说明加一行 `Fast-mode-checks:`，写实际跑过的检查、在哪台机器、哪个版本。改了 `docs/` 的提交另外跑文档校验（[文档治理](document-governance.md)），留下没更新的文档写 `Docs: deferred (fast mode)`。
 
-以下规则在快速模式下暂停：
+<a id="merging"></a>
+### 合并
 
-- [测试触发时机](test-trigger-timing.md)：不跑第 2 层（受影响的整个 Vitest 项目），不跑第 3 层（完整的 `npm test`），不跑第 4 层（已安装的产品路径），也不做浏览器资格验证。只有当改动的风险是基本检查看不到的（例如数据库迁移）时，才跑更大范围的测试，并用一行说明。
-- [文档治理](document-governance.md#code-and-documentation-consistency)中的“代码与文档一致”一节被一条更轻的规则替代：严格的文档校验不再自动运行，但改动了 `docs/` 下任何文件的提交，提交前必须手动运行 `document-governance` 技能的 `validate_docs.py . --strict`，并且不得新增校验错误。完整的偏差核对等到完整模式。`document-governance` 技能仍然用于新的 ADR、Backlog 条目、Idea（想法记录）以及被改动弄得明显错误的文档，见 [文档治理](document-governance.md)。留下未更新文档的提交，其提交说明要带上 `Docs: deferred (fast mode)`。
-- 合并队列（Andy 2026-12-03 选“恢复合并队列”，并选“给队列建一个 GitHub App”）：做 PR 的线程不直接合并，而是在 PR 标成准备合并后立刻给 PR 加 `merge-queue` 标签（声明“绿了就自动进队列”，不等 CI 变绿）：队列自己等 `ci/required`、`apple/iphone`、`eval-integrity` 在 PR 最新提交上都过了才造候选，没过的只等、不摘标签（草稿也一样）；要等人先看的 PR 加 `hold` 标签、不加 `merge-queue`；一个 PR 三项都过了却既没有 `merge-queue` 也没有 `hold`，队列在 PR 里提醒一次。`.github/workflows/merge-queue.yml` 靠事件推进（`CI`、`Apple`、`PR paperwork` 跑完、`main` 有推送、加标签），每 10 分钟的定时只兜底：把排队的 PR 和最新 `main` 合在一起，在合并结果上重跑 Linux 的 `ci/required`，过了才逐个合进 `main`。`apple/iphone` 沿用 PR 上已有的结果，不在合并结果上再占 Mac。队列用专用 GitHub App 的身份合并（仓库变量 `MERGE_QUEUE_APP_CLIENT_ID`、密钥 `MERGE_QUEUE_APP_PRIVATE_KEY`），因为 GitHub 自带的 `GITHUB_TOKEN` 做的合并不会触发 `Main confirmation` 和自动上线。没配好 App 时队列以 `MQ_APP_MISSING` 停着不动。PR 被移出队列时（打上 `merge-queue-failed`，评论里写原因），线程修好后重新加标签。改了 `.github`、`ci`、`scripts/ci` 的 PR 不进队列，线程先把最新 `main` 合进 PR，等 `ci/required` 变绿后直接调用合并接口合并。合进 `main` 后由 `Main confirmation` 跑全量测试；`main` 变红时，CI 线程马上定位是哪个 PR 引起的，由那个 PR 的线程优先修。合并一律等 `ci/required` 变绿。
-- GitHub 合并门槛：合并进 `main` 之前，PR 最新提交上的 `ci/required` 和 `apple/iphone` 必须都是成功，`apple/iphone` 因 `apple/changes` 判定不用跑而跳过的算通过（[ADR 0292](../../docs/adr/0292-how-ci-runs-now.md)），上面的本地基本检查照样必过。PR 上的 `ci/required` 只跑基础测试和与改动相关的测试，完整测试在合并队列的合并结果上和合进 `main` 后的 `Main confirmation` 里补上（见上一条）。CI（持续集成）按 [ADR 0292](../../docs/adr/0292-how-ci-runs-now.md) 跑在 GitHub 的免费标准托管机器上（`ubuntu-24.04`、`ubuntu-24.04-arm`、`macos-26`，仓库公开所以不收费）；工作流里写别的机器标签，`npm run check:ci-policy` 会以 `HOSTED_RUNNER_REQUIRED` 拦下。草稿 PR 不跑 CI，草稿上的 `ci/required` 第一步就以 `CI_DRAFT_UNVERIFIED` 失败，不用修；什么时候把 PR 标成“准备合并”、标了之后怎么推，见下面的[草稿和准备合并](#draft-then-ready)。只改 PR 标题或正文不会触发 CI；改了目标分支要推一个新提交才会重跑。测试和 CI 都通过（`apple/iphone` 里的端到端测试跑了的也必须是成功，它和 `ci/required` 各自出结果，`ci/required` 不等它；改了 iPhone 客户端、即 `apple/changes` 判定要跑 Mac 作业的，再加上 Mac 编过一次，即 `Apple` 工作流里的 `apple/iphone` 成功，它在一台 Mac 上跑单元测试并编译 iPhone 和 Mac 两个 App；无障碍审计、滚动测速和 Release 归档按 Andy 2026-11-27 的决定移出 PR、只在 `main` 上跑，不是合并条件。大的界面改动想在合并前先看审计结果时，在 GitHub 的 Actions 页面对 PR 分支手动运行 `Apple` 工作流（“Run workflow”）。`main` 上这些检查失败时，`apple/claim` 或 `testflight/claim` 会在可能引起失败、改了苹果客户端的 PR 上留言，收到留言的 PR 的线程优先认领并修；审计因某个 PR 的改动多出问题时修页面，不调高登记表的数，见事故 I-121）后，线程自己合并，不等 Andy 点头，也不用外部模型复核；只有删除或不可逆地改动生产数据、花钱超过预算才先问 Andy（上线生产本身不用问）。CI 没变绿不合并：因本 PR 自己的改动变红就先查、先修；查清确实与本 PR 无关的（GitHub 故障、别处时好时坏的测试），先找到或推动修复，再重跑到变绿。Andy 2026-11-12 给的“CI 坏了可以不等 CI 合并”的授权已经作废。代码没变、只是 `ci/required` 里不看代码的检查红了（事故认领、复盘、安全依据这类改 PR 说明或等 `main` 上认领合进来就能过的），用 “Re-run failed jobs” 只重跑失败的作业：没重跑的作业沿用上一轮的报告，由 `ci/required` 按报告摘要逐个核对，同一次运行里更早一轮的报告也认；测试本身红了、或怀疑时好时坏，用 “Re-run all jobs”。规则集是否强制要求 `ci/required` 和 `apple/iphone` 由用户用 `scripts/delivery-mode/github-ruleset.sh fast|full` 切换，这个脚本只由用户运行。这个脚本还建一条名为“main 直接合并前分支必须最新”的规则集：不经合并队列、直接合进 `main` 的 PR（例如改了 `.github`、`ci`、`scripts/ci` 的），分支必须已经包含最新的 `main`，并且在这个提交上 `ci/required` 成功，只有合并队列的 GitHub App 能跳过它（队列自己在最新 `main` 上重测过）。起因是事故 I-261204-44hf：PR 1001 和 1002 都没走队列、各自在旧的 `main` 上测绿后直接合并，把事故清单同一行改成同一个数，`main` 的检查变红。
-- 生产运维上线包：不做 S0 回读、上线包冻结、一致性审查、安装演练、每次上线的授权往返，也不做受限主机验收决定。生产变更由 Claude 自己执行，不需要用户再说“上线”或亲手输入授权语句（Andy 2026-11-26 原话：“把这个限制去掉以后，你也可以自己上线，不要老是来问我”）：出包、部署、重启、读回验证，以及失败后按下面的规则回滚，都由 Claude 自己做完并报告结果；仍要先问 Andy 的只有两种：删除或不可逆地改动生产数据，以及花钱超过预算。日常上线不再依赖任何人的电脑：合并进 `main` 后，`Main confirmation` 成功，GitHub 工作流 `.github/workflows/deploy-production.yml` 自动在 GitHub 的免费机器上运行 `bash scripts/delivery-mode/ci-deploy.sh`（经上述入口在服务器上读出生产正在跑的提交，只改了文档、客户端、测试、规则文件时跳过；否则先在服务器上做一次机外备份（`himawari-backup run --reason pre-deploy`，备份失败就不上线，备份还没装时只给警告，见 [生产数据机外备份 Runbook](../../docs/runbooks/production-offsite-backup-runbook.md)），再出包、运行 `deploy.sh`、失败就回滚、用 `/health/ready` 读回验证）。部署用的 SSH 钥匙只存在 GitHub 的 `production` 环境密钥里（`PROD_SSH_KEY`，环境变量 `PROD_HOST`、`PROD_HOST_KEY` 固定服务器指纹），只有 `main` 分支能用；它不是 root 钥匙：服务器上单独的 `himawari-deploy` 账号，`authorized_keys` 用 `command=` 锁死成只能运行 `scripts/install/deploy-entry/himawari-deploy-entry`（经 sudoers 以 root 运行），入口只接受 `deploy <提交> <起点或-> <0|1>`（末尾可加 `skip-shadow`：跳过影子机预演直接上线，失败照样自动回滚；只在 Andy 同意时用，工作流手动触发时 `shadow` 填 `skip`），自己从公开仓库取代码并核对提交在 `main` 上，再在服务器上本机出包、上线（`scripts/install/deploy-entry/shim/` 里的 `ssh`、`scp` 把包工具对生产机的 SSH 调用改成本机执行）；放钥匙和装入口的一次性动作用 `scripts/operations/install-deploy-key.sh`（Andy 2026-11-25 原话：“对呀，那就使用成熟方案做啊”）。钥匙没放好时工作流只给出警告并跳过，不让 `main` 变红。需要手动上线或指定起点时，用工作流的手动触发（`workflow_dispatch`）。上线包绝不从以前的上线包复制，也绝不手工编辑：它由 `python3 scripts/delivery-mode/make-packet.py prepare --instance andy-production --commit <提交>` 生成（日常由上面的上线入口在服务器上运行），该命令以只读方式从生产读取正在运行的版本、原始配置上限和数据库结构，在生产机的构建账号里构建该提交，用这些值渲染 `scripts/delivery-mode/packet-template/`，在该提交的数据库结构更新时加入数据库迁移步骤，在构建账号里运行每一项上线包检查（`run-packet-checks.py`，数据库结构变化时再加上真实 CLI 的迁移夹具），把结果记录到 `packet-checks.json` 并冻结上线包；任何一项检查失败就没有上线包。无论通过还是失败，`prepare` 随后都会删除这次运行在构建账号里可重建的副本（`materials/`、检查用的上线包副本、上传的上线包压缩包和源码包；日志和报告保留）以及它在本地的 `packet-work-*` 目录。要改变上线包做的事，就修改模板或 `scripts/delivery-mode/instances/` 下的实例文件，然后重新生成。上线包和模板不绑定任何一台机器：实例文件里只写目标机器的地址和目录约定，不写主机名、CPU 架构、服务账号的数字编号（uid、gid）、Node 程序的 sha256 指纹、首次安装留下的签名公钥位置；`make-packet.py prepare` 出包时用 SSH 从目标机器读出这些值，填进模板里的 `__PKT_` 占位符，所以把生产搬到别的机器（比如 ARM 的东京机，或搬回原来的 x86 云服务器）只需要在 `make-packet.py prepare`/`freeze` 上用 `--host <地址>`（或环境变量 `HIMAWARI_PACKET_HOST`）指向新机器，实例文件不再写地址。构建机是目标机器上一个无 sudo 权限的构建账号，设置在 `hermes/builder-arm64.json`（目录名 `hermes` 是历史名字；只支持 linux-arm64，它是生产平台，见 [ADR 0293](../../docs/adr/0293-how-production-deploys-work.md)）；Python 压缩包的指纹取自该提交的 `ci/toolchain-lock.json` 里对应架构那一项。`python3 scripts/delivery-mode/check-template-neutral.py`（`npm run check:delivery-packet` 也会跑它）会在模板或构建脚本里再出现写死的机器信息时失败；只在安装演练里用的文件列在它的 `REHEARSAL_ONLY`。如果冻结之后服务重启过或配置变过，上线前要再次运行 `python3 scripts/delivery-mode/make-packet.py freeze <packet directory>`。当 `make-packet.py prepare` 自己所在的检出不包含它要打包的提交时，它会拒绝（`PACKET_SCRIPTS_OLDER_THAN_COMMIT`）；当 `deploy.sh` 所在的检出不包含上线包的提交时，它会拒绝（退出码 7，结果 `old-scripts`，服务器上什么都不动），所以两者都要从该提交的检出运行，例如 `origin/main` 的一个临时检出。对于没有生成器的 `packet-parameters.json`、或 `packet-checks.json` 没有记录该上线包提交的每一项检查都已通过的上线包，`deploy.sh` 会拒绝（退出码 6，结果 `not-generated`，服务器上什么都不动）。上线不再跑网页走查，也不要求操作包里有走查记录：网页要删（ADR 0309），Andy 2026-11-27 定 CI 不再跑网页浏览器检查，网页走查 2026-11-30 整个删掉；App 的端到端验收由 `.github/workflows/apple.yml` 跑 `clients/apple/scripts/e2e.sh`。在任何步骤之前，脚本先运行 `release-cleanup.py`（见下文），然后通过 SSH 检查：确实以 root 身份到达了生产主机；服务处于 active 状态；`/opt` 和状态盘的空闲空间是上线包大小的两倍；预计安装之后根盘仍留有 10 GiB 再加 1 GiB（预计安装量为：上线包大小，加上 S1 为当前在服务版本所用空间（按该版本的 `s1-result.json`）的 1.2 倍；没有该记录时为上线包大小的三倍；`PREFLIGHT_SPACE` 行会打印这些数字）；配置文件、服务单元以及 `authority.json` 的 epoch（纪元号）和 fencing token（隔离令牌）仍然是上线包冻结时的样子（否则它打印 `PREFLIGHT_REFREEZE` 并在停止服务之前停下）；生产验收步骤 `S6_ACCEPTANCE` 在 `S2_STOP` 之前运行，此时旧版本仍在服务（只有当新顺序本身失败时，才用 `HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP=1` 恢复旧顺序）；它把一切写入 `<packet>/run-logs/deploy-<time>.log`，并以一行 `DEPLOY_RESULT {json}` 结束，由 Claude 读取并报告；通过之后，它按 [磁盘空间整洁](disk-space-hygiene.md) 的规定清理较旧上线包中可重建的文件。`scripts/delivery-mode/release-cleanup.py <packet> apply` 在预检之前、通过之后，以及在失败但旧版本仍在服务之后运行（恢复失败之后不运行）；它在 `/opt/himawari/releases` 下只保留当前在服务的版本及其回滚目标，在 `/var/tmp` 下只保留当前在服务版本的 `packet/`，并完整保留当前在服务版本的证据；删除其他所有版本传输副本、失败尝试的操作目录，以及超过 10 MiB 的证据文件（最新的三份数据库副本除外）；把一次失败尝试的证据移到一边，以便重试可以复用该路径；先把小的报告和日志归档到 `/var/lib/himawari/release-cleanup/<time>/`；并保留服务单元、在用的 `config.json`、在用的数据库行（用 SQL 读取，而不是扫描文件）或正在运行的进程所指向的任何东西；用 `plan` 运行它可以查看它会删除什么。在 `S2_STOP` 之前失败，旧版本继续运行。在 `S2_STOP` 或之后失败时怎么办，看上线包的 `ON_DEPLOY_FAILURE`（由实例文件的 `onDeployFailure` 生成）或操作者设的环境变量 `HIMAWARI_DEPLOY_ON_FAILURE`（两者都可以是 `keep` 或 `rollback`，环境变量优先；`deploy.sh` 开头打印 `DEPLOY_ON_FAILURE <选择> from <来源>`）：`rollback` 时立即运行 `rollback.sh`；`keep` 时不回滚，打印 `DEPLOY_ROLLBACK_SKIPPED owner-choice`，以结果 `failed-kept` 结束，失败的新版本和服务器上的副本原样保留（也不运行 `release-cleanup.py`），要恢复旧版本时再手动运行 `rollback.sh`。失败在 `S7_SWITCH_START` 启动新版本之前时，旧服务已经停了、新服务还没起来，服务就停在这里，直到修好重新上线或手动回滚。同一个上线包不能直接重跑：它的预检查要求目标路径不存在（`TARGET_PATH_ABSENT`），而失败的新版本还留在那些路径上；要重试，先用同一个上线包运行 `rollback.sh` 恢复旧版本，再用修好的提交按上面的步骤重新生成上线包、运行 `deploy.sh`。`andy-production` 实例设为 `rollback`：Andy 2026-11-26 开始真实使用 Himawari 后，在决定卡上对“上线失败时，自动退回上一版还是停在原地等人修？”选了“自动退回上一版”，取代 2026-11-15 “失败后不回滚,保留现场”的选择（那时线上没有真实数据）。没有这个设置的上线包仍按 `rollback` 处理。历史数据只在服务停着时比较（S3、S7 按表摘要比，迁移前后比，S7 切换脚本在启动新版本之前比较升级前后两份已保存的停服读回，出包时拒绝迁移改历史表）；S8 在新服务启动之后运行，不再把生产库和 S3 数据库副本逐行比较，因为运行中的服务会合法地改老行（结算预算、完成对话、清理到期的“想一想”对话），分不清正常写入和损坏（[ADR 0293](../../docs/adr/0293-how-production-deploys-work.md)，[I-108](../../docs/incidents-and-gates.md#incidents)）。实例文件不能再带 `historyComparison`，出现就以 `PACKET_HISTORY_COMPARISON_SWITCH_REMOVED` 拒绝出包。其他检查（数据库结构、迁移记录、摘要、服务健康、安全检查）照旧。上线后检查结果，靠 Claude 的回读加上用户试用产品。当用户要求退回时，Claude 运行 `bash scripts/delivery-mode/rollback.sh <the same packet directory>`（日志在 `<packet>/run-logs/rollback-<time>.log`）。它停止服务；当这次上线已经改过数据库、配置或服务单元时，它写入回滚批准文件，把 `authority.json` 镜像设回恢复点中的上线记录行（新版本会推进 fencing token，而旧版本会拒绝领先于其数据库的镜像），运行上线包的 S2_INSPECT、可选的 S9_SIDECAR_TIDY、S9 恢复和 S9 控制步骤，然后启动旧版本并检查它能持续运行。恢复点之后写入的一切都会丢失。
-- 生产访问：Claude 可以以 `root` 或 `himawari-prod` 身份登录生产机（Oracle 东京的 ARM 机，地址在上线时用 `--host` 或 `HIMAWARI_PACKET_HOST` 指定；旧的 x86 云服务器 2026-11-25 已退租）来上线、回滚和诊断，并可以为此读取 `/opt/himawari`、`/etc/himawari` 和 `/var/lib/himawari`。在任何破坏性步骤（停止服务、修改配置、删除数据）之前，Claude 先核对证据并先做备份；手写脚本中的每一项检查都放在停止服务之前；系统命令使用绝对路径，例如 `/usr/sbin/runuser`；出了故障，Claude 先恢复服务，之后再调查；上线失败且上线包选了 `keep` 时例外，按上面的说明保留现场。Claude 绝不打印、绝不复制出服务器、绝不提交任何生产机密，绝不以生产账号运行测试，并在事后告诉用户它运行了什么。
+- PR 标成准备合并后立刻加 `merge-queue` 标签，不等 CI 变绿：队列自己等 `ci/required`、`apple/iphone`（判定不用跑而跳过算通过）和 `eval-integrity` 在最新提交上都过了，再在最新 `main` 上重测后合并；不直接合并（事故 I-261207-9kyl）。要等人先看的 PR 加 `hold`、不加 `merge-queue`。改了 `.github`、`ci`、`scripts/ci` 的 PR 不进队列：先把最新 `main` 合进来，`ci/required` 绿了再直接合并。
+- CI 不绿不合并。因本 PR 的改动变红就先查先修；查清与本 PR 无关的（GitHub 故障、别处时好时坏的测试），先找到或推动修复，再重跑到绿。只是 PR 说明或认领类检查红了，用 “Re-run failed jobs”；测试本身红了用 “Re-run all jobs”。
+- 被移出队列（`merge-queue-failed`，评论里写了原因）的，修好后重新加标签。`main` 变红时，引起它的 PR 的线程优先修。
 
-以下规则在快速模式下仍然有效：`Layer-0-tests:` 提交说明行以及检查它们的仓库钩子；提交说明还要在一行 `Fast-mode-checks:` 中列出实际运行过的基本检查、在哪台主机和哪个版本上运行；服务器端的构建和测试绝不在 MacBook 上运行（苹果客户端的例外见[测试主机与生产主机](test-and-production-hosts.md)）；测试不用 root 或生产账号；不写代码注释；依赖版本精确固定和 Pi 优先原则；推送每一个提交；磁盘空间规则。
+<a id="production"></a>
+### 上线和生产机
+
+- 合进 `main` 后 `Main confirmation` 成功就自动上线（`.github/workflows/deploy-production.yml`）；手动上线或指定起点用这个工作流的手动触发。上线包只用 `scripts/delivery-mode/make-packet.py prepare` 生成，不复制、不手改；要改上线做的事，改模板或实例文件。脚本拒绝时照它打印的原因处理。
+- Andy 要求退回时运行 `bash scripts/delivery-mode/rollback.sh <同一个上线包目录>`；恢复点之后写入的数据会丢。
+- 登录生产机只为上线、回滚和诊断。破坏性步骤（停服务、改配置、删数据）之前先核对证据、先备份；出故障先恢复服务再调查；系统命令写绝对路径；绝不打印、复制出服务器或提交任何生产机密，绝不以生产账号跑测试，事后告诉 Andy 运行了什么。
 
 <a id="draft-then-ready"></a>
-
 ## 草稿和准备合并
 
-这一节在快速模式和完整模式下都适用，约束所有代理开的 PR。
+两种模式都适用。
 
-1. PR 一律先开成草稿。开发、修改、跑本地基本检查都在草稿上做，每个提交照旧立即推送。草稿上 `CI`、`Apple`、`TestFlight` 工作流的作业都不跑，只有 `ci/required` 用几秒钟判失败，所以推得再勤也几乎不占机器。
-2. 改动做完、本地基本检查都通过、预计不会再推新提交时，才把 PR 标成“准备合并”（ready for review）：这一次推送就是打算合并的那一版。不为了“先看看 CI 怎么说”提前标。
-3. 标成准备合并以后还要改的（CI 失败、Andy 提意见、合并冲突要把 `main` 合进来），先在本地把这一轮要改的全部改完、跑过相关的基本检查，再一次推送；这一轮可以有好几个提交，但一起推。这是 [AGENTS.md](../../AGENTS.md#pushing-commits) “每个提交立即推送”的例外，只在 PR 已标成准备合并时适用。
-4. 一轮改不完、还要接着开发的（改动范围变大、要等别的 PR、要分几天做），先把 PR 转回草稿（GitHub 页面上的 “Convert to draft”，或 GraphQL 的 `convertPullRequestToDraft`），回到第 1 条，做完再标准备合并。不让一个长期开着的 PR 停在“准备合并”上一次次推。
-5. 以前写的“线程开始代码复核时就把 PR 标成准备合并，CI 和复核同时跑”作废：OpenCode 复核已暂停；复核恢复后，也是改动稳定了才标准备合并，复核意见引起的修改按第 3 条一轮一推。
-
-为什么：PR 上的 `CI` 和 `Apple` 工作流对同一个 PR 设了“新推送取消旧运行”（`cancel-in-progress`），每推一次，正在跑的整套检查就被取消、从头再来，已经用掉的机器时间全部作废，还占着别的 PR 要用的机器。Andy 的 GitHub 账号是免费账号，同时能用的机器有上限，2026-11-24 到 11-27 的 GitHub Actions 运行统计里，Linux 机器在 432 个 10 分钟时段里有 140 段同时用满 20 台，Mac 机器有 116 段用满 5 台；最后被取消的运行占了 Linux 机器时间的 19.0%、Mac 机器时间的 27.0%。同一段时间合并的 134 个 PR，每个平均触发 5.3 次 `CI` 运行（中位数 3，最多的一个 PR 触发了 140 次各类运行）。
+1. PR 一律先开成草稿，开发和本地检查都在草稿上做，每个提交照常立即推送；草稿上 CI 不跑，`ci/required` 以 `CI_DRAFT_UNVERIFIED` 失败，不用管。
+2. 改动做完、本地基本检查都过、预计不再推新提交时，才标成准备合并；不为“先看看 CI 怎么说”提前标。
+3. 标了之后还要改的，在本地一轮改完、跑过相关检查再一次推送（每推一次，正在跑的整套 CI 都会被取消重来）。
+4. 一轮改不完的，先转回草稿，做完再标。
 
 <a id="back-to-full"></a>
 <a id="switching-back-to-full-mode"></a>
-
 ## 切回完整模式
 
-当用户要求时，把 `full` 提交到 `DELIVERY_MODE`，然后在一个补课任务中：运行 `document-governance` 技能的 `validate_docs.py . --strict` 并修复每一个发现的问题，对照当前代码审查每份 Runbook，更新那些带 `Docs: deferred (fast mode)` 的提交留下的文档，在 GitHub CI 上对当前版本跑一次全量测试，先和 Andy 定好第 4 层（已安装的产品路径）在哪台机器上跑并跑受影响的场景，确认 GitHub Actions 已打开（Settings → Actions → General），然后运行 `scripts/delivery-mode/github-ruleset.sh full`；Actions 关闭时，完整规则集会一直等待 `ci/required` 检查，从而阻止每一次合并。
+Andy 要求时把 `full` 提交到 `DELIVERY_MODE`，然后补课：跑文档严格校验并修完，对照代码核每份 Runbook，补上 `Docs: deferred (fast mode)` 留下的文档，在 CI 上对当前版本跑一次全量测试，和 Andy 定好已安装产品路径的测试在哪台机器上跑，最后由 Andy 运行 `scripts/delivery-mode/github-ruleset.sh full`。

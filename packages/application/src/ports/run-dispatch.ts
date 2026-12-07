@@ -87,7 +87,6 @@ export interface RunExecutionLeaseClaim {
   readonly deploymentId: ProductAuthorityFence["deploymentId"];
   readonly authorityEpoch: number;
   readonly fencingToken: number;
-  /** Trusted consumer identity captured by the dispatch factory. */
   readonly consumerId: string;
 }
 
@@ -106,11 +105,6 @@ export function claimFromRunExecutionLease(lease: RunExecutionLease): RunExecuti
   });
 }
 
-/**
- * Synchronous guard used by a SQLite writer that already owns its transaction.
- * It deliberately has no Promise-returning methods: checking in one RPC and
- * writing in another transaction would reintroduce a lease TOCTOU window.
- */
 export interface RunExecutionLeaseTransactionGuard {
   assertHeldInTransaction(input: {
     readonly runId: RunId;
@@ -163,20 +157,12 @@ export interface RunDispatchPort {
     readonly executionLeaseId: RunExecutionLeaseId;
     readonly at: string;
   }): Promise<RunExecutionLease>;
-  /**
-   * Read-only lookup of the current unreleased lease for a Run, used by host
-   * coordinators that must bind a durable decision to the live execution
-   * authority. It grants nothing: every consumer still compares the returned
-   * lease against the claim it was given and revalidates inside its own
-   * transaction.
-   */
   currentExecutionLease?(input: {
     readonly runId: RunId;
     readonly at: string;
   }): Promise<RunExecutionLease | undefined>;
 }
 
-/** Recovery can quarantine uncertain work, but cannot grant permission to execute it. */
 export interface RunReconciliationPort {
   settleExpired(input: {
     readonly runId: RunId;

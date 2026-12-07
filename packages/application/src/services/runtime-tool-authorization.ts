@@ -1,6 +1,5 @@
 import type { PermissionDecision, RuntimeToolExecutionResult } from "../ports/index.js";
 
-/** Every governed tool uses the same suspension contract; no model result on ASK. */
 export function runtimeToolAuthorizationResult(
   decision: Exclude<PermissionDecision, { decision: "ALLOW" }>,
 ): RuntimeToolExecutionResult {

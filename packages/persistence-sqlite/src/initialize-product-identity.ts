@@ -7,8 +7,6 @@ import {
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 
-/** Offline first installation only, while the caller holds the state-root lock.
- * No existing identity is adopted and no capability or action grant is created. */
 export function initializeProductIdentity(
   database: Database.Database,
   input: {

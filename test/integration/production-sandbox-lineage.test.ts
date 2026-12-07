@@ -203,8 +203,6 @@ async function startParent(
     now: T1,
   });
   if (!controlled) return bound.record;
-  // This supplies deterministic supervisor evidence at the journal's trusted
-  // boundary. The test exercises scope inheritance, not OS isolation.
   const evidence = {
     ref: "supervision-lineage",
     digest: "e".repeat(64),
@@ -758,7 +756,6 @@ describe("fixed file recovery into the original SQLite invocation", () => {
           }),
       });
     }
-    // Preserve the native publication, but omit the Worker result in SQLite.
     const recoverOutput = vi.fn(async () => {
       if (!publication) throw new Error("directory recovery must use production composition");
       const proof = await publication.recover(grant);
@@ -905,8 +902,6 @@ describe("fixed file recovery into the original SQLite invocation", () => {
             : {}),
         };
       },
-      // OS/process observation is the only synthetic evidence here. File records,
-      // publication, encrypted artifacts and journal acceptance are real.
       verifyFresh: async (current) => {
         const facts = current.facts;
         return {
@@ -1063,7 +1058,6 @@ describe("prepared file admission", () => {
         const firstPromise = f.services.runtime.prepare(f.input, f.call);
         const secondPromise = f.services.runtime.prepare(secondInput, secondCall);
         const pending = Promise.all([firstPromise, secondPromise]);
-        // Reject on setup failure rather than hiding it behind a barrier timeout.
         await Promise.race([
           arrived,
           pending.then(() => {

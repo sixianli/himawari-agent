@@ -65,7 +65,6 @@ export interface ProtectedWebhookPayloadSink {
   }): Promise<void>;
 }
 
-/** A small fixed-window limiter keeps the webhook route bounded before parsing. */
 export class GitHubWebhookRateLimiter {
   private readonly buckets = new Map<string, { windowStartedAt: number; count: number }>();
   private readonly limit: number;

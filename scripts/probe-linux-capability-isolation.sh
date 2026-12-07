@@ -1,8 +1,5 @@
 #!/bin/sh
 
-# This is a bounded Linux qualification probe. It is intentionally independent
-# of Node and never injects a host executable into the sandbox payload. The
-# runtime root must already contain a complete, provisioned loader/runtime.
 
 set -eu
 
@@ -132,8 +129,6 @@ run_sandbox() {
     "$@"
 }
 
-# The control has no inner NPROC limit and proves that the provisioned fork
-# probe itself can fork. It is not a no-limits production launch path.
 run_sandbox_without_nproc() {
   "$outer_prlimit_path" \
     --cpu=5 \
@@ -160,8 +155,6 @@ run_sandbox_without_nproc() {
 run_sandbox_without_nproc "$sandbox_fork_probe" --probe-unbounded >/dev/null 2>&1 || fail "unbounded fork control failed"
 printf '%s\n' 'NPROC_UNBOUNDED_CONTROL=PASS'
 
-# The fork probe must return 0 only after observing EAGAIN at the configured
-# process ceiling. A successful extra fork is a failure, not a soft warning.
 run_sandbox "$sandbox_fork_probe" --assert-nproc >/dev/null 2>&1 || fail "inner NPROC fork probe failed"
 printf '%s\n' 'NPROC_INTERNAL_FORK=PASS'
 
@@ -249,7 +242,6 @@ wait_reader_closed() {
   reader_pid=
 }
 
-# A process-group termination must close the payload's inherited descriptor.
 start_long_running
 "$kill_path" -TERM -- "-$probe_pid" 2>/dev/null || fail "process-group signal was not delivered"
 wait_for_exit "$probe_pid"
@@ -257,8 +249,6 @@ wait_reader_closed
 probe_pid=
 printf '%s\n' 'PROCESS_GROUP_CLEANUP=PASS'
 
-# Killing only the outer parent exercises bubblewrap --die-with-parent. The
-# FIFO reader exits only when the sandbox child closes its descriptor.
 start_long_running
 "$kill_path" -KILL -- "$probe_pid" 2>/dev/null || fail "parent-death signal was not delivered"
 wait_for_exit "$probe_pid"

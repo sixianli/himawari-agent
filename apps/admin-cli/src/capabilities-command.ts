@@ -18,8 +18,6 @@ type ProductConfiguration = Awaited<ReturnType<JsonFileConfigurationPort["load"]
 
 const invalid = () => new Error("ADMIN_CAPABILITIES_INPUT_INVALID");
 
-/** Register an explicitly confirmed, already-qualified installation. This command
- * neither runs qualification nor elevates an unqualified declaration. */
 export async function runCapabilitiesCommand(args: readonly string[]): Promise<unknown> {
   if (
     args[1] === "register" &&

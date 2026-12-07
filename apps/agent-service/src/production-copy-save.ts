@@ -11,7 +11,6 @@ import {
   type WorkspaceCopySaveSnapshot,
 } from "@himawari-agent/platform-node";
 
-/** Freeze one selected change before admission; no source target is changed here. */
 export async function prepareProductionCopySave(input: {
   readonly scope: SandboxScope;
   readonly now: string;
@@ -105,7 +104,6 @@ export async function prepareProductionCopySave(input: {
   return frozen;
 }
 
-/** Dependency stability is an exclusive coordination claim, never additional write authority. */
 export async function resolveProductionCopySaveClaims(input: {
   scope: SandboxScope;
   binding: SandboxHostBinding;
@@ -128,8 +126,6 @@ export async function resolveProductionCopySaveClaims(input: {
   return claims;
 }
 
-/** Import original runner checkpoints in revision order. Reconciliation never
- * invokes the file mutator and cannot roll back a later user edit. */
 export async function importProductionCopySave(input: {
   readonly scope: SandboxScope;
   readonly workspace: string;

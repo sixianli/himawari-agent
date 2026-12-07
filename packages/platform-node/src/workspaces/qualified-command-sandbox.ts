@@ -30,11 +30,6 @@ export interface CommandSecretValueResolver {
   }>;
 }
 
-/**
- * Trusted host boundary for command-secret material. Secret values exist only
- * while constructing the child environment and while redacting the completed
- * byte streams; neither value nor environment is returned to application code.
- */
 export class QualifiedCommandSandbox implements CommandSandboxPort {
   readonly #launches: CommandSandboxLaunchProvider;
   readonly #secrets: CommandSecretValueResolver;

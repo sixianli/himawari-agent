@@ -22,8 +22,6 @@ const qualification = { qualificationRef: "qualification:test" };
 const repositoryAccess = vi.fn(() => {
   throw new Error("REPOSITORY_INITIALIZATION_REACHED");
 });
-// The snapshot loader and repository are external boundaries. Stop at the first
-// repository access to prove verification completes before service composition.
 const options = {
   configuration: { capabilityDeployment: {}, modelDescriptors: [] },
   repository: { sandboxJobJournal: repositoryAccess },

@@ -32,6 +32,5 @@ export function isPublicWebAddress(address: string): boolean {
   if (address.includes("%")) return false;
   const family = isIP(address);
   if (family === 4) return !blocked.check(address, "ipv4");
-  // Fail closed for mapped, transition, local, multicast and unallocated IPv6.
   return family === 6 && globalV6.check(address, "ipv6") && !blocked.check(address, "ipv6");
 }

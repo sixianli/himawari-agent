@@ -52,7 +52,6 @@ export interface MacSeatbeltXpcClient {
 
 const READ_ONLY_GIT_OPERATIONS = new Set(["diff", "log", "rev-parse", "show", "status"]);
 
-/** Trusted adapter for the signed, read-only App Sandbox/XPC helper. */
 export class MacSeatbeltXpcCommandSandbox implements CommandSandboxPort {
   readonly #client: MacSeatbeltXpcClient;
   readonly #expectedRuntimeIdentity: string;

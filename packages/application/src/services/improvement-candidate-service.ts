@@ -248,7 +248,6 @@ export class ImprovementCandidateService {
     for (const observation of candidates) {
       const observed = await this.#dependencies.state.read({ ownerId, agentId }, observation.id);
       if (!observed) continue;
-      // Security response recovery is independent of the artifact's expiry and cleanup status.
       const candidate = await this.#resumeSecurityResponse(observed);
       if (
         candidate.cleanup?.status === "completed" ||

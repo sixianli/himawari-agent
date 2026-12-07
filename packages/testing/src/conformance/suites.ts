@@ -139,9 +139,7 @@ export function stateStorePortConformance(harness: PortConformanceHarness<StateS
         try {
           const exposed = first?.value as { nested: { value: number } };
           exposed.nested.value = 2;
-        } catch {
-          // Frozen values are also valid defensive isolation.
-        }
+        } catch {}
         expect(await port.read("run:01")).toMatchObject({ value: { nested: { value: 1 } } });
       });
     });

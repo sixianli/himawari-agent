@@ -25,10 +25,6 @@ export type HostProviderSecretSourceKind = Extract<
   "macos-keychain" | "systemd-credential" | "restricted-secret-file"
 >;
 
-/**
- * Provider credentials are opaque text values, not fixed-size encryption keys.
- * Implementations must return the value only to the trusted adapter boundary.
- */
 export interface HostProviderSecretSource {
   readonly kind: HostProviderSecretSourceKind;
   readonly productionSuitable: boolean;
