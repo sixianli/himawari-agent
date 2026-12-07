@@ -67,6 +67,31 @@ extension M {
         text("\(finished) 个，完成 \(completed)", ja: "\(finished) 件、完了 \(completed)", en: "\(finished), \(completed) completed")
     }
 
+    static var developerSpeed: String { text("回答速度", ja: "応答の速さ", en: "Response speed") }
+    static var developerFirstText: String { text("开始出字", ja: "書き始めまで", en: "Time to first text") }
+    static var developerFirstTextCount: String { text("算进去的回答", ja: "数えた応答", en: "Answers counted") }
+    static var developerSpeedFooter: String {
+        text(
+            "开始出字：从服务器收到你发的消息，到回答的第一个字开始出来。只算你发起的任务，中间查资料、用工具的时间也算在内。上一段是上一段时间的中位数。",
+            ja: "書き始めまで：あなたのメッセージをサーバーが受け取ってから、答えの最初の文字が出始めるまで。あなたから始まったタスクだけを数え、途中で調べたりツールを使ったりした時間も含みます。前の期間は前の期間の中央値です。",
+            en: "Time to first text: from the server receiving your message to the first character of the answer. Only tasks you started count, and time spent looking things up or using tools is included. Previous is the median of the previous period.")
+    }
+
+    static var developerTools: String { text("工具调用", ja: "ツールの呼び出し", en: "Tool calls") }
+    static func developerToolDetail(failed: Int, notDispatched: Int, unresolved: Int, medianMs: Int?) -> String {
+        let time = medianMs.map { developerDuration(milliseconds: $0) } ?? developerNoData
+        return text(
+            "失败 \(failed) · 没发出 \(notDispatched) · 结果不明 \(unresolved) · 用时中位 \(time)",
+            ja: "失敗 \(failed) · 送られず \(notDispatched) · 結果不明 \(unresolved) · 時間の中央値 \(time)",
+            en: "\(failed) failed · \(notDispatched) not sent · \(unresolved) unknown · median \(time)")
+    }
+    static var developerToolsFooter: String {
+        text(
+            "这段时间里每个工具被调用的次数，按次数排。失败：工具报错。没发出：被拦下或没送出去。结果不明：发出去了但不知道成没成。用时：工具从开始到结束。只记工具名和结果，不记参数和内容。",
+            ja: "この期間に各ツールが呼ばれた回数で、多い順に並べます。失敗：ツールがエラーを返した。送られず：止められたか送られなかった。結果不明：送ったが成否がわからない。時間：ツールの開始から終了まで。ツール名と結果だけを記録し、引数や内容は残しません。",
+            en: "How often each tool was called in this period, most used first. Failed: the tool returned an error. Not sent: stopped or never sent. Unknown: sent, but whether it worked isn't known. Time: from the tool starting to finishing. Only tool names and outcomes are kept, never arguments or content.")
+    }
+
     static var developerPeople: String { text("用户", ja: "ユーザー", en: "Users") }
     static var developerOwners: String { text("用户数", ja: "ユーザー数", en: "Users") }
     static var developerActiveOwners: String { text("活跃用户", ja: "アクティブなユーザー", en: "Active users") }
@@ -150,11 +175,22 @@ extension M {
             ja: "\(count) 回：追加 \(created)、変更 \(updated)、破棄 \(trashed)",
             en: "\(count) batches: \(created) added, \(updated) changed, \(trashed) trashed")
     }
+    static func developerMemoryChange(_ kind: String) -> String {
+        switch kind {
+        case "created": text("新增", ja: "追加", en: "Added")
+        case "updated": text("自动修改", ja: "自動で変更", en: "Changed automatically")
+        case "edited": text("你改过", ja: "あなたが編集", en: "Edited by you")
+        case "reaffirmed": text("再次确认", ja: "再確認", en: "Confirmed again")
+        case "restored": text("恢复", ja: "復元", en: "Restored")
+        default: kind
+        }
+    }
+    static var developerMemoryRetired: String { text("作废", ja: "破棄", en: "Retired") }
     static var developerMemoryFooter: String {
         text(
-            "现有记忆：状态为有效的条数。下面按整理的种类列这段时间开始的批次，种类从服务器的种类表读。",
-            ja: "今ある記憶：有効な状態の件数。下には、この期間に始まった整理を種類ごとに並べます。種類はサーバーの一覧から読みます。",
-            en: "Active memories: entries in the active state. Below are batches started in this period by kind; kinds come from the server's list.")
+            "现有记忆：状态为有效的条数。新增、修改、确认、恢复：这段时间里记忆历史里各有几条。作废：这段时间里被归档或放进回收站、现在还在那个状态的条数，按最后改动时间算。下面按整理的种类列这段时间开始的批次，种类从服务器的种类表读。",
+            ja: "今ある記憶：有効な状態の件数。追加・変更・再確認・復元：この期間の記憶の履歴にそれぞれ何件あるか。破棄：この期間にアーカイブかゴミ箱に移され、今もその状態のもの。最後の変更時刻で数えます。下には、この期間に始まった整理を種類ごとに並べます。種類はサーバーの一覧から読みます。",
+            en: "Active memories: entries in the active state. Added, changed, confirmed, restored: how many entries of each the memory history holds for this period. Retired: archived or moved to the trash in this period and still there, by last change time. Below are batches started in this period by kind; kinds come from the server's list.")
     }
 
     static var developerStatus: String { text("状态", ja: "状態", en: "Status") }

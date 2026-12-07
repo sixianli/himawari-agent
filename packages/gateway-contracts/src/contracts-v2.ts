@@ -1236,6 +1236,11 @@ const developerLocalDate: Schema<string> = {
 const developerName = boundedString(200);
 const developerCount = integer(0);
 const developerRate = nullable(numberInRange(0, 1));
+const developerDurationSchema = object({
+  count: integer(1),
+  median: developerCount,
+  p95: developerCount,
+});
 const developerTaskTotalsSchema = {
   finished: developerCount,
   completed: developerCount,
@@ -1265,9 +1270,7 @@ const developerOverviewSnapshotSchema = object({
       previousSuccessRate: developerRate,
       bySource: array(object({ source: developerName, ...developerTaskTotalsSchema })),
       daily: array(object({ date: developerLocalDate, ...developerTaskTotalsSchema })),
-      completedDurationMs: nullable(
-        object({ count: integer(1), median: developerCount, p95: developerCount }),
-      ),
+      completedDurationMs: nullable(developerDurationSchema),
       truncated: booleanValue,
       stuck: developerCount,
     }),
@@ -1308,8 +1311,24 @@ const developerOverviewSnapshotSchema = object({
       byCreator: array(object({ createdBy: developerName, count: developerCount })),
       metCount: developerCount,
     }),
+    speed: object({
+      firstText: nullable(developerDurationSchema),
+      previousFirstText: nullable(developerDurationSchema),
+    }),
+    tools: array(
+      object({
+        tool: developerName,
+        calls: developerCount,
+        failed: developerCount,
+        notDispatched: developerCount,
+        unresolved: developerCount,
+        duration: nullable(developerDurationSchema),
+      }),
+    ),
     memory: object({
       active: developerCount,
+      changes: array(object({ kind: developerName, count: developerCount })),
+      retired: developerCount,
       batches: array(
         object({
           kind: developerName,

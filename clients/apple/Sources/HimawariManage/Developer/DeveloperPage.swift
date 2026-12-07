@@ -51,9 +51,11 @@ struct DeveloperOverviewSections: View {
             }
         }
         tasks
+        if overview.speed.firstText != nil || overview.speed.previousFirstText != nil { speed }
         people
         if overview.approvalTotal > 0 { approvals }
         if !overview.models.isEmpty { models }
+        if !overview.tools.isEmpty { tools }
         if !overview.actions.byTool.isEmpty { actions }
         if overview.proposalTotal > 0 { proposals }
         if overview.conditionTaskTotal > 0 { conditionTasks }
@@ -91,6 +93,42 @@ struct DeveloperOverviewSections: View {
                 if overview.tasks.truncated { Text(M.developerTruncated) }
                 Text(M.developerTasksFooter)
             }
+        }
+    }
+
+    private var speed: some View {
+        Section {
+            DeveloperLine(
+                title: M.developerFirstText,
+                value: overview.speed.firstText.map { M.developerDurationsValue(median: $0.median, p95: $0.p95) } ?? M.developerNoData,
+                detail: M.developerPrevious(
+                    overview.speed.previousFirstText.map { M.developerDuration(milliseconds: $0.median) } ?? M.developerNoData))
+            if let firstText = overview.speed.firstText {
+                DeveloperLine(title: M.developerFirstTextCount, value: firstText.count.formatted())
+            }
+        } header: {
+            Text(M.developerSpeed)
+        } footer: {
+            Text(M.developerSpeedFooter)
+        }
+    }
+
+    private var tools: some View {
+        Section {
+            ForEach(overview.tools, id: \.tool) { tool in
+                DeveloperLine(
+                    title: tool.tool,
+                    value: tool.calls.formatted(),
+                    detail: M.developerToolDetail(
+                        failed: tool.failed,
+                        notDispatched: tool.notDispatched,
+                        unresolved: tool.unresolved,
+                        medianMs: tool.duration?.median))
+            }
+        } header: {
+            Text(M.developerTools)
+        } footer: {
+            Text(M.developerToolsFooter)
         }
     }
 
@@ -188,6 +226,10 @@ struct DeveloperOverviewSections: View {
     private var memory: some View {
         Section {
             DeveloperLine(title: M.developerActiveMemories, value: overview.memory.active.formatted())
+            ForEach(overview.memory.changes, id: \.name) { change in
+                DeveloperLine(title: M.developerMemoryChange(change.name), value: change.count.formatted())
+            }
+            DeveloperLine(title: M.developerMemoryRetired, value: overview.memory.retired.formatted())
             ForEach(Array(overview.memory.batches.enumerated()), id: \.offset) { _, batch in
                 DeveloperLine(
                     title: M.developerBatchTitle(kind: batch.kind, undone: batch.undone),
