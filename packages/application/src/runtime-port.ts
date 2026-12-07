@@ -91,7 +91,12 @@ export type {
   ModelInvocationUnknownReason,
   ModelInvocationUsage,
 } from "./ports/model-invocation.js";
-export type { ModelUsageObservation, ModelUsageStorePort } from "./ports/model-usage.js";
+export type {
+  ModelRequestShape,
+  ModelUsageObservation,
+  ModelUsageStorePort,
+} from "./ports/model-usage.js";
+export { cacheMiss } from "./ports/model-usage.js";
 export type {
   PayloadProtectionRequest,
   PayloadProtectorPort,

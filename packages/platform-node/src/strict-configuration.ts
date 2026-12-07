@@ -9,6 +9,7 @@ import {
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   type ApplePushConfiguration,
   type ApplePushEnvironment,
+  type CacheAlertConfiguration,
   type CapabilityDeploymentConfiguration,
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
@@ -1700,6 +1701,16 @@ function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
   });
 }
 
+function parseCacheAlert(value: unknown): CacheAlertConfiguration {
+  const field = "configuration.runPolicy.cacheAlert";
+  const input = record(value, field);
+  rejectUnknown(input, ["floorPermille", "dropPermille"], field);
+  return Object.freeze({
+    floorPermille: integer(input["floorPermille"], `${field}.floorPermille`, 0, 1000),
+    dropPermille: integer(input["dropPermille"], `${field}.dropPermille`, 0, 1000),
+  });
+}
+
 function parseRunPolicy(value: unknown): RunPolicyConfiguration {
   const input = record(value, "configuration.runPolicy");
   rejectUnknown(
@@ -1712,6 +1723,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "ownerIntentCheck",
       "freezeThreadPrompts",
       "operator",
+      "cacheAlert",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1810,6 +1822,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       : {
           operator: boolean(input["operator"], "configuration.runPolicy.operator"),
         }),
+    ...(input["cacheAlert"] === undefined
+      ? {}
+      : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
     memoryLimit,
   });
 }

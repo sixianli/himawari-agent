@@ -1217,6 +1217,29 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
   }
 });
 
+it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anything else", () => {
+  const raw = config("/tmp/himawari-cache-alert-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.cacheAlert).toBe(
+    undefined,
+  );
+  raw["runPolicy"] = { ...policy, cacheAlert: { floorPermille: 850, dropPermille: 50 } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.cacheAlert).toEqual({
+    floorPermille: 850,
+    dropPermille: 50,
+  });
+  for (const cacheAlert of [
+    { floorPermille: 1001, dropPermille: 50 },
+    { floorPermille: 0.85, dropPermille: 50 },
+    { floorPermille: 850 },
+    { floorPermille: 850, dropPermille: 50, extra: 1 },
+  ]) {
+    raw["runPolicy"] = { ...policy, cacheAlert };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
 it("[HOME-settings] fills home feed settings from the defaults and rejects values outside their bounds", () => {
   const raw = config("/tmp/himawari-home-feed-config");
   const policy = {

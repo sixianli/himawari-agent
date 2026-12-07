@@ -63,7 +63,7 @@ Andy 在 2026-11-05 要求把这些做法整理成最佳实践，用来指导 Hi
 | 6 | 系统提示和工具按对话冻结，只在规定的几种情况下换新并留记录 | S6 | 做到（[ADR 0303](adr/0303-what-the-model-is-sent.md)）；“工具参数结构变了也换新”2026-11-05 获批并已实现（只改说明文字不换新）；只在一轮运行开始时判断，运行中途不换新 |
 | 7 | 工具集合尽量不变，不能用的工具由执行端拒绝，而不是删掉 | S2、S5、S7 | 部分做到：本项目选择“工具集合变了换新一次”，只因执行句柄出现的工具接在冻结工具后面并计数；它们出现或消失的那一轮，冻结工具之后的系统提示和历史整段重算。`device_action`、`perception_read` 两个工具的定义是固定文字，和有没有配对设备、设备支持哪些动作无关；现在能做什么由 `device_action` 的 `describe` 结果告诉模型，所以配对、换设备、加动作都不会改变请求开头。这两个工具上线的那一次，每个老对话按“工具集合变了”换新一次。连接其他应用的 `app_action` 同样是固定文字，接了哪些应用、应用有哪些工具由它的 `describe` 告诉模型（[ADR 0311](adr/0311-connecting-apps-through-remote-mcp.md)）；它上线时老对话也换新一次 |
 | 8 | 同一对话中途不换模型、不换推理强度，其他请求参数保持稳定 | S1、S2、S6 | 换模型或推理强度会换新一次（ADR 0165），没有阻止中途更换 |
-| 9 | 同一对话的请求送到同一个服务方 | S2、S6 | Magpie 发会话亲和头（`packages/runtime-pi/src/configured-model-binding.ts` 的 `sendSessionAffinityHeaders`）；没有传缓存路由键；实际是否稳定**未核实**，见[已知差距](#gaps) |
+| 9 | 同一对话的请求送到同一个服务方 | S2、S6 | 做到：Magpie 发会话亲和头（`packages/runtime-pi/src/configured-model-binding.ts` 的 `sendSessionAffinityHeaders`），值按对话算，同一对话每一轮都一样（`packages/runtime-pi/test/prompt-prefix.compat.test.ts` 的 `[CACHE-ROUTE]`）。2026-12-07 以前它混进了登录会话或收件箱条目的编号，收件箱带来的每一轮、换入口的那一轮都换一个编号，OpenCode Go 按编号分缓存，所以生产上每轮第一次调用一个 token 都不命中 |
 | 10 | 序列化确定：JSON 键顺序、工具顺序、列表顺序固定 | S7 | 冻结后系统提示和工具按原字节读回；资料块和运行环境说明的列表顺序固定（ADR 0164） |
 | 11 | 遮盖确定：一段内容的遮法只取决于它自己、前面的内容和提示词目录生成的固定文字清单（固定文字不检查、也不当关键词上下文）；出口遮盖认出的密码或验证码（满 6 个字符）会被记下，在点名的那条消息里和同一次请求后面的消息里，单独出现的地方都遮 | 本项目 | 做到（`packages/application/src/services/model-egress.ts`、`packages/sensitive-capture/src/redaction.ts`、`packages/prompt-catalog/src/trusted.ts`）；例外条款 2026-11-05 获批；固定文字清单见 I-78 |
 | 12 | 压缩集中做、少做，用总输入费用判断是否值得 | S2、S8 | 压缩由 Pi 自动触发；没有按费用评估 |
@@ -86,8 +86,7 @@ Andy 在 2026-11-05 要求把这些做法整理成最佳实践，用来指导 Hi
 
 ## 已知差距
 
-1. **同一对话会不会换服务方，还没核实（第 9 条）。**生产主用 Magpie，它带会话亲和头；`providerRouting.order` 只对 Vercel AI Gateway 生效，Magpie 不接受这个配置（`packages/runtime-pi/src/configured-model-binding.ts`）。会话亲和是否真的让同一对话落在同一处，要看 Magpie 的路由日志确认；不稳定的话，再决定要不要传固定的路由键。
-2. **低命中只写日志，不报警（见[怎么检查](#gates)）。**业界把命中率当可用性指标（S5）。可以并进上面任一项一起做。
+1. **低命中只写日志，不报警（见[怎么检查](#gates)）。**业界把命中率当可用性指标（S5）。开发者页已按 ADR 0327 把低于红线或比上一版掉得多的版本标红，但还不主动推送。
 
 [↑ 返回目录](#contents)
 
