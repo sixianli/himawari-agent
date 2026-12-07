@@ -157,8 +157,6 @@ async function fixture(legacy = false) {
         },
       },
     });
-  // This service-level fixture starts from a claimable context checkpoint.
-  // It does not simulate recovery of a crashed runtime_running Pi loop.
   if (!f.call.context) throw new Error("context required");
   const contextPayload = await f.persist("queue-test-context", { context: "service fixture" });
   await f.repository
@@ -328,7 +326,6 @@ it("resumes a durable unconsumed queue with one original receipt and no deadline
     outcome: "result_unknown",
     errorCode: "WORKER_RESULT_RECONCILIATION_REQUIRED",
   });
-  // The fixture only delivered a cancellation notification, not a host release proof.
   expect(
     await f.services.brokerV2.preparations.readAdmission(f.prepared.plan.identity),
   ).toMatchObject({ phase: "reserved" });
@@ -539,7 +536,6 @@ it.each(
     else if (change === "cancelled") await f.cancelRun();
     else if (change === "budget-tightened") f.tightenCeiling();
     else if (change === "policy-disabled") {
-      // Controlled policy edit at the durable boundary, not a browser settings test.
       const db = new Database(path.join(f.f.resource.stateRoot, "product.sqlite"));
       try {
         db.prepare("UPDATE product_state_records SET revision=2, value_json=? WHERE key=?").run(
@@ -564,7 +560,6 @@ it.each(
   };
   if (boundary === "queued") await changeAuthority();
   else f.setBeforeAccept(changeAuthority);
-  // Expired or cancelled Runs can no longer persist a tool result either.
   const result = await resumed.execute(f.call).catch((error: unknown) => error);
   expect(changed).toBe(true);
   const delegated = boundary === "before-execute" ? 1 : 0;

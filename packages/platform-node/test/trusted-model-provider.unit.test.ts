@@ -577,7 +577,6 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
 
     await expect(async () => {
       for await (const _event of model.invoke(invocation())) {
-        // Drain the generator so settlement is observed.
       }
     }).rejects.toMatchObject({
       code: "PORT_INVALID_OPERATION",
@@ -623,7 +622,6 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
 
     await expect(async () => {
       for await (const _event of model.invoke(invocation())) {
-        // Drain the generator so the pre-start failure is observed.
       }
     }).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
     expect(released).toEqual(["released"]);
@@ -684,7 +682,6 @@ describe("model request cancellation", () => {
       const input = { ...invocation(), signal: controller.signal };
       await expect(async () => {
         for await (const _event of model.invoke(input)) {
-          /* drain accounting */
         }
       }).rejects.toThrow();
       expect(events).not.toContain("settled");
@@ -739,7 +736,6 @@ it("records cancellation when transport reports a terminal failure instead of th
     },
   });
   for await (const _event of model.invoke({ ...invocation(), signal: controller.signal })) {
-    /* drain */
   }
   expect(unknown).toEqual(["cancel_unresolved"]);
 });

@@ -97,7 +97,6 @@ afterAll(async () => {
   await installation?.close();
 });
 const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-/** Exercise the installed preparation module as well as the commit runner. */
 async function prepareFromRuntime(
   input: Parameters<typeof prepareProductionFile>[0],
 ): ReturnType<typeof prepareProductionFile> {
@@ -255,8 +254,6 @@ async function setup(tool: "write" | "edit", relativePath = "file.txt") {
   };
   return { grant, input, filename, platform, preparedFile };
 }
-/** Real built runner process and filesystem; SQLite admission and SRT isolation
- * are verified separately. This launch is not a platform qualification claim. */
 async function run(input: PiRunnerInput) {
   if (process.env["HIMAWARI_FIXED_RUNNER_SANDBOX"] === "1") {
     const policy = {

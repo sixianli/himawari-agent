@@ -8,7 +8,6 @@ import type {
   RuntimeRequest,
 } from "../ports/index.js";
 
-/** Runtime-specific bytes remain opaque; product scope and storage stay in Core. */
 interface RuntimeContinuationDependencies {
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get">;
@@ -115,7 +114,6 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
       executionLease,
       ...semantic
     } = request;
-    // A fresh consumer/lease may resume. Authority changes need separate queue proof; task inputs remain exact.
     return {
       ...semantic,
       authority: {

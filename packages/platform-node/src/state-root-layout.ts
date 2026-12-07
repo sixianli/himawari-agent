@@ -71,12 +71,6 @@ export interface AgentServiceBootBinding {
   readonly fencingToken: number;
 }
 
-/**
- * A Worker publishes its own boot identity before it can authenticate to the
- * Agent.  The binding is deliberately separate from the Agent binding: the
- * Agent learns the exact Worker peer from this atomically replaced record and
- * never admits an arbitrary instance or boot token.
- */
 export interface WorkerServiceBootBinding {
   readonly schemaVersion: 1;
   readonly workerInstanceId: string;

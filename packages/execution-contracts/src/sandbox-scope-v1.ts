@@ -14,8 +14,6 @@ import {
   timestamp,
 } from "./validation.ts";
 
-/** Protected product scope metadata. Paths and platform policy are resolved on
- * the bound host, never supplied by model-side tool arguments. */
 const scopeIdentity = {
   ownerId: machineString,
   agentId: machineString,
@@ -149,7 +147,6 @@ const publication = object({
     modifiedAtMillis: finiteTime,
   }),
 });
-/** Host-created immutable candidates; these fields are never model arguments. */
 export const sandboxPreparedFileSchema = object({
   schemaVersion: literal("sandbox-prepared-file.v1"),
   content: publication,
@@ -158,7 +155,6 @@ export const sandboxPreparedFileSchema = object({
   resultDigest: digest,
 });
 export type SandboxPreparedFile = InferSchema<typeof sandboxPreparedFileSchema>;
-/** The host freezes both paths and parent chains before directory-move admission. */
 export const sandboxDirectoryMoveSchema = object({
   schemaVersion: literal("sandbox-directory-move.v1"),
   sourceRelativePath: relativeFilePath,
@@ -169,8 +165,6 @@ export const sandboxDirectoryMoveSchema = object({
 });
 export type SandboxDirectoryMove = InferSchema<typeof sandboxDirectoryMoveSchema>;
 
-/** Agent-authenticated copy directory. Source read authority stays in directoryGrant;
- * this root never grants write access to the source. The host validates its private location. */
 export const sandboxWorkspaceCopySchema = object({
   canonicalRootId: machineString,
   canonicalPath: sandboxHostPathSchema,
@@ -179,7 +173,6 @@ export const sandboxWorkspaceCopySchema = object({
 });
 export type SandboxWorkspaceCopy = InferSchema<typeof sandboxWorkspaceCopySchema>;
 
-/** A single Owner-prepared copy change, carried as an immutable staged snapshot. */
 export const sandboxCopySaveSchema = object({
   operationId: machineString,
   canonicalHash: machineString,
@@ -196,8 +189,6 @@ export type SandboxScope = InferSchema<typeof sandboxScopeShape> & {
   readonly preparedFile?: SandboxPreparedFile;
   readonly directoryMove?: SandboxDirectoryMove;
 };
-/** An additive field is emitted only for the versioned fixed-file contract.
- * Old strict readers reject it; missing metadata never enables narrower access. */
 export const sandboxScopeSchema: Schema<SandboxScope> = {
   parse(value, path = "$") {
     if (!value || typeof value !== "object" || Array.isArray(value))
@@ -261,7 +252,6 @@ export const sandboxScopeSchema: Schema<SandboxScope> = {
   },
 };
 
-/** Private-only scope cannot carry a user directory or fixed-file target. Old readers reject v2. */
 const sandboxNetworkScopeShape = object({
   schemaVersion: literal("sandbox-scope.v2"),
   ...scopeIdentity,
@@ -286,7 +276,6 @@ export const sandboxExecutionScopeSchema: Schema<SandboxExecutionScope> = {
   },
 };
 
-/** Resolved by Agent authority; any prepared-file locator is bound to the target host. */
 export const resolvedSandboxScopeSchema = object({
   scope: sandboxExecutionScopeSchema,
   allowedDomains: array(sandboxNetworkDomainSchema),

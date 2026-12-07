@@ -16,8 +16,6 @@ import { createBrokerSandboxExecution } from "./broker-sandbox-execution.js";
 import { createProductSandboxHostSession } from "./product-job-host.js";
 import type { ProductionPayloadBrokerClient } from "./production-payload-broker-client.js";
 
-/** Resolves only authenticated Agent scope and pinned host inventory. It never
- * reads SQLite or derives execution permissions from model arguments. */
 export function createProductionSandboxWorker(options: {
   readonly configuration: Pick<ProductConfiguration, "deploymentId" | "capabilityDeployment">;
   readonly peer: ExecutionAdmissionPeerBinding;
@@ -109,8 +107,6 @@ export function createProductionSandboxWorker(options: {
           cleanupTimeoutMs: 5000,
         },
         async (result) => {
-          // Preserve the registered program's existing stdout Payload contract.
-          // Resource samples travel in the job observation, not a second output envelope.
           const bytes = result.stdout;
           const outputRef = await payloads.writeOutput(
             invocation,

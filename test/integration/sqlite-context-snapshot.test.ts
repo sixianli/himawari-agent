@@ -297,7 +297,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       resultRef: "payload-result",
       authority: AUTHORITY,
     });
-    // A later snapshot in the very same parent Run must not change the Fork.
     await history.save({
       runId: first.message.runId,
       dataClassification: "private",

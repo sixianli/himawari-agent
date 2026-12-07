@@ -243,7 +243,6 @@ describe("optional workspace copies", () => {
           throw new Error("unexpected delegation");
         },
       },
-      // These original services are not called by the copy/file commands under test.
       reads: {} as HostFileReadService,
       workspaces: {} as WorkspaceService,
       commits: {} as CommitGateService,

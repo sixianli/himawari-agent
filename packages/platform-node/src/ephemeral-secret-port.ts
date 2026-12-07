@@ -11,13 +11,6 @@ export interface EphemeralSecretPortOptions {
   readonly clock: ClockPort;
 }
 
-/**
- * Holds only opaque handle metadata for the lifetime of one Agent Service
- * process. The credential value is never accepted by this port; trusted host
- * sources resolve it later inside the provider adapter. Handles are
- * intentionally volatile and invocation-scoped rather than another durable
- * secret store.
- */
 export class EphemeralSecretPort implements SecretPort {
   readonly #ids: IdGeneratorPort;
   readonly #clock: ClockPort;

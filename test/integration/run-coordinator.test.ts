@@ -303,8 +303,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     });
     const resumed = await setup.coordinator.execute(setup.input);
     expect(resumed.run.run.status).toBe("cancelled");
-    // The reference Run adapter checks terminal dispatch here; SQLite tests below
-    // cover atomic cancellation of the checkpoint and lease.
     expect(attempts).toBe(1);
   });
   it("interrupts the runtime at its deadline without accepting a late successful answer", async () => {

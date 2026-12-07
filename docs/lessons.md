@@ -305,6 +305,7 @@ verified_at: ""
   - 钩子放在仓库共用的 `.git` 目录里，主目录和 `.ci-output/worktrees/` 下的工作副本提交时都会运行，对 Claude、opencode、Grok 都生效。两个代理的本地拒绝规则禁止 `--no-verify`、`git commit -n`、改 `core.hooksPath` 和直接改 `.git/hooks`，防止绕过。
   - 也可以检查一段已有提交：`python3 .git/hooks/check-new-comments.py --range <起点>..<终点>`。
   - 验证：对 `fc05624b..a8fc08a2` 以退出码 1 拒绝并列出全部 42 行；对 `566a6b6b` 找出漏掉的 3 行；最近 80 个提交里只有这两个被标记，被标记的全是真注释。暂存一个只含 `// probe comment` 的探测文件后执行 `git commit`，钩子以退出码 1 拒绝，HEAD 不变；删掉这些注释后检查通过。
+- 2026-12-06 补上的缺口：上面的钩子只在当时那台机器的 `.git/hooks` 里，不在仓库里，云端线程的克隆没有它，仓库里又积了 611 处注释。现在 `npm run check:code-comments`（`npm run check` 的一步，CI 也跑）扫全部入库的 TypeScript、JavaScript、Swift、Python 和 shell 文件，有一处注释就报 `CODE_COMMENT <文件>:<行>` 并失败；工具指令照旧放行，`scripts/delivery-mode/packet-template/` 和 `test/qualification/evidence/` 下按摘要固定的副本不查。测试在 `test/tooling/code-comments.test.mjs`。
 
 [回到目录](#编码代理反复犯的错误)
 

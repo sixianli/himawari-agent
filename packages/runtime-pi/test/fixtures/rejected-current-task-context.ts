@@ -7,7 +7,6 @@ export interface CurrentTaskToolResult {
   readonly isError: boolean;
 }
 
-/** Text shared by the Pi context extension and isolated input qualification. */
 export function currentTaskReminder(
   prompt: string,
   results: readonly CurrentTaskToolResult[],
@@ -29,7 +28,6 @@ export function currentTaskReminder(
   );
 }
 
-/** Ephemeral Pi context projection: never append this reminder to SessionManager. */
 export function appendCurrentTaskContext(messages: PiMessages, prompt: string): PiMessages {
   if (messages.at(-1)?.role !== "toolResult") return messages;
   const index = messages.findLastIndex((message) => message.role === "assistant");
