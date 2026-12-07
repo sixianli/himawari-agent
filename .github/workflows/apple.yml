@@ -68,12 +68,15 @@ jobs:
     needs: changes
     if: ${{ github.event_name != 'schedule' && inputs.only != 'scroll' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
+      APPLE_JOB_MINUTES: 150
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
       MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
       SCROLL: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.scroll == 'true' && inputs.only != 'iphone-e2e' }}
     steps:
+      - name: 记下作业开始的时刻，好在快到时限时提前报警
+        run: echo "APPLE_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
@@ -210,6 +213,9 @@ jobs:
           -configuration Debug
           -destination 'generic/platform=macOS'
           CODE_SIGNING_ALLOWED=NO
+      - name: 端到端测试开跑前看还剩多少时间，用掉七成就报警
+        if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' }}
+        run: clients/apple/scripts/job-budget.sh 端到端测试开跑前 70
       - name: 起真后端，在同一台模拟器上跑端到端测试（真登录、真发消息、真审批）
         if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}
         env:
@@ -226,6 +232,9 @@ jobs:
             ${{ runner.temp }}/ios-e2e/*.log
           retention-days: 7
           if-no-files-found: ignore
+      - name: 作业结束时报总用时，用掉八成就报警
+        if: ${{ always() }}
+        run: clients/apple/scripts/job-budget.sh 作业结束 80
   iphone-accessibility-build:
     name: apple/iphone-accessibility-build
     needs: [changes, iphone]
