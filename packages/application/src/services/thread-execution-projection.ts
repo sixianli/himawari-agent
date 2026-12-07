@@ -5,7 +5,11 @@ import {
   createRunId,
   createThreadId,
 } from "@himawari-agent/domain";
-import { processStepText, type ThreadExecutionRecord } from "@himawari-agent/gateway-contracts";
+import {
+  processStepIcon,
+  processStepText,
+  type ThreadExecutionRecord,
+} from "@himawari-agent/gateway-contracts";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   PROCESS_ACTIVITY_ICONS,
@@ -68,7 +72,10 @@ function oneLine(value: string): string {
     .trim();
 }
 
-export function modelToolActivity(value: unknown): {
+export function modelToolActivity(
+  value: unknown,
+  toolName: string,
+): {
   readonly text: string | null;
   readonly icon: string;
 } {
@@ -83,9 +90,11 @@ export function modelToolActivity(value: unknown): {
   const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
   return {
     text: text || null,
-    icon: (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
-      ? icon
-      : PROCESS_ACTIVITY_FALLBACK_ICON,
+    icon:
+      icon !== PROCESS_ACTIVITY_FALLBACK_ICON &&
+      (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
+        ? icon
+        : processStepIcon(toolName),
   };
 }
 
@@ -103,7 +112,7 @@ function toolActivity(
     [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: _icon,
     ...rest
   } = object(value);
-  const said = modelToolActivity(value);
+  const said = modelToolActivity(value, toolName);
   return {
     input: text(
       JSON.stringify(
@@ -112,7 +121,7 @@ function toolActivity(
         2,
       ),
     ),
-    activity: said.text ?? processStepText(toolName, locale),
+    activity: said.text ?? processStepText(toolName, locale, text(object(value)["path"])),
     activityIcon: said.icon,
   };
 }
@@ -375,7 +384,10 @@ export class ThreadExecutionProjection {
               if (
                 call["type"] !== "toolCall" ||
                 typeof call["id"] !== "string" ||
-                !Number.isSafeInteger(streaming["lines"])
+                !(
+                  Number.isSafeInteger(streaming["bytes"]) ||
+                  Number.isSafeInteger(streaming["lines"])
+                )
               )
                 continue;
               const itemId = identifier(call["id"], event.id);
@@ -395,7 +407,7 @@ export class ThreadExecutionProjection {
                 kind: "status",
                 phase: "updated",
                 name: "runtime.tool_call.writing",
-                text: String(streaming["lines"]),
+                text: Number.isSafeInteger(streaming["bytes"]) ? String(streaming["bytes"]) : "",
               });
             }
           }
@@ -656,7 +668,7 @@ export class ThreadExecutionProjection {
           kind: "status",
           phase: "updated",
           name: "runtime.tool_call.writing",
-          text: String(call.lines),
+          text: String(call.bytes),
         });
       }
     }

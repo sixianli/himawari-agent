@@ -5,13 +5,17 @@ import SwiftUI
 public struct ProcessRowView: View {
     let line: ProcessLine
     let failed: Bool
+    let since: Date?
+    let openSteps: (() -> Void)?
     @State private var showingSteps = false
     @Environment(\.processStepsOpenAfter) private var openAfter
     @Environment(\.processOffline) private var offline
 
-    public init(line: ProcessLine, failed: Bool) {
+    public init(line: ProcessLine, failed: Bool, since: Date? = nil, openSteps: (() -> Void)? = nil) {
         self.line = line
         self.failed = failed
+        self.since = since
+        self.openSteps = openSteps
     }
 
     public var body: some View {
@@ -47,6 +51,13 @@ public struct ProcessRowView: View {
     private var content: some View {
         if offline, line.isInProgress {
             ProcessLineLabel(icon: .alertCircle, text: L.text("process.offline"), tint: .hmMuted, shimmering: false)
+        } else if line.isInProgress, let openSteps {
+            Button(action: openSteps) {
+                lineContent.contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityHint(Text(L.text("process.expand")))
+            .accessibilityIdentifier("chat.process.inProgress")
         } else {
             lineContent
         }
@@ -56,7 +67,7 @@ public struct ProcessRowView: View {
     private var lineContent: some View {
         switch line {
         case .thinking:
-            ProcessLineLabel(icon: .bulb, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true)
+            ProcessLineLabel(icon: .bulb, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
         case let .working(current, setback):
             VStack(alignment: .leading, spacing: 12) {
                 if let setback {
@@ -65,9 +76,9 @@ public struct ProcessRowView: View {
                 if current.phase == .failed || current.phase == .unavailable {
                     ProcessLineLabel(icon: .alertCircle, text: current.title, tint: .hmMuted, shimmering: false)
                 } else if current.phase == .unrecognized {
-                    ProcessLineLabel(icon: .puzzle, text: current.title, tint: .hmMuted, shimmering: false)
+                    ProcessLineLabel(icon: .point, text: current.title, tint: .hmMuted, shimmering: false, since: since)
                 } else {
-                    ProcessLineLabel(icon: Self.icon(current.icon), text: current.title, tint: .hmMuted, shimmering: true)
+                    ProcessLineLabel(icon: Self.icon(current.icon), text: current.title, tint: .hmMuted, shimmering: true, breathing: true, since: since, writtenBytes: current.writtenBytes)
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: current.id)
@@ -124,7 +135,7 @@ public struct ProcessRowView: View {
     }
 
     static func icon(_ icon: ProcessIcon) -> IconName {
-        IconName(rawValue: icon.rawValue) ?? .puzzle
+        IconName(rawValue: icon.rawValue) ?? .point
     }
 }
 
@@ -155,7 +166,7 @@ struct ProcessStepsSheet: View {
                     ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                         HStack(spacing: DesignTokens.Size.rowGap) {
                             Icon(
-                                step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .puzzle : ProcessRowView.icon(step.icon),
+                                step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
                                 size: DesignTokens.IconSize.listRow
                             )
                             .foregroundStyle(Color.hmText)
@@ -185,12 +196,31 @@ struct ProcessLineLabel: View {
     let text: String
     let tint: Color
     let shimmering: Bool
+    var breathing: Bool = false
+    var since: Date? = nil
+    var writtenBytes: Int? = nil
+    @Environment(\.listClock) private var listClock
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.ProcessRow.gap) {
-            Icon(icon, size: DesignTokens.IconSize.processRow)
-                .foregroundStyle(tint)
+            BreathingIcon(icon: icon, tint: tint, breathing: breathing)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
+            if since != nil || writtenBytes != nil {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    words(meta: ProcessProgress.meta(writtenBytes: writtenBytes, since: since, now: listClock ?? context.date))
+                }
+            } else {
+                words(meta: nil)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .id(text)
+        .transition(.opacity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func words(meta: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             if shimmering {
                 ShimmerText(text: text)
             } else {
@@ -198,11 +228,75 @@ struct ProcessLineLabel: View {
                     .hmType(ProcessRowText.type)
                     .foregroundStyle(tint)
             }
+            if let meta {
+                Text(verbatim: "· \(meta)")
+                    .hmType(ProcessRowText.type)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .id(text)
-        .transition(.opacity)
-        .accessibilityElement(children: .combine)
+    }
+}
+
+public enum ProcessProgress {
+    public static func meta(writtenBytes: Int?, since: Date?, now: Date) -> String? {
+        var parts: [String] = []
+        if let writtenBytes, writtenBytes > 0 {
+            parts.append(L.format("process.written", size(writtenBytes)))
+        }
+        if let since {
+            let seconds = Int(now.timeIntervalSince(since))
+            if seconds >= Int(DesignTokens.ProcessRow.elapsedAfterSeconds) { parts.append(clock(seconds)) }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    public static func size(_ bytes: Int) -> String {
+        let kilobytes = (bytes + 1023) / 1024
+        if kilobytes < 1024 { return "\(kilobytes) KB" }
+        let megabytes = Double(bytes) / 1_048_576
+        return String(format: "%.1f MB", megabytes)
+    }
+
+    public static func clock(_ seconds: Int) -> String {
+        let hours = seconds / 3600
+        let minutes = seconds % 3600 / 60
+        let rest = seconds % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, rest)
+            : String(format: "%d:%02d", minutes, rest)
+    }
+}
+
+struct BreathingIcon: View {
+    let icon: IconName
+    let tint: Color
+    let breathing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.stillFrames) private var stillFrames
+
+    var body: some View {
+        if breathing, !reduceMotion, !stillFrames {
+            TimelineView(.animation) { context in
+                glyph.opacity(Self.opacity(at: context.date))
+            }
+        } else {
+            glyph
+        }
+    }
+
+    private var glyph: some View {
+        Icon(icon, size: DesignTokens.IconSize.processRow)
+            .foregroundStyle(tint)
+    }
+
+    static func opacity(at date: Date) -> Double {
+        let cycle = Double(DesignTokens.ProcessRow.breathSeconds)
+        let low = Double(DesignTokens.ProcessRow.breathLowOpacity)
+        let phase = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / cycle
+        return low + (1 - low) * (0.5 - 0.5 * cos(2 * .pi * phase))
     }
 }
 

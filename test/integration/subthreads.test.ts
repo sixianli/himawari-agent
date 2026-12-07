@@ -2873,11 +2873,17 @@ describe("subthreads opened by the main conversation", () => {
     });
     await f.traceTool(childRun.runId, "runtime.tool_intent", {
       toolCallId: "write-1",
-      toolName: "file_write",
+      toolName: "write",
       arguments: { path: "notes.md", [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: "not-an-icon" },
     });
-    expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
-    expect((await doing())[child]).toEqual({ text: null, icon: PROCESS_ACTIVITY_FALLBACK_ICON });
+    expect((await doing())[child]).toEqual({ text: null, icon: "file-pencil" });
+    expect((await doing())[child]).toEqual({ text: null, icon: "file-pencil" });
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "other-1",
+      toolName: "restaurant_search",
+      arguments: { [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: PROCESS_ACTIVITY_FALLBACK_ICON },
+    });
+    expect((await doing())[child]).toEqual({ text: null, icon: "point" });
   });
 
   it("[ADR-0320] sums up one main conversation run's task tree for evals from the database alone", async () => {

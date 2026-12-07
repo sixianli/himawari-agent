@@ -381,6 +381,22 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func writingFile() -> DemoChatState {
+        let start = now.addingTimeInterval(-83)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start)],
+            runs: [("run:0c", "running")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0c"] = [
+            ExecutionRecord(id: "run:0c-0", sequence: 1, itemId: "memory", kind: .tool, phase: .started, name: "recall", occurredAt: start, activity: "翻看你去大阪时记下的偏好", activityIcon: "history"),
+            ExecutionRecord(id: "run:0c-1", sequence: 2, itemId: "memory", kind: .tool, phase: .completed, name: "recall", occurredAt: start.addingTimeInterval(9)),
+            ExecutionRecord(id: "live:plan:call", sequence: 2, itemId: "plan", kind: .tool, phase: .updated, name: "write", occurredAt: start.addingTimeInterval(20), activity: "写 大阪周末行程.pdf", activityIcon: "file-pencil"),
+            ExecutionRecord(id: "live:plan:writing", sequence: 2, itemId: "plan", kind: .status, phase: .updated, name: ProcessLine.writingRecordName, text: "12800", occurredAt: start.addingTimeInterval(80)),
+        ]
+        return state
+    }
+
     public static func answeringOffline() -> DemoChatState {
         var state = answering()
         state.connection = .offline

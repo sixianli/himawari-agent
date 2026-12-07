@@ -83,6 +83,38 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(labelled(notice, in: connected).exists, "the connected answer says \(notice)")
     }
 
+    func testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps() {
+        let app = DemoApp.launch("16-chat-states-8-writing-file")
+        XCTAssertTrue(labelled("写 大阪周末行程.pdf", in: app).waitForExistence(timeout: 10), "the row does not name the file being written")
+        XCTAssertFalse(labelled("写入文件", in: app).exists, "the row still says the tool's generic name")
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the row cannot be tapped")
+        XCTAssertTrue(row.label.contains("已写 13 KB"), "the row does not say how much is written: \(row.label)")
+        XCTAssertTrue(row.label.contains("1:23"), "the row does not say how long the round has run: \(row.label)")
+        row.tap()
+        let steps = SourceText.zh("HimawariChat", "process.sheet.title")
+        XCTAssertTrue(app.navigationBars[steps].waitForExistence(timeout: 5), "tapping the row did not open this round's steps")
+        XCTAssertTrue(labelled("翻看你去大阪时记下的偏好", in: app).waitForExistence(timeout: 5), "the steps page does not list the earlier step")
+    }
+
+    func testAShortRoundShowsNoClockAndNoSize() {
+        let app = DemoApp.launch("16-chat-states-5-answering")
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the answering row is not on screen")
+        XCTAssertTrue(row.label.contains("正在查路线"), "the answering row says \(row.label)")
+        XCTAssertFalse(row.label.contains("·"), "a six-second round shows a clock or a size: \(row.label)")
+    }
+
+    func testTypingWhileItWorksKeepsStopBesideSend() {
+        let app = DemoApp.launch("16-chat-states-8-writing-file")
+        let field = input(in: app)
+        XCTAssertTrue(app.buttons["chat.stop"].firstMatch.exists, "no stop button while it works")
+        field.tap()
+        field.typeText("顺便看看奈良")
+        XCTAssertTrue(sendButton(in: app).waitForExistence(timeout: 5), "typing did not bring up send")
+        XCTAssertTrue(app.descendants(matching: .any)["chat.stopBesideSend"].firstMatch.exists, "typing while it works hid the stop button")
+    }
+
     private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }

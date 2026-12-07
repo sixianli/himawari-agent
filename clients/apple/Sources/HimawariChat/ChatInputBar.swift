@@ -5,10 +5,11 @@ import SwiftUI
 enum ComposerTrailing: Equatable {
     case stop
     case send
+    case stopAndSend
     case idle
 
-    static func choose(hasContent: Bool, stoppable: Bool) -> ComposerTrailing {
-        if hasContent { return .send }
+    static func choose(hasContent: Bool, stoppable: Bool, sending: Bool) -> ComposerTrailing {
+        if hasContent { return stoppable && !sending ? .stopAndSend : .send }
         return stoppable ? .stop : .idle
     }
 }
@@ -32,6 +33,10 @@ struct ChatInputBar: View {
         hasAttachments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var trailing: ComposerTrailing {
+        ComposerTrailing.choose(hasContent: hasContent, stoppable: stop != nil, sending: sending)
+    }
+
     private var canSend: Bool {
         !sending && hasContent
     }
@@ -42,13 +47,20 @@ struct ChatInputBar: View {
                 circle(.plus, label: L.text("attach.add"), fill: Color.hmFill, foreground: Color.hmText, action: openAttach)
             }
             middle
-            if voice {
+            if voice, trailing != .stopAndSend {
                 circle(.microphone, label: L.text(dictating ? "chat.dictate.stop" : "chat.dictate"), fill: dictating ? Color.hmText : Color.hmFill, foreground: dictating ? Color.hmOnText : Color.hmText, action: toggleDictation)
                     .accessibilityIdentifier("chat.microphone")
             }
-            switch ComposerTrailing.choose(hasContent: hasContent, stoppable: stop != nil) {
+            switch trailing {
             case .stop:
                 circle(.playerStop, label: L.text("chat.stop"), fill: Color.hmText, foreground: Color.hmOnText) { stop?() }
+                    .accessibilityIdentifier("chat.stop")
+                    .transition(.scale.combined(with: .opacity))
+            case .stopAndSend:
+                circle(.playerStop, label: L.text("chat.stop"), fill: Color.hmFill, foreground: Color.hmText) { stop?() }
+                    .accessibilityIdentifier("chat.stopBesideSend")
+                    .transition(.scale.combined(with: .opacity))
+                sendButton
                     .transition(.scale.combined(with: .opacity))
             case .send:
                 sendButton
