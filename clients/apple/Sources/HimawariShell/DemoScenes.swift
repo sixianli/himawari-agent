@@ -52,6 +52,8 @@ enum DemoScene: String, CaseIterable {
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
+    case herDeveloper = "next-14-her-developer"
+    case herNoDeveloper = "next-14-her-no-developer"
     case chatEmptyFlower = "next-6-chat-empty"
     case backgroundEntry = "next-8-background"
     case backgroundNone = "next-8-background-none"
@@ -75,8 +77,9 @@ enum DemoScene: String, CaseIterable {
     case chatAnswering = "16-chat-states-5-answering"
     case chatSteps = "16-chat-states-6-steps"
     case chatAnsweringOffline = "16-chat-states-7-answering-offline"
-    case chatResultUnconfirmed = "16-chat-states-8-result-unconfirmed"
-    case chatFailedBeforeStarting = "16-chat-states-9-failed"
+    case chatWritingFile = "16-chat-states-8-writing-file"
+    case chatResultUnconfirmed = "16-chat-states-9-result-unconfirmed"
+    case chatFailedBeforeStarting = "16-chat-states-10-failed"
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
     case chatRich = "next-5-chat-rich"
@@ -204,6 +207,9 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.offline())
         case .chatAnswering, .motionShimmer:
             chat(DemoChatFixtures.answering())
+        case .chatWritingFile:
+            chat(DemoChatFixtures.writingFile())
+                .environment(\.chatStopRun, { _, _ in })
         case .chatAnsweringOffline:
             chat(DemoChatFixtures.answeringOffline())
         case .chatResultUnconfirmed:
@@ -314,7 +320,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herNotificationsHub, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herName, .herModel, .herWorkSettings, .herWorkSetting:
+        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herNotificationsHub, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herDeveloper, .herNoDeveloper, .herName, .herModel, .herWorkSettings, .herWorkSetting:
             EmptyView()
         }
     }

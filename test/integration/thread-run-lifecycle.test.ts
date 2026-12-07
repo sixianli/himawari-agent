@@ -3956,10 +3956,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(tools).toHaveLength(6);
     expect(tools.map(({ activity, activityIcon }) => [activity, activityIcon])).toEqual([
       ["查东京 明天的 天气", "cloud"],
-      ["查资料", "puzzle"],
+      ["查资料", "world-search"],
       ["搜索网页", "cloud"],
       ["查东京 明天的 天气", "cloud"],
-      ["查资料", "puzzle"],
+      ["查资料", "world-search"],
       ["搜索网页", "cloud"],
     ]);
     for (const tool of tools) {
@@ -5868,6 +5868,18 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       const input = await run.create();
       expect(input.context.trigger.payloadRef).toBe(run.source.payloadRef);
       expect(await status(other.message.runId)).toBe("accepted");
+    });
+
+    it("folds a message that named no model into the one before it, since it keeps that model", async () => {
+      const { send, inputFor, status } = await foldFixture();
+      const chosen = { modelRef: "other-model", thinkingLevel: "low" } as const;
+      const first = await send("a", "一", { modelSelection: chosen });
+      const plain = await send("b", "二");
+      const run = await inputFor(first.message.runId as RunId);
+      expect(run.source.modelSelection).toEqual(chosen);
+      const input = await run.create();
+      expect(await run.read(input.context.trigger.payloadRef)).toContain("二");
+      expect(await status(plain.message.runId)).toBe("completed");
     });
 
     it("does not fold an owner message into a Run that an outside event started", async () => {

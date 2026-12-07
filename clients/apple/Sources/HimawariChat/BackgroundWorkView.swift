@@ -212,7 +212,7 @@ public struct BackgroundWorkSheet: View {
         if let icon = subthread.doingIcon { return ProcessRowView.icon(icon) }
         guard let run = subthread.runsNewestFirst.first,
               let step = ProcessLine.steps(from: store.executions[run.runId] ?? []).last
-        else { return .puzzle }
+        else { return .point }
         return ProcessRowView.icon(step.icon)
     }
 }
@@ -515,7 +515,7 @@ public struct SubthreadPage: View {
     private func stepIcon(_ step: ProcessStep) -> IconName {
         switch step.phase {
         case .failed, .unavailable: .alertCircle
-        case .unrecognized: .puzzle
+        case .unrecognized: .point
         default: ProcessRowView.icon(step.icon)
         }
     }

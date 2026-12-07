@@ -21,6 +21,7 @@
     "./real-eval": "./src/ports/real-eval.ts",
     "./decision-ledger": "./src/ports/decision-ledger.ts",
     "./action-ledger": "./src/ports/action-ledger.ts",
+    "./developer-metrics": "./src/ports/developer-metrics.ts",
     "./device-actions": "./src/ports/device-actions.ts",
     "./authorization": "./src/ports/authorization.ts",
     "./apple-push": "./src/ports/apple-push.ts",

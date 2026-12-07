@@ -11,6 +11,7 @@
 "process.waiting" = "Needs your OK";
 "process.expand" = "Show each step";
 "process.didThings" = "Did %d things";
+"process.written" = "%@ written";
 "process.failed" = "Didn't finish";
 "process.unconfirmed" = "Something went wrong and there is no result";
 "process.unconfirmedWithSteps" = "Something went wrong. Part of it may already be done, so check each step before you retry";

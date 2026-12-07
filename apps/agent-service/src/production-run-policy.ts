@@ -43,8 +43,8 @@ import {
   CHAT_RUNTIME_ENVIRONMENT_WORKSPACE,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
+import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
 export function createProductionRunPolicy(options: {
   readonly configuration: ProductConfiguration;
@@ -82,11 +82,14 @@ export function createProductionRunPolicy(options: {
         PORT_ERROR_CODES.NOT_AUTHORITATIVE,
         "RUN_POLICY_SCOPE_MISMATCH",
       );
-    const selected = source.modelSelection
+    const chosen = source.modelSelection
       ? configuration.modelDescriptors.find(
           (model) => model.ref === source.modelSelection?.modelRef && model.role !== "embedding",
         )
-      : primary;
+      : undefined;
+    const selection =
+      chosen || !source.modelSelection?.inherited ? source.modelSelection : undefined;
+    const selected = selection ? chosen : primary;
     if (!selected || !isModelVisible(source.dataClassification))
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
@@ -180,7 +183,7 @@ export function createProductionRunPolicy(options: {
     const handles = await listHandles(source.runId, options.clock.now());
     return Object.freeze({
       modelRef: selected.ref,
-      ...(source.modelSelection ? { thinkingLevel: source.modelSelection.thinkingLevel } : {}),
+      ...(selection ? { thinkingLevel: selection.thinkingLevel } : {}),
       systemInstructionRef: instruction.payloadRef,
       policyVersion: policy.version,
       policies: [],
