@@ -95,6 +95,30 @@ function seed(databasePath: string): void {
            'not-configured', 500, 10, 0, 0, 0, '2026-12-05T00:00:02.000Z')`,
       )
       .run();
+    const firstText = (runId: string, at: string) =>
+      database
+        .prepare(
+          `INSERT INTO run_first_text_observations (owner_id, agent_id, run_id, first_text_at)
+           VALUES ('o', 'a', ?, ?)`,
+        )
+        .run(runId, at);
+    firstText("late-tokyo-day-one", "2026-12-01T14:59:00.500Z");
+    firstText("early-tokyo-day-two", "2026-12-01T15:01:01.500Z");
+    firstText("failed", "2026-12-05T00:00:00.100Z");
+    firstText("previous", "2026-11-28T00:00:04.000Z");
+    const toolCall = (id: string, tool: string, outcome: string, ms: number | null) =>
+      database
+        .prepare(
+          `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool,
+             outcome, duration_ms, occurred_at)
+           VALUES ('o', 'a', 'failed', ?, ?, ?, ?, '2026-12-05T00:00:01.000Z')`,
+        )
+        .run(id, tool, outcome, ms);
+    toolCall("c1", "web_fetch", "succeeded", 100);
+    toolCall("c2", "web_search", "succeeded", 200);
+    toolCall("c3", "web_search", "failed", 400);
+    toolCall("c4", "web_search", "unresolved", null);
+    toolCall("c5", "gmail_send", "not_dispatched", null);
   } finally {
     database.close();
   }
@@ -198,6 +222,38 @@ describe("[ADR-0327] developer overview", () => {
           byPurpose: [{ purpose: "memory-capture", calls: 1 }],
         },
       ]);
+      expect(overview.speed).toEqual({
+        firstText: { count: 2, median: 500, p95: 1500 },
+        previousFirstText: { count: 1, median: 4000, p95: 4000 },
+      });
+      expect(overview.tools).toEqual([
+        {
+          tool: "web_search",
+          calls: 3,
+          failed: 1,
+          notDispatched: 0,
+          unresolved: 1,
+          duration: { count: 2, median: 200, p95: 400 },
+        },
+        {
+          tool: "gmail_send",
+          calls: 1,
+          failed: 0,
+          notDispatched: 1,
+          unresolved: 0,
+          duration: null,
+        },
+        {
+          tool: "web_fetch",
+          calls: 1,
+          failed: 0,
+          notDispatched: 0,
+          unresolved: 0,
+          duration: { count: 1, median: 100, p95: 100 },
+        },
+      ]);
+      expect(overview.memory.changes).toEqual([]);
+      expect(overview.memory.retired).toBe(0);
     } finally {
       await repository.close();
     }

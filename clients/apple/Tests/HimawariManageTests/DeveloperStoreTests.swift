@@ -22,7 +22,9 @@ private actor DeveloperServer: DeviceTransport {
      "actions":{"byTool":[{"tool":"gmail.send","total":2,"byState":[{"state":"done","count":2}]}],"byUndo":[{"undo":"program","count":2}]},
      "proposals":{"byOutcome":[{"outcome":"accepted","count":1}],"byRating":[{"rating":"useful","count":1}]},
      "conditionTasks":{"byStatus":[{"status":"waiting","count":1}],"byCreator":[{"createdBy":"owner","count":1}],"metCount":0},
-     "memory":{"active":321,"batches":[{"kind":"dream","status":"completed","undone":false,"count":5,"created":4,"updated":1,"trashed":0}]}}}
+     "speed":{"firstText":{"count":9,"median":1800,"p95":5200},"previousFirstText":null},
+     "tools":[{"tool":"web_search","calls":12,"failed":1,"notDispatched":0,"unresolved":0,"duration":null}],
+     "memory":{"active":321,"changes":[{"kind":"created","count":4}],"retired":1,"batches":[{"kind":"dream","status":"completed","undone":false,"count":5,"created":4,"updated":1,"trashed":0}]}}}
     """#
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -60,6 +62,11 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(overview.proposals.byRating.map(\.name), ["useful"])
         XCTAssertEqual(overview.estimatedCostUsd, 0.0123)
         XCTAssertEqual(overview.unpricedModels.map(\.model), ["not-configured"])
+        XCTAssertEqual(overview.speed.firstText?.median, 1800)
+        XCTAssertNil(overview.speed.previousFirstText)
+        XCTAssertEqual(overview.tools.map(\.tool), ["web_search"])
+        XCTAssertEqual(overview.memory.changes.map(\.name), ["created"])
+        XCTAssertEqual(overview.memory.retired, 1)
         let firstPeriod = await server.periods.first
         XCTAssertEqual(firstPeriod, JSONValue.null)
         await developer.choose(periodDays: 30)
