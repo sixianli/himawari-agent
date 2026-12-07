@@ -124,9 +124,8 @@ final class EndToEndTests: XCTestCase {
             "no finished answer for \"\(text)\""
         )
         let bubble = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        pressWhenStill(bubble)
         let copy = app.buttons[AppStrings.text("chat.menu.copy")]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
+        XCTAssertTrue(pressWhenStill(bubble, until: copy), "long press did not open the message menu")
         attachScreenshot("message menu", app: app)
         XCTAssertTrue(app.buttons[AppStrings.text("chat.menu.reply")].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
@@ -137,9 +136,8 @@ final class EndToEndTests: XCTestCase {
         let text = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
         send(text)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
-        pressWhenStill(answer(to: text))
         let steps = app.buttons[AppStrings.text("chat.menu.steps")]
-        XCTAssertTrue(steps.waitForExistence(timeout: 5), "the menu of an answer that used a tool has no steps item")
+        XCTAssertTrue(pressWhenStill(answer(to: text), until: steps), "the menu of an answer that used a tool has no steps item")
         attachScreenshot("menu of an answer that used a tool", app: app)
         steps.tap()
         XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the steps sheet does not show the tool step")
@@ -150,9 +148,8 @@ final class EndToEndTests: XCTestCase {
         let plain = "plain \(UUID().uuidString.prefix(6))"
         send(plain)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
-        pressWhenStill(answer(to: plain))
         let copy = app.buttons[AppStrings.text("chat.menu.copy")]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
+        XCTAssertTrue(pressWhenStill(answer(to: plain), until: copy), "long press did not open the message menu")
         XCTAssertFalse(app.buttons[AppStrings.text("chat.menu.steps")].exists, "an answer that used no tool offers steps")
         attachScreenshot("menu of an answer that used no tool", app: app)
     }
@@ -341,7 +338,7 @@ final class EndToEndTests: XCTestCase {
         )
     }
 
-    private func pressWhenStill(_ bubble: XCUIElement) {
+    private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
         if app.keyboards.firstMatch.exists {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
         }
@@ -362,7 +359,7 @@ final class EndToEndTests: XCTestCase {
             return frame == lastFrame
         }
         XCTAssertTrue(settled, "the message did not stay still on screen long enough to press")
-        bubble.press(forDuration: 1.0)
+        return DemoApp.longPress(bubble, for: 1.0, until: menuItem)
     }
 
     private func answer(to text: String) -> XCUIElement {

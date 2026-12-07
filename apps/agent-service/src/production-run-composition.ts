@@ -49,6 +49,7 @@ import { putPayloadOnce } from "./payload-once.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
+import type { FailureSource } from "./production-failure-isolation.js";
 import type { MemoryCaptureCall } from "./production-memory-candidates.js";
 import {
   ProductionMemoryCascade,
@@ -63,6 +64,7 @@ import {
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
+import { ProductionRecallCitations } from "./production-recall-citations.js";
 import {
   ProductionRunDispatchLoop,
   type ProductionRunDispatchLoopFailure,
@@ -185,6 +187,7 @@ export interface ProductionRunCompositionOptions {
   readonly timeZone?: string;
   readonly memorySnapshotCharacters?: number;
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
+  readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -256,6 +259,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     }),
     { record: "trace.record" },
   );
+  const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
   const memory: Pick<MemoryPort, "search"> = {
     search: async (request) => {
       const found = await timings.measure(request.runId, "memory.search", () =>
@@ -316,7 +320,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
       profile,
       memory,
       ...(options.conversationRecall
-        ? { conversations: options.conversationRecall, runtimeHistoryKeptSince: historyKeptSince }
+        ? {
+            conversations: recallCitations.conversations(options.conversationRecall),
+            runtimeHistoryKeptSince: historyKeptSince,
+          }
         : {}),
       trace,
       artifacts,
@@ -350,17 +357,27 @@ export function createProductionRunComposition(options: ProductionRunComposition
     },
   );
   const externalContent = options.externalContent;
-  const projection: typeof resolvedProjection = externalContent
-    ? Object.assign(Object.create(resolvedProjection) as typeof resolvedProjection, {
-        resolveProjection: async (request: RuntimeProjectionRequest) => {
-          await externalContent.markRunSource(request.runId);
-          const resolved = await resolvedProjection.resolveProjection(request);
-          if (resolved.ownerAttachments)
-            await externalContent.mark(request.runId, "owner_attachment");
-          return resolved;
-        },
-      })
-    : resolvedProjection;
+  const projection: typeof resolvedProjection = Object.assign(
+    Object.create(resolvedProjection) as typeof resolvedProjection,
+    {
+      captureFinalAnswer: (input: Parameters<typeof resolvedProjection.captureFinalAnswer>[0]) =>
+        resolvedProjection.captureFinalAnswer({
+          ...input,
+          text: recallCitations.finalAnswer(input.runId, input.text),
+        }),
+      ...(externalContent
+        ? {
+            resolveProjection: async (request: RuntimeProjectionRequest) => {
+              await externalContent.markRunSource(request.runId);
+              const resolved = await resolvedProjection.resolveProjection(request);
+              if (resolved.ownerAttachments)
+                await externalContent.mark(request.runId, "owner_attachment");
+              return resolved;
+            },
+          }
+        : {}),
+    },
+  );
   const toolResultRecoveryParts = {
     ...(options.recoverMissingToolResult
       ? { recoverMissingResult: options.recoverMissingToolResult }
@@ -489,7 +506,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
             options.live?.assistantText({
               threadId: request.threadId,
               runId: request.runId,
-              ...message,
+              timestamp: message.timestamp,
+              text: recallCitations.liveText(message.text),
             }),
           onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
             options.live?.toolProgress({
@@ -671,6 +689,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(memoryDream ? { memoryDream } : {}),
     ...(memoryCascade ? { memoryCascade } : {}),
     memoryPaused,
+    beforeCompleted: (request) => recallCitations.recordUsed(request),
   });
   const runLifecycle = repository.runLifecycle(ownerId, agentId, fence);
   const background = options.backgroundCommands
@@ -804,6 +823,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     },
     instanceId: options.instanceId,
     ...(background ? { background } : {}),
+    ...(options.isolateFailure ? { isolateFailure: options.isolateFailure } : {}),
   });
   const loop = new ProductionRunDispatchLoop({
     dispatcher: {

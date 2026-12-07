@@ -244,6 +244,8 @@ export class SqliteDurableAdapters {
       settleExpired: (input) =>
         this.context.write("runDispatch.settleExpired", { ...scope, input }),
       quarantine: (input) => this.context.write("runDispatch.quarantine", { ...scope, input }),
+      failUnstarted: (input) =>
+        this.context.write("runDispatch.failUnstarted", { ...scope, input }),
     });
   }
 

@@ -327,11 +327,11 @@ export const MEMORY_SNAPSHOT_OMITTED = templatePrompt({
 export const CONVERSATION_RECALL_HEADER = fixedPrompt({
   id: "memory.conversation-recall.header",
   purpose:
-    "每轮自动带上的旧对话原话的第一行：说明这是程序按相关度找出的原话和前后各一轮、日期怎么标、“你”是谁、原话里有就照原话答、要看更多前后文用哪个工具",
+    "每轮自动带上的旧对话原话的第一行：说明这是程序按相关度找出的原话和前后各一轮、日期怎么标、“你”是谁、原话里有就照原话答、用到了哪段就在回答最后一行写引用（界面只列这些）、要看更多前后文用哪个工具",
   usedBy: ["packages/memory-engine/src/conversation-recall.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "以前对话里和主人这句话相关的原话（程序按相关度自动找出，篇幅够时每处连同前后各一轮，按时间先后排列；每段开头标日期，和开头不是同一天的话前面另标它自己的日期；“你”是 Himawari 自己当时说的话）。原话里写着的，就照原话回答；推算“上周”“昨天”这类说法时，以那句话自己的日期为准。要看更多前后文，用 conversation_open 传下面的对话编号和序号：",
+  text: "以前对话里和主人这句话相关的原话（程序按相关度自动找出，篇幅够时每处连同前后各一轮，按时间先后排列；每段开头标日期，和开头不是同一天的话前面另标它自己的日期；“你”是 Himawari 自己当时说的话）。原话里写着的，就照原话回答；推算“上周”“昨天”这类说法时，以那句话自己的日期为准。这些原话只是按字面和意思相近找出来的，不一定和这次的事有关，用不上就不用管。回答里真的用到了某段原话里才有的内容，就在回答最后单独起一行，以“〔引用”开头、“〕”结尾，里面写那段开头标的对话编号和序号，中间用 # 连起来，例如开头标着“对话编号 abc 序号 5”的那段写成〔引用 abc#5〕；用到几段写几个、用逗号隔开；没用到就不写这一行。要看更多前后文，用 conversation_open 传下面的对话编号和序号：",
 });
 
 export const CONVERSATION_RECALL_TURN = templatePrompt({
