@@ -239,7 +239,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(120) { answerFinished(to: long) }, "the long answer did not finish")
         let start = app.staticTexts.matching(NSPredicate(format: "label == %@", first)).firstMatch
         dismissKeyboard()
-        let window = app.frame
+        let window = (try? app.windows.firstMatch.snapshot().frame) ?? .zero
         let reachedStart = app.waitFor(120, poll: 0.1) {
             guard let frame = try? start.snapshot().frame, !frame.isEmpty else {
                 app.swipeDown()
