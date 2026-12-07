@@ -18,7 +18,7 @@ import { artifactPlatformKey } from "./platforms.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 import { zeroCounts } from "./test-scope.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
-import { workerDeathEvidence, workerExits } from "./vitest-exit-summary.mjs";
+import { forkExits, workerDeathEvidence, workerExits } from "./vitest-exit-summary.mjs";
 
 export const parseVitestReport = vitestCounts;
 
@@ -105,6 +105,8 @@ export async function runTests({
     const outcome = await execute(
       process.execPath,
       [
+        "--import",
+        new URL("./vitest-fork-trace.mjs", import.meta.url).href,
         path.join(root, "node_modules/vitest/vitest.mjs"),
         "run",
         "--config",
@@ -135,8 +137,12 @@ export async function runTests({
         },
       },
     );
-    if ((await signals.stop()) === "stopped")
-      process.stdout.write(`${signalTraceSummary(signals.read())}\n`);
+    const traceState = await signals.stop();
+    process.stdout.write(
+      traceState === "stopped"
+        ? `${signalTraceSummary(signals.read())}\n`
+        : `CI_SIGNAL_TRACE ${traceState}\n`,
+    );
     outcomes.push({ id, ...outcome });
     if (outcome.termination || outcome.error || outcome.signal)
       throw new Error(
@@ -153,8 +159,12 @@ export async function runTests({
       )
         throw error;
       const dead = workerExits(exits, root);
+      const parent = forkExits(exits);
       const died = dead
-        .map((entry) => `${entry.file}=exit-${entry.exit}:pid-${entry.pid}`)
+        .map(
+          (entry) =>
+            `${entry.file}=exit-${entry.exit}:pid-${entry.pid}:parent-saw-${parent.get(entry.pid) ?? "nothing"}`,
+        )
         .join(",");
       const evidence = workerDeathEvidence(await readFile(log, "utf8").catch(() => ""));
       const oomAfter = oomKillCount();
@@ -169,7 +179,7 @@ export async function runTests({
           `workers=${died || "unrecorded"}`,
           `after=${Math.round(outcome.durationMs / 1000)}s`,
           `oom_kill=${oomBefore ?? "?"}->${oomAfter ?? "?"}`,
-          `signals=${signalLines.join(" ; ") || "none"}`,
+          `signals=${traceState === "stopped" ? signalLines.join(" ; ") || "none" : `trace-${traceState}`}`,
           `kernel=${kernel === undefined ? "unreadable" : kernel.join(" ; ") || "none"}`,
           `log=${evidence || "none"}`,
         ].join(" "),
