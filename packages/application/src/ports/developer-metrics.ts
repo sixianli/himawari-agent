@@ -73,8 +73,54 @@ export interface DeveloperMetricsSample {
     readonly durationsMs: readonly number[];
   }[];
   readonly firstTextMs: readonly number[];
+  readonly toolCallsPerFinishedRun: readonly number[];
+  readonly ownerStops: {
+    readonly finishedRuns: number;
+    readonly stopped: number;
+  };
+  readonly cacheHours: readonly {
+    readonly hour: string;
+    readonly provider: string;
+    readonly model: string;
+    readonly calls: number;
+    readonly inputTokens: number;
+    readonly cacheReadTokens: number;
+  }[];
+  readonly cacheUnreportedCalls: number;
+  readonly cacheMisses: readonly {
+    readonly release: string | null;
+    readonly cause: string;
+    readonly count: number;
+    readonly missedTokens: number;
+  }[];
+  readonly releases: readonly {
+    readonly release: string;
+    readonly startedAt: string;
+  }[];
+  readonly cacheByRelease: readonly {
+    readonly release: string;
+    readonly calls: number;
+    readonly inputTokens: number;
+    readonly cacheReadTokens: number;
+  }[];
+}
+
+export interface ServiceReleaseStart {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly release: string;
+  readonly startedAt: string;
+}
+
+export interface OwnerRunStop {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly runId: string;
+  readonly stoppedAt: string;
 }
 
 export interface DeveloperMetricsPort {
   read(input: DeveloperMetricsInput): Promise<DeveloperMetricsSample>;
+  recordReleaseStart(input: ServiceReleaseStart): Promise<void>;
+  recordOwnerStop(input: OwnerRunStop): Promise<void>;
 }
