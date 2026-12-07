@@ -1,6 +1,6 @@
 "talk" = "Talk to Himawari";
 "common.close" = "Close";
-"main.retry" = "Can't reach Himawari. Tap to try again";
+"main.retry" = "Can't reach Himawari right now. Reconnecting automatically — tap to try now";
 "push.approve" = "Approve";
 "push.deny" = "Decline";
 "signIn.hello" = "Hi, I'm Himawari";
