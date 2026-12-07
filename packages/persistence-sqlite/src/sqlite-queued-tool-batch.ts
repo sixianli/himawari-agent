@@ -1,8 +1,6 @@
 import type { SandboxQueuedToolBatch } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 
-/** Aliases r/c denote the canonical Run and checkpoint. A queue is evidence of
- * non-admission, never permission to bypass the current authorization checks. */
 export const QUEUED_TOOL_BATCH_SQL = `r.status='running' AND c.phase='runtime_running'
   AND c.terminal_status IS NULL AND c.context_ref IS NOT NULL
   AND (SELECT COUNT(*) FROM sandbox_admission_queue pending

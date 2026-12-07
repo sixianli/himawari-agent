@@ -16,7 +16,6 @@ import {
   T2,
 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 
-// Exercise the real SQL implementation independently of the already-covered Worker transport.
 async function fixture() {
   const f = await openRepository();
   const store = f.repository.capabilityStore(OWNER_ID, AGENT_ID);

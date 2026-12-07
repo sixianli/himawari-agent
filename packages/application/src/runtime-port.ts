@@ -45,6 +45,7 @@ export type {
   ModelSecretRequirement,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
+  RuntimeCancelReason,
   RuntimeCompactionProposal,
   RuntimeContinuationPort,
   RuntimeEvent,

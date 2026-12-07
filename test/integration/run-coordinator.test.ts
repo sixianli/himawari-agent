@@ -5,6 +5,7 @@ import {
   RunCoordinator,
   type RunExecutionLeaseClaim,
   RunStateCommitCoordinator,
+  type RuntimeCancelReason,
   type RuntimeEvent,
   type RuntimeRequest,
   type RuntimeToolInvocation,
@@ -303,8 +304,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     });
     const resumed = await setup.coordinator.execute(setup.input);
     expect(resumed.run.run.status).toBe("cancelled");
-    // The reference Run adapter checks terminal dispatch here; SQLite tests below
-    // cover atomic cancellation of the checkpoint and lease.
     expect(attempts).toBe(1);
   });
   it("interrupts the runtime at its deadline without accepting a late successful answer", async () => {
@@ -347,7 +346,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       await running;
       await vi.advanceTimersByTimeAsync(1000);
       await rejected;
-      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(runId, "execution_interrupted");
       expect((await setup.runs.readRun(runId))?.run.status).toBe("running");
       expect((await setup.adapters.runCheckpoints.read(runId))?.checkpoint).toMatchObject({
         phase: "runtime_running",
@@ -863,7 +862,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     const released = new Promise<void>((resolve) => {
       releaseRuntime = resolve;
     });
-    let cancelled = false;
+    let cancelled: RuntimeCancelReason | undefined;
     const blockingRuntime: AgentRuntimePort = {
       async *run(_request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
         signalStarted?.();
@@ -877,8 +876,8 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
           };
         }
       },
-      async cancel(cancelledRunId) {
-        if (cancelledRunId === runId) cancelled = true;
+      async cancel(cancelledRunId, reason) {
+        if (cancelledRunId === runId) cancelled = reason;
         releaseRuntime?.();
       },
     };
@@ -898,7 +897,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       run: { run: { status: "cancelled" } },
       checkpoint: { terminalStatus: "cancelled" },
     });
-    expect(cancelled).toBe(true);
+    expect(cancelled).toBe("run_cancelled");
   });
 });
 

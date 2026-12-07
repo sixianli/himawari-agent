@@ -154,7 +154,6 @@ it(
         expect(await repo.builtInIdentityState(ownerId, agentId).readAccount()).toMatchObject({
           revision: 2,
         });
-        // The service lock also prevents an offline account mutation while this repository is open.
         expect(
           await runAdminCli(
             ["account", "recover", ...nextArgs, "--confirm", `RECOVER_ACCOUNT_${ownerId}`],

@@ -11,7 +11,6 @@ export interface WorkspaceFileObservation {
   readonly taskWrite?: WorkspaceControlledWrite & { readonly beforeSnapshotId: string };
 }
 
-/** Evidence from the controlled writer, not merely its declared path scope. */
 export interface WorkspaceControlledWrite {
   readonly path: string;
   readonly beforeDigest: string | null;
@@ -54,7 +53,6 @@ export interface CommandProfile {
     readonly maxMemoryBytes: number;
     readonly maxProcesses: number;
   };
-  /** Frozen isolation lane selected before execution. */
   readonly sandboxTier: "native-low-risk" | "isolated-high-risk";
   readonly sandboxRuntimeIdentity: string;
   readonly scriptDigest: string | null;
@@ -234,7 +232,6 @@ export interface WorkspaceStatePort {
   }): Promise<void>;
 }
 
-/** Host-captured current files; Git HEAD is deliberately not a baseline here. */
 export interface WorkspaceCopyBaseline {
   readonly grantId: string;
   readonly grantRevision: number;
@@ -246,7 +243,6 @@ export interface WorkspaceCopyBaseline {
   }[];
 }
 
-/** Extends the existing qualified candidate manager with an explicit current-file input. */
 export interface WorkspaceCopyPort {
   createFromSnapshot(input: {
     readonly candidateId: string;

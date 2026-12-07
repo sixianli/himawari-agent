@@ -1,5 +1,3 @@
-/** One-shot checks over the existing authenticated Worker IPC. The task never
- * inherits this channel. A reply is usable only for its outstanding check. */
 export class JobHostNetworkAuthority {
   private nextId = 0;
   private closed = false;
@@ -14,8 +12,6 @@ export class JobHostNetworkAuthority {
     if (this.closed || this.pending.size >= 128) throw new Error("EGRESS_AUTHORITY_UNAVAILABLE");
     const checkId = ++this.nextId;
     await new Promise<void>((resolve, reject) => {
-      // Same validity bound as Job Host/Worker supervision. Heartbeats alone
-      // cannot keep an unanswered authority request alive.
       const timer = setTimeout(() => {
         this.close();
         this.stop();

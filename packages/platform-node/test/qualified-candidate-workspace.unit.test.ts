@@ -185,7 +185,6 @@ describe("QualifiedCandidateWorkspace", () => {
     expect(JSON.parse(await readFile(path.join(manager, "manifest.json"), "utf8"))).toMatchObject({
       lifecycle: "disposed",
     });
-    // A legacy completed record can still carry crash residue; repeat disposal must inspect it.
     await scratch();
     await f.adapter.dispose(workspaceRef);
     expect((await readdir(manager)).sort()).toEqual(["manifest.json", "unrecognized-owner-note"]);
@@ -246,7 +245,6 @@ describe("QualifiedCandidateWorkspace", () => {
       await writeFile(executable, "fixture driver");
       await chmod(executable, 0o700);
     }
-    // Real providers validate real source paths. Probe responses are fixtures; no sandbox is launched or qualified on this host.
     const linux = new LinuxBubblewrapCommandLaunchProvider({
       bindings: new Map([
         [

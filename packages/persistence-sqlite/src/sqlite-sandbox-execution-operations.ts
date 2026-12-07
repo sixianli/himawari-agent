@@ -1437,7 +1437,6 @@ export class SqliteSandboxExecutionOperations {
         recovery.revision !== input.expectedRecoveryRevision
       )
         return this.fail("PORT_CONFLICT", "Recovery ownership changed");
-      // A timed-out owner may record uncertainty, but cannot accept late proof.
       if (facts.resource.supervision !== "lost" && input.now >= recovery.deadlineAt)
         return this.fail("PORT_CONFLICT", "Recovery deadline elapsed");
     }
@@ -1471,8 +1470,6 @@ export class SqliteSandboxExecutionOperations {
     if (input.expectedSequence !== current.facts.resource.sequence)
       return this.fail("PORT_CONFLICT", "Observation CAS failed");
     if (!operationOnly && current.releaseReceipt && facts.resource.supervision === "controlled") {
-      // A new risk does not roll back the released incarnation or revive its
-      // execution authority. Keep evidence in a separate, scope-bound incident.
       validateSandboxExecutionFacts(current.plan, facts, {
         environment: current.facts.environment,
         operationContract: current.plan.operationContract,
@@ -1792,7 +1789,6 @@ export class SqliteSandboxExecutionOperations {
         "UPDATE sandbox_execution_intents SET dispatched_at=? WHERE intent_id=? AND dispatched_at IS NULL",
       )
       .run(input.now, input.intentId);
-    // Result delivery cannot launch a writer. Unacknowledged control has separate protection.
     if (input.kind === "continue")
       this.releases.protect(
         current.plan.identity.jobId,

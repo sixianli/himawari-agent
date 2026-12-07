@@ -422,11 +422,24 @@ export async function startE2eBackend(): Promise<E2eBackend> {
   const origin = `https://localhost:${frontPort}`;
   const clock = new LiveClock();
   const live = new ExecutionLiveFeed();
+  let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
   const h = await harness({
     origin,
     clock,
     live,
     mainThread: true,
+    cancelRun: async (input) => {
+      if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
+      if (await stoppable.background?.cancel(input.runId)) return;
+      await stoppable.coordinator.cancel({
+        ownerId,
+        agentId,
+        runId: input.runId,
+        authority: authorityLease,
+        command: input.command,
+        reasonCode: "OWNER_REQUESTED_STOP",
+      });
+    },
     beforeReady: (app) => {
       app.addHook("onRequest", async (request) => {
         if (request.url.includes("-stream")) note(`STREAM_OPEN ${request.url.split("?")[0]}`);
@@ -529,6 +542,7 @@ export async function startE2eBackend(): Promise<E2eBackend> {
       process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);
     },
   });
+  stoppable = runs;
   void runs.loop.start();
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();

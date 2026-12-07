@@ -174,8 +174,6 @@ export async function observeResources({
         if (!closing) timer = startTimer();
       }
     })();
-    // The operation's rejection belongs to its caller. stop still waits for its
-    // settlement and produces the final resource report after a cleanup failure.
     activePause = action.then(
       () => undefined,
       () => undefined,
