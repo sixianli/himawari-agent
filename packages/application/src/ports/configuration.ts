@@ -499,6 +499,7 @@ export interface RunPolicyConfiguration {
   readonly automaticReview?: AutomaticReviewConfiguration;
   readonly version: string;
   readonly freezeThreadPrompts?: boolean;
+  readonly operator?: boolean;
   readonly memoryLimit: number;
 }
 

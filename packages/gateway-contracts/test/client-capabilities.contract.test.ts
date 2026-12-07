@@ -126,6 +126,7 @@ describe("[第11批] 客户端能力表", () => {
     for (const type of [
       "device.list.read",
       "server.status.read",
+      "developer.overview.read",
       "login.devices.read",
       "files.list.read",
       "data.export.status.read",

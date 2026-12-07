@@ -33,6 +33,7 @@ struct MacSettingsWindow: View {
     static func symbol(_ section: HerSection) -> String {
         switch section {
         case .about: "info.circle"
+        case .developer: "hammer"
         default: "gearshape"
         }
     }

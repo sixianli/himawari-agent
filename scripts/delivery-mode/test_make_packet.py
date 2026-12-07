@@ -1070,6 +1070,19 @@ class DerivedExpectationsTest(RenderedPacket):
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_SECRET_REFERENCE_DUPLICATE'):
             packet_maker.secret_references_target(self.APP_CONNECTIONS_TARGET, {**valid, 'secret': {'ref': 'github-app-client', 'version': 'v1'}})
 
+    def test_an_operator_target_adds_only_the_operator_flag(self):
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, None, None, True)), {'operator': True})
+        self.assertEqual(json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET, None, None, True))['operator'], True)
+        self.assertNotIn('operator', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        self.assertEqual(packet_maker.run_policy_target(None), '{}')
+        packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, None, None, True))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertIs(switched['runPolicy']['operator'], True)
+        for candidate in (False, 'yes', 1, {}, []):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_OPERATOR_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, None, None, candidate)
+
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)

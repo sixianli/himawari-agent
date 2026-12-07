@@ -220,6 +220,10 @@ import {
   ProductionSensitiveInterceptionsControl,
 } from "./production-sensitive-interceptions-control.js";
 import {
+  PRODUCTION_DEVELOPER_OPERATIONS,
+  ProductionDeveloperControl,
+} from "./production-developer-control.js";
+import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   ProductionServerStatusControl,
   readServerDeployment,
@@ -885,6 +889,7 @@ function routeOptions(
   timersAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
+  const operatorInstance = configuration.runPolicy?.operator === true;
   if (!http || !configuration.identity) {
     return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
@@ -918,6 +923,7 @@ function routeOptions(
         ...(memoryAvailable ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
         ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
+        ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
         ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
         ...PRODUCTION_DEVICE_OPERATIONS,
@@ -983,6 +989,7 @@ export async function createProductionHttpComposition(
   const clock = () => now().toISOString();
   const ownerId = configuration.ownerId;
   const agentId = configuration.agentId;
+  const operatorInstance = configuration.runPolicy?.operator === true;
   const identityState = scopedIdentityState(repository.ownerIdentityState(), ownerId);
   const sessionsState = repository.sessionDeviceState();
   const deviceConfiguration = configuration.runPolicy?.device ?? {
@@ -1929,6 +1936,19 @@ export async function createProductionHttpComposition(
         );
       },
     }),
+    ...(operatorInstance
+      ? {
+          developerControl: new ProductionDeveloperControl({
+            ownerId,
+            agentId,
+            timeZone: configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+            runDeadlineMs: configuration.deadlines.runMs,
+            modelDescriptors: configuration.modelDescriptors,
+            metrics: repository.developerMetrics(),
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     dataExportControl: new ProductionDataExportControl({
       configuration,
       jobs: dataExportJobs,
