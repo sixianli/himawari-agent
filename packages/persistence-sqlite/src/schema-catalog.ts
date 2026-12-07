@@ -748,6 +748,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its batch or its Memory record",
   ),
   entry(
+    "memory_change_batch_rule_actions",
+    "MemoryChangeBatchStorePort",
+    "one row per kind of change a batch makes to an Owner rule: updated, stopped until the Owner adopts the suggestion, or left alone as not sure",
+    "none",
+    "never deleted; reference rows",
+  ),
+  entry(
+    "memory_change_batch_rules",
+    "MemoryChangeBatchStorePort",
+    "one Owner rule a batch changed or marked not sure, with the rule's version, state and parameters before and after so the whole batch can be undone",
+    "metadata_only",
+    "cascade with its batch or its rule",
+  ),
+  entry(
     "memory_derivations",
     "ProductMemoryStatePort",
     "one arrow per Memory version and each Memory it was worked out from, with the batch that wrote it and when it stopped counting; the follow-the-arrows walk finds every Memory to change when a fact changes",

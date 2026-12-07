@@ -133,6 +133,9 @@
 "chat.memory.cascade.unsureOnly" = "直すか迷っている記憶が %d 件あります";
 "chat.memory.cascade.stale" = "%d 件は古くなったかもしれません";
 "chat.memory.cascade.staleOnly" = "古くなったかもしれない記憶が %d 件あります";
+"chat.memory.cascade.rulesChanged" = "ルールを %d 件直しました";
+"chat.memory.cascade.rulesWaiting" = "ルール %d 件は止めて確認待ちです";
+"chat.memory.cascade.rulesUnsure" = "直すか迷っているルールが %d 件あります";
 "chat.memory.dream.trashed" = "整理で記憶を %d 件無効にしました";
 "chat.memory.separator" = "、";
 "chat.memory.dot" = " · ";

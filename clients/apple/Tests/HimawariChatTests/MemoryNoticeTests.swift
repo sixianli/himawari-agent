@@ -37,4 +37,15 @@ struct MemoryNoticeTests {
         #expect(line.contains("2"))
         #expect(!line.contains("7"))
     }
+
+    @Test func theCascadeLineAlsoCountsTheRulesItChanged() throws {
+        let decoded = try message(#"[{"batchId":"cascade:8","kind":"cascade","changed":0,"trashed":0,"unsure":0,"stale":0,"rulesChanged":1,"rulesWaiting":0,"rulesUnsure":2}]"#)
+        let notice = try #require(decoded.memoryNotices.first)
+        #expect(notice == MemoryNotice(batchId: "cascade:8", kind: .cascade, changed: 0, trashed: 0, unsure: 0, stale: 0, rulesChanged: 1, rulesUnsure: 2))
+        let line = MemoryNoticeLine.summary(notice)
+        #expect(line.contains("1"))
+        #expect(line.contains("2"))
+        #expect(!line.isEmpty)
+        #expect(!line.contains("0"))
+    }
 }

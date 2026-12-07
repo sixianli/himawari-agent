@@ -1201,6 +1201,9 @@ export class SqliteDurableAdapters {
       writtenByBatch: (input) => this.context.read("memoryChangeBatch.writtenByBatch", input),
       recordFlag: (input) => this.context.write("memoryChangeBatch.recordFlag", input),
       listFlags: (batchId) => this.context.read("memoryChangeBatch.listFlags", { batchId }),
+      changeRule: (input) => this.context.write("memoryChangeBatch.changeRule", input),
+      listRules: (batchId) => this.context.read("memoryChangeBatch.listRules", { batchId }),
+      undoRule: (input) => this.context.write("memoryChangeBatch.undoRule", input),
     });
   }
 

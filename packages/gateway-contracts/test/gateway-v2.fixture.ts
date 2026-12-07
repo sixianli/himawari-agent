@@ -1376,6 +1376,15 @@ export const governanceMessages = [
             undone: false,
           },
         ],
+        rules: [
+          {
+            ruleId: "owner:osaka-school-mail",
+            action: "updated",
+            summary: "东京小学的来信要提醒我",
+            beforeSummary: "大阪小学的来信要提醒我",
+            undone: false,
+          },
+        ],
       },
     ],
     reminders: [

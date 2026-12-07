@@ -133,6 +133,9 @@
 "chat.memory.cascade.unsureOnly" = "有 %d 条记忆拿不准要不要改";
 "chat.memory.cascade.stale" = "%d 条可能过时了";
 "chat.memory.cascade.staleOnly" = "有 %d 条记忆可能过时了";
+"chat.memory.cascade.rulesChanged" = "改了 %d 条规则";
+"chat.memory.cascade.rulesWaiting" = "%d 条规则先停了，等你确认";
+"chat.memory.cascade.rulesUnsure" = "%d 条规则拿不准要不要改";
 "chat.memory.dream.trashed" = "整理时作废了 %d 条记忆";
 "chat.memory.separator" = "，";
 "chat.memory.dot" = " · ";

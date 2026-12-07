@@ -346,9 +346,10 @@ enum M {
         let day = Timestamp.parse(batch.finishedAt).map(pairedDay) ?? ""
         switch batch.kind {
         case .cascade:
-            let count = batch.writes.count
+            let count = batch.writes.count + batch.ruleWrites.count
             if count == 0 {
-                return text("\(day) · 有 \(batch.unsure.count + batch.stale.count) 条要你看看", ja: "\(day) · 確認してほしいもの \(batch.unsure.count + batch.stale.count) 件", en: "\(day) · \(batch.unsure.count + batch.stale.count) to check")
+                let check = batch.unsure.count + batch.stale.count + batch.rulesUnsure.count
+                return text("\(day) · 有 \(check) 条要你看看", ja: "\(day) · 確認してほしいもの \(check) 件", en: "\(day) · \(check) to check")
             }
             return text("\(day) · 顺带改了 \(count) 条", ja: "\(day) · ついでに \(count) 件直しました", en: "\(day) · Also changed \(count)")
         case .dream:
@@ -379,6 +380,14 @@ enum M {
     }
     static func batchBefore(_ before: String) -> String {
         text("原来是：\(before)", ja: "元は：\(before)", en: "Was: \(before)")
+    }
+    static var batchRules: String { text("规则", ja: "ルール", en: "Rules") }
+    static func batchRuleAction(_ action: MemoryChangeBatch.Rule.Action) -> String {
+        switch action {
+        case .updated: text("改了，照新的执行", ja: "直して、新しい内容で実行中", en: "Changed and in effect")
+        case .suspended: text("先停了，等你确认改法", ja: "止めて、直し方の確認待ち", en: "Paused until you confirm the change")
+        case .unsure: text("拿不准，没动", ja: "迷ったので触れていません", en: "Not sure, left as is")
+        }
     }
     static var batchHidden: String { text("这条不在这里显示", ja: "ここには表示しません", en: "Not shown here") }
     static var batchItemKept: String { text("之后又改过，没撤回", ja: "そのあと変わったので戻していません", en: "Changed later, not undone") }
