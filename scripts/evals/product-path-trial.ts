@@ -1,0 +1,319 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
+import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
+import { installProductPath } from "../../test/fixtures/product-path-harness.ts";
+import {
+  OPENCODE_GO_COST,
+  OPENCODE_GO_MODEL,
+} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import { settleState } from "./task-tree-score.mjs";
+
+const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
+const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
+const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
+const QUIET_MS = 8_000;
+const CONTEXT_WINDOW = 1_048_576;
+const MAX_TOKENS = 32_768;
+const WORKSPACE_FILE_LIMIT = 200;
+const WORKSPACE_BYTES_LIMIT = 64 * 1024;
+
+export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
+
+export interface Turn {
+  readonly afterOpened?: number;
+  readonly afterToolCalls?: number;
+  readonly say: string;
+}
+
+export interface TrialInput {
+  readonly id: string;
+  readonly trial: number;
+  readonly message: string;
+  readonly files?: readonly { readonly path: string; readonly content: string }[];
+  readonly turns: readonly Turn[];
+}
+
+export type Ending = "quiet" | "waiting_owner" | "timeout";
+
+export interface TrialOutcome {
+  readonly ending: Ending;
+  readonly turnsSent: number;
+  readonly answers: readonly string[];
+  readonly summary: unknown;
+  readonly toolCalls: number;
+  readonly ledgerUsd: number;
+  readonly toolSteps: readonly {
+    readonly runId: string;
+    readonly name: string;
+    readonly phase: string;
+    readonly input: string;
+    readonly output: string;
+  }[];
+  readonly workspace: Readonly<Record<string, string>>;
+}
+
+const FINISHED_RUNS = ["completed", "failed", "cancelled"];
+const SETTLED_INBOX = ["done", "failed"];
+
+function busy(databasePath: string): {
+  runs: number;
+  awaitingApproval: number;
+  inbox: number;
+  subthreads: number;
+  toolCalls: number;
+  ledgerMicros: number;
+} {
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    const count = (sql: string, values: readonly string[]) =>
+      (database.prepare(sql).get(...values) as { n: number }).n;
+    return {
+      runs: count(
+        `SELECT count(*) AS n FROM runs WHERE status NOT IN (${FINISHED_RUNS.map(() => "?").join(", ")})`,
+        FINISHED_RUNS,
+      ),
+      awaitingApproval: count("SELECT count(*) AS n FROM runs WHERE status = ?", [
+        "awaiting_approval",
+      ]),
+      inbox: count(
+        `SELECT count(*) AS n FROM inbox_events WHERE status NOT IN (${SETTLED_INBOX.map(() => "?").join(", ")})`,
+        SETTLED_INBOX,
+      ),
+      subthreads: count("SELECT count(*) AS n FROM subthreads", []),
+      toolCalls: count("SELECT count(*) AS n FROM trace_events WHERE event_type = ?", [
+        "runtime.tool_intent",
+      ]),
+      ledgerMicros: count(
+        "SELECT coalesce(sum(coalesce(actual_cost_micros, estimated_cost_micros)), 0) AS n FROM model_budget_allocations WHERE status <> ?",
+        ["released"],
+      ),
+    };
+  } finally {
+    database.close();
+  }
+}
+
+async function until(
+  check: () => boolean,
+  timeoutMs: number,
+  intervalMs = 1_000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return true;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return check();
+}
+
+async function settle(databasePath: string, timeoutMs: number): Promise<Ending> {
+  let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
+  const done = await until(() => {
+    const counts = busy(databasePath);
+    const state = settleState({
+      unfinishedRuns: counts.runs,
+      awaitingApprovalRuns: counts.awaitingApproval,
+      pendingInbox: counts.inbox,
+    });
+    if (state === "busy") {
+      calm = null;
+      return false;
+    }
+    if (calm?.state !== state) calm = { state, since: Date.now() };
+    return Date.now() - calm.since >= QUIET_MS;
+  }, timeoutMs);
+  const last = calm as { state: Exclude<Ending, "timeout"> } | null;
+  return done && last ? last.state : "timeout";
+}
+
+function readWorkspace(root: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const walk = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (Object.keys(files).length >= WORKSPACE_FILE_LIMIT) return;
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (
+        entry.isFile() &&
+        entry.name !== ".env" &&
+        statSync(full).size <= WORKSPACE_BYTES_LIMIT
+      )
+        files[path.relative(root, full).split(path.sep).join("/")] = readFileSync(full, "utf8");
+    }
+  };
+  walk(root);
+  return files;
+}
+
+export function spentUsd(summary: unknown): number {
+  const spend = (summary as { spend?: Record<string, { costMicros?: number }> } | undefined)?.spend;
+  if (!spend) return 0;
+  return Object.values(spend).reduce((sum, part) => sum + (part.costMicros ?? 0), 0) / 1_000_000;
+}
+
+export interface ProductPathBench {
+  readonly offeredTools: ReadonlySet<string>;
+  run(input: TrialInput): Promise<TrialOutcome>;
+  close(): Promise<void>;
+}
+
+export async function openProductPathBench(build: {
+  readonly artifact: string;
+  readonly context: string;
+}): Promise<ProductPathBench> {
+  const dispatcher =
+    process.env["HTTPS_PROXY"] || process.env["https_proxy"] ? new EnvHttpProxyAgent() : undefined;
+  const offeredTools = new Set<string>();
+  const relay = await startModelRelay({
+    upstream: UPSTREAM,
+    apiKey: API_KEY,
+    fetch: (url, init) =>
+      proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
+    observe: (bytes) => {
+      const body = JSON.parse(bytes.toString("utf8")) as {
+        tools?: { function?: { name?: string } }[];
+      };
+      for (const tool of body.tools ?? [])
+        if (tool.function?.name) offeredTools.add(tool.function.name);
+    },
+    catalog: {
+      object: "list",
+      data: [
+        {
+          id: OPENCODE_GO_MODEL,
+          object: "model",
+          type: "model",
+          display_name: "DeepSeek V4.1 Flash",
+          magpie_label: "DeepSeek V4.1 Flash",
+          context_window: CONTEXT_WINDOW,
+          context_length: CONTEXT_WINDOW,
+          max_input_tokens: CONTEXT_WINDOW,
+          max_output_tokens: MAX_TOKENS,
+          modalities: { input: ["text"], output: ["text"] },
+          reasoning: false,
+          tool_call: true,
+        },
+      ],
+    },
+  });
+  const scratch = mkdtempSync(path.join(tmpdir(), "product-path-eval-"));
+  const keyFile = path.join(scratch, "magpie-key");
+  writeFileSync(keyFile, API_KEY, { mode: 0o600 });
+
+  async function run(input: TrialInput): Promise<TrialOutcome> {
+    const installation = await installProductPath({
+      artifact: build.artifact,
+      context: build.context,
+      logDirectory: path.join(
+        process.env["EVAL_LOG_DIR"] ?? scratch,
+        `${input.id.replace(/\W/gu, "-")}-${input.trial}`,
+      ),
+      approval: "workspace_auto",
+      webSearch: true,
+      realMagpie: {
+        url: relay.baseUrl,
+        keyFile,
+        model: {
+          model: OPENCODE_GO_MODEL,
+          contextWindow: CONTEXT_WINDOW,
+          maxTokens: MAX_TOKENS,
+          cost: { ...OPENCODE_GO_COST },
+        },
+      },
+    });
+    let summary: unknown;
+    let ending: Ending = "timeout";
+    let turnsSent = 0;
+    let answers: string[] = [];
+    let toolCalls = 0;
+    let ledgerUsd = 0;
+    const toolSteps: TrialOutcome["toolSteps"][number][] = [];
+    let workspace: Record<string, string> = {};
+    try {
+      for (const file of input.files ?? []) {
+        const target = path.join(installation.workspace, file.path);
+        mkdirSync(path.dirname(target), { recursive: true });
+        writeFileSync(target, file.content);
+      }
+      await installation.start();
+      const device = await ProductPathDevice.connect(installation);
+      await device.signIn(await installation.issueSetupCode());
+      const main = (await device.mainThread()).thread.threadId;
+      const { runIdsBefore } = await device.send(main, input.message);
+      let mainRunId: string | undefined;
+      for (let attempt = 0; attempt < 120 && !mainRunId; attempt += 1) {
+        mainRunId = (await device.thread(main)).runs.find(
+          (run) => !runIdsBefore.has(run.runId),
+        )?.runId;
+        if (!mainRunId) await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      if (!mainRunId) throw new Error(`PRODUCT_PATH_EVAL_NO_RUN ${input.id}`);
+      for (const turn of input.turns) {
+        const { afterOpened, afterToolCalls } = turn;
+        const ready =
+          afterOpened !== undefined
+            ? await until(
+                () => busy(installation.databasePath).subthreads >= afterOpened,
+                SETTLE_TIMEOUT_MS,
+                250,
+              )
+            : afterToolCalls !== undefined
+              ? await until(
+                  () => busy(installation.databasePath).toolCalls >= afterToolCalls,
+                  SETTLE_TIMEOUT_MS,
+                  250,
+                )
+              : (await settle(installation.databasePath, SETTLE_TIMEOUT_MS)) !== "timeout";
+        if (!ready) break;
+        await device.send(main, turn.say);
+        turnsSent += 1;
+      }
+      ending = await settle(installation.databasePath, SETTLE_TIMEOUT_MS);
+      const replies = (await device.thread(main)).messages.filter(
+        (message) => message.role === "agent",
+      );
+      const texts = await device.texts(replies.map((message) => message.contentRef));
+      answers = replies.map((message) => texts[message.contentRef] ?? "");
+      for (const run of (await device.thread(main)).runs)
+        for (const record of await device.execution(main, run.runId))
+          if (record.kind === "tool")
+            toolSteps.push({
+              runId: run.runId,
+              name: record.name,
+              phase: record.phase,
+              input: record.input.slice(0, 400),
+              output: record.output.slice(0, 600),
+            });
+      const finalCounts = busy(installation.databasePath);
+      toolCalls = finalCounts.toolCalls;
+      ledgerUsd = finalCounts.ledgerMicros / 1_000_000;
+      workspace = readWorkspace(installation.workspace);
+      await installation.stop();
+      summary = await installation.taskTreeSummary(mainRunId);
+    } finally {
+      await installation.close();
+    }
+    return { ending, turnsSent, answers, summary, toolCalls, ledgerUsd, toolSteps, workspace };
+  }
+
+  return {
+    offeredTools,
+    run,
+    close: async () => {
+      await relay.close();
+      rmSync(scratch, { recursive: true, force: true });
+    },
+  };
+}
