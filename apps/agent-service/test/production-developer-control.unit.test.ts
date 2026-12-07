@@ -95,6 +95,24 @@ function seed(databasePath: string): void {
            'not-configured', 500, 10, 0, 0, 0, '2026-12-05T00:00:02.000Z')`,
       )
       .run();
+    const release = (name: string, at: string) =>
+      database
+        .prepare(
+          `INSERT INTO service_release_starts (owner_id, agent_id, release, started_at)
+           VALUES ('o', 'a', ?, ?)`,
+        )
+        .run(name, at);
+    release("2026-11-20-old000", "2026-11-20T00:00:00.000Z");
+    release("2026-11-30-aaa111", "2026-11-30T00:00:00.000Z");
+    release("2026-12-04-bbb222", "2026-12-04T20:00:00.000Z");
+    database
+      .prepare(
+        `INSERT INTO model_request_shapes (owner_id, agent_id, run_id, invocation_id, thread_id,
+           purpose, shape, compared_invocation_id, miss_cause, missed_tokens, occurred_at)
+         VALUES ('o', 'a', 'failed', 'reported', NULL, 'chat', '{}', 'earlier', 'tools_changed',
+           400, '2026-12-05T00:00:01.000Z')`,
+      )
+      .run();
     const firstText = (runId: string, at: string) =>
       database
         .prepare(
@@ -254,6 +272,46 @@ describe("[ADR-0327] developer overview", () => {
       ]);
       expect(overview.memory.changes).toEqual([]);
       expect(overview.memory.retired).toBe(0);
+      expect(overview.cache).toEqual({
+        floor: 0.5,
+        hitRate: 0.75,
+        previousHitRate: null,
+        unreportedCalls: 2,
+        daily: [
+          {
+            date: "2026-12-05",
+            provider: "magpie",
+            model: "group/himawari-main",
+            calls: 1,
+            inputTokens: 2000,
+            cacheReadTokens: 1500,
+            hitRate: 0.75,
+          },
+        ],
+        releases: [
+          {
+            release: "2026-11-30-aaa111",
+            startedAt: "2026-11-30T00:00:00.000Z",
+            date: "2026-11-30",
+          },
+          {
+            release: "2026-12-04-bbb222",
+            startedAt: "2026-12-04T20:00:00.000Z",
+            date: "2026-12-05",
+          },
+        ],
+        byRelease: [
+          {
+            release: "2026-12-04-bbb222",
+            calls: 1,
+            inputTokens: 2000,
+            cacheReadTokens: 1500,
+            hitRate: 0.75,
+            misses: [{ cause: "tools_changed", count: 1, missedTokens: 400 }],
+          },
+        ],
+        misses: [{ cause: "tools_changed", count: 1, missedTokens: 400 }],
+      });
     } finally {
       await repository.close();
     }

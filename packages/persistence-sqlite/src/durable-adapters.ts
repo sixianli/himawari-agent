@@ -1281,6 +1281,8 @@ export class SqliteDurableAdapters {
   developerMetrics(): DeveloperMetricsPort {
     return Object.freeze<DeveloperMetricsPort>({
       read: (input) => this.context.read("developerMetrics.read", input),
+      recordReleaseStart: (input) =>
+        this.context.write("developerMetrics.recordReleaseStart", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {

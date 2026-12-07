@@ -24,6 +24,7 @@ private actor DeveloperServer: DeviceTransport {
      "conditionTasks":{"byStatus":[{"status":"waiting","count":1}],"byCreator":[{"createdBy":"owner","count":1}],"metCount":0},
      "speed":{"firstText":{"count":9,"median":1800,"p95":5200},"previousFirstText":null},
      "tools":[{"tool":"web_search","calls":12,"failed":1,"notDispatched":0,"unresolved":0,"duration":null}],
+     "cache":{"floor":0.5,"hitRate":0.42,"previousHitRate":null,"unreportedCalls":1,"daily":[{"date":"2026-12-05","provider":"magpie","model":"himawari-main","calls":3,"inputTokens":9000,"cacheReadTokens":3780,"hitRate":0.42}],"releases":[{"release":"2026-12-04-bbb2222","startedAt":"2026-12-04T20:00:00.000Z","date":"2026-12-05"}],"byRelease":[{"release":"2026-12-04-bbb2222","calls":3,"inputTokens":9000,"cacheReadTokens":3780,"hitRate":0.42,"misses":[{"cause":"tools_changed","count":2,"missedTokens":5000}]}],"misses":[{"cause":"tools_changed","count":2,"missedTokens":5000}]},
      "memory":{"active":321,"changes":[{"kind":"created","count":4}],"retired":1,"batches":[{"kind":"dream","status":"completed","undone":false,"count":5,"created":4,"updated":1,"trashed":0}]}}}
     """#
 
@@ -67,6 +68,12 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(overview.tools.map(\.tool), ["web_search"])
         XCTAssertEqual(overview.memory.changes.map(\.name), ["created"])
         XCTAssertEqual(overview.memory.retired, 1)
+        XCTAssertEqual(overview.cache.misses.map(\.cause), ["tools_changed"])
+        XCTAssertTrue(overview.cache.belowFloor(overview.cache.hitRate))
+        XCTAssertFalse(overview.cache.belowFloor(nil))
+        XCTAssertEqual(M.developerReleaseName("2026-12-04-bbb2222abcdef"), "12-04 bbb2222")
+        XCTAssertNotEqual(M.developerCacheCause("tools_changed"), "tools_changed")
+        XCTAssertEqual(M.developerCacheCause("a_new_cause"), "a_new_cause")
         let firstPeriod = await server.periods.first
         XCTAssertEqual(firstPeriod, JSONValue.null)
         await developer.choose(periodDays: 30)

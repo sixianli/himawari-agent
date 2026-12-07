@@ -766,6 +766,41 @@ export const governanceMessages = [
         duration: { count: 12, median: 900, p95: 2400 },
       },
     ],
+    cache: {
+      floor: 0.5,
+      hitRate: 0.42,
+      previousHitRate: null,
+      unreportedCalls: 1,
+      daily: [
+        {
+          date: "2026-12-05",
+          provider: "magpie",
+          model: "himawari-main",
+          calls: 3,
+          inputTokens: 9000,
+          cacheReadTokens: 3780,
+          hitRate: 0.42,
+        },
+      ],
+      releases: [
+        {
+          release: "2026-12-04-bbb2222",
+          startedAt: "2026-12-04T20:00:00.000Z",
+          date: "2026-12-05",
+        },
+      ],
+      byRelease: [
+        {
+          release: "2026-12-04-bbb2222",
+          calls: 3,
+          inputTokens: 9000,
+          cacheReadTokens: 3780,
+          hitRate: 0.42,
+          misses: [{ cause: "tools_changed", count: 2, missedTokens: 5000 }],
+        },
+      ],
+      misses: [{ cause: "tools_changed", count: 2, missedTokens: 5000 }],
+    },
     memory: {
       active: 321,
       changes: [{ kind: "created", count: 4 }],

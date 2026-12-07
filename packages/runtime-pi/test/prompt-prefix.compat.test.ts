@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Context, Message } from "@earendil-works/pi-ai";
-import { createAgentSession, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, createAgentSession, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type {
   RuntimeEvent,
   RuntimeProjection,
@@ -13,6 +13,11 @@ import type {
   RuntimeRequest,
   RuntimeToolDescriptor,
   RuntimeToolPort,
+} from "@himawari-agent/application/runtime-port";
+import {
+  cacheMiss,
+  type ModelRequestShape,
+  type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -30,6 +35,7 @@ import {
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
 } from "../src/index.js";
+import { requestShapeOf } from "../src/request-shape-observation.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 import {
@@ -1780,5 +1786,118 @@ describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary re
     expect(
       sharedSummaryOptions({ sessionId: "pi-fresh", cacheRetention: "none" }, undefined),
     ).toEqual({});
+  });
+});
+
+describe("[CACHE-DIAG] every model request records the shape the cache diagnosis compares", () => {
+  async function shapes(turns: readonly Turn[], reply: (index: number, body: string) => Reply) {
+    const observations: ModelUsageObservation[] = [];
+    const { bodies } = await conversation(turns, reply, undefined, {
+      usage: {
+        store: { record: async (observation) => void observations.push(observation) },
+        onFailure: (error) => {
+          throw error;
+        },
+      },
+    });
+    return { bodies, observations };
+  }
+
+  const followUp = (
+    previous: ModelUsageObservation,
+    current: ModelUsageObservation,
+    cacheReadTokens: number,
+  ) =>
+    cacheMiss(
+      {
+        provider: previous.provider,
+        model: previous.model,
+        inputTokens: previous.inputTokens,
+        cacheReadTokens: previous.cacheReadTokens,
+        cacheReported: true,
+        shape: previous.requestShape as ModelRequestShape,
+      },
+      {
+        provider: current.provider,
+        model: current.model,
+        inputTokens: current.inputTokens,
+        cacheReadTokens,
+        cacheReported: true,
+        shape: current.requestShape as ModelRequestShape,
+      },
+    );
+
+  it("records the shape of the bytes actually sent and finds no change across append-only turns with tools", async () => {
+    const { bodies, observations } = await shapes(THREE_TURNS, (index, body) => {
+      const lastRole = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
+      return lastRole === "tool"
+        ? { text: `回答${index}` }
+        : { tool: "web_search", input: JSON.stringify({ query: `查询${index}` }) };
+    });
+    expect(observations).toHaveLength(bodies.length);
+    expect(observations.map((observation) => observation.requestShape)).toEqual(
+      bodies.map((body) => requestShapeOf(body)),
+    );
+    for (let index = 1; index < observations.length; index += 1) {
+      const previous = observations[index - 1] as ModelUsageObservation;
+      const current = observations[index] as ModelUsageObservation;
+      expect(followUp(previous, current, previous.inputTokens)).toBeNull();
+      expect(followUp(previous, current, 0)).toEqual({
+        cause: "expired_or_short",
+        missedTokens: previous.inputTokens,
+      });
+    }
+  });
+
+  it("REVERSE: names the system prompt when a turn rewrites it", async () => {
+    const { observations } = await shapes(
+      THREE_TURNS.map((turn, index) => ({
+        ...turn,
+        systemInstruction: `你是 Himawari。现在是第 ${index} 轮。`,
+      })),
+      (index) => ({ text: `回答${index}` }),
+    );
+    const previous = observations[1] as ModelUsageObservation;
+    const current = observations[2] as ModelUsageObservation;
+    expect(followUp(previous, current, 0)?.cause).toBe("system_changed");
+  });
+
+  it("finds the compaction summary Pi writes and puts leading system messages with the system prompt", () => {
+    const [summary] = convertToLlm([
+      { role: "compactionSummary", summary: "之前聊了天气", tokensBefore: 10, timestamp: 0 },
+    ] as Parameters<typeof convertToLlm>[0]);
+    const body = (messages: unknown[]) =>
+      JSON.stringify({
+        model: "group/main",
+        messages: [{ role: "system", content: "你是 Himawari。" }, ...messages],
+        tools: [{ type: "function", function: { name: "web_search" } }],
+        stream: true,
+      });
+    const plain = requestShapeOf(body([{ role: "user", content: "你好" }]));
+    const compacted = requestShapeOf(body([summary, { role: "user", content: "你好" }]));
+    expect(plain).toMatchObject({ compactionSummaryAt: null });
+    expect(plain?.messages).toHaveLength(1);
+    expect(compacted).toMatchObject({ compactionSummaryAt: 0, system: plain?.system });
+    expect(
+      cacheMiss(
+        {
+          provider: "magpie",
+          model: "group/main",
+          inputTokens: 5000,
+          cacheReadTokens: 0,
+          cacheReported: true,
+          shape: plain as ModelRequestShape,
+        },
+        {
+          provider: "magpie",
+          model: "group/main",
+          inputTokens: 2000,
+          cacheReadTokens: 0,
+          cacheReported: true,
+          shape: compacted as ModelRequestShape,
+        },
+      ),
+    ).toEqual({ cause: "compacted", missedTokens: 5000 });
+    expect(requestShapeOf("not json")).toBeUndefined();
   });
 });

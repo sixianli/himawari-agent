@@ -3,6 +3,7 @@ import type {
   DeveloperMetricsPort,
   DeveloperMetricsSample,
 } from "@himawari-agent/application/developer-metrics";
+import { FOLLOW_UP_CACHE_HIT_FLOOR } from "@himawari-agent/application/model-usage";
 import {
   DEVELOPER_OVERVIEW_DEFAULT_PERIOD_DAYS,
   DEVELOPER_OVERVIEW_PERIOD_DAYS,
@@ -226,6 +227,7 @@ export class ProductionDeveloperControl {
         previousFirstText: durationSummary(previous.firstTextMs),
       },
       tools: this.#tools(current.toolCalls),
+      cache: this.#cache(current, previous),
       memory: {
         active: current.activeMemories,
         changes: current.memoryChanges.map((row) => ({ kind: row.kind, count: row.count })),
@@ -240,6 +242,87 @@ export class ProductionDeveloperControl {
           trashed: row.trashed,
         })),
       },
+    };
+  }
+
+  #cache(
+    current: DeveloperMetricsSample,
+    previous: DeveloperMetricsSample,
+  ): DeveloperOverview["cache"] {
+    const hitRate = (sample: DeveloperMetricsSample) =>
+      ratio(
+        sample.cacheHours.reduce((sum, row) => sum + row.cacheReadTokens, 0),
+        sample.cacheHours.reduce((sum, row) => sum + row.inputTokens, 0),
+      );
+    const days = new Map<
+      string,
+      {
+        date: string;
+        provider: string;
+        model: string;
+        calls: number;
+        inputTokens: number;
+        cacheReadTokens: number;
+      }
+    >();
+    for (const row of current.cacheHours) {
+      const date = this.#dayFormat.format(new Date(row.hour));
+      const key = `${date}\u0000${row.provider}\u0000${row.model}`;
+      const day = days.get(key) ?? {
+        date,
+        provider: row.provider,
+        model: row.model,
+        calls: 0,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+      };
+      day.calls += row.calls;
+      day.inputTokens += row.inputTokens;
+      day.cacheReadTokens += row.cacheReadTokens;
+      days.set(key, day);
+    }
+    const misses = (rows: DeveloperMetricsSample["cacheMisses"]) =>
+      [...new Set(rows.map((row) => row.cause))]
+        .map((cause) => {
+          const matching = rows.filter((row) => row.cause === cause);
+          return {
+            cause,
+            count: matching.reduce((sum, row) => sum + row.count, 0),
+            missedTokens: matching.reduce((sum, row) => sum + row.missedTokens, 0),
+          };
+        })
+        .sort(
+          (left, right) =>
+            right.missedTokens - left.missedTokens || left.cause.localeCompare(right.cause),
+        );
+    const started = new Map(current.releases.map((row) => [row.release, row.startedAt]));
+    return {
+      floor: FOLLOW_UP_CACHE_HIT_FLOOR,
+      hitRate: hitRate(current),
+      previousHitRate: hitRate(previous),
+      unreportedCalls: current.cacheUnreportedCalls,
+      daily: [...days.values()].map((day) => ({
+        ...day,
+        hitRate: ratio(day.cacheReadTokens, day.inputTokens),
+      })),
+      releases: current.releases.map((row) => ({
+        release: row.release,
+        startedAt: row.startedAt,
+        date: this.#dayFormat.format(new Date(row.startedAt)),
+      })),
+      byRelease: current.cacheByRelease
+        .map((row) => ({
+          release: row.release,
+          calls: row.calls,
+          inputTokens: row.inputTokens,
+          cacheReadTokens: row.cacheReadTokens,
+          hitRate: ratio(row.cacheReadTokens, row.inputTokens),
+          misses: misses(current.cacheMisses.filter((miss) => miss.release === row.release)),
+        }))
+        .sort((left, right) =>
+          (started.get(right.release) ?? "").localeCompare(started.get(left.release) ?? ""),
+        ),
+      misses: misses(current.cacheMisses),
     };
   }
 

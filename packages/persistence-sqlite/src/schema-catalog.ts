@@ -1378,6 +1378,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "model_request_shapes",
+    "ModelUsageStorePort",
+    "one row per model request: hashes of the system prompt, tools, settings and each message, the request it was compared with, and why the cache missed",
+    "metadata_only",
+    "cascade with its model usage observation",
+  ),
+  entry(
+    "service_release_starts",
+    "DeveloperMetricsPort",
+    "one row each time the service starts on a different release than the last start",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "run_first_text_observations",
     "RunObservationStorePort",
     "one row per run that streamed text: when the first answer text started",

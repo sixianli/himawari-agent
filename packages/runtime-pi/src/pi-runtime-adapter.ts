@@ -74,13 +74,13 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_TIME,
   renderPrompt,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+  TOOL_ACTIVITY_PARAMETER_NAME,
   TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION,
   TOOL_POLICY_BLOCKED_FILE_REQUEST,
   TOOL_POLICY_BLOCKED_HANDLE,
   TOOL_POLICY_BLOCKED_MEMORY_RECALL,
   TOOL_POLICY_BLOCKED_OTHER,
-  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
-  TOOL_ACTIVITY_PARAMETER_NAME,
   TOOL_POLICY_BLOCKED_REMINDER,
   TOOL_POLICY_BLOCKED_TASK_MANAGEMENT,
   TOOL_RESULT_RECALL,
@@ -122,6 +122,7 @@ import {
   observeProviderRejections,
   type ProviderRejection,
 } from "./provider-rejection-observation.js";
+import { observeRequestShape } from "./request-shape-observation.js";
 import {
   contextBlockMarker,
   runtimeEnvironmentAfterCompaction,
@@ -1237,9 +1238,10 @@ async function admitPiStream(
       purpose: "chat",
       ...(redactionRuleset === undefined ? {} : { redactionRuleset }),
     });
+    const requestShape = observeRequestShape(options?.fetch ?? globalThis.fetch);
     const cacheFields = observeCacheFields(
       observeProviderRejections(
-        exchange.wrapFetch(options?.fetch ?? globalThis.fetch),
+        exchange.wrapFetch(requestShape.fetch),
         onRequestRejected === undefined
           ? undefined
           : (rejection) => onRequestRejected(request, rejection),
@@ -1287,6 +1289,7 @@ async function admitPiStream(
       cacheReported: boolean,
     ): Promise<void> => {
       if (usageRecording === undefined) return;
+      const shape = requestShape.latest();
       try {
         await usageRecording.store.record({
           ownerId: request.ownerId,
@@ -1303,6 +1306,7 @@ async function admitPiStream(
           cacheWriteTokens: cacheReported ? usage.cacheWriteTokens : 0,
           cacheReported,
           occurredAt: new Date().toISOString(),
+          ...(shape === undefined ? {} : { requestShape: shape }),
         });
       } catch (error) {
         usageRecording.onFailure(error);

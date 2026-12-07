@@ -197,4 +197,50 @@ extension M {
     static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
     static var aboutServiceNormal: String { text("正常", ja: "正常", en: "Normal") }
     static var aboutServiceTrouble: String { text("有问题", ja: "問題あり", en: "Having trouble") }
+
+    static var developerCache: String { text("缓存命中", ja: "キャッシュ", en: "Prompt cache") }
+    static var developerCacheHitRate: String { text("命中率", ja: "ヒット率", en: "Hit rate") }
+    static var developerCacheUnreported: String { text("没报缓存的调用", ja: "キャッシュ未報告の呼び出し", en: "Calls without cache data") }
+    static var developerCacheReleases: String { text("按版本", ja: "バージョン別", en: "By release") }
+    static var developerCacheMisses: String { text("没命中的原因", ja: "ヒットしなかった理由", en: "Why the cache missed") }
+    static var developerChartRate: String { text("命中率", ja: "ヒット率", en: "Hit rate") }
+    static var developerChartModel: String { text("模型", ja: "モデル", en: "Model") }
+    static var developerChartRelease: String { text("上线", ja: "リリース", en: "Release") }
+    static func developerReleaseName(_ release: String) -> String {
+        let parts = release.split(separator: "-")
+        guard parts.count >= 4 else { return release }
+        return "\(parts[1])-\(parts[2]) \(parts[3].prefix(7))"
+    }
+    static func developerReleaseDetail(calls: Int, top: DeveloperOverview.CacheMiss?) -> String {
+        guard let top else {
+            return text("\(calls) 次调用 · 没有没命中", ja: "\(calls) 回 · ヒット漏れなし", en: "\(calls) calls · no misses")
+        }
+        let cause = developerCacheCause(top.cause)
+        return text(
+            "\(calls) 次调用 · 最多：\(cause) \(top.count) 次",
+            ja: "\(calls) 回 · 最多：\(cause) \(top.count) 回",
+            en: "\(calls) calls · most: \(cause) ×\(top.count)")
+    }
+    static func developerMissedTokens(_ tokens: Int) -> String {
+        text("白算 \(tokens.formatted()) token", ja: "再計算 \(tokens.formatted()) トークン", en: "\(tokens.formatted()) tokens recomputed")
+    }
+    static func developerCacheCause(_ cause: String) -> String {
+        switch cause {
+        case "model_changed": text("换了模型", ja: "モデルが変わった", en: "Model changed")
+        case "system_changed": text("系统提示变了", ja: "システムプロンプトが変わった", en: "System prompt changed")
+        case "tools_changed": text("工具定义变了", ja: "ツール定義が変わった", en: "Tools changed")
+        case "compacted": text("对话被压缩", ja: "会話が圧縮された", en: "Conversation compacted")
+        case "messages_changed": text("历史消息被改", ja: "履歴が書き換えられた", en: "History rewritten")
+        case "settings_changed": text("请求设置变了", ja: "リクエスト設定が変わった", en: "Request settings changed")
+        case "expired_or_short": text("缓存过期或内容太短", ja: "期限切れか短すぎる", en: "Expired or too short")
+        default: cause
+        }
+    }
+    static func developerCacheFooter(floor: Double) -> String {
+        let line = floor.formatted(.percent.precision(.fractionLength(0)))
+        return text(
+            "命中率：服务方报了缓存的调用里，从缓存读的输入占全部输入的比例，按天、按模型画，竖线是每次上线。低于 \(line) 标红。没命中的原因：把每次请求和同一对话上一次请求逐段比对（只比哈希，不看原文），报最早不一样的那一段；什么都没变却没命中，算缓存过期或内容太短。白算：上一次的输入里没能从缓存读的部分。",
+            ja: "ヒット率：キャッシュを報告した呼び出しのうち、キャッシュから読んだ入力の割合。日別・モデル別に描き、縦線はリリース。\(line) 未満は赤。理由：各リクエストを同じ会話の前回とパートごとに比べ（ハッシュのみ、本文は見ない）、最初に違った部分を示します。何も変わらずヒットしなければ期限切れか短すぎ。再計算：前回の入力のうちキャッシュから読めなかった分。",
+            en: "Hit rate: share of input read from cache, among calls whose provider reported caching, per day and model; vertical lines mark releases. Below \(line) is red. Why it missed: each request is compared part by part with the previous one in the same conversation (hashes only, never content), and the earliest difference is shown; no difference but a miss means it expired or was too short. Recomputed: the part of the previous input that wasn't read from cache.")
+    }
 }

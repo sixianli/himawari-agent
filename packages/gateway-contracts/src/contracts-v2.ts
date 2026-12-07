@@ -1325,6 +1325,41 @@ const developerOverviewSnapshotSchema = object({
         duration: nullable(developerDurationSchema),
       }),
     ),
+    cache: object({
+      floor: numberInRange(0, 1),
+      hitRate: developerRate,
+      previousHitRate: developerRate,
+      unreportedCalls: developerCount,
+      daily: array(
+        object({
+          date: developerLocalDate,
+          provider: developerName,
+          model: developerName,
+          calls: developerCount,
+          inputTokens: developerCount,
+          cacheReadTokens: developerCount,
+          hitRate: developerRate,
+        }),
+      ),
+      releases: array(
+        object({ release: developerName, startedAt: timestamp, date: developerLocalDate }),
+      ),
+      byRelease: array(
+        object({
+          release: developerName,
+          calls: developerCount,
+          inputTokens: developerCount,
+          cacheReadTokens: developerCount,
+          hitRate: developerRate,
+          misses: array(
+            object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
+          ),
+        }),
+      ),
+      misses: array(
+        object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
+      ),
+    }),
     memory: object({
       active: developerCount,
       changes: array(object({ kind: developerName, count: developerCount })),
