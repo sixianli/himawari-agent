@@ -108,6 +108,7 @@ function readIncidentFiles(root) {
   if (!existsSync(directory)) return [];
   return readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .sort((left, right) => (left.name < right.name ? -1 : 1))
     .map((entry) => ({
       name: entry.name,
       text: readFileSync(path.join(directory, entry.name), "utf8"),

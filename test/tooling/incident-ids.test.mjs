@@ -143,7 +143,7 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
     expect(checkIncidentGates({ root }).incidents.map((incident) => incident.id)).toEqual([
       "I-127",
       "I-128",
-      ...ids,
+      ...ids.sort(),
     ]);
     expect(history(root)).toEqual([]);
   });
