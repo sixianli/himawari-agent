@@ -46,12 +46,27 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_COMMIT: ${{ inputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DEPLOY_DEBOUNCE_SECONDS: ${{ github.event_name == 'workflow_run' && '600' || '0' }}
         run: |
           main_tip="$(git rev-parse HEAD)"
           if [ "$EVENT_NAME" = workflow_dispatch ]; then
             commit="${INPUT_COMMIT:-$main_tip}"
           else
             commit="$RUN_SHA"
+            if [ "${DEPLOY_DEBOUNCE_SECONDS:-0}" -gt 0 ]; then
+              sleep "$DEPLOY_DEBOUNCE_SECONDS"
+              git fetch --quiet origin main
+              git checkout --quiet --detach origin/main
+              main_tip="$(git rev-parse HEAD)"
+              if node scripts/delivery-mode/deploy-batch.mjs > batch.out; then
+                cat batch.out
+                newest="$(sed -n 's/^DEPLOY_BATCH_TARGET \([0-9a-f]\{40\}\) .*/\1/p' batch.out)"
+                [ -z "$newest" ] || commit="$newest"
+              else
+                echo "DEPLOY_BATCH_UNAVAILABLE: 读不到各提交的确认结果，改上线刚确认通过的提交 $commit"
+              fi
+            fi
           fi
           if ! printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$'; then
             echo "::error::提交号不是完整的 40 位：$commit"
