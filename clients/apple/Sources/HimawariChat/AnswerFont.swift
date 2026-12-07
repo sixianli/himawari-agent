@@ -31,7 +31,11 @@ enum AnswerFont {
         return font
     }
 
-    private static var halfWidthPunctuation: [[String: Any]] { [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]] }
+    private static func withHalfWidthPunctuation(_ font: CTFont) -> CTFont {
+        let halt: [[String: Any]] = [[kCTFontOpenTypeFeatureTag as String: "halt", kCTFontOpenTypeFeatureValue as String: 1]]
+        let descriptor = CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(font), [kCTFontFeatureSettingsAttribute: halt] as CFDictionary)
+        return CTFontCreateCopyWithAttributes(font, 0, nil, descriptor)
+    }
 
     private static func build(size: CGFloat, semibold: Bool) -> CTFont {
         _ = registered
@@ -39,13 +43,13 @@ enum AnswerFont {
         #if canImport(UIKit)
         let system = UIFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular).fontDescriptor
         let serif = system.withDesign(.serif) ?? system
-        let cascaded = serif.addingAttributes([.cascadeList: [UIFontDescriptor(name: chinese, size: size).addingAttributes([.featureSettings: halfWidthPunctuation])]])
-        return UIFont(descriptor: cascaded, size: size) as CTFont
+        let cascaded = serif.addingAttributes([.cascadeList: [UIFontDescriptor(name: chinese, size: size)]])
+        return withHalfWidthPunctuation(UIFont(descriptor: cascaded, size: size) as CTFont)
         #else
         let system = NSFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular).fontDescriptor
         let serif = system.withDesign(.serif) ?? system
-        let cascaded = serif.addingAttributes([.cascadeList: [NSFontDescriptor(name: chinese, size: size).addingAttributes([.featureSettings: halfWidthPunctuation])]])
-        return (NSFont(descriptor: cascaded, size: size) ?? NSFont.systemFont(ofSize: size)) as CTFont
+        let cascaded = serif.addingAttributes([.cascadeList: [NSFontDescriptor(name: chinese, size: size)]])
+        return withHalfWidthPunctuation((NSFont(descriptor: cascaded, size: size) ?? NSFont.systemFont(ofSize: size)) as CTFont)
         #endif
     }
 }
