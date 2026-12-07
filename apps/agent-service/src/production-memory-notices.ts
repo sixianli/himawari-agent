@@ -8,7 +8,7 @@ import type { MessageMemoryNoticeV3 } from "@himawari-agent/gateway-contracts";
 const RUNS_PER_LOOKUP = 200;
 
 async function noticeFor(
-  store: Pick<MemoryChangeBatchStorePort, "listItems" | "listFlags">,
+  store: Pick<MemoryChangeBatchStorePort, "listItems" | "listFlags" | "listRules">,
   batch: MemoryChangeBatch,
 ): Promise<MessageMemoryNoticeV3 | undefined> {
   if (batch.undoneAt !== null) return undefined;
@@ -16,6 +16,9 @@ async function noticeFor(
     ({ undoneRevision }) => undoneRevision === null,
   );
   const flags = await store.listFlags(batch.id);
+  const rules = (await store.listRules(batch.id)).filter(
+    ({ undoneRevision }) => undoneRevision === null,
+  );
   const notice = {
     batchId: batch.id,
     kind: batch.kind,
@@ -23,16 +26,26 @@ async function noticeFor(
     trashed: items.filter(({ action }) => action === "trashed").length,
     unsure: flags.filter(({ flag }) => flag === "unsure").length,
     stale: flags.filter(({ flag }) => flag === "stale").length,
+    rulesChanged: rules.filter(({ action }) => action === "updated").length,
+    rulesWaiting: rules.filter(({ action }) => action === "suspended").length,
+    rulesUnsure: rules.filter(({ action }) => action === "unsure").length,
   };
   const shown =
     batch.kind === "dream"
       ? notice.trashed > 0
-      : notice.changed + notice.trashed + notice.unsure + notice.stale > 0;
+      : notice.changed +
+          notice.trashed +
+          notice.unsure +
+          notice.stale +
+          notice.rulesChanged +
+          notice.rulesWaiting +
+          notice.rulesUnsure >
+        0;
   return shown ? notice : undefined;
 }
 
 export function memoryNoticesReader(
-  store: Pick<MemoryChangeBatchStorePort, "listForRuns" | "listItems" | "listFlags">,
+  store: Pick<MemoryChangeBatchStorePort, "listForRuns" | "listItems" | "listFlags" | "listRules">,
 ): ThreadMemoryNoticesPort {
   return {
     async notices({ ownerId, agentId, messages }) {

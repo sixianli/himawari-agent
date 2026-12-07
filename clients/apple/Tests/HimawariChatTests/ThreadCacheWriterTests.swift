@@ -26,12 +26,14 @@ struct ThreadCacheWriterTests {
         #expect(cache.load().texts == ["text:1": "c"])
     }
 
-    @Test func aScheduledSaveLandsOnDiskAfterItSettles() async throws {
+    @Test func aScheduledSaveLandsOnDiskAfterItSettles() async {
         let store = MemoryLocalStore()
         let cache = ThreadCache(store: store)
         let writer = ThreadCacheWriter(cache: cache)
+        let started = ContinuousClock.now
         writer.save(snapshot("a"))
-        try await Task.sleep(for: ThreadCacheWriter.settle * 4)
+        await writer.scheduledSave()
+        #expect(ContinuousClock.now - started >= ThreadCacheWriter.settle)
         #expect(cache.load().texts == ["text:1": "a"])
     }
 }

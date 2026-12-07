@@ -23,7 +23,6 @@ const instant = (value: unknown): value is string =>
 const reference = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 512;
 
-/** Called only inside the execution journal writer transaction. No launch authority. */
 export class SqliteSandboxReservationRelease {
   private readonly db: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -201,7 +200,6 @@ export class SqliteSandboxReservationRelease {
         () =>
           this.fail("PORT_INVALID_OPERATION", "Invalid administrator reservation release receipt"),
       );
-    // Recheck the original acceptance, never today's clock, when reading history.
     this.validate(plan, stoppedAt, verification, row.acceptedAt);
     return { acceptedAt: row.acceptedAt, verification };
   }

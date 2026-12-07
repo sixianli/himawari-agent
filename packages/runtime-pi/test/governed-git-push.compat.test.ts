@@ -15,9 +15,6 @@ import {
 
 const run = promisify(execFile);
 
-// Compatibility experiment only: no SRT, production authority, or durable ledger.
-// The broker accepts one exact command, never evaluates shell syntax, and never
-// falls back to a privileged shell. Arbitrary shell isolation needs separate tests.
 async function fixture() {
   const root = mkdtempSync(join(tmpdir(), "himawari-pi-git-"));
   const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
@@ -53,14 +50,11 @@ async function fixture() {
   localGit("-C", source, "commit", "-m", "approved fixture");
   const oid = localGit("-C", source, "rev-parse", "HEAD");
   const bundle = join(root, "approved.bundle");
-  // Export without credentials. This fixture has a trusted, fixed bundle; it
-  // does not qualify production snapshot creation from hostile repositories.
   localGit("-C", source, "bundle", "create", bundle, "HEAD");
   for (const path of [transport, remote, other]) localGit("init", "--bare", path);
   localGit("--git-dir", transport, "fetch", bundle, "HEAD:refs/heads/snapshot");
   localGit("--git-dir", remote, "config", "http.receivepack", "true");
 
-  // Random dummy credential, used only by loopback Git HTTP transport.
   const secret = randomBytes(24).toString("hex");
   const authorization = `Basic ${Buffer.from(`fixture:${secret}`).toString("base64")}`;
   let requests = 0;
@@ -139,9 +133,6 @@ async function fixture() {
       if (input.command !== command || input.cwd !== source)
         throw new Error("FIXTURE_INTENT_DENIED");
       credentialUses++;
-      // Ignore caller environment and source config. Only the trusted Git
-      // subprocess receives the dummy secret; no credential helper is exposed.
-      // This is NOT proof of process isolation against a same-user attacker.
       try {
         await run(
           git,
@@ -172,7 +163,6 @@ async function fixture() {
           },
         );
       } catch {
-        // Never serialize execFile's error object, argv, or child diagnostics.
         throw new Error("FIXTURE_GIT_TRANSPORT_FAILED");
       }
       if (localGit("--git-dir", remote, "rev-parse", "refs/heads/review") !== oid)
@@ -190,7 +180,6 @@ async function fixture() {
     },
   });
   const tool = definition as ReturnType<typeof createBashToolDefinition>;
-  // Only session metadata is consumed by Pi bash; no AgentSession/model runs here.
   const context = {
     sessionManager: {
       getSessionId: () => "fixture-session",

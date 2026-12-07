@@ -45,6 +45,10 @@ final class ThreadCacheWriter {
         }
     }
 
+    func scheduledSave() async {
+        await scheduled?.value
+    }
+
     func flush() async {
         scheduled = nil
         guard let snapshot = latest else { return }

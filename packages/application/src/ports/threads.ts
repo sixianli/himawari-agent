@@ -133,7 +133,6 @@ export interface ThreadListQuery {
 export interface ThreadSearchQuery {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
-  /** Opaque, authorization-scoped search tokens. Plaintext content is never accepted here. */
   readonly tokenRefs: readonly string[];
   readonly projectionVersion: string;
   readonly statuses: readonly ProductThread["status"][];
@@ -167,10 +166,8 @@ export interface ThreadContextSnapshotQuery {
 export interface ThreadContextSnapshot {
   readonly thread: ProductThread;
   readonly messages: readonly ProductThreadMessage[];
-  /** Read atomically with messages; contains only their associated Runs. */
   readonly runStates: readonly ProductContextRunState[];
   readonly runtimeHistory?: import("./context-projection.js").ProductContextEnvelopeV1["runtimeHistory"];
-  /** Highest canonical message sequence causally visible to this Run. */
   readonly sourceWatermark: number | null;
 }
 
@@ -321,7 +318,6 @@ export interface PostAgentMessageInput {
 }
 
 export interface ThreadRepositoryPort {
-  /** Read metadata, paged messages and run states from one database snapshot. */
   readDetailSnapshot(query: ThreadDetailSnapshotQuery): Promise<ThreadDetailSnapshot | undefined>;
   create(
     input: ThreadCreateInput,

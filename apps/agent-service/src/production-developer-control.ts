@@ -33,6 +33,12 @@ function percentile(sorted: readonly number[], fraction: number): number {
   return sorted[index] ?? 0;
 }
 
+function durationSummary(values: readonly number[]): DeveloperOverview["speed"]["firstText"] {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  return { count: sorted.length, median: percentile(sorted, 0.5), p95: percentile(sorted, 0.95) };
+}
+
 function ratio(numerator: number, denominator: number): number | null {
   return denominator > 0 ? numerator / denominator : null;
 }
@@ -133,8 +139,7 @@ export class ProductionDeveloperControl {
     }
     const durations = current.runs
       .filter((run) => run.status === "completed" && run.durationMs !== null)
-      .map((run) => run.durationMs as number)
-      .sort((left, right) => left - right);
+      .map((run) => run.durationMs as number);
     const approvalCount = (status: string) =>
       current.approvals.find((row) => row.status === status)?.count ?? 0;
     const responses = current.approvals
@@ -161,14 +166,7 @@ export class ProductionDeveloperControl {
         ),
         bySource: [...sources].map(([source, totals]) => ({ source, ...totals })),
         daily: [...days].map(([date, totals]) => ({ date, ...totals })),
-        completedDurationMs:
-          durations.length === 0
-            ? null
-            : {
-                count: durations.length,
-                median: percentile(durations, 0.5),
-                p95: percentile(durations, 0.95),
-              },
+        completedDurationMs: durationSummary(durations),
         truncated: current.runsTruncated,
         stuck: current.stuckRuns,
       },
@@ -223,8 +221,15 @@ export class ProductionDeveloperControl {
         ).map((entry) => ({ createdBy: entry.name, count: entry.count })),
         metCount: current.conditionTasks.reduce((sum, row) => sum + row.metCount, 0),
       },
+      speed: {
+        firstText: durationSummary(current.firstTextMs),
+        previousFirstText: durationSummary(previous.firstTextMs),
+      },
+      tools: this.#tools(current.toolCalls),
       memory: {
         active: current.activeMemories,
+        changes: current.memoryChanges.map((row) => ({ kind: row.kind, count: row.count })),
+        retired: current.retiredMemories,
         batches: current.memoryBatches.map((row) => ({
           kind: row.kind,
           status: row.status,
@@ -236,6 +241,25 @@ export class ProductionDeveloperControl {
         })),
       },
     };
+  }
+
+  #tools(calls: DeveloperMetricsSample["toolCalls"]): DeveloperOverview["tools"] {
+    const tools = [...new Set(calls.map((row) => row.tool))];
+    return tools
+      .map((tool) => {
+        const rows = calls.filter((row) => row.tool === tool);
+        const count = (outcome: string) =>
+          rows.filter((row) => row.outcome === outcome).reduce((sum, row) => sum + row.count, 0);
+        return {
+          tool,
+          calls: rows.reduce((sum, row) => sum + row.count, 0),
+          failed: count("failed"),
+          notDispatched: count("not_dispatched"),
+          unresolved: count("unresolved"),
+          duration: durationSummary(rows.flatMap((row) => row.durationsMs)),
+        };
+      })
+      .sort((left, right) => right.calls - left.calls || left.tool.localeCompare(right.tool));
   }
 
   #models(usage: DeveloperMetricsSample["modelUsage"]): DeveloperOverview["models"] {

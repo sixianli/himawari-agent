@@ -1214,8 +1214,6 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
           { payloadRef: row.ref },
         );
       }
-      // Durable operations use empty metadata rows as relational references. Their
-      // bytes remain covered by the encrypted, authenticated database snapshot.
       if (
         row.ref.startsWith("metadata:") &&
         row.contentType === "application/x-himawari-metadata" &&

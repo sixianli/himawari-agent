@@ -1,4 +1,3 @@
-// Current-artifact Linux preparation probe; never starts a user command or issues a qualification.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";

@@ -95,4 +95,35 @@ final class MemoryChangeBatchTests: XCTestCase {
         let store = await loaded(BatchServer(withBatches: false))
         XCTAssertTrue(store.recentBatches.isEmpty)
     }
+
+    func testARuleOnlyCascadeListsItsRulesAndCanBeUndone() throws {
+        let json = #"""
+        {"batchId":"cascade:8","kind":"cascade","finishedAt":"2026-12-06T02:00:00.000Z","undone":false,"items":[],
+         "rules":[
+           {"ruleId":"owner:school","action":"updated","summary":"东京小学的来信要提醒我","beforeSummary":"大阪小学的来信要提醒我","undone":false},
+           {"ruleId":"owner:parcel","action":"unsure","summary":"快递的来信要提醒我","beforeSummary":null,"undone":false}]}
+        """#
+        let batch = try JSONDecoder().decode(MemoryChangeBatch.self, from: Data(json.utf8))
+        XCTAssertEqual(batch.ruleWrites.map(\.ruleId), ["owner:school"])
+        XCTAssertEqual(batch.rulesUnsure.map(\.ruleId), ["owner:parcel"])
+        XCTAssertTrue(batch.canUndo)
+        XCTAssertTrue(M.batchRow(batch).contains("1"))
+        XCTAssertEqual(batch.keptAfterUndo, 0)
+    }
+
+    func testABatchWithoutRulesStillDecodesAndOnlyUnsureRulesCannotBeUndone() throws {
+        let json = #"""
+        {"batchId":"cascade:9","kind":"cascade","finishedAt":"2026-12-06T02:00:00.000Z","undone":true,"items":[],
+         "rules":[{"ruleId":"owner:parcel","action":"unsure","summary":"快递的来信要提醒我","beforeSummary":null,"undone":false}]}
+        """#
+        let batch = try JSONDecoder().decode(MemoryChangeBatch.self, from: Data(json.utf8))
+        XCTAssertFalse(batch.canUndo)
+        XCTAssertEqual(batch.keptAfterUndo, 0)
+        let store = try JSONDecoder().decode(
+            MemoryChangeBatch.self,
+            from: Data(#"{"batchId":"dream:2","kind":"dream","finishedAt":"2026-12-06T02:00:00.000Z","undone":false,"items":[]}"#.utf8)
+        )
+        XCTAssertNil(store.rules)
+        XCTAssertFalse(store.canUndo)
+    }
 }

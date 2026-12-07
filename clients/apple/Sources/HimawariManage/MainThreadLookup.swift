@@ -5,32 +5,35 @@ import Observation
 @MainActor
 @Observable
 public final class MainThreadLookup {
-    public private(set) var threadId: String?
-    public private(set) var failed = false
-    @ObservationIgnored private let locate: @MainActor () async throws -> String
+    public static let rememberedName = "main-thread-id"
 
-    public init(locate: @escaping @MainActor () async throws -> String) {
+    public private(set) var threadId: String?
+    @ObservationIgnored private let locate: @MainActor () async throws -> String
+    @ObservationIgnored private let store: LocalStore?
+    @ObservationIgnored private var confirmed = false
+
+    public init(store: LocalStore? = nil, locate: @escaping @MainActor () async throws -> String) {
         self.locate = locate
+        self.store = store
+        threadId = store?.read(Self.rememberedName).flatMap { String(data: $0, encoding: .utf8) }.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    public convenience init(locator: MainThreadLocator) {
-        self.init { try await locator.mainThreadId() }
+    public convenience init(locator: MainThreadLocator, store: LocalStore?) {
+        self.init(store: store) { try await locator.mainThreadId() }
     }
 
     public func keepLooking(wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async {
-        guard threadId == nil else { return }
-        failed = false
+        guard !confirmed else { return }
         await ReadRetry.keepTrying(wait: wait) { await lookOnce() }
     }
 
     private func lookOnce() async -> Bool {
-        do {
-            threadId = try await locate()
-            failed = false
-            return true
-        } catch {
-            if !Task.isCancelled { failed = true }
-            return false
+        guard let found = try? await locate() else { return false }
+        confirmed = true
+        if threadId != found {
+            threadId = found
+            try? store?.write(Self.rememberedName, Data(found.utf8))
         }
+        return true
     }
 }

@@ -11,7 +11,6 @@ import {
   timestamp,
 } from "./validation.ts";
 
-/** A reservation records intent and occupancy, not a fabricated runtime observation. */
 export const sandboxExecutionReservationSchema = object({
   schemaVersion: literal("sandbox-preparation.v1"),
   identity: sandboxJobIdentitySchema,

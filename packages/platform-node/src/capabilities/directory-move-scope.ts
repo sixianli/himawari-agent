@@ -11,7 +11,6 @@ import {
 } from "@himawari-agent/execution-contracts";
 import { resolveSandboxWorkspaceClaim } from "./sandbox-host-verifier.js";
 
-/** Resolve actual host identities, never accept a model-provided resource list. */
 export async function resolveSandboxDirectoryMoveScope(input: {
   readonly binding: SandboxHostBinding;
   readonly scope: SandboxScope;

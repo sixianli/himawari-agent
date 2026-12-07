@@ -49,8 +49,6 @@ const input = object({
 });
 export type PiContainerRunnerInput = InferSchema<typeof input>;
 
-/** Built by the Worker from the environment's approved directory; the model
- * supplies only the Pi parameters inside parametersJson. */
 export const piContainerRunnerInputSchema: Schema<PiContainerRunnerInput> = {
   parse(value, location = "$") {
     const parsed = input.parse(value, location);

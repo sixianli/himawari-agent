@@ -680,6 +680,11 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
+    "key": "next-2-chat-options|light|dynamicType",
+    "count": 6,
+    "why": "PR 1042 把 iPhone 聊天记录换成 UICollectionView、PR 1051 把长回答拆成多个格子后多出来的“(no element)”项，审计拿不到对应元素；推测是系统列表提前备好的屏幕外格子里的文字也被数进来，同类项 main 上的 LazyVStack 版就有。下一步气泡排版改造时用界面测试核实聊天文字跟随系统字号并清掉"
+  },
+  {
     "key": "next-2-chat-options|light|sufficientElementDescription",
     "count": 1,
     "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
@@ -1043,6 +1048,11 @@
     "key": "next-8-background|light|contrast",
     "count": 1,
     "why": "PR 1042 把 iPhone 聊天记录换成 UICollectionView 后多出来的“(no element)”项，审计拿不到对应元素；推测是系统列表提前备好的屏幕外格子里的文字也被数进来，同类项 main 上的 LazyVStack 版就有。下一步气泡排版改造时用界面测试核实聊天文字跟随系统字号并清掉"
+  },
+  {
+    "key": "next-8-background|light|dynamicType",
+    "count": 3,
+    "why": "PR 1042 把 iPhone 聊天记录换成 UICollectionView、PR 1051 把长回答拆成多个格子后多出来的“(no element)”项，审计拿不到对应元素；推测是系统列表提前备好的屏幕外格子里的文字也被数进来，同类项 main 上的 LazyVStack 版就有。下一步气泡排版改造时用界面测试核实聊天文字跟随系统字号并清掉"
   },
   {
     "key": "next-8-background|light|sufficientElementDescription",

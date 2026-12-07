@@ -3,8 +3,6 @@ import { PI_RESIDENT_RUNNER_FLAG } from "@himawari-agent/execution-contracts";
 import { PI_RUNNER_INPUT_LIMIT_BYTES, runPiCodingRequest } from "./pi-coding-request.js";
 import { serveResidentPiRunner } from "./pi-resident-runner.js";
 
-// Installed program only. Worker launches it under SRT with fixed host identities.
-// Import Pi only after its process-local offline and private-directory settings.
 const [hostId, workerInstanceId, ...extra] = process.argv.slice(2);
 const residentRuntimeRoot =
   extra.length === 2 && extra[0] === PI_RESIDENT_RUNNER_FLAG && extra[1]?.startsWith("/")

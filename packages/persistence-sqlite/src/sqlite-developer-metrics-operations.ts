@@ -152,6 +152,45 @@ export class SqliteDeveloperMetricsOperations {
           WHERE owner_id = @ownerId AND agent_id = @agentId AND status = 'active'`,
       )
       .get(scope) as { count: number };
+    const memoryChanges = this.database
+      .prepare(
+        `SELECT h.kind AS kind, count(*) AS count
+           FROM memory_history_events h JOIN memory_records m ON m.id = h.memory_id
+          WHERE m.owner_id = @ownerId AND m.agent_id = @agentId
+            AND h.occurred_at >= @since AND h.occurred_at < @until
+          GROUP BY h.kind ORDER BY h.kind`,
+      )
+      .all(scope) as DeveloperMetricsSample["memoryChanges"][number][];
+    const retiredMemories = this.database
+      .prepare(
+        `SELECT count(*) AS count FROM memory_records
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND status IN ('archived', 'trashed')
+            AND updated_at >= @since AND updated_at < @until`,
+      )
+      .get(scope) as { count: number };
+    const toolCalls = this.database
+      .prepare(
+        `SELECT tool, outcome, count(*) AS count, group_concat(duration_ms) AS durationsMs
+           FROM tool_call_observations
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND occurred_at >= @since AND occurred_at < @until
+          GROUP BY tool, outcome ORDER BY tool, outcome`,
+      )
+      .all(scope) as { tool: string; outcome: string; count: number; durationsMs: string | null }[];
+    const firstText = this.database
+      .prepare(
+        `SELECT CAST(round((julianday(f.first_text_at) - julianday(r.created_at)) * 86400000) AS INTEGER) AS ms
+           FROM run_first_text_observations f
+           JOIN runs r ON r.id = f.run_id AND r.owner_id = f.owner_id AND r.agent_id = f.agent_id
+           JOIN triggers t ON t.id = r.trigger_id
+          WHERE f.owner_id = @ownerId AND f.agent_id = @agentId
+            AND t.source_type = 'user_message'
+            AND r.created_at >= @since AND r.created_at < @until
+            AND f.first_text_at >= r.created_at
+          ORDER BY ms`,
+      )
+      .all(scope) as { ms: number }[];
     return Object.freeze({
       ownerCount: ownerCount.count,
       activeOwnerCount: activeOwners.count,
@@ -169,6 +208,15 @@ export class SqliteDeveloperMetricsOperations {
       conditionTasks,
       memoryBatches: memoryBatches.map((row) => ({ ...row, undone: row.undone === 1 })),
       activeMemories: activeMemories.count,
+      memoryChanges,
+      retiredMemories: retiredMemories.count,
+      toolCalls: toolCalls.map((row) => ({
+        tool: row.tool,
+        outcome: row.outcome,
+        count: row.count,
+        durationsMs: row.durationsMs === null ? [] : row.durationsMs.split(",").map(Number),
+      })),
+      firstTextMs: firstText.map((row) => row.ms),
     });
   }
 }

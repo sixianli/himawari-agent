@@ -39,9 +39,6 @@ interface Entry {
   completion?: Promise<SandboxWorkerResult>;
 }
 
-/** Routes an authenticated execution request through the existing durable lifecycle.
- * bind must resolve the frozen plan through the broker and provide scope/qualification
- * verification. This adapter never grants authority or launches a process itself. */
 export class ProductionSandboxExecution {
   private readonly entries = new Map<string, Entry>();
   private closed = false;
@@ -145,7 +142,6 @@ export class ProductionSandboxExecution {
       }
       return this.result(await lifecycle.wait(identity));
     } catch {
-      // A failed start RPC can have committed. Never report a known failure or retry it.
       return this.unknown(identity);
     }
   }

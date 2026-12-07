@@ -17,7 +17,6 @@ vi.mock("node:child_process", async (original) => {
       command === "/synthetic/python"
         ? { status: 0, stdout: "Python 3.12.10\n" }
         : actual.spawnSync(command, args, options),
-    // Only the stream transport is synthetic; context, Git policy selection, hashes and scanner are real.
     spawn: (command, args) => {
       expect(command).toBe("/synthetic/python");
       expect(args.slice(0, 2)).toEqual(["-I", "-B"]);

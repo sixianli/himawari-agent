@@ -71,6 +71,7 @@ import {
 } from "./production-run-dispatch-loop.js";
 import { ProductionRunDispatcher } from "./production-run-dispatcher.js";
 import { createProductionRunExpiry } from "./production-run-expiry.js";
+import { observeRunCaptures, type RunObservationRecording } from "./production-run-observations.js";
 import { createProductionRunReconciler } from "./production-run-reconciler.js";
 import {
   currentRunId,
@@ -156,6 +157,7 @@ export interface ProductionRunCompositionOptions {
   readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
   readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
   readonly modelUsage?: ModelUsageRecording;
+  readonly runObservations?: RunObservationRecording;
   readonly onModelAdmissionFailed?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly reason: string | null },
@@ -357,7 +359,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     },
   );
   const externalContent = options.externalContent;
-  const projection: typeof resolvedProjection = Object.assign(
+  const contentProjection: typeof resolvedProjection = Object.assign(
     Object.create(resolvedProjection) as typeof resolvedProjection,
     {
       captureFinalAnswer: (input: Parameters<typeof resolvedProjection.captureFinalAnswer>[0]) =>
@@ -378,6 +380,14 @@ export function createProductionRunComposition(options: ProductionRunComposition
         : {}),
     },
   );
+  const projection = options.runObservations
+    ? observeRunCaptures(contentProjection, {
+        ownerId,
+        agentId,
+        recording: options.runObservations,
+        now: () => clock.now(),
+      })
+    : contentProjection;
   const toolResultRecoveryParts = {
     ...(options.recoverMissingToolResult
       ? { recoverMissingResult: options.recoverMissingToolResult }
@@ -610,6 +620,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...cascadeOptions,
           store: repository.memoryChangeBatches(),
           state: repository.productMemoryState(),
+          rules: repository.ownerRules(),
           book: repository.memoryBook(),
           ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
           payloads,

@@ -27,23 +27,17 @@ private actor FlakyMainServer: DeviceTransport {
 
 @MainActor
 struct MainThreadLookupTests {
-    private func lookup(_ server: FlakyMainServer) -> MainThreadLookup {
-        MainThreadLookup(locator: MainThreadLocator(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" })))
+    private func lookup(_ server: FlakyMainServer, store: LocalStore = MemoryLocalStore()) -> MainThreadLookup {
+        MainThreadLookup(locator: MainThreadLocator(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" })), store: store)
     }
 
     @Test func theMainChatOpensByItselfOnceTheServerIsBackAfterARestart() async {
         let server = FlakyMainServer(failuresLeft: 3)
         let lookup = lookup(server)
         var waits: [TimeInterval] = []
-        var failedWhileWaiting: [Bool] = []
-        await lookup.keepLooking { delay in
-            waits.append(delay)
-            failedWhileWaiting.append(lookup.failed)
-        }
+        await lookup.keepLooking { delay in waits.append(delay) }
         #expect(lookup.threadId == "thread-main")
-        #expect(lookup.failed == false)
         #expect(waits == [2, 4, 8])
-        #expect(failedWhileWaiting == [true, true, true])
         #expect(await server.calls == 4)
     }
 
@@ -52,7 +46,6 @@ struct MainThreadLookupTests {
         let lookup = lookup(server)
         await lookup.keepLooking { _ in throw CancellationError() }
         #expect(lookup.threadId == nil)
-        #expect(lookup.failed)
         #expect(await server.calls == 1)
     }
 
@@ -63,5 +56,20 @@ struct MainThreadLookupTests {
         await lookup.keepLooking { _ in }
         #expect(lookup.threadId == "thread-main")
         #expect(await server.calls == 1)
+    }
+
+    @Test func theMainChatShowsAtOnceFromTheLastLaunchWhileTheServerIsDown() async {
+        let store = MemoryLocalStore()
+        await lookup(FlakyMainServer(failuresLeft: 0), store: store).keepLooking { _ in }
+        let server = FlakyMainServer(failuresLeft: Int.max)
+        let relaunched = lookup(server, store: store)
+        #expect(relaunched.threadId == "thread-main")
+        await relaunched.keepLooking { _ in throw CancellationError() }
+        #expect(relaunched.threadId == "thread-main")
+        #expect(await server.calls == 1)
+    }
+
+    @Test func aFirstLaunchWithNothingRememberedHasNoMainChatUntilTheServerAnswers() {
+        #expect(lookup(FlakyMainServer(failuresLeft: 0)).threadId == nil)
     }
 }

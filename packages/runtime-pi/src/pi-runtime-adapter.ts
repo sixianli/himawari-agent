@@ -22,6 +22,7 @@ import {
   normalizeContext,
 } from "@earendil-works/pi-ai";
 import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
+import { estimateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -48,6 +49,7 @@ import type {
   ModelUsageStorePort,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
+  RuntimeCancelReason,
   RuntimeContinuationPort,
   RuntimeEvent,
   RuntimeProjection,
@@ -74,13 +76,13 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_TIME,
   renderPrompt,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+  TOOL_ACTIVITY_PARAMETER_NAME,
   TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION,
   TOOL_POLICY_BLOCKED_FILE_REQUEST,
   TOOL_POLICY_BLOCKED_HANDLE,
   TOOL_POLICY_BLOCKED_MEMORY_RECALL,
   TOOL_POLICY_BLOCKED_OTHER,
-  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
-  TOOL_ACTIVITY_PARAMETER_NAME,
   TOOL_POLICY_BLOCKED_REMINDER,
   TOOL_POLICY_BLOCKED_TASK_MANAGEMENT,
   TOOL_RESULT_RECALL,
@@ -915,6 +917,18 @@ function safePiUsage(message: AssistantMessage): ModelInvocationUsage | undefine
   });
 }
 
+function cancelledRunUsage(
+  transcript: TranscriptContext,
+  partial: AssistantMessage | undefined,
+): ModelInvocationUsage {
+  return Object.freeze({
+    inputTokens: estimateContextTokens(transcript).tokens,
+    outputTokens: partial === undefined ? 0 : estimateMessageTokens(partial),
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  });
+}
+
 function piErrorEvent(
   model: Model<Api>,
   errorMessage: string,
@@ -1012,13 +1026,27 @@ function relayAdmittedPiStream(
   gateway: ReturnType<typeof observeGatewayFetch> | undefined,
   recordUsage: (usage: ModelInvocationUsage, cacheReported: boolean) => Promise<void>,
   cacheReported: () => Promise<boolean>,
+  transcript: TranscriptContext,
+  runCancelled: () => boolean,
 ): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
   let accounted = false;
+  let partial: AssistantMessage | undefined;
+  const settleCancelled = async (): Promise<boolean> => {
+    if (gateway !== undefined || !signal?.aborted || !runCancelled()) return false;
+    try {
+      await permit.settle(cancelledRunUsage(transcript, partial));
+      accounted = true;
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const markUnknown = async (
     reasonCode: "provider_unresolved" | "transport_unresolved" | "cancel_unresolved",
   ): Promise<boolean> => {
     if (accounted) return true;
+    if (reasonCode === "cancel_unresolved" && (await settleCancelled())) return true;
     try {
       await permit.markUnknown(reasonCode);
       accounted = true;
@@ -1030,6 +1058,7 @@ function relayAdmittedPiStream(
   void (async () => {
     try {
       for await (const event of stream) {
+        if ("partial" in event) partial = event.partial;
         if (event.type === "done") {
           let usage = safePiUsage(event.message);
           if (gateway !== undefined && usage !== undefined) {
@@ -1081,6 +1110,7 @@ function relayAdmittedPiStream(
           return;
         }
         if (event.type === "error") {
+          partial = event.error;
           const accountedUnknown = await markUnknown(
             signal?.aborted ? "cancel_unresolved" : "provider_unresolved",
           );
@@ -1131,11 +1161,12 @@ async function admitPiStream(
   original: PiStreamFunction,
   logicalSlotFor: (request: RuntimeRequest, ordinal: number) => string,
   egress: ModelEgress,
-  onAdmissionFailed?: PiAgentRuntimeAdapterDependencies["onModelAdmissionFailed"],
-  usageRecording?: PiAgentRuntimeAdapterDependencies["usage"],
-  redactionRuleset?: number,
-  usagePurpose: "chat" | "other" = "chat",
-  onRequestRejected?: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
+  onAdmissionFailed: PiAgentRuntimeAdapterDependencies["onModelAdmissionFailed"],
+  usageRecording: PiAgentRuntimeAdapterDependencies["usage"],
+  redactionRuleset: number | undefined,
+  usagePurpose: "chat" | "other",
+  onRequestRejected: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
+  runCancelled: () => boolean,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
   let started = false;
@@ -1269,7 +1300,14 @@ async function admitPiStream(
     await permit.markStarted();
     started = true;
     if (options?.signal?.aborted) {
-      await permit.markUnknown("cancel_unresolved");
+      if (gateway === undefined && runCancelled())
+        await permit.settle({
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        });
+      else await permit.markUnknown("cancel_unresolved");
       return failedPiStream(model, "Model invocation was cancelled");
     }
     const stream = restoreModelStream(
@@ -1316,6 +1354,8 @@ async function admitPiStream(
       gateway,
       recordUsage,
       cacheFields.reported,
+      transcript,
+      runCancelled,
     );
   } catch (error) {
     onAdmissionFailed?.(request, admissionFailure(error));
@@ -1370,6 +1410,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #dependencies: PiAgentRuntimeAdapterDependencies;
   readonly #activeSessions = new Map<RuntimeRequest["runId"], AgentSession>();
   readonly #cancelledRuns = new Set<RuntimeRequest["runId"]>();
+  readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
   readonly #historyWrites = new Map<RuntimeRequest["runId"], Promise<unknown>>();
   readonly #visibleClassification = new Map<RuntimeRequest["runId"], DataClassification>();
 
@@ -1387,9 +1428,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       await producer;
     } finally {
       queue.close();
-      if (this.#activeSessions.has(request.runId)) await this.cancel(request.runId);
+      if (this.#activeSessions.has(request.runId))
+        await this.cancel(request.runId, "execution_interrupted");
       await producer.catch(() => undefined);
       this.#cancelledRuns.delete(request.runId);
+      this.#runsCancelledForGood.delete(request.runId);
       this.#visibleClassification.delete(request.runId);
     }
   }
@@ -1413,8 +1456,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     );
   }
 
-  async cancel(runId: RuntimeRequest["runId"]): Promise<void> {
+  async cancel(runId: RuntimeRequest["runId"], reason: RuntimeCancelReason): Promise<void> {
     this.#cancelledRuns.add(runId);
+    if (reason === "run_cancelled") this.#runsCancelledForGood.add(runId);
     const session = this.#activeSessions.get(runId);
     if (session) await session.abort();
     await this.#historyWrites.get(runId);
@@ -1862,6 +1906,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             bundle?.redactionRuleset,
             summaryContext ? "other" : "chat",
             this.#dependencies.onModelRequestRejected,
+            () => this.#runsCancelledForGood.has(request.runId),
           );
         },
       );

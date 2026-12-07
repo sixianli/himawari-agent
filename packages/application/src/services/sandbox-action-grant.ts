@@ -3,8 +3,6 @@ import type { SandboxExecutionPlanCandidate } from "@himawari-agent/execution-co
 import type { AuthorizationStorePort, GovernedActionIntent } from "../ports/authorization.js";
 import { actionIntentFingerprintMatches } from "./action-intent-snapshot.js";
 
-/** Re-read the existing action Grant and its approved semantic snapshot. This
- * authenticates scope; it never consumes another use. */
 export async function resolveSandboxActionGrant(input: {
   readonly plan: Pick<
     SandboxExecutionPlanCandidate,

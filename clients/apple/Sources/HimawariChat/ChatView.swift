@@ -412,6 +412,10 @@ public struct ChatView: View {
             }
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 ChatPuck(busy: avatarBusy, open: openHerPage)
+                if store.offlineShown {
+                    ConnectionCapsule.reconnecting
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
                 if let work = shownBackgroundWork {
                     BackgroundWorkCapsule(work: work) { backgroundOpen = true }
                         .transition(reduceMotion ? .identity : .opacity)
@@ -430,6 +434,7 @@ public struct ChatView: View {
 
     private var headerHeight: CGFloat {
         DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+            + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
             + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
     }
 
@@ -619,7 +624,7 @@ public struct ChatView: View {
                 rows.append(.message(message))
             case let .process(runId):
                 if let line = store.processLine(for: runId, in: threadId), line.showsInTranscript {
-                    rows.append(.process(runId: runId, line: line, failed: store.run(runId, in: threadId)?.status == "failed", since: line.isInProgress ? ProcessLine.startedAt(records: store.executions[runId] ?? []) : nil))
+                    rows.append(.process(runId: runId, line: line, failed: store.run(runId, in: threadId)?.status == "failed", since: line.isInProgress ? ProcessLine.startedAt(records: store.executions[runId] ?? []) : nil, resendable: line.offersRetry && store.resendableText(forRun: runId, in: threadId) != nil))
                 }
             }
         }
@@ -673,6 +678,7 @@ public struct ChatView: View {
             choose: { choose(for: $0) },
             jump: jump,
             retry: { id in Task { await store.retry(id) } },
+            resend: { [store, threadId] runId in Task { await store.resend(run: runId, in: threadId) } },
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             toggleWhy: { toggleWhy($0) },
@@ -853,16 +859,23 @@ struct ChatRowModel: Equatable {
     let row: ChatRow
     let text: String?
     let quote: BubbleQuote?
-    let placement: BubblePlacement
+    var placement: BubblePlacement
     let herWidth: CGFloat
     let ownerWidth: CGFloat
     let flashing: Bool
     let online: Bool
-    let why: ChatRowWhy
-    let recalled: [RecalledConversationItem]
+    var why: ChatRowWhy
+    var recalled: [RecalledConversationItem]
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
+    var part: AnswerPart?
+}
+
+struct AnswerPart: Equatable {
+    let blocks: Range<Int>
+    let first: Bool
+    let last: Bool
 }
 
 enum ChatRowWhy: Equatable {
@@ -878,6 +891,7 @@ struct ChatRowActions {
     let choose: (ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)?
     let jump: (String) -> Void
     let retry: (String) -> Void
+    let resend: (String) -> Void
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let toggleWhy: (ThreadMessage) -> Void
@@ -907,7 +921,7 @@ struct ChatRowView: View, @MainActor Equatable {
             }
             content
         }
-        .padding(.top, Self.gap(model.placement.gapAbove))
+        .padding(.top, model.part.map { $0.first ? Self.gap(model.placement.gapAbove) : DesignTokens.Chat.answerBlockGap } ?? Self.gap(model.placement.gapAbove))
     }
 
     private static func gap(_ gap: BubbleGap) -> CGFloat {
@@ -930,10 +944,20 @@ struct ChatRowView: View, @MainActor Equatable {
                         .padding(-DesignTokens.Chat.replyQuoteGap)
                 }
                 .task(id: message.messageId) {
-                    if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
+                    if message.role == .agent, model.part?.first ?? true, let runId = message.runId { await actions.showExecution(runId) }
                 }
-        case let .process(runId, line, failed, since):
-            processRow(runId: runId, line: line, failed: failed, since: since)
+        case let .process(runId, line, failed, since, resendable):
+            if resendable {
+                VStack(alignment: .leading, spacing: DesignTokens.ProcessRow.gap) {
+                    processRow(runId: runId, line: line, failed: failed, since: since)
+                    Button(L.text("process.retry")) { actions.resend(runId) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("process.retry")
+                }
+            } else {
+                processRow(runId: runId, line: line, failed: failed, since: since)
+            }
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
@@ -978,20 +1002,23 @@ struct ChatRowView: View, @MainActor Equatable {
         let text = model.text ?? ""
         switch message.role {
         case .agent:
+            let last = model.part?.last ?? true
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
-                HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
-                if !message.files.isEmpty {
+                HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: last ? BubbleDates.date(message.committedAt) : nil, blockRange: model.part?.blocks)
+                if last, !message.files.isEmpty {
                     MessageFilesView(files: message.files, open: actions.openFile)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
-                ForEach(message.memoryNotices) { notice in
-                    MemoryNoticeLine(notice: notice)
+                if last {
+                    ForEach(message.memoryNotices) { notice in
+                        MemoryNoticeLine(notice: notice)
+                    }
                 }
-                if let options = message.options, !model.optionsAnswered {
+                if last, let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                if model.why != .none {
+                if last, model.why != .none {
                     why(message)
                 }
             }
@@ -1037,7 +1064,7 @@ extension ChatRowView {
 
 enum ChatRow: Identifiable, Equatable {
     case message(ThreadMessage)
-    case process(runId: String, line: ProcessLine, failed: Bool, since: Date?)
+    case process(runId: String, line: ProcessLine, failed: Bool, since: Date?, resendable: Bool)
     case streaming
     case queued(OutboxItem)
     case sent(OutgoingMessage)
@@ -1073,7 +1100,7 @@ enum ChatRow: Identifiable, Equatable {
     var id: String {
         switch self {
         case let .message(message): TranscriptItem.id(ofMessage: message.messageId)
-        case let .process(runId, _, _, _): "process:\(runId)"
+        case let .process(runId, _, _, _, _): "process:\(runId)"
         case .streaming: "streaming"
         case let .queued(item): "queued:\(item.id)"
         case let .sent(message): "sent:\(message.messageId)"
@@ -1126,6 +1153,7 @@ struct HerBubble: View {
     var selecting = false
     var endSelect: () -> Void = {}
     var sentAt: Date?
+    var blockRange: Range<Int>?
 
     var body: some View {
         content
@@ -1151,7 +1179,7 @@ struct HerBubble: View {
     }
 
     private var answer: some View {
-        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu)
+        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu, blockRange: blockRange)
             .bubble(.her, menu: menu)
     }
 }

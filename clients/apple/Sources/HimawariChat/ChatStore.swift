@@ -315,6 +315,19 @@ public final class ChatStore {
         details[threadId]?.runs.first { $0.runId == runId }
     }
 
+    public func resendableText(forRun runId: String, in threadId: String) -> String? {
+        guard let owner = TranscriptLayout.resendableQuestion(of: runId, in: messages(in: threadId)),
+              let text = texts[owner.contentRef], !text.isEmpty,
+              !isBusy(in: threadId), acceptedMessages(in: threadId).isEmpty, queuedMessages(in: threadId).isEmpty
+        else { return nil }
+        return text
+    }
+
+    public func resend(run runId: String, in threadId: String) async {
+        guard let text = resendableText(forRun: runId, in: threadId) else { return }
+        await send(text, in: threadId)
+    }
+
     public func processLine(for runId: String, in threadId: String) -> ProcessLine? {
         guard let run = run(runId, in: threadId) else { return nil }
         return TranscriptLayout.line(records: executions[runId], runStatus: run.status)

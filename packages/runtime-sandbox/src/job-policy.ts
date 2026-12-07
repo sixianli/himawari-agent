@@ -2,9 +2,6 @@ import { lstat, mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { compileSandboxPolicy, type SandboxPolicyInput } from "./policy.ts";
 
-/** Worker-only policy preparation. The existing journal freezes the compiled
- * digest in the first start transaction, before the task can execute. Scratch is private per job;
- * an existing directory is inspected, never chmod'ed or silently replaced. */
 export async function prepareJobPolicy(
   value: Omit<SandboxPolicyInput, "privateDirectory"> & {
     readonly privateRoot: string;

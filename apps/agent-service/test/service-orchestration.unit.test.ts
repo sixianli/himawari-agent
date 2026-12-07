@@ -789,6 +789,7 @@ function web() {
     "runExecutionSource",
     "modelBudgetPort",
     "modelUsage",
+    "runObservations",
     "decisionLedger",
     "perception",
     "pairedDevices",

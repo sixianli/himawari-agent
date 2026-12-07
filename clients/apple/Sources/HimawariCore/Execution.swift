@@ -178,7 +178,9 @@ public enum ProcessLine: Sendable, Equatable {
     case finished(steps: [ProcessStep], seconds: Int)
     case failed(steps: [ProcessStep], seconds: Int, failure: RunFailure?)
     case stopped(steps: [ProcessStep], seconds: Int)
+    case unconfirmed(steps: [ProcessStep])
 
+    public static let unconfirmedRunStatus = "reconciling_external_result"
     public static let terminalRunStatuses: Set<String> = ["completed", "failed", "cancelled"]
     public static let writingRecordName = "runtime.tool_call.writing"
 
@@ -248,6 +250,7 @@ public enum ProcessLine: Sendable, Equatable {
             default: return .finished(steps: steps, seconds: seconds)
             }
         }
+        if runStatus == unconfirmedRunStatus { return .unconfirmed(steps: steps) }
         if let latest = sorted.last, latest.phase == .waiting, latest.kind == .tool || latest.kind == .status {
             let step = (latest.kind == .tool ? steps.first(where: { $0.id == latest.itemId }) : steps.last)
                 ?? ProcessStep(id: latest.itemId, title: Self.present(latest.activity) ?? "", icon: ProcessIcon.chosen(latest.activityIcon), phase: .waiting, startedAt: latest.occurredAt, endedAt: latest.occurredAt)
@@ -279,7 +282,14 @@ public extension ProcessLine {
     public var isInProgress: Bool {
         switch self {
         case .thinking, .working: true
-        case .waiting, .finished, .failed, .stopped: false
+        case .waiting, .finished, .failed, .stopped, .unconfirmed: false
+        }
+    }
+
+    public var offersRetry: Bool {
+        switch self {
+        case .failed, .unconfirmed: true
+        case .thinking, .working, .waiting, .finished, .stopped: false
         }
     }
 
@@ -320,7 +330,7 @@ public enum TranscriptLayout {
             }
             entries.append(.message(message))
             if message.role == .owner, let runId = message.runId, let ended = status[runId], !answered.contains(runId),
-               unansweredEndings.contains(ended), shown.insert(runId).inserted {
+               unansweredEndings.contains(ended) || ended == ProcessLine.unconfirmedRunStatus, shown.insert(runId).inserted {
                 entries.append(.process(runId: runId))
             }
         }
@@ -333,6 +343,11 @@ public enum TranscriptLayout {
 
     public static func awaitsReply(runs: [ThreadRunSummary], acceptedNotShown: Bool) -> Bool {
         acceptedNotShown && !runs.contains { !ProcessLine.terminalRunStatuses.contains($0.status) }
+    }
+
+    public static func resendableQuestion(of runId: String, in messages: [ThreadMessage]) -> ThreadMessage? {
+        guard let question = messages.last(where: { $0.role == .owner }), question.runId == runId, question.files.isEmpty else { return nil }
+        return question
     }
 
     public static func line(records: [ExecutionRecord]?, runStatus: String) -> ProcessLine? {
