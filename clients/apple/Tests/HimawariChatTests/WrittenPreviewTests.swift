@@ -29,7 +29,7 @@ struct WrittenPreviewTests {
     }
 
     @Test func theCardSaysItIsWritingThenHowMuchThenHowLong() {
-        #expect(WritingFileCard.meta(writtenBytes: 12_800, since: start, now: start.addingTimeInterval(83)) == "正在写 · 已写 13 KB · 1:23")
-        #expect(WritingFileCard.meta(writtenBytes: nil, since: start, now: start.addingTimeInterval(3)) == "正在写")
+        #expect(WritingFileCard.meta(writtenBytes: 12_800, since: start, now: start.addingTimeInterval(83)) == [L.text("process.file.writing"), L.format("process.written", "13 KB"), "1:23"].joined(separator: " · "))
+        #expect(WritingFileCard.meta(writtenBytes: nil, since: start, now: start.addingTimeInterval(3)) == L.text("process.file.writing"))
     }
 }
