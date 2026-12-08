@@ -69,10 +69,6 @@
 "chat.menu.why" = "Why Himawari Said This";
 "chat.menu.steps" = "View Steps";
 "chat.jumpLatest" = "Jump to Latest";
-"chat.why" = "Why";
-"chat.why.hide" = "Hide";
-"chat.why.open" = "Shown";
-"chat.why.closed" = "Hidden";
 "chat.why.conversations" = "Earlier Conversations It Used";
 "chat.why.conversations.open" = "Shows that message in the conversation";
 "chat.reply.toAgent" = "Replying to Himawari";
@@ -129,6 +125,16 @@
 "tasks.round.asked" = "You said";
 "tasks.round.steps" = "Steps";
 "tasks.round.noSteps" = "No tools this time; Himawari answered directly";
+"tasks.round.unreadable" = "Can’t load the steps of this round right now";
+"tasks.round.retry" = "Try Again";
+"tasks.step.input" = "What the tool was given";
+"tasks.step.output" = "What came back";
+"tasks.step.failed" = "This step didn’t work";
+"tasks.step.running" = "Still working";
+"tasks.step.done" = "Done";
+"tasks.step.took" = "Took %@";
+"tasks.step.more" = "Show All";
+"tasks.step.less" = "Show Less";
 "chat.memory.cascade.changed" = "Also updated %d memories";
 "chat.memory.cascade.unsure" = "unsure about %d";
 "chat.memory.cascade.unsureOnly" = "Unsure whether to change %d memories";

@@ -27,7 +27,7 @@ public struct ChatView: View {
     @Environment(\.chatStopRun) private var stopRun
     @Environment(\.chatChooseOption) private var chooseOption
     @Environment(\.chatLaunchOption) private var launchOption
-    @State private var explained: Set<String> = []
+    @State private var shownWhy: ShownWhy?
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
     @Environment(\.chatApprovalCard) private var approvalCard
     @State private var stopping = false
@@ -119,8 +119,8 @@ public struct ChatView: View {
     private var headerFade: some View {
         GeometryReader { proxy in
             let inset = proxy.safeAreaInsets.top
-            let height = inset + headerHeight + DesignTokens.Chat.puckContentGap
-            EdgeFade(.top, height: height, solid: (inset + headerHeight) / height)
+            let height = inset + DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize / 2
+            EdgeFade(.top, height: height, solid: inset / height)
                 .offset(y: -inset)
         }
         .allowsHitTesting(false)
@@ -285,6 +285,17 @@ public struct ChatView: View {
                 try? await Task.sleep(for: .seconds(DesignTokens.Chat.copiedToastSeconds))
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { copiedShown = false }
             }
+            .sheet(item: $shownWhy) { shown in
+                WhySheet(
+                    explanation: shown.spoken ? explainSpoken?(shown.message) : nil,
+                    recalled: recalledItems(shown.message),
+                    jump: whyJump,
+                    close: { shownWhy = nil }
+                )
+                .presentationDetents([.medium, .large])
+                .presentationCornerRadius(DesignTokens.Radius.sheetTop)
+                .presentationBackground(Color.hmBackground)
+            }
             #if os(iOS)
             .sheet(item: $shownSteps) { shown in
                 RoundSheet(store: store, threadId: threadId, runId: shown.runId) { shownSteps = nil }
@@ -321,7 +332,7 @@ public struct ChatView: View {
             reply: close == nil ? { startReply(to: message) } : nil,
             copy: { copyToPasteboard(MessageCopy.text(raw, fromAgent: fromAgent)) },
             select: { selecting = SelectableMessage(id: message.messageId, text: raw, fromAgent: fromAgent) },
-            why: explains(message) ? { toggleWhy(message) } : nil,
+            why: explains(message) ? { shownWhy = ShownWhy(message: message, spoken: explainsSpoken(message)) } : nil,
             steps: stepsAction(for: message),
             sentAt: BubbleDates.date(message.committedAt)
         )
@@ -359,23 +370,6 @@ public struct ChatView: View {
                 ? messages.first { $0.sequence == conversation.sequence }?.messageId
                 : nil
             return RecalledConversationItem(conversation: conversation, messageId: target)
-        }
-    }
-
-    private func closeWhy(_ message: ThreadMessage) {
-        guard explained.contains(message.messageId) else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            _ = explained.remove(message.messageId)
-        }
-    }
-
-    private func toggleWhy(_ message: ThreadMessage) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            if explained.contains(message.messageId) {
-                explained.remove(message.messageId)
-            } else {
-                explained.insert(message.messageId)
-            }
         }
     }
 
@@ -429,6 +423,7 @@ public struct ChatView: View {
             }
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 ChatPuck(busy: avatarBusy, open: openHerPage)
+                    .background { CircleHalo(inner: DesignTokens.Chat.puckSize / 2, outer: DesignTokens.Chat.puckSize / 2 + DesignTokens.Chat.puckContentGap) }
                 if store.offlineShown {
                     ConnectionCapsule.reconnecting
                         .transition(reduceMotion ? .identity : .opacity)
@@ -497,6 +492,13 @@ public struct ChatView: View {
         }
     }
 
+    private var whyJump: ((String) -> Void)? {
+        { id in
+            shownWhy = nil
+            jumpInCollection(to: id, shown: Array(transcriptWindow.shown(chatRows)))
+        }
+    }
+
     private func jumpInCollection(to messageId: String, shown: [ChatRow]) {
         let target = TranscriptItem.id(ofMessage: messageId)
         if !shown.contains(where: { $0.id == target }) { showsWholeHistory = true }
@@ -536,6 +538,8 @@ public struct ChatView: View {
     }
 
     #if os(macOS)
+    private var whyJump: ((String) -> Void)? { nil }
+
     private func jump(to messageId: String, with proxy: ScrollViewProxy) {
         let target = TranscriptItem.id(ofMessage: messageId)
         if !transcriptWindow.shown(chatRows).contains(where: { $0.id == target }) {
@@ -653,7 +657,7 @@ public struct ChatView: View {
     }
 
     private var herWidth: CGFloat {
-        screenWidth > 0 ? screenWidth - DesignTokens.Chat.bubbleEdge - DesignTokens.Chat.bubbleHerRoom : .infinity
+        screenWidth > 0 ? screenWidth - 2 * DesignTokens.Chat.bubbleEdge : .infinity
     }
 
     private var ownerWidth: CGFloat {
@@ -664,17 +668,11 @@ public struct ChatView: View {
         var text: String?
         var quote: BubbleQuote?
         var flashes = false
-        var why = ChatRowWhy.none
-        var usedConversations: [RecalledConversationItem] = []
         var hasSteps = false
         switch row {
         case let .message(message):
             text = store.texts[message.contentRef]
             hasSteps = finishedSteps(of: message) != nil
-            if explains(message) {
-                why = explained.contains(message.messageId) ? .open : explainsSpoken(message) ? .closed : .none
-            }
-            if why == .open { usedConversations = recalledItems(message) }
             if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text) }
             flashes = flashing == message.messageId
         case let .queued(item):
@@ -684,7 +682,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, why: why, recalled: usedConversations, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -698,10 +696,7 @@ public struct ChatView: View {
             resend: { [store, threadId] runId in Task { await store.resend(run: runId, in: threadId) } },
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
-            toggleWhy: { toggleWhy($0) },
-            closeWhy: { closeWhy($0) },
             openFile: { openFile($0, in: $1) },
-            explanation: { [explainSpoken] message in message.spoken ? explainSpoken?(message) : nil },
             openApprovals: openHerPage,
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
@@ -881,8 +876,6 @@ struct ChatRowModel: Equatable {
     let ownerWidth: CGFloat
     let flashing: Bool
     let online: Bool
-    var why: ChatRowWhy
-    var recalled: [RecalledConversationItem]
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
@@ -895,12 +888,6 @@ struct AnswerPart: Equatable {
     let last: Bool
 }
 
-enum ChatRowWhy: Equatable {
-    case none
-    case closed
-    case open
-}
-
 struct ChatRowActions {
     let menu: (ThreadMessage) -> MessageMenuActions?
     let codeMenu: (ThreadMessage) -> (String) -> MessageMenuActions?
@@ -911,10 +898,7 @@ struct ChatRowActions {
     let resend: (String) -> Void
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
-    let toggleWhy: (ThreadMessage) -> Void
-    let closeWhy: (ThreadMessage) -> Void
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
-    let explanation: (ThreadMessage) -> AnyView?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
     let openSteps: (String) -> Void
@@ -1035,9 +1019,6 @@ struct ChatRowView: View, @MainActor Equatable {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                if last, model.why != .none {
-                    why(message)
-                }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.optionsAnswered)
         case .owner where message.chosenFrom != nil:
@@ -1049,32 +1030,6 @@ struct ChatRowView: View, @MainActor Equatable {
                 .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-extension ChatRowView {
-    @ViewBuilder
-    fileprivate func why(_ message: ThreadMessage) -> some View {
-        let open = model.why == .open
-        Button {
-            actions.toggleWhy(message)
-        } label: {
-            Label(L.text(open ? "chat.why.hide" : "chat.why"), systemImage: "questionmark.circle")
-                .font(.subheadline)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .tint(Color.hmSun)
-        .accessibilityValue(L.text(open ? "chat.why.open" : "chat.why.closed"))
-        if open, let explanation = actions.explanation(message) {
-            explanation
-                .environment(\.collapseExplanation, { actions.closeWhy(message) })
-                .transition(.opacity.combined(with: .move(edge: .top)))
-        }
-        if open, !model.recalled.isEmpty {
-            RecalledConversationsCard(items: model.recalled, jump: actions.jump)
-                .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 }

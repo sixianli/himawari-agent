@@ -16,14 +16,21 @@ struct BubbleBackground: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var radius = DesignTokens.Chat.bubbleRadius
 
     func body(content: Content) -> some View {
-        let fill = side == .her ? Color.hmBubble : Color.hmBubbleOwner
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        content
-            .padding(.horizontal, paddingX)
-            .padding(.vertical, paddingY)
-            .background(fill, in: shape)
-            .menuPreviewShape(shape)
-            .messageMenu(menu)
+        switch side {
+        case .her:
+            content
+                .contentShape(Rectangle())
+                .menuPreviewShape(shape)
+                .messageMenu(menu)
+        case .owner:
+            content
+                .padding(.horizontal, paddingX)
+                .padding(.vertical, paddingY)
+                .background(Color.hmBubbleOwner, in: shape)
+                .menuPreviewShape(shape)
+                .messageMenu(menu)
+        }
     }
 }
 

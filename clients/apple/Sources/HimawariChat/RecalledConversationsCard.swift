@@ -30,7 +30,7 @@ struct RecalledConversationsCard: View {
             }
         }
         .padding(DesignTokens.Options.paddingHorizontal)
-        .frame(maxWidth: DesignTokens.Size.bubbleMaxWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.hmFillStrong, in: RoundedRectangle(cornerRadius: DesignTokens.Chat.whyCardRadius, style: .continuous))
     }
 

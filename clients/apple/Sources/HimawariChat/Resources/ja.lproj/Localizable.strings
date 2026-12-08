@@ -69,10 +69,6 @@
 "chat.menu.why" = "なぜ伝えたか";
 "chat.menu.steps" = "手順を見る";
 "chat.jumpLatest" = "最新へ";
-"chat.why" = "なぜ";
-"chat.why.hide" = "閉じる";
-"chat.why.open" = "表示中";
-"chat.why.closed" = "非表示";
 "chat.why.conversations" = "参考にした以前の会話";
 "chat.why.conversations.open" = "会話の中のそのメッセージに移動します";
 "chat.reply.toAgent" = "Himawari への返信";
@@ -129,6 +125,16 @@
 "tasks.round.asked" = "あなたの言葉";
 "tasks.round.steps" = "手順";
 "tasks.round.noSteps" = "今回はツールを使わず、そのまま答えました";
+"tasks.round.unreadable" = "このラウンドの手順を今は読み込めません";
+"tasks.round.retry" = "再試行";
+"tasks.step.input" = "ツールに渡した内容";
+"tasks.step.output" = "返ってきた結果";
+"tasks.step.failed" = "この手順はうまくいきませんでした";
+"tasks.step.running" = "実行中";
+"tasks.step.done" = "完了";
+"tasks.step.took" = "所要 %@";
+"tasks.step.more" = "すべて表示";
+"tasks.step.less" = "閉じる";
 "chat.memory.cascade.changed" = "ついでに記憶を %d 件直しました";
 "chat.memory.cascade.unsure" = "%d 件は迷っています";
 "chat.memory.cascade.unsureOnly" = "直すか迷っている記憶が %d 件あります";

@@ -164,18 +164,16 @@ struct AnswerTable: View {
     let header: [String]
     let rows: [[String]]
 
-    @ScaledMetric(relativeTo: .body) private var bubbleEdge = DesignTokens.Chat.bubblePaddingX
-
     var body: some View {
         ViewThatFits(in: .horizontal) {
             grid
             ScrollView(.horizontal) {
                 grid
                     .fixedSize(horizontal: true, vertical: false)
-                    .padding(.trailing, bubbleEdge)
             }
+            .contentMargins(.horizontal, DesignTokens.Chat.bubbleEdge, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .padding(.trailing, -bubbleEdge)
+            .padding(.horizontal, -DesignTokens.Chat.bubbleEdge)
         }
     }
 

@@ -153,6 +153,8 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public let endedAt: Date
     public var writtenBytes: Int? = nil
     public var writingFile: String? = nil
+    public var input: String? = nil
+    public var output: String? = nil
 }
 
 public struct RunFailure: Sendable, Equatable {
@@ -219,6 +221,7 @@ public enum ProcessLine: Sendable, Equatable {
                 occurredAt: record.occurredAt,
                 activity: Self.present(record.activity) ?? previous?.activity,
                 activityIcon: Self.present(record.activityIcon) ?? previous?.activityIcon,
+                output: Self.present(record.output) ?? previous?.output,
                 input: Self.present(record.input) ?? previous?.input
             )
         }
@@ -233,7 +236,9 @@ public enum ProcessLine: Sendable, Equatable {
                 startedAt: start.occurredAt,
                 endedAt: last.occurredAt,
                 writtenBytes: bytes,
-                writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input)
+                writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
+                input: last.input,
+                output: last.output
             )
         }
     }
@@ -373,5 +378,52 @@ public enum TranscriptLayout {
         if ProcessLine.terminalRunStatuses.contains(runStatus), records == nil, !unansweredEndings.contains(runStatus) { return nil }
         let line = ProcessLine.make(records: records ?? [], runStatus: runStatus)
         return line.hasNothingToShow ? nil : line
+    }
+}
+
+public struct StepInputField: Sendable, Equatable, Identifiable {
+    public let key: String
+    public let value: String
+
+    public var id: String { key }
+
+    public static func fields(of input: String?) -> [StepInputField] {
+        guard let input, let data = input.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return [] }
+        return object.keys.sorted().compactMap { key in
+            guard let value = text(object[key]), !value.isEmpty else { return nil }
+            return StepInputField(key: key, value: value)
+        }
+    }
+
+    private static func text(_ value: Any?) -> String? {
+        switch value {
+        case let string as String:
+            return string.trimmingCharacters(in: .whitespacesAndNewlines)
+        case let number as NSNumber:
+            return number.stringValue
+        case let list as [Any]:
+            let items = list.compactMap(text)
+            return items.allSatisfy { !$0.contains("\n") } ? items.joined(separator: "\n") : nil
+        case let object as [String: Any]:
+            guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else { return nil }
+            return String(data: data, encoding: .utf8)
+        default:
+            return nil
+        }
+    }
+}
+
+public enum RoundSteps: Sendable, Equatable {
+    case loading
+    case unreadable
+    case noTools
+    case steps([ProcessStep])
+
+    public static func of(records: [ExecutionRecord]?, failed: Bool) -> RoundSteps {
+        guard let records else { return failed ? .unreadable : .loading }
+        let steps = ProcessLine.steps(from: records)
+        return steps.isEmpty ? .noTools : .steps(steps)
     }
 }

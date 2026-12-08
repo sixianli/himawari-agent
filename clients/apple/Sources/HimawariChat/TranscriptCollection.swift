@@ -362,7 +362,7 @@ final class TranscriptHeights {
     static func fixedByModel(_ model: ChatRowModel) -> Bool {
         switch model.row {
         case let .message(message):
-            message.files.isEmpty && model.why == .none && (message.options == nil || model.optionsAnswered)
+            message.files.isEmpty && (message.options == nil || model.optionsAnswered)
         case .sent, .queued:
             true
         case let .process(_, line, _, since, _):
@@ -413,10 +413,6 @@ enum AnswerParts {
             part.part = AnswerPart(blocks: range, first: index == 0, last: index == ranges.count - 1)
             if index > 0 {
                 part.placement = BubblePlacement(timeAbove: nil, gapAbove: .none)
-            }
-            if index < ranges.count - 1 {
-                part.why = .none
-                part.recalled = []
             }
             return part
         }

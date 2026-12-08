@@ -256,6 +256,14 @@
       ]
     },
     {
+      "feature": "Himawari 页“任务”：每一轮的步骤，每一步点进去看交给工具的内容和结果",
+      "scenes": [],
+      "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps"
+      ]
+    },
+    {
       "feature": "后台在办：“报销”子线程页",
       "scenes": ["next-8-background-quiet"],
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
@@ -374,12 +382,12 @@
       "uncovered": "打开扩展要去系统设置，演示场景里只显示引导"
     },
     {
-      "feature": "聊天：往上翻后点“跳到最新”回到最后一条；消息滚到顶部时不从 Himawari 标志两边透出来",
+      "feature": "聊天：往上翻后点“跳到最新”回到最后一条；消息一直滚到顶部、Himawari 标志两边照常显示文字",
       "scenes": ["motion-scroll-under-glass"],
-      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方；往上滑时顶部 Himawari 标志两边是干净的底色、看不到消息文字，屏幕中间照常看得到消息文字",
+      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方；往上滑时顶部没有不透明的栏，Himawari 标志两边照常看得到消息文字，只有标志自己带一圈淡出的底色",
       "tests": [
         "HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar",
-        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt"
+        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari"
       ]
     },
     {

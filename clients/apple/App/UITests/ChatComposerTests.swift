@@ -49,7 +49,7 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertLessThanOrEqual(lastBottom, field.frame.minY, "the end of the last answer is still behind the input bar after jumping to the latest")
     }
 
-    func testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt() {
+    func testMessagesScrolledUnderTheTopStillShowBesideHimawari() {
         let app = DemoApp.launch("motion-scroll-under-glass")
         let puck = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Himawari", SourceText.zh("HimawariChat", "chat.herPage")])).firstMatch
         XCTAssertTrue(puck.waitForExistence(timeout: 10), "the Himawari mark at the top of the chat is not on screen")
@@ -60,14 +60,12 @@ final class ChatComposerTests: XCTestCase {
         guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
         let frame = window.frame
         let mark = puck.frame
-        let band = mark.minY...mark.maxY
-        let sides = [(frame.minX + 12)...(mark.minX - 8), (mark.maxX + 8)...(frame.maxX - 12)]
-        let aroundMark = InkSample.share(of: image, in: frame, rows: band, columns: sides)
         attachScreenshot("chat-top-after-scrolling", app: app)
-        XCTAssertLessThan(aroundMark, 0.005, "message text shows beside the Himawari mark at the top: \(aroundMark) of the pixels there are ink")
-        let middle = (frame.minY + frame.height * 0.35)...(frame.minY + frame.height * 0.55)
-        let belowMark = InkSample.share(of: image, in: frame, rows: middle, columns: [(frame.minX + 12)...(frame.maxX - 12)])
-        XCTAssertGreaterThan(belowMark, 0.02, "the middle of the chat shows no message text, so the top check proves nothing: \(belowMark) ink")
+        let lowerHalf = mark.midY...mark.maxY
+        let clear = mark.width / 2
+        let sides = [(frame.minX + 12)...(mark.minX - clear), (mark.maxX + clear)...(frame.maxX - 12)]
+        let besideMark = InkSample.share(of: image, in: frame, rows: lowerHalf, columns: sides)
+        XCTAssertGreaterThan(besideMark, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(besideMark) ink")
     }
 
     func testDismissingTheMessageMenuLeavesTheBubbleWhereItWas() {
