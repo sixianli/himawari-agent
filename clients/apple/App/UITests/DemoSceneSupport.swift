@@ -44,6 +44,14 @@ enum DemoApp {
         return appears.exists
     }
 
+    static func longPress(at target: XCUICoordinate, for duration: TimeInterval, until appears: XCUIElement, attempts: Int = 3, patience: TimeInterval = 3) -> Bool {
+        for _ in 0..<attempts {
+            target.press(forDuration: duration)
+            if appears.waitForExistence(timeout: patience) { return true }
+        }
+        return appears.exists
+    }
+
     static func onScreen(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         guard element.exists, element.isHittable else { return false }
         let window = app.windows.firstMatch.frame

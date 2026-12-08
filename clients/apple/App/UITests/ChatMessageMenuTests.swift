@@ -54,11 +54,7 @@ final class ChatMessageMenuTests: XCTestCase {
         let whole = answer.label
         let item = app.buttons[SourceText.zh(module, "chat.menu.select")].firstMatch
         let firstLine = answer.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 12))
-        for _ in 0..<3 where !item.exists {
-            firstLine.press(forDuration: 1.5)
-            _ = item.waitForExistence(timeout: 3)
-        }
-        XCTAssertTrue(item.exists, "long-pressing the answer did not offer select text")
+        XCTAssertTrue(DemoApp.longPress(at: firstLine, for: 1.5, until: item), "long-pressing the answer did not offer select text")
         item.tap()
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
         XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "choosing select text did not make the answer selectable where it is")
