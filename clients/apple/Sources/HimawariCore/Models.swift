@@ -348,7 +348,7 @@ public struct MessageOptions: Codable, Sendable, Equatable {
             label = try container.decode(String.self, forKey: .label)
             reason = try container.decodeIfPresent(String.self, forKey: .reason)
             action = try container.decodeIfPresent(Action.self, forKey: .action)
-            ownerPresence = try container.decodeIfPresent(Bool.self, forKey: .ownerPresence) ?? action != nil
+            ownerPresence = try container.decodeIfPresent(Bool.self, forKey: .ownerPresence) ?? (action != nil)
             launch = try container.decodeIfPresent(String.self, forKey: .launch)
             state = try container.decode(State.self, forKey: .state)
         }
