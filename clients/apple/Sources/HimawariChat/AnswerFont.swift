@@ -11,6 +11,7 @@ import AppKit
 enum AnswerFont {
     static let chineseRegular = "NotoSerifSC-Regular"
     static let chineseSemibold = "NotoSerifSC-SemiBold"
+    static let fullWidthPunctuationTypesetting = "en"
 
     static let registered: Bool = {
         let urls = [chineseRegular, chineseSemibold].compactMap {
@@ -68,6 +69,7 @@ struct AnswerType: ViewModifier {
         content
             .font(Font(AnswerFont.make(size: token.size * ratio, semibold: semibold)))
             .tracking(token.tracking)
+            .typesettingLanguage(Locale.Language(identifier: AnswerFont.fullWidthPunctuationTypesetting))
             .hmLineHeight(token.lineHeight.map { $0 * ratio })
     }
 }

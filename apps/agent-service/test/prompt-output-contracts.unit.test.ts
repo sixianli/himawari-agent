@@ -39,6 +39,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseMemoryCandidates: capture.parseMemoryCandidates,
   parseSupportVerdict: capture.parseSupportVerdict,
   parseMemoryClassifications: classification.parseMemoryClassifications,
+  parseImportSplit: classification.parseImportSplit,
   parseCascade: cascade.parseCascade,
   parseDream: dream.parseDream,
   parseImportDuplicateAnswers: application.parseImportDuplicateAnswers,
@@ -72,6 +73,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
         "memory.cascade",
+        "memory.cascade.imported",
         "memory.cascade.rules",
         "perception.extract",
         "perception.image.understand",
@@ -79,6 +81,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "memory.confirmation-judge",
         "memory.dream",
         "memory.import-duplicate-question",
+        "memory.import.split",
         "review.prereview",
         "review.typesafe-questions",
         "rule.review",
@@ -255,6 +258,47 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ["0"],
       ).size,
     ).toBe(0);
+  });
+
+  it("[ADR-0318-import] import split: reads the memories JSON the prompt shows, drops empty or overlong items, files unknown kinds as other, and rejects plain text", () => {
+    const example = catalog.MEMORY_IMPORT_SPLIT.text.match(/(\{"memories":\[\{.*?\}\]\})。/u)?.[1];
+    expect(example).toBeDefined();
+    expect(classification.parseImportSplit(example ?? "")).toEqual([
+      { text: "...", category: "identity" },
+    ]);
+    const answer = JSON.stringify({
+      memories: [
+        { text: " 主人住在东京 ", category: "identity" },
+        { text: "主人喜欢抹茶", category: "favorite-drink" },
+        { text: "", category: "preference" },
+        { text: "长".repeat(classification.IMPORT_SPLIT_TEXT_MAXIMUM + 1), category: "other" },
+        "主人养猫",
+      ],
+    });
+    expect(classification.parseImportSplit(`\`\`\`json\n${answer}\n\`\`\``)).toEqual([
+      { text: "主人住在东京", category: "identity" },
+      { text: "主人喜欢抹茶", category: "other" },
+    ]);
+    expect(classification.parseImportSplit('{"memories":[]}')).toEqual([]);
+    expect(() => classification.parseImportSplit("好的")).toThrow(
+      "MEMORY_IMPORT_SPLIT_RESPONSE_INVALID",
+    );
+    expect(() => classification.parseImportSplit('{"items":[]}')).toThrow(
+      "MEMORY_IMPORT_SPLIT_RESPONSE_INVALID",
+    );
+  });
+
+  it("[ADR-0318-import] import split: cuts a long paste at line ends, cuts a line longer than a piece, and drops blank pieces", () => {
+    expect(classification.importSplitChunks("一二三\n四五六\n七八九", 8)).toEqual([
+      "一二三\n四五六",
+      "七八九",
+    ]);
+    expect(classification.importSplitChunks("一二三四五六七", 3)).toEqual([
+      "一二三",
+      "四五六",
+      "七",
+    ]);
+    expect(classification.importSplitChunks("\n  \n", 10)).toEqual([]);
   });
 
   it("[P4-5] real eval question: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {

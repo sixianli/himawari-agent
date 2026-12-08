@@ -380,13 +380,13 @@ export class ProductPathDevice {
     return found;
   }
 
-  async approve(approval: PendingApproval) {
+  async approve(approval: PendingApproval, decision: "approved" | "denied" = "approved") {
     return this.command(
       "approval.respond",
       {
         approvalRequestId: approval.approvalRequestId,
         expectedRevision: approval.revision,
-        decision: "approved",
+        decision,
         semanticSnapshotHash: approval.semanticSnapshotHash,
         editedPayloadRef: null,
         recentAuthenticationRef: "device",

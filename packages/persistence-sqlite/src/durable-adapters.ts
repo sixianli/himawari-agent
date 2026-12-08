@@ -1198,6 +1198,8 @@ export class SqliteDurableAdapters {
       markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
       pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
+      requestCascadeForNew: (input) =>
+        this.context.write("memoryChangeBatch.requestCascadeForNew", input),
       finishCascade: (input) => this.context.write("memoryChangeBatch.finishCascade", input),
       writtenByBatch: (input) => this.context.read("memoryChangeBatch.writtenByBatch", input),
       recordFlag: (input) => this.context.write("memoryChangeBatch.recordFlag", input),
