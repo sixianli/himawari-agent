@@ -1,168 +1,350 @@
-export const PROCESS_STEP_KINDS = [
-  "search",
-  "recall",
-  "reminder",
-  "rule",
-  "fetch",
-  "read",
-  "write",
-  "edit",
-  "list",
-  "find",
-  "grep",
-  "command",
-  "move",
-  "save",
-  "taskStart",
-  "task",
-  "authorized",
-  "other",
-] as const;
-
-export type ProcessStepKind = (typeof PROCESS_STEP_KINDS)[number];
-
-const KIND_BY_TOOL: Readonly<Record<string, ProcessStepKind>> = {
-  web_search: "search",
-  web_fetch: "fetch",
-  recall: "recall",
-  reminder_set: "reminder",
-  reminder_list: "reminder",
-  reminder_cancel: "reminder",
-  rule_set: "rule",
-  rule_list: "rule",
-  rule_undo: "rule",
-  read: "read",
-  write: "write",
-  edit: "edit",
-  ls: "list",
-  find: "find",
-  grep: "grep",
-  bash: "command",
-  move_directory: "move",
-  save_copy: "save",
-  execution_task_start: "taskStart",
-  execution_task_status: "task",
-  execution_task_output: "task",
-  execution_task_cancel: "task",
-};
-
-export function processStepKind(toolName: string): ProcessStepKind {
-  if (Object.hasOwn(KIND_BY_TOOL, toolName)) return KIND_BY_TOOL[toolName] as ProcessStepKind;
-  return toolName.startsWith("authorized_") ? "authorized" : "other";
-}
-
 export const PROCESS_STEP_LOCALES = ["zh-CN", "en", "ja"] as const;
 export type ProcessStepLocale = (typeof PROCESS_STEP_LOCALES)[number];
 
-export const PROCESS_STEP_TEXT: Readonly<
-  Record<ProcessStepLocale, Readonly<Record<ProcessStepKind, string>>>
-> = {
-  "zh-CN": {
-    search: "搜索网页",
-    recall: "翻看记忆",
-    reminder: "处理提醒",
-    rule: "处理长期规则",
-    fetch: "打开网页",
-    read: "读取文件",
-    write: "写入文件",
-    edit: "修改文件",
-    list: "查看文件夹",
-    find: "查找文件",
-    grep: "搜索文件内容",
-    command: "运行命令",
-    move: "移动文件夹",
-    save: "保存改动",
-    taskStart: "启动后台任务",
-    task: "查看后台任务",
-    authorized: "执行已授权的操作",
-    other: "使用工具",
-  },
-  en: {
-    search: "Searching the web",
-    recall: "Checking memory",
-    reminder: "Working on reminders",
-    rule: "Working on standing rules",
-    fetch: "Opening a web page",
-    read: "Reading a file",
-    write: "Writing a file",
-    edit: "Editing a file",
-    list: "Looking in a folder",
-    find: "Finding files",
-    grep: "Searching in files",
-    command: "Running a command",
-    move: "Moving a folder",
-    save: "Saving changes",
-    taskStart: "Starting a background task",
-    task: "Checking a background task",
-    authorized: "Running an approved action",
-    other: "Using a tool",
-  },
-  ja: {
-    search: "ウェブ検索",
-    recall: "記憶を確認",
-    reminder: "リマインダーを操作",
-    rule: "常設ルールを操作",
-    fetch: "ウェブページ表示",
-    read: "ファイル読み込み",
-    write: "ファイル書き込み",
-    edit: "ファイル編集",
-    list: "フォルダ確認",
-    find: "ファイル探索",
-    grep: "ファイル内検索",
-    command: "コマンド実行",
-    move: "フォルダ移動",
-    save: "変更の保存",
-    taskStart: "バックグラウンド作業の開始",
-    task: "バックグラウンド作業の確認",
-    authorized: "承認済み操作の実行",
-    other: "ツール使用",
-  },
-};
+type Words = Readonly<Record<ProcessStepLocale, string>>;
+type Shape = "file" | "host" | "plain";
 
-export const PROCESS_STEP_ICON: Readonly<Record<ProcessStepKind, string>> = {
-  search: "world-search",
-  recall: "history",
-  reminder: "bell",
-  rule: "list-check",
-  fetch: "world",
-  read: "file-text",
-  write: "file-pencil",
-  edit: "file-pencil",
-  list: "stack-2",
-  find: "stack-2",
-  grep: "file-text",
-  command: "terminal-2",
-  move: "stack-2",
-  save: "download",
-  taskStart: "terminal-2",
-  task: "terminal-2",
-  authorized: "point",
-  other: "point",
-};
-
-export function processStepIcon(toolName: string): string {
-  return PROCESS_STEP_ICON[processStepKind(toolName)];
+interface ProcessStepEntry {
+  readonly icon: string;
+  readonly text: Words;
+  readonly about?: { readonly field: string; readonly shape: Shape; readonly text: Words };
 }
 
-const FILE_STEP_TEXT: Readonly<
-  Record<ProcessStepLocale, Partial<Readonly<Record<ProcessStepKind, (file: string) => string>>>>
-> = {
-  "zh-CN": {
-    read: (file) => `读 ${file}`,
-    write: (file) => `写 ${file}`,
-    edit: (file) => `改 ${file}`,
-  },
-  en: {
-    read: (file) => `Reading ${file}`,
-    write: (file) => `Writing ${file}`,
-    edit: (file) => `Editing ${file}`,
-  },
-  ja: {
-    read: (file) => `${file} を読む`,
-    write: (file) => `${file} を書く`,
-    edit: (file) => `${file} を直す`,
-  },
+const MENTION_LIMIT = 40;
+
+function entry(icon: string, text: Words, about?: ProcessStepEntry["about"]): ProcessStepEntry {
+  return about ? { icon, text, about } : { icon, text };
+}
+
+function file(text: Words): ProcessStepEntry["about"] {
+  return { field: "path", shape: "file", text };
+}
+
+function plain(field: string, text: Words): ProcessStepEntry["about"] {
+  return { field, shape: "plain", text };
+}
+
+const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
+  read: entry(
+    "file-text",
+    { "zh-CN": "读取文件", en: "Reading a file", ja: "ファイル読み込み" },
+    file({ "zh-CN": "读 {}", en: "Reading {}", ja: "{} を読む" }),
+  ),
+  ls: entry(
+    "stack-2",
+    { "zh-CN": "查看文件夹", en: "Looking in a folder", ja: "フォルダ確認" },
+    file({ "zh-CN": "看文件夹 {}", en: "Looking in {}", ja: "{} を確認" }),
+  ),
+  find: entry(
+    "stack-2",
+    { "zh-CN": "查找文件", en: "Finding files", ja: "ファイル探索" },
+    plain("pattern", { "zh-CN": "找文件 {}", en: "Finding {}", ja: "{} を探す" }),
+  ),
+  grep: entry(
+    "file-text",
+    { "zh-CN": "搜索文件内容", en: "Searching in files", ja: "ファイル内検索" },
+    plain("pattern", {
+      "zh-CN": "在文件里搜 {}",
+      en: "Searching files for {}",
+      ja: "{} をファイル内検索",
+    }),
+  ),
+  write: entry(
+    "file-pencil",
+    { "zh-CN": "写入文件", en: "Writing a file", ja: "ファイル書き込み" },
+    file({ "zh-CN": "写 {}", en: "Writing {}", ja: "{} を書く" }),
+  ),
+  edit: entry(
+    "file-pencil",
+    { "zh-CN": "修改文件", en: "Editing a file", ja: "ファイル編集" },
+    file({ "zh-CN": "改 {}", en: "Editing {}", ja: "{} を直す" }),
+  ),
+  move_directory: entry("stack-2", {
+    "zh-CN": "移动文件夹",
+    en: "Moving a folder",
+    ja: "フォルダ移動",
+  }),
+  bash: entry("terminal-2", { "zh-CN": "运行命令", en: "Running a command", ja: "コマンド実行" }),
+  save_copy: entry("download", { "zh-CN": "保存改动", en: "Saving changes", ja: "変更の保存" }),
+  web_search: entry(
+    "world-search",
+    { "zh-CN": "搜索网页", en: "Searching the web", ja: "ウェブ検索" },
+    plain("query", { "zh-CN": "搜 {}", en: "Searching {}", ja: "{} を検索" }),
+  ),
+  web_fetch: entry(
+    "world",
+    { "zh-CN": "打开网页", en: "Opening a web page", ja: "ウェブページ表示" },
+    {
+      field: "url",
+      shape: "host",
+      text: { "zh-CN": "打开 {}", en: "Opening {}", ja: "{} を開く" },
+    },
+  ),
+  browser: entry(
+    "world",
+    { "zh-CN": "用浏览器", en: "Using the browser", ja: "ブラウザを使う" },
+    {
+      field: "url",
+      shape: "host",
+      text: { "zh-CN": "用浏览器打开 {}", en: "Browsing {}", ja: "ブラウザで {} を開く" },
+    },
+  ),
+  authorized_: entry("terminal-2", {
+    "zh-CN": "执行已授权的操作",
+    en: "Running an approved action",
+    ja: "承認済み操作の実行",
+  }),
+  execution_task_start: entry("terminal-2", {
+    "zh-CN": "启动后台任务",
+    en: "Starting a background task",
+    ja: "バックグラウンド作業の開始",
+  }),
+  execution_task_status: entry("terminal-2", {
+    "zh-CN": "查看后台任务",
+    en: "Checking a background task",
+    ja: "バックグラウンド作業の確認",
+  }),
+  execution_task_output: entry("terminal-2", {
+    "zh-CN": "读取后台任务输出",
+    en: "Reading a background task's output",
+    ja: "バックグラウンド作業の出力を読む",
+  }),
+  execution_task_cancel: entry("terminal-2", {
+    "zh-CN": "停止后台任务",
+    en: "Stopping a background task",
+    ja: "バックグラウンド作業を停止",
+  }),
+  recall: entry(
+    "history",
+    { "zh-CN": "翻看记忆", en: "Checking memory", ja: "記憶を確認" },
+    plain("query", { "zh-CN": "翻记忆：{}", en: "Checking memory: {}", ja: "記憶を確認：{}" }),
+  ),
+  memory_open: entry("history", {
+    "zh-CN": "打开一条记忆",
+    en: "Opening a memory",
+    ja: "記憶を開く",
+  }),
+  memory_save: entry(
+    "pencil-plus",
+    { "zh-CN": "记住一件事", en: "Saving a memory", ja: "記憶を保存" },
+    plain("text", { "zh-CN": "记住：{}", en: "Remembering: {}", ja: "記憶：{}" }),
+  ),
+  memory_update: entry(
+    "pencil-plus",
+    { "zh-CN": "改一条记忆", en: "Updating a memory", ja: "記憶を更新" },
+    plain("text", { "zh-CN": "改记忆：{}", en: "Updating memory: {}", ja: "記憶を更新：{}" }),
+  ),
+  memory_forget: entry("pencil-plus", {
+    "zh-CN": "作废一条记忆",
+    en: "Forgetting a memory",
+    ja: "記憶を取り消す",
+  }),
+  conversation_search: entry(
+    "message-2",
+    { "zh-CN": "搜以前的对话", en: "Searching past conversations", ja: "過去の会話を検索" },
+    plain("query", {
+      "zh-CN": "搜以前的对话：{}",
+      en: "Searching past chats: {}",
+      ja: "過去の会話を検索：{}",
+    }),
+  ),
+  conversation_open: entry("message-2", {
+    "zh-CN": "打开以前的对话",
+    en: "Opening a past conversation",
+    ja: "過去の会話を開く",
+  }),
+  mail_read: entry("mail", { "zh-CN": "读邮件", en: "Reading email", ja: "メールを読む" }),
+  mail_send: entry(
+    "mail",
+    { "zh-CN": "发邮件", en: "Sending email", ja: "メール送信" },
+    plain("subject", { "zh-CN": "发邮件：{}", en: "Sending email: {}", ja: "メール送信：{}" }),
+  ),
+  tell_owner: entry("message-2", {
+    "zh-CN": "给你发消息",
+    en: "Messaging you",
+    ja: "あなたに連絡",
+  }),
+  offer_options: entry("list-check", {
+    "zh-CN": "给你选项",
+    en: "Offering choices",
+    ja: "選択肢を出す",
+  }),
+  record_proposal_outcome: entry("list-check", {
+    "zh-CN": "记下你对提案的回应",
+    en: "Recording your answer to a proposal",
+    ja: "提案への返事を記録",
+  }),
+  open_subthread: entry(
+    "affiliate",
+    { "zh-CN": "派出子任务", en: "Starting a subtask", ja: "サブタスクを開始" },
+    plain("title", {
+      "zh-CN": "派出子任务「{}」",
+      en: "Starting subtask “{}”",
+      ja: "サブタスク「{}」を開始",
+    }),
+  ),
+  send_to_subthread: entry("affiliate", {
+    "zh-CN": "给子任务补充要求",
+    en: "Updating a subtask",
+    ja: "サブタスクに追加指示",
+  }),
+  stop_subthread: entry("affiliate", {
+    "zh-CN": "停下子任务",
+    en: "Stopping a subtask",
+    ja: "サブタスクを停止",
+  }),
+  view_subthread: entry("affiliate", {
+    "zh-CN": "查看子任务",
+    en: "Checking a subtask",
+    ja: "サブタスクを確認",
+  }),
+  tell_main: entry("message-2", {
+    "zh-CN": "向主对话报告",
+    en: "Reporting to the main chat",
+    ja: "メイン会話に報告",
+  }),
+  return_result: entry("clipboard-list", {
+    "zh-CN": "交回结果",
+    en: "Handing back the result",
+    ja: "結果を返す",
+  }),
+  record_result: entry(
+    "clipboard-list",
+    { "zh-CN": "记下一条结果", en: "Recording a result", ja: "結果を記録" },
+    plain("name", {
+      "zh-CN": "记下结果「{}」",
+      en: "Recording result “{}”",
+      ja: "結果「{}」を記録",
+    }),
+  ),
+  view_results: entry("clipboard-list", {
+    "zh-CN": "查看子任务结果",
+    en: "Checking subtask results",
+    ja: "サブタスクの結果を確認",
+  }),
+  wait_result: entry("clipboard-list", {
+    "zh-CN": "等一条结果",
+    en: "Waiting for a result",
+    ja: "結果を待つ",
+  }),
+  schedule_task: entry("calendar", {
+    "zh-CN": "定一个跟进任务",
+    en: "Scheduling a follow-up",
+    ja: "フォローアップを予定",
+  }),
+  create_condition_task: entry("bell", {
+    "zh-CN": "设一个条件任务",
+    en: "Setting a condition task",
+    ja: "条件タスクを設定",
+  }),
+  update_condition_task: entry("bell", {
+    "zh-CN": "更新条件任务",
+    en: "Updating a condition task",
+    ja: "条件タスクを更新",
+  }),
+  stop_condition_task: entry("bell", {
+    "zh-CN": "停掉条件任务",
+    en: "Stopping a condition task",
+    ja: "条件タスクを停止",
+  }),
+  task_create: entry(
+    "list-check",
+    { "zh-CN": "建待办", en: "Adding a to-do", ja: "ToDo を作成" },
+    plain("subject", { "zh-CN": "建待办：{}", en: "Adding to-do: {}", ja: "ToDo 作成：{}" }),
+  ),
+  task_update: entry("list-check", {
+    "zh-CN": "更新待办",
+    en: "Updating a to-do",
+    ja: "ToDo を更新",
+  }),
+  task_list: entry("list-check", {
+    "zh-CN": "列出待办",
+    en: "Listing to-dos",
+    ja: "ToDo 一覧",
+  }),
+  task_get: entry("list-check", { "zh-CN": "查看待办", en: "Checking a to-do", ja: "ToDo を確認" }),
+  reminder_set: entry(
+    "bell",
+    { "zh-CN": "设提醒", en: "Setting a reminder", ja: "リマインダー設定" },
+    plain("text", { "zh-CN": "设提醒：{}", en: "Reminder: {}", ja: "リマインダー：{}" }),
+  ),
+  reminder_list: entry("bell", {
+    "zh-CN": "查看提醒",
+    en: "Checking reminders",
+    ja: "リマインダー確認",
+  }),
+  reminder_cancel: entry("bell", {
+    "zh-CN": "取消提醒",
+    en: "Cancelling a reminder",
+    ja: "リマインダー取消",
+  }),
+  rule_set: entry(
+    "list-check",
+    { "zh-CN": "立一条长期规则", en: "Setting a standing rule", ja: "常設ルールを設定" },
+    plain("text", { "zh-CN": "立规则：{}", en: "Rule: {}", ja: "ルール：{}" }),
+  ),
+  rule_list: entry("list-check", {
+    "zh-CN": "查看长期规则",
+    en: "Checking standing rules",
+    ja: "常設ルールを確認",
+  }),
+  rule_undo: entry("list-check", {
+    "zh-CN": "撤销长期规则",
+    en: "Undoing a standing rule",
+    ja: "常設ルールを取消",
+  }),
+  tool_result_recall: entry("history", {
+    "zh-CN": "取回之前的结果",
+    en: "Retrieving an earlier result",
+    ja: "以前の結果を取り出す",
+  }),
+  perception_read: entry(
+    "eye",
+    { "zh-CN": "查看感知记录", en: "Checking what was sensed", ja: "感知記録を確認" },
+    plain("query", { "zh-CN": "查感知记录：{}", en: "Checking sensed: {}", ja: "感知記録：{}" }),
+  ),
+  device_action: entry("device-mobile", {
+    "zh-CN": "让设备做一件事",
+    en: "Asking a device to act",
+    ja: "デバイスを操作",
+  }),
+  app_action: entry("device-mobile", {
+    "zh-CN": "用连接的应用做事",
+    en: "Using a connected app",
+    ja: "接続したアプリを使う",
+  }),
+  settings_list: entry("list-check", {
+    "zh-CN": "查看设置",
+    en: "Checking settings",
+    ja: "設定を確認",
+  }),
+  settings_change: entry("list-check", {
+    "zh-CN": "修改设置",
+    en: "Changing a setting",
+    ja: "設定を変更",
+  }),
+  settings_undo: entry("list-check", {
+    "zh-CN": "撤销设置改动",
+    en: "Undoing a setting change",
+    ja: "設定変更を取消",
+  }),
+  skill: entry(
+    "bulb",
+    { "zh-CN": "读技能", en: "Reading a skill", ja: "スキルを読む" },
+    plain("name", { "zh-CN": "读技能「{}」", en: "Reading skill “{}”", ja: "スキル「{}」を読む" }),
+  ),
+  vault_list: entry("list-check", {
+    "zh-CN": "查看保险箱",
+    en: "Checking the vault",
+    ja: "金庫を確認",
+  }),
 };
+
+export const PROCESS_STEP_TOOL_PREFIXES: readonly string[] = Object.freeze(["authorized_"]);
+export const PROCESS_STEP_TOOLS: readonly string[] = Object.freeze(Object.keys(PROCESS_STEPS));
+export const PROCESS_STEP_ICONS_USED: readonly string[] = Object.freeze([
+  ...new Set(Object.values(PROCESS_STEPS).map(({ icon }) => icon)),
+]);
 
 function stepLocale(locale: string): ProcessStepLocale {
   return (PROCESS_STEP_LOCALES as readonly string[]).includes(locale)
@@ -170,9 +352,42 @@ function stepLocale(locale: string): ProcessStepLocale {
     : "zh-CN";
 }
 
-export function processStepText(toolName: string, locale: string, path?: string): string {
-  const kind = processStepKind(toolName);
-  const file = path?.split("/").filter(Boolean).at(-1);
-  const named = file ? FILE_STEP_TEXT[stepLocale(locale)][kind] : undefined;
-  return named && file ? named(file) : PROCESS_STEP_TEXT[stepLocale(locale)][kind];
+function entryFor(toolName: string): ProcessStepEntry | undefined {
+  if (Object.hasOwn(PROCESS_STEPS, toolName)) return PROCESS_STEPS[toolName];
+  const prefix = PROCESS_STEP_TOOL_PREFIXES.find(
+    (candidate) => toolName.startsWith(candidate) && toolName !== candidate,
+  );
+  return prefix ? PROCESS_STEPS[prefix] : undefined;
+}
+
+function mention(value: unknown, shape: Shape): string {
+  if (typeof value !== "string") return "";
+  const line = value.replace(/\s+/gu, " ").trim();
+  if (shape === "file") return line.split("/").filter(Boolean).at(-1) ?? "";
+  if (shape === "host") {
+    try {
+      return new URL(line).hostname.replace(/^www\./u, "");
+    } catch {
+      return "";
+    }
+  }
+  const characters = [...line];
+  return characters.length > MENTION_LIMIT
+    ? `${characters.slice(0, MENTION_LIMIT).join("")}…`
+    : line;
+}
+
+export function processStep(
+  toolName: string,
+  locale: string,
+  input: Readonly<Record<string, unknown>> = {},
+): { readonly text: string; readonly icon: string } | undefined {
+  const step = entryFor(toolName);
+  if (!step) return undefined;
+  const words = stepLocale(locale);
+  const named = step.about ? mention(input[step.about.field], step.about.shape) : "";
+  return {
+    text: step.about && named ? step.about.text[words].replace("{}", named) : step.text[words],
+    icon: step.icon,
+  };
 }

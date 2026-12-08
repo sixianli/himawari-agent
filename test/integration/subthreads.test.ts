@@ -2883,7 +2883,7 @@ describe("subthreads opened by the main conversation", () => {
       toolName: "restaurant_search",
       arguments: { [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: PROCESS_ACTIVITY_FALLBACK_ICON },
     });
-    expect((await doing())[child]).toEqual({ text: null, icon: "point" });
+    expect((await doing())[child]).toEqual({ text: null, icon: "" });
   });
 
   it("[ADR-0320] sums up one main conversation run's task tree for evals from the database alone", async () => {

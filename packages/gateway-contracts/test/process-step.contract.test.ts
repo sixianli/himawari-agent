@@ -1,40 +1,50 @@
 import { describe, expect, it } from "vitest";
-import { processStepIcon, processStepKind, processStepText } from "../src/process-step.js";
+import { processStep } from "../src/process-step.js";
 
 describe("[ICON-3] step text when the model gave none", () => {
   it.each([
-    ["web_search", "zh-CN", "搜索网页"],
-    ["web_search", "en", "Searching the web"],
-    ["bash", "ja", "コマンド実行"],
-    ["authorized_mail_send", "zh-CN", "执行已授权的操作"],
-    ["restaurant_search", "en", "Using a tool"],
-    ["web_search", "fr", "搜索网页"],
-  ])("names %s in %s", (tool, locale, text) => {
-    expect(processStepText(tool, locale)).toBe(text);
+    ["web_search", "zh-CN", {}, "搜索网页"],
+    ["web_search", "en", {}, "Searching the web"],
+    ["bash", "ja", {}, "コマンド実行"],
+    ["authorized_mail_send", "zh-CN", {}, "执行已授权的操作"],
+    ["web_search", "fr", {}, "搜索网页"],
+    ["web_search", "zh-CN", { query: "东京 天气" }, "搜 东京 天气"],
+    ["open_subthread", "zh-CN", { title: "美洲" }, "派出子任务「美洲」"],
+    ["open_subthread", "en", { title: "Americas" }, "Starting subtask “Americas”"],
+    ["open_subthread", "zh-CN", {}, "派出子任务"],
+    ["web_fetch", "zh-CN", { url: "https://www.nhk.or.jp/news/x" }, "打开 nhk.or.jp"],
+    ["web_fetch", "zh-CN", { url: "not a url" }, "打开网页"],
+  ])("names %s in %s", (tool, locale, input, text) => {
+    expect(processStep(tool, locale, input)?.text).toBe(text);
   });
 
-  it("does not treat object built-ins as tool names", () => {
-    expect(processStepKind("constructor")).toBe("other");
-    expect(processStepKind("toString")).toBe("other");
+  it("knows nothing about tools it has no entry for, so the caller shows the real name", () => {
+    expect(processStep("restaurant_search", "en")).toBeUndefined();
+    expect(processStep("constructor", "en")).toBeUndefined();
+  });
+
+  it("keeps long mentions on one short line", () => {
+    const text = processStep("open_subthread", "zh-CN", {
+      title: `${"长".repeat(60)}\n结尾`,
+    })?.text;
+    expect(text).toBe(`派出子任务「${"长".repeat(40)}…」`);
   });
 });
 
-describe("[ICON-4] a file step names the file and every tool kind has its own icon", () => {
+describe("[ICON-4] a file step names the file and every tool has its own icon", () => {
   it.each([
     ["write", "zh-CN", "reports/广西 7 日行程.pdf", "写 广西 7 日行程.pdf"],
     ["edit", "en", "/tmp/brief.html", "Editing brief.html"],
     ["read", "ja", "notes.md", "notes.md を読む"],
-    ["web_search", "zh-CN", "notes.md", "搜索网页"],
     ["write", "zh-CN", "", "写入文件"],
   ])("names %s in %s for %s", (tool, locale, path, text) => {
-    expect(processStepText(tool, locale, path)).toBe(text);
+    expect(processStep(tool, locale, { path })?.text).toBe(text);
   });
 
-  it("never falls back to the puzzle icon", () => {
-    expect(processStepIcon("write")).toBe("file-pencil");
-    expect(processStepIcon("web_search")).toBe("world-search");
-    expect(processStepIcon("restaurant_search")).toBe("point");
-    for (const tool of ["write", "read", "bash", "recall", "authorized_x", "unknown"])
-      expect(processStepIcon(tool)).not.toBe("puzzle");
+  it("gives subtasks their own icon and never the puzzle or a bare dot", () => {
+    expect(processStep("open_subthread", "zh-CN")?.icon).toBe("affiliate");
+    expect(processStep("write", "zh-CN")?.icon).toBe("file-pencil");
+    for (const tool of ["write", "read", "bash", "recall", "authorized_x", "open_subthread"])
+      expect(["puzzle", "point", ""]).not.toContain(processStep(tool, "zh-CN")?.icon);
   });
 });

@@ -5,11 +5,7 @@ import {
   createRunId,
   createThreadId,
 } from "@himawari-agent/domain";
-import {
-  processStepIcon,
-  processStepText,
-  type ThreadExecutionRecord,
-} from "@himawari-agent/gateway-contracts";
+import { processStep, type ThreadExecutionRecord } from "@himawari-agent/gateway-contracts";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   PROCESS_ACTIVITY_ICONS,
@@ -95,7 +91,7 @@ export function modelToolActivity(
       icon !== PROCESS_ACTIVITY_FALLBACK_ICON &&
       (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
         ? icon
-        : processStepIcon(toolName),
+        : (processStep(toolName, "")?.icon ?? ""),
   };
 }
 
@@ -122,7 +118,7 @@ function toolActivity(
         2,
       ),
     ),
-    activity: said.text ?? processStepText(toolName, locale, text(object(value)["path"])),
+    activity: said.text ?? processStep(toolName, locale, object(value))?.text ?? toolName,
     activityIcon: said.icon,
   };
 }

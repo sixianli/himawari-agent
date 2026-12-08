@@ -3957,10 +3957,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(tools.map(({ activity, activityIcon }) => [activity, activityIcon])).toEqual([
       ["查东京 明天的 天气", "cloud"],
       ["查资料", "world-search"],
-      ["搜索网页", "cloud"],
+      ["搜 plain", "cloud"],
       ["查东京 明天的 天气", "cloud"],
       ["查资料", "world-search"],
-      ["搜索网页", "cloud"],
+      ["搜 plain", "cloud"],
     ]);
     for (const tool of tools) {
       expect(tool.input).not.toContain("activity");
