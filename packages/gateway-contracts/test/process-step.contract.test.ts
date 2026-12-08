@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { processStep } from "../src/process-step.js";
+import { processStep, processStepWritesWholeFile } from "../src/process-step.js";
 
 describe("[ICON-3] step text when the model gave none", () => {
   it.each([
@@ -46,5 +46,14 @@ describe("[ICON-4] a file step names the file and every tool has its own icon", 
     expect(processStep("write", "zh-CN")?.icon).toBe("file-pencil");
     for (const tool of ["write", "read", "bash", "recall", "authorized_x", "open_subthread"])
       expect(["puzzle", "point", ""]).not.toContain(processStep(tool, "zh-CN")?.icon);
+  });
+});
+
+describe("[ICON-6] only a tool that writes a whole file streams its content to the file card", () => {
+  it("marks write and nothing else", () => {
+    expect(processStepWritesWholeFile("write")).toBe(true);
+    expect(processStepWritesWholeFile("edit")).toBe(false);
+    expect(processStepWritesWholeFile("read")).toBe(false);
+    expect(processStepWritesWholeFile("no_such_tool")).toBe(false);
   });
 });

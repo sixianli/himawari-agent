@@ -8,6 +8,7 @@ interface ProcessStepEntry {
   readonly icon: string;
   readonly text: Words;
   readonly about?: { readonly field: string; readonly shape: Shape; readonly text: Words };
+  readonly writesWholeFile?: true;
 }
 
 const MENTION_LIMIT = 40;
@@ -49,11 +50,14 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       ja: "{} をファイル内検索",
     }),
   ),
-  write: entry(
-    "file-pencil",
-    { "zh-CN": "写入文件", en: "Writing a file", ja: "ファイル書き込み" },
-    file({ "zh-CN": "写 {}", en: "Writing {}", ja: "{} を書く" }),
-  ),
+  write: {
+    ...entry(
+      "file-pencil",
+      { "zh-CN": "写入文件", en: "Writing a file", ja: "ファイル書き込み" },
+      file({ "zh-CN": "写 {}", en: "Writing {}", ja: "{} を書く" }),
+    ),
+    writesWholeFile: true,
+  },
   edit: entry(
     "file-pencil",
     { "zh-CN": "修改文件", en: "Editing a file", ja: "ファイル編集" },
@@ -375,6 +379,10 @@ function mention(value: unknown, shape: Shape): string {
   return characters.length > MENTION_LIMIT
     ? `${characters.slice(0, MENTION_LIMIT).join("")}…`
     : line;
+}
+
+export function processStepWritesWholeFile(toolName: string): boolean {
+  return entryFor(toolName)?.writesWholeFile === true;
 }
 
 export function processStep(
