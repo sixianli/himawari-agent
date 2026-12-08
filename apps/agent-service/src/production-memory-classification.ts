@@ -1,6 +1,6 @@
 import type { DataClassification, SensitiveMemoryTopic } from "@himawari-agent/application";
 import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
-import { MEMORY_CLASSIFICATION } from "@himawari-agent/prompt-catalog";
+import { MEMORY_CLASSIFICATION, MEMORY_IMPORT_SPLIT } from "@himawari-agent/prompt-catalog";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
 import { judgeWithModel } from "./auxiliary-judgment.js";
 
@@ -106,6 +106,70 @@ export function parseMemoryClassifications(
   return results;
 }
 
+export const IMPORT_SPLIT_TEXT_MAXIMUM = 500;
+const IMPORT_SPLIT_OUTPUT_TOKENS_MAXIMUM = 8000;
+
+export interface ImportSplitItem {
+  readonly text: string;
+  readonly category: MemoryClassificationCategory;
+}
+
+export function importSplitPrompt(text: string): string {
+  return [MEMORY_IMPORT_SPLIT.text, JSON.stringify({ text })].join("\n");
+}
+
+export function parseImportSplit(output: string): readonly ImportSplitItem[] {
+  let parsed: unknown;
+  try {
+    parsed = jsonObject(output);
+  } catch {
+    throw new Error("MEMORY_IMPORT_SPLIT_RESPONSE_INVALID");
+  }
+  const entries =
+    typeof parsed === "object" && parsed !== null
+      ? (parsed as { memories?: unknown }).memories
+      : undefined;
+  if (!Array.isArray(entries)) throw new Error("MEMORY_IMPORT_SPLIT_RESPONSE_INVALID");
+  const items: ImportSplitItem[] = [];
+  for (const entry of entries) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const value = entry as Record<string, unknown>;
+    const text = typeof value["text"] === "string" ? value["text"].trim() : "";
+    if (!text || [...text].length > IMPORT_SPLIT_TEXT_MAXIMUM) continue;
+    const category = (
+      typeof value["category"] === "string" && CATEGORIES.has(value["category"])
+        ? value["category"]
+        : "other"
+    ) as MemoryClassificationCategory;
+    items.push({ text, category });
+  }
+  return items;
+}
+
+export function importSplitChunks(text: string, maximumCharacters: number): readonly string[] {
+  const chunks: string[] = [];
+  let current: string[] = [];
+  let size = 0;
+  for (const line of text.split(/\r?\n/u)) {
+    const length = [...line].length + 1;
+    if (current.length > 0 && size + length > maximumCharacters) {
+      chunks.push(current.join("\n"));
+      current = [];
+      size = 0;
+    }
+    if (length > maximumCharacters) {
+      const characters = [...line];
+      for (let start = 0; start < characters.length; start += maximumCharacters)
+        chunks.push(characters.slice(start, start + maximumCharacters).join(""));
+      continue;
+    }
+    current.push(line);
+    size += length;
+  }
+  if (current.some((line) => line.trim())) chunks.push(current.join("\n"));
+  return chunks.filter((chunk) => chunk.trim());
+}
+
 export class ProductionMemoryClassifier {
   readonly #options: MemoryClassifierOptions;
   #day = "";
@@ -167,6 +231,56 @@ export class ProductionMemoryClassifier {
   ): Promise<string> {
     const prompt = memoryClassificationPrompt(batch);
     const maxOutputTokens = OUTPUT_TOKENS_BASE + batch.length * this.#options.outputTokensPerItem;
+    const estimate = this.#options.model.estimateMicros(prompt, maxOutputTokens);
+    if (!this.#reserve(estimate)) throw new Error("MEMORY_CLASSIFICATION_DAILY_LIMIT");
+    let cost = estimate;
+    try {
+      const result = await this.#options.model.generate({
+        invocationId: `${invocationId}:${attempt}`,
+        prompt,
+        maxOutputTokens,
+        dataClassification: "private",
+      });
+      cost = result.costMicros;
+      return result.output;
+    } finally {
+      this.#settle(estimate, cost);
+    }
+  }
+
+  async split(text: string): Promise<{
+    readonly items: readonly ImportSplitItem[];
+    readonly failedChunks: number;
+    readonly refusedLines: number;
+  }> {
+    const lines = text.split(/\r?\n/u);
+    const sendable = lines.filter((line) => !looksLikeCredential(line));
+    const items: ImportSplitItem[] = [];
+    let failedChunks = 0;
+    const invocation = this.#options.newId();
+    const chunks = importSplitChunks(sendable.join("\n"), this.#options.batchCharacters);
+    for (const [index, chunk] of chunks.entries()) {
+      try {
+        items.push(
+          ...(await judgeWithModel({
+            ask: (attempt) => this.#askSplit(chunk, `${invocation}:${index}`, attempt),
+            parse: parseImportSplit,
+          })),
+        );
+      } catch (error) {
+        failedChunks += 1;
+        this.#options.onFailure(error);
+      }
+    }
+    return { items, failedChunks, refusedLines: lines.length - sendable.length };
+  }
+
+  async #askSplit(chunk: string, invocationId: string, attempt: number): Promise<string> {
+    const prompt = importSplitPrompt(chunk);
+    const maxOutputTokens = Math.min(
+      IMPORT_SPLIT_OUTPUT_TOKENS_MAXIMUM,
+      OUTPUT_TOKENS_BASE + 2 * [...chunk].length,
+    );
     const estimate = this.#options.model.estimateMicros(prompt, maxOutputTokens);
     if (!this.#reserve(estimate)) throw new Error("MEMORY_CLASSIFICATION_DAILY_LIMIT");
     let cost = estimate;

@@ -24,6 +24,7 @@ import {
 } from "@himawari-agent/application";
 import {
   MEMORY_CASCADE,
+  MEMORY_CASCADE_IMPORTED,
   MEMORY_CASCADE_NOW,
   MEMORY_CASCADE_RULES,
   RULE_REVIEW_INSTRUCTIONS_HEADER,
@@ -74,7 +75,7 @@ export interface CascadeDerivedMemory extends CascadeMemory {
 
 export interface CascadeChanged {
   readonly number: number;
-  readonly before: string;
+  readonly before: string | null;
   readonly after: string | null;
 }
 
@@ -96,6 +97,7 @@ export function cascadePrompt(input: {
   const rules = input.rules ?? [];
   return [
     MEMORY_CASCADE.text,
+    ...(input.changed.before === null ? [MEMORY_CASCADE_IMPORTED.text] : []),
     ...(rules.length > 0
       ? [MEMORY_CASCADE_RULES.text, RULE_REVIEW_INSTRUCTIONS_HEADER.text, TOOL_RULE_SET.text]
       : []),
@@ -282,6 +284,7 @@ interface CascadePlan {
   readonly changed: ProductMemoryRecord;
   readonly changedNumber: number;
   readonly trashed: boolean;
+  readonly imported: boolean;
   readonly derived: readonly DerivedCandidate[];
   readonly related: readonly Candidate[];
   readonly rules: readonly RuleCandidate[];
@@ -522,7 +525,11 @@ export class ProductionMemoryCascade {
       !isModelVisible(changed.dataClassification)
     )
       return undefined;
-    const before = await this.#readText(request, item.beforeContentRef).catch(() => undefined);
+    const imported = item.beforeContentRef === null;
+    const before =
+      item.beforeContentRef === null
+        ? null
+        : await this.#readText(request, item.beforeContentRef).catch(() => undefined);
     const after = item.trashed
       ? null
       : await this.#readText(request, changed.contentRef).catch(() => undefined);
@@ -539,10 +546,9 @@ export class ProductionMemoryCascade {
       const record = await this.#options.state.read(node.memoryId);
       if (this.#usable(request, record) && record) derivedRecords.set(record.id, record);
     }
-    const query = after ?? before;
     const hits = [
-      ...(await this.#options.search(request, query, settings.maximumRelated * 2)),
-      ...(after !== null && after !== before
+      ...(await this.#options.search(request, after ?? before ?? "", settings.maximumRelated * 2)),
+      ...(after !== null && before !== null
         ? await this.#options.search(request, before, settings.maximumRelated * 2)
         : []),
     ];
@@ -584,7 +590,7 @@ export class ProductionMemoryCascade {
       if (number === undefined || text === undefined) continue;
       related.push({ record, number, text });
     }
-    const rules = await this.#ruleCandidates(request);
+    const rules = imported ? [] : await this.#ruleCandidates(request);
     if (derived.length === 0 && related.length === 0 && rules.length === 0) return undefined;
     const dataClassification = highestClassification("private", [
       changed.dataClassification,
@@ -596,6 +602,7 @@ export class ProductionMemoryCascade {
       changed,
       changedNumber,
       trashed: item.trashed,
+      imported,
       derived,
       related,
       rules,
@@ -821,6 +828,7 @@ export class ProductionMemoryCascade {
   ): Promise<"updated" | MemoryChangeFlag> {
     const fallback: MemoryChangeFlag = derived ? "stale" : "unsure";
     if (change.action !== "update") return this.#flag(batch, candidate.record.id, change.action);
+    if (plan.imported && !derived) return this.#flag(batch, candidate.record.id, "unsure");
     const basisId = derived ? derived.via : plan.changed.id;
     const basis = await this.#options.state.read(basisId);
     if (!basis || basis.status !== "active")

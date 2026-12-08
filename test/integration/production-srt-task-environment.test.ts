@@ -1338,6 +1338,37 @@ describe("[R2-P2] SRT resident task environment through the real Agent entry", (
     });
   });
 
+  it("writes and edits a file after bash ran first in a workspace with no recovery folder yet", async () => {
+    const ctx = await srtHarness({
+      directoryOperations: fullDirectoryOperations,
+      bindings: [
+        { binding: bashWriteBinding, parameters: { command: "echo ok" } },
+        { binding: writeBinding, parameters: { path: "after-bash.txt", content: "one" } },
+        {
+          binding: editBinding,
+          parameters: { path: "after-bash.txt", edits: [{ oldText: "one", newText: "two" }] },
+        },
+        { binding: bashWriteBinding, parameters: { command: "cat after-bash.txt" } },
+      ],
+    });
+    const call = makeCalls(ctx);
+    const results: Array<Awaited<ReturnType<typeof readPiResult>>> = [];
+    for (let index = 0; index < 4; index++) {
+      const prepared = await call();
+      await dispatch(ctx, prepared);
+      results.push(await readPiResult(ctx, prepared));
+    }
+
+    expect(results.map((result) => result?.parsed.isError === true)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(results[3]?.text).toContain("two");
+    expect(await readFile(path.join(ctx.f.host.workspace, "after-bash.txt"), "utf8")).toBe("two");
+  });
+
   it("[R2-P2] alternates write, bash, edit, and bash with one session each", async () => {
     const ctx = await srtHarness({
       directoryOperations: fullDirectoryOperations,
