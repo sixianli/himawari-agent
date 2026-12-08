@@ -13,7 +13,7 @@ struct WhySheet: View {
     let explanation: AnyView?
     let recalled: [RecalledConversationItem]
     let jump: ((String) -> Void)?
-    let close: () -> Void
+    let close: @MainActor @Sendable () -> Void
 
     var body: some View {
         NavigationStack {
