@@ -1193,7 +1193,7 @@ struct OwnerBubble: View {
                 Label {
                     Text(attachment.name).hmType(DesignTokens.TypeScale.secondary)
                 } icon: {
-                    Icon(attachment.kind == .image ? .photo : .fileText, size: DesignTokens.Chat.attachRowIcon)
+                    Icon(attachment.kind == .image ? .photo : FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
                 }
                 .foregroundStyle(Color.hmMuted)
             }

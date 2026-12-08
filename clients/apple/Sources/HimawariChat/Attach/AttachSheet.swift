@@ -349,7 +349,7 @@ struct AttachmentChips: View {
                 .frame(width: DesignTokens.Chat.attachRowTile, height: DesignTokens.Chat.attachRowTile)
                 .clipShape(Circle())
         } else {
-            Icon(attachment.place != nil ? .mapPin : .fileText, size: DesignTokens.Chat.attachRowIcon)
+            Icon(attachment.place != nil ? .mapPin : FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
         }
     }
 }

@@ -352,6 +352,10 @@ public enum DesignTokens {
         public static let emptyMark: CGFloat = 120
         public static let emptyWordmarkGap: CGFloat = 14
         public static let emptyWordmarkSize: CGFloat = 22
+        public static let fileCardPadding: CGFloat = 10
+        public static let fileTile: CGFloat = 44
+        public static let fileTileLabelShrink: CGFloat = 0.7
+        public static let fileTileRadius: CGFloat = 10
         public static let inlineCodePadding: CGFloat = 3
         public static let inlineCodeRadius: CGFloat = 4
         public static let launchFadeSeconds: CGFloat = 0.25

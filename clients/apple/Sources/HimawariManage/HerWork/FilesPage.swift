@@ -91,7 +91,7 @@ struct FilesPage: View {
             show(file)
         } label: {
             HStack(spacing: 12) {
-                RowIcon(M.fileIcon(file.kind))
+                FileTypeTile(name: file.name, mimeType: file.mediaType)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name)
                         .font(.body)
