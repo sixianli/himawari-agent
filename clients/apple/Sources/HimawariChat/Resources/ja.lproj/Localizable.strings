@@ -41,6 +41,8 @@
 "attach.title" = "追加";
 "attach.camera" = "撮影";
 "attach.photos" = "写真";
+"attach.library" = "すべての写真";
+"attach.done" = "%d 件を追加";
 "attach.files" = "ファイル";
 "attach.location" = "いまいる場所";
 "attach.remove" = "%@ を外す";

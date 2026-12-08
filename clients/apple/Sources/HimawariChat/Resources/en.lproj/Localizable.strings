@@ -41,6 +41,8 @@
 "attach.title" = "Add";
 "attach.camera" = "Camera";
 "attach.photos" = "Photos";
+"attach.library" = "All Photos";
+"attach.done" = "Add %d";
 "attach.files" = "Files";
 "attach.location" = "Where I am";
 "attach.remove" = "Remove %@";

@@ -259,6 +259,7 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.offline())
                 .environment(\.chatOpensAttachSheet, true)
                 .environment(\.chatReadsPhotoLibrary, false)
+                .environment(\.chatStartsWithAttachments, DemoChatFixtures.chosenAttachments)
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)

@@ -20,6 +20,7 @@ public struct ChatView: View {
     @Environment(\.chatVoice) private var voice
     @Environment(\.chatOpensAttachSheet) private var opensAttachSheet
     @Environment(\.chatReadsPhotoLibrary) private var readsPhotoLibrary
+    @Environment(\.chatStartsWithAttachments) private var startsWithAttachments
     @Environment(\.chatOpensSelectText) private var opensSelectText
     @Environment(\.chatShowsCopied) private var showsCopied
     @Environment(\.chatStartsReplyTo) private var startsReplyTo
@@ -225,6 +226,7 @@ public struct ChatView: View {
                 Task { await voice?.cancel() }
             }
             .onAppear {
+                if attachments.isEmpty { attachments = startsWithAttachments }
                 if opensAttachSheet, attachLimits != nil { attachOpen = true }
                 if showsCopied { copiedShown = true }
                 if let startsReplyTo { replyingTo = store.messages(in: threadId).first { $0.messageId == startsReplyTo } }
@@ -649,10 +651,15 @@ public struct ChatView: View {
                 }
             }
         }
-        rows += store.acceptedMessages(in: threadId).map(ChatRow.sent)
+        var shown = Set(rows.map(\.id))
+        for message in store.acceptedMessages(in: threadId) where shown.insert(TranscriptItem.id(ofMessage: message.messageId)).inserted {
+            rows.append(.sent(message))
+        }
         if store.awaitsReply(in: threadId) { rows.append(.awaiting) }
         if store.showsStreaming(in: threadId) { rows.append(.streaming) }
-        rows += store.queuedMessages(in: threadId).map(ChatRow.queued)
+        for item in store.queuedMessages(in: threadId) where shown.insert(TranscriptItem.id(ofMessage: item.id)).inserted {
+            rows.append(.queued(item))
+        }
         return rows
     }
 
@@ -1074,8 +1081,8 @@ enum ChatRow: Identifiable, Equatable {
         case let .message(message): TranscriptItem.id(ofMessage: message.messageId)
         case let .process(runId, _, _, _, _): "process:\(runId)"
         case .streaming: "streaming"
-        case let .queued(item): "queued:\(item.id)"
-        case let .sent(message): "sent:\(message.messageId)"
+        case let .queued(item): TranscriptItem.id(ofMessage: item.id)
+        case let .sent(message): TranscriptItem.id(ofMessage: message.messageId)
         case .awaiting: "awaiting"
         }
     }
@@ -1093,8 +1100,10 @@ enum ChatRow: Identifiable, Equatable {
             return .step(id: id)
         case .streaming:
             return BubbleEntry(id: id, speaker: .her, at: nil)
-        case .queued, .sent:
-            return BubbleEntry(id: id, speaker: .owner, at: nil)
+        case let .queued(item):
+            return BubbleEntry(id: id, speaker: .owner, at: item.message.createdAt)
+        case let .sent(message):
+            return BubbleEntry(id: id, speaker: .owner, at: message.createdAt)
         }
     }
 }

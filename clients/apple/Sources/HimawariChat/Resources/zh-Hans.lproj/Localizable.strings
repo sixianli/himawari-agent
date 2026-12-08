@@ -41,6 +41,8 @@
 "attach.title" = "添加";
 "attach.camera" = "拍照";
 "attach.photos" = "照片";
+"attach.library" = "所有照片";
+"attach.done" = "添加 %d 项";
 "attach.files" = "文件";
 "attach.location" = "我现在的位置";
 "attach.remove" = "去掉 %@";

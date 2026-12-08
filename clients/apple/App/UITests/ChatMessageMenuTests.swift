@@ -45,6 +45,32 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !inPlace.exists }, "tapping elsewhere did not end selecting")
     }
 
+    func testSelectingTextStartsFromTheWordUnderTheFingerNotTheWholeAnswer() {
+        UIPasteboard.general.string = ""
+        let app = DemoApp.launch("04-chat")
+        let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { answer.isHittable }, "the answer cannot be touched")
+        let whole = answer.label
+        let item = app.buttons[SourceText.zh(module, "chat.menu.select")].firstMatch
+        let firstLine = answer.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 12))
+        for _ in 0..<3 where !item.exists {
+            firstLine.press(forDuration: 1.5)
+            _ = item.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(item.exists, "long-pressing the answer did not offer select text")
+        item.tap()
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "choosing select text did not make the answer selectable where it is")
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "selecting text did not show the edit menu")
+        copy.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !(UIPasteboard.general.string ?? "").isEmpty }, "copying the selection put nothing on the pasteboard")
+        let copied = UIPasteboard.general.string ?? ""
+        XCTAssertTrue(whole.contains(copied), "the selection \(copied) is not part of the answer")
+        XCTAssertLessThan(copied.count, whole.count / 2, "select text still selects the whole answer instead of the word under the finger, it copied \(copied)")
+    }
+
     private func choose(_ key: String, fromTheMenuOf text: String, in app: XCUIApplication) {
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer \(text) is not on screen")

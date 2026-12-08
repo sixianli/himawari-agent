@@ -23,6 +23,7 @@ struct BubbleBackground: ViewModifier {
                 .contentShape(Rectangle())
                 .menuPreviewShape(shape)
                 .messageMenu(menu)
+                .recordsPressPoint()
         case .owner:
             content
                 .padding(.horizontal, paddingX)
@@ -30,11 +31,21 @@ struct BubbleBackground: ViewModifier {
                 .background(Color.hmBubbleOwner, in: shape)
                 .menuPreviewShape(shape)
                 .messageMenu(menu)
+                .recordsPressPoint()
         }
     }
 }
 
 extension View {
+    @ViewBuilder
+    func recordsPressPoint() -> some View {
+        #if os(iOS)
+        gesture(PressPointGesture())
+        #else
+        self
+        #endif
+    }
+
     @ViewBuilder
     fileprivate func menuPreviewShape(_ shape: some Shape) -> some View {
         #if os(iOS)

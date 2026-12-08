@@ -273,6 +273,9 @@ public final class ChatStore {
         do {
             let fetched = try await api.fullThread(threadId)
             let detail = HeldMessages.keeping(details[threadId], in: fetched)
+            for message in detail.messages where texts[message.contentRef] == nil {
+                if let sent = accepted.first(where: { $0.messageId == message.messageId }) { texts[message.contentRef] = sent.text }
+            }
             if details[threadId] != detail { details[threadId] = detail }
             if accepted.contains(where: { acceptedBefore.contains($0.messageId) }) {
                 accepted.removeAll { acceptedBefore.contains($0.messageId) }

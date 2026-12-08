@@ -50,6 +50,24 @@ final class TranscriptCollectionView: UICollectionView {
     }
 }
 
+final class RisingLayout: UICollectionViewCompositionalLayout {
+    var rising: Set<IndexPath> = []
+
+    override func initialLayoutAttributesForAppearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        guard rising.contains(itemIndexPath), let attributes = layoutAttributesForItem(at: itemIndexPath)?.copy() as? UICollectionViewLayoutAttributes else {
+            return super.initialLayoutAttributesForAppearingItem(at: itemIndexPath)
+        }
+        attributes.alpha = 0
+        attributes.transform = CGAffineTransform(translationX: 0, y: attributes.size.height)
+        return attributes
+    }
+
+    override func finalizeCollectionViewUpdates() {
+        super.finalizeCollectionViewUpdates()
+        rising = []
+    }
+}
+
 @MainActor
 final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var view: TranscriptCollectionView?
@@ -72,6 +90,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
     private var userMoving = false
+    private var settling = false
     private var topScrollScheduled = false
     private var threadId: String?
     private var look: Look?
@@ -91,7 +110,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
         let item = NSCollectionLayoutItem(layoutSize: size)
         let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [item])
-        let layout = UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group))
+        let layout = RisingLayout(section: NSCollectionLayoutSection(group: group))
         let view = TranscriptCollectionView(frame: .zero, collectionViewLayout: layout)
         view.backgroundColor = .clear
         view.showsVerticalScrollIndicator = false
@@ -183,11 +202,26 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         models = newModels
 
         if newOrder != order {
+            let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
             order = newOrder
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(newOrder)
             snapshot.reconfigureItems(changed.filter(newOrder.contains))
+            if let arriving, landed, stayPinned, !reduceMotion, keepFromBottom == nil, let layout = view.collectionViewLayout as? RisingLayout {
+                layout.rising = Set(arriving.map { IndexPath(item: $0, section: 0) })
+                settling = true
+                UIView.animate(.smooth) {
+                    source.apply(snapshot, animatingDifferences: true)
+                    view.layoutIfNeeded()
+                    let target = latestOffset(in: view)
+                    if abs(view.contentOffset.y - target) > 0.5 { view.contentOffset.y = target }
+                } completion: { [weak self] in
+                    self?.settling = false
+                    self?.contentSizeChanged()
+                }
+                return finishUpdate(transcript)
+            }
             source.apply(snapshot, animatingDifferences: false)
         } else if !changed.isEmpty {
             var snapshot = source.snapshot()
@@ -198,9 +232,14 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if let keepFromBottom {
             view.layoutIfNeeded()
             view.contentOffset.y = view.contentSize.height - keepFromBottom
-        } else if stayPinned {
+        } else if stayPinned, !settling {
             scrollToLatest(animated: false)
         }
+        finishUpdate(transcript)
+    }
+
+    private func finishUpdate(_ transcript: TranscriptCollection) {
+        guard let view else { return }
 
         if transcript.latestJumps != lastLatestJumps {
             lastLatestJumps = transcript.latestJumps
@@ -257,7 +296,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     private func contentSizeChanged() {
-        guard let view, !userMoving else { return }
+        guard let view, !userMoving, !settling else { return }
         if pinned || !landed { scrollToLatest(animated: false) }
     }
 
