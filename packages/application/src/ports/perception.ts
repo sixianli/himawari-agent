@@ -286,6 +286,32 @@ export const PERCEPTION_EPISODE_DETACHED_TYPES: readonly PerceptionRecordType[] 
   PERCEPTION_RECORD_TYPE_NAMES.filter((type) => PERCEPTION_RECORD_TYPES[type].sense === "body"),
 );
 
+export interface HealthWorkoutView {
+  readonly recordId: string;
+  readonly startAtMs: number | null;
+  readonly endAtMs: number | null;
+  readonly minutes: number;
+  readonly workoutType: string | null;
+}
+
+export interface HealthDayView {
+  readonly day: string;
+  readonly recordIds: readonly string[];
+  readonly asleepMinutes: number | null;
+  readonly bedAtMs: number | null;
+  readonly wakeAtMs: number | null;
+  readonly steps: number | null;
+  readonly restingHeartRate: number | null;
+  readonly workouts: readonly HealthWorkoutView[];
+}
+
+export interface HealthOverview {
+  readonly days: readonly HealthDayView[];
+  readonly shownDays: number;
+  readonly latestDay: string | null;
+  readonly sleepMissingDays: number | null;
+}
+
 export function perceptionTypesOfSense(sense: PerceptionSense): readonly PerceptionRecordType[] {
   return PERCEPTION_RECORD_TYPE_NAMES.filter(
     (type) => PERCEPTION_RECORD_TYPES[type].sense === sense,
@@ -423,6 +449,8 @@ export interface PerceptionConfiguration {
   readonly actionClaimBatch: number;
   readonly healthBackfillDays: number;
   readonly healthSettleHours: number;
+  readonly healthShownDays: number;
+  readonly healthSleepMissingDays: number;
 }
 
 export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object.freeze({
@@ -459,6 +487,8 @@ export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object
   actionClaimBatch: 20,
   healthBackfillDays: 30,
   healthSettleHours: 6,
+  healthShownDays: 30,
+  healthSleepMissingDays: 2,
 });
 
 export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
@@ -497,6 +527,8 @@ export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
   actionClaimBatch: [1, 200],
   healthBackfillDays: [1, 366],
   healthSettleHours: [0, 48],
+  healthShownDays: [1, 366],
+  healthSleepMissingDays: [1, 366],
 });
 
 export const PERCEPTION_RETENTION_KEYS = ["track", "surroundings"] as const;

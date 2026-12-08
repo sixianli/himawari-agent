@@ -15,6 +15,8 @@ import {
   type DeviceMirrorItemInput,
   type DeviceMirrorKind,
   type GatewayAuthenticationContext,
+  type HealthDayView,
+  type HealthOverview,
   isOwnerSpoken,
   isUsageLimitKey,
   isVoiceScore,
@@ -22,18 +24,14 @@ import {
   ownerDayBounds,
   ownerLocalDay,
   PERCEPTION_CAPTURE_SOURCES,
-  PERCEPTION_DELETION_TARGET_KINDS,
-  PERCEPTION_EPISODE_ID_PATTERN,
-  PORT_ERROR_CODES,
-  type PerceptionDeletion,
-  type PerceptionDeletionTarget,
-  type PerceptionDeletionScope,
   PERCEPTION_CONFIDENCE_MAXIMUM,
   PERCEPTION_CONFIGURATION_RANGES,
+  PERCEPTION_DELETION_TARGET_KINDS,
   PERCEPTION_DEVICE_TIME_MAXIMUM,
   PERCEPTION_EPISODE_ANCHOR_TYPES,
   PERCEPTION_EPISODE_BOUNDARY_TYPES,
   PERCEPTION_EPISODE_DETACHED_TYPES,
+  PERCEPTION_EPISODE_ID_PATTERN,
   PERCEPTION_MEDIA_KINDS,
   PERCEPTION_RECORD_ID_PATTERN,
   PERCEPTION_RECORD_TYPE_NAMES,
@@ -47,8 +45,12 @@ import {
   type PerceptionCaptureSource,
   type PerceptionConfiguration,
   type PerceptionDayPage,
+  type PerceptionDeletion,
+  type PerceptionDeletionScope,
+  type PerceptionDeletionTarget,
   type PerceptionIngestOutcome,
   type PerceptionMediaKind,
+  type PerceptionRecord,
   type PerceptionRecordInput,
   type PerceptionRecordType,
   type PerceptionRetentionKey,
@@ -57,6 +59,7 @@ import {
   type PerceptionSettings,
   type PerceptionSpeakerKind,
   type PerceptionStorePort,
+  PORT_ERROR_CODES,
   perceptionSearchEvidenceText,
   perceptionTypesOfSense,
   resolvePerceptionOrigin,
@@ -234,6 +237,91 @@ export class PerceptionService {
       backfillDays: configuration.healthBackfillDays,
       settleHours: configuration.healthSettleHours,
     };
+  }
+
+  async healthOverview(scope: PerceptionScope): Promise<HealthOverview> {
+    const configuration = this.#options.configuration();
+    const timeZone = this.#options.timeZone();
+    const nowMs = this.#now().getTime();
+    const day = 86_400_000;
+    const shownDays = configuration.healthShownDays;
+    const firstDay = ownerLocalDay(nowMs - shownDays * day, timeZone);
+    const records: PerceptionRecord[] = [];
+    let after: { atMs: number; id: string } | null = null;
+    for (;;) {
+      const page = await this.#options.store.listRecordsBetween({
+        ...this.#scope(scope),
+        fromMs: Math.max(0, nowMs - (shownDays + 2) * day),
+        toMs: nowMs,
+        types: ["health.day", "health.sample"],
+        after,
+        limit: 500,
+      });
+      records.push(...page.records);
+      const last = page.records.at(-1);
+      if (!last || page.records.length < 500) break;
+      after = { atMs: last.occurredAtMs, id: last.id };
+    }
+    const number = (record: PerceptionRecord, key: string) =>
+      typeof record.evidence[key] === "number" ? (record.evidence[key] as number) : null;
+    const byDay = new Map<string, PerceptionRecord[]>();
+    for (const record of records) {
+      if (record.localDay < firstDay) continue;
+      byDay.set(record.localDay, [...(byDay.get(record.localDay) ?? []), record]);
+    }
+    const days: HealthDayView[] = [...byDay.entries()]
+      .sort(([left], [right]) => (left < right ? 1 : -1))
+      .map(([localDay, found]) => {
+        const summaries = found
+          .filter(({ type }) => type === "health.day")
+          .sort((left, right) => right.receivedAtMs - left.receivedAtMs);
+        const pick = (key: string) =>
+          summaries.map((record) => number(record, key)).find((value) => value !== null) ?? null;
+        return Object.freeze({
+          day: localDay,
+          recordIds: Object.freeze(found.map(({ id }) => id)),
+          asleepMinutes: pick("asleepMinutes"),
+          bedAtMs: pick("bedAtMs"),
+          wakeAtMs: pick("wakeAtMs"),
+          steps: pick("steps"),
+          restingHeartRate: pick("restingHeartRate"),
+          workouts: Object.freeze(
+            found
+              .filter(({ type }) => type === "health.sample")
+              .map((record) =>
+                Object.freeze({
+                  recordId: record.id,
+                  startAtMs: number(record, "startMs"),
+                  endAtMs: number(record, "endMs"),
+                  minutes: number(record, "value") ?? 0,
+                  workoutType:
+                    typeof record.evidence["workoutType"] === "string"
+                      ? record.evidence["workoutType"]
+                      : null,
+                }),
+              ),
+          ),
+        });
+      });
+    const latestDay =
+      days.find(({ day: shown }) =>
+        (byDay.get(shown) ?? []).some(({ type }) => type === "health.day"),
+      )?.day ?? null;
+    const lastSleep = days.find(({ asleepMinutes }) => asleepMinutes !== null)?.day ?? null;
+    const expected = ownerLocalDay(
+      nowMs - day - configuration.healthSettleHours * 3_600_000,
+      timeZone,
+    );
+    const missing =
+      lastSleep === null
+        ? shownDays
+        : Math.max(0, Math.round((Date.parse(expected) - Date.parse(lastSleep)) / day));
+    return Object.freeze({
+      days: Object.freeze(days),
+      shownDays,
+      latestDay,
+      sleepMissingDays: missing >= configuration.healthSleepMissingDays ? missing : null,
+    });
   }
 
   settings(scope: PerceptionScope): Promise<PerceptionSettings> {

@@ -40,4 +40,31 @@ final class SensesPageTests: XCTestCase {
         XCTAssertTrue(DemoApp.flip(toggle, to: "1"), "tapping the \(title) switch did not turn it on")
         XCTAssertFalse(app.alerts.firstMatch.exists, "turning the calendar switch on raised an alert")
     }
+
+    func testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity() {
+        let app = DemoApp.launch("19-senses-8-health")
+        let known = app.staticTexts[SourceText.zh("HimawariSenses", "health.known")].firstMatch
+        XCTAssertTrue(known.waitForExistence(timeout: 10), "the health page has no list of what Himawari knows")
+        let latest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "最近一次读到")).firstMatch
+        XCTAssertTrue(latest.exists, "the health switch does not say when it last read data")
+        let days = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "步"))
+        XCTAssertEqual(days.count, 4, "the health page does not show one line per demo day")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "最近 ")).matching(NSPredicate(format: "label CONTAINS %@", "没读到睡眠")).firstMatch.exists, "the missing sleep hint shows although sleep was read every day")
+        days.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch.waitForExistence(timeout: 5), "the day page shows no bedtime")
+        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch.exists, "the day page shows no steps")
+        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.resting")].firstMatch.exists, "the day page shows no resting heart rate")
+    }
+
+    func testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings() {
+        let app = DemoApp.launch("19-senses-9-health-sleep-missing")
+        let hint = app.staticTexts["最近 3 天没读到睡眠"].firstMatch
+        XCTAssertTrue(hint.waitForExistence(timeout: 10), "the health page does not say sleep has been missing for 3 days")
+        XCTAssertTrue(app.buttons[SourceText.zh("HimawariSenses", "health.openSettings")].firstMatch.exists, "the missing sleep hint has no way to open iPhone Settings")
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "步")).element(boundBy: 0)
+        XCTAssertTrue(first.exists, "the health page lists no days")
+        first.tap()
+        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch.waitForExistence(timeout: 5), "the day page shows no steps")
+        XCTAssertFalse(app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch.exists, "a day without sleep still shows a sleep section")
+    }
 }

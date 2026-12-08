@@ -317,6 +317,15 @@
       ]
     },
     {
+      "feature": "感知：健康页每天一行、某一天的睡眠和活动、几天没读到睡眠的提示",
+      "scenes": ["19-senses-8-health", "19-senses-9-health-sleep-missing"],
+      "checks": "开关下面写最近一次读到哪天；“Himawari 知道的”每天一行，点开有入睡、步数、静息心率；每天都读到睡眠时不出提示，连着 3 天没读到时出“最近 3 天没读到睡眠”和“去 iPhone 设置”，那天点开没有睡眠一组（真去系统设置会跳出 App，演示里没法点）",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity",
+        "HimawariUITests/SensesPageTests/testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings"
+      ]
+    },
+    {
       "feature": "感知：介绍、系统授权、被拒绝",
       "scenes": ["19-senses-2-intro", "19-senses-3-system-prompt", "19-senses-5-denied"],
       "uncovered": "“允许”要系统弹权限框、“去设置”会跳出 App，演示场景里没法真操作"

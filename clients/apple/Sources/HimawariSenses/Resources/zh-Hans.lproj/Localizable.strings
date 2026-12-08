@@ -176,3 +176,24 @@
 "detail.notOn.off" = "没打开：服务器没有开启%@，过一会儿再试。";
 "detail.notOn.notAsked" = "没打开：iPhone 没有弹出%@的授权。请到 iPhone 的“设置”里找到 Himawari，在那里允许。";
 "detail.alwaysSettings" = "到“设置”里把位置改成“始终”";
+
+"health.latestRead" = "最近一次读到 %@";
+"health.sleepMissing" = "最近 %d 天没读到睡眠";
+"health.sleepMissingDetail" = "没戴手表睡觉，或 iPhone 设置里没允许，都会这样。";
+"health.openSettings" = "去 iPhone 设置";
+"health.known" = "Himawari 知道的";
+"health.lineSleep" = "睡 %@";
+"health.lineSteps" = "%@ 步";
+"health.summaryRow" = "每天的摘要";
+"health.deleteAll" = "删掉全部健康记录";
+"health.deleteTitle" = "删掉全部健康记录？";
+"health.deleteBody" = "Himawari 存的摘要删掉，苹果“健康”里的原始数据不受影响。";
+"health.sleep" = "睡眠";
+"health.bedAt" = "入睡";
+"health.wakeAt" = "醒来";
+"health.asleep" = "睡着";
+"health.activity" = "活动";
+"health.steps" = "步数";
+"health.resting" = "静息心率";
+"health.restingValue" = "%@ 次/分";
+"health.workouts" = "锻炼";

@@ -1,15 +1,15 @@
 import {
-  ContractValidationError,
-  type InferSchema,
-  type Schema,
   array,
+  ContractValidationError,
   enumeration,
+  type InferSchema,
   integer,
   literal,
   machineString,
   nullable,
   object,
   parseJson,
+  type Schema,
   timestamp,
 } from "./validation.js";
 

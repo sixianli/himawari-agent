@@ -33,6 +33,7 @@ final class DeletingSensesService: SensesService {
     func mirrorCount(_ item: SenseItem) async -> Int? { nil }
     func clearMirror(_ item: SenseItem) async throws {}
 
+    func health() async throws -> HealthOverviewSnapshot { throw SensesGatewayError.notInstalled }
     func dayPage(_ day: String?, cursor: String?) async throws -> PerceptionDaySnapshot {
         asked.append(day)
         if pageFailuresLeft > 0 {

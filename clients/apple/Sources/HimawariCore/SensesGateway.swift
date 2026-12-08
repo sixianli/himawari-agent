@@ -89,6 +89,43 @@ public struct PerceptionEpisodeSnapshot: Codable, Sendable, Equatable {
     }
 }
 
+public struct HealthWorkoutView: Codable, Sendable, Equatable, Identifiable {
+    public let recordId: String
+    public let startAt: String?
+    public let endAt: String?
+    public let minutes: Double
+    public let workoutType: String?
+
+    public var id: String { recordId }
+}
+
+public struct HealthDayView: Codable, Sendable, Equatable, Identifiable {
+    public let day: String
+    public let recordIds: [String]
+    public let asleepMinutes: Int?
+    public let bedAt: String?
+    public let wakeAt: String?
+    public let steps: Int?
+    public let restingHeartRate: Int?
+    public let workouts: [HealthWorkoutView]
+
+    public var id: String { day }
+}
+
+public struct HealthOverviewSnapshot: Codable, Sendable, Equatable {
+    public let days: [HealthDayView]
+    public let shownDays: Int
+    public let latestDay: String?
+    public let sleepMissingDays: Int?
+
+    public init(days: [HealthDayView], shownDays: Int, latestDay: String?, sleepMissingDays: Int?) {
+        self.days = days
+        self.shownDays = shownDays
+        self.latestDay = latestDay
+        self.sleepMissingDays = sleepMissingDays
+    }
+}
+
 public enum SensesGatewayError: Error, Sendable, Equatable {
     case notInstalled
     case confirmationCancelled
@@ -111,6 +148,10 @@ public final class SensesGateway: Sendable {
 
     public func status() async throws -> PerceptionStatusSnapshot {
         try await query("perception.status.read", payload: EmptyPayload())
+    }
+
+    public func health() async throws -> HealthOverviewSnapshot {
+        try await query("perception.health.read", payload: EmptyPayload())
     }
 
     public func day(types: [String], cursor: String? = nil) async throws -> PerceptionDaySnapshot {

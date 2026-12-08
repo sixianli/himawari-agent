@@ -17,6 +17,7 @@ import {
 } from "../fixtures/device-api-harness.ts";
 import {
   atOffset,
+  healthDay,
   ingest,
   perceptionScope,
   power,
@@ -78,6 +79,57 @@ function change(h: Harness, payload: Record<string, unknown>, actorType = "owner
 }
 
 describe("perception gateway operations", () => {
+  it("lists one row per day with its workouts, newest first, and says how long sleep has been missing", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const hours = 3600;
+    const day = (hoursAgo: number, evidence: Record<string, number>) => ({
+      ...healthDay(h, -hoursAgo * hours),
+      evidence,
+    });
+    const yesterday = day(21, { steps: 9000, restingHeartRate: 57 });
+    const earlier = day(45, { asleepMinutes: 420, steps: 7000 });
+    const workout = {
+      ...healthDay(h, -20 * hours),
+      type: "health.sample",
+      evidence: { subtype: "workout", value: 30, unit: "min", workoutType: "running" },
+    };
+    const outside = day(24 * 40, { steps: 1 });
+    await ingest(h, client, [yesterday, earlier, workout, outside]);
+
+    const overview = await read(h, "perception.health.read", "perception.health.snapshot");
+    expect(overview.days.map(({ day: shown }) => shown)).toEqual(["2026-11-11", "2026-11-10"]);
+    expect(overview.days[0]).toMatchObject({
+      steps: 9000,
+      restingHeartRate: 57,
+      asleepMinutes: null,
+      workouts: [{ recordId: workout.id, minutes: 30, workoutType: "running" }],
+    });
+    expect([...(overview.days[0]?.recordIds ?? [])].sort()).toEqual(
+      [yesterday.id, workout.id].sort(),
+    );
+    expect(overview.days[1]).toMatchObject({ asleepMinutes: 420, steps: 7000, workouts: [] });
+    expect(overview.latestDay).toBe("2026-11-11");
+    expect(overview.shownDays).toBe(h.perceptionConfiguration.current.healthShownDays);
+    expect(overview.sleepMissingDays).toBeNull();
+
+    h.perceptionConfiguration.current = {
+      ...h.perceptionConfiguration.current,
+      healthSleepMissingDays: 1,
+    };
+    const strict = await read(h, "perception.health.read", "perception.health.snapshot");
+    expect(strict.sleepMissingDays).toBe(1);
+  });
+
+  it("shows nothing and full missing sleep when no health data ever arrived", async () => {
+    const h = await harness();
+    await pairAndConfirm(h);
+    const overview = await read(h, "perception.health.read", "perception.health.snapshot");
+    expect(overview.days).toEqual([]);
+    expect(overview.latestDay).toBeNull();
+    expect(overview.sleepMissingDays).toBe(overview.shownDays);
+  });
+
   it("reports status with the count the day list returns, and both drop when a row is removed", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);

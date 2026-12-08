@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_CAPABILITY_TABLE,
-  CLIENT_PAGE_TABLE,
   CLIENT_GATEWAY_MESSAGE_TYPES,
   CLIENT_GATEWAY_SCHEMAS,
   CLIENT_GATEWAYS,
+  CLIENT_PAGE_TABLE,
   CLIENT_RESPONSE_ONLY_TYPES,
   ContractValidationError,
   findClientCapability,

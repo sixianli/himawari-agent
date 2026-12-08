@@ -157,6 +157,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "perception.day.read"),
   query("v2", "perception.episode.read"),
   query("v2", "perception.usage.read"),
+  query("v2", "perception.health.read"),
   change("v2", "perception.settings.change"),
   query("v2", "perception.deletion.plan"),
   query("v2", "perception.deletion.read"),

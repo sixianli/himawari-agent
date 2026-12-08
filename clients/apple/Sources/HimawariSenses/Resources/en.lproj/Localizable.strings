@@ -176,3 +176,24 @@
 "detail.notOn.off" = "Not turned on: the server didn't enable %@. Try again in a moment.";
 "detail.notOn.notAsked" = "Not turned on: iPhone didn't show the permission prompt for %@. Open iPhone Settings, find Himawari and allow it there.";
 "detail.alwaysSettings" = "Change Location to “Always” in Settings";
+
+"health.latestRead" = "Last read %@";
+"health.sleepMissing" = "No sleep read in the last %d days";
+"health.sleepMissingDetail" = "This happens if you slept without your watch, or if iPhone Settings doesn't allow it.";
+"health.openSettings" = "Open iPhone Settings";
+"health.known" = "What Himawari knows";
+"health.lineSleep" = "slept %@";
+"health.lineSteps" = "%@ steps";
+"health.summaryRow" = "Daily summaries";
+"health.deleteAll" = "Delete all health records";
+"health.deleteTitle" = "Delete all health records?";
+"health.deleteBody" = "The summaries Himawari kept are deleted. The original data in Apple Health is not affected.";
+"health.sleep" = "Sleep";
+"health.bedAt" = "Fell asleep";
+"health.wakeAt" = "Woke up";
+"health.asleep" = "Asleep";
+"health.activity" = "Activity";
+"health.steps" = "Steps";
+"health.resting" = "Resting heart rate";
+"health.restingValue" = "%@ bpm";
+"health.workouts" = "Workouts";

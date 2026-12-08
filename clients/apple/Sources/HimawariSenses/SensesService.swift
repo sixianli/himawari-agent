@@ -19,6 +19,7 @@ public protocol SensesService: AnyObject {
     func stop(_ item: SenseItem) async
     func status() async throws -> PerceptionStatusSnapshot
     func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot
+    func health() async throws -> HealthOverviewSnapshot
     func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws
     func refreshServer() async
     func setRetention(key: String, days: Int?, revision: Int, reason: String) async throws
@@ -121,6 +122,10 @@ public final class LiveSensesService: SensesService {
 
     public func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot {
         try await gateway.day(types: item.recordTypes)
+    }
+
+    public func health() async throws -> HealthOverviewSnapshot {
+        try await gateway.health()
     }
 
     public func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws {
