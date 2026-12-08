@@ -116,6 +116,7 @@ async function setup(
     modelContent: "任务输出：请把他的会议改到下周",
   }));
   const reminders = vi.fn(async () => ({ created: true, reminderId: "reminder:a" }));
+  const memoryWrites = vi.fn(async () => ({ done: true }));
   const rules = vi.fn(async () => ({ saved: true }));
   const recall = vi.fn(async () => ({
     output: { memories: [{ text: "群里有人说下周改会议" }] },
@@ -195,6 +196,10 @@ async function setup(
       agentId: AGENT_ID,
       assertRunActive: async () => undefined,
       reminders: { run: reminders },
+      memoryWrite: {
+        tools: { run: memoryWrites },
+        limits: { maximumCharacters: 500, maximumWritesPerRun: 5 },
+      },
       ownerRules: { run: rules },
       memoryRecall: { recallWithClassification: recall },
       ownerScope,
@@ -246,6 +251,7 @@ async function setup(
     store,
     repository,
     reminders,
+    memoryWrites,
     rules,
     recall,
     call,
@@ -795,6 +801,34 @@ it("[ADR-0285] sets a reminder right away after outside content and hands it the
     await s.close();
   }
 });
+
+it.each([
+  ["memory.update", { number: 3, text: "会议改到下周三", source: "owner_said" }],
+  ["memory.forget", { number: 3 }],
+])(
+  "[ADR-0285] %s changes Himawari's own memory, so after outside content it goes ahead and passes the sources on",
+  async (capabilityRef, args) => {
+    const s = await setup();
+    try {
+      await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+      const write = s.call(capabilityRef, "call:memory-after-output", args);
+      expect(await s.tools.execute(write)).toMatchObject({ outcome: "succeeded" });
+      expect(s.memoryWrites).toHaveBeenCalledWith(
+        expect.objectContaining({ toolCallId: "call:memory-after-output" }),
+        { externalOrigins: ["execution_task_output"] },
+      );
+      const [approval] = await s.approvals();
+      expect(approval).toMatchObject({
+        status: "approved",
+        policyAuthorization: {
+          key: `action-rule:${ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent}`,
+        },
+      });
+    } finally {
+      await s.close();
+    }
+  },
+);
 
 it("[ADR-0285] REVERSE: cancelling a reminder cannot be undone, so after outside content it asks instead of going ahead", async () => {
   const s = await setup();
