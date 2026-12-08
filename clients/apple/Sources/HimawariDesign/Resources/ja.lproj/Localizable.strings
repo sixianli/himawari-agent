@@ -20,5 +20,8 @@
 "fileViewer.tooLarge" = "先頭の %@ だけを表示しています。残り %@ は表示されません。";
 "fileViewer.systemTitle" = "この種類のファイルはシステムのプレビューで開きます";
 "fileViewer.systemOpen" = "開く";
+"fileViewer.versions" = "バージョン";
+"fileViewer.versionNumber" = "第 %d 版";
+"fileViewer.versionEntry" = "第 %1$d 版 · %2$@";
 "fileViewer.position" = "%1$d / %2$d";
 "fileViewer.audio" = "オーディオ";

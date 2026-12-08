@@ -410,6 +410,7 @@ describe("production HTTP composition", () => {
           "data.export.cancel",
           "data.export.status.read",
           "files.list.read",
+          "files.versions.read",
           "decision.spoken.read",
           "decision.spoken.rate",
           "decision.stats.read",
