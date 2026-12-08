@@ -9,7 +9,7 @@ public enum MacDestination: Hashable, Sendable {
     case chat
     case her(HerSection)
 
-    static let sidebarSections: [HerSection] = [.approvals, .personalization, .notifications, .passwords, .noMoreAsking]
+    static let sidebarSections: [HerSection] = [.approvals, .personalization, .notifications, .timers, .passwords, .noMoreAsking]
 }
 
 struct ChatDraft: Equatable {

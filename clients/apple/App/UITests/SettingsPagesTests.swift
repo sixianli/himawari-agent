@@ -15,14 +15,14 @@ final class SettingsPagesTests: XCTestCase {
         try DemoApp.openEveryRow(in: page, of: app, named: "the Himawari page", atLeast: 8)
     }
 
-    func testTheHimawariPageShowsTheTenEntriesInFourGroupsAndNoOldOnes() throws {
+    func testTheHimawariPageShowsItsEntriesAndNoOldOnes() throws {
         let app = DemoApp.launch("next-3-her")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
-        for title in ["照片和文件", "个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于"] {
+        for title in ["照片和文件", "定时提醒", "个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于"] {
             XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons[title].firstMatch, in: app), "\(title) is missing from the Himawari page")
         }
-        for gone in ["评测", "隐私", "设置", "Himawari 知道的", "Himawari 能替你做的", "同意过的事", "保险箱", "文件"] {
+        for gone in ["评测", "隐私", "设置", "Himawari 知道的", "Himawari 能替你做的", "同意过的事", "保险箱", "文件", "后台办事"] {
             XCTAssertFalse(page.buttons[gone].exists, "\(gone) is still on the Himawari page")
             XCTAssertFalse(page.staticTexts[gone].exists, "\(gone) is still on the Himawari page")
         }
@@ -30,8 +30,7 @@ final class SettingsPagesTests: XCTestCase {
 
     func testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom() throws {
         let pages: [(scene: String, name: String, atLeast: Int)] = [
-            ("next-3-her-personalization", "Personalization", 4),
-            ("next-3-her-notifications-hub", "Notifications", 2),
+            ("next-3-her-personalization", "Personalization", 3),
             ("next-3-her-data", "Data and Apps", 2),
             ("next-3-her-your-data", "Your Data", 2),
             ("next-12-her-work-settings", "Background work", 3),
@@ -134,6 +133,11 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["web_search"].firstMatch, in: app), "the developer page lists no tool calls")
         let status = app.buttons["服务器状态"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(status, in: app), "the developer page has no server status row")
+        let work = app.buttons["后台办事"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(work, in: app), "the developer page has no background work row")
+        work.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "任务最多几层")).firstMatch.waitForExistence(timeout: 10), "the background work settings did not open from the developer page")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         status.tap()
         XCTAssertTrue(app.staticTexts["一切正常"].firstMatch.waitForExistence(timeout: 10), "the server status page did not open from the developer page")
         app.terminate()
