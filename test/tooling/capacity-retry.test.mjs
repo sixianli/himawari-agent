@@ -1,0 +1,170 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import {
+  applyDecision,
+  decide,
+  MAX_ATTEMPTS,
+  scan,
+  WATCHED_WORKFLOWS,
+} from "../../scripts/ci/capacity-retry.mjs";
+import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+
+const SHA = "a".repeat(40);
+const NOT_ACQUIRED =
+  "The job was not acquired by Runner of type hosted even after multiple attempts";
+
+function fake({
+  jobs = [{ id: 1, conclusion: "cancelled" }],
+  notes = { 1: [{ message: NOT_ACQUIRED }] },
+  siblings = [],
+  pull = { state: "open", draft: false, head: { sha: SHA } },
+  runs = [],
+} = {}) {
+  const calls = [];
+  const api = async (method, endpoint) => {
+    calls.push(`${method} ${endpoint}`);
+    if (endpoint.includes("/jobs?")) return { jobs };
+    if (endpoint.includes("/annotations"))
+      return notes[endpoint.match(/check-runs\/(\d+)\//u)[1]] ?? [];
+    if (endpoint.includes("/pulls/")) return pull;
+    if (endpoint.includes("/workflows/") && endpoint.includes("status=completed"))
+      return { workflow_runs: runs };
+    if (endpoint.includes("/workflows/")) return { workflow_runs: siblings };
+    return {};
+  };
+  return { api, calls };
+}
+const run = (extra) => ({
+  id: 7,
+  run_number: 10,
+  run_attempt: 1,
+  status: "completed",
+  conclusion: "cancelled",
+  event: "pull_request",
+  head_sha: SHA,
+  head_branch: "br",
+  pull_requests: [{ number: 5 }],
+  created_at: new Date().toISOString(),
+  ...extra,
+});
+
+describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () => {
+  it("2026-12-07 的情形：PR 上 apple/iphone 排了几十分钟没分到机器被取消，PR 还是同一个提交 → 重跑失败的作业", async () => {
+    const { api, calls } = fake();
+    const decision = await decide({ repo: "o/r", workflow: "apple.yml", run: run(), api });
+    expect(decision).toEqual({ action: "rerun", run: 7, attempt: 1 });
+    expect(await applyDecision({ repo: "o/r", run: run(), decision, api })).toBe(
+      "CAPACITY_RETRY run=7 attempt=1->2",
+    );
+    expect(calls.at(-1)).toBe("POST repos/o/r/actions/runs/7/rerun-failed-jobs");
+  });
+
+  it("被同一个 PR 的新推送顶掉、被人取消、被红了取消的，都不是容量问题，不重跑", async () => {
+    for (const notes of [
+      {
+        1: [
+          {
+            message:
+              "Canceling since a higher priority waiting request for apple-pull_request-5 exists",
+          },
+        ],
+      },
+      { 1: [{ message: "The run was canceled by @someone." }] },
+      { 1: [] },
+    ]) {
+      const { api } = fake({ notes });
+      expect(await decide({ repo: "o/r", workflow: "apple.yml", run: run(), api })).toEqual({
+        action: "none",
+        why: "not-a-capacity-cancel",
+      });
+    }
+  });
+
+  it("只要还有别的作业是真失败，就不重跑", async () => {
+    const { api } = fake({
+      jobs: [
+        { id: 1, conclusion: "cancelled" },
+        { id: 2, conclusion: "failure" },
+      ],
+    });
+    expect((await decide({ repo: "o/r", workflow: "apple.yml", run: run(), api })).action).toBe(
+      "none",
+    );
+  });
+
+  it("已经有更新的一轮、PR 关了、转草稿、或提交变了：不重跑", async () => {
+    const check = async (setup, why) => {
+      const { api } = fake(setup);
+      expect(await decide({ repo: "o/r", workflow: "apple.yml", run: run(), api })).toEqual({
+        action: "none",
+        why,
+      });
+    };
+    await check({ siblings: [{ id: 8, run_number: 11 }] }, "superseded-by=8");
+    await check({ pull: { state: "closed", head: { sha: SHA } } }, "pull-request-closed");
+    await check({ pull: { state: "open", draft: true, head: { sha: SHA } } }, "pull-request-draft");
+    await check(
+      { pull: { state: "open", draft: false, head: { sha: "b".repeat(40) } } },
+      "not-the-current-head",
+    );
+  });
+
+  it("main 上的推送（含 TestFlight）同样重跑，但手动触发的不动；重跑最多 3 次", async () => {
+    const { api } = fake();
+    const push = run({ event: "push", head_branch: "main", pull_requests: [] });
+    expect((await decide({ repo: "o/r", workflow: "testflight.yml", run: push, api })).action).toBe(
+      "rerun",
+    );
+    expect(
+      (
+        await decide({
+          repo: "o/r",
+          workflow: "apple.yml",
+          run: run({ event: "workflow_dispatch" }),
+          api,
+        })
+      ).why,
+    ).toBe("event=workflow_dispatch");
+    expect(
+      await decide({
+        repo: "o/r",
+        workflow: "apple.yml",
+        run: run({ run_attempt: MAX_ATTEMPTS }),
+        api,
+      }),
+    ).toEqual({ action: "none", why: "attempts-exhausted" });
+  });
+
+  it("定时扫描：只看最近 24 小时被取消的运行，重跑该重跑的，读不到的只告警不中断", async () => {
+    const old = run({ id: 3, created_at: new Date(Date.now() - 30 * 3600 * 1000).toISOString() });
+    const { api, calls } = fake({ runs: [run(), old, run({ id: 9, conclusion: "success" })] });
+    const lines = await scan({ repo: "o/r", api });
+    expect(lines.filter((line) => line.startsWith("CAPACITY_RETRY run="))).toHaveLength(
+      WATCHED_WORKFLOWS.length,
+    );
+    expect(calls.some((call) => call.includes("runs/3/"))).toBe(false);
+    const broken = await scan({
+      repo: "o/r",
+      api: async (_method, endpoint) => {
+        if (endpoint.includes("status=completed")) return { workflow_runs: [run()] };
+        throw new Error("boom");
+      },
+    });
+    expect(broken[0]).toMatch(/^::warning::CAPACITY_RETRY_FAILED run=7 boom/u);
+  });
+
+  it("工作流盯着的名字和 Apple、TestFlight 工作流的名字一致，并且带 actions: write", () => {
+    const workflow = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/capacity-retry.yml"), "utf8"),
+    );
+    const names = ["apple.yml", "testflight.yml"].map(
+      (file) =>
+        parse(readFileSync(path.join(repositoryRoot, ".github/workflows", file), "utf8")).name,
+    );
+    expect(workflow.on.workflow_run.workflows).toEqual(names);
+    expect(WATCHED_WORKFLOWS).toEqual(["apple.yml", "testflight.yml"]);
+    expect(workflow.permissions.actions).toBe("write");
+  });
+});

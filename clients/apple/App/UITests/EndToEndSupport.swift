@@ -18,6 +18,17 @@ struct EndToEndBackend: Sendable {
         let longRequest: String
         let toolRequest: String
         let toolActivity: String
+        let approvalRequest: String
+        let sent: String
+        let notSent: String
+        let fileRequest: String
+        let fileBody: String
+    }
+
+    struct Approval: Decodable, Sendable {
+        let id: String
+        let runId: String
+        let status: String
     }
 
     struct StoredMessage: Decodable, Sendable {
@@ -59,6 +70,30 @@ struct EndToEndBackend: Sendable {
             throw URLError(.badServerResponse)
         }
         return try JSONDecoder().decode(Seeded.self, from: data).messages
+    }
+
+    func approvals() async throws -> [Approval] {
+        struct Listed: Decodable { let approvals: [Approval] }
+        let listed: Listed = try await call("GET", "approvals")
+        return listed.approvals
+    }
+
+    func startBackgroundRound(saying text: String) async throws {
+        struct Started: Decodable { let started: Bool }
+        let _: Started = try await call("POST", "background", query: [URLQueryItem(name: "text", value: text)])
+    }
+
+    struct BackgroundRound: Decodable {
+        let state: String
+        let error: String?
+        let yields: Int
+        let busy: [String]
+        let elapsedMs: Int
+        let deliveringMs: Int?
+    }
+
+    func backgroundRound(saying text: String) async throws -> BackgroundRound {
+        try await call("GET", "background", query: [URLQueryItem(name: "text", value: text)])
     }
 
     func goOffline() async throws {
@@ -166,6 +201,18 @@ extension XCUIApplication {
         return value
     }
 
+    func networkArrivals() -> [(at: Date, end: Int)] {
+        let probe = descendants(matching: .any).matching(identifier: "e2e.network").firstMatch
+        guard probe.exists, let value = probe.value as? String else { return [] }
+        var arrivals: [(at: Date, end: Int)] = []
+        for line in value.split(separator: "\n") {
+            let parts = line.split(separator: "|").map(String.init)
+            guard parts.count == 4, let ms = Double(parts[0]), let offset = Int(parts[1]), let count = Int(parts[2]) else { continue }
+            arrivals.append((Date(timeIntervalSince1970: ms / 1000), offset + count))
+        }
+        return arrivals
+    }
+
     func shownSteps(containing text: String) -> [(at: Date, length: Int)] {
         guard let value = timingProbeValue() else { return [] }
         var steps: [(at: Date, length: Int)] = []
@@ -230,7 +277,7 @@ extension XCUIApplication {
             evaluations += 1
             slowest = max(slowest, took)
             if took > 3 {
-                print("UI_QUERY_SLOW seconds=\(Int(took)) after=\(Int(begun.timeIntervalSince(started)))s timeout=\(Int(timeout))s")
+                print("UI_QUERY_SLOW seconds=\(Int(took)) after=\(Int(begun.timeIntervalSince(started)))s timeout=\(Int(timeout))s at=\(Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(begun))")
             }
             return result
         }

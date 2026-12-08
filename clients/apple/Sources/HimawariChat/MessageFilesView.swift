@@ -29,6 +29,7 @@ struct MessageFilesView: View {
                 #if os(iOS)
                 if file.kind == .image || file.playsInWebView {
                     FilePreviewCard(file: file) { open(file, files) }
+                        .accessibilityIdentifier("chat.file.\(file.fileId)")
                 } else {
                     row(file)
                 }
@@ -64,5 +65,6 @@ struct MessageFilesView: View {
         .controlSize(.large)
         .tint(Color.hmSun)
         .accessibilityLabel(Text("\(file.name), \(MessageFileStyle.detail(file))"))
+        .accessibilityIdentifier("chat.file.\(file.fileId)")
     }
 }

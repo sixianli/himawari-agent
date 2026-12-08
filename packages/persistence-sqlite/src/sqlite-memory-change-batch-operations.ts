@@ -164,6 +164,10 @@ export class SqliteMemoryChangeBatchOperations {
         return this.markUndone(payload as { id: string; undoneAt: string });
       case "memoryChangeBatch.pendingCascades":
         return this.pendingCascades(payload as Scope & { limit: number });
+      case "memoryChangeBatch.requestCascadeForNew":
+        return this.requestCascadeForNew(
+          payload as Scope & { memoryId: string; afterRevision: number; requestedAt: string },
+        );
       case "memoryChangeBatch.finishCascade":
         return this.finishCascade(
           payload as {
@@ -475,6 +479,35 @@ export class SqliteMemoryChangeBatchOperations {
         "trashed"
       > & { trashed: number })[]
     ).map((row) => Object.freeze({ ...row, trashed: row.trashed === 1 }));
+  }
+
+  private requestCascadeForNew(
+    input: Scope & { memoryId: string; afterRevision: number; requestedAt: string },
+  ): boolean {
+    this.assertDiskHeadroom();
+    if (
+      !text(input.memoryId, 256) ||
+      !Number.isSafeInteger(input.afterRevision) ||
+      input.afterRevision < 1 ||
+      !validTime(input.requestedAt)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory cascade request is invalid");
+    return (
+      this.database
+        .prepare(
+          `INSERT INTO memory_cascade_requests (
+            owner_id, agent_id, memory_id, before_revision, before_content_ref, after_revision,
+            trashed, requested_at
+          )
+          SELECT owner_id, agent_id, id, NULL, NULL, revision, 0, ?
+          FROM memory_records
+          WHERE id = ? AND owner_id = ? AND agent_id = ? AND revision = ? AND status = 'active'
+            AND category IS NOT 'rule'
+          ON CONFLICT (memory_id, after_revision) DO NOTHING`,
+        )
+        .run(input.requestedAt, input.memoryId, input.ownerId, input.agentId, input.afterRevision)
+        .changes === 1
+    );
   }
 
   private finishCascade(input: {

@@ -73,8 +73,8 @@ export interface MemoryBatchSourceMessage {
 export interface MemoryCascadeRequest {
   readonly id: number;
   readonly memoryId: MemoryId;
-  readonly beforeRevision: number;
-  readonly beforeContentRef: string;
+  readonly beforeRevision: number | null;
+  readonly beforeContentRef: string | null;
   readonly afterRevision: number;
   readonly trashed: boolean;
   readonly requestedAt: string;
@@ -137,6 +137,13 @@ export interface MemoryChangeBatchStorePort {
   pendingCascades(
     input: MemoryChangeBatchScope & { readonly limit: number },
   ): Promise<readonly MemoryCascadeRequest[]>;
+  requestCascadeForNew(
+    input: MemoryChangeBatchScope & {
+      readonly memoryId: MemoryId;
+      readonly afterRevision: number;
+      readonly requestedAt: string;
+    },
+  ): Promise<boolean>;
   finishCascade(input: {
     readonly id: number;
     readonly batchId: string | null;

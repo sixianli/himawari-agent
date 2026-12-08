@@ -18,7 +18,7 @@ enum ScrollBench {
     static let baselineRows = 400
 
     enum Target: Equatable {
-        case chat(DemoChatFixtures.ScrollLoad)
+        case chat(DemoChatFixtures.ScrollLoad, systemFont: Bool)
         case sheet(SheetPage, overChat: Bool, parentRedraws: Bool)
         case idle(IdleScene, still: Bool)
         case baseline
@@ -29,10 +29,14 @@ enum ScrollBench {
                 return
             }
             if let load = DemoChatFixtures.ScrollLoad(rawValue: rawValue) {
-                self = .chat(load)
+                self = .chat(load, systemFont: false)
                 return
             }
             let parts = rawValue.split(separator: "-").map(String.init)
+            if parts.count == 2, parts[1] == "systemfont", let load = DemoChatFixtures.ScrollLoad(rawValue: parts[0]) {
+                self = .chat(load, systemFont: true)
+                return
+            }
             guard parts.count >= 2, parts.count <= 3 else { return nil }
             let modifier = parts.count == 3 ? parts[2] : nil
             switch parts[0] {
@@ -106,8 +110,8 @@ struct ScrollBenchView: View {
 
     var body: some View {
         switch target {
-        case .chat(let load):
-            ChatScrollBench(load: load, label: label)
+        case .chat(let load, let systemFont):
+            ChatScrollBench(load: load, systemFont: systemFont, label: label)
         case .sheet(let page, let overChat, let parentRedraws):
             SheetScrollBench(page: page, overChat: overChat, parentRedraws: parentRedraws, label: label)
         case .idle(let scene, let still):
@@ -158,8 +162,9 @@ private struct ChatScrollBench: View {
     let label: String
     @State private var store: ChatStore
 
-    init(load: DemoChatFixtures.ScrollLoad, label: String) {
+    init(load: DemoChatFixtures.ScrollLoad, systemFont: Bool, label: String) {
         self.label = label
+        AnswerFontBench.systemFont = systemFont
         _store = State(initialValue: .demo(DemoChatFixtures.scrollLoad(load)))
     }
 
@@ -384,6 +389,7 @@ final class ScrollDriver: NSObject {
     private var finish: CheckedContinuation<ScrollReport, Never>?
     private var started: CFTimeInterval = 0
     private static let limitSeconds: CFTimeInterval = 60
+    static let minimumSeconds: CFTimeInterval = 6
 
     init(speed: CGFloat, inSheet: Bool = false) {
         self.speed = speed
@@ -429,8 +435,11 @@ final class ScrollDriver: NSObject {
             offset.y = min(bottom, offset.y + step)
             if offset.y >= bottom {
                 report.reachedBottom = true
-                scrollView.setContentOffset(offset, animated: false)
-                return stop(problem: nil)
+                if now - started >= Self.minimumSeconds {
+                    scrollView.setContentOffset(offset, animated: false)
+                    return stop(problem: nil)
+                }
+                goingUp = true
             }
         }
         scrollView.setContentOffset(offset, animated: false)
