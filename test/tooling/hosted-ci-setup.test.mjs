@@ -495,10 +495,27 @@ describe("iPhone 工作流", () => {
       ),
     ).toContain('BlueprintName = "HimawariMac"');
   });
+  it("PR 上合并前审这个 PR 碰到的页面场景，放在必需检查 apple/iphone 里，超出登记表就失败（I-121）", () => {
+    const scenes = workflow.jobs.changes.steps.find((step) => step.id === "audit-scenes");
+    expect(scenes.run).toContain("apple-audit-scenes.mjs");
+    expect(workflow.jobs.changes.outputs.audit_scenes).toContain(
+      "steps.audit-scenes.outputs.scenes",
+    );
+    const gate = workflow.jobs.iphone.steps.find((step) => step.id === "pr-audit");
+    expect(gate.if).toContain("github.event_name == 'pull_request'");
+    expect(gate.if).toContain("needs.changes.outputs.audit_scenes != ''");
+    expect(gate["continue-on-error"]).toBeUndefined();
+    expect(gate.env.TEST_RUNNER_HIMAWARI_AUDIT_ONLY).toContain(
+      "needs.changes.outputs.audit_scenes",
+    );
+    expect(gate.run).toContain("-only-testing:HimawariUITests/AccessibilityAuditTests");
+    expect(gate.run).toContain("set -o pipefail");
+    expect(workflow.jobs.iphone.name).toBe("apple/iphone");
+  });
   it("每个示例场景都跑苹果的无障碍审计，审计测试在 Himawari scheme 里，开跑前先把模拟器开机等它起来（I-132）", () => {
     const job = workflow.jobs["iphone-accessibility"];
     expect(job.name).toContain("apple/iphone-accessibility");
-    expect(job.strategy.matrix.shard.length).toBeGreaterThan(1);
+    expect(job.strategy.matrix.shard).toContain("needs.changes.outputs.audit_shards");
     const shard = job.steps.find((step) => step.run?.includes("xcodebuild test"));
     expect(shard.env.TEST_RUNNER_HIMAWARI_AUDIT_SHARD).toContain("matrix.shard");
     const audit = shard.run;

@@ -1,0 +1,332 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+export const APPLE_ROOT = "clients/apple/";
+export const DEMO_SCENES = "clients/apple/Sources/HimawariShell/DemoScenes.swift";
+export const BASELINE = "clients/apple/App/UITests/accessibility-baseline.json";
+
+const PRIMARY = new Set(["struct", "class", "enum", "actor", "protocol"]);
+const DECLARATION =
+  /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]+)*(?:(?:public|private|fileprivate|internal|package|final|open|indirect|nonisolated)[ \t]+)*(struct|class|enum|actor|protocol|extension)[ \t]+(\w+)/u;
+const ALL_SCENES_FILES = [
+  /^clients\/apple\/App\/UITests\/AccessibilityAuditTests\.swift$/u,
+  /^clients\/apple\/App\/UITests\/DemoSceneSupport\.swift$/u,
+  /^clients\/apple\/App\/Himawari\.xcodeproj\//u,
+  /Package\.(swift|resolved)$/u,
+];
+const AUDIT_NEUTRAL = [
+  /^clients\/apple\/App\/UITests\//u,
+  /^clients\/apple\/scripts\//u,
+  /\.md$/u,
+  /^clients\/apple\/Sources\/[^/]+\/Resources\/.*\.(md|txt)$/u,
+  /^clients\/apple\/Tests\//u,
+  /^clients\/apple\/Sources\/[^/]+Tests?\//u,
+];
+
+export function auditSceneNames(source) {
+  const pattern = /^ *case [a-zA-Z]+ = "([^"]+)"$/gmu;
+  const names = [...source.matchAll(pattern)].map((match) => match[1]);
+  return names.filter((name) => !name.startsWith("motion-") && !name.includes("system-prompt"));
+}
+
+function stripNoise(text) {
+  let out = "";
+  let at = 0;
+  while (at < text.length) {
+    const rest = text.slice(at, at + 3);
+    if (rest.startsWith("//")) {
+      const end = text.indexOf("\n", at);
+      at = end === -1 ? text.length : end;
+    } else if (rest.startsWith("/*")) {
+      const end = text.indexOf("*/", at + 2);
+      at = end === -1 ? text.length : end + 2;
+    } else if (rest === '"""') {
+      const end = text.indexOf('"""', at + 3);
+      const stop = end === -1 ? text.length : end + 3;
+      out += '""';
+      at = stop;
+    } else if (text[at] === '"') {
+      let end = at + 1;
+      while (end < text.length && text[end] !== '"' && text[end] !== "\n") {
+        end += text[end] === "\\" ? 2 : 1;
+      }
+      out += '""';
+      at = end + 1;
+    } else {
+      out += text[at];
+      at += 1;
+    }
+  }
+  return out;
+}
+
+function matchingBrace(text, open) {
+  let depth = 0;
+  for (let at = open; at < text.length; at += 1) {
+    if (text[at] === "{") depth += 1;
+    else if (text[at] === "}") {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return text.length - 1;
+}
+
+export function declarationBlocks(file, rawText) {
+  const text = stripNoise(rawText);
+  const blocks = [];
+  let at = 0;
+  while (at < text.length) {
+    const lineEnd = text.indexOf("\n", at);
+    const end = lineEnd === -1 ? text.length : lineEnd;
+    const line = text.slice(at, end);
+    const match = DECLARATION.exec(line);
+    if (match && !line.trimStart().startsWith("#")) {
+      const open = text.indexOf("{", at);
+      if (open !== -1) {
+        const close = matchingBrace(text, open);
+        blocks.push({
+          file,
+          kind: match[1],
+          name: match[2],
+          body: text.slice(open, close + 1),
+          head: text.slice(at, open),
+        });
+        at = close + 1;
+        continue;
+      }
+    }
+    at = end + 1;
+  }
+  return blocks;
+}
+
+function depthOneMembers(body) {
+  const members = new Set();
+  let depth = 0;
+  for (const line of body.split("\n")) {
+    if (depth === 1) {
+      const match =
+        /^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|private|fileprivate|internal|static|final|nonisolated|mutating)[ \t]+)*(?:func|var|let)[ \t]+(\w+)/u.exec(
+          line,
+        );
+      if (match) members.add(match[1]);
+    }
+    for (const char of line) {
+      if (char === "{") depth += 1;
+      else if (char === "}") depth -= 1;
+    }
+  }
+  return members;
+}
+
+const tokens = (text) => new Set(text.match(/[A-Za-z_]\w*/gu) ?? []);
+
+function functionBodies(text) {
+  const bodies = new Map();
+  const pattern = /\bfunc[ \t]+(\w+)[^{\n]*\{/gu;
+  for (const match of stripNoise(text).matchAll(pattern)) {
+    const stripped = stripNoise(text);
+    const open = match.index + match[0].length - 1;
+    bodies.set(match[1], stripped.slice(open, matchingBrace(stripped, open) + 1));
+  }
+  return bodies;
+}
+
+function armsOf(rawText) {
+  const text = stripNoise(rawText);
+  const lines = text.split("\n");
+  const arms = [];
+  let current = null;
+  for (const line of lines) {
+    const header = /^[ \t]*case[ \t]+(\.[A-Za-z]\w*(?:[ \t]*,[ \t]*\.[A-Za-z]\w*)*)[ \t]*:/u.exec(
+      line,
+    );
+    if (header) {
+      current = {
+        names: header[1].split(",").map((name) => name.trim().slice(1)),
+        body: line.slice(header[0].length),
+      };
+      arms.push(current);
+    } else if (/^[ \t]*default[ \t]*:/u.test(line)) {
+      current = null;
+    } else if (current) {
+      current.body += `\n${line}`;
+    }
+  }
+  return arms;
+}
+
+export function buildSceneGraph(files, read) {
+  const swift = files.filter(
+    (file) =>
+      file.endsWith(".swift") &&
+      file.startsWith(APPLE_ROOT) &&
+      !AUDIT_NEUTRAL.some((rule) => rule.test(file)),
+  );
+  const blocks = swift.flatMap((file) => declarationBlocks(file, read(file)));
+  const primaryNames = new Set(
+    blocks.filter((block) => PRIMARY.has(block.kind)).map((block) => block.name),
+  );
+  const byName = new Map();
+  const members = new Map();
+  for (const block of blocks) {
+    if (block.kind === "extension" && !primaryNames.has(block.name)) {
+      for (const member of depthOneMembers(block.body)) {
+        if (!members.has(member)) members.set(member, []);
+        members.get(member).push(block);
+      }
+    } else {
+      if (!byName.has(block.name)) byName.set(block.name, []);
+      byName.get(block.name).push(block);
+    }
+  }
+  const lookup = (text) => {
+    const found = new Set();
+    for (const token of tokens(text)) {
+      for (const block of byName.get(token) ?? []) found.add(block);
+      for (const block of members.get(token) ?? []) found.add(block);
+    }
+    return found;
+  };
+  return { swift, blocks, lookup };
+}
+
+export function sceneFileSets(files, read) {
+  const names = auditSceneNames(read(DEMO_SCENES));
+  const graph = buildSceneGraph(files, read);
+  const demoFiles = graph.swift.filter((file) => /Demo/u.test(path.posix.basename(file)));
+  const armsByScene = new Map();
+  for (const file of demoFiles) {
+    const text = read(file);
+    const helpers = functionBodies(text);
+    for (const arm of armsOf(text)) {
+      let body = arm.body;
+      let grown = true;
+      const used = new Set();
+      while (grown) {
+        grown = false;
+        for (const [name, helper] of helpers) {
+          if (!used.has(name) && new RegExp(`\\b${name}\\(`, "u").test(body)) {
+            used.add(name);
+            body += `\n${helper}`;
+            grown = true;
+          }
+        }
+      }
+      for (const name of arm.names)
+        armsByScene.set(name, `${armsByScene.get(name) ?? ""}\n${body}`);
+    }
+  }
+  const caseNames = caseNameOf(read(DEMO_SCENES));
+  const result = new Map();
+  for (const scene of names) {
+    const caseName = caseNames.get(scene);
+    const body = caseName === undefined ? undefined : armsByScene.get(caseName);
+    if (body === undefined || tokens(body).size === 0) {
+      result.set(scene, null);
+      continue;
+    }
+    const seen = new Set();
+    const queue = [...graph.lookup(body)];
+    while (queue.length > 0) {
+      const block = queue.pop();
+      if (seen.has(block)) continue;
+      seen.add(block);
+      for (const next of graph.lookup(block.head + block.body))
+        if (!seen.has(next)) queue.push(next);
+    }
+    result.set(scene, new Set([...seen].map((block) => block.file)));
+  }
+  return result;
+}
+
+function caseNameOf(source) {
+  const map = new Map();
+  for (const match of source.matchAll(/^ *case ([a-zA-Z]+) = "([^"]+)"$/gmu))
+    map.set(match[2], match[1]);
+  return map;
+}
+
+function baselineCounts(text) {
+  if (!text) return new Map();
+  return new Map(JSON.parse(text).map((entry) => [entry.key, entry.count]));
+}
+
+export function scenesOfChangedBaseline(baseText, headText) {
+  const before = baselineCounts(baseText);
+  const after = baselineCounts(headText);
+  const scenes = new Set();
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    if (before.get(key) !== after.get(key)) scenes.add(key.split("|")[0]);
+  }
+  return scenes;
+}
+
+export function affectedScenes({ changed, files, read, baseBaseline, headBaseline }) {
+  const all = auditSceneNames(read(DEMO_SCENES));
+  const touched = changed.filter((file) => file.startsWith(APPLE_ROOT));
+  if (touched.some((file) => ALL_SCENES_FILES.some((rule) => rule.test(file))))
+    return { scenes: all, reason: "all" };
+  const sources = touched.filter(
+    (file) => file !== BASELINE && !AUDIT_NEUTRAL.some((rule) => rule.test(file)),
+  );
+  const picked = new Set();
+  if (touched.includes(BASELINE)) {
+    for (const scene of scenesOfChangedBaseline(baseBaseline, headBaseline)) picked.add(scene);
+  }
+  if (sources.length > 0) {
+    const unindexable = sources.filter((file) => !file.endsWith(".swift"));
+    if (unindexable.length > 0) return { scenes: all, reason: `unindexed:${unindexable[0]}` };
+    const sets = sceneFileSets(files, read);
+    for (const [scene, reached] of sets) {
+      if (reached === null || sources.some((file) => reached.has(file))) picked.add(scene);
+    }
+  }
+  const scenes = all.filter((scene) => picked.has(scene));
+  return { scenes, reason: scenes.length === 0 ? "none" : "affected" };
+}
+
+function git(root, args) {
+  return String(execFileSync("git", args, { cwd: root, maxBuffer: 64 * 1024 * 1024 }));
+}
+
+export function sceneSelection(root, base, head) {
+  const changed = git(root, ["diff", "--name-only", "-z", base, head]).split("\0").filter(Boolean);
+  const files = git(root, ["ls-files", "-z", "--", APPLE_ROOT]).split("\0").filter(Boolean);
+  const read = (file) => {
+    try {
+      return readFileSync(path.join(root, file), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const show = (ref) => {
+    try {
+      return git(root, ["show", `${ref}:${BASELINE}`]);
+    } catch {
+      return "";
+    }
+  };
+  return affectedScenes({
+    changed,
+    files,
+    read,
+    baseBaseline: show(base),
+    headBaseline: read(BASELINE),
+  });
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const [base, head] = process.argv.slice(2);
+  if (!base || !head) {
+    console.error("usage: apple-audit-scenes.mjs <base> <head>");
+    process.exit(2);
+  }
+  const { scenes, reason } = sceneSelection(process.cwd(), base, head);
+  console.log(`scenes=${scenes.join(",")}`);
+  console.log(`count=${scenes.length}`);
+  console.log(`reason=${reason}`);
+}
