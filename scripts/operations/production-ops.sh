@@ -1082,6 +1082,34 @@ for (const row of releases) {
   const hits = cache.get(row.release) ?? { calls: 0, input: 0, read: 0 };
   console.log(`OPS_DEVELOPER_RELEASE ${JSON.stringify({ release: row.release, started_at: row.started_at, finished: tasks.finished, completed: tasks.completed, failed: tasks.failed, stopped: tasks.stopped, first_text_p50_ms: quantile(tasks.firstText, 0.5), first_text_n: tasks.firstText.length, duration_p95_ms: quantile(tasks.durations, 0.95), duration_n: tasks.durations.length, tools_p95: quantile(tasks.tools, 0.95), cache_calls: hits.calls, cache_rate: hits.input ? hits.read / hits.input : null })}`);
 }
+const byDay = new Map();
+const dayRow = (day) => byDay.get(day) ?? { finished: 0, completed: 0, failed: 0, stopped: 0, firstText: [], durations: [], input: 0, read: 0, calls: 0 };
+for (const run of runs) {
+  const day = run.created_at.slice(0, 10);
+  const row = dayRow(day);
+  if (finished.has(run.status)) {
+    row.finished += 1;
+    if (run.status === "completed") {
+      row.completed += 1;
+      row.durations.push(Date.parse(run.updated_at) - Date.parse(run.created_at));
+    }
+    if (run.status === "failed") row.failed += 1;
+    if (run.stopped) row.stopped += 1;
+  }
+  if (run.first_text_at) row.firstText.push(Date.parse(run.first_text_at) - Date.parse(run.created_at));
+  byDay.set(day, row);
+}
+for (const call of usage) {
+  if (call.purpose !== "chat" || !call.cache_reported) continue;
+  const day = call.occurred_at.slice(0, 10);
+  const row = dayRow(day);
+  row.calls += 1;
+  row.input += call.input_tokens;
+  row.read += call.cache_read_tokens;
+  byDay.set(day, row);
+}
+for (const [day, row] of [...byDay].sort(([left], [right]) => left.localeCompare(right)))
+  console.log(`OPS_DEVELOPER_DAY ${JSON.stringify({ day, finished: row.finished, completed: row.completed, failed: row.failed, stopped: row.stopped, first_text_p50_ms: quantile(row.firstText, 0.5), first_text_n: row.firstText.length, duration_p95_ms: quantile(row.durations, 0.95), duration_n: row.durations.length, cache_calls: row.calls, cache_rate: row.input ? row.read / row.input : null })}`);
 const slow = new Map([...byRelease].map(([release, row]) => [release, quantile(row.durations, 0.95)]));
 for (const run of runs) {
   const release = releaseOf(run.created_at) ?? "before";

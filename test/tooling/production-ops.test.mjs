@@ -567,6 +567,10 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_RELEASE \{"release":"new2222",[^\n]*"finished":2,"completed":0,"failed":1,"stopped":1,[^\n]*"cache_calls":1,"cache_rate":0.9\}/u,
     );
+    expect(child.stdout.match(/^OPS_DEVELOPER_DAY /gmu).length).toBeGreaterThanOrEqual(2);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_DAY \{"day":"[0-9-]{10}","finished":1,"completed":1,"failed":0,"stopped":0,"first_text_p50_ms":0,"first_text_n":1,/u,
+    );
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_RUN \{"id":"run:broke",[^\n]*"reasons":\["failed","tool_failed"\]\}/u,
     );
