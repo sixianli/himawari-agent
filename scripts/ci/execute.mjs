@@ -70,7 +70,7 @@ export function vitestCounts(report) {
       const message = String(file.message ?? "")
         .replace(/\s+/gu, " ")
         .trim()
-        .slice(0, 160);
+        .slice(0, 1200);
       return `${name} (${file.status ?? "no-status"}${message ? `: ${message}` : ""})`;
     });
     throw new Error(`CI_TEST_FILE_EMPTY:${described.join(", ")}`);

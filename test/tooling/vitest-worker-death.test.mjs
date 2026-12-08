@@ -256,3 +256,21 @@ describe("内核证据：谁杀了测试子进程", () => {
     expect(on.read()).toBe("");
   });
 });
+
+describe("没有用例结果的测试文件", () => {
+  it("失败信息保留足够长的原文，看得出是哪条断言、比较了什么", () => {
+    const message = `AssertionError: expected { context: 'a' } to deeply equal { context: 'b' } ${"x".repeat(500)} at test/integration/example.test.ts:106:30`;
+    const report = {
+      success: false,
+      testResults: [
+        {
+          name: path.join(process.cwd(), "example.test.ts"),
+          status: "failed",
+          message,
+          assertionResults: [],
+        },
+      ],
+    };
+    expect(() => vitestCounts(report)).toThrow(/example\.test\.ts:106:30\)$/u);
+  });
+});
