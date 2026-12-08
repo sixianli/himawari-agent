@@ -2240,6 +2240,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         (combined) => this.#executeCanonical(command, combined),
         (value) => this.#writeJson(command, `runtime-background-command:${key}`, value),
         (text) => this.#writeText(command, `runtime-background-command-label:${key}`, text),
+        async () => (await this.#queuedPhase(command, key, "bash"))?.status === "queued",
       );
     }
     return this.#executeCanonical(invocation, signal);
@@ -2295,6 +2296,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return result;
   }
 
+  #queuedPhase(invocation: RuntimeToolInvocation, key: string, phase: string) {
+    const childId = `file-phase:${digest([key, phase])}`;
+    return this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
+      runId: invocation.runId,
+      invocationId: `runtime-tool:${digest([invocation.runId, childId])}`,
+    });
+  }
+
   async #executeRequest(invocation: RuntimeToolInvocation, key: string, signal?: AbortSignal) {
     if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead) reject();
     const coding = this.#codingTool(invocation);
@@ -2328,11 +2337,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         const codingTool = this.#codingTool(invocation);
         const phases = codingTool ? [codingTool] : ["inspect", "read"];
         for (const phase of phases) {
-          const childId = `file-phase:${digest([key, phase])}`;
-          const queued = await this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
-            runId: invocation.runId,
-            invocationId: `runtime-tool:${digest([invocation.runId, childId])}`,
-          });
+          const queued = await this.#queuedPhase(invocation, key, phase);
           if (
             queued?.status === "queued" &&
             queued.bindingRevision > 0 &&

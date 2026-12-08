@@ -125,6 +125,39 @@ describe("ProductionBackgroundCommands", () => {
     expect(notices.map((notice) => notice.modelContent).join("")).toContain("done early");
   });
 
+  it("[ADR-0299] says a command is still waiting for the workspace instead of claiming it ran 30 seconds", async () => {
+    const { background, receipt } = commands();
+    const command = controlled();
+    const moved = await background.run(
+      bash,
+      undefined,
+      command.execute,
+      receipt,
+      undefined,
+      async () => true,
+    );
+    expect(moved.modelContent).toContain("还没开始运行");
+    expect(moved.modelContent).toContain("排队");
+    expect(moved.modelContent).not.toContain("命令运行超过");
+    command.resolve(finished("ok"));
+  });
+
+  it("[ADR-0299] REVERSE: says a started command has run past the wait window", async () => {
+    const { background, receipt } = commands();
+    const command = controlled();
+    const moved = await background.run(
+      bash,
+      undefined,
+      command.execute,
+      receipt,
+      undefined,
+      async () => false,
+    );
+    expect(moved.modelContent).toContain("命令运行超过");
+    expect(moved.modelContent).not.toContain("排队");
+    command.resolve(finished("ok"));
+  });
+
   it("reports status, withholds output while running and pages it after the end", async () => {
     const { background, receipt } = commands();
     const command = controlled();
