@@ -51,7 +51,7 @@ verified_at: "91676869979f34d2636ac3c43d5da134ab123e2d"
 
 ## 后果
 
-- 测试：`test/tooling/apple-app-icon.test.mjs` 检查图标的每颗种子都用珠子渐变、底板是渐变、有顶边亮线和投影，并检查开屏页的设置、两版开屏图的像素大小和底色都和设计 token 一致；`clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift` 检查珠子从高光到边缘逐级变暗、中段就是种子本色；`clients/apple/Tests/HimawariManageTests/HeroScrollTests.swift` 检查设置页大 logo 在上滑结束时正好缩成标题里的大小，两者交替淡入淡出。
+- 测试：`test/tooling/apple-app-icon.test.mjs` 检查图标的每颗种子都用珠子渐变、底板是渐变、有顶边亮线和投影，并检查开屏页的设置、两版开屏图的像素大小和底色都和设计 token 一致；`clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift` 检查珠子从高光到边缘逐级变暗、中段就是种子本色。设置页的大 logo 头部已在 2026-12-09 删掉（改用系统导航栏标题），相应的 `HeroScrollTests.swift` 一并删除。
 - 立体金珠每帧要多画一层投影和一个渐变。未测量：真机上聊天小圆忙时长种子的帧率。
 - 开屏过渡只在 iPhone 上做；Mac 没有开屏页。
 - 苹果端代码在云端线程里编译不了，合并前由 CI 的 iPhone 编译检查。
