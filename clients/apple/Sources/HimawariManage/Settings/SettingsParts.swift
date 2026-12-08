@@ -135,7 +135,9 @@ struct DestructiveRow: View {
     var body: some View {
         Section {
             Button(role: .destructive, action: action) {
-                Text(title).frame(maxWidth: .infinity)
+                Text(title)
+                    .foregroundStyle(Color.hmDanger)
+                    .frame(maxWidth: .infinity)
             }
         }
     }

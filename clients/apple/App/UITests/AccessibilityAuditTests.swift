@@ -69,6 +69,10 @@ final class AccessibilityAuditTests: XCTestCase {
                     found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
                     return true
                 }
+                if found.contains(where: { $0.element == "(no element)" }) {
+                    let tree = app.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ ")
+                    print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(tree.prefix(6000))")
+                }
                 return (found, brightness)
             } catch {
                 lastFailure = error
@@ -190,7 +194,8 @@ struct AuditFinding {
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
         element = issue.element.map { element -> String in
             let name = [element.identifier, element.label].first { !$0.isEmpty } ?? "(unnamed)"
-            return "\(element.elementType.rawValue):\(name)"
+            let frame = element.frame
+            return "\(element.elementType.rawValue):\(name) @(\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height)))"
         } ?? "(no element)"
         key = AuditKey(scene: scene, mode: mode, type: Self.name(issue.auditType))
         detail = "\(issue.compactDescription) — \(issue.detailedDescription)"
