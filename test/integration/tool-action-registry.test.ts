@@ -33,6 +33,7 @@ import {
   OwnerScopeAuthorization,
   parameterFingerprint,
 } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import { ProductionApprovalBoard } from "../../apps/agent-service/src/production-approval-board.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   PRODUCTION_TOOL_ACTION_ROWS,
@@ -82,6 +83,7 @@ async function setup(
     readonly sourceType?: RunExecutionSource["sourceType"];
     readonly recalledExternal?: boolean;
     readonly codingNetwork?: CodingNetworkFacts;
+    readonly approvalWaitMs?: number;
     readonly ownerScopeState?: (repository: StateStore) => StateStore;
     readonly ownerIntent?: {
       readonly check: (request: OwnerIntentCheckRequest, signal: AbortSignal) => Promise<unknown>;
@@ -173,7 +175,7 @@ async function setup(
       ledger: repository.actionLedger(),
       clock,
       ids,
-      intentLifetimeMs: 600_000,
+      intentLifetimeMs: options.approvalWaitMs ?? 600_000,
       allowances,
       ...(options.rules ? { rules: options.rules } : {}),
       ...(options.ownerIntent
@@ -938,6 +940,45 @@ it.each([
     }
   },
 );
+
+it("[ADR-0299] keeps the approval card open for the configured wait, not just until this round's deadline", async () => {
+  const week = 7 * 24 * 60 * 60 * 1000;
+  const s = await setup({ approvalWaitMs: week });
+  try {
+    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    const cancel = s.call("reminder.cancel", "call:cancel-waits", { reminderId: "reminder:a" });
+    expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
+    const [approval] = await s.approvals();
+    expect(approval?.expiresAt).toBe("2026-09-11T00:00:01.000Z");
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0299] tells a later round of the same conversation which cards still wait for the owner", async () => {
+  const s = await setup();
+  try {
+    const board = (threadId: string) =>
+      new ProductionApprovalBoard({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        store: s.store,
+        clock: s.clock,
+      }).board(threadId);
+    expect(await board("thread-capability-invocation")).toBeUndefined();
+    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    const cancel = s.call("reminder.cancel", "call:cancel-board", { reminderId: "reminder:a" });
+    expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
+    const shown = await board("thread-capability-invocation");
+    expect(shown).toContain("还在等主人回答的同意卡片");
+    expect(shown?.split("\n")).toHaveLength(2);
+    expect(await board("thread-other")).toBeUndefined();
+    await approve(s, (await s.approvals())[0]);
+    expect(await board("thread-capability-invocation")).toBeUndefined();
+  } finally {
+    await s.close();
+  }
+});
 
 it("[ADR-0285] REVERSE: cancelling a reminder cannot be undone, so after outside content it asks instead of going ahead", async () => {
   const s = await setup();

@@ -309,3 +309,29 @@ export const REMINDER_DUE_EVENT = templatePrompt({
     ),
   ],
 });
+
+export const APPROVAL_BOARD_HEADER = fixedPrompt({
+  id: "approval.board.header",
+  purpose: "对话最后一条消息里列出这个对话还在等主人回答的同意卡片，免得新一轮不知道、重复去做",
+  usedBy: ["apps/agent-service/src/production-approval-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【还在等主人回答的同意卡片】这个对话里早些时候要做的下面几件事，同意卡片已经给主人看了，还没回答。主人回答后，原来那一轮会自己接着做，你不要重复去做；主人问起时照实说在等他点同意，卡片在有效期内都能点。",
+});
+
+export const APPROVAL_BOARD_LINE = templatePrompt({
+  id: "approval.board.line",
+  purpose: "还在等回答的同意卡片里的一行：要做的事、什么时候发出、什么时候过期",
+  usedBy: ["apps/agent-service/src/production-approval-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- "),
+    slot("title"),
+    text("（"),
+    slot("requestedAt"),
+    text(" 发出，"),
+    slot("expiresAt"),
+    text(" 过期）"),
+  ],
+});

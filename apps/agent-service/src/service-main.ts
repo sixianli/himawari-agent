@@ -8,6 +8,7 @@ import type {
   ProductMemoryRecord,
 } from "@himawari-agent/application";
 import {
+  APPROVAL_WAIT_DEFAULT_MS,
   autoCommitThreshold,
   type ClockPort,
   claimFromRunExecutionLease,
@@ -120,6 +121,7 @@ import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-a
 import { putPayloadOnce } from "./payload-once.js";
 import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionApplePush } from "./production-apple-push.js";
+import { ProductionApprovalBoard } from "./production-approval-board.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
@@ -1828,6 +1830,12 @@ export async function startTenantRuntime(
         payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
         protector: recallProtector,
       });
+      const approvalBoard = new ProductionApprovalBoard({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: repository.authorizationStore(),
+        clock,
+      });
       const unneededBoard = new ProductionUnneededBoard({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -1889,7 +1897,7 @@ export async function startTenantRuntime(
         hold: { seconds: ownerActionHoldSeconds(repository, configuration) },
         clock,
         ids,
-        intentLifetimeMs: configuration.deadlines.workerRequestMs,
+        intentLifetimeMs: configuration.deadlines.approvalWaitMs ?? APPROVAL_WAIT_DEFAULT_MS,
         allowances: new OwnerAllowances({
           configuration,
           state: repository,
@@ -3743,6 +3751,7 @@ export async function startTenantRuntime(
           unneededBoard: (threadId) => unneededBoard.board(threadId),
           conditionBoard: (threadId, wokenByEvent) =>
             subthreads.conditionBoard(threadId, wokenByEvent),
+          approvalBoard: (threadId) => approvalBoard.board(threadId),
           skills: skillCatalog,
         }),
         clock,

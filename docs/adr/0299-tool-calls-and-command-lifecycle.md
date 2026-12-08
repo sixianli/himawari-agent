@@ -46,6 +46,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 
 - 需要主人批准的动作，运行停在 `awaiting_approval`。批准或拒绝写成持久记录；恢复由持有租约（一段时间内只许一个进程接手的占用记录）的进程按记录继续，批准这一动作本身不执行任何东西。
 - 运行停在 `awaiting_approval`、执行租约已放、也没有还在跑的后台命令时，资源回收按“到期”停掉它的任务环境（命令运行的隔离环境），放开工作区，别的运行的命令不用排队等主人点同意；批准后接着跑，下一次命令新建一个环境（`packages/persistence-sqlite/src/sqlite-execution-environment-operations.ts` 的 `listLeftovers`）。做法照 ChatGPT agent“等确认时用户随时能打断”（<https://openai.com/index/introducing-chatgpt-agent/>）：等人的时候不占资源。
+- 等主人回答的时间不算进本轮执行期限：停下时记下停的时刻和之前已经等过多久（`suspension.suspendedAt`、`pausedMs`），恢复时记下恢复时刻（`resumedAt`），执行期限顺延等过的总时长（`packages/application/src/ports/run-checkpoints.ts` 的 `pausedDeadline`）；到期清算（`production-run-expiry.ts`）用同一个顺延后的期限。同意卡片的有效期和执行期限脱钩，默认 7 天，实例配置 `deadlines.approvalWaitMs` 可改（1 分钟到 30 天）；卡片过期后运行照常恢复，那一步按“卡片已过期”拒绝，模型照实告诉主人。照 Claude Code 和 ChatGPT agent：确认框一直等人，不替人做决定。
 - 已经发出但没确认结果的外部动作进入 `reconciling_external_result`，只对账，不自动重发。
 
 <a id="auto-approval"></a>
@@ -85,6 +86,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 
 - 工具超过时限时报 `SANDBOX_TOOL_DEADLINE_EXCEEDED`，模型收到固定说明，不自动重跑，这一轮继续。
 - 命令前台最多等 `commandWaitMs`（默认 30 秒），还没结束就转为后台，模型拿到 `background-command:` 开头的编号。后台命令登记在 `run_background_holds` 表；`ProductionBackgroundRuns` 每 10 秒续一次租约；命令结束后用一轮系统通知把结果告诉模型；服务重启时没结束的记成 `interrupted`。
+- 转后台那一刻命令要是还在排队等工作区（`sandbox_admission_queue` 里还是 `queued`），工具结果照实说“还没开始运行、在排队等另一条命令用完工作区”，不说“运行超过 30 秒”（`BACKGROUND_HANDOFF_QUEUED`）。
 - 主进程退出后，再静默 100 毫秒就关掉标准输出，不等后台子进程；结果文字提示模型把长输出重定向到文件。
 
 <a id="prewarm"></a>

@@ -95,6 +95,13 @@
 如果命令在你还在回答时结束，结果会马上插进来；如果在你答完之后结束，系统会在这个对话里开新的一轮把结果交给你。
 需要时用 execution_task_status 查看状态，用 execution_task_cancel 停止；命令结束后可用 execution_task_output 分页读取输出。
 
+== tool-result.background-handoff.queued ==
+用途：命令转入后台时它其实还在排队，照实告诉模型在等什么
+位置：tool-result　输出：free-text
+运行时填入：seconds（下面用 ⟦名字⟧ 标出）
+----
+命令等了 ⟦seconds⟧ 秒还没开始运行：工作区正被另一条命令占着，它在排队。轮到它会自动开始，已转入后台，没有被取消。
+
 == tool-result.background-handoff.started ==
 用途：命令转入后台时告诉模型等了多久
 位置：tool-result　输出：free-text

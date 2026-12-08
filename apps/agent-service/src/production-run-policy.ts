@@ -65,6 +65,7 @@ export function createProductionRunPolicy(options: {
     threadId: string,
     wokenByEvent: boolean,
   ) => Promise<string | undefined>;
+  readonly approvalBoard?: (threadId: string) => Promise<string | undefined>;
   readonly skills?: readonly SkillCatalogEntry[];
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
@@ -136,7 +137,11 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.conditionBoard
         ? await options.conditionBoard(source.threadId, source.sourceType !== "user_message")
         : undefined;
-    const environment = [notice, board, proposals, unneeded, conditions]
+    const approvals =
+      source.threadId && options.approvalBoard
+        ? await options.approvalBoard(source.threadId)
+        : undefined;
+    const environment = [notice, board, proposals, unneeded, conditions, approvals]
       .filter(Boolean)
       .join("\n\n");
     const identity = {

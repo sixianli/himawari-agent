@@ -1,4 +1,14 @@
 {
+  "approval.board.header": {
+    "sha256": "d8d6bde8b468edbddf4535476f532b9dd029bc68f20b30474d19230c8927aeb0",
+    "changedIn": "ADR 0299",
+    "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
+  },
+  "approval.board.line": {
+    "sha256": "9d0159a7113d9a790477d198ba83f1007ce2720bedccd50f436276d791abdfae",
+    "changedIn": "ADR 0299",
+    "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
+  },
   "authorization.owner-intent-question": {
     "sha256": "afce65646dc2f8bdc9076fd00806baa60eaee67805e089047ea244da805af01c",
     "changedIn": "ADR 0257",
@@ -1073,6 +1083,11 @@
     "sha256": "d799b1193fc6eb51bda4f9e3e979d453d6fd36b19a5a95f063f57eca621fc3ef",
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
+  },
+  "tool-result.background-handoff.queued": {
+    "sha256": "946b9ffb03d78ddef83fd2430598e7795a601ec347ecd496b767eff1a375e172",
+    "changedIn": "ADR 0299",
+    "reason": "命令转后台时其实还在排队等工作区，照实告诉模型，不再说“运行超过 30 秒”"
   },
   "tool-result.background-handoff.started": {
     "sha256": "e6d82908d2511f91e5aa61dbb256414cc44bd1de198d2e7a89f6b9475dd32471",

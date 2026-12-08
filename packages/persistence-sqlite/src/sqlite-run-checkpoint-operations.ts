@@ -105,15 +105,16 @@ function checkpoint(value: unknown): RunCheckpoint {
       !Number.isFinite(Date.parse(text(approval["expiresAt"])))
     )
       throw new TypeError("Invalid suspension version or expiry");
-    if (
-      raw["executionDeadlineAt"] !== undefined &&
-      !Number.isFinite(Date.parse(text(raw["executionDeadlineAt"])))
-    )
-      throw new TypeError("Invalid suspension execution deadline");
+    for (const key of ["suspendedAt", "resumedAt"] as const)
+      if (raw[key] !== undefined && !Number.isFinite(Date.parse(text(raw[key]))))
+        throw new TypeError("Invalid suspension pause time");
+    const pausedMs = raw["pausedMs"];
+    if (pausedMs !== undefined && (!Number.isSafeInteger(pausedMs) || (pausedMs as number) < 0))
+      throw new TypeError("Invalid suspension pause length");
     suspension = {
-      ...(raw["executionDeadlineAt"] === undefined
-        ? {}
-        : { executionDeadlineAt: text(raw["executionDeadlineAt"]) }),
+      ...(raw["suspendedAt"] === undefined ? {} : { suspendedAt: text(raw["suspendedAt"]) }),
+      ...(raw["resumedAt"] === undefined ? {} : { resumedAt: text(raw["resumedAt"]) }),
+      ...(pausedMs === undefined ? {} : { pausedMs: pausedMs as number }),
       version: "runtime-suspension.v1",
       continuationRef: text(raw["continuationRef"]),
       approval: {

@@ -260,7 +260,7 @@ export class SqliteRunDispatchOperations {
                WHERE approval.id = json_extract(c.suspension_json, '$.approval.approvalRequestId')
                  AND approval.owner_id = r.owner_id AND approval.agent_id = r.agent_id AND approval.run_id = r.id
                  AND approval.semantic_snapshot_hash = json_extract(c.suspension_json, '$.approval.semanticSnapshotHash')
-                 AND (approval.status <> 'pending' OR MIN(json_extract(c.suspension_json, '$.approval.expiresAt'), COALESCE(json_extract(c.suspension_json, '$.executionDeadlineAt'), json_extract(c.suspension_json, '$.approval.expiresAt'))) <= @resourceNow)
+                 AND (approval.status <> 'pending' OR json_extract(c.suspension_json, '$.approval.expiresAt') <= @resourceNow)
              ))
              ))
              OR (${RUN_COMPLETION_RECOVERY_SQL})
@@ -433,9 +433,8 @@ export class SqliteRunDispatchOperations {
           AND (${RUN_EXPIRED_RECONCILIATION_SQL})
           AND NOT EXISTS (SELECT 1 FROM sandbox_execution_records plan
             WHERE plan.owner_id=r.owner_id AND plan.agent_id=r.agent_id AND plan.run_id=r.id
-              AND json_extract(plan.plan_json,'$.originalDeadlineAt')<>@deadlineAt
-              AND NOT (json_extract(plan.plan_json,'$.operation')='bash'
-                AND json_extract(plan.plan_json,'$.originalDeadlineAt')>@deadlineAt))
+              AND json_extract(plan.plan_json,'$.originalDeadlineAt')>@deadlineAt
+              AND json_extract(plan.plan_json,'$.operation')<>'bash')
           AND EXISTS (SELECT 1 FROM run_payload_artifacts input
             JOIN payloads payload ON payload.ref=input.payload_ref AND payload.owner_id=input.owner_id AND payload.agent_id=input.agent_id
             WHERE input.owner_id=r.owner_id AND input.agent_id=r.agent_id AND input.run_id=r.id
@@ -1367,7 +1366,7 @@ export class SqliteRunDispatchOperations {
         AND a.owner_id = c.owner_id AND a.agent_id = c.agent_id AND a.run_id = c.run_id
         AND a.semantic_snapshot_hash = json_extract(c.suspension_json, '$.approval.semanticSnapshotHash')
         WHERE c.run_id = ? AND c.owner_id = ? AND c.agent_id = ?
-        AND (a.status <> 'pending' OR MIN(json_extract(c.suspension_json, '$.approval.expiresAt'), COALESCE(json_extract(c.suspension_json, '$.executionDeadlineAt'), json_extract(c.suspension_json, '$.approval.expiresAt'))) <= ?)`)
+        AND (a.status <> 'pending' OR json_extract(c.suspension_json, '$.approval.expiresAt') <= ?)`)
         .get(run.id, this.scope.ownerId, this.scope.agentId, now);
       if (!ready) this.fail("PORT_CONFLICT", "Run approval is still pending", { runId: run.id });
     }

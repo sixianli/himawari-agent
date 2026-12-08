@@ -338,7 +338,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         database.close();
       }
     });
-    it.each(["approved", "denied", "expired", "deadline", "cancelled"] as const)(
+    it.each(["approved", "denied", "expired", "cancelled"] as const)(
       "reopens a durable suspension and claims only after %s",
       async (decision) => {
         const resource = await fixture();
@@ -385,7 +385,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             suspension: {
               version: "runtime-suspension.v1" as const,
               continuationRef: "payload-run-dispatch",
-              ...(decision === "deadline" ? { executionDeadlineAt: NOW } : {}),
+              suspendedAt: NOW,
+              pausedMs: 30_000,
               approval: {
                 approvalRequestId: "approval-suspension",
                 semanticSnapshotHash: "frozen-action",
@@ -434,20 +435,18 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             )?.checkpoint,
           ).toEqual(checkpoint);
           const second = dispatchPort("second");
-          if (decision !== "deadline")
-            expect(await second.listClaimable({ now: NOW, limit: 10 })).toEqual([]);
+          expect(await second.listClaimable({ now: NOW, limit: 10 })).toEqual([]);
           const currentLease = released;
-          if (decision !== "deadline")
-            await expect(
-              second.claim({
-                runId: resource.runId,
-                expectedRunRevision: 2,
-                expectedLeaseRevision: currentLease?.revision ?? 0,
-                executionLeaseId: leaseId("premature-resume"),
-                claimedAt: NOW,
-                expiresAt: LATER,
-              }),
-            ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
+          await expect(
+            second.claim({
+              runId: resource.runId,
+              expectedRunRevision: 2,
+              expectedLeaseRevision: currentLease?.revision ?? 0,
+              executionLeaseId: leaseId("premature-resume"),
+              claimedAt: NOW,
+              expiresAt: LATER,
+            }),
+          ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
           if (decision === "cancelled") {
             await repository.runLifecycle(OWNER_ID, AGENT_ID, AUTHORITY.product).cancelRun({
               ownerId: OWNER_ID,

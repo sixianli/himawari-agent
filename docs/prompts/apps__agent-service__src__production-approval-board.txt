@@ -1,0 +1,15 @@
+调用点：apps/agent-service/src/production-approval-board.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== approval.board.header ==
+用途：对话最后一条消息里列出这个对话还在等主人回答的同意卡片，免得新一轮不知道、重复去做
+位置：last-user-message　输出：free-text
+----
+【还在等主人回答的同意卡片】这个对话里早些时候要做的下面几件事，同意卡片已经给主人看了，还没回答。主人回答后，原来那一轮会自己接着做，你不要重复去做；主人问起时照实说在等他点同意，卡片在有效期内都能点。
+
+== approval.board.line ==
+用途：还在等回答的同意卡片里的一行：要做的事、什么时候发出、什么时候过期
+位置：last-user-message　输出：free-text
+运行时填入：title、requestedAt、expiresAt（下面用 ⟦名字⟧ 标出）
+----
+- ⟦title⟧（⟦requestedAt⟧ 发出，⟦expiresAt⟧ 过期）
