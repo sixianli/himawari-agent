@@ -117,6 +117,10 @@ export function externalContentKey(scope: ExternalContentScope): string {
     : `${CONTEXT_EXTERNAL_CONTENT_KEY_PREFIX}run:${scope.runId}`;
 }
 
+export function workspaceExternalContentKey(grantId: string): string {
+  return `${CONTEXT_EXTERNAL_CONTENT_KEY_PREFIX}workspace:${grantId}`;
+}
+
 function sourcesOf(value: Readonly<Record<string, unknown>> | undefined) {
   const sources = value?.["sources"];
   if (!Array.isArray(sources)) return [];
@@ -188,6 +192,19 @@ export class ContextExternalContent {
       externalContentKey({ threadId, runId: "" }),
     );
     return sourcesOf(record?.value);
+  }
+
+  async readWorkspace(grantId: string): Promise<readonly ExternalContentSource[]> {
+    const record = await this.#state.readScopedState(
+      this.#configuration.ownerId,
+      this.#configuration.agentId,
+      workspaceExternalContentKey(grantId),
+    );
+    return sourcesOf(record?.value);
+  }
+
+  async markWorkspace(grantId: string, runId: RunId, origin: string): Promise<void> {
+    await this.#enqueue(workspaceExternalContentKey(grantId), runId, origin);
   }
 
   async read(runId: RunId): Promise<readonly ExternalContentSource[]> {

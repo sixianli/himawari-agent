@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import path from "node:path";
 import {
   ACTION_RULE_IDS,
   ApplicationPortError,
@@ -15,7 +16,6 @@ import {
   type RuntimeToolInvocation,
   ToolActionRegistry,
 } from "@himawari-agent/application";
-import path from "node:path";
 import {
   openQualifiedDatabase,
   type SqliteProductStateRepository,
@@ -26,18 +26,19 @@ import {
   ContextExternalContent,
   externalContentKey,
 } from "../../apps/agent-service/src/context-external-content.js";
+import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
+import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.js";
 import {
   actionRefusalKey,
   OwnerScopeAuthorization,
   parameterFingerprint,
 } from "../../apps/agent-service/src/owner-scope-authorization.js";
-import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
-import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.js";
+import type { CodingNetworkFacts } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
 import {
   AGENT_ID,
@@ -66,6 +67,12 @@ async function openSeededRepository() {
   return resource;
 }
 
+const WORKSPACE_GRANT = "grant:workspace";
+const OFFLINE_BASH: CodingNetworkFacts = {
+  allowedDomains: [],
+  operationNetwork: { bash: "disabled", read: "disabled", write: "disabled" },
+};
+
 type StateStore = Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
 
 async function setup(
@@ -74,6 +81,7 @@ async function setup(
     readonly registry?: ToolActionRegistry;
     readonly sourceType?: RunExecutionSource["sourceType"];
     readonly recalledExternal?: boolean;
+    readonly codingNetwork?: CodingNetworkFacts;
     readonly ownerScopeState?: (repository: StateStore) => StateStore;
     readonly ownerIntent?: {
       readonly check: (request: OwnerIntentCheckRequest, signal: AbortSignal) => Promise<unknown>;
@@ -208,6 +216,16 @@ async function setup(
       managedTasks: { execute: managedTasks },
       toolActions: registry,
       clock,
+      coding: {
+        hostId: "host:workspace",
+        workerInstanceId: "worker:workspace",
+        grantId: WORKSPACE_GRANT,
+        capabilityRef: "project.coding",
+        capabilityVersion: "1",
+        maximumBytes: 4096,
+        enabledTools: ["bash", "read", "write"],
+      },
+      ...(options.codingNetwork ? { codingNetwork: options.codingNetwork } : {}),
     });
     return { tools, externalContent, ownerScope };
   };
@@ -824,6 +842,97 @@ it.each([
           key: `action-rule:${ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent}`,
         },
       });
+    } finally {
+      await s.close();
+    }
+  },
+);
+
+const coding = (tool: string, toolCallId: string, args: RuntimeToolInvocation["arguments"]) =>
+  [`project.coding.${tool}`, toolCallId, args] as const;
+
+const runWithoutSandbox = async (
+  s: Awaited<ReturnType<typeof setup>>,
+  call: RuntimeToolInvocation,
+) => expect(s.tools.execute(call)).rejects.toThrow("Runtime tool is not authorized");
+
+it("[ADR-0285] a command that cannot reach the network in a workspace with only the owner's files does not count as outside content", async () => {
+  const s = await setup({ codingNetwork: OFFLINE_BASH });
+  try {
+    await runWithoutSandbox(s, s.call(...coding("bash", "call:echo", { command: "echo ok" })));
+    await runWithoutSandbox(s, s.call(...coding("read", "call:read", { path: "notes.md" })));
+    expect(await s.externalContent.read(RUN_ID)).toEqual([]);
+    const cancel = s.call("reminder.cancel", "call:cancel-after-echo", {
+      reminderId: "reminder:a",
+    });
+    expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "succeeded" });
+  } finally {
+    await s.close();
+  }
+});
+
+it.each([
+  [
+    "can reach the network",
+    {
+      allowedDomains: ["example.com:443"],
+      operationNetwork: { bash: "grant_targets" },
+    } satisfies CodingNetworkFacts,
+  ],
+  ["has unknown network access", undefined],
+])(
+  "[ADR-0285] REVERSE: a command that %s counts as outside content and taints the workspace",
+  async (_, codingNetwork) => {
+    const s = await setup(codingNetwork ? { codingNetwork } : {});
+    try {
+      await runWithoutSandbox(s, s.call(...coding("bash", "call:curl", { command: "curl x" })));
+      expect((await s.externalContent.read(RUN_ID)).map(({ origin }) => origin)).toEqual(["bash"]);
+      expect(
+        (await s.externalContent.readWorkspace(WORKSPACE_GRANT)).map(({ origin }) => origin),
+      ).toEqual(["bash"]);
+      const cancel = s.call("reminder.cancel", "call:cancel-after-curl", {
+        reminderId: "reminder:a",
+      });
+      expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
+    } finally {
+      await s.close();
+    }
+  },
+);
+
+it("[ADR-0285] REVERSE: a file written after outside content carries it into the workspace", async () => {
+  const s = await setup({ codingNetwork: OFFLINE_BASH });
+  try {
+    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await runWithoutSandbox(
+      s,
+      s.call(...coding("write", "call:write", { path: "page.md", content: "网页原文" })),
+    );
+    expect(
+      (await s.externalContent.readWorkspace(WORKSPACE_GRANT)).map(({ origin }) => origin),
+    ).toEqual(["execution_task_output"]);
+  } finally {
+    await s.close();
+  }
+});
+
+it.each([
+  ["bash", { command: "cat page.md" }],
+  ["read", { path: "page.md" }],
+])(
+  "[ADR-0285] REVERSE: %s in a workspace that holds outside content counts as outside content",
+  async (tool, args) => {
+    const s = await setup({ codingNetwork: OFFLINE_BASH });
+    try {
+      await s.externalContent.markWorkspace(WORKSPACE_GRANT, RUN_ID, "web_fetch");
+      await runWithoutSandbox(s, s.call(...coding(tool, `call:${tool}`, args)));
+      expect((await s.externalContent.read(RUN_ID)).map(({ origin }) => origin)).toEqual([
+        "web_fetch",
+      ]);
+      const cancel = s.call("reminder.cancel", `call:cancel-after-${tool}`, {
+        reminderId: "reminder:a",
+      });
+      expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
     } finally {
       await s.close();
     }

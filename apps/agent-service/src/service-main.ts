@@ -2226,6 +2226,7 @@ export async function startTenantRuntime(
           ? { publicFetch: configuration.runPolicy.publicFetch }
           : {}),
         ...(configuration.runPolicy?.coding ? { coding: configuration.runPolicy.coding } : {}),
+        ...(workspaceNetwork ? { codingNetwork: workspaceNetwork } : {}),
         backgroundCommands: backgroundCommandLimits(configuration.deadlines),
         fileRead: fileReadServices,
         ...(sandboxServices

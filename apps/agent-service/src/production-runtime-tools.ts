@@ -5,7 +5,6 @@ import {
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
-  MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   ApplicationPortError,
   approvalBodyPreview,
   type CapabilityExecutionHandleStorePort,
@@ -22,6 +21,7 @@ import {
   type GovernedCapabilityExecutionHandle,
   highestClassification,
   type IdGeneratorPort,
+  MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type PermissionDecision,
@@ -67,21 +67,21 @@ import {
   TOOL_RESULT_MAIL_SEND_REJECTED,
   TOOL_RESULT_MEMORY_OPEN_INPUT_INVALID,
   TOOL_RESULT_MEMORY_OPEN_UNAVAILABLE,
-  TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_PAUSED,
+  TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
-  TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
+  TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
   TOOL_RESULT_REMINDER_MEMORY_NOT_READY,
   TOOL_RESULT_REMINDER_REJECTED,
   TOOL_RESULT_REMINDER_UNAVAILABLE,
   TOOL_RESULT_RULE_REJECTED,
   TOOL_RESULT_SETTINGS_REJECTED,
+  TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
-  TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_VAULT_UNAVAILABLE,
   TOOL_SAVE_COPY,
   TOOL_SAVE_COPY_EXPECTED_HASH,
@@ -189,6 +189,11 @@ import {
   perceptionToolDescriptors,
 } from "./production-perception-tools.js";
 import {
+  ProposalInputError,
+  RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
+  recordProposalOutcomeDescriptor,
+} from "./production-proposals.js";
+import {
   type ProductionReminderTools,
   ReminderInputError,
   reminderToolDescriptors,
@@ -245,12 +250,8 @@ import {
 } from "./production-vault-tools.js";
 import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
-import {
-  ProposalInputError,
-  RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
-  recordProposalOutcomeDescriptor,
-} from "./production-proposals.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
+import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
 
 type ExecuteRequest = Extract<ExecutionV2Request, { type: "work.execute" }>;
 type WorkerToolCompletion = Pick<
@@ -619,6 +620,7 @@ export interface ProductionRuntimeToolsOptions {
   ) => Promise<SandboxToolCompletion | null | undefined>;
 
   readonly coding?: NonNullable<ProductConfiguration["runPolicy"]>["coding"];
+  readonly codingNetwork?: CodingNetworkFacts;
   readonly publicSearch?: NonNullable<ProductConfiguration["runPolicy"]>["publicSearch"];
   readonly publicFetch?: NonNullable<ProductConfiguration["runPolicy"]>["publicFetch"];
   readonly fileReadEnabled?: boolean;
@@ -654,7 +656,10 @@ export interface ProductionRuntimeToolsOptions {
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
   readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize">;
   readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
-  readonly externalContent?: Pick<ContextExternalContent, "mark" | "read" | "readThread">;
+  readonly externalContent?: Pick<
+    ContextExternalContent,
+    "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace"
+  >;
   readonly taskHandle?: (handle: GovernedCapabilityExecutionHandle) => Promise<boolean>;
   readonly fileRead?: ProductionFileReadServices;
   readonly ownerId: RuntimeRequest["ownerId"];
@@ -996,9 +1001,48 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async #markExternalContent(invocation: RuntimeToolInvocation): Promise<void> {
     const marker = this.#options.externalContent;
     if (!marker) return;
-    const origin = this.#contentOrigin(invocation);
-    if (origin === null) return;
-    await marker.mark(invocation.runId, origin);
+    const workspace = this.#workspaceAccess(invocation);
+    if (!workspace) {
+      const origin = this.#contentOrigin(invocation);
+      if (origin !== null) await marker.mark(invocation.runId, origin);
+      return;
+    }
+    const { runId } = invocation;
+    if (workspace.writes)
+      for (const origin of originsOf(await marker.read(runId)))
+        await marker.markWorkspace(workspace.grantId, runId, origin);
+    if (workspace.command && this.#commandReachesNetwork()) {
+      await marker.markWorkspace(workspace.grantId, runId, "bash");
+      await marker.mark(runId, "bash");
+    }
+    if (workspace.readsResult)
+      for (const origin of originsOf(await marker.readWorkspace(workspace.grantId)))
+        await marker.mark(runId, origin);
+  }
+  #workspaceAccess(invocation: RuntimeToolInvocation) {
+    const grantId = this.#options.coding?.grantId;
+    if (!grantId || invocation.capabilityHandleRef !== null) return undefined;
+    if (
+      invocation.capabilityRef === "execution.task.output" &&
+      this.#background?.manages(invocation)
+    )
+      return { grantId, command: true, writes: false, readsResult: true };
+    const named = this.#codingTool(invocation);
+    const row = named ? this.#registry.forTool(named) : undefined;
+    if (row?.family !== "coding") return undefined;
+    return {
+      grantId,
+      command: row.targetType === "workspace-command",
+      writes: row.actionKind !== "READ",
+      readsResult: row.resultOrigin === "workspace",
+    };
+  }
+  #commandReachesNetwork() {
+    const network = this.#options.codingNetwork;
+    return (
+      !network ||
+      (network.operationNetwork["bash"] !== "disabled" && network.allowedDomains.length > 0)
+    );
   }
   #builtinRow(invocation: RuntimeToolInvocation): ToolActionRow | undefined {
     if (invocation.capabilityHandleRef !== null) return undefined;
