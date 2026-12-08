@@ -41,17 +41,9 @@ enum VaultAssembly {
 }
 
 public struct VaultRootView: View {
-    enum Page: Hashable {
-        case add
-        case manual
-        case item(String)
-        case replace(String, VaultItemField)
-        case security
-    }
-
     @State private var model: VaultModel
     @State private var settings: SettingsStore
-    @State private var path: [Page] = []
+    @State private var path: [VaultRoute] = []
     private let close: () -> Void
 
     public init(api: DeviceAPI, confirmKey: DeviceKeySigner, close: @escaping () -> Void) {
@@ -61,28 +53,42 @@ public struct VaultRootView: View {
     }
 
     public var body: some View {
+        let nav = VaultNav(
+            push: { path.append($0) },
+            pop: { if !path.isEmpty { path.removeLast() } },
+            backToList: { path = [] })
         NavigationStack(path: $path) {
-            VaultListPage(model: model, open: { path.append(.item($0)) }, add: { path.append(.add) }, security: { path.append(.security) }, close: close)
-                .navigationDestination(for: Page.self) { page in
-                    switch page {
-                    case .add:
-                        VaultAddPage(manual: { path.append(.manual) }, back: pop)
-                    case .manual:
-                        VaultFormPage(model: model, done: { path = [] }, back: pop)
-                    case .item(let id):
-                        VaultItemPage(model: model, itemId: id, replace: { path.append(.replace(id, $0)) }, deleted: { path = [] }, back: pop)
-                    case .replace(let id, let field):
-                        VaultReplacePage(model: model, itemId: id, field: field, back: pop)
-                    case .security:
-                        VaultSecurityPage(model: model, settings: settings, back: pop)
-                    }
+            VaultRouteView(route: .list, model: model, settings: settings, nav: nav, close: close)
+                .navigationDestination(for: VaultRoute.self) { route in
+                    VaultRouteView(route: route, model: model, settings: settings, nav: nav, close: nil)
                 }
         }
         .task { await model.load() }
     }
+}
 
-    private func pop() {
-        if !path.isEmpty { path.removeLast() }
+struct VaultRouteView: View {
+    let route: VaultRoute
+    let model: VaultModel
+    let settings: SettingsStore
+    let nav: VaultNav
+    let close: (() -> Void)?
+
+    var body: some View {
+        switch route {
+        case .list:
+            VaultListPage(model: model, open: { nav.push(.item($0)) }, add: { nav.push(.add) }, security: { nav.push(.security) }, close: close)
+        case .add:
+            VaultAddPage(manual: { nav.push(.manual) }, back: nav.pop)
+        case .manual:
+            VaultFormPage(model: model, done: nav.backToList, back: nav.pop)
+        case .item(let id):
+            VaultItemPage(model: model, itemId: id, replace: { nav.push(.replace(id, $0)) }, deleted: nav.backToList, back: nav.pop)
+        case .replace(let id, let field):
+            VaultReplacePage(model: model, itemId: id, field: field, back: nav.pop)
+        case .security:
+            VaultSecurityPage(model: model, settings: settings, back: nav.pop)
+        }
     }
 }
 
@@ -91,7 +97,7 @@ struct VaultListPage: View {
     let open: (String) -> Void
     let add: () -> Void
     let security: () -> Void
-    let close: () -> Void
+    let close: (() -> Void)?
 
     var body: some View {
         SettingsPage(title: M.vaultTitle, close: close) {

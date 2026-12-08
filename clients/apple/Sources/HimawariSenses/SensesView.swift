@@ -166,23 +166,3 @@ extension SenseItem {
         }
     }
 }
-
-extension SenseState {
-    var label: String {
-        switch self {
-        case .on: L.text("state.on")
-        case .off: L.text("state.off")
-        case .systemDenied: L.text("state.systemDenied")
-        case .serverPaused: L.text("state.paused")
-        case .serverUnsupported: L.text("state.unsupported")
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .on: Color.hmSun
-        case .systemDenied: Color.hmSun
-        case .off, .serverPaused, .serverUnsupported: Color.hmMuted
-        }
-    }
-}

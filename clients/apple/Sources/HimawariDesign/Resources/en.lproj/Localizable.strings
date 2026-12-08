@@ -22,3 +22,9 @@
 "fileViewer.systemOpen" = "Open";
 "fileViewer.position" = "%1$d of %2$d";
 "fileViewer.audio" = "Audio";
+
+"accessState.on" = "On";
+"accessState.off" = "Off";
+"accessState.systemDenied" = "Not allowed in iOS";
+"accessState.paused" = "Paused";
+"accessState.unsupported" = "Server doesn't support this yet";

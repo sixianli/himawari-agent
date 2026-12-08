@@ -50,6 +50,8 @@ public struct HerPage: View {
         case importPreview
         case files
         case tasks
+        case vault(VaultRoute)
+        case permission(String)
     }
 
     @State private var settings: SettingsStore
@@ -71,7 +73,6 @@ public struct HerPage: View {
     @State private var passkeys: PasskeyStore?
     @State private var path: [Page]
     @State private var vaultCount: HerVaultCount = .unknown
-    @State private var vaultOpen = false
     @State private var deletionOpen = false
     private let listening: (any HerListening)?
     private let actions: DeviceActionsModel?
@@ -86,7 +87,7 @@ public struct HerPage: View {
     private var highlightsDevice: String?
     private var memoryOpening: MemoryRootView.Opening?
     private let countVault: () async -> HerVaultCount
-    private let vault: ((@escaping () -> Void) -> AnyView)?
+    private let vault: ((VaultRoute, VaultNav) -> AnyView)?
     private let tasks: (() -> AnyView)?
     private let server: String?
 
@@ -150,7 +151,9 @@ public struct HerPage: View {
             }
         }
         #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
-        vault = { close in AnyView(VaultRootView(api: api, confirmKey: confirmKey, close: close)) }
+        let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
+        let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
+        vault = { route, nav in AnyView(VaultRouteView(route: route, model: vaultModel, settings: vaultSettings, nav: nav, close: nil).task { if route == .list { await vaultModel.load() } }) }
         #else
         vault = nil
         #endif
@@ -187,7 +190,7 @@ public struct HerPage: View {
         let shown = vaultItems
         countVault = { shown }
         server = "https://himawari.example"
-        self.vault = vault.map { shown in { _ in shown } }
+        self.vault = vault.map { shown in { _, _ in shown } }
     }
 
     public var body: some View {
@@ -242,18 +245,14 @@ public struct HerPage: View {
         .sheet(isPresented: $deletionOpen) {
             perceptionDeletion?({ deletionOpen = false })
         }
-        .sheet(isPresented: $vaultOpen, onDismiss: { Task { vaultCount = await countVault() } }) {
-            vault?({ vaultOpen = false })
+        .onChange(of: path.isEmpty) { _, atRoot in
+            if atRoot { Task { vaultCount = await countVault() } }
         }
     }
 
     @ViewBuilder
     private func row(_ entry: HerEntry) -> some View {
-        if entry == .passwords {
-            Button { vaultOpen = true } label: {
-                HerButtonLabel(title: entry.title, icon: entry.icon)
-            }
-        } else if let page = page(entry) {
+        if let page = page(entry) {
             NavigationLink(value: page) {
                 HerLinkLabel(title: entry.title, icon: entry.icon)
             }
@@ -268,7 +267,7 @@ public struct HerPage: View {
         case .notifications: .notificationsHub
         case .voice: .voice
         case .dataAndApps: .dataAndApps
-        case .passwords: nil
+        case .passwords: .vault(.list)
         case .noMoreAsking: .allowances
         case .yourData: .yourData
         case .devices: .devices
@@ -373,6 +372,15 @@ public struct HerPage: View {
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }
             }
+        case .permission(let id):
+            if let actions {
+                PermissionAbilitiesPage(model: actions, permissionId: id)
+            }
+        case .vault(let route):
+            vault?(route, VaultNav(
+                push: { path.append(.vault($0)) },
+                pop: { path.removeLast() },
+                backToList: { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } }))
         }
     }
 
