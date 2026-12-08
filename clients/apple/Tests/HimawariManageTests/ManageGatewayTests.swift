@@ -149,7 +149,7 @@ final class ManageGatewayTests: XCTestCase {
         XCTAssertNotNil(highStakesCalls[1].confirm)
     }
 
-    func testPausingRemindersIsATightenButChangingTheirSettingsAsksForFaceID() async throws {
+    func testPausingRemindersAndChangingTheirSettingsBothSkipFaceID() async throws {
         let pause = transport()
         _ = try await gateway(pause).command(
             .v2, "proactive.pause", payload: [:], options: ManageCommandOptions(confirmReason: "暂停提醒")
@@ -164,7 +164,8 @@ final class ManageGatewayTests: XCTestCase {
             options: ManageCommandOptions(confirmReason: "改提醒设置")
         )
         let settingsCalls = await settings.calls
-        XCTAssertEqual(settingsCalls.map(\.path), [ManageGateway.challengePath, ManageGateway.gatewayPath])
+        XCTAssertEqual(settingsCalls.map(\.path), [ManageGateway.gatewayPath])
+        XCTAssertNil(settingsCalls[0].confirm)
     }
 
     func testTurningOnePushKindOffSkipsFaceIDButTurningItOnAsksForIt() async throws {
@@ -224,9 +225,10 @@ final class ManageGatewayTests: XCTestCase {
         for type in ["device.list.read", "server.status.read", "login.devices.read", "files.list.read", "data.export.status.read"] {
             XCTAssertEqual(ClientCapabilities.find(.v2, type)?.tier, .read, type)
         }
-        for type in ["device.rename", "device.revoke", "login.device.revoke", "login.devices.revoke_others", "data.export.start"] {
+        for type in ["device.revoke", "login.device.revoke", "login.devices.revoke_others", "data.export.start"] {
             XCTAssertEqual(ClientCapabilities.find(.v2, type)?.tier, .change, type)
         }
+        XCTAssertEqual(ClientCapabilities.find(.v2, "device.rename")?.tier, .tighten)
         XCTAssertEqual(ClientCapabilities.find(.v2, "data.export.cancel")?.tier, .routine)
     }
 
