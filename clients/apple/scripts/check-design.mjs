@@ -210,6 +210,16 @@ export function contrastRatio(foreground, background) {
 
 export function findContrastProblems(tokens, rule = TEXT_CONTRAST) {
   const problems = [];
+  for (const preset of tokens.bubbleOwnerPresets ?? []) {
+    for (const appearance of ["light", "dark"]) {
+      const ratio = contrastRatio(
+        parseColor(preset[appearance].on).slice(0, 3),
+        parseColor(preset[appearance].bubble).slice(0, 3),
+      );
+      if (ratio < rule.minimum)
+        problems.push({ appearance, fg: `${preset.id}.on`, bg: `${preset.id}.bubble`, ratio });
+    }
+  }
   for (const [appearance, palette] of Object.entries(tokens.color ?? {})) {
     const base = parseColor(palette.bg).slice(0, 3);
     const solid = (name) => over(parseColor(palette[name]), base);

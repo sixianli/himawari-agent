@@ -89,7 +89,7 @@ enum BubbleDates {
 
 extension Color {
     static var hmBubble: Color { DesignTokens.Colors.bubble.color }
-    static var hmBubbleOwner: Color { DesignTokens.Colors.bubbleOwner.color }
-    static var hmOnBubbleOwner: Color { DesignTokens.Colors.onBubbleOwner.color }
+    static var hmBubbleOwner: Color { AppearancePreferences.shared.ownerBubble.color }
+    static var hmOnBubbleOwner: Color { AppearancePreferences.shared.onOwnerBubble.color }
     static var hmBubbleCode: Color { DesignTokens.Colors.bubbleCode.color }
 }

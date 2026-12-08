@@ -183,6 +183,10 @@ public struct HerSectionView: View {
             ModelPage(store: workspace.personal) { path.removeLast() }
         case .workSettings:
             WorkSettingsPage(store: workspace.workSettings)
+        case .appearance:
+            AppearancePage()
+        case .bubbleColor:
+            BubbleColorPage()
         case .workSetting(let key):
             WorkSettingPage(store: workspace.workSettings, key: key) { path.removeLast() }
         case .memory:

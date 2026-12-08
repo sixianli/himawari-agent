@@ -30,7 +30,7 @@ final class SettingsPagesTests: XCTestCase {
 
     func testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom() throws {
         let pages: [(scene: String, name: String, atLeast: Int)] = [
-            ("next-3-her-personalization", "Personalization", 4),
+            ("next-3-her-personalization", "Personalization", 5),
             ("next-3-her-notifications-hub", "Notifications", 2),
             ("next-3-her-data", "Data and Apps", 2),
             ("next-3-her-your-data", "Your Data", 2),
@@ -44,6 +44,38 @@ final class SettingsPagesTests: XCTestCase {
             try DemoApp.openEveryRow(in: page, of: app, named: entry.name, atLeast: entry.atLeast)
             app.terminate()
         }
+    }
+
+    func testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected() throws {
+        let app = DemoApp.launch("next-14-her-appearance")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the appearance page has no list")
+        let system = page.buttons["跟随系统"]
+        let dark = page.buttons["深色"]
+        XCTAssertTrue(system.waitForExistence(timeout: 5), "the appearance page has no System choice")
+        XCTAssertTrue(system.isSelected, "System is not the default appearance")
+        XCTAssertFalse(dark.isSelected, "Dark is selected before anyone tapped it")
+        dark.tap()
+        XCTAssertTrue(dark.isSelected, "tapping Dark did not select it")
+        XCTAssertFalse(system.isSelected, "System stayed selected after choosing Dark")
+        system.tap()
+        XCTAssertTrue(system.isSelected, "tapping System did not select it again")
+    }
+
+    func testTheBubbleColorChoiceStartsOnDefaultAndOnlyTheTappedColorIsSelected() throws {
+        let app = DemoApp.launch("next-14-her-bubble-color")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the bubble color page has no list")
+        let standard = page.buttons["默认"]
+        let ocean = page.buttons["海蓝"]
+        XCTAssertTrue(standard.waitForExistence(timeout: 5), "the bubble color page has no Default choice")
+        XCTAssertTrue(standard.isSelected, "Default is not the default bubble color")
+        XCTAssertFalse(ocean.isSelected, "Ocean is selected before anyone tapped it")
+        ocean.tap()
+        XCTAssertTrue(ocean.isSelected, "tapping Ocean did not select it")
+        XCTAssertFalse(standard.isSelected, "Default stayed selected after choosing Ocean")
+        standard.tap()
+        XCTAssertTrue(standard.isSelected, "tapping Default did not select it again")
     }
 
     func testTheBackgroundWorkSettingsListTheLayersAndTheBudgetTheServerSends() throws {

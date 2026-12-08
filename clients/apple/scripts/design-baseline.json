@@ -114,6 +114,12 @@
     "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
   },
   {
+    "file": "Sources/HimawariShell/RootView.swift",
+    "code": "app-color-scheme",
+    "count": 1,
+    "why": "设置里的“外观”（浅色、深色、跟随系统，默认跟随系统）：Andy 2026-12-09 要求，对标 Claude iOS 的外观设置；唯一一处，值来自 AppearancePreferences"
+  },
+  {
     "file": "Sources/HimawariShell/DemoScenes.swift",
     "code": "app-color-scheme",
     "count": 1,

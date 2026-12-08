@@ -244,6 +244,15 @@
       ]
     },
     {
+      "feature": "个性化里的“外观”（浅色、深色、跟随系统）和“气泡颜色”（你发的消息的气泡）",
+      "scenes": ["next-14-her-appearance", "next-14-her-bubble-color"],
+      "checks": "个性化页有“外观”“气泡颜色”两行，点开有页面、能回来；外观默认选中“跟随系统”，点“深色”后深色被选中、跟随系统不再被选中，再点回去恢复；气泡颜色默认选中“默认”，列表是配置里的预设，点一个后只有它被选中（颜色真的显示在聊天气泡里，只能在 TestFlight 里看）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected",
+        "HimawariUITests/SettingsPagesTests/testTheBubbleColorChoiceStartsOnDefaultAndOnlyTheTappedColorIsSelected"
+      ]
+    },
+    {
       "feature": "后台办事设置：任务最多几层、一件后台任务最多花多少钱",
       "scenes": ["next-12-her-work-settings", "next-12-her-work-setting"],
       "checks": "列表照服务器给的项目列出层数和预算，每一行点开都有页面、能回来；填超出服务器范围的数“完成”按不了；最大字号下能滑到最后一行（真正保存到服务器还没测）",

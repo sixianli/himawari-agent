@@ -41,6 +41,8 @@ public struct HerPage: View {
         case model
         case workSettings
         case workSetting(String)
+        case appearance
+        case bubbleColor
         case serverStatus
         case developer
         case yourData
@@ -367,6 +369,10 @@ public struct HerPage: View {
             ModelPage(store: personal) { path.removeLast() }
         case .workSettings:
             WorkSettingsPage(store: workSettings)
+        case .appearance:
+            AppearancePage()
+        case .bubbleColor:
+            BubbleColorPage()
         case .workSetting(let key):
             WorkSettingPage(store: workSettings, key: key) { path.removeLast() }
         case .approvals:

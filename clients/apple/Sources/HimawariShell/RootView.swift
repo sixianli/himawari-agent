@@ -37,6 +37,7 @@ public struct HimawariRootView: View {
             #endif
         }
         .dismissesKeyboardOnOutsideTap()
+        .preferredColorScheme(AppearancePreferences.shared.appearance.colorScheme)
         .tint(Color.hmSun)
         .environment(\.fileViewerMarkdown, { AnyView(FileMarkdownBody(text: $0)) })
     }

@@ -1,5 +1,6 @@
 import Foundation
 import HimawariCore
+import HimawariDesign
 
 enum ManageLanguage: String {
     case zh
@@ -64,6 +65,28 @@ enum M {
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
+    static var appearanceTitle: String { text("外观", ja: "外観", en: "Appearance") }
+    static var appearanceFooter: String { text("“跟随系统”会随 iPhone 的浅色、深色模式自动切换。", ja: "「システム設定に合わせる」は iPhone のライト／ダークモードに自動で切り替わります。", en: "“System” follows your iPhone’s Light or Dark setting.") }
+    static func appearanceName(_ choice: AppearanceChoice) -> String {
+        switch choice {
+        case .system: text("跟随系统", ja: "システム設定に合わせる", en: "System")
+        case .light: text("浅色", ja: "ライト", en: "Light")
+        case .dark: text("深色", ja: "ダーク", en: "Dark")
+        }
+    }
+    static var bubbleColorTitle: String { text("气泡颜色", ja: "吹き出しの色", en: "Bubble Color") }
+    static var bubbleColorDefault: String { text("默认", ja: "デフォルト", en: "Default") }
+    static var bubbleColorFooter: String { text("只改你发的消息的气泡颜色，浅色和深色模式下都会用这个颜色。", ja: "あなたが送るメッセージの吹き出しの色だけを変えます。ライトでもダークでも同じ色になります。", en: "Changes the color of the bubbles for messages you send, in both Light and Dark.") }
+    static func bubbleColorValue(_ preset: BubbleOwnerPreset?) -> String {
+        preset.map(bubblePresetTitle) ?? bubbleColorDefault
+    }
+    static func bubblePresetTitle(_ preset: BubbleOwnerPreset) -> String {
+        switch ManageLanguage.current {
+        case .zh: preset.titleZh
+        case .ja: preset.titleJa
+        case .en: preset.titleEn
+        }
+    }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
