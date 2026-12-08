@@ -220,7 +220,7 @@ class SearchTools implements RuntimeToolPort {
       {
         capabilityRef: "reminder.set",
         capabilityHandleRef: null,
-        name: "reminder_set",
+        name: "reminder_create",
         description: "Set a reminder for the owner",
         parameters: {
           type: "object",
@@ -392,7 +392,7 @@ class TaskHandleTools extends SearchTools {
       capabilityRef: `execution.task.${action}`,
       capabilityHandleRef: null,
       handleBound: true,
-      name: `execution_task_${action}`,
+      name: `background_task_${action}`,
       description: `Task ${action}`,
       parameters: {
         type: "object",
@@ -610,7 +610,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       authority: "non-authoritative",
       kind: "owner-rules",
       ref: "owner-rules:agent",
-      content: `主人对 Himawari 的要求（主人亲口说过或在设置里填写的，回答时遵守）：\n- 主人在设置里填写的称呼是「${name}」，称呼主人时用它；对话里出现过不同的称呼时，以最后出现的为准。`,
+      content: `用户对 Himawari 的要求（用户亲口说过或在设置里填写的，回答时遵守）：\n- 用户在设置里填写的称呼是「${name}」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。`,
       dataClassification: "private",
     });
     const { bodies } = await conversation(
@@ -693,7 +693,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       return lastRole === "tool"
         ? { text: `已设好${index}` }
         : {
-            tool: "reminder_set",
+            tool: "reminder_create",
             input: JSON.stringify({ text: `交周报${index}`, due: "2026-11-06T15:00" }),
           };
     });
@@ -703,7 +703,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       const names = (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       );
-      expect(names).toEqual(["web_search", "reminder_set"]);
+      expect(names).toEqual(["web_search", "reminder_create"]);
     }
     expect(bodies[2]).toContain("2026-11-06 15:00（Asia/Tokyo）");
   });
@@ -719,7 +719,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (JSON.parse(bodies[0] ?? "").tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
-    ).toEqual(["web_search", "reminder_set", "device_action", "perception_read"]);
+    ).toEqual(["web_search", "reminder_create", "device_action", "perception_read"]);
     expect(bodies[0]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[1]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[2]).not.toContain(PERCEPTION_MARKER);
@@ -969,9 +969,9 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(bodies[2]).toContain("你是 Himawari。请用中文回答。");
     expect(bodies[2]).not.toContain("语气更轻松");
     expect(bundles.resolved.map(({ identity }) => identity.toolNames)).toEqual([
-      ["reminder_set"],
-      ["reminder_set"],
-      ["reminder_set"],
+      ["reminder_create"],
+      ["reminder_create"],
+      ["reminder_create"],
     ]);
   });
 
@@ -1095,10 +1095,10 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       const names = (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       );
-      expect(names).toEqual(["reminder_set", "web_search"]);
+      expect(names).toEqual(["reminder_create", "web_search"]);
     }
     expect(JSON.parse(bundles.frozen?.tools ?? "[]")).toEqual([
-      expect.objectContaining({ name: "reminder_set" }),
+      expect.objectContaining({ name: "reminder_create" }),
     ]);
     expect(handles).toEqual([
       ["run-prefix-1", { generation: 1, handleTools: 1 }],
@@ -1121,8 +1121,8 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         function: { name: string; description: string };
       }[];
       expect(
-        tools.find((tool) => tool.function.name === "reminder_set")?.function.description,
-      ).toBe("reminder_set 的旧版说明");
+        tools.find((tool) => tool.function.name === "reminder_create")?.function.description,
+      ).toBe("reminder_create 的旧版说明");
     }
   });
 
@@ -1306,7 +1306,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (index, body) => {
         PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
         if (body.includes("Do NOT continue it"))
-          return { tool: "reminder_set", input: '{"text":"x","due":"2026-11-06 15:00"}' };
+          return { tool: "reminder_create", input: '{"text":"x","due":"2026-11-06 15:00"}' };
         return { text: `回答${index}` };
       },
       () => undefined,
@@ -1337,26 +1337,26 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       },
     );
     expect(bundles.resolved.map(({ identity }) => identity.toolNames)).toEqual([
-      ["reminder_set"],
-      ["reminder_set"],
-      ["reminder_set"],
+      ["reminder_create"],
+      ["reminder_create"],
+      ["reminder_create"],
     ]);
     expect(bundles.frozen?.generation).toBe(1);
     expect(JSON.parse(bundles.frozen?.tools ?? "[]")).toEqual([
-      expect.objectContaining({ name: "reminder_set" }),
+      expect.objectContaining({ name: "reminder_create" }),
     ]);
     const names = bodies.map((body) =>
       (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
     );
-    expect(names[1]).toEqual(["reminder_set"]);
+    expect(names[1]).toEqual(["reminder_create"]);
     expect(names[2]).toEqual([
-      "reminder_set",
-      "execution_task_status",
-      "execution_task_output",
-      "execution_task_cancel",
-      "execution_task_start",
+      "reminder_create",
+      "background_task_status",
+      "background_task_output",
+      "background_task_cancel",
+      "background_task_start",
     ]);
     expect(handles).toEqual([
       ["run-prefix-1", { generation: 1, handleTools: 4 }],
@@ -1563,8 +1563,8 @@ class PageTools extends SearchTools {
       ...rest,
       {
         definition: "tool-result-recall",
-        name: "tool_result_recall",
-        capabilityRef: "context.tool_result_recall",
+        name: "tool_result_get",
+        capabilityRef: "context.tool_result_get",
         capabilityHandleRef: null,
       },
     ];
@@ -1587,7 +1587,7 @@ async function readingConversation(tools: PageTools, recallId = "call-0") {
       const last = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
       return last === "tool"
         ? { text: "第一篇讲的是 lorem ipsum。" }
-        : { tool: "tool_result_recall", input: JSON.stringify({ toolCallId: recallId }) };
+        : { tool: "tool_result_get", input: JSON.stringify({ toolCallId: recallId }) };
     },
     () => undefined,
     { tools },
@@ -1612,7 +1612,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     const cleared = toolContents(bodies[5] ?? "");
     expect(cleared).toHaveLength(5);
     expect(cleared[0]).toContain("编号 call-0");
-    expect(cleared[0]).toContain("tool_result_recall");
+    expect(cleared[0]).toContain("tool_result_get");
     expect(cleared[0]).not.toContain("网页正文0");
     expect(cleared[1]).toContain("编号 call-1");
     for (const [offset, index] of [2, 3, 4].entries())
@@ -1620,7 +1620,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     expect(findConversationBreak(bodies.slice(5))).toBeNull();
   });
 
-  it("[CLEAR-2] tool_result_recall brings back the original text of a cleared result as a new tool result at the end", async () => {
+  it("[CLEAR-2] tool_result_get brings back the original text of a cleared result as a new tool result at the end", async () => {
     const { bodies } = await readingConversation(new PageTools(1_500));
     const last = bodies.at(-1) ?? "";
     const contents = toolContents(last);
@@ -1638,16 +1638,14 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
         details?: Record<string, unknown>;
       }[]
     )
-      .filter(
-        (message) => message.role === "toolResult" && message.toolName === "tool_result_recall",
-      )
+      .filter((message) => message.role === "toolResult" && message.toolName === "tool_result_get")
       .map((message) => message.details);
     expect(recalls).toHaveLength(1);
     expect(recalls[0]).toMatchObject({ productOutcome: "succeeded", dispatchState: "accepted" });
     const missing = await readingConversation(new PageTools(1_500), "call-missing");
     const notFound = (
       missing.projection.saved as { toolName?: string; details?: Record<string, unknown> }[]
-    ).filter((message) => message.toolName === "tool_result_recall");
+    ).filter((message) => message.toolName === "tool_result_get");
     expect(notFound).toHaveLength(1);
     expect(notFound[0]?.details).toMatchObject({
       productOutcome: "failed",
@@ -1716,7 +1714,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
   it("[CLEAR-3] REVERSE: leaves every result in place when the older ones add up to less than 5000 tokens", async () => {
     const { bodies } = await readingConversation(new PageTools(400));
     expect(findConversationBreak(bodies)).toBeNull();
-    expect(bodies.some((body) => body.includes("tool_result_recall 按这个编号取回"))).toBe(false);
+    expect(bodies.some((body) => body.includes("tool_result_get 按这个编号取回"))).toBe(false);
   });
 
   it("[CLEAR-4] REVERSE: never clears the results of a tool that asks to stay in the context", async () => {

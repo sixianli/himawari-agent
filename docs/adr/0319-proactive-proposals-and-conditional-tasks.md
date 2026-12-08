@@ -36,9 +36,9 @@ verified_at: "e9de88c13b08897a5a87521d252d324bf1127946"
 
 都在 main `d7f08f89` 上核过。
 
-- 定时任务已有：`schedule_task` 支持一次、每天几点、每隔几分钟，能记“主人同意了的”提议和出自哪几句原话，主人在 App 的定时清单里能暂停、撤销（`packages/prompt-catalog/src/subthreads.ts` 的 `TOOL_SCHEDULE_TASK`）。
-- 消息下的选项已有（`offer_options`，`apps/agent-service/src/production-message-options.ts`），但没选的选项只标成 `stale`，拒绝没有记录。
-- 主动开口和推不推由主模型定（`tell_owner`，原话“推不推由你判断，先少推”）。
+- 定时任务已有：`scheduled_task_create` 支持一次、每天几点、每隔几分钟，能记“主人同意了的”提议和出自哪几句原话，主人在 App 的定时清单里能暂停、撤销（`packages/prompt-catalog/src/subthreads.ts` 的 `TOOL_SCHEDULE_TASK`）。
+- 消息下的选项已有（`reply_options_create`，`apps/agent-service/src/production-message-options.ts`），但没选的选项只标成 `stale`，拒绝没有记录。
+- 主动开口和推不推由主模型定（`user_notify`，原话“推不推由你判断，先少推”）。
 - 主人能给主动说的话打“做对了 / 不该做”（`decision.spoken.rate`，`apps/agent-service/src/production-spoken-decisions.ts`），但没找到把打分放进主对话上下文的代码。
 - 没有条件触发的任务；新邮件已经进[收件箱](0285-one-main-thread-subthreads-and-one-inbox.md)叫醒主对话。
 - 每轮会变的内容只放在最后一条用户消息里（`.agents/instructions/prompt-prefix.md` 第 2 条）。
@@ -49,8 +49,8 @@ verified_at: "e9de88c13b08897a5a87521d252d324bf1127946"
 
 分工照 Andy 2026-11-24 定的原则：要看情况判断的给主模型，规则固定的给程序。
 
-1. **不加新的定时器去“想提案”。** 主对话本来就会被主人的消息、新记忆、新邮件、感知叫醒，每一轮都可以顺手提案；想隔一阵再看，用 `schedule_task` 给自己定跟进。
-2. **提案的样子。** 在主对话说一句话，带依据（引用哪几条消息或记忆），下面用 `offer_options` 给“好”“换个时间”“不要”。只提这次真实可用的工具和已接应用做得到的事；缺数据就先提“接上某个应用”，说清接了能做什么。推不推由主模型定。
+1. **不加新的定时器去“想提案”。** 主对话本来就会被主人的消息、新记忆、新邮件、感知叫醒，每一轮都可以顺手提案；想隔一阵再看，用 `scheduled_task_create` 给自己定跟进。
+2. **提案的样子。** 在主对话说一句话，带依据（引用哪几条消息或记忆），下面用 `reply_options_create` 给“好”“换个时间”“不要”。只提这次真实可用的工具和已接应用做得到的事；缺数据就先提“接上某个应用”，说清接了能做什么。推不推由主模型定。
 3. **程序记下每个提案。** 新加一张提案记录表：一句话、依据、结果（同意、拒绝、没回）。主人点了“不要”，程序直接记拒绝；主人用文字拒绝，由主模型调一个记录工具标上，程序不猜意思（[ADR 0249](0249-the-model-judges-meaning-where-word-lists-guessed-it.md)）。没回的不算拒绝，也记下。
 4. **拒绝过和没回的提案每次都放进上下文**，放在最后一条用户消息里。新提案和旧的是不是同一件事、隔多久能再提，由主模型判断，不写死天数。
 5. **条件任务。** 一句话建一条“某件事发生了就做 X”，程序存条件原话、发生后做什么、一次还是每次、什么时候过期（主模型从主人的话里填，没说就问）。
@@ -83,8 +83,8 @@ verified_at: "e9de88c13b08897a5a87521d252d324bf1127946"
 
 代码已经全部合进 main：主动提案是 [PR 967](https://github.com/sixianli/himawari-agent/pull/967)，打分放进上下文、条件任务、任务清单和评测是 [PR 981](https://github.com/sixianli/himawari-agent/pull/981)。和上面写法不同的有三处：
 
-- 提案记录没有新建表，存在每位主人自己的状态记录里（`apps/agent-service/src/production-proposals.ts`），记录工具叫 `record_proposal_outcome`。提案除了挂在选项上（`offer_options` 的 `proposal`），被外来的事叫醒时用 `tell_owner` 直接说的提议也填 `proposal`，记进同一套记录。
-- 条件任务的工具是 `create_condition_task`、`update_condition_task`、`stop_condition_task`，表由迁移 `packages/persistence-sqlite/src/migrations/20261203043524_condition_tasks.sql` 建。等待清单不只在被推过来的事叫醒时附上，而是每轮都附，内容没变就不重发，因为主人自己说的话也可能让条件满足；“上次检查”只在被事件叫醒的那一轮记。
+- 提案记录没有新建表，存在每位主人自己的状态记录里（`apps/agent-service/src/production-proposals.ts`），记录工具叫 `proposal_outcome_record`。提案除了挂在选项上（`reply_options_create` 的 `proposal`），被外来的事叫醒时用 `user_notify` 直接说的提议也填 `proposal`，记进同一套记录。
+- 条件任务的工具是 `condition_task_create`、`condition_task_update`、`condition_task_cancel`，表由迁移 `packages/persistence-sqlite/src/migrations/20261203043524_condition_tasks.sql` 建。等待清单不只在被推过来的事叫醒时附上，而是每轮都附，内容没变就不重发，因为主人自己说的话也可能让条件满足；“上次检查”只在被事件叫醒的那一轮记。
 - 子线程满足条件后由程序停掉背后的定时，不靠子线程自己调。
 
 评测题集在 `evals/proactive/suite.json`，跑法见 `scripts/evals/proactive-live.eval.ts`。

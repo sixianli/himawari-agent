@@ -5,19 +5,19 @@
 用途：device_action describe 结果里 alarm.list 的用法说明
 位置：tool-result　输出：free-text
 ----
-读出 Himawari 在这台设备上设过、还没响完的闹钟（只看得到 Himawari 自己设的，看不到主人在“时钟”App 里设的）。结果 done.alarms 里每项有 alarmId、time（设备当地时间）和 state。
+读出 Himawari 在这台设备上设过、还没响完的闹钟（只看得到 Himawari 自己设的，看不到用户在“时钟”App 里设的）。结果 done.alarms 里每项有 alarmId、time（设备当地时间）和 state。
 
 == tools.result.device-action.usage.calendar-change ==
 用途：device_action describe 结果里 calendar.update、calendar.delete 的用法说明
 位置：tool-result　输出：free-text
 ----
-eventId 用 calendar.read 结果里那个日程的 eventId；手里没有就先用 calendar.read 读出来，不要找主人要编号。
+eventId 用 calendar.read 结果里那个日程的 eventId；手里没有就先用 calendar.read 读出来，不要找用户要编号。
 
 == tools.result.device-action.usage.calendar-read ==
 用途：device_action describe 结果里 calendar.read 的用法说明
 位置：tool-result　输出：free-text
 ----
-在设备的日历里读出 from 到 to 之间的日程，时间都是设备当地时间。主人问起安排、要改或删某个日程时先用它：结果 done.events 里每项的 eventId 就是 calendar.update、calendar.delete 要的编号，照抄，不要猜。done.truncated 为 true 表示条目太多没给全，缩短时间范围再读。
+在设备的日历里读出 from 到 to 之间的日程，时间都是设备当地时间。用户问起安排、要改或删某个日程时先用它：结果 done.events 里每项的 eventId 就是 calendar.update、calendar.delete 要的编号，照抄，不要猜。done.truncated 为 true 表示条目太多没给全，缩短时间范围再读。
 
 == tools.result.device-action.usage.contact-search ==
 用途：device_action describe 结果里 contact.search 的用法说明
@@ -29,37 +29,37 @@ eventId 用 calendar.read 结果里那个日程的 eventId；手里没有就先�
 用途：device_action describe 结果里 contact.update 的用法说明
 位置：tool-result　输出：free-text
 ----
-contactId 用 contact.search 结果里那个人的 contactId；手里没有就先用 contact.search 查出来，不要找主人要编号。
+contactId 用 contact.search 结果里那个人的 contactId；手里没有就先用 contact.search 查出来，不要找用户要编号。
 
 == tools.result.device-action.usage.device-reminder ==
 用途：device_action describe 结果里 device_reminder 两个动作的用法说明
 位置：tool-result　输出：free-text
 ----
-这个动作操作的是设备上苹果的“提醒事项”App。主人说“提醒我……”时默认用 Himawari 自己的提醒，不用这个动作；只有主人明说要放进“提醒事项”App 或其中某个清单时才用它。
+这个动作操作的是设备上苹果的“提醒事项”App。用户说“提醒我……”时默认用 Himawari 自己的提醒，不用这个动作；只有用户明说要放进“提醒事项”App 或其中某个清单时才用它。
 
 == tools.result.device-action.usage.device-reminder-complete ==
 用途：device_action describe 结果里 device_reminder.complete 的用法说明
 位置：tool-result　输出：free-text
 ----
-reminderId 用 device_reminder.read 结果里那条提醒的 reminderId；手里没有就先用 device_reminder.read 读出来，不要找主人要编号。
+reminderId 用 device_reminder.read 结果里那条提醒的 reminderId；手里没有就先用 device_reminder.read 读出来，不要找用户要编号。
 
 == tools.result.device-action.usage.device-reminder-read ==
 用途：device_action describe 结果里 device_reminder.read 的用法说明
 位置：tool-result　输出：free-text
 ----
-读设备上苹果“提醒事项”App 里的提醒。默认只读没完成的；includeCompleted 为 true 时连已完成的一起读；list 填清单名只读这个清单；query 填字只读标题或备注里有这些字的。主人问“提醒事项”App 里有什么、或要把其中一条标成完成时先用它：结果 done.reminders 里每项的 reminderId 就是 device_reminder.complete 要的编号，照抄，不要猜。done.truncated 为 true 表示条目太多没给全，加 list 或 query 再读。
+读设备上苹果“提醒事项”App 里的提醒。默认只读没完成的；includeCompleted 为 true 时连已完成的一起读；list 填清单名只读这个清单；query 填字只读标题或备注里有这些字的。用户问“提醒事项”App 里有什么、或要把其中一条标成完成时先用它：结果 done.reminders 里每项的 reminderId 就是 device_reminder.complete 要的编号，照抄，不要猜。done.truncated 为 true 表示条目太多没给全，加 list 或 query 再读。
 
 == tools.result.device-action.usage.device-status ==
 用途：device_action describe 结果里 device.status 的用法说明
 位置：tool-result　输出：free-text
 ----
-读这台设备此刻的状态：电量、是否在充电、是否开着低电量模式、联网方式，以及声音从哪里出（扬声器、耳机、蓝牙设备、CarPlay）。主人问“手机还有多少电”“我连着什么网”“耳机连上没有”这类事时使用；不用先问主人。结果 done 里有 batteryPercent、charging、lowPowerMode、network（wifi、cellular、wired、other 或 none）和 audioOutputs（每项有 kind 和 name）。读不到的项不会出现，不要猜。
+读这台设备此刻的状态：电量、是否在充电、是否开着低电量模式、联网方式，以及声音从哪里出（扬声器、耳机、蓝牙设备、CarPlay）。用户问“手机还有多少电”“我连着什么网”“耳机连上没有”这类事时使用；不用先问用户。结果 done 里有 batteryPercent、charging、lowPowerMode、network（wifi、cellular、wired、other 或 none）和 audioOutputs（每项有 kind 和 name）。读不到的项不会出现，不要猜。
 
 == tools.result.device-action.usage.home-control ==
 用途：device_action describe 结果里 home.control 的用法说明
 位置：tool-result　输出：free-text
 ----
-accessoryId 用 home.read 结果里那个配件的 accessoryId；手里没有就先用 home.read 读出来，不要找主人要编号。
+accessoryId 用 home.read 结果里那个配件的 accessoryId；手里没有就先用 home.read 读出来，不要找用户要编号。
 
 == tools.result.device-action.usage.home-read ==
 用途：device_action describe 结果里 home.read 的用法说明
@@ -71,4 +71,4 @@ accessoryId 用 home.read 结果里那个配件的 accessoryId；手里没有就
 用途：device_action describe 结果里 location.current 的用法说明
 位置：tool-result　输出：free-text
 ----
-让这台设备现在定一次位，拿到主人此刻在哪。主人问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问主人。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示主人只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。
+让这台设备现在定一次位，拿到用户此刻在哪。用户问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问用户。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示用户只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。

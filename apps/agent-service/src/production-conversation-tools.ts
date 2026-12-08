@@ -151,7 +151,7 @@ export class ProductionConversationTools {
     const shown = clipped(line.text, maximum);
     return {
       sequence: line.sequence,
-      speaker: line.role === "owner" ? "主人" : "你",
+      speaker: line.role === "owner" ? "用户" : "你",
       time: line.committedAt,
       text: shown.text,
       ...(shown.truncated ? { truncated: true } : {}),
