@@ -37,9 +37,9 @@ struct MemoryImportPastePage: View {
             Button {
                 let text = pasted
                 openPreview()
-                Task { await store.preview(.assistant, files: [MemoryImportFile(name: M.importSource(.assistant), text: text)]) }
+                Task { await store.paste(text, name: M.importSource(.assistant), reason: M.confirmImportPasted) }
             } label: {
-                Text(M.splitIntoItems).frame(maxWidth: .infinity)
+                Text(M.importPasted).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)

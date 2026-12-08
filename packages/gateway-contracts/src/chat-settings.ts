@@ -233,6 +233,7 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("data.export.start", EXPORT_FILE),
   notSetting("data.export.cancel", EXPORT_FILE),
   notSetting("memory.import.commit", MEMORY_CONTENT),
+  notSetting("memory.import.paste", MEMORY_CONTENT),
   notSetting("memory.import.undo", MEMORY_CONTENT),
   notSetting("memory.mutate", MEMORY_CONTENT),
   setting(
