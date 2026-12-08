@@ -19,7 +19,12 @@ for attempt in 1 2 3 4; do
   [ "$attempt" = 4 ] && { echo "CI_HOSTED_PREPARE_APT_UPDATE_FAILED after $attempt attempts" >&2; exit 100; }
   sleep $((attempt * 30))
 done
-timeout -k 10 600 apt-get install -y -q -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 --no-install-recommends bubblewrap socat ripgrep apparmor-utils restic
+for attempt in 1 2 3; do
+  timeout -k 10 300 apt-get install -y -q -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 --no-install-recommends bubblewrap socat ripgrep apparmor-utils restic && break
+  [ "$attempt" = 3 ] && { echo "CI_HOSTED_PREPARE_APT_INSTALL_FAILED after $attempt attempts" >&2; exit 100; }
+  dpkg --configure -a || true
+  sleep $((attempt * 30))
+done
 
 profile=/etc/apparmor.d/bwrap
 cat > "$profile" <<'PROFILE'

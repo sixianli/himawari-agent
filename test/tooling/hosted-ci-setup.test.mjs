@@ -77,6 +77,17 @@ describe("托管机器的准备脚本", () => {
     expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+timeout .*apt-get update/u);
     expect(text).toContain("CI_HOSTED_PREPARE_APT_UPDATE_FAILED");
   });
+  it("装沙箱测试要的包时镜像卡住超时就隔一会儿重试，几次都不行才失败，不再一次超时整个作业就红", () => {
+    const text = readFileSync(script, "utf8");
+    const installs = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes("apt-get install"));
+    expect(installs.length).toBe(1);
+    expect(installs[0]).toMatch(/&& break$/u);
+    expect(text).toMatch(/for attempt in 1 2 3; do\n\s+timeout .*apt-get install/u);
+    expect(text).toContain("CI_HOSTED_PREPARE_APT_INSTALL_FAILED");
+  });
   it("装系统包的每一次 apt-get 都有总时限，镜像卡住不回话时几分钟内放弃重试，不占满作业的一小时", () => {
     const text = readFileSync(script, "utf8");
     const apt = text
