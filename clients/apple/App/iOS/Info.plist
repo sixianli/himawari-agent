@@ -83,7 +83,7 @@
 		<string>你问“我现在在哪”“附近有什么”时，要用精确位置才答得准。</string>
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
-	<string>读步数、睡眠、心率和锻炼，存在你自己的服务器上。</string>
+	<string>每天读一次睡眠、步数、静息心率和锻炼，存成每天一条摘要，放在你自己的服务器上。</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Himawari 只读健康数据，不往健康 App 里写任何东西。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -91,7 +91,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>你点“开始听”后，听周围的话并在这台 iPhone 上转成字；录音转完就删</string>
 	<key>NSMotionUsageDescription</key>
-	<string>判断 AirPods 是不是戴在耳朵上，好知道是不是你在叫 Himawari；打开“健康与运动”感知后，也记下你在走路、跑步还是开车，存在你自己的服务器上</string>
+	<string>判断 AirPods 是不是戴在耳朵上，好知道是不是你在叫 Himawari</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>在这台 iPhone 上把听到的话转成字</string>
 	<key>UIFileSharingEnabled</key>

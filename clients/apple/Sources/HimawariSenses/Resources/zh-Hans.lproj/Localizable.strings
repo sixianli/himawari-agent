@@ -29,9 +29,9 @@
 "item.calendar.confirm" = "服务器上的日程副本会删掉，手机日历里的不动。";
 
 "item.health.name" = "健康";
-"item.health.detail" = "步数、睡眠、心率";
+"item.health.detail" = "睡眠、步数、静息心率";
 "item.health.headline" = "让 Himawari 知道你的身体状况";
-"item.health.records" = "步数、睡眠、心率、锻炼，和你在走路、跑步还是开车";
+"item.health.records" = "每天一条：睡了多久、走了多少步、静息心率；每次锻炼一条";
 "item.health.denied" = "iPhone 没让 Himawari 读健康数据";
 "item.health.deniedDetail" = "打开前 Himawari 不知道你睡了多久、走了多少。";
 
@@ -108,13 +108,8 @@
 "row.place" = "一个地方";
 "row.steps" = "走了 %@ 步";
 "row.sleep" = "睡了 %@";
-"row.heartRate" = "心率 %@ 次/分";
+"row.restingHeartRate" = "静息心率 %@";
 "row.workout" = "锻炼 %@";
-"row.activity.walking" = "在走路";
-"row.activity.running" = "在跑步";
-"row.activity.cycling" = "在骑车";
-"row.activity.driving" = "在开车";
-"row.activity.stationary" = "停下来了";
 "row.photo" = "拍了一张照片";
 "row.screenshot" = "截了一张屏";
 "row.clipboard" = "拷贝了：%@";

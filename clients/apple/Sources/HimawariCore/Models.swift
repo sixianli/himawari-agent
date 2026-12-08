@@ -60,6 +60,16 @@ public struct PerceptionSenseSwitch: Codable, Sendable, Equatable {
     public let enabled: Bool
 }
 
+public struct HealthCollection: Codable, Sendable, Equatable {
+    public let backfillDays: Int
+    public let settleHours: Int
+
+    public init(backfillDays: Int, settleHours: Int) {
+        self.backfillDays = backfillDays
+        self.settleHours = settleHours
+    }
+}
+
 public struct PerceptionSummary: Codable, Sendable, Equatable {
     public let recordTextCharacters: Int?
     public let recordTypes: [String: PerceptionTypeRule]?
@@ -68,6 +78,7 @@ public struct PerceptionSummary: Codable, Sendable, Equatable {
     public let senses: [PerceptionSenseSwitch]?
     public let retentionDays: [String: Int]?
     public let mirrorKinds: [String: [String: PerceptionFieldRule]]?
+    public let health: HealthCollection?
 
     public init(
         recordTextCharacters: Int? = nil,
@@ -76,7 +87,8 @@ public struct PerceptionSummary: Codable, Sendable, Equatable {
         pausedUntil: String? = nil,
         senses: [PerceptionSenseSwitch]? = nil,
         retentionDays: [String: Int]? = nil,
-        mirrorKinds: [String: [String: PerceptionFieldRule]]? = nil
+        mirrorKinds: [String: [String: PerceptionFieldRule]]? = nil,
+        health: HealthCollection? = nil
     ) {
         self.recordTextCharacters = recordTextCharacters
         self.recordTypes = recordTypes
@@ -85,6 +97,7 @@ public struct PerceptionSummary: Codable, Sendable, Equatable {
         self.senses = senses
         self.retentionDays = retentionDays
         self.mirrorKinds = mirrorKinds
+        self.health = health
     }
 }
 

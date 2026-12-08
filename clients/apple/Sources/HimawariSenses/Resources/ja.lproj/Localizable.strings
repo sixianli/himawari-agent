@@ -29,9 +29,9 @@
 "item.calendar.confirm" = "サーバー上の予定のコピーを削除します。iPhone のカレンダーはそのままです。";
 
 "item.health.name" = "ヘルスケア";
-"item.health.detail" = "歩数・睡眠・心拍数";
+"item.health.detail" = "睡眠・歩数・安静時心拍数";
 "item.health.headline" = "体の調子を知らせる";
-"item.health.records" = "歩数・睡眠・心拍数・ワークアウトと、歩いている・走っている・運転中かどうか";
+"item.health.records" = "1 日 1 件：睡眠時間・歩数・安静時心拍数。ワークアウトは 1 回 1 件";
 "item.health.denied" = "iPhone がヘルスケアデータを許可していません";
 "item.health.deniedDetail" = "許可するまで、睡眠や歩数はわかりません。";
 
@@ -108,13 +108,8 @@
 "row.place" = "ある場所";
 "row.steps" = "%@ 歩";
 "row.sleep" = "%@ 睡眠";
-"row.heartRate" = "心拍数 %@";
+"row.restingHeartRate" = "安静時心拍数 %@";
 "row.workout" = "ワークアウト %@";
-"row.activity.walking" = "歩いている";
-"row.activity.running" = "走っている";
-"row.activity.cycling" = "自転車";
-"row.activity.driving" = "運転中";
-"row.activity.stationary" = "止まった";
 "row.photo" = "写真を撮った";
 "row.screenshot" = "スクリーンショットを撮った";
 "row.clipboard" = "コピー：%@";

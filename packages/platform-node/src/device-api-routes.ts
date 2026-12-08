@@ -635,6 +635,7 @@ export async function presentDevicePerception(
       enabled: status.senses.includes(sense),
     })),
     retentionDays: service.retentionDays(settings),
+    health: service.healthCollection(),
     deletionRevision: (await service.deletionFeed(scope, Number.MAX_SAFE_INTEGER)).revision,
     usageLimits: usage.limits.map(({ key, unit, limit, onReach, state }) => ({
       key,

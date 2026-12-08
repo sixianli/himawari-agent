@@ -23,17 +23,10 @@ struct RefusingTransport: PerceptionTransport, MirrorTransport {
         let store = MemoryLocalStore()
         let queue = PerceptionQueue(store: store, transport: RefusingTransport())
         let sink = SenseSink(queue: queue, mirror: MirrorSync(store: store, transport: RefusingTransport()), store: store, configuration: { nil })
-        let observation = SenseObservations.health(.steps, value: 10, unit: "count", start: Date(timeIntervalSince1970: 0), end: Date(timeIntervalSince1970: 3600))
-        let kept = await sink.keep(observation, id: "health-steps-0")
+        let observation = SenseObservations.workout(minutes: 30, start: Date(timeIntervalSince1970: 0), end: Date(timeIntervalSince1970: 1800), workoutType: "running")
+        let kept = await sink.keep(observation, id: "health-workout-0")
         #expect(!kept)
         let pending = await queue.pendingRecords
         #expect(pending.isEmpty)
-    }
-
-    @Test func healthIsReadAgainForTheLastTwoDaysEvenWhenTheCursorIsNewer() {
-        let hour = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(HealthReadWindow.start(anchor: hour, lastFullHour: hour) == hour.addingTimeInterval(-48 * 3600))
-        let older = hour.addingTimeInterval(-5 * 86_400)
-        #expect(HealthReadWindow.start(anchor: older, lastFullHour: hour) == older)
     }
 }

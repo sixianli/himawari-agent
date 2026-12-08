@@ -418,7 +418,11 @@ export class SqlitePerceptionOperations {
         episodeId,
         ownerId: input.ownerId,
         agentId: input.agentId,
-        excluded: JSON.stringify([...input.episodeAnchorTypes, ...input.episodeBoundaryTypes]),
+        excluded: JSON.stringify([
+          ...input.episodeAnchorTypes,
+          ...input.episodeBoundaryTypes,
+          ...input.episodeDetachedTypes,
+        ]),
       });
     this.recount([episodeId]);
   }
@@ -444,6 +448,7 @@ export class SqlitePerceptionOperations {
   ): string | null {
     const at = record.occurredAtMs;
     if ((input.episodeBoundaryTypes as readonly string[]).includes(record.type)) return null;
+    if ((input.episodeDetachedTypes as readonly string[]).includes(record.type)) return null;
     if (!(input.episodeAnchorTypes as readonly string[]).includes(record.type)) {
       const inside = this.database
         .prepare(

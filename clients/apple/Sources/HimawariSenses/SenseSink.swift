@@ -43,6 +43,8 @@ public final class SenseSink {
 
     public var localStore: LocalStore { store }
 
+    public var healthCollection: HealthCollection? { configuration()?.perception?.health }
+
     public func record(_ observation: SenseObservation, id: String? = nil, captureSource: String = SenseRecordBuilder.captureSource) {
         Task { await keep(observation, id: id, captureSource: captureSource) }
     }

@@ -121,18 +121,11 @@ public enum SenseObservations {
         return SenseObservation(type: "location.region", occurredAt: date, evidence: evidence)
     }
 
-    public enum HealthKind: String, Sendable, CaseIterable {
-        case steps
-        case sleep
-        case heartRate = "heart_rate"
-        case workout
-    }
-
-    public static func health(_ kind: HealthKind, value: Double, unit: String, start: Date, end: Date, workoutType: String? = nil) -> SenseObservation {
+    public static func workout(minutes: Double, start: Date, end: Date, workoutType: String?) -> SenseObservation {
         var evidence: [String: JSONScalar] = [
-            "subtype": .string(kind.rawValue),
-            "value": .number(value),
-            "unit": .string(unit),
+            "subtype": .string("workout"),
+            "value": .number(minutes),
+            "unit": .string("min"),
             "startMs": SenseRecordBuilder.milliseconds(start),
             "endMs": SenseRecordBuilder.milliseconds(end),
         ]
@@ -140,26 +133,15 @@ public enum SenseObservations {
         return SenseObservation(type: "health.sample", occurredAt: end, evidence: evidence)
     }
 
-    public enum Activity: String, Sendable, CaseIterable {
-        case stationary
-        case walking
-        case running
-        case cycling
-        case driving
-    }
-
-    public enum Certainty: String, Sendable {
-        case low
-        case medium
-        case high
-    }
-
-    public static func motion(_ activity: Activity, certainty: Certainty, at date: Date) -> SenseObservation {
-        SenseObservation(
-            type: "motion.activity",
-            occurredAt: date,
-            evidence: ["activity": .string(activity.rawValue), "certainty": .string(certainty.rawValue)]
-        )
+    public static func healthDay(_ summary: HealthDaySummary) -> SenseObservation? {
+        var evidence: [String: JSONScalar] = [:]
+        if let asleep = summary.asleepMinutes { evidence["asleepMinutes"] = .number(Double(asleep)) }
+        if let bedAt = summary.bedAt { evidence["bedAtMs"] = SenseRecordBuilder.milliseconds(bedAt) }
+        if let wakeAt = summary.wakeAt { evidence["wakeAtMs"] = SenseRecordBuilder.milliseconds(wakeAt) }
+        if let steps = summary.steps { evidence["steps"] = .number(Double(steps)) }
+        if let resting = summary.restingHeartRate { evidence["restingHeartRate"] = .number(Double(resting)) }
+        guard !evidence.isEmpty else { return nil }
+        return SenseObservation(type: "health.day", occurredAt: summary.noon, evidence: evidence)
     }
 
     public static func photo(assetId: String, screenshot: Bool, createdAt: Date, latitude: Double?, longitude: Double?) -> SenseObservation {

@@ -23,7 +23,7 @@ public enum SenseItem: String, Codable, Sendable, CaseIterable, Identifiable {
     public var recordTypes: [String] {
         switch self {
         case .location: ["location.visit", "location.region"]
-        case .health: ["health.sample", "motion.activity"]
+        case .health: ["health.day", "health.sample"]
         case .photos: ["photo.asset", "photo.screenshot"]
         case .clipboard: ["clipboard.item"]
         case .calendar, .contacts: []
@@ -193,13 +193,5 @@ public final class SenseSwitches: @unchecked Sendable {
             if let item = SenseItem(rawValue: key) { result[item] = value }
         }
         return result
-    }
-}
-
-public enum HealthReadWindow {
-    public static let reread: TimeInterval = 48 * 3600
-
-    public static func start(anchor: Date, lastFullHour: Date) -> Date {
-        min(anchor, lastFullHour.addingTimeInterval(-reread))
     }
 }

@@ -33,6 +33,7 @@ import {
   PERCEPTION_DEVICE_TIME_MAXIMUM,
   PERCEPTION_EPISODE_ANCHOR_TYPES,
   PERCEPTION_EPISODE_BOUNDARY_TYPES,
+  PERCEPTION_EPISODE_DETACHED_TYPES,
   PERCEPTION_MEDIA_KINDS,
   PERCEPTION_RECORD_ID_PATTERN,
   PERCEPTION_RECORD_TYPE_NAMES,
@@ -225,6 +226,14 @@ export class PerceptionService {
       this.#incoming(),
       (this.#options.randomBytes ?? randomBytes)(16).toString("hex"),
     );
+  }
+
+  healthCollection(): { readonly backfillDays: number; readonly settleHours: number } {
+    const configuration = this.#options.configuration();
+    return {
+      backfillDays: configuration.healthBackfillDays,
+      settleHours: configuration.healthSettleHours,
+    };
   }
 
   settings(scope: PerceptionScope): Promise<PerceptionSettings> {
@@ -583,6 +592,7 @@ export class PerceptionService {
               episodeMaximumMs: configuration.episodeMaximumSeconds * 1000,
               episodeAnchorTypes: PERCEPTION_EPISODE_ANCHOR_TYPES,
               episodeBoundaryTypes: PERCEPTION_EPISODE_BOUNDARY_TYPES,
+              episodeDetachedTypes: PERCEPTION_EPISODE_DETACHED_TYPES,
             });
       } finally {
         await this.#options.store.releaseContent({

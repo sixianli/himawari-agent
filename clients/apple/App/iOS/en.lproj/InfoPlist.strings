@@ -7,10 +7,10 @@
 "NSRemindersFullAccessUsageDescription" = "Used when you ask Himawari to add a reminder or check one off.";
 "NSMicrophoneUsageDescription" = "After you tap Start listening, Himawari listens around you and turns speech into text on this iPhone. When you dictate, your words are turned into text and sent to Himawari. Audio is deleted once transcribed.";
 "NSSpeechRecognitionUsageDescription" = "Turn what Himawari hears into text on this iPhone.";
-"NSMotionUsageDescription" = "Check whether your AirPods are in your ears, to tell that it is you calling. With Health and motion sensing on, it also records whether you're walking, running or driving, stored on your own server.";
+"NSMotionUsageDescription" = "Check whether your AirPods are in your ears, to tell that it is you calling.";
 "NSLocationWhenInUseUsageDescription" = "Records where you arrive and how long you stay, stored on your own server. When you tap Where I am, your current location is sent to Himawari.";
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "Records where you arrive and how long you stay even when Himawari is closed, stored on your own server.";
-"NSHealthShareUsageDescription" = "Reads steps, sleep, heart rate and workouts, stored on your own server.";
+"NSHealthShareUsageDescription" = "Reads sleep, steps, resting heart rate and workouts once a day and keeps one summary per day on your own server.";
 "NSHealthUpdateUsageDescription" = "Himawari only reads health data and never writes anything to the Health app.";
 "NSPhotoLibraryUsageDescription" = "Records when and where new photos and screenshots were taken; those photos themselves are not uploaded. Photos you pick under + are sent to Himawari.";
 "CurrentLocation" = "When you ask where you are or what's nearby, Himawari needs your precise location to answer accurately.";

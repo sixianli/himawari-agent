@@ -473,7 +473,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | ---- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 听   | `speech.utterance`（一句话的转写）                                                                                           |
 | 位置 | `location.visit`（到访）、`location.region`（进出登记地点）                                                                  |
-| 身体 | `health.sample`（睡眠、心率、锻炼、步数，子类型在依据里）、`motion.activity`（步行、跑步、骑车、开车）                       |
+| 身体 | `health.day`（每天一条摘要：睡眠、步数、静息心率）、`health.sample`（一次锻炼一条）                                          |
 | 眼   | `photo.asset`、`photo.screenshot`、`camera.capture`、`share.item`、`screen.text`（手机或 Mac 屏幕认出的字）                  |
 | 读   | `web.page`、`message.text`（短信和 iMessage）、`clipboard.item`                                                              |
 | 周围 | `context.now_playing`、`context.connectivity`、`context.power`、`context.focus`、`context.app`（Mac 前台 App）、`home.state` |
@@ -619,7 +619,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | 在日程中        | 日历镜像                                                  | 跟随日程本身               |
 | 在和人说话      | 最近的 `speech.utterance` 里有主人和别人                  | 2 分钟                     |
 | 在睡觉          | 健康数据的睡眠、设备长时间静止、夜间                      | 30 分钟                    |
-| 在开车或运动    | `motion.activity`、`context.connectivity`（连着车载蓝牙） | 5 分钟                     |
+| 在开车          | `context.connectivity`（连着车载蓝牙）                    | 5 分钟                     |
 | 正在看 Himawari | `presence.app` 和现有的网页心跳                           | 45 秒（同现有规则）        |
 | 专注模式        | `context.focus`                                           | 10 分钟                    |
 

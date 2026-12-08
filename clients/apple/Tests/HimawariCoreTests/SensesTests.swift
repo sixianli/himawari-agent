@@ -31,8 +31,10 @@ import Testing
             "startMs": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
             "endMs": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
         ]),
-        "motion.activity": PerceptionTypeRule(sense: "body", text: "none", evidence: [
-            "activity": PerceptionFieldRule(kind: "enum", maximum: nil, optional: nil),
+        "health.day": PerceptionTypeRule(sense: "body", text: "none", evidence: [
+            "asleepMinutes": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
+            "steps": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
+            "restingHeartRate": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
         ]),
         "photo.asset": PerceptionTypeRule(sense: "vision", text: "optional", evidence: [
             "assetId": PerceptionFieldRule(kind: "string", maximum: 128, optional: nil),
@@ -288,7 +290,7 @@ import Testing
         let visit = try SenseRecordBuilder.record(SenseObservations.visit(latitude: 34.7, longitude: 135.5, accuracyMeters: nil, arrivedAt: moment, departedAt: nil, placeName: nil), types: Self.types, textLimit: 8)
         let morning = try SenseRecordBuilder.record(SenseObservations.clipboard(text: "a", sourceApp: nil, at: moment), types: Self.types, textLimit: 8)
         let later = try SenseRecordBuilder.record(SenseObservations.clipboard(text: "b", sourceApp: nil, at: moment.addingTimeInterval(3600)), types: Self.types, textLimit: 8)
-        let health = try SenseRecordBuilder.record(SenseObservations.motion(.walking, certainty: .high, at: moment.addingTimeInterval(-86_400)), types: Self.types, textLimit: 8)
+        let health = try SenseRecordBuilder.record(SenseObservations.healthDay(HealthDaySummary(noon: moment.addingTimeInterval(-86_400), steps: 8000))!, types: Self.types, textLimit: 8)
         for record in [visit, morning, later, health] { try await queue.add(record) }
         try await queue.add(TrackPointUpload(at: moment, latitude: 34.7, longitude: 135.5, accuracyMeters: nil, speedMetersPerSecond: nil))
         let through = HandoverPlanner.timestamp(moment.addingTimeInterval(60))
@@ -296,7 +298,7 @@ import Testing
             ["revision": revision, "kind": kind, "deviceId": device, "day": day, "types": types, "recordIds": ids, "includesTrack": track, "through": through]
         }
         exchange.enqueue(json(["revision": 2, "latest": 3, "scopes": [
-            scope(1, "types", device: "dev_other", types: ["motion.activity"]),
+            scope(1, "types", device: "dev_other", types: ["health.day"]),
             scope(2, "records", ids: [visit.id]),
         ]]))
         exchange.enqueue(json(["revision": 3, "latest": 3, "scopes": [scope(3, "day", day: "2027-01-15", track: true)]]))

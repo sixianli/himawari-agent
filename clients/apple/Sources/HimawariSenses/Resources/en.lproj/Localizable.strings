@@ -29,9 +29,9 @@
 "item.calendar.confirm" = "The copy of your events on the server will be deleted. Your iPhone calendar stays as it is.";
 
 "item.health.name" = "Health";
-"item.health.detail" = "Steps, sleep, heart rate";
+"item.health.detail" = "Sleep, steps, resting heart rate";
 "item.health.headline" = "Let it know how your body is doing";
-"item.health.records" = "Steps, sleep, heart rate, workouts, and whether you're walking, running or driving";
+"item.health.records" = "One line a day: how long you slept, your steps and resting heart rate; one line per workout";
 "item.health.denied" = "iPhone hasn't let it read health data";
 "item.health.deniedDetail" = "Until then it can't tell how you slept or how far you walked.";
 
@@ -108,13 +108,8 @@
 "row.place" = "a place";
 "row.steps" = "Walked %@ steps";
 "row.sleep" = "Slept %@";
-"row.heartRate" = "Heart rate %@ bpm";
+"row.restingHeartRate" = "Resting heart rate %@";
 "row.workout" = "Workout %@";
-"row.activity.walking" = "Walking";
-"row.activity.running" = "Running";
-"row.activity.cycling" = "Cycling";
-"row.activity.driving" = "Driving";
-"row.activity.stationary" = "Stopped";
 "row.photo" = "Took a photo";
 "row.screenshot" = "Took a screenshot";
 "row.clipboard" = "Copied: %@";
