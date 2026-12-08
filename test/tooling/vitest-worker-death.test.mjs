@@ -13,6 +13,7 @@ import {
   signalTraceSummary,
   signalTraceVariable,
   startSignalTrace,
+  traceError,
 } from "../../scripts/ci/kernel-evidence.mjs";
 import { passedThroughEnvironment } from "../../scripts/ci/run.mjs";
 import {
@@ -221,6 +222,17 @@ describe("内核证据：谁杀了测试子进程", () => {
     ).toBeUndefined();
   });
 
+  it("跟踪程序自己报错时（2026-12-08 运行 48096621011 的真实输出）失败信息里要带出错行，不能只写 signals=0", () => {
+    const real =
+      "stdin:1:257-312: ERROR: printf: %s specifier expects a value of type string (integer supplied)\nEXIT pid=4047(node) code=11\n";
+    expect(traceError(real)).toContain("ERROR: printf: %s specifier expects");
+    expect(
+      traceError(
+        "EXIT pid=4047(node) code=11\nSIGNAL sig=11 from=0(swapper) to=4047(node) code=1\n",
+      ),
+    ).toBe("");
+  });
+
   it("没开跟踪时什么也不启动；开了就用 root 身份起 bpftrace 并把输出写进指定文件", async () => {
     const off = startSignalTrace("/nonexistent/never", { enabled: false });
     expect(await off.stop()).toBe("off");
@@ -236,9 +248,11 @@ describe("内核证据：谁杀了测试子进程", () => {
     expect(launched[0][0]).toBe("sudo");
     expect(launched[0][1].slice(0, 3)).toEqual(["-n", "bpftrace", "-q"]);
     expect(launched[0][1].join(" ")).toContain("tracepoint:signal:signal_generate");
-    expect(launched[0][1].join(" ")).toContain("tracepoint:oom:mark_victim");
-    expect(launched).toHaveLength(2);
-    expect(launched[1][1].join(" ")).toContain("tracepoint:sched:sched_process_exit");
+    expect(launched[0][1].join(" ")).not.toContain("tracepoint:oom:mark_victim");
+    expect(launched).toHaveLength(3);
+    expect(launched[1][1].join(" ")).toContain("tracepoint:oom:mark_victim");
+    expect(launched[1][1].join(" ")).toContain("str(args->comm)");
+    expect(launched[2][1].join(" ")).toContain("tracepoint:sched:sched_process_exit");
     expect(on.read()).toBe("");
   });
 });
