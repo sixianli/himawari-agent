@@ -127,6 +127,28 @@ final class ManageGatewayTests: XCTestCase {
         XCTAssertNil(calls[0].body["risk"])
     }
 
+    func testChoosingAnOrdinaryOptionSkipsFaceIDButAHighStakesOneAsksForIt() async throws {
+        let ordinary = transport()
+        _ = try await gateway(ordinary).command(
+            .threadV3, "thread.option.choose",
+            payload: ["threadId": "thread-1", "messageId": "m1", "setId": "s1", "optionId": "o1"],
+            options: ManageCommandOptions(confirmReason: "选择")
+        )
+        let ordinaryCalls = await ordinary.calls
+        XCTAssertEqual(ordinaryCalls.map(\.path), [ManageGateway.gatewayPath])
+        XCTAssertNil(ordinaryCalls[0].confirm)
+
+        let highStakes = transport()
+        _ = try await gateway(highStakes).command(
+            .threadV3, "thread.option.choose",
+            payload: ["threadId": "thread-1", "messageId": "m1", "setId": "s1", "optionId": "o1"],
+            options: ManageCommandOptions(confirmReason: "选择", requiresOwnerPresence: true)
+        )
+        let highStakesCalls = await highStakes.calls
+        XCTAssertEqual(highStakesCalls.map(\.path), [ManageGateway.challengePath, ManageGateway.gatewayPath])
+        XCTAssertNotNil(highStakesCalls[1].confirm)
+    }
+
     func testPausingRemindersIsATightenButChangingTheirSettingsAsksForFaceID() async throws {
         let pause = transport()
         _ = try await gateway(pause).command(

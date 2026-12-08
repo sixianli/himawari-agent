@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DataClassification } from "@himawari-agent/application";
 import {
+  ACTION_KIND_RISK_BASELINE,
   ApplicationPortError,
   type AuthorityFence,
   type ClockPort,
@@ -31,8 +32,8 @@ import {
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
 import {
-  parseProposal,
   ProductionProposals,
+  parseProposal,
   RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
 } from "./production-proposals.js";
 
@@ -208,6 +209,17 @@ export function optionActionAllowed(row: ToolActionRow | undefined): row is Tool
     row.capabilityRef !== OFFER_OPTIONS_CAPABILITY_REF &&
     row.capabilityRef !== RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF &&
     row.targetType !== "owner-message"
+  );
+}
+
+export function optionActionNeedsPresence(row: ToolActionRow | undefined): boolean {
+  if (row === undefined) return true;
+  return (
+    row.family === "device_action" ||
+    row.ownerPresenceRequired ||
+    ACTION_KIND_RISK_BASELINE[row.actionKind] === "CRITICAL" ||
+    (row.actionKind === "DELETE" && !row.reversible) ||
+    row.disclosure === "public"
   );
 }
 
@@ -413,6 +425,15 @@ export class ProductionMessageOptions {
       : set.items.find(({ optionId }) => optionId === input.optionId);
     if (!dismiss && !item) notFound("OPTION_NOT_FOUND");
     const action = item?.action ?? null;
+    if (
+      action &&
+      !input.authentication.recentAuthenticationEvidence &&
+      optionActionNeedsPresence(this.#options.registry.forTool(action.tool))
+    )
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+        "OPTION_OWNER_PRESENCE_REQUIRED",
+      );
     const key = action
       ? digest(["action", set.setId, input.optionId])
       : digest(["say", set.setId, input.optionId, input.idempotencyKey]);
@@ -524,6 +545,9 @@ export class ProductionMessageOptions {
           label: item.label,
           reason: item.reason,
           action: item.action ? { tool: item.action.tool, summary: item.action.summary } : null,
+          ownerPresence: item.action
+            ? optionActionNeedsPresence(this.#options.registry.forTool(item.action.tool))
+            : false,
           launch: item.launch ?? null,
           state: item.action ? (states.get(item.optionId) ?? "stale") : ("open" as const),
         })),
@@ -532,6 +556,7 @@ export class ProductionMessageOptions {
           label: OPTION_DISMISS_LABEL.text,
           reason: null,
           action: null,
+          ownerPresence: false,
           launch: null,
           state: "open" as const,
         },

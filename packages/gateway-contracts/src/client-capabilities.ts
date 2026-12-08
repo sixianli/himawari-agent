@@ -120,7 +120,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   notOnPhone("v1", "trace.query", "query", NO_V1_IN_PRODUCTION),
 
   notOnPhone("v2", "thread.message.submit", "command", VIA_DEVICE_MESSAGES),
-  change("v2", "approval.respond"),
+  tighten("v2", "approval.respond"),
   change("v2", "approval.allowance.set"),
   change("v2", "approval.allowance.days.set"),
   tighten("v2", "approval.allowance.revoke"),
@@ -276,7 +276,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   routine("thread-v3", "thread.trash"),
   change("thread-v3", "thread.delete_permanently"),
   routine("thread-v3", "thread.task.resolve"),
-  change("thread-v3", "thread.option.choose"),
+  routine("thread-v3", "thread.option.choose"),
   query("thread-v3", "thread.deletion_impact"),
   query("thread-v3", "thread.list"),
   query("thread-v3", "thread.detail"),
