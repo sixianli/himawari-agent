@@ -26,7 +26,6 @@ function snapshot(input: Request, claims: readonly SandboxWorkspaceClaim[]) {
   };
 }
 
-/** Called only inside the journal's immediate transaction. Priority holds no resource. */
 export class SqliteWorkspaceAdmissionQueue {
   private readonly db: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -165,8 +164,6 @@ export class SqliteWorkspaceAdmissionQueue {
     return { sequence: Number(inserted.lastInsertRowid), status: "queued" };
   }
 
-  /** This snapshot conveys no execution authority. The current authority and
-   * target must still pass admission before any receipt can be committed. */
   read(owner: string, agent: string, runId: string, invocationId: string) {
     const rows = this.db
       .prepare(`SELECT ${this.columns()}
@@ -189,7 +186,6 @@ export class SqliteWorkspaceAdmissionQueue {
     };
   }
 
-  /** Called inside the journal's read transaction; overflow rejects rather than truncates. */
   readRun(owner: string, agent: string, runId: string, limit: number) {
     const rows = this.db
       .prepare(`SELECT ${this.columns()}

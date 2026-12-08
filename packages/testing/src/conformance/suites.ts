@@ -139,9 +139,7 @@ export function stateStorePortConformance(harness: PortConformanceHarness<StateS
         try {
           const exposed = first?.value as { nested: { value: number } };
           exposed.nested.value = 2;
-        } catch {
-          // Frozen values are also valid defensive isolation.
-        }
+        } catch {}
         expect(await port.read("run:01")).toMatchObject({ value: { nested: { value: 1 } } });
       });
     });
@@ -826,8 +824,8 @@ export function agentRuntimePortConformance(
 
     it("makes cancellation idempotent and observable", async () => {
       await withConfiguredPort(harness, { events: [] }, async (port) => {
-        await port.cancel(RUN_ID);
-        await port.cancel(RUN_ID);
+        await port.cancel(RUN_ID, "run_cancelled");
+        await port.cancel(RUN_ID, "run_cancelled");
         expect(await collect(port.run(request))).toEqual([
           {
             type: "runtime.cancelled",

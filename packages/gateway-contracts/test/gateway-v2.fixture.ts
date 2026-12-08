@@ -752,8 +752,68 @@ export const governanceMessages = [
       byCreator: [{ createdBy: "owner", count: 1 }],
       metCount: 0,
     },
+    speed: {
+      firstText: { count: 9, median: 1800, p95: 5200 },
+      previousFirstText: null,
+    },
+    tools: [
+      {
+        tool: "web_search",
+        calls: 12,
+        failed: 1,
+        notDispatched: 0,
+        unresolved: 0,
+        duration: { count: 12, median: 900, p95: 2400 },
+      },
+    ],
+    quality: {
+      costPerCompletedTaskUsd: 0.0042,
+      previousCostPerCompletedTaskUsd: 0.0051,
+      toolCallsPerTask: { count: 20, median: 2, p95: 7 },
+      ownerStops: { finished: 20, stopped: 1, rate: 0.05 },
+      memoryUndo: { batches: 8, undone: 1, rate: 0.125 },
+    },
+    cache: {
+      floor: 0.85,
+      drop: 0.05,
+      hitRate: 0.42,
+      previousHitRate: null,
+      unreportedCalls: 1,
+      daily: [
+        {
+          date: "2026-12-05",
+          provider: "magpie",
+          model: "himawari-main",
+          calls: 3,
+          inputTokens: 9000,
+          cacheReadTokens: 3780,
+          hitRate: 0.42,
+        },
+      ],
+      releases: [
+        {
+          release: "2026-12-04-bbb2222",
+          startedAt: "2026-12-04T20:00:00.000Z",
+          date: "2026-12-05",
+        },
+      ],
+      byRelease: [
+        {
+          release: "2026-12-04-bbb2222",
+          calls: 3,
+          inputTokens: 9000,
+          cacheReadTokens: 3780,
+          hitRate: 0.42,
+          dropped: false,
+          misses: [{ cause: "tools_changed", count: 2, missedTokens: 5000 }],
+        },
+      ],
+      misses: [{ cause: "tools_changed", count: 2, missedTokens: 5000 }],
+    },
     memory: {
       active: 321,
+      changes: [{ kind: "created", count: 4 }],
+      retired: 1,
       batches: [
         {
           kind: "write",
@@ -1376,6 +1436,15 @@ export const governanceMessages = [
             undone: false,
           },
         ],
+        rules: [
+          {
+            ruleId: "owner:osaka-school-mail",
+            action: "updated",
+            summary: "东京小学的来信要提醒我",
+            beforeSummary: "大阪小学的来信要提醒我",
+            undone: false,
+          },
+        ],
       },
     ],
     reminders: [
@@ -1594,6 +1663,10 @@ export const governanceMessages = [
     items: [{ contentRef: "payload-04", category: "rule", subCategory: null, topic: null }],
   }),
   fixture("command", "memory.import.undo", { batchId: "memory-import-01" }),
+  fixture("command", "memory.import.paste", {
+    batchId: "memory-import-02",
+    text: "- 主人住在东京\n- 主人喜欢喝抹茶拿铁",
+  }),
   fixture("command", "memory.external.respond", {
     items: [
       { proposalId: "external-proposal-01", decision: "keep", editedText: null },

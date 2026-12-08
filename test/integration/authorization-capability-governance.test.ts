@@ -662,7 +662,6 @@ describe("S4 authorization and capability governance", () => {
             capabilityHandleRef: stale.ref,
           },
         })) {
-          /* consume */
         }
       })(),
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.HANDLE_REVOKED });
@@ -1386,12 +1385,8 @@ describe("optional automatic review entry", () => {
         suggestionRef: "protected-suggestion",
       },
     });
-    // No Grant, Approval or reservation is created for the suggestion itself.
     expect(await f.authorization.listGrants(OWNER_ID, AGENT_ID)).toEqual([]);
     expect(await f.authorization.listApprovals(OWNER_ID, AGENT_ID)).toEqual([]);
-    // A different request is a new intent that passes the same entry again. The
-    // original alternative is never replayed as authority for it, and its fingerprint
-    // differs, so nothing about the first review can be reused for the new request.
     const corrected = intent({ id: "review-alternative-corrected", resourceRef: "safe-resource" });
     const second = await service.evaluate(corrected, options);
     expect(second).toMatchObject({
@@ -1416,8 +1411,6 @@ describe("optional automatic review entry", () => {
           _input: unknown,
           _signal: AbortSignal,
         ): Promise<AutomaticReviewOutcome | undefined> => {
-          // The review commits its exact one-time Grant, then authority changes before
-          // the caller can act on it.
           const asked = await f
             .service([])
             .evaluate(action, { uiAvailable: false, approvalExpiresAt: T1 });
@@ -1470,8 +1463,6 @@ describe("optional automatic review entry", () => {
         f.clock.set(T2);
         expect(await service.evaluate(action, options)).toMatchObject({ decision: "DENY" });
       }
-      // The late review never opens a second human request or a second Grant, and
-      // repeating the request keeps returning the already-decided outcome.
       expect(await f.authorization.listApprovals(OWNER_ID, AGENT_ID)).toHaveLength(1);
       expect(await service.evaluate(action, options)).toMatchObject({ decision: "DENY" });
       expect(await f.authorization.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(1);

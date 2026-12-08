@@ -105,6 +105,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.page.viewed",
   "memory.person.respond",
   "memory.import.commit",
+  "memory.import.paste",
   "memory.import.undo",
   "memory.external.respond",
   "memory.external.undo",
@@ -1236,6 +1237,11 @@ const developerLocalDate: Schema<string> = {
 const developerName = boundedString(200);
 const developerCount = integer(0);
 const developerRate = nullable(numberInRange(0, 1));
+const developerDurationSchema = object({
+  count: integer(1),
+  median: developerCount,
+  p95: developerCount,
+});
 const developerTaskTotalsSchema = {
   finished: developerCount,
   completed: developerCount,
@@ -1265,9 +1271,7 @@ const developerOverviewSnapshotSchema = object({
       previousSuccessRate: developerRate,
       bySource: array(object({ source: developerName, ...developerTaskTotalsSchema })),
       daily: array(object({ date: developerLocalDate, ...developerTaskTotalsSchema })),
-      completedDurationMs: nullable(
-        object({ count: integer(1), median: developerCount, p95: developerCount }),
-      ),
+      completedDurationMs: nullable(developerDurationSchema),
       truncated: booleanValue,
       stuck: developerCount,
     }),
@@ -1308,8 +1312,72 @@ const developerOverviewSnapshotSchema = object({
       byCreator: array(object({ createdBy: developerName, count: developerCount })),
       metCount: developerCount,
     }),
+    speed: object({
+      firstText: nullable(developerDurationSchema),
+      previousFirstText: nullable(developerDurationSchema),
+    }),
+    tools: array(
+      object({
+        tool: developerName,
+        calls: developerCount,
+        failed: developerCount,
+        notDispatched: developerCount,
+        unresolved: developerCount,
+        duration: nullable(developerDurationSchema),
+      }),
+    ),
+    quality: object({
+      costPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
+      previousCostPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
+      toolCallsPerTask: nullable(developerDurationSchema),
+      ownerStops: object({
+        finished: developerCount,
+        stopped: developerCount,
+        rate: developerRate,
+      }),
+      memoryUndo: object({ batches: developerCount, undone: developerCount, rate: developerRate }),
+    }),
+    cache: object({
+      floor: numberInRange(0, 1),
+      drop: numberInRange(0, 1),
+      hitRate: developerRate,
+      previousHitRate: developerRate,
+      unreportedCalls: developerCount,
+      daily: array(
+        object({
+          date: developerLocalDate,
+          provider: developerName,
+          model: developerName,
+          calls: developerCount,
+          inputTokens: developerCount,
+          cacheReadTokens: developerCount,
+          hitRate: developerRate,
+        }),
+      ),
+      releases: array(
+        object({ release: developerName, startedAt: timestamp, date: developerLocalDate }),
+      ),
+      byRelease: array(
+        object({
+          release: developerName,
+          calls: developerCount,
+          inputTokens: developerCount,
+          cacheReadTokens: developerCount,
+          hitRate: developerRate,
+          dropped: booleanValue,
+          misses: array(
+            object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
+          ),
+        }),
+      ),
+      misses: array(
+        object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
+      ),
+    }),
     memory: object({
       active: developerCount,
+      changes: array(object({ kind: developerName, count: developerCount })),
+      retired: developerCount,
       batches: array(
         object({
           kind: developerName,
@@ -2159,6 +2227,8 @@ export const MEMORY_CHANGE_BATCH_ITEM_ACTIONS = [
   "unsure",
 ] as const;
 
+export const MEMORY_CHANGE_BATCH_RULE_ACTIONS = ["updated", "suspended", "unsure"] as const;
+
 export const MEMORY_HISTORY_KIND_NAMES = [
   "created",
   "updated",
@@ -2603,6 +2673,15 @@ const memoryOverviewSnapshotSchema = object({
             undone: booleanValue,
           }),
         ),
+        rules: array(
+          object({
+            ruleId: machineString,
+            action: enumeration(MEMORY_CHANGE_BATCH_RULE_ACTIONS),
+            summary: boundedString(200),
+            beforeSummary: nullable(boundedString(200)),
+            undone: booleanValue,
+          }),
+        ),
       }),
     ),
     reminders: array(
@@ -3001,6 +3080,14 @@ const memoryImportCommitCommandSchema = object({
         return items;
       },
     },
+  }),
+});
+export const MEMORY_IMPORT_PASTE_TEXT_MAXIMUM = 50_000;
+const memoryImportPasteCommandSchema = object({
+  ...commandEnvelope("memory.import.paste"),
+  payload: object({
+    batchId: machineString,
+    text: codePointString(MEMORY_IMPORT_PASTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
   }),
 });
 const memoryImportUndoCommandSchema = object({
@@ -4088,6 +4175,7 @@ const schemasByType = {
   "memory.page.viewed": memoryPageViewedCommandSchema,
   "memory.person.respond": memoryPersonRespondCommandSchema,
   "memory.import.commit": memoryImportCommitCommandSchema,
+  "memory.import.paste": memoryImportPasteCommandSchema,
   "memory.import.undo": memoryImportUndoCommandSchema,
   "memory.external.respond": memoryExternalRespondCommandSchema,
   "memory.external.undo": memoryExternalUndoCommandSchema,

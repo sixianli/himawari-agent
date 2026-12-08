@@ -157,7 +157,6 @@ describe("current invocation authority over production Payload broker", () => {
         );
         expect(storedGrant?.uses).toBe(1);
         expect(await capabilities.getExecutionHandle(handle.ref)).toMatchObject({ uses: 1 });
-        // Withdrawal denies new execution/disclosure, not retention of already produced evidence.
         const lookup = { ...identity, authority: SERVICE_AUTHORITY, now };
         expect(await results.lookupFrozen(lookup)).toMatchObject({
           invocationId: input.invocationId,
@@ -183,8 +182,6 @@ describe("current invocation authority over production Payload broker", () => {
   );
 });
 
-/** Real HTTP + production UDS + SQLite authority. Input/output boundary is a
- * controlled provider fixture; this does not claim a full model/Worker run. */
 async function checkReadonlyRetry(
   client: ProductionPayloadBrokerClient,
   identity: { handleRef: string; invocationId: string },

@@ -44,8 +44,6 @@ describe("runtime tool authorization result", () => {
       errorCode: "automatic_review_suggested_alternative",
       resultRef: null,
     });
-    // Only the host's bounded reason code reaches the model, and the message always
-    // requires a new request through the same permission entry.
     expect(result.modelContent).toContain("OUT_OF_SCOPE");
     expect(result.modelContent).toContain("新的具体请求");
     expect(result.modelContent).not.toContain("payload-suggestion");

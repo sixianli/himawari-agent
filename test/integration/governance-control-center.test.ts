@@ -290,9 +290,7 @@ async function fixture(
     async query() {
       throw new Error("unexpected non-governance query");
     },
-    async *subscribe() {
-      // No governance-specific stream events in this adapter.
-    },
+    async *subscribe() {},
   };
   const dependencyReads: GovernanceDependencyReadPort = {
     async listTaskRefsByCapability() {

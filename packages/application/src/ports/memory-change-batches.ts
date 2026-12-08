@@ -9,6 +9,8 @@ export type MemoryChangeBatchStatus = "running" | "completed" | "failed" | "gave
 
 export type MemoryChangeBatchAction = "created" | "updated" | "trashed";
 
+export type MemoryChangeBatchRuleAction = "updated" | "suspended" | "unsure";
+
 export const MEMORY_CHANGE_BATCH_MAX_ATTEMPTS = 3;
 
 export interface MemoryChangeBatchPosition {
@@ -45,6 +47,19 @@ export interface MemoryChangeBatchItem {
   readonly undoneRevision: number | null;
 }
 
+export interface MemoryChangeBatchRule {
+  readonly batchId: string;
+  readonly ruleId: string;
+  readonly action: MemoryChangeBatchRuleAction;
+  readonly beforeRevision: number;
+  readonly beforeStatus: string;
+  readonly beforeParameters: unknown;
+  readonly afterRevision: number;
+  readonly afterParameters: unknown;
+  readonly recordedAt: string;
+  readonly undoneRevision: number | null;
+}
+
 export interface MemoryBatchSourceMessage {
   readonly id: string;
   readonly threadId: ThreadId;
@@ -58,8 +73,8 @@ export interface MemoryBatchSourceMessage {
 export interface MemoryCascadeRequest {
   readonly id: number;
   readonly memoryId: MemoryId;
-  readonly beforeRevision: number;
-  readonly beforeContentRef: string;
+  readonly beforeRevision: number | null;
+  readonly beforeContentRef: string | null;
   readonly afterRevision: number;
   readonly trashed: boolean;
   readonly requestedAt: string;
@@ -122,6 +137,13 @@ export interface MemoryChangeBatchStorePort {
   pendingCascades(
     input: MemoryChangeBatchScope & { readonly limit: number },
   ): Promise<readonly MemoryCascadeRequest[]>;
+  requestCascadeForNew(
+    input: MemoryChangeBatchScope & {
+      readonly memoryId: MemoryId;
+      readonly afterRevision: number;
+      readonly requestedAt: string;
+    },
+  ): Promise<boolean>;
   finishCascade(input: {
     readonly id: number;
     readonly batchId: string | null;
@@ -134,4 +156,18 @@ export interface MemoryChangeBatchStorePort {
   }): Promise<boolean>;
   recordFlag(input: MemoryChangeBatchFlagRecord): Promise<void>;
   listFlags(batchId: string): Promise<readonly MemoryChangeBatchFlagRecord[]>;
+  changeRule(input: {
+    readonly batchId: string;
+    readonly ruleId: string;
+    readonly expectedRevision: number;
+    readonly action: MemoryChangeBatchRuleAction;
+    readonly parameters: Readonly<Record<string, unknown>> | null;
+    readonly now: string;
+  }): Promise<MemoryChangeBatchRule | undefined>;
+  listRules(batchId: string): Promise<readonly MemoryChangeBatchRule[]>;
+  undoRule(input: {
+    readonly batchId: string;
+    readonly ruleId: string;
+    readonly now: string;
+  }): Promise<boolean>;
 }

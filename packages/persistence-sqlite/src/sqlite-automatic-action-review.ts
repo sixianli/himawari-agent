@@ -18,7 +18,6 @@ import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
 
-/** Arbitration is synchronous: no model or payload I/O runs inside this transaction. */
 export class SqliteAutomaticActionReview {
   private readonly db: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -196,7 +195,6 @@ export class SqliteAutomaticActionReview {
         const record = this.get(input.reviewId);
         if (!record) return this.fail("PORT_NOT_FOUND", "Automatic review missing");
         const decision = parseAutomaticReviewDecision(record.request, input.decision);
-        // The suggestion is stored protected and never becomes part of the decision identity.
         const suggestionRef = decision.decision === "alternative" ? input.outputRef : null;
         if (record.result) {
           if (
@@ -211,7 +209,6 @@ export class SqliteAutomaticActionReview {
         const now = this.now();
         this.guard(record, input.executionLease, now);
         this.payload(record, input.outputRef);
-        // Never create authority after a human request or decision has won the race.
         if (this.approvals.find(record.intent.id))
           this.fail("PORT_CONFLICT", "An approval already owns this request");
         let approvalRequestId: string | null = null;
@@ -245,7 +242,6 @@ export class SqliteAutomaticActionReview {
             },
           };
           this.approvals.create(approval);
-          // Build authority only from the original intent; the reviewer supplies no scope.
           const grant: GovernedGrantRecord | null =
             decision.decision === "approve"
               ? {

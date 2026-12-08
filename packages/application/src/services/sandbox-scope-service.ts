@@ -16,10 +16,8 @@ import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observabil
 import { resolveSandboxNetworkAuthorization } from "./sandbox-network-authorization.js";
 
 export interface SandboxScopeServiceOptions {
-  /** Owner/Agent scoped store; the protector independently authenticates that scope. */
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: Pick<PayloadProtectorPort, "unprotect">;
-  /** Current Owner/Agent scoped directory state for this trusted host. */
   readonly files: Pick<HostFileStatePort, "readGrant">;
   readonly hostId: string;
   readonly network?: {
@@ -31,12 +29,9 @@ export interface SandboxScopeServiceOptions {
     plan: SandboxExecutionPlanCandidate | SandboxExecutionPlanCandidateV2,
   ) => Promise<void>;
   readonly now: () => string;
-  /** Trusted SHA-256 over exact bytes, returning lowercase hex. */
   readonly digest: (bytes: Uint8Array) => string;
 }
 
-/** Authenticate the original immutable scope for historical display. This reads
- * no live Grant and returns no execution/disclosure permit or resolved domains. */
 export async function readSandboxScopeSnapshot(
   input: SandboxExecutionPlanCandidate | SandboxExecutionPlanCandidateV2,
   options: Pick<SandboxScopeServiceOptions, "payloads" | "protector" | "digest">,
@@ -99,9 +94,6 @@ export async function readSandboxScopeSnapshot(
   }
 }
 
-/** Resolves protected scope and current directory/network authority. It does not
- * certify host isolation. Re-run at start; physical root identity,
- * operation semantics, disclosure and TOCTOU checks remain mandatory. */
 export class SandboxScopeService {
   readonly #options: SandboxScopeServiceOptions;
   constructor(options: SandboxScopeServiceOptions) {
@@ -119,7 +111,6 @@ export class SandboxScopeService {
     input: SandboxExecutionPlanCandidate | SandboxExecutionPlanCandidateV2,
     parentRequestId: string | null,
   ): Promise<ResolvedSandboxScope> {
-    // Parse before awaiting, retaining an immutable snapshot of caller input.
     const plan =
       input.schemaVersion === "sandbox-execution.v2"
         ? sandboxExecutionPlanCandidateV2Schema.parse(input)
@@ -189,7 +180,6 @@ export class SandboxScopeService {
       if (this.#options.now() >= plan.effectiveDeadlineAt) throw new Error("scope expired");
       return { scope, allowedDomains };
     } catch {
-      // Scope contents and protector errors may contain private host metadata.
       throw new Error("SANDBOX_SCOPE_UNAVAILABLE");
     }
   }

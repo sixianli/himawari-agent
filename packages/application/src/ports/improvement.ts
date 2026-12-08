@@ -74,7 +74,6 @@ export interface ImprovementCandidate {
   readonly updatedAt: string;
 }
 
-/** Candidate scopes use repository-relative path segments, never host mount paths. */
 export function normalizeCandidatePath(value: string): string {
   const normalized = value.replace(/\/$/, "");
   if (
@@ -113,7 +112,6 @@ export interface ImprovementStatePort {
 }
 
 export interface ImprovementSecurityAttentionPort {
-  /** Persistently deduplicate the same key across retries, including uncertain delivery outcomes. */
   raise(input: {
     readonly idempotencyKey: string;
     readonly ownerId: OwnerId;

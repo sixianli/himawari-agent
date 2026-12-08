@@ -22,6 +22,7 @@ import {
   type MemoryReviewStorePort,
   type MemorySourceMessage,
   modelVisibleCeiling,
+  OWNER_RULE_SUMMARY_LIMIT,
   type OwnerProfileService,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -40,6 +41,7 @@ import {
   type GatewayV2Command,
   type GatewayV2Query,
   type GatewayV2Snapshot,
+  MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM,
   MEMORY_SOURCE_REF_MAX_LENGTH,
   MEMORY_TRASH_RETENTION_DAYS,
   RULE_CONDITION_FIELDS,
@@ -52,6 +54,7 @@ import {
   type ImportFileParse,
   importFlag,
   importFlagSelectable,
+  normalizeImportText,
   parseImportFile,
 } from "./memory-import-preview.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
@@ -117,6 +120,7 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.page.viewed",
   "memory.person.respond",
   "memory.import.commit",
+  "memory.import.paste",
   "memory.import.undo",
   "memory.external.respond",
   "memory.external.undo",
@@ -134,6 +138,13 @@ const PINNABLE_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
 ]);
 const CHANGE_BATCHES_LISTED = 20;
 const CHANGE_BATCHES_SHOWN_MS = 7 * 24 * 60 * 60_000;
+
+function ruleSummary(parameters: unknown, ruleId: string): string {
+  const summary = (parameters as { readonly summary?: unknown } | null)?.summary;
+  return typeof summary === "string" && summary.trim().length > 0
+    ? summary.trim().slice(0, OWNER_RULE_SUMMARY_LIMIT)
+    : ruleId;
+}
 const REMINDERS_SHOWN = 10;
 const UPCOMING_SHOWN = 20;
 const UPCOMING_WINDOW_MS = 60 * 24 * 3_600_000;
@@ -264,7 +275,10 @@ export class ProductionMemoryControl {
     readonly profile?: Pick<OwnerProfileService, "outline">;
     readonly basis?: Pick<MemoryBasisStorePort, "readBasisChain">;
     readonly changeBatches?: {
-      readonly store: Pick<MemoryChangeBatchStorePort, "list" | "listItems" | "listFlags" | "read">;
+      readonly store: Pick<
+        MemoryChangeBatchStorePort,
+        "list" | "listItems" | "listFlags" | "listRules" | "read" | "requestCascadeForNew"
+      >;
       readonly undo: (batchId: string) => Promise<unknown>;
     };
     readonly reminders?: Pick<
@@ -287,7 +301,7 @@ export class ProductionMemoryControl {
       "listPending" | "pendingSummary" | "listBatches" | "undoBatch" | "respond"
     >;
     readonly mcpSync?: McpMemorySyncStorePort;
-    readonly classifier?: Pick<ProductionMemoryClassifier, "classify">;
+    readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: Pick<ProductionImportDuplicateChecker, "check" | "existingLimit">;
     readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
@@ -719,13 +733,22 @@ export class ProductionMemoryControl {
           beforeText: null,
           undone: false,
         });
-      if (rows.length === 0 || batch.finishedAt === null) continue;
+      const rules = (await changeBatches.store.listRules(batch.id)).map((rule) => ({
+        ruleId: rule.ruleId,
+        action: rule.action,
+        summary: ruleSummary(rule.afterParameters ?? rule.beforeParameters, rule.ruleId),
+        beforeSummary:
+          rule.action === "unsure" ? null : ruleSummary(rule.beforeParameters, rule.ruleId),
+        undone: rule.undoneRevision !== null,
+      }));
+      if ((rows.length === 0 && rules.length === 0) || batch.finishedAt === null) continue;
       views.push({
         batchId: batch.id,
         kind: batch.kind,
         finishedAt: batch.finishedAt,
         undone: batch.undoneAt !== null,
         items: rows,
+        rules,
       });
     }
     return views;
@@ -1751,6 +1774,75 @@ export class ProductionMemoryControl {
     return { resultRef: batchId, replayed: false };
   }
 
+  async #importPaste(command: Command<"memory.import.paste">) {
+    const { batchId, text } = command.payload;
+    const scope = this.#scope();
+    const existing = await this.options.book.listImportBatches({ ...scope, limit: 1000 });
+    if (existing.some(({ id }) => id === batchId)) return { resultRef: batchId, replayed: true };
+    const classifier = this.options.classifier;
+    if (!classifier)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.OPERATION_NOT_INSTALLED,
+        "MEMORY_OPERATION_NOT_INSTALLED",
+      );
+    const split = await classifier.split(text);
+    if (split.failedChunks > 0)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.PROVIDER_FAILURE,
+        "MEMORY_IMPORT_SPLIT_FAILED",
+      );
+    const seen = new Set<string>();
+    const candidates = split.items
+      .filter((item) => {
+        const key = normalizeImportText(item.text);
+        if (seen.has(key) || containsCredential(item.text)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM);
+    const refs: string[] = [];
+    for (const candidate of candidates)
+      refs.push(await this.#importPayload(candidate.text, "private"));
+    const checker = this.options.importDuplicates;
+    const verdicts =
+      checker && refs.length > 0 ? await this.#checkImportDuplicates(checker, refs) : [];
+    const kept = candidates.flatMap((candidate, index) =>
+      verdicts[index]?.verdict === "same" ? [] : [{ ...candidate, contentRef: refs[index] ?? "" }],
+    );
+    if (kept.length === 0) return { resultRef: batchId, replayed: false };
+    const cascades = this.options.changeBatches?.store;
+    const now = this.options.clock.now();
+    await this.options.unitOfWork.run(async () => {
+      await this.options.book.createImportBatch({
+        ...scope,
+        id: batchId,
+        source: "assistant",
+        itemCount: kept.length,
+        createdAt: now,
+        undoneAt: null,
+      });
+      for (const [ordinal, item] of kept.entries()) {
+        const record = await this.#createMemory({
+          id: `memory:import:${batchId}:${ordinal}` as MemoryId,
+          contentRef: item.contentRef,
+          category: item.category,
+          subCategory: null,
+          topic: null,
+          policyVersion: IMPORT_POLICY_VERSION,
+          importBatchId: batchId,
+        });
+        if (cascades)
+          await cascades.requestCascadeForNew({
+            ...scope,
+            memoryId: record.id,
+            afterRevision: record.revision,
+            requestedAt: now,
+          });
+      }
+    });
+    return { resultRef: batchId, replayed: false };
+  }
+
   async #importUndo(command: Command<"memory.import.undo">) {
     const { batchId } = command.payload;
     const { ownerId, agentId } = this.options.configuration;
@@ -1813,6 +1905,7 @@ export class ProductionMemoryControl {
     if (command.type === "memory.category.set") return this.#setCategory(command);
     if (command.type === "memory.import.commit") return this.#importCommit(command);
     if (command.type === "memory.import.undo") return this.#importUndo(command);
+    if (command.type === "memory.import.paste") return this.#importPaste(command);
     if (command.type === "memory.external.respond") return this.#externalRespond(command);
     if (command.type === "memory.external.undo") return this.#externalUndo(command);
     if (

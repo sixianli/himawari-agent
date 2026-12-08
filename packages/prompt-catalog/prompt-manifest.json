@@ -664,10 +664,20 @@
     "changedIn": "ADR 0318",
     "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
   },
+  "memory.cascade.imported": {
+    "sha256": "a3833f396aa624c1cbeff0187138834d63fdef05761d9a8bdb174e37ef65f766",
+    "changedIn": "ADR 0318",
+    "reason": "新增：ADR 0318 第 7 条粘贴导入，改动的是刚导入的新记忆时追加在级联提示词后面：和它不一致的相关记忆只标拿不准，不改主人已有的记忆"
+  },
   "memory.cascade.now": {
     "sha256": "293e54d5307c4dfdaf5626771b0929d430d25ff028f90e985a3fa689800810a6",
     "changedIn": "ADR 0318",
     "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
+  },
+  "memory.cascade.rules": {
+    "sha256": "c32ce0699f0c3e0c3dc2a052e01e9db8bd428e1bef15eee1ed5d3499f459b483",
+    "changedIn": "ADR 0318",
+    "reason": "ADR 0318 决定 4：级联修改时把主人的长期规则也交给模型看，只提醒不对外动手的规则按改后的事实改好匹配条件，拿不准的标出来"
   },
   "memory.classification": {
     "sha256": "bcf2bbf04bff7e23b8be62f6c6de299a909f1ae71b77170241a4996d078cc05f",
@@ -758,6 +768,11 @@
     "sha256": "324340a48c186039fa92a6a4d0f7bb175cadfb4d107b573b24d5916cb56c3255",
     "changedIn": "ADR 0271",
     "reason": "新增：导入记忆前，判断模型逐条看已有记忆里有没有说的是同一件事的，代替网页上的字符串包含判重"
+  },
+  "memory.import.split": {
+    "sha256": "b09fb66e5c280c9b61485cf8efdfb075b03b336fb65b4e00350c4d736fef370c",
+    "changedIn": "ADR 0318",
+    "reason": "新增：ADR 0318 第 7 条粘贴导入，把主人从别家 AI 贴回来的一整段记忆拆成一句一条并判类别"
   },
   "memory.snapshot.conversations": {
     "sha256": "a42f7ab8e9ecf9ef02079a6f898481ca73b4d0df2fd1a88cd36d6675bafe50b7",

@@ -16,7 +16,7 @@ public struct MainChatPane: View {
         self.model = model
         self.chat = chat
         self.draft = draft
-        _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey)))
+        _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
@@ -30,14 +30,14 @@ public struct MainChatPane: View {
                     .environment(\.chatOwnerAwaited, (model.actions?.waitingCount ?? 0) > 0)
                     .environment(\.chatAttachLimits, model.configuration?.attachments)
             } else {
-                MainThreadWaiting(failed: lookup.failed) { lookupAttempt += 1 }
+                MainThreadConnecting()
             }
         }
         .task(id: lookupAttempt) {
             await lookup.keepLooking()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, lookup.threadId == nil { lookupAttempt += 1 }
+            if phase == .active { lookupAttempt += 1 }
         }
     }
 

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
+import { schemaCatalog } from "../src/schema-catalog.ts";
 
 const directories: string[] = [];
 
@@ -143,6 +144,18 @@ function seed(databasePath: string): void {
     memory("m-2", "o", "active");
     memory("m-3", "o", "trashed");
     memory("m-other", "o2", "active");
+    const history = (memoryId: string, kind: string, occurredAt: string) =>
+      database
+        .prepare(
+          `INSERT INTO memory_history_events (memory_id, kind, content_ref, occurred_at)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .run(memoryId, kind, memoryId === "m-other" ? "p-o2" : "p-o", occurredAt);
+    history("m-1", "created", "2026-12-02T00:00:00.000Z");
+    history("m-2", "created", "2026-12-02T00:00:00.000Z");
+    history("m-1", "edited", "2026-12-03T00:00:00.000Z");
+    history("m-2", "updated", "2026-11-30T00:00:00.000Z");
+    history("m-other", "created", "2026-12-02T00:00:00.000Z");
   } finally {
     database.close();
   }
@@ -211,6 +224,13 @@ describe("[ADR-0327] developer metrics read from the product database", () => {
       expect(sample.proposals).toEqual([]);
       expect(sample.conditionTasks).toEqual([]);
       expect(sample.memoryBatches).toEqual([]);
+      expect(sample.memoryChanges).toEqual([
+        { kind: "created", count: 2 },
+        { kind: "edited", count: 1 },
+      ]);
+      expect(sample.retiredMemories).toBe(1);
+      expect(sample.toolCalls).toEqual([]);
+      expect(sample.firstTextMs).toEqual([]);
     } finally {
       await repository.close();
     }
@@ -240,6 +260,201 @@ describe("[ADR-0327] developer metrics read from the product database", () => {
           .developerMetrics()
           .read({ ownerId: "o", agentId: "a", since: UNTIL, until: SINCE, stuckBefore: SINCE }),
       ).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+
+  it("keeps tool calls and the first answer text through the observation store and reads them back", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
+    directories.push(stateRoot);
+    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+    try {
+      seed(path.join(stateRoot, "product.sqlite"));
+      const observations = repository.runObservations();
+      const toolCall = (
+        ownerId: string,
+        toolCallId: string,
+        tool: string,
+        outcome: "succeeded" | "failed" | "not_dispatched" | "unresolved",
+        durationMs: number | null,
+        occurredAt: string,
+      ) =>
+        observations.recordToolCall({
+          ownerId: ownerId as never,
+          agentId: (ownerId === "o" ? "a" : "a2") as never,
+          runId: "r-first" as never,
+          toolCallId,
+          tool,
+          outcome,
+          durationMs,
+          occurredAt,
+        });
+      await toolCall("o", "c1", "web_search", "succeeded", 800, "2026-12-01T00:00:01.000Z");
+      await toolCall("o", "c2", "web_search", "succeeded", 1200, "2026-12-01T00:00:02.000Z");
+      await toolCall("o", "c3", "web_search", "failed", 300, "2026-12-01T00:00:03.000Z");
+      await toolCall("o", "c3", "web_search", "succeeded", 1, "2026-12-01T00:00:03.500Z");
+      await toolCall("o", "c4", "gmail_send", "not_dispatched", null, "2026-12-02T00:00:00.000Z");
+      await toolCall("o", "c5", "web_fetch", "succeeded", 10, "2026-11-30T00:00:00.000Z");
+      await toolCall("o2", "c6", "web_search", "failed", 5, "2026-12-02T00:00:00.000Z");
+      const firstText = (ownerId: string, runId: string, firstTextAt: string) =>
+        observations.recordFirstText({
+          ownerId: ownerId as never,
+          agentId: (ownerId === "o" ? "a" : "a2") as never,
+          runId: runId as never,
+          firstTextAt,
+        });
+      await firstText("o", "r-first", "2026-12-01T00:00:01.500Z");
+      await firstText("o", "r-first", "2026-12-01T00:00:03.000Z");
+      await firstText("o", "r-failed", "2026-12-03T10:00:02.000Z");
+      await firstText("o", "r-open", "2026-12-04T10:00:09.000Z");
+      await firstText("o", "r-before", "2026-12-01T00:00:00.500Z");
+      await firstText("o2", "r-other-owner", "2026-12-02T00:00:00.100Z");
+      await expect(
+        toolCall("o", "c7", "", "succeeded", 1, "2026-12-01T00:00:01.000Z"),
+      ).rejects.toThrow();
+      await expect(firstText("o", "r-first", "2026-12-01 00:00:01")).rejects.toThrow();
+      const sample = await repository.developerMetrics().read({
+        ownerId: "o",
+        agentId: "a",
+        since: SINCE,
+        until: UNTIL,
+        stuckBefore: SINCE,
+      });
+      expect(
+        sample.toolCalls.map((row) => ({
+          ...row,
+          durationsMs: [...row.durationsMs].sort((left, right) => left - right),
+        })),
+      ).toEqual([
+        { tool: "gmail_send", outcome: "not_dispatched", count: 1, durationsMs: [] },
+        { tool: "web_search", outcome: "failed", count: 1, durationsMs: [300] },
+        { tool: "web_search", outcome: "succeeded", count: 2, durationsMs: [800, 1200] },
+      ]);
+      expect(sample.firstTextMs).toEqual([1500, 2000]);
+      expect(schemaCatalog.map((entry) => entry.table)).toEqual(
+        expect.arrayContaining(["tool_call_observations", "run_first_text_observations"]),
+      );
+    } finally {
+      await repository.close();
+    }
+  });
+
+  it("counts tool calls per finished task and owner stops only for tasks started after recording began", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
+    directories.push(stateRoot);
+    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+    try {
+      const databasePath = path.join(stateRoot, "product.sqlite");
+      seed(databasePath);
+      const database = openQualifiedDatabase(databasePath);
+      try {
+        database
+          .prepare(
+            `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+               source_id, payload_ref, source_proof_ref, occurred_at)
+             VALUES ('t-r-stopped', 'o', 'a', NULL, 'key-r-stopped', 'user_message', 'source', 'p-o',
+               'proof', '2026-12-05T00:00:00.000Z')`,
+          )
+          .run();
+        database
+          .prepare(
+            `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+               status, created_at, updated_at)
+             VALUES ('r-stopped', 'o', 'a', NULL, 'session', 't-r-stopped', 0, 'cancelled',
+               '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:03.000Z')`,
+          )
+          .run();
+      } finally {
+        database.close();
+      }
+      const metrics = repository.developerMetrics();
+      const observations = repository.runObservations();
+      await observations.recordFirstText({
+        ownerId: "o" as never,
+        agentId: "a" as never,
+        runId: "r-failed" as never,
+        firstTextAt: "2026-12-02T00:00:00.000Z",
+      });
+      const recordingStarts = () => {
+        const reader = openQualifiedDatabase(databasePath);
+        try {
+          return reader
+            .prepare(
+              "SELECT metric, started_at AS startedAt FROM developer_recording_starts ORDER BY metric",
+            )
+            .all();
+        } finally {
+          reader.close();
+        }
+      };
+      expect(recordingStarts()).toEqual([]);
+      await metrics.recordReleaseStart({
+        ownerId: "o",
+        agentId: "a",
+        release: "2026-12-02-first01",
+        startedAt: "2026-12-02T00:00:00.000Z",
+      });
+      await metrics.recordReleaseStart({
+        ownerId: "o",
+        agentId: "a",
+        release: "2026-12-09-later02",
+        startedAt: "2026-12-09T00:00:00.000Z",
+      });
+      expect(recordingStarts()).toEqual([
+        { metric: "owner_stops", startedAt: "2026-12-02T00:00:00.000Z" },
+        { metric: "tool_calls", startedAt: "2026-12-02T00:00:00.000Z" },
+      ]);
+      for (const [runId, toolCallId] of [
+        ["r-failed", "f1"],
+        ["r-failed", "f2"],
+        ["r-first", "x1"],
+      ] as const)
+        await observations.recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: runId as never,
+          toolCallId,
+          tool: "web_search",
+          outcome: "succeeded",
+          durationMs: 10,
+          occurredAt: "2026-12-03T10:00:01.000Z",
+        });
+      const stop = (ownerId: string, agentId: string, runId: string) =>
+        metrics.recordOwnerStop({ ownerId, agentId, runId, stoppedAt: "2026-12-05T00:00:01.000Z" });
+      await stop("o", "a", "r-stopped");
+      await stop("o", "a", "r-stopped");
+      await stop("o", "a", "r-first");
+      await stop("o", "a", "r-other-owner");
+      await stop("o", "a", "r-missing");
+      await expect(
+        metrics.recordOwnerStop({
+          ownerId: "o",
+          agentId: "a",
+          runId: "r-stopped",
+          stoppedAt: "2026-12-05 00:00:01",
+        }),
+      ).rejects.toThrow();
+      const sample = await metrics.read({
+        ownerId: "o",
+        agentId: "a",
+        since: SINCE,
+        until: UNTIL,
+        stuckBefore: SINCE,
+      });
+      expect(sample.toolCallsPerFinishedRun).toEqual([0, 2]);
+      expect(sample.ownerStops).toEqual({ finishedRuns: 2, stopped: 1 });
+      const other = await metrics.read({
+        ownerId: "o2",
+        agentId: "a2",
+        since: SINCE,
+        until: UNTIL,
+        stuckBefore: SINCE,
+      });
+      expect(other.ownerStops).toEqual({ finishedRuns: 1, stopped: 0 });
+      expect(schemaCatalog.map((entry) => entry.table)).toEqual(
+        expect.arrayContaining(["owner_run_stops", "developer_recording_starts"]),
+      );
     } finally {
       await repository.close();
     }

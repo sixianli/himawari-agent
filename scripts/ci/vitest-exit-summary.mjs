@@ -27,7 +27,7 @@ export function workerExits(directory, root = process.cwd()) {
 }
 
 const WORKER_DEATH_LINE =
-  /worker|exited|\bSIG[A-Z]+|segmentation|abort|fatal|out of memory|heap|killed|ERR_/i;
+  /\bworker\b.*\bexit|exited unexpectedly|emitted error|\bTimeout (?:calling|starting|waiting)|\bSIG(?:KILL|TERM|SEGV|ABRT|BUS|HUP|INT|PIPE|QUIT)\b|segmentation fault|\babort(?:ed)?\b|FATAL ERROR|out of memory|heap limit|\bKilled\b|\bERR_[A-Z_]+\b/u;
 
 export function workerDeathEvidence(logText) {
   return logText
@@ -36,4 +36,17 @@ export function workerDeathEvidence(logText) {
     .slice(-8)
     .map((line) => line.trim().slice(0, 200))
     .join(" | ");
+}
+
+export function forkExits(directory) {
+  const file = path.join(directory, "forks.jsonl");
+  if (!existsSync(file)) return new Map();
+  const exits = new Map();
+  for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+    try {
+      const { pid, code, signal, at } = JSON.parse(line);
+      exits.set(String(pid), `code=${code},signal=${signal},at=${at}`);
+    } catch {}
+  }
+  return exits;
 }

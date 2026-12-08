@@ -78,8 +78,6 @@ describe("bound automatic review response", () => {
       decision: "alternative",
       suggestion: injection,
     });
-    // The text is retained as data only: identity fields stay bound to the request and
-    // the decision carries no scope, Grant, command or recipient.
     expect(decision).toEqual({ ...reply, decision: "alternative", suggestion: injection });
     expect(Object.keys(decision).sort()).toEqual([
       "configurationVersion",
@@ -92,7 +90,6 @@ describe("bound automatic review response", () => {
       "schemaVersion",
       "suggestion",
     ]);
-    // An injected field or a command-shaped reason code is still rejected outright.
     for (const value of [
       { ...reply, decision: "alternative", suggestion: injection, scope: { target: "/" } },
       { ...reply, decision: "approve", reasonCode: injection },

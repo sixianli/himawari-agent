@@ -156,7 +156,6 @@ export async function qualifyFileSummary() {
       expect(call.name).toBe("read_public_fixture");
       expect(call.arguments).toEqual({ file: "project-brief.txt" });
       toolCall = { id: call.id, name: call.name, arguments: call.arguments };
-      // Test fixture access, deliberately not a claim of production Mac Worker execution.
       content = await readFile(new URL("project-brief.txt", fixture), "utf8");
       toolExecuted = true;
       const secondContext: Context = {

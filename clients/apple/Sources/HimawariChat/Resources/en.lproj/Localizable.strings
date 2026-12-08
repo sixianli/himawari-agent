@@ -32,6 +32,7 @@
 "process.sheet.title" = "What it did";
 "process.sheet.close" = "Close";
 "chat.offline" = "Not connected. What you write will be sent once connected";
+"chat.reconnecting" = "Reconnecting…";
 "chat.queued.offline" = "Not sent. Will resend once connected";
 "chat.queued.retryNow" = "Resend now";
 "chat.herPage" = "Himawari";
@@ -133,6 +134,9 @@
 "chat.memory.cascade.unsureOnly" = "Unsure whether to change %d memories";
 "chat.memory.cascade.stale" = "%d may be out of date";
 "chat.memory.cascade.staleOnly" = "%d memories may be out of date";
+"chat.memory.cascade.rulesChanged" = "updated %d rules";
+"chat.memory.cascade.rulesWaiting" = "paused %d rules for you to confirm";
+"chat.memory.cascade.rulesUnsure" = "unsure whether to change %d rules";
 "chat.memory.dream.trashed" = "Tidy-up removed %d memories";
 "chat.memory.separator" = ", ";
 "chat.memory.dot" = " · ";

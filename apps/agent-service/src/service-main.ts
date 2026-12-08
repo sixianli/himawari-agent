@@ -226,6 +226,7 @@ import {
   type ProductionRealEval,
   RealEvalSampleExpiry,
 } from "./production-real-eval.js";
+import { recordReleaseStart } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
 import { createProductionRunComposition } from "./production-run-composition.js";
@@ -1035,6 +1036,18 @@ export async function startTenantRuntime(
     });
     await authorityLifecycle.start();
     writeStartupStep(output, "authority-claimed");
+    await recordReleaseStart({
+      metrics: activeRepository.developerMetrics(),
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      startedAt: clock.now(),
+      onFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "release-start.record_failed",
+          code: stableErrorCode(error),
+        }),
+    });
     const activeAuthorityLifecycle = authorityLifecycle;
     const failureIsolation = new FailureIsolation({
       sharedResourcesHealthy: async () => {
@@ -3456,6 +3469,15 @@ export async function startTenantRuntime(
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
               event: "model-usage.record_failed",
+              code: stableErrorCode(error),
+            }),
+        },
+        runObservations: {
+          store: activeRepository.runObservations(),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run-observation.record_failed",
               code: stableErrorCode(error),
             }),
         },

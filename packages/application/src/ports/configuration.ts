@@ -500,7 +500,13 @@ export interface RunPolicyConfiguration {
   readonly version: string;
   readonly freezeThreadPrompts?: boolean;
   readonly operator?: boolean;
+  readonly cacheAlert?: CacheAlertConfiguration;
   readonly memoryLimit: number;
+}
+
+export interface CacheAlertConfiguration {
+  readonly floorPermille: number;
+  readonly dropPermille: number;
 }
 
 export interface AutomaticReviewConfiguration {

@@ -44,7 +44,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 主模型配置成 `provider: "magpie"`：Magpie（装在生产机上的模型路由程序）的路由组名加本机回环地址，只接受本机 http，不接受 `providerRouting`。Magpie 按路由组的顺序把请求交给 Andy 已付费套餐里的模型，套餐内的 token 优先用（[Andy 定的长期规则](../../.claude/rules/owner-standing-rules.md#money-and-models)）。
 - 配置仍允许 `provider: "vercel-ai-gateway"`，但模型只能是 `deepseek/deepseek-v4.1-flash`，并且必须写密钥引用和 `providerRouting`（服务方顺序和按费用兜底）。
-- 请求一律由 Pi 的 `openai-completions` 接口发出，只换地址和密钥，不另写协议。Magpie 路线打开 Pi 的 `sendSessionAffinityHeaders`：主对话带 Pi 的会话编号，单次调用带本次运行的编号，Magpie 据此把同一段对话固定在同一个账号上，保住服务方的缓存。
+- 请求一律由 Pi 的 `openai-completions` 接口发出，只换地址和密钥，不另写协议。Magpie 路线打开 Pi 的 `sendSessionAffinityHeaders`：主对话带按对话算的编号（主人、Himawari、对话三者的哈希，不含登录会话或收件箱条目，所以同一对话从哪个入口开始的一轮都一样；没有对话的调用才带会话编号），单次调用带本次运行的编号，Magpie 据此把同一段对话固定在同一个账号上，保住服务方的缓存。OpenCode Go 的缓存按这个编号分开：2026-12-07 实测，同样的 4.8 万 token 开头换一个编号就一个 token 都不命中。
 - Magpie 只接 API Key 和 Andy 明确同意的订阅登录；条款不允许第三方转发的订阅（例如 Claude Max）不接。
 - 记忆向量的算法见 [ADR 0224](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0224-memory-embedding-runs-on-the-host.md)。
 
@@ -71,6 +71,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 同一调用位置上有一笔 `unknown`，再申请仍返回 `replay`，挡住它自己的重发；账户保持“待对账”，但同一轮里其他调用照常预留和开始。
 - 账户“待对账”时，整轮不会被重新派发，后台任务的这一次也不会被恢复重跑，因为那等于把不确定的那次调用再发一遍。
+- 整轮被取消（主人叫停、停子线程）时，正在进行的那次调用不记 `unknown`，按估算结算：输入用 Pi 的 `estimateContextTokens` 估（上一次服务方报的用量加之后新增内容，按未命中缓存的单价），输出按已收到的内容估；不写用量记录，所以“已结算却没有用量记录”的那笔就是估算。取消后的轮次不会再派发，结算不影响上一条。只是执行被打断（重启、租约丢失、超时）时照旧记 `unknown`。不按开调用前的预留（整段上下文加最长输出）记，因为那会让叫停一次三个子线程多记约 0.5 美元。Vercel 网关的调用照旧记 `unknown`，它的结算要服务方报的费用。做法照 [TrueFoundry 的流断开记账](https://www.truefoundry.com/docs/ai-gateway/stream-disconnect-cost-accounting)。
 
 <a id="egress"></a>
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -9,7 +10,19 @@ import {
   SoftwarePasskey,
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ANSWER_ENDING, ANSWER_OPENING, TOOL_ACTIVITY, TOOL_REQUEST } from "../ios-e2e/answers.ts";
+import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
+import {
+  ANSWER_ENDING,
+  ANSWER_OPENING,
+  APPROVAL_REQUEST,
+  FILE_BODY,
+  FILE_REQUEST,
+  LONG_REQUEST,
+  NOT_SENT,
+  SENT,
+  TOOL_ACTIVITY,
+  TOOL_REQUEST,
+} from "../ios-e2e/answers.ts";
 import { arrivalTime, type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
@@ -108,7 +121,11 @@ async function signIn() {
     credential: new SoftwarePasskey(backend.origin).create(started.publicKey),
   });
   expect(finished.status, finished.text).toBe(201);
-  const device = { id: (JSON.parse(finished.text) as { device: { id: string } }).device.id, keys };
+  const device = {
+    id: (JSON.parse(finished.text) as { device: { id: string } }).device.id,
+    keys,
+    confirmKeys,
+  };
   const config = signed(device, "GET", "/api/device/v1/config");
   const reply = await call(config.url, config.init);
   expect(reply.status, reply.text).toBe(200);
@@ -202,6 +219,97 @@ describe("iPhone end-to-end backend", () => {
     expect(listed.messages.filter((entry) => entry.text === "你好")).toHaveLength(1);
   }, 120_000);
 
+  it("stops a long answer when the phone taps stop while it is still arriving", async () => {
+    const device = await signIn();
+    const thread = await mainThread(device);
+    const request = `${LONG_REQUEST} stop`;
+    let arriving = "";
+    const stream = signed(
+      device,
+      "GET",
+      `/api/device/v1/threads/${thread.threadId}/execution-stream`,
+    );
+    const started = call(stream.url, stream.init, (chunk) => {
+      for (const line of chunk.split("\n"))
+        if (line.startsWith("data:") && line.includes("thread.execution_text"))
+          arriving += (JSON.parse(line.slice(5)) as { payload: { text: string } }).payload.text;
+      return arriving.includes(request);
+    });
+    const message = signed(device, "POST", "/api/device/v1/messages", {
+      messageId: "device-message-e2e-stop",
+      threadId: thread.threadId,
+      expectedRevision: thread.revision,
+      text: request,
+    });
+    const sent = await call(message.url, message.init);
+    expect(sent.status, sent.text).toBe(200);
+    await started;
+    const read = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}`);
+    const detail = JSON.parse((await call(read.url, read.init)).text) as {
+      payload: { runs: { runId: string; revision: number; status: string }[] };
+    };
+    const run = detail.payload.runs.findLast((entry) => entry.status === "running");
+    expect(run, JSON.stringify(detail.payload.runs)).toBeDefined();
+    const upload = signed(device, "POST", "/api/device/v1/payloads/text/new", {
+      idempotencyKey: "device-text-key-e2e-stop-padding",
+      content: "thread-action:stop",
+      dataClassification: "private",
+    });
+    const uploaded = await call(upload.url, upload.init);
+    expect(uploaded.status, uploaded.text).toBe(201);
+    const ask = signed(device, "POST", "/api/device/v1/approvals/challenge", {});
+    const issued = await call(ask.url, ask.init);
+    expect(issued.status, issued.text).toBe(201);
+    const body = JSON.stringify({
+      gateway: "thread-v3",
+      type: "thread.run.cancel",
+      messageId: "device-message-e2e-stop-cancel",
+      idempotencyKey: "device-idempotency-e2e-stop-cancel",
+      payload: {
+        threadId: thread.threadId,
+        runId: run?.runId,
+        expectedRunRevision: run?.revision,
+        resultRef: (JSON.parse(uploaded.text) as { payloadRef: string }).payloadRef,
+      },
+    });
+    const cancel = buildDeviceTestRequest({
+      origin: backend.origin,
+      deviceId: device.id,
+      deviceKey: device.keys.privateKey,
+      confirmKey: device.confirmKeys.privateKey,
+      nonce: (JSON.parse(issued.text) as { challenge: string }).challenge,
+      method: "POST",
+      path: "/api/device/v1/gateway",
+      body,
+    });
+    const cancelled = await call(cancel.url, {
+      method: "POST",
+      headers: cancel.headers,
+      ...(cancel.body ? { body: cancel.body } : {}),
+    });
+    expect(cancelled.status, cancelled.text).toBe(200);
+    let status = "running";
+    for (let attempt = 0; attempt < 100 && status === "running"; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const again = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}`);
+      const runs = (
+        JSON.parse((await call(again.url, again.init)).text) as {
+          payload: { runs: { runId: string; status: string }[] };
+        }
+      ).payload.runs;
+      status = runs.find((entry) => entry.runId === run?.runId)?.status ?? "missing";
+    }
+    expect(status).toBe("cancelled");
+    const listed = JSON.parse((await call(`${backend.controlOrigin}/messages`)).text) as {
+      messages: { role: string; text: string }[];
+    };
+    expect(
+      listed.messages.some(
+        (entry) => entry.text.includes(request) && entry.text.includes(ANSWER_ENDING),
+      ),
+    ).toBe(false);
+  }, 120_000);
+
   it("answers a tool request after one tool step whose activity the phone can show", async () => {
     const device = await signIn();
     const thread = await mainThread(device);
@@ -281,4 +389,155 @@ describe("iPhone end-to-end backend arrival times", () => {
   it("gives nothing for text the run never produced", () => {
     expect(arrivalTime([run], "没有这句", "start")).toBeNull();
   });
+});
+
+describe("iPhone end-to-end backend: approvals, background runs and files", () => {
+  let device: ProductPathDevice;
+  let threadId: string;
+
+  beforeAll(async () => {
+    backend = await startE2eBackend();
+    ca = await readFile(backend.caPath);
+    const { code } = JSON.parse(
+      (await call(`${backend.controlOrigin}/setup-code`, { method: "POST" })).text,
+    ) as { code: string };
+    device = await ProductPathDevice.connect({
+      origin: backend.origin,
+      frontPort: Number(new URL(backend.origin).port),
+      certificateAuthority: backend.caPath,
+    });
+    await device.signIn(code, "E2E iPhone");
+    threadId = (await device.mainThread()).thread.threadId;
+  }, 120_000);
+
+  afterAll(async () => {
+    await backend?.close();
+  });
+
+  const control = async <T>(
+    method: string,
+    route: string,
+  ): Promise<{ status: number; body: T }> => {
+    const reply = await call(`${backend.controlOrigin}${route}`, { method });
+    return { status: reply.status, body: JSON.parse(reply.text) as T };
+  };
+
+  async function runOf(text: string, until: (status: string) => boolean) {
+    for (let attempt = 0; attempt < 600; attempt += 1) {
+      const detail = await device.thread(threadId);
+      const texts = await device.texts(detail.messages.map((message) => message.contentRef));
+      const owner = detail.messages.findLast(
+        (message) => message.role === "owner" && texts[message.contentRef] === text,
+      );
+      const run = detail.runs.find((entry) => entry.runId === owner?.runId);
+      if (run && until(run.status)) return { run, detail, texts };
+      await delay(100);
+    }
+    throw new Error(`IOS_E2E_RUN_NOT_REACHED ${text}`);
+  }
+
+  function answerOf(found: Awaited<ReturnType<typeof runOf>>) {
+    const message = found.detail.messages.findLast(
+      (entry) => entry.role === "agent" && entry.runId === found.run.runId,
+    );
+    return {
+      text: message ? (found.texts[message.contentRef] ?? "") : "",
+      files:
+        (message as { files?: { fileId: string; name: string; mediaType: string }[] } | undefined)
+          ?.files ?? [],
+    };
+  }
+
+  async function pendingFor(runId: string) {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const found = (await device.approvals()).find((approval) => approval.intent.runId === runId);
+      if (found) return found;
+      await delay(100);
+    }
+    throw new Error("IOS_E2E_NO_APPROVAL");
+  }
+
+  async function approvalStatus(id: string) {
+    const listed = await control<{ approvals: { id: string; status: string }[] }>(
+      "GET",
+      "/approvals",
+    );
+    return listed.body.approvals.find((approval) => approval.id === id)?.status;
+  }
+
+  it("waits for the owner's yes, then runs the same tool call and finishes with the sent answer", async () => {
+    const text = `${APPROVAL_REQUEST} yes`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect(answerOf(waiting).text).toBe("");
+    const approval = await pendingFor(waiting.run.runId);
+    expect(approval.status).toBe("pending");
+    await device.approve(approval);
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(SENT);
+    expect(answerOf(done).text).not.toContain(NOT_SENT);
+    expect(await approvalStatus(approval.approvalRequestId)).toBe("approved");
+  }, 120_000);
+
+  it("[reverse] a no from the owner leaves the tool unsent and the answer says so", async () => {
+    const text = `${APPROVAL_REQUEST} no`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const approval = await pendingFor(waiting.run.runId);
+    await device.approve(approval, "denied");
+    const done = await runOf(text, (status) => status === "completed" || status === "failed");
+    expect(answerOf(done).text).not.toContain(SENT);
+    expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
+  }, 120_000);
+
+  it("runs a background inbox round whose words never reach the main conversation", async () => {
+    const marker = `后台记号 ${randomUUID().slice(0, 6)}`;
+    const streamed: string[] = [];
+    const watching = device.stream((event) => {
+      const parsed = JSON.parse(event.data) as { type?: string; payload?: { text?: string } };
+      if (parsed.type === "thread.execution_text") streamed.push(parsed.payload?.text ?? "");
+    }, `threads/${threadId}/execution-stream`);
+    expect(await watching.opened).toBe(200);
+    expect((await control("POST", `/background?text=${encodeURIComponent(marker)}`)).status).toBe(
+      202,
+    );
+    let state = "running";
+    for (let attempt = 0; attempt < 600 && state === "running"; attempt += 1) {
+      state = (
+        await control<{ state: string }>("GET", `/background?text=${encodeURIComponent(marker)}`)
+      ).body.state;
+      if (state === "running") await delay(100);
+    }
+    expect(state).toBe("finished");
+    expect(
+      (await call(`${backend.controlOrigin}/arrival?text=${encodeURIComponent(marker)}`)).status,
+    ).toBe(200);
+    const detail = await device.thread(threadId);
+    const texts = await device.texts(detail.messages.map((message) => message.contentRef));
+    expect(Object.values(texts).some((text) => text.includes(marker))).toBe(false);
+    expect(streamed.join("")).not.toContain(marker);
+
+    await device.send(threadId, marker);
+    const answered = await runOf(marker, (status) => status === "completed");
+    expect(answerOf(answered).text).toContain(marker);
+    watching.close();
+    expect(streamed.join("")).toContain(marker);
+  }, 120_000);
+
+  it("attaches the file the model wrote to its answer and serves its content", async () => {
+    const tag = randomUUID().slice(0, 6);
+    const text = `${FILE_REQUEST} ${tag}`;
+    await device.send(threadId, text);
+    const done = await runOf(text, (status) => status === "completed");
+    const files = answerOf(done).files;
+    expect(files.map((file) => file.name)).toEqual([`e2e-${tag}.txt`]);
+    const content = await device.get(`files/content/${files[0]?.fileId}`);
+    expect(content.status).toBe(200);
+    expect(content.body.toString("utf8")).toContain(FILE_BODY);
+
+    const plain = `plain ${tag}`;
+    await device.send(threadId, plain);
+    const answered = await runOf(plain, (status) => status === "completed");
+    expect(answerOf(answered).files).toEqual([]);
+  }, 120_000);
 });

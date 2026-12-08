@@ -37,7 +37,6 @@ const length = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= 16 * 1024 * 1024;
 const identityPart = (value: unknown) => typeof value === "string" && /^[0-9]+$/.test(value);
 
-/** Shared durable, scope-bound records for installed fixed-operation runners. */
 export function createPrivatePublicationRecords<K extends string>(input: {
   readonly privateDirectory: string;
   readonly bindingDigest: string;
@@ -134,8 +133,6 @@ export function createPrivatePublicationRecords<K extends string>(input: {
       await fd.close();
     }
     if (parent !== (await directory())) fail();
-    // A prior record is never replaced. An interrupted preparation cannot become
-    // a second write by reopening the runner with the same private directory.
     await link(temporary, destination);
     await unlink(temporary);
     await syncDirectory();
@@ -144,8 +141,6 @@ export function createPrivatePublicationRecords<K extends string>(input: {
   return { read, write };
 }
 
-/** Private metadata for one installed fixed-file runner. It contains no candidate
- * text and grants no execution right. Scope and parsed input bind every record. */
 export function createPiFilePublicationJournal(value: Context) {
   const copy = structuredClone(value);
   const input = { ...copy, scope: sandboxScopeSchema.parse(copy.scope) };
@@ -297,9 +292,6 @@ export function createPiFilePublicationJournal(value: Context) {
       const before = prepared(await read("prepared"));
       await write("verified", verified(value, before));
     },
-    /** Caller must first establish that the original Job Host can no longer write.
-     * This can remove only this publication's private alias; it never republishes
-     * candidate bytes, consumes a Grant or starts a tool. */
     async recover(grant: HostDirectoryGrant): Promise<PiVerifiedFileWrite | undefined> {
       grant = structuredClone(grant);
       if (
@@ -315,8 +307,6 @@ export function createPiFilePublicationJournal(value: Context) {
       if (raw === undefined) return undefined;
       const preparation = prepared(raw);
       const final = await read("verified");
-      // Already witnessed effects remain historical facts even if a later user
-      // edit changes the path. Recovery must never overwrite that later edit.
       if (final !== undefined) return verified(final, preparation);
       if (JSON.stringify(await captureParents()) !== JSON.stringify(preparation.parents)) fail();
       const platform = new ConstrainedHostFileSystem();
@@ -339,8 +329,6 @@ export function createPiFilePublicationJournal(value: Context) {
         contentDigest: preparation.contentDigest,
         byteLength: preparation.byteLength,
       };
-      // Recovery returns evidence. Only the caller's protected durable artifact
-      // can accept it; no new runner receipt is fabricated here.
       return proof;
     },
   };

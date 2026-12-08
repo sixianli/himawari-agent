@@ -100,6 +100,9 @@ public struct ChatView: View {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
+            #if os(iOS)
+            headerFade
+            #endif
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
             #if DEBUG
@@ -111,6 +114,19 @@ public struct ChatView: View {
         .simultaneousGesture(TapGesture().onEnded { selecting = nil }, including: selecting == nil ? .subviews : .all)
         #endif
     }
+
+    #if os(iOS)
+    private var headerFade: some View {
+        GeometryReader { proxy in
+            let inset = proxy.safeAreaInsets.top
+            let height = inset + headerHeight + DesignTokens.Chat.puckContentGap
+            EdgeFade(.top, height: height, solid: (inset + headerHeight) / height)
+                .offset(y: -inset)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+    #endif
 
     private var showsEmptyFlower: Bool {
         close == nil
@@ -412,6 +428,10 @@ public struct ChatView: View {
             }
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 ChatPuck(busy: avatarBusy, open: openHerPage)
+                if store.offlineShown {
+                    ConnectionCapsule.reconnecting
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
                 if let work = shownBackgroundWork {
                     BackgroundWorkCapsule(work: work) { backgroundOpen = true }
                         .transition(reduceMotion ? .identity : .opacity)
@@ -430,6 +450,7 @@ public struct ChatView: View {
 
     private var headerHeight: CGFloat {
         DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+            + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
             + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
     }
 
@@ -854,16 +875,23 @@ struct ChatRowModel: Equatable {
     let row: ChatRow
     let text: String?
     let quote: BubbleQuote?
-    let placement: BubblePlacement
+    var placement: BubblePlacement
     let herWidth: CGFloat
     let ownerWidth: CGFloat
     let flashing: Bool
     let online: Bool
-    let why: ChatRowWhy
-    let recalled: [RecalledConversationItem]
+    var why: ChatRowWhy
+    var recalled: [RecalledConversationItem]
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
+    var part: AnswerPart?
+}
+
+struct AnswerPart: Equatable {
+    let blocks: Range<Int>
+    let first: Bool
+    let last: Bool
 }
 
 enum ChatRowWhy: Equatable {
@@ -909,7 +937,7 @@ struct ChatRowView: View, @MainActor Equatable {
             }
             content
         }
-        .padding(.top, Self.gap(model.placement.gapAbove))
+        .padding(.top, model.part.map { $0.first ? Self.gap(model.placement.gapAbove) : DesignTokens.Chat.answerBlockGap } ?? Self.gap(model.placement.gapAbove))
     }
 
     private static func gap(_ gap: BubbleGap) -> CGFloat {
@@ -932,7 +960,7 @@ struct ChatRowView: View, @MainActor Equatable {
                         .padding(-DesignTokens.Chat.replyQuoteGap)
                 }
                 .task(id: message.messageId) {
-                    if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
+                    if message.role == .agent, model.part?.first ?? true, let runId = message.runId { await actions.showExecution(runId) }
                 }
         case let .process(runId, line, failed, since, resendable):
             if resendable {
@@ -990,20 +1018,23 @@ struct ChatRowView: View, @MainActor Equatable {
         let text = model.text ?? ""
         switch message.role {
         case .agent:
+            let last = model.part?.last ?? true
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
-                HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
-                if !message.files.isEmpty {
+                HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: last ? BubbleDates.date(message.committedAt) : nil, blockRange: model.part?.blocks)
+                if last, !message.files.isEmpty {
                     MessageFilesView(files: message.files, open: actions.openFile)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
-                ForEach(message.memoryNotices) { notice in
-                    MemoryNoticeLine(notice: notice)
+                if last {
+                    ForEach(message.memoryNotices) { notice in
+                        MemoryNoticeLine(notice: notice)
+                    }
                 }
-                if let options = message.options, !model.optionsAnswered {
+                if last, let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                if model.why != .none {
+                if last, model.why != .none {
                     why(message)
                 }
             }
@@ -1138,6 +1169,7 @@ struct HerBubble: View {
     var selecting = false
     var endSelect: () -> Void = {}
     var sentAt: Date?
+    var blockRange: Range<Int>?
 
     var body: some View {
         content
@@ -1163,7 +1195,7 @@ struct HerBubble: View {
     }
 
     private var answer: some View {
-        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu)
+        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu, blockRange: blockRange)
             .bubble(.her, menu: menu)
     }
 }

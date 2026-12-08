@@ -77,8 +77,6 @@ export async function qualifyProductionSandbox(
   try {
     const fixture = await openSandboxJournal(false, withdraw ? ["registry.npmjs.org:443"] : []);
     cleanup.push(() => fixture.close());
-    // Gateway Run summaries start at revision 1. This controlled fixture creates
-    // the initial Run directly; do not relax the browser's revision validation.
     if (browser) fixture.database.prepare("UPDATE runs SET revision=1 WHERE id=?").run(RUN_ID);
     const hostRoot = v2 ? await mkdtemp("/tmp/h-v2-") : fixture.resource.stateRoot;
     if (v2) cleanup.push(() => rm(hostRoot, { recursive: true, force: true }));
@@ -456,8 +454,6 @@ export async function qualifyProductionSandbox(
       assert.equal(observation.state, process.platform === "linux" ? "released" : "quarantined");
     if (revokeToObservedStopMs !== null)
       assert.ok(revokeToObservedStopMs < 8000, "AUTHORITY_REVOCATION_TOO_SLOW");
-    // Read through the same durable inventory/projection used by status queries;
-    // no event or successful task result is synthesized by this probe.
     const projected = v2
       ? await readThreadExecutionResources({
           ownerId: OWNER_ID,
@@ -478,7 +474,6 @@ export async function qualifyProductionSandbox(
     }
     if (withdraw) {
       assert.ok(v2Plan);
-      // Use the same live scope check as Worker disclosure/network admission.
       await assert.rejects(services.brokerV2.resolveScope(v2Plan));
       const grant = (await repository.authorizationStore().listGrants(OWNER_ID, AGENT_ID)).find(
         (value) => value.id === scope.authorizationRef,
@@ -495,8 +490,6 @@ export async function qualifyProductionSandbox(
       assert.ok(record && "facts" in record);
       assert.equal(Boolean(record.releaseReceipt), true);
       assert.equal(record.workspaceBlocked, false);
-      // A competitor using the original revoked Grant cannot test release:
-      // current authority rejects it before workspace admission is reached.
       if (!withdraw) {
         await preparations.reserve(competingReservation);
         const admitted = await preparations.readAdmission(competingReservation.plan.identity);
@@ -511,8 +504,6 @@ export async function qualifyProductionSandbox(
           : record && "observation" in record
             ? record.observation.outputRef
             : null;
-      // Unknown completion intentionally has no successful-result output field.
-      // The frozen invocation receipt retains bytes observed before stopping.
       const retained = await repository
         .capabilityInvocationResultPort(OWNER_ID, AGENT_ID)
         .lookupOutput({

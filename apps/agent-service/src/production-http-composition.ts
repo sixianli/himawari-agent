@@ -193,6 +193,7 @@ import {
   ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
 import { ProductionOwnerRuleWriter } from "./production-owner-rules.js";
+import { recordingOwnerStops } from "./production-owner-stops.js";
 import {
   PRODUCTION_PERCEPTION_OPERATIONS,
   ProductionPerceptionControl,
@@ -361,7 +362,7 @@ export interface ProductionHttpCompositionOptions {
     readonly mcpSync?: McpMemorySyncStorePort;
     readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
-    readonly classifier?: Pick<ProductionMemoryClassifier, "classify">;
+    readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
@@ -1217,7 +1218,22 @@ export async function createProductionHttpComposition(
           "MODEL_SELECTION_NOT_ALLOWED",
         );
     },
-    ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+    ...(options.cancelRun
+      ? {
+          cancelRun: recordingOwnerStops({
+            cancelRun: options.cancelRun,
+            metrics: repository.developerMetrics(),
+            ownerId,
+            agentId,
+            clock,
+            onFailure: (error) =>
+              options.inbox?.onDiagnostic?.({
+                event: "owner-stop.record_failed",
+                code: error instanceof Error ? error.name : "unknown",
+              }),
+          }),
+        }
+      : {}),
     ...(options.live ? { live: options.live } : {}),
     execution: new ThreadExecutionProjection({
       threads,
@@ -1946,6 +1962,9 @@ export async function createProductionHttpComposition(
             modelDescriptors: configuration.modelDescriptors,
             metrics: repository.developerMetrics(),
             clock: { now: clock },
+            ...(configuration.runPolicy?.cacheAlert
+              ? { cacheAlert: configuration.runPolicy.cacheAlert }
+              : {}),
           }),
         }
       : {}),

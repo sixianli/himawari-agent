@@ -51,9 +51,13 @@ struct DeveloperOverviewSections: View {
             }
         }
         tasks
+        if overview.tasks.total.finished > 0 { quality }
+        if overview.speed.firstText != nil || overview.speed.previousFirstText != nil { speed }
+        if overview.cache.hitRate != nil || overview.cache.unreportedCalls > 0 || !overview.cache.misses.isEmpty { cache }
         people
         if overview.approvalTotal > 0 { approvals }
         if !overview.models.isEmpty { models }
+        if !overview.tools.isEmpty { tools }
         if !overview.actions.byTool.isEmpty { actions }
         if overview.proposalTotal > 0 { proposals }
         if overview.conditionTaskTotal > 0 { conditionTasks }
@@ -91,6 +95,101 @@ struct DeveloperOverviewSections: View {
                 if overview.tasks.truncated { Text(M.developerTruncated) }
                 Text(M.developerTasksFooter)
             }
+        }
+    }
+
+    private var quality: some View {
+        let quality = overview.quality
+        return Section {
+            DeveloperLine(
+                title: M.developerCostPerTask,
+                value: quality.costPerCompletedTaskUsd.map(M.developerDollars) ?? M.developerNoData,
+                detail: M.developerPrevious(quality.previousCostPerCompletedTaskUsd.map(M.developerDollars) ?? M.developerNoData))
+            DeveloperLine(
+                title: M.developerToolCallsPerTask,
+                value: quality.toolCallsPerTask.map { M.developerCallsValue(median: $0.median, p95: $0.p95) } ?? M.developerNoData)
+            DeveloperLine(
+                title: M.developerOwnerStops,
+                value: M.developerRate(quality.ownerStops.rate),
+                detail: M.developerOfTasks(quality.ownerStops.stopped, quality.ownerStops.finished))
+            DeveloperLine(
+                title: M.developerMemoryUndo,
+                value: M.developerRate(quality.memoryUndo.rate),
+                detail: M.developerOfBatches(quality.memoryUndo.undone, quality.memoryUndo.batches))
+        } header: {
+            Text(M.developerQuality)
+        } footer: {
+            Text(M.developerQualityFooter)
+        }
+    }
+
+    private var speed: some View {
+        Section {
+            DeveloperLine(
+                title: M.developerFirstText,
+                value: overview.speed.firstText.map { M.developerDurationsValue(median: $0.median, p95: $0.p95) } ?? M.developerNoData,
+                detail: M.developerPrevious(
+                    overview.speed.previousFirstText.map { M.developerDuration(milliseconds: $0.median) } ?? M.developerNoData))
+            if let firstText = overview.speed.firstText {
+                DeveloperLine(title: M.developerFirstTextCount, value: firstText.count.formatted())
+            }
+        } header: {
+            Text(M.developerSpeed)
+        } footer: {
+            Text(M.developerSpeedFooter)
+        }
+    }
+
+    private var cache: some View {
+        let cache = overview.cache
+        return Section {
+            DeveloperLine(
+                title: M.developerCacheHitRate,
+                value: M.developerRate(cache.hitRate),
+                detail: M.developerPrevious(M.developerRate(cache.previousHitRate)),
+                alert: cache.belowFloor(cache.hitRate))
+            if cache.daily.contains(where: { $0.hitRate != nil }) {
+                DeveloperCacheChart(cache: cache)
+            }
+            if cache.unreportedCalls > 0 {
+                DeveloperLine(title: M.developerCacheUnreported, value: cache.unreportedCalls.formatted())
+            }
+            ForEach(cache.byRelease, id: \.release) { release in
+                DeveloperLine(
+                    title: M.developerReleaseName(release.release),
+                    value: M.developerRate(release.hitRate),
+                    detail: M.developerReleaseDetail(calls: release.calls, top: release.misses.first),
+                    alert: release.dropped || cache.belowFloor(release.hitRate))
+            }
+            ForEach(cache.misses, id: \.cause) { miss in
+                DeveloperLine(
+                    title: M.developerCacheCause(miss.cause),
+                    value: miss.count.formatted(),
+                    detail: M.developerMissedTokens(miss.missedTokens))
+            }
+        } header: {
+            Text(M.developerCache)
+        } footer: {
+            Text(M.developerCacheFooter(floor: cache.floor, drop: cache.drop))
+        }
+    }
+
+    private var tools: some View {
+        Section {
+            ForEach(overview.tools, id: \.tool) { tool in
+                DeveloperLine(
+                    title: tool.tool,
+                    value: tool.calls.formatted(),
+                    detail: M.developerToolDetail(
+                        failed: tool.failed,
+                        notDispatched: tool.notDispatched,
+                        unresolved: tool.unresolved,
+                        medianMs: tool.duration?.median))
+            }
+        } header: {
+            Text(M.developerTools)
+        } footer: {
+            Text(M.developerToolsFooter)
         }
     }
 
@@ -188,6 +287,10 @@ struct DeveloperOverviewSections: View {
     private var memory: some View {
         Section {
             DeveloperLine(title: M.developerActiveMemories, value: overview.memory.active.formatted())
+            ForEach(overview.memory.changes, id: \.name) { change in
+                DeveloperLine(title: M.developerMemoryChange(change.name), value: change.count.formatted())
+            }
+            DeveloperLine(title: M.developerMemoryRetired, value: overview.memory.retired.formatted())
             ForEach(Array(overview.memory.batches.enumerated()), id: \.offset) { _, batch in
                 DeveloperLine(
                     title: M.developerBatchTitle(kind: batch.kind, undone: batch.undone),
@@ -206,10 +309,11 @@ private struct DeveloperLine: View {
     let title: String
     let value: String
     var detail: String? = nil
+    var alert = false
 
     var body: some View {
         LabeledContent {
-            Text(value).monospacedDigit().foregroundStyle(Color.hmMuted)
+            Text(value).monospacedDigit().foregroundStyle(alert ? Color.hmDanger : Color.hmMuted)
         } label: {
             Text(title)
             if let detail, !detail.isEmpty {
@@ -254,4 +358,52 @@ private struct DeveloperTaskChart: View {
         ])
         .frame(height: DesignTokens.Size.chartHeight)
     }
+}
+
+private struct DeveloperCacheChart: View {
+    let cache: DeveloperOverview.Cache
+
+    private var points: [DeveloperOverview.CacheDay] { cache.daily.filter { $0.hitRate != nil } }
+    private var days: Set<String> { Set(points.map(\.date)) }
+
+    var body: some View {
+        Chart {
+            ForEach(points, id: \.id) { day in
+                LineMark(
+                    x: .value(M.developerChartDay, String(day.date.suffix(5))),
+                    y: .value(M.developerChartRate, day.hitRate ?? 0))
+                    .foregroundStyle(by: .value(M.developerChartModel, day.model))
+                PointMark(
+                    x: .value(M.developerChartDay, String(day.date.suffix(5))),
+                    y: .value(M.developerChartRate, day.hitRate ?? 0))
+                    .foregroundStyle(by: .value(M.developerChartModel, day.model))
+            }
+            ForEach(cache.releases.filter { days.contains($0.date) }, id: \.startedAt) { release in
+                RuleMark(x: .value(M.developerChartRelease, String(release.date.suffix(5))))
+                    .foregroundStyle(Color.hmMuted)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .annotation(position: .top, alignment: .leading) {
+                        Text(M.developerReleaseName(release.release)).font(.caption2).foregroundStyle(Color.hmMuted)
+                    }
+            }
+            RuleMark(y: .value(M.developerChartRate, cache.floor))
+                .foregroundStyle(Color.hmDanger)
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+        }
+        .chartYScale(domain: 0...1)
+        .chartYAxis {
+            AxisMarks(values: [0, 0.5, 1]) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let rate = value.as(Double.self) { Text(rate.formatted(.percent.precision(.fractionLength(0)))) }
+                }
+            }
+        }
+        .frame(height: DesignTokens.Size.chartHeight)
+        .accessibilityLabel(M.developerCache)
+    }
+}
+
+extension DeveloperOverview.CacheDay {
+    var id: String { "\(date)/\(key)" }
 }

@@ -27,6 +27,7 @@ export interface RuleReviewCandidate {
 
 export type RuleReviewResolution =
   | { readonly outcome: "cleared" }
+  | { readonly outcome: "updated"; readonly parameters: OwnerRuleParameters }
   | {
       readonly outcome: "suspended";
       readonly reason: RuleReviewSuspendReason;

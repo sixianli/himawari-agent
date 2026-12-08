@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   DurableMemoryService,
+  IMPORT_DUPLICATE_DEFAULTS,
   type ProductMemoryRecord,
   type RuntimeRequest,
 } from "@himawari-agent/application";
@@ -14,7 +15,12 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { MEMORY_CASCADE } from "@himawari-agent/prompt-catalog";
+import {
+  MEMORY_CASCADE,
+  MEMORY_CASCADE_IMPORTED,
+  MEMORY_CASCADE_RULES,
+  MEMORY_IMPORT_SPLIT,
+} from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -22,8 +28,10 @@ import {
   DEFAULT_CASCADE_SETTINGS,
   ProductionMemoryCascade,
 } from "../../apps/agent-service/src/production-memory-cascade.ts";
+import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { undoMemoryChangeBatch } from "../../apps/agent-service/src/production-memory-dream.ts";
+import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -116,11 +124,13 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     let answer = '{"changes":[]}';
     let searchHits: ProductMemoryRecord["id"][] = [];
     const store = repository.memoryChangeBatches();
+    const rules = repository.ownerRules();
     const cascade = new ProductionMemoryCascade({
       settings: () => ({ ...DEFAULT_CASCADE_SETTINGS, ...settings }),
       store,
       state,
       writer,
+      rules,
       search: async (_request, _query, limit) =>
         searchHits.slice(0, limit).map((productMemoryId) => ({ productMemoryId })),
       book: repository.memoryBook(),
@@ -214,10 +224,31 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         text: "主人2027年1月搬到东京",
         quote: NEW_WORDS,
       });
+    const addRule = async (ruleId: string, params: object, summary: string) => {
+      await rules.create({
+        ...scope,
+        ruleId,
+        parameters: { type: "mail_must_notify", params, summary },
+        source: "owner",
+        sourceMemoryId: school.memoryId,
+        now: NOW,
+      });
+      return ruleId;
+    };
+    const readRule = (ruleId: string) => rules.read({ ...scope, ruleId });
     return {
       cascade,
       writer,
       store,
+      memory,
+      payloads,
+      protector,
+      read,
+      clock,
+      unitOfWork: repository.unitOfWork(),
+      jobs: repository.memoryProjectionJobs(),
+      addRule,
+      readRule,
       state,
       prompts,
       request,
@@ -300,6 +331,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(result).toMatchObject({ updated: 2, stale: 0, unsure: 1, skipped: { INVALID: 1 } });
     const [prompt] = world.prompts;
     expect(prompt?.startsWith(MEMORY_CASCADE.text)).toBe(true);
+    expect(prompt).not.toContain(MEMORY_CASCADE_IMPORTED.text);
     expect(prompt).toContain("主人住在大阪");
     expect(prompt).toContain("主人2027年1月搬到东京");
     expect(prompt).toContain("适合主人的周末跑步路线在大阪城公园一带");
@@ -353,7 +385,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     const [result] = await world.cascade.runPending(world.request);
     await world.cascade.runPending(world.request);
     const undone = await world.undo(result?.batchId ?? "");
-    expect(undone).toEqual({ undone: 2, skipped: [] });
+    expect(undone).toEqual({ undone: 2, skipped: [], rulesUndone: 0, skippedRules: [] });
     expect((await world.textOf(route.number)).text).toBe("适合主人的周末跑步路线在大阪城公园一带");
     expect((await world.textOf(errands.number)).text).toBe(
       "主人的周末安排要避开大阪城公园附近的跑步时间",
@@ -396,7 +428,17 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     const shown = await notices.notices({ ...scope, messages } as never);
     expect([...shown.keys()]).toEqual(["last-reply"]);
     expect(shown.get("last-reply")).toEqual([
-      { batchId, kind: "cascade", changed: 2, trashed: 0, unsure: 1, stale: 0 },
+      {
+        batchId,
+        kind: "cascade",
+        changed: 2,
+        trashed: 0,
+        unsure: 1,
+        stale: 0,
+        rulesChanged: 0,
+        rulesWaiting: 0,
+        rulesUnsure: 0,
+      },
     ]);
     const undoCalls: string[] = [];
     const control = world.control(async (id) => {
@@ -470,7 +512,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.prompts[0]).toContain('"after":null');
   });
 
-  it("waits while memory is paused, and never asks about rules", async () => {
+  it("waits while memory is paused, and leaves memories filed as rules out of the cascade", async () => {
     const world = await fixture();
     await world.moveToTokyo();
     await world.book.writeSettings({ ...scope, capturePaused: true, updatedAt: NOW });
@@ -495,6 +537,367 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     } finally {
       direct.close();
     }
+    expect(world.pendingCount()).toBe(0);
+  });
+
+  it("[ADR-0318-rules] updates a reminder-only rule the change made out of date in the same batch, shows it, and the batch undo restores it", async () => {
+    const world = await fixture();
+    const schoolMail = await world.addRule(
+      "owner:osaka-school-mail",
+      {
+        senderDomains: ["osaka-school.jp"],
+        senderAddresses: [],
+        phrases: [],
+        words: [],
+        excludePhrases: [],
+      },
+      "大阪小学的来信要提醒我",
+    );
+    const parcels = await world.addRule(
+      "owner:parcel-mail",
+      {
+        senderDomains: ["parcel.jp"],
+        senderAddresses: [],
+        phrases: [],
+        words: [],
+        excludePhrases: [],
+      },
+      "快递的来信要提醒我",
+    );
+    world.setAnswer({
+      changes: [
+        {
+          rule: "R1",
+          action: "update",
+          type: "mail_must_notify",
+          params: {
+            senderDomains: ["tokyo-school.jp"],
+            senderAddresses: [],
+            phrases: [],
+            words: [],
+            excludePhrases: [],
+          },
+          summary: "东京小学的来信要提醒我",
+        },
+        { rule: "R2", action: "unsure" },
+        { rule: "R9", action: "unsure" },
+        { rule: "R1", action: "unsure" },
+      ],
+    });
+    await world.moveToTokyo();
+    const [result] = await world.cascade.runPending(world.request);
+    expect(result).toMatchObject({
+      rulesUpdated: 1,
+      rulesSuspended: 0,
+      rulesUnsure: 1,
+      skipped: { INVALID: 2 },
+    });
+    const [prompt] = world.prompts;
+    expect(prompt).toContain(MEMORY_CASCADE_RULES.text);
+    expect(prompt).toContain('"id":"R1"');
+    expect(prompt).toContain("osaka-school.jp");
+    expect(prompt).toContain("快递的来信要提醒我");
+    expect(await world.readRule(schoolMail)).toMatchObject({
+      status: "active",
+      revision: 2,
+      parameters: {
+        type: "mail_must_notify",
+        params: { senderDomains: ["tokyo-school.jp"] },
+        summary: "东京小学的来信要提醒我",
+      },
+    });
+    expect(await world.readRule(parcels)).toMatchObject({ status: "active", revision: 1 });
+    const batchId = result?.batchId ?? "";
+    const notices = memoryNoticesReader(world.store);
+    const messages = [{ id: "reply", role: "agent", runId: "run-cascade" }];
+    expect((await notices.notices({ ...scope, messages } as never)).get("reply")).toEqual([
+      expect.objectContaining({ batchId, changed: 0, rulesChanged: 1, rulesUnsure: 1 }),
+    ]);
+    const control = world.control((id) => world.undo(id));
+    const [listed] = await control.changeBatchViews();
+    expect(listed?.rules).toEqual([
+      {
+        ruleId: schoolMail,
+        action: "updated",
+        summary: "东京小学的来信要提醒我",
+        beforeSummary: "大阪小学的来信要提醒我",
+        undone: false,
+      },
+      {
+        ruleId: parcels,
+        action: "unsure",
+        summary: "快递的来信要提醒我",
+        beforeSummary: null,
+        undone: false,
+      },
+    ]);
+    expect(await world.undo(batchId)).toEqual({
+      undone: 0,
+      skipped: [],
+      rulesUndone: 1,
+      skippedRules: [],
+    });
+    expect(await world.readRule(schoolMail)).toMatchObject({
+      status: "active",
+      revision: 3,
+      parameters: {
+        params: { senderDomains: ["osaka-school.jp"] },
+        summary: "大阪小学的来信要提醒我",
+      },
+    });
+    const [afterUndo] = await control.changeBatchViews();
+    expect(afterUndo?.rules[0]).toMatchObject({ ruleId: schoolMail, undone: true });
+    expect((await notices.notices({ ...scope, messages } as never)).size).toBe(0);
+  });
+
+  it("[ADR-0318-rules] leaves a rule alone when the answer keeps it the same, changes its type, or cannot be enforced, and when the owner changed it meanwhile", async () => {
+    const world = await fixture();
+    const params = {
+      senderDomains: ["osaka-school.jp"],
+      senderAddresses: [],
+      phrases: [],
+      words: [],
+      excludePhrases: [],
+    };
+    const ruleId = await world.addRule("owner:osaka-school-mail", params, "大阪小学的来信要提醒我");
+    world.setAnswer({
+      changes: [
+        {
+          rule: "R1",
+          action: "update",
+          type: "mail_must_notify",
+          params,
+          summary: "大阪小学的来信要提醒我",
+        },
+      ],
+    });
+    await world.moveToTokyo();
+    const [same] = await world.cascade.runPending(world.request);
+    expect(same).toMatchObject({ rulesUpdated: 0, skipped: { RULE_UNCHANGED: 1 } });
+    await world.cascade.runPending(world.request);
+    world.setAnswer({
+      changes: [
+        {
+          rule: "R1",
+          action: "update",
+          type: "mail_read_whole_thread",
+          params,
+          summary: "大阪小学的来信要整串读",
+        },
+      ],
+    });
+    await world.writer.update({
+      runId: "run-owner-2",
+      threadId: THREAD_ID,
+      ownerTexts: [OLD_WORDS, NEW_WORDS],
+      key: "owner-move-2",
+      number: world.memories.osaka.number,
+      text: "主人2027年2月搬到东京",
+      quote: NEW_WORDS,
+    });
+    const [typeChanged] = await world.cascade.runPending(world.request);
+    expect(typeChanged).toMatchObject({
+      rulesUpdated: 0,
+      skipped: { MEMORY_CASCADE_RULE_TYPE_CHANGED: 1 },
+    });
+    expect(await world.readRule(ruleId)).toMatchObject({ revision: 1, parameters: { params } });
+  });
+
+  async function pasteWorld() {
+    const world = await fixture();
+    const splitPrompts: string[] = [];
+    const splitAnswers: string[] = [];
+    const comparedCandidates: string[] = [];
+    const classifier = new ProductionMemoryClassifier({
+      model: {
+        estimateMicros: () => 10,
+        generate: async ({ prompt }) => {
+          splitPrompts.push(prompt);
+          const output = splitAnswers.shift();
+          if (output === undefined) throw new Error("MODEL_NOT_COMPLETED");
+          return { output, costMicros: 10 };
+        },
+      },
+      dailyLimitMicros: 1_000,
+      batchCharacters: 6000,
+      outputTokensPerItem: 60,
+      timeZone: TIME_ZONE,
+      now: () => NOW,
+      newId: () => "split",
+      onFailure: () => {},
+    });
+    const importDuplicates = new ProductionImportDuplicateChecker({
+      decision: {
+        decide: async ({ existing, candidates }) =>
+          candidates.map(({ text }) => {
+            comparedCandidates.push(text);
+            const match = existing.find((memory) => memory.text === text);
+            return match
+              ? { matchKey: match.key, probabilityPermille: 950 }
+              : { matchKey: null, probabilityPermille: 0 };
+          }),
+      },
+      settings: { ...IMPORT_DUPLICATE_DEFAULTS },
+      onFailure: () => {},
+    });
+    const control = new ProductionMemoryControl({
+      configuration: scope,
+      state: world.state,
+      payloads: world.payloads,
+      protector: world.protector,
+      clock: world.clock,
+      book: world.book,
+      memory: world.memory,
+      unitOfWork: world.unitOfWork,
+      jobs: world.jobs,
+      classifier,
+      importDuplicates,
+      changeBatches: { store: world.store, undo: world.undo },
+    } as never);
+    const run = (type: string, payload: object, key: string) =>
+      control.execute({
+        schemaVersion: "gateway.v2",
+        messageId: `message-${key}`,
+        correlationId: "correlation",
+        causationId: null,
+        dataClassification: "private",
+        risk: "medium",
+        authorizationRef: null,
+        scope,
+        authority: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 },
+        actor: { actorType: "owner", actorId: OWNER_ID },
+        idempotencyKey: key,
+        kind: "command",
+        type,
+        payload,
+      } as never);
+    const imported = async (batchId: string) => {
+      const records = (await world.state.listActive(OWNER_ID, AGENT_ID)).filter(
+        (record) => record.attributes?.importBatchId === batchId,
+      );
+      return Promise.all(
+        records.map(async (record) => ({
+          text: await world.read(record.contentRef),
+          category: record.attributes?.category,
+        })),
+      );
+    };
+    return { world, splitPrompts, splitAnswers, comparedCandidates, run, imported };
+  }
+
+  it("[ADR-0318-import] imports what another AI remembered as one batch: passwords never reach a model, repeats and known facts are skipped, and a memory it may contradict is flagged, not overwritten", async () => {
+    const { world, splitPrompts, splitAnswers, comparedCandidates, run, imported } =
+      await pasteWorld();
+    const { osaka, park } = world.memories;
+    await world.addRule(
+      "owner:osaka-school-mail",
+      {
+        senderDomains: ["osaka-school.jp"],
+        senderAddresses: [],
+        phrases: [],
+        words: [],
+        excludePhrases: [],
+      },
+      "大阪小学的来信要提醒我",
+    );
+    splitAnswers.push(
+      JSON.stringify({
+        memories: [
+          { text: "主人住在东京", category: "identity" },
+          { text: "主人周末常去大阪城公园跑步", category: "preference" },
+          { text: "主人住在东京", category: "identity" },
+          { text: "主人喜欢喝抹茶拿铁", category: "preference" },
+          { text: "主人的密码是 Tr0ub4dor&3xyz", category: "other" },
+        ],
+      }),
+    );
+    const text = [
+      "- 主人住在东京",
+      "- 主人周末常去大阪城公园跑步",
+      "- 我的密码是 Tr0ub4dor&3xyz",
+      "- 主人喜欢喝抹茶拿铁",
+    ].join("\n");
+    expect(await run("memory.import.paste", { batchId: "paste-1", text }, "paste-1")).toEqual({
+      resultRef: "paste-1",
+      replayed: false,
+    });
+    expect(splitPrompts).toHaveLength(1);
+    expect(splitPrompts[0]?.startsWith(MEMORY_IMPORT_SPLIT.text)).toBe(true);
+    expect(splitPrompts[0]).toContain("主人喜欢喝抹茶拿铁");
+    expect(splitPrompts[0]).not.toContain("Tr0ub4dor");
+    expect(comparedCandidates).not.toContain("主人的密码是 Tr0ub4dor&3xyz");
+    expect(
+      (await imported("paste-1")).toSorted((a, b) => String(a.text).localeCompare(String(b.text))),
+    ).toEqual(
+      [
+        { text: "主人住在东京", category: "identity" },
+        { text: "主人喜欢喝抹茶拿铁", category: "preference" },
+      ].toSorted((a, b) => a.text.localeCompare(b.text)),
+    );
+    expect(
+      (await world.book.listImportBatches({ ...scope, limit: 10 })).map(
+        ({ id, source, itemCount }) => ({ id, source, itemCount }),
+      ),
+    ).toEqual([{ id: "paste-1", source: "assistant", itemCount: 2 }]);
+    expect(world.pendingCount()).toBe(2);
+
+    world.setSearch([osaka.memoryId, park.memoryId]);
+    world.setAnswer({
+      changes: [
+        { number: osaka.number, action: "update", text: "主人住在东京" },
+        { number: park.number, action: "unrelated" },
+      ],
+    });
+    const results = await world.cascade.runPending(world.request);
+    expect(results.map(({ updated, unsure }) => ({ updated, unsure }))).toEqual([
+      { updated: 0, unsure: 1 },
+      { updated: 0, unsure: 1 },
+    ]);
+    expect(world.prompts).toHaveLength(2);
+    for (const prompt of world.prompts) {
+      expect(prompt.startsWith(MEMORY_CASCADE.text)).toBe(true);
+      expect(prompt).toContain(MEMORY_CASCADE_IMPORTED.text);
+      expect(prompt).toContain('"before":null');
+      expect(prompt).not.toContain(MEMORY_CASCADE_RULES.text);
+    }
+    expect((await world.textOf(osaka.number)).text).toBe("主人住在大阪");
+    expect(await world.store.listFlags(results[0]?.batchId ?? "")).toEqual([
+      expect.objectContaining({ memoryId: osaka.memoryId, flag: "unsure" }),
+    ]);
+    expect(world.pendingCount()).toBe(0);
+
+    expect(await run("memory.import.paste", { batchId: "paste-1", text }, "paste-1-again")).toEqual(
+      { resultRef: "paste-1", replayed: true },
+    );
+    expect(splitPrompts).toHaveLength(1);
+    await run("memory.import.undo", { batchId: "paste-1" }, "undo-paste-1");
+    expect(await imported("paste-1")).toEqual([]);
+    expect((await world.textOf(osaka.number)).text).toBe("主人住在大阪");
+  });
+
+  it("[ADR-0318-import] leaves nothing behind when a part of the paste could not be read, and makes no batch when nothing in it is new", async () => {
+    const { world, splitPrompts, splitAnswers, run, imported } = await pasteWorld();
+    await expect(
+      run("memory.import.paste", { batchId: "paste-broken", text: "主人住在东京" }, "broken"),
+    ).rejects.toThrow("MEMORY_IMPORT_SPLIT_FAILED");
+    expect(splitPrompts.length).toBeGreaterThan(0);
+    expect(await world.book.listImportBatches({ ...scope, limit: 10 })).toEqual([]);
+    expect(world.pendingCount()).toBe(0);
+
+    splitAnswers.push(
+      JSON.stringify({
+        memories: [{ text: "主人周末常去大阪城公园跑步", category: "preference" }],
+      }),
+    );
+    expect(
+      await run(
+        "memory.import.paste",
+        { batchId: "paste-known", text: "主人周末常去大阪城公园跑步\n我的密码是 Tr0ub4dor&3xyz" },
+        "known",
+      ),
+    ).toEqual({ resultRef: "paste-known", replayed: false });
+    expect(await world.book.listImportBatches({ ...scope, limit: 10 })).toEqual([]);
+    expect(await imported("paste-known")).toEqual([]);
     expect(world.pendingCount()).toBe(0);
   });
 });

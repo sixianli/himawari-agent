@@ -1,4 +1,3 @@
-import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
@@ -82,6 +81,8 @@ import type {
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
+import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
+import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
 import type {
   EventSubscription,
@@ -1197,10 +1198,15 @@ export class SqliteDurableAdapters {
       markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
       pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
+      requestCascadeForNew: (input) =>
+        this.context.write("memoryChangeBatch.requestCascadeForNew", input),
       finishCascade: (input) => this.context.write("memoryChangeBatch.finishCascade", input),
       writtenByBatch: (input) => this.context.read("memoryChangeBatch.writtenByBatch", input),
       recordFlag: (input) => this.context.write("memoryChangeBatch.recordFlag", input),
       listFlags: (batchId) => this.context.read("memoryChangeBatch.listFlags", { batchId }),
+      changeRule: (input) => this.context.write("memoryChangeBatch.changeRule", input),
+      listRules: (batchId) => this.context.read("memoryChangeBatch.listRules", { batchId }),
+      undoRule: (input) => this.context.write("memoryChangeBatch.undoRule", input),
     });
   }
 
@@ -1277,6 +1283,9 @@ export class SqliteDurableAdapters {
   developerMetrics(): DeveloperMetricsPort {
     return Object.freeze<DeveloperMetricsPort>({
       read: (input) => this.context.read("developerMetrics.read", input),
+      recordReleaseStart: (input) =>
+        this.context.write("developerMetrics.recordReleaseStart", input),
+      recordOwnerStop: (input) => this.context.write("developerMetrics.recordOwnerStop", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {
@@ -1335,6 +1344,13 @@ export class SqliteDurableAdapters {
     return Object.freeze<ModelUsageStorePort>({
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
+    });
+  }
+
+  runObservations(): RunObservationStorePort {
+    return Object.freeze<RunObservationStorePort>({
+      recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
+      recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
     });
   }
 

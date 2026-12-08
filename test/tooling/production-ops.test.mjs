@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -455,6 +456,60 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "lease-secret-should-not-print", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("budget-ledger counts the recent model-cost ledger by status and shows each stopped run's settlements, without any conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3600 * 1000).toISOString();
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, times] = [process.argv[1], JSON.parse(process.argv[2])];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE model_budget_accounts (owner_id TEXT, agent_id TEXT, account_id TEXT, run_id TEXT, reserved_cost_micros INTEGER, spent_cost_micros INTEGER, status TEXT)");
+db.exec("CREATE TABLE model_budget_allocations (owner_id TEXT, agent_id TEXT, account_id TEXT, operation_key TEXT, model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, status TEXT, reserved_at TEXT, reason_code TEXT)");
+db.exec("CREATE TABLE model_usage_observations (run_id TEXT, invocation_id TEXT)");
+for (const [run, status, created, updated] of [["run:stopped", "cancelled", times.recent, times.recent], ["run:done", "completed", times.recent, times.recent], ["run:old", "cancelled", times.old, times.old]])
+  db.prepare("INSERT INTO runs VALUES (?, 'thread:dinner plans', ?, ?, ?)").run(run, status, created, updated);
+for (const [run, status, reserved, spent] of [["run:stopped", "active", 0, 1400], ["run:done", "active", 0, 30000], ["run:old", "reconcile_required", 177000, 0]])
+  db.prepare("INSERT INTO model_budget_accounts VALUES ('owner:a', 'agent:a', ?, ?, ?, ?, ?)").run("run:" + run, run, reserved, spent, status);
+for (const [run, key, estimated, actual, status, reason, when] of [
+  ["run:stopped", "runtime:run:stopped:dinner question", 177000, 1400, "settled", null, times.recent],
+  ["run:done", "runtime:run:done:1", 177000, 30000, "settled", null, times.recent],
+  ["run:old", "runtime:run:old:1", 177000, null, "unknown", "cancel_unresolved", times.old],
+])
+  db.prepare("INSERT INTO model_budget_allocations VALUES ('owner:a', 'agent:a', ?, ?, 'magpie:deepseek', ?, ?, ?, ?, ?)").run("run:" + run, key, estimated, actual, status, when, reason);
+db.exec("INSERT INTO model_usage_observations VALUES ('run:done', 'inv:1')");`,
+        database,
+        JSON.stringify({ recent: at(1), old: at(72) }),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("budget-ledger", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_BUDGET_ALLOCATIONS [{"status":"settled","reason_code":null,"run_status":"cancelled","model_ref":"magpie:deepseek","n":1,"estimated_micros":177000,"actual_micros":1400,',
+    );
+    expect(child.stdout).toContain(
+      '"status":"settled","reason_code":null,"run_status":"completed"',
+    );
+    expect(child.stdout).not.toContain("cancel_unresolved");
+    expect(child.stdout).toContain(
+      '"account":[{"status":"active","reserved_micros":0,"spent_micros":1400}],"allocations":[{"status":"settled","reason_code":null,"n":1,"estimated_micros":177000,"actual_micros":1400}],"observations":[{"n":0}]}',
+    );
+    expect(child.stdout.match(/^OPS_BUDGET_CANCELLED /gmu)).toHaveLength(1);
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["dinner", "owner:a", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
   });
 
@@ -1306,6 +1361,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("HIDDEN_VALUE");
     expect(child.stdout).not.toContain("HIDDEN-VALUE");
     expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_MOUNT \S+ \S+ /);
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_DEVICE device=\S+ scheduler=.+ cgroup=\S+/);
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_REFLINK (yes|no)\n/);
+    expect(readdirSync(state).filter((name) => name.startsWith(".reflink-probe"))).toEqual([]);
     expect(child.stdout).toContain("OPS_DONE");
   });
 

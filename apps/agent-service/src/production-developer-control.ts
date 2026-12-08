@@ -1,4 +1,8 @@
-import type { ClockPort, ConfiguredModelDescriptor } from "@himawari-agent/application";
+import type {
+  CacheAlertConfiguration,
+  ClockPort,
+  ConfiguredModelDescriptor,
+} from "@himawari-agent/application";
 import type {
   DeveloperMetricsPort,
   DeveloperMetricsSample,
@@ -17,6 +21,11 @@ export const PRODUCTION_DEVELOPER_OPERATIONS = Object.freeze(["developer.overvie
 
 const DAY_MS = 86_400_000;
 const MICROS_PER_DOLLAR = 1_000_000;
+const PERMILLE = 1000;
+export const DEFAULT_CACHE_ALERT: CacheAlertConfiguration = Object.freeze({
+  floorPermille: 850,
+  dropPermille: 50,
+});
 
 export interface ProductionDeveloperControlOptions {
   readonly ownerId: string;
@@ -26,11 +35,18 @@ export interface ProductionDeveloperControlOptions {
   readonly modelDescriptors: readonly ConfiguredModelDescriptor[];
   readonly metrics: DeveloperMetricsPort;
   readonly clock: ClockPort;
+  readonly cacheAlert?: CacheAlertConfiguration;
 }
 
 function percentile(sorted: readonly number[], fraction: number): number {
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1));
   return sorted[index] ?? 0;
+}
+
+function durationSummary(values: readonly number[]): DeveloperOverview["speed"]["firstText"] {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  return { count: sorted.length, median: percentile(sorted, 0.5), p95: percentile(sorted, 0.95) };
 }
 
 function ratio(numerator: number, denominator: number): number | null {
@@ -133,8 +149,7 @@ export class ProductionDeveloperControl {
     }
     const durations = current.runs
       .filter((run) => run.status === "completed" && run.durationMs !== null)
-      .map((run) => run.durationMs as number)
-      .sort((left, right) => left - right);
+      .map((run) => run.durationMs as number);
     const approvalCount = (status: string) =>
       current.approvals.find((row) => row.status === status)?.count ?? 0;
     const responses = current.approvals
@@ -161,14 +176,7 @@ export class ProductionDeveloperControl {
         ),
         bySource: [...sources].map(([source, totals]) => ({ source, ...totals })),
         daily: [...days].map(([date, totals]) => ({ date, ...totals })),
-        completedDurationMs:
-          durations.length === 0
-            ? null
-            : {
-                count: durations.length,
-                median: percentile(durations, 0.5),
-                p95: percentile(durations, 0.95),
-              },
+        completedDurationMs: durationSummary(durations),
         truncated: current.runsTruncated,
         stuck: current.stuckRuns,
       },
@@ -223,8 +231,17 @@ export class ProductionDeveloperControl {
         ).map((entry) => ({ createdBy: entry.name, count: entry.count })),
         metCount: current.conditionTasks.reduce((sum, row) => sum + row.metCount, 0),
       },
+      speed: {
+        firstText: durationSummary(current.firstTextMs),
+        previousFirstText: durationSummary(previous.firstTextMs),
+      },
+      tools: this.#tools(current.toolCalls),
+      quality: this.#quality(current, previous),
+      cache: this.#cache(current, previous),
       memory: {
         active: current.activeMemories,
+        changes: current.memoryChanges.map((row) => ({ kind: row.kind, count: row.count })),
+        retired: current.retiredMemories,
         batches: current.memoryBatches.map((row) => ({
           kind: row.kind,
           status: row.status,
@@ -236,6 +253,143 @@ export class ProductionDeveloperControl {
         })),
       },
     };
+  }
+
+  #quality(
+    current: DeveloperMetricsSample,
+    previous: DeveloperMetricsSample,
+  ): DeveloperOverview["quality"] {
+    const costPerCompleted = (sample: DeveloperMetricsSample) => {
+      const completed = taskTotals(sample.runs).completed;
+      const costs = this.#models(sample.modelUsage).map((model) => model.estimatedCostUsd);
+      if (completed === 0 || costs.includes(null)) return null;
+      return (costs as number[]).reduce((sum, cost) => sum + cost, 0) / completed;
+    };
+    const batches = current.memoryBatches.reduce((sum, row) => sum + row.count, 0);
+    const undone = current.memoryBatches
+      .filter((row) => row.undone)
+      .reduce((sum, row) => sum + row.count, 0);
+    return {
+      costPerCompletedTaskUsd: costPerCompleted(current),
+      previousCostPerCompletedTaskUsd: costPerCompleted(previous),
+      toolCallsPerTask: durationSummary(current.toolCallsPerFinishedRun),
+      ownerStops: {
+        finished: current.ownerStops.finishedRuns,
+        stopped: current.ownerStops.stopped,
+        rate: ratio(current.ownerStops.stopped, current.ownerStops.finishedRuns),
+      },
+      memoryUndo: { batches, undone, rate: ratio(undone, batches) },
+    };
+  }
+
+  #cache(
+    current: DeveloperMetricsSample,
+    previous: DeveloperMetricsSample,
+  ): DeveloperOverview["cache"] {
+    const hitRate = (sample: DeveloperMetricsSample) =>
+      ratio(
+        sample.cacheHours.reduce((sum, row) => sum + row.cacheReadTokens, 0),
+        sample.cacheHours.reduce((sum, row) => sum + row.inputTokens, 0),
+      );
+    const days = new Map<
+      string,
+      {
+        date: string;
+        provider: string;
+        model: string;
+        calls: number;
+        inputTokens: number;
+        cacheReadTokens: number;
+      }
+    >();
+    for (const row of current.cacheHours) {
+      const date = this.#dayFormat.format(new Date(row.hour));
+      const key = `${date}\u0000${row.provider}\u0000${row.model}`;
+      const day = days.get(key) ?? {
+        date,
+        provider: row.provider,
+        model: row.model,
+        calls: 0,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+      };
+      day.calls += row.calls;
+      day.inputTokens += row.inputTokens;
+      day.cacheReadTokens += row.cacheReadTokens;
+      days.set(key, day);
+    }
+    const misses = (rows: DeveloperMetricsSample["cacheMisses"]) =>
+      [...new Set(rows.map((row) => row.cause))]
+        .map((cause) => {
+          const matching = rows.filter((row) => row.cause === cause);
+          return {
+            cause,
+            count: matching.reduce((sum, row) => sum + row.count, 0),
+            missedTokens: matching.reduce((sum, row) => sum + row.missedTokens, 0),
+          };
+        })
+        .sort(
+          (left, right) =>
+            right.missedTokens - left.missedTokens || left.cause.localeCompare(right.cause),
+        );
+    const started = new Map(current.releases.map((row) => [row.release, row.startedAt]));
+    const alert = this.#options.cacheAlert ?? DEFAULT_CACHE_ALERT;
+    const drop = alert.dropPermille / PERMILLE;
+    const byRelease = current.cacheByRelease
+      .map((row) => ({
+        release: row.release,
+        calls: row.calls,
+        inputTokens: row.inputTokens,
+        cacheReadTokens: row.cacheReadTokens,
+        hitRate: ratio(row.cacheReadTokens, row.inputTokens),
+        misses: misses(current.cacheMisses.filter((miss) => miss.release === row.release)),
+      }))
+      .sort((left, right) =>
+        (started.get(right.release) ?? "").localeCompare(started.get(left.release) ?? ""),
+      );
+    return {
+      floor: alert.floorPermille / PERMILLE,
+      drop,
+      hitRate: hitRate(current),
+      previousHitRate: hitRate(previous),
+      unreportedCalls: current.cacheUnreportedCalls,
+      daily: [...days.values()].map((day) => ({
+        ...day,
+        hitRate: ratio(day.cacheReadTokens, day.inputTokens),
+      })),
+      releases: current.releases.map((row) => ({
+        release: row.release,
+        startedAt: row.startedAt,
+        date: this.#dayFormat.format(new Date(row.startedAt)),
+      })),
+      byRelease: byRelease.map((row, index) => {
+        const earlier = byRelease[index + 1]?.hitRate ?? null;
+        return {
+          ...row,
+          dropped: row.hitRate !== null && earlier !== null && row.hitRate < earlier - drop,
+        };
+      }),
+      misses: misses(current.cacheMisses),
+    };
+  }
+
+  #tools(calls: DeveloperMetricsSample["toolCalls"]): DeveloperOverview["tools"] {
+    const tools = [...new Set(calls.map((row) => row.tool))];
+    return tools
+      .map((tool) => {
+        const rows = calls.filter((row) => row.tool === tool);
+        const count = (outcome: string) =>
+          rows.filter((row) => row.outcome === outcome).reduce((sum, row) => sum + row.count, 0);
+        return {
+          tool,
+          calls: rows.reduce((sum, row) => sum + row.count, 0),
+          failed: count("failed"),
+          notDispatched: count("not_dispatched"),
+          unresolved: count("unresolved"),
+          duration: durationSummary(rows.flatMap((row) => row.durationsMs)),
+        };
+      })
+      .sort((left, right) => right.calls - left.calls || left.tool.localeCompare(right.tool));
   }
 
   #models(usage: DeveloperMetricsSample["modelUsage"]): DeveloperOverview["models"] {

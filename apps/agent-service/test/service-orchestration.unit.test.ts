@@ -302,6 +302,7 @@ beforeEach(() => {
     "memoryBasis",
     "threadRepository",
     "sensitiveInterceptions",
+    "developerMetrics",
   ])
     repository[key] = vi.fn(() => ({}));
   repository["ledgerObservation"] = vi.fn(() => ({
@@ -789,6 +790,7 @@ function web() {
     "runExecutionSource",
     "modelBudgetPort",
     "modelUsage",
+    "runObservations",
     "decisionLedger",
     "perception",
     "pairedDevices",

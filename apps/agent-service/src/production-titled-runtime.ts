@@ -27,7 +27,7 @@ export function createProductionTitledRuntime(
 ): AgentRuntimePort {
   const { runtime, titles, memoryEpisodes, memoryDream, memoryCascade, memoryPaused } = options;
   return {
-    cancel: (runId) => runtime.cancel(runId),
+    cancel: (runId, reason) => runtime.cancel(runId, reason),
     async *run(request: RuntimeRequest) {
       await options.prepareQueuedSandboxExecutions?.(request);
       const uploadsRecorded = options.uploads?.start(request);

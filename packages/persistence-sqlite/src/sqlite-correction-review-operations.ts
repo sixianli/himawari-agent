@@ -226,8 +226,18 @@ export class SqliteCorrectionReviewOperations {
     let status: "active" | "suspended";
     let reason: string | null = null;
     let suggestion: string | null = null;
+    let parameters: string | null = null;
     if (resolution?.outcome === "cleared") status = "active";
-    else if (resolution?.outcome === "suspended" && SUSPEND_REASONS.has(resolution.reason)) {
+    else if (resolution?.outcome === "updated") {
+      status = "active";
+      parameters = JSON.stringify(resolution.parameters);
+      if (
+        typeof resolution.parameters !== "object" ||
+        resolution.parameters === null ||
+        parameters.length > MAX_SUGGESTION
+      )
+        this.invalid("Updated rule parameters are invalid");
+    } else if (resolution?.outcome === "suspended" && SUSPEND_REASONS.has(resolution.reason)) {
       status = "suspended";
       reason = resolution.reason;
       if (resolution.suggestion !== null) {
@@ -241,6 +251,7 @@ export class SqliteCorrectionReviewOperations {
       const changed = this.database
         .prepare(
           `UPDATE rule_book_rules SET status = ?, suspend_reason = ?, suggestion = ?,
+             parameters = coalesce(?, parameters),
              review_after = NULL, review_attempts = 0, review_failure = NULL,
              reviewed_source_revision = ?, revision = revision + 1, updated_at = ?
            WHERE owner_id = ? AND agent_id = ? AND rule_id = ? AND revision = ?
@@ -250,6 +261,7 @@ export class SqliteCorrectionReviewOperations {
           status,
           reason,
           suggestion,
+          parameters,
           sourceRevision,
           now,
           input.ownerId,
@@ -264,8 +276,9 @@ export class SqliteCorrectionReviewOperations {
         id: ledgerId("rule-review"),
         kind: "rule_review",
         decidedAt: now,
-        outcome: resolution.outcome,
-        reasonCode: reason ?? "meaning_unchanged",
+        outcome: resolution.outcome === "updated" ? "cleared" : resolution.outcome,
+        reasonCode:
+          reason ?? (resolution.outcome === "updated" ? "parameters_updated" : "meaning_unchanged"),
         subjectRef: ruleId,
         inputs: {
           memoryIds: [sourceMemoryId],
