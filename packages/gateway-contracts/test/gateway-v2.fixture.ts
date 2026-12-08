@@ -854,6 +854,27 @@ export const governanceMessages = [
     nextCursor: "WyIyMDI2LTExLTEyVDAzOjAwOjAwLjAwMFoiLCJ0aHJlYWQtYXJ0aWZhY3Q6MDEiXQ",
     generatedAt: "2026-11-12T03:06:30.000Z",
   }),
+  fixture("query", "files.versions.read", { fileId: "thread-artifact:01" }),
+  fixture("snapshot", "files.versions.snapshot", {
+    fileId: "thread-artifact:01",
+    versions: [
+      {
+        fileId: "thread-artifact:02",
+        threadId: "thread-1",
+        threadTitle: "周五去大阪",
+        name: "report.pdf",
+        kind: "pdf",
+        origin: "uploaded",
+        mediaType: "application/pdf",
+        sizeBytes: 4096,
+        version: 2,
+        createdAt: "2026-11-12T04:00:00.000Z",
+        deleted: false,
+        contentPath: "/api/files/v1/content/thread-artifact%3A02",
+      },
+    ],
+    generatedAt: "2026-11-12T04:06:30.000Z",
+  }),
   fixture("query", "login.devices.read", {}),
   fixture("snapshot", "login.devices.snapshot", {
     devices: [
