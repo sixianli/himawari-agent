@@ -7,10 +7,12 @@ private actor TransferServer: DeviceTransport {
     private(set) var uploads: [String] = []
     private var statusReplies: [String]
     private let preview: String
+    private let overview: String
 
-    init(statusReplies: [String] = [], preview: String = "{}") {
+    init(statusReplies: [String] = [], preview: String = "{}", overview: String = "{}") {
         self.statusReplies = statusReplies
         self.preview = preview
+        self.overview = overview
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -31,6 +33,8 @@ private actor TransferServer: DeviceTransport {
             return DeviceResponse(status: 200, body: Data(await nextStatus().utf8))
         case .string("memory.import.preview.read"):
             return DeviceResponse(status: 200, body: Data(preview.utf8))
+        case .string("memory.overview.read"):
+            return DeviceResponse(status: 200, body: Data(overview.utf8))
         default:
             return DeviceResponse(status: 200, body: Data(#"{"resultRef":"ok","replayed":false}"#.utf8))
         }
@@ -176,6 +180,41 @@ final class DataTransferTests: XCTestCase {
                 ]),
             ])
         )
+    }
+
+    func testPastedAnswerIsImportedInOneCommandWithoutAPreview() async throws {
+        let server = TransferServer(
+            overview: #"{"payload":{"imports":[{"batchId":"memory-import-paste","source":"assistant","itemCount":3,"createdAt":"2026-12-07T00:00:00.000Z","undone":false}]}}"#
+        )
+        let store = MemoryImportStore(
+            gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
+            makeBatchId: { "memory-import-paste" }
+        )
+        await store.paste("- 我住在东京\r\n- 我喜欢跑步\r- 我女儿上二年级\u{0007}", name: "AI", reason: "r")
+        XCTAssertEqual(store.phase, .done(3))
+        let sent = await server.sent
+        XCTAssertNil(sent.first { $0["type"] == .string("memory.import.preview.read") })
+        let command = try XCTUnwrap(sent.first { $0["type"] == .string("memory.import.paste") })
+        XCTAssertEqual(command["payload"], .object([
+            "batchId": .string("memory-import-paste"),
+            "text": .string("- 我住在东京\n- 我喜欢跑步\n- 我女儿上二年级"),
+        ]))
+        let uploads = await server.uploads
+        XCTAssertTrue(uploads.isEmpty)
+    }
+
+    func testPastingNothingNewOrTooMuchSaysSoInsteadOfImporting() async {
+        let server = TransferServer(overview: #"{"payload":{"imports":[]}}"#)
+        let store = MemoryImportStore(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
+        await store.paste("- 我住在东京", name: "AI", reason: "r")
+        XCTAssertEqual(store.phase, .problem(.nothingFound))
+        await store.paste("  \n ", name: "AI", reason: "r")
+        XCTAssertEqual(store.phase, .problem(.nothingFound))
+        let long = String(repeating: "长", count: ClientCapabilities.memoryImportPasteMaximum + 1)
+        await store.paste(long, name: "AI", reason: "r")
+        XCTAssertEqual(store.phase, .problem(.tooLong(name: "AI", maximum: ClientCapabilities.memoryImportPasteMaximum)))
+        let sent = await server.sent
+        XCTAssertEqual(sent.filter { $0["type"] == .string("memory.import.paste") }.count, 1)
     }
 
     func testImportStopsBeforeUploadingWhenAFileIsTooLongOrThereAreTooManyFiles() async {
