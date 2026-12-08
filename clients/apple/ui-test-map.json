@@ -373,11 +373,12 @@
       "uncovered": "打开扩展要去系统设置，演示场景里只显示引导"
     },
     {
-      "feature": "聊天：往上翻后点“跳到最新”回到最后一条",
+      "feature": "聊天：往上翻后点“跳到最新”回到最后一条；消息滚到顶部时不从 Himawari 标志两边透出来",
       "scenes": ["motion-scroll-under-glass"],
-      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方",
+      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方；往上滑时顶部 Himawari 标志两边是干净的底色、看不到消息文字，屏幕中间照常看得到消息文字",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar"
+        "HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar",
+        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt"
       ]
     },
     {

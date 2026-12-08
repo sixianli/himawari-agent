@@ -49,6 +49,27 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertLessThanOrEqual(lastBottom, field.frame.minY, "the end of the last answer is still behind the input bar after jumping to the latest")
     }
 
+    func testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt() {
+        let app = DemoApp.launch("motion-scroll-under-glass")
+        let puck = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Himawari", SourceText.zh("HimawariChat", "chat.herPage")])).firstMatch
+        XCTAssertTrue(puck.waitForExistence(timeout: 10), "the Himawari mark at the top of the chat is not on screen")
+        Thread.sleep(forTimeInterval: 5)
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1.5)
+        let window = app.windows.firstMatch
+        guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
+        let frame = window.frame
+        let mark = puck.frame
+        let band = mark.minY...mark.maxY
+        let sides = [(frame.minX + 12)...(mark.minX - 8), (mark.maxX + 8)...(frame.maxX - 12)]
+        let aroundMark = InkSample.share(of: image, in: frame, rows: band, columns: sides)
+        attachScreenshot("chat-top-after-scrolling", app: app)
+        XCTAssertLessThan(aroundMark, 0.005, "message text shows beside the Himawari mark at the top: \(aroundMark) of the pixels there are ink")
+        let middle = (frame.minY + frame.height * 0.35)...(frame.minY + frame.height * 0.55)
+        let belowMark = InkSample.share(of: image, in: frame, rows: middle, columns: [(frame.minX + 12)...(frame.maxX - 12)])
+        XCTAssertGreaterThan(belowMark, 0.02, "the middle of the chat shows no message text, so the top check proves nothing: \(belowMark) ink")
+    }
+
     func testDismissingTheMessageMenuLeavesTheBubbleWhereItWas() {
         let app = DemoApp.launch("04-chat")
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
@@ -153,5 +174,46 @@ final class ChatComposerTests: XCTestCase {
         let field = input(in: app)
         if field.placeholderValue == text || (field.value as? String) == text || field.label == text { return true }
         return app.descendants(matching: .any)[text].exists
+    }
+}
+
+enum InkSample {
+    static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>]) -> Double {
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn, frame.width > 0 else { return .nan }
+        let scale = CGFloat(width) / frame.width
+        let top = max(0, Int(((rows.lowerBound - frame.minY) * scale).rounded()))
+        let bottom = min(height, Int(((rows.upperBound - frame.minY) * scale).rounded()))
+        var ink = 0
+        var total = 0
+        for range in columns where range.upperBound > range.lowerBound {
+            let left = max(0, Int(((range.lowerBound - frame.minX) * scale).rounded()))
+            let right = min(width, Int(((range.upperBound - frame.minX) * scale).rounded()))
+            guard left < right, top < bottom else { continue }
+            for y in top..<bottom {
+                for x in left..<right {
+                    let index = (y * width + x) * 4
+                    let luminance = 0.2126 * Double(pixels[index]) + 0.7152 * Double(pixels[index + 1]) + 0.0722 * Double(pixels[index + 2])
+                    if luminance < 0.6 * 255 { ink += 1 }
+                    total += 1
+                }
+            }
+        }
+        return total == 0 ? .nan : Double(ink) / Double(total)
     }
 }
