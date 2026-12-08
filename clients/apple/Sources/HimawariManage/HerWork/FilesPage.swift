@@ -154,7 +154,24 @@ struct FilesPage: View {
 #if os(iOS)
 @MainActor
 private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, versions: Bool) -> FileViewerItem {
-    FileViewerItem(
+    let loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])?
+    if versions {
+        loadVersions = {
+            let lineage = try await store.versions(of: member)
+            var result: [FileViewerVersion] = []
+            for older in lineage {
+                let item = makeViewerItem(older, store: store, versions: false)
+                result.append(FileViewerVersion(number: older.version, date: older.createdAt, item: item))
+            }
+            return result
+        }
+    } else {
+        loadVersions = nil
+    }
+    let load: @MainActor @Sendable () async throws -> URL = {
+        try await store.openCopy(member)
+    }
+    return FileViewerItem(
         id: member.fileId,
         name: member.name,
         mediaType: member.mediaType,
@@ -162,14 +179,9 @@ private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, version
         ownerKind: member.kind,
         deleted: !member.canOpen,
         version: member.version,
-        loadVersions: versions ? {
-            try await store.versions(of: member).map { older in
-                FileViewerVersion(number: older.version, date: older.createdAt, item: makeViewerItem(older, store: store, versions: false))
-            }
-        } : nil
-    ) {
-        try await store.openCopy(member)
-    }
+        loadVersions: loadVersions,
+        load: load
+    )
 }
 #endif
 
