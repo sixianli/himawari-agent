@@ -41,7 +41,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -977,6 +977,36 @@ JS
   echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
 }
 
+run_steps_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_RUNSTEPS unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+console.log(`OPS_RUNSTEPS_SINCE ${since}`);
+const rows = all(`SELECT r.id, substr(r.thread_id, -6) AS thread, r.status, r.created_at,
+  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.tool_intent') AS intents,
+  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.tool_result') AS results,
+  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.message') AS messages,
+  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type IN ('runtime.tool_intent', 'runtime.tool_result', 'runtime.message') AND (t.payload_ref IS NULL OR NOT EXISTS (SELECT 1 FROM payloads p WHERE p.ref = t.payload_ref))) AS unreadable,
+  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id) AS events
+  FROM runs r WHERE r.created_at > ? ORDER BY r.created_at`, since);
+if (!Array.isArray(rows)) console.log(`OPS_RUNSTEPS ${JSON.stringify(rows)}`);
+else for (let index = 0; index < rows.length; index += 20) console.log(`OPS_RUNSTEPS ${JSON.stringify(rows.slice(index, index + 20))}`);
+JS
+  ) 2>&1 | cut -c1-12000
+}
+
 budget_ledger_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_BUDGET unavailable node=$node_bin database=$database"
@@ -1013,6 +1043,12 @@ JS
 
 if [[ "$action" == budget-ledger ]]; then
   budget_ledger_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == run-steps ]]; then
+  run_steps_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
