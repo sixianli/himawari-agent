@@ -540,7 +540,10 @@ export class SqliteExecutionEnvironmentOperations {
           WHERE e.state != 'released' AND j.owner_id=? AND j.agent_id=?
           AND e.backend_ref=? AND e.environment_id > ?
           AND (r.status IN ('reconciling_external_result','completed','failed','cancelled')
-            OR (r.status='running' AND c.terminal_status='completed'))
+            OR (r.status='running' AND c.terminal_status='completed')
+            OR (r.status='awaiting_approval' AND NOT EXISTS (SELECT 1 FROM run_background_holds h
+              WHERE h.owner_id=j.owner_id AND h.agent_id=j.agent_id AND h.run_id=j.run_id
+                AND h.released_at IS NULL)))
           AND NOT EXISTS (SELECT 1 FROM run_execution_leases l
             WHERE l.owner_id=j.owner_id AND l.agent_id=j.agent_id AND l.run_id=j.run_id
               AND l.released_at IS NULL AND l.expires_at > ?)
@@ -559,13 +562,15 @@ export class SqliteExecutionEnvironmentOperations {
     return rows.map((row) => ({
       environment: this.record(row),
       reason:
-        row.runStatus === "cancelled"
-          ? "run_cancelled"
-          : row.runStatus === "completed" ||
-              row.runStatus === "failed" ||
-              row.settledStatus === "completed"
-            ? "run_finished"
-            : "supervision_lost",
+        row.runStatus === "awaiting_approval"
+          ? "expiry"
+          : row.runStatus === "cancelled"
+            ? "run_cancelled"
+            : row.runStatus === "completed" ||
+                row.runStatus === "failed" ||
+                row.settledStatus === "completed"
+              ? "run_finished"
+              : "supervision_lost",
     }));
   }
 

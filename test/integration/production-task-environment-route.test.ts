@@ -5,8 +5,8 @@ import {
   type ExecutionEnvironmentLifecyclePort,
   RemoteExecutionBackend,
   TaskEnvironmentCoordinator,
-  taskEnvironmentCallEvidence,
   ThreadCommandService,
+  taskEnvironmentCallEvidence,
 } from "@himawari-agent/application";
 import {
   createAuthorityLeaseId,
@@ -471,14 +471,79 @@ it("[R2-P2] stops a reconciling Run's leftover task environment after Agent rest
   expect(f.executed).toHaveLength(1);
 });
 
-it("[R2-P2] keeps a leftover task environment while its Run waits for approval without a lease", async () => {
+it("[R2-P2] releases the workspace while its Run waits for approval without a lease", async () => {
   const f = await settledContainerCall();
   await f.f.reopen();
   expireRunExecutionLease(f.f);
   writeProductState(f.f, "UPDATE runs SET status='awaiting_approval' WHERE id=?", RUN_ID);
   await f.recover();
+  expect(await f.store().read(f.environmentId)).toMatchObject({
+    state: "released",
+    stopIntent: { reason: "expiry" },
+    releaseReceipt: { basis: "verified_stopped" },
+  });
+  expect(f.stops()).toBe(1);
+});
+
+it("[R2-P2] keeps the task environment of a Run that waits for approval while it still holds a live lease", async () => {
+  const f = await settledContainerCall();
+  writeProductState(f.f, "UPDATE runs SET status='awaiting_approval' WHERE id=?", RUN_ID);
+  await f.recover();
   expect((await f.store().read(f.environmentId))?.state).not.toBe("released");
   expect(f.stops()).toBe(0);
+});
+
+it("[R2-P2] keeps the task environment of a Run that waits for approval while its background command still runs", async () => {
+  const f = await settledContainerCall();
+  expireRunExecutionLease(f.f);
+  writeProductState(f.f, "UPDATE runs SET status='awaiting_approval' WHERE id=?", RUN_ID);
+  writeProductState(
+    f.f,
+    `INSERT INTO run_background_holds
+       (owner_id, agent_id, run_id, task_ref, thread_id, started_at, deadline_at, parked_at)
+     VALUES (?, ?, ?, 'background-command:still-running', 'thread-capability-invocation', ?, ?, ?)`,
+    OWNER_ID,
+    AGENT_ID,
+    RUN_ID,
+    T1,
+    T2,
+    T1,
+  );
+  await f.recover();
+  expect((await f.store().read(f.environmentId))?.state).not.toBe("released");
+  expect(f.stops()).toBe(0);
+});
+
+it("[R2-P2] runs the next call in a new environment after the approved Run resumes", async () => {
+  const f = await settledContainerCall();
+  expireRunExecutionLease(f.f);
+  writeProductState(f.f, "UPDATE runs SET status='awaiting_approval' WHERE id=?", RUN_ID);
+  await f.recover();
+  writeProductState(f.f, "UPDATE runs SET status='running' WHERE id=?", RUN_ID);
+  writeProductState(
+    f.f,
+    "UPDATE run_execution_leases SET expires_at='2999-01-01T00:00:00.000Z' WHERE run_id=?",
+    RUN_ID,
+  );
+  const next = await secondCall(f.f);
+  const second = await f.f.services.runtime.prepare(next.input, next.call);
+  if (!("reservation" in second)) throw new Error("expected a sandbox-execution.v2 admission");
+  await f.f.services.brokerV2.preparations.reserve({ ...second, invocation: next.input });
+  await f.dispatch(second.plan);
+  const environments = (await f.store().readRun(RUN_ID))?.environments ?? [];
+  expect(
+    environments.map(({ state, identity }) => [
+      state === "released" ? "released" : "live",
+      identity.environmentGeneration,
+    ]),
+  ).toEqual([
+    ["released", 1],
+    ["live", 2],
+  ]);
+  expect(f.executed.map((item) => item.identity.environmentId)).toEqual([
+    environments[0]?.identity.environmentId,
+    environments[1]?.identity.environmentId,
+  ]);
 });
 
 it("[R2-P2] finishes an environment stop left unacknowledged before Agent restart and retries while the Worker is unreachable", async () => {

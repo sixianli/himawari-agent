@@ -45,6 +45,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 ### 批准和恢复
 
 - 需要主人批准的动作，运行停在 `awaiting_approval`。批准或拒绝写成持久记录；恢复由持有租约（一段时间内只许一个进程接手的占用记录）的进程按记录继续，批准这一动作本身不执行任何东西。
+- 运行停在 `awaiting_approval`、执行租约已放、也没有还在跑的后台命令时，资源回收按“到期”停掉它的任务环境（命令运行的隔离环境），放开工作区，别的运行的命令不用排队等主人点同意；批准后接着跑，下一次命令新建一个环境（`packages/persistence-sqlite/src/sqlite-execution-environment-operations.ts` 的 `listLeftovers`）。做法照 ChatGPT agent“等确认时用户随时能打断”（<https://openai.com/index/introducing-chatgpt-agent/>）：等人的时候不占资源。
 - 已经发出但没确认结果的外部动作进入 `reconciling_external_result`，只对账，不自动重发。
 
 <a id="auto-approval"></a>
