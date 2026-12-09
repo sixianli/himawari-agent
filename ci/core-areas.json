@@ -18,7 +18,6 @@
       "paths": [
         "packages/runtime-sandbox/",
         "apps/agent-service/src/owner-",
-        "apps/agent-service/src/action-undo.ts",
         "apps/agent-service/src/production-approval-",
         "apps/agent-service/src/production-device-action-authorization.ts",
         "apps/agent-service/src/production-mcp-authorization",
