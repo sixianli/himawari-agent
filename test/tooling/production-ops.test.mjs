@@ -527,6 +527,63 @@ db.exec("INSERT INTO model_usage_observations VALUES ('run:done', 'inv:1')");`,
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("sandbox-operations counts sandbox records by operation and contract and the copy-save leftovers by kind, without paths", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE sandbox_execution_records (job_id TEXT, plan_json TEXT, preparation_state TEXT, started_at TEXT)");
+db.exec("CREATE TABLE sandbox_workspace_occupancy (job_id TEXT, scope_ref TEXT, released_at TEXT)");
+db.exec("CREATE TABLE sandbox_jobs (job_id TEXT, plan_json TEXT, observation_json TEXT)");
+db.exec("CREATE TABLE product_state_records (key TEXT, value_json TEXT)");
+db.exec("CREATE TABLE command_results (command_type TEXT)");
+db.exec("CREATE TABLE governance_mutation_receipts (command_type TEXT)");
+db.exec("CREATE TABLE thread_command_receipts (command_type TEXT)");
+const plan = (operation, version) => JSON.stringify({ operation, path: "/Users/andy/secret-plans.txt", operationContract: { kind: "verified_effect", ref: "pi.fixed-file", version } });
+for (const [job, operation, version, at] of [["job:1", "save_copy", "5", "2026-12-01T00:00:00Z"], ["job:2", "save_copy", "5", "2026-12-02T00:00:00Z"], ["job:3", "write", "3", "2026-12-03T00:00:00Z"]])
+  db.prepare("INSERT INTO sandbox_execution_records VALUES (?, ?, 'bound', ?)").run(job, plan(operation, version), at);
+db.exec("INSERT INTO sandbox_workspace_occupancy VALUES ('job:2', 'scope:/Users/andy', NULL)");
+db.exec("INSERT INTO sandbox_jobs VALUES ('job:old', '{\\"operation\\":\\"bash\\"}', '{\\"state\\":\\"completed\\"}')");
+db.exec("INSERT INTO product_state_records VALUES ('host-workspace:file-operation:op1', '{\\"path\\":\\"/Users/andy/secret-plans.txt\\"}')");
+db.exec("INSERT INTO product_state_records VALUES ('workspace-copy-selection:thread:a', '{\\"workspaceRef\\":null}')");
+db.exec("INSERT INTO product_state_records VALUES ('thread:a', '{}')");
+db.exec("INSERT INTO command_results VALUES ('workspace.copy.create')");
+db.exec("INSERT INTO command_results VALUES ('thread.create')");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("sandbox-operations", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_SANDBOX_RECORDS [{"operation":"save_copy","contract_kind":"verified_effect","contract_version":"5","preparation_state":"bound","occupying":0,"n":1,"first_started_at":"2026-12-01T00:00:00Z","last_started_at":"2026-12-01T00:00:00Z"},{"operation":"save_copy","contract_kind":"verified_effect","contract_version":"5","preparation_state":"bound","occupying":1,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      '"operation":"write","contract_kind":"verified_effect","contract_version":"3"',
+    );
+    expect(child.stdout).toContain(
+      'OPS_SANDBOX_LEGACY_JOBS [{"operation":"bash","state":"completed","n":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_SANDBOX_COPY_STATE [{"kind":"host-workspace:file-operation","selects_copy":0,"n":1},{"kind":"workspace-copy-selection","selects_copy":0,"n":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_SANDBOX_COPY_COMMANDS [{"table":"command_results","rows":[{"command_type":"workspace.copy.create","n":1}]},{"table":"governance_mutation_receipts","rows":[]},{"table":"thread_command_receipts","rows":[]}]',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["secret-plans", "/Users/andy", "op1", "thread:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
   it("developer-numbers sums each release's tasks, speed and cache and lists the runs worth a look, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
