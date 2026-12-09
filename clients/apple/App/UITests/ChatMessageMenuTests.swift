@@ -46,7 +46,6 @@ final class ChatMessageMenuTests: XCTestCase {
     }
 
     func testSelectingTextStartsFromTheWordUnderTheFingerNotTheWholeAnswer() {
-        UIPasteboard.general.string = ""
         let app = DemoApp.launch("04-chat")
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer is not on screen")
@@ -61,8 +60,16 @@ final class ChatMessageMenuTests: XCTestCase {
         let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "selecting text did not show the edit menu")
         copy.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !(UIPasteboard.general.string ?? "").isEmpty }, "copying the selection put nothing on the pasteboard")
-        let copied = UIPasteboard.general.string ?? ""
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !inPlace.exists }, "tapping elsewhere did not end selecting")
+        let field = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the chat has no input")
+        let empty = (field.value as? String) ?? ""
+        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
+        XCTAssertTrue(DemoApp.longPress(field, for: 1.2, until: paste), "after copying the selection, long-pressing the chat input did not offer Paste")
+        paste.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { ((field.value as? String) ?? "") != empty }, "pasting after copying the selection put nothing into the chat input")
+        let copied = (field.value as? String) ?? ""
         XCTAssertTrue(whole.contains(copied), "the selection \(copied) is not part of the answer")
         XCTAssertLessThan(copied.count, whole.count / 2, "select text still selects the whole answer instead of the word under the finger, it copied \(copied)")
     }
