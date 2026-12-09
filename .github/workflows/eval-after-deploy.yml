@@ -45,28 +45,38 @@ jobs:
           ref: ${{ steps.deployed.outputs.commit }}
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - name: 看这一版会不会记成绩
         if: ${{ steps.deployed.outputs.commit != '' }}
+        id: capable
+        run: |
+          if [ -f scripts/evals/round-transport.mjs ] && grep -q '"record-to"' scripts/evals/eval.mjs; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "这次上线的版本还没有记成绩的功能（没有 scripts/evals/round-transport.mjs 或 eval.mjs 的 --record-to），这次不跑评测" >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: ${{ steps.capable.outputs.ready == 'true' }}
         with:
           node-version: 22.22.3
       - name: 取 main 存的记忆评测用本机向量模型
-        if: ${{ steps.deployed.outputs.commit != '' }}
+        if: ${{ steps.capable.outputs.ready == 'true' }}
         id: embedding-model
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: .ci-output/embedding-state
           key: embedding-model-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/embedding-models/build-artifact.py') }}
       - name: 安装并核验固定工具
-        if: ${{ steps.deployed.outputs.commit != '' }}
+        if: ${{ steps.capable.outputs.ready == 'true' }}
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools
       - name: 隔离安装依赖及 SQLite 探针
-        if: ${{ steps.deployed.outputs.commit != '' }}
+        if: ${{ steps.capable.outputs.ready == 'true' }}
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
       - name: 缓存里没有时现做记忆评测用的本机向量模型
-        if: ${{ steps.deployed.outputs.commit != '' && steps.embedding-model.outputs.cache-hit != 'true' }}
+        if: ${{ steps.capable.outputs.ready == 'true' && steps.embedding-model.outputs.cache-hit != 'true' }}
         run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
       - name: 用这次上线的提交跑不花钱的题集
-        if: ${{ steps.deployed.outputs.commit != '' }}
+        if: ${{ steps.capable.outputs.ready == 'true' }}
         id: run
         env:
           ROUNDS: ${{ runner.temp }}/rounds.jsonl
@@ -80,7 +90,7 @@ jobs:
           [ -z "$failed" ] || echo "没过的题集：${failed}（成绩照样送到生产机）" >> "$GITHUB_STEP_SUMMARY"
           [ -s "$ROUNDS" ] || { echo "::error::一轮成绩也没记下来"; exit 1; }
       - name: 装好 SSH 钥匙并固定服务器指纹
-        if: ${{ steps.deployed.outputs.commit != '' }}
+        if: ${{ steps.capable.outputs.ready == 'true' }}
         env:
           PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
           PROD_HOST: ${{ vars.PROD_HOST }}
@@ -100,7 +110,7 @@ jobs:
           CONFIG
           chmod 600 ~/.ssh/config
       - name: 把成绩只追加到生产机的成绩文件
-        if: ${{ steps.deployed.outputs.commit != '' }}
+        if: ${{ steps.capable.outputs.ready == 'true' }}
         env:
           PROD_HOST: ${{ vars.PROD_HOST }}
           ROUNDS: ${{ runner.temp }}/rounds.jsonl
