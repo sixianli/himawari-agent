@@ -49,7 +49,7 @@ struct SettingsGroup<Rows: View>: View {
             rows
         } header: {
             if let label {
-                Text(label)
+                Text(label).foregroundStyle(Color.hmMuted)
             }
         }
     }
