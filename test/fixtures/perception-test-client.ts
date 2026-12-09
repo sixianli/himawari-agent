@@ -54,6 +54,17 @@ export function power(h: Harness, seconds = 0, id = recordId()) {
   };
 }
 
+export function healthDay(h: Harness, seconds = 0, id = recordId()) {
+  return {
+    id,
+    type: "health.day",
+    captureSource: "system_api",
+    occurredAt: atOffset(h, seconds),
+    confidence: 1000,
+    evidence: { asleepMinutes: 420, steps: 8000, restingHeartRate: 58 },
+  };
+}
+
 export function visit(h: Harness, seconds = 0, id = recordId()) {
   return {
     id,

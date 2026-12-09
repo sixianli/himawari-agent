@@ -9,16 +9,15 @@ export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
 export const stateBranch = "merge-queue-state";
 export const candidatePrefix = "mq/";
-export const queueTrustRoots = [
+export const queueGateFiles = [
   ".github/workflows/merge-queue.yml",
   "scripts/ci/merge-queue.mjs",
   "ci/policy.json",
   "ci/policy.schema.json",
   "scripts/ci/check-policy.mjs",
   "scripts/ci/required.mjs",
-  "DELIVERY_MODE",
-  "scripts/delivery-mode",
 ];
+export const queueWorkflowPrefix = ".github/workflows/";
 export const batchLimit = 5;
 export const runGraceMs = 15 * 60_000;
 export const candidateTimeoutMs = 3 * 3600_000;
@@ -93,10 +92,12 @@ export function validateState(value) {
   return value;
 }
 
-export function touchesTrustRoot(files) {
-  return files.filter((file) =>
-    queueTrustRoots.some((root) => file === root || file.startsWith(`${root}/`)),
-  );
+export function touchesGateFiles(files) {
+  return files.filter((file) => queueGateFiles.includes(file));
+}
+
+export function touchesWorkflowFiles(files) {
+  return files.filter((file) => file.startsWith(queueWorkflowPrefix));
 }
 
 export function splitGroups(numbers, rest) {
@@ -583,10 +584,11 @@ export async function processQueue({
     if (problem) return { eject: `PR 状态不满足排队条件（${problem}）` };
     const head = repo.fetchPull(number);
     if (head !== pr.head.sha) return { skip: true };
-    const trustFiles = touchesTrustRoot(repo.changedFiles(main, head));
-    if (trustFiles.length > 0)
+    const changed = repo.changedFiles(main, head);
+    const workflowFiles = touchesWorkflowFiles(changed);
+    if (workflowFiles.length > 0)
       return {
-        eject: `它改了决定“什么能合并”的文件（${trustFiles.slice(0, 5).join("、")}）：合并队列本身、策略和必需检查的定义、交付模式。这些不能靠自己的候选来证明自己；请先把最新 main 合进来，ci/required 绿了再直接合并。其余改 CI 的 PR 可以进队列。`,
+        eject: `它改了工作流文件（${workflowFiles.slice(0, 5).join("、")}）：合并队列用的 GitHub App 没有 \`workflows\` 权限，GitHub 拒绝推带工作流改动的候选分支（日志：refusing to allow a GitHub App to create or update workflow）。请先把最新 main 合进来，ci/required 绿了再直接合并；给 App 加上 Workflows 权限后再删这条判断。`,
       };
     const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
@@ -617,7 +619,7 @@ export async function processQueue({
       return {
         eject: `合并前的模型复核没有覆盖最新提交：\n\n\`\`\`\n${review.output.slice(0, 1500)}\n\`\`\``,
       };
-    return { ready: { number, head } };
+    return { ready: { number, head }, solo: touchesGateFiles(changed).length > 0 };
   };
 
   const start = async () => {
@@ -645,7 +647,11 @@ export async function processQueue({
       if (ready.length >= batchLimit) break;
       const verdict = await readiness(number, main);
       if (verdict.eject) await eject(number, verdict.eject);
-      if (verdict.ready) ready.push(verdict.ready);
+      if (verdict.ready) {
+        if (verdict.solo && ready.length > 0) break;
+        ready.push(verdict.ready);
+        if (verdict.solo) break;
+      }
       if (verdict.halt) return;
     }
     if (ready.length === 0) {
@@ -695,7 +701,8 @@ export async function processQueue({
       if (blockingChecks(await github.requiredStates(pr.head.sha)).length > 0) continue;
       const head = repo.fetchPull(pr.number);
       if (head !== pr.head.sha) continue;
-      if (touchesTrustRoot(repo.changedFiles(main, head)).length > 0) continue;
+      const changedFiles = repo.changedFiles(main, head);
+      if (touchesWorkflowFiles(changedFiles).length > 0) continue;
       if (await github.hasComment(pr.number, nudgeMarker)) continue;
       await github.comment(
         pr.number,
