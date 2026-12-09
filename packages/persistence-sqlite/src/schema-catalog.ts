@@ -1044,7 +1044,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "message_urgency",
     "InboxStorePort",
-    "one row per message Himawari chose to tell the owner through tell_owner, holding how urgent she judged it (low, normal or high) and when; the push for that message uses it for the phone's interruption level and the web push urgency, and the conversation does not colour, badge or reorder by it",
+    "one row per message Himawari chose to tell the owner through user_notify, holding how urgent she judged it (low, normal or high) and when; the push for that message uses it for the phone's interruption level and the web push urgency, and the conversation does not colour, badge or reorder by it",
     "metadata_only",
     "cascade with its message, its conversation, or Owner or Agent deletion",
   ),

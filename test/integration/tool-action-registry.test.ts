@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import path from "node:path";
 import {
   ACTION_RULE_IDS,
   ApplicationPortError,
@@ -15,7 +16,6 @@ import {
   type RuntimeToolInvocation,
   ToolActionRegistry,
 } from "@himawari-agent/application";
-import path from "node:path";
 import {
   openQualifiedDatabase,
   type SqliteProductStateRepository,
@@ -26,13 +26,13 @@ import {
   ContextExternalContent,
   externalContentKey,
 } from "../../apps/agent-service/src/context-external-content.js";
+import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
+import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.js";
 import {
   actionRefusalKey,
   OwnerScopeAuthorization,
   parameterFingerprint,
 } from "../../apps/agent-service/src/owner-scope-authorization.js";
-import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
-import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   PRODUCTION_TOOL_ACTION_ROWS,
@@ -505,7 +505,7 @@ it("[ADR-0257] does nothing and asks nobody when an action rule refuses", async 
 });
 
 it("[ADR-0257] refuses a built-in tool whose capability is missing from the built-in list", async () => {
-  const row = PRODUCTION_TOOL_ACTION_ROWS.find(({ tool }) => tool === "reminder_set");
+  const row = PRODUCTION_TOOL_ACTION_ROWS.find(({ tool }) => tool === "reminder_create");
   if (!row) throw new Error("row expected");
   const resource = await openSeededRepository();
   try {
@@ -518,7 +518,7 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
       source: resource.repository.runExecutionSource(OWNER_ID, AGENT_ID),
       installedCapabilities: { inspect: async () => undefined },
       registry: new ToolActionRegistry(
-        PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_set"),
+        PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_create"),
       ),
       clock: { now: () => T1 },
       ids: { next: (scope) => `${scope}:1` },
@@ -550,7 +550,7 @@ it("[ADR-0257] asks the owner before a write that is not Himawari's own once a t
     const output = s.call("execution.task.output", "call:output", { taskId: "task:a" });
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
     expect(await s.externalContent.read(RUN_ID)).toEqual([
-      expect.objectContaining({ origin: "execution_task_output", firstRunId: RUN_ID }),
+      expect.objectContaining({ origin: "background_task_output", firstRunId: RUN_ID }),
     ]);
     const set = s.call("reminder.set", "call:after-output", {
       text: "改会议",
@@ -565,7 +565,7 @@ it("[ADR-0257] asks the owner before a write that is not Himawari's own once a t
         askedBecause: {
           kind: "rule",
           ruleId: ACTION_RULE_IDS.askAfterExternalContent,
-          ruleText: expect.stringContaining("execution_task_output"),
+          ruleText: expect.stringContaining("background_task_output"),
         },
       },
     });
@@ -623,10 +623,10 @@ it("[ADR-0257] when a refusing action rule hits a scheduled run's reminder, reco
     expect(refusal?.value).toMatchObject({
       ruleId: ACTION_RULE_IDS.refuseBackgroundAfterExternalContent,
       runSource: "schedule",
-      tool: "reminder_set",
+      tool: "reminder_create",
       capabilityRef: "reminder.set",
       parameterFingerprint: parameterFingerprint({ text: "付款", due: "2026-11-13T15:00" }),
-      externalSources: ["execution_task_output"],
+      externalSources: ["background_task_output"],
     });
     expect(audit?.targetRef).toBe(actionRefusalKey(String(refusal?.value["intentId"])));
   } finally {
@@ -779,7 +779,7 @@ it("[ADR-0285] sets a reminder right away after outside content and hands it the
     expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
     expect(s.reminders).toHaveBeenCalledWith(
       expect.objectContaining({ toolCallId: "call:after-output" }),
-      { externalOrigins: ["execution_task_output"] },
+      { externalOrigins: ["background_task_output"] },
     );
     const [approval] = await s.approvals();
     expect(approval).toMatchObject({
@@ -830,7 +830,7 @@ it("[ADR-0257] hands the conversation's external sources to a write it runs afte
     expect(s.reminders).toHaveBeenCalledWith(
       expect.objectContaining({ toolCallId: "call:approved" }),
       {
-        externalOrigins: ["execution_task_output"],
+        externalOrigins: ["background_task_output"],
       },
     );
   } finally {
@@ -1309,7 +1309,7 @@ it("[ADR-0257] sets the reminder without a card after outside content when the o
     expect(record?.value).toMatchObject({
       confirmed: true,
       quote: EXPLICIT.quote,
-      externalSources: ["execution_task_output"],
+      externalSources: ["background_task_output"],
     });
   } finally {
     await s.close();
@@ -1863,7 +1863,7 @@ it("[ADR-0322] writes what Himawari is about to do before it runs and how it end
       runId: RUN_ID,
       toolCallId: "call:ledger",
       step: null,
-      tool: "reminder_set",
+      tool: "reminder_create",
       threadId: "thread-capability-invocation",
       undo: "program",
       state: "done",

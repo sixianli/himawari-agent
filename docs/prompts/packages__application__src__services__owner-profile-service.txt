@@ -47,7 +47,7 @@
 位置：last-user-message　输出：free-text
 运行时填入：category、count（下面用 ⟦名字⟧ 标出）
 ----
-- ⟦category⟧另有 ⟦count⟧ 条因篇幅没有列出，可以用 recall 搜。
+- ⟦category⟧另有 ⟦count⟧ 条因篇幅没有列出，可以用 memory_search 搜。
 
 == memory.snapshot.reachable-details ==
 用途：“你还能查到的”第一条：清单每条只有一句话，细节按编号打开
@@ -65,4 +65,4 @@
 用途：记忆清单里还没经主人确认的那一类的类别名
 位置：last-user-message　输出：free-text
 ----
-待确认（主人还没确认过）
+待确认（用户还没确认过）

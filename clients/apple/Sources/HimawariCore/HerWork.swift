@@ -267,6 +267,18 @@ public struct OwnerFilePage: Decodable, Sendable, Equatable {
     }
 }
 
+public struct OwnerFileVersions: Decodable, Sendable, Equatable {
+    public let versions: [OwnerFile]
+
+    public init(versions: [OwnerFile]) {
+        self.versions = versions
+    }
+
+    public static func decode(_ data: Data) throws -> OwnerFileVersions {
+        try gatewayPayload(OwnerFileVersions.self, from: data)
+    }
+}
+
 public enum OwnerFileFilter: Hashable, Sendable, Identifiable {
     case all
     case kind(OwnerFile.Kind)

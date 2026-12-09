@@ -5,28 +5,28 @@
 用途：子线程和待办工具被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 view_subthread 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 task_list 查；TASK_CHANGED 是这条待办刚被改过，先用 task_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 view_results 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了主人设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回。
+这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回。
 
 == tools.task-create ==
-用途：task_create 工具的描述：建一条待办（照 Claude Code 的 TaskCreate）
+用途：plan_item_create 工具的描述：建一条待办（照 Claude Code 的 TaskCreate）
 位置：tools　输出：free-text
 ----
-在这个对话的计划里建一条待办，状态是 pending（没开始）。要三步以上的事才建计划；只有一件简单的事时不建。主人或主对话的新要求一来，马上记成待办。subject 写一句祈使句，例如“查 12 月 3 日去大阪的航班”；description 写做什么、做到什么程度算完；active_form 写进行时说法，例如“正在查航班”；blocked_by 填要等哪几条做完才能开始（待办编号）。
+在这个对话的计划里建一条待办，状态是 pending（没开始）。要三步以上的事才建计划；只有一件简单的事时不建。用户或主对话的新要求一来，马上记成待办。subject 写一句祈使句，例如“查 12 月 3 日去大阪的航班”；description 写做什么、做到什么程度算完；active_form 写进行时说法，例如“正在查航班”；blocked_by 填要等哪几条做完才能开始（待办编号）。
 
 == tools.task-get ==
-用途：task_get 工具的描述：看一条待办的全部细节
+用途：plan_item_get 工具的描述：看一条待办的全部细节
 位置：tools　输出：free-text
 ----
 看一条待办的全部细节：标题、说明、进行时说法、状态、要等哪几条、挡着哪几条、第几次修改。task 填待办编号。
 
 == tools.task-list ==
-用途：task_list 工具的描述：列出这个对话的全部待办
+用途：plan_item_list 工具的描述：列出这个对话的全部待办
 位置：tools　输出：free-text
 ----
 列出这个对话计划里的全部待办：编号、标题、状态、要等哪几条、交给了哪个子线程。删掉的不列。
 
 == tools.task-update ==
-用途：task_update 工具的描述：改一条待办（照 Claude Code 的 TaskUpdate）
+用途：plan_item_update 工具的描述：改一条待办（照 Claude Code 的 TaskUpdate）
 位置：tools　输出：free-text
 ----
-改一条待办，一次只改一条。改之前先用 task_get 看它的最新状态。task 填待办编号；status 填 pending、in_progress、completed 或 deleted。开始做一条之前先标 in_progress；只有完全做完才标 completed，出错、卡住、做不完的保持 in_progress，并新建一条写明要解决什么；不再需要的标 deleted（记录会留着）。也可以改 subject、description、active_form，用 add_blocked_by 加这条要等的待办，用 add_blocks 加被这条挡着的待办；主对话可以用 assignee 写这条交给哪个子线程。
+改一条待办，一次只改一条。改之前先用 plan_item_get 看它的最新状态。task 填待办编号；status 填 pending、in_progress、completed 或 deleted。开始做一条之前先标 in_progress；只有完全做完才标 completed，出错、卡住、做不完的保持 in_progress，并新建一条写明要解决什么；不再需要的标 deleted（记录会留着）。也可以改 subject、description、active_form，用 add_blocked_by 加这条要等的待办，用 add_blocks 加被这条挡着的待办；主对话可以用 assignee 写这条交给哪个子线程。

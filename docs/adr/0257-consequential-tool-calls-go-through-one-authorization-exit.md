@@ -81,7 +81,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | 21 | Meta 的两条规则 | <https://ai.meta.com/blog/practical-ai-agent-security/>：“agents must satisfy no more than two of the following three properties within a session” |
 | 22 | Claude Code 的分类器自己也会错，并且分不清参数是用户说的还是模型从别处抄来的 | 同前提 20 的网页：“The 17% false-negative rate on real overeager actions is the honest number.” |
 | 23 | 提醒工具建提醒时会写一条正式记忆 | `apps/agent-service/src/production-reminder-writer.ts:219-227`：`decision: "create",`、`inference: false,` |
-| 24 | `rule_set` 的工具定义里，规则类型的可选值是从规则类型表生成的 | `apps/agent-service/src/production-owner-rules.ts:170`：`enum: [...types.filter(({ tests }) => tests).map(({ id }) => id), SOFT_TYPE],` |
+| 24 | `rule_create` 的工具定义里，规则类型的可选值是从规则类型表生成的 | `apps/agent-service/src/production-owner-rules.ts:170`：`enum: [...types.filter(({ tests }) => tests).map(({ id }) => id), SOFT_TYPE],` |
 | 25 | 现有自动复核只审主人事先列好的确切请求，最高一档和改权限的不审 | `packages/application/src/services/automatic-action-review-contract.ts:26`：`delegation.intentFingerprints.includes(request.intentFingerprint) &&`；`packages/application/src/services/automatic-action-review.ts:98`：`if (!current() \|\| intent.finalRisk === "CRITICAL" \|\| intent.credentialOrAccessChange)` |
 | 26 | 动作意图里数组的顺序会影响审批的内容指纹 | `packages/application/src/services/action-intent-snapshot.ts:12`：`JSON object key order is not semantic; array order remains part of the snapshot.` |
 | 27 | 风险取所有事实里最高的一档 | `packages/application/src/services/action-policy-service.ts:59`：`export function computeActionRisk(intent: GovernedActionIntent): ActionRiskLevel {` |
@@ -118,7 +118,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 设备动作（苹果端第 9、10 批）直接登记进这张表，一个动作一行，另带设备动作才有的几列：名字和结构版本、哪些设备种类支持、参数结构、怎样读回核实、做之前要不要存原样。设备自己报的“我支持哪些动作”只用来过滤，不能往表里加东西。
 
-现有工具这样登记：`reminder_list`、`rule_list`、`recall` 是读取；`reminder_set`、`reminder_cancel` 是新建或修改、可撤销；`rule_set`、`rule_undo` 也是新建或修改、可撤销，另带一条事实“改的是长期规则”。不把改规则登记成“改权限”那一类：那一类是最高档，会让主人明说的“以后一律……”也要点头加验证，违反[前提 18](#premises)。
+现有工具这样登记：`reminder_list`、`rule_list`、`memory_search` 是读取；`reminder_create`、`reminder_cancel` 是新建或修改、可撤销；`rule_create`、`rule_revoke` 也是新建或修改、可撤销，另带一条事实“改的是长期规则”。不把改规则登记成“改权限”那一类：那一类是最高档，会让主人明说的“以后一律……”也要点头加验证，违反[前提 18](#premises)。
 
 权限引擎要求每个工具在能力登记里有清单（[前提 9](#premises)）。内置工具的清单写在代码里，查清单时先查安装的能力、再查内置清单，格式相同，权限引擎的校验不放松。
 
@@ -153,7 +153,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 表里每一行是规则手册里的一条**内置规则**（数据，带“该命中、不该命中”的例子和回归测试，和现有内置邮件规则同一种写法），由现有的裁判计算。为此给规则手册加一道“动作”闸门（[前提 15](#premises)）。闸门的字段：动作类别、风险档位、能不能撤销、对外披露方式、收件人数、谁发起的、事实代码列表。字段类型只有整数、文字、文字列表（[前提 30](#premises)），所以“能不能撤销”用 0 和 1，“上下文里有没有外来内容”“是不是改长期规则”用“事实代码列表里有没有这个代码”来表达。闸门的结果值新增三种：预先授权、问主人、不做（[前提 31](#premises)）；多条命中取最严的；一条都没命中时按权限引擎原来的办法（建待审批）。
 
-这一次只做内置规则。让主人自己说“以后删日历前都先问我”这类动作规则，要改 `rule_set` 的工具定义（[前提 24](#premises)），会让每个老对话的请求开头重算一次，另出方案。
+这一次只做内置规则。让主人自己说“以后删日历前都先问我”这类动作规则，要改 `rule_create` 的工具定义（[前提 24](#premises)），会让每个老对话的请求开头重算一次，另出方案。
 
 被拒绝时模型拿到一条“没执行，原因是……”的工具结果，可以换个做法或告诉主人（[前提 4](#premises)、[前提 20](#premises)）。同一轮里连续被拒或累计被拒到一定次数，这一轮停下并告诉主人。两个次数都是配置项，起始值参考[前提 20](#premises) 那篇文章里的连续 3 次、累计 20 次，主人看得见、能改。
 

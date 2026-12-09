@@ -31,8 +31,8 @@ import {
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
 import {
-  parseProposal,
   ProductionProposals,
+  parseProposal,
   RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
 } from "./production-proposals.js";
 
@@ -81,7 +81,7 @@ export class OfferOptionsInputError extends Error {
 
 export function offerOptionsDescriptor(): RuntimeToolDescriptor {
   return {
-    name: "offer_options",
+    name: "reply_options_create",
     capabilityRef: OFFER_OPTIONS_CAPABILITY_REF,
     capabilityHandleRef: null,
     description: TOOL_OFFER_OPTIONS.text,

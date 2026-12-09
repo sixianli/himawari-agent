@@ -129,6 +129,7 @@ describe("[第11批] 客户端能力表", () => {
       "developer.overview.read",
       "login.devices.read",
       "files.list.read",
+      "files.versions.read",
       "data.export.status.read",
       "home.read",
     ])

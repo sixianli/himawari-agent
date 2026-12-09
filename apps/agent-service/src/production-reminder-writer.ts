@@ -84,7 +84,7 @@ export class ReminderInputError extends Error {
 export function reminderToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
     {
-      name: "reminder_set",
+      name: "reminder_create",
       capabilityRef: REMINDER_SET_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_REMINDER_SET.text,
