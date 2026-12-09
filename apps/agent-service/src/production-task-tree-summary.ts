@@ -47,6 +47,10 @@ export interface TaskTreeSummary {
     readonly contextTokens: number | null;
   } | null;
   readonly contextGrowthTokens: number | null;
+  readonly main: {
+    readonly modelCalls: number;
+    readonly toolCalls: number;
+  };
   readonly spend: {
     readonly main: TaskTreeSpend;
     readonly subthreads: TaskTreeSpend;
@@ -164,6 +168,7 @@ export async function summarizeTaskTree(
         : { toolCalls: firstSplit, contextTokens: deciding?.inputTokens ?? null },
     contextGrowthTokens:
       first === undefined || last === undefined ? null : last.inputTokens - first.inputTokens,
+    main: { modelCalls: mainUsage.length, toolCalls: intents.length },
     spend: { main: spend([main], facts.usage), subthreads: spend(facts.runs, facts.usage) },
     stop: stopOf(facts.nodes, facts.runs),
   };

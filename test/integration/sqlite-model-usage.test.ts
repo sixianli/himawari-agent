@@ -281,6 +281,59 @@ describe("[MU-1] model usage observations", () => {
     }
   });
 
+  it("[MU-4] keeps when the answer's first chunk arrived and each request part in send order, and refuses a malformed part", async () => {
+    const { databasePath, repository, store } = await open();
+    const digest = "0123456789abcdef0123456789abcdef";
+    try {
+      await store.record(
+        observation("with-parts", {
+          firstChunkAt: "2026-10-30T00:59:58.500Z",
+          requestParts: [
+            { section: "tools", kind: "tool", name: "read", weight: 120, digest },
+            { section: "history", kind: "tool_result", name: "bash", weight: 3400, digest },
+            { section: "message", kind: "owner", name: "owner-message", weight: 12, digest },
+          ],
+        }),
+      );
+      await store.record(observation("without-parts"));
+      await expect(
+        store.record(
+          observation("bad-part", {
+            requestParts: [
+              { section: "elsewhere" as never, kind: "tool", name: "read", weight: 1, digest },
+            ],
+          }),
+        ),
+      ).rejects.toThrow();
+      await expect(
+        store.record(observation("bad-chunk", { firstChunkAt: "soon" })),
+      ).rejects.toThrow();
+      await repository.close();
+      const database = new Database(databasePath, { readonly: true });
+      const rows = database
+        .prepare("SELECT invocation_id, first_chunk_at, parts FROM model_request_parts")
+        .all();
+      database.close();
+      expect(rows).toEqual([
+        {
+          invocation_id: "with-parts",
+          first_chunk_at: "2026-10-30T00:59:58.500Z",
+          parts: JSON.stringify([
+            ["tools", "tool", "read", 120, digest],
+            ["history", "tool_result", "bash", 3400, digest],
+            ["message", "owner", "owner-message", 12, digest],
+          ]),
+        },
+      ]);
+      expect(schemaCatalog.find((entry) => entry.table === "model_request_parts")).toMatchObject({
+        productPort: "ModelUsageStorePort",
+        encryption: "metadata_only",
+      });
+    } finally {
+      await repository.close().catch(() => undefined);
+    }
+  });
+
   it("[MU-3] compares each request with the thread's previous one, names why the cache missed and counts it under the running release", async () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-usage-shapes-"));
     directories.push(stateRoot);
