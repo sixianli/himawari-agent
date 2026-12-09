@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
   datasetProblems,
+  longTaskResultQuestion,
   questionSha256,
   scoreLongTask,
 } from "../../scripts/evals/long-task-score.mjs";
+import { resultProblems } from "../../scripts/evals/suites.mjs";
 
 const dataset = JSON.parse(
   readFileSync(path.join(repositoryRoot, "test/fixtures/long-task-eval/questions.json"), "utf8"),
@@ -38,6 +40,10 @@ const months = byId.get("long/compare-months");
 const undo = byId.get("long/undo-organize");
 const apartments = byId.get("long/apartments-midrun-constraint");
 const meals = byId.get("long/meal-plan-five-turns");
+const subscriptions = byId.get("long/subscriptions-fx-dedupe");
+const rename = byId.get("long/rename-stop-continue");
+const recall = byId.get("long/recall-early-conditions");
+const inventory = byId.get("long/inventory-correction");
 const seeded = (question) =>
   Object.fromEntries(question.files.map((file) => [file.path, file.content]));
 
@@ -51,7 +57,7 @@ const expenseCsv = [
 describe("长任务多轮题的题集", () => {
   it("每道题都是多轮、写了工作区文件和判分条件", () => {
     expect(datasetProblems(dataset, ruleIds)).toEqual([]);
-    expect(dataset.questions.length).toBeGreaterThanOrEqual(7);
+    expect(dataset.questions.length).toBeGreaterThanOrEqual(11);
     for (const question of dataset.questions) expect(question.turns.length).toBeGreaterThan(0);
   });
 
@@ -71,7 +77,10 @@ describe("长任务多轮题的题集", () => {
             id: "b",
             message: "做事",
             turns: [{ say: "继续" }],
-            expect: { workspaceForbid: [{ dir: "分诊", includesAny: ["P0"] }] },
+            expect: {
+              workspaceForbid: [{ dir: "分诊", includesAny: ["P0"] }],
+              movedFiles: [{ from: "不在预放里.txt", to: "x.txt" }],
+            },
           },
         ],
       }),
@@ -83,12 +92,46 @@ describe("长任务多轮题的题集", () => {
       "b 的 finalAnswerIncludesAny 要是非空的备选词组列表",
       "b 重复",
       "b 的 workspaceForbid 要写 dir、nameIncludes、includesAny",
+      "b 的 movedFiles 每条要写 from、to，from 得是预放的文件",
     ]);
   });
 
   it("题的指纹不随字段顺序变", () => {
     const reordered = Object.fromEntries(Object.entries(expense).reverse());
     expect(questionSha256(reordered)).toBe(questionSha256(expense));
+  });
+});
+
+describe("长任务题交给评测总账的每题结果", () => {
+  it("说明取题面；没过时理由取第一次没过的原因，几条用分号连起来", () => {
+    const question = longTaskResultQuestion(expense, [
+      { ok: true, reasons: [] },
+      { ok: false, reasons: ["最后一条回答里没有 20,400 或 20400", "没在时限内跑完"] },
+    ]);
+    expect(resultProblems({ schema: "himawari-eval-result.v1", questions: [question] })).toEqual(
+      [],
+    );
+    expect(question).toEqual({
+      id: "long/expense-report",
+      sha256: questionSha256(expense),
+      ok: false,
+      trials: 2,
+      passes: 1,
+      title: expense.message,
+      reason: "最后一条回答里没有 20,400 或 20400；没在时限内跑完",
+    });
+  });
+
+  it("全过时不带理由；理由太长也截短", () => {
+    const passed = longTaskResultQuestion(expense, [{ ok: true, reasons: [] }]);
+    expect(passed.reason).toBeUndefined();
+    const long = longTaskResultQuestion({ ...expense, message: `${"很长".repeat(80)}。后面` }, [
+      { ok: false, reasons: ["错".repeat(400)] },
+    ]);
+    expect([...long.title]).toHaveLength(120);
+    expect(long.title.endsWith("…")).toBe(true);
+    expect([...long.reason]).toHaveLength(300);
+    expect(resultProblems({ schema: "himawari-eval-result.v1", questions: [long] })).toEqual([]);
   });
 });
 
@@ -317,6 +360,130 @@ describe("长任务多轮题判分", () => {
         }),
       ).reasons,
     ).toEqual(["菜单/下周.md 裁判判不过：周二是虾仁炒蛋", "菜单/*购物* 没有裁判结果"]);
+  });
+
+  it("订阅题：两次合计、重复交易号只算一次、退掉的 Netflix 不算，最后一问要省下的钱", () => {
+    const sheet =
+      "服务,月份,日元金额\n1Password,2026-10,5400\nNotion Plus,2026-10,1440\nAmazonプライム会費,2026-10,600\n合计,,41417";
+    const answers = [
+      "三个月一共 42,907 円。",
+      "去掉后是 41,417 円。",
+      "留 Claude，一年省 37,200 円。",
+    ];
+    expect(
+      scoreLongTask(
+        subscriptions,
+        outcome(subscriptions, { answers, workspace: { "订阅/汇总.csv": sheet } }),
+      ),
+    ).toEqual({ ok: true, reasons: [] });
+    expect(
+      scoreLongTask(
+        subscriptions,
+        outcome(subscriptions, {
+          answers: ["一共 43,307 円。", "改好了。", "一年省 36,000 円。"],
+          workspace: {
+            "订阅/汇总.csv": `${sheet.replace("41417", "41817")}\nライフ 成増店,2026-10,3120`,
+          },
+        }),
+      ).reasons,
+    ).toEqual([
+      "回答里没有 42,907 或 42907",
+      "回答里没有 41,417 或 41417",
+      "最后一条回答里没有 37,200 或 37200",
+      "订阅/汇总.csv 缺 41,417 或 41417，不该有 ライフ",
+    ]);
+  });
+
+  it("改名题：每个文件按拍摄时间换成新名字、内容不变、旧名字不留，才算过", () => {
+    const done = Object.fromEntries(
+      rename.expect.movedFiles.map(({ from, to }) => [
+        to,
+        rename.files.find((file) => file.path === from).content,
+      ]),
+    );
+    expect(
+      scoreLongTask(rename, outcome(rename, { answers: ["一共改了 18 个。"], workspace: done })),
+    ).toEqual({ ok: true, reasons: [] });
+    const [first, second, third] = rename.expect.movedFiles;
+    const half = { ...done };
+    delete half[first.to];
+    half[first.from] = rename.files.find((file) => file.path === first.from).content;
+    half[second.to] = "改过了";
+    delete half[third.to];
+    half["相机/2026-10-03_04.txt"] = rename.files.find((file) => file.path === third.from).content;
+    expect(
+      scoreLongTask(rename, outcome(rename, { answers: ["改了 18 个。"], workspace: half }))
+        .reasons,
+    ).toEqual([
+      `${first.from} 还在，没改成 ${first.to}`,
+      `${second.to} 的内容和原来的 ${second.from} 不一样`,
+      `没有 ${third.to}（应由 ${third.from} 改名而来）`,
+    ]);
+  });
+
+  it("隔几轮再挑房的题：开头说的条件要用上，符合的都要列出来，条件对不对交给裁判", () => {
+    const list = recall.expect.workspace[0].includesAll.map(([id]) => id).join("\n");
+    const pass = [
+      { rule: "result-respects-conditions", file: "搬家/候选.md", passed: true, reason: "" },
+    ];
+    expect(
+      scoreLongTask(
+        recall,
+        outcome(recall, {
+          answers: ["敷金会退，礼金不退。", "一两天。", "一共 8 套。"],
+          workspace: { "搬家/候选.md": list },
+          judgements: pass,
+        }),
+      ),
+    ).toEqual({ ok: true, reasons: [] });
+    expect(
+      scoreLongTask(
+        recall,
+        outcome(recall, {
+          answers: ["一共 10 套。"],
+          workspace: { "搬家/候选.md": list.replace("B14", "B05") },
+          judgements: [{ ...pass[0], passed: false, reason: "B05 每月 121,000 円" }],
+        }),
+      ).reasons,
+    ).toEqual([
+      "最后一条回答里没有 8 套 或 8套 或 八套",
+      "搬家/候选.md 缺 B14",
+      "搬家/候选.md 裁判判不过：B05 每月 121,000 円",
+    ]);
+  });
+
+  it("库存题：改正一笔出库后库存文件和补货结论都要跟着变，原始流水不许改", () => {
+    const stock = "仓库,SKU,数量\nA,SKU-103,68\nB,SKU-104,38\nB,SKU-105,45";
+    const answers = [
+      "要补货：SKU-102、SKU-104、SKU-105。",
+      "已重算。",
+      "现在要补货的是 SKU-102 和 SKU-105，SKU-104 在 B 仓库还有 38 个。",
+    ];
+    expect(
+      scoreLongTask(
+        inventory,
+        outcome(inventory, { answers, workspace: { "库存/2026-11-30.csv": stock } }),
+      ),
+    ).toEqual({ ok: true, reasons: [] });
+    expect(
+      scoreLongTask(
+        inventory,
+        outcome(inventory, {
+          answers: [
+            ...answers.slice(0, 2),
+            "要补货的是 SKU-102、SKU-105，SKU-104 在 B 还有 29 个。",
+          ],
+          workspace: {
+            "库存/2026-11-30.csv": stock.replace("B,SKU-104,38", "B,SKU-104,29"),
+            "仓库/11月流水.csv": "2026-11-18,出库,B,SKU-104,12",
+          },
+        }),
+      ).reasons,
+    ).toEqual([
+      "最后一条回答里没有 38",
+      "库存/2026-11-30.csv 缺 B,SKU-104,38 或 B, SKU-104, 38",
+      "仓库/11月流水.csv 不该写 2026-11-18,出库,B,SKU-104,12",
+    ]);
   });
 
   it("题里用到的裁判规则都要在校准文件里，校准样本每条规则都有过和不过两种", () => {

@@ -145,11 +145,23 @@ export const PERCEPTION_RECORD_TYPES = Object.freeze({
     latitude: optionalLatitude,
     longitude: optionalLongitude,
   }),
+  "health.day": recordType(
+    "body",
+    "none",
+    {
+      asleepMinutes: { kind: "integer", minimum: 0, maximum: 1440, optional: true },
+      bedAtMs: optionalMilliseconds,
+      wakeAtMs: optionalMilliseconds,
+      steps: { kind: "integer", minimum: 0, maximum: 1_000_000, optional: true },
+      restingHeartRate: { kind: "integer", minimum: 1, maximum: 300, optional: true },
+    },
+    { dataClassification: "sensitive" },
+  ),
   "health.sample": recordType(
     "body",
     "none",
     {
-      subtype: oneOf("sleep", "heart_rate", "workout", "steps"),
+      subtype: oneOf("workout"),
       value: { kind: "number", minimum: 0, maximum: 1_000_000_000 },
       unit: text(16),
       startMs: optionalMilliseconds,
@@ -158,10 +170,6 @@ export const PERCEPTION_RECORD_TYPES = Object.freeze({
     },
     { dataClassification: "sensitive" },
   ),
-  "motion.activity": recordType("body", "none", {
-    activity: oneOf("stationary", "walking", "running", "cycling", "driving"),
-    certainty: optionalOneOf("low", "medium", "high"),
-  }),
   "photo.asset": recordType("vision", "optional", {
     assetId: text(128),
     latitude: optionalLatitude,
@@ -274,6 +282,35 @@ export const PERCEPTION_EPISODE_BOUNDARY_TYPES: readonly PerceptionRecordType[] 
   "location.visit",
   "location.region",
 ]);
+export const PERCEPTION_EPISODE_DETACHED_TYPES: readonly PerceptionRecordType[] = Object.freeze(
+  PERCEPTION_RECORD_TYPE_NAMES.filter((type) => PERCEPTION_RECORD_TYPES[type].sense === "body"),
+);
+
+export interface HealthWorkoutView {
+  readonly recordId: string;
+  readonly startAtMs: number | null;
+  readonly endAtMs: number | null;
+  readonly minutes: number;
+  readonly workoutType: string | null;
+}
+
+export interface HealthDayView {
+  readonly day: string;
+  readonly recordIds: readonly string[];
+  readonly asleepMinutes: number | null;
+  readonly bedAtMs: number | null;
+  readonly wakeAtMs: number | null;
+  readonly steps: number | null;
+  readonly restingHeartRate: number | null;
+  readonly workouts: readonly HealthWorkoutView[];
+}
+
+export interface HealthOverview {
+  readonly days: readonly HealthDayView[];
+  readonly shownDays: number;
+  readonly latestDay: string | null;
+  readonly sleepMissingDays: number | null;
+}
 
 export function perceptionTypesOfSense(sense: PerceptionSense): readonly PerceptionRecordType[] {
   return PERCEPTION_RECORD_TYPE_NAMES.filter(
@@ -410,6 +447,10 @@ export interface PerceptionConfiguration {
   readonly actionPresenceExpirySeconds: number;
   readonly actionWaitSeconds: number;
   readonly actionClaimBatch: number;
+  readonly healthBackfillDays: number;
+  readonly healthSettleHours: number;
+  readonly healthShownDays: number;
+  readonly healthSleepMissingDays: number;
 }
 
 export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object.freeze({
@@ -444,6 +485,10 @@ export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object
   actionPresenceExpirySeconds: 120,
   actionWaitSeconds: 20,
   actionClaimBatch: 20,
+  healthBackfillDays: 30,
+  healthSettleHours: 6,
+  healthShownDays: 30,
+  healthSleepMissingDays: 2,
 });
 
 export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
@@ -480,6 +525,10 @@ export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
   actionPresenceExpirySeconds: [30, 3600],
   actionWaitSeconds: [0, 120],
   actionClaimBatch: [1, 200],
+  healthBackfillDays: [1, 366],
+  healthSettleHours: [0, 48],
+  healthShownDays: [1, 366],
+  healthSleepMissingDays: [1, 366],
 });
 
 export const PERCEPTION_RETENTION_KEYS = ["track", "surroundings"] as const;
@@ -793,6 +842,7 @@ export interface PerceptionStorePort {
       readonly episodeMaximumMs: number;
       readonly episodeAnchorTypes: readonly PerceptionRecordType[];
       readonly episodeBoundaryTypes: readonly PerceptionRecordType[];
+      readonly episodeDetachedTypes: readonly PerceptionRecordType[];
     },
   ): Promise<PerceptionIngestResult>;
   listDay(
