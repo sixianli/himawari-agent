@@ -125,13 +125,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "capability.disable",
   "capability.rollback",
   "capability.reactivate",
-  "host.file.prepare",
-  "host.file.execute",
-  "workspace.copy.create",
-  "workspace.copy.prepare",
-  "workspace.copy.select",
-  "workspace.stage",
-  "workspace.commit",
   "suggestion.respond",
   "reflection.configure",
   "improvement.review",
@@ -142,9 +135,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "capability.detail",
   "grant.list",
   "grant.detail",
-  "host.directory.detail",
-  "workspace.detail",
-  "workspace.list",
   "suggestion.list",
   "suggestion.detail",
   "reflection.detail",
@@ -156,8 +146,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "approval.snapshot",
   "capability.snapshot",
   "grant.snapshot",
-  "host.directory.snapshot",
-  "workspace.snapshot",
   "suggestion.snapshot",
   "reflection.snapshot",
   "delegation.snapshot",
@@ -3199,93 +3187,6 @@ export const reactivateCapabilityCommandSchema = object({
   }),
 });
 
-const hostFileOperationSchema = enumeration([
-  "read",
-  "create",
-  "update",
-  "move",
-  "trash",
-  "restore",
-  "permanent_delete",
-]);
-
-export const prepareHostFileCommandSchema = object({
-  ...commandEnvelope("host.file.prepare"),
-  payload: object({
-    grantId: machineString,
-    expectedGrantRevision: integer(1),
-    operation: hostFileOperationSchema,
-    relativePathRef: machineString,
-    destinationPathRef: nullable(machineString),
-    candidatePayloadRef: nullable(machineString),
-    redactedDiffRef: nullable(machineString),
-    irreversibleScopeRef: nullable(machineString),
-    expiresAt: timestamp,
-  }),
-});
-
-export const executeHostFileCommandSchema = object({
-  ...commandEnvelope("host.file.execute"),
-  payload: object({
-    operationPlanRef: machineString,
-    expectedRevision: integer(1),
-    operation: hostFileOperationSchema,
-    canonicalHash: machineString,
-    recentAuthenticationRef: nullable(machineString),
-  }),
-});
-
-export const createWorkspaceCopyCommandSchema = object({
-  ...commandEnvelope("workspace.copy.create"),
-  payload: object({
-    grantId: machineString,
-    expectedGrantRevision: integer(1),
-    inputPathRefs: array(machineString),
-    allowedPathRefs: array(machineString),
-    spaceBudgetBytes: integer(1),
-  }),
-});
-
-export const selectWorkspaceCopyCommandSchema = object({
-  ...commandEnvelope("workspace.copy.select"),
-  payload: object({
-    threadId: machineString,
-    workspaceRef: nullable(machineString),
-    expectedRevision: nullable(integer(1)),
-  }),
-});
-
-export const prepareWorkspaceCopyCommandSchema = object({
-  ...commandEnvelope("workspace.copy.prepare"),
-  payload: object({
-    workspaceRef: machineString,
-    pathRefs: array(machineString),
-    expiresAt: timestamp,
-  }),
-});
-
-export const stageWorkspaceCommandSchema = object({
-  ...commandEnvelope("workspace.stage"),
-  payload: object({
-    workspaceSnapshotId: machineString,
-    expectedTaskChangeSetRevision: integer(1),
-    taskPathRefs: array(machineString),
-    validationResultRefs: array(machineString),
-    commitMessageRef: machineString,
-    expiresAt: timestamp,
-  }),
-});
-
-export const commitWorkspaceCommandSchema = object({
-  ...commandEnvelope("workspace.commit"),
-  payload: object({
-    commitPreviewId: machineString,
-    expectedRevision: integer(1),
-    semanticSnapshotHash: machineString,
-    recentAuthenticationRef: machineString,
-  }),
-});
-
 export const respondSuggestionCommandSchema = object({
   ...commandEnvelope("suggestion.respond"),
   payload: object({
@@ -3377,21 +3278,6 @@ export const grantListQuerySchema = object({
 export const grantDetailQuerySchema = object({
   ...envelope("query", "grant.detail"),
   payload: object({ grantId: machineString }),
-});
-
-export const hostDirectoryDetailQuerySchema = object({
-  ...envelope("query", "host.directory.detail"),
-  payload: object({ grantId: machineString }),
-});
-
-export const workspaceDetailQuerySchema = object({
-  ...envelope("query", "workspace.detail"),
-  payload: object({ workspaceId: machineString }),
-});
-
-export const workspaceListQuerySchema = object({
-  ...envelope("query", "workspace.list"),
-  payload: object({ ...pagePayload }),
 });
 
 export const suggestionListQuerySchema = object({
@@ -3723,52 +3609,6 @@ export const grantSnapshotSchema = object({
   }),
 });
 
-export const hostDirectorySnapshotSchema = object({
-  ...envelope("snapshot", "host.directory.snapshot"),
-  payload: object({
-    grantId: machineString,
-    revision: integer(1),
-    hostId: machineString,
-    displayPath: boundedString(4096),
-    operations: array(hostFileOperationSchema),
-    pathPolicy: literal("same_filesystem_no_links"),
-    mountPolicy: literal("fixed_device"),
-    disclosure: enumeration(["none", "model", "worker", "external_approved"]),
-    expiresAt: timestamp,
-    revokedAt: nullable(timestamp),
-    preparedOperationRefs: array(machineString),
-    trashRecordRefs: array(machineString),
-    recoveryRefs: array(machineString),
-    generatedAt: timestamp,
-  }),
-});
-
-export const workspaceSnapshotV2Schema = object({
-  ...envelope("snapshot", "workspace.snapshot"),
-  payload: object({
-    workspaceId: machineString,
-    snapshotId: machineString,
-    revision: integer(1),
-    hostId: machineString,
-    repositoryKind: enumeration(["git", "non_git"]),
-    branch: nullable(boundedString(512)),
-    head: nullable(machineString),
-    upstreamObservation: nullable(boundedString(1024)),
-    detached: booleanValue,
-    unborn: booleanValue,
-    taskChangeSetRevision: integer(1),
-    ownerPathRefs: array(machineString),
-    taskPathRefs: array(machineString),
-    concurrentPathRefs: array(machineString),
-    commandProfileRefs: array(machineString),
-    commandObservationRefs: array(machineString),
-    commitPreviewRef: nullable(machineString),
-    recoveryRefs: array(machineString),
-    directoryGrantRefs: array(machineString),
-    generatedAt: timestamp,
-  }),
-});
-
 export const suggestionSnapshotSchema = object({
   ...envelope("snapshot", "suggestion.snapshot"),
   payload: object({
@@ -4051,13 +3891,6 @@ const schemasByType = {
   "capability.disable": disableCapabilityCommandSchema,
   "capability.rollback": rollbackCapabilityCommandSchema,
   "capability.reactivate": reactivateCapabilityCommandSchema,
-  "host.file.prepare": prepareHostFileCommandSchema,
-  "host.file.execute": executeHostFileCommandSchema,
-  "workspace.copy.create": createWorkspaceCopyCommandSchema,
-  "workspace.copy.prepare": prepareWorkspaceCopyCommandSchema,
-  "workspace.copy.select": selectWorkspaceCopyCommandSchema,
-  "workspace.stage": stageWorkspaceCommandSchema,
-  "workspace.commit": commitWorkspaceCommandSchema,
   "suggestion.respond": respondSuggestionCommandSchema,
   "reflection.configure": configureReflectionCommandSchema,
   "improvement.review": reviewImprovementCommandSchema,
@@ -4068,9 +3901,6 @@ const schemasByType = {
   "capability.detail": capabilityDetailQuerySchema,
   "grant.list": grantListQuerySchema,
   "grant.detail": grantDetailQuerySchema,
-  "host.directory.detail": hostDirectoryDetailQuerySchema,
-  "workspace.detail": workspaceDetailQuerySchema,
-  "workspace.list": workspaceListQuerySchema,
   "suggestion.list": suggestionListQuerySchema,
   "suggestion.detail": suggestionDetailQuerySchema,
   "reflection.detail": reflectionDetailQuerySchema,
@@ -4082,8 +3912,6 @@ const schemasByType = {
   "approval.snapshot": approvalSnapshotSchema,
   "capability.snapshot": capabilitySnapshotSchema,
   "grant.snapshot": grantSnapshotSchema,
-  "host.directory.snapshot": hostDirectorySnapshotSchema,
-  "workspace.snapshot": workspaceSnapshotV2Schema,
   "suggestion.snapshot": suggestionSnapshotSchema,
   "reflection.snapshot": reflectionSnapshotSchema,
   "delegation.snapshot": delegationSnapshotSchema,
@@ -4119,42 +3947,6 @@ function parseGatewayV2Message(input: unknown): GatewayV2Message {
     throw new ContractValidationError(
       "$.authorizationRef",
       "high and critical risk commands require an authorization reference",
-    );
-  }
-  if (
-    parsed.type === "host.file.prepare" &&
-    (parsed.payload.operation === "permanent_delete") !==
-      (parsed.payload.irreversibleScopeRef !== null)
-  ) {
-    throw new ContractValidationError(
-      "$.payload.irreversibleScopeRef",
-      "only permanent deletion requires an irreversible scope reference",
-    );
-  }
-  if (
-    parsed.type === "host.file.prepare" &&
-    ["create", "update"].includes(parsed.payload.operation) !==
-      (parsed.payload.candidatePayloadRef !== null)
-  ) {
-    throw new ContractValidationError(
-      "$.payload.candidatePayloadRef",
-      "only create and update require a candidate payload",
-    );
-  }
-  if (
-    parsed.type === "host.file.execute" &&
-    parsed.payload.operation === "permanent_delete" &&
-    parsed.payload.recentAuthenticationRef === null
-  ) {
-    throw new ContractValidationError(
-      "$.payload.recentAuthenticationRef",
-      "permanent deletion requires recent authentication",
-    );
-  }
-  if (parsed.type === "workspace.stage" && parsed.payload.taskPathRefs.length === 0) {
-    throw new ContractValidationError(
-      "$.payload.taskPathRefs",
-      "workspace staging requires at least one task-owned path reference",
     );
   }
   return parsed;
