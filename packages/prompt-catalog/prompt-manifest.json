@@ -170,9 +170,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "1b5967290749452bbe25724d0298d09b6a41ad157f8a5ceb7a89edbd03a334ff",
+    "sha256": "56b9f6659a238e254764bc29b7466593d30258c977076e3bf86222eb30b53c5b",
     "changedIn": "提示词改版 PR③",
-    "reason": "资料和指令一节加“前面对话的摘要只供参考、只回应之后最新消息”，配合压缩摘要重写；这一节和子线程系统提示共用"
+    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；身份说明里不写这一轮不一定有的工具名"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -965,9 +965,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "subthreads.identity": {
-    "sha256": "7be47d7ad5f3c01c9f896e3c52f4bee621801f658112e6b2f57528c42bf91715",
+    "sha256": "21c28274fac4c6a481aee42f4e5cb2f137ef2076b766eb65b1356488cdd18c48",
     "changedIn": "提示词改版 PR③",
-    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；压缩摘要按个人助理的需要重写"
+    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；身份说明里不写这一轮不一定有的工具名"
   },
   "subthreads.messages.preface": {
     "sha256": "4743f9c2daadcc2aa393d31aef6cdf3ca2971ceb8192ea237dbedddbac7a3f20",

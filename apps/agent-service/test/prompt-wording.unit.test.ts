@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
 import { reminderSchedule } from "../src/production-memory-candidates.js";
 import { HIMAWARI_IDENTITY, runCapabilityNotice } from "../src/production-run-policy.js";
+import { SUBTHREAD_SIDE_TOOLS } from "../src/production-subthreads.js";
+import { THREAD_TASK_TOOLS } from "../src/production-thread-tasks.js";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const manifestPath = path.join(repositoryRoot, "packages/prompt-catalog/prompt-manifest.json");
@@ -537,5 +539,33 @@ describe("[PROMPT-WORDING] batch 1 wording checks (ADR 0166)", () => {
       "PROMPT_UNFROZEN_REASON_MISSING tools.authorized",
       "PROMPT_UNFROZEN_NOT_LISTED chat.egress-legend-new",
     ]);
+  });
+});
+
+const NOT_TOOL_NAMES = new Set(["in_progress"]);
+
+function toolNamesIn(text: string): string[] {
+  return [...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/gu) ?? [])].filter(
+    (word) => !NOT_TOOL_NAMES.has(word),
+  );
+}
+
+describe("[PROMPT-TOOL-NAMES] identity prompts name only tools that every such run is offered", () => {
+  it("keeps tool names out of the main conversation's identity, since which tools a turn gets changes", () => {
+    expect(toolNamesIn(HIMAWARI_IDENTITY)).toEqual([]);
+  });
+
+  it("lets a subthread's identity name only the tools every subthread is offered", () => {
+    const always = new Set<string>([...SUBTHREAD_SIDE_TOOLS, ...THREAD_TASK_TOOLS]);
+    expect(
+      toolNamesIn(catalog.SUBTHREAD_IDENTITY.text).filter((name) => !always.has(name)),
+    ).toEqual([]);
+  });
+
+  it("REVERSE: catches a tool name written into the text, and a tool a subthread may lack", () => {
+    expect(toolNamesIn(`${HIMAWARI_IDENTITY}\n- 用 subthread_open 开子线程`)).toEqual([
+      "subthread_open",
+    ]);
+    expect(toolNamesIn("计划项标 in_progress")).toEqual([]);
   });
 });

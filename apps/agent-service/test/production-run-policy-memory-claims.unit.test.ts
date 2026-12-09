@@ -33,6 +33,6 @@ describe("HIMAWARI_IDENTITY memory and reminder claims", () => {
     const failureSentence = failure.slice(0, failure.indexOf("。") + 1);
     expect(failureSentence).toContain("按工具返回的说明");
     expect(failureSentence).not.toContain("提醒页");
-    expect(HIMAWARI_IDENTITY).toContain("本轮没有 reminder_create 时");
+    expect(HIMAWARI_IDENTITY).toContain("这一轮没有设提醒的工具时");
   });
 });
