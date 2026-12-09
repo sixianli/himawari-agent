@@ -21,7 +21,6 @@ public struct HerPage: View {
         case memory
         case rules
         case personalization
-        case notificationsHub
         case notifications
         case voice
         case dataAndApps
@@ -264,8 +263,9 @@ public struct HerPage: View {
         switch entry {
         case .files: .files
         case .tasks: .tasks
+        case .timers: .timers
         case .personalization: .personalization
-        case .notifications: .notificationsHub
+        case .notifications: .notifications
         case .voice: .voice
         case .dataAndApps: .dataAndApps
         case .passwords: nil
@@ -282,7 +282,8 @@ public struct HerPage: View {
         case .files: files.phase != .unsupported
         case .tasks: tasks != nil
         case .personalization, .noMoreAsking, .yourData, .devices, .about: true
-        case .notifications: timers.phase != .unsupported || quietHours.hours != nil
+        case .timers: timers.phase != .unsupported
+        case .notifications: quietHours.hours != nil
         case .voice: listening != nil
         case .dataAndApps: connections.phase == .loaded || agents.phase == .loaded || actions != nil || senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported
@@ -295,8 +296,6 @@ public struct HerPage: View {
         switch page {
         case .personalization:
             PersonalizationPage(personal: personal)
-        case .notificationsHub:
-            NotificationsHubPage(timers: timers, quietHours: quietHours)
         case .voice:
             if let listening {
                 VoicePage(listening: listening, openListening: openListening, openVoiceprint: openVoiceprint)
@@ -340,7 +339,7 @@ public struct HerPage: View {
         case .about:
             AboutPage(server: server, status: serverStatus) { path.removeLast() }
         case .developer:
-            DeveloperPage(store: developer) { path.append(.serverStatus) }
+            DeveloperPage(store: developer, openWorkSettings: { path.append(.workSettings) }) { path.append(.serverStatus) }
         case .serverStatus:
             ServerStatusPage(store: serverStatus) { path.removeLast() }
         case .exportData:

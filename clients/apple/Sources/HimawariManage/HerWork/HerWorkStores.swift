@@ -101,8 +101,13 @@ public final class OwnerFilesStore {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let read: (OwnerFileFilter, String, String?) async throws -> OwnerFilePage
     @ObservationIgnored private let fetch: (OwnerFile) async throws -> Data
+    @ObservationIgnored private let readVersions: (OwnerFile) async throws -> [OwnerFile]
 
     public init(gateway: ManageGateway, api: DeviceAPI) {
+        readVersions = { file in
+            let payload: JSONValue = ["fileId": .string(file.fileId)]
+            return try OwnerFileVersions.decode(try await gateway.read(.v2, "files.versions.read", payload: payload)).versions
+        }
         read = { filter, search, cursor in
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
             let payload: JSONValue = [
@@ -133,6 +138,9 @@ public final class OwnerFilesStore {
             return OwnerFilePage(files: OwnerFileFilter.matching(kept, search: search), nextCursor: nil)
         }
         fetch = { _ in Data() }
+        readVersions = { file in
+            (shown ?? []).filter { $0.threadId == file.threadId && $0.name == file.name }.sorted { $0.version > $1.version }
+        }
         self.files = files ?? []
         phase = files == nil ? .unsupported : .loaded
     }
@@ -170,6 +178,10 @@ public final class OwnerFilesStore {
 
     public func localCopy(_ file: OwnerFile) async throws -> URL {
         try LocalFileName.write(try await fetch(file), fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+    }
+
+    public func versions(of file: OwnerFile) async throws -> [OwnerFile] {
+        try await readVersions(file)
     }
 
     public func openCopy(_ file: OwnerFile) async throws -> URL {
