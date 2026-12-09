@@ -2,37 +2,37 @@
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
 == tools.execution-task-cancel ==
-用途：execution_task_cancel 工具的描述
+用途：background_task_cancel 工具的描述
 位置：tools　输出：free-text
 ----
 停止后台命令或任务，返回它实际停止了，还是停止结果还要核查。可停止的是：这个对话里转入后台的命令，以及本轮启动的任务。
 
 == tools.execution-task-output ==
-用途：execution_task_output 工具的描述
+用途：background_task_output 工具的描述
 位置：tools　输出：free-text
 ----
 分页读取后台命令或任务已保存的输出，不会启动或重启任何命令。可读的是：这个对话里转入后台的命令，以及本轮启动的任务。后台命令还在运行时读不到输出，要等它结束。
 
 == tools.execution-task-status ==
-用途：execution_task_status 工具的描述
+用途：background_task_status 工具的描述
 位置：tools　输出：free-text
 ----
-查询后台命令或任务现在的状态。可查的是：这个对话里转入后台的命令，以及本轮启动的任务。后台命令结束时系统会自动把结果发给你，所以只在主人问进度、或你要确认它是否还在运行时使用，不用反复查。
+查询后台命令或任务现在的状态。可查的是：这个对话里转入后台的命令，以及本轮启动的任务。后台命令结束时系统会自动把结果发给你，所以只在用户问进度、或你要确认它是否还在运行时使用，不用反复查。
 
 == tools.execution-task.cursor ==
-用途：execution_task_output 的 cursor 参数说明
+用途：background_task_output 的 cursor 参数说明
 位置：tools　输出：free-text
 ----
 从哪里接着读。第一次读不填；继续读时填上一次结果里的 nextCursor，原样照抄。
 
 == tools.execution-task.limit ==
-用途：execution_task_output 的 limit 参数说明
+用途：background_task_output 的 limit 参数说明
 位置：tools　输出：free-text
 ----
 这一次最多读多少，不填时用默认值。
 
 == tools.execution-task.resource-ref ==
-用途：execution_task_status、output、cancel 的 resourceRef 参数说明
+用途：background_task_status、output、cancel 的 resourceRef 参数说明
 位置：tools　输出：free-text
 ----
 后台命令或任务的编号，原样照抄：后台命令用转入后台时工具结果里“任务编号：”后面那一串，任务用启动时工具结果里给出的编号。

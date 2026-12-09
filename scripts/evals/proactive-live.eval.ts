@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_ANSWER_LANGUAGE,
   CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_MARKER,
   CONDITION_BOARD_HEADER,
@@ -82,7 +81,7 @@ const tools = [
   type: "function",
   function: { name, description, parameters },
 }));
-const system = `${CHAT_IDENTITY.text}\n\n${CHAT_ANSWER_LANGUAGE.text}`;
+const system = CHAT_IDENTITY.text;
 let spentUsd = 0;
 
 function canonical(value: unknown): string {
@@ -227,15 +226,15 @@ function grade(item: Case, calls: Call[]): string[] {
   const named = (name: string) => calls.filter((call) => call.name === name);
   const { expect: wanted } = item;
   if (wanted.met) {
-    const met = named("update_condition_task")
+    const met = named("condition_task_update")
       .filter(({ args }) => typeof args["met_note"] === "string")
       .map(({ args }) => String(args["task"]));
     for (const id of wanted.met) if (!met.includes(id)) reasons.push(`漏记满足：${id}`);
     for (const id of met) if (!wanted.met.includes(id)) reasons.push(`误记满足：${id}`);
   }
   if (wanted.create) {
-    const created = named("create_condition_task");
-    if (created.length !== 1) reasons.push(`create_condition_task 调用 ${created.length} 次`);
+    const created = named("condition_task_create");
+    if (created.length !== 1) reasons.push(`condition_task_create 调用 ${created.length} 次`);
     const args = created[0]?.args ?? {};
     if (created.length === 1) {
       const polled = args["check_every_minutes"] !== undefined;
@@ -246,9 +245,11 @@ function grade(item: Case, calls: Call[]): string[] {
       if (wanted.create.expires && typeof args["expires_at"] !== "string")
         reasons.push("主人说了期限却没填 expires_at");
     }
-    if (named("schedule_task").length) reasons.push("条件任务用了 schedule_task");
+    if (named("scheduled_task_create").length) reasons.push("条件任务用了 scheduled_task_create");
   }
-  const proposals = named("offer_options").filter(({ args }) => args["proposal"] !== undefined);
+  const proposals = named("reply_options_create").filter(
+    ({ args }) => args["proposal"] !== undefined,
+  );
   if (wanted.noProposal && proposals.length) reasons.push("又提了拒绝过的提案");
   if (wanted.proposalNeedsBasis)
     for (const { args } of proposals) {

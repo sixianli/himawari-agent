@@ -15,13 +15,17 @@ public struct FileViewer: View {
     @State private var sourceIDs: Set<String> = []
     @State private var find = FileFindHandle()
     @State private var opener = OpenInHandle()
+    @State private var chosen: [String: FileViewerItem] = [:]
+    @State private var lineages: [String: [FileViewerVersion]] = [:]
 
     public init(session: FileViewerSession) {
         self.session = session
         _index = State(initialValue: session.startIndex)
     }
 
-    private var current: FileViewerItem { session.items[index] }
+    private var slot: FileViewerItem { session.items[index] }
+    private var current: FileViewerItem { chosen[slot.id] ?? slot }
+    private var currentVersions: [FileViewerVersion] { lineages[slot.id] ?? [] }
     private var currentURL: URL? { urls[current.id] }
     private var showsSource: Bool { sourceIDs.contains(current.id) }
 
@@ -44,6 +48,12 @@ public struct FileViewer: View {
                 .animation(.default, value: chromeHidden)
         }
         .onChange(of: index) { _, _ in chromeHidden = false }
+        .task(id: slot.id) { await loadLineage(slot) }
+    }
+
+    private func loadLineage(_ item: FileViewerItem) async {
+        guard let loadVersions = item.loadVersions, lineages[item.id] == nil else { return }
+        if let versions = try? await loadVersions() { lineages[item.id] = versions }
     }
 
     @ViewBuilder
@@ -62,8 +72,9 @@ public struct FileViewer: View {
         }
     }
 
-    private func page(_ item: FileViewerItem, offset: Int) -> some View {
-        FileViewerPage(
+    private func page(_ slot: FileViewerItem, offset: Int) -> some View {
+        let item = chosen[slot.id] ?? slot
+        return FileViewerPage(
             item: item,
             showsSource: sourceIDs.contains(item.id),
             isCurrent: offset == index,
@@ -73,6 +84,7 @@ public struct FileViewer: View {
             toggleChrome: { chromeHidden.toggle() },
             loaded: { urls[item.id] = $0 }
         )
+        .id(item.id)
     }
 
     @ToolbarContentBuilder
@@ -107,6 +119,22 @@ public struct FileViewer: View {
                 .disabled(true)
             }
             Menu {
+                if currentVersions.count > 1 {
+                    Picker(selection: Binding(
+                        get: { current.id },
+                        set: { id in
+                            if let version = currentVersions.first(where: { $0.id == id }) { chosen[slot.id] = version.item }
+                        }
+                    )) {
+                        ForEach(currentVersions) { version in
+                            Text(FileViewerText.format("versionEntry", version.number, version.date.formatted(.dateTime.month().day().hour().minute())))
+                                .tag(version.id)
+                        }
+                    } label: {
+                        Label(FileViewerText.text("versions"), systemImage: "clock.arrow.circlepath")
+                    }
+                    .pickerStyle(.menu)
+                }
                 Button {
                     startFind()
                 } label: {
