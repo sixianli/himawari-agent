@@ -49,8 +49,16 @@ const ADDRESSED_TO_THE_USER = new Set([
   "appended-message",
 ]);
 
-const FORBIDDEN_WORDS: readonly (readonly [string, RegExp, ReadonlySet<string>?])[] = [
+const PROMPTS_READING_MEMORY_WRITTEN_WITH_OWNER = ["memory.", "eval.real-memory."];
+
+const FORBIDDEN_WORDS: readonly (readonly [
+  string,
+  RegExp,
+  ReadonlySet<string>?,
+  (readonly string[])?,
+])[] = [
   ["主人", /主人/u, ADDRESSED_TO_THE_USER],
+  ["主人", /主人/u, new Set(["background"]), PROMPTS_READING_MEMORY_WRITTEN_WITH_OWNER],
   ["Owner", /\bOwner\b/u],
   ["Run", /\bRun\b/u],
   ["Handle", /\bHandle\b/u],
@@ -225,8 +233,10 @@ export function forbiddenWordProblems(
   for (const entry of current) {
     if (!CHECKED_LAYERS.has(entry.layer)) continue;
     const words = FORBIDDEN_WORDS.filter(
-      ([, pattern, layers]) =>
-        (layers === undefined || layers.has(entry.layer)) && pattern.test(canonical(entry)),
+      ([, pattern, layers, kept]) =>
+        (layers === undefined || layers.has(entry.layer)) &&
+        !kept?.some((prefix) => entry.id.startsWith(prefix)) &&
+        pattern.test(canonical(entry)),
     );
     if (words.length === 0) continue;
     if (exceptions[entry.id]) {
@@ -375,12 +385,15 @@ describe("[PROMPT-WORDING] batch 1 wording checks (ADR 0166)", () => {
           fixture("x.result", "tool-result", "tool calls in this Run were stopped"),
           fixture("x.role", "system", "最后一条用户消息承载本轮的新请求。"),
           fixture("x.embedding", "embedding", "主人"),
+          fixture("perception.x", "background", "替主人整理"),
+          fixture("memory.x", "background", "主人的记忆"),
         ],
         { "x.gone": "已经改完" },
       ),
     ).toEqual([
       "PROMPT_WORD_FORBIDDEN x.tool 主人",
       "PROMPT_WORD_FORBIDDEN x.result Run",
+      "PROMPT_WORD_FORBIDDEN perception.x 主人",
       "PROMPT_WORD_EXCEPTION_STALE x.gone",
     ]);
   });

@@ -3,7 +3,7 @@ import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 export const INBOX_EVENTS_PREFACE = fixedPrompt({
   id: "inbox.events.preface",
   purpose:
-    "收件箱把外来的事送进主对话时，事件消息的开头：说明这些不是主人说的话，这一轮最后写的文字主人看不到，要开口用 user_notify",
+    "收件箱把外来的事送进主对话时，事件消息的开头：说明这些不是用户说的话，这一轮最后写的文字用户看不到，要开口用 user_notify",
   usedBy: ["apps/agent-service/src/production-inbox-delivery.ts"],
   layer: "last-user-message",
   output: "free-text",
@@ -295,7 +295,7 @@ export const TOOL_RESULT_RULE_ASK_OWNER = fixedPrompt({
 export const REMINDER_DUE_EVENT = templatePrompt({
   id: "inbox.reminder-due",
   purpose:
-    "主人定的提醒到点时送进主对话的那件事的正文：提醒原文、定的时间，以及这一条要单独用 user_notify 说",
+    "用户定的提醒到点时送进主对话的那件事的正文：提醒原文、定的时间，以及这一条要单独用 user_notify 说",
   usedBy: ["apps/agent-service/src/production-reminder-inbox.ts"],
   layer: "last-user-message",
   output: "free-text",
@@ -316,7 +316,7 @@ export const APPROVAL_BOARD_HEADER = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-approval-board.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "【还在等用户回答的同意卡片】这个对话里早些时候要做的下面几件事，同意卡片已经给用户看了，还没回答。用户回答后，原来那一轮会自己接着做，你不要重复去做；用户问起时照实说在等他点同意，卡片在有效期内都能点。",
+  text: "【还在等用户回答的同意卡片】这个对话里早些时候要做的下面几件事，同意卡片已经给用户看了，还没回答。用户回答后，原来那一轮会自己接着做，你不要重复去做；用户问起时照实说在等用户点同意，卡片在有效期内都能点。",
 });
 
 export const APPROVAL_BOARD_LINE = templatePrompt({
