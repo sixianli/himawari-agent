@@ -44,7 +44,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, developer-numbers, eval-record, eval-record-key"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers, eval-record, eval-record-key"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -616,6 +616,34 @@ JS
       "$docker_bin" $step >/dev/null 2>&1
       echo "OPS_PROBE_DOCKER_MS ${step%% *} ${step##* } $(( ($(date +%s%N) - started) / 1000000 ))"
     done
+    echo "OPS_PROBE_RUNNER_MS $("$docker_bin" exec "$container" node -e '
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const root = "/opt/himawari/node_modules/@himawari-agent";
+const runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;
+if (!fs.existsSync(runner)) { console.log("runner_missing"); process.exit(0); }
+const cache = "/tmp/ops-probe-compile-cache";
+const time = (name, args, env = {}) => {
+  const started = Date.now();
+  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: "ignore", timeout: 60000 }); } catch {}
+  return `${name}=${Date.now() - started}`;
+};
+const results = [
+  time("node", ["-e", "0"]),
+  time("runner_imports", [runner, "{}"]),
+  time("runner_imports", [runner, "{}"]),
+  time("runtime_pi_import", ["--input-type=module", "-e", `await import("${root}/runtime-pi/dist/index.js")`]),
+  time("runner_compile_cache_cold", [runner, "{}"], { NODE_COMPILE_CACHE: cache }),
+  time("runner_compile_cache_warm", [runner, "{}"], { NODE_COMPILE_CACHE: cache }),
+];
+let files = 0;
+const readStarted = Date.now();
+const walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(".js") && files < 3000) { fs.readFileSync(full); files += 1; } } };
+walk("/opt/himawari/node_modules");
+results.push(`read_${files}_js_files=${Date.now() - readStarted}`);
+fs.rmSync(cache, { recursive: true, force: true });
+console.log(results.join(" "));
+' 2>&1 | tr '\n' ' ' | cut -c1-600)"
   fi
   return "$status"
 }
@@ -1082,36 +1110,6 @@ JS
   echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
 }
 
-run_steps_report() {
-  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
-    echo "OPS_RUNSTEPS unavailable node=$node_bin database=$database"
-    return
-  fi
-  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
-const { DatabaseSync } = require("node:sqlite");
-const database = new DatabaseSync(process.argv[2], { readOnly: true });
-const all = (sql, ...values) => {
-  try {
-    return database.prepare(sql).all(...values);
-  } catch (error) {
-    return `ERROR ${error.message}`;
-  }
-};
-const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
-console.log(`OPS_RUNSTEPS_SINCE ${since}`);
-const rows = all(`SELECT r.id, substr(r.thread_id, -6) AS thread, r.status, r.created_at,
-  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.tool_intent') AS intents,
-  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.tool_result') AS results,
-  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.message') AS messages,
-  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type IN ('runtime.tool_intent', 'runtime.tool_result', 'runtime.message') AND (t.payload_ref IS NULL OR NOT EXISTS (SELECT 1 FROM payloads p WHERE p.ref = t.payload_ref))) AS unreadable,
-  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id) AS events
-  FROM runs r WHERE r.created_at > ? ORDER BY r.created_at`, since);
-if (!Array.isArray(rows)) console.log(`OPS_RUNSTEPS ${JSON.stringify(rows)}`);
-else for (let index = 0; index < rows.length; index += 20) console.log(`OPS_RUNSTEPS ${JSON.stringify(rows.slice(index, index + 20))}`);
-JS
-  ) 2>&1 | cut -c1-12000
-}
-
 budget_ledger_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_BUDGET unavailable node=$node_bin database=$database"
@@ -1304,12 +1302,6 @@ JS
 
 if [[ "$action" == budget-ledger ]]; then
   budget_ledger_report
-  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  exit 0
-fi
-
-if [[ "$action" == run-steps ]]; then
-  run_steps_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

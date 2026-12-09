@@ -473,46 +473,6 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("run-steps counts each recent run's tool records and how many can no longer be read, without any conversation text", () => {
-    const directory = temporary();
-    const database = path.join(directory, "product.sqlite");
-    const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
-    const seeded = spawnSync(
-      process.execPath,
-      [
-        "--no-warnings",
-        "-e",
-        `const { DatabaseSync } = require("node:sqlite");
-const [file, times] = [process.argv[1], JSON.parse(process.argv[2])];
-const db = new DatabaseSync(file);
-db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
-db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT)");
-db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
-db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:main-abcdef', 'completed', ?, ?)").run(times[0], times[0]);
-db.prepare("INSERT INTO runs VALUES ('run:old', 'thread:main-abcdef', 'completed', ?, ?)").run(times[1], times[1]);
-db.exec("INSERT INTO payloads VALUES ('payload:kept dinner', x'00')");
-for (const [sequence, type, ref] of [[1, "runtime.tool_intent", "payload:kept dinner"], [2, "runtime.tool_result", "payload:gone dinner"], [3, "runtime.message", "payload:kept dinner"], [4, "runtime.completed", null]])
-  db.prepare("INSERT INTO trace_events VALUES ('run:a', ?, ?, ?, ?)").run(sequence, type, ref, times[0]);`,
-        database,
-        JSON.stringify([at(10), at(60 * 72)]),
-      ],
-      { encoding: "utf8" },
-    );
-    expect(seeded.status).toBe(0);
-    const { child } = run("run-steps", directory, {
-      HIMAWARI_OPS_NODE: process.execPath,
-      HIMAWARI_OPS_DATABASE: database,
-    });
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain('"id":"run:a","thread":"abcdef","status":"completed"');
-    expect(child.stdout).toContain(
-      '"intents":1,"results":1,"messages":1,"unreadable":1,"events":4',
-    );
-    expect(child.stdout).not.toContain("run:old");
-    expect(child.stdout).toContain("OPS_DONE");
-    expect(child.stdout).not.toContain("dinner");
-  });
-
   it("budget-ledger counts the recent model-cost ledger by status and shows each stopped run's settlements, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -1581,6 +1541,28 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
 
+  it("times the tool runner inside the newest computer, and says so when the runner is not there", async () => {
+    const directory = temporary();
+    const bin = path.join(directory, "probe-docker-bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      path.join(bin, "docker"),
+      `#!/bin/bash\ncase "$1" in\n  ps) echo computer-1 ;;\n  exec) shift 2; [[ "$1" == node ]] || exit 0; exec "${process.execPath}" "\${@:2}" ;;\nesac\n`,
+    );
+    chmodSync(path.join(bin, "docker"), 0o755);
+    const { socketPath, server } = await fakeComputers(directory);
+    try {
+      const child = await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
+      });
+      expect(child.stdout).toMatch(/OPS_PROBE_DOCKER_MS exec true \d+/);
+      expect(child.stdout).toMatch(/OPS_PROBE_RUNNER_MS runner_missing/);
+    } finally {
+      server.close();
+    }
+  }, 30000);
+
   it("probes two test users' computers end to end and passes only when each check holds", async () => {
     const directory = temporary();
     const { socketPath, seen, server } = await fakeComputers(directory);
@@ -1604,6 +1586,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       expect(child.stdout).toMatch(
         /OPS_PROBE_EXEC_SECONDS \[\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\]\]/,
       );
+      expect(child.stdout).not.toContain("OPS_PROBE_RUNNER_MS");
       expect(new Set(seen.map((call) => call.ownerId))).toEqual(
         new Set(["ops-probe-a", "ops-probe-b"]),
       );
