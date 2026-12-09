@@ -568,7 +568,7 @@ describe("TestFlight 工作流", () => {
   it("PR 上不打 Release 归档，只在 main 和手动触发时跑", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
     expect(workflow.on.push.branches).toEqual(["main"]);
-    expect(Object.keys(workflow.jobs)).toEqual(["upload", "claim"]);
+    expect(Object.keys(workflow.jobs)).toEqual(["upload", "installable", "claim"]);
   });
   it("读崩溃日志是单独的只读工作流，只能手动触发，不出包", () => {
     const crashes = parse(
@@ -599,10 +599,19 @@ describe("TestFlight 工作流", () => {
     expect(script).toMatch(/archive_app\(\) \{[^}]*check_entitlements/su);
   });
   it("main 上失败时同样留言请改了苹果客户端的 PR 认领", () => {
-    expect(workflow.jobs.claim.needs).toEqual(["upload"]);
+    expect(workflow.jobs.claim.needs).toEqual(["upload", "installable"]);
     expect(workflow.jobs.claim.if).toContain("failure()");
     expect(workflow.jobs.claim.steps.at(-1).run).toBe(
-      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload",
+      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload testflight/installable",
+    );
+  });
+  it("上传成功后在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
+    const job = workflow.jobs.installable;
+    expect(job.needs).toEqual(["upload"]);
+    expect(job["runs-on"]).toMatch(/^ubuntu-/u);
+    expect(job.if).toContain("needs.upload.result == 'success'");
+    expect(job.steps.at(-1).run).toBe(
+      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40',
     );
   });
 });

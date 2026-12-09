@@ -77,9 +77,26 @@ jobs:
       - name: 写运行摘要
         if: ${{ steps.keys.outputs.ready == 'true' }}
         run: echo "已上传 TestFlight，build 号 ${HIMAWARI_BUILD_NUMBER}（提交 ${GITHUB_SHA::8}）" >> "$GITHUB_STEP_SUMMARY"
+  installable:
+    name: testflight/installable
+    needs: [upload]
+    if: ${{ needs.upload.result == 'success' && github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: testflight
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 读回苹果那边这个 build 能不能装（处理完、没过期、出口合规齐）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40
   claim:
     name: testflight/claim
-    needs: [upload]
+    needs: [upload, installable]
     if: ${{ failure() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -94,4 +111,4 @@ jobs:
       - name: main 上失败时找出改了苹果客户端的 PR，在 PR 上留言请它的线程认领
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload
+        run: node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload testflight/installable
