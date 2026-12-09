@@ -69,6 +69,7 @@ final class AccessibilityAuditTests: XCTestCase {
                     found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
                     return true
                 }
+                found = try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app)
                 if found.contains(where: { $0.element == "(no element)" }) {
                     let tree = app.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ ")
                     print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(tree.prefix(6000))")
@@ -82,6 +83,47 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static let auditAttempts = 2
+    private static let maxScrollPasses = 6
+
+    private static func reverifiedAfterScrolling(
+        _ initial: [AuditFinding],
+        scene: String,
+        mode: (name: String, appearance: XCUIDevice.Appearance, types: XCUIAccessibilityAuditType),
+        app: XCUIApplication
+    ) throws -> [AuditFinding] {
+        var kept = initial
+        guard kept.contains(where: { $0.identity != nil }) else { return kept }
+        var previous = app.windows.firstMatch.screenshot().pngRepresentation
+        for _ in 0..<maxScrollPasses {
+            DemoApp.drag(app, contentUp: true)
+            Thread.sleep(forTimeInterval: 0.6)
+            let current = app.windows.firstMatch.screenshot().pngRepresentation
+            if current == previous { break }
+            previous = current
+            var now: [AuditFinding] = []
+            try app.performAccessibilityAudit(for: mode.types) { issue in
+                now.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
+                return true
+            }
+            let window = app.windows.firstMatch.frame
+            var seen: Set<ElementIdentity> = []
+            for finding in kept {
+                if let identity = finding.identity, isFullyOnScreen(identity, in: app, window: window) {
+                    seen.insert(identity)
+                }
+            }
+            kept = kept.filter { finding in finding.identity.map { !seen.contains($0) } ?? true }
+            kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
+        }
+        return kept
+    }
+
+    private static func isFullyOnScreen(_ identity: ElementIdentity, in app: XCUIApplication, window: CGRect) -> Bool {
+        let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
+        let element = app.descendants(matching: identity.type).matching(predicate).firstMatch
+        guard element.exists else { return false }
+        return window.contains(element.frame)
+    }
     private static let midLuminance = 0.5
 
     private static func brightness(of app: XCUIApplication) -> Double {
@@ -185,13 +227,23 @@ struct AuditKey: Hashable, Comparable, CustomStringConvertible, Sendable {
     }
 }
 
+struct ElementIdentity: Hashable {
+    let type: XCUIElement.ElementType
+    let name: String
+}
+
 @MainActor
 struct AuditFinding {
     let key: AuditKey
     let element: String
     let detail: String
+    let identity: ElementIdentity?
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
+        identity = issue.element.flatMap { element -> ElementIdentity? in
+            guard let name = [element.identifier, element.label].first(where: { !$0.isEmpty }) else { return nil }
+            return ElementIdentity(type: element.elementType, name: name)
+        }
         element = issue.element.map { element -> String in
             let name = [element.identifier, element.label].first { !$0.isEmpty } ?? "(unnamed)"
             let frame = element.frame
@@ -202,6 +254,7 @@ struct AuditFinding {
     }
 
     init(scene: String, mode: String, failure: Error) {
+        identity = nil
         key = AuditKey(scene: scene, mode: mode, type: "auditDidNotFinish")
         element = "(no element)"
         detail = failure.localizedDescription
