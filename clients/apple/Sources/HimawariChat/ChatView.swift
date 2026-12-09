@@ -639,7 +639,7 @@ public struct ChatView: View {
             case let .message(message):
                 rows.append(.message(message))
             case let .process(runId):
-                if let line = store.processLine(for: runId, in: threadId), line.showsInTranscript {
+                if let line = store.processLine(for: runId, in: threadId), line.showsInTranscript, !(line == .answering && store.streamingVisibleRuns[threadId] == runId) {
                     rows.append(.process(runId: runId, line: line, failed: store.run(runId, in: threadId)?.status == "failed", since: line.isInProgress ? ProcessLine.startedAt(records: store.executions[runId] ?? []) : nil, resendable: line.offersRetry && store.resendableText(forRun: runId, in: threadId) != nil))
                 }
             }
@@ -977,7 +977,7 @@ struct ChatRowView: View, @MainActor Equatable {
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
-            ProcessRowView(line: .thinking, failed: false)
+            ProcessRowView(line: .preparing, failed: false)
         case .streaming:
             actions.streamingBubble(model.herWidth)
         case let .queued(item):

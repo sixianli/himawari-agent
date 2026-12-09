@@ -82,6 +82,8 @@ enum DemoScene: String, CaseIterable {
     case chatWritingFile = "16-chat-states-8-writing-file"
     case chatResultUnconfirmed = "16-chat-states-9-result-unconfirmed"
     case chatFailedBeforeStarting = "16-chat-states-10-failed"
+    case chatPreparing = "16-chat-states-11-preparing"
+    case chatThinking = "16-chat-states-12-thinking"
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
     case chatRich = "next-5-chat-rich"
@@ -220,6 +222,10 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.resultUnconfirmed())
         case .chatFailedBeforeStarting:
             chat(DemoChatFixtures.failedBeforeStarting())
+        case .chatPreparing:
+            chat(DemoChatFixtures.preparing())
+        case .chatThinking:
+            chat(DemoChatFixtures.thinking())
         case .chatFormat:
             chat(DemoChatFixtures.formatted())
         case .chatFormatStreaming:
