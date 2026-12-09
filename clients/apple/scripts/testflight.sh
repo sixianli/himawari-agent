@@ -124,7 +124,8 @@ export_and_upload() {
 </dict>
 </plist>
 PLIST
-  xcodebuild -exportArchive \
+  "$here/retry-export-on-network.sh" 3 60 "$work/export.log" -- \
+    xcodebuild -exportArchive \
     -archivePath "$archive" \
     -exportOptionsPlist "$options" \
     -exportPath "$work/export" \
