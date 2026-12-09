@@ -19,6 +19,8 @@ verified_at: ""
 - 同一个错误出现第二次时，必须已经有硬门槛（任何一种测试或可执行的逻辑）挡住第三次（Andy 2026-11-27 从第三次改为第二次）。
 - 每个线程开工时运行 `node scripts/check-incident-gates.mjs --open` 看未结条目和“仓库外”的条目，涉及哪条领域再读这里的那一行（“仓库外”的照替代做法办），不通读整份清单；出错时按关键词搜这份清单判断是不是重复发生；收尾时在交付报告里写明这次的事故落了哪道门槛（文件或命令），或者为什么不需要，并更新这里的条目。
 
+新事故不再往本表末尾加行（几乎每个 PR 都改表末尾，合并时次次冲突），而是用 `npm run incident:new -- <现象>` 在 `docs/incidents/` 里生成 `<编号>.md`，文件里是同样七列的一行小表；检查把这些文件和本表里的旧行一起读，规则相同，文件名必须等于编号，一个文件只写一个事故。给旧事故加次数、改状态，仍然改本表里那一行。
+
 `npm run check` 会运行 `scripts/check-incident-gates.mjs` 检查本表：状态必须是下面四种之一；“已落门槛”的条目必须在门槛一栏用反引号写出仓库里真实存在的文件；次数达到 2 的条目只能是“已落门槛”“等 Andy”或“仓库外”，是“已落门槛”时门槛一栏至少要有一个会自动运行的文件（测试文件，或 `package.json`、`scripts/git-hooks/`、`.github/workflows/` 里会调用的脚本）。次数不靠手记：每个提交都要写一行 `Incident: I-<编号>`、`Incident-follow-up: I-<编号>` 或 `Incident: none`，检查从提交记录里数出每个编号被多少个 `Incident:` 提交指向，表里的次数比它少就失败（写法见 [incident-gates.md](../.claude/rules/incident-gates.md#incident-line-in-every-commit)）。
 
 | 状态 | 意思 |

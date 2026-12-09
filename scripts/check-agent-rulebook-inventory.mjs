@@ -83,7 +83,15 @@ export function checkInventory(root) {
   }
 
   const incidentsPath = path.join(root, "docs/incidents-and-gates.md");
-  const incidents = existsSync(incidentsPath) ? readFileSync(incidentsPath, "utf8") : "";
+  const incidentFiles = path.join(root, "docs/incidents");
+  const incidents = [
+    existsSync(incidentsPath) ? readFileSync(incidentsPath, "utf8") : "",
+    ...(existsSync(incidentFiles)
+      ? readdirSync(incidentFiles).map((name) =>
+          readFileSync(path.join(incidentFiles, name), "utf8"),
+        )
+      : []),
+  ].join("\n");
   for (const id of new Set(text.match(INCIDENT_ID) ?? [])) {
     if (!new RegExp(`\\b${id}\\b`).test(incidents)) problems.push(`INCIDENT_ID_MISSING ${id}`);
   }
