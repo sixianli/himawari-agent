@@ -369,10 +369,10 @@ export function evaluate({ base, head, changed }) {
   return items;
 }
 
-export function fingerprint(items, headBlob) {
+export function fingerprint(items, ownChange) {
   const hash = createHash("sha256");
   for (const item of items) {
-    hash.update(`${item.file}\0${item.detail}\0${headBlob(item.file) ?? "deleted"}\n`);
+    hash.update(`${item.file}\0${item.detail}\0${ownChange(item.file)}\n`);
   }
   return hash.digest("hex").slice(0, 16);
 }
@@ -386,7 +386,10 @@ export function checkRefs(root, baseRef, headRef) {
   const head = gitTree(root, headRef);
   const items = evaluate({ base, head, changed });
   const print = fingerprint(items, (file) =>
-    head.has(file) ? git(root, ["rev-parse", `${headRef}:${file}`]).trim() : null,
+    git(root, ["diff", "--no-renames", "--no-ext-diff", "-U0", mergeBase, headRef, "--", file])
+      .split("\n")
+      .filter((line) => /^[-+]/.test(line) && !/^(---|\+\+\+) /.test(line))
+      .join("\n"),
   );
   return { mergeBase, items, fingerprint: print };
 }

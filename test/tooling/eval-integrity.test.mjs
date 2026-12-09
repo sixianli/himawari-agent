@@ -370,6 +370,43 @@ describe("评测保护：同意从推送那一刻起算", () => {
     );
   });
 
+  it("PR 1125：合进 main 带来同一个文件的改动，PR 自己的改动没变，同意不失效", () => {
+    const { root } = repository();
+    const judge = (lines) => `${lines.join("\n")}\n`;
+    run(root, "checkout", "-q", "main");
+    write(root, { "evals/recall/judge-yes-no.md": judge(["只答是或否。", "", "第三行"]) });
+    commit(root, "main base judge");
+    run(root, "checkout", "-q", "change");
+    run(root, "merge", "-q", "--no-edit", "main");
+    write(root, {
+      "evals/recall/judge-yes-no.md": judge(["只答是或否。", "", "第三行", "PR 加的一行"]),
+    });
+    const approved = commit(root, "pr changes judge");
+    run(root, "checkout", "-q", "main");
+    write(root, {
+      "evals/recall/judge-yes-no.md": judge(["main 加的一行", "只答是或否。", "", "第三行"]),
+    });
+    commit(root, "main changes judge elsewhere");
+    run(root, "checkout", "-q", "change");
+    run(root, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "main");
+    const merged = run(root, "rev-parse", "HEAD");
+    const before = checkRefs(root, "main", approved);
+    const after = checkRefs(root, "main", merged);
+    expect(after.items).toEqual(before.items);
+    expect(after.fingerprint).toBe(before.fingerprint);
+    write(root, {
+      "evals/recall/judge-yes-no.md": judge([
+        "main 加的一行",
+        "只答是或否。",
+        "",
+        "第三行",
+        "PR 改过的一行",
+      ]),
+    });
+    const changed = commit(root, "pr changes its own line");
+    expect(checkRefs(root, "main", changed).fingerprint).not.toBe(before.fingerprint);
+  });
+
   it("只往回找评测内容和现在一样的那几个提交，碰到不一样的就停", () => {
     const { root } = repository();
     write(root, { "evals/recall/dataset.json": { queries: [QUESTIONS.queries[0]] } });
