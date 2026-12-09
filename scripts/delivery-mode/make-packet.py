@@ -985,7 +985,7 @@ def read_s0(instance, scripts, output, hostname):
 
 
 def npm_observer_label(scripts):
-    match = re.search(r'--approved-([a-z]+)-production-npm-readonly-observation', (scripts / 'acceptance/helpers/observe-production-npm.py').read_text())
+    match = re.search('--approved-(' + LABEL_SHAPE.pattern + ')-production-npm-readonly-observation', (scripts / 'acceptance/helpers/observe-production-npm.py').read_text())
     if match is None:
         refuse('PACKET_NPM_OBSERVER_FLAG_NOT_FOUND')
     return match.group(1)
