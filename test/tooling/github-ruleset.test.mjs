@@ -24,6 +24,8 @@ while [ $# -gt 0 ]; do
     --method) method="$2"; shift ;;
     --input) input="$2"; shift ;;
     --jq) shift ;;
+    -f) shift ;;
+    --paginate) ;;
     *) endpoint="$1" ;;
   esac
   shift
@@ -31,7 +33,8 @@ done
 echo "$method $endpoint" >> "$log"
 if [ "$input" = "-" ]; then cat > "$FAKE_GH_DIR/body-$n"; fi
 case "$method $endpoint" in
-  "GET apps/"*) echo ${queueAppId} ;;
+  "GET search/issues") [ -f "$FAKE_GH_DIR/no-app" ] || echo 1130 ;;
+  "GET repos/sixianli/himawari-agent/issues/1130/comments"*) echo ${queueAppId} ;;
   "GET repos/sixianli/himawari-agent/rulesets") cat "$FAKE_GH_DIR/existing" 2>/dev/null || true ;;
   *) echo ok ;;
 esac
@@ -42,15 +45,22 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function run(mode, existing) {
+function run(mode, existing, { noApp = false } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "ruleset-test-"));
   dirs.push(dir);
   writeFileSync(path.join(dir, "gh"), fakeGh);
   chmodSync(path.join(dir, "gh"), 0o755);
   if (existing) writeFileSync(path.join(dir, "existing"), `${existing}\n`);
-  execFileSync("sh", [script, mode], {
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_GH_DIR: dir },
-  });
+  if (noApp) writeFileSync(path.join(dir, "no-app"), "");
+  let failed = false;
+  try {
+    execFileSync("sh", [script, mode], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_GH_DIR: dir },
+      stdio: "pipe",
+    });
+  } catch {
+    failed = true;
+  }
   const calls = readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n");
   const bodies = calls
     .map((_, index) => {
@@ -61,7 +71,7 @@ function run(mode, existing) {
       }
     })
     .filter(Boolean);
-  return { calls, bodies };
+  return { calls, bodies, failed };
 }
 
 describe("规则集：不经合并队列合进 main 的 PR，分支必须包含最新的 main", () => {
@@ -86,6 +96,12 @@ describe("规则集：不经合并队列合进 main 的 PR，分支必须包含�
       ]);
     });
   }
+
+  it("读不出合并队列 App 的编号时直接失败，一条规则集都不改", () => {
+    const { calls, failed } = run("fast", "", { noApp: true });
+    expect(failed).toBe(true);
+    expect(calls.filter((call) => !call.startsWith("GET "))).toEqual([]);
+  });
 
   it("已经有这条规则集时就地更新，不重复新建", () => {
     const { calls } = run("fast", "4242");
