@@ -448,7 +448,7 @@ public enum DemoChatFixtures {
         var texts: [String: String] = [:]
         var runs: [(String, String)] = []
         var state = DemoChatState()
-        for index in 0..<8 {
+        for index in 0..<16 {
             let runId = "run:\(String(format: "%02x", index + 16))"
             let at = start.addingTimeInterval(Double(index * 600))
             messages.append(message("q\(index)", index * 2 + 1, role: "owner", at: at))
