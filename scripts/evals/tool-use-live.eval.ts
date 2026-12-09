@@ -17,7 +17,8 @@ import {
 } from "../../test/integration/tool-use/questions.ts";
 import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { runToolUseTrial } from "../../test/integration/tool-use/trial.ts";
-import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
+import { RESULT_SCHEMA } from "./suites.mjs";
+import { toolUseResultQuestion } from "./tool-use-result.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
@@ -145,14 +146,9 @@ describe.skipIf(!(CAP_USD > 0))(
               value: totalTrials === 0 ? 0 : totalPasses / totalTrials,
               higherIsBetter: true,
             },
-            questions: outcomes.map(({ question, trials }) => ({
-              id: `${questionsFile()}#${question.id}`,
-              sha256: questionSha256(question),
-              ok: trials.length > 0 && trials.every(({ passed }) => passed),
-              ...(trials.length > 0
-                ? { trials: trials.length, passes: trials.filter(({ passed }) => passed).length }
-                : {}),
-            })),
+            questions: outcomes.map(({ question, trials }) =>
+              toolUseResultQuestion(questionsFile(), question, trials),
+            ),
           })}\n`,
         );
       console.log(

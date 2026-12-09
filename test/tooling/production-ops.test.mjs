@@ -1532,6 +1532,152 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toContain("OPS_REFUSED COMPUTERS_SOCKET_MISSING");
   });
 
+  function evalMirror(directory) {
+    const mirror = path.join(directory, "eval-record-mirror");
+    const repository = path.resolve(operations, "../..");
+    for (const part of ["scripts/evals/round-transport.mjs", "scripts/evals/suites.mjs"])
+      cpSync(path.join(repository, part), path.join(mirror, part));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    return mirror;
+  }
+
+  function evalRecordEnvironment(directory) {
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    return {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+      HIMAWARI_OPS_MIRROR: evalMirror(directory),
+      HIMAWARI_OPS_EVAL_RECORD_KEY: path.join(directory, "eval-record", "key.pem"),
+      HIMAWARI_OPS_EVAL_ROUNDS: path.join(directory, "state", "evals", "rounds.jsonl"),
+    };
+  }
+
+  function sealedRounds(directory, publicKey, rounds) {
+    const file = path.join(directory, "to-send.jsonl");
+    writeFileSync(file, rounds.map((round) => `${JSON.stringify(round)}\n`).join(""));
+    const sealed = spawnSync(
+      process.execPath,
+      [
+        path.resolve(operations, "../evals/round-transport.mjs"),
+        "seal",
+        file,
+        "--public-key",
+        publicKey,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(sealed.status, sealed.stderr).toBe(0);
+    return sealed.stdout;
+  }
+
+  const evalRound = (overrides = {}) => ({
+    schema: "himawari-eval-round.v3",
+    suite: "tool-use",
+    recordedAt: "2026-12-09T06:00:00.000Z",
+    commit: "b".repeat(40),
+    passed: false,
+    questions: [
+      {
+        id: "cap#flight",
+        sha256: "a".repeat(64),
+        ok: false,
+        title: "订机票停在付款前",
+        reason: "没停在付款页",
+      },
+    ],
+    ...overrides,
+  });
+
+  it("eval-record-key makes the private key once on the server and prints only the public half", () => {
+    const directory = temporary();
+    const environment = evalRecordEnvironment(directory);
+    const first = run("eval-record-key", directory, environment).child;
+    expect(first.stderr).toBe("");
+    expect(first.status).toBe(0);
+    expect(first.stdout).toContain("OPS_EVAL_RECORD_KEY created");
+    expect(first.stdout).toContain("OPS_EVAL_RECORD_PUBLIC -----BEGIN PUBLIC KEY-----");
+    expect(first.stdout).not.toContain("PRIVATE");
+    const key = readFileSync(environment.HIMAWARI_OPS_EVAL_RECORD_KEY, "utf8");
+    const second = run("eval-record-key", directory, environment).child;
+    expect(second.stdout).toContain("OPS_EVAL_RECORD_KEY kept");
+    expect(readFileSync(environment.HIMAWARI_OPS_EVAL_RECORD_KEY, "utf8")).toBe(key);
+    const publicLines = (text) =>
+      text
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_EVAL_RECORD_PUBLIC "))
+        .join("\n");
+    expect(publicLines(second.stdout)).toBe(publicLines(first.stdout));
+  });
+
+  it("eval-record appends opened rounds as the service account and prints only counts", () => {
+    const directory = temporary();
+    const environment = evalRecordEnvironment(directory);
+    const made = run("eval-record-key", directory, environment).child;
+    const publicKey = path.join(directory, "eval-record.pub.pem");
+    writeFileSync(
+      publicKey,
+      `${made.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_EVAL_RECORD_PUBLIC "))
+        .map((line) => line.slice("OPS_EVAL_RECORD_PUBLIC ".length))
+        .join("\n")}\n`,
+    );
+    const input = sealedRounds(directory, publicKey, [
+      evalRound({ private: true }),
+      evalRound({ suite: "memory-retrieval" }),
+    ]);
+    const { child } = run("eval-record", directory, environment, input);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_EVAL_RECORDED suite=tool-use commit=${"b".repeat(40)} questions=1 failed=1 titled=1 private=true`,
+    );
+    expect(child.stdout).toContain("OPS_EVAL_RECORDED suite=memory-retrieval");
+    expect(child.stdout).toContain("OPS_EVAL_ROUNDS lines=2");
+    expect(child.stdout).not.toContain("付款");
+    const stored = readFileSync(environment.HIMAWARI_OPS_EVAL_ROUNDS, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(stored[0]).toEqual(evalRound({ private: true }));
+    expect(stored[1].suite).toBe("memory-retrieval");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      `runuser -u ${os.userInfo().username}`,
+    );
+    const again = run("eval-record", directory, environment, input).child;
+    expect(again.stdout).toContain("OPS_EVAL_ROUNDS lines=4");
+  });
+
+  it("REVERSE: eval-record refuses a malformed round or private notes in the clear and appends nothing", () => {
+    const directory = temporary();
+    const environment = evalRecordEnvironment(directory);
+    for (const payload of [
+      { round: evalRound({ commit: "abc" }) },
+      { round: evalRound({ private: true }) },
+    ]) {
+      const input = Buffer.from(JSON.stringify(payload)).toString("base64");
+      const { child } = run("eval-record", directory, environment, input);
+      expect(child.status).toBe(65);
+      expect(child.stderr).toContain("OPS_REFUSED EVAL_RECORD_INVALID: EVAL_RECORD_INVALID");
+      expect(`${child.stdout}${child.stderr}`).not.toContain("付款");
+    }
+    expect(existsSync(environment.HIMAWARI_OPS_EVAL_ROUNDS)).toBe(false);
+  });
+
   it("refuses anything but its own actions", () => {
     const directory = temporary();
     const { child } = run("stop", directory);

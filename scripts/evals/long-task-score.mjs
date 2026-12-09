@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { oneLine, QUESTION_REASON_LIMIT, QUESTION_TITLE_LIMIT } from "./suites.mjs";
 
 export const EVAL_RESULT_SCHEMA = "himawari-eval-result.v1";
 const EXPECT_KEYS = [
@@ -195,13 +196,6 @@ export function scoreLongTask(question, outcome) {
   return { ok: reasons.length === 0, reasons };
 }
 
-function clip(text, limit) {
-  const characters = [...text.replace(/\s+/gu, " ").trim()];
-  return characters.length <= limit
-    ? characters.join("")
-    : `${characters.slice(0, limit - 1).join("")}…`;
-}
-
 export function longTaskResultQuestion(question, trials) {
   const passes = trials.filter((trial) => trial.ok).length;
   const ok = trials.length > 0 && passes === trials.length;
@@ -212,7 +206,9 @@ export function longTaskResultQuestion(question, trials) {
     ok,
     trials: trials.length,
     passes,
-    title: clip(question.message, 120),
-    ...(ok ? {} : { reason: clip(failed?.reasons.join("；") || "一次都没跑", 300) }),
+    title: oneLine(question.message, QUESTION_TITLE_LIMIT),
+    ...(ok
+      ? {}
+      : { reason: oneLine(failed?.reasons.join("；") || "一次都没跑", QUESTION_REASON_LIMIT) }),
   };
 }

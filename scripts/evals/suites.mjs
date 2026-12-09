@@ -475,6 +475,16 @@ const QUESTION_FIELDS = ["id", "sha256", "ok", "score", "trials", "passes", "tit
 const TITLE_LIMIT = 120;
 const REASON_LIMIT = 300;
 
+export function oneLine(text, limit) {
+  const characters = [...String(text).replace(/\s+/gu, " ").trim()];
+  return characters.length <= limit
+    ? characters.join("")
+    : `${characters.slice(0, limit - 1).join("")}…`;
+}
+
+export const QUESTION_TITLE_LIMIT = TITLE_LIMIT;
+export const QUESTION_REASON_LIMIT = REASON_LIMIT;
+
 function isLine(value, limit) {
   return (
     typeof value === "string" &&

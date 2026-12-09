@@ -548,6 +548,41 @@ describe("npm run eval", () => {
     ]);
   });
 
+  it("runs a suite on private questions, marks the round private and keeps it out of the repository", () => {
+    const root = fixture({
+      files: {
+        "run.mjs": `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.EVAL_RESULT, JSON.stringify({ schema: "himawari-eval-result.v1", questions: [{ id: process.env.EVAL_QUESTIONS_FILE + "#p1", sha256: "${"a".repeat(64)}", ok: false, title: "私有题", reason: "没过" }] }));\n`,
+      },
+    });
+    const privateFile = join(root, "private-questions.json");
+    writeFileSync(privateFile, '{"questions":[{"id":"p1"}]}');
+    const target = join(root, "outside.jsonl");
+    const result = run(
+      root,
+      "--suite",
+      "recall",
+      "--questions-file",
+      privateFile,
+      "--record-to",
+      target,
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const round = JSON.parse(readFileSync(target, "utf8"));
+    expect(round).toMatchObject({ suite: "recall", private: true });
+    expect(round.questions[0]).toMatchObject({ id: `${privateFile}#p1`, title: "私有题" });
+    expect(round.questionsSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(() => readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8")).toThrow();
+  });
+
+  it("REVERSE: refuses to write private rounds into the repository", () => {
+    const root = fixture({ files: { "run.mjs": "process.exit(0);\n" } });
+    const privateFile = join(root, "private-questions.json");
+    writeFileSync(privateFile, "{}");
+    const result = run(root, "--suite", "recall", "--questions-file", privateFile, "--record");
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("私有题的成绩不写进仓库");
+  });
+
   it("rejects a title or reason that is empty, too long, or a reason on a passed question", () => {
     const root = reporting({
       schema: "himawari-eval-result.v1",

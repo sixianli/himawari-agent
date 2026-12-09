@@ -1,0 +1,117 @@
+name: Eval after deploy
+on:
+  workflow_run:
+    workflows: ["Deploy production"]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: eval-after-deploy
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  eval:
+    name: eval/after-deploy
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    environment: production
+    steps:
+      - name: 从上线日志读出这次换上去的提交
+        id: deployed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          artifact="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "deploy-log") | .id' | head -1)"
+          commit=""
+          if [ -n "$artifact" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > deploy-log.zip
+            unzip -o -q deploy-log.zip -d deploy-log
+            commit="$(sed -n 's/^CI_DEPLOY_READY \([0-9a-f]\{40\}\)$/\1/p' deploy-log/deploy.log 2> /dev/null | tail -1)"
+          fi
+          if [ -z "$commit" ]; then
+            echo "上线运行 $DEPLOY_RUN 没有换上新版本（跳过、刹车或只改了文档），这次不跑评测" >> "$GITHUB_STEP_SUMMARY"
+            echo "commit=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: ${{ steps.deployed.outputs.commit != '' }}
+        with:
+          ref: ${{ steps.deployed.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: ${{ steps.deployed.outputs.commit != '' }}
+        with:
+          node-version: 22.22.3
+      - name: 取 main 存的记忆评测用本机向量模型
+        if: ${{ steps.deployed.outputs.commit != '' }}
+        id: embedding-model
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .ci-output/embedding-state
+          key: embedding-model-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/embedding-models/build-artifact.py') }}
+      - name: 安装并核验固定工具
+        if: ${{ steps.deployed.outputs.commit != '' }}
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools
+      - name: 隔离安装依赖及 SQLite 探针
+        if: ${{ steps.deployed.outputs.commit != '' }}
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
+      - name: 缓存里没有时现做记忆评测用的本机向量模型
+        if: ${{ steps.deployed.outputs.commit != '' && steps.embedding-model.outputs.cache-hit != 'true' }}
+        run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
+      - name: 用这次上线的提交跑不花钱的题集
+        if: ${{ steps.deployed.outputs.commit != '' }}
+        id: run
+        env:
+          ROUNDS: ${{ runner.temp }}/rounds.jsonl
+        run: |
+          export PATH="$PWD/.ci-output/tools/bin:$PATH"
+          failed=""
+          for suite in memory-retrieval jarvis-test; do
+            node scripts/evals/eval.mjs --suite "$suite" --record-to "$ROUNDS" 2>&1 | tee "eval-$suite.log" || failed="$failed $suite"
+          done
+          { echo '```'; grep -hE '^EVAL_(PASSED|FAILED|GATE|RESULT_INVALID)' eval-*.log | cut -c1-300 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ -z "$failed" ] || echo "没过的题集：$failed（成绩照样送到生产机）" >> "$GITHUB_STEP_SUMMARY"
+          [ -s "$ROUNDS" ] || { echo "::error::一轮成绩也没记下来"; exit 1; }
+      - name: 装好 SSH 钥匙并固定服务器指纹
+        if: ${{ steps.deployed.outputs.commit != '' }}
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          PROD_HOST_KEY: ${{ vars.PROD_HOST_KEY }}
+        run: |
+          [ -n "$PROD_SSH_KEY" ] && [ -n "$PROD_HOST" ] && [ -n "$PROD_HOST_KEY" ] || { echo "::error::production 环境缺部署钥匙"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$PROD_HOST" "$PROD_HOST_KEY" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host *
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+          CONFIG
+          chmod 600 ~/.ssh/config
+      - name: 把成绩只追加到生产机的成绩文件
+        if: ${{ steps.deployed.outputs.commit != '' }}
+        env:
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          ROUNDS: ${{ runner.temp }}/rounds.jsonl
+        run: |
+          node scripts/evals/round-transport.mjs seal "$ROUNDS" > payload
+          set +e
+          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops eval-record" < payload 2>&1 | tee ops.log
+          status="${PIPESTATUS[0]}"
+          set -e
+          { echo '```'; grep -E '^OPS_(FROM|EVAL|REFUSED|DONE)' ops.log | cut -c1-600 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: 清掉钥匙
+        if: ${{ always() }}
+        run: rm -rf ~/.ssh
