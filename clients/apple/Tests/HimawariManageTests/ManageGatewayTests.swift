@@ -127,7 +127,29 @@ final class ManageGatewayTests: XCTestCase {
         XCTAssertNil(calls[0].body["risk"])
     }
 
-    func testPausingRemindersIsATightenButChangingTheirSettingsAsksForFaceID() async throws {
+    func testChoosingAnOrdinaryOptionSkipsFaceIDButAHighStakesOneAsksForIt() async throws {
+        let ordinary = transport()
+        _ = try await gateway(ordinary).command(
+            .threadV3, "thread.option.choose",
+            payload: ["threadId": "thread-1", "messageId": "m1", "setId": "s1", "optionId": "o1"],
+            options: ManageCommandOptions(confirmReason: "选择")
+        )
+        let ordinaryCalls = await ordinary.calls
+        XCTAssertEqual(ordinaryCalls.map(\.path), [ManageGateway.gatewayPath])
+        XCTAssertNil(ordinaryCalls[0].confirm)
+
+        let highStakes = transport()
+        _ = try await gateway(highStakes).command(
+            .threadV3, "thread.option.choose",
+            payload: ["threadId": "thread-1", "messageId": "m1", "setId": "s1", "optionId": "o1"],
+            options: ManageCommandOptions(confirmReason: "选择", requiresOwnerPresence: true)
+        )
+        let highStakesCalls = await highStakes.calls
+        XCTAssertEqual(highStakesCalls.map(\.path), [ManageGateway.challengePath, ManageGateway.gatewayPath])
+        XCTAssertNotNil(highStakesCalls[1].confirm)
+    }
+
+    func testPausingRemindersAndChangingTheirSettingsBothSkipFaceID() async throws {
         let pause = transport()
         _ = try await gateway(pause).command(
             .v2, "proactive.pause", payload: [:], options: ManageCommandOptions(confirmReason: "暂停提醒")
@@ -142,7 +164,8 @@ final class ManageGatewayTests: XCTestCase {
             options: ManageCommandOptions(confirmReason: "改提醒设置")
         )
         let settingsCalls = await settings.calls
-        XCTAssertEqual(settingsCalls.map(\.path), [ManageGateway.challengePath, ManageGateway.gatewayPath])
+        XCTAssertEqual(settingsCalls.map(\.path), [ManageGateway.gatewayPath])
+        XCTAssertNil(settingsCalls[0].confirm)
     }
 
     func testTurningOnePushKindOffSkipsFaceIDButTurningItOnAsksForIt() async throws {
@@ -202,9 +225,10 @@ final class ManageGatewayTests: XCTestCase {
         for type in ["device.list.read", "server.status.read", "login.devices.read", "files.list.read", "data.export.status.read"] {
             XCTAssertEqual(ClientCapabilities.find(.v2, type)?.tier, .read, type)
         }
-        for type in ["device.rename", "device.revoke", "login.device.revoke", "login.devices.revoke_others", "data.export.start"] {
+        for type in ["device.revoke", "login.device.revoke", "login.devices.revoke_others", "data.export.start"] {
             XCTAssertEqual(ClientCapabilities.find(.v2, type)?.tier, .change, type)
         }
+        XCTAssertEqual(ClientCapabilities.find(.v2, "device.rename")?.tier, .tighten)
         XCTAssertEqual(ClientCapabilities.find(.v2, "data.export.cancel")?.tier, .routine)
     }
 

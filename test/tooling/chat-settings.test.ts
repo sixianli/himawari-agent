@@ -202,6 +202,17 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
     expect(quiet && chatSettingTier(quiet, { ...hours, enabled: false })).toBe(2);
   });
 
+  it("手机上不要面容的“自己这边的改动”，从聊天里改仍按设置目录自己的档位，不降成第 1 档", () => {
+    for (const type of ["device.rename", "owner.preferences.set", "proactive.settings.set"]) {
+      const setting = findChatSetting(type);
+      if (!setting) continue;
+      expect(setting.entry.ownSide, type).toBe(true);
+      expect(chatSettingTier(setting, {}), type).toBe(setting.row.tier);
+    }
+    const rename = findChatSetting("device.rename");
+    expect(rename && chatSettingTier(rename, {})).toBeGreaterThanOrEqual(2);
+  });
+
   it("参数结构直接来自 contracts-v2，设置目录里没有保险箱", () => {
     const quiet = findChatSetting("quiet_hours.set");
     expect(quiet?.parameters).toMatchObject({

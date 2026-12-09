@@ -1493,11 +1493,39 @@ describe("[iOS-9A] actions that need the owner in person", () => {
     await h.repository.close();
   });
 
-  it("[reverse] is not carried out while the device is offline or the owner's presence is unproven", async () => {
+  it("[no-face] deleting a calendar event nobody else was invited to waits for a plain yes with no owner presence", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     await supports(h, client, ["calendar.delete"]);
     await mirror(h, client, "calendar_event", [DENTIST]);
+    const { act } = setup(h);
+    await addRun(h, "run-1");
+    const seen: DeviceActionIntent[] = [];
+    h.actions.authorization.current = ownerIsAsked(seen);
+    expect(
+      await act("run-1", { action: "calendar.delete", arguments: { eventId: "evt-1" } }),
+    ).toMatchObject({
+      state: "waiting_owner",
+    });
+    expect(seen[0]).toMatchObject({
+      action: "calendar.delete",
+      risk: "HIGH",
+      ownerPresence: false,
+    });
+    const waiting = (await rows(h)).find(({ state }) => state === "waiting_owner");
+    if (!waiting) throw new Error("waiting action missing");
+    expect(
+      await h.actions.service.decide({ actionId: waiting.id, approved: true, ownerPresent: false }),
+    ).toBe("queued");
+  });
+
+  it("[reverse] is not carried out while the device is offline or the owner's presence is unproven", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await supports(h, client, ["calendar.delete"]);
+    await mirror(h, client, "calendar_event", [
+      { ...DENTIST, data: { ...DENTIST.data, attendeeCount: 2 } },
+    ]);
     const { act } = setup(h);
     await addRun(h, "run-1");
     const request = {

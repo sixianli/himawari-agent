@@ -183,7 +183,7 @@ final class GmailStoreTests: XCTestCase {
         XCTAssertTrue(gmail.available)
     }
 
-    func testWatchingNewMailTurnsOffWithoutFaceIDAndBackOnWithFaceIDKeepingTheLimits() async throws {
+    func testWatchingNewMailTurnsOffAndBackOnWithoutFaceIDKeepingTheLimits() async throws {
         let server = GmailServer()
         await server.set(connection: #"{"status":"connected","account":"andy@example.com","connectedAt":null}"#)
         let gmail = store(server)
@@ -200,7 +200,7 @@ final class GmailStoreTests: XCTestCase {
         let on = await server.posts.first { $0.body["type"] == .string("proactive.source.settings.set") }
         XCTAssertEqual(on?.body["payload"], .object(["source": .string("gmail"), "enabled": .bool(true), "perDay": .number(40), "perCheck": .number(10)]))
         let afterOn = await server.confirmed
-        XCTAssertEqual(afterOn, ["开始盯着新邮件"])
+        XCTAssertEqual(afterOn, [])
     }
 
     func testWatchingStaysUnknownWhenTheServerHasNoGmailSource() async throws {
