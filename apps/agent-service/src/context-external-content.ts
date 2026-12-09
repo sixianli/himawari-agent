@@ -60,13 +60,6 @@ export function runExternalOrigins(content: Pick<ContextExternalContent, "read">
   return async (runId: RunId): Promise<readonly string[]> => originsOf(await content?.read(runId));
 }
 
-export function threadExternalOrigins(
-  content: Pick<ContextExternalContent, "readThread"> | undefined,
-) {
-  return async (threadId: string): Promise<readonly string[]> =>
-    originsOf(await content?.readThread(threadId));
-}
-
 export function isConflict(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -122,6 +115,10 @@ export function externalContentKey(scope: ExternalContentScope): string {
   return scope.threadId
     ? `${CONTEXT_EXTERNAL_CONTENT_KEY_PREFIX}thread:${scope.threadId}`
     : `${CONTEXT_EXTERNAL_CONTENT_KEY_PREFIX}run:${scope.runId}`;
+}
+
+export function workspaceExternalContentKey(grantId: string): string {
+  return `${CONTEXT_EXTERNAL_CONTENT_KEY_PREFIX}workspace:${grantId}`;
 }
 
 function sourcesOf(value: Readonly<Record<string, unknown>> | undefined) {
@@ -195,6 +192,19 @@ export class ContextExternalContent {
       externalContentKey({ threadId, runId: "" }),
     );
     return sourcesOf(record?.value);
+  }
+
+  async readWorkspace(grantId: string): Promise<readonly ExternalContentSource[]> {
+    const record = await this.#state.readScopedState(
+      this.#configuration.ownerId,
+      this.#configuration.agentId,
+      workspaceExternalContentKey(grantId),
+    );
+    return sourcesOf(record?.value);
+  }
+
+  async markWorkspace(grantId: string, runId: RunId, origin: string): Promise<void> {
+    await this.#enqueue(workspaceExternalContentKey(grantId), runId, origin);
   }
 
   async read(runId: RunId): Promise<readonly ExternalContentSource[]> {

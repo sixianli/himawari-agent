@@ -18,11 +18,6 @@ import {
 
 export type GovernedPiCodingToolName = "read" | "bash" | "edit" | "write" | "grep" | "find" | "ls";
 
-/**
- * Product-owned Operations implementations enforce workspace/host authority;
- * Pi continues to own schemas, argument normalization, rendering and result
- * shaping for its built-in coding tools.
- */
 export interface GovernedPiCodingToolOperations {
   readonly read?: ReadOperations;
   readonly bash?: BashOperations;
@@ -80,9 +75,6 @@ export function createGovernedPiCodingTools(
     const forbidden = async (): Promise<never> => {
       throw new Error("PI_UNBOUND_OPERATIONS");
     };
-    // Reuse Pi definitions, but resolve Operations inside each execute call.
-    // The factory is a trusted product closure; model parameters are not passed
-    // as authority. No shared mutable 'current tool call' exists.
     return Object.freeze(
       options.enabled.map((toolName) => {
         const stub = new Proxy({}, { get: () => forbidden });

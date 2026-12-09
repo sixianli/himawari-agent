@@ -3,6 +3,7 @@ import type { DataClassification } from "../ports/common.js";
 import type { ModelPort } from "../ports/intelligence.js";
 import type { OwnerRuleStorePort } from "../ports/owner-rules.js";
 import {
+  type ProactiveConnection,
   type ProactiveCounts,
   type ProactiveDecision,
   type ProactiveMailOutgoing,
@@ -16,7 +17,12 @@ import {
   type ProactiveStorePort,
   type ProactiveVerdict,
 } from "../ports/proactive-checks.js";
-import { mailItem, mailOf, type ProactiveMail } from "../ports/proactive-sources.js";
+import {
+  LEGACY_ACCOUNT_KEY,
+  mailItem,
+  mailOf,
+  type ProactiveMail,
+} from "../ports/proactive-sources.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type { RuleRecord } from "../rules/rule-book.js";
 import { ruleRef } from "../rules/rule-ref.js";
@@ -96,6 +102,22 @@ const EMPTY_COUNTS: ProactiveCounts = Object.freeze({
   pushed: 0,
 });
 
+export interface MailAccount {
+  readonly key: string;
+  readonly email: string;
+  readonly status: ProactiveConnection["status"];
+  readonly isDefault: boolean;
+}
+
+interface UsableAccount {
+  readonly connection: ProactiveConnection;
+  readonly email: string;
+}
+
+function scopedMessageId(accountKey: string, id: string): string {
+  return accountKey === LEGACY_ACCOUNT_KEY ? id : `${accountKey}:${id}`;
+}
+
 type Processed = Omit<
   ProactiveProcessedMessage,
   "reviewedAt" | "ownerRating" | "decisionId" | "processedAt"
@@ -106,9 +128,14 @@ interface OwnerMailRule {
   readonly summary: string;
 }
 
-export function mailInboxSummary(item: ProactiveMail, rules: readonly string[]): string {
+export function mailInboxSummary(
+  item: ProactiveMail,
+  rules: readonly string[],
+  account?: string,
+): string {
   return [
     `邮件 ${item.messageId}（邮件串 ${item.threadId}）`,
+    account ? `收件邮箱：${account}` : "",
     `发件人：${item.from}`,
     `标题：${item.subject}`,
     `收到：${item.receivedAt}`,
@@ -200,91 +227,244 @@ export class ProactiveMailCheckService {
   }
 
   async run(): Promise<ProactiveDecision | undefined> {
+    return (await this.runAll())[0];
+  }
+
+  async runAll(): Promise<readonly ProactiveDecision[]> {
     const { store, scope, reader } = this.#options;
     const settings = await store.readSettings(scope);
-    if (!settings.enabled) return undefined;
-    const connection = await store.readConnection({ ...scope, source: reader.source });
-    if (!connection || connection.status !== "connected") return undefined;
-    const startedAt = this.#options.clock.now();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.#options.perCheckMs);
-    try {
-      return await this.#check(connection.tokenRef, startedAt, controller.signal);
-    } finally {
-      clearTimeout(timer);
+    if (!settings.enabled) return [];
+    const connections = (await store.listConnections({ ...scope, source: reader.source })).filter(
+      ({ status }) => status === "connected",
+    );
+    const decisions: ProactiveDecision[] = [];
+    for (const connection of connections) {
+      const startedAt = this.#options.clock.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.#options.perCheckMs);
+      try {
+        decisions.push(
+          await this.#check(connection, connections.length > 1, startedAt, controller.signal),
+        );
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    return decisions;
+  }
+
+  async accounts(): Promise<readonly MailAccount[]> {
+    const { store, scope, reader, seal } = this.#options;
+    const connections = await store.listConnections({ ...scope, source: reader.source });
+    const accounts: MailAccount[] = [];
+    for (const connection of connections) {
+      const email = await seal.open({ ...scope, ref: connection.accountRef });
+      if (email)
+        accounts.push({
+          key: connection.accountKey,
+          email,
+          status: connection.status,
+          isDefault: connection.isDefault,
+        });
+    }
+    return accounts;
+  }
+
+  async #candidates(
+    account: string | undefined,
+  ): Promise<
+    | { readonly kind: "accounts"; readonly list: readonly UsableAccount[] }
+    | { readonly kind: "not_connected" }
+    | { readonly kind: "unknown_account"; readonly available: readonly string[] }
+  > {
+    const { store, scope, reader, seal } = this.#options;
+    const connections = await store.listConnections({ ...scope, source: reader.source });
+    const opened: UsableAccount[] = [];
+    for (const connection of connections) {
+      const email = await seal.open({ ...scope, ref: connection.accountRef });
+      opened.push({ connection, email: email ?? connection.accountKey });
+    }
+    if (account !== undefined) {
+      const wanted = account.trim().toLowerCase();
+      const match = opened.find(({ email }) => email.toLowerCase() === wanted);
+      if (!match) return { kind: "unknown_account", available: opened.map(({ email }) => email) };
+      return match.connection.status === "connected"
+        ? { kind: "accounts", list: [match] }
+        : { kind: "not_connected" };
+    }
+    const usable = opened.filter(({ connection }) => connection.status === "connected");
+    return usable.length === 0 ? { kind: "not_connected" } : { kind: "accounts", list: usable };
+  }
+
+  async #tokenOf(entry: UsableAccount): Promise<string | undefined> {
+    return this.#options.seal.open({ ...this.#options.scope, ref: entry.connection.tokenRef });
+  }
+
+  async #markExpired(entry: UsableAccount): Promise<void> {
+    await this.#options.store.markConnection({
+      ...this.#options.scope,
+      source: this.#options.reader.source,
+      accountKey: entry.connection.accountKey,
+      status: "needs_reconnect",
+      cursor: null,
+      now: this.#options.clock.now(),
+    });
   }
 
   async readThread(
     threadId: string,
     signal: AbortSignal,
+    account?: string,
   ): Promise<
-    | { readonly kind: "thread"; readonly mails: readonly ProactiveMail[] }
+    | {
+        readonly kind: "thread";
+        readonly mails: readonly ProactiveMail[];
+        readonly account: string;
+      }
     | { readonly kind: "not_connected" | "not_found" | "unsupported" | "failed" }
+    | { readonly kind: "unknown_account"; readonly available: readonly string[] }
   > {
-    const { store, scope, reader, seal } = this.#options;
-    const thread = reader.thread;
+    const thread = this.#options.reader.thread;
     if (!thread) return { kind: "unsupported" };
-    const connection = await store.readConnection({ ...scope, source: reader.source });
-    if (!connection || connection.status !== "connected") return { kind: "not_connected" };
-    const token = await seal.open({ ...scope, ref: connection.tokenRef });
-    if (!token) return { kind: "not_connected" };
-    const items = await this.#onDemand("thread", signal, () => thread({ token, threadId, signal }));
-    if (items === UNAUTHORIZED) return { kind: "not_connected" };
-    if (items === FAILED) return { kind: "failed" };
-    if (items === undefined || items.length === 0) return { kind: "not_found" };
-    return { kind: "thread", mails: items.map(mailOf) };
+    const candidates = await this.#candidates(account);
+    if (candidates.kind !== "accounts") return candidates;
+    let outcome: "not_connected" | "not_found" | "failed" = "not_connected";
+    for (const entry of candidates.list) {
+      const token = await this.#tokenOf(entry);
+      if (!token) continue;
+      const items = await this.#onDemand("thread", signal, entry, () =>
+        thread({ token, threadId, signal }),
+      );
+      if (items === UNAUTHORIZED) continue;
+      if (items === FAILED) {
+        outcome = "failed";
+        continue;
+      }
+      if (items === undefined || items.length === 0) {
+        if (outcome === "not_connected") outcome = "not_found";
+        continue;
+      }
+      return { kind: "thread", mails: items.map(mailOf), account: entry.email };
+    }
+    return { kind: outcome };
   }
 
   async searchMail(
     query: string,
     limit: number,
     signal: AbortSignal,
+    account?: string,
   ): Promise<
-    | { readonly kind: "found"; readonly mails: readonly ProactiveMail[] }
+    | {
+        readonly kind: "found";
+        readonly mails: readonly ProactiveMail[];
+        readonly mailAccounts: readonly string[];
+        readonly unavailableAccounts: readonly string[];
+      }
     | { readonly kind: "not_connected" | "unsupported" | "failed" }
+    | { readonly kind: "unknown_account"; readonly available: readonly string[] }
   > {
-    const { store, scope, reader, seal } = this.#options;
-    const search = reader.search;
+    const search = this.#options.reader.search;
     if (!search) return { kind: "unsupported" };
-    const connection = await store.readConnection({ ...scope, source: reader.source });
-    if (!connection || connection.status !== "connected") return { kind: "not_connected" };
-    const token = await seal.open({ ...scope, ref: connection.tokenRef });
-    if (!token) return { kind: "not_connected" };
-    const items = await this.#onDemand("search", signal, () =>
-      search({ token, query, limit, signal }),
-    );
-    if (items === UNAUTHORIZED) return { kind: "not_connected" };
-    if (items === FAILED) return { kind: "failed" };
-    return { kind: "found", mails: items.map(mailOf) };
+    const candidates = await this.#candidates(account);
+    if (candidates.kind !== "accounts") return candidates;
+    const mails: ProactiveMail[] = [];
+    const mailAccounts: string[] = [];
+    const unavailableAccounts: string[] = [];
+    let failed = false;
+    for (const entry of candidates.list) {
+      const token = await this.#tokenOf(entry);
+      if (!token) {
+        unavailableAccounts.push(entry.email);
+        continue;
+      }
+      const items = await this.#onDemand("search", signal, entry, () =>
+        search({ token, query, limit, signal }),
+      );
+      if (items === UNAUTHORIZED) {
+        unavailableAccounts.push(entry.email);
+        continue;
+      }
+      if (items === FAILED) {
+        failed = true;
+        unavailableAccounts.push(entry.email);
+        continue;
+      }
+      for (const item of items) {
+        mails.push(mailOf(item));
+        mailAccounts.push(entry.email);
+      }
+    }
+    if (unavailableAccounts.length === candidates.list.length)
+      return { kind: failed ? "failed" : "not_connected" };
+    return { kind: "found", mails, mailAccounts, unavailableAccounts };
+  }
+
+  async senderAccount(
+    account?: string,
+  ): Promise<
+    | { readonly kind: "account"; readonly email: string; readonly isDefault: boolean }
+    | { readonly kind: "not_connected" }
+    | { readonly kind: "unknown_account"; readonly available: readonly string[] }
+  > {
+    const { store, scope, reader } = this.#options;
+    if (account === undefined) {
+      const connection = await store.readConnection({ ...scope, source: reader.source });
+      if (!connection || connection.status !== "connected") return { kind: "not_connected" };
+      const email = await this.#options.seal.open({ ...scope, ref: connection.accountRef });
+      return email ? { kind: "account", email, isDefault: true } : { kind: "not_connected" };
+    }
+    const candidates = await this.#candidates(account);
+    if (candidates.kind !== "accounts") return candidates;
+    const [entry] = candidates.list;
+    return entry
+      ? { kind: "account", email: entry.email, isDefault: entry.connection.isDefault }
+      : { kind: "not_connected" };
   }
 
   async sendMail(
     mail: ProactiveMailOutgoing,
     signal: AbortSignal,
+    account?: string,
   ): Promise<
-    | { readonly kind: "sent"; readonly messageId: string; readonly threadId: string }
+    | {
+        readonly kind: "sent";
+        readonly messageId: string;
+        readonly threadId: string;
+        readonly account: string;
+      }
     | { readonly kind: "not_connected" | "unsupported" | "needs_permission" | "failed" }
+    | { readonly kind: "unknown_account"; readonly available: readonly string[] }
   > {
-    const { store, scope, reader, seal, sender } = this.#options;
+    const { store, scope, reader, sender } = this.#options;
     if (!sender) return { kind: "unsupported" };
-    const connection = await store.readConnection({ ...scope, source: reader.source });
-    if (!connection || connection.status !== "connected") return { kind: "not_connected" };
-    const token = await seal.open({ ...scope, ref: connection.tokenRef });
+    let entry: UsableAccount;
+    if (account === undefined) {
+      const connection = await store.readConnection({ ...scope, source: reader.source });
+      if (!connection || connection.status !== "connected") return { kind: "not_connected" };
+      const email = await this.#options.seal.open({ ...scope, ref: connection.accountRef });
+      entry = { connection, email: email ?? connection.accountKey };
+    } else {
+      const candidates = await this.#candidates(account);
+      if (candidates.kind !== "accounts") return candidates;
+      const [first] = candidates.list;
+      if (!first) return { kind: "not_connected" };
+      entry = first;
+    }
+    const token = await this.#tokenOf(entry);
     if (!token) return { kind: "not_connected" };
     try {
       const sent = await sender.send({ token, mail, signal });
-      return { kind: "sent", messageId: sent.messageId, threadId: sent.threadId };
+      return {
+        kind: "sent",
+        messageId: sent.messageId,
+        threadId: sent.threadId,
+        account: entry.email,
+      };
     } catch (error) {
       if (error instanceof ProactiveMailPermissionError) return { kind: "needs_permission" };
       if (error instanceof ProactiveSourceUnauthorizedError) {
-        await store.markConnection({
-          ...scope,
-          source: reader.source,
-          status: "needs_reconnect",
-          cursor: null,
-          now: this.#options.clock.now(),
-        });
+        await this.#markExpired(entry);
         return { kind: "not_connected" };
       }
       this.#options.onReadFailed?.({
@@ -300,6 +480,7 @@ export class ProactiveMailCheckService {
   async #onDemand<T>(
     operation: ProactiveMailReadFailure["operation"],
     signal: AbortSignal,
+    entry: UsableAccount,
     work: () => Promise<T>,
   ): Promise<T | typeof UNAUTHORIZED | typeof FAILED> {
     for (let attempts = 1; ; attempts += 1) {
@@ -307,13 +488,7 @@ export class ProactiveMailCheckService {
         return await work();
       } catch (error) {
         if (error instanceof ProactiveSourceUnauthorizedError) {
-          await this.#options.store.markConnection({
-            ...this.#options.scope,
-            source: this.#options.reader.source,
-            status: "needs_reconnect",
-            cursor: null,
-            now: this.#options.clock.now(),
-          });
+          await this.#markExpired(entry);
           return UNAUTHORIZED;
         }
         if (attempts >= ON_DEMAND_ATTEMPTS || signal.aborted) {
@@ -344,22 +519,43 @@ export class ProactiveMailCheckService {
     return rules;
   }
 
-  async #check(tokenRef: string, startedAt: string, signal: AbortSignal) {
+  async #check(
+    connection: ProactiveConnection,
+    multiple: boolean,
+    startedAt: string,
+    signal: AbortSignal,
+  ) {
     const { store, scope, reader, seal } = this.#options;
-    const token = await seal.open({ ...scope, ref: tokenRef });
-    if (!token) return this.#needsOwner(startedAt, "SOURCE_TOKEN_MISSING");
+    const key = connection.accountKey;
+    const scoped = (id: string) => scopedMessageId(key, id);
+    const token = await seal.open({ ...scope, ref: connection.tokenRef });
+    if (!token) return this.#needsOwner(key, startedAt, "SOURCE_TOKEN_MISSING");
+    const accountEmail = multiple
+      ? ((await seal.open({ ...scope, ref: connection.accountRef })) ?? key)
+      : undefined;
     const fetched = await reader
       .fetch({
         token,
-        cursor: (await store.readConnection({ ...scope, source: reader.source }))?.cursor ?? null,
+        cursor: connection.cursor,
         since: new Date(Date.parse(startedAt) - LOOKBACK_MS).toISOString(),
         signal,
-        unseen: (messageIds) => store.unprocessed({ ...scope, source: reader.source, messageIds }),
+        unseen: async (messageIds) => {
+          const fresh = new Set(
+            await store.unprocessed({
+              ...scope,
+              source: reader.source,
+              messageIds: messageIds.map(scoped),
+            }),
+          );
+          return messageIds.filter((id) => fresh.has(scoped(id)));
+        },
       })
       .catch(() => ({ kind: "failed" as const, step: signal.aborted ? "timeout" : "read" }));
-    if (fetched.kind === "unauthorized") return this.#needsOwner(startedAt, "SOURCE_UNAUTHORIZED");
+    if (fetched.kind === "unauthorized")
+      return this.#needsOwner(key, startedAt, "SOURCE_UNAUTHORIZED");
     if (fetched.kind === "failed")
       return this.#finish({
+        accountKey: key,
         startedAt,
         verdict: "failed",
         reasonCode: `READ_${fetched.step.toUpperCase().replace(/[^A-Z0-9]+/gu, "_")}`.slice(0, 64),
@@ -371,21 +567,21 @@ export class ProactiveMailCheckService {
       await store.unprocessed({
         ...scope,
         source: reader.source,
-        messageIds: fetched.items.map(({ id }) => id),
+        messageIds: fetched.items.map(({ id }) => scoped(id)),
       }),
     );
-    const items = fetched.items.map(mailOf).filter(({ messageId }) => fresh.has(messageId));
+    const items = fetched.items.map(mailOf).filter(({ messageId }) => fresh.has(scoped(messageId)));
     const rules = items.length > 0 ? await this.#ownerRules() : [];
     const processed: Processed[] = [];
     let handed = 0;
     let failed = 0;
     for (const item of items) {
       if (item.categories.includes("spam")) {
-        processed.push(this.#skip(item, "category"));
+        processed.push(this.#skip(item, "category", scoped(item.messageId)));
         continue;
       }
       if (item.sentByOwner) {
-        processed.push(this.#skip(item, "own_mail"));
+        processed.push(this.#skip(item, "own_mail", scoped(item.messageId)));
         continue;
       }
       const records = rules.map(({ record }) => record);
@@ -399,9 +595,9 @@ export class ProactiveMailCheckService {
       const submitted = await this.#options.inbox
         .submit({
           sourceKind: MAIL_INBOX_SOURCE_KIND,
-          sourceRef: item.messageId,
-          sourceVersion: item.messageId,
-          summary: mailInboxSummary(item, summaries),
+          sourceRef: scoped(item.messageId),
+          sourceVersion: scoped(item.messageId),
+          summary: mailInboxSummary(item, summaries, accountEmail),
           externalContent: true,
         })
         .catch(() => ({ accepted: false }));
@@ -412,7 +608,7 @@ export class ProactiveMailCheckService {
       handed += 1;
       processed.push({
         source: item.source,
-        messageId: item.messageId,
+        messageId: scoped(item.messageId),
         threadId: item.threadId,
         receivedAt: item.receivedAt,
         outcome: "check",
@@ -421,6 +617,7 @@ export class ProactiveMailCheckService {
       });
     }
     return this.#finish({
+      accountKey: key,
       startedAt,
       verdict: failed > 0 ? "failed" : "silent",
       reasonCode:
@@ -436,10 +633,10 @@ export class ProactiveMailCheckService {
     });
   }
 
-  #skip(item: ProactiveMail, reason: Processed["skipReason"]): Processed {
+  #skip(item: ProactiveMail, reason: Processed["skipReason"], messageId: string): Processed {
     return {
       source: item.source,
-      messageId: item.messageId,
+      messageId,
       threadId: item.threadId,
       receivedAt: item.receivedAt,
       outcome: "skipped",
@@ -448,15 +645,21 @@ export class ProactiveMailCheckService {
     };
   }
 
-  async #needsOwner(startedAt: string, reasonCode: string): Promise<ProactiveDecision> {
+  async #needsOwner(
+    accountKey: string,
+    startedAt: string,
+    reasonCode: string,
+  ): Promise<ProactiveDecision> {
     await this.#options.store.markConnection({
       ...this.#options.scope,
       source: this.#options.reader.source,
+      accountKey,
       status: "needs_reconnect",
       cursor: null,
       now: startedAt,
     });
     return this.#finish({
+      accountKey,
       startedAt,
       verdict: "needs_owner",
       reasonCode,
@@ -467,6 +670,7 @@ export class ProactiveMailCheckService {
   }
 
   async #finish(input: {
+    readonly accountKey: string;
     readonly startedAt: string;
     readonly verdict: ProactiveVerdict;
     readonly reasonCode: string;
@@ -507,6 +711,7 @@ export class ProactiveMailCheckService {
       insights: [],
       repliedThreads: [],
       push: null,
+      accountKey: input.accountKey,
       cursor: input.cursor,
     });
     if (result.releasedRefs.length > 0)

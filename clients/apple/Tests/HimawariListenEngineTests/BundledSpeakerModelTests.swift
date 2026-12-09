@@ -19,13 +19,14 @@ import Testing
         }
     }
 
-    @Test func theBundledModelsLoadAndTurnTwoSecondsOfVoiceIntoAVoiceprint() async throws {
+    @Test(.timeLimit(.minutes(5))) func theBundledModelsLoadAndTurnTwoSecondsOfVoiceIntoAVoiceprint() async throws {
         let embedder = FluidSpeakerEmbedder()
+        try await embedder.prepare()
         let started = Date()
         let vector = try await embedder.embedding(samples: voice(seconds: 2), sampleRate: FluidSpeakerEmbedder.sampleRate)
         #expect(!vector.isEmpty)
         #expect(vector.contains { $0 != 0 && $0.isFinite })
-        #expect(Date().timeIntervalSince(started) < 60)
+        #expect(Date().timeIntervalSince(started) < 20)
     }
 
     @Test func audioShorterThanASecondIsRefusedInsteadOfWaiting() async {

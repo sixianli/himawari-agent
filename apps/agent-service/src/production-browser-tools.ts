@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type ApprovalDisplayInput,
   type ProductConfiguration,
@@ -5,8 +6,8 @@ import {
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
   VaultError,
-  type VaultService,
   type VaultScope,
+  type VaultService,
   type VaultTotpCode,
   vaultOrigin,
 } from "@himawari-agent/application";
@@ -17,6 +18,7 @@ import {
   TOOL_BROWSER_HOSTS,
   TOOL_BROWSER_ITEM,
   TOOL_BROWSER_KEY,
+  TOOL_BROWSER_PROFILE,
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REF,
   TOOL_BROWSER_SUBMIT,
@@ -48,16 +50,19 @@ const MODEL_ACTIONS = [
 ] as const;
 type ModelAction = (typeof MODEL_ACTIONS)[number];
 const OFFLINE_ACTIONS: readonly ModelAction[] = ["read", "screenshot"];
+const PUBLIC_READ_ACTIONS: readonly ModelAction[] = ["open", "read", "screenshot", "back"];
+const BROWSER_PROFILES = ["public", "owner"] as const;
+type BrowserProfile = (typeof BROWSER_PROFILES)[number];
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
-  open: ["action", "url", "hosts"],
-  read: ["action"],
-  click: ["action", "ref"],
-  type: ["action", "ref", "text", "submit"],
-  press: ["action", "key"],
-  back: ["action"],
-  screenshot: ["action"],
-  sign_in: ["action", "item", "fields", "submit", "purpose"],
-  ask_code: ["action", "ref", "submit", "purpose"],
+  open: ["action", "browser", "url", "hosts"],
+  read: ["action", "browser"],
+  click: ["action", "browser", "ref"],
+  type: ["action", "browser", "ref", "text", "submit"],
+  press: ["action", "browser", "key"],
+  back: ["action", "browser"],
+  screenshot: ["action", "browser"],
+  sign_in: ["action", "browser", "item", "fields", "submit", "purpose"],
+  ask_code: ["action", "browser", "ref", "submit", "purpose"],
 });
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
 const VAULT_FIELD_NAMES = ["username", "password", "code"] as const;
@@ -67,6 +72,7 @@ const HIDDEN_MARK = "[hidden]";
 const DEFAULT_TOTP_PERIOD_SECONDS = 30;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 const DEFAULT_PORTS = ["443", "80"] as const;
+const CLICK_NEEDS_APPROVAL = "BROWSER_CLICK_NEEDS_APPROVAL";
 
 export type BrowserLocale = "zh-CN" | "en" | "ja";
 
@@ -149,6 +155,11 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             type: "string",
             enum: [...MODEL_ACTIONS],
             description: TOOL_BROWSER_ACTION.text,
+          },
+          browser: {
+            type: "string",
+            enum: [...BROWSER_PROFILES],
+            description: TOOL_BROWSER_PROFILE.text,
           },
           url: { type: "string", description: TOOL_BROWSER_URL.text },
           ref: { type: "string", description: TOOL_BROWSER_REF.text },
@@ -278,9 +289,34 @@ function maskValues(value: string, secrets: readonly string[]): string {
   return masked;
 }
 
+interface BrowserTarget {
+  readonly profile: BrowserProfile;
+  readonly session: string | null;
+}
+
+function browserTarget(invocation: RuntimeToolInvocation, action: ModelAction): BrowserTarget {
+  const raw = invocation.arguments["browser"];
+  if (raw !== undefined && !(BROWSER_PROFILES as readonly unknown[]).includes(raw))
+    throw invalid("browser");
+  const profile: BrowserProfile = VAULT_ACTIONS.includes(action)
+    ? "owner"
+    : ((raw as BrowserProfile | undefined) ?? "public");
+  if (raw === "public" && profile === "owner") throw invalid("browser");
+  if (profile === "owner") return { profile, session: null };
+  const task = invocation.context?.threadId ?? `run:${invocation.runId}`;
+  return {
+    profile,
+    session: createHash("sha256").update(task).digest("hex").slice(0, 32),
+  };
+}
+
+function targetFields(target: BrowserTarget): Record<string, unknown> {
+  return target.profile === "owner" ? {} : { profile: target.profile, session: target.session };
+}
+
 export class ProductionBrowserTools {
   readonly #options: ProductionBrowserToolsOptions;
-  #site: string | null = null;
+  readonly #sites = new Map<string, string | null>();
   readonly #heldCodes = new Map<string, HeldCodes>();
 
   constructor(options: ProductionBrowserToolsOptions) {
@@ -306,7 +342,9 @@ export class ProductionBrowserTools {
     if (!(MODEL_ACTIONS as readonly unknown[]).includes(action)) throw invalid("action");
     if (Object.keys(args).some((name) => !ARGUMENTS[action].includes(name)))
       throw invalid("arguments");
-    const request = this.#request(action, args);
+    const target = browserTarget(invocation, action);
+    const siteKey = `${target.profile}:${target.session ?? ""}`;
+    const request = { ...this.#request(action, args), ...targetFields(target) };
     const deadline = invocation.executionDeadlineAt;
     const deadlineMs = deadline === undefined ? Number.NaN : Date.parse(deadline);
     if (!deadline || !Number.isFinite(deadlineMs)) throw invalid("deadline");
@@ -322,10 +360,13 @@ export class ProductionBrowserTools {
       sites = [...new Set([target.host, ...(hosts as string[])])].sort();
       extraPorts = target.port ? [target.port] : [];
     } else if (!OFFLINE_ACTIONS.includes(action)) {
-      const current = this.#site ?? (await this.#currentSite(deadline));
+      const current = this.#sites.get(siteKey) ?? (await this.#currentSite(target, deadline));
       sites = current ? [current] : [];
     }
-    if (sites.length > 0) await hooks.authorizeSites(sites, this.#display(action, sites));
+    const readOnly = target.profile === "public" && PUBLIC_READ_ACTIONS.includes(action);
+    const linkOnly = target.profile === "public" && action === "click";
+    if (sites.length > 0 && !readOnly && !linkOnly)
+      await hooks.authorizeSites(sites, this.#display(action, sites));
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
         throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -334,12 +375,22 @@ export class ProductionBrowserTools {
     const remaining = deadlineMs - this.#options.now() - this.#options.responseReserveMs;
     if (remaining < 1)
       throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
-    const response = await this.#exec(
-      { ...request, timeoutMs: remaining, maxTextChars: this.#options.maxTextChars },
-      browserAllowedDomains(sites, extraPorts),
-      deadline,
-    );
-    this.#site = response.page ? (siteOf(response.page.url)?.host ?? null) : this.#site;
+    const limits = { timeoutMs: remaining, maxTextChars: this.#options.maxTextChars };
+    const domains = browserAllowedDomains(sites, extraPorts);
+    let response: ProgramResponse;
+    try {
+      response = await this.#exec(
+        { ...request, ...limits, ...(linkOnly ? { linkOnly: true } : {}) },
+        domains,
+        deadline,
+      );
+    } catch (error) {
+      if (!linkOnly || !(error instanceof BrowserToolError) || error.code !== CLICK_NEEDS_APPROVAL)
+        throw error;
+      await hooks.authorizeSites(sites, this.#display(action, sites));
+      response = await this.#exec({ ...request, ...this.#limits(deadline) }, domains, deadline);
+    }
+    if (response.page) this.#sites.set(siteKey, siteOf(response.page.url)?.host ?? null);
     if (response.text !== undefined) await hooks.markExternalContent();
     const value: Record<string, unknown> = {
       page: response.page,
@@ -563,7 +614,7 @@ export class ProductionBrowserTools {
     } catch (error) {
       throw this.#vaultProgramError(error, secrets);
     }
-    this.#site = response.page ? (siteOf(response.page.url)?.host ?? null) : this.#site;
+    if (response.page) this.#sites.set("owner:", siteOf(response.page.url)?.host ?? null);
     if (response.text !== undefined) await hooks.markExternalContent();
     return {
       value: {
@@ -604,12 +655,9 @@ export class ProductionBrowserTools {
     return error;
   }
 
-  async #currentSite(deadline: string): Promise<string | null> {
-    const remaining = Date.parse(deadline) - this.#options.now() - this.#options.responseReserveMs;
-    if (remaining < 1)
-      throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
+  async #currentSite(target: BrowserTarget, deadline: string): Promise<string | null> {
     const response = await this.#exec(
-      { action: "status", timeoutMs: remaining, maxTextChars: this.#options.maxTextChars },
+      { action: "status", ...targetFields(target), ...this.#limits(deadline) },
       [],
       deadline,
     );

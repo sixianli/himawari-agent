@@ -19,10 +19,8 @@ import {
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
-  CHAT_FILE_SAFETY,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   CONVERSATION_RECALL_HEADER,
-  MEMORY_CAPTURE,
 } from "@himawari-agent/prompt-catalog";
 import {
   buildDeviceTestRequest,
@@ -37,7 +35,7 @@ import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
 
-const FILE_SAFETY_RULE = CHAT_FILE_SAFETY.text;
+const FILE_SAFETY_RULE = "修改或删除文件前先确认路径和内容";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const childFixture = path.join(
@@ -1605,21 +1603,23 @@ function answerBySaving(memory: { readonly text: string; readonly quote: string 
     return messages.at(-1)?.role === "tool"
       ? { text: "好的" }
       : {
-          tool: "memory_save",
-          input: { text: memory.text, category: "event", quote: memory.quote },
+          tool: "memory_create",
+          input: {
+            text: memory.text,
+            category: "event",
+            source: "owner_said",
+            quote: memory.quote,
+          },
         };
   };
 }
 
-function answerMemoryCapture(memories: readonly object[]) {
-  return (input: Readonly<Record<string, unknown>>) =>
-    JSON.stringify(input["messages"]).includes(MEMORY_CAPTURE.text.slice(0, 24))
-      ? { text: JSON.stringify({ memories }) }
-      : { text: "安装后的持久回答" };
+function answerPlainly() {
+  return { text: "安装后的持久回答" };
 }
 
 it("[R2-L5] executes authenticated HTTP requests and persists gateway costs after restart", async () => {
-  chatReply = answerMemoryCapture([]);
+  chatReply = answerPlainly;
   const service = await openInstalledMain();
   await service.command("thread.create", "installed-main-create", {
     threadId: "thread-production-main",
@@ -1879,7 +1879,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         .toEqual({ indexed: 1 });
       expect(degradeRows()).toEqual([]);
 
-      chatReply = answerMemoryCapture([]);
+      chatReply = answerPlainly;
       dropEmbeddingConnections = failure === "connection loss";
       embeddingCostAvailable = failure !== "missing cost";
       rejectEmbeddingsOverBudget = failure === "budget exceeded";
@@ -2325,6 +2325,52 @@ it("[PR-B] REVERSE: with the production switch turning the freeze off, nothing i
   expect(rows).toEqual([]);
 }, 120_000);
 
+const REVIEWED_PROMPTS_DIRECTORY = path.join(repositoryRoot, "docs/prompts");
+
+async function sentMainThreadPrompt(coding: boolean) {
+  const service = await openInstalledMain({ coding });
+  const threadId = `thread-reviewed-prompt-${coding ? "coding" : "chat"}`;
+  try {
+    await service.command("thread.create", `${threadId}-create`, {
+      threadId,
+      answerLocale: "zh-CN",
+      resultRef: await service.upload(`${threadId}-create-payload`, "create"),
+    });
+    const start = providerRequests.length;
+    expect((await submitTurn(service, threadId, `${threadId}-1`, "第一轮")).run?.status).toBe(
+      "completed",
+    );
+    const request = agentRequests(start).at(-1);
+    if (!request) throw new Error("AGENT_REQUEST_MISSING");
+    const [system] = request.body.messages;
+    if (system?.role !== "system" || typeof system.content !== "string")
+      throw new Error("SYSTEM_MESSAGE_MISSING");
+    return {
+      systemPrompt: system.content,
+      tools: `${JSON.stringify(request.body.tools ?? [], null, 2)}\n`,
+    };
+  } finally {
+    await service.stop();
+  }
+}
+
+async function expectReviewedFile(file: string, sent: string) {
+  const target = path.join(REVIEWED_PROMPTS_DIRECTORY, file);
+  if (process.env["PROMPT_DOCS_WRITE"] === "1") await writeFile(target, sent);
+  expect(
+    await readFile(target, "utf8"),
+    `docs/prompts/${file} 和主对话实际发给模型的不一致：用 PROMPT_DOCS_WRITE=1 重跑这条测试重新生成，再在 PR 里看差异`,
+  ).toBe(sent);
+}
+
+for (const coding of [false, true])
+  it(`[F9] docs/prompts holds byte for byte the system prompt and tools the main conversation sends${coding ? " with files and commands" : ""}`, async () => {
+    const sent = await sentMainThreadPrompt(coding);
+    const suffix = coding ? ".coding" : "";
+    await expectReviewedFile(`main-thread-system-prompt${suffix}.txt`, sent.systemPrompt);
+    await expectReviewedFile(`main-thread-tools${suffix}.json`, sent.tools);
+  }, 120_000);
+
 it("[PR-B] renews the frozen prompt once when web search is turned on and once when the model changes, and the next turn can call web_search", async () => {
   const service = await openInstalledMain();
   const threadId = "thread-frozen-renewal";
@@ -2522,7 +2568,7 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
         { timeout: 30_000 },
       )
       .toEqual({ indexed: remembered.length });
-    chatReply = answerMemoryCapture([]);
+    chatReply = answerPlainly;
     const device = await pairInstalledDevice(service);
     const finalWords = "帮我把明天的会改到下午。";
     const spoken = async (name: string, partial: string | null) => {
@@ -2617,10 +2663,8 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
 async function settingsConversation(service: Awaited<ReturnType<typeof openInstalledMain>>) {
   const device = await pairInstalledDevice(service);
   let script: ChatReply[] = [];
-  let captured: readonly object[] = [];
   chatReply = (input) => {
-    if (!isAgentRequest({ path: "/v1/chat/completions", body: input }))
-      return answerMemoryCapture(captured)(input);
+    if (!isAgentRequest({ path: "/v1/chat/completions", body: input })) return answerPlainly();
     const messages = input["messages"] as { role: string }[];
     if (messages.at(-1)?.role === "tool") return script.shift() ?? { text: "好了" };
     return script.shift() ?? { text: "好了" };
@@ -2632,9 +2676,8 @@ async function settingsConversation(service: Awaited<ReturnType<typeof openInsta
   expect(created.status, created.raw).toBe(200);
   const threadId = (created.body as { payload: { threadId: string } }).payload.threadId;
   let sent = 0;
-  const say = async (text: string, replies: ChatReply[], memories: readonly object[] = []) => {
+  const say = async (text: string, replies: ChatReply[]) => {
     script = [...replies];
-    captured = memories;
     const start = providerRequests.length;
     const detail = await service.query("thread.detail", { threadId, afterSequence: 0, limit: 100 });
     const revision = (detail.body as { payload: { thread: { revision: number } } }).payload.thread
@@ -2902,7 +2945,7 @@ it("[FIRST-1] 全新安装、Himawari 还没记下任何事：第一句话就能
     expect((await chat.read("memory.overview.read"))["manualAddReady"]).toBe(true);
     const reminded = await chat.say("提醒我 2030 年 1 月 2 日上午 9 点交房租", [
       {
-        tool: "reminder_set",
+        tool: "reminder_create",
         input: {
           text: "交房租",
           due: `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T09:00`,

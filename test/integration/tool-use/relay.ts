@@ -25,11 +25,22 @@ export async function startModelRelay(input: {
   readonly upstream: string;
   readonly apiKey: string;
   readonly fetch: RelayFetch;
+  readonly catalog?: unknown;
+  readonly observe?: (body: Buffer) => void;
 }): Promise<ModelRelay> {
   let requests = 0;
+  const observed = (bytes: Buffer) => {
+    input.observe?.(bytes);
+    return bytes;
+  };
   const upstream = input.upstream.replace(/\/+$/u, "");
   const server: Server = createServer(async (request, response) => {
     const url = request.url ?? "/";
+    if (request.method === "GET" && url === "/v1/models" && input.catalog !== undefined) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(input.catalog));
+      return;
+    }
     if (request.method !== "POST" || !url.startsWith("/v1/")) {
       response.writeHead(404).end();
       return;
@@ -43,7 +54,7 @@ export async function startModelRelay(input: {
           authorization: `Bearer ${input.apiKey}`,
           "x-opencode-session": sessionOf(request),
         },
-        body: new Uint8Array(await body(request)),
+        body: new Uint8Array(observed(await body(request))),
       });
       response.writeHead(forwarded.status, {
         "content-type": forwarded.headers.get("content-type") ?? "application/json",

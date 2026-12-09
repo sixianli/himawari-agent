@@ -8,7 +8,7 @@ import {
   JINA_V5_SMALL_INT8_PROFILE,
   QWEN3_EMBEDDING_8B_PROFILE,
 } from "@himawari-agent/application";
-import { consolidationPrompt, episodeSummaryPrompt } from "@himawari-agent/memory-engine";
+import { episodeSummaryPrompt } from "@himawari-agent/memory-engine";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import {
   MEMORY_EMBEDDING_QUERY_INSTRUCTION,
@@ -16,14 +16,11 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
-import { memoryCapturePrompt } from "../src/production-memory-capture.js";
-import { conversationReviewPrompt } from "../src/production-memory-conversation-review.js";
+import { cascadePrompt } from "../src/production-memory-cascade.js";
 import { dreamPrompt } from "../src/production-memory-dream.js";
 import { memoryRecallDescriptor } from "../src/production-memory-recall.js";
 import { reminderToolDescriptors } from "../src/production-reminder-writer.js";
 import {
-  ANSWER_LANGUAGE_RULE,
-  FILE_SAFETY_RULE,
   HIMAWARI_IDENTITY,
   runCapabilityNotice,
   runtimeEnvironmentNotice,
@@ -33,20 +30,16 @@ import { loadSkillCatalog } from "../src/production-skills.js";
 const GOLDEN_DIRECTORY = fileURLToPath(new URL("./__prompt_golden__/", import.meta.url));
 
 const GOLDEN_NAMES = [
-  "chat.answer-language",
   "chat.capabilities.coding",
   "chat.capabilities.plain",
   "chat.egress-legend",
   "chat.egress-legend-with-restore",
-  "chat.file-safety",
   "chat.identity",
   "chat.runtime-environment.coding-full",
   "chat.runtime-environment.coding-without-workspace",
   "chat.runtime-environment.plain",
   "chat.runtime-environment.search",
-  "memory.capture",
-  "memory.consolidation",
-  "memory.conversation-review",
+  "memory.cascade",
   "memory.dream",
   "memory.embedding-query-instruction",
   "memory.episode-summary",
@@ -58,13 +51,6 @@ const golden = (name: string) => {
   if (!existsSync(path)) throw new Error(`PROMPT_GOLDEN_MISSING ${name}`);
   return path;
 };
-
-const memory = (validFrom: string) =>
-  ({
-    attributes: { validFrom },
-    recordedAt: validFrom,
-    updatedAt: validFrom,
-  }) as unknown as Parameters<typeof consolidationPrompt>[1][number]["memory"];
 
 const SANDBOX = {
   available: ["bash", "node", "rg", "python3"],
@@ -88,8 +74,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
 
   it("keeps the conversation system prompt pieces", async () => {
     await expect(HIMAWARI_IDENTITY).toMatchFileSnapshot(golden("chat.identity"));
-    await expect(FILE_SAFETY_RULE).toMatchFileSnapshot(golden("chat.file-safety"));
-    await expect(ANSWER_LANGUAGE_RULE).toMatchFileSnapshot(golden("chat.answer-language"));
     await expect(EGRESS_PLACEHOLDER_LEGEND).toMatchFileSnapshot(golden("chat.egress-legend"));
     await expect(EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE).toMatchFileSnapshot(
       golden("chat.egress-legend-with-restore"),
@@ -144,80 +128,6 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
 
   it("keeps the background prompts with their data in place", async () => {
     await expect(
-      memoryCapturePrompt(
-        "我下周三要去大阪出差，记得提醒我前一天订酒店。",
-        [
-          {
-            id: "memory-1" as Parameters<typeof memoryCapturePrompt>[1][number]["id"],
-            text: "主人住在东京都北区。",
-            stance: null,
-          },
-        ],
-        "好的，我会尽量记住。",
-        "2026-11-04T00:40:00.000Z",
-        "Asia/Tokyo",
-        { subCategories: { work: ["出差"] }, people: [] },
-      ),
-    ).toMatchFileSnapshot(golden("memory.capture"));
-    await expect(
-      consolidationPrompt(
-        [
-          {
-            label: "A",
-            fresh: { label: "A1", memory: memory("2026-11-03"), text: "主人喜欢喝乌龙茶。" },
-            neighbours: [
-              {
-                label: "A2",
-                memory: memory("2026-10-01"),
-                text: "主人爱喝乌龙茶。",
-                quote: "我最近只喝乌龙茶",
-              },
-            ],
-          },
-        ],
-        [{ label: "N1", memory: memory("2026-11-04"), text: "主人周末常去爬山。" }],
-      ),
-    ).toMatchFileSnapshot(golden("memory.consolidation"));
-    await expect(
-      conversationReviewPrompt({
-        messages: [
-          {
-            id: "message-1",
-            role: "owner",
-            messageSentAt: "2026-11-10T01:01:00.000Z",
-            text: "下周三我要去大阪出差。",
-          },
-          {
-            id: "message-2",
-            role: "agent",
-            messageSentAt: "2026-11-10T01:02:00.000Z",
-            text: "好的，记得带充电器。",
-          },
-          {
-            id: "message-3",
-            role: "owner",
-            messageSentAt: "2026-11-10T01:03:00.000Z",
-            text: "大阪取消了，改成去京都。",
-          },
-        ],
-        existing: [
-          {
-            id: "memory-1" as Parameters<
-              typeof conversationReviewPrompt
-            >[0]["existing"][number]["id"],
-            recordedOn: "2026-11-03",
-            text: "主人下周三去大阪出差",
-            stance: null,
-            tentative: false,
-          },
-        ],
-        subCategories: { work: ["出差"] },
-        people: [],
-        timeZone: "Asia/Tokyo",
-        day: "2026-11-11",
-      }),
-    ).toMatchFileSnapshot(golden("memory.conversation-review"));
-    await expect(
       dreamPrompt({
         memories: [
           { number: 1, text: "主人住在大阪", category: "identity", recordedOn: "2026-11-03" },
@@ -242,6 +152,18 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
         timeZone: "Asia/Tokyo",
       }),
     ).toMatchFileSnapshot(golden("memory.dream"));
+    await expect(
+      cascadePrompt({
+        changed: { number: 1, before: "主人住在大阪", after: "主人2026年12月搬到东京" },
+        derived: [
+          { number: 4, text: "适合主人的周末跑步路线在大阪城公园一带", from: 1 },
+          { number: 6, text: "主人的周末安排要避开大阪城公园附近的跑步时间", from: 4 },
+        ],
+        related: [{ number: 5, text: "主人的女儿在大阪上小学" }],
+        now: "2026-12-04T03:00:00.000Z",
+        timeZone: "Asia/Tokyo",
+      }),
+    ).toMatchFileSnapshot(golden("memory.cascade"));
     await expect(
       episodeSummaryPrompt({
         ownerId: "owner-1",

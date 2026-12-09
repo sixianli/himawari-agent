@@ -89,7 +89,6 @@ function inspectBytes(bytes, sentinels, depth = 0) {
     );
 }
 
-/** Public upload admission requires an exact list and content checks, including compressed trace bodies. */
 export async function assertPublicArtifacts({
   root,
   entries,

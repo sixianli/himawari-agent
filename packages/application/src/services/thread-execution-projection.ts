@@ -5,7 +5,11 @@ import {
   createRunId,
   createThreadId,
 } from "@himawari-agent/domain";
-import { processStepText, type ThreadExecutionRecord } from "@himawari-agent/gateway-contracts";
+import {
+  processStepIcon,
+  processStepText,
+  type ThreadExecutionRecord,
+} from "@himawari-agent/gateway-contracts";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   PROCESS_ACTIVITY_ICONS,
@@ -26,8 +30,16 @@ import type {
   TraceStorePort,
 } from "../ports/observability.js";
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
+import { toolResultOutcome } from "../ports/run-observations.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
+import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
+import type { ExecutionLiveFeed } from "./execution-live-feed.js";
+import {
+  CONVERSATION_RECALL_USED_EVENT,
+  splitRecallCitations,
+  withoutPendingRecallCitation,
+} from "./recall-citations.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 import {
   nextThreadExecutionResourceChangeAt,
@@ -61,6 +73,32 @@ function oneLine(value: string): string {
     .trim();
 }
 
+export function modelToolActivity(
+  value: unknown,
+  toolName: string,
+): {
+  readonly text: string | null;
+  readonly icon: string;
+} {
+  const {
+    [TOOL_ACTIVITY_PARAMETER_NAME]: rawActivity,
+    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: rawIcon,
+  } = object(value);
+  const text =
+    typeof rawActivity === "string"
+      ? [...oneLine(rawActivity)].slice(0, PROCESS_ACTIVITY_MAX_LENGTH).join("")
+      : "";
+  const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  return {
+    text: text || null,
+    icon:
+      icon !== PROCESS_ACTIVITY_FALLBACK_ICON &&
+      (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
+        ? icon
+        : processStepIcon(toolName),
+  };
+}
+
 function toolActivity(
   value: unknown,
   toolName: string,
@@ -71,15 +109,11 @@ function toolActivity(
   readonly activityIcon: string;
 } {
   const {
-    [TOOL_ACTIVITY_PARAMETER_NAME]: rawActivity,
-    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: rawIcon,
+    [TOOL_ACTIVITY_PARAMETER_NAME]: _activity,
+    [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: _icon,
     ...rest
   } = object(value);
-  const activity =
-    (typeof rawActivity === "string"
-      ? [...oneLine(rawActivity)].slice(0, PROCESS_ACTIVITY_MAX_LENGTH).join("")
-      : "") || processStepText(toolName, locale);
-  const icon = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  const said = modelToolActivity(value, toolName);
   return {
     input: text(
       JSON.stringify(
@@ -88,14 +122,15 @@ function toolActivity(
         2,
       ),
     ),
-    activity,
-    activityIcon: (PROCESS_ACTIVITY_ICONS as readonly string[]).includes(icon)
-      ? icon
-      : PROCESS_ACTIVITY_FALLBACK_ICON,
+    activity: said.text ?? processStepText(toolName, locale, text(object(value)["path"])),
+    activityIcon: said.icon,
   };
 }
 
 export const DEVICE_VOICE_TIMING_EVENT = "device.voice_timing";
+
+const LIVE_RECORD_PREFIX = "live:";
+const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 export function executionToolItemId(toolCallId: string): string {
   return identifier(toolCallId, toolCallId);
@@ -140,6 +175,7 @@ export interface ThreadExecutionObservation {
   readonly resourceRevision: string | null;
   readonly resourcesPending: boolean;
   readonly nextChangeAt: string | null;
+  readonly liveRevision: number | null;
 }
 
 interface ThreadExecutionResourceReader {
@@ -167,6 +203,7 @@ export class ThreadExecutionProjection {
     readonly resources?: ThreadExecutionResourceReader;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
   };
   constructor(dependencies: {
     readonly threads: ThreadRepositoryPort;
@@ -176,6 +213,7 @@ export class ThreadExecutionProjection {
     readonly resources?: ThreadExecutionResourceReader;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
   }) {
     this.dependencies = dependencies;
   }
@@ -220,6 +258,7 @@ export class ThreadExecutionProjection {
           "memory.candidates",
           "memory.selection",
           "context.formed",
+          CONVERSATION_RECALL_USED_EVENT,
           DEVICE_VOICE_TIMING_EVENT,
         ].includes(event.eventType)
       )
@@ -275,8 +314,9 @@ export class ThreadExecutionProjection {
             text: String(memoryIds.length),
             output: await this.memoryLines(event, memoryIds),
           });
-          const turns = recalledConversationTurns(envelope["conversationRecall"]);
-          if (event.eventType === "context.formed" && turns.length > 0)
+        } else if (event.eventType === CONVERSATION_RECALL_USED_EVENT) {
+          const turns = recalledConversationTurns(envelope);
+          if (turns.length > 0)
             records.push({
               ...base,
               id: `${event.id}:conversations`,
@@ -285,8 +325,8 @@ export class ThreadExecutionProjection {
               name: "conversation.recall",
               text: String(turns.length),
               output: turns
-                .map(({ day, conversationId, sequence, preview }) =>
-                  JSON.stringify({ day, conversationId, sequence, preview }),
+                .map(({ day, conversationId, sequence, preview, files }) =>
+                  JSON.stringify({ day, conversationId, sequence, preview, files }),
                 )
                 .join("\n"),
             });
@@ -317,7 +357,11 @@ export class ThreadExecutionProjection {
                     ? "stopped"
                     : "completed",
             name: text(message["model"]),
-            text: text(visibleText(message["content"])),
+            text: text(
+              envelope["phase"] === "ended"
+                ? splitRecallCitations(visibleText(message["content"])).answer
+                : withoutPendingRecallCitation(visibleText(message["content"])),
+            ),
           });
           const content = Array.isArray(message["content"]) ? message["content"] : [];
           if (envelope["phase"] === "ended") {
@@ -341,7 +385,10 @@ export class ThreadExecutionProjection {
               if (
                 call["type"] !== "toolCall" ||
                 typeof call["id"] !== "string" ||
-                !Number.isSafeInteger(streaming["lines"])
+                !(
+                  Number.isSafeInteger(streaming["bytes"]) ||
+                  Number.isSafeInteger(streaming["lines"])
+                )
               )
                 continue;
               const itemId = identifier(call["id"], event.id);
@@ -361,7 +408,7 @@ export class ThreadExecutionProjection {
                 kind: "status",
                 phase: "updated",
                 name: "runtime.tool_call.writing",
-                text: String(streaming["lines"]),
+                text: Number.isSafeInteger(streaming["bytes"]) ? String(streaming["bytes"]) : "",
               });
             }
           }
@@ -446,41 +493,15 @@ export class ThreadExecutionProjection {
         ) {
           const tool = object(await this.readPayload(event, envelope["payloadRef"]));
           const ended = event.eventType === "runtime.tool_result";
-          const result = object(tool["result"]);
-          const details = object(result["details"]);
-          const productError = text(details["errorCode"]);
-          const productOutcome = text(details["productOutcome"]);
-          const dispatchState = text(details["dispatchState"]);
-          const legacyNotDispatched = [
-            "WORKER_ADMISSION_CONFLICT",
-            "WORKER_NOT_DISPATCHED",
-            "RUNTIME_TOOL_CHECKPOINT_FAILED",
-            "FILE_VERSION_CONFLICT",
-          ].includes(productError);
-          const notDispatched =
-            dispatchState === "not_sent" || (dispatchState === "" && legacyNotDispatched);
-          const unresolved =
-            productOutcome === "result_unknown" ||
-            (productOutcome === "succeeded" && notDispatched) ||
-            (legacyNotDispatched && ["possibly_sent", "accepted"].includes(dispatchState)) ||
-            (details["dispatchState"] !== undefined &&
-              !["not_sent", "possibly_sent", "accepted"].includes(dispatchState)) ||
-            ["RUNTIME_TOOL_EXECUTION_UNRESOLVED", "WORKER_RESULT_RECONCILIATION_REQUIRED"].includes(
-              productError,
-            );
-          const failed =
-            tool["isError"] === true ||
-            productOutcome === "failed" ||
-            notDispatched ||
-            unresolved ||
-            !!productError;
+          const judged = toolResultOutcome(tool);
+          const productError = judged.errorCode;
+          const productOutcome = judged.productOutcome;
+          const failed = judged.outcome !== "succeeded";
           const lifecycle = !ended
             ? "preparing"
-            : unresolved
-              ? "unresolved"
-              : notDispatched
-                ? "not_dispatched"
-                : null;
+            : judged.outcome === "unresolved" || judged.outcome === "not_dispatched"
+              ? judged.outcome
+              : null;
           if (lifecycle)
             records.push({
               ...base,
@@ -499,18 +520,10 @@ export class ThreadExecutionProjection {
               phase: "updated",
               name: `runtime.tool_reason.${productError}`,
             });
-          const timing = object(details["executionTiming"]);
-          const start = text(timing["startedAt"]),
-            end = text(timing["endedAt"]);
-          if (
-            ended &&
-            Number.isFinite(Date.parse(start)) &&
-            Number.isFinite(Date.parse(end)) &&
-            Date.parse(end) >= Date.parse(start)
-          ) {
+          if (ended && judged.execution) {
             for (const [phase, at] of [
-              ["started", start],
-              ["ended", end],
+              ["started", judged.execution.startedAt],
+              ["ended", judged.execution.endedAt],
             ] as const)
               records.push({
                 ...base,
@@ -535,7 +548,7 @@ export class ThreadExecutionProjection {
                   text(tool["toolName"]) || text(envelope["capabilityRef"]),
                   thread.answerLocale,
                 )),
-            output: ended ? text(visibleText(result["content"])) : "",
+            output: ended ? text(visibleText(object(tool["result"])["content"])) : "",
           });
         } else if (
           [
@@ -586,6 +599,44 @@ export class ThreadExecutionProjection {
         }
       } catch {
         records.push(base);
+      }
+    }
+    const run = runs.find((candidate) => candidate.runId === runId);
+    const progress =
+      events.length < input.limit && run && !TERMINAL_RUN_STATUSES.has(run.status)
+        ? this.dependencies.live?.toolProgressOf(runId)
+        : null;
+    const liveSequence = Math.max(input.afterSequence, events.at(-1)?.sequence ?? 0);
+    if (progress && liveSequence > 0) {
+      const sequence = liveSequence;
+      for (const call of progress.calls) {
+        const itemId = identifier(call.id, call.id);
+        const live = {
+          sequence,
+          itemId,
+          input: "",
+          output: "",
+          activity: "",
+          activityIcon: "",
+          occurredAt: progress.emittedAt,
+        };
+        records.push({
+          ...live,
+          id: `${LIVE_RECORD_PREFIX}${itemId}:call`,
+          kind: "tool",
+          phase: "updated",
+          name: call.name,
+          text: "",
+          ...toolActivity(call.arguments, call.name, thread.answerLocale),
+        });
+        records.push({
+          ...live,
+          id: `${LIVE_RECORD_PREFIX}${itemId}:writing`,
+          kind: "status",
+          phase: "updated",
+          name: "runtime.tool_call.writing",
+          text: String(call.bytes),
+        });
       }
     }
     return {
@@ -651,6 +702,7 @@ export class ThreadExecutionProjection {
     }
     const checkpoint = await this.dependencies.checkpoints?.read(runId);
     const checkpointRevision = checkpoint ? threadCommandFingerprint(checkpoint) : null;
+    const liveRevision = this.dependencies.live?.toolProgressOf(runId)?.revision ?? null;
     const resourceReader = this.dependencies.resources;
     if (!resourceReader)
       return {
@@ -659,6 +711,7 @@ export class ThreadExecutionProjection {
         resourceRevision: null,
         resourcesPending: false,
         nextChangeAt: null,
+        liveRevision,
       };
     const inventory = await resourceReader.readInventory({ ownerId, agentId, runId });
     const resourceRevision = threadCommandFingerprint(inventory);
@@ -686,6 +739,7 @@ export class ThreadExecutionProjection {
       resourceRevision,
       resourcesPending,
       nextChangeAt: nextThreadExecutionResourceChangeAt(inventory, now),
+      liveRevision,
     };
   }
 
@@ -776,6 +830,7 @@ export class ThreadExecutionProjection {
   private rememberStateRecords(key: string, records: readonly ThreadExecutionRecord[]) {
     const unreadable = records.find((record) => record.phase === "unavailable")?.sequence;
     const settled = records
+      .filter((record) => !record.id.startsWith(LIVE_RECORD_PREFIX))
       .filter((record) => unreadable === undefined || record.sequence < unreadable)
       .map((record) => ({
         ...record,
@@ -863,6 +918,7 @@ function recalledConversationTurns(value: unknown): {
   readonly conversationId: string;
   readonly sequence: number;
   readonly preview: string;
+  readonly files: readonly ShownMessageFile[];
 }[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
   const turns = (value as Record<string, unknown>)["turns"];
@@ -870,18 +926,30 @@ function recalledConversationTurns(value: unknown): {
   return turns.flatMap((item: unknown) => {
     if (typeof item !== "object" || item === null) return [];
     const turn = item as Record<string, unknown>;
-    return typeof turn["day"] === "string" &&
-      typeof turn["conversationId"] === "string" &&
-      Number.isSafeInteger(turn["sequence"]) &&
-      typeof turn["preview"] === "string"
-      ? [
-          {
-            day: turn["day"],
-            conversationId: turn["conversationId"],
-            sequence: turn["sequence"] as number,
-            preview: turn["preview"],
-          },
-        ]
+    if (
+      typeof turn["day"] !== "string" ||
+      typeof turn["conversationId"] !== "string" ||
+      !Number.isSafeInteger(turn["sequence"]) ||
+      typeof turn["preview"] !== "string"
+    )
+      return [];
+    const shown = shownMessageText(turn["preview"]);
+    const stored = Array.isArray(turn["files"])
+      ? turn["files"].flatMap((file: unknown) => {
+          const entry = file as Record<string, unknown> | null;
+          return typeof entry?.["name"] === "string" && typeof entry["kind"] === "string"
+            ? [{ name: entry["name"], kind: entry["kind"] }]
+            : [];
+        })
       : [];
+    return [
+      {
+        day: turn["day"],
+        conversationId: turn["conversationId"],
+        sequence: turn["sequence"] as number,
+        preview: shown.text,
+        files: [...stored, ...shown.files],
+      },
+    ];
   });
 }

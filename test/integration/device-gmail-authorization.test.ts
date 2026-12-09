@@ -1,4 +1,4 @@
-import type { DeviceConnectionsPort } from "@himawari-agent/platform-node";
+import { type DeviceConnectionsPort, deviceCallbackState } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type Harness,
@@ -34,7 +34,9 @@ function recordingGmail() {
     begin: async (input) => {
       begun.push({ ...input });
       if (input.connection !== "gmail") return undefined;
-      return { kind: "browser", authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth" };
+      const page = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      page.searchParams.set("state", deviceCallbackState(input.callbackScheme));
+      return { kind: "browser", authorizationUrl: page.href };
     },
     complete: async (input) => {
       completed.push({ ...input });
@@ -105,7 +107,7 @@ async function post(h: Harness, client: PairedClient, path: string, body: unknow
 }
 
 describe("[PG-12] the iPhone asks the server for the Gmail sign-in page", () => {
-  it("hands the signed device and its callback scheme to Gmail, and returns the outcome of finishing", async () => {
+  it("hands the signed device and its callback scheme to Gmail, and finishes with the state the server issued (I-261129-965b)", async () => {
     const gmail = recordingGmail();
     const h = await harness({ connections: gmail.port });
     const client = await pairAndConfirm(h);
@@ -129,20 +131,17 @@ describe("[PG-12] the iPhone asks the server for the Gmail sign-in page", () => 
       connection: "gmail",
       callbackScheme: "win.siyi.himawari.app",
     });
-    expect(started).toEqual({
-      status: 200,
-      body: { kind: "browser", authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth" },
-    });
-    const finished = await post(h, client, "connections/authorization/complete", {
-      state: "AbCdEfGhIjKlMnOpQrStUvWx",
-    });
+    expect(started.status).toBe(200);
+    expect(started.body["kind"]).toBe("browser");
+    const page = new URL(String(started.body["authorizationUrl"]));
+    expect(page.origin + page.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+    const state = page.searchParams.get("state") ?? "";
+    const finished = await post(h, client, "connections/authorization/complete", { state });
     expect(finished).toEqual({ status: 200, body: { outcome: "connected" } });
     expect(gmail.begun).toEqual([
       { deviceId: client.deviceId, connection: "gmail", callbackScheme: "win.siyi.himawari.app" },
     ]);
-    expect(gmail.completed).toEqual([
-      { deviceId: client.deviceId, state: "AbCdEfGhIjKlMnOpQrStUvWx" },
-    ]);
+    expect(gmail.completed).toEqual([{ deviceId: client.deviceId, state }]);
     expect(await post(h, client, "connections/disconnect", { connection: "github" })).toEqual({
       status: 200,
       body: { disconnected: true },
@@ -183,7 +182,17 @@ describe("[PG-12] the iPhone asks the server for the Gmail sign-in page", () => 
         })
       ).status,
     ).toBe(400);
-    for (const state of ["short", "has space in it 000000", "", 7])
+    const schemeOf = (scheme: string) => Buffer.from(scheme, "utf8").toString("base64url");
+    for (const state of [
+      "short",
+      "has space in it 000000",
+      "",
+      7,
+      "AbCdEfGhIjKlMnOpQrStUvWx",
+      `AbCdEfGhIjKlMnOpQrStUvWx.${schemeOf("https")}`,
+      `AbCdEfGhIjKlMnOpQrStUvWx.${schemeOf("win.siyi.himawari.app")}.extra`,
+      `short.${schemeOf("win.siyi.himawari.app")}`,
+    ])
       expect((await post(h, client, "connections/authorization/complete", { state })).status).toBe(
         400,
       );

@@ -13,8 +13,8 @@ import {
   type ProactiveMail,
   ProactiveMailCheckService,
   ProactiveMailPermissionError,
-  type ProactiveMailSender,
   type ProactiveMailReadFailure,
+  type ProactiveMailSender,
   type ProactiveSource,
   type ProactiveSourceDefinition,
   type ProactiveSourceLimitHit,
@@ -138,14 +138,26 @@ describe("[iOS-7] proactive source registry", () => {
       importantSenders: [],
       now: clock.now(),
     });
-    const connect = async (source: ProactiveSource) =>
+    const connect = async (
+      source: ProactiveSource,
+      extra: { email?: string; key?: string; token?: string } = {},
+    ) =>
       store.saveConnection({
         ...scope,
         connection: {
           source,
-          accountRef: await seal.seal({ ...scope, text: "andy@example.com", at: clock.now() }),
-          tokenRef: await seal.seal({ ...scope, text: "refresh-token", at: clock.now() }),
-          cursor: "cursor-1",
+          ...(extra.key ? { accountKey: extra.key } : {}),
+          accountRef: await seal.seal({
+            ...scope,
+            text: extra.email ?? "andy@example.com",
+            at: clock.now(),
+          }),
+          tokenRef: await seal.seal({
+            ...scope,
+            text: extra.token ?? "refresh-token",
+            at: clock.now(),
+          }),
+          cursor: extra.key ? `cursor-${extra.key}` : "cursor-1",
           status: "connected",
           connectedAt: clock.now(),
           updatedAt: clock.now(),
@@ -162,12 +174,27 @@ describe("[iOS-7] proactive source registry", () => {
         onReadFailed?: (failure: ProactiveMailReadFailure) => void;
       } = {},
     ) => {
-      const reader: FlatMailReader & { items: ProactiveMail[]; nextCursor: string | null } = {
+      const reader: FlatMailReader & {
+        items: ProactiveMail[];
+        nextCursor: string | null;
+        byToken: Record<string, ProactiveMail[]>;
+        cursors: (string | null)[];
+      } = {
         source,
         items: [],
         nextCursor: "cursor-2",
-        async fetch() {
-          return { kind: "items" as const, items: reader.items, cursor: reader.nextCursor };
+        byToken: {},
+        cursors: [],
+        async fetch(input) {
+          reader.cursors.push(input.cursor);
+          return {
+            kind: "items" as const,
+            items: reader.byToken[input.token] ?? reader.items,
+            cursor:
+              reader.nextCursor !== null && input.token in reader.byToken
+                ? `${reader.nextCursor}-${input.token}`
+                : reader.nextCursor,
+          };
         },
         ...(extra.search ? { search: extra.search } : {}),
       };
@@ -339,6 +366,7 @@ describe("[iOS-7] proactive source registry", () => {
       kind: "sent",
       messageId: "m-1",
       threadId: "t-1",
+      account: "andy@example.com",
     });
     expect(sends).toHaveLength(1);
 
@@ -939,5 +967,155 @@ describe("[iOS-7] proactive source registry", () => {
       "test_notes",
     ]);
     target.database.close();
+  });
+
+  it("[ACCT-1] checks every connected mailbox on its own, with its own cursor, and keeps their mail ids apart", async () => {
+    const h = await harness();
+    await h.connect("gmail", { key: "primary", email: "andy@example.com", token: "tok-a" });
+    await h.connect("gmail", { key: "work1", email: "andy@work.example", token: "tok-b" });
+    const c = h.checker("gmail");
+    c.reader.byToken = {
+      "tok-a": [mail("gmail", "same-id", { threadId: "thread-a" })],
+      "tok-b": [mail("gmail", "same-id", { threadId: "thread-b" })],
+    };
+    const decisions = await c.service.runAll();
+    expect(decisions).toHaveLength(2);
+    expect(c.submitted.map(({ sourceRef }) => sourceRef).sort()).toEqual([
+      "same-id",
+      "work1:same-id",
+    ]);
+    expect(c.submitted.every(({ summary }) => summary.includes("收件邮箱："))).toBe(true);
+    expect([...c.reader.cursors].sort()).toEqual(["cursor-primary", "cursor-work1"]);
+    const connections = await h.store.listConnections({ ...scope, source: "gmail" });
+    expect(Object.fromEntries(connections.map((x) => [x.accountKey, x.cursor]))).toEqual({
+      primary: "cursor-2-tok-a",
+      work1: "cursor-2-tok-b",
+    });
+    expect((await c.service.runAll()).length).toBe(2);
+    expect(c.submitted).toHaveLength(2);
+  });
+
+  it("[ACCT-2] sends from the chosen mailbox, from the default one when none is chosen, and refuses a mailbox that is not connected", async () => {
+    const h = await harness();
+    await h.connect("gmail", { key: "primary", email: "andy@example.com", token: "tok-a" });
+    await h.connect("gmail", { key: "work1", email: "andy@work.example", token: "tok-b" });
+    const letter = { to: ["a@example.com"], cc: [], subject: "s", body: "b", threadId: null };
+    const sends: string[] = [];
+    const c = h.checker("gmail", {
+      sender: {
+        async send({ token }) {
+          sends.push(token);
+          return { messageId: "m-1", threadId: "t-1" };
+        },
+      },
+    });
+    const signal = new AbortController().signal;
+    expect(await c.service.sendMail(letter, signal)).toMatchObject({
+      kind: "sent",
+      account: "andy@example.com",
+    });
+    expect(await c.service.sendMail(letter, signal, "ANDY@work.example")).toMatchObject({
+      kind: "sent",
+      account: "andy@work.example",
+    });
+    expect(sends).toEqual(["tok-a", "tok-b"]);
+    expect(await c.service.sendMail(letter, signal, "nobody@example.com")).toEqual({
+      kind: "unknown_account",
+      available: ["andy@example.com", "andy@work.example"],
+    });
+    expect(sends).toHaveLength(2);
+    const makeDefault = (accountKey: string) =>
+      h.store.setDefaultConnection({ ...scope, source: "gmail", accountKey, now: h.clock.now() });
+    expect(await makeDefault("work1")).toBe(true);
+    expect(await c.service.sendMail(letter, signal)).toMatchObject({
+      account: "andy@work.example",
+    });
+    expect(await makeDefault("ghost")).toBe(false);
+    expect((await c.service.senderAccount()).kind).toBe("account");
+  });
+
+  it("[ACCT-3][reverse] one mailbox expiring or being disconnected leaves the other one working, and the default moves to the one that is left", async () => {
+    const h = await harness();
+    await h.connect("gmail", { key: "primary", email: "andy@example.com", token: "tok-a" });
+    await h.connect("gmail", { key: "work1", email: "andy@work.example", token: "tok-b" });
+    const letter = { to: ["a@example.com"], cc: [], subject: "s", body: "b", threadId: null };
+    const signal = new AbortController().signal;
+    const c = h.checker("gmail", {
+      sender: {
+        async send({ token }) {
+          if (token === "tok-b") throw new ProactiveSourceUnauthorizedError();
+          return { messageId: "m-1", threadId: "t-1" };
+        },
+      },
+    });
+    expect(await c.service.sendMail(letter, signal, "andy@work.example")).toEqual({
+      kind: "not_connected",
+    });
+    const status = async () =>
+      Object.fromEntries(
+        (await h.store.listConnections({ ...scope, source: "gmail" })).map((x) => [
+          x.accountKey,
+          x.status,
+        ]),
+      );
+    expect(await status()).toEqual({ primary: "connected", work1: "needs_reconnect" });
+    expect(await c.service.sendMail(letter, signal)).toMatchObject({ kind: "sent" });
+    const overview = await h.overview("gmail");
+    expect(overview.connection.status).toBe("needs_reconnect");
+    expect(overview.accounts.map((x) => [x.key, x.status, x.isDefault])).toEqual([
+      ["primary", "connected", true],
+      ["work1", "needs_reconnect", false],
+    ]);
+    const released = await h.store.removeSource({
+      ...scope,
+      source: "gmail",
+      accountKey: "primary",
+    });
+    expect(released).toHaveLength(2);
+    const left = await h.store.listConnections({ ...scope, source: "gmail" });
+    expect(left.map((x) => [x.accountKey, x.isDefault])).toEqual([["work1", true]]);
+    await h.store.removeSource({ ...scope, source: "gmail", accountKey: "work1" });
+    expect(await h.store.listConnections({ ...scope, source: "gmail" })).toEqual([]);
+    expect((await c.service.sendMail(letter, signal)).kind).toBe("not_connected");
+  });
+
+  it("[ACCT-4] a search without a mailbox asks every connected one and says which one each mail is in, and with a mailbox asks only that one", async () => {
+    const h = await harness();
+    await h.connect("gmail", { key: "primary", email: "andy@example.com", token: "tok-a" });
+    await h.connect("gmail", { key: "work1", email: "andy@work.example", token: "tok-b" });
+    const asked: string[] = [];
+    const c = h.checker("gmail", {
+      search: async ({ token }) => {
+        asked.push(token);
+        return [mail("gmail", `hit-${token}`)];
+      },
+    });
+    const signal = new AbortController().signal;
+    expect(await c.service.searchMail("q", 20, signal)).toMatchObject({
+      kind: "found",
+      mailAccounts: ["andy@example.com", "andy@work.example"],
+      unavailableAccounts: [],
+    });
+    asked.length = 0;
+    expect(await c.service.searchMail("q", 20, signal, "andy@work.example")).toMatchObject({
+      mailAccounts: ["andy@work.example"],
+    });
+    expect(asked).toEqual(["tok-b"]);
+    expect(await c.service.searchMail("q", 20, signal, "x@example.com")).toEqual({
+      kind: "unknown_account",
+      available: ["andy@example.com", "andy@work.example"],
+    });
+  });
+
+  it("[ACCT-5] saving the same mailbox again updates its row, and the first one connected is the default", async () => {
+    const h = await harness();
+    await h.connect("gmail", { key: "primary", email: "andy@example.com", token: "tok-a" });
+    await h.connect("gmail", { key: "primary", email: "andy@example.com", token: "tok-new" });
+    await h.connect("gmail", { key: "work1", email: "andy@work.example", token: "tok-b" });
+    const rows = await h.store.listConnections({ ...scope, source: "gmail" });
+    expect(rows.map((x) => [x.accountKey, x.isDefault])).toEqual([
+      ["primary", true],
+      ["work1", false],
+    ]);
   });
 });

@@ -8,8 +8,6 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-// Resolve through the packaged installation so workspace exports cannot lead
-// plain Node back to TypeScript sources and unresolved .js imports.
 import { createProductionSandboxControl } from "../../../dist/node-runtime/node_modules/@himawari-agent/agent-service/dist/production-sandbox-control.js";
 import {
   compileSandboxPolicy,
@@ -24,7 +22,6 @@ import {
   readProcessStartToken,
 } from "../../../dist/node-runtime/node_modules/@himawari-agent/runtime-sandbox/dist/job-host-control-client.js";
 
-// Temporary Linux helpers are a probe-only override, never product configuration.
 if (process.platform === "linux" && process.env.HIMAWARI_R4_HELPERS) {
   const originalFork = childProcess.fork;
   childProcess.fork = (module, args, options) =>
@@ -168,8 +165,6 @@ if (process.argv.includes("--worker")) {
         const inspected = await queryJobHostControl(binding, "inspect");
         assert.equal(inspected.bootId, supervisor.bootId);
         assert.equal(inspected.phase, "ready");
-        // In-memory artifact storage and qualification are fixtures; the process,
-        // control protocol and product evidence verifier are real.
         const artifacts = new Map();
         const verifiedHost = async () => ({
           binding: {
@@ -369,8 +364,6 @@ if (process.argv.includes("--worker")) {
         if (writerScenario) {
           const before = await readFile(writerPath);
           assert.ok(before.length >= 6);
-          // Bounded observation supplements namespace evidence; it is not itself
-          // proof that every possible descendant has terminated.
           await delay(300);
           const after = await readFile(writerPath);
           descendantWritesAfterObservation = after.length - before.length;

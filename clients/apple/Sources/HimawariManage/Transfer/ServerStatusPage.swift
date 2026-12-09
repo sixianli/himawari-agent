@@ -141,7 +141,7 @@ struct ServerStatusPage: View {
     let back: () -> Void
 
     var body: some View {
-        SettingsPage(title: M.serverStatusTitle) {
+        SettingsPage(title: M.serverStatusTitle, iconRows: false) {
             switch store.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
@@ -225,8 +225,7 @@ private struct ServerStatusSummaryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RowIcon(summary.icon)
-                .foregroundStyle(summary.level.color)
+            RowIcon(summary.icon, statusColor: summary.level.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.title).font(.headline)

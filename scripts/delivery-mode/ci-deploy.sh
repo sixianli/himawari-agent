@@ -111,10 +111,17 @@ previous_packet="$(find "$output_root" -mindepth 1 -maxdepth 1 -type d -name '*-
 echo "CI_DEPLOY_LAST_FAILURE_REPORT ${previous_packet:-none}"
 remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/last-failure-report.py" || echo "CI_DEPLOY_LAST_FAILURE_REPORT_UNAVAILABLE" >&2
 
+io_state_path="${HIMAWARI_DEPLOY_IO_PATH:-/var/lib/himawari}"
+io_build_limit="${HIMAWARI_DEPLOY_IO_BUILD_BYTES:-20M}"
+io_backup_limit="${HIMAWARI_DEPLOY_IO_BACKUP_BYTES:-15M}"
+
+echo "CI_DEPLOY_IO_LIMITS"
+remote "uid=\$(id -u himawari-build) && /usr/bin/systemctl set-property user-\${uid}.slice IOReadBandwidthMax='$io_state_path $io_build_limit' IOWriteBandwidthMax='$io_state_path $io_build_limit' CPUWeight=20 && /usr/bin/systemctl show user-\${uid}.slice -p IOReadBandwidthMax -p IOWriteBandwidthMax -p CPUWeight" || echo "CI_DEPLOY_IO_LIMITS_NOT_APPLIED: the packet builder is not rate limited on $host, so building the packet can slow the live database" >&2
+
 if remote "test -f /etc/himawari-backup/settings.json"; then
   remote "bash '$repo/scripts/operations/backup/install-backup.sh' refresh" || refuse BACKUP_REFRESH_FAILED "could not update /usr/local/sbin/himawari-backup and its timers on $host" 6
   echo "CI_DEPLOY_BACKUP_START"
-  remote "/usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy" || refuse BACKUP_FAILED "the backup before deploying failed, so nothing was deployed; see journalctl -t himawari-backup or run himawari-backup run --reason pre-deploy on $host" 6
+  remote "/usr/bin/systemd-run --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 -p IOReadBandwidthMax='$io_state_path $io_backup_limit' -p IOWriteBandwidthMax='$io_state_path $io_backup_limit' /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy" || refuse BACKUP_FAILED "the backup before deploying failed, so nothing was deployed; see journalctl -t himawari-backup or run himawari-backup run --reason pre-deploy on $host" 6
 else
   echo "CI_DEPLOY_BACKUP_NOT_INSTALLED: no /etc/himawari-backup/settings.json on $host; install it with scripts/operations/backup/install-backup.sh" >&2
 fi

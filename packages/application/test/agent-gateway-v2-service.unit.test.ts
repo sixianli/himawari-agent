@@ -164,7 +164,6 @@ describe("AgentGatewayV2Service", () => {
     await expect(
       (async () => {
         for await (const _item of duplicate.subscribe(authentication, null)) {
-          // Exhaust the stream.
         }
       })(),
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.INVALID_OPERATION });
@@ -172,7 +171,6 @@ describe("AgentGatewayV2Service", () => {
     await expect(
       (async () => {
         for await (const _item of unordered.subscribe(authentication, null)) {
-          // Exhaust the stream.
         }
       })(),
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.INVALID_OPERATION });

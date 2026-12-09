@@ -30,11 +30,6 @@ export interface GitHubMonitorControlServiceOptions {
   readonly now: () => string;
 }
 
-/**
- * Handles the product-owned GitHub monitor lifecycle behind Gateway v2.
- * Provider credentials and repository reads remain in the GitHub worker; this
- * service only changes the durable monitor state and invokes cleanup ports.
- */
 export class GitHubMonitorControlService {
   private readonly state: GitHubIntegrationStatePort;
   private readonly mirror: GitHubMonitorMirrorPort;
@@ -119,8 +114,6 @@ export class GitHubMonitorControlService {
       status: nextStatus,
     });
 
-    // Revoke is deliberately persisted before cleanup: a cleanup failure must
-    // fail closed by stopping future webhook admission and reads first.
     await this.state.saveMonitor(updated, command.payload.expectedRevision);
     await this.syncScheduledJob(updated, command.payload.action);
     if (command.payload.action === "revoke" && policy !== null) {
@@ -282,7 +275,6 @@ export class GitHubMonitorControlService {
   }
 }
 
-/** Decorates the existing v2 control plane without granting GitHub write APIs. */
 export class GitHubMonitorGatewayV2ControlPlane implements GatewayV2ControlPlanePort {
   private readonly delegate: GatewayV2ControlPlanePort;
   private readonly monitor: GitHubMonitorControlService;

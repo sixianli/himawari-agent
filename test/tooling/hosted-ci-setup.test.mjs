@@ -70,12 +70,54 @@ describe("托管机器的准备脚本", () => {
     const updates = text
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => line.startsWith("apt-get update"));
+      .filter((line) => line.includes("apt-get update"));
     expect(updates.length).toBe(1);
     expect(updates[0]).toContain("-o Acquire::Languages=none");
     expect(updates[0]).toMatch(/&& break$/u);
-    expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+apt-get update/u);
+    expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+timeout .*apt-get update/u);
     expect(text).toContain("CI_HOSTED_PREPARE_APT_UPDATE_FAILED");
+  });
+  it("装沙箱测试要的包时镜像卡住超时就隔一会儿重试，几次都不行才失败，不再一次超时整个作业就红", () => {
+    const text = readFileSync(script, "utf8");
+    const installs = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes("apt-get install"));
+    expect(installs.length).toBe(1);
+    expect(installs[0]).toMatch(/&& break$/u);
+    expect(text).toMatch(/for attempt in 1 2 3; do\n\s+timeout .*apt-get install/u);
+    expect(text).toContain("CI_HOSTED_PREPARE_APT_INSTALL_FAILED");
+  });
+  it("装系统包的每一次 apt-get 都有总时限，镜像卡住不回话时几分钟内放弃重试，不占满作业的一小时", () => {
+    const text = readFileSync(script, "utf8");
+    const apt = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /\bapt-get (update|install)\b/u.test(line));
+    expect(apt.length).toBeGreaterThanOrEqual(2);
+    for (const line of apt) {
+      const limit = /^timeout -k \d+ (\d+) apt-get /u.exec(line);
+      expect(limit, line).not.toBeNull();
+      expect(Number(limit[1]), line).toBeLessThanOrEqual(600);
+      expect(line).toMatch(/-o Acquire::http::Timeout=\d+ -o Acquire::https::Timeout=\d+/u);
+    }
+  });
+  it("装浏览器系统依赖时自带的 apt 也有总时限，卡住就重试，几次都不行才失败", () => {
+    const text = readFileSync(script, "utf8");
+    const lines = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes("install-deps chromium"));
+    expect(lines.length).toBe(1);
+    const limit =
+      /^timeout -k \d+ (\d+) "\$node_bin" node_modules\/playwright\/cli\.js install-deps chromium && break$/u.exec(
+        lines[0],
+      );
+    expect(limit, lines[0]).not.toBeNull();
+    expect(Number(limit[1])).toBeLessThanOrEqual(600);
+    expect(text).toMatch(/for attempt in 1 2 3; do\n\s+timeout .*install-deps chromium/u);
+    expect(text).toContain("CI_HOSTED_PREPARE_BROWSER_DEPS_FAILED");
+    expect(text).toMatch(/Acquire::https?::Timeout "\d+";/u);
   });
 });
 
@@ -183,7 +225,15 @@ describe("iPhone 工作流", () => {
     expect(scope.env.BASE).toContain("github.event_name == 'push' && '--since-green'");
     expect(scope.env.BASE).not.toContain("github.event.before");
     expect(scope.env.GH_TOKEN).toContain("github.token");
-    expect(workflow.jobs.changes.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(scope.env.PR_BASE).toBe(githubExpression("github.event.pull_request.base.sha || ''"));
+    expect(scope.run).toContain('apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA"');
+    expect(workflow.jobs.changes.permissions).toEqual({
+      contents: "read",
+      actions: "read",
+      checks: "read",
+    });
+    const mark = workflow.jobs.changes.steps.at(-2).run;
+    expect(mark).toBe('echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"');
   });
 
   it("只在免费的标准机器上跑，只读权限，跳过草稿，没碰 iPhone 客户端时不占 Mac 机器", () => {
@@ -267,8 +317,20 @@ describe("iPhone 工作流", () => {
     const bench =
       steps.find((step) => step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"))
         ?.run ?? "";
-    expect(bench).toContain("--loads realistic,plain");
+    expect(bench).toContain("--loads baseline,realistic,");
+    expect(bench).toContain(",plain,");
+    expect(bench).toContain("idle-realistic-still");
     expect(steps.some((step) => step.with?.name === "scroll-bench")).toBe(true);
+  });
+  it("iPhone 作业的滚动门槛对照同机简单列表看掉帧，并给静止场景的主线程 CPU 设上限", () => {
+    const gate =
+      workflow.jobs.iphone.steps.find((step) =>
+        step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"),
+      )?.run ?? "";
+    expect(gate).toContain("--baseline baseline");
+    expect(gate).toMatch(/--loads baseline,/);
+    expect(gate).toMatch(/--max-over-baseline realistic=\d+/);
+    expect(gate).toMatch(/--max-main-cpu idle-realistic-still=\d+/);
   });
   it("跑 HimawariCore 单元测试，用本机临时签名、不用苹果证书编译 iPhone 的 Himawari scheme", () => {
     const steps = workflow.jobs.iphone.steps;

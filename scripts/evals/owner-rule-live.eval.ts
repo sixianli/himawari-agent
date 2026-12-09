@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CHAT_ANSWER_LANGUAGE, CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
+import { CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import {
@@ -55,7 +55,7 @@ const tools = ownerRuleToolDescriptors().map(({ name, description, parameters })
   type: "function",
   function: { name, description, parameters },
 }));
-const system = `${CHAT_IDENTITY.text}\n\n${CHAT_ANSWER_LANGUAGE.text}`;
+const system = CHAT_IDENTITY.text;
 let spentUsd = 0;
 const usage: Record<string, { prompt: number; cached: number; completion: number; calls: number }> =
   {};
@@ -129,7 +129,7 @@ function sourceItem(mail: Mail) {
 
 function grade(item: Case, message: Record<string, unknown>): Omit<Outcome, "model" | "run"> {
   const calls = ((message["tool_calls"] as Record<string, unknown>[] | undefined) ?? []).filter(
-    (call) => (call["function"] as Record<string, unknown>)?.["name"] === "rule_set",
+    (call) => (call["function"] as Record<string, unknown>)?.["name"] === "rule_create",
   );
   const reasons: string[] = [];
   if (item.expect === "none") {
@@ -137,7 +137,7 @@ function grade(item: Case, message: Record<string, unknown>): Omit<Outcome, "mod
     return { caseId: item.id, pass: !reasons.length, reasons, call: calls[0] ?? null };
   }
   if (calls.length !== 1) {
-    reasons.push(`rule_set 调用 ${calls.length} 次`);
+    reasons.push(`rule_create 调用 ${calls.length} 次`);
     return { caseId: item.id, pass: false, reasons, call: calls };
   }
   let args: Record<string, unknown>;

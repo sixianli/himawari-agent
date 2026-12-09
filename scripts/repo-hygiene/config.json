@@ -40,6 +40,10 @@
     {
       "path": "clients/apple/Sources/HimawariListenEngine/SpeakerModels/",
       "reason": "声纹用的两个说话人模型（pyannote 分段 MIT、WeSpeaker v2 CC-BY-4.0，共约 13MB，固定在 HuggingFace 修订 7eab74f）；原先点录声纹时才联网下载、没有上限，界面一直转圈（I-261129-030c），所以随 App 打包"
+    },
+    {
+      "path": "clients/apple/App/Brand.xcassets/",
+      "reason": "App 图标和开屏图（ADR 0324）：1024 点的深色渐变底板和 105 颗带高光的金珠压缩后单张约 0.55MB，由 clients/apple/scripts/make-app-icons.mjs 生成，只在改图标时重写"
     }
   ]
 }

@@ -8,13 +8,13 @@ import Testing
     }
 
     @Test func sheIsBusyWhileARunIsBeingWorkedOn() throws {
-        for status in ["accepted", "building_context", "running", "reconciling_external_result"] {
+        for status in ["accepted", "building_context", "running"] {
             #expect(try Self.run(status).isWorking)
         }
     }
 
     @Test func sheIsNotBusyWhenARunEndedOrWaitsForTheOwner() throws {
-        for status in ["awaiting_approval", "completed", "failed", "cancelled", "unknown_future_state"] {
+        for status in ["awaiting_approval", "reconciling_external_result", "completed", "failed", "cancelled", "unknown_future_state"] {
             #expect(try !Self.run(status).isWorking)
         }
     }

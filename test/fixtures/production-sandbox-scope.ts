@@ -52,8 +52,6 @@ import {
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-/** Real SQLite authorities, encrypted artifacts and installed-file checks;
- * qualification is a controlled fixture, never a production certificate. */
 export async function productionSandboxScope(
   descriptor: SandboxOperationBinding,
   changeIntent: (intent: GovernedActionIntent) => GovernedActionIntent = (value) => value,
@@ -153,7 +151,6 @@ export async function productionSandboxScope(
       );
     additionalHandles.set(binding.operation, handle);
   }
-  // Real JobHost control sockets must fit the platform's Unix socket path limit.
   const liveHostRoot = options.piRuntimeRoot
     ? await mkdtemp(
         options.liveHostParent ? `${options.liveHostParent}/h-` : `${testTemporaryRoot()}/h-qh-`,
@@ -450,8 +447,6 @@ export async function productionSandboxScope(
   }) as unknown as ConsumeCapabilityInvocationInput;
   let counter = 0;
   let now = T1;
-  // A real JobHost timestamps its own observations; a frozen fixture clock
-  // would incorrectly reject every later observation as coming from the future.
   const clock = options.clock ?? {
     now: () => (options.piRuntimeRoot ? new Date().toISOString() : now),
   };

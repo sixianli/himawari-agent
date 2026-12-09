@@ -4,10 +4,6 @@ import type { CapabilityResourceCeiling, CapabilitySecretReference } from "./cap
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { AuthorityFence } from "./persistence.js";
 
-/**
- * Authority and process identities captured for the first trusted dispatch.
- * Worker/Agent boot identities are an attempt binding, not semantic replay data.
- */
 export interface CapabilityInvocationAuthority {
   readonly product: ProductAuthorityFence;
   readonly lease: AuthorityFence;
@@ -18,12 +14,9 @@ export interface CapabilityInvocationAuthority {
 }
 
 export interface ConsumeCapabilityInvocationInput {
-  /** Candidate receipt id. It is ignored when an equivalent receipt already exists. */
   readonly receiptRef: string;
   readonly handleRef: string;
-  /** Current execution.v2 work.execute messageId. */
   readonly invocationId: string;
-  /** Untrusted work.execute scope, checked against the scoped adapter and Handle. */
   readonly requestScope: {
     readonly deploymentId: string;
     readonly authorityEpoch: number;
@@ -33,12 +26,9 @@ export interface ConsumeCapabilityInvocationInput {
     readonly runId: string;
     readonly workerRunId: string;
   };
-  /** Untrusted work.execute capability identity, checked against the Handle. */
   readonly capabilityRef: string;
   readonly capabilityVersion: string;
-  /** Nullable on low-risk requests; a non-null value must match the Handle. */
   readonly authorizationRef: string | null;
-  /** The original request key; the work.delegate suffix is not used here. */
   readonly idempotencyKey: string;
   readonly operation: string;
   readonly inputRef: PayloadRef;
@@ -66,7 +56,6 @@ export interface FrozenCapabilityInvocationReceipt {
   readonly agentId: AgentId;
   readonly runId: RunId;
   readonly handleRef: string;
-  /** Revision after the durable Handle was consumed. */
   readonly handleRevision: number;
   readonly invocationId: string;
   readonly workerRunId: string;
@@ -94,13 +83,8 @@ export interface CapabilityInvocationConsumeResult {
   readonly receipt: FrozenCapabilityInvocationReceipt;
 }
 
-/**
- * Agent-scoped durable authority. ownerId/agentId are bound by the adapter,
- * never supplied by an isolated Worker request.
- */
 export interface CapabilityInvocationReceiptPort {
   consume(input: ConsumeCapabilityInvocationInput): Promise<CapabilityInvocationConsumeResult>;
-  /** Read path for a trusted Agent Payload handler; it revalidates live authority. */
   read(
     input: ReadCapabilityInvocationInput,
   ): Promise<FrozenCapabilityInvocationReceipt | undefined>;

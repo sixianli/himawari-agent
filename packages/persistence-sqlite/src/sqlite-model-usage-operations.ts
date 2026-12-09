@@ -1,5 +1,7 @@
 import {
+  cacheMiss,
   MODEL_USAGE_PURPOSES,
+  type ModelRequestShape,
   type ModelUsageObservation,
   type ModelUsageStorePort,
 } from "@himawari-agent/application/model-usage";
@@ -17,6 +19,22 @@ function validTime(value: string): boolean {
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
 }
 
+const DIGEST = /^[0-9a-f]{16}$/u;
+
+function validShape(shape: ModelRequestShape): boolean {
+  return (
+    DIGEST.test(shape.system) &&
+    DIGEST.test(shape.tools) &&
+    DIGEST.test(shape.settings) &&
+    Array.isArray(shape.messages) &&
+    shape.messages.every((message) => typeof message === "string" && DIGEST.test(message)) &&
+    (shape.compactionSummaryAt === null ||
+      (Number.isSafeInteger(shape.compactionSummaryAt) &&
+        shape.compactionSummaryAt >= 0 &&
+        shape.compactionSummaryAt < shape.messages.length))
+  );
+}
+
 function valid(input: ModelUsageObservation): boolean {
   return (
     (MODEL_USAGE_PURPOSES as readonly string[]).includes(input.purpose) &&
@@ -31,7 +49,8 @@ function valid(input: ModelUsageObservation): boolean {
     input.cacheReadTokens <= input.inputTokens &&
     input.cacheWriteTokens <= input.inputTokens - input.cacheReadTokens &&
     (input.cacheReported || (input.cacheReadTokens === 0 && input.cacheWriteTokens === 0)) &&
-    validTime(input.occurredAt)
+    validTime(input.occurredAt) &&
+    (input.requestShape === undefined || validShape(input.requestShape))
   );
 }
 
@@ -102,6 +121,94 @@ export class SqliteModelUsageOperations {
         input.cacheReadTokens,
         input.cacheWriteTokens,
         input.cacheReported ? 1 : 0,
+        input.occurredAt,
+      );
+    if (input.requestShape !== undefined) this.recordShape(input, input.requestShape);
+  }
+
+  private recordShape(input: RecordInput, shape: ModelRequestShape): void {
+    const run = this.database
+      .prepare(
+        "SELECT thread_id AS threadId FROM runs WHERE owner_id = ? AND agent_id = ? AND id = ?",
+      )
+      .get(input.ownerId, input.agentId, input.runId) as { threadId: string | null } | undefined;
+    const threadId = run?.threadId ?? null;
+    const previous =
+      threadId === null
+        ? undefined
+        : (this.database
+            .prepare(
+              `SELECT s.invocation_id AS invocationId, s.shape AS shape, o.provider AS provider,
+                      o.model AS model, o.input_tokens AS inputTokens
+                 FROM model_request_shapes s
+                 JOIN model_usage_observations o
+                   ON o.owner_id = s.owner_id AND o.agent_id = s.agent_id
+                  AND o.run_id = s.run_id AND o.invocation_id = s.invocation_id
+                WHERE s.owner_id = ? AND s.agent_id = ? AND s.thread_id = ? AND s.purpose = ?
+                  AND s.occurred_at <= ? AND s.invocation_id <> ?
+                ORDER BY s.occurred_at DESC LIMIT 1`,
+            )
+            .get(
+              input.ownerId,
+              input.agentId,
+              threadId,
+              input.purpose,
+              input.occurredAt,
+              input.invocationId,
+            ) as
+            | {
+                invocationId: string;
+                shape: string;
+                provider: string;
+                model: string;
+                inputTokens: number;
+              }
+            | undefined);
+    const miss =
+      previous === undefined
+        ? null
+        : cacheMiss(
+            {
+              provider: previous.provider,
+              model: previous.model,
+              inputTokens: previous.inputTokens,
+              cacheReadTokens: 0,
+              cacheReported: true,
+              shape: JSON.parse(previous.shape) as ModelRequestShape,
+            },
+            {
+              provider: input.provider,
+              model: input.model,
+              inputTokens: input.inputTokens,
+              cacheReadTokens: input.cacheReadTokens,
+              cacheReported: input.cacheReported,
+              shape,
+            },
+          );
+    this.database
+      .prepare(
+        `INSERT OR IGNORE INTO model_request_shapes (
+          owner_id, agent_id, run_id, invocation_id, thread_id, purpose, shape,
+          compared_invocation_id, miss_cause, missed_tokens, occurred_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.ownerId,
+        input.agentId,
+        input.runId,
+        input.invocationId,
+        threadId,
+        input.purpose,
+        JSON.stringify({
+          system: shape.system,
+          tools: shape.tools,
+          settings: shape.settings,
+          messages: shape.messages,
+          compactionSummaryAt: shape.compactionSummaryAt,
+        }),
+        previous?.invocationId ?? null,
+        miss?.cause ?? null,
+        miss?.missedTokens ?? null,
         input.occurredAt,
       );
   }

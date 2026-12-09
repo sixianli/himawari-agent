@@ -239,16 +239,42 @@ describe("judgeCoreChanges narrowing", () => {
       tests: ["t/a.test.ts", "t/b.test.ts"],
       declared: new Map(),
       reaches: (test, file) => test === "t/a.test.ts" && file === "src/x.ts",
-      runTests: (files) => {
-        runs.push(files);
+      runTests: (files, options) => {
+        runs.push([files, options?.stopAtFirstFailure === true]);
         return passed;
       },
       swap: (_change, run) => run(),
     });
     expect(runs).toEqual([
-      ["t/a.test.ts", "t/b.test.ts"],
-      ["t/a.test.ts"],
-      ["t/a.test.ts", "t/b.test.ts"],
+      [["t/a.test.ts", "t/b.test.ts"], false],
+      [["t/a.test.ts"], true],
+      [["t/a.test.ts", "t/b.test.ts"], true],
+    ]);
+  });
+
+  it("stops an undone run at its first failure and still reports the file as caught, and REVERSE: a run with no failure is untested", () => {
+    const baseline = new Map([
+      ["t/a.test.ts::a", "passed"],
+      ["t/b.test.ts::b", "passed"],
+    ]);
+    const judge = (reverted) =>
+      judgeCoreChanges({
+        changes: [
+          { file: "src/x.ts", before: "export const x = 1;", after: "export const x = 2;" },
+        ],
+        tests: ["t/a.test.ts", "t/b.test.ts"],
+        declared: new Map(),
+        runTests: (_files, options) => (options?.stopAtFirstFailure ? reverted : baseline),
+        swap: (_change, run) => run(),
+      });
+    const stopped = judge(new Map([["t/a.test.ts::a", "failed"]]));
+    expect(stopped.errors).toEqual([]);
+    expect(stopped.notices.some((notice) => notice.startsWith("CORE_CHANGE_CAUGHT src/x.ts"))).toBe(
+      true,
+    );
+    const green = judge(baseline);
+    expect(green.errors).toEqual([
+      "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
     ]);
   });
 });

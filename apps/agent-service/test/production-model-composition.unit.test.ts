@@ -22,6 +22,7 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
+import { SUBTHREAD_IDENTITY } from "@himawari-agent/prompt-catalog";
 import type {
   ConfiguredPiModelDescriptor,
   PiModelRuntime,
@@ -51,7 +52,6 @@ import {
 import {
   configuredWorkspaceRoot,
   createProductionRunPolicy,
-  FILE_SAFETY_RULE,
   HIMAWARI_IDENTITY,
   runCapabilityNotice,
   runtimeEnvironmentNotice,
@@ -683,7 +683,7 @@ it("selects trusted Run policy and binds instruction content across configuratio
     capabilityHandleRefs: [],
   });
   const instructionText = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
-  expect(instructionText.startsWith(`${HIMAWARI_IDENTITY}\n\n${FILE_SAFETY_RULE}\n\n`)).toBe(true);
+  expect(instructionText.startsWith(`${HIMAWARI_IDENTITY}\n\n`)).toBe(true);
   expect(instructionText).toContain("你是 Himawari");
   expect(instructionText).not.toContain("coding assistant");
   expect(instructionText).not.toContain("本轮请求时间");
@@ -696,7 +696,7 @@ it("selects trusted Run policy and binds instruction content across configuratio
   expect(environmentText).toContain("本轮没有文件和命令工具。");
   expect(first.runtimeEnvironmentRef).toEqual(expect.any(String));
   expect(new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext)).toContain(
-    "主人本轮明确指定的语言；主人的要求里定下的语言；主人本轮提问用的语言；都没有时用简体中文。主人只是换了一种语言提问，不算明确指定。调用工具之前或之间写给主人看的说明也用这种语言",
+    "用户本轮明确指定的语言；用户的要求里定下的语言；用户本轮提问用的语言；都没有时用简体中文。用户只是换了一种语言提问，不算明确指定。调用工具之前或之间写给用户看的说明也用这种语言",
   );
   expect(instructionText).not.toContain("沙箱没有外网");
   expect(list).toHaveBeenCalledWith(source.runId, adapters.clock.now());
@@ -728,6 +728,90 @@ it("selects trusted Run policy and binds instruction content across configuratio
   await expect(policy({ ...source, dataClassification: "restricted" })).rejects.toThrow(
     "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
   );
+});
+
+it("keeps a conversation on the model the owner chose, and falls back to the default only when that model is gone", async () => {
+  const adapters = createReferenceAdapterSet();
+  const configuration = {
+    ...selectedEmbeddingConfiguration(temporaryDirectory),
+    runPolicy: { version: "policy-v1", timeZone: "Asia/Tokyo", memoryLimit: 10 },
+  };
+  const source: RunExecutionSource = {
+    ownerId: configuration.ownerId,
+    agentId: configuration.agentId,
+    runId: "model-run" as RunExecutionSource["runId"],
+    sessionId: "model-session" as RunExecutionSource["sessionId"],
+    threadId: null,
+    triggerId: "model-trigger" as RunExecutionSource["triggerId"],
+    sourceType: "user_message",
+    sourceId: "owner-message",
+    payloadRef: "owner-content",
+    dataClassification: "private",
+    occurredAt: "2026-09-10T23:04:00.000Z",
+  };
+  const policy = createProductionRunPolicy({
+    configuration,
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    handles: { listRunExecutionHandles: async () => [] },
+    clock: adapters.clock,
+    ids: adapters.ids,
+  });
+  const kept = await policy({
+    ...source,
+    modelSelection: { modelRef: "model-primary", thinkingLevel: "high", inherited: true },
+  });
+  expect(kept).toMatchObject({ modelRef: "model-primary", thinkingLevel: "high" });
+  const gone = await policy({
+    ...source,
+    modelSelection: { modelRef: "retired-model", thinkingLevel: "low", inherited: true },
+  });
+  expect(gone.modelRef).toBe("model-primary");
+  expect(gone).not.toHaveProperty("thinkingLevel");
+  await expect(
+    policy({ ...source, modelSelection: { modelRef: "retired-model", thinkingLevel: "low" } }),
+  ).rejects.toThrow("RUN_POLICY_MODEL_DISCLOSURE_DENIED");
+});
+
+it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main conversation's for every other run", async () => {
+  const adapters = createReferenceAdapterSet();
+  const configuration = {
+    ...selectedEmbeddingConfiguration(temporaryDirectory),
+    runPolicy: { version: "policy-v1", timeZone: "Asia/Tokyo", memoryLimit: 10 },
+  };
+  const source = (runId: string): RunExecutionSource => ({
+    ownerId: configuration.ownerId,
+    agentId: configuration.agentId,
+    runId: runId as RunExecutionSource["runId"],
+    sessionId: `${runId}-session` as RunExecutionSource["sessionId"],
+    threadId: null,
+    triggerId: `${runId}-trigger` as RunExecutionSource["triggerId"],
+    sourceType: "user_message",
+    sourceId: "owner-message",
+    payloadRef: "owner-content",
+    dataClassification: "private",
+    occurredAt: "2026-09-10T23:04:00.000Z",
+  });
+  const protect = vi.spyOn(adapters.payloadProtector, "protect");
+  const policy = createProductionRunPolicy({
+    configuration,
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    handles: { listRunExecutionHandles: async () => [] },
+    clock: adapters.clock,
+    ids: adapters.ids,
+    runsInSubthread: async (runId) => runId === "subthread-run",
+  });
+  const sub = await policy(source("subthread-run"));
+  const subText = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
+  expect(subText.startsWith(`${SUBTHREAD_IDENTITY.text}\n\n`)).toBe(true);
+  expect(subText).toContain("subthread_return");
+  expect(subText).not.toContain("用户在手机、电脑还是语音里找你");
+  const main = await policy(source("main-run"));
+  const mainText = new TextDecoder().decode(protect.mock.calls[2]?.[0].plaintext);
+  expect(mainText.startsWith(`${HIMAWARI_IDENTITY}\n\n`)).toBe(true);
+  expect(mainText).not.toContain("subthread_return 交回");
+  expect(main.systemInstructionRef).not.toBe(sub.systemInstructionRef);
 });
 
 it("[ADR-0285] puts the subthread status board only in the main conversation's runtime environment, never in the system prompt", async () => {
@@ -762,6 +846,8 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     clock: adapters.clock,
     ids: adapters.ids,
     proposalBoard: async (threadId) => `【提案记录】\n- for ${threadId}`,
+    unneededBoard: async (threadId) =>
+      threadId === "thread:main" ? "【不该做记录】\n- said" : undefined,
     statusBoard: async (input) => {
       asked.push(input);
       return input.threadId === "thread:main"
@@ -775,10 +861,12 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     new TextDecoder().decode(call.plaintext),
   );
   expect(instruction).not.toContain("后台在办");
+  expect(instruction).toContain("要不要开口，看后果轻重");
+  expect(instruction).toContain("“不该做”记录");
   expect(environment).toContain("联网搜索：本轮没有。");
   expect(
     environment?.endsWith(
-      "【后台在办】\n- subthread s1 status=running\n\n【提案记录】\n- for thread:main",
+      "【后台在办】\n- subthread s1 status=running\n\n【提案记录】\n- for thread:main\n\n【不该做记录】\n- said",
     ),
   ).toBe(true);
   expect(asked).toEqual([{ threadId: "thread:main", dataClassification: "private" }]);
@@ -799,7 +887,7 @@ describe("Run capability notice", () => {
     expect(notice).toContain("目录之外的路径会被拒绝");
     expect(notice).toContain("命令可以在工作目录里新建、修改和删除文件");
     expect(notice).toContain("临时文件放到 $TMPDIR");
-    expect(notice).toContain("不要让主人去配置网络或代理");
+    expect(notice).toContain("不要让用户去配置网络或代理");
     expect(notice).toContain("见最近附上的运行环境说明");
     expect(notice).toContain("和本规则一样约束本轮的工具使用");
     expect(notice).not.toContain("/var/lib/himawari/workspace");

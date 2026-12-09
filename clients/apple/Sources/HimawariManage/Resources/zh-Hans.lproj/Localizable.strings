@@ -19,6 +19,8 @@
 "approval.from" = "从哪来的";
 "approval.from.thread" = "对话“%@”";
 "approval.from.unnamed" = "一个还没起名的对话";
+"approval.from.task" = "后台任务“%@”";
+"approval.from.subthread" = "子线程“%@”";
 "approval.status.approved" = "你点了同意";
 "approval.status.denied" = "你点了不用";
 "approval.status.expired" = "你一直没定，过期了，没做";

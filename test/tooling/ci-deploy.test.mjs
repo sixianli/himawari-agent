@@ -17,6 +17,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const source = path.resolve(import.meta.dirname, "../../scripts/delivery-mode");
 const backupSource = path.resolve(import.meta.dirname, "../../scripts/operations/backup");
+const computerImageSource = path.resolve(
+  import.meta.dirname,
+  "../../packages/runtime-sandbox/computer-image",
+);
 const directories = [];
 
 function git(repo, ...args) {
@@ -53,7 +57,6 @@ function workspace() {
     "ci-deploy.sh",
     "host-system.py",
     "deploy-preflight.py",
-    "document-python-requirements.txt",
     "sandbox-command-links.py",
     "embedding-artifact-check.py",
     "deploy-target-paths.py",
@@ -62,6 +65,11 @@ function workspace() {
   cpSync(
     path.join(source, "instances/andy-production.json"),
     path.join(repo, "scripts/delivery-mode/instances/andy-production.json"),
+  );
+  mkdirSync(path.join(repo, "packages/runtime-sandbox/computer-image"), { recursive: true });
+  cpSync(
+    path.join(computerImageSource, "document-python-requirements.txt"),
+    path.join(repo, "packages/runtime-sandbox/computer-image/document-python-requirements.txt"),
   );
   mkdirSync(path.join(repo, "scripts/operations/backup"), { recursive: true });
   for (const file of ["himawari-backup.py", "install-backup.sh", "pins.json"])
@@ -79,10 +87,12 @@ function workspace() {
       '[ -n "$FAKE_HOST_SYSTEM_EXIT" ] || FAKE_HOST_SYSTEM_EXIT=0',
       '[ -n "$FAKE_HEARTBEAT_INSTALLED" ] || FAKE_HEARTBEAT_INSTALLED=1',
       '[ -n "$FAKE_HEARTBEAT_EXIT" ] || FAKE_HEARTBEAT_EXIT=0',
+      '[ -n "$FAKE_IO_LIMITS_EXIT" ] || FAKE_IO_LIMITS_EXIT=0',
       `echo "$command" >> ${repo}-remote.log`,
       'case "$command" in',
       '  "test -f /etc/himawari-backup/settings.json") exit "$FAKE_BACKUP_INSTALLED" ;;',
       "  *install-backup.sh*refresh) exit 0 ;;",
+      '  *"systemctl set-property"*) exit "$FAKE_IO_LIMITS_EXIT" ;;',
       '  *"himawari-backup run"*) exit "$FAKE_BACKUP_EXIT" ;;',
       '  "test -f /etc/himawari-heartbeat/healthcheck-url") exit "$FAKE_HEARTBEAT_INSTALLED" ;;',
       '  *install-heartbeat.sh*) exit "$FAKE_HEARTBEAT_EXIT" ;;',
@@ -328,6 +338,40 @@ describe("ci-deploy.sh", () => {
     expect(log.indexOf("install-backup.sh' refresh")).toBeLessThan(
       log.indexOf("himawari-backup run --reason pre-deploy"),
     );
+  });
+
+  it("rate limits the packet builder and the backup so they cannot starve the live database", () => {
+    const { repo, fakeSsh } = workspace();
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      FAKE_BACKUP_INSTALLED: "0",
+    });
+    const output = child.stdout;
+    expect(output.indexOf("CI_DEPLOY_IO_LIMITS")).toBeGreaterThan(-1);
+    expect(output.indexOf("CI_DEPLOY_IO_LIMITS")).toBeLessThan(output.indexOf("CI_DEPLOY_PREPARE"));
+    const log = readFileSync(`${repo}-remote.log`, "utf8");
+    expect(log).toMatch(/systemctl set-property user-\$\{uid\}\.slice/);
+    expect(log).toContain("IOReadBandwidthMax='/var/lib/himawari 20M'");
+    expect(log).toContain("IOWriteBandwidthMax='/var/lib/himawari 20M'");
+    expect(log).toMatch(
+      /systemd-run --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 -p IOReadBandwidthMax='\/var\/lib\/himawari 15M' -p IOWriteBandwidthMax='\/var\/lib\/himawari 15M' \/usr\/bin\/python3 -I \/usr\/local\/sbin\/himawari-backup run --reason pre-deploy/,
+    );
+  });
+
+  it("keeps deploying and says so when the rate limits cannot be applied", () => {
+    const { repo, fakeSsh } = workspace();
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      FAKE_IO_LIMITS_EXIT: "1",
+    });
+    expect(child.stderr).toContain("CI_DEPLOY_IO_LIMITS_NOT_APPLIED");
+    expect(child.stdout).toContain("CI_DEPLOY_PREPARE");
   });
 
   it("deploys nothing when the backup before deploying fails", () => {

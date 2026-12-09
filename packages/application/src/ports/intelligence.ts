@@ -278,9 +278,11 @@ export type RuntimeEvent =
       readonly occurredAt: string;
     };
 
+export type RuntimeCancelReason = "run_cancelled" | "execution_interrupted";
+
 export interface AgentRuntimePort {
   run(request: RuntimeRequest): AsyncIterable<RuntimeEvent>;
-  cancel(runId: RunId): Promise<void>;
+  cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
 }
 
 export interface RuntimeProjectionCapture {
@@ -416,7 +418,7 @@ export type RuntimeToolDescriptor =
 
 export interface RuntimeToolResultRecallDescriptor {
   readonly definition: "tool-result-recall";
-  readonly name: "tool_result_recall";
+  readonly name: "tool_result_get";
   readonly capabilityRef: string;
   readonly capabilityHandleRef: null;
 }
@@ -442,6 +444,7 @@ export interface RuntimeCustomToolDescriptor {
   readonly capabilityHandleRef: string | null;
   readonly name: string;
   readonly description: string;
+  readonly promptGuidelines?: readonly string[];
   readonly parameters: JsonObject;
   readonly executionMode?: "parallel";
   readonly handleBound?: true;

@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { lstat, mkdtemp, rm } from "node:fs/promises";
+import path from "node:path";
 import {
   type EnvironmentPrewarmRequest,
   PI_WRITE_VERIFIER,
   SRT_TASK_ENVIRONMENT_BACKEND_REF,
 } from "@himawari-agent/execution-contracts";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   policy: vi.fn(),
@@ -76,6 +79,14 @@ const request = (
   ...overrides,
 });
 
+let workspace = "";
+beforeAll(async () => {
+  workspace = await mkdtemp(path.join(testTemporaryRoot(), "h-prewarm-workspace-"));
+});
+afterAll(async () => {
+  await rm(workspace, { recursive: true, force: true });
+});
+
 function worker(operationBindings: readonly object[], session = vi.fn(async () => ({}))) {
   mocks.load.mockResolvedValue({
     snapshot: {
@@ -90,7 +101,7 @@ function worker(operationBindings: readonly object[], session = vi.fn(async () =
               runtimeRoot: "/runtime",
               readOnlyToolchainPaths: ["/toolchain"],
               protectedPaths: ["/protected"],
-              roots: [{ canonicalRootId: "1:2", canonicalPath: "/workspace" }],
+              roots: [{ canonicalRootId: "1:2", canonicalPath: workspace }],
               executable: { path: "/runtime/node" },
               runner: { path: "/runtime/pi-coding-main.js" },
               maximumResourceCeiling: { maxOutputBytes: 1024 },
@@ -105,7 +116,7 @@ function worker(operationBindings: readonly object[], session = vi.fn(async () =
   mocks.verify.mockResolvedValue(undefined);
   mocks.policy.mockImplementation(async (input: { jobId: string; writable: boolean }) => ({
     policy: { privateDirectory: `/private/${input.jobId}` },
-    compiled: { cwd: "/workspace", policyDigest: `${input.jobId}:${input.writable}` },
+    compiled: { cwd: workspace, policyDigest: `${input.jobId}:${input.writable}` },
   }));
   const instance = new ProductionSandboxExecutionV2({
     configuration: { capabilityDeployment: {} as never },
@@ -129,7 +140,9 @@ const settled = async (log: { readonly mock: { readonly calls: readonly unknown[
 };
 
 describe("SRT resident session prewarm", () => {
-  afterEach(() => {
+  afterEach(async () => {
+    await rm(path.join(workspace, ".himawari-recovery"), { recursive: true, force: true });
+    await rm(path.join(workspace, ".himawari-trash"), { recursive: true, force: true });
     vi.restoreAllMocks();
     vi.resetAllMocks();
   });
@@ -148,31 +161,31 @@ describe("SRT resident session prewarm", () => {
     );
     expect(mocks.policy.mock.calls.map(([input]) => input)).toEqual([
       {
-        workspace: "/workspace",
+        workspace,
         privateRoot: "/private",
         jobId: srtTaskEnvironmentJobId("environment-1", "command"),
         writable: true,
         readOnlyToolchainPaths: ["/runtime", "/toolchain"],
         protectedPaths: [
           "/protected",
-          "/workspace/.env",
-          "/workspace/.git",
-          "/workspace/.himawari-trash",
-          "/workspace/.himawari-recovery",
+          path.join(workspace, ".env"),
+          path.join(workspace, ".git"),
+          path.join(workspace, ".himawari-trash"),
+          path.join(workspace, ".himawari-recovery"),
         ],
         allowedDomains: [],
       },
       {
-        workspace: "/workspace",
+        workspace,
         privateRoot: "/private",
         jobId: srtTaskEnvironmentJobId("environment-1", "file_write"),
         writable: true,
         readOnlyToolchainPaths: ["/runtime", "/toolchain"],
         protectedPaths: [
           "/protected",
-          "/workspace/.env",
-          "/workspace/.git",
-          "/workspace/.himawari-trash",
+          path.join(workspace, ".env"),
+          path.join(workspace, ".git"),
+          path.join(workspace, ".himawari-trash"),
         ],
         allowedDomains: [],
       },
@@ -227,6 +240,46 @@ describe("SRT resident session prewarm", () => {
     const [event] = await settled(log);
     expect(event).toMatchObject({ event: "sandbox.srt_prewarm.finished", sessions: [] });
     expect(session).not.toHaveBeenCalled();
+  });
+
+  it("creates the host's recovery and trash folders before a writable session denies them", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { instance } = worker([descriptor("bash")]);
+    const seen: Array<{ name: string; directory: boolean; privateMode: boolean } | null> = [];
+    mocks.policy.mockImplementation(async (input: { jobId: string; writable: boolean }) => {
+      for (const name of [".himawari-recovery", ".himawari-trash"]) {
+        const info = await lstat(path.join(workspace, name)).catch(() => null);
+        seen.push(
+          info && {
+            name,
+            directory: info.isDirectory() && !info.isSymbolicLink(),
+            privateMode: (info.mode & 0o077) === 0,
+          },
+        );
+      }
+      return {
+        policy: { privateDirectory: `/private/${input.jobId}` },
+        compiled: { cwd: workspace, policyDigest: `${input.jobId}:${input.writable}` },
+      };
+    });
+    instance.prewarmSrtEnvironment(request());
+    const [event] = await settled(log);
+    expect(event).toMatchObject({ event: "sandbox.srt_prewarm.finished", sessions: ["command"] });
+    expect(seen).toEqual([
+      { name: ".himawari-recovery", directory: true, privateMode: true },
+      { name: ".himawari-trash", directory: true, privateMode: true },
+    ]);
+  });
+
+  it("leaves a read-only workspace untouched", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { instance } = worker([descriptor("bash", { directoryOperations: ["read"] })]);
+    instance.prewarmSrtEnvironment(request());
+    const [event] = await settled(log);
+    expect(event).toMatchObject({ event: "sandbox.srt_prewarm.finished", sessions: ["command"] });
+    expect(mocks.policy).toHaveBeenCalledWith(expect.objectContaining({ writable: false }));
+    for (const name of [".himawari-recovery", ".himawari-trash"])
+      expect(await lstat(path.join(workspace, name)).catch(() => null)).toBeNull();
   });
 
   it("reports a failed prewarm without throwing so the tool call starts its own session", async () => {

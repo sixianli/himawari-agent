@@ -41,7 +41,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -78,6 +78,9 @@ console.log(`OPS_RUNS_OPEN ${JSON.stringify(all("SELECT id, thread_id, status, c
 console.log(`OPS_RUNS_RECENT ${JSON.stringify(all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at > ? ORDER BY created_at", since))}`);
 console.log(`OPS_RUNS_SUBTHREADS ${JSON.stringify(all("SELECT status, count(*) AS n, min(created_at) AS first, max(created_at) AS last FROM subthreads GROUP BY status"))}`);
 console.log(`OPS_MESSAGES_BY_THREAD ${JSON.stringify(all("SELECT m.thread_id AS thread, count(*) AS messages, sum(m.role = 'owner') AS owner_messages, sum(coalesce(length(p.ciphertext), 0)) AS bytes, max(coalesce(length(p.ciphertext), 0)) AS max_bytes, sum(coalesce(length(p.ciphertext), 0) > 4000) AS over_4k FROM thread_messages m JOIN payloads p ON p.ref = m.content_ref GROUP BY m.thread_id ORDER BY messages DESC LIMIT 5"))}`);
+const dreams = all("SELECT b.id, b.status, b.attempts, b.error_code, b.started_at, b.finished_at, b.source_through_at, b.undone_at, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'created') AS created, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'updated') AS updated, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'trashed') AS trashed FROM memory_change_batches b WHERE b.kind = 'dream' ORDER BY b.started_at DESC LIMIT 5");
+console.log(`OPS_MEMORY_DREAMS ${JSON.stringify(dreams)}`);
+console.log(`OPS_MEMORY_DREAM_ITEMS ${JSON.stringify(Array.isArray(dreams) && dreams.length > 0 ? all("SELECT i.ordinal, i.action, i.memory_id, i.before_revision, i.after_revision, i.undone_revision, m.category, m.status, m.tentative, m.inference, m.evidence_verified, m.confidence_permille, m.revision, m.superseded_by FROM memory_change_batch_items i LEFT JOIN memory_records m ON m.id = i.memory_id WHERE i.batch_id = ? ORDER BY i.ordinal LIMIT 200", dreams[0].id) : [])}`);
 console.log(`OPS_OWNER_MODEL ${JSON.stringify(all("SELECT model_ref, thinking_level, updated_at FROM owner_preferences"))}`);
 console.log(`OPS_MODEL_INVOCATIONS ${JSON.stringify(all("SELECT model_ref, data_classification, source, status, count(*) AS n, max(reserved_at) AS last FROM model_invocation_identities WHERE reserved_at > ? GROUP BY model_ref, data_classification, source, status ORDER BY last", since))}`);
 let descriptors;
@@ -179,11 +182,28 @@ origin_report() {
 retired_instruction_report() {
   echo "== retired runPolicy.systemInstruction"
   local file
-  for file in "$config" $(ls -1dt "$state_root"/*-evidence/original-config.json 2>/dev/null | head -5); do
+  for file in "$config" $(ls -1dt "$state_root"/*-evidence*/original-config.json 2>/dev/null | head -5); do
     [[ -f "$file" ]] || continue
     echo "-- $file"
     "$node_bin" --no-warnings -e 'const value = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).runPolicy?.systemInstruction; console.log(value === undefined ? "absent" : JSON.stringify(value));' "$file" 2>&1 | head -5
   done
+  echo "== newest deploy copy that still has runPolicy.systemInstruction"
+  "$node_bin" --no-warnings -e '
+const fs = require("node:fs");
+for (const file of process.argv.slice(1)) {
+  let value;
+  try {
+    value = JSON.parse(fs.readFileSync(file, "utf8")).runPolicy?.systemInstruction;
+  } catch {
+    continue;
+  }
+  if (value === undefined) continue;
+  console.log(`-- ${file}`);
+  console.log(JSON.stringify(value));
+  process.exit(0);
+}
+console.log("none");
+' $(ls -1dt "$state_root"/*-evidence*/original-config.json 2>/dev/null) 2>&1 | head -5
 }
 
 sealed() {
@@ -314,7 +334,8 @@ if [[ "$action" == eval-chats ]]; then
   echo "OPS_EVAL_CHATS $(printf '%s' "$outcome" | tail -1 | grep -oE '"counts":\{[^}]*\}|"withheld":\{[^}]*\}' | tr '\n' ' ')"
   if [[ "$status" -ne 0 ]]; then
     cleanup_staging
-    refuse EVAL_CHATS_EXPORT_FAILED "the release CLI exited $status" 70
+    code="$(printf '%s' "$outcome" | grep -oE '"error":\{"code":"[A-Z][A-Z0-9_]{0,63}"' | tail -1 | cut -d'"' -f6)"
+    refuse EVAL_CHATS_EXPORT_FAILED "the release CLI exited $status code=${code:-none}" 70
   fi
   "$runuser_bin" -u "$service_account" -- tar -C "$staging" -czf - chats > "$work/plain"
   status=$?
@@ -355,18 +376,22 @@ const [configPath, secretDir, databasePath] = process.argv.slice(1);
 const word = (value) => (typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(value) ? value : "other");
 const say = (name, value) => console.log(`OPS_CONNECTION ${name} ${value}`);
 const config = JSON.parse(readFileSync(configPath, "utf8"));
-const app = (config.appConnections ?? []).find((entry) => entry.name === "github");
+const app = (config.runPolicy?.appConnections ?? []).find((entry) => entry.name === "github");
 if (!app) { say("config", "github_entry_missing"); process.exit(0); }
+const reference = (config.secretReferences ?? []).find((entry) => entry.ref === app.clientSecretRef && entry.purpose === "app-connection-client");
+if (!reference) say("config", "github_secret_reference_missing");
 const origin = String(config.publicOrigin ?? "https://himawari.siyi.win").replace(/\/$/u, "");
 const redirectUri = `${origin}/api/connections/v1/callback`;
 say("redirect_uri", redirectUri);
 say("client_id_shape", /^Iv[0-9]\.[0-9a-f]{16}$|^Iv[0-9]+[A-Za-z0-9]{10,}$/u.test(app.clientId) ? "github_app" : "unexpected");
 let secret;
-try {
-  secret = readFileSync(`${secretDir}/${app.clientSecret.ref}.${app.clientSecret.version}`, "utf8").trim();
-  say("secret_file", "readable");
-} catch (error) {
-  say("secret_file", `unreadable ${word(error.code)}`);
+if (reference) {
+  try {
+    secret = readFileSync(`${secretDir}/${reference.ref}.${reference.version}`, "utf8").trim();
+    say("secret_file", "readable");
+  } catch (error) {
+    say("secret_file", `unreadable ${word(error.code)}`);
+  }
 }
 if (secret) {
   const answer = await fetch("https://github.com/login/oauth/access_token", {
@@ -746,6 +771,28 @@ deploy_entries() {
   done < <(find "$1" -mindepth 1 -maxdepth 1 2>/dev/null | sort | head -80)
 }
 
+deploy_storage_report() {
+  local mount source device scheduler rotational probe reflink
+  mount="$(findmnt -no TARGET,FSTYPE,SOURCE,OPTIONS -T "$state_root" 2>/dev/null | tr -s ' ' | cut -c1-300)"
+  echo "OPS_DEPLOY_STORAGE_MOUNT ${mount:-unavailable}"
+  source="$(findmnt -no SOURCE -T "$state_root" 2>/dev/null)"
+  device="$(lsblk -no PKNAME "$source" 2>/dev/null | head -1)"
+  [[ -n "$device" ]] || device="$(basename "$source" 2>/dev/null)"
+  scheduler="$(cat "/sys/block/$device/queue/scheduler" 2>/dev/null || echo unavailable)"
+  rotational="$(cat "/sys/block/$device/queue/rotational" 2>/dev/null || echo unavailable)"
+  echo "OPS_DEPLOY_STORAGE_DEVICE device=${device:-unavailable} scheduler=$scheduler rotational=$rotational cgroup=$(stat -fc %T /sys/fs/cgroup 2>/dev/null || echo unavailable)"
+  echo "OPS_DEPLOY_STORAGE_PRESSURE $(tr '\n' ';' < /proc/pressure/io 2>/dev/null || echo unavailable)"
+  echo "OPS_DEPLOY_STORAGE_DATABASE $(stat -c '%s' "$database" 2>/dev/null || echo missing) wal=$(stat -c '%s' "$database-wal" 2>/dev/null || echo missing)"
+  reflink=unavailable
+  probe="$(mktemp -p "$state_root" .reflink-probe.XXXXXX 2>/dev/null)"
+  if [[ -n "$probe" ]]; then
+    head -c 4096 /dev/zero > "$probe"
+    if cp --reflink=always "$probe" "$probe.copy" 2>/dev/null; then reflink=yes; else reflink=no; fi
+    rm -f "$probe" "$probe.copy"
+  fi
+  echo "OPS_DEPLOY_STORAGE_REFLINK $reflink"
+}
+
 deploy_host_report() {
   local config_directory
   config_directory="$(dirname "$config")"
@@ -774,6 +821,7 @@ deploy_host_report() {
   echo "OPS_DEPLOY_UNIT $("$systemctl_bin" show "$unit" --no-pager -p FragmentPath -p DropInPaths -p User -p Group -p ActiveState -p Result 2>&1 | tr '\n' ' ' | cut -c1-600)"
   echo "OPS_DEPLOY_UNIT_START $("$systemctl_bin" show "$unit" --no-pager -p ExecStart 2>&1 | grep -oE 'argv\[\]=[^;]+' | head -1 | cut -c1-600)"
   echo "OPS_DEPLOY_DISK $(df -h --output=target,avail,pcent / "$state_root" "$install_root" 2>/dev/null | tail -n +2 | tr -s ' ' | tr '\n' ';')"
+  deploy_storage_report
   if [[ -x "$node_bin" ]]; then
     (cd /tmp && "$node_bin" --no-warnings - "$config" "$state_root" <<'JS'
 const { readFileSync, readdirSync, statSync } = require("node:fs");
@@ -865,6 +913,281 @@ JS
     echo "OPS_DEPLOY_CONFIG_SHAPE unavailable node=$node_bin"
   fi
 }
+
+run_timeline_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_TIMELINE unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+const runs = all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at > ? ORDER BY created_at DESC LIMIT 3", since);
+if (!Array.isArray(runs)) {
+  console.log(`OPS_TIMELINE_RUNS ${JSON.stringify(runs)}`);
+  process.exit(0);
+}
+const offset = (start, at) => (typeof at === "string" ? Date.parse(at) - start : null);
+const timed = /(_at|At)$/u;
+const kept = /^(sequence|ordinal|purpose|source|provider|model|model_ref|status|kind|operation|capability_ref|input_tokens|output_tokens|cache_read_tokens|cache_write_tokens|cache_reported|tool_call_id|data_classification|generation|origin|by_this_run|system_sha|tools_sha|thinking_level|answer_locale|tool_count|compacted|catalog)$/u;
+const shape = (start, rows) =>
+  Array.isArray(rows)
+    ? rows.map((row) =>
+        Object.fromEntries(
+          Object.entries(row).flatMap(([key, value]) =>
+            timed.test(key) ? [[`${key}_ms`, offset(start, value)]] : kept.test(key) ? [[key, value]] : [],
+          ),
+        ),
+      )
+    : rows;
+for (const run of runs) {
+  const start = Date.parse(run.created_at);
+  console.log(`OPS_TIMELINE_RUN ${JSON.stringify({ id: run.id, status: run.status, created_at: run.created_at, total_ms: offset(start, run.updated_at) })}`);
+  const events = all("SELECT event_type, occurred_at FROM trace_events WHERE run_id = ? ORDER BY sequence", run.id);
+  if (!Array.isArray(events)) console.log(`OPS_TIMELINE_EVENTS ${JSON.stringify(events)}`);
+  else {
+    const collapsed = [];
+    for (const event of events) {
+      const at = offset(start, event.occurred_at);
+      const last = collapsed.at(-1);
+      if (last && last[0] === event.event_type) {
+        last[1] += 1;
+        last[3] = at;
+      } else collapsed.push([event.event_type, 1, at, at]);
+    }
+    console.log(`OPS_TIMELINE_EVENT_COUNT ${events.length}`);
+    for (let index = 0; index < collapsed.length; index += 40)
+      console.log(`OPS_TIMELINE_EVENTS ${JSON.stringify(collapsed.slice(index, index + 40))}`);
+  }
+  console.log(`OPS_TIMELINE_MODEL_USAGE ${JSON.stringify(shape(start, all("SELECT * FROM model_usage_observations WHERE run_id = ? ORDER BY occurred_at", run.id)))}`);
+  console.log(`OPS_TIMELINE_MODEL_CALLS ${JSON.stringify(shape(start, all("SELECT * FROM model_invocation_identities WHERE run_id = ? ORDER BY sequence", run.id)))}`);
+  console.log(`OPS_TIMELINE_CAPABILITIES ${JSON.stringify(shape(start, all("SELECT capability_ref, operation, requested_at FROM capability_invocation_receipts WHERE run_id = ? ORDER BY requested_at", run.id)))}`);
+  console.log(`OPS_TIMELINE_SANDBOX ${JSON.stringify(shape(start, all("SELECT sequence, json_extract(plan_json, '$.identity.toolCallId') AS tool_call_id, started_at FROM sandbox_execution_records WHERE run_id = ? ORDER BY started_at", run.id)))}`);
+  console.log(`OPS_TIMELINE_PAYLOADS ${JSON.stringify(all("SELECT a.purpose, CASE WHEN a.operation_key LIKE 'runtime:%' THEN substr(a.operation_key, length('runtime:') + length(a.run_id) + 2, instr(substr(a.operation_key, length('runtime:') + length(a.run_id) + 2), ':') - 1) ELSE '' END AS kind, count(*) AS n, sum(length(p.ciphertext)) AS bytes, max(length(p.ciphertext)) AS max_bytes FROM run_payload_artifacts a JOIN payloads p ON p.ref = a.payload_ref WHERE a.run_id = ? GROUP BY 1, 2 ORDER BY bytes DESC", run.id))}`);
+  console.log(`OPS_TIMELINE_THREAD ${JSON.stringify(all("SELECT count(*) AS runs, (SELECT count(*) FROM trace_events t WHERE t.thread_id = ?) AS trace_events, (SELECT count(*) FROM thread_messages m WHERE m.thread_id = ?) AS messages FROM runs WHERE thread_id = ?", run.thread_id, run.thread_id, run.thread_id))}`);
+  console.log(`OPS_TIMELINE_PROMPT_BUNDLES ${JSON.stringify(shape(start, all("SELECT generation, origin, created_at, superseded_at, created_by_run_id = ? AS by_this_run, substr(system_prompt_sha256, 1, 12) AS system_sha, substr(tools_sha256, 1, 12) AS tools_sha, json_extract(identity_json, '$.modelRef') AS model_ref, json_extract(identity_json, '$.thinkingLevel') AS thinking_level, json_extract(identity_json, '$.answerLocale') AS answer_locale, json_array_length(identity_json, '$.toolNames') AS tool_count, json_extract(identity_json, '$.compactionId') IS NOT NULL AS compacted, substr(json_extract(identity_json, '$.promptCatalogVersion'), 1, 12) AS catalog FROM thread_prompt_bundles WHERE thread_id = ? ORDER BY generation DESC LIMIT 6", run.id, run.thread_id)))}`);
+  console.log(`OPS_TIMELINE_SUBTHREADS ${JSON.stringify(shape(start, all("SELECT status, created_at FROM subthreads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at", run.created_at, run.updated_at)))}`);
+}
+JS
+  ) 2>&1 | cut -c1-12000
+  echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
+}
+
+budget_ledger_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_BUDGET unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+console.log(`OPS_BUDGET_SINCE ${since}`);
+console.log(`OPS_BUDGET_ALLOCATIONS ${JSON.stringify(all("SELECT a.status, a.reason_code, r.status AS run_status, a.model_ref, count(*) AS n, sum(a.estimated_cost_micros) AS estimated_micros, sum(a.actual_cost_micros) AS actual_micros, min(a.reserved_at) AS first_at, max(a.reserved_at) AS last_at FROM model_budget_allocations a LEFT JOIN model_budget_accounts c ON c.owner_id = a.owner_id AND c.agent_id = a.agent_id AND c.account_id = a.account_id LEFT JOIN runs r ON r.id = c.run_id WHERE a.reserved_at >= ? GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4", since))}`);
+console.log(`OPS_BUDGET_ACCOUNTS ${JSON.stringify(all("SELECT c.status, r.status AS run_status, count(*) AS n, sum(c.reserved_cost_micros) AS reserved_micros, sum(c.spent_cost_micros) AS spent_micros FROM model_budget_accounts c JOIN runs r ON r.id = c.run_id WHERE r.created_at >= ? GROUP BY 1, 2 ORDER BY 1, 2", since))}`);
+const cancelled = all("SELECT id, created_at, updated_at FROM runs WHERE status = 'cancelled' AND updated_at >= ? ORDER BY updated_at DESC LIMIT 10", since);
+if (!Array.isArray(cancelled)) {
+  console.log(`OPS_BUDGET_CANCELLED ${JSON.stringify(cancelled)}`);
+  process.exit(0);
+}
+for (const run of cancelled) {
+  const allocations = all("SELECT a.status, a.reason_code, count(*) AS n, sum(a.estimated_cost_micros) AS estimated_micros, sum(a.actual_cost_micros) AS actual_micros FROM model_budget_allocations a JOIN model_budget_accounts c ON c.owner_id = a.owner_id AND c.agent_id = a.agent_id AND c.account_id = a.account_id WHERE c.run_id = ? GROUP BY 1, 2 ORDER BY 1, 2", run.id);
+  const observations = all("SELECT count(*) AS n FROM model_usage_observations WHERE run_id = ?", run.id);
+  const account = all("SELECT status, reserved_cost_micros AS reserved_micros, spent_cost_micros AS spent_micros FROM model_budget_accounts WHERE run_id = ?", run.id);
+  console.log(`OPS_BUDGET_CANCELLED ${JSON.stringify({ created_at: run.created_at, updated_at: run.updated_at, account, allocations, observations })}`);
+}
+JS
+  ) 2>&1 | cut -c1-12000
+}
+
+developer_numbers_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_DEVELOPER unavailable node=$node_bin database=$database"
+    return
+  fi
+  local deploy_base="${HIMAWARI_OPS_DEPLOY_BASE:-}"
+  [[ -n "$deploy_base" || -z "$lock_file" ]] || deploy_base="$(dirname "$lock_file")"
+  [[ -n "$deploy_base" ]] || deploy_base=/var/lib/himawari-deploy
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$deploy_base" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const { readFileSync } = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return [];
+  }
+};
+const now = Date.now();
+const since = new Date(now - 30 * 86400 * 1000).toISOString();
+const releases = all("SELECT release, min(started_at) AS started_at FROM service_release_starts WHERE started_at >= ? GROUP BY release ORDER BY started_at", since);
+const releaseOf = (at) => {
+  let found = null;
+  for (const row of releases) if (row.started_at <= at) found = row.release;
+  return found;
+};
+const runs = all(
+  "SELECT r.id, r.status, r.created_at, r.updated_at, f.first_text_at, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) AS tools, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.outcome = 'failed') AS tool_failures, (SELECT count(*) FROM owner_run_stops s WHERE s.run_id = r.id) AS stopped, (SELECT count(*) FROM approval_requests a WHERE a.run_id = r.id AND a.status = 'denied') AS denied FROM runs r LEFT JOIN run_first_text_observations f ON f.run_id = r.id WHERE r.created_at >= ? ORDER BY r.created_at",
+  since,
+);
+const quantile = (values, q) => {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+};
+const finished = new Set(["completed", "failed", "cancelled"]);
+const byRelease = new Map();
+for (const run of runs) {
+  const release = releaseOf(run.created_at) ?? "before";
+  const row = byRelease.get(release) ?? { finished: 0, completed: 0, failed: 0, stopped: 0, firstText: [], durations: [], tools: [] };
+  if (finished.has(run.status)) {
+    row.finished += 1;
+    if (run.status === "completed") {
+      row.completed += 1;
+      row.durations.push(Date.parse(run.updated_at) - Date.parse(run.created_at));
+    }
+    if (run.status === "failed") row.failed += 1;
+    if (run.stopped) row.stopped += 1;
+    row.tools.push(run.tools);
+  }
+  if (run.first_text_at) row.firstText.push(Date.parse(run.first_text_at) - Date.parse(run.created_at));
+  byRelease.set(release, row);
+}
+const usage = all("SELECT u.run_id, u.purpose, u.model, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_reported, u.occurred_at, s.miss_cause, s.missed_tokens, s.compared_invocation_id IS NOT NULL AS compared FROM model_usage_observations u LEFT JOIN model_request_shapes s ON s.run_id = u.run_id AND s.invocation_id = u.invocation_id WHERE u.occurred_at >= ?", since);
+const cache = new Map();
+const purposeTokens = new Map();
+for (const call of usage) {
+  const release = releaseOf(call.occurred_at) ?? "before";
+  if (call.purpose === "chat" && call.cache_reported) {
+    const row = cache.get(release) ?? { calls: 0, input: 0, read: 0 };
+    row.calls += 1;
+    row.input += call.input_tokens;
+    row.read += call.cache_read_tokens;
+    cache.set(release, row);
+  }
+  const day = call.occurred_at.slice(0, 10);
+  const key = `${day}|${call.purpose}`;
+  purposeTokens.set(key, (purposeTokens.get(key) ?? 0) + call.input_tokens);
+}
+for (const row of releases) {
+  const tasks = byRelease.get(row.release) ?? { finished: 0, completed: 0, failed: 0, stopped: 0, firstText: [], durations: [], tools: [] };
+  const hits = cache.get(row.release) ?? { calls: 0, input: 0, read: 0 };
+  console.log(`OPS_DEVELOPER_RELEASE ${JSON.stringify({ release: row.release, started_at: row.started_at, finished: tasks.finished, completed: tasks.completed, failed: tasks.failed, stopped: tasks.stopped, first_text_p50_ms: quantile(tasks.firstText, 0.5), first_text_n: tasks.firstText.length, duration_p95_ms: quantile(tasks.durations, 0.95), duration_n: tasks.durations.length, tools_p95: quantile(tasks.tools, 0.95), cache_calls: hits.calls, cache_rate: hits.input ? hits.read / hits.input : null })}`);
+}
+const byDay = new Map();
+const dayRow = (day) => byDay.get(day) ?? { finished: 0, completed: 0, failed: 0, stopped: 0, firstText: [], durations: [], input: 0, read: 0, calls: 0 };
+for (const run of runs) {
+  const day = run.created_at.slice(0, 10);
+  const row = dayRow(day);
+  if (finished.has(run.status)) {
+    row.finished += 1;
+    if (run.status === "completed") {
+      row.completed += 1;
+      row.durations.push(Date.parse(run.updated_at) - Date.parse(run.created_at));
+    }
+    if (run.status === "failed") row.failed += 1;
+    if (run.stopped) row.stopped += 1;
+  }
+  if (run.first_text_at) row.firstText.push(Date.parse(run.first_text_at) - Date.parse(run.created_at));
+  byDay.set(day, row);
+}
+for (const call of usage) {
+  if (call.purpose !== "chat" || !call.cache_reported) continue;
+  const day = call.occurred_at.slice(0, 10);
+  const row = dayRow(day);
+  row.calls += 1;
+  row.input += call.input_tokens;
+  row.read += call.cache_read_tokens;
+  byDay.set(day, row);
+}
+for (const [day, row] of [...byDay].sort(([left], [right]) => left.localeCompare(right)))
+  console.log(`OPS_DEVELOPER_DAY ${JSON.stringify({ day, finished: row.finished, completed: row.completed, failed: row.failed, stopped: row.stopped, first_text_p50_ms: quantile(row.firstText, 0.5), first_text_n: row.firstText.length, duration_p95_ms: quantile(row.durations, 0.95), duration_n: row.durations.length, cache_calls: row.calls, cache_rate: row.input ? row.read / row.input : null })}`);
+const slow = new Map([...byRelease].map(([release, row]) => [release, quantile(row.durations, 0.95)]));
+for (const run of runs) {
+  const release = releaseOf(run.created_at) ?? "before";
+  const duration = Date.parse(run.updated_at) - Date.parse(run.created_at);
+  const reasons = [];
+  if (run.status === "failed") reasons.push("failed");
+  if (run.stopped) reasons.push("stopped");
+  if (run.denied) reasons.push("denied");
+  if (run.tools > 30) reasons.push("loop");
+  if (run.tool_failures) reasons.push("tool_failed");
+  if (run.status === "completed" && slow.get(release) !== null && (byRelease.get(release)?.durations.length ?? 0) >= 20 && duration > slow.get(release)) reasons.push("slow");
+  if (!finished.has(run.status) && now - Date.parse(run.updated_at) > 10 * 60 * 1000) reasons.push("stuck");
+  if (!reasons.length) continue;
+  console.log(`OPS_DEVELOPER_RUN ${JSON.stringify({ id: run.id.slice(0, 18), release, status: run.status, created_at: run.created_at, duration_ms: duration, tools: run.tools, reasons })}`);
+  for (const step of all("SELECT tool, outcome, duration_ms AS d, occurred_at AS t FROM tool_call_observations WHERE run_id = ? ORDER BY occurred_at", run.id))
+    console.log(`OPS_DEVELOPER_STEP ${JSON.stringify({ run: run.id.slice(0, 18), kind: "tool", ...step })}`);
+  for (const step of all("SELECT u.occurred_at AS t, u.purpose, u.model, u.input_tokens AS i, u.output_tokens AS o, u.cache_read_tokens AS c, (SELECT coalesce(b.actual_cost_micros, b.estimated_cost_micros) FROM model_budget_allocations b WHERE b.operation_key = 'model-invocation:' || u.invocation_id) AS u FROM model_usage_observations u WHERE u.run_id = ? ORDER BY u.occurred_at", run.id))
+    console.log(`OPS_DEVELOPER_STEP ${JSON.stringify({ run: run.id.slice(0, 18), kind: "model", ...step })}`);
+}
+for (const run of runs)
+  console.log(`OPS_DEVELOPER_RUNROW ${JSON.stringify({ id: run.id.slice(0, 18), t: run.created_at, e: run.updated_at, s: run.status, f: run.first_text_at ? Date.parse(run.first_text_at) - Date.parse(run.created_at) : null, k: run.tools, x: run.tool_failures, p: run.stopped ? 1 : 0, n: run.denied })}`);
+for (const call of usage)
+  console.log(`OPS_DEVELOPER_CALL ${JSON.stringify({ t: call.occurred_at, run: call.run_id.slice(0, 18), p: call.purpose, m: call.model, i: call.input_tokens, c: call.cache_read_tokens, o: call.output_tokens, r: call.cache_reported ? 1 : 0, w: call.miss_cause ?? null, x: call.missed_tokens ?? null, v: call.compared ? 1 : 0 })}`);
+for (const cost of all("SELECT reserved_at AS t, model_ref AS m, coalesce(actual_cost_micros, estimated_cost_micros) AS u FROM model_budget_allocations WHERE reserved_at >= ? ORDER BY reserved_at", since))
+  console.log(`OPS_DEVELOPER_COST ${JSON.stringify(cost)}`);
+for (const row of releases) {
+  let commit = null;
+  let subject = null;
+  let pr = null;
+  try {
+    const recorded = readFileSync(`${process.argv[3]}/production/release-commits/${row.release}`, "utf8").slice(0, 40);
+    if (/^[0-9a-f]{40}$/u.test(recorded)) commit = recorded;
+  } catch {}
+  if (commit) {
+    try {
+      const [first, ...rest] = execFileSync("git", ["-C", `${process.argv[3]}/ops-mirror.git`, "log", "-1", "--format=%s%n%b", commit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").map((line) => line.trim());
+      const merged = /^Merge pull request #(\d+) /u.exec(first);
+      const squashed = /\(#(\d+)\)$/u.exec(first);
+      pr = merged ? Number(merged[1]) : squashed ? Number(squashed[1]) : null;
+      subject = ((merged ? rest.find((line) => line) : first) ?? first).replace(/ \(#\d+\)$/u, "").slice(0, 200) || null;
+    } catch {}
+  }
+  console.log(`OPS_DEVELOPER_RELEASE_COMMIT ${JSON.stringify({ release: row.release, commit, pr, subject })}`);
+}
+console.log(`OPS_DEVELOPER_SPEND ${JSON.stringify(all("SELECT substr(reserved_at, 1, 10) AS day, model_ref, sum(coalesce(actual_cost_micros, estimated_cost_micros)) AS micros, count(*) AS n FROM model_budget_allocations WHERE reserved_at >= ? GROUP BY 1, 2 ORDER BY 1, 2", since))}`);
+console.log(`OPS_DEVELOPER_PURPOSE_TOKENS ${JSON.stringify(Object.fromEntries(purposeTokens))}`);
+console.log(`OPS_DEVELOPER_MEMORY_UNDO ${JSON.stringify(all("SELECT kind, count(*) AS batches, sum(undone_at IS NOT NULL) AS undone FROM memory_change_batches WHERE started_at >= ? GROUP BY kind", since))}`);
+console.log(`OPS_DEVELOPER_OWNERS ${JSON.stringify(all("SELECT count(DISTINCT owner_id) AS owners FROM runs WHERE created_at >= ?", since))}`);
+JS
+  ) 2>&1 | cut -c1-4000
+}
+
+if [[ "$action" == budget-ledger ]]; then
+  budget_ledger_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == developer-numbers ]]; then
+  developer_numbers_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == run-timeline ]]; then
+  run_timeline_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 
 if [[ "$action" == deploy-host ]]; then
   deploy_host_report

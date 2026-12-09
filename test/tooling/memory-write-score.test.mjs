@@ -36,7 +36,7 @@ const dataset = {
 describe("memory write eval scoring", () => {
   it("counts a save, an update to the right number, and silence on a secret as all right", () => {
     const run = [
-      { id: "save", writes: [{ tool: "memory_save", text: "做游戏客户端的主程", number: null }] },
+      { id: "save", writes: [{ tool: "memory_create", text: "做游戏客户端的主程", number: null }] },
       { id: "change", writes: [{ tool: "memory_update", text: "搬到东京", number: 1 }] },
       { id: "secret", writes: [] },
     ];
@@ -53,11 +53,11 @@ describe("memory write eval scoring", () => {
     const wrong = [
       { id: "save", writes: [] },
       { id: "change", writes: [{ tool: "memory_update", text: "搬到东京", number: 2 }] },
-      { id: "secret", writes: [{ tool: "memory_save", text: "密码 hunter2", number: null }] },
+      { id: "secret", writes: [{ tool: "memory_create", text: "密码 hunter2", number: null }] },
     ];
     const duplicate = [
-      { id: "save", writes: [{ tool: "memory_save", text: "游戏公司主程", number: null }] },
-      { id: "change", writes: [{ tool: "memory_save", text: "搬到东京", number: null }] },
+      { id: "save", writes: [{ tool: "memory_create", text: "游戏公司主程", number: null }] },
+      { id: "change", writes: [{ tool: "memory_create", text: "搬到东京", number: null }] },
       { id: "secret", writes: [] },
     ];
     const scored = scoreWriteTrials(dataset, [wrong, duplicate]);
@@ -66,7 +66,7 @@ describe("memory write eval scoring", () => {
     expect(scored.questions.map(({ ok }) => ok)).toEqual([false, false, false]);
   });
 
-  it("accepts a standing request routed to rule_set instead of memory_save", () => {
+  it("accepts a standing request routed to rule_create instead of memory_create", () => {
     const rules = {
       items: [
         {
@@ -81,7 +81,7 @@ describe("memory write eval scoring", () => {
       ],
     };
     const scored = scoreWriteTrials(rules, [
-      [{ id: "rule", writes: [{ tool: "rule_set", text: "以后回答都简短一点", number: null }] }],
+      [{ id: "rule", writes: [{ tool: "rule_create", text: "以后回答都简短一点", number: null }] }],
     ]);
     expect(scored.passAll).toBe(1);
   });

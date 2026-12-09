@@ -47,6 +47,7 @@ import {
 } from "@himawari-agent/execution-contracts";
 import {
   CapabilityDeploymentSnapshotLoader,
+  ensureHostControlDirectories,
   publishPreparedPiOperation,
   resolveSandboxWorkspaceRoot,
   revalidateCapabilityDeploymentSnapshot,
@@ -391,6 +392,12 @@ export class ProductionSandboxExecutionV2 {
           ? undefined
           : await resolveSandboxWorkspaceRoot({ binding, scope });
       if (!privateOnly && !root) throw new Error("SANDBOX_ROOT_UNAVAILABLE");
+      if (
+        root &&
+        !(scope.schemaVersion === "sandbox-scope.v1" && scope.workspaceCopy) &&
+        scope.directoryGrant?.operations.some((operation) => operation !== "read")
+      )
+        await ensureHostControlDirectories(root.canonicalPath);
       const { policy, compiled } = await prepareJobPolicy({
         workspace: root?.canonicalPath ?? null,
         privateRoot: binding.privateRoot,
@@ -1363,19 +1370,28 @@ export class ProductionSandboxExecutionV2 {
     });
     const root = binding.roots.find((item) => item.canonicalRootId === request.canonicalRootId);
     if (!root) throw new Error("SANDBOX_ROOT_UNAVAILABLE");
+    const descriptors = SRT_PREWARM_SESSIONS.map((kind) => ({
+      kind,
+      descriptor: binding.operationBindings?.find(
+        (item) =>
+          item.backendRef === SRT_BACKEND_REF &&
+          item.scopeSource === "grant_targets" &&
+          item.network === "disabled" &&
+          srtTaskEnvironmentSession({
+            mode: item.mode,
+            operation: item.operation,
+            operationContract: item.contract,
+          }) === kind,
+      ),
+    }));
+    if (
+      descriptors.some(({ descriptor }) =>
+        descriptor?.directoryOperations.some((operation) => operation !== "read"),
+      )
+    )
+      await ensureHostControlDirectories(root.canonicalPath);
     const started = await Promise.all(
-      SRT_PREWARM_SESSIONS.map(async (kind) => {
-        const descriptor = binding.operationBindings?.find(
-          (item) =>
-            item.backendRef === SRT_BACKEND_REF &&
-            item.scopeSource === "grant_targets" &&
-            item.network === "disabled" &&
-            srtTaskEnvironmentSession({
-              mode: item.mode,
-              operation: item.operation,
-              operationContract: item.contract,
-            }) === kind,
-        );
+      descriptors.map(async ({ kind, descriptor }) => {
         if (!descriptor || this.closed) return null;
         const { request: sessionRequest } = await this.srtSessionRequest({
           binding,
@@ -1490,13 +1506,15 @@ export class ProductionSandboxExecutionV2 {
       throw new Error("SANDBOX_ENVIRONMENT_UNAVAILABLE");
     const root = await resolveSandboxWorkspaceRoot({ binding, scope });
     if (!root) throw new Error("SANDBOX_ROOT_UNAVAILABLE");
+    const writable = scope.directoryGrant.operations.some((operation) => operation !== "read");
+    if (writable) await ensureHostControlDirectories(root.canonicalPath);
     timing.mark("workspace_root");
     const { policy, compiled, request } = await this.srtSessionRequest({
       binding,
       workspace: root.canonicalPath,
       environment,
       kind,
-      writable: scope.directoryGrant.operations.some((operation) => operation !== "read"),
+      writable,
       allowedDomains: resolvedScope.allowedDomains,
     });
     timing.mark("job_policy");

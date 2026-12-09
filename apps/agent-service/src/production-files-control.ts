@@ -18,7 +18,10 @@ import {
 } from "@himawari-agent/gateway-contracts";
 import { LEGACY_PLACE_MAXIMUM_BYTES, legacySharedPlace } from "@himawari-agent/platform-node";
 
-export const PRODUCTION_FILES_OPERATIONS = Object.freeze(["files.list.read"] as const);
+export const PRODUCTION_FILES_OPERATIONS = Object.freeze([
+  "files.list.read",
+  "files.versions.read",
+] as const);
 
 export const FILE_CONTENT_PATH_PREFIX = "/api/files/v1/content/";
 
@@ -51,6 +54,24 @@ export interface ProductionFilesControlOptions {
   readonly threadTitle: (threadId: string) => Promise<string | null>;
   readonly clock: ClockPort;
 }
+
+const entry = (artifact: ThreadArtifact, threadTitle: string | null) => ({
+  fileId: artifact.id,
+  threadId: artifact.threadId,
+  threadTitle,
+  name: displayText(artifact.path.split("/").at(-1) || artifact.path),
+  kind: artifact.kind,
+  origin: artifact.source === "upload" ? ("uploaded" as const) : ("generated" as const),
+  mediaType: displayText(artifact.mediaType, 128),
+  sizeBytes: artifact.sizeBytes,
+  version: artifact.version,
+  createdAt: artifact.createdAt,
+  deleted: artifact.deletedAt !== null,
+  contentPath:
+    artifact.copyRef === null
+      ? null
+      : `${FILE_CONTENT_PATH_PREFIX}${encodeURIComponent(artifact.id)}`,
+});
 
 export class ProductionFilesControl {
   readonly #options: ProductionFilesControlOptions;
@@ -144,7 +165,8 @@ export class ProductionFilesControl {
   }
 
   async query(query: GatewayV2Query, context?: GatewayV2QueryContext): Promise<GatewayV2Snapshot> {
-    if (query.type !== "files.list.read") throw new Error("FILES_OPERATION_NOT_INSTALLED");
+    if (query.type !== "files.list.read" && query.type !== "files.versions.read")
+      throw new Error("FILES_OPERATION_NOT_INSTALLED");
     const { ownerId, agentId } = this.#options.configuration;
     if (
       context?.authentication?.ownerId !== ownerId ||
@@ -152,6 +174,34 @@ export class ProductionFilesControl {
       query.scope.agentId !== agentId
     )
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "FILES_SCOPE_MISMATCH");
+    if (query.type === "files.versions.read") {
+      const { fileId } = query.payload;
+      const found = await this.#options.store.get({ ownerId, agentId, id: fileId });
+      if (!found) throw new ContractValidationError("payload.fileId", "file is not known");
+      const lineage = await this.#options.store.versions({
+        ownerId,
+        agentId,
+        threadId: found.threadId,
+        path: found.path,
+      });
+      const threadTitle = await this.#options
+        .threadTitle(found.threadId)
+        .then((title) => (title === null ? null : displayText(title)))
+        .catch(() => null);
+      return {
+        ...query,
+        kind: "snapshot",
+        type: "files.versions.snapshot",
+        actor: { actorType: "system", actorId: "agent-service" },
+        payload: {
+          fileId,
+          versions: [...lineage]
+            .sort((left, right) => right.version - left.version)
+            .map((artifact) => entry(artifact, threadTitle)),
+          generatedAt: this.#options.clock.now(),
+        },
+      };
+    }
     const search = query.payload.search?.trim() ?? "";
     const listed = (before: string | null, limit: number, text: string | null) =>
       this.#options.store.list({
@@ -163,6 +213,7 @@ export class ProductionFilesControl {
         search: text,
         before,
         limit,
+        latestOnly: true,
       });
     const page = await (search !== "" && this.#options.contentSearch
       ? this.#searchNamesAndContents(listed, search, query.payload.limit)
@@ -189,23 +240,7 @@ export class ProductionFilesControl {
       type: "files.list.snapshot",
       actor: { actorType: "system", actorId: "agent-service" },
       payload: {
-        files: items.map((artifact) => ({
-          fileId: artifact.id,
-          threadId: artifact.threadId,
-          threadTitle: titles.get(artifact.threadId) ?? null,
-          name: displayText(artifact.path.split("/").at(-1) || artifact.path),
-          kind: artifact.kind,
-          origin: artifact.source === "upload" ? "uploaded" : "generated",
-          mediaType: displayText(artifact.mediaType, 128),
-          sizeBytes: artifact.sizeBytes,
-          version: artifact.version,
-          createdAt: artifact.createdAt,
-          deleted: artifact.deletedAt !== null,
-          contentPath:
-            artifact.copyRef === null
-              ? null
-              : `${FILE_CONTENT_PATH_PREFIX}${encodeURIComponent(artifact.id)}`,
-        })),
+        files: items.map((artifact) => entry(artifact, titles.get(artifact.threadId) ?? null)),
         nextCursor: page.nextCursor,
         generatedAt: this.#options.clock.now(),
       },

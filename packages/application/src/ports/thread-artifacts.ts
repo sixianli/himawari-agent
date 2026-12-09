@@ -49,6 +49,7 @@ export interface ThreadArtifactListQuery extends ThreadArtifactScope {
   readonly threadId: string | null;
   readonly kind: ThreadArtifactKind | null;
   readonly origin?: ThreadArtifactOrigin | null;
+  readonly latestOnly?: boolean;
   readonly search: string | null;
   readonly before: string | null;
   readonly limit: number;

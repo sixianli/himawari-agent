@@ -24,9 +24,6 @@ import type { productionSandboxScope } from "./production-sandbox-scope.ts";
 import { AGENT_ID, OWNER_ID } from "./sqlite-capability-invocation-fixture.ts";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 
-/** Real worker protocol and JobHost. Only the enclosing test supplies the model,
- * owner decision and controlled installation qualification. Execution messages
- * use the in-process port; protected payloads and resource facts use real UDS. */
 export async function queuedLiveWorker(
   f: Awaited<ReturnType<typeof productionSandboxScope>>,
   authority: CapabilityInvocationAuthority,

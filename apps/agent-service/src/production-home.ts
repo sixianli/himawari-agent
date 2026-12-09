@@ -145,8 +145,6 @@ type MemorySources = Pick<
   | "dueReminderViews"
   | "externalProposalViews"
   | "rulesNeedingReview"
-  | "tidyUpViews"
-  | "conversationReviewViews"
   | "upcomingViews"
 >;
 
@@ -438,64 +436,6 @@ function memorySources(memory: MemorySources): HomeSource[] {
             }),
           ),
         };
-      },
-    },
-    {
-      name: "done",
-      awaitsOwner: false,
-      async read({ limit, recentSince }) {
-        const done = (
-          text: string,
-          key: string,
-          memoryId: string,
-          at: string,
-          dataClassification: HomeCandidate["dataClassification"],
-        ): HomeCandidate => ({
-          key,
-          kind: "done",
-          awaitsOwner: false,
-          ...recorded(line(text, 2000)),
-          target: { type: "memory", id: memoryId, threadId: null, link: null },
-          source: {
-            type: "memory",
-            from: null,
-            label: null,
-            threadId: null,
-            decisionId: null,
-            at,
-          },
-          deadline: null,
-          createdAt: at,
-          actions: [],
-          ruleHit: false,
-          dataClassification,
-        });
-        const tidy = (await memory.tidyUpViews(limit))
-          .filter(({ undone, createdAt }) => !undone && createdAt >= recentSince)
-          .map((change) =>
-            done(
-              change.text,
-              `tidy:${change.changeId}`,
-              change.memoryId,
-              change.createdAt,
-              change.dataClassification,
-            ),
-          );
-        const reviews = (await memory.conversationReviewViews(limit, { lead: true })).flatMap(
-          (review) =>
-            !review.lead || review.undone || review.finishedAt < recentSince
-              ? []
-              : [
-                  done(
-                    review.lead.text,
-                    `review:${review.reviewId}`,
-                    review.lead.memoryId,
-                    review.finishedAt,
-                    review.lead.dataClassification,
-                  ),
-                ],
-        );
-        return { unread: 0, items: [...tidy, ...reviews] };
       },
     },
   ];

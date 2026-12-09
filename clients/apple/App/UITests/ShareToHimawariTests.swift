@@ -15,10 +15,8 @@ final class ShareToHimawariTests: XCTestCase {
         let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), "the share page has no \(title) switch")
         XCTAssertEqual(toggle.value as? String, "1", "the \(title) switch starts off although sharing is on")
-        flip(toggle)
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { (toggle.value as? String) == "0" }, "tapping the \(title) switch did not turn it off")
-        flip(toggle)
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { (toggle.value as? String) == "1" }, "tapping the \(title) switch again did not turn it back on")
+        XCTAssertTrue(DemoApp.flip(toggle, to: "0"), "tapping the \(title) switch did not turn it off")
+        XCTAssertTrue(DemoApp.flip(toggle, to: "1"), "tapping the \(title) switch again did not turn it back on")
     }
 
     func testTheShareSheetTakesWhatYouTypeAndLocksOnceHandedOver() {
@@ -37,9 +35,5 @@ final class ShareToHimawariTests: XCTestCase {
         XCTAssertTrue(sent.waitForExistence(timeout: 10), "the answered share sheet does not show what was handed over")
         XCTAssertFalse(answered.descendants(matching: .any)["handover.request"].exists, "the request can still be edited after it was handed over")
         XCTAssertFalse(answered.buttons[send].exists, "the \(send) button is still there after handing over")
-    }
-
-    private func flip(_ toggle: XCUIElement) {
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
     }
 }

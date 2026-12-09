@@ -2,8 +2,6 @@ import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { type JobHostReadinessProbe, quoteJobArgument } from "./job-host-protocol.ts";
 
-/** Fixed infrastructure probe. HTTP is confined to this job's one Unix socket,
- * with bounded headers/time and no response-body buffering or log interpretation. */
 const program = `const http=require('node:http');
 const [socketPath,url,status,deadline]=process.argv.slice(1);
 let active, retry; const end=setTimeout(()=>finish(1),Math.max(1,Number(deadline)-Date.now()));
@@ -29,9 +27,7 @@ export function startReadinessProbe(options: {
     if (child?.pid && child.exitCode === null && child.signalCode === null) {
       try {
         process.kill(-child.pid, "SIGKILL");
-      } catch {
-        /* Owned process only. */
-      }
+      } catch {}
     }
   };
   const result = (async () => {

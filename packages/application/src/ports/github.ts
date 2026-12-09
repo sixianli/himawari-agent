@@ -31,7 +31,6 @@ export interface GitHubMonitorDisclosureConfirmation {
   readonly machineSecretsExcluded: true;
 }
 
-/** Applies the Owner's explicit history choice after a monitor is revoked. */
 export interface GitHubMonitorHistoryPolicyPort {
   apply(input: {
     readonly monitor: GitHubRepositoryMonitor;
@@ -66,7 +65,6 @@ export interface GitHubMonitorMirrorPort {
   revokeMonitor(monitorId: JobId): Promise<void>;
 }
 
-/** GitHub App installation metadata. Secret material is never part of this record. */
 export interface GitHubInstallationRecord {
   readonly id: string;
   readonly ownerId: OwnerId;
@@ -114,7 +112,6 @@ export interface GitHubIntegrationStatePort {
   recordReceipt(receipt: GitHubWebhookReceiptRecord): Promise<GitHubWebhookReceiptRecord>;
   findReceipt(providerDeliveryId: string): Promise<GitHubWebhookReceiptRecord | undefined>;
   readOccurrence(occurrenceId: OccurrenceId): Promise<BackgroundOccurrence | undefined>;
-  /** Atomically deduplicates a delivery and creates its one background occurrence. */
   admitWebhook(input: {
     readonly receipt: GitHubWebhookReceiptRecord;
     readonly occurrence: BackgroundOccurrence;

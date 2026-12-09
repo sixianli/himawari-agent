@@ -162,7 +162,7 @@ async function databaseBeforeOwnerLost() {
         actual,
         reason,
       );
-  return { database, directory, migrations };
+  return { database, directory, migrations: migrations.slice(0, target + 1) };
 }
 
 function schema(database: ReturnType<typeof openQualifiedDatabase>) {

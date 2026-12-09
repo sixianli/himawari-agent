@@ -42,7 +42,6 @@ export class ApprovalService {
       !actionIntentFingerprintMatches(current.intentSnapshot, input.semanticSnapshotHash)
     )
       this.fail(PORT_ERROR_CODES.CONFLICT, "Approval semantic snapshot hash changed");
-    // Store arbitration also covers concurrent replies that read the same pending revision.
     if (current.status !== "pending") {
       return this.dependencies.store.resolveApproval({
         approvalRequestId: current.id,

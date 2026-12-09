@@ -21,6 +21,7 @@ import {
   type GovernedCapabilityExecutionHandle,
   highestClassification,
   type IdGeneratorPort,
+  MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type PermissionDecision,
@@ -66,21 +67,21 @@ import {
   TOOL_RESULT_MAIL_SEND_REJECTED,
   TOOL_RESULT_MEMORY_OPEN_INPUT_INVALID,
   TOOL_RESULT_MEMORY_OPEN_UNAVAILABLE,
-  TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_PAUSED,
+  TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
-  TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
+  TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
   TOOL_RESULT_REMINDER_MEMORY_NOT_READY,
   TOOL_RESULT_REMINDER_REJECTED,
   TOOL_RESULT_REMINDER_UNAVAILABLE,
   TOOL_RESULT_RULE_REJECTED,
   TOOL_RESULT_SETTINGS_REJECTED,
+  TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
-  TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_VAULT_UNAVAILABLE,
   TOOL_SAVE_COPY,
   TOOL_SAVE_COPY_EXPECTED_HASH,
@@ -188,6 +189,11 @@ import {
   perceptionToolDescriptors,
 } from "./production-perception-tools.js";
 import {
+  ProposalInputError,
+  RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
+  recordProposalOutcomeDescriptor,
+} from "./production-proposals.js";
+import {
   type ProductionReminderTools,
   ReminderInputError,
   reminderToolDescriptors,
@@ -244,12 +250,9 @@ import {
 } from "./production-vault-tools.js";
 import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
-import {
-  ProposalInputError,
-  RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
-  recordProposalOutcomeDescriptor,
-} from "./production-proposals.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
+import { withToolGuidelines } from "./tool-guidelines.js";
+import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
 
 type ExecuteRequest = Extract<ExecutionV2Request, { type: "work.execute" }>;
 type WorkerToolCompletion = Pick<
@@ -360,10 +363,11 @@ function executionIdentity(
   invocation: RuntimeToolInvocation,
   originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },
 ) {
-  if (!invocation.context) return invocation;
+  const { executionDeadlineAt: _deadline, ...stable } = invocation;
+  if (!invocation.context) return stable;
   const { executionLease, continuationRef: _continuation, ...context } = invocation.context;
   return {
-    ...invocation,
+    ...stable,
     context: {
       ...context,
       authority: {
@@ -458,12 +462,15 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
 function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
   const { mail } = access;
   return {
-    targets: [...mail.to, ...mail.cc].map((ref) => ({ type: "mail-recipient", ref })),
+    targets: [
+      { type: "mail-account", ref: access.account },
+      ...[...mail.to, ...mail.cc].map((ref) => ({ type: "mail-recipient", ref })),
+    ],
     display: async () => ({
       displayTitle: `发邮件给 ${mail.to[0]}${mail.to.length > 1 ? ` 等 ${mail.to.length} 人` : ""}`,
       bodyPreview: approvalBodyPreview(
-        mailPreviewText(mail),
-        APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+        mailPreviewText(mail, access.account),
+        MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
     }),
@@ -615,6 +622,7 @@ export interface ProductionRuntimeToolsOptions {
   ) => Promise<SandboxToolCompletion | null | undefined>;
 
   readonly coding?: NonNullable<ProductConfiguration["runPolicy"]>["coding"];
+  readonly codingNetwork?: CodingNetworkFacts;
   readonly publicSearch?: NonNullable<ProductConfiguration["runPolicy"]>["publicSearch"];
   readonly publicFetch?: NonNullable<ProductConfiguration["runPolicy"]>["publicFetch"];
   readonly fileReadEnabled?: boolean;
@@ -650,7 +658,10 @@ export interface ProductionRuntimeToolsOptions {
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
   readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize">;
   readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
-  readonly externalContent?: Pick<ContextExternalContent, "mark" | "read" | "readThread">;
+  readonly externalContent?: Pick<
+    ContextExternalContent,
+    "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace"
+  >;
   readonly taskHandle?: (handle: GovernedCapabilityExecutionHandle) => Promise<boolean>;
   readonly fileRead?: ProductionFileReadServices;
   readonly ownerId: RuntimeRequest["ownerId"];
@@ -889,7 +900,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           capabilityRef: "execution.task.start",
           capabilityHandleRef: null,
           handleBound: true,
-          name: "execution_task_start",
+          name: "background_task_start",
           description: TOOL_TASK_START.text,
           parameters: {
             type: "object",
@@ -938,11 +949,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return offered.length === 0 && conversations.length === 0
-      ? offered
-      : this.#registry.offer([...offered, toolResultRecallDescriptor(), ...conversations], {
-          readOnly,
-        });
+    return withToolGuidelines(
+      offered.length === 0 && conversations.length === 0
+        ? offered
+        : this.#registry.offer([...offered, toolResultRecallDescriptor(), ...conversations], {
+            readOnly,
+          }),
+    );
   }
 
   async #taskStart(invocation: RuntimeToolInvocation): Promise<RuntimeToolInvocation> {
@@ -992,9 +1005,48 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async #markExternalContent(invocation: RuntimeToolInvocation): Promise<void> {
     const marker = this.#options.externalContent;
     if (!marker) return;
-    const origin = this.#contentOrigin(invocation);
-    if (origin === null) return;
-    await marker.mark(invocation.runId, origin);
+    const workspace = this.#workspaceAccess(invocation);
+    if (!workspace) {
+      const origin = this.#contentOrigin(invocation);
+      if (origin !== null) await marker.mark(invocation.runId, origin);
+      return;
+    }
+    const { runId } = invocation;
+    if (workspace.writes)
+      for (const origin of originsOf(await marker.read(runId)))
+        await marker.markWorkspace(workspace.grantId, runId, origin);
+    if (workspace.command && this.#commandReachesNetwork()) {
+      await marker.markWorkspace(workspace.grantId, runId, "bash");
+      await marker.mark(runId, "bash");
+    }
+    if (workspace.readsResult)
+      for (const origin of originsOf(await marker.readWorkspace(workspace.grantId)))
+        await marker.mark(runId, origin);
+  }
+  #workspaceAccess(invocation: RuntimeToolInvocation) {
+    const grantId = this.#options.coding?.grantId;
+    if (!grantId || invocation.capabilityHandleRef !== null) return undefined;
+    if (
+      invocation.capabilityRef === "execution.task.output" &&
+      this.#background?.manages(invocation)
+    )
+      return { grantId, command: true, writes: false, readsResult: true };
+    const named = this.#codingTool(invocation);
+    const row = named ? this.#registry.forTool(named) : undefined;
+    if (row?.family !== "coding") return undefined;
+    return {
+      grantId,
+      command: row.targetType === "workspace-command",
+      writes: row.actionKind !== "READ",
+      readsResult: row.resultOrigin === "workspace",
+    };
+  }
+  #commandReachesNetwork() {
+    const network = this.#options.codingNetwork;
+    return (
+      !network ||
+      (network.operationNetwork["bash"] !== "disabled" && network.allowedDomains.length > 0)
+    );
   }
   #builtinRow(invocation: RuntimeToolInvocation): ToolActionRow | undefined {
     if (invocation.capabilityHandleRef !== null) return undefined;
@@ -2192,6 +2244,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         (combined) => this.#executeCanonical(command, combined),
         (value) => this.#writeJson(command, `runtime-background-command:${key}`, value),
         (text) => this.#writeText(command, `runtime-background-command-label:${key}`, text),
+        async () => (await this.#queuedPhase(command, key, "bash"))?.status === "queued",
       );
     }
     return this.#executeCanonical(invocation, signal);
@@ -2247,6 +2300,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return result;
   }
 
+  #queuedPhase(invocation: RuntimeToolInvocation, key: string, phase: string) {
+    const childId = `file-phase:${digest([key, phase])}`;
+    return this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
+      runId: invocation.runId,
+      invocationId: `runtime-tool:${digest([invocation.runId, childId])}`,
+    });
+  }
+
   async #executeRequest(invocation: RuntimeToolInvocation, key: string, signal?: AbortSignal) {
     if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead) reject();
     const coding = this.#codingTool(invocation);
@@ -2280,11 +2341,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         const codingTool = this.#codingTool(invocation);
         const phases = codingTool ? [codingTool] : ["inspect", "read"];
         for (const phase of phases) {
-          const childId = `file-phase:${digest([key, phase])}`;
-          const queued = await this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
-            runId: invocation.runId,
-            invocationId: `runtime-tool:${digest([invocation.runId, childId])}`,
-          });
+          const queued = await this.#queuedPhase(invocation, key, phase);
           if (
             queued?.status === "queued" &&
             queued.bindingRevision > 0 &&

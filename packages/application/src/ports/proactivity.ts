@@ -122,7 +122,6 @@ export interface SuggestionDeliveryPort {
 }
 
 export interface SuggestionTaskCreationPort {
-  /** Persist one Task per idempotencyKey, including retries after a lost acknowledgement. */
   createOrdinaryTask(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -166,7 +165,6 @@ export interface ReflectionCandidateDraft {
 }
 
 export interface ReflectionModelPort {
-  /** A stable key identifies one bounded model operation; recovery must return its prior result. */
   reflect(input: {
     readonly idempotencyKey: string;
     readonly contextRef: PayloadRef;

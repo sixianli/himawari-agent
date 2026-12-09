@@ -1,4 +1,3 @@
-// Fixed synthetic-data policy probe; not a Worker entry or host qualification issuer.
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -74,7 +73,6 @@ if (process.argv[2] !== "--child") {
     process.chdir(workspace);
     try {
       await SandboxManager.initialize(JSON.parse(compiled.policyJson), undefined, false);
-      // No model-controlled command, network credentials, external writes or background children.
       const command = [
         'test "$(cat visible.txt)" = synthetic-visible && echo visible-ok',
         "if cat .env >/dev/null 2>&1; then echo secret-leaked; else echo secret-denied; fi",

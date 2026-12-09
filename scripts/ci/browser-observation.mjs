@@ -7,7 +7,6 @@ function publicUrl(value) {
     : url.protocol;
 }
 
-/** Evidence only: listeners never classify a browser failure or alter a request. */
 export function createBrowserObservation({ redact = (value) => value, limit = 2000 } = {}) {
   const started = performance.now();
   const pages = new WeakMap();
@@ -43,7 +42,6 @@ export function createBrowserObservation({ redact = (value) => value, limit = 20
         identity = {
           requestId: ++requestSequence,
           pageId: state.id,
-          // A listener attached after request initiation cannot infer its document.
           epoch: type === "request" ? state.epoch : null,
           url: publicUrl(request.url()),
           method: request.method(),

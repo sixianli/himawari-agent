@@ -19,7 +19,6 @@ import {
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
-  CHAT_ANSWER_LANGUAGE,
   CHAT_CAPABILITIES_HEADER,
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_CAPABILITIES_SANDBOX_COMMANDS,
@@ -28,7 +27,6 @@ import {
   CHAT_CAPABILITIES_WORKSPACE,
   CHAT_CAPABILITIES_WORKSPACE_COMMANDS,
   CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS,
-  CHAT_FILE_SAFETY,
   CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW,
   CHAT_RUNTIME_ENVIRONMENT_FETCH,
@@ -42,9 +40,10 @@ import {
   CHAT_RUNTIME_ENVIRONMENT_SEARCH,
   CHAT_RUNTIME_ENVIRONMENT_WORKSPACE,
   renderPrompt,
+  SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
-import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
+import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
 export function createProductionRunPolicy(options: {
   readonly configuration: ProductConfiguration;
@@ -60,7 +59,14 @@ export function createProductionRunPolicy(options: {
     readonly dataClassification: DataClassification;
   }) => Promise<string | undefined>;
   readonly proposalBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly unneededBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly conditionBoard?: (
+    threadId: string,
+    wokenByEvent: boolean,
+  ) => Promise<string | undefined>;
+  readonly approvalBoard?: (threadId: string) => Promise<string | undefined>;
   readonly skills?: readonly SkillCatalogEntry[];
+  readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
   const policy = configuration.runPolicy;
@@ -77,11 +83,14 @@ export function createProductionRunPolicy(options: {
         PORT_ERROR_CODES.NOT_AUTHORITATIVE,
         "RUN_POLICY_SCOPE_MISMATCH",
       );
-    const selected = source.modelSelection
+    const chosen = source.modelSelection
       ? configuration.modelDescriptors.find(
           (model) => model.ref === source.modelSelection?.modelRef && model.role !== "embedding",
         )
-      : primary;
+      : undefined;
+    const selection =
+      chosen || !source.modelSelection?.inherited ? source.modelSelection : undefined;
+    const selected = selection ? chosen : primary;
     if (!selected || !isModelVisible(source.dataClassification))
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
@@ -120,12 +129,30 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.proposalBoard
         ? await options.proposalBoard(source.threadId)
         : undefined;
-    const environment = [notice, board, proposals].filter(Boolean).join("\n\n");
+    const unneeded =
+      source.threadId && options.unneededBoard
+        ? await options.unneededBoard(source.threadId)
+        : undefined;
+    const conditions =
+      source.threadId && options.conditionBoard
+        ? await options.conditionBoard(source.threadId, source.sourceType !== "user_message")
+        : undefined;
+    const approvals =
+      source.threadId && options.approvalBoard
+        ? await options.approvalBoard(source.threadId)
+        : undefined;
+    const environment = [notice, board, proposals, unneeded, conditions, approvals]
+      .filter(Boolean)
+      .join("\n\n");
+    const who =
+      options.runsInSubthread && (await options.runsInSubthread(source.runId))
+        ? SUBTHREAD_IDENTITY.text
+        : HIMAWARI_IDENTITY;
     const identity = {
       runId: source.runId,
       purpose: "context" as const,
       operationKey: `run-system-instruction:v7:${createHash("sha256")
-        .update(JSON.stringify([HIMAWARI_IDENTITY, FILE_SAFETY_RULE, capabilities]))
+        .update(JSON.stringify([who, capabilities]))
         .digest("hex")}`,
     };
     let instruction = await options.artifacts.lookup(identity);
@@ -134,7 +161,7 @@ export function createProductionRunPolicy(options: {
         ownerId: source.ownerId,
         agentId: source.agentId,
         ref: options.ids.next("run-system-instruction"),
-        plaintext: new TextEncoder().encode(mainSystemInstruction(capabilities)),
+        plaintext: new TextEncoder().encode(`${who}\n\n${capabilities}`),
         dataClassification: source.dataClassification,
         contentType: "text/plain",
         createdAt: options.clock.now(),
@@ -165,7 +192,7 @@ export function createProductionRunPolicy(options: {
     const handles = await listHandles(source.runId, options.clock.now());
     return Object.freeze({
       modelRef: selected.ref,
-      ...(source.modelSelection ? { thinkingLevel: source.modelSelection.thinkingLevel } : {}),
+      ...(selection ? { thinkingLevel: selection.thinkingLevel } : {}),
       systemInstructionRef: instruction.payloadRef,
       policyVersion: policy.version,
       policies: [],
@@ -178,14 +205,6 @@ export function createProductionRunPolicy(options: {
 }
 
 export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
-
-export const FILE_SAFETY_RULE = CHAT_FILE_SAFETY.text;
-
-export const ANSWER_LANGUAGE_RULE = CHAT_ANSWER_LANGUAGE.text;
-
-export function mainSystemInstruction(capabilities: string): string {
-  return `${HIMAWARI_IDENTITY}\n\n${FILE_SAFETY_RULE}\n\n${ANSWER_LANGUAGE_RULE}\n\n${capabilities}`;
-}
 
 export function runCapabilityNotice(input: {
   readonly coding: boolean;

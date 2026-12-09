@@ -5,7 +5,7 @@ import {
   quoteFromOwnerMessage,
   reminderSchedule,
   supportCheckKey,
-} from "../src/production-memory-capture.js";
+} from "../src/production-memory-candidates.js";
 
 describe("memory evidence from the Owner's own words", () => {
   it("accepts a verbatim quote regardless of spacing, punctuation and width", () => {

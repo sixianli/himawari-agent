@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelInvocationEvent, ModelInvocationRequest } from "../src/ports/intelligence.js";
 import type { ProductMemoryRecord } from "../src/ports/memory-projection.js";
 import type { RuleReviewCandidate, RuleReviewStorePort } from "../src/ports/rule-review.js";
+import { RULE_TYPES, ruleChangeNeedsOwner } from "../src/rules/rule-types.js";
 import type { ProactiveModelInvoker } from "../src/services/proactive-mail-check-service.js";
 import { RuleReviewService, ruleReviewPrompt } from "../src/services/rule-review-service.js";
 
@@ -131,7 +132,7 @@ function harness(
 }
 
 describe("[P4-1] RuleReviewService", () => {
-  it("suspends the rule and suggests the new sender when the owner changed the sentence", async () => {
+  it("[ADR-0318-rules] applies the new sender to a reminder-only rule when the owner changed the sentence", async () => {
     const run = harness(
       JSON.stringify({
         standing: true,
@@ -140,21 +141,36 @@ describe("[P4-1] RuleReviewService", () => {
         params: { senderAddresses: ["boss@b.com"] },
       }),
     );
-    expect(await run.service.run()).toEqual([{ ruleId: "owner:boss", outcome: "suspended" }]);
+    expect(await run.service.run()).toEqual([{ ruleId: "owner:boss", outcome: "updated" }]);
     expect(run.resolved).toEqual([
       expect.objectContaining({
         ruleId: "owner:boss",
         expectedRevision: 2,
         sourceRevision: 4,
         resolution: {
-          outcome: "suspended",
-          reason: "parameters_changed",
-          suggestion: expect.objectContaining({
+          outcome: "updated",
+          parameters: expect.objectContaining({
+            type: "mail_must_notify",
             params: expect.objectContaining({ senderAddresses: ["boss@b.com"] }),
           }),
         },
       }),
     ]);
+  });
+
+  it("[ADR-0318-rules] asks the owner only when a type involved acts outside, or is not registered", () => {
+    const sends = {
+      ...RULE_TYPES[0],
+      id: "mail_auto_reply",
+      actsOutside: true,
+    } as (typeof RULE_TYPES)[number];
+    const registry = [...RULE_TYPES, sends];
+    expect(ruleChangeNeedsOwner(["mail_must_notify"], registry)).toBe(false);
+    expect(ruleChangeNeedsOwner(["mail_must_notify", "push_quiet_hours"], registry)).toBe(false);
+    expect(ruleChangeNeedsOwner(["mail_must_notify", "mail_auto_reply"], registry)).toBe(true);
+    expect(ruleChangeNeedsOwner(["mail_auto_reply"], registry)).toBe(true);
+    expect(ruleChangeNeedsOwner(["not_registered"], registry)).toBe(true);
+    expect(RULE_TYPES.every(({ actsOutside }) => typeof actsOutside === "boolean")).toBe(true);
   });
 
   it("clears the rule when the meaning did not change", async () => {

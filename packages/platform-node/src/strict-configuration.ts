@@ -9,11 +9,12 @@ import {
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   type ApplePushConfiguration,
   type ApplePushEnvironment,
+  type CacheAlertConfiguration,
   type CapabilityDeploymentConfiguration,
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
-  type ConfiguredConversationReview,
   type ConfiguredEmbeddingModelDescriptor,
+  type ConfiguredMemoryCascade,
   type ConfiguredMemoryDream,
   type ConfiguredMemoryRetrieval,
   type ConfiguredMemoryWrite,
@@ -177,29 +178,6 @@ function memoryRetrieval(value: unknown): ConfiguredMemoryRetrieval | undefined 
   return Object.freeze(parsed) as ConfiguredMemoryRetrieval;
 }
 
-const CONVERSATION_REVIEW_LIMITS = {
-  maximumSegmentsPerDay: [0, 50],
-  maximumSourceCharacters: [1000, 200000],
-  maximumRelatedMemories: [0, 200],
-  maximumNewMemoriesPerDay: [0, 100],
-  maximumOutputTokens: [256, 8192],
-} as const;
-
-function conversationReview(value: unknown): ConfiguredConversationReview | undefined {
-  if (value === undefined) return undefined;
-  const field = "configuration.memory.conversationReview";
-  const input = record(value, field);
-  rejectUnknown(input, ["enabled", ...Object.keys(CONVERSATION_REVIEW_LIMITS)], field);
-  const parsed: Record<string, number | boolean> = {};
-  if (input["enabled"] !== undefined)
-    parsed["enabled"] = boolean(input["enabled"], `${field}.enabled`);
-  for (const [key, [minimum, maximum]] of Object.entries(CONVERSATION_REVIEW_LIMITS)) {
-    if (input[key] === undefined) continue;
-    parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
-  }
-  return Object.freeze(parsed) as ConfiguredConversationReview;
-}
-
 const MEMORY_WRITE_LIMITS: Readonly<Record<string, readonly [number, number]>> = Object.freeze({
   maximumCharacters: [20, 2000],
   maximumWritesPerRun: [1, 500],
@@ -209,15 +187,37 @@ function memoryWrite(value: unknown): ConfiguredMemoryWrite | undefined {
   if (value === undefined) return undefined;
   const field = "configuration.memory.write";
   const input = record(value, field);
-  rejectUnknown(input, ["enabled", ...Object.keys(MEMORY_WRITE_LIMITS)], field);
-  const parsed: Record<string, number | boolean> = {};
-  if (input["enabled"] !== undefined)
-    parsed["enabled"] = boolean(input["enabled"], `${field}.enabled`);
+  rejectUnknown(input, Object.keys(MEMORY_WRITE_LIMITS), field);
+  const parsed: Record<string, number> = {};
   for (const [key, [minimum, maximum]] of Object.entries(MEMORY_WRITE_LIMITS)) {
     if (input[key] === undefined) continue;
     parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
   }
   return Object.freeze(parsed) as ConfiguredMemoryWrite;
+}
+
+const MEMORY_CASCADE_LIMITS: Readonly<Record<string, readonly [number, number]>> = Object.freeze({
+  maximumDepth: [1, 16],
+  maximumDerived: [1, 200],
+  maximumRelated: [0, 100],
+  requestsPerPass: [1, 100],
+  maximumOutputTokens: [256, 65536],
+  requestTimeoutMs: [10000, 1800000],
+});
+
+function memoryCascade(value: unknown): ConfiguredMemoryCascade | undefined {
+  if (value === undefined) return undefined;
+  const field = "configuration.memory.cascade";
+  const input = record(value, field);
+  rejectUnknown(input, ["enabled", ...Object.keys(MEMORY_CASCADE_LIMITS)], field);
+  const parsed: Record<string, number | boolean> = {};
+  if (input["enabled"] !== undefined)
+    parsed["enabled"] = boolean(input["enabled"], `${field}.enabled`);
+  for (const [key, [minimum, maximum]] of Object.entries(MEMORY_CASCADE_LIMITS)) {
+    if (input[key] === undefined) continue;
+    parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
+  }
+  return Object.freeze(parsed) as ConfiguredMemoryCascade;
 }
 
 function memoryDream(value: unknown): ConfiguredMemoryDream | undefined {
@@ -1701,6 +1701,16 @@ function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
   });
 }
 
+function parseCacheAlert(value: unknown): CacheAlertConfiguration {
+  const field = "configuration.runPolicy.cacheAlert";
+  const input = record(value, field);
+  rejectUnknown(input, ["floorPermille", "dropPermille"], field);
+  return Object.freeze({
+    floorPermille: integer(input["floorPermille"], `${field}.floorPermille`, 0, 1000),
+    dropPermille: integer(input["dropPermille"], `${field}.dropPermille`, 0, 1000),
+  });
+}
+
 function parseRunPolicy(value: unknown): RunPolicyConfiguration {
   const input = record(value, "configuration.runPolicy");
   rejectUnknown(
@@ -1712,6 +1722,8 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "toolRefusals",
       "ownerIntentCheck",
       "freezeThreadPrompts",
+      "operator",
+      "cacheAlert",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1805,6 +1817,14 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             "configuration.runPolicy.freezeThreadPrompts",
           ),
         }),
+    ...(input["operator"] === undefined
+      ? {}
+      : {
+          operator: boolean(input["operator"], "configuration.runPolicy.operator"),
+        }),
+    ...(input["cacheAlert"] === undefined
+      ? {}
+      : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
     memoryLimit,
   });
 }
@@ -1939,16 +1959,16 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "minimumSimilarity",
       "toolResultShare",
       "retrieval",
-      "conversationReview",
       "write",
       "dream",
+      "cascade",
     ],
     "configuration.memory",
   );
   const retrieval = memoryRetrieval(memory["retrieval"]);
-  const conversationReviewSettings = conversationReview(memory["conversationReview"]);
   const memoryWriteSettings = memoryWrite(memory["write"]);
   const memoryDreamSettings = memoryDream(memory["dream"]);
+  const memoryCascadeSettings = memoryCascade(memory["cascade"]);
   const minimumSimilarity =
     memory["minimumSimilarity"] === undefined
       ? undefined
@@ -2053,9 +2073,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const concurrency = record(input["concurrency"], "configuration.concurrency");
   rejectUnknown(
     concurrency,
-    ["totalRuns", "foregroundReserved", "perCategory"],
+    ["totalRuns", "foregroundReserved", "perCategory", "isolatedFailures"],
     "configuration.concurrency",
   );
+  const isolatedFailures =
+    concurrency["isolatedFailures"] === undefined
+      ? undefined
+      : record(concurrency["isolatedFailures"], "configuration.concurrency.isolatedFailures");
+  if (isolatedFailures)
+    rejectUnknown(
+      isolatedFailures,
+      ["maximum", "windowMs"],
+      "configuration.concurrency.isolatedFailures",
+    );
   const totalRuns = integer(
     concurrency["totalRuns"],
     "configuration.concurrency.totalRuns",
@@ -2071,7 +2101,14 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const deadlines = record(input["deadlines"], "configuration.deadlines");
   rejectUnknown(
     deadlines,
-    ["runMs", "workerRequestMs", "providerRequestMs", "commandWaitMs", "backgroundCommandMs"],
+    [
+      "runMs",
+      "workerRequestMs",
+      "providerRequestMs",
+      "commandWaitMs",
+      "backgroundCommandMs",
+      "approvalWaitMs",
+    ],
     "configuration.deadlines",
   );
   const runPolicy =
@@ -2185,11 +2222,9 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       ...(minimumSimilarity === undefined ? {} : { minimumSimilarity }),
       ...(toolResultShare === undefined ? {} : { toolResultShare }),
       ...(retrieval === undefined ? {} : { retrieval }),
-      ...(conversationReviewSettings === undefined
-        ? {}
-        : { conversationReview: conversationReviewSettings }),
       ...(memoryWriteSettings === undefined ? {} : { write: memoryWriteSettings }),
       ...(memoryDreamSettings === undefined ? {} : { dream: memoryDreamSettings }),
+      ...(memoryCascadeSettings === undefined ? {} : { cascade: memoryCascadeSettings }),
     }),
     repositoryAllowlistRefs: stringArray(
       input["repositoryAllowlistRefs"],
@@ -2203,6 +2238,24 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
         concurrency["perCategory"],
         "configuration.concurrency.perCategory",
       ),
+      ...(isolatedFailures === undefined
+        ? {}
+        : {
+            isolatedFailures: Object.freeze({
+              maximum: integer(
+                isolatedFailures["maximum"],
+                "configuration.concurrency.isolatedFailures.maximum",
+                1,
+                10_000,
+              ),
+              windowMs: integer(
+                isolatedFailures["windowMs"],
+                "configuration.concurrency.isolatedFailures.windowMs",
+                1000,
+                86_400_000,
+              ),
+            }),
+          }),
     }),
     deadlines: Object.freeze({
       runMs: integer(deadlines["runMs"], "configuration.deadlines.runMs", 100, 86_400_000),
@@ -2236,6 +2289,16 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
               "configuration.deadlines.backgroundCommandMs",
               1000,
               86_400_000,
+            ),
+          }),
+      ...(deadlines["approvalWaitMs"] === undefined
+        ? {}
+        : {
+            approvalWaitMs: integer(
+              deadlines["approvalWaitMs"],
+              "configuration.deadlines.approvalWaitMs",
+              60_000,
+              30 * 86_400_000,
             ),
           }),
     }),

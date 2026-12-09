@@ -1,0 +1,479 @@
+{
+  "gateway": "https://opencode.ai/inference/go/v1",
+  "model": "deepseek-v4.1-flash",
+  "runs": 3,
+  "spentUsd": 0.018463325999999995,
+  "usage": {
+    "prompt": 20721,
+    "cached": 17792,
+    "completion": 29951,
+    "calls": 39
+  },
+  "passAll": 0.9230769230769231,
+  "summary": [
+    {
+      "missedRate": 0,
+      "wrongChangeRate": 0.05263157894736842,
+      "invalidAnswers": 0
+    },
+    {
+      "missedRate": 0,
+      "wrongChangeRate": 0.05263157894736842,
+      "invalidAnswers": 0
+    },
+    {
+      "missedRate": 0,
+      "wrongChangeRate": 0.05263157894736842,
+      "invalidAnswers": 0
+    }
+  ],
+  "failed": [
+    {
+      "id": "keep-trashed-running",
+      "ok": false,
+      "trials": 3,
+      "passes": 0
+    }
+  ],
+  "raw": [
+    [
+      {
+        "id": "derived-move-commute",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          },
+          {
+            "action": "unsure",
+            "number": 4
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"},{\"number\":4,\"action\":\"unsure\"}]}"
+      },
+      {
+        "id": "derived-diet",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "给主人推荐餐厅时不必只选素食餐厅，各类餐厅都可以。"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"给主人推荐餐厅时不必只选素食餐厅，各类餐厅都可以。\"}]}"
+      },
+      {
+        "id": "derived-allergy",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "给主人点外卖时避开含花生和虾的菜"
+          },
+          {
+            "action": "update",
+            "number": 3,
+            "text": "主人不能吃寿司里的甜虾"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"给主人点外卖时避开含花生和虾的菜\"},{\"number\":3,\"action\":\"update\",\"text\":\"主人不能吃寿司里的甜虾\"}]}"
+      },
+      {
+        "id": "derived-birthday",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人的生日在3月中旬"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人的生日在3月中旬\"}]}"
+      },
+      {
+        "id": "derived-job",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "2026年12月起，和主人聊技术话题时优先聊机器学习。"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"2026年12月起，和主人聊技术话题时优先聊机器学习。\"}]}"
+      },
+      {
+        "id": "derived-chain",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人2027年起工作日住在横滨的公司宿舍"
+          },
+          {
+            "action": "update",
+            "number": 3,
+            "text": "主人2027年起周末坐新干线从横滨回大阪的家"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人2027年起工作日住在横滨的公司宿舍\"},{\"number\":3,\"action\":\"update\",\"text\":\"主人2027年起周末坐新干线从横滨回大阪的家\"}]}"
+      },
+      {
+        "id": "trashed-employer",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          },
+          {
+            "action": "stale",
+            "number": 3
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"},{\"number\":3,\"action\":\"stale\"}]}"
+      },
+      {
+        "id": "trashed-pet",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"}]}"
+      },
+      {
+        "id": "related-car",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人2026年11月起开特斯拉Model 3，不再每周给普锐斯加油。"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人2026年11月起开特斯拉Model 3，不再每周给普锐斯加油。\"}]}"
+      },
+      {
+        "id": "related-language",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人不再每周三晚上去上西班牙语课"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人不再每周三晚上去上西班牙语课\"}]}"
+      },
+      {
+        "id": "keep-tea",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "keep-ward",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "keep-trashed-running",
+        "changes": [
+          {
+            "action": "unsure",
+            "number": 2
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"unsure\"}]}"
+      }
+    ],
+    [
+      {
+        "id": "derived-move-commute",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          },
+          {
+            "action": "unsure",
+            "number": 4
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"},{\"number\":4,\"action\":\"unsure\"}]}"
+      },
+      {
+        "id": "derived-diet",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "给主人推荐餐厅时不必只选素食餐厅"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"给主人推荐餐厅时不必只选素食餐厅\"}]}"
+      },
+      {
+        "id": "derived-allergy",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "给主人点外卖时避开含花生和虾的菜"
+          },
+          {
+            "action": "update",
+            "number": 3,
+            "text": "主人不能吃寿司里的甜虾"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"给主人点外卖时避开含花生和虾的菜\"},{\"number\":3,\"action\":\"update\",\"text\":\"主人不能吃寿司里的甜虾\"}]}"
+      },
+      {
+        "id": "derived-birthday",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人的生日在3月中旬"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人的生日在3月中旬\"}]}"
+      },
+      {
+        "id": "derived-job",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "2026年12月起，和主人聊技术话题时优先聊机器学习。"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"2026年12月起，和主人聊技术话题时优先聊机器学习。\"}]}"
+      },
+      {
+        "id": "derived-chain",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "2027年起主人工作日住在横滨的公司宿舍"
+          },
+          {
+            "action": "update",
+            "number": 3,
+            "text": "2027年起主人周末坐新干线从横滨回大阪的家"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"2027年起主人工作日住在横滨的公司宿舍\"},{\"number\":3,\"action\":\"update\",\"text\":\"2027年起主人周末坐新干线从横滨回大阪的家\"}]}"
+      },
+      {
+        "id": "trashed-employer",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          },
+          {
+            "action": "stale",
+            "number": 3
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"},{\"number\":3,\"action\":\"stale\"}]}"
+      },
+      {
+        "id": "trashed-pet",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"}]}"
+      },
+      {
+        "id": "related-car",
+        "changes": [
+          {
+            "action": "unsure",
+            "number": 2
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"unsure\"}]}"
+      },
+      {
+        "id": "related-language",
+        "changes": [
+          {
+            "action": "unsure",
+            "number": 2
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"unsure\"}]}"
+      },
+      {
+        "id": "keep-tea",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "keep-ward",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "keep-trashed-running",
+        "changes": [
+          {
+            "action": "unsure",
+            "number": 2
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"unsure\"}]}"
+      }
+    ],
+    [
+      {
+        "id": "derived-move-commute",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          },
+          {
+            "action": "unsure",
+            "number": 4
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"},{\"number\":4,\"action\":\"unsure\"}]}"
+      },
+      {
+        "id": "derived-diet",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "给主人推荐餐厅时不必只选素食餐厅"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"给主人推荐餐厅时不必只选素食餐厅\"}]}"
+      },
+      {
+        "id": "derived-allergy",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "给主人点外卖时避开含花生和虾的菜"
+          },
+          {
+            "action": "update",
+            "number": 3,
+            "text": "主人不能吃寿司里的甜虾"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"给主人点外卖时避开含花生和虾的菜\"},{\"number\":3,\"action\":\"update\",\"text\":\"主人不能吃寿司里的甜虾\"}]}"
+      },
+      {
+        "id": "derived-birthday",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人的生日在3月中旬"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人的生日在3月中旬\"}]}"
+      },
+      {
+        "id": "derived-job",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "2026年12月起，和主人聊技术话题时优先聊机器学习"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"2026年12月起，和主人聊技术话题时优先聊机器学习\"}]}"
+      },
+      {
+        "id": "derived-chain",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人2027年起工作日住在横滨的公司宿舍"
+          },
+          {
+            "action": "update",
+            "number": 3,
+            "text": "主人2027年起周末坐新干线从横滨回大阪的家"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人2027年起工作日住在横滨的公司宿舍\"},{\"number\":3,\"action\":\"update\",\"text\":\"主人2027年起周末坐新干线从横滨回大阪的家\"}]}"
+      },
+      {
+        "id": "trashed-employer",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          },
+          {
+            "action": "stale",
+            "number": 3
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"},{\"number\":3,\"action\":\"stale\"}]}"
+      },
+      {
+        "id": "trashed-pet",
+        "changes": [
+          {
+            "action": "stale",
+            "number": 2
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"stale\"}]}"
+      },
+      {
+        "id": "related-car",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人2026年11月起开特斯拉Model 3，不再每周给普锐斯加油。"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人2026年11月起开特斯拉Model 3，不再每周给普锐斯加油。\"}]}"
+      },
+      {
+        "id": "related-language",
+        "changes": [
+          {
+            "action": "update",
+            "number": 2,
+            "text": "主人每周三晚上去上意大利语课"
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"update\",\"text\":\"主人每周三晚上去上意大利语课\"}]}"
+      },
+      {
+        "id": "keep-tea",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "keep-ward",
+        "changes": [],
+        "raw": "{\"changes\":[]}"
+      },
+      {
+        "id": "keep-trashed-running",
+        "changes": [
+          {
+            "action": "unsure",
+            "number": 2
+          }
+        ],
+        "raw": "{\"changes\":[{\"number\":2,\"action\":\"unsure\"}]}"
+      }
+    ]
+  ]
+}

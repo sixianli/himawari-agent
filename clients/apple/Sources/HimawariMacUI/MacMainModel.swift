@@ -9,7 +9,7 @@ public enum MacDestination: Hashable, Sendable {
     case chat
     case her(HerSection)
 
-    static let sidebarSections: [HerSection] = [.approvals, .personalization, .notifications, .passwords, .noMoreAsking]
+    static let sidebarSections: [HerSection] = [.approvals, .personalization, .notifications, .timers, .passwords, .noMoreAsking]
 }
 
 struct ChatDraft: Equatable {
@@ -56,7 +56,7 @@ public final class MacMainModel {
 
     var settingsSections: [HerSection] {
         guard let workspace else { return [] }
-        return [HerSection.about].filter { workspace.isAvailable($0, actions: app.actions) }
+        return [HerSection.about, .developer].filter { workspace.isAvailable($0, actions: app.actions) }
     }
 
     func badge(for destination: MacDestination) -> Int {

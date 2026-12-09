@@ -116,7 +116,7 @@ def remote_program():
         'documentCheck': module.DOCUMENT_TOOLS_CHECK,
         'packages': list(module.DOCUMENT_PACKAGES),
         'documentPython': module.DOCUMENT_PYTHON,
-        'requirements': (HERE / 'document-python-requirements.txt').read_text(),
+        'requirements': (HERE.parents[1] / 'packages/runtime-sandbox/computer-image/document-python-requirements.txt').read_text(),
         'bootReader': module.READ_NEXT_BOOT_KERNEL,
         'bootPaths': [module.GRUB_CONFIG, module.GRUB_ENVIRONMENT, module.BOOT_DIRECTORY],
     }

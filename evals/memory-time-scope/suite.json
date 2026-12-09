@@ -9,7 +9,6 @@
   "watch": ["apps/agent-service/src/production-memory-recall.ts"],
   "prompts": [
     "chat.identity",
-    "chat.answer-language",
     "chat.turn.context-preface",
     "chat.turn.time",
     "tools.recall",

@@ -1,8 +1,12 @@
 import type {
   MemoryBatchSourceMessage,
+  MemoryCascadeRequest,
   MemoryChangeBatch,
+  MemoryChangeBatchFlagRecord,
   MemoryChangeBatchItem,
   MemoryChangeBatchPosition,
+  MemoryChangeBatchRule,
+  MemoryChangeBatchRuleAction,
   MemoryChangeBatchStatus,
 } from "@himawari-agent/application";
 import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
@@ -12,11 +16,44 @@ import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,127}$/u;
 const FINISHED = new Set(["completed", "failed", "gave_up"]);
 const ACTIONS = new Set(["created", "updated", "trashed"]);
+const OUTCOMES = new Set(["cascaded", "skipped"]);
+const RULE_ACTIONS = new Set<MemoryChangeBatchRuleAction>(["updated", "suspended", "unsure"]);
+const RULE_PARAMETERS_MAX = 16_384;
+
+const ruleItemColumns = `batch_id AS batchId, rule_id AS ruleId, action,
+  before_revision AS beforeRevision, before_status AS beforeStatus,
+  before_parameters AS beforeParameters, after_revision AS afterRevision,
+  after_parameters AS afterParameters, recorded_at AS recordedAt,
+  undone_revision AS undoneRevision`;
+
+type RuleItemRow = Omit<MemoryChangeBatchRule, "beforeParameters" | "afterParameters"> & {
+  readonly beforeParameters: string;
+  readonly afterParameters: string | null;
+};
+
+type ChangeRuleInput = {
+  batchId: string;
+  ruleId: string;
+  expectedRevision: number;
+  action: MemoryChangeBatchRuleAction;
+  parameters: Readonly<Record<string, unknown>> | null;
+  now: string;
+};
+
+function ruleItem(row: RuleItemRow): MemoryChangeBatchRule {
+  return Object.freeze({
+    ...row,
+    beforeParameters: JSON.parse(row.beforeParameters) as unknown,
+    afterParameters:
+      row.afterParameters === null ? null : (JSON.parse(row.afterParameters) as unknown),
+  });
+}
 
 const batchColumns = `id, owner_id AS ownerId, agent_id AS agentId, kind, status, attempts,
   source_through_at AS sourceThroughAt, source_through_message_id AS sourceThroughMessageId,
   output_ref AS outputRef, error_code AS errorCode, started_at AS startedAt,
-  finished_at AS finishedAt, undone_at AS undoneAt`;
+  finished_at AS finishedAt, undone_at AS undoneAt, source_thread_id AS sourceThreadId,
+  source_run_id AS sourceRunId`;
 
 const itemColumns = `batch_id AS batchId, ordinal, memory_id AS memoryId, action,
   before_revision AS beforeRevision, before_content_ref AS beforeContentRef,
@@ -29,6 +66,16 @@ type BatchRow = Omit<MemoryChangeBatch, "sourceThrough"> & {
 };
 
 type Scope = { ownerId: OwnerId; agentId: AgentId };
+
+type BeginInput = Scope & {
+  id: string;
+  kind: string;
+  startedAt: string;
+  sourceThreadId?: string;
+  sourceRunId?: string;
+};
+
+const RUNS_PER_LOOKUP = 200;
 
 function validTime(value: unknown): value is string {
   if (typeof value !== "string") return false;
@@ -84,7 +131,7 @@ export class SqliteMemoryChangeBatchOperations {
           payload as Scope & { after: MemoryChangeBatchPosition | null; limit: number },
         );
       case "memoryChangeBatch.begin":
-        return this.begin(payload as Scope & { id: string; kind: string; startedAt: string });
+        return this.begin(payload as BeginInput);
       case "memoryChangeBatch.attachOutput":
         return this.attachOutput(payload as { id: string; outputRef: string });
       case "memoryChangeBatch.recordItem":
@@ -107,12 +154,41 @@ export class SqliteMemoryChangeBatchOperations {
         return this.listItems((payload as { batchId: string }).batchId);
       case "memoryChangeBatch.list":
         return this.list(payload as Scope & { limit: number });
+      case "memoryChangeBatch.listForRuns":
+        return this.listForRuns(payload as Scope & { runIds: readonly string[] });
       case "memoryChangeBatch.markItemUndone":
         return this.markItemUndone(
           payload as { batchId: string; ordinal: number; undoneRevision: number },
         );
       case "memoryChangeBatch.markUndone":
         return this.markUndone(payload as { id: string; undoneAt: string });
+      case "memoryChangeBatch.pendingCascades":
+        return this.pendingCascades(payload as Scope & { limit: number });
+      case "memoryChangeBatch.requestCascadeForNew":
+        return this.requestCascadeForNew(
+          payload as Scope & { memoryId: string; afterRevision: number; requestedAt: string },
+        );
+      case "memoryChangeBatch.finishCascade":
+        return this.finishCascade(
+          payload as {
+            id: number;
+            batchId: string | null;
+            outcome: "cascaded" | "skipped";
+            doneAt: string;
+          },
+        );
+      case "memoryChangeBatch.writtenByBatch":
+        return this.writtenByBatch(payload as { memoryId: MemoryId; revision: number });
+      case "memoryChangeBatch.recordFlag":
+        return this.recordFlag(payload as MemoryChangeBatchFlagRecord);
+      case "memoryChangeBatch.listFlags":
+        return this.listFlags((payload as { batchId: string }).batchId);
+      case "memoryChangeBatch.changeRule":
+        return this.changeRule(payload as ChangeRuleInput);
+      case "memoryChangeBatch.listRules":
+        return this.listRules((payload as { batchId: string }).batchId);
+      case "memoryChangeBatch.undoRule":
+        return this.undoRule(payload as { batchId: string; ruleId: string; now: string });
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown memory batch operation ${operation}`);
     }
@@ -166,9 +242,15 @@ export class SqliteMemoryChangeBatchOperations {
     ).map((row) => Object.freeze({ ...row }));
   }
 
-  private begin(input: Scope & { id: string; kind: string; startedAt: string }): MemoryChangeBatch {
+  private begin(input: BeginInput): MemoryChangeBatch {
     this.assertDiskHeadroom();
-    if (!text(input.id, 128) || !text(input.kind, 40) || !validTime(input.startedAt))
+    if (
+      !text(input.id, 128) ||
+      !text(input.kind, 40) ||
+      !validTime(input.startedAt) ||
+      (input.sourceThreadId !== undefined && !text(input.sourceThreadId, 256)) ||
+      (input.sourceRunId !== undefined && !text(input.sourceRunId, 256))
+    )
       this.fail("PORT_INVALID_OPERATION", "Memory batch is invalid");
     return this.database.transaction(() => {
       const existing = this.read(input.id);
@@ -195,10 +277,19 @@ export class SqliteMemoryChangeBatchOperations {
         this.database
           .prepare(
             `INSERT INTO memory_change_batches (
-              id, owner_id, agent_id, kind, status, attempts, started_at
-            ) VALUES (?, ?, ?, ?, 'running', 1, ?)`,
+              id, owner_id, agent_id, kind, status, attempts, started_at,
+              source_thread_id, source_run_id
+            ) VALUES (?, ?, ?, ?, 'running', 1, ?, ?, ?)`,
           )
-          .run(input.id, input.ownerId, input.agentId, input.kind, input.startedAt);
+          .run(
+            input.id,
+            input.ownerId,
+            input.agentId,
+            input.kind,
+            input.startedAt,
+            input.sourceThreadId ?? null,
+            input.sourceRunId ?? null,
+          );
       }
       const saved = this.read(input.id);
       if (!saved) return this.fail("PORT_NOT_FOUND", "Memory batch not found");
@@ -314,10 +405,34 @@ export class SqliteMemoryChangeBatchOperations {
         .prepare(
           `SELECT ${batchColumns} FROM memory_change_batches b
           WHERE owner_id = ? AND agent_id = ? AND status IN ('completed', 'gave_up')
-            AND EXISTS (SELECT 1 FROM memory_change_batch_items i WHERE i.batch_id = b.id)
+            AND (
+              EXISTS (SELECT 1 FROM memory_change_batch_items i WHERE i.batch_id = b.id)
+              OR EXISTS (SELECT 1 FROM memory_change_batch_flags f WHERE f.batch_id = b.id)
+              OR EXISTS (SELECT 1 FROM memory_change_batch_rules r WHERE r.batch_id = b.id)
+            )
           ORDER BY coalesce(finished_at, started_at) DESC, id ASC LIMIT ?`,
         )
         .all(input.ownerId, input.agentId, input.limit) as BatchRow[]
+    ).map(fromRow);
+  }
+
+  private listForRuns(input: Scope & { runIds: readonly string[] }): readonly MemoryChangeBatch[] {
+    if (
+      !Array.isArray(input.runIds) ||
+      input.runIds.length > RUNS_PER_LOOKUP ||
+      !input.runIds.every((runId) => text(runId, 256))
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory batch run lookup is invalid");
+    if (input.runIds.length === 0) return [];
+    return (
+      this.database
+        .prepare(
+          `SELECT ${batchColumns} FROM memory_change_batches
+          WHERE owner_id = ? AND agent_id = ? AND status = 'completed'
+            AND source_run_id IN (${input.runIds.map(() => "?").join(", ")})
+          ORDER BY coalesce(finished_at, started_at) ASC, id ASC`,
+        )
+        .all(input.ownerId, input.agentId, ...input.runIds) as BatchRow[]
     ).map(fromRow);
   }
 
@@ -344,5 +459,267 @@ export class SqliteMemoryChangeBatchOperations {
         )
         .run(input.undoneAt, input.id).changes === 1
     );
+  }
+
+  private pendingCascades(input: Scope & { limit: number }): readonly MemoryCascadeRequest[] {
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 200)
+      this.fail("PORT_INVALID_OPERATION", "Memory cascade listing is invalid");
+    return (
+      this.database
+        .prepare(
+          `SELECT id, memory_id AS memoryId, before_revision AS beforeRevision,
+            before_content_ref AS beforeContentRef, after_revision AS afterRevision, trashed,
+            requested_at AS requestedAt
+          FROM memory_cascade_requests
+          WHERE owner_id = ? AND agent_id = ? AND done_at IS NULL
+          ORDER BY id ASC LIMIT ?`,
+        )
+        .all(input.ownerId, input.agentId, input.limit) as (Omit<
+        MemoryCascadeRequest,
+        "trashed"
+      > & { trashed: number })[]
+    ).map((row) => Object.freeze({ ...row, trashed: row.trashed === 1 }));
+  }
+
+  private requestCascadeForNew(
+    input: Scope & { memoryId: string; afterRevision: number; requestedAt: string },
+  ): boolean {
+    this.assertDiskHeadroom();
+    if (
+      !text(input.memoryId, 256) ||
+      !Number.isSafeInteger(input.afterRevision) ||
+      input.afterRevision < 1 ||
+      !validTime(input.requestedAt)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory cascade request is invalid");
+    return (
+      this.database
+        .prepare(
+          `INSERT INTO memory_cascade_requests (
+            owner_id, agent_id, memory_id, before_revision, before_content_ref, after_revision,
+            trashed, requested_at
+          )
+          SELECT owner_id, agent_id, id, NULL, NULL, revision, 0, ?
+          FROM memory_records
+          WHERE id = ? AND owner_id = ? AND agent_id = ? AND revision = ? AND status = 'active'
+            AND category IS NOT 'rule'
+          ON CONFLICT (memory_id, after_revision) DO NOTHING`,
+        )
+        .run(input.requestedAt, input.memoryId, input.ownerId, input.agentId, input.afterRevision)
+        .changes === 1
+    );
+  }
+
+  private finishCascade(input: {
+    id: number;
+    batchId: string | null;
+    outcome: "cascaded" | "skipped";
+    doneAt: string;
+  }): void {
+    this.assertDiskHeadroom();
+    if (
+      !Number.isSafeInteger(input.id) ||
+      !OUTCOMES.has(input.outcome) ||
+      !validTime(input.doneAt) ||
+      (input.batchId !== null && !text(input.batchId, 128))
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory cascade finish is invalid");
+    this.database
+      .prepare(
+        `UPDATE memory_cascade_requests SET batch_id = ?, outcome = ?, done_at = ?
+        WHERE id = ? AND done_at IS NULL`,
+      )
+      .run(input.batchId, input.outcome, input.doneAt, input.id);
+  }
+
+  private writtenByBatch(input: { memoryId: MemoryId; revision: number }): boolean {
+    if (!text(input.memoryId, 256) || !Number.isSafeInteger(input.revision))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch lookup is invalid");
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 FROM memory_change_batch_items i
+          JOIN memory_change_batches b ON b.id = i.batch_id
+          WHERE i.memory_id = ?
+            AND ((b.kind = 'cascade' AND i.after_revision = ?) OR i.undone_revision = ?)
+          LIMIT 1`,
+        )
+        .get(input.memoryId, input.revision, input.revision) !== undefined
+    );
+  }
+
+  private recordFlag(input: MemoryChangeBatchFlagRecord): void {
+    this.assertDiskHeadroom();
+    if (!text(input.batchId, 128) || !text(input.flag, 40) || !validTime(input.flaggedAt))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch flag is invalid");
+    const batch = this.read(input.batchId);
+    const memory = this.database
+      .prepare("SELECT owner_id AS ownerId, agent_id AS agentId FROM memory_records WHERE id = ?")
+      .get(input.memoryId) as { ownerId: string; agentId: string } | undefined;
+    if (!batch || !memory || memory.ownerId !== batch.ownerId || memory.agentId !== batch.agentId)
+      this.fail("PORT_NOT_FOUND", "Memory batch flag scope not found");
+    this.database
+      .prepare(
+        `INSERT INTO memory_change_batch_flags (batch_id, memory_id, flag, flagged_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT (batch_id, memory_id) DO NOTHING`,
+      )
+      .run(input.batchId, input.memoryId, input.flag, input.flaggedAt);
+  }
+
+  private listFlags(batchId: string): readonly MemoryChangeBatchFlagRecord[] {
+    return (
+      this.database
+        .prepare(
+          `SELECT batch_id AS batchId, memory_id AS memoryId, flag, flagged_at AS flaggedAt
+          FROM memory_change_batch_flags WHERE batch_id = ? ORDER BY flagged_at, memory_id`,
+        )
+        .all(batchId) as MemoryChangeBatchFlagRecord[]
+    ).map((row) => Object.freeze({ ...row }));
+  }
+
+  private changeRule(input: ChangeRuleInput): MemoryChangeBatchRule | undefined {
+    this.assertDiskHeadroom();
+    const parameters = input.parameters === null ? null : JSON.stringify(input.parameters);
+    if (
+      !text(input.batchId, 128) ||
+      !text(input.ruleId, 64) ||
+      !Number.isSafeInteger(input.expectedRevision) ||
+      input.expectedRevision < 1 ||
+      !RULE_ACTIONS.has(input.action) ||
+      !validTime(input.now) ||
+      (input.action === "unsure") !== (parameters === null) ||
+      (parameters !== null &&
+        (typeof input.parameters !== "object" ||
+          Array.isArray(input.parameters) ||
+          parameters.length > RULE_PARAMETERS_MAX))
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory batch rule change is invalid");
+    return this.database.transaction((): MemoryChangeBatchRule | undefined => {
+      const batch = this.read(input.batchId);
+      if (!batch) this.fail("PORT_NOT_FOUND", "Memory batch not found");
+      const kept = this.ruleItem(input.batchId, input.ruleId);
+      if (kept) return kept;
+      const rule = this.database
+        .prepare(
+          `SELECT revision, status, parameters FROM rule_book_rules
+          WHERE owner_id = ? AND agent_id = ? AND rule_id = ? AND revision = ? AND status = 'active'`,
+        )
+        .get(batch.ownerId, batch.agentId, input.ruleId, input.expectedRevision) as
+        | { revision: number; status: string; parameters: string }
+        | undefined;
+      if (!rule) return undefined;
+      const scope = [batch.ownerId, batch.agentId, input.ruleId, rule.revision] as const;
+      if (input.action === "updated")
+        this.database
+          .prepare(
+            `UPDATE rule_book_rules SET parameters = ?, revision = revision + 1, updated_at = ?
+            WHERE owner_id = ? AND agent_id = ? AND rule_id = ? AND revision = ?`,
+          )
+          .run(parameters, input.now, ...scope);
+      if (input.action === "suspended")
+        this.database
+          .prepare(
+            `UPDATE rule_book_rules SET status = 'suspended', suspend_reason = 'parameters_changed',
+              suggestion = ?, review_after = NULL, review_attempts = 0, review_failure = NULL,
+              revision = revision + 1, updated_at = ?
+            WHERE owner_id = ? AND agent_id = ? AND rule_id = ? AND revision = ?`,
+          )
+          .run(parameters, input.now, ...scope);
+      const afterRevision = input.action === "unsure" ? rule.revision : rule.revision + 1;
+      if (input.action !== "unsure")
+        this.ruleHistory(batch.ownerId, batch.agentId, input.ruleId, `cascade_${input.action}`);
+      this.database
+        .prepare(
+          `INSERT INTO memory_change_batch_rules (
+            batch_id, owner_id, agent_id, rule_id, action, before_revision, before_status,
+            before_parameters, after_revision, after_parameters, recorded_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.batchId,
+          batch.ownerId,
+          batch.agentId,
+          input.ruleId,
+          input.action,
+          rule.revision,
+          rule.status,
+          rule.parameters,
+          afterRevision,
+          parameters,
+          input.now,
+        );
+      return this.ruleItem(input.batchId, input.ruleId);
+    })();
+  }
+
+  private ruleHistory(ownerId: string, agentId: string, ruleId: string, reason: string): void {
+    this.database
+      .prepare(
+        `INSERT INTO rule_book_history (
+          owner_id, agent_id, rule_id, revision, parameters, status, source, source_memory_id,
+          change_reason, changed_at
+        ) SELECT owner_id, agent_id, rule_id, revision, parameters, status, source,
+          source_memory_id, ?, updated_at
+        FROM rule_book_rules WHERE owner_id = ? AND agent_id = ? AND rule_id = ?`,
+      )
+      .run(reason, ownerId, agentId, ruleId);
+  }
+
+  private ruleItem(batchId: string, ruleId: string): MemoryChangeBatchRule | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT ${ruleItemColumns} FROM memory_change_batch_rules WHERE batch_id = ? AND rule_id = ?`,
+      )
+      .get(batchId, ruleId) as RuleItemRow | undefined;
+    return row ? ruleItem(row) : undefined;
+  }
+
+  private listRules(batchId: string): readonly MemoryChangeBatchRule[] {
+    if (!text(batchId, 128)) this.fail("PORT_INVALID_OPERATION", "Memory batch id is invalid");
+    return (
+      this.database
+        .prepare(
+          `SELECT ${ruleItemColumns} FROM memory_change_batch_rules
+          WHERE batch_id = ? ORDER BY recorded_at, rule_id`,
+        )
+        .all(batchId) as RuleItemRow[]
+    ).map(ruleItem);
+  }
+
+  private undoRule(input: { batchId: string; ruleId: string; now: string }): boolean {
+    this.assertDiskHeadroom();
+    if (!text(input.batchId, 128) || !text(input.ruleId, 64) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch rule undo is invalid");
+    return this.database.transaction((): boolean => {
+      const item = this.ruleItem(input.batchId, input.ruleId);
+      const batch = this.read(input.batchId);
+      if (!item || !batch || item.action === "unsure" || item.undoneRevision !== null) return false;
+      const restored = this.database
+        .prepare(
+          `UPDATE rule_book_rules SET parameters = ?, status = ?, suspend_reason = NULL,
+            suggestion = NULL, review_after = NULL, review_attempts = 0, review_failure = NULL,
+            revision = revision + 1, updated_at = ?
+          WHERE owner_id = ? AND agent_id = ? AND rule_id = ? AND revision = ?`,
+        )
+        .run(
+          JSON.stringify(item.beforeParameters),
+          item.beforeStatus,
+          input.now,
+          batch.ownerId,
+          batch.agentId,
+          input.ruleId,
+          item.afterRevision,
+        ).changes;
+      if (restored !== 1) return false;
+      this.ruleHistory(batch.ownerId, batch.agentId, input.ruleId, "batch_undone");
+      this.database
+        .prepare(
+          `UPDATE memory_change_batch_rules SET undone_revision = ?
+          WHERE batch_id = ? AND rule_id = ?`,
+        )
+        .run(item.afterRevision + 1, input.batchId, input.ruleId);
+      return true;
+    })();
   }
 }

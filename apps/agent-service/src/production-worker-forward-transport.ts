@@ -101,21 +101,13 @@ function matchesMessage(
 }
 
 export interface ProductionWorkerForwardTransportOptions {
-  /** The authenticated AgentServiceExecutionClient or another ExecutionTransportPort. */
   readonly transport: ExecutionTransportPort;
-  /** The sole process-local writer; the forwarder has no read or replace capability. */
   readonly parentBindingWriter: ProductionWorkerParentBindingRegistryWriter;
-  /** Resolve a complete trusted parent from Agent-side delegation state. */
   readonly parentBindingFor: (
     message: ProductionWorkerForwardRequest,
   ) => ProductionExecutionAdmissionParentBinding;
 }
 
-/**
- * Registers a parent before forwarding any delegate or execute request to the
- * authenticated Worker transport. It never retries or removes a binding when
- * the underlying send has an unknown outcome.
- */
 export class ProductionWorkerForwardTransport implements ExecutionTransportPort {
   readonly #options: ProductionWorkerForwardTransportOptions;
 

@@ -2,9 +2,9 @@ import * as application from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
-import * as capture from "../src/production-memory-capture.js";
+import * as capture from "../src/production-memory-candidates.js";
+import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
-import * as review from "../src/production-memory-conversation-review.js";
 import * as dream from "../src/production-memory-dream.js";
 
 const message = "我下周三要去大阪出差，记得提醒我前一天订酒店。";
@@ -39,7 +39,8 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseMemoryCandidates: capture.parseMemoryCandidates,
   parseSupportVerdict: capture.parseSupportVerdict,
   parseMemoryClassifications: classification.parseMemoryClassifications,
-  parseConversationReview: review.parseConversationReview,
+  parseImportSplit: classification.parseImportSplit,
+  parseCascade: cascade.parseCascade,
   parseDream: dream.parseDream,
   parseImportDuplicateAnswers: application.parseImportDuplicateAnswers,
   parseOwnerIntentDecision: application.parseOwnerIntentDecision,
@@ -53,41 +54,34 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseRuleReviewAnswer: application.parseRuleReviewAnswer,
 };
 
-const NOT_COVERED = new Set(["memory.consolidation", "memory.consolidation.format"]);
-
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
-  it("names a real parser for every catalog prompt that asks for a structured answer, or lists it as not covered", () => {
+  it("names a real parser for every catalog prompt that asks for a structured answer", () => {
     const structured = (Object.values(catalog) as unknown[])
       .filter(isEntry)
       .filter((entry) => entry.output === "json" || entry.output === "structured-choice");
     const problems = structured.flatMap((entry) => {
-      if (NOT_COVERED.has(entry.id))
-        return entry.parser === undefined ? [] : [`LISTED_BUT_HAS_PARSER ${entry.id}`];
       if (entry.parser === undefined) return [`NO_PARSER ${entry.id}`];
       return typeof PARSERS[entry.parser] === "function"
         ? []
         : [`UNKNOWN_PARSER ${entry.id} ${entry.parser}`];
     });
     expect(problems).toEqual([]);
-    expect(
-      structured
-        .filter((entry) => !NOT_COVERED.has(entry.id))
-        .map(({ id }) => id)
-        .sort(),
-    ).toEqual(
+    expect(structured.map(({ id }) => id).sort()).toEqual(
       [
         "authorization.owner-intent-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
-        "memory.capture",
+        "memory.cascade",
+        "memory.cascade.imported",
+        "memory.cascade.rules",
         "perception.extract",
         "perception.image.understand",
         "memory.classification",
         "memory.confirmation-judge",
-        "memory.conversation-review",
         "memory.dream",
         "memory.import-duplicate-question",
+        "memory.import.split",
         "review.prereview",
         "review.typesafe-questions",
         "rule.review",
@@ -98,13 +92,24 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
   it("dream: accepts the example JSON the prompt shows, also inside a Markdown fence, and rejects plain text", () => {
     const example = catalog.MEMORY_DREAM.text.match(/(\{"changes":\[\{.*?\}\]\})。/u)?.[1];
     expect(example).toBeDefined();
-    const parsed = dream.parseDream({ output: example ?? "", numbers: new Set([3, 5]) });
-    expect(parsed.changes.map(({ action }) => action)).toEqual(["save", "update", "forget"]);
+    const shown = { numbers: new Set([3, 5, 7]), checks: new Set([7]) };
+    const parsed = dream.parseDream({ output: example ?? "", ...shown });
+    expect(parsed.changes.map(({ action }) => action)).toEqual([
+      "check",
+      "save",
+      "update",
+      "forget",
+    ]);
     expect(parsed.invalid).toBe(0);
     expect(
-      dream.parseDream({ output: `\`\`\`json\n${example}\n\`\`\``, numbers: new Set([3, 5]) })
-        .changes,
-    ).toHaveLength(3);
+      dream.parseDream({ output: `\`\`\`json\n${example}\n\`\`\``, ...shown }).changes,
+    ).toHaveLength(4);
+    expect(
+      dream.parseDream({
+        output: JSON.stringify({ changes: [{ action: "check", number: 3, supported: true }] }),
+        ...shown,
+      }),
+    ).toMatchObject({ changes: [], invalid: 1 });
     expect(dream.parseDream({ output: '{"changes":[]}', numbers: new Set() }).changes).toEqual([]);
     expect(() => dream.parseDream({ output: "好的，整理完了。", numbers: new Set() })).toThrow(
       "MEMORY_DREAM_RESPONSE_INVALID",
@@ -121,6 +126,85 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         numbers: new Set([3, 5]),
       }),
     ).toMatchObject({ changes: [], invalid: 3 });
+  });
+
+  it("cascade: accepts the example JSON the prompt shows, keeps each action to its kind of memory, and rejects plain text", () => {
+    const example = catalog.MEMORY_CASCADE.text.match(/(\{"changes":\[\{.*?\}\]\})。/u)?.[1];
+    expect(example).toBeDefined();
+    const sets = { derived: new Set([7, 9]), related: new Set([12]) };
+    const parsed = cascade.parseCascade({ output: example ?? "", ...sets });
+    expect(parsed.changes.map(({ action }) => action)).toEqual(["update", "stale", "unsure"]);
+    expect(parsed.invalid).toBe(0);
+    expect(
+      cascade.parseCascade({ output: `\`\`\`json\n${example}\n\`\`\``, ...sets }).changes,
+    ).toHaveLength(3);
+    expect(() => cascade.parseCascade({ output: "都不用改。", ...sets })).toThrow(
+      "MEMORY_CASCADE_RESPONSE_INVALID",
+    );
+    expect(
+      cascade.parseCascade({
+        output: JSON.stringify({
+          changes: [
+            { number: 12, action: "stale" },
+            { number: 9, action: "unsure" },
+            { number: 7, action: "update", text: " " },
+            { number: 3, action: "update", text: "x" },
+            { number: 9, action: "stale" },
+            { number: 9, action: "stale" },
+          ],
+        }),
+        ...sets,
+      }),
+    ).toMatchObject({ changes: [{ number: 9, action: "stale" }], invalid: 5 });
+  });
+
+  it("[ADR-0318-rules] cascade: reads the rule items the rules section shows, only for rules it was given, once each", () => {
+    const shown = catalog.MEMORY_CASCADE_RULES.text.match(
+      /(\{"rule":"R1".*?\}) 或 (\{"rule":"R2".*?\})。/u,
+    );
+    expect(shown).not.toBeNull();
+    const update = {
+      rule: "R1",
+      action: "update",
+      type: "mail_must_notify",
+      params: { senderDomains: ["new.example"] },
+      summary: "新公司的来信要提醒我",
+    };
+    const parsed = cascade.parseCascade({
+      output: JSON.stringify({
+        changes: [
+          update,
+          JSON.parse(shown?.[2] ?? "{}"),
+          { rule: "R3", action: "unsure" },
+          { rule: "R1", action: "unsure" },
+          { rule: "R2", action: "stale" },
+        ],
+      }),
+      derived: new Set(),
+      related: new Set(),
+      rules: new Set(["R1", "R2"]),
+      restore: (text) => text.replace("new.example", "tokyo.example"),
+    });
+    expect(parsed.rules).toEqual([
+      {
+        action: "update",
+        rule: "R1",
+        proposal: {
+          type: "mail_must_notify",
+          params: { senderDomains: ["tokyo.example"] },
+          summary: "新公司的来信要提醒我",
+        },
+      },
+      { action: "unsure", rule: "R2" },
+    ]);
+    expect(parsed.invalid).toBe(3);
+    expect(
+      cascade.parseCascade({
+        output: JSON.stringify({ changes: [update] }),
+        derived: new Set(),
+        related: new Set(),
+      }),
+    ).toMatchObject({ rules: [], invalid: 1 });
   });
 
   it("memory capture: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {
@@ -174,6 +258,47 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ["0"],
       ).size,
     ).toBe(0);
+  });
+
+  it("[ADR-0318-import] import split: reads the memories JSON the prompt shows, drops empty or overlong items, files unknown kinds as other, and rejects plain text", () => {
+    const example = catalog.MEMORY_IMPORT_SPLIT.text.match(/(\{"memories":\[\{.*?\}\]\})。/u)?.[1];
+    expect(example).toBeDefined();
+    expect(classification.parseImportSplit(example ?? "")).toEqual([
+      { text: "...", category: "identity" },
+    ]);
+    const answer = JSON.stringify({
+      memories: [
+        { text: " 主人住在东京 ", category: "identity" },
+        { text: "主人喜欢抹茶", category: "favorite-drink" },
+        { text: "", category: "preference" },
+        { text: "长".repeat(classification.IMPORT_SPLIT_TEXT_MAXIMUM + 1), category: "other" },
+        "主人养猫",
+      ],
+    });
+    expect(classification.parseImportSplit(`\`\`\`json\n${answer}\n\`\`\``)).toEqual([
+      { text: "主人住在东京", category: "identity" },
+      { text: "主人喜欢抹茶", category: "other" },
+    ]);
+    expect(classification.parseImportSplit('{"memories":[]}')).toEqual([]);
+    expect(() => classification.parseImportSplit("好的")).toThrow(
+      "MEMORY_IMPORT_SPLIT_RESPONSE_INVALID",
+    );
+    expect(() => classification.parseImportSplit('{"items":[]}')).toThrow(
+      "MEMORY_IMPORT_SPLIT_RESPONSE_INVALID",
+    );
+  });
+
+  it("[ADR-0318-import] import split: cuts a long paste at line ends, cuts a line longer than a piece, and drops blank pieces", () => {
+    expect(classification.importSplitChunks("一二三\n四五六\n七八九", 8)).toEqual([
+      "一二三\n四五六",
+      "七八九",
+    ]);
+    expect(classification.importSplitChunks("一二三四五六七", 3)).toEqual([
+      "一二三",
+      "四五六",
+      "七",
+    ]);
+    expect(classification.importSplitChunks("\n  \n", 10)).toEqual([]);
   });
 
   it("[P4-5] real eval question: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {

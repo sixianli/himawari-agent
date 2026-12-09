@@ -119,6 +119,16 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     },
     [{ when: { action: "clear_records" }, tier: 4 }],
   ),
+  setting("proactive.account.disconnect", "proactive.overview.read", 3, {
+    zh: "断开一个邮箱账号",
+    en: "Disconnect one mailbox account",
+    ja: "メールアカウントを1つ切断",
+  }),
+  setting("proactive.account.set_default", "proactive.overview.read", 2, {
+    zh: "更改默认发信邮箱",
+    en: "Change the default sending mailbox",
+    ja: "既定の送信メールアカウントを変更",
+  }),
   setting("proactive.source.settings.set", "proactive.sources.read", 2, {
     zh: "提醒来源的开关和每天条数",
     en: "Reminder source switch and daily limits",
@@ -173,9 +183,8 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   ),
   notSetting("decision.spoken.rate", ACTS_ON_ONE_ITEM),
   notSetting("memory.approval.respond", ANSWERS_A_CARD),
-  notSetting("memory.tidy.undo", MEMORY_CONTENT),
   notSetting("memory.reminder.respond", ACTS_ON_ONE_ITEM),
-  notSetting("memory.reminder.create", "建提醒走提醒工具 reminder_set"),
+  notSetting("memory.reminder.create", "建提醒走提醒工具 reminder_create"),
   notSetting("memory.rule.respond", ACTS_ON_ONE_ITEM),
   notSetting("memory.create", MEMORY_CONTENT),
   notSetting("memory.category.set", MEMORY_CONTENT),
@@ -191,7 +200,7 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("memory.mcpSync.projectDecide", ANSWERS_A_CARD),
   notSetting("memory.mcpSync.noteDecide", ANSWERS_A_CARD),
   notSetting("memory.mcpSync.attentionResolve", ANSWERS_A_CARD),
-  notSetting("memory.conversationReview.undo", MEMORY_CONTENT),
+  notSetting("memory.batch.undo", MEMORY_CONTENT),
   notSetting("memory.review.respond", ACTS_ON_ONE_ITEM),
   notSetting("memory.review.reportMissed", ACTS_ON_ONE_ITEM),
   setting("device.rename", "device.list.read", 3, {
@@ -224,6 +233,7 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("data.export.start", EXPORT_FILE),
   notSetting("data.export.cancel", EXPORT_FILE),
   notSetting("memory.import.commit", MEMORY_CONTENT),
+  notSetting("memory.import.paste", MEMORY_CONTENT),
   notSetting("memory.import.undo", MEMORY_CONTENT),
   notSetting("memory.mutate", MEMORY_CONTENT),
   setting(
@@ -300,6 +310,6 @@ export function chatSettingTier(setting: ChatSetting, payload: unknown): ChatSet
     .filter((rule) => matches(payload, rule.when))
     .map((rule) => rule.tier);
   if (raised.length > 0) return Math.max(...raised) as ChatSettingTier;
-  if (requiredClientTier(setting.entry, payload) === "tighten") return 1;
+  if (!setting.entry.ownSide && requiredClientTier(setting.entry, payload) === "tighten") return 1;
   return setting.row.tier;
 }

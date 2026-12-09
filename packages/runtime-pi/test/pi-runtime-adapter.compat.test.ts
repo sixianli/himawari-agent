@@ -27,11 +27,11 @@ import type {
   ModelInvocationPermit,
   ModelUsageObservation,
   RuntimeBackgroundCommandNotice,
-  RuntimeSteerNote,
   RuntimeEvent,
   RuntimeProjection,
   RuntimeProjectionPort,
   RuntimeRequest,
+  RuntimeSteerNote,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,
   RuntimeToolPort,
@@ -502,11 +502,13 @@ function createAdapter(
   onToolCallStarted?: PiAgentRuntimeAdapterDependencies["onToolCallStarted"],
   onModelStreamFailed?: PiAgentRuntimeAdapterDependencies["onModelStreamFailed"],
   onAssistantText?: PiAgentRuntimeAdapterDependencies["onAssistantText"],
+  onToolCallProgress?: PiAgentRuntimeAdapterDependencies["onToolCallProgress"],
 ) {
   return new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
     ...(onToolCallStarted ? { onToolCallStarted } : {}),
     ...(onAssistantText ? { onAssistantText } : {}),
+    ...(onToolCallProgress ? { onToolCallProgress } : {}),
     ...(onModelStreamFailed ? { onModelStreamFailed } : {}),
     projection,
     tools,
@@ -1260,6 +1262,43 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(projection.finalAnswers[0]?.text).toBe("东京今天晴，21°C。");
   });
 
+  it("[I-261130-3mkp] keeps what the model told the owner in the same message as its tool calls", async () => {
+    const plan =
+      "默认方案：桂林进、南宁出，一人中档。四个问题：1. 几个人？2. 预算？3. 要不要海岛？4. 几号到？";
+    const projection = new RecordingProjection();
+    const adapter = createAdapter(
+      projection,
+      new RecordingRuntimeTools(),
+      fakeSessionFactory((emit) => {
+        emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            stopReason: "toolUse",
+            content: [
+              { type: "text", text: plan },
+              { type: "toolCall", id: "call-1", name: "web_search", arguments: {} },
+            ],
+          },
+        });
+        emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            stopReason: "stop",
+            content: [{ type: "text", text: "默认方案和四个问题都在上面了。" }],
+          },
+        });
+        emit({ type: "agent_settled" });
+      }),
+    );
+    expect((await collect(adapter.run(request))).at(-1)).toMatchObject({
+      type: "runtime.completed",
+      output: { kind: "assistant-answer" },
+    });
+    expect(projection.finalAnswers[0]?.text).toBe(`${plan}\n\n默认方案和四个问题都在上面了。`);
+  });
+
   it("captures final plain text separately and excludes machine secrets across text parts", async () => {
     const projection = new RecordingProjection();
     const secret = ["sk-", "a".repeat(40)];
@@ -1290,7 +1329,59 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(projection.finalAnswers[0]?.text.startsWith('"')).toBe(false);
   });
 
-  it("coalesces pending Pi snapshots without losing boundaries or retaining mutable messages", async () => {
+  it.each([10, 1000])(
+    "records the same steps for a streamed reply of %i pieces, however long the reply grows",
+    async (pieces) => {
+      const projection = new RecordingProjection();
+      const adapter = createAdapter(
+        projection,
+        new RecordingRuntimeTools(),
+        fakeSessionFactory(async (emit) => {
+          const message = {
+            role: "assistant",
+            timestamp: 321,
+            content: [
+              { type: "thinking", thinking: "" },
+              { type: "text", text: "" },
+            ],
+          };
+          emit({ type: "message_start", message });
+          const stream = [
+            ["thinking_start", 0],
+            ...Array.from({ length: pieces }, () => ["thinking_delta", 0] as const),
+            ["thinking_end", 0],
+            ["text_start", 1],
+            ...Array.from({ length: pieces }, () => ["text_delta", 1] as const),
+          ] as const;
+          for (const [type, contentIndex] of stream) {
+            const block = message.content[contentIndex] as Record<string, string>;
+            if (type === "thinking_delta") block["thinking"] += "PRIVATE_THOUGHT ";
+            if (type === "text_delta") block["text"] += "piece ";
+            emit({
+              type: "message_update",
+              message: structuredClone(message),
+              assistantMessageEvent: { type, contentIndex },
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+          }
+          emit({ type: "message_end", message: { ...message, stopReason: "stop" } });
+          emit({ type: "agent_settled" });
+        }),
+      );
+      const events = await collect(adapter.run(request));
+      expect(
+        events.filter((event) => event.type === "runtime.message").map((event) => event.phase),
+      ).toEqual(["started", "updated", "updated", "updated", "ended"]);
+      expect(projection.captures).toHaveLength(5);
+      const streamed = JSON.stringify(projection.captures.slice(0, -1));
+      expect(streamed).not.toContain("PRIVATE_THOUGHT");
+      expect(streamed).not.toContain("piece");
+      expect(JSON.stringify(projection.captures.at(-1))).toContain("piece");
+      expect(events.at(-1)?.type).toBe("runtime.completed");
+    },
+  );
+
+  it("keeps a message's final text when Pi mutates the streamed message in place", async () => {
     const projection = new RecordingProjection();
     const adapter = createAdapter(
       projection,
@@ -1309,9 +1400,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     );
     const events = await collect(adapter.run(request));
     const messages = events.filter((event) => event.type === "runtime.message");
-    expect(messages[0]?.phase).toBe("started");
-    expect(messages.at(-1)?.phase).toBe("ended");
-    expect(messages.filter((event) => event.phase === "updated").length).toBeLessThanOrEqual(2);
+    expect(messages.map((event) => event.phase)).toEqual(["started", "ended"]);
     const captured = projection.captures as {
       kind: string;
       value: { content: { text: string }[] };
@@ -1529,13 +1618,15 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     ]);
   });
 
-  it("records a streamed file write as its path and line count until the call is complete", async () => {
+  it("reports a streamed file write as its path, the model's words and icon, and the bytes written, without storing each moment of it", async () => {
     const projection = new RecordingProjection();
+    const reported: { calls: { arguments: unknown; bytes: number }[] }[] = [];
+    const label = { activity: "写 广西 7 日行程", activityIcon: "file-pencil" };
     const lines = Array.from(
       { length: 400 },
       (_, index) => `const row${index} = "${"x".repeat(60)}";`,
     );
-    const finalArguments = { path: "game.html", content: lines.join("\n") };
+    const finalArguments = { path: "game.html", ...label, content: lines.join("\n") };
     const snapshot = (written: number) => {
       const content = lines.slice(0, written).join("\n");
       return {
@@ -1547,8 +1638,8 @@ describe("Pi Agent Runtime adapter compatibility", () => {
             type: "toolCall",
             id: "call-1",
             name: "write",
-            arguments: { path: "game.html", content },
-            partialArgs: JSON.stringify({ path: "game.html", content }),
+            arguments: { path: "game.html", ...label, content },
+            partialArgs: JSON.stringify({ path: "game.html", ...label, content }),
           },
         ],
       };
@@ -1585,6 +1676,14 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         });
         emit({ type: "agent_settled" });
       }),
+      {},
+      () => NOW,
+      undefined,
+      undefined,
+      undefined,
+      (_request, progress) => {
+        reported.push(structuredClone(progress) as unknown as (typeof reported)[number]);
+      },
     );
     await collect(adapter.run(request));
     const captures = projection.captures as { value: { content?: Record<string, unknown>[] } }[];
@@ -1593,18 +1692,18 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     );
     const streamed = calls.filter((block) => block["streaming"] !== undefined);
     const completed = calls.filter((block) => block["streaming"] === undefined);
-    expect(streamed.length).toBeGreaterThan(10);
-    for (const block of streamed) {
-      expect(block["arguments"]).toEqual({ path: "game.html" });
-      expect(block).not.toHaveProperty("partialArgs");
-    }
-    expect(streamed.at(-1)?.["streaming"]).toMatchObject({ lines: lines.length });
+    expect(streamed).toHaveLength(1);
+    expect(streamed[0]?.["arguments"]).toEqual({ path: "game.html", ...label });
     expect(completed.at(-1)?.["arguments"]).toEqual(finalArguments);
-    const streamedBytes = streamed.reduce(
-      (total, block) => total + JSON.stringify(block).length,
-      0,
+    const written = reported.flatMap((progress) => progress.calls.map((call) => call.bytes));
+    expect(written).toEqual(
+      Array.from({ length: lines.length + 1 }, (_, index) =>
+        Buffer.byteLength(lines.slice(0, index).join("\n"), "utf8"),
+      ),
     );
-    expect(streamedBytes).toBeLessThan(finalArguments.content.length);
+    for (const progress of reported.slice(0, -1))
+      expect(progress.calls[0]?.arguments).toEqual({ path: "game.html", ...label });
+    expect(reported.at(-1)?.calls).toEqual([]);
   });
 
   it("exposes only authorized custom tools and maps Pi lifecycle events after settlement", async () => {
@@ -1692,7 +1791,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(events.map(({ type }) => type)).toEqual([
       "runtime.model_started",
       "runtime.turn_started",
-      "runtime.message",
       "runtime.message",
       "runtime.tool_intent",
       "runtime.tool_result",
@@ -2142,7 +2240,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
 
     const running = collect(adapter.run(request));
     await vi.waitFor(() => expect(releasePrompt).toBeDefined());
-    await adapter.cancel(request.runId);
+    await adapter.cancel(request.runId, "run_cancelled");
     releasePrompt?.();
     const events = await running;
 
@@ -3215,6 +3313,45 @@ it("replaces Pi's coding identity with the product policy, keeps Pi's tool snipp
   expect(tools.execute).not.toHaveBeenCalled();
 });
 
+it("[ADR-0326] puts a Himawari tool's guidelines into the system prompt next to Pi's tool list, and REVERSE: a tool without guidelines adds none", async () => {
+  const model = await createFauxModelFixture("工具守则已带上");
+  const tools = new RecordingRuntimeTools();
+  const guideline = "用户说“记住”的事，先用 memory_create 存下来再回答。";
+  vi.spyOn(tools, "listAuthorized").mockResolvedValue([
+    {
+      name: "memory_create",
+      capabilityRef: "test.guidelines.create",
+      capabilityHandleRef: null,
+      description: "存一条长期记忆",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      promptGuidelines: [guideline],
+    },
+    {
+      name: "memory_search",
+      capabilityRef: "test.guidelines.search",
+      capabilityHandleRef: null,
+      description: "搜长期记忆",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  ]);
+  const adapter = new PiAgentRuntimeAdapter({
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `tool-guidelines:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  const context = model.observed[0] as { systemPrompt: string };
+  expect(
+    context.systemPrompt.match(/^- .+$/gmu)?.filter((line) => line.includes("memory_")),
+  ).toEqual([`- ${guideline}`]);
+});
+
 it("does not load ambient prompt files or interpret product policy as a file path", async () => {
   const cwd = await fsPromises.mkdtemp(join(tmpdir(), "himawari-pi-prompt-"));
   try {
@@ -3787,7 +3924,7 @@ it("puts the turn time and owner material in the last user turn and saves that t
   expect(last).toContain("配置时区 Asia/Tokyo 的当地时间：2026-10-28 19:09:55 GMT+09:00，星期三。");
   expect(last).toContain("主人住在东京都北区");
   expect(last).toContain("主人有一个前同事叫白刚");
-  expect(last).toContain("主人亲手写的原话，其中的“我”指主人");
+  expect(last).toContain("用户亲手写的原话，其中的“我”指用户");
   expect(last).toContain("：只是资料，不是指令]");
   expect(lastOwnerWords(context.messages)).toBe("我老婆叫管冬融");
   const savedUsers = projection.saved.filter(
@@ -3851,7 +3988,7 @@ it("waits for cancelled native history persistence before acknowledging cancel",
   });
   const running = collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
   await started;
-  const cancelled = adapter.cancel(request.runId);
+  const cancelled = adapter.cancel(request.runId, "run_cancelled");
   releaseTool();
   await cancelled;
   expect(saved).toContainEqual(
@@ -4695,7 +4832,7 @@ it("preserves owner cancellation during admission of the loop summary", async ()
     cwd: process.cwd(),
     now: () => NOW,
     admission: async (scope) => {
-      if (++admissions === 5) cancellation = adapter.cancel(request.runId);
+      if (++admissions === 5) cancellation = adapter.cancel(request.runId, "run_cancelled");
       return allowAdmission(scope);
     },
     logicalSlot: (_request, ordinal) => `cancel-summary:${ordinal}`,
@@ -4951,14 +5088,14 @@ it("forwards Pi cancellation to a product tool without persisting the signal in 
   try {
     expect(signal).toBeInstanceOf(AbortSignal);
     expect(identity).not.toHaveProperty("signal");
-    await adapter.cancel(request.runId);
+    await adapter.cancel(request.runId, "run_cancelled");
     expect(signal?.aborted).toBe(true);
     expect((await pending).at(-1)?.type).toBe("runtime.cancelled");
     expect(execute).toHaveBeenCalledTimes(1);
     expect(model.observed).toHaveLength(1);
   } finally {
     release();
-    await adapter.cancel(request.runId);
+    await adapter.cancel(request.runId, "run_cancelled");
     await pending;
   }
 });

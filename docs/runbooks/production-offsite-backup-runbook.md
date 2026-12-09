@@ -41,7 +41,7 @@ date: "2026-11-26"
 | --- | --- | --- |
 | `himawari-backup.timer` | 每天 03:30 左右 | 拍恢复点、上传、按保留规则删旧快照、本机只留最近 3 个恢复点 |
 | `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新拍一份并上传，再从对象存储下载回来，在临时目录用当前版本的 `himawari backup verify` 解密核对，最后抽查 10% 的仓库数据 |
-| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 拍一份 `pre-deploy` 快照；失败就不上线 |
+| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 拍一份 `pre-deploy` 快照（磁盘读写限速 15M，避免拖慢线上库）；失败就不上线 |
 
 保留规则（`scripts/operations/backup/pins.json`）：日备 7 天、周备 4 周、上线前 5 份、演练 2 份。
 

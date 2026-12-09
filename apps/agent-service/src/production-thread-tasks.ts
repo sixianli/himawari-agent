@@ -22,7 +22,12 @@ import {
 } from "@himawari-agent/prompt-catalog";
 
 export const THREAD_TASK_CAPABILITY_PREFIX = "owner.plan.";
-export const THREAD_TASK_TOOLS = ["task_create", "task_update", "task_list", "task_get"] as const;
+export const THREAD_TASK_TOOLS = [
+  "plan_item_create",
+  "plan_item_update",
+  "plan_item_list",
+  "plan_item_get",
+] as const;
 export type ThreadTaskTool = (typeof THREAD_TASK_TOOLS)[number];
 
 const SUBJECT_LIMIT = 200;
@@ -85,7 +90,7 @@ export function threadTaskDescriptors(): readonly RuntimeToolDescriptor[] {
     contextRetention: "keep",
   });
   return [
-    descriptor("task_create", TOOL_TASK_CREATE.text, {
+    descriptor("plan_item_create", TOOL_TASK_CREATE.text, {
       type: "object",
       properties: {
         subject: { type: "string", minLength: 1, maxLength: SUBJECT_LIMIT },
@@ -96,7 +101,7 @@ export function threadTaskDescriptors(): readonly RuntimeToolDescriptor[] {
       required: ["subject", "description", "active_form"],
       additionalProperties: false,
     }),
-    descriptor("task_update", TOOL_TASK_UPDATE.text, {
+    descriptor("plan_item_update", TOOL_TASK_UPDATE.text, {
       type: "object",
       properties: {
         task: number,
@@ -111,12 +116,12 @@ export function threadTaskDescriptors(): readonly RuntimeToolDescriptor[] {
       required: ["task"],
       additionalProperties: false,
     }),
-    descriptor("task_list", TOOL_TASK_LIST.text, {
+    descriptor("plan_item_list", TOOL_TASK_LIST.text, {
       type: "object",
       properties: {},
       additionalProperties: false,
     }),
-    descriptor("task_get", TOOL_TASK_GET.text, {
+    descriptor("plan_item_get", TOOL_TASK_GET.text, {
       type: "object",
       properties: { task: number },
       required: ["task"],
@@ -179,13 +184,13 @@ export class ProductionThreadTasks {
     const conversation = await this.#options.conversation(invocation.runId);
     if (!conversation || conversation.kind === "other") throw new SubthreadToolError("NOT_HERE");
     const args = invocation.arguments;
-    if (tool === "task_create") return this.#create(invocation, conversation, args);
-    if (tool === "task_update") return this.#update(invocation, conversation, args);
-    if (tool === "task_list") {
+    if (tool === "plan_item_create") return this.#create(invocation, conversation, args);
+    if (tool === "plan_item_update") return this.#update(invocation, conversation, args);
+    if (tool === "plan_item_list") {
       onlyArguments(args, []);
       return this.#list(conversation.threadId);
     }
-    if (tool === "task_get") {
+    if (tool === "plan_item_get") {
       onlyArguments(args, ["task"]);
       return this.#get(conversation.threadId, args["task"]);
     }

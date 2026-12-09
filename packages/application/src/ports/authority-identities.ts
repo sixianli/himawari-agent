@@ -11,12 +11,6 @@ import type {
   RunId,
 } from "@himawari-agent/domain";
 
-/**
- * The narrow identity boundary shared by a service composition root and its
- * durable adapters.  Domain validation and composite lease construction stay
- * in application; host code supplies only entropy and already-branded
- * product scope.
- */
 export interface ApplicationServiceIdentityFactory {
   createAuthorityLease(input: {
     readonly ownerId: OwnerId;

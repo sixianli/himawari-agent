@@ -70,7 +70,6 @@ async function verifyPassword(password: string, encoded: string): Promise<boolea
   }
 }
 
-/** Returned once to the host administrator, never logged or sent to a model. */
 export function createAccountFactors(username: string): {
   secret: Uint8Array;
   uri: string;

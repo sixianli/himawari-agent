@@ -1,3 +1,5 @@
+import CoreGraphics
+import Foundation
 import SwiftUI
 
 public struct SunflowerMark: View {
@@ -9,8 +11,14 @@ public struct SunflowerMark: View {
         case growingOnce(from: Date)
     }
 
+    public enum Finish: Equatable, Sendable {
+        case flat
+        case beads
+    }
+
     private let motion: Motion
     private let seeds: Int?
+    private let finish: Finish
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
     @Environment(\.colorScheme) private var colorScheme
@@ -18,20 +26,35 @@ public struct SunflowerMark: View {
     public init(growing: Bool = false) {
         motion = growing ? .growing : .still
         seeds = nil
+        finish = .flat
     }
 
-    public init(motion: Motion, seeds: Int? = nil) {
+    public init(motion: Motion, seeds: Int? = nil, finish: Finish = .flat) {
         self.motion = motion
         self.seeds = seeds
+        self.finish = finish
+    }
+
+    public init(finish: Finish) {
+        motion = .still
+        seeds = nil
+        self.finish = finish
     }
 
     public var body: some View {
         if motion != .still && !reduceMotion && !stillFrames {
-            TimelineView(.animation) { context in
+            TimelineView(.animation(minimumInterval: frameInterval)) { context in
                 disc(startsEmpty: startsEmpty) { seeds in growth(at: context.date, seeds: seeds) }
             }
         } else {
             disc(startsEmpty: false) { seeds in SunflowerSeeds.resting(seeds: seeds) }
+        }
+    }
+
+    private var frameInterval: Double? {
+        switch motion {
+        case .idling: SunflowerSeeds.idleFrameInterval
+        case .still, .growing, .flowing, .growingOnce: nil
         }
     }
 
@@ -69,13 +92,68 @@ public struct SunflowerMark: View {
             for seed in SunflowerSeeds.at(growth: growth, seeds: seeds, startsEmpty: startsEmpty, onLight: colorScheme == .light) where seed.radius > 0 {
                 let r = seed.radius * scale
                 let rect = CGRect(x: dx + seed.x * scale - r, y: dy + seed.y * scale - r, width: r * 2, height: r * 2)
-                context.fill(
-                    Path(ellipseIn: rect),
-                    with: .color(Color(.sRGB, red: seed.red, green: seed.green, blue: seed.blue, opacity: seed.opacity))
-                )
+                switch finish {
+                case .flat:
+                    context.fill(
+                        Path(ellipseIn: rect),
+                        with: .color(Color(.sRGB, red: seed.red, green: seed.green, blue: seed.blue, opacity: seed.opacity))
+                    )
+                case .beads:
+                    if let bead = BeadSprite.image(red: seed.red, green: seed.green, blue: seed.blue) {
+                        var layer = context
+                        layer.opacity = seed.opacity
+                        layer.draw(bead, in: BeadSprite.frame(for: rect))
+                    } else {
+                        context.fill(Path(ellipseIn: rect), with: .color(Color(.sRGB, red: seed.red, green: seed.green, blue: seed.blue, opacity: seed.opacity)))
+                    }
+                }
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+enum BeadSprite {
+    static let pixels = 48
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var made: [Int: Image?] = [:]
+
+    static func frame(for rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * (1 + SunflowerSeeds.beadShadowDrop))
+    }
+
+    static func image(red: Double, green: Double, blue: Double) -> Image? {
+        let key = Int((red * 255).rounded()) << 16 | Int((green * 255).rounded()) << 8 | Int((blue * 255).rounded())
+        return lock.withLock {
+            if let image = made[key] { return image }
+            let image = render(red: red, green: green, blue: blue).map { Image(decorative: $0, scale: 1) }
+            made[key] = image
+            return image
+        }
+    }
+
+    private static func render(red: Double, green: Double, blue: Double) -> CGImage? {
+        let side = CGFloat(pixels)
+        let height = Int((side * (1 + SunflowerSeeds.beadShadowDrop)).rounded(.up))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: pixels, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: SunflowerSeeds.beadShadowOpacity))
+        context.fillEllipse(in: rect.offsetBy(dx: 0, dy: side * SunflowerSeeds.beadShadowDrop))
+        let stops = SunflowerSeeds.beadStops(red: red, green: green, blue: blue)
+        let colors = stops.map { CGColor(srgbRed: $0.red, green: $0.green, blue: $0.blue, alpha: 1) } as CFArray
+        var locations = stops.map { CGFloat($0.location) }
+        guard let gradient = CGGradient(colorsSpace: space, colors: colors, locations: &locations) else { return nil }
+        let light = CGPoint(x: side * SunflowerSeeds.beadLight.x, y: side * SunflowerSeeds.beadLight.y)
+        let reach = hypot(rect.maxX - light.x, rect.maxY - light.y)
+        context.addEllipse(in: rect)
+        context.clip()
+        context.drawRadialGradient(gradient, startCenter: light, startRadius: 0, endCenter: light, endRadius: reach, options: [.drawsAfterEndLocation])
+        return context.makeImage()
     }
 }
 

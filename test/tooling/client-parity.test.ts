@@ -12,6 +12,7 @@ import {
   CLIENT_RESPONSE_ONLY_TYPES,
   type ClientCapabilityEntry,
   type ClientPageEntry,
+  MEMORY_IMPORT_PASTE_TEXT_MAXIMUM,
   MEMORY_IMPORT_PREVIEW_FILE_NAME_MAXIMUM,
   MEMORY_IMPORT_PREVIEW_FILES_MAXIMUM,
   MEMORY_TRASH_RETENTION_DAYS,
@@ -156,6 +157,7 @@ ${capabilities.map(capabilityLine).join("\n")}
     public static let allowanceDays: ClosedRange<Int> = ${APPROVAL_ALLOWANCE_DAYS_MINIMUM}...${APPROVAL_ALLOWANCE_DAYS_MAXIMUM}
     public static let memoryTrashDays = ${MEMORY_TRASH_RETENTION_DAYS}
     public static let memoryImportFilesMaximum = ${MEMORY_IMPORT_PREVIEW_FILES_MAXIMUM}
+    public static let memoryImportPasteMaximum = ${MEMORY_IMPORT_PASTE_TEXT_MAXIMUM}
     public static let memoryImportFileNameMaximum = ${MEMORY_IMPORT_PREVIEW_FILE_NAME_MAXIMUM}
     public static let textUploadMaximumCharacters = ${PLAIN_TEXT_MAXIMUM_CHARACTERS}
 

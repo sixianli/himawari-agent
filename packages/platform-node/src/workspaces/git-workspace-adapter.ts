@@ -463,8 +463,6 @@ export class GitWorkspaceAdapter implements WorkspacePlatformPort {
           filePath,
         ]);
         const worktreeBytes = await readWorktreeObject(root, filePath);
-        // Porcelain is only a discovery hint: bytes or the index may change after status.
-        // A clean baseline must agree with the frozen HEAD, actual index entry and file mode.
         if (state === "clean") {
           const indexEntry = /^(\d+) ([a-f0-9]{40,64}) 0\t/.exec(
             new TextDecoder().decode(indexBytes),

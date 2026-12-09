@@ -1,8 +1,6 @@
 export interface ProductionServiceResource {
   readonly name: string;
-  /** Stop accepting new work before any dependency is closed. */
   stopAccepting?(): void | Promise<void>;
-  /** Settle or durably interrupt accepted work before closing dependencies. */
   drain?(): void | Promise<void>;
   close(): void | Promise<void>;
 }

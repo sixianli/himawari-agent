@@ -4,6 +4,11 @@ import Testing
 
 @Suite struct BubbleLayoutTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }
 
     private func message(_ id: String, _ speaker: BubbleSpeaker, minute: Double) -> BubbleEntry {
         BubbleEntry(id: id, speaker: speaker, at: start.addingTimeInterval(minute * 60))
@@ -40,14 +45,38 @@ import Testing
         #expect(placed["a1"]?.timeAbove == nil)
     }
 
-    @Test func noTimeLineBetweenMessagesLessThanFifteenMinutesApart() {
+    @Test func onlyTheFirstMessageOfMessagesLessThanFifteenMinutesApartGetsATimeLine() {
         let placed = BubbleLayout.place([
             message("q1", .owner, minute: 0),
             message("a1", .her, minute: 14.9),
             message("q2", .owner, minute: 29),
-        ])
-        #expect(placed.values.allSatisfy { $0.timeAbove == nil })
-        #expect(placed["q1"]?.timeAbove == nil)
+        ], calendar: utc)
+        #expect(placed["q1"]?.timeAbove == start)
+        #expect(placed["q1"]?.gapAbove == BubbleGap.none)
+        #expect(placed["a1"]?.timeAbove == nil)
+        #expect(placed["q2"]?.timeAbove == nil)
+    }
+
+    @Test func theFirstTimedMessageCarriesTheTimeLineAboveTheStepsBeforeIt() {
+        let placed = BubbleLayout.place([
+            .step(id: "s0"),
+            message("a1", .her, minute: 0),
+        ], calendar: utc)
+        #expect(placed["s0"]?.timeAbove == start)
+        #expect(placed["a1"]?.timeAbove == nil)
+    }
+
+    @Test func aNewDayStartsATimeLineEvenWithinFifteenMinutes() {
+        var calendar = utc
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo") ?? .gmt
+        let beforeMidnight = calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 23, minute: 55)) ?? start
+        let placed = BubbleLayout.place([
+            BubbleEntry(id: "q1", speaker: .owner, at: beforeMidnight),
+            BubbleEntry(id: "a1", speaker: .her, at: beforeMidnight.addingTimeInterval(4 * 60)),
+            BubbleEntry(id: "q2", speaker: .owner, at: beforeMidnight.addingTimeInterval(6 * 60)),
+        ], calendar: calendar)
+        #expect(placed["a1"]?.timeAbove == nil)
+        #expect(placed["q2"]?.timeAbove == beforeMidnight.addingTimeInterval(6 * 60))
     }
 
     @Test func aTimeLineSplitsARun() {

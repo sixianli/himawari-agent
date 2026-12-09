@@ -8,11 +8,13 @@ struct AnswerText: View {
     var muted = false
     var copyCode: (String) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
+    var blockRange: Range<Int>?
 
     private static let voice = DesignTokens.TypeScale.answer
 
     var body: some View {
-        let blocks = AnswerMarkdown.blocks(text, streaming: streaming)
+        let all = AnswerMarkdown.blocks(text, streaming: streaming)
+        let blocks = blockRange.map { Array(all[$0.clamped(to: all.indices)]) } ?? all
         VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 view(for: block, trailingDot: streaming && index == blocks.count - 1)
@@ -44,13 +46,35 @@ struct AnswerText: View {
         }
     }
 
-    private static let inlineMemo = TextMemo<AttributedString>(limit: 2000)
+    private nonisolated static let inlineMemo = TextMemo<AttributedString>(limit: 2000)
 
-    static func inline(_ source: String) -> AttributedString {
+    nonisolated static func prepare(_ texts: [String]) async {
+        guard !texts.isEmpty else { return }
+        await Task.detached(priority: .userInitiated) {
+            for text in texts {
+                for source in inlineSources(of: AnswerMarkdown.blocks(text)) {
+                    _ = inline(source)
+                }
+            }
+        }.value
+    }
+
+    nonisolated static func inlineSources(of blocks: [AnswerBlock]) -> [String] {
+        blocks.flatMap { block -> [String] in
+            switch block {
+            case let .paragraph(source), let .heading(_, source), let .quote(source): [source]
+            case let .bullets(items), let .numbered(_, items): items
+            case let .table(header, rows): header + rows.flatMap { $0 }
+            case .code, .rule: []
+            }
+        }
+    }
+
+    nonisolated static func inline(_ source: String) -> AttributedString {
         inlineMemo.value(for: source, make: parseInline)
     }
 
-    private static func parseInline(_ source: String) -> AttributedString {
+    private nonisolated static func parseInline(_ source: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         let parsed = (try? AttributedString(markdown: source, options: options)) ?? AttributedString(source)
         var linked = AnswerLinks.linkingBareURLs(parsed)
@@ -221,5 +245,17 @@ enum StreamingDot {
         Text(Image(size: CGSize(width: DesignTokens.Size.streamingDot, height: DesignTokens.Size.streamingDot)) { context in
             context.fill(Path(ellipseIn: CGRect(x: 0, y: 0, width: DesignTokens.Size.streamingDot, height: DesignTokens.Size.streamingDot)), with: .color(DesignTokens.Colors.streamingDot.color))
         })
+    }
+}
+
+public struct FileMarkdownBody: View {
+    let text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+
+    public var body: some View {
+        AnswerText(text: text)
     }
 }

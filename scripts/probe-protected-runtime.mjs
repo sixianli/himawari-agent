@@ -1,5 +1,3 @@
-// Real Linux permission and latency probe. Use only an administrator-created
-// disposable sentinel, never attempt writes to a program or a real user file.
 import assert from "node:assert/strict";
 import { constants } from "node:fs";
 import {
@@ -55,8 +53,6 @@ await mustDeny("open deployment record for writing", async () => {
   await handle.close();
 });
 await mustDeny("change deployment record permissions", () => chmod(manifestPath, 0o666));
-// access() observes real filesystem permission without trying to move the
-// active installation. The disposable sibling above tests the same parent.
 await mustDeny("write runtime root", () => access(runtimeRoot, constants.W_OK));
 await mustDeny("replace release directory", () => access(path.dirname(prefix), constants.W_OK));
 try {

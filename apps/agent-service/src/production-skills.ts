@@ -20,6 +20,7 @@ export const SKILLS_DIRECTORY = fileURLToPath(new URL("./skills/", import.meta.u
 
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const SKILL_FILE = "SKILL.md";
+const NOT_FOR_THE_MODEL = new Set([SKILL_FILE, "selftest.sh"]);
 const FILE_LISTING_LIMIT = 50;
 
 export interface SkillCatalogEntry {
@@ -118,7 +119,7 @@ async function listFiles(directory: string): Promise<readonly string[]> {
       if (entry.isDirectory()) await walk(full);
       else if (entry.isFile()) {
         const relative = path.relative(directory, full).split(path.sep).join("/");
-        if (relative !== SKILL_FILE) files.push(relative);
+        if (!NOT_FOR_THE_MODEL.has(relative)) files.push(relative);
       }
     }
   };

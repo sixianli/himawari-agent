@@ -26,6 +26,19 @@ export interface ProductPathConfigurationInput {
   readonly approval?: "workspace_auto" | "ask" | undefined;
   readonly webSearch?: boolean | undefined;
   readonly modelCatalogUrl?: string | undefined;
+  readonly primaryModel?: ProductPathPrimaryModel | undefined;
+}
+
+export interface ProductPathPrimaryModel {
+  readonly model: string;
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+  readonly cost: {
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead: number;
+    readonly cacheWrite: number;
+  };
 }
 
 export function buildProductPathConfiguration(input: ProductPathConfigurationInput) {
@@ -115,6 +128,7 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
             ...rest,
             provider: "magpie",
             baseUrl: input.modelCatalogUrl,
+            ...(input.primaryModel ?? {}),
           }))(model("primary", "model-primary", 1))
         : model("primary", "model-primary", 1),
       {

@@ -1,7 +1,6 @@
 import type { RunId } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 
-/** A product-authorized, immutable snapshot; native bytes are interpreted only by runtime-pi. */
 export interface RuntimeHistoryReference {
   readonly runId: RunId;
   readonly operationKey: string;

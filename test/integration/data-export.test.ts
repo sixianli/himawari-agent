@@ -18,7 +18,6 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { SqliteMemoryConversationReviewOperations } from "../../packages/persistence-sqlite/src/sqlite-memory-conversation-review-operations.ts";
 import {
   openSide,
   putPayload,
@@ -208,19 +207,6 @@ describe("data export: round trip", () => {
         )
         .all(),
     ).toEqual([{ memory_id: "m-archived", undone_revision: 2 }]);
-    const reviews = new SqliteMemoryConversationReviewOperations(
-      target.database,
-      (code: string, message: string) => {
-        throw new Error(`${code}: ${message}`);
-      },
-      () => {},
-    );
-    expect(
-      reviews.execute("memoryConversationReview.position", {
-        ownerId: target.ownerId,
-        agentId: target.agentId,
-      }),
-    ).toBeNull();
   });
 
   it("[P3-1] the search index and its vectors stay out of the export, sealed part included", async () => {

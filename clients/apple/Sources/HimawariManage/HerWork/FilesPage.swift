@@ -2,8 +2,9 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 #if os(iOS)
-import QuickLook
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 struct SharedFile: Identifiable {
@@ -13,9 +14,8 @@ struct SharedFile: Identifiable {
 
 struct FilesPage: View {
     @Bindable var store: OwnerFilesStore
-    @State private var previewing: URL?
     #if os(iOS)
-    @State private var playing: OpenedFile?
+    @State private var viewing: FileViewerSession?
     #endif
     @State private var sharing: SharedFile?
     @State private var opening: String?
@@ -72,10 +72,7 @@ struct FilesPage: View {
             await store.load()
         }
         #if os(iOS)
-        .quickLookPreview($previewing)
-        .fullScreenCover(item: $playing) { opened in
-            FileViewer(opened: opened, closeTitle: M.filesClose, shareTitle: M.filesShare) { playing = nil }
-        }
+        .fileViewer($viewing)
         .sheet(item: $sharing) { file in
             ActivitySheet(items: [file.url])
                 .presentationDetents([.medium, .large])
@@ -91,25 +88,16 @@ struct FilesPage: View {
 
     private func row(_ file: OwnerFile) -> some View {
         Button {
-            open(file) { url in
-                #if os(iOS)
-                if file.playsInWebView {
-                    playing = OpenedFile(url: url, name: file.name)
-                    return
-                }
-                #endif
-                previewing = url
-            }
+            show(file)
         } label: {
             HStack(spacing: 12) {
                 RowIcon(M.fileIcon(file.kind))
-                    .foregroundStyle(Color.hmSun)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name)
                         .font(.body)
                         .foregroundStyle(file.canOpen ? Color.primary : Color.secondary)
                         .lineLimit(2)
-                    Text(file.deleted ? M.filesDeleted : M.filesFrom(file.createdAt, version: file.version))
+                    Text(file.deleted ? M.filesDeleted : M.filesSubtitle(file.createdAt, version: file.version))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -140,6 +128,15 @@ struct FilesPage: View {
         }
     }
 
+    private func show(_ file: OwnerFile) {
+        #if os(iOS)
+        let items = store.files.map { [store] member in makeViewerItem(member, store: store, versions: true) }
+        viewing = FileViewerSession(items: items, startIndex: items.firstIndex { $0.id == file.fileId } ?? 0)
+        #else
+        open(file) { NSWorkspace.shared.open($0) }
+        #endif
+    }
+
     private func open(_ file: OwnerFile, then show: @escaping (URL) -> Void) {
         guard file.canOpen, opening == nil else { return }
         opening = file.fileId
@@ -153,6 +150,40 @@ struct FilesPage: View {
         }
     }
 }
+
+#if os(iOS)
+@MainActor
+private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, versions: Bool) -> FileViewerItem {
+    let loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])?
+    if versions {
+        loadVersions = {
+            let lineage = try await store.versions(of: member)
+            var result: [FileViewerVersion] = []
+            for older in lineage {
+                let item = makeViewerItem(older, store: store, versions: false)
+                result.append(FileViewerVersion(number: older.version, date: older.createdAt, item: item))
+            }
+            return result
+        }
+    } else {
+        loadVersions = nil
+    }
+    let load: @MainActor @Sendable () async throws -> URL = {
+        try await store.openCopy(member)
+    }
+    return FileViewerItem(
+        id: member.fileId,
+        name: member.name,
+        mediaType: member.mediaType,
+        sizeBytes: member.sizeBytes,
+        ownerKind: member.kind,
+        deleted: !member.canOpen,
+        version: member.version,
+        loadVersions: loadVersions,
+        load: load
+    )
+}
+#endif
 
 #if os(iOS)
 struct ActivitySheet: UIViewControllerRepresentable {

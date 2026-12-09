@@ -5,14 +5,12 @@ import { nativeHistoryMessages } from "./pi-native-history.js";
 export interface LegacyPiRunHistory {
   readonly runId: RuntimeHistoryState["coveredRunIds"][number];
   readonly status: "completed" | "failed" | "cancelled";
-  /** Caller must verify Owner/Agent/Thread, causal order, artifact digest and decryption. */
   readonly finalizedMessages: readonly unknown[];
 }
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** One-time qualification of verified legacy observations; never used for normal Run replay. */
 export function qualifyLegacyPiHistory(runs: readonly LegacyPiRunHistory[]): RuntimeHistoryState & {
   readonly duplicateMessages: number;
   readonly repairedUsageTotals: number;
@@ -45,8 +43,6 @@ export function qualifyLegacyPiHistory(runs: readonly LegacyPiRunHistory[]): Run
       )
         throw new Error("LEGACY_HISTORY_MESSAGE_INVALID");
       const usage = message["usage"];
-      // Pi 0.84.2 OpenAI-completions defines this total as the sum of these four fields.
-      // Legacy observer redaction matched "totalTokens" even though it was not a secret.
       if (
         message["role"] === "assistant" &&
         message["api"] === "openai-completions" &&

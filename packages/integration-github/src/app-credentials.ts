@@ -1,10 +1,5 @@
 import type { GitHubInstallationRecord } from "@himawari-agent/application";
 
-/**
- * Permissions derived from the read surface used by the monitor. Every write
- * capability remains explicitly absent/none so an installation cannot silently
- * broaden into a GitHub mutation client.
- */
 export const GITHUB_READ_ONLY_APP_PERMISSIONS = Object.freeze({
   actions: "read",
   checks: "read",
@@ -40,7 +35,6 @@ export interface GitHubInstallationTokenIssuer {
 }
 
 export interface GitHubInstallationToken {
-  /** Token material is intentionally process-memory only and never serialised. */
   readonly value: string;
   readonly expiresAt: string;
   readonly installationRef: string;
@@ -60,7 +54,6 @@ export class GitHubAppCredentialError extends Error {
   }
 }
 
-/** Resolves App credentials just-in-time and caches only the short-lived token. */
 export class GitHubInstallationTokenAdapter {
   private readonly source: GitHubAppPrivateKeySource;
   private readonly issuer: GitHubInstallationTokenIssuer;

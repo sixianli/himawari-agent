@@ -249,7 +249,6 @@ public struct OwnerFile: Decodable, Sendable, Equatable, Identifiable {
     }
 
     public var canOpen: Bool { !deleted && contentPath != nil }
-    public var playsInWebView: Bool { kind == .web && mediaType.lowercased().hasPrefix("text/html") }
 }
 
 public struct OwnerFilePage: Decodable, Sendable, Equatable {
@@ -265,6 +264,18 @@ public struct OwnerFilePage: Decodable, Sendable, Equatable {
 
     public static func decode(_ data: Data) throws -> OwnerFilePage {
         try gatewayPayload(OwnerFilePage.self, from: data)
+    }
+}
+
+public struct OwnerFileVersions: Decodable, Sendable, Equatable {
+    public let versions: [OwnerFile]
+
+    public init(versions: [OwnerFile]) {
+        self.versions = versions
+    }
+
+    public static func decode(_ data: Data) throws -> OwnerFileVersions {
+        try gatewayPayload(OwnerFileVersions.self, from: data)
     }
 }
 

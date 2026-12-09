@@ -193,7 +193,6 @@ export function runtimeToolFixture(wallTime = 1000) {
         }
         if (!sent) return;
         if (mode === "revoke") handle = { ...handle, revokedAt: now };
-        // Field order is deliberately different from the request scope.
         const scope = {
           workerRunId: sent.scope.workerRunId,
           runId: sent.scope.runId,

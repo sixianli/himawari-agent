@@ -13,7 +13,6 @@ type Request = Omit<
   "expectedSequence"
 > & { readonly expectedSequence: number | null };
 
-/** Invoked inside the existing authority-checked execution journal transaction. */
 export class SqliteSandboxRecoveryOperations {
   private readonly db: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -57,10 +56,6 @@ export class SqliteSandboxRecoveryOperations {
         duration > 30000
       )
         return this.fail("PORT_INVALID_OPERATION", "Invalid bounded recovery request");
-      // An explicit stop must reach the original host even while a read-only
-      // inspection is waiting. Advancing the same recovery revision fences that
-      // inspection's late writes. A second active stop remains single-flight;
-      // a stale scheduled request cannot use this priority rule to take over.
       if (
         current?.status === "running" &&
         current.deadlineAt > input.now &&

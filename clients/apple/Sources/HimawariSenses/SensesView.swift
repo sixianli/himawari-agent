@@ -88,7 +88,6 @@ public struct SenseRow: View {
     public var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             RowIcon(icon)
-                .foregroundStyle(Color.hmGlyph)
             VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
                 Text(title)
                     .hmType(DesignTokens.TypeScale.body)
@@ -164,26 +163,6 @@ extension SenseItem {
         case .contacts: .addressBookLarge
         case .photos: .photoLarge
         case .clipboard: .clipboardLarge
-        }
-    }
-}
-
-extension SenseState {
-    var label: String {
-        switch self {
-        case .on: L.text("state.on")
-        case .off: L.text("state.off")
-        case .systemDenied: L.text("state.systemDenied")
-        case .serverPaused: L.text("state.paused")
-        case .serverUnsupported: L.text("state.unsupported")
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .on: Color.hmSun
-        case .systemDenied: Color.hmSun
-        case .off, .serverPaused, .serverUnsupported: Color.hmMuted
         }
     }
 }

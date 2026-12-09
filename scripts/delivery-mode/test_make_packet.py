@@ -40,7 +40,7 @@ INTENDED_CHANGES = {
     'inputs/check-packet-consistency.py', 'inputs/verify-packet-consistency.py', 'inputs/finalize-bindings.py', 'install/twelfth-artifact-install.mjs', 'install/P5-new-prefix.md', 'install/P12-rollback.md', 'inputs/verify-finalize-bindings.py', 'maintenance/OWNED-SHA256SUMS', 'maintenance/P-readback-design.md', 'maintenance/S9-control-files.py', 'maintenance/maintenance-common.mjs',
     'maintenance/production-shape-config-template.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/verify-failure-scene-fixtures.py',
     'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'measurement/probe/run-service-probe.py', 'signing/finalize-binding-inputs.py', 'signing/workspace-grant-binding.py',
-    'maintenance/raw-copy-recovery.mjs', 'maintenance/run-maintenance.mjs', 'maintenance/verify-fixtures.mjs', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/probe/bootstrap.mjs', 's0-db/read-s0-db.mjs',
+    'maintenance/raw-copy-recovery.mjs', 'maintenance/verify-raw-copy-fixtures.mjs', 'maintenance/run-maintenance.mjs', 'maintenance/verify-fixtures.mjs', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/probe/bootstrap.mjs', 's0-db/read-s0-db.mjs',
     'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/publish-runtime-protection.mjs', 'steps/README.md', 'steps/run-local-step.py', 'steps/run-step.py', 'steps/verify-steps.py', 'systemd/OWNED-SHA256SUMS', 'systemd/P9-switch-start-readback.md',
     's0-db/verify-catalog-runtime-switch.mjs', 'signing/cloud-capability-manifest.mjs', 'signing/verify-capability-manifest.mjs',
     'systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py', 'systemd/verify-switch-config-fixtures.py',
@@ -493,18 +493,27 @@ class TemplateTest(RenderedPacket):
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PARAMETER_MISSING COMMIT'):
             packet_maker.render(self.root / 'packet', parameters)
 
-    def test_label_follows_the_running_release(self):
-        self.assertEqual(packet_maker.next_label('eleventh'), 'twelfth')
-        self.assertEqual(packet_maker.next_label('twelfth'), 'thirteenth')
-        self.assertEqual(packet_maker.next_label('nineteenth'), 'twentieth')
-        self.assertEqual(packet_maker.next_label('twentieth'), 'twentyfirst')
-        self.assertEqual(packet_maker.next_label('firstinstall'), 'first')
+    def test_the_label_comes_from_the_commit_so_it_never_runs_out(self):
+        commit = '43d847670fd6' + '0' * 28
+        self.assertEqual(packet_maker.release_label(commit), 'c43d847670fd6')
+        self.assertEqual(packet_maker.retry_label('c43d847670fd6'), 'c43d847670fd6r2')
+        self.assertEqual(packet_maker.retry_label('c43d847670fd6r2'), 'c43d847670fd6r3')
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMMIT_INVALID'):
+            packet_maker.release_label('HEAD')
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_LABEL_NOT_DERIVABLE'):
-            packet_maker.next_label('hotfix')
+            packet_maker.retry_label('hotfix')
 
-    def test_discovery_derives_the_running_release_and_the_next_label(self):
+    def test_a_release_after_ninetyninth_still_gets_a_label(self):
+        derived = packet_maker.interpret_discovery(production_facts(running='ninetyninth'), INSTANCE, 'c43d847670fd6')
+        self.assertEqual((derived['LABEL'], derived['OLD_LABEL']), ('c43d847670fd6', 'ninetyninth'))
+        after = packet_maker.interpret_discovery(production_facts(running='c43d847670fd6'), INSTANCE, 'c90b48bc14a01')
+        self.assertEqual((after['LABEL'], after['OLD_LABEL']), ('c90b48bc14a01', 'c43d847670fd6'))
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_LABEL_INVALID'):
+            packet_maker.interpret_discovery(production_facts(running='c43d847670fd6'), INSTANCE, 'c43d847670fd6')
+
+    def test_discovery_derives_the_running_release(self):
         derived = packet_maker.interpret_discovery(production_facts(), INSTANCE)
-        self.assertEqual(derived['LABEL'], 'twelfth')
+        self.assertEqual(derived['OLD_LABEL'], 'eleventh')
         for key in ('OLD_PREFIX', 'OLD_OPERATIONS', 'OLD_QUALIFICATION', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES'):
             self.assertEqual(derived[key], TWELFTH[key], key)
 
@@ -539,13 +548,13 @@ class TemplateTest(RenderedPacket):
 
         def discover(instance, label, date):
             asked.append(label)
-            taken = ['/opt/himawari/releases/' + date + '-' + label] if label == 'twelfth' else []
+            taken = ['/opt/himawari/releases/' + date + '-' + label] if label == 'c43d847670fd6' else []
             return production_facts(newPathsExist=taken)
 
         with unittest.mock.patch.object(packet_maker, 'discover', discover):
-            derived = packet_maker.free_label(INSTANCE, '2026-10-26', 'twelfth')
-        self.assertEqual(asked, ['twelfth', 'thirteenth'])
-        self.assertEqual(derived['LABEL'], 'thirteenth')
+            derived = packet_maker.free_label(INSTANCE, '2026-10-26', 'c43d847670fd6')
+        self.assertEqual(asked, ['c43d847670fd6', 'c43d847670fd6r2'])
+        self.assertEqual(derived['LABEL'], 'c43d847670fd6r2')
         self.assertEqual(derived['OLD_LABEL'], 'eleventh')
 
     def test_a_free_label_is_used_as_derived(self):
@@ -642,12 +651,38 @@ class TemplateTest(RenderedPacket):
         )
         derived = packet_maker.interpret_discovery(facts, INSTANCE, 'twelfth')
         self.assertEqual((derived['OLD_LABEL'], derived['OLD_PREFIX'], derived['OLD_OPERATIONS']), ('firstinstall', prefix, '/opt/himawari/operations/first-install'))
-        self.assertEqual(packet_maker.interpret_discovery(facts, INSTANCE)['LABEL'], 'first')
 
     def test_an_expected_hostname_pinned_in_the_instance_is_still_enforced(self):
         pinned = {**INSTANCE, 'host': {**INSTANCE['host'], 'expectedHostname': 'hermes-home'}}
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HOST_UNEXPECTED'):
             packet_maker.interpret_discovery(production_facts(), pinned)
+
+    def test_a_commit_label_renders_a_packet_that_passes_its_consistency_check(self):
+        packet = self.render(LABEL='c43d847670fd6')
+        packet_maker.regenerate_hashes(packet)
+        problems = self.consistency_problems(packet)
+        self.assertEqual([problem for problem in problems if not problem.startswith('CANDIDATE_ARCHIVE_MISSING')], [])
+
+    def test_a_commit_label_is_found_again_in_the_rendered_npm_observer(self):
+        for label in ('c86f877cf15fc', 'c86f877cf15fcr2', 'ninetyeighth'):
+            packet = self.render(LABEL=label)
+            self.assertEqual(packet_maker.npm_observer_label(packet), label)
+
+    def test_every_script_that_reads_a_label_back_accepts_every_label_make_packet_gives(self):
+        label = packet_maker.retry_label(packet_maker.release_label('86f877cf15fc' + '0' * 28))
+        self.assertRegex(label, '^' + packet_maker.LABEL_SHAPE.pattern + '$')
+        here = Path(packet_maker.__file__).parent
+        readers = []
+        for path in sorted(here.glob('*.py')):
+            if path.name.startswith('test_'):
+                continue
+            for pattern in re.findall(r"r?'(--approved-\([^']*\)-[a-z0-9-]+)'", path.read_text()):
+                readers.append((path.name, pattern))
+        self.assertTrue(readers)
+        for name, pattern in readers:
+            flag = re.sub(r'\(.*\)', label, pattern, count=1)
+            with self.subTest(script=name, pattern=pattern):
+                self.assertIsNotNone(re.search(pattern, flag))
 
     def test_regenerated_hashes_satisfy_the_packet_consistency_check(self):
         packet = self.render()
@@ -667,7 +702,7 @@ class TemplateTest(RenderedPacket):
         tree = ast.parse(source)
         mutations = {}
         exec(compile(ast.Module(body=[node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))], type_ignores=[]), 'verify-packet-consistency.py', 'exec'), mutations)
-        for label in ('second', 'third', 'twelfth'):
+        for label in ('second', 'third', 'twelfth', 'c43d847670fd6', 'c43d847670fd6r2'):
             packet = self.render(LABEL=label)
             packet_maker.regenerate_hashes(packet)
             for mutation, field in (('previous_deployment_schema', 'schema'), ('previous_deployment_profile', 'profile'), ('previous_deployment_stage_path', 'candidate.artifact')):
@@ -1069,6 +1104,19 @@ class DerivedExpectationsTest(RenderedPacket):
                 packet_maker.run_policy_target(None, None, candidate)
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_SECRET_REFERENCE_DUPLICATE'):
             packet_maker.secret_references_target(self.APP_CONNECTIONS_TARGET, {**valid, 'secret': {'ref': 'github-app-client', 'version': 'v1'}})
+
+    def test_an_operator_target_adds_only_the_operator_flag(self):
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, None, None, True)), {'operator': True})
+        self.assertEqual(json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET, None, None, True))['operator'], True)
+        self.assertNotIn('operator', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        self.assertEqual(packet_maker.run_policy_target(None), '{}')
+        packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, None, None, True))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertIs(switched['runPolicy']['operator'], True)
+        for candidate in (False, 'yes', 1, {}, []):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_OPERATOR_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, None, None, candidate)
 
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')

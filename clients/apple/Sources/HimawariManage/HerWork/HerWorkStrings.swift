@@ -32,23 +32,22 @@ extension M {
     }
 
     static var filesTitle: String { text("照片和文件", ja: "写真とファイル", en: "Photos and Files") }
+    static var tasksTitle: String { text("任务", ja: "タスク", en: "Tasks") }
     static var filesSearch: String { text("搜文件名", ja: "ファイル名を検索", en: "Search file names") }
     static var filesFilter: String { text("筛选", ja: "絞り込み", en: "Filter") }
     static var filesEmpty: String { text("还没有文件", ja: "まだファイルはありません", en: "No Files Yet") }
     static var filesEmptyDetail: String { text("Himawari 做出的文件和你发的附件都会在这里。", ja: "Himawari が作ったファイルとあなたが送った添付ファイルがここに表示されます。", en: "Files Himawari makes and attachments you send will show up here.") }
     static var filesLoadFailed: String { text("没读到文件，下拉再试一次", ja: "ファイルを読み込めませんでした。引っ張って再試行", en: "Couldn't load files. Pull to try again") }
     static var filesOpenFailed: String { text("没打开这个文件", ja: "このファイルを開けませんでした", en: "Couldn't open this file") }
-    static var filesClose: String { text("关闭", ja: "閉じる", en: "Close") }
     static var filesShare: String { text("分享", ja: "共有", en: "Share") }
     static var filesFindInChat: String { text("在对话里找到它", ja: "会話で探す", en: "Find in Chat") }
     static var filesDeleted: String { text("已删除", ja: "削除済み", en: "Deleted") }
     static var filesLoadMore: String { text("再看更早的", ja: "さらに前を表示", en: "Show Older") }
 
-    static func filesFrom(_ date: Date, version: Int) -> String {
-        let day = date.formatted(.dateTime.month().day())
-        let from = text("来自 \(day) 的对话", ja: "\(day) の会話から", en: "From the chat on \(day)")
-        guard version > 1 else { return from }
-        return from + " · " + text("第 \(version) 版", ja: "第 \(version) 版", en: "Version \(version)")
+    static func filesSubtitle(_ date: Date, version: Int) -> String {
+        let when = date.formatted(.dateTime.month().day().hour().minute())
+        guard version > 1 else { return when }
+        return text("第 \(version) 版 · 更新于 \(when)", ja: "第 \(version) 版 · \(when) 更新", en: "Version \(version) · Updated \(when)")
     }
 
     static func fileFilter(_ filter: OwnerFileFilter) -> String {

@@ -152,7 +152,6 @@ export class SqliteBuiltInIdentityOperations {
         "PORT_CONFLICT",
         "External Owner migration requires an explicit identity migration",
       );
-    // A factor must already be protected and owned by this product scope.
     if (
       !this.db
         .prepare(

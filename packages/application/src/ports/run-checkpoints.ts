@@ -20,7 +20,9 @@ export interface RunCheckpoint {
     readonly version: "runtime-suspension.v1";
     readonly continuationRef: PayloadRef;
     readonly approval: RuntimeApprovalWait;
-    readonly executionDeadlineAt?: string;
+    readonly suspendedAt?: string;
+    readonly resumedAt?: string;
+    readonly pausedMs?: number;
   };
   readonly phase: RunCheckpointPhase;
   readonly contextRef: PayloadRef | null;
@@ -33,7 +35,6 @@ export interface RunCheckpoint {
 }
 
 export interface StoredRunCheckpoint {
-  /** Derived from current unadmitted queue facts, never accepted from checkpoint writes. */
   readonly queuedToolBatch?: import("./sandbox-execution-journal.js").SandboxQueuedToolBatch;
   readonly runId: RunId;
   readonly revision: number;
@@ -44,11 +45,29 @@ export interface CompareAndSetRunCheckpointInput {
   readonly runId: RunId;
   readonly expectedRevision: number | null;
   readonly checkpoint: RunCheckpoint;
-  /** Required for execution-owned checkpoint writes. */
   readonly executionLease?: RunExecutionLeaseClaim;
 }
 
 export interface RunCheckpointStore {
   read(runId: RunId): Promise<StoredRunCheckpoint | undefined>;
   compareAndSet(input: CompareAndSetRunCheckpointInput): Promise<StoredRunCheckpoint>;
+}
+
+export function approvalPauseMs(checkpoint: RunCheckpoint | undefined, now: string): number {
+  const suspension = checkpoint?.suspension;
+  const earlier = suspension?.pausedMs ?? 0;
+  if (!suspension?.suspendedAt) return earlier;
+  const end = suspension.resumedAt ?? (checkpoint?.phase === "awaiting_approval" ? now : undefined);
+  if (end === undefined) return earlier;
+  return earlier + Math.max(0, Date.parse(end) - Date.parse(suspension.suspendedAt));
+}
+
+export function pausedDeadline(
+  deadlineAt: string | undefined,
+  checkpoint: RunCheckpoint | undefined,
+  now: string,
+): string | undefined {
+  if (deadlineAt === undefined || !Number.isFinite(Date.parse(deadlineAt))) return deadlineAt;
+  const paused = approvalPauseMs(checkpoint, now);
+  return paused === 0 ? deadlineAt : new Date(Date.parse(deadlineAt) + paused).toISOString();
 }

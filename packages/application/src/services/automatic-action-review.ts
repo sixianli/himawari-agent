@@ -24,11 +24,6 @@ export interface AutomaticActionReviewDependencies {
   readonly configurationVersion: string;
   readonly modelRef: string;
   readonly delegationKey: string;
-  /**
-   * Minimum calibrated confidence for an automatic approval. A lower-confidence
-   * approval is recorded as `human` instead, so the request still reaches the
-   * original confirmation path. Absent means no confidence gate.
-   */
   readonly confidenceThreshold?: number;
   readonly store: AutomaticReviewStorePort;
   readonly reviewer: AutomaticActionReviewerPort;
@@ -37,7 +32,6 @@ export interface AutomaticActionReviewDependencies {
   readonly executionLease: (
     runId: GovernedActionIntent["runId"],
   ) => Promise<RunExecutionLeaseClaim>;
-  /** Uses the existing protected Payload and disclosure boundary; never reads files here. */
   readonly prepareInput: (
     intent: GovernedActionIntent,
     request: Omit<AutomaticReviewRequest, "inputRef">,
@@ -50,7 +44,6 @@ export interface AutomaticActionReviewDependencies {
   ) => Promise<string>;
 }
 
-/** Disabled unless explicitly composed. It has no tool, Worker or file-execution port. */
 export class AutomaticActionReviewService implements AutomaticActionReviewPort {
   readonly maximumWaitMs: number;
   private readonly dependencies: AutomaticActionReviewDependencies;
@@ -68,10 +61,6 @@ export class AutomaticActionReviewService implements AutomaticActionReviewPort {
       throw new Error("AUTOMATIC_REVIEW_CONFIGURATION_INVALID");
   }
 
-  /**
-   * A calibrated confidence below the configured threshold is never an approval:
-   * the recorded decision becomes `human` so the request keeps its confirmation path.
-   */
   #gate(decision: AutomaticReviewDecision): AutomaticReviewDecision {
     const threshold = this.dependencies.confidenceThreshold;
     if (
@@ -94,7 +83,6 @@ export class AutomaticActionReviewService implements AutomaticActionReviewPort {
     ).toISOString();
     const current = () =>
       !signal.aborted && d.clock.now() < deadlineAt && d.clock.now() < intent.expiresAt;
-    // Critical actions still require recent Owner authentication through the human path.
     if (!current() || intent.finalRisk === "CRITICAL" || intent.credentialOrAccessChange)
       return undefined;
     const identity = {
@@ -135,8 +123,6 @@ export class AutomaticActionReviewService implements AutomaticActionReviewPort {
       startedAt: d.clock.now(),
     });
     if (!claim || !current()) return undefined;
-    // A repeated request reuses the first durable record; its committed decision still
-    // applies, but the authority is the stored Grant, never this return value.
     if (!claim.claimed) return this.#outcome(claim.record);
     const decision = this.#gate(
       parseAutomaticReviewDecision(request, await d.reviewer.review(request, signal)),

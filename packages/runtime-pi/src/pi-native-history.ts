@@ -26,7 +26,6 @@ function content(value: unknown, allowed: readonly string[], text = false): bool
       ))
   );
 }
-/** Preserve native custom events in SessionManager; Pi converts them only for model input. */
 export function nativeHistoryMessages(values: readonly unknown[]): RestorableMessage[] {
   const native: NativeMessage[] = [];
   for (const item of values) {
@@ -62,13 +61,9 @@ export function nativeHistoryMessages(values: readonly unknown[]): RestorableMes
         typeof item["summary"] === "string" &&
         typeof item["fromId"] === "string");
     if (!valid) throw new Error("PI_HISTORY_MESSAGE_INVALID");
-    // Product context is refreshed for this Run; do not duplicate stale memory/worker blocks.
     if (role === "custom" && item["customType"] === "himawari.context.block") continue;
     native.push(structuredClone(item) as unknown as NativeMessage);
   }
-  // SessionManager accepts custom messages directly. Converting them here would
-  // persist product events as user-authored messages on the next history save.
-  // Summary messages cannot be appended directly; retain Pi's summary encoding.
   return native.flatMap<RestorableMessage>((message) =>
     message.role === "custom" ? [message] : convertToLlm([message]),
   );

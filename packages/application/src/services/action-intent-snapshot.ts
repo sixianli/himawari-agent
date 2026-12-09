@@ -9,7 +9,6 @@ import type {
   ResolveApprovalInput,
 } from "../ports/authorization.js";
 
-/** JSON object key order is not semantic; array order remains part of the snapshot. */
 export function canonicalAuthorizationSnapshot(value: unknown): string {
   const normalize = (item: unknown): unknown => {
     if (Array.isArray(item)) return item.map(normalize);
@@ -38,7 +37,6 @@ export function actionIntentFingerprint(intent: ActionIntent): string {
   )}`;
 }
 
-/** Legacy snapshots remain readable; never upgrade historical approval authority. */
 export function actionIntentFingerprintMatches(
   intent: ActionIntent | GovernedActionIntent,
   hash: string,
@@ -110,7 +108,6 @@ export function legacyActionIntentFingerprint(intent: ActionIntent): string {
   );
 }
 
-/** A repeated decision acknowledges history; it does not reissue a grant. */
 export function isApprovalResolutionReplay(
   current: ApprovalRequest,
   input: ResolveApprovalInput,
@@ -141,7 +138,6 @@ export function isApprovalResolutionReplay(
   );
 }
 
-/** Live authority checks independent of whether quota is reserved or committed. */
 export function governedGrantAuthorityCovers(
   grant: GovernedGrantRecord,
   intent: GovernedActionIntent,
@@ -152,7 +148,6 @@ export function governedGrantAuthorityCovers(
   return (
     grant.ownerId === intent.ownerId &&
     grant.agentId === intent.agentId &&
-    // Scope reuse must preserve the safe READ restriction enforced at grant creation.
     (grant.kind !== "long_term" || (intent.actionKind === "READ" && intent.finalRisk === "LOW")) &&
     grant.revokedAt === null &&
     now >= grant.validFrom &&

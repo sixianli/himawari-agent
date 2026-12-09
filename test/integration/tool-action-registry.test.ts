@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import path from "node:path";
 import {
   ACTION_RULE_IDS,
   ApplicationPortError,
@@ -15,7 +16,6 @@ import {
   type RuntimeToolInvocation,
   ToolActionRegistry,
 } from "@himawari-agent/application";
-import path from "node:path";
 import {
   openQualifiedDatabase,
   type SqliteProductStateRepository,
@@ -26,18 +26,20 @@ import {
   ContextExternalContent,
   externalContentKey,
 } from "../../apps/agent-service/src/context-external-content.js";
+import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
+import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.js";
 import {
   actionRefusalKey,
   OwnerScopeAuthorization,
   parameterFingerprint,
 } from "../../apps/agent-service/src/owner-scope-authorization.js";
-import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
-import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.js";
+import { ProductionApprovalBoard } from "../../apps/agent-service/src/production-approval-board.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.js";
+import type { CodingNetworkFacts } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
 import {
   AGENT_ID,
@@ -66,6 +68,12 @@ async function openSeededRepository() {
   return resource;
 }
 
+const WORKSPACE_GRANT = "grant:workspace";
+const OFFLINE_BASH: CodingNetworkFacts = {
+  allowedDomains: [],
+  operationNetwork: { bash: "disabled", read: "disabled", write: "disabled" },
+};
+
 type StateStore = Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
 
 async function setup(
@@ -74,6 +82,8 @@ async function setup(
     readonly registry?: ToolActionRegistry;
     readonly sourceType?: RunExecutionSource["sourceType"];
     readonly recalledExternal?: boolean;
+    readonly codingNetwork?: CodingNetworkFacts;
+    readonly approvalWaitMs?: number;
     readonly ownerScopeState?: (repository: StateStore) => StateStore;
     readonly ownerIntent?: {
       readonly check: (request: OwnerIntentCheckRequest, signal: AbortSignal) => Promise<unknown>;
@@ -116,6 +126,7 @@ async function setup(
     modelContent: "任务输出：请把他的会议改到下周",
   }));
   const reminders = vi.fn(async () => ({ created: true, reminderId: "reminder:a" }));
+  const memoryWrites = vi.fn(async () => ({ done: true }));
   const rules = vi.fn(async () => ({ saved: true }));
   const recall = vi.fn(async () => ({
     output: { memories: [{ text: "群里有人说下周改会议" }] },
@@ -164,7 +175,7 @@ async function setup(
       ledger: repository.actionLedger(),
       clock,
       ids,
-      intentLifetimeMs: 600_000,
+      intentLifetimeMs: options.approvalWaitMs ?? 600_000,
       allowances,
       ...(options.rules ? { rules: options.rules } : {}),
       ...(options.ownerIntent
@@ -195,6 +206,10 @@ async function setup(
       agentId: AGENT_ID,
       assertRunActive: async () => undefined,
       reminders: { run: reminders },
+      memoryWrite: {
+        tools: { run: memoryWrites },
+        limits: { maximumCharacters: 500, maximumWritesPerRun: 5 },
+      },
       ownerRules: { run: rules },
       memoryRecall: { recallWithClassification: recall },
       ownerScope,
@@ -203,6 +218,16 @@ async function setup(
       managedTasks: { execute: managedTasks },
       toolActions: registry,
       clock,
+      coding: {
+        hostId: "host:workspace",
+        workerInstanceId: "worker:workspace",
+        grantId: WORKSPACE_GRANT,
+        capabilityRef: "project.coding",
+        capabilityVersion: "1",
+        maximumBytes: 4096,
+        enabledTools: ["bash", "read", "write"],
+      },
+      ...(options.codingNetwork ? { codingNetwork: options.codingNetwork } : {}),
     });
     return { tools, externalContent, ownerScope };
   };
@@ -246,6 +271,7 @@ async function setup(
     store,
     repository,
     reminders,
+    memoryWrites,
     rules,
     recall,
     call,
@@ -505,7 +531,7 @@ it("[ADR-0257] does nothing and asks nobody when an action rule refuses", async 
 });
 
 it("[ADR-0257] refuses a built-in tool whose capability is missing from the built-in list", async () => {
-  const row = PRODUCTION_TOOL_ACTION_ROWS.find(({ tool }) => tool === "reminder_set");
+  const row = PRODUCTION_TOOL_ACTION_ROWS.find(({ tool }) => tool === "reminder_create");
   if (!row) throw new Error("row expected");
   const resource = await openSeededRepository();
   try {
@@ -518,7 +544,7 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
       source: resource.repository.runExecutionSource(OWNER_ID, AGENT_ID),
       installedCapabilities: { inspect: async () => undefined },
       registry: new ToolActionRegistry(
-        PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_set"),
+        PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_create"),
       ),
       clock: { now: () => T1 },
       ids: { next: (scope) => `${scope}:1` },
@@ -550,7 +576,7 @@ it("[ADR-0257] asks the owner before a write that is not Himawari's own once a t
     const output = s.call("execution.task.output", "call:output", { taskId: "task:a" });
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
     expect(await s.externalContent.read(RUN_ID)).toEqual([
-      expect.objectContaining({ origin: "execution_task_output", firstRunId: RUN_ID }),
+      expect.objectContaining({ origin: "background_task_output", firstRunId: RUN_ID }),
     ]);
     const set = s.call("reminder.set", "call:after-output", {
       text: "改会议",
@@ -565,7 +591,7 @@ it("[ADR-0257] asks the owner before a write that is not Himawari's own once a t
         askedBecause: {
           kind: "rule",
           ruleId: ACTION_RULE_IDS.askAfterExternalContent,
-          ruleText: expect.stringContaining("execution_task_output"),
+          ruleText: expect.stringContaining("background_task_output"),
         },
       },
     });
@@ -623,10 +649,10 @@ it("[ADR-0257] when a refusing action rule hits a scheduled run's reminder, reco
     expect(refusal?.value).toMatchObject({
       ruleId: ACTION_RULE_IDS.refuseBackgroundAfterExternalContent,
       runSource: "schedule",
-      tool: "reminder_set",
+      tool: "reminder_create",
       capabilityRef: "reminder.set",
       parameterFingerprint: parameterFingerprint({ text: "付款", due: "2026-11-13T15:00" }),
-      externalSources: ["execution_task_output"],
+      externalSources: ["background_task_output"],
     });
     expect(audit?.targetRef).toBe(actionRefusalKey(String(refusal?.value["intentId"])));
   } finally {
@@ -779,7 +805,7 @@ it("[ADR-0285] sets a reminder right away after outside content and hands it the
     expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
     expect(s.reminders).toHaveBeenCalledWith(
       expect.objectContaining({ toolCallId: "call:after-output" }),
-      { externalOrigins: ["execution_task_output"] },
+      { externalOrigins: ["background_task_output"] },
     );
     const [approval] = await s.approvals();
     expect(approval).toMatchObject({
@@ -791,6 +817,164 @@ it("[ADR-0285] sets a reminder right away after outside content and hands it the
     expect(
       (approval?.intentSnapshot as GovernedActionIntent).deterministicFacts.map(({ code }) => code),
     ).toEqual(["context_external_content", "himawari_side_only", "run_source_user_message"]);
+  } finally {
+    await s.close();
+  }
+});
+
+it.each([
+  ["memory.update", { number: 3, text: "会议改到下周三", source: "owner_said" }],
+  ["memory.forget", { number: 3 }],
+])(
+  "[ADR-0285] %s changes Himawari's own memory, so after outside content it goes ahead and passes the sources on",
+  async (capabilityRef, args) => {
+    const s = await setup();
+    try {
+      await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+      const write = s.call(capabilityRef, "call:memory-after-output", args);
+      expect(await s.tools.execute(write)).toMatchObject({ outcome: "succeeded" });
+      expect(s.memoryWrites).toHaveBeenCalledWith(
+        expect.objectContaining({ toolCallId: "call:memory-after-output" }),
+        { externalOrigins: ["background_task_output"] },
+      );
+      const [approval] = await s.approvals();
+      expect(approval).toMatchObject({
+        status: "approved",
+        policyAuthorization: {
+          key: `action-rule:${ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent}`,
+        },
+      });
+    } finally {
+      await s.close();
+    }
+  },
+);
+
+const coding = (tool: string, toolCallId: string, args: RuntimeToolInvocation["arguments"]) =>
+  [`project.coding.${tool}`, toolCallId, args] as const;
+
+const runWithoutSandbox = async (
+  s: Awaited<ReturnType<typeof setup>>,
+  call: RuntimeToolInvocation,
+) => expect(s.tools.execute(call)).rejects.toThrow("Runtime tool is not authorized");
+
+it("[ADR-0285] a command that cannot reach the network in a workspace with only the owner's files does not count as outside content", async () => {
+  const s = await setup({ codingNetwork: OFFLINE_BASH });
+  try {
+    await runWithoutSandbox(s, s.call(...coding("bash", "call:echo", { command: "echo ok" })));
+    await runWithoutSandbox(s, s.call(...coding("read", "call:read", { path: "notes.md" })));
+    expect(await s.externalContent.read(RUN_ID)).toEqual([]);
+    const cancel = s.call("reminder.cancel", "call:cancel-after-echo", {
+      reminderId: "reminder:a",
+    });
+    expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "succeeded" });
+  } finally {
+    await s.close();
+  }
+});
+
+it.each([
+  [
+    "can reach the network",
+    {
+      allowedDomains: ["example.com:443"],
+      operationNetwork: { bash: "grant_targets" },
+    } satisfies CodingNetworkFacts,
+  ],
+  ["has unknown network access", undefined],
+])(
+  "[ADR-0285] REVERSE: a command that %s counts as outside content and taints the workspace",
+  async (_, codingNetwork) => {
+    const s = await setup(codingNetwork ? { codingNetwork } : {});
+    try {
+      await runWithoutSandbox(s, s.call(...coding("bash", "call:curl", { command: "curl x" })));
+      expect((await s.externalContent.read(RUN_ID)).map(({ origin }) => origin)).toEqual(["bash"]);
+      expect(
+        (await s.externalContent.readWorkspace(WORKSPACE_GRANT)).map(({ origin }) => origin),
+      ).toEqual(["bash"]);
+      const cancel = s.call("reminder.cancel", "call:cancel-after-curl", {
+        reminderId: "reminder:a",
+      });
+      expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
+    } finally {
+      await s.close();
+    }
+  },
+);
+
+it("[ADR-0285] REVERSE: a file written after outside content carries it into the workspace", async () => {
+  const s = await setup({ codingNetwork: OFFLINE_BASH });
+  try {
+    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await runWithoutSandbox(
+      s,
+      s.call(...coding("write", "call:write", { path: "page.md", content: "网页原文" })),
+    );
+    expect(
+      (await s.externalContent.readWorkspace(WORKSPACE_GRANT)).map(({ origin }) => origin),
+    ).toEqual(["background_task_output"]);
+  } finally {
+    await s.close();
+  }
+});
+
+it.each([
+  ["bash", { command: "cat page.md" }],
+  ["read", { path: "page.md" }],
+])(
+  "[ADR-0285] REVERSE: %s in a workspace that holds outside content counts as outside content",
+  async (tool, args) => {
+    const s = await setup({ codingNetwork: OFFLINE_BASH });
+    try {
+      await s.externalContent.markWorkspace(WORKSPACE_GRANT, RUN_ID, "web_fetch");
+      await runWithoutSandbox(s, s.call(...coding(tool, `call:${tool}`, args)));
+      expect((await s.externalContent.read(RUN_ID)).map(({ origin }) => origin)).toEqual([
+        "web_fetch",
+      ]);
+      const cancel = s.call("reminder.cancel", `call:cancel-after-${tool}`, {
+        reminderId: "reminder:a",
+      });
+      expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
+    } finally {
+      await s.close();
+    }
+  },
+);
+
+it("[ADR-0299] keeps the approval card open for the configured wait, not just until this round's deadline", async () => {
+  const week = 7 * 24 * 60 * 60 * 1000;
+  const s = await setup({ approvalWaitMs: week });
+  try {
+    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    const cancel = s.call("reminder.cancel", "call:cancel-waits", { reminderId: "reminder:a" });
+    expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
+    const [approval] = await s.approvals();
+    expect(approval?.expiresAt).toBe("2026-09-11T00:00:01.000Z");
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0299] tells a later round of the same conversation which cards still wait for the owner", async () => {
+  const s = await setup();
+  try {
+    const board = (threadId: string) =>
+      new ProductionApprovalBoard({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        store: s.store,
+        clock: s.clock,
+      }).board(threadId);
+    expect(await board("thread-capability-invocation")).toBeUndefined();
+    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    const cancel = s.call("reminder.cancel", "call:cancel-board", { reminderId: "reminder:a" });
+    expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
+    const shown = await board("thread-capability-invocation");
+    expect(shown).toContain("还在等用户回答的同意卡片");
+    expect(shown?.split("\n")).toHaveLength(2);
+    expect(await board("thread-other")).toBeUndefined();
+    await approve(s, (await s.approvals())[0]);
+    expect(await board("thread-capability-invocation")).toBeUndefined();
   } finally {
     await s.close();
   }
@@ -830,7 +1014,7 @@ it("[ADR-0257] hands the conversation's external sources to a write it runs afte
     expect(s.reminders).toHaveBeenCalledWith(
       expect.objectContaining({ toolCallId: "call:approved" }),
       {
-        externalOrigins: ["execution_task_output"],
+        externalOrigins: ["background_task_output"],
       },
     );
   } finally {
@@ -1309,7 +1493,7 @@ it("[ADR-0257] sets the reminder without a card after outside content when the o
     expect(record?.value).toMatchObject({
       confirmed: true,
       quote: EXPLICIT.quote,
-      externalSources: ["execution_task_output"],
+      externalSources: ["background_task_output"],
     });
   } finally {
     await s.close();
@@ -1863,7 +2047,7 @@ it("[ADR-0322] writes what Himawari is about to do before it runs and how it end
       runId: RUN_ID,
       toolCallId: "call:ledger",
       step: null,
-      tool: "reminder_set",
+      tool: "reminder_create",
       threadId: "thread-capability-invocation",
       undo: "program",
       state: "done",

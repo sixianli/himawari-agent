@@ -7,18 +7,22 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case approvals
     case personalization
     case notifications
+    case timers
     case passwords
     case noMoreAsking
     case about
+    case developer
 
     var entry: HerEntry? {
         switch self {
         case .approvals: nil
         case .personalization: .personalization
         case .notifications: .notifications
+        case .timers: .timers
         case .passwords: .passwords
         case .noMoreAsking: .noMoreAsking
         case .about: .about
+        case .developer: .developer
         }
     }
 
@@ -41,6 +45,9 @@ public final class HerWorkspace {
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let personal: PersonalStore
+    let workSettings: WorkSettingsStore
+    let serverStatus: ServerStatusStore
+    let developer: DeveloperStore
     public private(set) var vaultCount: HerVaultCount = .unknown
     @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored let confirmKey: DeviceKeySigner
@@ -56,6 +63,9 @@ public final class HerWorkspace {
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        workSettings = WorkSettingsStore(gateway: gateway)
+        serverStatus = ServerStatusStore(gateway: gateway)
+        developer = DeveloperStore(gateway: gateway)
     }
 
     public func load() async {
@@ -64,16 +74,19 @@ public final class HerWorkspace {
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let personalLoaded: Void = personal.load()
+        async let developerLoaded: Void = developer.load()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded)
+        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
     }
 
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
         switch section {
         case .personalization, .noMoreAsking, .about: true
         case .approvals: actions != nil
-        case .notifications: timers.phase != .unsupported || quietHours.hours != nil
+        case .notifications: quietHours.hours != nil
+        case .timers: timers.phase != .unsupported
         case .passwords: vaultCount != .unsupported && Self.vaultBuilt
+        case .developer: developer.confirmed
         }
     }
 
@@ -148,7 +161,9 @@ public struct HerSectionView: View {
         case .personalization:
             PersonalizationPage(personal: workspace.personal)
         case .notifications:
-            NotificationsHubPage(timers: workspace.timers, quietHours: workspace.quietHours)
+            NotificationsPage(store: workspace.quietHours, back: openChat)
+        case .timers:
+            TimersPage(store: workspace.timers, open: { path.append(.timer($0)) }, back: openChat)
         case .passwords:
             #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
             VaultRootView(api: workspace.api, confirmKey: workspace.confirmKey, close: openChat)
@@ -156,7 +171,9 @@ public struct HerSectionView: View {
         case .noMoreAsking:
             HerAllowancesPage(memory: workspace.memory, back: openChat)
         case .about:
-            AboutPage(server: workspace.server, back: openChat)
+            AboutPage(server: workspace.server, status: workspace.serverStatus, back: openChat)
+        case .developer:
+            DeveloperPage(store: workspace.developer, openWorkSettings: { path.append(.workSettings) }) { path.append(.serverStatus) }
         }
     }
 
@@ -169,6 +186,10 @@ public struct HerSectionView: View {
             RulesPage(store: workspace.memory, quietHours: workspace.quietHours.hours, talk: talk)
         case .model:
             ModelPage(store: workspace.personal) { path.removeLast() }
+        case .workSettings:
+            WorkSettingsPage(store: workspace.workSettings)
+        case .workSetting(let key):
+            WorkSettingPage(store: workspace.workSettings, key: key) { path.removeLast() }
         case .memory:
             MemoryRootView(store: workspace.memory, talk: talk)
         case .timers:
@@ -179,6 +200,8 @@ public struct HerSectionView: View {
             TimerDetailPage(store: workspace.timers, timerId: id) { path.removeLast() }
         case .device(let id):
             DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
+        case .serverStatus:
+            ServerStatusPage(store: workspace.serverStatus) { path.removeLast() }
         default:
             EmptyView()
         }

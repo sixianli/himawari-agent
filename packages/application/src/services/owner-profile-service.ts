@@ -431,11 +431,11 @@ export class OwnerProfileService implements OwnerProfilePort {
           "owner-rules",
           [
             name
-              ? "主人对 Himawari 的要求（主人亲口说过或在设置里填写的，回答时遵守）："
-              : "主人对 Himawari 的要求（主人亲口说过的，回答时遵守）：",
+              ? "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，回答时遵守）："
+              : "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：",
             ...(name
               ? [
-                  `- 主人在设置里填写的称呼是「${name}」，称呼主人时用它；对话里出现过不同的称呼时，以最后出现的为准。`,
+                  `- 用户在设置里填写的称呼是「${name}」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。`,
                 ]
               : []),
             ...rules.map(({ text }) => `- ${text}`),
@@ -461,7 +461,7 @@ export class OwnerProfileService implements OwnerProfilePort {
           input,
           "owner-agenda",
           [
-            `主人接下来 7 天的安排（时间为主人当地时间，${this.#options.timeZone ?? "UTC"}）：`,
+            `用户接下来 7 天的安排（时间为用户当地时间，${this.#options.timeZone ?? "UTC"}）：`,
             ...agenda.lines.map(({ text }) => `- ${text}`),
             ...(agenda.omitted > 0
               ? [renderPrompt(OWNER_AGENDA_OMITTED, { count: String(agenda.omitted) })]

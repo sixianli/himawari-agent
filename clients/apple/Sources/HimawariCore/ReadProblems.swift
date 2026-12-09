@@ -41,6 +41,23 @@ public enum ReadRetry {
         return min(onScreenLongest, onScreenFirst * pow(2, Double(min(failures, 16) - 1)))
     }
 
+    @MainActor
+    public static func keepTrying(
+        wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+        attempt: () async -> Bool
+    ) async {
+        var failures = 0
+        while !Task.isCancelled {
+            if await attempt() { return }
+            failures += 1
+            do {
+                try await wait(onScreenDelay(afterFailures: failures))
+            } catch {
+                return
+            }
+        }
+    }
+
     public static func code(_ error: Error) -> String {
         if let error = error as? DeviceAPIError {
             switch error {

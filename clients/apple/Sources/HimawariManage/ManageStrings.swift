@@ -45,6 +45,22 @@ enum M {
     static var ruleNeedsReview: String { text("等你看", ja: "確認待ち", en: "Needs your look") }
 
     static var stopRun: String { text("停下这次回答", ja: "この返事を止める", en: "Stop this answer") }
+    static var workSettingsTitle: String { text("后台办事", ja: "バックグラウンドの処理", en: "Background work") }
+    static var workSettingsFooter: String {
+        text(
+            "Himawari 在后台处理事情和分任务时用的上限。项目和说明由服务器给出，改了马上生效。",
+            ja: "Himawari がバックグラウンドで用事を処理し、タスクを分けるときの上限です。項目と説明はサーバーから届き、変えるとすぐに効きます。",
+            en: "Limits Himawari uses when handling things in the background and splitting tasks. The list and wording come from the server, and changes take effect right away."
+        )
+    }
+    static func workSettingValue(_ value: Int, _ unit: String) -> String { "\(value) \(unit)" }
+    static func workSettingRange(_ minimum: Int, _ maximum: Int, _ unit: String) -> String {
+        text("可以填 \(minimum) 到 \(maximum) \(unit)。", ja: "\(minimum)〜\(maximum) \(unit)の範囲で入力できます。", en: "Enter \(minimum) to \(maximum) \(unit).")
+    }
+    static func workSettingReset(_ value: Int, _ unit: String) -> String {
+        text("恢复默认（\(value) \(unit)）", ja: "初期値に戻す（\(value) \(unit)）", en: "Reset to default (\(value) \(unit))")
+    }
+    static var stopBackground: String { text("停下后台在办的事", ja: "バックグラウンドの用事を止める", en: "Stop background work") }
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
@@ -52,9 +68,16 @@ enum M {
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
     static var yourDataTitle: String { text("你的数据", ja: "あなたのデータ", en: "Your Data") }
-    static var quietTitle: String { text("不打扰", ja: "おやすみ時間", en: "Do Not Disturb") }
     static var rememberNew: String { text("记住新的事", ja: "新しいことを覚える", en: "Remember new things") }
-    static var deleteRecords: String { text("删掉记录", ja: "記録を削除", en: "Delete records") }
+    static var deleteRecords: String { text("删掉感知到的记录", ja: "感知した記録を削除", en: "Delete sensed records") }
+    static var alertsOffTitle: String { text("iPhone 的通知关着", ja: "iPhone の通知がオフです", en: "iPhone notifications are off") }
+    static var alertsOffDetail: String {
+        text(
+            "Himawari 的消息不会响，要你同意的事也收不到提醒。",
+            ja: "Himawari のメッセージは鳴らず、あなたの承認が必要なことも通知されません。",
+            en: "Himawari's messages won't alert you, and you won't be reminded about things that need your approval.")
+    }
+    static var openIPhoneSettings: String { text("去 iPhone 设置", ja: "iPhone の設定を開く", en: "Open iPhone Settings") }
     static var nameRow: String { text("怎么称呼你", ja: "呼び方", en: "What to call you") }
     static var modelRow: String { text("模型", ja: "モデル", en: "Model") }
     static var onThisIPhone: String { text("这台 iPhone 上的", ja: "この iPhone", en: "On This iPhone") }
@@ -189,9 +212,6 @@ enum M {
     static func approvalsWaiting(_ count: Int) -> String {
         text("等你同意 · \(count) 件", ja: "あなたの同意待ち · \(count) 件", en: "Waiting for you · \(count)")
     }
-    static func serverSince(_ date: Date) -> String {
-        text("自\(pairedDay(date))起", ja: "\(pairedDay(date))から", en: "Since \(pairedDay(date))")
-    }
     static func inUse(signedIn date: Date?) -> String {
         guard let date else { return text("正在使用", ja: "使用中", en: "In use") }
         return text("正在使用 · \(pairedDay(date))登录", ja: "使用中 · \(pairedDay(date))にサインイン", en: "In use · Signed in \(pairedDay(date))")
@@ -325,6 +345,65 @@ enum M {
         let days = ClientCapabilities.memoryTrashDays
         return text("不要的进回收站，\(days) 天内能恢复", ja: "削除したものはごみ箱に入り、\(days)日以内なら戻せます", en: "Deleted memories go to Trash and can be restored for \(days) days")
     }
+    static var recentTidyUps: String { text("最近的整理", ja: "最近の整理", en: "Recent tidy-ups") }
+    static func batchRow(_ batch: MemoryChangeBatch) -> String {
+        let day = Timestamp.parse(batch.finishedAt).map(pairedDay) ?? ""
+        switch batch.kind {
+        case .cascade:
+            let count = batch.writes.count + batch.ruleWrites.count
+            if count == 0 {
+                let check = batch.unsure.count + batch.stale.count + batch.rulesUnsure.count
+                return text("\(day) · 有 \(check) 条要你看看", ja: "\(day) · 確認してほしいもの \(check) 件", en: "\(day) · \(check) to check")
+            }
+            return text("\(day) · 顺带改了 \(count) 条", ja: "\(day) · ついでに \(count) 件直しました", en: "\(day) · Also changed \(count)")
+        case .dream:
+            let trashed = batch.trashedCount
+            if trashed > 0 {
+                return text("\(day) · 夜里整理 · 作废 \(trashed) 条", ja: "\(day) · 夜の整理 · \(trashed) 件を無効に", en: "\(day) · Nightly tidy-up · \(trashed) removed")
+            }
+            return text("\(day) · 夜里整理 · \(batch.writes.count) 条", ja: "\(day) · 夜の整理 · \(batch.writes.count) 件", en: "\(day) · Nightly tidy-up · \(batch.writes.count)")
+        }
+    }
+    static func batchTitle(_ kind: MemoryChangeBatch.Kind) -> String {
+        switch kind {
+        case .cascade: text("顺带改的记忆", ja: "ついでに直した記憶", en: "Related changes")
+        case .dream: text("夜里的整理", ja: "夜の整理", en: "Nightly tidy-up")
+        }
+    }
+    static var batchChanged: String { text("改了什么", ja: "変えたこと", en: "What changed") }
+    static var batchUnsure: String { text("拿不准，没动", ja: "迷ったので触れていません", en: "Not sure, left as is") }
+    static var batchStale: String { text("可能已经过时", ja: "古くなったかもしれません", en: "Might be out of date") }
+    static func batchAction(_ action: MemoryChangeBatch.Item.Action) -> String {
+        switch action {
+        case .created: text("新记下", ja: "新しく記憶", en: "Added")
+        case .updated: text("改了", ja: "直しました", en: "Changed")
+        case .trashed: text("作废", ja: "無効に", en: "Removed")
+        case .unsure: text("拿不准", ja: "迷い中", en: "Not sure")
+        case .stale: text("可能过时", ja: "古いかも", en: "Maybe outdated")
+        }
+    }
+    static func batchBefore(_ before: String) -> String {
+        text("原来是：\(before)", ja: "元は：\(before)", en: "Was: \(before)")
+    }
+    static var batchRules: String { text("规则", ja: "ルール", en: "Rules") }
+    static func batchRuleAction(_ action: MemoryChangeBatch.Rule.Action) -> String {
+        switch action {
+        case .updated: text("改了，照新的执行", ja: "直して、新しい内容で実行中", en: "Changed and in effect")
+        case .suspended: text("先停了，等你确认改法", ja: "止めて、直し方の確認待ち", en: "Paused until you confirm the change")
+        case .unsure: text("拿不准，没动", ja: "迷ったので触れていません", en: "Not sure, left as is")
+        }
+    }
+    static var batchHidden: String { text("这条不在这里显示", ja: "ここには表示しません", en: "Not shown here") }
+    static var batchItemKept: String { text("之后又改过，没撤回", ja: "そのあと変わったので戻していません", en: "Changed later, not undone") }
+    static var undoBatch: String { text("撤回这一批", ja: "このまとまりを取り消す", en: "Undo this batch") }
+    static var undoBatchDetail: String {
+        text("这一批改的、记下的、作废的都会恢复原样。", ja: "このまとまりで変えたもの・記憶したもの・無効にしたものを元に戻します。", en: "Everything this batch changed, added or removed goes back to how it was.")
+    }
+    static var confirmUndoBatch: String { text("撤回这一批记忆改动", ja: "このまとまりの記憶の変更を取り消す", en: "Undo this batch of memory changes") }
+    static var batchUndone: String { text("这一批已经撤回了。", ja: "このまとまりは取り消し済みです。", en: "This batch was undone.") }
+    static func batchKept(_ count: Int) -> String {
+        text("有 \(count) 条之后又改过，没撤回", ja: "\(count) 件はそのあと変わったので戻していません", en: "\(count) changed later and \(count == 1 ? "was" : "were") not undone")
+    }
     static var confirmEdit: String { text("改这条记忆", ja: "この記憶を直す", en: "Edit this memory") }
 
     static func basis(_ basis: MemoryBasis) -> String {
@@ -392,7 +471,6 @@ enum M {
         return text("\(month) 月 \(day) 日", ja: "\(month)月\(day)日", en: date.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US"))))
     }
 
-    static var server: String { text("服务器", ja: "サーバー", en: "Server") }
 
     static var thisIPhone: String { text("这台 iPhone", ja: "この iPhone", en: "This iPhone") }
 
@@ -480,6 +558,12 @@ enum M {
         )
     }
     static var gmailGrantSend: String { text("授权发邮件", ja: "送信を許可", en: "Allow sending") }
+    static var gmailAccounts: String { text("邮箱账号", ja: "メールアカウント", en: "Mail accounts") }
+    static var gmailDefaultAccount: String { text("默认发信账号", ja: "既定の送信アカウント", en: "Default for sending") }
+    static var gmailAddAccount: String { text("添加邮箱账号", ja: "アカウントを追加", en: "Add an account") }
+    static var gmailMakeDefault: String { text("设为默认发信账号", ja: "既定の送信アカウントにする", en: "Make default for sending") }
+    static var gmailDisconnectAccount: String { text("断开这个账号", ja: "このアカウントの接続を解除", en: "Disconnect this account") }
+    static var gmailAccountExpired: String { text("授权失效，需要重新连接", ja: "許可が切れています。再接続が必要です", en: "Access expired. Reconnect to keep using it") }
     static var gmailReconnect: String { text("重新连接", ja: "再接続", en: "Reconnect") }
     static func gmailConnectedOn(_ date: Date) -> String {
         text("连接于 \(pairedDay(date))", ja: "\(pairedDay(date))に接続", en: "Connected \(pairedDay(date))")
@@ -512,6 +596,22 @@ enum M {
     }
     static func connectionDenied(_ title: String) -> String { text("你没有同意，\(title) 没连上", ja: "許可されなかったため、\(title) に接続していません", en: "Access wasn’t granted, so \(title) isn’t connected") }
     static func connectionFailed(_ title: String) -> String { text("\(title) 没连上，再试一次", ja: "\(title) に接続できませんでした。もう一度お試しください", en: "\(title) didn’t connect. Try again") }
+    static func connectionProblemDetail(_ outcome: ConnectionOutcome, _ title: String) -> String? {
+        switch outcome {
+        case .expired:
+            text("这次授权已经失效（超过 10 分钟没完成，或已经用过一次）。再点一次连接就行。", ja: "この許可は無効になりました（10 分以上かかったか、すでに使われています）。もう一度接続してください。", en: "This sign-in expired (it took over 10 minutes or was already used). Tap Connect again.")
+        case .refused:
+            text("\(title) 那边没有发出授权，可能是权限范围或应用设置有问题。再试一次；还不行就告诉 Himawari。", ja: "\(title) 側が許可を出しませんでした。権限の範囲やアプリの設定に問題がある可能性があります。", en: "\(title) didn’t issue access, possibly because of the requested permissions or the app’s settings. Try again, and tell Himawari if it keeps happening.")
+        case .exchangeFailed:
+            text("你已经同意了，但服务器向 \(title) 换取登录凭证时失败。再试一次；还不行就告诉 Himawari。", ja: "許可は済みましたが、サーバーが \(title) からログイン情報を受け取れませんでした。", en: "You approved it, but the server couldn’t get the sign-in from \(title). Try again, and tell Himawari if it keeps happening.")
+        case .serverRejected:
+            text("服务器没有接受这次连接请求。更新 App 后再试。", ja: "サーバーがこの接続リクエストを受け付けませんでした。App を更新してからもう一度お試しください。", en: "The server didn’t accept this request. Update the app and try again.")
+        case .unreachable:
+            text("现在连不上 Himawari 的服务器，联网后再试。", ja: "Himawari のサーバーにつながりません。ネットワークを確認してもう一度お試しください。", en: "Can’t reach the Himawari server right now. Try again once you’re online.")
+        default:
+            nil
+        }
+    }
     static var connectionAdd: String { text("添加应用", ja: "アプリを追加", en: "Add App") }
     static var connectionAddAddress: String { text("网址", ja: "URL", en: "URL") }
     static var connectionAddName: String { text("名字", ja: "名前", en: "Name") }

@@ -124,6 +124,15 @@ if (api) {
     assert.deepEqual(readFileSync(value.databasePath), before);
     assert.equal(value.held(), false);
   });
+  await check("G69 copies when the data directory also holds unrelated leftovers such as pre-migration copies", async () => {
+    const value = fixture("data-leftovers");
+    mkdirSync(path.join(value.stateRoot, "data/pre-migration-abc123"), { mode: 0o700 });
+    writeFileSync(path.join(value.stateRoot, "data/pre-migration-abc123/product.sqlite"), "old copy", { mode: 0o600 });
+    writeFileSync(path.join(value.stateRoot, "data/notes.txt"), "leftover", { mode: 0o600 });
+    const result = await api.createRawRecoveryPoint(value.options);
+    assert.equal(result.method, "stopped-raw-copy-v1");
+    assert(!existsSync(path.join(result.pointPath, "data/pre-migration-abc123")));
+  });
   await check("G69 recovery ID is exclusive and existing manifest remains unchanged", async () => {
     const value = fixture("exclusive");
     const point = await api.createRawRecoveryPoint(value.options);
@@ -151,6 +160,24 @@ if (api) {
     const point = await api.createRawRecoveryPoint(value.options);
     mutate(point.pointPath);
     await assert.rejects(() => api.verifyRawRecoveryPoint({ ...value.options, expectedDigest: point.digest }));
+  });
+  await check("G69 light readback accepts an intact point without claiming a new integrity check", async () => {
+    const value = fixture("light-ok");
+    const point = await api.createRawRecoveryPoint(value.options);
+    const light = await api.verifyRawRecoveryPoint({ ...value.options, expectedDigest: point.digest, light: true });
+    assert.equal(light.digest, point.digest);
+    assert.equal(light.fullIntegrityCheck, "not-rechecked");
+    assert.equal(light.foreignKeys, "not-rechecked");
+  });
+  for (const [name, mutate] of [
+    ["member size changed", (directory) => writeFileSync(path.join(directory, "data/payload-ciphertext/a.bin"), "changed-size-longer", { mode: 0o600 })],
+    ["member missing", (directory) => rmSync(path.join(directory, "data/payload-ciphertext/a.bin"))],
+    ["manifest changed", (directory) => writeFileSync(path.join(directory, "manifest.json"), "{}", { mode: 0o600 })],
+  ]) await check(`G69 light readback refuses ${name}`, async () => {
+    const value = fixture(`light-tamper-${cases.length}`);
+    const point = await api.createRawRecoveryPoint(value.options);
+    mutate(point.pointPath);
+    await assert.rejects(() => api.verifyRawRecoveryPoint({ ...value.options, expectedDigest: point.digest, light: true }));
   });
   await check("G69 refuses source mutation during copy and retains failed evidence", async () => {
     const value = fixture("mutated-source");

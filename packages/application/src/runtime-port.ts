@@ -1,25 +1,3 @@
-export type { DataClassification, PayloadRef } from "./ports/common.js";
-export type {
-  ProductContextBlock,
-  ProductContextBlockKind,
-  ProductContextEnvelopeV1,
-  ProductContextHistoryItem,
-  ProductContextMessageRole,
-  ProductContextPrompt,
-  ProductContextSystemPolicyRef,
-  ProductContextTriggerSource,
-} from "./ports/context-projection.js";
-export type { GovernedCodingOperationsPort } from "./ports/host-files.js";
-export {
-  HOST_READ_ONLY_ERROR_CODES,
-  HostReadOnlyError,
-} from "./ports/host-files.js";
-export type {
-  HostDirectoryGrant,
-  HostReadOnlyDirectoryEntry,
-  HostReadOnlyEntryKind,
-  HostReadOnlyPort,
-} from "./ports/host-files.js";
 export {
   firstProtectedDirectoryEntry,
   firstRejectedPathComponent,
@@ -32,6 +10,32 @@ export {
   PROTECTED_DIRECTORY_SUFFIXES,
   REJECTED_PATH_COMPONENT_PREFIX,
 } from "@himawari-agent/execution-contracts";
+export type { DataClassification, PayloadRef } from "./ports/common.js";
+export {
+  DEFAULT_TOOL_REFUSALS,
+  type ToolRefusalConfiguration,
+} from "./ports/configuration.js";
+export type {
+  ProductContextBlock,
+  ProductContextBlockKind,
+  ProductContextEnvelopeV1,
+  ProductContextHistoryItem,
+  ProductContextMessageRole,
+  ProductContextPrompt,
+  ProductContextSystemPolicyRef,
+  ProductContextTriggerSource,
+} from "./ports/context-projection.js";
+export type {
+  GovernedCodingOperationsPort,
+  HostDirectoryGrant,
+  HostReadOnlyDirectoryEntry,
+  HostReadOnlyEntryKind,
+  HostReadOnlyPort,
+} from "./ports/host-files.js";
+export {
+  HOST_READ_ONLY_ERROR_CODES,
+  HostReadOnlyError,
+} from "./ports/host-files.js";
 export type {
   AgentRuntimePort,
   ModelDescriptor,
@@ -41,7 +45,7 @@ export type {
   ModelSecretRequirement,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
-  RuntimeSteerNote,
+  RuntimeCancelReason,
   RuntimeCompactionProposal,
   RuntimeContinuationPort,
   RuntimeEvent,
@@ -55,6 +59,7 @@ export type {
   RuntimeProjectionPort,
   RuntimeProjectionRequest,
   RuntimeRequest,
+  RuntimeSteerNote,
   RuntimeSuccessfulOutput,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,
@@ -63,6 +68,8 @@ export type {
   RuntimeToolPreflightDecision,
   RuntimeWorkerResultReference,
 } from "./ports/intelligence.js";
+export type { MemoryDates } from "./ports/memory-dates.js";
+export { memoryDateNote } from "./ports/memory-dates.js";
 export type {
   ModelInvocationAdmissionInput,
   ModelInvocationAdmissionPort,
@@ -85,6 +92,12 @@ export type {
   ModelInvocationUsage,
 } from "./ports/model-invocation.js";
 export type {
+  ModelRequestShape,
+  ModelUsageObservation,
+  ModelUsageStorePort,
+} from "./ports/model-usage.js";
+export { cacheMiss } from "./ports/model-usage.js";
+export type {
   PayloadProtectionRequest,
   PayloadProtectorPort,
   PayloadStorePort,
@@ -103,30 +116,23 @@ export type {
   RuntimePromptBundleResolveInput,
   ThreadPromptBundleIdentity,
 } from "./ports/thread-prompt-bundles.js";
-export type { ModelUsageObservation, ModelUsageStorePort } from "./ports/model-usage.js";
-export type { MemoryDates } from "./ports/memory-dates.js";
-export { memoryDateNote } from "./ports/memory-dates.js";
+export {
+  EGRESS_PLACEHOLDER_LEGEND,
+  EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
+} from "./services/egress-legend.js";
 export { usdCostsEqual, usdCostToMicros } from "./services/model-cost.js";
+export {
+  ModelEgress,
+  type ModelEgressContext,
+  type ModelEgressExchange,
+  type ModelEgressOptions,
+  ModelEgressRefusedError,
+  type ModelEgressSighting,
+  type StreamingPlaceholderRestorer,
+} from "./services/model-egress.js";
 export {
   highestClassification,
   isModelVisible,
   modelVisibleCeiling,
   modelVisibleClassifications,
 } from "./services/model-visibility.js";
-export {
-  EGRESS_PLACEHOLDER_LEGEND,
-  EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
-} from "./services/egress-legend.js";
-export {
-  ModelEgress,
-  ModelEgressRefusedError,
-  type ModelEgressContext,
-  type ModelEgressExchange,
-  type ModelEgressOptions,
-  type ModelEgressSighting,
-  type StreamingPlaceholderRestorer,
-} from "./services/model-egress.js";
-export {
-  DEFAULT_TOOL_REFUSALS,
-  type ToolRefusalConfiguration,
-} from "./ports/configuration.js";

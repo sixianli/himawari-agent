@@ -13,6 +13,7 @@ public struct MemoryRootView: View {
     enum Opening: Equatable {
         case memory(String)
         case edit(String)
+        case batch(String)
     }
 
     @State private var store: MemoryStore
@@ -22,6 +23,8 @@ public struct MemoryRootView: View {
     @State private var detailHeight: CGFloat = 0
     @State private var actionFailed = false
     @State private var trashOpen = false
+    @State private var openBatch: String?
+    @State private var openingDone = false
     @State private var query = ""
     @State private var search = SearchState.idle
     private let talk: (String) -> Void
@@ -65,7 +68,10 @@ public struct MemoryRootView: View {
         .task(id: Self.trimmed(query)) { await runSearch(Self.trimmed(query)) }
         .task {
             await store.load()
-            open(opening)
+            if !openingDone {
+                openingDone = true
+                open(opening)
+            }
         }
         .sheet(item: $selected, onDismiss: openPendingEdit) { item in
             MemoryDetailSheet(
@@ -103,6 +109,9 @@ public struct MemoryRootView: View {
         .navigationDestination(isPresented: $trashOpen) {
             MemoryTrashPage(store: store) { trashOpen = false }
         }
+        .navigationDestination(item: $openBatch) { batchId in
+            MemoryBatchPage(store: store, batchId: batchId) { openBatch = nil }
+        }
     }
 
     static func trimmed(_ query: String) -> String {
@@ -132,6 +141,7 @@ public struct MemoryRootView: View {
         switch opening {
         case .memory(let id): selected = memories.first { $0.memoryId == id }
         case .edit(let id): editing = memories.first { $0.memoryId == id }
+        case .batch(let id): openBatch = id
         case nil: break
         }
     }
@@ -171,6 +181,7 @@ public struct MemoryRootView: View {
                 .tint(Color.hmSun)
                 .himawariCard()
             }
+            RecentBatchesList(batches: store.recentBatches) { openBatch = $0 }
             RememberedList(store: store, openTrash: { trashOpen = true }) { selected = $0 }
         }
     }
@@ -178,6 +189,28 @@ public struct MemoryRootView: View {
     private func setRemembering(_ on: Bool) {
         Task {
             _ = await perform { try await store.setCapturePaused(!on, reason: on ? M.resumeMemory : M.pauseMemory) }
+        }
+    }
+}
+
+struct RecentBatchesList: View {
+    let batches: [MemoryChangeBatch]
+    let open: (String) -> Void
+
+    var body: some View {
+        if !batches.isEmpty {
+            GroupedSection(Text(M.recentTidyUps)) {
+                ForEach(Array(batches.enumerated()), id: \.element.id) { index, batch in
+                    Button { open(batch.batchId) } label: {
+                        HStack {
+                            MemoryRow(text: M.batchRow(batch), detail: nil)
+                            Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
+                        }
+                    }
+                    .buttonStyle(.pressable)
+                    if index < batches.count - 1 { RowSeparator() }
+                }
+            }
         }
     }
 }

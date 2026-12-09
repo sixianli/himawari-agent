@@ -25,9 +25,8 @@ final class ChatComposerTests: XCTestCase {
         UIPasteboard.general.string = copied
         let app = DemoApp.launch("04-chat")
         let field = input(in: app)
-        field.press(forDuration: 1.2)
         let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
-        XCTAssertTrue(paste.waitForExistence(timeout: 5), "long-pressing the empty chat input did not offer Paste")
+        XCTAssertTrue(DemoApp.longPress(field, for: 1.2, until: paste), "long-pressing the empty chat input did not offer Paste")
         paste.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { (field.value as? String) == copied }, "Paste did not put the copied text into the chat input")
         XCTAssertTrue(app.buttons["chat.send"].firstMatch.waitForExistence(timeout: 5), "the send button did not show after pasting")
@@ -50,15 +49,35 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertLessThanOrEqual(lastBottom, field.frame.minY, "the end of the last answer is still behind the input bar after jumping to the latest")
     }
 
+    func testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt() {
+        let app = DemoApp.launch("motion-scroll-under-glass")
+        let puck = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Himawari", SourceText.zh("HimawariChat", "chat.herPage")])).firstMatch
+        XCTAssertTrue(puck.waitForExistence(timeout: 10), "the Himawari mark at the top of the chat is not on screen")
+        Thread.sleep(forTimeInterval: 5)
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1.5)
+        let window = app.windows.firstMatch
+        guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
+        let frame = window.frame
+        let mark = puck.frame
+        let band = mark.minY...mark.maxY
+        let sides = [(frame.minX + 12)...(mark.minX - 8), (mark.maxX + 8)...(frame.maxX - 12)]
+        let aroundMark = InkSample.share(of: image, in: frame, rows: band, columns: sides)
+        attachScreenshot("chat-top-after-scrolling", app: app)
+        XCTAssertLessThan(aroundMark, 0.005, "message text shows beside the Himawari mark at the top: \(aroundMark) of the pixels there are ink")
+        let middle = (frame.minY + frame.height * 0.35)...(frame.minY + frame.height * 0.55)
+        let belowMark = InkSample.share(of: image, in: frame, rows: middle, columns: [(frame.minX + 12)...(frame.maxX - 12)])
+        XCTAssertGreaterThan(belowMark, 0.02, "the middle of the chat shows no message text, so the top check proves nothing: \(belowMark) ink")
+    }
+
     func testDismissingTheMessageMenuLeavesTheBubbleWhereItWas() {
         let app = DemoApp.launch("04-chat")
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer text is not on screen")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { answer.isHittable }, "the answer text cannot be touched")
         let before = answer.frame
-        answer.press(forDuration: 1.5)
         let copy = app.buttons[SourceText.zh("HimawariChat", "chat.menu.copy")].firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long-pressing the answer did not open its menu")
+        XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: copy), "long-pressing the answer did not open its menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !copy.exists }, "tapping outside did not close the message menu")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 3) { answer.frame == before }, "the answer did not settle back where it was after the menu closed: \(before) became \(answer.frame)")
@@ -66,11 +85,79 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot() {
         let notice = SourceText.zh("HimawariChat", "chat.offline")
+        let reconnecting = SourceText.zh("HimawariChat", "chat.reconnecting")
         let offline = DemoApp.launch("16-chat-states-4-offline")
         XCTAssertTrue(shows(notice, in: offline), "the chat without a connection does not say \(notice)")
+        XCTAssertTrue(labelled(reconnecting, in: offline).waitForExistence(timeout: 10), "the chat without a connection has no \(reconnecting) capsule under the mark")
         offline.terminate()
         let online = DemoApp.launch("04-chat")
         XCTAssertFalse(shows(notice, in: online), "the connected chat says \(notice)")
+        XCTAssertFalse(labelled(reconnecting, in: online).exists, "the connected chat shows \(reconnecting)")
+    }
+
+    func testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing() {
+        let notice = SourceText.zh("HimawariChat", "process.offline")
+        let working = "正在查路线"
+        let cutOff = DemoApp.launch("16-chat-states-7-answering-offline")
+        XCTAssertTrue(labelled(notice, in: cutOff).waitForExistence(timeout: 10), "the answer cut off by the connection does not say \(notice)")
+        XCTAssertFalse(labelled(working, in: cutOff).exists, "the answer cut off by the connection still says \(working)")
+        cutOff.terminate()
+        let connected = DemoApp.launch("16-chat-states-5-answering")
+        XCTAssertTrue(labelled(working, in: connected).waitForExistence(timeout: 10), "the connected answer does not say \(working)")
+        XCTAssertFalse(labelled(notice, in: connected).exists, "the connected answer says \(notice)")
+    }
+
+    func testARoundThatWentWrongSaysSoAndOffersRetryWhileAnAnsweredOneDoesNot() {
+        let retry = SourceText.zh("HimawariChat", "process.retry")
+        let thinking = SourceText.zh("HimawariChat", "process.thinking")
+        let unconfirmed = DemoApp.launch("16-chat-states-9-result-unconfirmed")
+        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.unconfirmedWithSteps"), in: unconfirmed).waitForExistence(timeout: 10), "a round whose result is unconfirmed does not say something went wrong")
+        XCTAssertFalse(labelled(thinking, in: unconfirmed).exists, "a round whose result is unconfirmed still says \(thinking)")
+        XCTAssertTrue(unconfirmed.buttons[retry].exists, "a round whose result is unconfirmed offers no \(retry)")
+        unconfirmed.terminate()
+        let failed = DemoApp.launch("16-chat-states-10-failed")
+        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.failed"), in: failed).waitForExistence(timeout: 10), "a round that failed before starting does not say it failed")
+        XCTAssertTrue(failed.buttons[retry].exists, "a round that failed before starting offers no \(retry)")
+        failed.terminate()
+        let answered = DemoApp.launch("04-chat")
+        XCTAssertTrue(answered.staticTexts.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(answered.buttons[retry].exists, "an answered round offers \(retry)")
+    }
+
+    func testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps() {
+        let app = DemoApp.launch("16-chat-states-8-writing-file")
+        XCTAssertTrue(labelled("写 大阪周末行程.pdf", in: app).waitForExistence(timeout: 10), "the row does not name the file being written")
+        XCTAssertFalse(labelled("写入文件", in: app).exists, "the row still says the tool's generic name")
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the row cannot be tapped")
+        XCTAssertTrue(row.label.contains("已写 13 KB"), "the row does not say how much is written: \(row.label)")
+        XCTAssertTrue(row.label.contains("1:23"), "the row does not say how long the round has run: \(row.label)")
+        row.tap()
+        let steps = SourceText.zh("HimawariChat", "process.sheet.title")
+        XCTAssertTrue(app.navigationBars[steps].waitForExistence(timeout: 5), "tapping the row did not open this round's steps")
+        XCTAssertTrue(labelled("翻看你去大阪时记下的偏好", in: app).waitForExistence(timeout: 5), "the steps page does not list the earlier step")
+    }
+
+    func testAShortRoundShowsNoClockAndNoSize() {
+        let app = DemoApp.launch("16-chat-states-5-answering")
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the answering row is not on screen")
+        XCTAssertTrue(row.label.contains("正在查路线"), "the answering row says \(row.label)")
+        XCTAssertFalse(row.label.contains("·"), "a six-second round shows a clock or a size: \(row.label)")
+    }
+
+    func testTypingWhileItWorksKeepsStopBesideSend() {
+        let app = DemoApp.launch("16-chat-states-8-writing-file")
+        let field = input(in: app)
+        XCTAssertTrue(app.buttons["chat.stop"].firstMatch.exists, "no stop button while it works")
+        field.tap()
+        field.typeText("顺便看看奈良")
+        XCTAssertTrue(sendButton(in: app).waitForExistence(timeout: 5), "typing did not bring up send")
+        XCTAssertTrue(app.descendants(matching: .any)["chat.stopBesideSend"].firstMatch.exists, "typing while it works hid the stop button")
+    }
+
+    private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func input(in app: XCUIApplication) -> XCUIElement {
@@ -87,5 +174,46 @@ final class ChatComposerTests: XCTestCase {
         let field = input(in: app)
         if field.placeholderValue == text || (field.value as? String) == text || field.label == text { return true }
         return app.descendants(matching: .any)[text].exists
+    }
+}
+
+enum InkSample {
+    static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>]) -> Double {
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn, frame.width > 0 else { return .nan }
+        let scale = CGFloat(width) / frame.width
+        let top = max(0, Int(((rows.lowerBound - frame.minY) * scale).rounded()))
+        let bottom = min(height, Int(((rows.upperBound - frame.minY) * scale).rounded()))
+        var ink = 0
+        var total = 0
+        for range in columns where range.upperBound > range.lowerBound {
+            let left = max(0, Int(((range.lowerBound - frame.minX) * scale).rounded()))
+            let right = min(width, Int(((range.upperBound - frame.minX) * scale).rounded()))
+            guard left < right, top < bottom else { continue }
+            for y in top..<bottom {
+                for x in left..<right {
+                    let index = (y * width + x) * 4
+                    let luminance = 0.2126 * Double(pixels[index]) + 0.7152 * Double(pixels[index + 1]) + 0.0722 * Double(pixels[index + 2])
+                    if luminance < 0.6 * 255 { ink += 1 }
+                    total += 1
+                }
+            }
+        }
+        return total == 0 ? .nan : Double(ink) / Double(total)
     }
 }

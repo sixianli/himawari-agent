@@ -9,8 +9,6 @@ import type { ExecutionV2Request } from "@himawari-agent/execution-contracts";
 import type { ProductionPayloadBrokerClient } from "./production-payload-broker-client.js";
 import { ProductionSandboxExecution } from "./production-sandbox-execution.js";
 
-/** Production Worker uses the authenticated broker, never a local database or
- * an admit-capable journal. Agent Service supplies authority for every append. */
 export function createBrokerSandboxExecution(options: {
   readonly payloads: Pick<ProductionPayloadBrokerClient, "readSandboxJob" | "appendSandboxJob">;
   readonly authority: (plan: SandboxExecutionPlan) => CapabilityInvocationAuthority;
@@ -32,7 +30,6 @@ export function createBrokerSandboxExecution(options: {
       const lifecycle = new SandboxJobLifecycleService({
         journal: {
           read: async (job) => (await options.payloads.readSandboxJob(invocation, job)).record,
-          // Worker-provided authority and time are deliberately not serialized.
           append: (input) => options.payloads.appendSandboxJob(invocation, input.observation),
         },
         authority: () => options.authority(record.plan),

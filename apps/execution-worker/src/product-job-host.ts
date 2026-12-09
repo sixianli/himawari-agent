@@ -6,15 +6,11 @@ import type {
 import type { JobHostRequest, JobHostResult } from "@himawari-agent/runtime-sandbox";
 import { prepareSandboxJobHost } from "@himawari-agent/runtime-sandbox";
 
-/** Resolved by trusted host inventory and protected scope, never model arguments. */
 export type ResolvedSandboxHostInput = Pick<
   JobHostRequest,
   "policy" | "policyDigest" | "executable" | "args" | "cleanupTimeoutMs" | "stdinBase64"
 >;
 
-/** Bridge infrastructure observations into the product lifecycle without treating
- * exit(0) as proof of complete cleanup. The output callback must use the existing
- * protected Payload/invocation result store. This function does not grant authority. */
 export function createProductSandboxHostSession(
   plan: SandboxExecutionPlan,
   resolved: ResolvedSandboxHostInput,
@@ -75,7 +71,6 @@ export function createProductSandboxHostSession(
     return {
       ...(observation.resources ? { resources: observation.resources } : {}),
       outcome,
-      // Current SRT adapter cannot certify all descendants/auxiliary processes.
       cleanup: "unknown",
       effect: observation.taskStarted === false ? "not_started" : "unknown",
       outputRef: output?.outputRef ?? null,

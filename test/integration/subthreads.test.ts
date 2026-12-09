@@ -31,8 +31,14 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import {
+  PROCESS_ACTIVITY_FALLBACK_ICON,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+  TOOL_ACTIVITY_PARAMETER_NAME,
+} from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
@@ -42,7 +48,9 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import {
+  cancelSubthreadRuns,
   childSubthreadDescriptors,
   mainSubthreadDescriptors,
   ProductionSubthreads,
@@ -181,6 +189,7 @@ describe("subthreads opened by the main conversation", () => {
       store,
       tasks,
       externalContent,
+      runSources,
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       payloads,
       protector,
@@ -239,35 +248,27 @@ describe("subthreads opened by the main conversation", () => {
     });
     subthreads.registerSources(inbox.sources);
     const cancelled: string[] = [];
+    const cancelFailures: { runId: string; error: unknown }[] = [];
     const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
     subthreads.attach({
       inbox,
-      cancelThreadRuns: async (threadId) => {
+      cancelThreadRuns: async (threadId, reasonRef) => {
         cancelled.push(threadId);
-        for (const run of await threads.listRuns(OWNER_ID, AGENT_ID, threadId as never)) {
-          if (["completed", "failed", "cancelled"].includes(run.status)) continue;
-          const current = await lifecycle.readRun(run.runId);
-          if (!current) continue;
-          await payloads.put(
-            await protector.protect({
+        await cancelSubthreadRuns({
+          listRuns: (id) => threads.listRuns(OWNER_ID, AGENT_ID, id as never),
+          cancelRun: async ({ runId, command }) => {
+            const current = await lifecycle.readRun(runId);
+            if (!current) return;
+            await lifecycle.cancelRun({
               ...scope,
-              ref: `subthread-stop:${run.runId}`,
-              contentType: "text/plain",
-              dataClassification: "private",
-              plaintext: new TextEncoder().encode("stop"),
-              createdAt: now(),
-            }),
-          );
-          await lifecycle.cancelRun({
-            ...scope,
-            runId: run.runId,
-            authority: { leaseId: LEASE_ID, fencingToken: 1 },
-            expectedRevision: current.revision,
-            idempotencyKey: createIdempotencyKey(`subthread-stop:${run.runId}`),
-            commandFingerprint: `subthread-stop:${run.runId}`,
-            payloadRef: `subthread-stop:${run.runId}` as never,
-          });
-        }
+              runId,
+              authority: { leaseId: LEASE_ID, fencingToken: 1 },
+              expectedRevision: current.revision,
+              ...command,
+            });
+          },
+          onFailure: (runId, error) => cancelFailures.push({ runId, error }),
+        })(threadId, reasonRef);
       },
     });
     const worker = new ProductionInboxWorker({
@@ -376,12 +377,14 @@ describe("subthreads opened by the main conversation", () => {
       const invocation = {
         runId: createRunId(runId),
         toolCallId: callId ?? `call-${calls}`,
-        capabilityRef: tool.startsWith("task_") ? `owner.plan.${tool}` : `owner.subthread.${tool}`,
+        capabilityRef: tool.startsWith("plan_item_")
+          ? `owner.plan.${tool}`
+          : `owner.subthread.${tool}`,
         capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
       } as never;
-      return tool.startsWith("task_") ? tasks.run(invocation) : subthreads.run(invocation);
+      return tool.startsWith("plan_item_") ? tasks.run(invocation) : subthreads.run(invocation);
     };
     const open = async (
       key = "dentist",
@@ -389,7 +392,7 @@ describe("subthreads opened by the main conversation", () => {
       matter = BRIEF.matter,
     ) => {
       const said = await ownerSays(key, words);
-      const opened = (await call(said.runId, "open_subthread", {
+      const opened = (await call(said.runId, "subthread_open", {
         ...BRIEF,
         matter,
         owner_messages: [said.messageId],
@@ -446,6 +449,7 @@ describe("subthreads opened by the main conversation", () => {
         toolName: string;
         arguments?: Record<string, unknown>;
         isError?: boolean;
+        result?: unknown;
       },
     ) => {
       traced += 1;
@@ -552,6 +556,7 @@ describe("subthreads opened by the main conversation", () => {
       settle,
       lastMessage,
       cancelled,
+      cancelFailures,
       setNow,
     };
   }
@@ -570,17 +575,29 @@ describe("subthreads opened by the main conversation", () => {
       tools.flatMap((tool) =>
         tool.name === name && "description" in tool ? [tool.description] : [],
       )[0] ?? "";
-    expect(describe(mainSubthreadDescriptors(), "open_subthread")).toContain("合起来算");
-    const nested = describe(childSubthreadDescriptors(), "open_subthread");
+    expect(describe(mainSubthreadDescriptors(), "subthread_open")).toContain("合起来算");
+    const nested = describe(childSubthreadDescriptors(), "subthread_open");
     expect(nested).toContain("不能超过你这件事还剩的预算");
     expect(nested).toContain("不提前扣钱");
-    expect(describe(mainSubthreadDescriptors(), "send_to_subthread")).toContain("这一支还剩的预算");
+    expect(describe(mainSubthreadDescriptors(), "subthread_send")).toContain("这一支还剩的预算");
+  });
+
+  it("tells the main conversation to open one subthread per independent part and never asks it for message ids it cannot see", () => {
+    const open = mainSubthreadDescriptors().find((tool) => tool.name === "subthread_open");
+    const text = open && "description" in open ? open.description : "";
+    const required = (open && "parameters" in open ? open.parameters : {}) as {
+      required?: readonly string[];
+    };
+    expect(required.required ?? []).not.toContain("owner_messages");
+    expect(text).toContain("owner_messages 一般不填");
+    expect(text).toContain("每一样开一个子线程同时做");
+    expect(HIMAWARI_IDENTITY).toContain("也每件开一个子线程同时去办");
   });
 
   it("[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time", async () => {
     const f = await fixture();
     const said = await f.ownerSays("umbrella", "每晚九点查一下明天要不要带伞");
-    const scheduled = (await f.call(said.runId, "schedule_task", {
+    const scheduled = (await f.call(said.runId, "scheduled_task_create", {
       task: "查东京明天会不会下雨，会下就提醒带伞",
       schedule: { daily_at: "21:00" },
       created_by: "owner",
@@ -631,7 +648,7 @@ describe("subthreads opened by the main conversation", () => {
   it("REVERSE: after the service was down a recurring task runs only its latest missed time, and a late follow-up runs once", async () => {
     const f = await fixture();
     const said = await f.ownerSays("watch", "每五分钟看一下那个页面，下午再跟进一次");
-    const every = (await f.call(said.runId, "schedule_task", {
+    const every = (await f.call(said.runId, "scheduled_task_create", {
       task: "看一下那个页面有没有更新",
       schedule: { every_minutes: 5 },
       created_by: "agreed",
@@ -639,7 +656,7 @@ describe("subthreads opened by the main conversation", () => {
       title: "盯页面",
     })) as { value: { timer: string; next_at: string } };
     expect(every.value.next_at).toBe("2026-11-25T00:05:00.000Z");
-    const once = (await f.call(said.runId, "schedule_task", {
+    const once = (await f.call(said.runId, "scheduled_task_create", {
       task: "跟进那封信有没有回",
       schedule: { once_at: "2026-11-25T09:10:00+09:00" },
       created_by: "self",
@@ -679,7 +696,7 @@ describe("subthreads opened by the main conversation", () => {
     const said = await f.ownerSays("three", "定三个每五分钟的检查");
     const make = async (title: string) =>
       (
-        (await f.call(said.runId, "schedule_task", {
+        (await f.call(said.runId, "scheduled_task_create", {
           task: `${title}的检查`,
           schedule: { every_minutes: 5 },
           created_by: "owner",
@@ -692,7 +709,7 @@ describe("subthreads opened by the main conversation", () => {
     const stopped = await make("叫停的");
     await f.subthreads.pauseTimer(paused.timer);
     await f.subthreads.cancelTimer(cancelled.timer);
-    await f.call(said.runId, "stop_subthread", { subthread: stopped.subthread, reason: "不要了" });
+    await f.call(said.runId, "subthread_stop", { subthread: stopped.subthread, reason: "不要了" });
     f.setNow("2026-11-25T00:06:00.000Z");
     await f.subthreads.tickTimers();
     expect(timerEvents(f)).toEqual([]);
@@ -722,7 +739,7 @@ describe("subthreads opened by the main conversation", () => {
     const f = await fixture();
     const said = await f.ownerSays("list", "每晚九点查一下明天要不要带伞");
     const scheduled = (
-      (await f.call(said.runId, "schedule_task", {
+      (await f.call(said.runId, "scheduled_task_create", {
         task: "查东京明天会不会下雨",
         schedule: { daily_at: "21:00" },
         created_by: "owner",
@@ -811,6 +828,8 @@ describe("subthreads opened by the main conversation", () => {
         runBudgetMicros: 500_000,
         lastResult: null,
         createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
       },
       {
         timerId: rent.id,
@@ -828,6 +847,8 @@ describe("subthreads opened by the main conversation", () => {
         runBudgetMicros: null,
         lastResult: null,
         createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
       },
     ]);
     await expect(change("pause", "owner", rent.id)).rejects.toThrow("TIMER_ACTION_NOT_SUPPORTED");
@@ -836,7 +857,10 @@ describe("subthreads opened by the main conversation", () => {
     f.setNow("2026-11-25T12:00:05.000Z");
     await f.subthreads.tickTimers();
     const wake = await f.started(scheduled.subthread);
-    await f.call(wake.runId, "tell_main", { kind: "progress", text: "明天不下雨，不用带伞" });
+    await f.call(wake.runId, "main_thread_notify", {
+      kind: "progress",
+      text: "明天不下雨，不用带伞",
+    });
     await f.settle(wake);
     expect((await read())[0]).toMatchObject({
       lastAt: "2026-11-25T12:00:00.000Z",
@@ -869,7 +893,7 @@ describe("subthreads opened by the main conversation", () => {
     const first = await f.ownerSays("lines-1", "每晚九点查一下明天要不要带伞");
     const second = await f.ownerSays("lines-2", "下雨的话顺便提醒我穿厚点");
     const scheduled = (
-      (await f.call(second.runId, "schedule_task", {
+      (await f.call(second.runId, "scheduled_task_create", {
         task: "查东京明天会不会下雨\n下雨就提醒带伞和穿厚点",
         schedule: { daily_at: "21:00" },
         created_by: "owner",
@@ -881,7 +905,10 @@ describe("subthreads opened by the main conversation", () => {
     f.setNow("2026-11-25T12:00:05.000Z");
     await f.subthreads.tickTimers();
     const wake = await f.started(scheduled.subthread);
-    await f.call(wake.runId, "tell_main", { kind: "progress", text: "明天有雨\n记得带伞" });
+    await f.call(wake.runId, "main_thread_notify", {
+      kind: "progress",
+      text: "明天有雨\n记得带伞",
+    });
     await f.settle(wake);
     const control = new ProductionTimerControl({
       subthreads: f.subthreads,
@@ -917,7 +944,7 @@ describe("subthreads opened by the main conversation", () => {
       { daily_at: "21:00", every_minutes: 5 },
     ])
       await expect(
-        f.call(said.runId, "schedule_task", {
+        f.call(said.runId, "scheduled_task_create", {
           task: "查天气",
           schedule,
           created_by: "owner",
@@ -926,7 +953,7 @@ describe("subthreads opened by the main conversation", () => {
         }),
       ).rejects.toBeInstanceOf(SubthreadToolError);
     await expect(
-      f.call(said.runId, "schedule_task", {
+      f.call(said.runId, "scheduled_task_create", {
         task: "查天气",
         schedule: { daily_at: "21:00" },
         created_by: "someone",
@@ -944,13 +971,13 @@ describe("subthreads opened by the main conversation", () => {
     const { subthread: upper, runId: ownerRun } = await f.open();
     await f.finish(await f.mainThread.ensure(), ownerRun);
     const first = await f.deliverOne();
-    return { f, upper, first };
+    return { f, upper, first, ownerRun };
   };
 
   it("[ADR-0320] lets a subthread open one below it, recording its parent, root, layer and the layers allowed then", async () => {
     const { f, upper, first } = await openChild();
     const main = await f.mainThread.ensure();
-    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+    const opened = (await f.call(first.runId, "subthread_open", nestedBrief)) as {
       value: { subthread: string };
     };
     expect(
@@ -984,15 +1011,15 @@ describe("subthreads opened by the main conversation", () => {
   it("REVERSE: refuses a subthread on the last layer, and one that names owner messages, and opens nothing", async () => {
     const { f, first } = await openChild();
     await expect(
-      f.call(first.runId, "open_subthread", { ...nestedBrief, owner_messages: ["x"] }),
+      f.call(first.runId, "subthread_open", { ...nestedBrief, owner_messages: ["x"] }),
     ).rejects.toMatchObject({ code: "INPUT_INVALID" });
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 1 }]);
-    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+    const opened = (await f.call(first.runId, "subthread_open", nestedBrief)) as {
       value: { subthread: string };
     };
     const lowest = await f.started(opened.value.subthread);
     await expect(
-      f.call(lowest.runId, "open_subthread", { ...nestedBrief, title: "再往下" }),
+      f.call(lowest.runId, "subthread_open", { ...nestedBrief, title: "再往下" }),
     ).rejects.toMatchObject({ code: "TOO_DEEP" });
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 2 }]);
   });
@@ -1000,7 +1027,7 @@ describe("subthreads opened by the main conversation", () => {
   it("[ADR-0320] reads the number of layers from the setting: two layers is today's one-level behaviour", async () => {
     const { f, upper, first } = await openChild({ current: 2 });
     expect(await f.subthreads.canOpenSubthreads(upper)).toBe(false);
-    await expect(f.call(first.runId, "open_subthread", nestedBrief)).rejects.toMatchObject({
+    await expect(f.call(first.runId, "subthread_open", nestedBrief)).rejects.toMatchObject({
       code: "TOO_DEEP",
     });
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 1 }]);
@@ -1009,16 +1036,16 @@ describe("subthreads opened by the main conversation", () => {
   it("REVERSE: a retried open after the layers were lowered returns the subthread it already opened", async () => {
     const layers = { current: 3 };
     const { f, first } = await openChild(layers);
-    const opened = (await f.call(first.runId, "open_subthread", nestedBrief, "same-call")) as {
+    const opened = (await f.call(first.runId, "subthread_open", nestedBrief, "same-call")) as {
       value: { subthread: string };
     };
     layers.current = 2;
-    const retried = (await f.call(first.runId, "open_subthread", nestedBrief, "same-call")) as {
+    const retried = (await f.call(first.runId, "subthread_open", nestedBrief, "same-call")) as {
       value: { subthread: string };
     };
     expect(retried.value.subthread).toBe(opened.value.subthread);
     await expect(
-      f.call(first.runId, "open_subthread", { ...nestedBrief, title: "另一块" }),
+      f.call(first.runId, "subthread_open", { ...nestedBrief, title: "另一块" }),
     ).rejects.toMatchObject({ code: "TOO_DEEP" });
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 2 }]);
   });
@@ -1026,19 +1053,19 @@ describe("subthreads opened by the main conversation", () => {
   it("[ADR-0320] shows a subthread the board of the subthreads it opened and lets it read what they recorded", async () => {
     const { f, upper, first } = await openChild();
     expect(await f.subthreads.statusBoard(upper, "private")).toBeUndefined();
-    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+    const opened = (await f.call(first.runId, "subthread_open", nestedBrief)) as {
       value: { subthread: string };
     };
     const lower = opened.value.subthread;
     const board = (await f.subthreads.statusBoard(upper, "private")) ?? "";
     expect(board).toContain(`subthread ${lower}`);
     const lowest = await f.started(lower);
-    await f.call(lowest.runId, "record_result", {
+    await f.call(lowest.runId, "result_board_post", {
       name: "评分表",
       summary: "三家评分",
       body: "A 4.5，B 4.2，C 4.0",
     });
-    const read = (await f.call(first.runId, "view_results", {
+    const read = (await f.call(first.runId, "result_board_read", {
       subthread: lower,
       name: "评分表",
     })) as { value: { body: string } };
@@ -1047,12 +1074,15 @@ describe("subthreads opened by the main conversation", () => {
 
   it("[ADR-0320] sends what a lower subthread says and returns to the subthread above it, not to the main conversation", async () => {
     const { f, upper, first } = await openChild();
-    const opened = (await f.call(first.runId, "open_subthread", nestedBrief)) as {
+    const opened = (await f.call(first.runId, "subthread_open", nestedBrief)) as {
       value: { subthread: string };
     };
     const lowest = await f.started(opened.value.subthread);
-    await f.call(lowest.runId, "tell_main", { kind: "question", text: "要不要含自费项目？" });
-    await f.call(lowest.runId, "return_result", {
+    await f.call(lowest.runId, "main_thread_notify", {
+      kind: "question",
+      text: "要不要含自费项目？",
+    });
+    await f.call(lowest.runId, "subthread_return", {
       conclusion: "三家评价都在 4 分以上",
       criteria: ["评价：三家都查了"],
     });
@@ -1080,7 +1110,7 @@ describe("subthreads opened by the main conversation", () => {
     ).toEqual([{ parent_thread_id: main, matter: "找牙医", status: "open" }]);
     const again = (await f.call(
       runId,
-      "open_subthread",
+      "subthread_open",
       {
         ...BRIEF,
         owner_messages: [
@@ -1099,7 +1129,8 @@ describe("subthreads opened by the main conversation", () => {
     )[0];
     expect(message).toMatchObject({ role: "system", internal: 0 });
     const brief = (await f.text(message?.content_ref ?? "")) ?? "";
-    expect(brief).toContain("你现在在一个子线程里");
+    expect(brief.startsWith("【任务说明】")).toBe(true);
+    expect(brief).not.toContain("plan_item_create");
     expect(brief).toContain("比较三家东京的牙科诊所");
     expect(brief).toContain("- 帮我比较三家东京的牙科诊所");
     expect(
@@ -1124,14 +1155,34 @@ describe("subthreads opened by the main conversation", () => {
     expect(visible.map((thread) => thread.id)).not.toContain(subthread);
   });
 
+  it("opens a subthread without owner_messages, because the model never sees message ids, and quotes only the message that started this run", async () => {
+    const f = await fixture();
+    await f.ownerSays("earlier", "上周说过的旧事：帮我看看机票");
+    const said = await f.ownerSays("now", "帮我比一下东京站附近三家牙科诊所");
+    const opened = (await f.call(said.runId, "subthread_open", BRIEF)) as {
+      value: { subthread: string };
+    };
+    const delivered = await f.deliverOne();
+    expect(delivered.threadId).toBe(opened.value.subthread);
+    const message = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ?",
+      delivered.runId,
+    )[0];
+    const brief = (await f.text(message?.content_ref ?? "")) ?? "";
+    expect(brief).toContain("- 帮我比一下东京站附近三家牙科诊所");
+    expect(brief).not.toContain("机票");
+    await f.finish(opened.value.subthread, delivered.runId);
+    await delivered.handled;
+  });
+
   it("REVERSE: refuses a brief that names a message the owner did not write, and opens nothing", async () => {
     const f = await fixture();
     const said = await f.ownerSays("one", "帮我查牙医");
     await expect(
-      f.call(said.runId, "open_subthread", { ...BRIEF, owner_messages: ["message:not-owner"] }),
+      f.call(said.runId, "subthread_open", { ...BRIEF, owner_messages: ["message:not-owner"] }),
     ).rejects.toMatchObject({ code: "INPUT_INVALID" });
     await expect(
-      f.call(said.runId, "open_subthread", {
+      f.call(said.runId, "subthread_open", {
         ...BRIEF,
         owner_messages: [said.messageId],
         extra: 1,
@@ -1147,23 +1198,23 @@ describe("subthreads opened by the main conversation", () => {
     await f.finish(await f.mainThread.ensure(), ownerRun);
     const first = await f.deliverOne();
     const run = first.runId;
-    const created = (await f.call(run, "task_create", {
+    const created = (await f.call(run, "plan_item_create", {
       subject: "查三家诊所的评价",
       description: "每家找到至少一个评分",
       active_form: "正在查评价",
     })) as { value: { task: number } };
     expect(created.value.task).toBe(1);
-    await f.call(run, "task_create", {
+    await f.call(run, "plan_item_create", {
       subject: "算离公司多远",
       description: "每家写出步行或电车时间",
       active_form: "正在算距离",
       blocked_by: [1],
     });
     await expect(
-      f.call(run, "task_update", { task: 1, add_blocked_by: [2] }),
+      f.call(run, "plan_item_update", { task: 1, add_blocked_by: [2] }),
     ).rejects.toMatchObject({ code: "TASK_CYCLE" });
-    await f.call(run, "task_update", { task: 1, status: "in_progress" });
-    const listed = (await f.call(run, "task_list", {})) as {
+    await f.call(run, "plan_item_update", { task: 1, status: "in_progress" });
+    const listed = (await f.call(run, "plan_item_list", {})) as {
       value: { tasks: { task: number; status: string; blocked_by: number[] }[] };
     };
     expect(listed.value.tasks).toEqual([
@@ -1171,19 +1222,19 @@ describe("subthreads opened by the main conversation", () => {
       { task: 2, subject: "算离公司多远", status: "pending", blocked_by: [1] },
     ]);
     await expect(
-      f.call(run, "return_result", { conclusion: "还没查完", criteria: ["评价：还没查完"] }),
+      f.call(run, "subthread_return", { conclusion: "还没查完", criteria: ["评价：还没查完"] }),
     ).rejects.toMatchObject({ code: "TASKS_OPEN" });
-    await f.call(run, "task_update", { task: 1, status: "completed" });
-    await f.call(run, "task_update", { task: 2, status: "deleted" });
-    const got = (await f.call(run, "task_get", { task: 2 })) as { value: { status: string } };
+    await f.call(run, "plan_item_update", { task: 1, status: "completed" });
+    await f.call(run, "plan_item_update", { task: 2, status: "deleted" });
+    const got = (await f.call(run, "plan_item_get", { task: 2 })) as { value: { status: string } };
     expect(got.value.status).toBe("deleted");
     expect(
-      ((await f.call(run, "task_list", {})) as { value: { tasks: unknown[] } }).value.tasks,
+      ((await f.call(run, "plan_item_list", {})) as { value: { tasks: unknown[] } }).value.tasks,
     ).toHaveLength(1);
     await expect(
-      f.call(run, "open_subthread", { ...BRIEF, owner_messages: ["x"] }),
+      f.call(run, "subthread_open", { ...BRIEF, owner_messages: ["x"] }),
     ).rejects.toBeInstanceOf(SubthreadToolError);
-    await f.call(run, "return_result", {
+    await f.call(run, "subthread_return", {
       conclusion: "A 诊所评价最好，步行 5 分钟",
       criteria: ["评价：三家都查了", "距离：A 最近"],
       outputs: ["https://example.com/a"],
@@ -1209,7 +1260,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(event).toContain(`子线程 ${subthread}（找牙医）result`);
     expect(event).toContain("A 诊所评价最好");
     expect(await f.externalContent.readThread(main)).toEqual([]);
-    const viewed = (await f.call(toMain.runId, "view_subthread", {
+    const viewed = (await f.call(toMain.runId, "subthread_view", {
       subthread,
       history: true,
     })) as { value: { status: string; result: string; tasks: unknown[]; history: unknown[] } };
@@ -1230,7 +1281,7 @@ describe("subthreads opened by the main conversation", () => {
     const f = await fixture();
     const { subthread } = await f.open();
     const first = await f.deliverOne();
-    const progress = (await f.call(first.runId, "tell_main", {
+    const progress = (await f.call(first.runId, "main_thread_notify", {
       kind: "progress",
       text: "查到两家了",
     })) as { value: { woke_main: boolean } };
@@ -1238,12 +1289,29 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE thread_id IS NULL")).toEqual([
       { n: 0 },
     ]);
-    await f.call(first.runId, "tell_main", { kind: "question", text: "第三家要周日开门的吗" });
+    await f.call(first.runId, "main_thread_notify", {
+      kind: "question",
+      text: "第三家要周日开门的吗",
+    });
     expect(f.query("SELECT source_kind FROM inbox_events WHERE thread_id IS NULL")).toEqual([
       { source_kind: "subthread" },
     ]);
     await f.finish(subthread, first.runId);
     await first.handled;
+  });
+
+  it("cancels the subthread's run that is still working the moment the main conversation stops it", async () => {
+    const f = await fixture();
+    const { subthread, runId } = await f.open();
+    const working = await f.deliverOne();
+    expect(working.threadId).toBe(subthread);
+    const status = () =>
+      f.query<{ status: string }>("SELECT status FROM runs WHERE id = ?", working.runId)[0]?.status;
+    expect(["completed", "failed", "cancelled"]).not.toContain(status());
+    await f.call(runId, "subthread_stop", { subthread, reason: "用户说全部停下" });
+    expect(f.cancelFailures).toEqual([]);
+    expect(status()).toBe("cancelled");
+    await working.handled.catch(() => undefined);
   });
 
   it("forwards new words to the subthread and stops it so nothing more is delivered", async () => {
@@ -1252,7 +1320,7 @@ describe("subthreads opened by the main conversation", () => {
     const first = await f.deliverOne();
     await f.finish(subthread, first.runId);
     await first.handled;
-    await f.call(runId, "send_to_subthread", { subthread, text: "只要周六开门的" });
+    await f.call(runId, "subthread_send", { subthread, text: "只要周六开门的" });
     const second = await f.deliverOne();
     expect(second.threadId).toBe(subthread);
     const note = f.query<{ content_ref: string }>(
@@ -1264,14 +1332,14 @@ describe("subthreads opened by the main conversation", () => {
     expect(words).toContain("只要周六开门的");
     await f.finish(subthread, second.runId);
     await second.handled;
-    await f.call(runId, "stop_subthread", { subthread, reason: "主人不要了" });
+    await f.call(runId, "subthread_stop", { subthread, reason: "主人不要了" });
     expect(f.cancelled).toEqual([subthread]);
     expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "stopped" }]);
     await expect(
-      f.call(runId, "send_to_subthread", { subthread, text: "再查一家" }),
+      f.call(runId, "subthread_send", { subthread, text: "再查一家" }),
     ).rejects.toMatchObject({ code: "SUBTHREAD_CLOSED" });
     await expect(
-      f.call(runId, "send_to_subthread", { subthread: "thread:other", text: "x" }),
+      f.call(runId, "subthread_send", { subthread: "thread:other", text: "x" }),
     ).rejects.toMatchObject({ code: "UNKNOWN_SUBTHREAD" });
   });
 
@@ -1280,7 +1348,7 @@ describe("subthreads opened by the main conversation", () => {
     const said = await f.ownerSays("mail", "看看那封邮件说的诊所");
     const main = await f.mainThread.ensure();
     await f.externalContent.mark(said.runId, "external_event:mail");
-    const opened = (await f.call(said.runId, "open_subthread", {
+    const opened = (await f.call(said.runId, "subthread_open", {
       ...BRIEF,
       owner_messages: [said.messageId],
     })) as { value: { subthread: string } };
@@ -1304,10 +1372,10 @@ describe("subthreads opened by the main conversation", () => {
     await f.settle(flightRun);
     const dinnerRun = await f.started(dinner.subthread);
     expect(
-      (await f.call(dinnerRun.runId, "view_results", {})) as { value: { results: unknown[] } },
+      (await f.call(dinnerRun.runId, "result_board_read", {})) as { value: { results: unknown[] } },
     ).toMatchObject({ value: { matter: "大阪出差", results: [] } });
     expect(
-      await f.call(dinnerRun.runId, "wait_result", {
+      await f.call(dinnerRun.runId, "result_board_wait", {
         subthread: flight.subthread,
         name: "落地时间",
       }),
@@ -1315,7 +1383,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.query("SELECT COUNT(*) AS n FROM result_board_waits")).toEqual([{ n: 1 }]);
     await f.settle(dinnerRun);
     expect(
-      await f.call(flightRun.runId, "record_result", {
+      await f.call(flightRun.runId, "result_board_post", {
         name: "落地时间",
         summary: "12 月 3 日 9:05 到关西机场",
         body: "NH 99 羽田 7:30 起飞，关西 9:05 落地，确认号 ABC123",
@@ -1331,16 +1399,16 @@ describe("subthreads opened by the main conversation", () => {
     expect(wakeText).toContain("落地时间");
     expect(wakeText).not.toContain("关西");
     expect(wakeText).not.toContain("以下是主对话发来的话");
-    const read = (await f.call(woke.runId, "view_results", {
+    const read = (await f.call(woke.runId, "result_board_read", {
       subthread: flight.subthread,
       name: "落地时间",
     })) as { value: { body: string; version: number } };
     expect(read.value).toMatchObject({ version: 1, body: expect.stringContaining("ABC123") });
     await f.settle(woke);
-    await expect(f.call(flight.runId, "view_results", {})).rejects.toMatchObject({
+    await expect(f.call(flight.runId, "result_board_read", {})).rejects.toMatchObject({
       code: "INPUT_INVALID",
     });
-    const catalog = (await f.call(flight.runId, "view_results", { matter: "大阪出差" })) as {
+    const catalog = (await f.call(flight.runId, "result_board_read", { matter: "大阪出差" })) as {
       value: { results: { subthread: string; name: string; summary: string; version: number }[] };
     };
     expect(catalog.value.results).toEqual([
@@ -1353,12 +1421,12 @@ describe("subthreads opened by the main conversation", () => {
       },
     ]);
     expect(JSON.stringify(catalog)).not.toContain("ABC123");
-    await f.call(flight.runId, "view_results", {
+    await f.call(flight.runId, "result_board_read", {
       matter: "大阪出差",
       subthread: flight.subthread,
       name: "落地时间",
     });
-    await f.call(flightRun.runId, "record_result", {
+    await f.call(flightRun.runId, "result_board_post", {
       name: "落地时间",
       summary: "改签：12 月 3 日 10:20 到关西机场",
       body: "NH 101，关西 10:20 落地",
@@ -1391,43 +1459,52 @@ describe("subthreads opened by the main conversation", () => {
     }
     const run = (thread: string) => runs.get(thread) as string;
     await expect(
-      f.call(run(dinner.subthread), "wait_result", { subthread: other.subthread, name: "x" }),
+      f.call(run(dinner.subthread), "result_board_wait", { subthread: other.subthread, name: "x" }),
     ).rejects.toMatchObject({ code: "OTHER_MATTER" });
     await expect(
-      f.call(run(dinner.subthread), "wait_result", { subthread: dinner.subthread, name: "x" }),
+      f.call(run(dinner.subthread), "result_board_wait", {
+        subthread: dinner.subthread,
+        name: "x",
+      }),
     ).rejects.toMatchObject({ code: "OTHER_MATTER" });
     await expect(
-      f.call(run(dinner.subthread), "view_results", { subthread: other.subthread }),
+      f.call(run(dinner.subthread), "result_board_read", { subthread: other.subthread }),
     ).rejects.toMatchObject({ code: "OTHER_MATTER" });
-    await f.call(run(dinner.subthread), "wait_result", {
+    await f.call(run(dinner.subthread), "result_board_wait", {
       subthread: flight.subthread,
       name: "落地",
     });
-    await f.call(run(flight.subthread), "wait_result", {
+    await f.call(run(flight.subthread), "result_board_wait", {
       subthread: hotel.subthread,
       name: "地址",
     });
     await expect(
-      f.call(run(hotel.subthread), "wait_result", { subthread: dinner.subthread, name: "店名" }),
+      f.call(run(hotel.subthread), "result_board_wait", {
+        subthread: dinner.subthread,
+        name: "店名",
+      }),
     ).rejects.toMatchObject({ code: "WAIT_CYCLE" });
-    await f.call(run(hotel.subthread), "tell_main", { kind: "stuck", text: "大阪那周全满了" });
+    await f.call(run(hotel.subthread), "main_thread_notify", {
+      kind: "stuck",
+      text: "大阪那周全满了",
+    });
     const gone = await f.started(flight.subthread);
     expect(await f.lastMessage(gone.runId)).toContain("那个子线程说做不下去了");
     await f.settle(gone);
     expect(
-      await f.call(run(flight.subthread), "wait_result", {
+      await f.call(run(flight.subthread), "result_board_wait", {
         subthread: hotel.subthread,
         name: "地址",
       }),
     ).toEqual({ value: { unavailable: "那个子线程说做不下去了" } });
     await expect(
-      f.call(run(flight.subthread), "return_result", {
+      f.call(run(flight.subthread), "subthread_return", {
         conclusion: "订好了",
         criteria: ["有确认号"],
         results: ["没记过的名字"],
       }),
     ).rejects.toMatchObject({ code: "UNKNOWN_RESULT" });
-    await f.call(run(flight.subthread), "return_result", {
+    await f.call(run(flight.subthread), "subthread_return", {
       conclusion: "订好了",
       criteria: ["有确认号"],
     });
@@ -1436,28 +1513,28 @@ describe("subthreads opened by the main conversation", () => {
     await f.settle(returned);
     expect(f.query("SELECT COUNT(*) AS n FROM result_board_waits")).toEqual([{ n: 0 }]);
     expect(
-      await f.call(run(dinner.subthread), "wait_result", {
+      await f.call(run(dinner.subthread), "result_board_wait", {
         subthread: hotel.subthread,
         name: "地址",
       }),
     ).toEqual({ value: { unavailable: "那个子线程说做不下去了" } });
-    await f.call(flight.runId, "send_to_subthread", {
+    await f.call(flight.runId, "subthread_send", {
       subthread: hotel.subthread,
       text: "换个区找",
     });
     expect(
-      await f.call(run(dinner.subthread), "wait_result", {
+      await f.call(run(dinner.subthread), "result_board_wait", {
         subthread: hotel.subthread,
         name: "地址",
       }),
     ).toEqual({ value: { waiting: true } });
     expect(
-      await f.call(run(dinner.subthread), "wait_result", {
+      await f.call(run(dinner.subthread), "result_board_wait", {
         subthread: flight.subthread,
         name: "落地",
       }),
     ).toEqual({ value: { unavailable: "那个子线程已经交回结果，没有记这一条" } });
-    await f.call(flight.runId, "stop_subthread", {
+    await f.call(flight.runId, "subthread_stop", {
       subthread: hotel.subthread,
       reason: "不住了",
     });
@@ -1465,7 +1542,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(await f.lastMessage(stopped.runId)).toContain("那个子线程被叫停了");
     await f.settle(stopped);
     await expect(
-      f.call(run(flight.subthread), "record_result", { name: "迟到", summary: "x", body: "x" }),
+      f.call(run(flight.subthread), "result_board_post", { name: "迟到", summary: "x", body: "x" }),
     ).rejects.toMatchObject({ code: "SUBTHREAD_CLOSED" });
   });
 
@@ -1477,29 +1554,33 @@ describe("subthreads opened by the main conversation", () => {
     const delivered = await f.started(flight.subthread);
     await f.settle(delivered);
     const odd = "落地\n时间\u202E\u0007 ";
-    const first = (await f.call(delivered.runId, "record_result", {
+    const first = (await f.call(delivered.runId, "result_board_post", {
       name: odd,
       summary: "第一行\n第二行",
       body: "正文",
     })) as { value: { name: string } };
     expect(first.value.name).toBe("落地 时间");
-    const catalog = (await f.call(delivered.runId, "view_results", {})) as {
+    const catalog = (await f.call(delivered.runId, "result_board_read", {})) as {
       value: { results: { name: string; summary: string }[] };
     };
     expect(catalog.value.results).toMatchObject([{ name: "落地 时间", summary: "第一行 第二行" }]);
-    const read = (await f.call(delivered.runId, "view_results", {
+    const read = (await f.call(delivered.runId, "result_board_read", {
       subthread: flight.subthread,
       name: odd,
     })) as { value: { body: string } };
     expect(read.value.body).toBe("正文");
     for (let version = 2; version <= 20; version += 1)
-      await f.call(delivered.runId, "record_result", {
+      await f.call(delivered.runId, "result_board_post", {
         name: "落地 时间",
         summary: `第 ${version} 版`,
         body: "正文",
       });
     await expect(
-      f.call(delivered.runId, "record_result", { name: "落地 时间", summary: "多一版", body: "x" }),
+      f.call(delivered.runId, "result_board_post", {
+        name: "落地 时间",
+        summary: "多一版",
+        body: "x",
+      }),
     ).rejects.toMatchObject({ code: "RESULT_LIMIT" });
     expect(f.query("SELECT COUNT(*) AS n FROM result_board_entries")).toEqual([{ n: 20 }]);
     const refs = f.query<{ summary_ref: string; body_ref: string }>(
@@ -1528,11 +1609,11 @@ describe("subthreads opened by the main conversation", () => {
       createRunId(run(mail.subthread)),
       "external_event:mail",
     );
-    await f.call(run(reader.subthread), "wait_result", {
+    await f.call(run(reader.subthread), "result_board_wait", {
       subthread: plain.subthread,
       name: "天气",
     });
-    await f.call(run(plain.subthread), "record_result", {
+    await f.call(run(plain.subthread), "result_board_post", {
       name: "天气",
       summary: "晴",
       body: "晴，最高 15 度",
@@ -1545,20 +1626,22 @@ describe("subthreads opened by the main conversation", () => {
     const woke = await f.started(reader.subthread);
     await f.settle(woke);
     expect(await f.externalContent.readThread(reader.subthread)).toEqual([]);
-    await f.call(run(mail.subthread), "record_result", {
+    await f.call(run(mail.subthread), "result_board_post", {
       name: "航班",
       summary: "邮件说改乘 NH 101",
       body: "邮件正文摘录",
     });
     expect(
       (
-        (await f.call(run(reader.subthread), "view_results", { subthread: plain.subthread })) as {
+        (await f.call(run(reader.subthread), "result_board_read", {
+          subthread: plain.subthread,
+        })) as {
           value: { results: unknown[] };
         }
       ).value.results,
     ).toHaveLength(1);
     expect(await f.externalContent.readThread(reader.subthread)).toEqual([]);
-    await f.call(run(reader.subthread), "view_results", {});
+    await f.call(run(reader.subthread), "result_board_read", {});
     expect(
       (await f.externalContent.readThread(reader.subthread)).map(({ origin }) => origin),
     ).toEqual(["external_event:mail"]);
@@ -1578,18 +1661,18 @@ describe("subthreads opened by the main conversation", () => {
       runs.set(opened.subthread, delivered.runId);
       if (opened !== flight) await f.settle(delivered);
       else {
-        await f.call(delivered.runId, "task_create", {
+        await f.call(delivered.runId, "plan_item_create", {
           subject: "查 12 月 3 日的航班",
           description: "列出上午到关西的直飞",
           active_form: "正在查航班",
         });
-        await f.call(delivered.runId, "task_update", { task: 1, status: "in_progress" });
-        await f.call(delivered.runId, "task_create", {
+        await f.call(delivered.runId, "plan_item_update", { task: 1, status: "in_progress" });
+        await f.call(delivered.runId, "plan_item_create", {
           subject: "订票",
           description: "按主人选的订",
           active_form: "正在订票",
         });
-        await f.call(delivered.runId, "tell_main", {
+        await f.call(delivered.runId, "main_thread_notify", {
           kind: "progress",
           text: "查到三个选项，正在比价",
         });
@@ -1610,22 +1693,25 @@ describe("subthreads opened by the main conversation", () => {
       }
     }
     const run = (thread: string) => runs.get(thread) as string;
-    await f.call(run(dinner.subthread), "wait_result", {
+    await f.call(run(dinner.subthread), "result_board_wait", {
       subthread: flight.subthread,
       name: "落地",
     });
-    await f.call(run(dentist.subthread), "tell_main", { kind: "question", text: "要周日开门的吗" });
+    await f.call(run(dentist.subthread), "main_thread_notify", {
+      kind: "question",
+      text: "要周日开门的吗",
+    });
     const board = (await f.subthreads.statusBoard(main, "private")) ?? "";
     expect(board).toContain(`${flight.subthread} (大阪出差) status=queued`);
     expect(board).toContain(`${dinner.subthread} (大阪出差) status=waiting_result`);
     expect(board).toContain(`${dentist.subthread} (找牙医) status=waiting_answer`);
     expect(await f.subthreads.statusBoard(main, "private")).toBe(board);
     expect(await f.subthreads.statusBoard(flight.subthread, "private")).toBeUndefined();
-    await f.call(flight.runId, "send_to_subthread", { subthread: dentist.subthread, text: "要" });
+    await f.call(flight.runId, "subthread_send", { subthread: dentist.subthread, text: "要" });
     expect(await f.subthreads.statusBoard(main, "private")).toContain(
       `${dentist.subthread} (找牙医) status=queued`,
     );
-    await f.call(flight.runId, "stop_subthread", {
+    await f.call(flight.runId, "subthread_stop", {
       subthread: dentist.subthread,
       reason: "不要了",
     });
@@ -1683,12 +1769,12 @@ describe("subthreads opened by the main conversation", () => {
     const flight = await f.open("flight", "帮我订机票", "大阪出差");
     await f.finish(main, flight.runId);
     const delivered = await f.started(flight.subthread);
-    await f.call(delivered.runId, "task_create", {
+    await f.call(delivered.runId, "plan_item_create", {
       subject: "护照号 TK1234567 填进订票单",
       description: "按护照填",
       active_form: "正在填护照",
     });
-    await f.call(delivered.runId, "tell_main", {
+    await f.call(delivered.runId, "main_thread_notify", {
       kind: "progress",
       text: "公开信息：查到三个航班",
     });
@@ -1703,7 +1789,7 @@ describe("subthreads opened by the main conversation", () => {
     const opened = await f.open();
     await f.finish(await f.mainThread.ensure(), opened.runId);
     const first = await f.started(opened.subthread);
-    await f.call(first.runId, "task_create", {
+    await f.call(first.runId, "plan_item_create", {
       subject: "查评价",
       description: "看三家的评分",
       active_form: "正在查评价",
@@ -1728,7 +1814,7 @@ describe("subthreads opened by the main conversation", () => {
     const message = await f.lastMessage(second.runId);
     expect(message).toContain("接着做。上一次运行结束时，计划里还有没做完的待办。");
     expect(message).not.toContain("以下是主对话发来的话");
-    await f.call(second.runId, "task_update", { task: 1, status: "completed" });
+    await f.call(second.runId, "plan_item_update", { task: 1, status: "completed" });
     await f.settle(second);
     expect(continues().map(({ status }) => status)).toEqual(["done"]);
     expect(await f.worker.claim()).toBeUndefined();
@@ -1744,21 +1830,24 @@ describe("subthreads opened by the main conversation", () => {
     for (const opened of [asking, sibling]) {
       const delivered = await f.started(opened.subthread);
       runs.set(opened.subthread, delivered.runId);
-      await f.call(delivered.runId, "task_create", {
+      await f.call(delivered.runId, "plan_item_create", {
         subject: "等",
         description: "等",
         active_form: "在等",
       });
       if (opened === asking)
-        await f.call(delivered.runId, "tell_main", { kind: "question", text: "几个人？" });
+        await f.call(delivered.runId, "main_thread_notify", { kind: "question", text: "几个人？" });
       else
-        await f.call(delivered.runId, "wait_result", { subthread: asking.subthread, name: "餐馆" });
+        await f.call(delivered.runId, "result_board_wait", {
+          subthread: asking.subthread,
+          name: "餐馆",
+        });
       await f.settle(delivered);
     }
     expect(
       f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_kind = 'subthread_continue'"),
     ).toEqual([{ n: 0 }]);
-    await f.call(runs.get(asking.subthread) as string, "tell_main", {
+    await f.call(runs.get(asking.subthread) as string, "main_thread_notify", {
       kind: "stuck",
       text: "订不到",
     });
@@ -1817,7 +1906,7 @@ describe("subthreads opened by the main conversation", () => {
     const f = await fixture();
     const said = await f.ownerSays("budget", "帮我比较三家东京的牙科诊所");
     const main = await f.mainThread.ensure();
-    const opened = (await f.call(said.runId, "open_subthread", {
+    const opened = (await f.call(said.runId, "subthread_open", {
       ...BRIEF,
       owner_messages: [said.messageId],
       budget: 0.01,
@@ -1825,7 +1914,7 @@ describe("subthreads opened by the main conversation", () => {
     const subthread = opened.value.subthread;
     await f.finish(main, said.runId);
     const first = await f.started(subthread);
-    await f.call(first.runId, "task_create", {
+    await f.call(first.runId, "plan_item_create", {
       subject: "查评价",
       description: "看三家的评分",
       active_form: "正在查评价",
@@ -1868,18 +1957,18 @@ describe("subthreads opened by the main conversation", () => {
       budgetMicros: 10_000,
     });
     await expect(
-      f.call(said.runId, "send_to_subthread", { subthread, text: "接着查" }),
+      f.call(said.runId, "subthread_send", { subthread, text: "接着查" }),
     ).rejects.toMatchObject({ code: "OVER_BUDGET" });
     await expect(
-      f.call(said.runId, "send_to_subthread", { subthread, text: "接着查", budget: 0.012 }),
+      f.call(said.runId, "subthread_send", { subthread, text: "接着查", budget: 0.012 }),
     ).rejects.toMatchObject({ code: "BUDGET_TOO_LOW" });
-    await f.call(said.runId, "send_to_subthread", { subthread, text: "接着查", budget: 0.05 });
+    await f.call(said.runId, "subthread_send", { subthread, text: "接着查", budget: 0.05 });
     expect(await f.subthreads.statusBoard(main, "private")).toContain(
       `${subthread} (找牙医) status=queued`,
     );
     const second = await f.started(subthread);
     expect(await f.lastMessage(second.runId)).toContain("接着查");
-    await f.call(second.runId, "task_update", { task: 1, status: "completed" });
+    await f.call(second.runId, "plan_item_update", { task: 1, status: "completed" });
     await f.settle(second);
     expect(budgetEvents()).toHaveLength(1);
   });
@@ -1889,7 +1978,7 @@ describe("subthreads opened by the main conversation", () => {
     const opened = await f.open();
     await f.finish(await f.mainThread.ensure(), opened.runId);
     const first = await f.started(opened.subthread);
-    await f.call(first.runId, "task_create", {
+    await f.call(first.runId, "plan_item_create", {
       subject: "查评价",
       description: "看三家的评分",
       active_form: "正在查评价",
@@ -1928,7 +2017,7 @@ describe("subthreads opened by the main conversation", () => {
     const opened = await f.open();
     await f.finish(await f.mainThread.ensure(), opened.runId);
     const first = await f.started(opened.subthread);
-    await f.call(first.runId, "task_create", {
+    await f.call(first.runId, "plan_item_create", {
       subject: "订票",
       description: "订最便宜的一班",
       active_form: "正在订票",
@@ -1974,7 +2063,7 @@ describe("subthreads opened by the main conversation", () => {
     const opened = await f.open();
     await f.finish(await f.mainThread.ensure(), opened.runId);
     const first = await f.started(opened.subthread);
-    await f.call(first.runId, "task_create", {
+    await f.call(first.runId, "plan_item_create", {
       subject: "订票",
       description: "订最便宜的一班",
       active_form: "正在订票",
@@ -2042,7 +2131,7 @@ describe("subthreads opened by the main conversation", () => {
     const opened = await f.open();
     await f.finish(await f.mainThread.ensure(), opened.runId);
     const first = await f.started(opened.subthread);
-    await f.call(first.runId, "task_create", {
+    await f.call(first.runId, "plan_item_create", {
       subject: "订票",
       description: "订最便宜的一班",
       active_form: "正在订票",
@@ -2067,6 +2156,271 @@ describe("subthreads opened by the main conversation", () => {
     ).toEqual([{ n: 0 }]);
   });
 
+  const conditions = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.query<{
+      id: string;
+      status: string;
+      met_count: number;
+      timer_id: string | null;
+      last_checked_at: string | null;
+    }>("SELECT id, status, met_count, timer_id, last_checked_at FROM condition_tasks ORDER BY id");
+
+  it("[ADR-0319] keeps a pushed condition task on the main conversation's board until it is met once, then ends it", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+    const said = await f.ownerSays("yamada", "山田回信了告诉我");
+    const created = (
+      (await f.call(said.runId, "condition_task_create", {
+        condition: "山田回了关于报价的那封信",
+        action: "告诉主人山田回信了，说一句信里讲了什么",
+        repeat: "once",
+        title: "等山田回信",
+        created_by: "owner",
+        owner_messages: [said.messageId],
+      })) as { value: { task: string; status: string } }
+    ).value;
+    expect(created).toMatchObject({ status: "waiting" });
+    expect(created.task).toMatch(/^c-[0-9a-f]{10}$/u);
+    const replay = (await f.call(
+      said.runId,
+      "condition_task_create",
+      {
+        condition: "山田回了关于报价的那封信",
+        action: "告诉主人山田回信了，说一句信里讲了什么",
+        repeat: "once",
+        title: "等山田回信",
+        created_by: "owner",
+      },
+      "call-1",
+    )) as { value: { task: string } };
+    expect(replay.value.task).toBe(created.task);
+    expect(conditions(f)).toHaveLength(1);
+    const board = await f.subthreads.conditionBoard(main, false);
+    expect(board).toContain("【还在等的条件任务】");
+    expect(board).toContain(`[${created.task}] 等：“山田回了关于报价的那封信”`);
+    expect(board).toContain("发生一次就结束");
+    expect(board).toContain("等事情进来时由你判断");
+    expect(conditions(f)[0]?.last_checked_at).toBeNull();
+    f.setNow("2026-11-25T01:00:00.000Z");
+    expect(await f.subthreads.conditionBoard(main, true)).toBe(board);
+    expect(conditions(f)[0]?.last_checked_at).toBe("2026-11-25T01:00:00.000Z");
+    expect(await f.subthreads.conditionBoard("thread:subthread:elsewhere", true)).toBeUndefined();
+    const met = (await f.call(said.runId, "condition_task_update", {
+      task: created.task,
+      met_note: "山田回信说报价下周给",
+    })) as { value: { status: string; met_count: number } };
+    expect(met.value).toMatchObject({ status: "done", met_count: 1 });
+    expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+    await expect(
+      f.call(said.runId, "condition_task_update", { task: created.task, met_note: "又回了" }),
+    ).rejects.toMatchObject({ code: "TASK_CHANGED" });
+  });
+
+  it("[ADR-0319] REVERSE: an every-time task keeps waiting after it is met, and stopping or expiry ends it", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const said = await f.ownerSays("invoice", "每次有发票邮件进来就帮我存一下");
+    const every = (
+      (await f.call(said.runId, "condition_task_create", {
+        condition: "收到带发票的邮件",
+        action: "把发票存进文件",
+        repeat: "every",
+        title: "存发票",
+        created_by: "owner",
+      })) as { value: { task: string } }
+    ).value.task;
+    const soon = (
+      (await f.call(said.runId, "condition_task_create", {
+        condition: "快递到了",
+        action: "提醒主人取快递",
+        repeat: "once",
+        title: "等快递",
+        created_by: "owner",
+        expires_at: "2026-11-25T18:00:00+09:00",
+      })) as { value: { task: string } }
+    ).value.task;
+    for (const note of ["第一张发票", "第二张发票"])
+      await f.call(said.runId, "condition_task_update", { task: every, met_note: note });
+    expect(conditions(f).find(({ id }) => id === every)).toMatchObject({
+      status: "waiting",
+      met_count: 2,
+    });
+    expect(await f.subthreads.conditionBoard(main, true)).toContain("已满足 2 次");
+    f.setNow("2026-11-25T09:00:00.000Z");
+    const board = await f.subthreads.conditionBoard(main, true);
+    expect(board).not.toContain(soon);
+    expect(conditions(f).find(({ id }) => id === soon)?.status).toBe("expired");
+    await f.call(said.runId, "condition_task_cancel", { task: every, reason: "用户说不用了" });
+    expect(conditions(f).find(({ id }) => id === every)?.status).toBe("stopped");
+    expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+    await expect(
+      f.call(said.runId, "condition_task_create", {
+        condition: "过期了的",
+        action: "x",
+        repeat: "once",
+        title: "过期",
+        created_by: "self",
+        expires_at: "2026-11-25T08:00:00Z",
+      }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await expect(
+      f.call(said.runId, "condition_task_create", {
+        condition: "没有时区",
+        action: "x",
+        repeat: "once",
+        title: "没有时区",
+        created_by: "self",
+        expires_at: "2026-12-01T08:00:00",
+      }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await expect(
+      f.call(said.runId, "condition_task_update", { task: "c-0000000000", met_note: "x" }),
+    ).rejects.toMatchObject({ code: "UNKNOWN_TASK" });
+  });
+
+  it("[ADR-0319] checks a looked-up condition with a timer subthread and stops the timer once the one-shot task is met", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const said = await f.ownerSays("fare", "东京到大阪的机票降到五千以下就告诉我");
+    const created = (
+      (await f.call(said.runId, "condition_task_create", {
+        condition: "东京到大阪的机票降到五千日元以下",
+        action: "告诉主人现在的价格和在哪订",
+        repeat: "once",
+        title: "盯机票价格",
+        created_by: "owner",
+        check_every_minutes: 60,
+      })) as { value: { task: string; subthread: string } }
+    ).value;
+    expect(created.subthread).toMatch(/^thread:subthread:/u);
+    const [row] = conditions(f);
+    expect(row?.timer_id).toMatch(/^timer:/u);
+    expect(timers(f)).toEqual([
+      { status: "active", next_at: "2026-11-25T01:00:00.000Z", run_count: 0, created_by: "owner" },
+    ]);
+    expect(await f.subthreads.conditionBoard(main, true)).toContain(
+      `定时子线程 ${created.subthread} 每 60 分钟查一次`,
+    );
+    expect(conditions(f)[0]?.last_checked_at).toBeNull();
+    f.setNow("2026-11-25T01:00:05.000Z");
+    await f.subthreads.tickTimers();
+    const delivered = await f.started(created.subthread);
+    const first = await f.lastMessage(delivered.runId);
+    expect(first).toContain(`这是条件任务 ${created.task}`);
+    expect(first).toContain("东京到大阪的机票降到五千日元以下");
+    expect(first).toContain("没满足的，这一趟不用告诉主对话");
+    expect(first).toContain("用 subthread_return 交回");
+    await f.settle(delivered);
+    await expect(
+      f.call(said.runId, "condition_task_update", { task: created.task, condition: "改成四千" }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await f.call(said.runId, "condition_task_update", {
+      task: created.task,
+      met_note: "查到 4800 日元",
+    });
+    expect(conditions(f)[0]?.status).toBe("done");
+    expect(timers(f)[0]?.status).toBe("cancelled");
+    expect(await f.subthreads.conditionBoard(main, true)).toBeUndefined();
+  });
+
+  it("[ADR-0319] lists condition tasks with the timed ones for the App, without the timer that checks them, and lets the owner stop one", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays("both", "山田回信了告诉我，机票降价也告诉我");
+    await f.call(said.runId, "scheduled_task_create", {
+      task: "查东京明天会不会下雨",
+      schedule: { daily_at: "21:00" },
+      created_by: "owner",
+      matter: "带伞",
+      title: "查明天带伞",
+    });
+    const pushed = (
+      (await f.call(said.runId, "condition_task_create", {
+        condition: "山田回了报价的信",
+        action: "告诉主人",
+        repeat: "once",
+        title: "等山田回信",
+        created_by: "owner",
+        owner_messages: [said.messageId],
+      })) as { value: { task: string } }
+    ).value.task;
+    const polled = (
+      (await f.call(said.runId, "condition_task_create", {
+        condition: "机票降到五千以下",
+        action: "告诉主人价格",
+        repeat: "every",
+        title: "盯机票",
+        created_by: "agreed",
+        check_every_minutes: 30,
+      })) as { value: { task: string } }
+    ).value.task;
+    await f.call(said.runId, "condition_task_update", { task: polled, met_note: "降到 4800" });
+    const control = new ProductionTimerControl({
+      subthreads: f.subthreads,
+      scope,
+      clock: { now: () => START },
+    });
+    const read = async () => {
+      const snapshot = await control.query({
+        kind: "query",
+        type: "timers.read",
+        payload: {},
+      } as never);
+      return (
+        gatewayV2MessageSchema.parseJson(
+          gatewayV2MessageSchema.serialize(
+            contractFixture("snapshot", "timers.snapshot", snapshot.payload) as never,
+          ),
+        ) as unknown as { payload: { timers: Record<string, unknown>[] } }
+      ).payload.timers;
+    };
+    const rows = await read();
+    expect(rows.map(({ kind, title }) => `${kind}:${title}`).sort()).toEqual([
+      "condition:盯机票",
+      "condition:等山田回信",
+      "recurring:查明天带伞",
+    ]);
+    expect(rows.find(({ timerId }) => timerId === pushed)).toMatchObject({
+      status: "active",
+      condition: "山田回了报价的信",
+      task: "告诉主人",
+      ownerWords: "- 山田回信了告诉我，机票降价也告诉我",
+      createdBy: "owner",
+      checkEveryMinutes: null,
+      runCount: 0,
+      lastResult: null,
+    });
+    expect(rows.find(({ timerId }) => timerId === polled)).toMatchObject({
+      createdBy: "agreed",
+      checkEveryMinutes: 30,
+      runCount: 1,
+      lastResult: { text: "降到 4800" },
+      nextAt: "2026-11-25T00:30:00.000Z",
+    });
+    const change = (timerId: string, action: "cancel" | "pause") =>
+      control.execute({
+        kind: "command",
+        type: "timers.change",
+        actor: { actorType: "owner", actorId: OWNER_ID },
+        scope,
+        payload: { timerId, action },
+      } as never);
+    await expect(change(polled, "pause")).rejects.toMatchObject({
+      message: expect.stringContaining("TIMER_ACTION_NOT_SUPPORTED"),
+    });
+    await change(polled, "cancel");
+    const after = await read();
+    expect(after.find(({ timerId }) => timerId === polled)?.["status"]).toBe("cancelled");
+    expect(
+      timers(f)
+        .map(({ status }) => status)
+        .sort(),
+    ).toEqual(["active", "cancelled"]);
+    await expect(change("c-0000000000", "cancel")).rejects.toMatchObject({
+      message: expect.stringContaining("TIMER_NOT_FOUND"),
+    });
+  });
+
   it("[ADR-0320] stopping a subthread withdraws the approval card its run was waiting on", async () => {
     const f = await fixture();
     const opened = await f.open();
@@ -2080,7 +2434,7 @@ describe("subthreads opened by the main conversation", () => {
     }
     await first.handled;
     await f.createApproval("approval-mail", first.runId);
-    const stopped = (await f.call(opened.runId, "stop_subthread", {
+    const stopped = (await f.call(opened.runId, "subthread_stop", {
       subthread: opened.subthread,
       reason: "主人不要了",
     })) as { value: { withdrawn_approvals: number; stopped_subthreads: string[] } };
@@ -2101,7 +2455,7 @@ describe("subthreads opened by the main conversation", () => {
     const opened = await f.open();
     await f.finish(await f.mainThread.ensure(), opened.runId);
     await f.createApproval("approval-main", opened.runId);
-    const stopped = (await f.call(opened.runId, "stop_subthread", {
+    const stopped = (await f.call(opened.runId, "subthread_stop", {
       subthread: opened.subthread,
       reason: "不要了",
     })) as { value: { withdrawn_approvals: number } };
@@ -2112,21 +2466,31 @@ describe("subthreads opened by the main conversation", () => {
   });
 
   const threeLayers = async () => {
-    const { f, upper, first } = await openChild({ current: 4 });
+    const { f, upper, first, ownerRun } = await openChild({ current: 4 });
     const main = await f.mainThread.ensure();
     const sibling = await f.open("sibling", "再帮我找一家眼科", BRIEF.matter);
     await f.finish(main, sibling.runId);
     const child = (
-      (await f.call(first.runId, "open_subthread", nestedBrief)) as { value: { subthread: string } }
+      (await f.call(first.runId, "subthread_open", nestedBrief)) as { value: { subthread: string } }
     ).value.subthread;
     await f.settle(first);
     const childRun = await f.started(child);
     const grandchild = (
-      (await f.call(childRun.runId, "open_subthread", { ...nestedBrief, title: "查价格" })) as {
+      (await f.call(childRun.runId, "subthread_open", { ...nestedBrief, title: "查价格" })) as {
         value: { subthread: string };
       }
     ).value.subthread;
-    return { f, main, upper, first, sibling: sibling.subthread, child, childRun, grandchild };
+    return {
+      f,
+      main,
+      upper,
+      first,
+      ownerRun,
+      sibling: sibling.subthread,
+      child,
+      childRun,
+      grandchild,
+    };
   };
 
   it("[ADR-0320] stops a subthread together with everything below it and lists what can't be undone", async () => {
@@ -2159,7 +2523,7 @@ describe("subthreads opened by the main conversation", () => {
       "SELECT id FROM runs WHERE thread_id = ? ORDER BY created_at LIMIT 1",
       await f.mainThread.ensure(),
     )[0]?.id as string;
-    const stopped = (await f.call(ownerRun, "stop_subthread", {
+    const stopped = (await f.call(ownerRun, "subthread_stop", {
       subthread: upper,
       reason: "主人不找牙医了",
     })) as {
@@ -2199,7 +2563,7 @@ describe("subthreads opened by the main conversation", () => {
     ]);
     expect(stopped.value.more_actions).toBe(0);
     await expect(
-      f.call(childRun.runId, "open_subthread", { ...nestedBrief, title: "又一个" }),
+      f.call(childRun.runId, "subthread_open", { ...nestedBrief, title: "又一个" }),
     ).rejects.toMatchObject({ code: "SUBTHREAD_CLOSED" });
   });
 
@@ -2375,9 +2739,9 @@ describe("subthreads opened by the main conversation", () => {
       ),
     ).toEqual([{ thread_id: null }]);
     await expect(
-      f.call(childRun.runId, "open_subthread", { ...nestedBrief, title: "再查" }),
+      f.call(childRun.runId, "subthread_open", { ...nestedBrief, title: "再查" }),
     ).rejects.toMatchObject({ code: "OVER_BUDGET" });
-    await f.call(ownerRunOf(f, main), "send_to_subthread", {
+    await f.call(ownerRunOf(f, main), "subthread_send", {
       subthread: upper,
       text: "值得做，接着查",
       budget: 2,
@@ -2393,10 +2757,10 @@ describe("subthreads opened by the main conversation", () => {
   it("[ADR-0320] gives a lower subthread only a cap carved from what its parent has left, without taking the money up front", async () => {
     const { f, upper, first, child, childRun } = await threeLayers();
     await expect(
-      f.call(first.runId, "open_subthread", { ...nestedBrief, title: "查价格", budget: 2 }),
+      f.call(first.runId, "subthread_open", { ...nestedBrief, title: "查价格", budget: 2 }),
     ).rejects.toMatchObject({ code: "BUDGET_TOO_HIGH" });
     const capped = (
-      (await f.call(first.runId, "open_subthread", {
+      (await f.call(first.runId, "subthread_open", {
         ...nestedBrief,
         title: "查价格",
         budget: 0.3,
@@ -2404,7 +2768,7 @@ describe("subthreads opened by the main conversation", () => {
     ).value.subthread;
     expect(budgetOf(f, capped)).toBe(300_000);
     expect(budgetOf(f, upper)).toBe(1_000_000);
-    await f.call(first.runId, "send_to_subthread", {
+    await f.call(first.runId, "subthread_send", {
       subthread: child,
       text: "这一支最多花两毛",
       budget: 0.2,
@@ -2418,9 +2782,9 @@ describe("subthreads opened by the main conversation", () => {
       ),
     ).toEqual([{ thread_id: upper }]);
     await expect(
-      f.call(first.runId, "send_to_subthread", { subthread: child, text: "多给点", budget: 5 }),
+      f.call(first.runId, "subthread_send", { subthread: child, text: "多给点", budget: 5 }),
     ).rejects.toMatchObject({ code: "BUDGET_TOO_HIGH" });
-    await f.call(first.runId, "send_to_subthread", {
+    await f.call(first.runId, "subthread_send", {
       subthread: child,
       text: "再给一点",
       budget: 0.5,
@@ -2431,17 +2795,240 @@ describe("subthreads opened by the main conversation", () => {
   it("[ADR-0320] refuses to hand a result up while a subthread below is still going, and takes it once that one is stopped", async () => {
     const { f, child, childRun, grandchild } = await threeLayers();
     const result = { conclusion: "三家都查了", criteria: ["评价：三家都查了"] };
-    await expect(f.call(childRun.runId, "return_result", result)).rejects.toMatchObject({
+    await expect(f.call(childRun.runId, "subthread_return", result)).rejects.toMatchObject({
       code: "CHILDREN_OPEN",
     });
     expect(f.query("SELECT status FROM subthreads WHERE thread_id = ?", child)).toEqual([
       { status: "open" },
     ]);
-    await f.call(childRun.runId, "stop_subthread", { subthread: grandchild, reason: "够了" });
-    await f.call(childRun.runId, "return_result", result);
+    await f.call(childRun.runId, "subthread_stop", { subthread: grandchild, reason: "够了" });
+    await f.call(childRun.runId, "subthread_return", result);
     expect(f.query("SELECT status FROM subthreads WHERE thread_id = ?", child)).toEqual([
       { status: "returned" },
     ]);
+  });
+
+  it("[ADR-0320] lists lower subthreads under their parent with their layer, and marks every layer above one that waits for the owner", async () => {
+    const { f, main, upper, sibling, child, childRun, grandchild } = await threeLayers();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare("UPDATE runs SET status = 'awaiting_approval' WHERE id = ?")
+        .run(childRun.runId);
+    } finally {
+      handle.close();
+    }
+    const work = await f.subthreads.backgroundWork();
+    expect(
+      work.matters.flatMap((matter) =>
+        matter.subthreads.map(
+          ({ subthreadId, parentSubthreadId, layer, waitingApproval, activity }) => ({
+            subthreadId,
+            parentSubthreadId,
+            layer,
+            waitingApproval,
+            activity,
+          }),
+        ),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          subthreadId: upper,
+          parentSubthreadId: null,
+          layer: 2,
+          waitingApproval: true,
+        }),
+        expect.objectContaining({
+          subthreadId: child,
+          parentSubthreadId: upper,
+          layer: 3,
+          waitingApproval: true,
+          activity: "running",
+        }),
+        expect.objectContaining({
+          subthreadId: grandchild,
+          parentSubthreadId: child,
+          layer: 4,
+          waitingApproval: false,
+        }),
+        expect.objectContaining({
+          subthreadId: sibling,
+          parentSubthreadId: null,
+          layer: 2,
+          waitingApproval: false,
+        }),
+      ]),
+    );
+    const rows = work.matters.flatMap((matter) => matter.subthreads.map((row) => row.subthreadId));
+    expect(rows.indexOf(child)).toBe(rows.indexOf(upper) + 1);
+    expect(rows.indexOf(grandchild)).toBe(rows.indexOf(child) + 1);
+    expect(
+      backgroundWorkEntries(work)
+        .map((entry) => entry.subthread.subthreadId)
+        .sort(),
+    ).toEqual([upper, sibling].sort());
+    expect(await f.subthreads.origin(grandchild)).toEqual({
+      mainThreadId: main,
+      matter: "找牙医",
+      title: "查价格",
+    });
+    expect(await f.subthreads.origin(main)).toBeUndefined();
+  });
+
+  it("[ADR-0320] shows what a running subthread is doing now in the words and icon the model gave its latest tool step", async () => {
+    const { f, sibling, child, childRun } = await threeLayers();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(childRun.runId);
+    } finally {
+      handle.close();
+    }
+    const doing = async () => {
+      const rows = (await f.subthreads.backgroundWork()).matters.flatMap(
+        (matter) => matter.subthreads,
+      );
+      return Object.fromEntries(rows.map((row) => [row.subthreadId, row.doing]));
+    };
+    expect((await doing())[child]).toBeNull();
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "search-1",
+      toolName: "web_search",
+      arguments: {
+        query: "新干线 东京 大阪",
+        [TOOL_ACTIVITY_PARAMETER_NAME]: "在查新干线时刻",
+        [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: "train",
+      },
+    });
+    const first = await doing();
+    expect(first[child]).toEqual({ text: "在查新干线时刻", icon: "train" });
+    expect(first[sibling]).toBeNull();
+    await f.traceTool(childRun.runId, "runtime.tool_result", {
+      toolCallId: "search-1",
+      toolName: "web_search",
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "write-1",
+      toolName: "write",
+      arguments: { path: "notes.md", [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: "not-an-icon" },
+    });
+    expect((await doing())[child]).toEqual({ text: null, icon: "file-pencil" });
+    expect((await doing())[child]).toEqual({ text: null, icon: "file-pencil" });
+    await f.traceTool(childRun.runId, "runtime.tool_intent", {
+      toolCallId: "other-1",
+      toolName: "restaurant_search",
+      arguments: { [TOOL_ACTIVITY_ICON_PARAMETER_NAME]: PROCESS_ACTIVITY_FALLBACK_ICON },
+    });
+    expect((await doing())[child]).toEqual({ text: null, icon: "point" });
+  });
+
+  it("[ADR-0320] sums up one main conversation run's task tree for evals from the database alone", async () => {
+    const { f, ownerRun, upper, first, child, childRun, grandchild } = await threeLayers();
+    await f.traceTool(ownerRun, "runtime.tool_intent", {
+      toolCallId: "look",
+      toolName: "web_search",
+    });
+    await f.traceTool(ownerRun, "runtime.tool_intent", {
+      toolCallId: "split",
+      toolName: "subthread_open",
+    });
+    await f.traceTool(childRun.runId, "runtime.tool_result", {
+      toolCallId: "deeper",
+      toolName: "subthread_open",
+      isError: true,
+      result: { error: "TOO_DEEP" },
+    });
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      const usage = handle.prepare(
+        `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose, source,
+           provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+           cache_reported, occurred_at)
+         VALUES (?, ?, ?, ?, 'chat', 'agent-stream', 'magpie', 'flash', ?, ?, 0, 0, 0, ?)`,
+      );
+      usage.run(OWNER_ID, AGENT_ID, ownerRun, "call-1", 1_000, 40, "2000-01-01T00:00:00.000Z");
+      usage.run(OWNER_ID, AGENT_ID, ownerRun, "call-2", 3_500, 60, "2999-01-01T00:00:00.000Z");
+      usage.run(OWNER_ID, AGENT_ID, childRun.runId, "call-3", 700, 50, "2000-01-01T00:00:00.000Z");
+    } finally {
+      handle.close();
+    }
+    f.spend(ownerRun, 20_000);
+    f.spend(first.runId, 300_000);
+    const summary = await f.subthreads.taskTreeSummary(ownerRun);
+    expect(summary).toMatchObject({
+      schema: "himawari-task-tree-summary.v1",
+      runId: ownerRun,
+      opened: 3,
+      deepestLayer: 4,
+      tooDeepRefusals: 1,
+      beforeFirstSplit: { toolCalls: 1, contextTokens: 1_000 },
+      contextGrowthTokens: 2_500,
+      spend: {
+        main: { costMicros: 20_000, inputTokens: 4_500, outputTokens: 100 },
+        subthreads: { costMicros: 300_000, inputTokens: 700, outputTokens: 50 },
+      },
+      stop: null,
+    });
+    expect(
+      summary?.subthreads.map(({ subthreadId, parentSubthreadId, layer, status }) => ({
+        subthreadId,
+        parentSubthreadId,
+        layer,
+        status,
+      })),
+    ).toEqual([
+      { subthreadId: upper, parentSubthreadId: null, layer: 2, status: "open" },
+      { subthreadId: child, parentSubthreadId: upper, layer: 3, status: "open" },
+      { subthreadId: grandchild, parentSubthreadId: child, layer: 4, status: "open" },
+    ]);
+    expect(summary?.subthreads[0]?.brief).toContain(BRIEF.objective);
+    expect(summary?.subthreads[0]?.result).toBeNull();
+    expect(await f.subthreads.taskTreeSummary(ownerRun)).toEqual(summary);
+    await f.subthreads.stopTree(upper);
+    expect((await f.subthreads.taskTreeSummary(ownerRun))?.stop).toMatchObject({ orphans: 0 });
+    expect((await f.subthreads.taskTreeSummary(ownerRun))?.stop?.stoppedMs).toBeGreaterThanOrEqual(
+      0,
+    );
+  });
+
+  it("[ADR-0320] gives the App one main conversation round's task tree in the background work row shape, even after it finished", async () => {
+    const { f, ownerRun, upper, sibling, child, grandchild } = await threeLayers();
+    const tree = await f.subthreads.taskTree(ownerRun);
+    const rows = tree.matters.flatMap((matter) => matter.subthreads);
+    expect(rows.map((row) => [row.subthreadId, row.parentSubthreadId, row.layer])).toEqual([
+      [upper, null, 2],
+      [child, upper, 3],
+      [grandchild, child, 4],
+    ]);
+    expect(rows.map((row) => row.subthreadId)).not.toContain(sibling);
+    const live = (await f.subthreads.backgroundWork()).matters.flatMap(
+      (matter) => matter.subthreads,
+    );
+    expect(rows).toEqual(
+      live.filter((row) => rows.some((mine) => mine.subthreadId === row.subthreadId)),
+    );
+    await f.call(ownerRun, "subthread_stop", { subthread: upper, reason: "不找了" });
+    const stopped = (await f.subthreads.taskTree(ownerRun)).matters.flatMap(
+      (matter) => matter.subthreads,
+    );
+    expect(stopped.map((row) => [row.subthreadId, row.status])).toEqual([
+      [upper, "stopped"],
+      [child, "stopped"],
+      [grandchild, "stopped"],
+    ]);
+    expect(await f.subthreads.taskTree("run:missing")).toEqual({ matters: [] });
+  });
+
+  it("[ADR-0320] REVERSE: a run that opened no first-layer subthread sums up to an empty tree, and an unknown run to nothing", async () => {
+    const { f, childRun } = await threeLayers();
+    expect(await f.subthreads.taskTreeSummary(childRun.runId)).toMatchObject({
+      opened: 0,
+      subthreads: [],
+      deepestLayer: null,
+      beforeFirstSplit: null,
+      stop: null,
+    });
+    expect(await f.subthreads.taskTreeSummary("run:missing")).toBeUndefined();
   });
 
   it("[ADR-0320] finds subthreads left going under a finished one and stops them, and the patrol leaves a healthy tree alone", async () => {

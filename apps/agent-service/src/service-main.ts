@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import path from "node:path";
 import { realpath } from "node:fs/promises";
+import path from "node:path";
 import type {
   CapabilityManifest,
   ModelInvocationAdmissionResolver,
@@ -8,6 +8,7 @@ import type {
   ProductMemoryRecord,
 } from "@himawari-agent/application";
 import {
+  APPROVAL_WAIT_DEFAULT_MS,
   autoCommitThreshold,
   type ClockPort,
   claimFromRunExecutionLease,
@@ -50,11 +51,7 @@ import {
   SRT_TASK_ENVIRONMENT_BACKEND_REF,
   SRT_TASK_ENVIRONMENT_GUARANTEES,
 } from "@himawari-agent/execution-contracts";
-import {
-  ConversationTurnService,
-  MemoryConsolidationService,
-  MemoryEpisodeService,
-} from "@himawari-agent/memory-engine";
+import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
   type SqliteExtraReadThreadBudget,
@@ -121,8 +118,10 @@ import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
+import { putPayloadOnce } from "./payload-once.js";
 import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionApplePush } from "./production-apple-push.js";
+import { ProductionApprovalBoard } from "./production-approval-board.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
@@ -142,6 +141,7 @@ import { createProductionDeviceActions } from "./production-device-actions.js";
 import { ProductionExecutionAdmissionHandler } from "./production-execution-admission-handler.js";
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
+import { FailureIsolation } from "./production-failure-isolation.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
@@ -151,6 +151,7 @@ import {
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
+import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
 import { ProductionMailRead } from "./production-mail-read.js";
 import { ProductionMailSend } from "./production-mail-send.js";
 import {
@@ -165,6 +166,7 @@ import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
+import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
   MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
@@ -176,9 +178,7 @@ import {
   outsideRunQueryPrefetch,
   type ProductionMemoryComposition,
 } from "./production-memory-composition.js";
-import { quoteRefOfMemory } from "./production-memory-consolidation.js";
 import { expandMemoryReviews, findSourceMessageIds } from "./production-memory-control.js";
-import { DEFAULT_CONVERSATION_REVIEW_SETTINGS } from "./production-memory-conversation-review.js";
 import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
 import {
   importDuplicateFailureCode,
@@ -221,12 +221,14 @@ import {
   proactiveRedirectUri,
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
+import { ProductionProposals } from "./production-proposals.js";
 import {
   createProductionRealEval,
   createRealEvalModel,
   type ProductionRealEval,
   RealEvalSampleExpiry,
 } from "./production-real-eval.js";
+import { recordReleaseStart } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
 import { createProductionRunComposition } from "./production-run-composition.js";
@@ -236,7 +238,6 @@ import {
   embeddingAdmissionDescriptor,
 } from "./production-run-memory.js";
 import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
-import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
 import { ProductionRuntimeTools } from "./production-runtime-tools.js";
 import {
@@ -248,11 +249,13 @@ import {
   ProductionSettingsTools,
   scopedSettingsChangeRecords,
 } from "./production-settings-tools.js";
+import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
+import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
@@ -886,9 +889,7 @@ export async function startTenantRuntime(
         await runDrain;
       } finally {
         await runs?.titles?.stop();
-        await runs?.memoryCapture?.stop();
         await runs?.memoryEpisodes?.stop();
-        await runs?.memoryConsolidation?.stop();
         await webPush?.stop();
         applePushSender?.close();
         await proactive?.stop();
@@ -973,10 +974,31 @@ export async function startTenantRuntime(
           event: "sqlite.slow_operation",
           ...operation,
         }),
-      onOperation: ({ queueWaitMs, runMs }) => {
+      onOperation: ({ operation, queueWaitMs, runMs }) => {
         recordInCurrentRun("db.queue", queueWaitMs);
         recordInCurrentRun("db.run", runMs);
+        if (operation === "authority.renew")
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "sqlite.authority_renew",
+            queueWaitMs: Math.round(queueWaitMs),
+            runMs: Math.round(runMs),
+          });
       },
+      onCheckpoint: (checkpoint) => {
+        if (checkpoint.checkpointed > 0 || checkpoint.busy > 0)
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "sqlite.checkpoint",
+            ...checkpoint,
+          });
+      },
+      onCheckpointFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "sqlite.checkpoint_failed",
+          code: String((error as { code?: unknown })?.code ?? "UNKNOWN"),
+        }),
     });
     writeStartupStep(output, "state-opened");
     const activeRepository = repository;
@@ -1016,6 +1038,48 @@ export async function startTenantRuntime(
     });
     await authorityLifecycle.start();
     writeStartupStep(output, "authority-claimed");
+    await recordReleaseStart({
+      metrics: activeRepository.developerMetrics(),
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      startedAt: clock.now(),
+      onFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "release-start.record_failed",
+          code: stableErrorCode(error),
+        }),
+    });
+    const activeAuthorityLifecycle = authorityLifecycle;
+    const failureIsolation = new FailureIsolation({
+      sharedResourcesHealthy: async () => {
+        if (authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
+        await activeAuthorityLifecycle.assertActive();
+        if (authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
+        if (worker && !(await worker.checkReadiness()))
+          throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_UNAVAILABLE);
+      },
+      ...isolatedFailureBudget(configuration),
+      nowMs: () => Date.parse(productionClock().now()),
+      onIsolated: (failure) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "failure.isolated",
+          ...failure,
+        }),
+      onRecentChanged: (recent) =>
+        health?.observe({
+          name: "isolated-failures",
+          required: false,
+          status: recent > 0 ? "degraded" : "healthy",
+          reasonCode: recent > 0 ? "RECENT_ISOLATED_FAILURES" : null,
+        }),
+    });
+    lifecycle.register({
+      name: "failure-isolation",
+      stopAccepting: () => failureIsolation.stop(),
+      close: () => undefined,
+    });
     authorityLifecycle.startAutomaticRenewal(AUTHORITY_RENEWAL_INTERVAL_MS);
     const stallMonitor = startEventLoopStallMonitor({
       thresholdMs: Math.floor(AUTHORITY_RENEWAL_INTERVAL_MS / 10),
@@ -1237,6 +1301,7 @@ export async function startTenantRuntime(
     const taskEnvironmentConfiguration = configuration.taskEnvironments;
     const sandboxServices = await createProductionSandboxServices({
       diagnosticOutput: errorOutput,
+      isolateFailure: (error) => failureIsolation.isolate(error, "sandbox_resource_recovery"),
       backgroundCommandMs: backgroundCommandLimits(configuration.deadlines).maximumMs,
       createPiFilePreparation: () => {
         const sharedPool = input.shared?.piFilePreparationPool;
@@ -1534,6 +1599,7 @@ export async function startTenantRuntime(
       if (!memoryComposition.localRuntime) await requeueStaleMemoryVectors();
       memoryWorker = new ProductionMemoryWorker({
         service: memory,
+        isolateFailure: (error) => failureIsolation.isolate(error, "memory_projection"),
         assertActive: async () => {
           if (!authorityLifecycle) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
           await authorityLifecycle.assertActive();
@@ -1726,24 +1792,21 @@ export async function startTenantRuntime(
         limits: memoryWriteLimits,
         ledger: repository.decisionLedger(),
       });
-      const memoryWrite =
-        memoryWriteSettings?.enabled === false
-          ? undefined
-          : {
-              limits: memoryWriteLimits,
-              tools: new ProductionMemoryWriteTools({
-                writer: memoryWriter,
-                onAudit: (record) =>
-                  writeServiceDiagnostic(errorOutput, {
-                    component: "agent-service",
-                    event: "memory-write.audit",
-                    action: record.action,
-                    outcome: record.outcome,
-                    code: record.code ?? "none",
-                    runId: record.runId,
-                  }),
-              }),
-            };
+      const memoryWrite = {
+        limits: memoryWriteLimits,
+        tools: new ProductionMemoryWriteTools({
+          writer: memoryWriter,
+          onAudit: (record) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "memory-write.audit",
+              action: record.action,
+              outcome: record.outcome,
+              code: record.code ?? "none",
+              runId: record.runId,
+            }),
+        }),
+      };
       const ownerRuleWriter = new ProductionOwnerRuleWriter({
         configuration,
         rules: repository.ownerRules(),
@@ -1759,7 +1822,7 @@ export async function startTenantRuntime(
           proactive ? proactive.replayRule(rule) : Promise.reject(new Error("no mail check")),
       });
       const ownerRuleTools = new ProductionOwnerRuleTools(ownerRuleWriter, (invocation) =>
-        messageOptions.ownerChose(invocation, "rule_set"),
+        messageOptions.ownerChose(invocation, "rule_create"),
       );
       const perceptionScope = {
         ownerId: configuration.ownerId,
@@ -1787,6 +1850,27 @@ export async function startTenantRuntime(
         threads: repository.threadRepository(),
         payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
         protector: recallProtector,
+      });
+      const approvalBoard = new ProductionApprovalBoard({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: repository.authorizationStore(),
+        clock,
+      });
+      const unneededBoard = new ProductionUnneededBoard({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        ledger: repository.decisionLedger(),
+        mainThread: {
+          read: () =>
+            requireValue(repository)
+              .threadRepository()
+              .readMain(configuration.ownerId, configuration.agentId),
+        },
+        threads: repository.threadRepository(),
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
       });
       const messageOptions = new ProductionMessageOptions({
         ownerId: configuration.ownerId,
@@ -1834,7 +1918,7 @@ export async function startTenantRuntime(
         hold: { seconds: ownerActionHoldSeconds(repository, configuration) },
         clock,
         ids,
-        intentLifetimeMs: configuration.deadlines.workerRequestMs,
+        intentLifetimeMs: configuration.deadlines.approvalWaitMs ?? APPROVAL_WAIT_DEFAULT_MS,
         allowances: new OwnerAllowances({
           configuration,
           state: repository,
@@ -1974,6 +2058,13 @@ export async function startTenantRuntime(
           authority: () => activeAuthority.authorityFence(),
         }),
         ledger: repository.decisionLedger(),
+        proposals: new ProductionProposals({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          state: repository,
+          authority: () => invocationAuthority().lease,
+          clock: { now: () => clock.now() },
+        }),
         push: { enqueue: (input) => requireValue(repository).webPush().enqueue(input) },
         urgency: {
           recordUrgency: (input) => requireValue(repository).inbox().recordUrgency(input),
@@ -2011,6 +2102,7 @@ export async function startTenantRuntime(
         store: subthreadStore,
         tasks: threadTasks,
         externalContent,
+        runSources,
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
         payloads,
         protector,
@@ -2102,12 +2194,21 @@ export async function startTenantRuntime(
         subthreads,
         threadTasks,
         mailRead: new ProductionMailRead(() => proactive),
-        mailSend: new ProductionMailSend(() => proactive),
+        mailSend: new ProductionMailSend(
+          () => proactive,
+          productionMailAttachmentFiles({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            artifacts: requireValue(repository).threadArtifacts(),
+            payloads,
+            protector,
+          }),
+        ),
         messageOptions,
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
         reminders: reminderTools,
-        ...(memoryWrite ? { memoryWrite } : {}),
+        memoryWrite,
         ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
@@ -2154,6 +2255,7 @@ export async function startTenantRuntime(
           ? { publicFetch: configuration.runPolicy.publicFetch }
           : {}),
         ...(configuration.runPolicy?.coding ? { coding: configuration.runPolicy.coding } : {}),
+        ...(workspaceNetwork ? { codingNetwork: workspaceNetwork } : {}),
         backgroundCommands: backgroundCommandLimits(configuration.deadlines),
         fileRead: fileReadServices,
         ...(sandboxServices
@@ -2245,10 +2347,9 @@ export async function startTenantRuntime(
                   }),
                 );
               },
-              storeText: async (input) => {
-                if (await episodePayloads.get(input.ref)) return;
-                await episodePayloads.put(
-                  await episodeProtector.protect({
+              storeText: (input) =>
+                putPayloadOnce(episodePayloads, input.ref, () =>
+                  episodeProtector.protect({
                     ownerId: input.ownerId,
                     agentId: input.agentId,
                     ref: input.ref,
@@ -2257,8 +2358,7 @@ export async function startTenantRuntime(
                     plaintext: new TextEncoder().encode(input.text),
                     createdAt: input.createdAt,
                   }),
-                );
-              },
+                ),
               embedder: memoryComposition.projection.embedder,
               ...(configuration.runPolicy?.timeZone
                 ? { timeZone: configuration.runPolicy.timeZone }
@@ -2288,72 +2388,8 @@ export async function startTenantRuntime(
           },
           operation,
         );
-      const consolidationPayloads = repository.payloadStore(
-        configuration.ownerId,
-        configuration.agentId,
-      );
-      const consolidationJobs = repository.memoryProjectionJobs();
-      const consolidationState = repository.productMemoryState();
-      const memoryConsolidation =
-        memoryComposition && episodeProtector && durableMemory
-          ? new MemoryConsolidationService({
-              store: repository.memoryConsolidation(),
-              state: consolidationState,
-              memory: durableMemory,
-              generationFor: async (memoryId) =>
-                (await consolidationJobs.listByMemory(memoryId)).at(-1)?.generationId,
-              readText: async (record) => {
-                const payload = await consolidationPayloads.get(record.contentRef);
-                if (!payload || payload.contentType !== "text/plain") return undefined;
-                return new TextDecoder("utf-8", { fatal: true }).decode(
-                  await episodeProtector.unprotect({
-                    ownerId: configuration.ownerId,
-                    agentId: configuration.agentId,
-                    payload,
-                  }),
-                );
-              },
-              readQuote: async (record) => {
-                const events = await consolidationState.listHistory({
-                  ownerId: configuration.ownerId,
-                  agentId: configuration.agentId,
-                  memoryIds: [record.id],
-                });
-                const quoteRef = quoteRefOfMemory(events, record.contentRef);
-                if (!quoteRef) return undefined;
-                const payload = await consolidationPayloads.get(quoteRef);
-                if (!payload || payload.contentType !== "text/plain") return undefined;
-                return new TextDecoder("utf-8", { fatal: true }).decode(
-                  await episodeProtector.unprotect({
-                    ownerId: configuration.ownerId,
-                    agentId: configuration.agentId,
-                    payload,
-                  }),
-                );
-              },
-              storeText: async (input) => {
-                const ref = `memory-content:${createHash("sha256").update(input.key).digest("hex")}`;
-                if (await consolidationPayloads.get(ref)) return ref;
-                await consolidationPayloads.put(
-                  await episodeProtector.protect({
-                    ownerId: input.ownerId,
-                    agentId: input.agentId,
-                    ref,
-                    contentType: "text/plain",
-                    dataClassification: input.dataClassification,
-                    plaintext: new TextEncoder().encode(input.text),
-                    createdAt: input.createdAt,
-                  }),
-                );
-                return ref;
-              },
-              now: () => clock.now(),
-              ...(configuration.runPolicy?.timeZone
-                ? { timeZone: configuration.runPolicy.timeZone }
-                : {}),
-            })
-          : undefined;
-      const consolidationProjection = memoryComposition.projection;
+      const memoryPayloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
+      const memoryProjection = memoryComposition.projection;
       runMemoryEpisodes = memoryEpisodes;
       const localEmbedding = memoryComposition.localRuntime;
       if (localEmbedding) {
@@ -2589,7 +2625,7 @@ export async function startTenantRuntime(
         };
         const checkupJobs = repository.memoryProjectionJobs();
         const checkupBook = repository.memoryBook();
-        const checkupConsolidation = repository.memoryConsolidation();
+        const checkupBasis = repository.memoryBasis();
         const checkup = durableMemory
           ? new MemoryCheckupService({
               scope: checkupScope,
@@ -2605,15 +2641,9 @@ export async function startTenantRuntime(
               sourceMessageIds: (records) =>
                 findSourceMessageIds(checkupBook, checkupScope, records),
               pairs: async () =>
-                (
-                  await checkupConsolidation.listHeldPairs({
-                    ...checkupScope,
-                    openOnly: true,
-                  })
-                ).map(([memoryId, relatedMemoryId]) => ({
-                  memoryId,
-                  relatedMemoryId,
-                })),
+                (await checkupBasis.listHeldPairs(checkupScope)).map(
+                  ([memoryId, relatedMemoryId]) => ({ memoryId, relatedMemoryId }),
+                ),
               unusedDays: proactiveConfiguration.reviewMemoryUnusedDays,
               lowConfidenceThreshold: (category) => autoCommitThreshold(category),
               capacity: () =>
@@ -3185,7 +3215,7 @@ export async function startTenantRuntime(
           )[messageId];
         const pushSources = hostModelSources(configuration);
         const readPlain = async (ref: string) => {
-          const payload = await consolidationPayloads.get(ref);
+          const payload = await memoryPayloads.get(ref);
           if (!payload || payload.contentType !== "text/plain") return undefined;
           return new TextDecoder("utf-8", { fatal: true }).decode(
             await episodeProtector.unprotect({
@@ -3451,6 +3481,15 @@ export async function startTenantRuntime(
               code: stableErrorCode(error),
             }),
         },
+        runObservations: {
+          store: activeRepository.runObservations(),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run-observation.record_failed",
+              code: stableErrorCode(error),
+            }),
+        },
         onModelAdmissionFailed: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -3518,7 +3557,6 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateText
           ? {
               memoryCapture: {
-                extract: configuration.memory.write?.enabled === false,
                 product: durableMemory,
                 approvals: repository.sensitiveMemoryApprovals(),
                 ...(configuration.runPolicy?.timeZone
@@ -3541,37 +3579,7 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
-                ...(memoryConsolidation
-                  ? {
-                      consolidation: {
-                        service: memoryConsolidation,
-                        search: (request, query, limit) =>
-                          consolidationProjection.search({
-                            ownerId: request.ownerId,
-                            agentId: request.agentId,
-                            query,
-                            limit,
-                          }),
-                        embedWithin: (request, slot, operation) =>
-                          embedWithin(request, slot, operation, request.dataClassification),
-                        onResult: (result) =>
-                          writeServiceDiagnostic(errorOutput, {
-                            component: "agent-service",
-                            event: "memory-consolidation.completed",
-                            modelCalled: result.modelCalled,
-                            changes: result.changes.length,
-                          }),
-                        onFailure: (error) =>
-                          writeServiceDiagnostic(errorOutput, {
-                            component: "agent-service",
-                            event: "memory-consolidation.failed",
-                            code: stableErrorCode(error),
-                            ...siteField(error),
-                          }),
-                      },
-                    }
-                  : {}),
-                ...(memoryWrite && configuration.memory.dream?.enabled !== false
+                ...(configuration.memory.dream?.enabled !== false
                   ? {
                       dream: {
                         settings: () => ({
@@ -3583,6 +3591,22 @@ export async function startTenantRuntime(
                             ? primaryModel.contextWindow
                             : undefined,
                         writer: memoryWriter,
+                        memory: durableMemory,
+                        search: (request, query, limit) =>
+                          embedWithin(
+                            request,
+                            `memory-dream-search:${request.runId}`,
+                            () =>
+                              memoryProjection.search({
+                                ownerId: request.ownerId,
+                                agentId: request.agentId,
+                                query,
+                                limit,
+                                relevanceCutoff: true,
+                                includeTentative: true,
+                              }),
+                            request.dataClassification,
+                          ),
                         onResult: (result) =>
                           writeServiceDiagnostic(errorOutput, {
                             component: "agent-service",
@@ -3591,6 +3615,8 @@ export async function startTenantRuntime(
                             created: result.written.created,
                             updated: result.written.updated,
                             trashed: result.written.trashed,
+                            confirmed: result.checked.confirmed,
+                            doubted: result.checked.doubted,
                             ...Object.fromEntries(
                               Object.entries(result.skipped).map(([code, count]) => [
                                 `skipped_${code}`,
@@ -3608,44 +3634,54 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
-                conversationReview: {
-                  settings: () => ({
-                    ...DEFAULT_CONVERSATION_REVIEW_SETTINGS,
-                    ...configuration.memory.conversationReview,
-                  }),
-                  search: (request, query, limit) =>
-                    embedWithin(
-                      request,
-                      `memory-conversation-review-search:${request.runId}`,
-                      () =>
-                        consolidationProjection.search({
-                          ownerId: request.ownerId,
-                          agentId: request.agentId,
-                          query,
-                          limit,
-                          includeTentative: true,
+                ...(configuration.memory.cascade?.enabled !== false
+                  ? {
+                      cascade: {
+                        settings: () => ({
+                          ...DEFAULT_CASCADE_SETTINGS,
+                          ...configuration.memory.cascade,
                         }),
-                      request.dataClassification,
-                    ),
-                  onResult: (result) =>
-                    writeServiceDiagnostic(errorOutput, {
-                      component: "agent-service",
-                      event: "memory-conversation-review.completed",
-                      changes: result.changes.length,
-                      ...Object.fromEntries(
-                        Object.entries(result.skipped).map(([reason, count]) => [
-                          `skipped_${reason}`,
-                          count,
-                        ]),
-                      ),
-                    }),
-                  onFailure: (error) =>
-                    writeServiceDiagnostic(errorOutput, {
-                      component: "agent-service",
-                      event: "memory-conversation-review.failed",
-                      code: stableErrorCode(error),
-                    }),
-                },
+                        writer: memoryWriter,
+                        search: (request, query, limit) =>
+                          embedWithin(
+                            request,
+                            `memory-cascade-search:${request.runId}`,
+                            () =>
+                              memoryProjection.search({
+                                ownerId: request.ownerId,
+                                agentId: request.agentId,
+                                query,
+                                limit,
+                                relevanceCutoff: true,
+                                includeTentative: true,
+                              }),
+                            request.dataClassification,
+                          ),
+                        onResult: (result) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-cascade.completed",
+                            batchId: result.batchId,
+                            updated: result.updated,
+                            stale: result.stale,
+                            unsure: result.unsure,
+                            ...Object.fromEntries(
+                              Object.entries(result.skipped).map(([code, count]) => [
+                                `skipped_${code}`,
+                                count,
+                              ]),
+                            ),
+                          }),
+                        onFailure: (error) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-cascade.failed",
+                            code: stableErrorCode(error),
+                            ...siteField(error),
+                          }),
+                      },
+                    }
+                  : {}),
                 generate: (request, prompt, gate, purpose = "memory-capture", call) => {
                   const generateText = modelComposition?.composition.generateText;
                   if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
@@ -3660,22 +3696,6 @@ export async function startTenantRuntime(
                     errorPrefix: "MEMORY_CAPTURE",
                   });
                 },
-                onAudit: (record) => {
-                  writeServiceDiagnostic(errorOutput, {
-                    component: "agent-service",
-                    event: "memory-capture.audit",
-                    outcome: record.outcome,
-                    candidateOrdinal: record.candidateOrdinal ?? -1,
-                    classification: record.classification,
-                  });
-                },
-                onFailure: (error) =>
-                  writeServiceDiagnostic(errorOutput, {
-                    component: "agent-service",
-                    event: "memory-capture.failed",
-                    code: stableErrorCode(error),
-                    ...siteField(error),
-                  }),
               },
             }
           : {}),
@@ -3749,7 +3769,13 @@ export async function startTenantRuntime(
           statusBoard: ({ threadId, dataClassification }) =>
             subthreads.statusBoard(threadId, dataClassification),
           proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
+          unneededBoard: (threadId) => unneededBoard.board(threadId),
+          conditionBoard: (threadId, wokenByEvent) =>
+            subthreads.conditionBoard(threadId, wokenByEvent),
+          approvalBoard: (threadId) => approvalBoard.board(threadId),
           skills: skillCatalog,
+          runsInSubthread: async (runId) =>
+            (await subthreads.conversation(runId))?.kind === "subthread",
         }),
         clock,
         ids,
@@ -3760,6 +3786,7 @@ export async function startTenantRuntime(
           ? { timeZone: configuration.runPolicy.timeZone }
           : {}),
         onFailure: ({ phase, error }) => failRuntime(error, phase),
+        isolateFailure: (error, source) => failureIsolation.isolate(error, source),
       });
       const configuredPiModels = modelComposition.composition.piModels;
       const tiers = priceTiers(magpieModels.prices);
@@ -4162,6 +4189,16 @@ export async function startTenantRuntime(
     await lifecycle.shutdown().catch(() => undefined);
     throw error;
   }
+}
+
+export function isolatedFailureBudget(
+  configuration: Pick<ProductConfiguration, "concurrency" | "deadlines">,
+): { readonly maximumFailures: number; readonly windowMs: number } {
+  const configured = configuration.concurrency.isolatedFailures;
+  return {
+    maximumFailures: configured?.maximum ?? configuration.concurrency.totalRuns + 1,
+    windowMs: configured?.windowMs ?? configuration.deadlines.runMs,
+  };
 }
 
 function requireValue<T>(value: T | undefined): T {

@@ -42,6 +42,30 @@ export interface SubthreadRecord {
   readonly updatedAt: string;
 }
 
+export interface TaskTreeRunFact {
+  readonly runId: string;
+  readonly threadId: string;
+  readonly status: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly spentMicros: number;
+}
+
+export interface TaskTreeUsageFact {
+  readonly runId: string;
+  readonly invocationId: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly occurredAt: string;
+}
+
+export interface TaskTreeFacts {
+  readonly mainRun: TaskTreeRunFact | undefined;
+  readonly nodes: readonly SubthreadRecord[];
+  readonly runs: readonly TaskTreeRunFact[];
+  readonly usage: readonly TaskTreeUsageFact[];
+}
+
 export type SubthreadTimerStatus = "active" | "paused" | "cancelled" | "finished";
 export type SubthreadTimerCreator = "owner" | "agreed" | "self";
 
@@ -57,6 +81,30 @@ export interface SubthreadTimerRecord {
   readonly lastScheduledAt: string | null;
   readonly runCount: number;
   readonly runBudgetMicros: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export type ConditionTaskStatus = "waiting" | "done" | "stopped" | "expired";
+export type ConditionTaskRepeat = "once" | "every";
+
+export interface ConditionTaskRecord {
+  readonly id: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly conditionRef: string;
+  readonly actionRef: string;
+  readonly ownerWordsRef: string | null;
+  readonly repeat: ConditionTaskRepeat;
+  readonly createdBy: SubthreadTimerCreator;
+  readonly timerId: string | null;
+  readonly status: ConditionTaskStatus;
+  readonly expiresAt: string | null;
+  readonly lastCheckedAt: string | null;
+  readonly metCount: number;
+  readonly lastMetAt: string | null;
+  readonly lastMetRef: string | null;
+  readonly revision: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -224,6 +272,7 @@ export interface SubthreadStorePort {
   spentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   branchSpentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   listOrphans(input: OwnerRuleScope): Promise<readonly string[]>;
+  taskTreeFacts(input: OwnerRuleScope & { readonly runId: string }): Promise<TaskTreeFacts>;
   recordExchange(
     input: OwnerRuleScope & {
       readonly id: string;
@@ -278,6 +327,46 @@ export interface SubthreadStorePort {
       readonly now: string;
     },
   ): Promise<SubthreadTimerRecord | undefined>;
+  createCondition(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly threadId: string;
+      readonly title: string;
+      readonly conditionRef: string;
+      readonly actionRef: string;
+      readonly ownerWordsRef: string | null;
+      readonly repeat: ConditionTaskRepeat;
+      readonly createdBy: SubthreadTimerCreator;
+      readonly timerId: string | null;
+      readonly expiresAt: string | null;
+      readonly now: string;
+    },
+  ): Promise<ConditionTaskRecord>;
+  readCondition(
+    input: OwnerRuleScope & { readonly id: string },
+  ): Promise<ConditionTaskRecord | undefined>;
+  listConditions(
+    input: OwnerRuleScope & {
+      readonly statuses: readonly ConditionTaskStatus[];
+      readonly limit: number;
+    },
+  ): Promise<readonly ConditionTaskRecord[]>;
+  changeCondition(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly revision: number;
+      readonly title?: string;
+      readonly conditionRef?: string;
+      readonly actionRef?: string;
+      readonly expiresAt?: string | null;
+      readonly status?: ConditionTaskStatus;
+      readonly met?: { readonly ref: string };
+      readonly now: string;
+    },
+  ): Promise<ConditionTaskRecord | undefined>;
+  noteConditionsChecked(
+    input: OwnerRuleScope & { readonly ids: readonly string[]; readonly now: string },
+  ): Promise<void>;
   markStuck(
     input: OwnerRuleScope & {
       readonly threadId: string;

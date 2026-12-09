@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Context, Message } from "@earendil-works/pi-ai";
-import { createAgentSession, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, createAgentSession, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type {
   RuntimeEvent,
   RuntimeProjection,
@@ -13,6 +13,11 @@ import type {
   RuntimeRequest,
   RuntimeToolDescriptor,
   RuntimeToolPort,
+} from "@himawari-agent/application/runtime-port";
+import {
+  cacheMiss,
+  type ModelRequestShape,
+  type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -30,6 +35,7 @@ import {
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
 } from "../src/index.js";
+import { requestShapeOf } from "../src/request-shape-observation.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 import {
@@ -66,9 +72,12 @@ async function readBody(incoming: IncomingMessage): Promise<string> {
 
 async function loopback(reply: (index: number, body: string) => Reply) {
   const bodies: string[] = [];
+  const affinities: (string | undefined)[] = [];
   const server = createServer(async (incoming, response) => {
     const raw = await readBody(incoming);
     const index = bodies.push(raw) - 1;
+    const affinity = incoming.headers["x-session-affinity"];
+    affinities.push(typeof affinity === "string" ? affinity : undefined);
     const answer = reply(index, raw);
     if ("status" in answer) {
       response.writeHead(answer.status, {
@@ -121,7 +130,7 @@ async function loopback(reply: (index: number, body: string) => Reply) {
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies };
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies, affinities };
 }
 
 interface Turn {
@@ -129,6 +138,8 @@ interface Turn {
   readonly blocks?: readonly RuntimeProjectionContextBlock[];
   readonly occurredAt?: string;
   readonly systemInstruction?: string;
+  readonly sessionId?: string;
+  readonly threadId?: string;
 }
 
 class ConversationProjection implements RuntimeProjectionPort {
@@ -209,7 +220,7 @@ class SearchTools implements RuntimeToolPort {
       {
         capabilityRef: "reminder.set",
         capabilityHandleRef: null,
-        name: "reminder_set",
+        name: "reminder_create",
         description: "Set a reminder for the owner",
         parameters: {
           type: "object",
@@ -381,7 +392,7 @@ class TaskHandleTools extends SearchTools {
       capabilityRef: `execution.task.${action}`,
       capabilityHandleRef: null,
       handleBound: true,
-      name: `execution_task_${action}`,
+      name: `background_task_${action}`,
       description: `Task ${action}`,
       parameters: {
         type: "object",
@@ -457,6 +468,8 @@ async function conversation(
     for await (const event of adapter.run({
       ...runRequest(`run-prefix-${index + 1}`),
       modelRef: "loopback-primary",
+      ...(turn.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
+      ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }),
     } as RuntimeRequest))
       events.push(event);
     if (expectCompleted)
@@ -464,7 +477,13 @@ async function conversation(
     turnEvents.push(events);
     requestsPerTurn.push(server.bodies.length - before);
   }
-  return { bodies: server.bodies, requestsPerTurn, projection, turnEvents };
+  return {
+    bodies: server.bodies,
+    affinities: server.affinities,
+    requestsPerTurn,
+    projection,
+    turnEvents,
+  };
 }
 
 const memoryBlock = (content: string, ref = "memory-1"): RuntimeProjectionContextBlock => ({
@@ -502,6 +521,34 @@ const THREE_TURNS: readonly Turn[] = [
     occurredAt: "2026-11-02T00:50:00.000Z",
   },
 ];
+
+describe("[CACHE-ROUTE] every run of a conversation asks the provider for the same cache", () => {
+  it("sends one routing key for every run of a thread, whichever entry point started the run", async () => {
+    const { affinities, requestsPerTurn } = await conversation(
+      [
+        { prompt: "明天是否需要带伞", sessionId: "session:device-login" },
+        { prompt: "后台结果到了", sessionId: "session:inbox:result-1" },
+        { prompt: "选第二个", sessionId: "session:option:device" },
+      ],
+      () => ({ text: "好的" }),
+    );
+    expect(requestsPerTurn).toEqual([1, 1, 1]);
+    expect(new Set(affinities).size).toBe(1);
+    expect(affinities[0]).toMatch(/^himawari-[0-9a-f]{64}$/u);
+  });
+
+  it("REVERSE: gives another conversation another routing key", async () => {
+    const { affinities } = await conversation(
+      [
+        { prompt: "明天是否需要带伞", threadId: "thread-a" },
+        { prompt: "明天是否需要带伞", threadId: "thread-b" },
+      ],
+      () => ({ text: "好的" }),
+    );
+    expect(affinities).toHaveLength(2);
+    expect(affinities[0]).not.toBe(affinities[1]);
+  });
+});
 
 describe("[I-66] PROMPT-PREFIX every request only appends to the one before it", () => {
   it("keeps a plain multi-turn chat with changing time and memories append-only", async () => {
@@ -563,7 +610,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       authority: "non-authoritative",
       kind: "owner-rules",
       ref: "owner-rules:agent",
-      content: `主人对 Himawari 的要求（主人亲口说过或在设置里填写的，回答时遵守）：\n- 主人在设置里填写的称呼是「${name}」，称呼主人时用它；对话里出现过不同的称呼时，以最后出现的为准。`,
+      content: `用户对 Himawari 的要求（用户亲口说过或在设置里填写的，回答时遵守）：\n- 用户在设置里填写的称呼是「${name}」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。`,
       dataClassification: "private",
     });
     const { bodies } = await conversation(
@@ -646,7 +693,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       return lastRole === "tool"
         ? { text: `已设好${index}` }
         : {
-            tool: "reminder_set",
+            tool: "reminder_create",
             input: JSON.stringify({ text: `交周报${index}`, due: "2026-11-06T15:00" }),
           };
     });
@@ -656,7 +703,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       const names = (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       );
-      expect(names).toEqual(["web_search", "reminder_set"]);
+      expect(names).toEqual(["web_search", "reminder_create"]);
     }
     expect(bodies[2]).toContain("2026-11-06 15:00（Asia/Tokyo）");
   });
@@ -672,7 +719,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (JSON.parse(bodies[0] ?? "").tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
-    ).toEqual(["web_search", "reminder_set", "device_action", "perception_read"]);
+    ).toEqual(["web_search", "reminder_create", "device_action", "perception_read"]);
     expect(bodies[0]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[1]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[2]).not.toContain(PERCEPTION_MARKER);
@@ -922,9 +969,9 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(bodies[2]).toContain("你是 Himawari。请用中文回答。");
     expect(bodies[2]).not.toContain("语气更轻松");
     expect(bundles.resolved.map(({ identity }) => identity.toolNames)).toEqual([
-      ["reminder_set"],
-      ["reminder_set"],
-      ["reminder_set"],
+      ["reminder_create"],
+      ["reminder_create"],
+      ["reminder_create"],
     ]);
   });
 
@@ -1048,10 +1095,10 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       const names = (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       );
-      expect(names).toEqual(["reminder_set", "web_search"]);
+      expect(names).toEqual(["reminder_create", "web_search"]);
     }
     expect(JSON.parse(bundles.frozen?.tools ?? "[]")).toEqual([
-      expect.objectContaining({ name: "reminder_set" }),
+      expect.objectContaining({ name: "reminder_create" }),
     ]);
     expect(handles).toEqual([
       ["run-prefix-1", { generation: 1, handleTools: 1 }],
@@ -1074,8 +1121,8 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         function: { name: string; description: string };
       }[];
       expect(
-        tools.find((tool) => tool.function.name === "reminder_set")?.function.description,
-      ).toBe("reminder_set 的旧版说明");
+        tools.find((tool) => tool.function.name === "reminder_create")?.function.description,
+      ).toBe("reminder_create 的旧版说明");
     }
   });
 
@@ -1204,7 +1251,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (index, body) => {
         PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
         return {
-          text: body.includes("Do NOT continue it") ? "摘要：已聊过。" : `回答${index}`,
+          text: body.includes("不要接着对话") ? "摘要：已聊过。" : `回答${index}`,
         };
       },
       () => undefined,
@@ -1222,7 +1269,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     const parsed = bodies.map((body) => JSON.parse(body));
     const summaries = parsed.filter((body) =>
-      JSON.stringify(body.messages.at(-1)).includes("Do NOT continue it"),
+      JSON.stringify(body.messages.at(-1)).includes("不要接着对话"),
     );
     expect(summaries).toHaveLength(1);
     const summary = summaries[0];
@@ -1258,8 +1305,8 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       turns,
       (index, body) => {
         PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
-        if (body.includes("Do NOT continue it"))
-          return { tool: "reminder_set", input: '{"text":"x","due":"2026-11-06 15:00"}' };
+        if (body.includes("不要接着对话"))
+          return { tool: "reminder_create", input: '{"text":"x","due":"2026-11-06 15:00"}' };
         return { text: `回答${index}` };
       },
       () => undefined,
@@ -1290,26 +1337,26 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       },
     );
     expect(bundles.resolved.map(({ identity }) => identity.toolNames)).toEqual([
-      ["reminder_set"],
-      ["reminder_set"],
-      ["reminder_set"],
+      ["reminder_create"],
+      ["reminder_create"],
+      ["reminder_create"],
     ]);
     expect(bundles.frozen?.generation).toBe(1);
     expect(JSON.parse(bundles.frozen?.tools ?? "[]")).toEqual([
-      expect.objectContaining({ name: "reminder_set" }),
+      expect.objectContaining({ name: "reminder_create" }),
     ]);
     const names = bodies.map((body) =>
       (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
     );
-    expect(names[1]).toEqual(["reminder_set"]);
+    expect(names[1]).toEqual(["reminder_create"]);
     expect(names[2]).toEqual([
-      "reminder_set",
-      "execution_task_status",
-      "execution_task_output",
-      "execution_task_cancel",
-      "execution_task_start",
+      "reminder_create",
+      "background_task_status",
+      "background_task_output",
+      "background_task_cancel",
+      "background_task_start",
     ]);
     expect(handles).toEqual([
       ["run-prefix-1", { generation: 1, handleTools: 4 }],
@@ -1516,8 +1563,8 @@ class PageTools extends SearchTools {
       ...rest,
       {
         definition: "tool-result-recall",
-        name: "tool_result_recall",
-        capabilityRef: "context.tool_result_recall",
+        name: "tool_result_get",
+        capabilityRef: "context.tool_result_get",
         capabilityHandleRef: null,
       },
     ];
@@ -1540,7 +1587,7 @@ async function readingConversation(tools: PageTools, recallId = "call-0") {
       const last = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
       return last === "tool"
         ? { text: "第一篇讲的是 lorem ipsum。" }
-        : { tool: "tool_result_recall", input: JSON.stringify({ toolCallId: recallId }) };
+        : { tool: "tool_result_get", input: JSON.stringify({ toolCallId: recallId }) };
     },
     () => undefined,
     { tools },
@@ -1565,7 +1612,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     const cleared = toolContents(bodies[5] ?? "");
     expect(cleared).toHaveLength(5);
     expect(cleared[0]).toContain("编号 call-0");
-    expect(cleared[0]).toContain("tool_result_recall");
+    expect(cleared[0]).toContain("tool_result_get");
     expect(cleared[0]).not.toContain("网页正文0");
     expect(cleared[1]).toContain("编号 call-1");
     for (const [offset, index] of [2, 3, 4].entries())
@@ -1573,7 +1620,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     expect(findConversationBreak(bodies.slice(5))).toBeNull();
   });
 
-  it("[CLEAR-2] tool_result_recall brings back the original text of a cleared result as a new tool result at the end", async () => {
+  it("[CLEAR-2] tool_result_get brings back the original text of a cleared result as a new tool result at the end", async () => {
     const { bodies } = await readingConversation(new PageTools(1_500));
     const last = bodies.at(-1) ?? "";
     const contents = toolContents(last);
@@ -1591,16 +1638,14 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
         details?: Record<string, unknown>;
       }[]
     )
-      .filter(
-        (message) => message.role === "toolResult" && message.toolName === "tool_result_recall",
-      )
+      .filter((message) => message.role === "toolResult" && message.toolName === "tool_result_get")
       .map((message) => message.details);
     expect(recalls).toHaveLength(1);
     expect(recalls[0]).toMatchObject({ productOutcome: "succeeded", dispatchState: "accepted" });
     const missing = await readingConversation(new PageTools(1_500), "call-missing");
     const notFound = (
       missing.projection.saved as { toolName?: string; details?: Record<string, unknown> }[]
-    ).filter((message) => message.toolName === "tool_result_recall");
+    ).filter((message) => message.toolName === "tool_result_get");
     expect(notFound).toHaveLength(1);
     expect(notFound[0]?.details).toMatchObject({
       productOutcome: "failed",
@@ -1647,7 +1692,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
         { prompt: "好，先这样", occurredAt: "2026-11-02T00:50:00.000Z" },
       ],
       (index, body) => {
-        if (body.includes("Do NOT continue it")) return { text: "摘要：读过五篇网页。" };
+        if (body.includes("不要接着对话")) return { text: "摘要：读过五篇网页。" };
         PROMPT_TOKENS = index === 4 ? 60_000 : index === 6 ? 90_000 : 20_000;
         if (index < 5)
           return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
@@ -1661,7 +1706,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
       },
     );
     expect(shared[0]).toBe(true);
-    const summary = bodies.find((body) => body.includes("Do NOT continue it")) ?? "";
+    const summary = bodies.find((body) => body.includes("不要接着对话")) ?? "";
     expect(summary).toContain("编号 call-0");
     expect(toolContents(summary).some((content) => content.includes("网页正文0："))).toBe(false);
   });
@@ -1669,7 +1714,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
   it("[CLEAR-3] REVERSE: leaves every result in place when the older ones add up to less than 5000 tokens", async () => {
     const { bodies } = await readingConversation(new PageTools(400));
     expect(findConversationBreak(bodies)).toBeNull();
-    expect(bodies.some((body) => body.includes("tool_result_recall 按这个编号取回"))).toBe(false);
+    expect(bodies.some((body) => body.includes("tool_result_get 按这个编号取回"))).toBe(false);
   });
 
   it("[CLEAR-4] REVERSE: never clears the results of a tool that asks to stay in the context", async () => {
@@ -1780,5 +1825,118 @@ describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary re
     expect(
       sharedSummaryOptions({ sessionId: "pi-fresh", cacheRetention: "none" }, undefined),
     ).toEqual({});
+  });
+});
+
+describe("[CACHE-DIAG] every model request records the shape the cache diagnosis compares", () => {
+  async function shapes(turns: readonly Turn[], reply: (index: number, body: string) => Reply) {
+    const observations: ModelUsageObservation[] = [];
+    const { bodies } = await conversation(turns, reply, undefined, {
+      usage: {
+        store: { record: async (observation) => void observations.push(observation) },
+        onFailure: (error) => {
+          throw error;
+        },
+      },
+    });
+    return { bodies, observations };
+  }
+
+  const followUp = (
+    previous: ModelUsageObservation,
+    current: ModelUsageObservation,
+    cacheReadTokens: number,
+  ) =>
+    cacheMiss(
+      {
+        provider: previous.provider,
+        model: previous.model,
+        inputTokens: previous.inputTokens,
+        cacheReadTokens: previous.cacheReadTokens,
+        cacheReported: true,
+        shape: previous.requestShape as ModelRequestShape,
+      },
+      {
+        provider: current.provider,
+        model: current.model,
+        inputTokens: current.inputTokens,
+        cacheReadTokens,
+        cacheReported: true,
+        shape: current.requestShape as ModelRequestShape,
+      },
+    );
+
+  it("records the shape of the bytes actually sent and finds no change across append-only turns with tools", async () => {
+    const { bodies, observations } = await shapes(THREE_TURNS, (index, body) => {
+      const lastRole = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
+      return lastRole === "tool"
+        ? { text: `回答${index}` }
+        : { tool: "web_search", input: JSON.stringify({ query: `查询${index}` }) };
+    });
+    expect(observations).toHaveLength(bodies.length);
+    expect(observations.map((observation) => observation.requestShape)).toEqual(
+      bodies.map((body) => requestShapeOf(body)),
+    );
+    for (let index = 1; index < observations.length; index += 1) {
+      const previous = observations[index - 1] as ModelUsageObservation;
+      const current = observations[index] as ModelUsageObservation;
+      expect(followUp(previous, current, previous.inputTokens)).toBeNull();
+      expect(followUp(previous, current, 0)).toEqual({
+        cause: "expired_or_short",
+        missedTokens: previous.inputTokens,
+      });
+    }
+  });
+
+  it("REVERSE: names the system prompt when a turn rewrites it", async () => {
+    const { observations } = await shapes(
+      THREE_TURNS.map((turn, index) => ({
+        ...turn,
+        systemInstruction: `你是 Himawari。现在是第 ${index} 轮。`,
+      })),
+      (index) => ({ text: `回答${index}` }),
+    );
+    const previous = observations[1] as ModelUsageObservation;
+    const current = observations[2] as ModelUsageObservation;
+    expect(followUp(previous, current, 0)?.cause).toBe("system_changed");
+  });
+
+  it("finds the compaction summary Pi writes and puts leading system messages with the system prompt", () => {
+    const [summary] = convertToLlm([
+      { role: "compactionSummary", summary: "之前聊了天气", tokensBefore: 10, timestamp: 0 },
+    ] as Parameters<typeof convertToLlm>[0]);
+    const body = (messages: unknown[]) =>
+      JSON.stringify({
+        model: "group/main",
+        messages: [{ role: "system", content: "你是 Himawari。" }, ...messages],
+        tools: [{ type: "function", function: { name: "web_search" } }],
+        stream: true,
+      });
+    const plain = requestShapeOf(body([{ role: "user", content: "你好" }]));
+    const compacted = requestShapeOf(body([summary, { role: "user", content: "你好" }]));
+    expect(plain).toMatchObject({ compactionSummaryAt: null });
+    expect(plain?.messages).toHaveLength(1);
+    expect(compacted).toMatchObject({ compactionSummaryAt: 0, system: plain?.system });
+    expect(
+      cacheMiss(
+        {
+          provider: "magpie",
+          model: "group/main",
+          inputTokens: 5000,
+          cacheReadTokens: 0,
+          cacheReported: true,
+          shape: plain as ModelRequestShape,
+        },
+        {
+          provider: "magpie",
+          model: "group/main",
+          inputTokens: 2000,
+          cacheReadTokens: 0,
+          cacheReported: true,
+          shape: compacted as ModelRequestShape,
+        },
+      ),
+    ).toEqual({ cause: "compacted", missedTokens: 5000 });
+    expect(requestShapeOf("not json")).toBeUndefined();
   });
 });

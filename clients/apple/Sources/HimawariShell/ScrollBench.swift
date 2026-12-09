@@ -1,6 +1,7 @@
 #if DEBUG && os(iOS)
 import HimawariChat
 import HimawariCore
+import HimawariManage
 import SwiftUI
 import UIKit
 
@@ -10,19 +11,160 @@ enum ScrollBench {
     static let speed: CGFloat = 2400
     static let settleSeconds = 3.0
 
-    static var requested: DemoChatFixtures.ScrollLoad? {
+    static let sheetMemories = 120
+    static let sheetModels = 40
+    static let parentRedrawSeconds = 0.5
+    static let idleSeconds = 6.0
+    static let baselineRows = 400
+
+    enum Target: Equatable {
+        case chat(DemoChatFixtures.ScrollLoad, systemFont: Bool)
+        case sheet(SheetPage, overChat: Bool, parentRedraws: Bool)
+        case idle(IdleScene, still: Bool)
+        case baseline
+
+        init?(rawValue: String) {
+            if rawValue == "baseline" {
+                self = .baseline
+                return
+            }
+            if let load = DemoChatFixtures.ScrollLoad(rawValue: rawValue) {
+                self = .chat(load, systemFont: false)
+                return
+            }
+            let parts = rawValue.split(separator: "-").map(String.init)
+            if parts.count == 2, parts[1] == "systemfont", let load = DemoChatFixtures.ScrollLoad(rawValue: parts[0]) {
+                self = .chat(load, systemFont: true)
+                return
+            }
+            guard parts.count >= 2, parts.count <= 3 else { return nil }
+            let modifier = parts.count == 3 ? parts[2] : nil
+            switch parts[0] {
+            case "sheet":
+                guard let page = SheetPage(rawValue: parts[1]) else { return nil }
+                switch modifier {
+                case nil: self = .sheet(page, overChat: true, parentRedraws: true)
+                case "alone": self = .sheet(page, overChat: false, parentRedraws: true)
+                case "still": self = .sheet(page, overChat: false, parentRedraws: false)
+                default: return nil
+                }
+            case "idle":
+                guard let scene = IdleScene(rawValue: parts[1]) else { return nil }
+                switch modifier {
+                case nil: self = .idle(scene, still: false)
+                case "still": self = .idle(scene, still: true)
+                default: return nil
+                }
+            default:
+                return nil
+            }
+        }
+    }
+
+    enum SheetPage: String {
+        case memory
+        case models
+        case her
+        case list
+    }
+
+    enum IdleScene: String {
+        case realistic
+        case answering
+        case background
+
+        var state: DemoChatState {
+            switch self {
+            case .realistic: DemoChatFixtures.scrollLoad(.realistic)
+            case .answering: DemoChatFixtures.answering()
+            case .background: DemoChatFixtures.backgroundWork()
+            }
+        }
+    }
+
+    static var requestedLabel: String? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: argument), arguments.indices.contains(index + 1) else { return nil }
-        return DemoChatFixtures.ScrollLoad(rawValue: arguments[index + 1])
+        return arguments[index + 1]
+    }
+
+    static var requested: Target? {
+        requestedLabel.flatMap(Target.init(rawValue:))
+    }
+
+    static func write(_ report: ScrollReport, load: String) {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(resultFile)
+        let data = (try? JSONSerialization.data(withJSONObject: report.json(load: load), options: [.sortedKeys])) ?? Data()
+        try? data.write(to: file, options: .atomic)
     }
 }
 
 struct ScrollBenchView: View {
-    let load: DemoChatFixtures.ScrollLoad
+    let target: ScrollBench.Target
+    let label: String
+
+    init(target: ScrollBench.Target, label: String) {
+        self.target = target
+        self.label = label
+    }
+
+    var body: some View {
+        switch target {
+        case .chat(let load, let systemFont):
+            ChatScrollBench(load: load, systemFont: systemFont, label: label)
+        case .sheet(let page, let overChat, let parentRedraws):
+            SheetScrollBench(page: page, overChat: overChat, parentRedraws: parentRedraws, label: label)
+        case .idle(let scene, let still):
+            IdleBench(scene: scene, still: still, label: label)
+        case .baseline:
+            BaselineBench(label: label)
+        }
+    }
+}
+
+private struct BaselineBench: View {
+    let label: String
+
+    var body: some View {
+        List(0..<ScrollBench.baselineRows, id: \.self) { row in
+            Text("Row \(row)")
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+            ScrollBench.write(await ScrollDriver(speed: ScrollBench.speed).run(), load: label)
+        }
+    }
+}
+
+private struct IdleBench: View {
+    let still: Bool
+    let label: String
     @State private var store: ChatStore
 
-    init(load: DemoChatFixtures.ScrollLoad) {
-        self.load = load
+    init(scene: ScrollBench.IdleScene, still: Bool, label: String) {
+        self.still = still
+        self.label = label
+        _store = State(initialValue: .demo(scene.state))
+    }
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId, openHerPage: {})
+            .environment(\.listClock, DemoChatFixtures.now)
+            .environment(\.stillFrames, still)
+            .task {
+                try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+                ScrollBench.write(await IdleDriver(seconds: ScrollBench.idleSeconds).run(), load: label)
+            }
+    }
+}
+
+private struct ChatScrollBench: View {
+    let label: String
+    @State private var store: ChatStore
+
+    init(load: DemoChatFixtures.ScrollLoad, systemFont: Bool, label: String) {
+        self.label = label
+        AnswerFontBench.systemFont = systemFont
         _store = State(initialValue: .demo(DemoChatFixtures.scrollLoad(load)))
     }
 
@@ -31,11 +173,63 @@ struct ScrollBenchView: View {
             .environment(\.listClock, DemoChatFixtures.now)
             .task {
                 try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
-                let report = await ScrollDriver(speed: ScrollBench.speed).run()
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent(ScrollBench.resultFile)
-                let data = (try? JSONSerialization.data(withJSONObject: report.json(load: load.rawValue), options: [.sortedKeys])) ?? Data()
-                try? data.write(to: file, options: .atomic)
+                ScrollBench.write(await ScrollDriver(speed: ScrollBench.speed).run(), load: label)
             }
+    }
+}
+
+private struct SheetScrollBench: View {
+    let page: ScrollBench.SheetPage
+    let overChat: Bool
+    let parentRedraws: Bool
+    let label: String
+    @State private var store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic))
+    @State private var open = false
+    @State private var redraws = 0
+
+    var body: some View {
+        let redraw = redraws
+        Group {
+            if overChat {
+                ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId, openHerPage: { _ = redraw })
+            } else {
+                Color.clear
+            }
+        }
+        .environment(\.listClock, DemoChatFixtures.now)
+        .sheet(isPresented: $open) {
+            StableContent(key: page) { sheet }
+                .equatable()
+                .presentationDetents([.large])
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+            if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
+            open = true
+            try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+            let redrawing = parentRedraws
+            let ticking = Task {
+                while redrawing, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(ScrollBench.parentRedrawSeconds))
+                    redraws += 1
+                }
+            }
+            let report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
+            ticking.cancel()
+            ScrollBench.write(report, load: label)
+        }
+    }
+
+    @ViewBuilder private var sheet: some View {
+        switch page {
+        case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
+        case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
+        case .her: ManageBench.herPage()
+        case .list:
+            List(0..<ScrollBench.baselineRows, id: \.self) { row in
+                Text("Row \(row)")
+            }
+        }
     }
 }
 
@@ -73,9 +267,86 @@ struct FrameLog {
     }
 }
 
+enum CPUClock {
+    @MainActor
+    static func mainThread() -> Double {
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
+        let thread = mach_thread_self()
+        defer { mach_port_deallocate(mach_task_self_, thread) }
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count) }
+        }
+        guard status == KERN_SUCCESS else { return 0 }
+        return Double(info.user_time.seconds + info.system_time.seconds) + Double(info.user_time.microseconds + info.system_time.microseconds) / 1_000_000
+    }
+
+    static func process() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+    }
+}
+
+struct CPUSpan {
+    var mainSeconds: Double = 0
+    var processSeconds: Double = 0
+    var wallSeconds: Double = 0
+    var sizingSeconds: Double = 0
+    var sizings = 0
+    var configureSeconds: Double = 0
+    var configures = 0
+    var layoutSeconds: Double = 0
+    var longestLayoutSeconds: Double = 0
+    private var started: (main: Double, process: Double, wall: CFTimeInterval)?
+    private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
+
+    @MainActor
+    mutating func start() {
+        let cost = TranscriptCost.shared
+        cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
+        cost.resetLongest()
+        started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
+    }
+
+    @MainActor
+    mutating func stop() {
+        guard let started else { return }
+        mainSeconds = CPUClock.mainThread() - started.main
+        processSeconds = CPUClock.process() - started.process
+        wallSeconds = CACurrentMediaTime() - started.wall
+        self.started = nil
+        if let cellsAtStart {
+            let cost = TranscriptCost.shared
+            sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
+            sizings = cost.sizings - cellsAtStart.sizings
+            configureSeconds = cost.configureSeconds - cellsAtStart.configure
+            configures = cost.configures - cellsAtStart.configures
+            layoutSeconds = cost.layoutSeconds - cellsAtStart.layout
+            longestLayoutSeconds = cost.longestLayoutSeconds
+        }
+    }
+
+    var json: [String: Any] {
+        let per = { (seconds: Double) in wallSeconds > 0 ? ((seconds * 1000 / wallSeconds) * 10).rounded() / 10 : 0 }
+        return [
+            "mainCpuMsPerS": per(mainSeconds),
+            "processCpuMsPerS": per(processSeconds),
+            "wallSeconds": (wallSeconds * 1000).rounded() / 1000,
+            "cellSizingMsPerS": per(sizingSeconds),
+            "cellSizings": sizings,
+            "cellConfigureMsPerS": per(configureSeconds),
+            "cellConfigures": configures,
+            "cellLayoutMsPerS": per(layoutSeconds),
+            "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
+        ]
+    }
+}
+
 struct ScrollReport {
     var up = FrameLog()
     var down = FrameLog()
+    var cpu = CPUSpan()
     var reachedTop = false
     var reachedBottom = false
     var contentHeight: CGFloat = 0
@@ -99,6 +370,7 @@ struct ScrollReport {
             "reachedTop": reachedTop,
             "reachedBottom": reachedBottom,
             "contentHeight": Int(contentHeight),
+            "cpu": cpu.json,
         ]
         if let problem { object["problem"] = problem }
         return object
@@ -108,6 +380,7 @@ struct ScrollReport {
 @MainActor
 final class ScrollDriver: NSObject {
     private let speed: CGFloat
+    private let inSheet: Bool
     private var link: CADisplayLink?
     private weak var scrollView: UIScrollView?
     private var last: CFTimeInterval?
@@ -116,13 +389,15 @@ final class ScrollDriver: NSObject {
     private var finish: CheckedContinuation<ScrollReport, Never>?
     private var started: CFTimeInterval = 0
     private static let limitSeconds: CFTimeInterval = 60
+    static let minimumSeconds: CFTimeInterval = 6
 
-    init(speed: CGFloat) {
+    init(speed: CGFloat, inSheet: Bool = false) {
         self.speed = speed
+        self.inSheet = inSheet
     }
 
     func run() async -> ScrollReport {
-        guard let scrollView = Self.transcriptScrollView() else {
+        guard let scrollView = Self.largestScrollView(inSheet: inSheet) else {
             report.problem = "no scroll view"
             return report
         }
@@ -130,6 +405,8 @@ final class ScrollDriver: NSObject {
         return await withCheckedContinuation { continuation in
             finish = continuation
             started = CACurrentMediaTime()
+            report.cpu.start()
+            scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
             link.add(to: .main, forMode: .common)
             self.link = link
@@ -158,8 +435,11 @@ final class ScrollDriver: NSObject {
             offset.y = min(bottom, offset.y + step)
             if offset.y >= bottom {
                 report.reachedBottom = true
-                scrollView.setContentOffset(offset, animated: false)
-                return stop(problem: nil)
+                if now - started >= Self.minimumSeconds {
+                    scrollView.setContentOffset(offset, animated: false)
+                    return stop(problem: nil)
+                }
+                goingUp = true
             }
         }
         scrollView.setContentOffset(offset, animated: false)
@@ -167,6 +447,8 @@ final class ScrollDriver: NSObject {
     }
 
     private func stop(problem: String?) {
+        report.cpu.stop()
+        if let scrollView { scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false) }
         link?.invalidate()
         link = nil
         report.problem = problem
@@ -175,11 +457,14 @@ final class ScrollDriver: NSObject {
         finish = nil
     }
 
-    private static func transcriptScrollView() -> UIScrollView? {
+    private static func largestScrollView(inSheet: Bool) -> UIScrollView? {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        let roots: [UIView] = inSheet
+            ? windows.compactMap { topPresented(from: $0.rootViewController)?.view }
+            : windows
         var best: UIScrollView?
-        for window in windows {
-            for view in descendants(of: window) {
+        for root in roots {
+            for view in descendants(of: root) {
                 guard let scroll = view as? UIScrollView, !(scroll is UITextView) else { continue }
                 if scroll.contentSize.height > (best?.contentSize.height ?? 0) { best = scroll }
             }
@@ -187,8 +472,52 @@ final class ScrollDriver: NSObject {
         return best
     }
 
+    private static func topPresented(from controller: UIViewController?) -> UIViewController? {
+        guard let presented = controller?.presentedViewController else { return nil }
+        return topPresented(from: presented) ?? presented
+    }
+
     private static func descendants(of view: UIView) -> [UIView] {
         view.subviews + view.subviews.flatMap(descendants)
+    }
+}
+
+@MainActor
+final class IdleDriver: NSObject {
+    private let seconds: CFTimeInterval
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval?
+    private var started: CFTimeInterval?
+    private var report = ScrollReport()
+    private var finish: CheckedContinuation<ScrollReport, Never>?
+
+    init(seconds: CFTimeInterval) {
+        self.seconds = seconds
+    }
+
+    func run() async -> ScrollReport {
+        await withCheckedContinuation { continuation in
+            finish = continuation
+            report.cpu.start()
+            let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let now = link.timestamp
+        defer { last = now }
+        if started == nil { started = now }
+        if let last { report.up.add(now - last, expected: link.targetTimestamp - link.timestamp) }
+        guard let started, now - started >= seconds else { return }
+        report.cpu.stop()
+        link.invalidate()
+        self.link = nil
+        report.reachedTop = true
+        report.reachedBottom = true
+        finish?.resume(returning: report)
+        finish = nil
     }
 }
 #endif

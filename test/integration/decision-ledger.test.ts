@@ -222,7 +222,15 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
         since: SINCE,
         limit: 100,
       });
-    return { repository, memory, list };
+    const sql = (run: (handle: ReturnType<typeof openQualifiedDatabase>) => void) => {
+      const handle = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+      try {
+        run(handle);
+      } finally {
+        handle.close();
+      }
+    };
+    return { repository, memory, list, sql };
   }
 
   function proposal(id: string, contentRef: string) {
@@ -693,211 +701,81 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
     }
   });
 
-  it("writes a consolidation ledger row with each recorded change and none when the change is refused", async () => {
-    const { repository, memory, list } = await fixture();
-    try {
-      await memory.applyProposal(proposal("memory-a", "payload-1"), GENERATION_ID);
-      await memory.applyProposal(proposal("memory-b", "payload-2"), GENERATION_ID);
-      const store = repository.memoryConsolidation();
-      await store.begin({
-        id: "consolidation-1",
-        ...scope,
-        day: "2026-10-31",
-        triggerRunId: "run-1",
-        status: "running",
-        reviewedThrough: null,
-        modelCalled: false,
-        changeCount: 0,
-        errorCode: null,
-        startedAt: T0,
-        finishedAt: null,
-      });
-      const change = {
-        id: "consolidation-1:c1",
-        consolidationId: "consolidation-1",
-        ...scope,
-        memoryId: createMemoryId("memory-a"),
-        relatedMemoryId: createMemoryId("memory-b"),
-        action: "merge",
-        beforeRevision: 1,
-        afterRevision: 2,
-        beforeStatus: "active",
-        beforeSupersededBy: null,
-        beforeValidTo: null,
-        createdAt: T0,
-        undoneAt: null,
-      } as const;
-      const revise = (consolidationId: string) =>
-        memory.revise({
-          memoryId: createMemoryId("memory-a"),
-          expectedRevision: 1,
-          status: "archived",
-          generationId: GENERATION_ID,
-          consolidation: (saved) => ({
-            change: { ...change, consolidationId, afterRevision: saved.revision },
-            basisMemoryIds: [createMemoryId("memory-a"), createMemoryId("memory-b")],
-            resultMemoryIds: [createMemoryId("memory-b")],
-          }),
-        });
-      await expect(revise("consolidation-missing")).rejects.toThrow();
-      expect(await list("consolidation")).toEqual([]);
-      expect(await repository.productMemoryState().read(createMemoryId("memory-a"))).toMatchObject({
-        status: "active",
-        revision: 1,
-      });
-      await revise("consolidation-1");
-      expect(await repository.productMemoryState().read(createMemoryId("memory-a"))).toMatchObject({
-        status: "archived",
-        revision: 2,
-      });
-      expect(await store.readBasis("consolidation-1:c1")).toEqual([
-        createMemoryId("memory-a"),
-        createMemoryId("memory-b"),
-      ]);
-      expect(await list("consolidation")).toMatchObject([
-        {
-          kind: "consolidation",
-          outcome: "merge",
-          subjectRef: "memory-a",
-          inputs: { memoryIds: ["memory-a", "memory-b"], ruleIds: [] },
-        },
-      ]);
-    } finally {
-      await repository.close();
-    }
-  });
-
-  it("[P1-2] writes memory change, change row, basis rows and decision record together or not at all, and reads the whole chain", async () => {
-    const { repository, memory, list } = await fixture();
+  it("[P1-2] reads the whole basis chain an earlier tidy-up left behind, only for its own owner", async () => {
+    const { repository, memory, sql } = await fixture();
     try {
       for (const [id, payload] of [
         ["memory-a", "payload-1"],
         ["memory-b", "payload-2"],
         ["memory-c", "payload-3"],
+        ["memory-insight", "payload-4"],
       ] as const)
         await memory.applyProposal(proposal(id, payload), GENERATION_ID);
-      const store = repository.memoryConsolidation();
-      await store.begin({
-        id: "consolidation-1",
-        ...scope,
-        day: "2026-10-31",
-        triggerRunId: "run-1",
-        status: "running",
-        reviewedThrough: null,
-        modelCalled: false,
-        changeCount: 0,
-        errorCode: null,
-        startedAt: T0,
-        finishedAt: null,
-      });
       const ids = (...names: string[]) => names.map((name) => createMemoryId(name));
-      const change = (
-        seq: number,
-        memoryId: string,
-        related: string | null,
-        action: "merge" | "supersede" | "archive" | "reflect" | "hold",
-      ) =>
-        ({
-          id: `consolidation-1:c${seq}`,
-          consolidationId: "consolidation-1",
-          ...scope,
-          memoryId: createMemoryId(memoryId),
-          relatedMemoryId: related ? createMemoryId(related) : null,
-          action,
-          beforeRevision: 1,
-          afterRevision: 2,
-          beforeStatus: "active",
-          beforeSupersededBy: null,
-          beforeValidTo: null,
-          createdAt: T0,
-          undoneAt: null,
-        }) as const;
-      const archive = (basis: readonly string[], memoryId = "memory-b") =>
-        memory.revise({
-          memoryId: createMemoryId(memoryId),
-          expectedRevision: 1,
-          status: "archived",
-          generationId: GENERATION_ID,
-          consolidation: (saved) => ({
-            change: { ...change(1, memoryId, "memory-a", "merge"), afterRevision: saved.revision },
-            basisMemoryIds: ids(...basis),
-            resultMemoryIds: ids("memory-a"),
-          }),
-        });
-      await expect(archive(["memory-b", "memory-missing"])).rejects.toThrow();
-      expect(await repository.productMemoryState().read(createMemoryId("memory-b"))).toMatchObject({
-        status: "active",
-        revision: 1,
-      });
-      expect(await list("consolidation")).toEqual([]);
-      expect(await store.readChange("consolidation-1:c1")).toBeUndefined();
-      expect(await store.readBasis("consolidation-1:c1")).toEqual([]);
-      expect((await store.lastCompleted(scope.ownerId, scope.agentId)) ?? null).toBeNull();
-      await archive(["memory-b", "memory-a"]);
-      expect(await list("consolidation")).toHaveLength(1);
-      expect(await store.readBasis("consolidation-1:c1")).toEqual(ids("memory-b", "memory-a"));
-      const reflect = (basis: readonly string[]) =>
-        memory.applyProposal(
-          proposal("memory-insight", "payload-4"),
-          GENERATION_ID,
-          undefined,
-          (saved) => ({
-            change: {
-              ...change(2, "memory-insight", "memory-b", "reflect"),
-              beforeRevision: null,
-              afterRevision: saved.revision,
-            },
-            basisMemoryIds: ids(...basis),
-            resultMemoryIds: ids("memory-insight"),
-          }),
+      sql((handle) => {
+        handle
+          .prepare(
+            `INSERT INTO memory_consolidation_runs (
+               id, owner_id, agent_id, day, trigger_run_id, status, model_called, started_at
+             ) VALUES ('consolidation-1', ?, ?, '2026-10-31', 'run-1', 'completed', 1, ?)`,
+          )
+          .run(OWNER_ID, AGENT_ID, T0);
+        const change = handle.prepare(
+          `INSERT INTO memory_consolidation_changes (
+             id, consolidation_id, owner_id, agent_id, memory_id, related_memory_id, action,
+             before_revision, after_revision, created_at
+           ) VALUES (?, 'consolidation-1', ?, ?, ?, ?, ?, 1, 1, ?)`,
         );
-      await expect(reflect(["memory-b", "memory-missing"])).rejects.toThrow();
-      expect(
-        await repository.productMemoryState().read(createMemoryId("memory-insight")),
-      ).toBeUndefined();
-      expect(await store.readChange("consolidation-1:c2")).toBeUndefined();
-      expect(await list("consolidation")).toHaveLength(1);
-      await reflect(["memory-b", "memory-c"]);
+        const basis = handle.prepare(
+          "INSERT INTO memory_consolidation_change_basis (change_id, position, memory_id) VALUES (?, ?, ?)",
+        );
+        for (const [changeId, memoryId, related, action, createdAt, parents] of [
+          ["consolidation-1:c1", "memory-b", "memory-a", "merge", T0, ["memory-b", "memory-a"]],
+          [
+            "consolidation-1:c2",
+            "memory-insight",
+            "memory-b",
+            "reflect",
+            T0,
+            ["memory-b", "memory-c"],
+          ],
+          [
+            "consolidation-1:c3",
+            "memory-insight",
+            "memory-a",
+            "merge",
+            "2026-10-31T00:00:01.000Z",
+            ["memory-insight", "memory-c"],
+          ],
+        ] as const) {
+          change.run(changeId, OWNER_ID, AGENT_ID, memoryId, related, action, createdAt);
+          for (const [position, parent] of parents.entries()) basis.run(changeId, position, parent);
+        }
+      });
+      const store = repository.memoryBasis();
+      expect(await store.readBasis("consolidation-1:c1")).toEqual(ids("memory-b", "memory-a"));
       expect(await store.readBasis("consolidation-1:c2")).toEqual(ids("memory-b", "memory-c"));
       const chain = await store.readBasisChain({
         ...scope,
-        memoryId: createMemoryId("memory-insight"),
+        memoryId: createMemoryId("memory-b"),
       });
       expect(chain).toMatchObject({
-        memoryId: "memory-insight",
-        change: { id: "consolidation-1:c2", action: "reflect" },
+        memoryId: "memory-b",
+        change: { id: "consolidation-1:c1", action: "merge" },
         repeated: false,
         truncated: false,
-        basis: [
-          {
-            memoryId: "memory-b",
-            change: { id: "consolidation-1:c1", action: "merge" },
-            basis: [{ memoryId: "memory-a", change: null, basis: [] }],
-          },
-          { memoryId: "memory-c", change: null, basis: [] },
-        ],
+        basis: [{ memoryId: "memory-a", change: null, basis: [] }],
       });
       expect(chain.ledgerId).toMatch(/^ledger:/u);
-      await memory.revise({
-        memoryId: createMemoryId("memory-insight"),
-        expectedRevision: 1,
-        status: "archived",
-        generationId: GENERATION_ID,
-        consolidation: (saved) => ({
-          change: {
-            ...change(3, "memory-insight", "memory-a", "merge"),
-            afterRevision: saved.revision,
-          },
-          basisMemoryIds: ids("memory-insight", "memory-c"),
-          resultMemoryIds: ids("memory-a"),
-        }),
-      });
-      const later = await store.readBasisChain({
+      const insight = await store.readBasisChain({
         ...scope,
         memoryId: createMemoryId("memory-insight"),
       });
-      expect(later.basis.map(({ memoryId }) => memoryId).sort()).toEqual(["memory-b", "memory-c"]);
-      expect(await list("consolidation")).toHaveLength(3);
+      expect(insight.change).toMatchObject({ id: "consolidation-1:c3" });
+      expect(insight.basis.map(({ memoryId }) => memoryId).sort()).toEqual([
+        "memory-b",
+        "memory-c",
+      ]);
       const other = await store.readBasisChain({
         ownerId: createOwnerId("owner-other"),
         agentId: scope.agentId,

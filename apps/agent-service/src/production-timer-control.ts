@@ -26,6 +26,7 @@ export const PRODUCTION_TIMER_OPERATIONS = Object.freeze(["timers.read", "timers
 type TimersCommand = Extract<GatewayV2Command, { type: "timers.change" }>;
 const TASK_LIMIT = 4000;
 const RESULT_LIMIT = 2000;
+const CONDITION_LIMIT = 2000;
 const TIMER_PREFIX = "timer:";
 
 function clip(value: string, limit: number): string {
@@ -37,11 +38,21 @@ export interface TimerReminders {
   readonly read: (id: string) => Promise<MemoryReminder | undefined>;
 }
 
+type TimerSubthreads = Pick<
+  ProductionSubthreads,
+  "listTimers" | "pauseTimer" | "resumeTimer" | "cancelTimer" | "conditions"
+>;
+
+const CONDITION_PREFIX = "c-";
+const CONDITION_STATUS = {
+  waiting: "active",
+  done: "finished",
+  stopped: "cancelled",
+  expired: "finished",
+} as const;
+
 export class ProductionTimerControl {
-  readonly #subthreads: Pick<
-    ProductionSubthreads,
-    "listTimers" | "pauseTimer" | "resumeTimer" | "cancelTimer"
-  >;
+  readonly #subthreads: TimerSubthreads;
   readonly #scope: { readonly ownerId: string; readonly agentId: string };
   readonly #clock: ClockPort;
   readonly #reminders: TimerReminders | undefined;
@@ -50,10 +61,7 @@ export class ProductionTimerControl {
   constructor(options: {
     readonly reminders?: TimerReminders;
     readonly timeZone?: string;
-    readonly subthreads: Pick<
-      ProductionSubthreads,
-      "listTimers" | "pauseTimer" | "resumeTimer" | "cancelTimer"
-    >;
+    readonly subthreads: TimerSubthreads;
     readonly scope: { readonly ownerId: string; readonly agentId: string };
     readonly clock: ClockPort;
   }) {
@@ -90,6 +98,8 @@ export class ProductionTimerControl {
         runBudgetMicros: null,
         lastResult: null,
         createdAt: stored?.createdAt ?? reminder.remindAt,
+        condition: null,
+        checkEveryMinutes: null,
       });
     }
     return rows;
@@ -97,7 +107,11 @@ export class ProductionTimerControl {
 
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
     if (query.type !== "timers.read") throw new Error("TIMER_OPERATION_NOT_INSTALLED");
-    const views = await this.#subthreads.listTimers();
+    const conditions = await this.#subthreads.conditions.list();
+    const checking = new Set(conditions.map(({ task }) => task.timerId).filter(Boolean));
+    const all = await this.#subthreads.listTimers();
+    const views = all.filter(({ timer }) => !checking.has(timer.id));
+    const spent = new Map(all.map(({ timer, spentMicros }) => [timer.id, spentMicros]));
     return {
       ...query,
       kind: "snapshot",
@@ -123,7 +137,35 @@ export class ProductionTimerControl {
               ? { text: clip(lastResult.text, RESULT_LIMIT) || "-", at: lastResult.at }
               : null,
             createdAt: timer.createdAt,
+            condition: null,
+            checkEveryMinutes: null,
           })),
+          ...conditions.map(({ task, condition, action, ownerWords, lastMet, timer }) => {
+            const interval = timer?.schedule["intervalMs"];
+            const status = CONDITION_STATUS[task.status];
+            return {
+              timerId: task.id,
+              kind: "condition",
+              title: task.title,
+              task: clip(action, TASK_LIMIT) || "-",
+              ownerWords: ownerWords ? clip(ownerWords, TASK_LIMIT) : null,
+              schedule: "-",
+              createdBy: task.createdBy,
+              status,
+              nextAt: status === "active" && timer?.status === "active" ? timer.nextAt : null,
+              lastAt: task.lastCheckedAt ?? timer?.lastScheduledAt ?? null,
+              runCount: task.metCount,
+              spentMicros: (task.timerId && spent.get(task.timerId)) || 0,
+              runBudgetMicros: timer?.runBudgetMicros ?? null,
+              lastResult: lastMet
+                ? { text: clip(lastMet.text, RESULT_LIMIT) || "-", at: lastMet.at }
+                : null,
+              createdAt: task.createdAt,
+              condition: clip(condition, CONDITION_LIMIT) || "-",
+              checkEveryMinutes:
+                typeof interval === "number" ? Math.max(1, Math.round(interval / 60_000)) : null,
+            };
+          }),
           ...(await this.#reminderRows()),
         ],
         generatedAt: this.#clock.now(),
@@ -140,6 +182,7 @@ export class ProductionTimerControl {
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "TIMER_OWNER_REQUIRED");
     if (command.type !== "timers.change") throw new Error("TIMER_OPERATION_NOT_INSTALLED");
     const { timerId, action } = (command as TimersCommand).payload;
+    if (timerId.startsWith(CONDITION_PREFIX)) return this.#changeCondition(timerId, action);
     if (!timerId.startsWith(TIMER_PREFIX)) return this.#changeReminder(timerId, action);
     const timer =
       action === "pause"
@@ -153,6 +196,23 @@ export class ProductionTimerControl {
     if (timer.status !== wanted)
       throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "TIMER_STATE_CHANGED");
     return { resultRef: `${timer.id}:${timer.status}:${timer.updatedAt}`, replayed: false };
+  }
+
+  async #changeCondition(
+    id: string,
+    action: string,
+  ): Promise<{ resultRef: string; replayed: boolean }> {
+    if (action !== "cancel")
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "TIMER_ACTION_NOT_SUPPORTED",
+      );
+    const task = await this.#subthreads.conditions.stopByOwner(id);
+    if (!task)
+      throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "TIMER_NOT_FOUND");
+    if (task.status !== "stopped")
+      throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "TIMER_STATE_CHANGED");
+    return { resultRef: `${task.id}:stopped:${task.updatedAt}`, replayed: false };
   }
 
   async #changeReminder(
