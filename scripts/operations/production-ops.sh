@@ -35,13 +35,16 @@ systemd_dir="${HIMAWARI_OPS_SYSTEMD_DIR:-/etc/systemd/system}"
 keepalive_load="${HIMAWARI_OPS_KEEPALIVE_LOAD:-28}"
 keepalive_settle="${HIMAWARI_OPS_KEEPALIVE_SETTLE:-60}"
 keepalive_sample="${HIMAWARI_OPS_KEEPALIVE_SAMPLE:-30}"
+eval_record_key="${HIMAWARI_OPS_EVAL_RECORD_KEY:-/etc/himawari-eval-record/key.pem}"
+eval_rounds="${HIMAWARI_OPS_EVAL_ROUNDS:-$state_root/state/evals/rounds.jsonl}"
+eval_record_limit="${HIMAWARI_OPS_EVAL_RECORD_LIMIT:-8388608}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers, eval-record, eval-record-key"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -409,6 +412,52 @@ say("authorize_page", `status=${page.status} location=${location ? new URL(locat
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == eval-record-key ]]; then
+  if [[ -s "$eval_record_key" ]]; then
+    echo "OPS_EVAL_RECORD_KEY kept"
+  else
+    install -d -m 700 "$(dirname "$eval_record_key")" \
+      && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$eval_record_key.new" 2> /dev/null \
+      && chmod 600 "$eval_record_key.new" \
+      && mv "$eval_record_key.new" "$eval_record_key" \
+      || refuse EVAL_RECORD_KEY_FAILED "could not create the private key at $eval_record_key" 70
+    echo "OPS_EVAL_RECORD_KEY created"
+  fi
+  openssl pkey -in "$eval_record_key" -pubout 2> /dev/null | sed 's/^/OPS_EVAL_RECORD_PUBLIC /'
+  [[ "${PIPESTATUS[0]}" -eq 0 ]] || refuse EVAL_RECORD_KEY_UNREADABLE "$eval_record_key is not a private key" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == eval-record ]]; then
+  [[ -x "$node_bin" ]] || refuse EVAL_RECORD_NODE_MISSING "$node_bin is not executable" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/evals/round-transport.mjs scripts/evals/suites.mjs 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse EVAL_RECORD_SCRIPT_MISSING "main in $mirror has no scripts/evals/round-transport.mjs" 70
+  head -c "$((eval_record_limit + 1))" > "$work/in"
+  [[ "$(wc -c < "$work/in")" -le "$eval_record_limit" ]] || refuse EVAL_RECORD_TOO_LARGE "more than $eval_record_limit bytes on standard input" 65
+  key_arguments=()
+  [[ -s "$eval_record_key" ]] && key_arguments=(--key "$eval_record_key")
+  if ! "$node_bin" "$work/scripts/evals/round-transport.mjs" open "${key_arguments[@]}" < "$work/in" > "$work/lines" 2> "$work/error"; then
+    refuse EVAL_RECORD_INVALID "$(grep -E '^EVAL_RECORD_' "$work/error" | tail -1 | cut -c1-600)" 65
+  fi
+  install -d -o "$service_account" -m 700 "$(dirname "$eval_rounds")" || refuse EVAL_RECORD_DIRECTORY_FAILED "could not make $(dirname "$eval_rounds") for $service_account" 70
+  "$runuser_bin" -u "$service_account" -- flock "$eval_rounds.lock" sh -c 'cat >> "$1"' sh "$eval_rounds" < "$work/lines" \
+    || refuse EVAL_RECORD_APPEND_FAILED "could not append to $eval_rounds" 70
+  "$node_bin" --input-type=module -e '
+import { readFileSync } from "node:fs";
+for (const line of readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)) {
+  const round = JSON.parse(line);
+  const questions = Array.isArray(round.questions) ? round.questions : [];
+  console.log(`OPS_EVAL_RECORDED suite=${round.suite} commit=${round.commit} questions=${questions.length} failed=${questions.filter((question) => !question.ok).length} titled=${questions.filter((question) => question.title !== undefined).length} private=${round.private === true}`);
+}
+' "$work/lines"
+  echo "OPS_EVAL_ROUNDS lines=$(wc -l < "$eval_rounds" 2> /dev/null || echo unknown)"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

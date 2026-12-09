@@ -50,6 +50,7 @@ export type Ending = "quiet" | "waiting_owner" | "timeout";
 export interface TrialOutcome {
   readonly ending: Ending;
   readonly turnsSent: number;
+  readonly lateTurns: readonly string[];
   readonly answers: readonly string[];
   readonly summary: unknown;
   readonly toolCalls: number;
@@ -258,6 +259,7 @@ export async function openProductPathBench(build: {
     let summary: unknown;
     let ending: Ending = "timeout";
     let turnsSent = 0;
+    const lateTurns: string[] = [];
     let answers: string[] = [];
     let toolCalls = 0;
     let ledgerUsd = 0;
@@ -294,7 +296,15 @@ export async function openProductPathBench(build: {
               )
             : afterToolCalls !== undefined
               ? await until(
-                  () => busy(installation.databasePath).toolCalls >= afterToolCalls,
+                  () => {
+                    const counts = busy(installation.databasePath);
+                    if (counts.toolCalls >= afterToolCalls) return true;
+                    if (counts.runs > 0 || counts.inbox > 0) return false;
+                    lateTurns.push(
+                      `第 ${turnsSent + 1} 句本该在第 ${afterToolCalls} 次工具调用后插话，但只调了 ${counts.toolCalls} 次就做完了，做完才发`,
+                    );
+                    return true;
+                  },
                   SETTLE_TIMEOUT_MS,
                   250,
                 )
@@ -332,6 +342,7 @@ export async function openProductPathBench(build: {
     return {
       ending,
       turnsSent,
+      lateTurns,
       answers,
       summary,
       toolCalls,

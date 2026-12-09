@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { questionFile, questionSha256, RESULT_SCHEMA } from "../evals/suites.mjs";
+import { questionFile, RESULT_SCHEMA } from "../evals/suites.mjs";
+import { retrievalQuestions } from "./result.mjs";
 
 const options = new Map(
   process.argv.slice(2).map((argument) => {
@@ -64,12 +65,7 @@ function questionResults(round, datasets) {
     );
     process.exit(2);
   }
-  const queries = new Map(found.dataset.queries.map((query) => [query.id, query]));
-  return round.questions.map((question) => ({
-    id: `${found.file}#${question.id}`,
-    sha256: questionSha256(queries.get(question.id)),
-    ok: question.hit === null ? question.returned.length === 0 : question.hit,
-  }));
+  return retrievalQuestions(round, found);
 }
 
 let printed = 0;

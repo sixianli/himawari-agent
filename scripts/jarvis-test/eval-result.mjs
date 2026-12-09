@@ -18,13 +18,23 @@ export function evalResultOf(round, dataset) {
     const item = byId.get(outcome.id);
     if (!item) throw new Error(`这一轮的题 ${outcome.id} 不在题库里`);
     const passed = outcome.trials.filter(Boolean).length;
+    const ok = outcome.trials.length > 0 && passed === outcome.trials.length;
     trials += outcome.trials.length;
     passes += passed;
     return {
       id: `${CASES_FILE}#${outcome.id}`,
       sha256: questionSha256(item),
-      ok: outcome.trials.length > 0 && passed === outcome.trials.length,
+      ok,
       ...(outcome.trials.length > 0 ? { trials: outcome.trials.length, passes: passed } : {}),
+      title: item.title,
+      ...(ok
+        ? {}
+        : {
+            reason:
+              outcome.trials.length === 0
+                ? "这一轮在跑到这题之前就停了"
+                : `${outcome.trials.length} 次里过了 ${passed} 次`,
+          }),
     };
   });
   return {
