@@ -239,7 +239,6 @@ export function createProductionToolResultRecovery(options: {
         scope["agentId"] !== agentId ||
         scope["runId"] !== candidate.runId ||
         scope["contextEnvelopeRef"] !== saved.checkpoint.contextRef ||
-        scope["executionDeadlineAt"] !== deadlineAt ||
         canonicalAuthorizationSnapshot(scope["authority"]) !==
           canonicalAuthorizationSnapshot(previousAuthority)
       )

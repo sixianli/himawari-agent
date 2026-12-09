@@ -234,8 +234,14 @@ describe.each(["worker", "direct"] as const)(
             },
           };
           expect(await service().load(resumed, ref)).toEqual(snapshot);
+          expect(
+            await service().load(
+              { ...resumed, executionDeadlineAt: "2026-09-04T02:00:00.000Z" },
+              ref,
+            ),
+          ).toEqual(snapshot);
           await expect(
-            service().load({ ...resumed, executionDeadlineAt: "2026-09-04T02:00:00.000Z" }, ref),
+            service().load({ ...resumed, modelRef: "another-model" }, ref),
           ).rejects.toThrow("RUNTIME_CONTINUATION_CONTEXT_CHANGED");
         } finally {
           await repository.close();
