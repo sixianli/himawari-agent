@@ -26,3 +26,6 @@ CREATE TABLE machine_samples (
   FOREIGN KEY (owner_id, agent_id, process_started_at)
     REFERENCES service_processes(owner_id, agent_id, started_at) ON DELETE CASCADE
 ) STRICT;
+
+CREATE INDEX machine_samples_process_index
+  ON machine_samples(owner_id, agent_id, process_started_at);
