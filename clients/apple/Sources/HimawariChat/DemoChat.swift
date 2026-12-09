@@ -401,6 +401,29 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func preparing() -> DemoChatState {
+        let start = now.addingTimeInterval(-4)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start)],
+            runs: [("run:0d", "running")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0d"] = [
+            ExecutionRecord(id: "run:0d-0", sequence: 1, itemId: "run:0d-0", kind: .status, phase: .started, name: "primary", occurredAt: start),
+            ExecutionRecord(id: "run:0d-1", sequence: 2, itemId: "run:0d-1", kind: .status, phase: .updated, name: "runtime.turn_started", occurredAt: start.addingTimeInterval(1)),
+        ]
+        return state
+    }
+
+    public static func thinking() -> DemoChatState {
+        var state = preparing()
+        let start = now.addingTimeInterval(-4)
+        state.executions["run:0d", default: []].append(
+            ExecutionRecord(id: "run:0d-2:thinking", sequence: 3, itemId: "thinking", kind: .status, phase: .updated, name: "runtime.thinking.started", occurredAt: start.addingTimeInterval(2))
+        )
+        return state
+    }
+
     public static func writingFile() -> DemoChatState {
         let start = now.addingTimeInterval(-83)
         var state = osaka(

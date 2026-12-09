@@ -123,6 +123,45 @@ public struct ExecutionPage: Codable, Sendable, Equatable {
     public let nextSequence: Int?
 }
 
+public struct ExecutionPush: Codable, Sendable, Equatable {
+    public let threadId: String
+    public let runId: String
+    public let runRevision: Int
+    public let runStatus: String
+    public let afterSequence: Int
+    public let traceSequence: Int
+    public let records: [ExecutionRecord]
+
+    public init(threadId: String, runId: String, runRevision: Int, runStatus: String, afterSequence: Int, traceSequence: Int, records: [ExecutionRecord]) {
+        self.threadId = threadId
+        self.runId = runId
+        self.runRevision = runRevision
+        self.runStatus = runStatus
+        self.afterSequence = afterSequence
+        self.traceSequence = traceSequence
+        self.records = records
+    }
+}
+
+public enum ExecutionMerge {
+    public static func isLive(_ record: ExecutionRecord) -> Bool {
+        record.id.hasPrefix("live:")
+    }
+
+    public static func stored(_ records: [ExecutionRecord]) -> [ExecutionRecord] {
+        records.filter { !isLive($0) }
+    }
+
+    public static func appending(_ push: ExecutionPush, to known: [ExecutionRecord]?, shownThrough: Int?) -> [ExecutionRecord]? {
+        let kept = stored(known ?? [])
+        let through = max(shownThrough ?? 0, kept.map(\.sequence).max() ?? 0)
+        guard push.afterSequence <= through else { return nil }
+        var seen = Set(kept.map(\.id))
+        let added = push.records.filter { isLive($0) || seen.insert($0.id).inserted }
+        return (kept + added).sorted { $0.sequence < $1.sequence }
+    }
+}
+
 public enum ProcessIcon: String, CaseIterable, Sendable {
     case bulb, affiliate, pencilPlus = "pencil-plus", listCheck = "list-check", history, stack2 = "stack-2"
     case calendar, bell, mail, message2 = "message-2", phone, clipboardList = "clipboard-list"
@@ -172,7 +211,9 @@ public struct RunFailure: Sendable, Equatable {
 }
 
 public enum ProcessLine: Sendable, Equatable {
+    case preparing
     case thinking
+    case answering
     case working(current: ProcessStep, setback: ProcessStep?)
     case waiting(ProcessStep)
     case finished(steps: [ProcessStep], seconds: Int)
@@ -183,6 +224,24 @@ public enum ProcessLine: Sendable, Equatable {
     public static let unconfirmedRunStatus = "reconciling_external_result"
     public static let terminalRunStatuses: Set<String> = ["completed", "failed", "cancelled"]
     public static let writingRecordName = "runtime.tool_call.writing"
+    static let modelPreparingRecordNames: Set<String> = ["runtime.turn_started", "runtime.thinking.ended", "runtime.tool_call.started"]
+    static let thinkingRecordName = "runtime.thinking.started"
+    static let answeringRecordName = "runtime.text.started"
+
+    static func modelActivity(of record: ExecutionRecord) -> ProcessLine? {
+        guard record.kind == .status else { return nil }
+        if record.phase == .started { return .preparing }
+        if record.name == thinkingRecordName { return .thinking }
+        if record.name == answeringRecordName { return .answering }
+        return modelPreparingRecordNames.contains(record.name) ? .preparing : nil
+    }
+
+    static func latestModelActivity(in sorted: [ExecutionRecord], after stepSequence: Int?) -> ProcessLine? {
+        guard let latest = sorted.last(where: { modelActivity(of: $0) != nil }),
+              stepSequence.map({ latest.sequence > $0 }) ?? true
+        else { return nil }
+        return modelActivity(of: latest)
+    }
 
     public static func startedAt(records: [ExecutionRecord]) -> Date? {
         records.map(\.occurredAt).min()
@@ -264,7 +323,11 @@ public enum ProcessLine: Sendable, Equatable {
         if let unknown = latestUnknownStatus, unknown == sorted.last || steps.isEmpty {
             return .working(current: ProcessStep(id: unknown.itemId, title: Self.present(unknown.activity) ?? unknown.name, icon: .point, phase: .unrecognized, startedAt: unknown.occurredAt, endedAt: unknown.occurredAt), setback: nil)
         }
-        guard let current = steps.last else { return .thinking }
+        let stepSequence = sorted.last(where: { $0.kind == .tool || $0.kind == .unrecognized })?.sequence
+        guard let current = steps.last else { return latestModelActivity(in: sorted, after: nil) ?? .preparing }
+        if current.phase != .failed, current.phase != .unavailable, let activity = latestModelActivity(in: sorted, after: stepSequence) {
+            return activity
+        }
         let setback = steps.dropLast().last.flatMap { $0.phase == .failed || $0.phase == .unavailable ? $0 : nil }
         if current.phase == .failed || current.phase == .unavailable {
             return .working(current: current, setback: nil)
@@ -281,7 +344,7 @@ public extension ProcessLine {
 
     public var isInProgress: Bool {
         switch self {
-        case .thinking, .working: true
+        case .preparing, .thinking, .answering, .working: true
         case .waiting, .finished, .failed, .stopped, .unconfirmed: false
         }
     }
@@ -289,7 +352,7 @@ public extension ProcessLine {
     public var offersRetry: Bool {
         switch self {
         case .failed, .unconfirmed: true
-        case .thinking, .working, .waiting, .finished, .stopped: false
+        case .preparing, .thinking, .answering, .working, .waiting, .finished, .stopped: false
         }
     }
 

@@ -731,7 +731,20 @@ describe("[P1-1] device client routes", () => {
     const stream = response.stream();
     const chunks: string[] = [];
     stream.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
-    const changes = () => chunks.join("").split("event: thread.execution_changed").length - 1;
+    const pushes = () =>
+      chunks
+        .join("")
+        .split("\n\n")
+        .filter((frame) => frame.startsWith("event: thread.execution_records\n"))
+        .map(
+          (frame) =>
+            JSON.parse(frame.slice(frame.indexOf("data: ") + 6)).payload as {
+              runId: string;
+              runStatus: string;
+              records: { id: string; name: string; text: string }[];
+            },
+        );
+    const changes = () => pushes().length;
     await expect.poll(changes, { timeout: 3000 }).toBeGreaterThan(0);
     const changesBefore = changes();
 
@@ -762,10 +775,83 @@ describe("[P1-1] device client routes", () => {
     expect(await writing()).toContainEqual(
       expect.objectContaining({ name: "runtime.tool_call.writing", text: "40" }),
     );
+    await expect
+      .poll(
+        () =>
+          pushes()
+            .at(-1)
+            ?.records.filter((record) => record.id.startsWith("live:"))
+            .map((record) => [record.name, record.text]),
+        { timeout: 3000 },
+      )
+      .toContainEqual(["runtime.tool_call.writing", "40"]);
+    expect(pushes().at(-1)).toMatchObject({ runId, runStatus: "accepted" });
     expect(await stored()).toBe(storedBefore);
 
     live.toolProgress({ threadId, runId, calls: [] });
     expect(await writing()).toEqual([]);
+    stream.destroy();
+    await h.repository.close();
+  });
+
+  it("pushes each stored step to the phone once, continuing from the last one it sent", async () => {
+    const live = new ExecutionLiveFeed();
+    const h = await harness({ live });
+    const client = await pairAndConfirm(h);
+    const created = await post(h, client, "threads", {
+      requestId: "device-request-0033",
+      answerLocale: "en",
+    });
+    const threadId = created.json().payload.threadId as string;
+    await post(h, client, "messages", {
+      messageId: "device-message-0033",
+      threadId,
+      expectedRevision: 1,
+      text: "check the news",
+    });
+    const runId = (await get(h, client, `threads/${threadId}`)).json().payload.runs[0]
+      .runId as string;
+    const request = signedRequest(h, client, {
+      method: "GET",
+      path: `/api/device/v1/threads/${threadId}/execution-stream`,
+    });
+    const response = await h.app.inject({
+      method: "GET",
+      url: new URL(request.url).pathname,
+      headers: request.headers,
+      payloadAsStream: true,
+    });
+    const stream = response.stream();
+    const chunks: string[] = [];
+    stream.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
+    const pushes = () =>
+      chunks
+        .join("")
+        .split("\n\n")
+        .filter((frame) => frame.startsWith("event: thread.execution_records\n"))
+        .map(
+          (frame) =>
+            JSON.parse(frame.slice(frame.indexOf("data: ") + 6)).payload as {
+              runId: string;
+              afterSequence: number;
+              traceSequence: number;
+              records: { id: string; sequence: number }[];
+            },
+        );
+    await expect.poll(() => pushes().length, { timeout: 3000 }).toBeGreaterThan(0);
+    const opened = pushes().at(-1);
+    expect(opened).toMatchObject({ runId, afterSequence: 0 });
+    const shownBefore = opened?.traceSequence ?? 0;
+    const changedBefore = chunks.join("").split("event: thread.execution_changed").length;
+
+    await recordModelStarted(h, threadId, runId);
+    live.changed(runId);
+    await expect.poll(() => pushes().length, { timeout: 3000 }).toBeGreaterThan(1);
+    const step = pushes().at(-1);
+    expect(step?.afterSequence).toBe(shownBefore);
+    expect(step?.traceSequence).toBeGreaterThan(shownBefore);
+    expect(step?.records.map((record) => record.id)).toEqual(["trace:model-started:" + runId]);
+    expect(chunks.join("").split("event: thread.execution_changed").length).toBe(changedBefore);
     stream.destroy();
     await h.repository.close();
   });
@@ -887,7 +973,7 @@ describe("[P1-1] device client routes", () => {
     });
     await expect
       .poll(() => chunks.join(""), { timeout: 3000 })
-      .toContain("event: thread.execution_changed");
+      .toContain("event: thread.execution_records");
     expect(chunks.join("")).toContain(`"threadId":"${threadId}"`);
     const revoked = await web(h, "revoke", {
       deviceId: client.deviceId,
