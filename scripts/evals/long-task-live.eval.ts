@@ -148,6 +148,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           reasons: readonly string[];
           ending: string;
           turnsSent: number;
+          lateTurns: readonly string[];
           toolCalls: number;
           costUsd: number;
           judgements: readonly Judgement[];
@@ -196,6 +197,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               reasons,
               ending: outcome.ending,
               turnsSent: outcome.turnsSent,
+              lateTurns: outcome.lateTurns,
               toolCalls: outcome.toolCalls,
               costUsd: trialCost,
               judgements,

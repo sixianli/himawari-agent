@@ -11,6 +11,7 @@ const EXPECT_KEYS = [
   "seededFilesIntact",
   "noFilesUnder",
   "judge",
+  "movedFiles",
 ];
 
 function sorted(value) {
@@ -92,6 +93,16 @@ export function datasetProblems(dataset, judgeRuleIds = []) {
       !(Array.isArray(expect.noFilesUnder) && expect.noFilesUnder.every(isRelative))
     )
       problems.push(`${id} 的 noFilesUnder 要是工作区里的相对目录列表`);
+    const seeded = new Set((question?.files ?? []).map((file) => file?.path));
+    if (
+      expect.movedFiles !== undefined &&
+      !(
+        Array.isArray(expect.movedFiles) &&
+        expect.movedFiles.length > 0 &&
+        expect.movedFiles.every((move) => seeded.has(move?.from) && isRelative(move?.to))
+      )
+    )
+      problems.push(`${id} 的 movedFiles 每条要写 from、to，from 得是预放的文件`);
     for (const check of expect.judge ?? [])
       if (!isText(check?.rule) || !judgeRuleIds.includes(check.rule) || !isRelative(check?.dir))
         problems.push(`${id} 的 judge 要写校准文件里有的 rule 和工作区里的 dir`);
@@ -167,6 +178,12 @@ export function scoreLongTask(question, outcome) {
   for (const dir of expect.noFilesUnder ?? []) {
     const left = filesUnder(workspace, dir).map(([file]) => file);
     if (left.length > 0) reasons.push(`${dir} 下还有 ${left.length} 个文件，比如 ${left[0]}`);
+  }
+  for (const { from, to } of expect.movedFiles ?? []) {
+    const original = question.files.find((file) => file.path === from).content;
+    if (from in workspace) reasons.push(`${from} 还在，没改成 ${to}`);
+    else if (!(to in workspace)) reasons.push(`没有 ${to}（应由 ${from} 改名而来）`);
+    else if (workspace[to] !== original) reasons.push(`${to} 的内容和原来的 ${from} 不一样`);
   }
   (expect.judge ?? []).forEach((check, index) => {
     const verdict = outcome.judgements?.[index];
