@@ -124,8 +124,8 @@ function fakeComputers(directory, { leak = false } = {}) {
       truncated: false,
     },
   });
-  const handle = ({ ownerId, argv, stdin, allowedDomains }) => {
-    seen.push({ ownerId, argv, allowedDomains });
+  const handle = ({ ownerId, argv, stdin, allowedDomains, runtime }) => {
+    seen.push({ ownerId, argv, allowedDomains, runtime });
     const script = argv[2] ?? "";
     if (argv[0] === "himawari-browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
@@ -155,6 +155,8 @@ function fakeComputers(directory, { leak = false } = {}) {
       const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
       return reply({ exitCode: visible ? 1 : 0 });
     }
+    if (argv[0] === "node" && argv[1] === "-e" && runtime)
+      return reply({ stdout: spawnSync(process.execPath, argv.slice(1)).stdout.toString("utf8") });
     if (argv[0] === "sh" && script.includes("curl"))
       return reply({
         stdout: allowedDomains?.length ? "http=200\nhttps=200" : "000\n000",
@@ -1763,22 +1765,25 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
 
-  it("times the tool runner inside the newest computer, and says so when the runner is not there", async () => {
+  it("times the tool runner in a test computer that mounts the runtime a real computer uses", async () => {
     const directory = temporary();
     const bin = path.join(directory, "probe-docker-bin");
     mkdirSync(bin, { recursive: true });
     writeFileSync(
       path.join(bin, "docker"),
-      `#!/bin/bash\ncase "$1" in\n  ps) echo computer-1 ;;\n  exec) shift 2; [[ "$1" == node ]] || exit 0; exec "${process.execPath}" "\${@:2}" ;;\nesac\n`,
+      `#!/bin/bash\n[[ "$1 $2" == "ps --all" ]] && echo /srv/himawari/releases/r1\nexit 0\n`,
     );
     chmodSync(path.join(bin, "docker"), 0o755);
-    const { socketPath, server } = await fakeComputers(directory);
+    const { socketPath, seen, server } = await fakeComputers(directory);
     try {
       const child = await runAsync("computers-probe", directory, {
         HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
         HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
       });
-      expect(child.stdout).toMatch(/OPS_PROBE_DOCKER_MS exec true \d+/);
+      const timed = seen.filter((call) => call.runtime);
+      expect(timed.map((call) => [call.ownerId, call.argv[0], call.runtime])).toEqual([
+        ["ops-probe-a", "node", "/srv/himawari/releases/r1"],
+      ]);
       expect(child.stdout).toMatch(/OPS_PROBE_RUNNER_MS runner_missing/);
     } finally {
       server.close();
@@ -1808,7 +1813,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       expect(child.stdout).toMatch(
         /OPS_PROBE_EXEC_SECONDS \[\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\]\]/,
       );
-      expect(child.stdout).not.toContain("OPS_PROBE_RUNNER_MS");
+      expect(child.stdout).toContain("OPS_PROBE_RUNNER_MS no_runtime_label");
       expect(new Set(seen.map((call) => call.ownerId))).toEqual(
         new Set(["ops-probe-a", "ops-probe-b"]),
       );
