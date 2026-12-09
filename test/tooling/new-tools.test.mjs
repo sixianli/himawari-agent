@@ -138,19 +138,19 @@ describe("[ADR-0323] a PR that adds a tool says why it is not folded into an exi
 
   it("REVERSE: refuses a section that skips a tool, the reason, or names no existing look-alike", () => {
     const added = ["settings_list", "settings_change"];
-    const existing = ["rule_set", "rule_list"];
+    const existing = ["rule_create", "rule_list"];
     expect(
       judgeNewTools({
         added,
         existing,
-        body: "## 新增工具\n\n`settings_list`\n并不进现有工具的原因：属于 Himawari 自己\n容易混的工具：`rule_set`",
+        body: "## 新增工具\n\n`settings_list`\n并不进现有工具的原因：属于 Himawari 自己\n容易混的工具：`rule_create`",
       }),
     ).toEqual(["NEW_TOOL_NOT_NAMED tools=settings_change"]);
     expect(
       judgeNewTools({
         added,
         existing,
-        body: "## 新增工具\n\n`settings_list` `settings_change`\n容易混的工具：`rule_set`",
+        body: "## 新增工具\n\n`settings_list` `settings_change`\n容易混的工具：`rule_create`",
       }),
     ).toEqual(["NEW_TOOL_WHY_MISSING tools=settings_list,settings_change"]);
     expect(

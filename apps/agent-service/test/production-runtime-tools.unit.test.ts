@@ -22,8 +22,8 @@ import {
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
 } from "../src/production-runtime-tools.js";
-import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
 import { loadSkillCatalog, ProductionSkillTools } from "../src/production-skills.js";
+import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
 import {
   runtimeToolFixture as fixture,
   identities,
@@ -363,7 +363,7 @@ describe("ProductionRuntimeTools", () => {
     const f = fixture();
     const tool = f.tool();
     const descriptors = await tool.listAuthorized(invocation.runId, []);
-    expect(descriptors.map(({ name }) => name)).toEqual(["read", "tool_result_recall"]);
+    expect(descriptors.map(({ name }) => name)).toEqual(["read", "tool_result_get"]);
     expect(descriptors[0]).toMatchObject({
       name: "read",
       definition: "builtin-read",
@@ -407,7 +407,7 @@ describe("ProductionRuntimeTools", () => {
     expect(await tool.listAuthorized(invocation.runId, [])).toEqual([]);
     expect(asked).toEqual([invocation.runId]);
     const other = await f.tool().listAuthorized(invocation.runId, []);
-    expect(other.map((item) => item.name)).toEqual(["read", "tool_result_recall"]);
+    expect(other.map((item) => item.name)).toEqual(["read", "tool_result_get"]);
   });
 
   it("does not mistake model-provided approval fields for execution authority", async () => {
@@ -962,10 +962,10 @@ it("exposes management as Pi extension definitions and sends no Worker request f
   ]);
   expect(definitions.map((definition) => definition.name)).toEqual(
     expect.arrayContaining([
-      "execution_task_start",
-      "execution_task_status",
-      "execution_task_output",
-      "execution_task_cancel",
+      "background_task_start",
+      "background_task_status",
+      "background_task_output",
+      "background_task_cancel",
     ]),
   );
   const call = {
@@ -1498,7 +1498,7 @@ it("answers recall from owner memory, replays the saved result and reports failu
   const definitions = await tools.listAuthorized(invocation.runId, [
     invocation.capabilityHandleRef,
   ]);
-  expect(definitions.map((definition) => definition.name)).toContain("recall");
+  expect(definitions.map((definition) => definition.name)).toContain("memory_search");
   const call = {
     ...invocation,
     capabilityRef: "memory.recall",
@@ -1710,11 +1710,11 @@ it("offers reminder tools last, runs them once per call and tells the model why 
     await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef])
   ).map((definition) => definition.name);
   expect(names.slice(-5)).toEqual([
-    "recall",
-    "reminder_set",
+    "memory_search",
+    "reminder_create",
     "reminder_list",
     "reminder_cancel",
-    "tool_result_recall",
+    "tool_result_get",
   ]);
   const again = await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
   expect(JSON.stringify(again.slice(-3))).toBe(
@@ -1784,7 +1784,7 @@ it("[iOS-5] offers the two perception tools last, marks outside content on read 
   expect(definitions.map(({ name }) => name).slice(-3)).toEqual([
     "device_action",
     "perception_read",
-    "tool_result_recall",
+    "tool_result_get",
   ]);
   const base = { ...invocation, capabilityHandleRef: null };
   const read = { ...base, toolCallId: "p-read", capabilityRef: "perception.read", arguments: {} };
@@ -1860,7 +1860,7 @@ it("does not offer recall when memory is not configured", async () => {
   const definitions = await tools.listAuthorized(invocation.runId, [
     invocation.capabilityHandleRef,
   ]);
-  expect(definitions.map((definition) => definition.name)).not.toContain("recall");
+  expect(definitions.map((definition) => definition.name)).not.toContain("memory_search");
   expect(
     (
       await tools.preflight({
@@ -1916,7 +1916,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["bash", undefined],
     ["web_search", "parallel"],
     ["web_fetch", "parallel"],
-    ["tool_result_recall", undefined],
+    ["tool_result_get", undefined],
   ]);
   expect(await modes(false)).toEqual([
     ["read", "parallel"],
@@ -1925,7 +1925,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["bash", undefined],
     ["web_search", undefined],
     ["web_fetch", undefined],
-    ["tool_result_recall", undefined],
+    ["tool_result_get", undefined],
   ]);
 });
 
@@ -1970,7 +1970,7 @@ it("exposes task management only when a task can start or bash can move to the b
   const names = async (options: ConstructorParameters<typeof ProductionRuntimeTools>[0]) =>
     (await new ProductionRuntimeTools(options).listAuthorized(invocation.runId, []))
       .map((descriptor) => descriptor.name)
-      .filter((name) => name.startsWith("execution_task_"));
+      .filter((name) => name.startsWith("background_task_"));
   expect(await names({ ...base, managedTasks, taskHandle: async () => false })).toEqual([]);
   expect(
     await names({
@@ -1985,9 +1985,9 @@ it("exposes task management only when a task can start or bash can move to the b
     backgroundCommands: { waitMs: 30_000, maximumMs: 60_000 },
   };
   expect(await names(bash)).toEqual([
-    "execution_task_status",
-    "execution_task_output",
-    "execution_task_cancel",
+    "background_task_status",
+    "background_task_output",
+    "background_task_cancel",
   ]);
   const tools = new ProductionRuntimeTools(bash);
   await tools.listAuthorized(invocation.runId, []);
@@ -2017,17 +2017,17 @@ it("[PR-B] marks task tools that only a task handle brings, so they stay out of 
     refs: readonly string[],
   ) =>
     (await new ProductionRuntimeTools(options).listAuthorized(invocation.runId, refs))
-      .filter(({ name }) => name.startsWith("execution_task_"))
+      .filter(({ name }) => name.startsWith("background_task_"))
       .map((descriptor) => [
         descriptor.name,
         "handleBound" in descriptor && descriptor.handleBound === true,
       ]);
   const withHandle = { ...f.options, managedTasks, taskHandle: async () => true };
   expect(await bound(withHandle, [invocation.capabilityHandleRef])).toEqual([
-    ["execution_task_status", true],
-    ["execution_task_output", true],
-    ["execution_task_cancel", true],
-    ["execution_task_start", true],
+    ["background_task_status", true],
+    ["background_task_output", true],
+    ["background_task_cancel", true],
+    ["background_task_start", true],
   ]);
   const bash = {
     ...base,
@@ -2037,15 +2037,15 @@ it("[PR-B] marks task tools that only a task handle brings, so they stay out of 
     backgroundCommands: { waitMs: 30_000, maximumMs: 60_000 },
   };
   expect(await bound(bash, [])).toEqual([
-    ["execution_task_status", false],
-    ["execution_task_output", false],
-    ["execution_task_cancel", false],
+    ["background_task_status", false],
+    ["background_task_output", false],
+    ["background_task_cancel", false],
   ]);
   expect(await bound(bash, [invocation.capabilityHandleRef])).toEqual([
-    ["execution_task_status", false],
-    ["execution_task_output", false],
-    ["execution_task_cancel", false],
-    ["execution_task_start", true],
+    ["background_task_status", false],
+    ["background_task_output", false],
+    ["background_task_cancel", false],
+    ["background_task_start", true],
   ]);
 });
 
@@ -2199,14 +2199,14 @@ it("[ADR-0257] offers every tool through the action registry with unchanged defi
       .digest("hex"),
   ).toBe(TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256);
   const withoutRegistry = new ToolActionRegistry(
-    PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_set"),
+    PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_create"),
   );
   const fewer = await new ProductionRuntimeTools({
     ...everyToolOptions(f),
     toolActions: withoutRegistry,
   }).listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
   expect(fewer.map(({ name }) => name)).toEqual(
-    EVERY_TOOL_NAMES.filter((name) => name !== "reminder_set"),
+    EVERY_TOOL_NAMES.filter((name) => name !== "reminder_create"),
   );
 });
 
@@ -2325,18 +2325,18 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
   expect(
     builtin.filter(({ authorization }) => authorization === "read").map(({ tool }) => tool),
   ).toEqual([
-    "recall",
+    "memory_search",
     "conversation_search",
     "conversation_open",
     "memory_open",
     "mail_read",
-    "view_subthread",
-    "view_results",
-    "task_list",
-    "task_get",
+    "subthread_view",
+    "result_board_read",
+    "plan_item_list",
+    "plan_item_get",
     "reminder_list",
     "rule_list",
-    "tool_result_recall",
+    "tool_result_get",
     "perception_read",
     "settings_list",
     "skill",
@@ -2350,38 +2350,38 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
   ).toEqual([
     "app_action",
     "browser",
-    "create_condition_task",
+    "condition_task_cancel",
+    "condition_task_create",
+    "condition_task_update",
     "device_action",
     "mail_send",
-    "memory_forget",
-    "memory_save",
+    "main_thread_notify",
+    "memory_create",
+    "memory_delete",
     "memory_update",
-    "offer_options",
-    "open_subthread",
-    "record_proposal_outcome",
-    "record_result",
+    "plan_item_create",
+    "plan_item_update",
+    "proposal_outcome_record",
     "reminder_cancel",
-    "reminder_set",
-    "return_result",
-    "rule_set",
-    "rule_undo",
-    "schedule_task",
-    "send_to_subthread",
+    "reminder_create",
+    "reply_options_create",
+    "result_board_post",
+    "result_board_wait",
+    "rule_create",
+    "rule_revoke",
+    "scheduled_task_create",
     "settings_change",
     "settings_undo",
-    "stop_condition_task",
-    "stop_subthread",
-    "task_create",
-    "task_update",
-    "tell_main",
-    "tell_owner",
-    "update_condition_task",
-    "wait_result",
+    "subthread_open",
+    "subthread_return",
+    "subthread_send",
+    "subthread_stop",
+    "user_notify",
   ]);
   expect(builtin).toHaveLength(45);
 });
 
-it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without tell_owner", async () => {
+it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
   const f = fixture();
   const kinds: Readonly<Record<string, "main" | "subthread" | "other">> = {
     "run:main": "main",
@@ -2409,60 +2409,65 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
   const sub = await names("run:sub");
   const mid = await names("run:mid");
   const other = await names("run:other");
-  const plan = ["task_create", "task_update", "task_list", "task_get"];
+  const plan = ["plan_item_create", "plan_item_update", "plan_item_list", "plan_item_get"];
   expect(main).toEqual(
     expect.arrayContaining([
-      "tell_owner",
-      "offer_options",
-      "record_proposal_outcome",
-      "open_subthread",
-      "send_to_subthread",
-      "stop_subthread",
-      "view_subthread",
-      "view_results",
-      ...plan,
-    ]),
-  );
-  for (const name of ["tell_main", "return_result", "record_result", "wait_result"])
-    expect(main).not.toContain(name);
-  expect(sub).toEqual(
-    expect.arrayContaining([
-      "tell_main",
-      "return_result",
-      "record_result",
-      "view_results",
-      "wait_result",
+      "user_notify",
+      "reply_options_create",
+      "proposal_outcome_record",
+      "subthread_open",
+      "subthread_send",
+      "subthread_stop",
+      "subthread_view",
+      "result_board_read",
       ...plan,
     ]),
   );
   for (const name of [
-    "tell_owner",
-    "offer_options",
-    "record_proposal_outcome",
-    "open_subthread",
-    "send_to_subthread",
+    "main_thread_notify",
+    "subthread_return",
+    "result_board_post",
+    "result_board_wait",
+  ])
+    expect(main).not.toContain(name);
+  expect(sub).toEqual(
+    expect.arrayContaining([
+      "main_thread_notify",
+      "subthread_return",
+      "result_board_post",
+      "result_board_read",
+      "result_board_wait",
+      ...plan,
+    ]),
+  );
+  for (const name of [
+    "user_notify",
+    "reply_options_create",
+    "proposal_outcome_record",
+    "subthread_open",
+    "subthread_send",
   ])
     expect(sub).not.toContain(name);
-  for (const name of ["open_subthread", "tell_main", "view_results", ...plan])
+  for (const name of ["subthread_open", "main_thread_notify", "result_board_read", ...plan])
     expect(other).not.toContain(name);
-  expect(other).toContain("tell_owner");
+  expect(other).toContain("user_notify");
   expect(await names("run:main")).toEqual(main);
   expect(mid).toEqual(
     expect.arrayContaining([
-      "tell_main",
-      "return_result",
-      "open_subthread",
-      "send_to_subthread",
-      "stop_subthread",
-      "view_subthread",
-      "view_results",
+      "main_thread_notify",
+      "subthread_return",
+      "subthread_open",
+      "subthread_send",
+      "subthread_stop",
+      "subthread_view",
+      "result_board_read",
     ]),
   );
-  expect(mid.filter((name) => name === "view_results")).toHaveLength(1);
-  expect(mid.filter((name) => name === "open_subthread")).toHaveLength(1);
-  expect(mid).not.toContain("schedule_task");
+  expect(mid.filter((name) => name === "result_board_read")).toHaveLength(1);
+  expect(mid.filter((name) => name === "subthread_open")).toHaveLength(1);
+  expect(mid).not.toContain("scheduled_task_create");
   const opener = (await tools.listAuthorized("run:mid" as never, [])).find(
-    ({ name }) => name === "open_subthread",
+    ({ name }) => name === "subthread_open",
   );
   expect(JSON.stringify(opener)).not.toContain("owner_messages");
 });
@@ -2511,7 +2516,7 @@ it("[ADR-0257] runs a tool with consequences only after the exit allows it, and 
   expect(authorize).toHaveBeenCalledTimes(3);
   expect(
     (authorize.mock.calls as unknown as readonly (readonly unknown[])[])[0]?.[1],
-  ).toMatchObject({ tool: "rule_set", standingRuleChange: true });
+  ).toMatchObject({ tool: "rule_create", standingRuleChange: true });
   await tools.execute({ ...call, capabilityRef: "rule.list", toolCallId: "list", arguments: {} });
   expect(authorize).toHaveBeenCalledTimes(3);
 });
@@ -2529,28 +2534,28 @@ const EVERY_TOOL_NAMES = [
   "web_search",
   "web_fetch",
   "authorized_945a82d2850afbce529963f7",
-  "execution_task_status",
-  "execution_task_output",
-  "execution_task_cancel",
-  "execution_task_start",
-  "recall",
-  "reminder_set",
+  "background_task_status",
+  "background_task_output",
+  "background_task_cancel",
+  "background_task_start",
+  "memory_search",
+  "reminder_create",
   "reminder_list",
   "reminder_cancel",
-  "rule_set",
+  "rule_create",
   "rule_list",
-  "rule_undo",
-  "tool_result_recall",
+  "rule_revoke",
+  "tool_result_get",
   "conversation_search",
   "conversation_open",
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "083f3a29b436e192a6f8702b8a63ce3b3e9e405f26ec1d9067bad898f0159785";
+  "deba44207d68291b51d7b70077e01d8b3583e84d33c9d57c7e5dbf6042596c8a";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "0d8734a3ce7e1915ea22971a1dc70dd411aad18bd51bfdde0402aca02f49f817";
+  "9225ec80ab1a3570e6c5ddbf0d9625eabe0c19db77ac75488c243b9b18756c46";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "9dd5e5c822ac3efd2a1c0a07a12c04e2d61085b80914f7099eac60c9137cd781";
+  "18ab8b936f85831591d87c1f8b6083f62c608dac4d086307d8e82bedb9d2fe6f";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>

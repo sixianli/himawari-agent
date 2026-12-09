@@ -122,7 +122,7 @@ database.pragma(`busy_timeout = ${configuration.busyTimeoutMs}`);
 if (!configuration.readOnly) {
   database.pragma("journal_mode = WAL");
   database.pragma("synchronous = FULL");
-  database.pragma("wal_autocheckpoint = 1000");
+  database.pragma("wal_autocheckpoint = 0");
 }
 if (configuration.qualification?.maximumPageCount !== undefined) {
   database.pragma(`max_page_count = ${configuration.qualification.maximumPageCount}`);

@@ -97,7 +97,7 @@ struct FilesPage: View {
                         .font(.body)
                         .foregroundStyle(file.canOpen ? Color.primary : Color.secondary)
                         .lineLimit(2)
-                    Text(file.deleted ? M.filesDeleted : M.filesFrom(file.createdAt, version: file.version))
+                    Text(file.deleted ? M.filesDeleted : M.filesSubtitle(file.createdAt, version: file.version))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -130,11 +130,7 @@ struct FilesPage: View {
 
     private func show(_ file: OwnerFile) {
         #if os(iOS)
-        let items = store.files.map { member in
-            FileViewerItem(id: member.fileId, name: member.name, mediaType: member.mediaType, sizeBytes: member.sizeBytes, ownerKind: member.kind, deleted: !member.canOpen) { [store] in
-                try await store.openCopy(member)
-            }
-        }
+        let items = store.files.map { [store] member in makeViewerItem(member, store: store, versions: true) }
         viewing = FileViewerSession(items: items, startIndex: items.firstIndex { $0.id == file.fileId } ?? 0)
         #else
         open(file) { NSWorkspace.shared.open($0) }
@@ -154,6 +150,40 @@ struct FilesPage: View {
         }
     }
 }
+
+#if os(iOS)
+@MainActor
+private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, versions: Bool) -> FileViewerItem {
+    let loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])?
+    if versions {
+        loadVersions = {
+            let lineage = try await store.versions(of: member)
+            var result: [FileViewerVersion] = []
+            for older in lineage {
+                let item = makeViewerItem(older, store: store, versions: false)
+                result.append(FileViewerVersion(number: older.version, date: older.createdAt, item: item))
+            }
+            return result
+        }
+    } else {
+        loadVersions = nil
+    }
+    let load: @MainActor @Sendable () async throws -> URL = {
+        try await store.openCopy(member)
+    }
+    return FileViewerItem(
+        id: member.fileId,
+        name: member.name,
+        mediaType: member.mediaType,
+        sizeBytes: member.sizeBytes,
+        ownerKind: member.kind,
+        deleted: !member.canOpen,
+        version: member.version,
+        loadVersions: loadVersions,
+        load: load
+    )
+}
+#endif
 
 #if os(iOS)
 struct ActivitySheet: UIViewControllerRepresentable {

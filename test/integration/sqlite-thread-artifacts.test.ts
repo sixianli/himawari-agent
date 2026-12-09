@@ -615,6 +615,92 @@ describe("[FD-1] thread artifact storage", () => {
     }
   });
 
+  it("[iOS] 网关文件列表：同一对话里同一路径的多个版本只占一行，最新版在前，旧版从版本查询里取", async () => {
+    const { repository, store } = await open();
+    try {
+      await store.register({
+        ...scope,
+        artifact: artifact("g1", {
+          path: "game/a.py",
+          sha256: SHA_A,
+          createdAt: "2026-10-28T05:01:00.000Z",
+        }),
+      });
+      await store.register({
+        ...scope,
+        artifact: artifact("g2", {
+          runId: "run-2",
+          path: "game/a.py",
+          sha256: SHA_B,
+          createdAt: "2026-10-28T05:02:00.000Z",
+        }),
+      });
+      await store.register({
+        ...scope,
+        artifact: artifact("g3", {
+          runId: "run-3",
+          threadId: "thread-2",
+          path: "game/a.py",
+          sha256: SHA_A,
+          createdAt: "2026-10-28T05:03:00.000Z",
+        }),
+      });
+      const control = new ProductionFilesControl({
+        configuration: scope,
+        store,
+        threadTitle: async () => null,
+        clock: { now: () => T0 },
+      });
+      const signedIn = { authentication: { ownerId: OWNER_ID } } as never;
+      const message = (type: string, payload: Record<string, unknown>) =>
+        gatewayV2MessageSchema.parse({
+          schemaVersion: "gateway.v2",
+          kind: "query",
+          type,
+          messageId: "message-versions",
+          correlationId: "correlation-versions",
+          causationId: null,
+          dataClassification: "private",
+          risk: "low",
+          authorizationRef: null,
+          scope,
+          authority: { deploymentId: "deployment-01", authorityEpoch: 1, fencingToken: 1 },
+          actor: { actorType: "owner", actorId: OWNER_ID },
+          payload,
+        });
+      const list = gatewayV2MessageSchema.parse(
+        await control.query(
+          message("files.list.read", {
+            kind: null,
+            origin: null,
+            before: null,
+            search: null,
+            limit: 10,
+          }) as never,
+          signedIn,
+        ),
+      );
+      if (list.type !== "files.list.snapshot") throw new Error(list.type);
+      expect(list.payload.files.map(({ fileId, version }) => [fileId, version])).toEqual([
+        ["g3", 1],
+        ["g2", 2],
+      ]);
+      const versions = gatewayV2MessageSchema.parse(
+        await control.query(message("files.versions.read", { fileId: "g1" }) as never, signedIn),
+      );
+      if (versions.type !== "files.versions.snapshot") throw new Error(versions.type);
+      expect(versions.payload.versions.map(({ fileId, version }) => [fileId, version])).toEqual([
+        ["g2", 2],
+        ["g1", 1],
+      ]);
+      await expect(
+        control.query(message("files.versions.read", { fileId: "missing" }) as never, signedIn),
+      ).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+
   it("[UI-32] records the files the owner attached to a message and serves an image as an image", async () => {
     const { repository, store } = await open();
     try {
