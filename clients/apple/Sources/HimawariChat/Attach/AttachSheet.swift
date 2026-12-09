@@ -15,6 +15,7 @@ struct AttachSheet: View {
     let failed: (AttachFailure) -> Void
     let close: () -> Void
     @State private var cameraOpen = false
+    @State private var libraryOpen = false
     @State private var filesOpen = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var locating = false
@@ -44,11 +45,9 @@ struct AttachSheet: View {
                 }
                 Section {
                     if allowsImages {
-                        PhotosPicker(selection: $photos, maxSelectionCount: max(1, room), matching: .images) {
-                            row(.photo, L.text("attach.library"))
-                        }
-                        .disabled(full)
-                        .accessibilityIdentifier("attach.library")
+                        Button { libraryOpen = true } label: { row(.photo, L.text("attach.library")) }
+                            .disabled(full)
+                            .accessibilityIdentifier("attach.library")
                         Button { cameraOpen = true } label: { row(.camera, L.text("attach.camera")) }
                             .disabled(full)
                     }
@@ -88,6 +87,7 @@ struct AttachSheet: View {
             if allowsImages, readsPhotoLibrary { await recent.start() }
         }
         .onDisappear { recent.stop() }
+        .photosPicker(isPresented: $libraryOpen, selection: $photos, maxSelectionCount: max(1, room), matching: .images)
         .fullScreenCover(isPresented: $cameraOpen) {
             CameraPicker { image in
                 cameraOpen = false
