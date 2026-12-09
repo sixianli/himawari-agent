@@ -10,6 +10,7 @@ import type {
   ModelInvocationAdmissionPort,
   ModelInvocationAdmissionResolver,
   ModelPort,
+  ModelRequestTextKeeperPort,
   ModelSecretRequirement,
   ModelUsagePurpose,
   ModelUsageStorePort,
@@ -107,6 +108,7 @@ export interface ProductionModelCompositionOptions {
 
 export interface ModelUsageRecording {
   readonly store: ModelUsageStorePort;
+  readonly texts?: ModelRequestTextKeeperPort;
   readonly onFailure: (error: unknown) => void;
 }
 

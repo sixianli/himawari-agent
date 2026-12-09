@@ -42,9 +42,14 @@ public final class ChatStore {
     public private(set) var streamingRuns: [String: String] = [:]
     public private(set) var streamingVisibleRuns: [String: String] = [:]
     public internal(set) var connection: ChatConnection = .offline {
-        didSet { notice?.connectionChanged(online: connection == .online) }
+        didSet {
+            notice?.connectionChanged(online: connection == .online)
+            onConnectionChange?(connection == .online, offlineShown)
+        }
     }
-    public internal(set) var offlineShown = false
+    public internal(set) var offlineShown = false {
+        didSet { if offlineShown != oldValue { onConnectionChange?(connection == .online, offlineShown) } }
+    }
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
@@ -79,6 +84,7 @@ public final class ChatStore {
     @ObservationIgnored private var notice: OfflineNotice?
     @ObservationIgnored private var networkWatch: NetworkChangeWatch?
     @ObservationIgnored public var onNotification: (@MainActor (DeviceStreamEvent) -> Void)?
+    @ObservationIgnored public var onConnectionChange: (@MainActor (_ online: Bool, _ offlineShown: Bool) -> Void)?
 
     public init(
         api: DeviceAPI,

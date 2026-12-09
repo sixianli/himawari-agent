@@ -1051,7 +1051,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "inbox_settings",
     "InboxStorePort",
-    "one row per Owner and Agent holding the inbox settings the owner changed in the app (for example how many events one run takes), as a small object of whole numbers, and a revision so two edits cannot overwrite each other; values the owner did not change are not stored",
+    "one row per Owner and Agent holding inbox settings the owner once changed in the app, as a small object of whole numbers; the app page is gone and nothing reads or writes it now, so its values move to the instance configuration and the table is dropped after that",
     "metadata_only",
     "cascade with Owner or Agent deletion",
   ),
@@ -1390,6 +1390,34 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per model request: when the first chunk of the answer arrived, and each part of the request in send order with its kind, name, estimated size and a hash of its text; no text",
     "metadata_only",
     "cascade with its model usage observation",
+  ),
+  entry(
+    "model_request_texts",
+    "ModelRequestTextIndexPort",
+    "one row per distinct text sent to the model on an operator instance: the hash of the text, the encrypted payload that holds it, and when it was first and last sent",
+    "metadata_only",
+    "removed with its payload once not sent for runPolicy.requestTextRetentionDays days; cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "app_reports",
+    "DeveloperMetricsPort",
+    "one row per event the owner's iPhone or Mac App reported: a crash or hang MetricKit found, a time the App showed it could not reach the server and for how long, or how long a launch took until the App was usable; with the App and system version",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "service_processes",
+    "DeveloperMetricsPort",
+    "one row per start of the service process on an operator instance: its release, its last minute sample and when it stopped cleanly; a row left without a stop time before a later start is an unexpected restart",
+    "metadata_only",
+    "removed once it has no machine samples left after runPolicy.machineSampleRetentionDays; cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "machine_samples",
+    "DeveloperMetricsPort",
+    "one row per minute the service ran on an operator instance: processor busy share, memory, disk free, database size and network byte counters; a missing minute is time the service was down",
+    "metadata_only",
+    "removed after runPolicy.machineSampleRetentionDays (default 30); cascade with Owner or Agent deletion",
   ),
   entry(
     "service_release_starts",

@@ -2,6 +2,7 @@
 import AppKit
 import HimawariCore
 import HimawariDesign
+import HimawariManage
 import HimawariShell
 import SwiftUI
 
@@ -23,6 +24,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        AppLaunchClock.processLaunched(inForeground: true)
         #if DEBUG
         if let folder = MacDemoScene.requestedOutput {
             MacDemo.record(into: folder)

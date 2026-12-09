@@ -1724,6 +1724,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
+      "requestTextRetentionDays",
+      "machineSampleRetentionDays",
+      "dailySpendBudgetMicros",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1825,6 +1828,36 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["cacheAlert"] === undefined
       ? {}
       : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
+    ...(input["requestTextRetentionDays"] === undefined
+      ? {}
+      : {
+          requestTextRetentionDays: integer(
+            input["requestTextRetentionDays"],
+            "configuration.runPolicy.requestTextRetentionDays",
+            1,
+            365,
+          ),
+        }),
+    ...(input["machineSampleRetentionDays"] === undefined
+      ? {}
+      : {
+          machineSampleRetentionDays: integer(
+            input["machineSampleRetentionDays"],
+            "configuration.runPolicy.machineSampleRetentionDays",
+            1,
+            365,
+          ),
+        }),
+    ...(input["dailySpendBudgetMicros"] === undefined
+      ? {}
+      : {
+          dailySpendBudgetMicros: integer(
+            input["dailySpendBudgetMicros"],
+            "configuration.runPolicy.dailySpendBudgetMicros",
+            1,
+            1_000_000_000_000,
+          ),
+        }),
     memoryLimit,
   });
 }

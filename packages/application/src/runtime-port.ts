@@ -96,6 +96,8 @@ export type {
   ModelRequestPartSection,
   ModelRequestParts,
   ModelRequestShape,
+  ModelRequestText,
+  ModelRequestTextKeeperPort,
   ModelUsageObservation,
   ModelUsageStorePort,
 } from "./ports/model-usage.js";
