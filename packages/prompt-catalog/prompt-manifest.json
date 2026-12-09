@@ -170,7 +170,7 @@
     }
   },
   "chat.identity": {
-    "sha256": "56b9f6659a238e254764bc29b7466593d30258c977076e3bf86222eb30b53c5b",
+    "sha256": "798853be13abf4df62cc5095659f31a318040c320a056562a25d1a27b435f0e9",
     "changedIn": "提示词改版 PR③",
     "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；身份说明里不写这一轮不一定有的工具名"
   },
