@@ -620,8 +620,11 @@ computers_probe() {
   echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
   echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
-  local probe_runtime
-  probe_runtime="$("$docker_bin" ps --all --filter label=io.himawari.computer.runtime --format '{{.Label "io.himawari.computer.runtime"}}' 2>/dev/null | grep -m1 .)"
+  local probe_runtime=""
+  local candidate
+  for candidate in $("$docker_bin" ps --all --filter label=io.himawari.computer.runtime --format '{{.Label "io.himawari.computer.runtime"}}' 2>/dev/null); do
+    [[ -d "$candidate" ]] && { probe_runtime="$candidate"; break; }
+  done
   (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" "$probe_runtime" <<'JS'
 const { createConnection } = require("node:net");
 const { randomBytes } = require("node:crypto");

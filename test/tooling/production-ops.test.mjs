@@ -1765,13 +1765,15 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
 
-  it("times the tool runner in a test computer that mounts the runtime a real computer uses", async () => {
+  it("times the tool runner in a test computer that mounts a runtime a real computer uses and that still exists", async () => {
     const directory = temporary();
     const bin = path.join(directory, "probe-docker-bin");
+    const release = path.join(directory, "releases", "r2");
     mkdirSync(bin, { recursive: true });
+    mkdirSync(release, { recursive: true });
     writeFileSync(
       path.join(bin, "docker"),
-      `#!/bin/bash\n[[ "$1 $2" == "ps --all" ]] && echo /srv/himawari/releases/r1\nexit 0\n`,
+      `#!/bin/bash\n[[ "$1 $2" == "ps --all" ]] && printf '%s\\n' /srv/himawari/releases/removed "${release}"\nexit 0\n`,
     );
     chmodSync(path.join(bin, "docker"), 0o755);
     const { socketPath, seen, server } = await fakeComputers(directory);
@@ -1782,7 +1784,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       });
       const timed = seen.filter((call) => call.runtime);
       expect(timed.map((call) => [call.ownerId, call.argv[0], call.runtime])).toEqual([
-        ["ops-probe-a", "node", "/srv/himawari/releases/r1"],
+        ["ops-probe-a", "node", release],
       ]);
       expect(child.stdout).toMatch(/OPS_PROBE_RUNNER_MS runner_missing/);
     } finally {
