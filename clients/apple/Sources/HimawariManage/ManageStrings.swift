@@ -171,6 +171,9 @@ enum M {
     static var aboutTitle: String { text("关于", ja: "このアプリについて", en: "About") }
     static var aboutVersion: String { text("版本", ja: "バージョン", en: "Version") }
     static var aboutServer: String { text("服务器", ja: "サーバー", en: "Server") }
+    static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
+    static var aboutServiceNormal: String { text("正常", ja: "正常", en: "Normal") }
+    static var aboutServiceTrouble: String { text("有问题", ja: "問題あり", en: "Having trouble") }
     static var aboutLicenses: String { text("开源许可", ja: "オープンソースライセンス", en: "Open source licenses") }
     static var aboutNotConnected: String { text("没有连着", ja: "未接続", en: "Not connected") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }
