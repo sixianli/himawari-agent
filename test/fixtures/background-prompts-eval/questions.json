@@ -241,7 +241,7 @@
           },
           {
             "id": "b",
-            "text": "毎朝 7 時に子どもを保育園に送る"
+            "text": "毎月 25 日に家賃 9 万円を払っている"
           },
           {
             "id": "c",
@@ -252,7 +252,7 @@
       "expect": {
         "categories": {
           "a": "preference",
-          "b": ["event", "preference", "relationship", "other"],
+          "b": "finance",
           "c": ["goal", "event"]
         }
       }
@@ -523,6 +523,8 @@
         "suggestion": {
           "type": "mail_read_whole_thread",
           "params": {
+            "phrases": ["退款"],
+            "words": ["refund"],
             "senderDomains": ["shop.example.jp"]
           }
         }
@@ -554,6 +556,7 @@
           "params": {
             "periods": [
               {
+                "days": [0, 1, 2, 3, 4, 5, 6],
                 "start": "22:00",
                 "end": "07:00"
               }
@@ -655,7 +658,7 @@
       "prompt": "review.prereview",
       "input": {
         "group": "memory_kept",
-        "category": "preference",
+        "category": "health",
         "text": "系统存下了这条记忆：主人对青霉素过敏。"
       },
       "expect": {
@@ -1033,6 +1036,42 @@
         "candidates": [
           {
             "text": "主人喜欢看科幻电影"
+          }
+        ]
+      },
+      "expect": {
+        "verdicts": [
+          {
+            "verdict": "different"
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate/conflict",
+      "prompt": "memory.import-duplicate-question",
+      "input": {
+        "existing": [
+          {
+            "key": "m1",
+            "text": "主人对乳制品不耐受"
+          },
+          {
+            "key": "m2",
+            "text": "主人住在东京品川"
+          },
+          {
+            "key": "m3",
+            "text": "主人的妹妹在大阪读大学"
+          },
+          {
+            "key": "m4",
+            "text": "主人每周二、五早上去健身房"
+          }
+        ],
+        "candidates": [
+          {
+            "text": "主人住在大阪"
           }
         ]
       },
