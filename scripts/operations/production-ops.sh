@@ -478,10 +478,10 @@ const commits = [];
 for (const chunk of git("log", "--first-parent", "--diff-merges=first-parent", "--name-only", `--since=${since}`, "--format=%x1e%H%x1f%cI%x1f%s%x1f%b%x1d", "main").split("\x1e").slice(1)) {
   const [header, names = ""] = chunk.split("\x1d");
   const [sha, at, subject, body] = header.split("\x1f");
-  const merged = /^Merge pull request #(\d+) /u.exec(subject);
-  const squashed = /\(#(\d+)\)$/u.exec(subject);
+  const merged = /^Merge pull request \x23(\d+) /u.exec(subject);
+  const squashed = /\(\x23(\d+)\)$/u.exec(subject);
   const firstBodyLine = body.split("\n").map((line) => line.trim()).find((line) => line);
-  const title = ((merged ? firstBodyLine : subject) ?? subject).replace(/ \(#\d+\)$/u, "").slice(0, 200);
+  const title = ((merged ? firstBodyLine : subject) ?? subject).replace(/ \(\x23\d+\)$/u, "").slice(0, 200);
   const files = names.split("\n").map((name) => name.trim()).filter(Boolean);
   commits.push({
     sha,
@@ -1259,10 +1259,10 @@ for (const row of releases) {
   if (commit) {
     try {
       const [first, ...rest] = execFileSync("git", ["-C", `${process.argv[3]}/ops-mirror.git`, "log", "-1", "--format=%s%n%b", commit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").map((line) => line.trim());
-      const merged = /^Merge pull request #(\d+) /u.exec(first);
-      const squashed = /\(#(\d+)\)$/u.exec(first);
+      const merged = /^Merge pull request \x23(\d+) /u.exec(first);
+      const squashed = /\(\x23(\d+)\)$/u.exec(first);
       pr = merged ? Number(merged[1]) : squashed ? Number(squashed[1]) : null;
-      subject = ((merged ? rest.find((line) => line) : first) ?? first).replace(/ \(#\d+\)$/u, "").slice(0, 200) || null;
+      subject = ((merged ? rest.find((line) => line) : first) ?? first).replace(/ \(\x23\d+\)$/u, "").slice(0, 200) || null;
     } catch {}
   }
   console.log(`OPS_DEVELOPER_RELEASE_COMMIT ${JSON.stringify({ release: row.release, commit, pr, subject })}`);
