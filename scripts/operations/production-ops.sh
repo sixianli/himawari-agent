@@ -697,6 +697,12 @@ const main = async () => {
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  const timings = [];
+  for (const [label, argv] of [["true", ["true"]], ["true", ["true"]], ["true", ["true"]], ["node", ["node", "-e", "0"]], ["node", ["node", "-e", "0"]]]) {
+    const timed = await exec(owners.a, argv);
+    timings.push([label, Number(timed.seconds), timed.exitCode ?? timed.error ?? null]);
+  }
+  console.log(`OPS_PROBE_EXEC_SECONDS ${JSON.stringify(timings)}`);
   console.log(`OPS_PROBE_RESULT failed=${failed}`);
   process.exitCode = failed === 0 ? 0 : 1;
 };
@@ -706,6 +712,17 @@ main().catch((error) => {
 });
 JS
   )
+  local status=$? container step started
+  container="$("$docker_bin" ps --latest --quiet --filter label=io.himawari.computer 2>/dev/null)"
+  if [[ -n "$container" ]]; then
+    for step in "container inspect $container" "network ls --quiet" "exec $container true" "exec $container true" "exec $container node -e 0"; do
+      started="$(date +%s%N)"
+      # shellcheck disable=SC2086
+      "$docker_bin" $step >/dev/null 2>&1
+      echo "OPS_PROBE_DOCKER_MS ${step%% *} ${step##* } $(( ($(date +%s%N) - started) / 1000000 ))"
+    done
+  fi
+  return "$status"
 }
 
 if [[ "$action" == computers-probe ]]; then

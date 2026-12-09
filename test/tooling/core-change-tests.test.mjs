@@ -122,6 +122,32 @@ describe("testOutcomes", () => {
       ["t/a.test.ts::a works", "passed"],
     ]);
   });
+
+  it("keeps a failure when the same file also ran in a second project that the bail left pending", () => {
+    const outcomes = testOutcomes(
+      {
+        testResults: [
+          {
+            name: "/repo/t/a.test.ts",
+            status: "passed",
+            assertionResults: [{ fullName: "a works", status: "pending" }],
+          },
+          {
+            name: "/repo/t/a.test.ts",
+            status: "failed",
+            assertionResults: [{ fullName: "a works", status: "failed" }],
+          },
+          {
+            name: "/repo/t/a.test.ts",
+            status: "passed",
+            assertionResults: [{ fullName: "a works", status: "skipped" }],
+          },
+        ],
+      },
+      "/repo",
+    );
+    expect([...outcomes]).toEqual([["t/a.test.ts::a works", "failed"]]);
+  });
 });
 
 describe("judgeCoreChanges", () => {

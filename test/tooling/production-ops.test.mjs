@@ -1783,6 +1783,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       ])
         expect(child.stdout).toContain(`OPS_PROBE ${name} PASS`);
       expect(child.stdout).toContain("OPS_PROBE_RESULT failed=0");
+      expect(child.stdout).toMatch(
+        /OPS_PROBE_EXEC_SECONDS \[\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\]\]/,
+      );
       expect(new Set(seen.map((call) => call.ownerId))).toEqual(
         new Set(["ops-probe-a", "ops-probe-b"]),
       );
