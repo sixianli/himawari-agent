@@ -777,7 +777,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       account: "andy@example.com",
     });
     expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
-      "failed",
+      "expired",
     );
     expect(h.failures).toEqual([]);
   });
@@ -792,7 +792,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     );
     expect(h.grantedTokens).toEqual(["access-1"]);
     expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
-      "failed",
+      "expired",
     );
     const refused = await appStart(h);
     await googleReturns(h, `state=${refused}&error=access_denied`);
@@ -832,7 +832,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
         deviceId: "device-a",
         state: "forged-state-value-0000",
       }),
-    ).toBe("failed");
+    ).toBe("expired");
 
     const refused = await appStart(h);
     await googleReturns(h, `state=${refused}&error=access_denied`);
@@ -840,16 +840,22 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       await h.proactive.completeAppAuthorization({ deviceId: "device-a", state: refused }),
     ).toBe("denied");
 
+    const scoped = await appStart(h);
+    await googleReturns(h, `state=${scoped}&error=invalid_scope`);
+    expect(
+      await h.proactive.completeAppAuthorization({ deviceId: "device-a", state: scoped }),
+    ).toBe("refused");
+
     const unanswered = await appStart(h);
     expect(
       await h.proactive.completeAppAuthorization({ deviceId: "device-a", state: unanswered }),
-    ).toBe("failed");
+    ).toBe("expired");
 
     const late = await appStart(h);
     h.clock.advance(11 * 60_000);
     await googleReturns(h, `state=${late}&code=code-1`);
     expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state: late })).toBe(
-      "failed",
+      "expired",
     );
 
     expect((await h.overview()).connection.status).toBe("disconnected");
@@ -859,6 +865,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(h.authorizationFailures).toEqual([
       "device_mismatch",
       "state_unknown",
+      "provider_error:invalid_scope",
       "no_callback_received",
       "state_expired",
     ]);
@@ -913,18 +920,18 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     const again = await restart(after);
     expect(
       await again.proactive.completeAppAuthorization({ deviceId: "device-a", state: used }),
-    ).toBe("failed");
+    ).toBe("expired");
     again.clock.advance(11 * 60_000);
     const late = await restart(again);
     expect(
       await late.proactive.completeAppAuthorization({ deviceId: "device-a", state: old }),
-    ).toBe("failed");
+    ).toBe("expired");
     expect(
       await late.proactive.completeAppAuthorization({
         deviceId: "device-a",
         state: "forged-state-value-0000",
       }),
-    ).toBe("failed");
+    ).toBe("expired");
     expect(late.authorizationFailures).toEqual(["state_unknown", "state_unknown"]);
     expect(
       late.google.calls.filter(({ url }) => url === "https://oauth2.googleapis.com/token"),

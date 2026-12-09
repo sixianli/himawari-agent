@@ -20,6 +20,6 @@ public final class GmailConnector {
                 return nil
             }
         }
-        if outcome == .denied || outcome == .failed { throw GmailConnectFailure() }
+        if outcome != .connected && outcome != .cancelled { throw GmailConnectFailure() }
     }
 }
