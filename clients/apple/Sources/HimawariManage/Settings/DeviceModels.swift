@@ -14,14 +14,8 @@ public struct PairedDevice: Decodable, Sendable, Identifiable, Hashable {
 }
 
 public struct DeviceRoster: Decodable, Sendable, Equatable {
-    public struct Server: Decodable, Sendable, Equatable {
-        public let origin: String
-        public let since: String?
-    }
-
     public let thisDeviceId: String
     public let devices: [PairedDevice]
-    public let server: Server?
 }
 
 public enum DevicePresence: Equatable, Sendable {

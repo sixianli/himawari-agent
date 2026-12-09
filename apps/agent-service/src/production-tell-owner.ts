@@ -50,7 +50,7 @@ export class TellOwnerInputError extends Error {
 
 export function tellOwnerDescriptor(): RuntimeToolDescriptor {
   return {
-    name: "tell_owner",
+    name: "user_notify",
     capabilityRef: TELL_OWNER_CAPABILITY_REF,
     capabilityHandleRef: null,
     description: TOOL_TELL_OWNER.text,

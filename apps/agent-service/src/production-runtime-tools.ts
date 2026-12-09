@@ -5,7 +5,6 @@ import {
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
-  MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   ApplicationPortError,
   approvalBodyPreview,
   type CapabilityExecutionHandleStorePort,
@@ -22,6 +21,7 @@ import {
   type GovernedCapabilityExecutionHandle,
   highestClassification,
   type IdGeneratorPort,
+  MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type PermissionDecision,
@@ -67,21 +67,21 @@ import {
   TOOL_RESULT_MAIL_SEND_REJECTED,
   TOOL_RESULT_MEMORY_OPEN_INPUT_INVALID,
   TOOL_RESULT_MEMORY_OPEN_UNAVAILABLE,
-  TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_PAUSED,
+  TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
-  TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
+  TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
   TOOL_RESULT_REMINDER_MEMORY_NOT_READY,
   TOOL_RESULT_REMINDER_REJECTED,
   TOOL_RESULT_REMINDER_UNAVAILABLE,
   TOOL_RESULT_RULE_REJECTED,
   TOOL_RESULT_SETTINGS_REJECTED,
+  TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
-  TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_VAULT_UNAVAILABLE,
   TOOL_SAVE_COPY,
   TOOL_SAVE_COPY_EXPECTED_HASH,
@@ -189,6 +189,11 @@ import {
   perceptionToolDescriptors,
 } from "./production-perception-tools.js";
 import {
+  ProposalInputError,
+  RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
+  recordProposalOutcomeDescriptor,
+} from "./production-proposals.js";
+import {
   type ProductionReminderTools,
   ReminderInputError,
   reminderToolDescriptors,
@@ -245,12 +250,8 @@ import {
 } from "./production-vault-tools.js";
 import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
-import {
-  ProposalInputError,
-  RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
-  recordProposalOutcomeDescriptor,
-} from "./production-proposals.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
+import { withToolGuidelines } from "./tool-guidelines.js";
 
 type ExecuteRequest = Extract<ExecutionV2Request, { type: "work.execute" }>;
 type WorkerToolCompletion = Pick<
@@ -893,7 +894,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           capabilityRef: "execution.task.start",
           capabilityHandleRef: null,
           handleBound: true,
-          name: "execution_task_start",
+          name: "background_task_start",
           description: TOOL_TASK_START.text,
           parameters: {
             type: "object",
@@ -942,11 +943,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return offered.length === 0 && conversations.length === 0
-      ? offered
-      : this.#registry.offer([...offered, toolResultRecallDescriptor(), ...conversations], {
-          readOnly,
-        });
+    return withToolGuidelines(
+      offered.length === 0 && conversations.length === 0
+        ? offered
+        : this.#registry.offer([...offered, toolResultRecallDescriptor(), ...conversations], {
+            readOnly,
+          }),
+    );
   }
 
   async #taskStart(invocation: RuntimeToolInvocation): Promise<RuntimeToolInvocation> {

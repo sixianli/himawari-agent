@@ -1006,10 +1006,16 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toContain("OPS_REFUSED PUSH_TEST_RELEASE_UNKNOWN");
   });
 
-  it("runs the connection probe as the service account and says so when the config has no github entry", () => {
+  it("runs the connection probe as the service account and says so when runPolicy has no github entry, ignoring a stray top-level one", () => {
     const directory = temporary();
     const config = path.join(directory, "config.json");
-    writeFileSync(config, JSON.stringify({ appConnections: [] }));
+    writeFileSync(
+      config,
+      JSON.stringify({
+        appConnections: [{ name: "github" }],
+        runPolicy: { appConnections: [{ name: "linear" }] },
+      }),
+    );
     const runuser = path.join(directory, "runuser");
     writeFileSync(
       runuser,

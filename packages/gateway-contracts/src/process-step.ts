@@ -98,27 +98,27 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Running an approved action",
     ja: "承認済み操作の実行",
   }),
-  execution_task_start: entry("terminal-2", {
+  background_task_start: entry("terminal-2", {
     "zh-CN": "启动后台任务",
     en: "Starting a background task",
     ja: "バックグラウンド作業の開始",
   }),
-  execution_task_status: entry("terminal-2", {
+  background_task_status: entry("terminal-2", {
     "zh-CN": "查看后台任务",
     en: "Checking a background task",
     ja: "バックグラウンド作業の確認",
   }),
-  execution_task_output: entry("terminal-2", {
+  background_task_output: entry("terminal-2", {
     "zh-CN": "读取后台任务输出",
     en: "Reading a background task's output",
     ja: "バックグラウンド作業の出力を読む",
   }),
-  execution_task_cancel: entry("terminal-2", {
+  background_task_cancel: entry("terminal-2", {
     "zh-CN": "停止后台任务",
     en: "Stopping a background task",
     ja: "バックグラウンド作業を停止",
   }),
-  recall: entry(
+  memory_search: entry(
     "history",
     { "zh-CN": "翻看记忆", en: "Checking memory", ja: "記憶を確認" },
     plain("query", { "zh-CN": "翻记忆：{}", en: "Checking memory: {}", ja: "記憶を確認：{}" }),
@@ -128,7 +128,7 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Opening a memory",
     ja: "記憶を開く",
   }),
-  memory_save: entry(
+  memory_create: entry(
     "pencil-plus",
     { "zh-CN": "记住一件事", en: "Saving a memory", ja: "記憶を保存" },
     plain("text", { "zh-CN": "记住：{}", en: "Remembering: {}", ja: "記憶：{}" }),
@@ -138,7 +138,7 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "改一条记忆", en: "Updating a memory", ja: "記憶を更新" },
     plain("text", { "zh-CN": "改记忆：{}", en: "Updating memory: {}", ja: "記憶を更新：{}" }),
   ),
-  memory_forget: entry("pencil-plus", {
+  memory_delete: entry("pencil-plus", {
     "zh-CN": "作废一条记忆",
     en: "Forgetting a memory",
     ja: "記憶を取り消す",
@@ -163,22 +163,22 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "发邮件", en: "Sending email", ja: "メール送信" },
     plain("subject", { "zh-CN": "发邮件：{}", en: "Sending email: {}", ja: "メール送信：{}" }),
   ),
-  tell_owner: entry("message-2", {
+  user_notify: entry("message-2", {
     "zh-CN": "给你发消息",
     en: "Messaging you",
     ja: "あなたに連絡",
   }),
-  offer_options: entry("list-check", {
+  reply_options_create: entry("list-check", {
     "zh-CN": "给你选项",
     en: "Offering choices",
     ja: "選択肢を出す",
   }),
-  record_proposal_outcome: entry("list-check", {
+  proposal_outcome_record: entry("list-check", {
     "zh-CN": "记下你对提案的回应",
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
-  open_subthread: entry(
+  subthread_open: entry(
     "affiliate",
     { "zh-CN": "派出子任务", en: "Starting a subtask", ja: "サブタスクを開始" },
     plain("title", {
@@ -187,32 +187,32 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       ja: "サブタスク「{}」を開始",
     }),
   ),
-  send_to_subthread: entry("affiliate", {
+  subthread_send: entry("affiliate", {
     "zh-CN": "给子任务补充要求",
     en: "Updating a subtask",
     ja: "サブタスクに追加指示",
   }),
-  stop_subthread: entry("affiliate", {
+  subthread_stop: entry("affiliate", {
     "zh-CN": "停下子任务",
     en: "Stopping a subtask",
     ja: "サブタスクを停止",
   }),
-  view_subthread: entry("affiliate", {
+  subthread_view: entry("affiliate", {
     "zh-CN": "查看子任务",
     en: "Checking a subtask",
     ja: "サブタスクを確認",
   }),
-  tell_main: entry("message-2", {
+  main_thread_notify: entry("message-2", {
     "zh-CN": "向主对话报告",
     en: "Reporting to the main chat",
     ja: "メイン会話に報告",
   }),
-  return_result: entry("clipboard-list", {
+  subthread_return: entry("clipboard-list", {
     "zh-CN": "交回结果",
     en: "Handing back the result",
     ja: "結果を返す",
   }),
-  record_result: entry(
+  result_board_post: entry(
     "clipboard-list",
     { "zh-CN": "记下一条结果", en: "Recording a result", ja: "結果を記録" },
     plain("name", {
@@ -221,53 +221,57 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       ja: "結果「{}」を記録",
     }),
   ),
-  view_results: entry("clipboard-list", {
+  result_board_read: entry("clipboard-list", {
     "zh-CN": "查看子任务结果",
     en: "Checking subtask results",
     ja: "サブタスクの結果を確認",
   }),
-  wait_result: entry("clipboard-list", {
+  result_board_wait: entry("clipboard-list", {
     "zh-CN": "等一条结果",
     en: "Waiting for a result",
     ja: "結果を待つ",
   }),
-  schedule_task: entry("calendar", {
+  scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
     en: "Scheduling a follow-up",
     ja: "フォローアップを予定",
   }),
-  create_condition_task: entry("bell", {
+  condition_task_create: entry("bell", {
     "zh-CN": "设一个条件任务",
     en: "Setting a condition task",
     ja: "条件タスクを設定",
   }),
-  update_condition_task: entry("bell", {
+  condition_task_update: entry("bell", {
     "zh-CN": "更新条件任务",
     en: "Updating a condition task",
     ja: "条件タスクを更新",
   }),
-  stop_condition_task: entry("bell", {
+  condition_task_cancel: entry("bell", {
     "zh-CN": "停掉条件任务",
     en: "Stopping a condition task",
     ja: "条件タスクを停止",
   }),
-  task_create: entry(
+  plan_item_create: entry(
     "list-check",
     { "zh-CN": "建待办", en: "Adding a to-do", ja: "ToDo を作成" },
     plain("subject", { "zh-CN": "建待办：{}", en: "Adding to-do: {}", ja: "ToDo 作成：{}" }),
   ),
-  task_update: entry("list-check", {
+  plan_item_update: entry("list-check", {
     "zh-CN": "更新待办",
     en: "Updating a to-do",
     ja: "ToDo を更新",
   }),
-  task_list: entry("list-check", {
+  plan_item_list: entry("list-check", {
     "zh-CN": "列出待办",
     en: "Listing to-dos",
     ja: "ToDo 一覧",
   }),
-  task_get: entry("list-check", { "zh-CN": "查看待办", en: "Checking a to-do", ja: "ToDo を確認" }),
-  reminder_set: entry(
+  plan_item_get: entry("list-check", {
+    "zh-CN": "查看待办",
+    en: "Checking a to-do",
+    ja: "ToDo を確認",
+  }),
+  reminder_create: entry(
     "bell",
     { "zh-CN": "设提醒", en: "Setting a reminder", ja: "リマインダー設定" },
     plain("text", { "zh-CN": "设提醒：{}", en: "Reminder: {}", ja: "リマインダー：{}" }),
@@ -282,7 +286,7 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Cancelling a reminder",
     ja: "リマインダー取消",
   }),
-  rule_set: entry(
+  rule_create: entry(
     "list-check",
     { "zh-CN": "立一条长期规则", en: "Setting a standing rule", ja: "常設ルールを設定" },
     plain("text", { "zh-CN": "立规则：{}", en: "Rule: {}", ja: "ルール：{}" }),
@@ -292,12 +296,12 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Checking standing rules",
     ja: "常設ルールを確認",
   }),
-  rule_undo: entry("list-check", {
+  rule_revoke: entry("list-check", {
     "zh-CN": "撤销长期规则",
     en: "Undoing a standing rule",
     ja: "常設ルールを取消",
   }),
-  tool_result_recall: entry("history", {
+  tool_result_get: entry("history", {
     "zh-CN": "取回之前的结果",
     en: "Retrieving an earlier result",
     ja: "以前の結果を取り出す",
@@ -356,8 +360,44 @@ function stepLocale(locale: string): ProcessStepLocale {
     : "zh-CN";
 }
 
+const PREVIOUS_TOOL_NAMES: Readonly<Record<string, string>> = {
+  recall: "memory_search",
+  memory_save: "memory_create",
+  memory_forget: "memory_delete",
+  reminder_set: "reminder_create",
+  schedule_task: "scheduled_task_create",
+  create_condition_task: "condition_task_create",
+  update_condition_task: "condition_task_update",
+  stop_condition_task: "condition_task_cancel",
+  execution_task_start: "background_task_start",
+  execution_task_status: "background_task_status",
+  execution_task_output: "background_task_output",
+  execution_task_cancel: "background_task_cancel",
+  task_create: "plan_item_create",
+  task_get: "plan_item_get",
+  task_list: "plan_item_list",
+  task_update: "plan_item_update",
+  open_subthread: "subthread_open",
+  send_to_subthread: "subthread_send",
+  stop_subthread: "subthread_stop",
+  view_subthread: "subthread_view",
+  return_result: "subthread_return",
+  record_result: "result_board_post",
+  view_results: "result_board_read",
+  wait_result: "result_board_wait",
+  tell_main: "main_thread_notify",
+  tell_owner: "user_notify",
+  offer_options: "reply_options_create",
+  record_proposal_outcome: "proposal_outcome_record",
+  rule_set: "rule_create",
+  rule_undo: "rule_revoke",
+  tool_result_recall: "tool_result_get",
+};
+
 function entryFor(toolName: string): ProcessStepEntry | undefined {
   if (Object.hasOwn(PROCESS_STEPS, toolName)) return PROCESS_STEPS[toolName];
+  if (Object.hasOwn(PREVIOUS_TOOL_NAMES, toolName))
+    return PROCESS_STEPS[PREVIOUS_TOOL_NAMES[toolName] ?? ""];
   const prefix = PROCESS_STEP_TOOL_PREFIXES.find(
     (candidate) => toolName.startsWith(candidate) && toolName !== candidate,
   );

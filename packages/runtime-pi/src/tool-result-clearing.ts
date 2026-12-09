@@ -7,7 +7,7 @@ import {
 import { namesRememberedValue } from "@himawari-agent/sensitive-capture";
 import { approximateTokens } from "./compaction-prefix.js";
 
-export const TOOL_RESULT_RECALL_TOOL_NAME = "tool_result_recall";
+export const TOOL_RESULT_RECALL_TOOL_NAME = "tool_result_get";
 
 export interface ToolResultClearingSettings {
   readonly triggerTokens: number;

@@ -14,13 +14,7 @@
     "packages/sensitive-capture/**",
     "scripts/evals/memory-write-*"
   ],
-  "prompts": [
-    "chat.identity",
-    "chat.answer-language",
-    "tools.memory-save",
-    "tools.memory-update",
-    "tools.memory-forget"
-  ],
+  "prompts": ["chat.identity", "tools.memory-save", "tools.memory-update", "tools.memory-forget"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-write-live.eval.ts",

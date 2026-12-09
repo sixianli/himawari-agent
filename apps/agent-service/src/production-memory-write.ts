@@ -109,7 +109,7 @@ export function memoryWriteToolDescriptors(
   } as const;
   return [
     {
-      name: "memory_save",
+      name: "memory_create",
       capabilityRef: MEMORY_SAVE_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_MEMORY_SAVE.text,
@@ -147,7 +147,7 @@ export function memoryWriteToolDescriptors(
       },
     },
     {
-      name: "memory_forget",
+      name: "memory_delete",
       capabilityRef: MEMORY_FORGET_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_MEMORY_FORGET.text,

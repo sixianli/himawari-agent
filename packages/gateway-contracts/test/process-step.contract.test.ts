@@ -57,3 +57,12 @@ describe("[ICON-6] only a tool that writes a whole file streams its content to t
     expect(processStepWritesWholeFile("no_such_tool")).toBe(false);
   });
 });
+
+describe("[ICON-7] steps saved under a tool's earlier name still read as that tool", () => {
+  it("shows an old open_subthread record like a subthread_open one", () => {
+    expect(processStep("open_subthread", "zh-CN", { title: "查天气" })).toEqual(
+      processStep("subthread_open", "zh-CN", { title: "查天气" }),
+    );
+    expect(processStep("recall", "en")).toEqual(processStep("memory_search", "en"));
+  });
+});

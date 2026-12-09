@@ -3,27 +3,30 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 public enum FileType {
+    private static let ordered: [(UTType, IconName)] = [
+        (.pdf, .filePdf),
+        (.image, .photo),
+        (.audio, .fileAudio),
+        (.audiovisualContent, .fileVideo),
+        (.html, .fileHtml),
+        (.sourceCode, .fileCode),
+        (.json, .fileCode),
+        (.xml, .fileCode),
+        (.spreadsheet, .fileSpreadsheet),
+        (.commaSeparatedText, .fileSpreadsheet),
+        (.tabSeparatedText, .fileSpreadsheet),
+        (.presentation, .filePresentation),
+        (.compositeContent, .fileText),
+        (.archive, .fileArchive),
+        (.rtf, .fileText),
+        (.plainText, .filePlain),
+        (.text, .fileText),
+    ]
+
+    public static var icons: [IconName] { ordered.map(\.1) + [.fileGeneric] }
+
     public static func icon(forName name: String, mimeType: String? = nil) -> IconName {
         guard let type = type(forName: name, mimeType: mimeType) else { return .fileGeneric }
-        let ordered: [(UTType, IconName)] = [
-            (.pdf, .filePdf),
-            (.image, .photo),
-            (.audiovisualContent, .fileVideo),
-            (.audio, .fileAudio),
-            (.html, .fileHtml),
-            (.sourceCode, .fileCode),
-            (.json, .fileCode),
-            (.xml, .fileCode),
-            (.spreadsheet, .fileSpreadsheet),
-            (.commaSeparatedText, .fileSpreadsheet),
-            (.tabSeparatedText, .fileSpreadsheet),
-            (.presentation, .filePresentation),
-            (.compositeContent, .fileText),
-            (.archive, .fileArchive),
-            (.rtf, .fileText),
-            (.plainText, .filePlain),
-            (.text, .fileText),
-        ]
         return ordered.first { type.conforms(to: $0.0) }?.1 ?? .fileGeneric
     }
 

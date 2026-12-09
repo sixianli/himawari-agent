@@ -11,11 +11,11 @@ final class RowIconSizeTests: XCTestCase {
         }
     }
 
-    func testThePhotosAndFilesListDrawsEveryFileKindAsALineIcon() {
-        let names = OwnerFile.Kind.allCases.map(M.fileIcon)
-        XCTAssertTrue(names.contains(.fileText))
+    func testEveryFileTypeIconIsALineIcon() {
+        let names = FileType.icons
+        XCTAssertTrue(names.contains(.filePdf))
         XCTAssertTrue(names.contains(.photo))
-        XCTAssertTrue(names.contains(.world))
+        XCTAssertTrue(names.contains(.fileGeneric))
         checkLineIcons(names)
     }
 

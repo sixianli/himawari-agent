@@ -44,11 +44,10 @@ extension M {
     static var filesDeleted: String { text("已删除", ja: "削除済み", en: "Deleted") }
     static var filesLoadMore: String { text("再看更早的", ja: "さらに前を表示", en: "Show Older") }
 
-    static func filesFrom(_ date: Date, version: Int) -> String {
-        let day = date.formatted(.dateTime.month().day())
-        let from = text("来自 \(day) 的对话", ja: "\(day) の会話から", en: "From the chat on \(day)")
-        guard version > 1 else { return from }
-        return from + " · " + text("第 \(version) 版", ja: "第 \(version) 版", en: "Version \(version)")
+    static func filesSubtitle(_ date: Date, version: Int) -> String {
+        let when = date.formatted(.dateTime.month().day().hour().minute())
+        guard version > 1 else { return when }
+        return text("第 \(version) 版 · 更新于 \(when)", ja: "第 \(version) 版 · \(when) 更新", en: "Version \(version) · Updated \(when)")
     }
 
     static func fileFilter(_ filter: OwnerFileFilter) -> String {
