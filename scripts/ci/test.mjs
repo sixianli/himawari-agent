@@ -13,6 +13,7 @@ import {
   signalsReaching,
   signalTraceSummary,
   startSignalTrace,
+  traceError,
 } from "./kernel-evidence.mjs";
 import { artifactPlatformKey } from "./platforms.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
@@ -180,6 +181,9 @@ export async function runTests({
           `after=${Math.round(outcome.durationMs / 1000)}s`,
           `oom_kill=${oomBefore ?? "?"}->${oomAfter ?? "?"}`,
           `signals=${traceState === "stopped" ? signalLines.join(" ; ") || "none" : `trace-${traceState}`}`,
+          ...(traceState === "stopped" && traceError(signals.read())
+            ? [`trace_error=${traceError(signals.read())}`]
+            : []),
           `kernel=${kernel === undefined ? "unreadable" : kernel.join(" ; ") || "none"}`,
           `log=${evidence || "none"}`,
         ].join(" "),
