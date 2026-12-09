@@ -40,6 +40,7 @@ import { type ThreadCommandService, threadCommandFingerprint } from "./thread-co
 import type { ThreadDeletionCoordinationService } from "./thread-deletion-coordination-service.js";
 import {
   executionToolItemId,
+  isLiveExecutionRecord,
   type ThreadExecutionObservation,
 } from "./thread-execution-projection.js";
 import type { ThreadForkService } from "./thread-fork-service.js";
@@ -128,6 +129,7 @@ export interface ProductThreadGatewayAdapterDependencies {
       threadId: string;
       runId: string;
       afterSequence: number;
+      readTrace?: boolean;
       known: {
         readonly resourceRevision: string | null;
         readonly resourcesPending: boolean;
@@ -182,7 +184,8 @@ interface PendingText {
 
 interface WatchedExecutionRun {
   readonly runRevision: number;
-  readonly token: string;
+  readonly steps: string;
+  readonly resources: string;
   readonly observation: ThreadExecutionObservation;
   readonly settled: boolean;
   readonly checkedAt: number;
@@ -746,8 +749,9 @@ export class ProductThreadGatewayAdapter
     readonly subscription: ThreadExecutionEventsSubscription;
     readonly signal?: AbortSignal;
   }): AsyncIterable<ThreadExecutionStreamEvent> {
-    const observeRun = this.#dependencies.execution?.observeRun?.bind(this.#dependencies.execution);
-    if (!observeRun)
+    const execution = this.#dependencies.execution;
+    const observeRun = execution?.observeRun?.bind(execution);
+    if (!execution || !observeRun)
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_AUTHORITATIVE,
         "THREAD_EXECUTION_EVENTS_NOT_INSTALLED",
@@ -843,7 +847,8 @@ export class ProductThreadGatewayAdapter
       if (
         parsed.type !== "thread.execution_changed" &&
         parsed.type !== "thread.execution_text" &&
-        parsed.type !== "thread.execution_tool_content"
+        parsed.type !== "thread.execution_tool_content" &&
+        parsed.type !== "thread.execution_records"
       )
         throw new ApplicationPortError(
           PORT_ERROR_CODES.INVALID_OPERATION,
@@ -918,12 +923,14 @@ export class ProductThreadGatewayAdapter
               if (prior.settled) continue;
               if (TERMINAL_RUN_STATUSES.has(run.status) && now - prior.checkedAt < 5000) continue;
             }
+            const terminal = TERMINAL_RUN_STATUSES.has(run.status);
             const observation = await observeRun({
               ownerId,
               agentId,
               threadId,
               runId: run.runId,
               afterSequence: prior?.observation.traceSequence ?? 0,
+              readTrace: !terminal || (prior !== undefined && revised),
               known:
                 prior && !due
                   ? {
@@ -933,25 +940,68 @@ export class ProductThreadGatewayAdapter
                   : null,
             });
             const settled =
-              TERMINAL_RUN_STATUSES.has(run.status) &&
-              !observation.resourcesPending &&
-              observation.nextChangeAt === null;
-            const token = threadCommandFingerprint({
+              terminal && !observation.resourcesPending && observation.nextChangeAt === null;
+            const steps = threadCommandFingerprint({
               revision: run.revision,
               status: run.status,
               traceSequence: observation.traceSequence,
-              resourceRevision: observation.resourceRevision,
               checkpointRevision: observation.checkpointRevision,
               liveRevision: observation.liveRevision,
             });
+            const resources = threadCommandFingerprint({
+              resourceRevision: observation.resourceRevision,
+            });
             watched.set(run.runId, {
               runRevision: run.revision,
-              token,
+              steps,
+              resources,
               observation,
               settled,
               checkedAt: now,
             });
-            if (prior ? prior.token === token && !due : settled) continue;
+            if (prior ? prior.steps !== steps : !terminal) {
+              const afterSequence = prior?.observation.traceSequence ?? 0;
+              const records = [];
+              let from = afterSequence;
+              for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
+                const page = await execution.read({
+                  ownerId,
+                  agentId,
+                  threadId,
+                  runId: run.runId,
+                  afterSequence: from,
+                  limit: 1000,
+                });
+                records.push(
+                  ...page.records.filter(
+                    (record) =>
+                      isLiveExecutionRecord(record) || record.sequence <= observation.traceSequence,
+                  ),
+                );
+                if (
+                  page.nextSequence === null ||
+                  page.nextSequence >= observation.traceSequence ||
+                  page.nextSequence <= from
+                )
+                  break;
+                from = page.nextSequence;
+              }
+              if (input.signal?.aborted) return;
+              yield message(
+                {
+                  threadId,
+                  runId: run.runId,
+                  runRevision: run.revision,
+                  runStatus: run.status,
+                  afterSequence,
+                  traceSequence: observation.traceSequence,
+                  records,
+                  observedAt: this.#dependencies.clock.now(),
+                },
+                "thread.execution_records",
+              );
+            }
+            if (prior ? prior.resources === resources && !due : !terminal || settled) continue;
             yield message(
               {
                 threadId,

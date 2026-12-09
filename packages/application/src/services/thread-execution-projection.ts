@@ -128,6 +128,10 @@ export const DEVICE_VOICE_TIMING_EVENT = "device.voice_timing";
 const LIVE_RECORD_PREFIX = "live:";
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
+export function isLiveExecutionRecord(record: Pick<ThreadExecutionRecord, "id">): boolean {
+  return record.id.startsWith(LIVE_RECORD_PREFIX);
+}
+
 export function executionToolItemId(toolCallId: string): string {
   return identifier(toolCallId, toolCallId);
 }
@@ -667,6 +671,7 @@ export class ThreadExecutionProjection {
     threadId: string;
     runId: string;
     afterSequence: number;
+    readTrace?: boolean;
     known: { readonly resourceRevision: string | null; readonly resourcesPending: boolean } | null;
   }): Promise<ThreadExecutionObservation> {
     const ownerId = createOwnerId(input.ownerId),
@@ -674,7 +679,7 @@ export class ThreadExecutionProjection {
       threadId = createThreadId(input.threadId),
       runId = createRunId(input.runId);
     let traceSequence = input.afterSequence;
-    for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
+    for (let pageNumber = 0; input.readTrace !== false && pageNumber < 100; pageNumber++) {
       const events = await this.dependencies.trace.readRun(runId, traceSequence, 1000);
       for (const event of events) {
         if (
@@ -826,7 +831,7 @@ export class ThreadExecutionProjection {
   private rememberStateRecords(key: string, records: readonly ThreadExecutionRecord[]) {
     const unreadable = records.find((record) => record.phase === "unavailable")?.sequence;
     const settled = records
-      .filter((record) => !record.id.startsWith(LIVE_RECORD_PREFIX))
+      .filter((record) => !isLiveExecutionRecord(record))
       .filter((record) => unreadable === undefined || record.sequence < unreadable)
       .map((record) => ({
         ...record,

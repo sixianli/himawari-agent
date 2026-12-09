@@ -64,11 +64,11 @@ import Testing
         #expect(entries == [.message(question), .process(runId: "r1"), .message(answer)])
     }
 
-    @Test func aRunStillWorkingShowsThinkingAtTheBottom() {
+    @Test func aRunStillWorkingShowsItIsGettingReadyAtTheBottom() {
         let question = message("q", 1, .owner, run: "r1")
         let entries = TranscriptLayout.entries(messages: [question], runs: [run("r1", "accepted")])
         #expect(entries == [.message(question), .process(runId: "r1")])
-        #expect(TranscriptLayout.line(records: nil, runStatus: "accepted") == .thinking)
+        #expect(TranscriptLayout.line(records: nil, runStatus: "accepted") == .preparing)
     }
 
     @Test func aMessageTheServerAcceptedShowsThinkingBeforeItsRunArrives() {

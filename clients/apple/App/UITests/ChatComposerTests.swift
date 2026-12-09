@@ -128,6 +128,20 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(answered.buttons[retry].exists, "an answered round offers \(retry)")
     }
 
+    func testTheRowSaysThinkingOnlyWhileTheModelIsThinking() {
+        let thinking = SourceText.zh("HimawariChat", "process.thinking")
+        let preparing = SourceText.zh("HimawariChat", "process.preparing")
+        let ready = DemoApp.launch("16-chat-states-11-preparing")
+        XCTAssertTrue(labelled(preparing, in: ready).waitForExistence(timeout: 10), "a round that has not started thinking does not say \(preparing)")
+        XCTAssertFalse(labelled(thinking, in: ready).exists, "a round that has not started thinking says \(thinking)")
+        attachScreenshot("16-chat-states-11-preparing", app: ready)
+        ready.terminate()
+        let thought = DemoApp.launch("16-chat-states-12-thinking")
+        XCTAssertTrue(labelled(thinking, in: thought).waitForExistence(timeout: 10), "a round whose model is thinking does not say \(thinking)")
+        XCTAssertFalse(labelled(preparing, in: thought).exists, "a round whose model is thinking still says \(preparing)")
+        attachScreenshot("16-chat-states-12-thinking", app: thought)
+    }
+
     func testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar() {
         let app = DemoApp.launch("16-chat-states-8-writing-file")
         let card = app.descendants(matching: .any)["chat.file.writing"].firstMatch

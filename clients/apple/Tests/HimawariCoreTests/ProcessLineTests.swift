@@ -8,6 +8,8 @@ import Testing
 @Suite struct ProcessLineTests {
     @Test func onlyAThinkingOrWorkingRunIsInProgress() {
         #expect(ProcessLine.thinking.isInProgress)
+        #expect(ProcessLine.preparing.isInProgress)
+        #expect(ProcessLine.answering.isInProgress)
         #expect(ProcessLine.make(records: [record(1, "a", .started, at: 0)], runStatus: "running").isInProgress)
         #expect(!ProcessLine.make(records: [record(1, "a", .completed, at: 0)], runStatus: "completed").isInProgress)
         #expect(!ProcessLine.make(records: [], runStatus: "failed").isInProgress)
@@ -53,8 +55,53 @@ import Testing
         }
     }
 
-    @Test func noToolStepYetIsThinking() {
-        #expect(ProcessLine.make(records: [record(1, "m", .started, at: 0, kind: .message)], runStatus: "running") == .thinking)
+    private func marker(_ sequence: Int, _ name: String, phase: ExecutionPhase = .updated) -> ExecutionRecord {
+        ExecutionRecord(id: "m\(sequence)", sequence: sequence, itemId: "m\(sequence)", kind: .status, phase: phase, name: name, occurredAt: Date(timeIntervalSince1970: 1_800_000_000 + Double(sequence)))
+    }
+
+    @Test func beforeTheModelThinksTheRowSaysItIsGettingReadyNotThinking() {
+        #expect(ProcessLine.make(records: [], runStatus: "running") == .preparing)
+        #expect(ProcessLine.make(records: [record(1, "m", .started, at: 0, kind: .message)], runStatus: "running") == .preparing)
+        #expect(ProcessLine.make(records: [marker(1, "primary", phase: .started), marker(2, "runtime.turn_started")], runStatus: "running") == .preparing)
+    }
+
+    @Test func theRowSaysThinkingOnlyWhileTheModelThinks() {
+        let started = [marker(1, "primary", phase: .started), marker(2, "runtime.turn_started"), marker(3, "runtime.thinking.started")]
+        #expect(ProcessLine.make(records: started, runStatus: "running") == .thinking)
+        #expect(ProcessLine.make(records: started + [marker(4, "runtime.thinking.ended")], runStatus: "running") == .preparing)
+        #expect(ProcessLine.make(records: started + [marker(4, "runtime.thinking.ended"), marker(5, "runtime.text.started")], runStatus: "running") == .answering)
+    }
+
+    @Test func aNewModelTurnAfterAStepShowsWhatTheModelIsDoingAndANewStepTakesOver() {
+        let afterStep = [
+            record(1, "a", .started, at: 0, activity: "正在看日历", icon: "calendar"),
+            record(2, "a", .completed, at: 1),
+            marker(3, "runtime.turn_started"),
+            marker(4, "runtime.thinking.started"),
+        ]
+        #expect(ProcessLine.make(records: afterStep, runStatus: "running") == .thinking)
+        guard case let .working(current, _) = ProcessLine.make(records: afterStep + [record(5, "b", .started, at: 5, activity: "正在查新干线", icon: "train")], runStatus: "running") else {
+            Issue.record("expected working")
+            return
+        }
+        #expect(current.title == "正在查新干线")
+        guard case .working = ProcessLine.make(records: Array(afterStep.prefix(2)), runStatus: "running") else {
+            Issue.record("a finished step with no newer model turn should still show the step")
+            return
+        }
+    }
+
+    @Test func aFileBeingWrittenStaysTheCurrentStepEvenWhenItSharesTheLatestSequence() {
+        let records = [
+            marker(1, "runtime.turn_started"),
+            marker(2, "runtime.tool_call.started"),
+            ExecutionRecord(id: "live:c:call", sequence: 2, itemId: "c", kind: .tool, phase: .updated, name: "write", occurredAt: Date(timeIntervalSince1970: 1_800_000_003), activity: "写 行程.pdf", activityIcon: "file-pencil"),
+        ]
+        guard case let .working(current, _) = ProcessLine.make(records: records, runStatus: "running") else {
+            Issue.record("expected working")
+            return
+        }
+        #expect(current.title == "写 行程.pdf")
     }
 
     @Test func showsOnlyTheLatestStepAndKeepsTheModelsSentenceAndIcon() {

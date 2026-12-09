@@ -97,4 +97,19 @@ import Testing
         text.apply(offset: 0, "重新")
         #expect(text.text == "重新")
     }
+
+    @Test func decodesTheStepsTheServerPushes() throws {
+        let data = """
+        {"type":"thread.execution_records","payload":{"threadId":"t1","runId":"r1","runRevision":3,"runStatus":"running","afterSequence":4,"traceSequence":6,"records":[{"id":"e5","sequence":5,"itemId":"tool:a","kind":"tool","phase":"started","name":"web_search","text":"","input":"","output":"","activity":"查大阪天气","activityIcon":"cloud","occurredAt":"2026-12-09T00:00:01.250Z"}],"observedAt":"2026-12-09T00:00:02Z"}}
+        """
+        guard case let .executionRecords(push) = DeviceEventDecoder.decode(ServerSentEvent(event: "thread.execution_records", data: data, id: nil)) else {
+            Issue.record("expected pushed steps")
+            return
+        }
+        #expect(push.runId == "r1")
+        #expect(push.runStatus == "running")
+        #expect(push.afterSequence == 4)
+        #expect(push.traceSequence == 6)
+        #expect(push.records.map(\.activity) == ["查大阪天气"])
+    }
 }

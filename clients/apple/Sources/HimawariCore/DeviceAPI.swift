@@ -107,7 +107,7 @@ public final class DeviceAPI: Sendable {
     public static let pageLimit = 100
 
     public func executionRecords(threadId: String, runId: String, known: [ExecutionRecord]) async throws -> [ExecutionRecord] {
-        var records = known
+        var records = ExecutionMerge.stored(known)
         var after = records.map(\.sequence).max() ?? 0
         for _ in 0..<Self.pageLimit {
             let page = try await execution(threadId: threadId, runId: runId, afterSequence: after)
