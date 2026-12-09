@@ -431,8 +431,6 @@ describe("production HTTP composition", () => {
             "perception.deletion.plan",
             "perception.deletion.read",
             "perception.records.delete",
-            "think.settings.read",
-            "think.settings.change",
           ],
           healthDependenciesAvailable: true,
         });

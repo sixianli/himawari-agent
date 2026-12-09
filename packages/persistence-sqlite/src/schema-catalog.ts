@@ -1051,7 +1051,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "inbox_settings",
     "InboxStorePort",
-    "one row per Owner and Agent holding the inbox settings the owner changed in the app (for example how many events one run takes), as a small object of whole numbers, and a revision so two edits cannot overwrite each other; values the owner did not change are not stored",
+    "one row per Owner and Agent holding inbox settings the owner once changed in the app, as a small object of whole numbers; the app page is gone and nothing reads or writes it now, so its values move to the instance configuration and the table is dropped after that",
     "metadata_only",
     "cascade with Owner or Agent deletion",
   ),

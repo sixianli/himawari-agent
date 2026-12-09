@@ -16,11 +16,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { productionInbox } from "../../apps/agent-service/src/production-inbox-composition.ts";
 import {
-  INBOX_SETTING_TEXT,
-  ProductionInboxControl,
-  ProductionInboxSettings,
-} from "../../apps/agent-service/src/production-inbox-settings.ts";
-import {
   type InboxDelivery,
   type InboxDeliveryResult,
   InboxLoop,
@@ -124,13 +119,6 @@ describe("inbox", () => {
           clock: { now: () => clock.value },
         }),
       );
-    const settings = new ProductionInboxSettings({
-      scope,
-      store,
-      configuration: undefined,
-      clock: { now: () => clock.value },
-      enabled: true,
-    });
     const worker = (
       inbox: ProductionInbox,
       delivery: InboxDelivery,
@@ -145,7 +133,6 @@ describe("inbox", () => {
         clock: { now: () => clock.value },
         delivery,
         runTimeoutMs: 60_000,
-        overrides: () => settings.overrides(),
         ...extra,
       });
     const rows = () => {
@@ -190,7 +177,6 @@ describe("inbox", () => {
       protector: adapters.payloadProtector,
       register,
       make,
-      settings,
       worker,
       rows,
       tables,
@@ -308,13 +294,23 @@ describe("inbox", () => {
     expect(rows().every((row) => row.status === "done" && row.runId === "run-1")).toBe(true);
   });
 
-  it("follows a changed events-per-run setting on the next claim", async () => {
-    const { make, worker, settings } = await fixture();
-    const inbox = make();
-    for (let index = 0; index < 4; index += 1) await inbox.submit(mail(`m-${index}`));
-    const current = await settings.read();
-    await settings.change(current.revision, "eventsPerRun", 3);
-    const claim = await worker(inbox, recorder().delivery).claim();
+  it("hands over only as many events per run as the instance configuration allows", async () => {
+    const { store, payloads, protector, register, clock } = await fixture();
+    const wired = productionInbox({
+      configuration: {
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        runPolicy: { inbox: { eventsPerRun: 3 } },
+      } as never,
+      repository: { inbox: () => store },
+      payloads,
+      protector,
+      clock: () => clock.value,
+      delivery: recorder().delivery,
+    });
+    register(wired.inbox);
+    for (let index = 0; index < 4; index += 1) await wired.inbox.submit(mail(`m-${index}`));
+    const claim = await wired.worker?.claim();
     expect(claim?.entries).toHaveLength(3);
   });
 
@@ -402,7 +398,7 @@ describe("inbox", () => {
   });
 
   it("does not take back a run that is still inside its time limit, even with a shorter stalled setting", async () => {
-    const { register, store, payloads, protector, worker, settings, clock, rows } = await fixture();
+    const { register, store, payloads, protector, worker, clock, rows } = await fixture();
     const inbox = register(
       new ProductionInbox({
         scope,
@@ -410,10 +406,9 @@ describe("inbox", () => {
         payloads,
         protector,
         clock: { now: () => clock.value },
-        overrides: () => settings.overrides(),
+        limits: { stalledAfterMinutes: 1 },
       }),
     );
-    await settings.change(0, "stalledAfterMinutes", 1);
     await inbox.submit(mail("slow", { threadId: "thread-a" }));
     const work = worker(inbox, recorder().delivery, { runTimeoutMs: 10 * 60_000 });
     expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["slow"]);
@@ -473,7 +468,7 @@ describe("inbox", () => {
   });
 
   it("wakes the worker as soon as something is written, without waiting for the idle check", async () => {
-    const { store, payloads, protector, register, settings, clock } = await fixture();
+    const { store, payloads, protector, register, clock } = await fixture();
     let resolveDelivered: (refs: readonly string[]) => void = () => undefined;
     const delivered = new Promise<readonly string[]>((resolve) => {
       resolveDelivered = resolve;
@@ -488,7 +483,6 @@ describe("inbox", () => {
       payloads,
       protector,
       clock: () => clock.value,
-      settings,
       delivery: {
         deliver: async ({ events }) => {
           resolveDelivered(events.map((event) => event.entry.sourceRef));
@@ -575,74 +569,5 @@ describe("inbox", () => {
     await second;
     await loop.stop();
     expect(failures).toHaveLength(1);
-  });
-
-  it("refuses the removed queue, daily and expiry settings and lists only the inbox settings", async () => {
-    const { settings } = await fixture();
-    const view = await settings.read();
-    expect(view.items.map((item) => item.key)).toEqual([
-      "eventsPerRun",
-      "stalledAfterMinutes",
-      "maxAttempts",
-      "summaryCharacters",
-      "idleSeconds",
-      "runTimeoutMinutes",
-      "subthreadLayers",
-      "subthreadTreeBudgetDollars",
-    ]);
-    expect(view.items.find((item) => item.key === "subthreadLayers")).toMatchObject({
-      value: 3,
-      defaultValue: 3,
-      minimum: 2,
-      maximum: 10,
-      unit: "layers",
-    });
-    for (const outOfRange of [1, 11])
-      await expect(settings.change(view.revision, "subthreadLayers", outOfRange)).rejects.toThrow(
-        "INBOX_SETTING_OUT_OF_RANGE",
-      );
-    expect(view.items.find((item) => item.key === "subthreadTreeBudgetDollars")).toMatchObject({
-      value: 1,
-      defaultValue: 1,
-      minimum: 1,
-      maximum: 100,
-      unit: "dollars",
-    });
-    for (const outOfRange of [0, 101])
-      await expect(
-        settings.change(view.revision, "subthreadTreeBudgetDollars", outOfRange),
-      ).rejects.toThrow("INBOX_SETTING_OUT_OF_RANGE");
-    expect(Object.keys(INBOX_SETTING_TEXT)).toEqual(view.items.map((item) => item.key));
-    expect(view.items[0]).toMatchObject({ value: 20, defaultValue: 20, minimum: 1 });
-    for (const removed of ["queueLimit", "dailyLimit", "expiresAfterHours", "yesAtLeastPermille"])
-      await expect(settings.change(view.revision, removed, 5)).rejects.toThrow(
-        "INBOX_SETTING_UNKNOWN",
-      );
-  });
-
-  it("answers the settings query the iPhone already sends", async () => {
-    const { settings } = await fixture();
-    const control = new ProductionInboxControl({
-      settings,
-      scope,
-      clock: { now: () => START },
-    });
-    const snapshot = await control.query({
-      schemaVersion: "gateway.v2",
-      kind: "query",
-      type: "think.settings.read",
-      messageId: "message-read",
-      correlationId: "correlation-read",
-      causationId: null,
-      dataClassification: "private",
-      risk: "low",
-      authorizationRef: null,
-      scope,
-      authority: { deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 },
-      actor: { actorType: "owner", actorId: OWNER_ID },
-      payload: {},
-    } as never);
-    expect(snapshot.type).toBe("think.settings.snapshot");
-    expect((snapshot.payload as { enabled: boolean }).enabled).toBe(true);
   });
 });

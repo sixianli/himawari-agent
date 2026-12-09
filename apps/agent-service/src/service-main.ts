@@ -2164,26 +2164,8 @@ export async function startTenantRuntime(
         payloads,
         protector,
         clock: { now: () => clock.now() },
-        layers: async () => {
-          const settings = await requireValue(repository)
-            .inbox()
-            .readSettings({ ownerId: configuration.ownerId, agentId: configuration.agentId })
-            .catch(() => undefined);
-          return (
-            settings?.overrides["subthreadLayers"] ??
-            configuration.runPolicy?.inbox?.subthreadLayers
-          );
-        },
-        treeBudgetDollars: async () => {
-          const settings = await requireValue(repository)
-            .inbox()
-            .readSettings({ ownerId: configuration.ownerId, agentId: configuration.agentId })
-            .catch(() => undefined);
-          return (
-            settings?.overrides["subthreadTreeBudgetDollars"] ??
-            configuration.runPolicy?.inbox?.subthreadTreeBudgetDollars
-          );
-        },
+        layers: async () => configuration.runPolicy?.inbox?.subthreadLayers,
+        treeBudgetDollars: async () => configuration.runPolicy?.inbox?.subthreadTreeBudgetDollars,
         onOrphans: (threadIds) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -2210,16 +2192,11 @@ export async function startTenantRuntime(
         payloads,
         protector,
         clock: { now: () => clock.now() },
-        limit: async () => {
-          const settings = await requireValue(repository)
-            .inbox()
-            .readSettings({ ownerId: configuration.ownerId, agentId: configuration.agentId })
-            .catch(() => undefined);
-          return Math.max(
+        limit: async () =>
+          Math.max(
             0,
-            (settings?.overrides["eventsPerRun"] ?? INBOX_LOOP_DEFAULTS.eventsPerRun) - 1,
-          );
-        },
+            (configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun) - 1,
+          ),
         onFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

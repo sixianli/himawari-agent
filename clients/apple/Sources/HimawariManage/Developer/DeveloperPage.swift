@@ -6,7 +6,6 @@ struct DeveloperPage: View {
     let store: DeveloperStore
     var route: DeveloperRoute = .home
     let open: (DeveloperRoute) -> Void
-    var openWorkSettings: (() -> Void)? = nil
     var openStatus: (() -> Void)? = nil
     @State private var choosingRange = false
 
@@ -26,20 +25,12 @@ struct DeveloperPage: View {
             case .loaded(let screen):
                 DeveloperBlocks(blocks: screen.blocks, open: open)
             }
-            if openStatus != nil || openWorkSettings != nil {
+            if let openStatus {
                 Section {
-                    if let openStatus {
-                        Button(action: openStatus) {
-                            SettingsRow(icon: nil, title: M.serverStatusTitle, chevron: true)
-                        }
-                        .buttonStyle(.pressable)
+                    Button(action: openStatus) {
+                        SettingsRow(icon: nil, title: M.serverStatusTitle, chevron: true)
                     }
-                    if let openWorkSettings {
-                        Button(action: openWorkSettings) {
-                            SettingsRow(icon: nil, title: M.workSettingsTitle, chevron: true)
-                        }
-                        .buttonStyle(.pressable)
-                    }
+                    .buttonStyle(.pressable)
                 }
             }
         }

@@ -179,9 +179,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "perception.deletion.read",
   "perception.deletion.snapshot",
   "perception.records.delete",
-  "think.settings.read",
-  "think.settings.snapshot",
-  "think.settings.change",
   "timers.read",
   "timers.snapshot",
   "timers.change",
@@ -613,8 +610,6 @@ const ownerPreferencesSetCommandSchema = object({
   ...commandEnvelope("owner.preferences.set"),
   payload: object({ ...ownerPreferencesSchema, expectedRevision: integer(0) }),
 });
-const settingValueKindSchema = enumeration(["ratio", "duration", "count"]);
-const settingStorageUnitSchema = enumeration(["permille", "ms", "s", "min", "h", "d", "count"]);
 const quietClock = proactiveClockSchema;
 const quietHoursQuerySchema = object({
   ...envelope("query", "quiet_hours.read"),
@@ -936,47 +931,6 @@ const perceptionDeletionSnapshotSchema = object({
 const perceptionRecordsDeleteCommandSchema = object({
   ...commandEnvelope("perception.records.delete"),
   payload: object({ planId: machineString }),
-});
-const thinkSettingsQuerySchema = object({
-  ...envelope("query", "think.settings.read"),
-  payload: object({}),
-});
-const thinkSettingTextSchema = object({
-  "zh-CN": boundedString(400),
-  en: boundedString(400),
-  ja: boundedString(400),
-});
-const thinkSettingsSnapshotSchema = object({
-  ...envelope("snapshot", "think.settings.snapshot"),
-  payload: object({
-    revision: integer(0),
-    enabled: booleanValue,
-    items: array(
-      object({
-        key: machineString,
-        value: integer(0),
-        defaultValue: integer(0),
-        minimum: integer(0),
-        maximum: integer(0),
-        unit: machineString,
-        kind: settingValueKindSchema,
-        storageUnit: settingStorageUnitSchema,
-        overridden: booleanValue,
-        label: thinkSettingTextSchema,
-        description: thinkSettingTextSchema,
-        unitLabel: thinkSettingTextSchema,
-      }),
-    ),
-    generatedAt: timestamp,
-  }),
-});
-const thinkSettingsChangeCommandSchema = object({
-  ...commandEnvelope("think.settings.change"),
-  payload: object({
-    expectedRevision: integer(0),
-    key: machineString,
-    value: nullable(integer(0)),
-  }),
 });
 const timersQuerySchema = object({
   ...envelope("query", "timers.read"),
@@ -3972,9 +3926,6 @@ const schemasByType = {
   "perception.deletion.read": perceptionDeletionReadQuerySchema,
   "perception.deletion.snapshot": perceptionDeletionSnapshotSchema,
   "perception.records.delete": perceptionRecordsDeleteCommandSchema,
-  "think.settings.read": thinkSettingsQuerySchema,
-  "think.settings.snapshot": thinkSettingsSnapshotSchema,
-  "think.settings.change": thinkSettingsChangeCommandSchema,
   "timers.read": timersQuerySchema,
   "timers.snapshot": timersSnapshotSchema,
   "timers.change": timersChangeCommandSchema,

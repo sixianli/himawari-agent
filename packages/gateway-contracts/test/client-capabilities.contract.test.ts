@@ -86,7 +86,6 @@ describe("[第11批] 客户端能力表", () => {
       "improvement.review",
       "owner.preferences.set",
       "quiet_hours.set",
-      "think.settings.change",
       "device.rename",
     ])
       expect(findClientCapability("v2", type)?.tier, type).toBe("tighten");

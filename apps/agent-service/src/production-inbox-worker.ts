@@ -63,7 +63,6 @@ export interface InboxWorkerOptions {
   readonly runTimeoutMs: number;
   readonly eventsPerRun?: number;
   readonly maxAttempts?: number;
-  readonly overrides?: () => Promise<Readonly<Record<string, number>>>;
   readonly onFailure?: (entryId: string, error: unknown) => void;
 }
 
@@ -89,15 +88,6 @@ export class ProductionInboxWorker {
     this.#options = options;
   }
 
-  async #overrides(): Promise<Readonly<Record<string, number>>> {
-    return (await this.#options.overrides?.().catch(() => undefined)) ?? {};
-  }
-
-  #runTimeoutMs(overrides: Readonly<Record<string, number>>): number {
-    const minutes = overrides["runTimeoutMinutes"];
-    return minutes === undefined ? this.#options.runTimeoutMs : minutes * 60_000;
-  }
-
   #report(entryId: string, error: unknown): void {
     try {
       this.#options.onFailure?.(entryId, error);
@@ -106,13 +96,11 @@ export class ProductionInboxWorker {
 
   async claim(skip: readonly InboxConversation[] = []): Promise<InboxClaim | undefined> {
     const { store, scope, clock } = this.#options;
-    const overrides = await this.#overrides();
     await this.#options.inbox
-      .maintain({ runsLastUpToMs: this.#runTimeoutMs(overrides) + RUN_SETTLE_MS })
+      .maintain({ runsLastUpToMs: this.#options.runTimeoutMs + RUN_SETTLE_MS })
       .catch((error: unknown) => this.#report("", error));
     await this.#options.delivery.sweep?.().catch((error: unknown) => this.#report("", error));
-    const limit =
-      overrides["eventsPerRun"] ?? this.#options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun;
+    const limit = this.#options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun;
     const entries = await store.claimBatch({ ...scope, now: clock.now(), limit, skip });
     const first = entries[0];
     if (!first) return undefined;
@@ -122,9 +110,8 @@ export class ProductionInboxWorker {
   async handle(claim: InboxClaim, signal?: AbortSignal): Promise<InboxWorkStep> {
     const { store, scope, clock } = this.#options;
     const ids = claim.entries.map((entry) => entry.id);
-    const overrides = await this.#overrides();
-    const maxAttempts = overrides["maxAttempts"] ?? this.#options.maxAttempts ?? INBOX_MAX_ATTEMPTS;
-    const runTimeoutMs = this.#runTimeoutMs(overrides);
+    const maxAttempts = this.#options.maxAttempts ?? INBOX_MAX_ATTEMPTS;
+    const runTimeoutMs = this.#options.runTimeoutMs;
     const settle = async (
       entryIds: readonly string[],
       to: "done" | "failed",
@@ -230,7 +217,7 @@ export class ProductionInboxWorker {
 
 export class InboxLoop {
   readonly #worker: Pick<ProductionInboxWorker, "claim" | "handle">;
-  readonly #intervalMs: () => Promise<number>;
+  readonly #intervalMs: number;
   readonly #onFailure: (error: unknown) => void;
   readonly #inflight = new Set<Promise<void>>();
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -240,12 +227,11 @@ export class InboxLoop {
 
   constructor(options: {
     readonly worker: Pick<ProductionInboxWorker, "claim" | "handle">;
-    readonly intervalMs: number | (() => Promise<number>);
+    readonly intervalMs: number;
     readonly onFailure: (error: unknown) => void;
   }) {
     this.#worker = options.worker;
-    const interval = options.intervalMs;
-    this.#intervalMs = typeof interval === "number" ? async () => interval : interval;
+    this.#intervalMs = options.intervalMs;
     this.#onFailure = options.onFailure;
   }
 
@@ -307,13 +293,11 @@ export class InboxLoop {
       this.#inflight.add(handling);
       started.push({ threadId: claim.threadId, fromOwner: claim.fromOwner });
     }
-    if (signal.aborted) return;
-    const delay = await this.#intervalMs().catch(() => INBOX_LOOP_DEFAULTS.idleSeconds * 1000);
     if (signal.aborted || this.#timer) return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.wake();
-    }, delay);
+    }, this.#intervalMs);
     this.#timer.unref?.();
   }
 

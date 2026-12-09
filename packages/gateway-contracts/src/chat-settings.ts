@@ -162,11 +162,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     "perception.records.delete",
     "删除要先在设置页生成删除计划、核对条数，命令只带计划编号；聊天里先不做",
   ),
-  setting("think.settings.change", "think.settings.read", 2, {
-    zh: "想一想的设置",
-    en: "Thinking-time settings",
-    ja: "考える時間の設定",
-  }),
   setting("timers.change", "timers.read", 2, {
     zh: "暂停、恢复或取消一个定时任务",
     en: "Pause, resume or cancel a timer",

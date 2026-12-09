@@ -19,10 +19,6 @@ import {
   type RecentAuthenticationGuardPort,
   type ThreadCreateInput,
 } from "@himawari-agent/application";
-import {
-  PRODUCTION_INBOX_OPERATIONS,
-  type ProductionInboxControl,
-} from "./production-inbox-settings.js";
 
 type ProductAuthorityFence = ThreadCreateInput["authority"];
 
@@ -161,7 +157,6 @@ export function createProductionApprovalGateway(options: {
   readonly loginDevicesControl?: ProductionLoginDevicesControl;
   readonly mcpConnectionsControl?: ProductionMcpConnectionsControl;
   readonly perceptionControl?: Pick<ProductionPerceptionControl, "query" | "execute">;
-  readonly inboxControl?: Pick<ProductionInboxControl, "query" | "execute">;
   readonly timerControl?: Pick<ProductionTimerControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
@@ -242,13 +237,10 @@ export function createProductionApprovalGateway(options: {
                                             : query.type.startsWith("perception.") &&
                                                 options.perceptionControl
                                               ? options.perceptionControl.query(query)
-                                              : query.type.startsWith("think.") &&
-                                                  options.inboxControl
-                                                ? options.inboxControl.query(query)
-                                                : query.type.startsWith("timers.") &&
-                                                    options.timerControl
-                                                  ? options.timerControl.query(query)
-                                                  : searchAuthorization.query(query),
+                                              : query.type.startsWith("timers.") &&
+                                                  options.timerControl
+                                                ? options.timerControl.query(query)
+                                                : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -385,8 +377,6 @@ export function createProductionApprovalGateway(options: {
           return options.deviceControl.execute(authentication, command);
         if (command.type.startsWith("perception.") && options.perceptionControl)
           return options.perceptionControl.execute(command);
-        if (command.type.startsWith("think.") && options.inboxControl)
-          return options.inboxControl.execute(command);
         if (command.type === "decision.spoken.rate" && options.spokenControl)
           return options.spokenControl.execute(command);
         if (command.type.startsWith("timers.") && options.timerControl)
@@ -442,7 +432,6 @@ export function createProductionApprovalGateway(options: {
       ...(options.loginDevicesControl ? PRODUCTION_LOGIN_DEVICE_OPERATIONS : []),
       ...(options.mcpConnectionsControl ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
       ...(options.perceptionControl ? PRODUCTION_PERCEPTION_OPERATIONS : []),
-      ...(options.inboxControl ? PRODUCTION_INBOX_OPERATIONS : []),
       ...(options.timerControl ? PRODUCTION_TIMER_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],

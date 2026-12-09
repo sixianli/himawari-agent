@@ -45,7 +45,6 @@ public final class HerWorkspace {
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let personal: PersonalStore
-    let workSettings: WorkSettingsStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
     public private(set) var vaultCount: HerVaultCount = .unknown
@@ -63,7 +62,6 @@ public final class HerWorkspace {
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
-        workSettings = WorkSettingsStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -176,7 +174,6 @@ public struct HerSectionView: View {
             DeveloperPage(
                 store: workspace.developer,
                 open: { path.append(.developerScreen($0)) },
-                openWorkSettings: { path.append(.workSettings) },
                 openStatus: { path.append(.serverStatus) })
         }
     }
@@ -190,14 +187,10 @@ public struct HerSectionView: View {
             RulesPage(store: workspace.memory, quietHours: workspace.quietHours.hours, talk: talk)
         case .model:
             ModelPage(store: workspace.personal) { path.removeLast() }
-        case .workSettings:
-            WorkSettingsPage(store: workspace.workSettings)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
             BubbleColorPage()
-        case .workSetting(let key):
-            WorkSettingPage(store: workspace.workSettings, key: key) { path.removeLast() }
         case .memory:
             MemoryRootView(store: workspace.memory, talk: talk)
         case .timers:

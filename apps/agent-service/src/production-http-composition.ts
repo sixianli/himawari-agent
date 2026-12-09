@@ -158,11 +158,6 @@ import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./productio
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
 import { productionInbox } from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
-import {
-  PRODUCTION_INBOX_OPERATIONS,
-  ProductionInboxControl,
-  ProductionInboxSettings,
-} from "./production-inbox-settings.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
@@ -943,7 +938,6 @@ function routeOptions(
         ...PRODUCTION_LOGIN_DEVICE_OPERATIONS,
         ...(mcpConnectionsAvailable ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
         ...PRODUCTION_PERCEPTION_OPERATIONS,
-        ...PRODUCTION_INBOX_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
@@ -1383,13 +1377,6 @@ export async function createProductionHttpComposition(
       })
     : undefined;
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
-  const inboxSettings = new ProductionInboxSettings({
-    scope: { ownerId, agentId },
-    store: repository.inbox(),
-    configuration: configuration.runPolicy?.inbox,
-    clock: { now: clock },
-    enabled: options.inbox?.delivery !== undefined || options.inbox?.mainThread !== undefined,
-  });
   const retentionDeletion = () =>
     new SqliteGovernedDeletionAdapter({
       stateRoot: configuration.stateRoot,
@@ -1439,7 +1426,6 @@ export async function createProductionHttpComposition(
         })
       : undefined);
   const inbox = productionInbox({
-    settings: inboxSettings,
     configuration,
     repository,
     payloads: memoryPayloads,
@@ -1894,11 +1880,6 @@ export async function createProductionHttpComposition(
       configuration,
       devices: pairedDevices,
       deviceConfiguration: () => deviceConfiguration,
-      clock: { now: clock },
-    }),
-    inboxControl: new ProductionInboxControl({
-      settings: inboxSettings,
-      scope: { ownerId, agentId },
       clock: { now: clock },
     }),
     ...(options.inbox?.mainThread?.subthreads
