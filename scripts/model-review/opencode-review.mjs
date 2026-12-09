@@ -1177,6 +1177,7 @@ async function reviewOnce({
   timeoutMs,
   costLimit,
   startingUsd,
+  wrapUpMinMs = WRAP_UP_MIN_MS,
   extraEnv = {},
 }) {
   const deadline = Date.now() + timeoutMs;
@@ -1211,7 +1212,7 @@ async function reviewOnce({
           ? "cost-unknown"
           : remainingUsd < WRAP_UP_MIN_USD
             ? "no-budget"
-            : remainingMs < WRAP_UP_MIN_MS
+            : remainingMs < wrapUpMinMs
               ? "no-time"
               : null;
   if (!wrapUp || skipped) {

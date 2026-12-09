@@ -45,6 +45,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herNoDeveloper = "next-14-her-no-developer"
     case herWorkSettings = "next-12-her-work-settings"
     case herWorkSetting = "next-12-her-work-setting"
+    case herFiles = "next-15-her-files"
 }
 
 public struct ManageDemoView: View {
@@ -136,6 +137,8 @@ public struct ManageDemoView: View {
             her([.developer, .workSettings])
         case .herWorkSetting:
             her([.developer, .workSettings, .workSetting("subthreadLayers")])
+        case .herFiles:
+            her([.files], files: ManageDemo.latestFiles())
         case .herAllowanceDays:
             AllowanceDaysSheet(days: 7) { _ in }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -143,14 +146,14 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = []) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
             personal: personal ? ManageDemo.personalStore() : nil,
-            files: OwnerFilesStore(files: []),
+            files: OwnerFilesStore(files: files),
             gateway: ManageDemo.gateway(developer: developer),
             memoryImport: memoryImport,
             listening: DemoListening(),
@@ -227,6 +230,18 @@ extension TimersStore {
 }
 
 enum ManageDemo {
+    static func latestFiles() -> [OwnerFile] {
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        func file(_ id: String, _ name: String, _ kind: OwnerFile.Kind, _ type: String, version: Int, minutesAgo: Double) -> OwnerFile {
+            OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: nil, name: name, kind: kind, origin: .generated, mediaType: type, sizeBytes: 2048, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
+        }
+        return [
+            file("f-peashooter-2", "peashooter.html", .web, "text/html", version: 2, minutesAgo: 5),
+            file("f-beihai-6", "beihai_pdf_v2.py", .code, "text/x-python", version: 6, minutesAgo: 40),
+            file("f-notes-1", "notes.txt", .document, "text/plain", version: 1, minutesAgo: 90),
+        ]
+    }
+
     static let phoneId = "dev_demoPhone000000000000"
     @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false) -> MemoryStore {
         MemoryStore(gateway: gateway(allowances: allowances, batches: batches))

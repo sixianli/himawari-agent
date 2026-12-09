@@ -66,6 +66,8 @@ struct AppConnectionPage: View {
         ) {} message: {
             if case .clientRequired(let redirectUri) = problem {
                 Text(M.connectionClientRequiredDetail(title, redirectUri))
+            } else if let problem, let detail = M.connectionProblemDetail(problem, title) {
+                Text(detail)
             }
         }
     }
@@ -115,8 +117,8 @@ struct AppConnectionPage: View {
                 }
             }
             switch outcome {
-            case .denied, .failed, .clientRequired: problem = outcome
             case .connected, .cancelled: break
+            default: problem = outcome
             }
         }
     }

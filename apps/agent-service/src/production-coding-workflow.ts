@@ -20,10 +20,12 @@ import {
 import { validatePublicFetchUrl } from "@himawari-agent/platform-node";
 import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sensitive-capture";
 import { isComputerTool } from "./production-computer-tools.js";
-import type {
-  FileReadExecutionContext,
-  ProductionFileReadServices,
-  WorkflowAuthority,
+import {
+  approvalCardExpiry,
+  executionBound,
+  type FileReadExecutionContext,
+  type ProductionFileReadServices,
+  type WorkflowAuthority,
 } from "./production-file-read-workflow.js";
 import { stageTiming } from "./production-stage-timing.js";
 import type { ThreadArtifactCandidate } from "./production-thread-artifacts.js";
@@ -58,8 +60,9 @@ const hash = (value: unknown) =>
 function stableCall(call: RuntimeToolInvocation, authority?: WorkflowAuthority) {
   if (!call.context) throw new Error("CODING_CONTEXT_UNAVAILABLE");
   const { executionLease, continuationRef: _continuation, ...context } = call.context;
+  const { executionDeadlineAt: _deadline, ...stable } = call;
   return {
-    ...call,
+    ...stable,
     context: {
       ...context,
       authority: authority ?? {
@@ -244,11 +247,12 @@ export async function executeProductionCodingRequest(
     }
   }
   const now = ctx.now();
-  if (!Number.isFinite(Date.parse(call.executionDeadlineAt)))
+  if (
+    !Number.isFinite(Date.parse(call.executionDeadlineAt)) ||
+    Date.parse(call.executionDeadlineAt) <= Date.parse(now)
+  )
     return failed("CODING_REQUEST_EXPIRED");
-  const expiresAt = new Date(
-    Math.min(grant ? Date.parse(grant.expiresAt) : Infinity, Date.parse(call.executionDeadlineAt)),
-  ).toISOString();
+  const expiresAt = approvalCardExpiry(services, now, grant?.expiresAt);
   if (expiresAt <= now) return failed("CODING_REQUEST_EXPIRED");
   const proposed = {
     call: stableCall(call),
@@ -278,7 +282,7 @@ export async function executeProductionCodingRequest(
   const active = async () => {
     await ctx.assertActive();
     if (
-      ctx.now() >= frozen.expiresAt ||
+      ctx.now() >= executionBound(frozen.expiresAt, call) ||
       ctx.authorityFence() !== activeFence ||
       hash(await services.binding(call)) !== hash(binding)
     )
@@ -472,7 +476,7 @@ export async function executeProductionCodingRequest(
       parameters: args,
       relativePath,
       maximumOutputBytes: binding.maximumBytes,
-      deadlineAt: frozen.expiresAt,
+      deadlineAt: executionBound(frozen.expiresAt, call),
     });
     await active();
     const settled: RuntimeToolSettledResult = {

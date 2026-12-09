@@ -40,6 +40,7 @@ import {
   CHAT_RUNTIME_ENVIRONMENT_SEARCH,
   CHAT_RUNTIME_ENVIRONMENT_WORKSPACE,
   renderPrompt,
+  SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
 import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
@@ -63,7 +64,9 @@ export function createProductionRunPolicy(options: {
     threadId: string,
     wokenByEvent: boolean,
   ) => Promise<string | undefined>;
+  readonly approvalBoard?: (threadId: string) => Promise<string | undefined>;
   readonly skills?: readonly SkillCatalogEntry[];
+  readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
   const policy = configuration.runPolicy;
@@ -134,14 +137,22 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.conditionBoard
         ? await options.conditionBoard(source.threadId, source.sourceType !== "user_message")
         : undefined;
-    const environment = [notice, board, proposals, unneeded, conditions]
+    const approvals =
+      source.threadId && options.approvalBoard
+        ? await options.approvalBoard(source.threadId)
+        : undefined;
+    const environment = [notice, board, proposals, unneeded, conditions, approvals]
       .filter(Boolean)
       .join("\n\n");
+    const who =
+      options.runsInSubthread && (await options.runsInSubthread(source.runId))
+        ? SUBTHREAD_IDENTITY.text
+        : HIMAWARI_IDENTITY;
     const identity = {
       runId: source.runId,
       purpose: "context" as const,
       operationKey: `run-system-instruction:v7:${createHash("sha256")
-        .update(JSON.stringify([HIMAWARI_IDENTITY, capabilities]))
+        .update(JSON.stringify([who, capabilities]))
         .digest("hex")}`,
     };
     let instruction = await options.artifacts.lookup(identity);
@@ -150,7 +161,7 @@ export function createProductionRunPolicy(options: {
         ownerId: source.ownerId,
         agentId: source.agentId,
         ref: options.ids.next("run-system-instruction"),
-        plaintext: new TextEncoder().encode(mainSystemInstruction(capabilities)),
+        plaintext: new TextEncoder().encode(`${who}\n\n${capabilities}`),
         dataClassification: source.dataClassification,
         contentType: "text/plain",
         createdAt: options.clock.now(),
@@ -194,10 +205,6 @@ export function createProductionRunPolicy(options: {
 }
 
 export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
-
-function mainSystemInstruction(capabilities: string): string {
-  return `${HIMAWARI_IDENTITY}\n\n${capabilities}`;
-}
 
 export function runCapabilityNotice(input: {
   readonly coding: boolean;

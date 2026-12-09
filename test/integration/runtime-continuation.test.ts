@@ -66,20 +66,28 @@ describe("protected runtime continuation boundary", () => {
     expect(f.assertActive).toHaveBeenCalledTimes(4);
   });
 
-  it.each([
-    "ownerId",
-    "agentId",
-    "runId",
-    "threadId",
-    "modelRef",
-    "systemInstructionRef",
-    "executionDeadlineAt",
-  ] as const)("rejects changed %s before returning the snapshot", async (field) => {
+  it.each(["ownerId", "agentId", "runId", "threadId", "modelRef", "systemInstructionRef"] as const)(
+    "rejects changed %s before returning the snapshot",
+    async (field) => {
+      const f = fixture();
+      const ref = await f.service.save(request, { privateContent: "synthetic-only" });
+      await expect(f.service.load({ ...request, [field]: "changed" }, ref)).rejects.toThrow(
+        /RUNTIME_CONTINUATION/,
+      );
+    },
+  );
+
+  it("restores a task whose execution deadline moved later by the time spent waiting for approval", async () => {
     const f = fixture();
-    const ref = await f.service.save(request, { privateContent: "synthetic-only" });
-    await expect(f.service.load({ ...request, [field]: "changed" }, ref)).rejects.toThrow(
-      /RUNTIME_CONTINUATION/,
+    const snapshot = { waitingToolCallId: "approval-call" };
+    const ref = await f.service.save(request, snapshot);
+
+    const restored = await f.service.load(
+      { ...request, continuationRef: ref, executionDeadlineAt: "2026-09-07T12:40:00.000Z" },
+      ref,
     );
+
+    expect(restored).toEqual(snapshot);
   });
 
   it("keeps a known-result delivery binding out of the original task scope", async () => {
@@ -148,7 +156,6 @@ it("requires explicit queue proof for a changed authority and preserves every se
     { capabilityHandleRefs: ["another-handle"] },
     { contextEnvelopeRef: "another-context" },
     { modelRef: "another-model" },
-    { executionDeadlineAt: "2026-09-07T13:00:00.000Z" },
   ]) {
     await expect(service.load({ ...resumed, ...mutation }, ref)).rejects.toThrow(
       "RUNTIME_CONTINUATION_CONTEXT_CHANGED",

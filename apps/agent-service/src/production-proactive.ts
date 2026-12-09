@@ -62,6 +62,7 @@ import type {
   GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
 import {
+  type DeviceConnectionOutcome,
   deviceCallbackSchemeOf,
   deviceCallbackState,
   type GoogleOAuth,
@@ -215,7 +216,7 @@ export interface ProductionProactiveOptions {
   readonly onReadFailed?: (failure: ProactiveMailReadFailure) => void;
 }
 
-export type ProactiveAuthorizationOutcome = "connected" | "denied" | "failed";
+export type ProactiveAuthorizationOutcome = DeviceConnectionOutcome;
 
 export interface ProactiveAppAuthorizationStart {
   readonly kind: "browser";
@@ -513,22 +514,26 @@ export class ProductionProactive {
     readonly deviceId: string;
     readonly state: string;
   }): Promise<ProactiveAuthorizationOutcome> {
-    const fail = (reason: string): ProactiveAuthorizationOutcome => {
+    const fail = (
+      reason: string,
+      outcome: Exclude<ProactiveAuthorizationOutcome, "connected" | "denied"> = "failed",
+    ): ProactiveAuthorizationOutcome => {
       this.#options.onAuthorizationFailed?.(reason);
-      return "failed";
+      return outcome;
     };
     const pending = this.#states.get(input.state);
-    if (!pending?.app) return fail("state_unknown");
+    if (!pending?.app) return fail("state_unknown", "expired");
     if (pending.owner !== input.deviceId) return fail("device_mismatch");
     this.#states.delete(input.state);
     await this.#forget(input.state);
     const reply = pending.app.reply;
-    if (pending.expiresAt <= this.#now()) return fail("state_expired");
-    if (!reply) return fail("no_callback_received");
+    if (pending.expiresAt <= this.#now()) return fail("state_expired", "expired");
+    if (!reply) return fail("no_callback_received", "expired");
     if (reply.error) {
       if (reply.error === "access_denied") return "denied";
       return fail(
         `provider_error:${/^[A-Za-z0-9_.-]{1,64}$/.test(reply.error) ? reply.error : "other"}`,
+        "refused",
       );
     }
     if (!reply.code) return fail("callback_without_code");
@@ -648,7 +653,7 @@ export class ProductionProactive {
       return "connected";
     } catch (error) {
       this.#options.onFailure(error);
-      return "failed";
+      return "exchange_failed";
     }
   }
 
