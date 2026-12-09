@@ -545,6 +545,33 @@ export const governanceMessages = [
     nextCursor: null,
     generatedAt: "2026-11-12T03:06:30.000Z",
   }),
+  fixture("query", "perception.health.read", {}),
+  fixture("snapshot", "perception.health.snapshot", {
+    days: [
+      {
+        day: "2026-11-11",
+        recordIds: ["perception:0123456789abcdefghij", "perception:0123456789abcdefghik"],
+        asleepMinutes: 432,
+        bedAt: "2026-11-10T14:40:00.000Z",
+        wakeAt: "2026-11-10T22:10:00.000Z",
+        steps: 8123,
+        restingHeartRate: 58,
+        workouts: [
+          {
+            recordId: "perception:0123456789abcdefghik",
+            startAt: "2026-11-11T09:00:00.000Z",
+            endAt: "2026-11-11T09:30:00.000Z",
+            minutes: 30,
+            workoutType: "running",
+          },
+        ],
+      },
+    ],
+    shownDays: 30,
+    latestDay: "2026-11-11",
+    sleepMissingDays: null,
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
   fixture("query", "perception.usage.read", {}),
   fixture("snapshot", "perception.usage.snapshot", {
     day: "2026-11-12",
