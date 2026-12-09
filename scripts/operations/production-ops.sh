@@ -1020,8 +1020,13 @@ developer_numbers_report() {
     echo "OPS_DEVELOPER unavailable node=$node_bin database=$database"
     return
   fi
-  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+  local deploy_base="${HIMAWARI_OPS_DEPLOY_BASE:-}"
+  [[ -n "$deploy_base" || -z "$lock_file" ]] || deploy_base="$(dirname "$lock_file")"
+  [[ -n "$deploy_base" ]] || deploy_base=/var/lib/himawari-deploy
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$deploy_base" <<'JS'
 const { DatabaseSync } = require("node:sqlite");
+const { readFileSync } = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const database = new DatabaseSync(process.argv[2], { readOnly: true });
 const all = (sql, ...values) => {
   try {
@@ -1031,7 +1036,7 @@ const all = (sql, ...values) => {
   }
 };
 const now = Date.now();
-const since = new Date(now - 14 * 86400 * 1000).toISOString();
+const since = new Date(now - 30 * 86400 * 1000).toISOString();
 const releases = all("SELECT release, min(started_at) AS started_at FROM service_release_starts WHERE started_at >= ? GROUP BY release ORDER BY started_at", since);
 const releaseOf = (at) => {
   let found = null;
@@ -1126,7 +1131,32 @@ for (const run of runs) {
   if (run.tool_failures) reasons.push("tool_failed");
   if (run.status === "completed" && slow.get(release) !== null && (byRelease.get(release)?.durations.length ?? 0) >= 20 && duration > slow.get(release)) reasons.push("slow");
   if (!finished.has(run.status) && now - Date.parse(run.updated_at) > 10 * 60 * 1000) reasons.push("stuck");
-  if (reasons.length) console.log(`OPS_DEVELOPER_RUN ${JSON.stringify({ id: run.id.slice(0, 18), release, status: run.status, created_at: run.created_at, duration_ms: duration, tools: run.tools, reasons })}`);
+  if (!reasons.length) continue;
+  console.log(`OPS_DEVELOPER_RUN ${JSON.stringify({ id: run.id.slice(0, 18), release, status: run.status, created_at: run.created_at, duration_ms: duration, tools: run.tools, reasons })}`);
+  for (const step of all("SELECT tool, outcome, duration_ms AS d, occurred_at AS t FROM tool_call_observations WHERE run_id = ? ORDER BY occurred_at", run.id))
+    console.log(`OPS_DEVELOPER_STEP ${JSON.stringify({ run: run.id.slice(0, 18), kind: "tool", ...step })}`);
+  for (const step of all("SELECT u.occurred_at AS t, u.purpose, u.model, u.input_tokens AS i, u.output_tokens AS o, u.cache_read_tokens AS c, (SELECT coalesce(b.actual_cost_micros, b.estimated_cost_micros) FROM model_budget_allocations b WHERE b.operation_key = 'model-invocation:' || u.invocation_id) AS u FROM model_usage_observations u WHERE u.run_id = ? ORDER BY u.occurred_at", run.id))
+    console.log(`OPS_DEVELOPER_STEP ${JSON.stringify({ run: run.id.slice(0, 18), kind: "model", ...step })}`);
+}
+for (const run of runs)
+  console.log(`OPS_DEVELOPER_RUNROW ${JSON.stringify({ id: run.id.slice(0, 18), t: run.created_at, e: run.updated_at, s: run.status, f: run.first_text_at ? Date.parse(run.first_text_at) - Date.parse(run.created_at) : null, k: run.tools, x: run.tool_failures, p: run.stopped ? 1 : 0, n: run.denied })}`);
+for (const call of usage)
+  console.log(`OPS_DEVELOPER_CALL ${JSON.stringify({ t: call.occurred_at, p: call.purpose, m: call.model, i: call.input_tokens, c: call.cache_read_tokens, r: call.cache_reported ? 1 : 0 })}`);
+for (const cost of all("SELECT reserved_at AS t, model_ref AS m, coalesce(actual_cost_micros, estimated_cost_micros) AS u FROM model_budget_allocations WHERE reserved_at >= ? ORDER BY reserved_at", since))
+  console.log(`OPS_DEVELOPER_COST ${JSON.stringify(cost)}`);
+for (const row of releases) {
+  let commit = null;
+  let subject = null;
+  try {
+    const recorded = readFileSync(`${process.argv[3]}/production/release-commits/${row.release}`, "utf8").slice(0, 40);
+    if (/^[0-9a-f]{40}$/u.test(recorded)) commit = recorded;
+  } catch {}
+  if (commit) {
+    try {
+      subject = execFileSync("git", ["-C", `${process.argv[3]}/ops-mirror.git`, "log", "-1", "--format=%s", commit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().slice(0, 200) || null;
+    } catch {}
+  }
+  console.log(`OPS_DEVELOPER_RELEASE_COMMIT ${JSON.stringify({ release: row.release, commit, subject })}`);
 }
 console.log(`OPS_DEVELOPER_SPEND ${JSON.stringify(all("SELECT substr(reserved_at, 1, 10) AS day, model_ref, sum(coalesce(actual_cost_micros, estimated_cost_micros)) AS micros, count(*) AS n FROM model_budget_allocations WHERE reserved_at >= ? GROUP BY 1, 2 ORDER BY 1, 2", since))}`);
 console.log(`OPS_DEVELOPER_PURPOSE_TOKENS ${JSON.stringify(Object.fromEntries(purposeTokens))}`);
