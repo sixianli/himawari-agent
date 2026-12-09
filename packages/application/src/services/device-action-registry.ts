@@ -653,7 +653,7 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     usage: TOOL_RESULT_DEVICE_ACTION_USAGE_CALENDAR_CHANGE.text,
     actionKind: "DELETE",
     escalation: null,
-    ownerPresence: () => true,
+    ownerPresence: (_args, context) => invites(context),
     recipients: null,
     resultOrigin: "owner",
     readBack: "confirm_absent",

@@ -55,6 +55,21 @@ final class SettingsPagesTests: XCTestCase {
         }
     }
 
+    func testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        for name in ["beihai_pdf_v2.py", "peashooter.html", "notes.txt"] {
+            let rows = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", name))
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "\(name) has no row")
+            XCTAssertEqual(rows.count, 1, "\(name) takes \(rows.count) rows")
+        }
+        let several = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "beihai_pdf_v2.py")).firstMatch
+        XCTAssertTrue(several.label.contains("第 6 版"), "the six-version file does not say which version it shows: \(several.label)")
+        let single = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
+        XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
+    }
+
     func testALayerCountOutsideTheServerRangeCannotBeSaved() throws {
         let app = DemoApp.launch("next-12-her-work-setting")
         let field = app.textFields.firstMatch

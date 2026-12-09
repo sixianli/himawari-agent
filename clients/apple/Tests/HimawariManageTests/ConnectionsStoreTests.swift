@@ -11,10 +11,15 @@ private actor ConnectionsServer: DeviceTransport {
     var status = 200
     var body = #"{"connections":[{"name":"gmail","title":"Gmail","status":"connected","account":"andy@example.com","connectedAt":"2026-11-26T08:00:00.000Z"}]}"#
     var outcome = "connected"
+    var completeStatus = 200
 
     func set(started: String? = nil, addAnswer: (Int, String)? = nil) {
         if let started { self.started = started }
         if let addAnswer { self.addAnswer = addAnswer }
+    }
+
+    func set(completeStatus: Int) {
+        self.completeStatus = completeStatus
     }
 
     func set(status: Int? = nil, body: String? = nil, outcome: String? = nil) {
@@ -46,6 +51,9 @@ private actor ConnectionsServer: DeviceTransport {
         case ConnectionAuthorization.startPath:
             return DeviceResponse(status: 200, body: Data(started.utf8))
         case ConnectionAuthorization.completePath:
+            if completeStatus != 200 {
+                return DeviceResponse(status: completeStatus, body: Data(#"{"error":{"code":"DEVICE_BODY_INVALID"}}"#.utf8))
+            }
             if outcome == "connected" {
                 body = #"{"connections":[{"name":"github","title":"GitHub","status":"connected","account":null,"connectedAt":"2026-11-26T08:00:00.000Z"}]}"#
             }
@@ -139,6 +147,36 @@ final class ConnectionsStoreTests: XCTestCase {
         let connections = store(server)
         let outcome = await connections.connect("github") { _, callback in URL(string: "\(callback)://connection-authorization?state=abc123") }
         XCTAssertEqual(outcome, .denied)
+    }
+
+    func testEachReasonTheServerGivesReachesThePageWithAnExplanation() async {
+        let cases: [(String, ConnectionOutcome)] = [
+            ("expired", .expired),
+            ("refused", .refused),
+            ("exchange_failed", .exchangeFailed),
+        ]
+        for (answer, expected) in cases {
+            let server = ConnectionsServer()
+            await server.set(outcome: answer)
+            let connections = store(server)
+            let outcome = await connections.connect("github") { _, callback in URL(string: "\(callback)://connection-authorization?state=abc123") }
+            XCTAssertEqual(outcome, expected)
+            XCTAssertNotNil(M.connectionProblemDetail(outcome, "GitHub"))
+        }
+    }
+
+    func testAServerThatRejectsTheReturnedStateSaysSoInsteadOfAGenericFailure() async {
+        let server = ConnectionsServer()
+        await server.set(completeStatus: 400)
+        let connections = store(server)
+        let outcome = await connections.connect("github") { _, callback in URL(string: "\(callback)://connection-authorization?state=abc123") }
+        XCTAssertEqual(outcome, .serverRejected)
+        XCTAssertNotNil(M.connectionProblemDetail(outcome, "GitHub"))
+    }
+
+    func testAnUnknownOutcomeAndAConnectionHaveNoExtraExplanation() {
+        XCTAssertNil(M.connectionProblemDetail(.failed, "GitHub"))
+        XCTAssertNil(M.connectionProblemDetail(.connected, "GitHub"))
     }
 
     func testDisconnectingAnAppAsksTheServerAndReloads() async throws {
