@@ -26,6 +26,12 @@
   },
   "overrides": [
     {
+      "includes": ["docs/prompts/**"],
+      "formatter": {
+        "enabled": false
+      }
+    },
+    {
       "includes": ["docs/assets/apple-clients/**/*.html"],
       "linter": {
         "enabled": false

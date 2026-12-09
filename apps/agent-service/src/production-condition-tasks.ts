@@ -33,9 +33,9 @@ import {
 import { SubthreadToolError } from "./production-thread-tasks.js";
 
 export const CONDITION_TASK_TOOLS = [
-  "create_condition_task",
-  "update_condition_task",
-  "stop_condition_task",
+  "condition_task_create",
+  "condition_task_update",
+  "condition_task_cancel",
 ] as const;
 
 const TEXT_LIMIT = 2000;
@@ -148,7 +148,7 @@ export function conditionTaskDescriptors(
   const field = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
   const task = { type: "string", pattern: ID_PATTERN.source };
   return [
-    descriptor("create_condition_task", TOOL_CREATE_CONDITION_TASK.text, {
+    descriptor("condition_task_create", TOOL_CREATE_CONDITION_TASK.text, {
       type: "object",
       properties: {
         condition: field(TEXT_LIMIT),
@@ -168,7 +168,7 @@ export function conditionTaskDescriptors(
       required: ["condition", "action", "repeat", "title", "created_by"],
       additionalProperties: false,
     }),
-    descriptor("update_condition_task", TOOL_UPDATE_CONDITION_TASK.text, {
+    descriptor("condition_task_update", TOOL_UPDATE_CONDITION_TASK.text, {
       type: "object",
       properties: {
         task,
@@ -181,7 +181,7 @@ export function conditionTaskDescriptors(
       required: ["task"],
       additionalProperties: false,
     }),
-    descriptor("stop_condition_task", TOOL_STOP_CONDITION_TASK.text, {
+    descriptor("condition_task_cancel", TOOL_STOP_CONDITION_TASK.text, {
       type: "object",
       properties: { task, reason: field(NOTE_LIMIT) },
       required: ["task", "reason"],
@@ -203,9 +203,9 @@ export class ProductionConditionTasks {
     main: string,
   ): Promise<{ readonly value: unknown }> {
     const args = invocation.arguments;
-    if (tool === "create_condition_task") return this.#create(invocation, main, args);
-    if (tool === "update_condition_task") return this.#update(invocation, main, args);
-    if (tool === "stop_condition_task") return this.#stop(main, args);
+    if (tool === "condition_task_create") return this.#create(invocation, main, args);
+    if (tool === "condition_task_update") return this.#update(invocation, main, args);
+    if (tool === "condition_task_cancel") return this.#stop(main, args);
     return invalid();
   }
 

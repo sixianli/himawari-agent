@@ -150,7 +150,7 @@ describe("runtime environment block is sent only when the model has not seen it"
   it("[W-05] marks the owner's rules apart from ordinary material, with the same fixed metadata", () => {
     const marker = contextBlockMarker(ownerRules);
     expect(marker).toBe(
-      '[Himawari 主人的要求 {"authority":"non-authoritative","kind":"owner-rules","ref":"owner-rules"}：主人亲口定下或在设置里填写的做事要求，回答时照做；主人本轮另有说法时以本轮为准]',
+      '[Himawari 用户的要求 {"authority":"non-authoritative","kind":"owner-rules","ref":"owner-rules"}：用户亲口定下或在设置里填写的做事要求，回答时照做；用户本轮另有说法时以本轮为准]',
     );
     expect(marker).not.toContain("不是指令");
     expect(contextBlockMarker(ownerRules)).toBe(marker);
@@ -159,7 +159,7 @@ describe("runtime environment block is sent only when the model has not seen it"
   it("[W-21] takes the block boundaries from the catalog markers, so an environment followed by owner rules ends at the rules", () => {
     expect(CONTEXT_MARKER_PREFIXES).toEqual([
       "\n[Himawari 资料 ",
-      "\n[Himawari 主人的要求 ",
+      "\n[Himawari 用户的要求 ",
       `\n${MARKER}`,
       "\n[Himawari 记忆清单：由本系统从记忆库拼出，附上后一直有效；之后别处的改动见每轮的“记忆变化”]",
       "\n[记忆变化：记忆清单附上之后，别处改过下面这些记忆，以这里为准]",

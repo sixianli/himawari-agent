@@ -7,6 +7,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case approvals
     case personalization
     case notifications
+    case timers
     case passwords
     case noMoreAsking
     case about
@@ -17,6 +18,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
         case .approvals: nil
         case .personalization: .personalization
         case .notifications: .notifications
+        case .timers: .timers
         case .passwords: .passwords
         case .noMoreAsking: .noMoreAsking
         case .about: .about
@@ -81,7 +83,8 @@ public final class HerWorkspace {
         switch section {
         case .personalization, .noMoreAsking, .about: true
         case .approvals: actions != nil
-        case .notifications: timers.phase != .unsupported || quietHours.hours != nil
+        case .notifications: quietHours.hours != nil
+        case .timers: timers.phase != .unsupported
         case .passwords: vaultCount != .unsupported && Self.vaultBuilt
         case .developer: developer.confirmed
         }
@@ -158,7 +161,9 @@ public struct HerSectionView: View {
         case .personalization:
             PersonalizationPage(personal: workspace.personal)
         case .notifications:
-            NotificationsHubPage(timers: workspace.timers, quietHours: workspace.quietHours)
+            NotificationsPage(store: workspace.quietHours, back: openChat)
+        case .timers:
+            TimersPage(store: workspace.timers, open: { path.append(.timer($0)) }, back: openChat)
         case .passwords:
             #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
             VaultRootView(api: workspace.api, confirmKey: workspace.confirmKey, close: openChat)
@@ -168,7 +173,7 @@ public struct HerSectionView: View {
         case .about:
             AboutPage(server: workspace.server, status: workspace.serverStatus, back: openChat)
         case .developer:
-            DeveloperPage(store: workspace.developer) { path.append(.serverStatus) }
+            DeveloperPage(store: workspace.developer, openWorkSettings: { path.append(.workSettings) }) { path.append(.serverStatus) }
         }
     }
 

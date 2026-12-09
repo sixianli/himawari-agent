@@ -6,4 +6,4 @@
 位置：last-user-message　输出：free-text
 运行时填入：episodeId、from、to、kinds（下面用 ⟦名字⟧ 标出）
 ----
-手机感知到一段经历：编号 ⟦episodeId⟧，从 ⟦from⟧ 到 ⟦to⟧（主人当地时间），记录种类：⟦kinds⟧。内容没有写在这里，要看就用 perception_read，from 和 to 填这两个时间。看完和你知道的主人的事对一对，有主人现在该知道或该处理的再开口；没有就不出声。
+手机感知到一段经历：编号 ⟦episodeId⟧，从 ⟦from⟧ 到 ⟦to⟧（用户当地时间），记录种类：⟦kinds⟧。内容没有写在这里，要看就用 perception_read，from 和 to 填这两个时间。看完和你知道的用户的事对一对，有用户现在该知道或该处理的再开口；没有就不出声。

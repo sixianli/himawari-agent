@@ -467,7 +467,7 @@ describe("product runtime event and tool contracts", () => {
       const shown = (result as { content: { text: string }[] }).content[0]?.text ?? "";
       expect(shown).toContain(text);
       expect(shown).toContain("不要");
-      expect(shown).toContain("告诉主人");
+      expect(shown).toContain("告诉用户");
       expect(shown).not.toContain(code);
       expect(result).toMatchObject({ details: { reasonCode: code } });
     },

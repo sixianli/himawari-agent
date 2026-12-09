@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
 import { parseOwnerIntentDecision } from "@himawari-agent/application";
+import { afterEach, describe, expect, it } from "vitest";
 import { OwnerIntentDecision, ownerIntentRequestBody } from "../src/owner-intent-decision.js";
 
 let server: Server | undefined;
@@ -36,7 +36,7 @@ async function stub(handler: (body: Record<string, unknown>) => { status: number
 const request = {
   ownerWords: ["明天九点提醒我给房东回电话"],
   action: {
-    tool: "reminder_set",
+    tool: "reminder_create",
     capabilityRef: "reminder.set",
     operation: "set",
     parameters: { text: "给房东回电话", due: "2026-11-15T09:00" },

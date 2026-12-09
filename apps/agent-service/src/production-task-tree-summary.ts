@@ -9,7 +9,7 @@ import {
 export const TASK_TREE_SUMMARY_SCHEMA = "himawari-task-tree-summary.v1";
 
 const FINISHED_RUN_STATUSES: readonly string[] = ["completed", "failed", "cancelled"];
-const OPEN_TOOL = "open_subthread";
+const OPEN_TOOL = "subthread_open";
 const TOO_DEEP = "TOO_DEEP";
 
 export interface TaskTreeToolEvent {

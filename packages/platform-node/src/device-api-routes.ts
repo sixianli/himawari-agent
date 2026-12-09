@@ -349,7 +349,7 @@ export interface DeviceConnectionsPort {
 const CALLBACK_SCHEME_PATTERN = /^[a-z][a-z0-9+-]*(?:\.[a-z0-9+-]+)+$/u;
 const CALLBACK_SCHEME_MAXIMUM_LENGTH = 128;
 const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u;
-const AUTHORIZATION_STATE_PATTERN = /^[A-Za-z0-9_-]{16,128}$/u;
+const DEVICE_CALLBACK_STATE_PATTERN = /^[A-Za-z0-9_-]{16,128}\.[A-Za-z0-9_-]{1,172}$/u;
 const ADDED_APP_ADDRESS_MAXIMUM = 2048;
 const ADDED_APP_TITLE_MAXIMUM = 80;
 const ADDED_APP_CLIENT_MAXIMUM = 512;
@@ -364,6 +364,14 @@ export function isDeviceCallbackScheme(value: unknown): value is string {
 
 export function deviceCallbackState(callbackScheme: string): string {
   return `${randomBytes(24).toString("base64url")}.${Buffer.from(callbackScheme, "utf8").toString("base64url")}`;
+}
+
+export function isDeviceCallbackState(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    DEVICE_CALLBACK_STATE_PATTERN.test(value) &&
+    deviceCallbackSchemeOf(value) !== undefined
+  );
 }
 
 export function deviceCallbackSchemeOf(state: string | null): string | undefined {
@@ -1523,8 +1531,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const body = json(request);
         only(body, ["state"]);
         const state = body["state"];
-        if (typeof state !== "string" || !AUTHORIZATION_STATE_PATTERN.test(state))
-          options.rejectBody(400);
+        if (!isDeviceCallbackState(state)) options.rejectBody(400);
         const outcome = await connections(authenticated).complete({
           deviceId: authenticated.device.id,
           state,

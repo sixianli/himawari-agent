@@ -260,6 +260,12 @@ export class SqliteThreadArtifactOperations {
     }
     if (input.origin != null)
       conditions.push(input.origin === "uploaded" ? "a.source = 'upload'" : "a.source != 'upload'");
+    if (input.latestOnly === true)
+      conditions.push(
+        `a.version = (SELECT max(newest.version) FROM thread_artifacts newest
+           WHERE newest.owner_id = a.owner_id AND newest.agent_id = a.agent_id
+             AND newest.thread_id = a.thread_id AND newest.path = a.path)`,
+      );
     const search = input.search?.trim();
     if (search) {
       conditions.push("a.path LIKE ? ESCAPE '\\'");

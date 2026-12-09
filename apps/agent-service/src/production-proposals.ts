@@ -104,7 +104,7 @@ export function proposalId(setId: string): string {
 
 export function recordProposalOutcomeDescriptor(): RuntimeToolDescriptor {
   return {
-    name: "record_proposal_outcome",
+    name: "proposal_outcome_record",
     capabilityRef: RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
     capabilityHandleRef: null,
     description: TOOL_RECORD_PROPOSAL_OUTCOME.text,
