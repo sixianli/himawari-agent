@@ -1,10 +1,13 @@
-import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { INCIDENT_LIST, readIncidents } from "./check-incident-gates.mjs";
+import {
+  checkIncidentGates,
+  INCIDENT_DIRECTORY,
+  readIncidentsAt,
+} from "./check-incident-gates.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -26,25 +29,12 @@ export function nextIncidentId(existing, { now = new Date(), pick = randomInt } 
   throw new Error("INCIDENT_NEW_NO_FREE_ID");
 }
 
-export function insertIncidentRow(text, row) {
-  const lines = text.split("\n");
-  const header = lines.findIndex((line) => line.startsWith("| 编号 |"));
-  if (header < 0) throw new Error("INCIDENT_TABLE_MISSING");
-  let end = header + 2;
-  while (end < lines.length && lines[end].trimStart().startsWith("|")) end += 1;
-  lines.splice(end, 0, row);
-  return lines.join("\n");
-}
+const FILE_HEADER =
+  "| 编号 | 日期 | 现象 | 根因 | 次数 | 门槛（文件或命令） | 状态 |\n| --- | --- | --- | --- | --- | --- | --- |";
 
 function idsOnMain(root) {
   try {
-    const text = execFileSync("git", ["show", `origin/main:${INCIDENT_LIST}`], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 256 * 1024 * 1024,
-    });
-    return readIncidents(text).incidents.map((incident) => incident.id);
+    return readIncidentsAt(root, "origin/main").incidents.map((incident) => incident.id);
   } catch {
     return [];
   }
@@ -53,15 +43,15 @@ function idsOnMain(root) {
 export function addIncident(symptom, { root = repositoryRoot, now = new Date(), pick } = {}) {
   const text = (symptom ?? "").trim();
   if (!text || /[|\n]/.test(text)) throw new Error("INCIDENT_NEW_SYMPTOM_INVALID");
-  const file = path.join(root, INCIDENT_LIST);
-  const list = readFileSync(file, "utf8");
   const existing = new Set([
-    ...readIncidents(list).incidents.map((incident) => incident.id),
+    ...checkIncidentGates({ root }).incidents.map(({ id }) => id),
     ...idsOnMain(root),
   ]);
   const id = nextIncidentId(existing, { now, pick });
   const row = `| ${id} | ${jstDate(now)} | ${text} | 待查 | 1 | 待定 | 缺门槛 |`;
-  writeFileSync(file, insertIncidentRow(list, row));
+  const directory = path.join(root, INCIDENT_DIRECTORY);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(path.join(directory, `${id}.md`), `${FILE_HEADER}\n${row}\n`);
   return id;
 }
 

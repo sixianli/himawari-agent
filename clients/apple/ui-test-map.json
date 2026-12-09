@@ -265,6 +265,14 @@
       ]
     },
     {
+      "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
+      "scenes": ["next-15-her-files"],
+      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来（旧版本的切换要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral"
+      ]
+    },
+    {
       "feature": "后台在办：“报销”子线程页",
       "scenes": ["next-8-background-quiet"],
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"

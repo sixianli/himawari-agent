@@ -493,18 +493,27 @@ class TemplateTest(RenderedPacket):
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PARAMETER_MISSING COMMIT'):
             packet_maker.render(self.root / 'packet', parameters)
 
-    def test_label_follows_the_running_release(self):
-        self.assertEqual(packet_maker.next_label('eleventh'), 'twelfth')
-        self.assertEqual(packet_maker.next_label('twelfth'), 'thirteenth')
-        self.assertEqual(packet_maker.next_label('nineteenth'), 'twentieth')
-        self.assertEqual(packet_maker.next_label('twentieth'), 'twentyfirst')
-        self.assertEqual(packet_maker.next_label('firstinstall'), 'first')
+    def test_the_label_comes_from_the_commit_so_it_never_runs_out(self):
+        commit = '43d847670fd6' + '0' * 28
+        self.assertEqual(packet_maker.release_label(commit), 'c43d847670fd6')
+        self.assertEqual(packet_maker.retry_label('c43d847670fd6'), 'c43d847670fd6r2')
+        self.assertEqual(packet_maker.retry_label('c43d847670fd6r2'), 'c43d847670fd6r3')
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMMIT_INVALID'):
+            packet_maker.release_label('HEAD')
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_LABEL_NOT_DERIVABLE'):
-            packet_maker.next_label('hotfix')
+            packet_maker.retry_label('hotfix')
 
-    def test_discovery_derives_the_running_release_and_the_next_label(self):
+    def test_a_release_after_ninetyninth_still_gets_a_label(self):
+        derived = packet_maker.interpret_discovery(production_facts(running='ninetyninth'), INSTANCE, 'c43d847670fd6')
+        self.assertEqual((derived['LABEL'], derived['OLD_LABEL']), ('c43d847670fd6', 'ninetyninth'))
+        after = packet_maker.interpret_discovery(production_facts(running='c43d847670fd6'), INSTANCE, 'c90b48bc14a01')
+        self.assertEqual((after['LABEL'], after['OLD_LABEL']), ('c90b48bc14a01', 'c43d847670fd6'))
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_LABEL_INVALID'):
+            packet_maker.interpret_discovery(production_facts(running='c43d847670fd6'), INSTANCE, 'c43d847670fd6')
+
+    def test_discovery_derives_the_running_release(self):
         derived = packet_maker.interpret_discovery(production_facts(), INSTANCE)
-        self.assertEqual(derived['LABEL'], 'twelfth')
+        self.assertEqual(derived['OLD_LABEL'], 'eleventh')
         for key in ('OLD_PREFIX', 'OLD_OPERATIONS', 'OLD_QUALIFICATION', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES'):
             self.assertEqual(derived[key], TWELFTH[key], key)
 
@@ -539,13 +548,13 @@ class TemplateTest(RenderedPacket):
 
         def discover(instance, label, date):
             asked.append(label)
-            taken = ['/opt/himawari/releases/' + date + '-' + label] if label == 'twelfth' else []
+            taken = ['/opt/himawari/releases/' + date + '-' + label] if label == 'c43d847670fd6' else []
             return production_facts(newPathsExist=taken)
 
         with unittest.mock.patch.object(packet_maker, 'discover', discover):
-            derived = packet_maker.free_label(INSTANCE, '2026-10-26', 'twelfth')
-        self.assertEqual(asked, ['twelfth', 'thirteenth'])
-        self.assertEqual(derived['LABEL'], 'thirteenth')
+            derived = packet_maker.free_label(INSTANCE, '2026-10-26', 'c43d847670fd6')
+        self.assertEqual(asked, ['c43d847670fd6', 'c43d847670fd6r2'])
+        self.assertEqual(derived['LABEL'], 'c43d847670fd6r2')
         self.assertEqual(derived['OLD_LABEL'], 'eleventh')
 
     def test_a_free_label_is_used_as_derived(self):
@@ -642,12 +651,17 @@ class TemplateTest(RenderedPacket):
         )
         derived = packet_maker.interpret_discovery(facts, INSTANCE, 'twelfth')
         self.assertEqual((derived['OLD_LABEL'], derived['OLD_PREFIX'], derived['OLD_OPERATIONS']), ('firstinstall', prefix, '/opt/himawari/operations/first-install'))
-        self.assertEqual(packet_maker.interpret_discovery(facts, INSTANCE)['LABEL'], 'first')
 
     def test_an_expected_hostname_pinned_in_the_instance_is_still_enforced(self):
         pinned = {**INSTANCE, 'host': {**INSTANCE['host'], 'expectedHostname': 'hermes-home'}}
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HOST_UNEXPECTED'):
             packet_maker.interpret_discovery(production_facts(), pinned)
+
+    def test_a_commit_label_renders_a_packet_that_passes_its_consistency_check(self):
+        packet = self.render(LABEL='c43d847670fd6')
+        packet_maker.regenerate_hashes(packet)
+        problems = self.consistency_problems(packet)
+        self.assertEqual([problem for problem in problems if not problem.startswith('CANDIDATE_ARCHIVE_MISSING')], [])
 
     def test_regenerated_hashes_satisfy_the_packet_consistency_check(self):
         packet = self.render()
@@ -667,7 +681,7 @@ class TemplateTest(RenderedPacket):
         tree = ast.parse(source)
         mutations = {}
         exec(compile(ast.Module(body=[node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))], type_ignores=[]), 'verify-packet-consistency.py', 'exec'), mutations)
-        for label in ('second', 'third', 'twelfth'):
+        for label in ('second', 'third', 'twelfth', 'c43d847670fd6', 'c43d847670fd6r2'):
             packet = self.render(LABEL=label)
             packet_maker.regenerate_hashes(packet)
             for mutation, field in (('previous_deployment_schema', 'schema'), ('previous_deployment_profile', 'profile'), ('previous_deployment_stage_path', 'candidate.artifact')):
