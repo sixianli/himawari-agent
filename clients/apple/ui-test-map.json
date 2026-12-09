@@ -27,6 +27,7 @@
       "checks": "打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
       "tests": [
         "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
+        "HimawariUITests/ChatComposerTests/testAChosenBubbleColorShowsOnYourMessageAndNoChoiceKeepsTheDefault",
         "HimawariUITests/ChatComposerTests/testLongPressingTheEmptyInputOffersPaste",
         "HimawariUITests/ChatComposerTests/testDismissingTheMessageMenuLeavesTheBubbleWhereItWas",
         "HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
@@ -245,7 +246,7 @@
     {
       "feature": "个性化里的“外观”（浅色、深色、跟随系统）和“气泡颜色”（你发的消息的气泡）",
       "scenes": ["next-14-her-appearance", "next-14-her-bubble-color"],
-      "checks": "个性化页有“外观”“气泡颜色”两行，点开有页面、能回来；外观默认选中“跟随系统”，点“深色”后深色被选中、跟随系统不再被选中，再点回去恢复；气泡颜色默认选中“默认”，列表是配置里的预设，点一个后只有它被选中（颜色真的显示在聊天气泡里，只能在 TestFlight 里看）",
+      "checks": "个性化页有“外观”“气泡颜色”两行，点开有页面、能回来；外观默认选中“跟随系统”，点“深色”后深色被选中、跟随系统不再被选中，再点回去恢复；气泡颜色默认选中“默认”，列表是配置里的预设，点一个后只有它被选中；会话里你发的消息的气泡真的换成选中的颜色（读气泡边上的像素：选了海蓝就是海蓝，没选不是海蓝，存的颜色不认识时保持默认，测试在聊天输入框那组里）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected",
         "HimawariUITests/SettingsPagesTests/testTheBubbleColorChoiceStartsOnDefaultAndOnlyTheTappedColorIsSelected"
@@ -331,6 +332,15 @@
       "checks": "系统已给完全访问时，点日历开关它变成开，没有弹窗",
       "tests": [
         "HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar"
+      ]
+    },
+    {
+      "feature": "感知：健康页每天一行、某一天的睡眠和活动、几天没读到睡眠的提示",
+      "scenes": ["19-senses-8-health", "19-senses-9-health-sleep-missing"],
+      "checks": "开关下面写最近一次读到哪天；“Himawari 知道的”每天一行，点开有入睡、步数、静息心率；每天都读到睡眠时不出提示，连着 3 天没读到时出“最近 3 天没读到睡眠”和“去 iPhone 设置”，那天点开没有睡眠一组（真去系统设置会跳出 App，演示里没法点）",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity",
+        "HimawariUITests/SensesPageTests/testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings"
       ]
     },
     {

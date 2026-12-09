@@ -170,6 +170,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "perception.episode.snapshot",
   "perception.usage.read",
   "perception.usage.snapshot",
+  "perception.health.read",
+  "perception.health.snapshot",
   "perception.settings.change",
   "perception.deletion.plan",
   "perception.deletion.read",
@@ -847,6 +849,39 @@ const perceptionEpisodeSnapshotSchema = object({
     episode: nullable(perceptionEpisodeViewSchema),
     records: array(perceptionRecordViewSchema),
     nextCursor: nullable(perceptionCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionHealthQuerySchema = object({
+  ...envelope("query", "perception.health.read"),
+  payload: object({}),
+});
+const perceptionHealthSnapshotSchema = object({
+  ...envelope("snapshot", "perception.health.snapshot"),
+  payload: object({
+    days: array(
+      object({
+        day: perceptionDaySchema,
+        recordIds: array(machineString),
+        asleepMinutes: nullable(integer(0, 1440)),
+        bedAt: nullable(timestamp),
+        wakeAt: nullable(timestamp),
+        steps: nullable(integer(0)),
+        restingHeartRate: nullable(integer(1, 300)),
+        workouts: array(
+          object({
+            recordId: machineString,
+            startAt: nullable(timestamp),
+            endAt: nullable(timestamp),
+            minutes: numberInRange(0, 1_000_000_000),
+            workoutType: nullable(boundedString(64)),
+          }),
+        ),
+      }),
+    ),
+    shownDays: integer(1),
+    latestDay: nullable(perceptionDaySchema),
+    sleepMissingDays: nullable(integer(1)),
     generatedAt: timestamp,
   }),
 });
@@ -4111,6 +4146,8 @@ const schemasByType = {
   "perception.episode.snapshot": perceptionEpisodeSnapshotSchema,
   "perception.usage.read": perceptionUsageQuerySchema,
   "perception.usage.snapshot": perceptionUsageSnapshotSchema,
+  "perception.health.read": perceptionHealthQuerySchema,
+  "perception.health.snapshot": perceptionHealthSnapshotSchema,
   "perception.settings.change": perceptionSettingsChangeCommandSchema,
   "perception.deletion.plan": perceptionDeletionPlanQuerySchema,
   "perception.deletion.read": perceptionDeletionReadQuerySchema,

@@ -480,7 +480,7 @@ describe("npm run eval", () => {
     });
     const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
     expect(round).toMatchObject({
-      schema: "himawari-eval-round.v2",
+      schema: "himawari-eval-round.v3",
       suite: "recall",
       features: ["memory"],
       set: "regression",
@@ -523,6 +523,80 @@ describe("npm run eval", () => {
       ["q1", true],
       ["q2", false],
     ]);
+  });
+
+  it("keeps each question's one-line title and, when it failed, the one-line reason", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, title: "林峰是谁" },
+        {
+          id: "q2",
+          sha256: HASH,
+          ok: false,
+          title: "周岚是什么人",
+          reason: "没找出 colleague-zhou",
+        },
+      ],
+    });
+    const result = run(root, "--suite", "recall", "--record");
+    expect(result.status, result.stderr).toBe(0);
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    expect(round.questions.map(({ id, title, reason }) => [id, title, reason])).toEqual([
+      ["q1", "林峰是谁", undefined],
+      ["q2", "周岚是什么人", "没找出 colleague-zhou"],
+    ]);
+  });
+
+  it("runs a suite on private questions, marks the round private and keeps it out of the repository", () => {
+    const root = fixture({
+      files: {
+        "run.mjs": `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.EVAL_RESULT, JSON.stringify({ schema: "himawari-eval-result.v1", questions: [{ id: process.env.EVAL_QUESTIONS_FILE + "#p1", sha256: "${"a".repeat(64)}", ok: false, title: "私有题", reason: "没过" }] }));\n`,
+      },
+    });
+    const privateFile = join(root, "private-questions.json");
+    writeFileSync(privateFile, '{"questions":[{"id":"p1"}]}');
+    const target = join(root, "outside.jsonl");
+    const result = run(
+      root,
+      "--suite",
+      "recall",
+      "--questions-file",
+      privateFile,
+      "--record-to",
+      target,
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const round = JSON.parse(readFileSync(target, "utf8"));
+    expect(round).toMatchObject({ suite: "recall", private: true });
+    expect(round.questions[0]).toMatchObject({ id: `${privateFile}#p1`, title: "私有题" });
+    expect(round.questionsSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(() => readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8")).toThrow();
+  });
+
+  it("REVERSE: refuses to write private rounds into the repository", () => {
+    const root = fixture({ files: { "run.mjs": "process.exit(0);\n" } });
+    const privateFile = join(root, "private-questions.json");
+    writeFileSync(privateFile, "{}");
+    const result = run(root, "--suite", "recall", "--questions-file", privateFile, "--record");
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("私有题的成绩不写进仓库");
+  });
+
+  it("rejects a title or reason that is empty, too long, or a reason on a passed question", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, title: "", reason: "不该有" },
+        { id: "q2", sha256: HASH, ok: false, title: "长".repeat(121), reason: "因".repeat(301) },
+      ],
+    });
+    const result = run(root, "--suite", "recall");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("questions[0].title 必须是 1 到 120 个字的一句话");
+    expect(result.stderr).toContain("questions[0].reason 只写在没过的题上");
+    expect(result.stderr).toContain("questions[1].title 必须是 1 到 120 个字的一句话");
+    expect(result.stderr).toContain("questions[1].reason 必须是 1 到 300 个字的一句话");
   });
 
   it("fails the round when the reported metric misses the gate or is not reported", () => {

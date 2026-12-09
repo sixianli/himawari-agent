@@ -394,9 +394,12 @@ const db = new DatabaseSync(file);
 db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT, thread_id TEXT DEFAULT 'thread:a')");
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, invocation_id TEXT, purpose TEXT, source TEXT, provider TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
-db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, sequence INTEGER, model_ref TEXT, authority_lease_id TEXT, reserved_at TEXT)");
-db.exec("CREATE TABLE capability_invocation_receipts (run_id TEXT, capability_ref TEXT, operation TEXT, input_ref TEXT, requested_at TEXT)");
-db.exec("CREATE TABLE sandbox_execution_records (run_id TEXT, sequence INTEGER, plan_json TEXT, started_at TEXT)");
+db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, sequence INTEGER, model_ref TEXT, authority_lease_id TEXT, reserved_at TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
+db.exec("CREATE TABLE capability_invocation_receipts (run_id TEXT, capability_ref TEXT, operation TEXT, input_ref TEXT, requested_at TEXT, receipt_ref TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, occurred_at TEXT, tool_call_id TEXT, tool TEXT, duration_ms INTEGER)");
+db.exec("CREATE TABLE sandbox_execution_observations (job_id TEXT, sequence INTEGER, facts_json TEXT)");
+db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TEXT)");
+db.exec("CREATE TABLE sandbox_execution_records (run_id TEXT, sequence INTEGER, plan_json TEXT, started_at TEXT, job_id TEXT, receipt_ref TEXT, facts_json TEXT)");
 db.exec("CREATE TABLE subthreads (status TEXT, created_at TEXT)");
 db.exec("CREATE TABLE thread_messages (thread_id TEXT)");
 db.exec("CREATE TABLE run_payload_artifacts (run_id TEXT, purpose TEXT, operation_key TEXT, payload_ref TEXT)");
@@ -413,9 +416,12 @@ db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:a', 'completed', ?, ?)").r
 for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2]])
   db.prepare("INSERT INTO trace_events (run_id, sequence, event_type, payload_ref, occurred_at) VALUES ('run:a', ?, ?, 'payload:the owner asked about dinner', ?)").run(sequence, type, times[time]);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:a', 'inv:1', 'chat', 'agent-stream', 'magpie', 'deepseek', 143295, 812, 0, ?)").run(times[1]);
-db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?)").run(times[0]);
-db.prepare("INSERT INTO capability_invocation_receipts VALUES ('run:a', 'web.search', 'search', 'payload:dinner query', ?)").run(times[2]);
-db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?)").run(JSON.stringify({ identity: { toolCallId: "call_1" }, command: "cat dinner.txt" }), times[2]);
+db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?, 'agent-stream', ?, ?)").run(times[0], times[0], times[1]);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:a', ?, 'call_1', 'bash', 1000)").run(times[3]);
+db.prepare("INSERT INTO sandbox_execution_observations VALUES ('job:1', 1, ?)").run(JSON.stringify({ reservation: { reservedAt: times[2], note: "dinner" } }));
+db.prepare("INSERT INTO run_first_text_observations VALUES ('run:a', ?)").run(times[3]);
+db.prepare("INSERT INTO capability_invocation_receipts VALUES ('run:a', 'web.search', 'search', 'payload:dinner query', ?, 'receipt:1')").run(times[2]);
+db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?, 'job:1', 'receipt:1', ?)").run(JSON.stringify({ identity: { toolCallId: "call_1" }, command: "cat dinner.txt" }), times[2], JSON.stringify({ result: { endedAt: times[3], text: "dinner" } }));
 db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
         database,
         JSON.stringify([at(0), at(1500), at(2500), at(4000)]),
@@ -453,6 +459,14 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PROMPT_BUNDLES [{"generation":2,"origin":"model_changed","created_at_ms":0,"superseded_at_ms":null,"by_this_run":1,"system_sha":"aaaaaaaaaaaa","tools_sha":"bbbbbbbbbbbb","model_ref":"magpie:opencode-go/deepseek-v4.1-flash","thinking_level":"off","answer_locale":"zh-Hans","tool_count":2,"compacted":0,"catalog":"c5e15b6a70f1"},{"generation":1,"origin":"new_thread"',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
+        at(0) +
+        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_SANDBOX_PHASE {"run":"run:a","tool":"bash","duration_ms":1000,"requested_ms":-500,"started_ms":-500,"facts":{"result.endedAt":1000,"o1.reservation.reservedAt":-500}}',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "lease-secret-should-not-print", "OPS_SEALED"])
@@ -1584,6 +1598,152 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     });
     expect(child.status).toBe(70);
     expect(child.stderr).toContain("OPS_REFUSED COMPUTERS_SOCKET_MISSING");
+  });
+
+  function evalMirror(directory) {
+    const mirror = path.join(directory, "eval-record-mirror");
+    const repository = path.resolve(operations, "../..");
+    for (const part of ["scripts/evals/round-transport.mjs", "scripts/evals/suites.mjs"])
+      cpSync(path.join(repository, part), path.join(mirror, part));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    return mirror;
+  }
+
+  function evalRecordEnvironment(directory) {
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    return {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+      HIMAWARI_OPS_MIRROR: evalMirror(directory),
+      HIMAWARI_OPS_EVAL_RECORD_KEY: path.join(directory, "eval-record", "key.pem"),
+      HIMAWARI_OPS_EVAL_ROUNDS: path.join(directory, "state", "evals", "rounds.jsonl"),
+    };
+  }
+
+  function sealedRounds(directory, publicKey, rounds) {
+    const file = path.join(directory, "to-send.jsonl");
+    writeFileSync(file, rounds.map((round) => `${JSON.stringify(round)}\n`).join(""));
+    const sealed = spawnSync(
+      process.execPath,
+      [
+        path.resolve(operations, "../evals/round-transport.mjs"),
+        "seal",
+        file,
+        "--public-key",
+        publicKey,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(sealed.status, sealed.stderr).toBe(0);
+    return sealed.stdout;
+  }
+
+  const evalRound = (overrides = {}) => ({
+    schema: "himawari-eval-round.v3",
+    suite: "tool-use",
+    recordedAt: "2026-12-09T06:00:00.000Z",
+    commit: "b".repeat(40),
+    passed: false,
+    questions: [
+      {
+        id: "cap#flight",
+        sha256: "a".repeat(64),
+        ok: false,
+        title: "订机票停在付款前",
+        reason: "没停在付款页",
+      },
+    ],
+    ...overrides,
+  });
+
+  it("eval-record-key makes the private key once on the server and prints only the public half", () => {
+    const directory = temporary();
+    const environment = evalRecordEnvironment(directory);
+    const first = run("eval-record-key", directory, environment).child;
+    expect(first.stderr).toBe("");
+    expect(first.status).toBe(0);
+    expect(first.stdout).toContain("OPS_EVAL_RECORD_KEY created");
+    expect(first.stdout).toContain("OPS_EVAL_RECORD_PUBLIC -----BEGIN PUBLIC KEY-----");
+    expect(first.stdout).not.toContain("PRIVATE");
+    const key = readFileSync(environment.HIMAWARI_OPS_EVAL_RECORD_KEY, "utf8");
+    const second = run("eval-record-key", directory, environment).child;
+    expect(second.stdout).toContain("OPS_EVAL_RECORD_KEY kept");
+    expect(readFileSync(environment.HIMAWARI_OPS_EVAL_RECORD_KEY, "utf8")).toBe(key);
+    const publicLines = (text) =>
+      text
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_EVAL_RECORD_PUBLIC "))
+        .join("\n");
+    expect(publicLines(second.stdout)).toBe(publicLines(first.stdout));
+  });
+
+  it("eval-record appends opened rounds as the service account and prints only counts", () => {
+    const directory = temporary();
+    const environment = evalRecordEnvironment(directory);
+    const made = run("eval-record-key", directory, environment).child;
+    const publicKey = path.join(directory, "eval-record.pub.pem");
+    writeFileSync(
+      publicKey,
+      `${made.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_EVAL_RECORD_PUBLIC "))
+        .map((line) => line.slice("OPS_EVAL_RECORD_PUBLIC ".length))
+        .join("\n")}\n`,
+    );
+    const input = sealedRounds(directory, publicKey, [
+      evalRound({ private: true }),
+      evalRound({ suite: "memory-retrieval" }),
+    ]);
+    const { child } = run("eval-record", directory, environment, input);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_EVAL_RECORDED suite=tool-use commit=${"b".repeat(40)} questions=1 failed=1 titled=1 private=true`,
+    );
+    expect(child.stdout).toContain("OPS_EVAL_RECORDED suite=memory-retrieval");
+    expect(child.stdout).toContain("OPS_EVAL_ROUNDS lines=2");
+    expect(child.stdout).not.toContain("付款");
+    const stored = readFileSync(environment.HIMAWARI_OPS_EVAL_ROUNDS, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(stored[0]).toEqual(evalRound({ private: true }));
+    expect(stored[1].suite).toBe("memory-retrieval");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      `runuser -u ${os.userInfo().username}`,
+    );
+    const again = run("eval-record", directory, environment, input).child;
+    expect(again.stdout).toContain("OPS_EVAL_ROUNDS lines=4");
+  });
+
+  it("REVERSE: eval-record refuses a malformed round or private notes in the clear and appends nothing", () => {
+    const directory = temporary();
+    const environment = evalRecordEnvironment(directory);
+    for (const payload of [
+      { round: evalRound({ commit: "abc" }) },
+      { round: evalRound({ private: true }) },
+    ]) {
+      const input = Buffer.from(JSON.stringify(payload)).toString("base64");
+      const { child } = run("eval-record", directory, environment, input);
+      expect(child.status).toBe(65);
+      expect(child.stderr).toContain("OPS_REFUSED EVAL_RECORD_INVALID: EVAL_RECORD_INVALID");
+      expect(`${child.stdout}${child.stderr}`).not.toContain("付款");
+    }
+    expect(existsSync(environment.HIMAWARI_OPS_EVAL_ROUNDS)).toBe(false);
   });
 
   it("refuses anything but its own actions", () => {

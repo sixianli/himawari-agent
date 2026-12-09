@@ -35,13 +35,16 @@ systemd_dir="${HIMAWARI_OPS_SYSTEMD_DIR:-/etc/systemd/system}"
 keepalive_load="${HIMAWARI_OPS_KEEPALIVE_LOAD:-28}"
 keepalive_settle="${HIMAWARI_OPS_KEEPALIVE_SETTLE:-60}"
 keepalive_sample="${HIMAWARI_OPS_KEEPALIVE_SAMPLE:-30}"
+eval_record_key="${HIMAWARI_OPS_EVAL_RECORD_KEY:-/etc/himawari-eval-record/key.pem}"
+eval_rounds="${HIMAWARI_OPS_EVAL_ROUNDS:-$state_root/state/evals/rounds.jsonl}"
+eval_record_limit="${HIMAWARI_OPS_EVAL_RECORD_LIMIT:-8388608}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers, eval-record, eval-record-key"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -409,6 +412,52 @@ say("authorize_page", `status=${page.status} location=${location ? new URL(locat
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == eval-record-key ]]; then
+  if [[ -s "$eval_record_key" ]]; then
+    echo "OPS_EVAL_RECORD_KEY kept"
+  else
+    install -d -m 700 "$(dirname "$eval_record_key")" \
+      && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$eval_record_key.new" 2> /dev/null \
+      && chmod 600 "$eval_record_key.new" \
+      && mv "$eval_record_key.new" "$eval_record_key" \
+      || refuse EVAL_RECORD_KEY_FAILED "could not create the private key at $eval_record_key" 70
+    echo "OPS_EVAL_RECORD_KEY created"
+  fi
+  openssl pkey -in "$eval_record_key" -pubout 2> /dev/null | sed 's/^/OPS_EVAL_RECORD_PUBLIC /'
+  [[ "${PIPESTATUS[0]}" -eq 0 ]] || refuse EVAL_RECORD_KEY_UNREADABLE "$eval_record_key is not a private key" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == eval-record ]]; then
+  [[ -x "$node_bin" ]] || refuse EVAL_RECORD_NODE_MISSING "$node_bin is not executable" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/evals/round-transport.mjs scripts/evals/suites.mjs 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse EVAL_RECORD_SCRIPT_MISSING "main in $mirror has no scripts/evals/round-transport.mjs" 70
+  head -c "$((eval_record_limit + 1))" > "$work/in"
+  [[ "$(wc -c < "$work/in")" -le "$eval_record_limit" ]] || refuse EVAL_RECORD_TOO_LARGE "more than $eval_record_limit bytes on standard input" 65
+  key_arguments=()
+  [[ -s "$eval_record_key" ]] && key_arguments=(--key "$eval_record_key")
+  if ! "$node_bin" "$work/scripts/evals/round-transport.mjs" open "${key_arguments[@]}" < "$work/in" > "$work/lines" 2> "$work/error"; then
+    refuse EVAL_RECORD_INVALID "$(grep -E '^EVAL_RECORD_' "$work/error" | tail -1 | cut -c1-600)" 65
+  fi
+  install -d -o "$service_account" -m 700 "$(dirname "$eval_rounds")" || refuse EVAL_RECORD_DIRECTORY_FAILED "could not make $(dirname "$eval_rounds") for $service_account" 70
+  "$runuser_bin" -u "$service_account" -- flock "$eval_rounds.lock" sh -c 'cat >> "$1"' sh "$eval_rounds" < "$work/lines" \
+    || refuse EVAL_RECORD_APPEND_FAILED "could not append to $eval_rounds" 70
+  "$node_bin" --input-type=module -e '
+import { readFileSync } from "node:fs";
+for (const line of readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)) {
+  const round = JSON.parse(line);
+  const questions = Array.isArray(round.questions) ? round.questions : [];
+  console.log(`OPS_EVAL_RECORDED suite=${round.suite} commit=${round.commit} questions=${questions.length} failed=${questions.filter((question) => !question.ok).length} titled=${questions.filter((question) => question.title !== undefined).length} private=${round.private === true}`);
+}
+' "$work/lines"
+  echo "OPS_EVAL_ROUNDS lines=$(wc -l < "$eval_rounds" 2> /dev/null || echo unknown)"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -976,6 +1025,41 @@ for (const run of runs) {
   console.log(`OPS_TIMELINE_PROMPT_BUNDLES ${JSON.stringify(shape(start, all("SELECT generation, origin, created_at, superseded_at, created_by_run_id = ? AS by_this_run, substr(system_prompt_sha256, 1, 12) AS system_sha, substr(tools_sha256, 1, 12) AS tools_sha, json_extract(identity_json, '$.modelRef') AS model_ref, json_extract(identity_json, '$.thinkingLevel') AS thinking_level, json_extract(identity_json, '$.answerLocale') AS answer_locale, json_array_length(identity_json, '$.toolNames') AS tool_count, json_extract(identity_json, '$.compactionId') IS NOT NULL AS compacted, substr(json_extract(identity_json, '$.promptCatalogVersion'), 1, 12) AS catalog FROM thread_prompt_bundles WHERE thread_id = ? ORDER BY generation DESC LIMIT 6", run.id, run.thread_id)))}`);
   console.log(`OPS_TIMELINE_SUBTHREADS ${JSON.stringify(shape(start, all("SELECT status, created_at FROM subthreads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at", run.created_at, run.updated_at)))}`);
 }
+const phases = all(
+  "SELECT r.id, r.status, r.created_at, r.updated_at, f.first_text_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'memory.query') AS query_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'context.formed') AS formed_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started') AS model_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation') AS request_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' ORDER BY sequence LIMIT 1 OFFSET 1) AS response_at, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) AS tools, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS tools_before_text, (SELECT count(*) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' AND u.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS calls_before_text, (SELECT json_array(u.input_tokens, u.cache_read_tokens, u.output_tokens) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' ORDER BY u.occurred_at LIMIT 1) AS first_call, (SELECT json_group_array(json_array(i.source, CAST(round((julianday(i.started_at) - julianday(r.created_at)) * 86400000) AS INTEGER), CAST(round((julianday(i.settled_at) - julianday(i.started_at)) * 86400000) AS INTEGER))) FROM model_invocation_identities i WHERE i.run_id = r.id AND i.started_at <= coalesce((SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started'), r.updated_at)) AS before_model FROM runs r LEFT JOIN run_first_text_observations f ON f.run_id = r.id WHERE r.created_at > ? ORDER BY r.created_at",
+  new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+);
+if (!Array.isArray(phases)) console.log(`OPS_TIMELINE_PHASE ${JSON.stringify(phases)}`);
+else
+  for (const run of phases) {
+    const start = Date.parse(run.created_at);
+    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [] })}`);
+  }
+const instants = (start, value, prefix = "", found = {}) => {
+  if (typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/u.test(value) && /(At|_at)$/u.test(prefix)) found[prefix] = Date.parse(value) - start;
+  else if (value && typeof value === "object" && !Array.isArray(value))
+    for (const [key, inner] of Object.entries(value)) instants(start, inner, prefix ? `${prefix}.${key}` : key, found);
+  return found;
+};
+const parsed = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+const jobs = all(
+  "SELECT s.job_id, s.run_id, s.started_at, s.facts_json, (SELECT json_group_array(o.facts_json) FROM sandbox_execution_observations o WHERE o.job_id = s.job_id) AS observations, c.requested_at, t.tool, t.duration_ms, t.occurred_at FROM sandbox_execution_records s JOIN runs r ON r.id = s.run_id LEFT JOIN capability_invocation_receipts c ON c.receipt_ref = s.receipt_ref LEFT JOIN tool_call_observations t ON t.run_id = s.run_id AND t.tool_call_id = json_extract(s.plan_json, '$.identity.toolCallId') WHERE r.created_at > ? ORDER BY coalesce(c.requested_at, s.started_at) DESC LIMIT 40",
+  new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+);
+if (!Array.isArray(jobs)) console.log(`OPS_TIMELINE_SANDBOX_PHASE ${JSON.stringify(jobs)}`);
+else
+  for (const job of jobs) {
+    const start = job.occurred_at && job.duration_ms !== null ? Date.parse(job.occurred_at) - job.duration_ms : Date.parse(job.requested_at ?? job.started_at);
+    const facts = instants(start, parsed(job.facts_json));
+    (parsed(job.observations) ?? []).forEach((text, index) => Object.assign(facts, instants(start, parsed(text), `o${index + 1}`)));
+    console.log(`OPS_TIMELINE_SANDBOX_PHASE ${JSON.stringify({ run: job.run_id.slice(0, 22), tool: job.tool ?? null, duration_ms: job.duration_ms ?? null, requested_ms: offset(start, job.requested_at), started_ms: offset(start, job.started_at), facts })}`);
+  }
 JS
   ) 2>&1 | cut -c1-12000
   echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
