@@ -8,7 +8,9 @@ import { parse } from "yaml";
 import {
   APPROVAL_COMMAND,
   checkRefs,
+  commitsWithSamePrint,
   decide,
+  earliestPush,
   noticeBody,
   questionMap,
   questionSha256,
@@ -298,6 +300,126 @@ describe("评测保护：同意只认 Andy 本人", () => {
       reply(`${APPROVAL_COMMAND} 但先别合`, "2026-12-03T10:06:00Z"),
     ];
     expect(decide({ items, fingerprint: "f1", comments, owner: "sixianli" }).state).toBe("failure");
+  });
+});
+
+describe("评测保护：同意从推送那一刻起算", () => {
+  const items = [{ file: "evals/recall/dataset.json", detail: "删了题 q2" }];
+  const notice = (print, at) => ({
+    user: { login: "github-actions[bot]" },
+    body: noticeBody(items, print, "sixianli"),
+    created_at: at,
+    html_url: `https://example.test/${print}`,
+  });
+  const reply = (at) => ({
+    user: { login: "sixianli" },
+    body: APPROVAL_COMMAND,
+    created_at: at,
+    performed_via_github_app: null,
+  });
+
+  it("PR 1055：推送后、机器人提示前回的同意算数", () => {
+    const comments = [reply("2026-12-06T14:04:36Z"), notice("f1", "2026-12-06T14:05:00Z")];
+    expect(decide({ items, fingerprint: "f1", comments, owner: "sixianli" }).state).toBe("failure");
+    expect(
+      decide({
+        items,
+        fingerprint: "f1",
+        comments,
+        owner: "sixianli",
+        pushedAt: "2026-12-06T14:03:39Z",
+      }),
+    ).toMatchObject({ state: "success", postComment: false });
+  });
+
+  it("同意早于推送不算；还没发提示时照样补发", () => {
+    const early = [reply("2026-12-06T14:02:00Z")];
+    expect(
+      decide({
+        items,
+        fingerprint: "f1",
+        comments: early,
+        owner: "sixianli",
+        pushedAt: "2026-12-06T14:03:39Z",
+      }),
+    ).toMatchObject({ state: "failure", postComment: true });
+    const late = [reply("2026-12-06T14:04:36Z")];
+    expect(
+      decide({
+        items,
+        fingerprint: "f1",
+        comments: late,
+        owner: "sixianli",
+        pushedAt: "2026-12-06T14:03:39Z",
+      }),
+    ).toMatchObject({ state: "success", postComment: true });
+  });
+
+  it("推送时间取 GitHub 记下的最早一次 PR 运行，不看其他事件", () => {
+    expect(
+      earliestPush([
+        [
+          { event: "pull_request", created_at: "2026-12-06T14:07:11Z" },
+          { event: "workflow_run", created_at: "2026-12-06T13:00:00Z" },
+        ],
+        [{ event: "pull_request", created_at: "2026-12-06T14:03:40Z" }],
+      ]),
+    ).toBe("2026-12-06T14:03:40Z");
+    expect(earliestPush([[], [{ event: "schedule", created_at: "2026-12-06T13:00:00Z" }]])).toBe(
+      null,
+    );
+  });
+
+  it("PR 1125：合进 main 带来同一个文件的改动，PR 自己的改动没变，同意不失效", () => {
+    const { root } = repository();
+    const judge = (lines) => `${lines.join("\n")}\n`;
+    run(root, "checkout", "-q", "main");
+    write(root, { "evals/recall/judge-yes-no.md": judge(["只答是或否。", "", "第三行"]) });
+    commit(root, "main base judge");
+    run(root, "checkout", "-q", "change");
+    run(root, "merge", "-q", "--no-edit", "main");
+    write(root, {
+      "evals/recall/judge-yes-no.md": judge(["只答是或否。", "", "第三行", "PR 加的一行"]),
+    });
+    const approved = commit(root, "pr changes judge");
+    run(root, "checkout", "-q", "main");
+    write(root, {
+      "evals/recall/judge-yes-no.md": judge(["main 加的一行", "只答是或否。", "", "第三行"]),
+    });
+    commit(root, "main changes judge elsewhere");
+    run(root, "checkout", "-q", "change");
+    run(root, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "main");
+    const merged = run(root, "rev-parse", "HEAD");
+    const before = checkRefs(root, "main", approved);
+    const after = checkRefs(root, "main", merged);
+    expect(after.items).toEqual(before.items);
+    expect(after.fingerprint).toBe(before.fingerprint);
+    write(root, {
+      "evals/recall/judge-yes-no.md": judge([
+        "main 加的一行",
+        "只答是或否。",
+        "",
+        "第三行",
+        "PR 改过的一行",
+      ]),
+    });
+    const changed = commit(root, "pr changes its own line");
+    expect(checkRefs(root, "main", changed).fingerprint).not.toBe(before.fingerprint);
+  });
+
+  it("只往回找评测内容和现在一样的那几个提交，碰到不一样的就停", () => {
+    const { root } = repository();
+    write(root, { "evals/recall/dataset.json": { queries: [QUESTIONS.queries[0]] } });
+    const removed = commit(root, "remove q2");
+    write(root, { "evals/recall/dataset.json": QUESTIONS });
+    commit(root, "restore q2");
+    write(root, { "evals/recall/dataset.json": { queries: [QUESTIONS.queries[0]] } });
+    const again = commit(root, "remove q2 again");
+    write(root, { "packages/memory/index.ts": "export const x = 2;\n" });
+    const head = commit(root, "product change");
+    const print = checkRefs(root, "main", head).fingerprint;
+    expect(checkRefs(root, "main", removed).fingerprint).toBe(print);
+    expect(commitsWithSamePrint(root, "main", head, print)).toEqual([head, again]);
   });
 });
 

@@ -592,6 +592,12 @@ const main = async () => {
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  const timings = [];
+  for (const [label, argv] of [["true", ["true"]], ["true", ["true"]], ["true", ["true"]], ["node", ["node", "-e", "0"]], ["node", ["node", "-e", "0"]]]) {
+    const timed = await exec(owners.a, argv);
+    timings.push([label, Number(timed.seconds), timed.exitCode ?? timed.error ?? null]);
+  }
+  console.log(`OPS_PROBE_EXEC_SECONDS ${JSON.stringify(timings)}`);
   console.log(`OPS_PROBE_RESULT failed=${failed}`);
   process.exitCode = failed === 0 ? 0 : 1;
 };
@@ -601,6 +607,17 @@ main().catch((error) => {
 });
 JS
   )
+  local status=$? container step started
+  container="$("$docker_bin" ps --latest --quiet --filter label=io.himawari.computer 2>/dev/null)"
+  if [[ -n "$container" ]]; then
+    for step in "container inspect $container" "network ls --quiet" "exec $container true" "exec $container true" "exec $container node -e 0"; do
+      started="$(date +%s%N)"
+      # shellcheck disable=SC2086
+      "$docker_bin" $step >/dev/null 2>&1
+      echo "OPS_PROBE_DOCKER_MS ${step%% *} ${step##* } $(( ($(date +%s%N) - started) / 1000000 ))"
+    done
+  fi
+  return "$status"
 }
 
 if [[ "$action" == computers-probe ]]; then
@@ -1025,6 +1042,41 @@ for (const run of runs) {
   console.log(`OPS_TIMELINE_PROMPT_BUNDLES ${JSON.stringify(shape(start, all("SELECT generation, origin, created_at, superseded_at, created_by_run_id = ? AS by_this_run, substr(system_prompt_sha256, 1, 12) AS system_sha, substr(tools_sha256, 1, 12) AS tools_sha, json_extract(identity_json, '$.modelRef') AS model_ref, json_extract(identity_json, '$.thinkingLevel') AS thinking_level, json_extract(identity_json, '$.answerLocale') AS answer_locale, json_array_length(identity_json, '$.toolNames') AS tool_count, json_extract(identity_json, '$.compactionId') IS NOT NULL AS compacted, substr(json_extract(identity_json, '$.promptCatalogVersion'), 1, 12) AS catalog FROM thread_prompt_bundles WHERE thread_id = ? ORDER BY generation DESC LIMIT 6", run.id, run.thread_id)))}`);
   console.log(`OPS_TIMELINE_SUBTHREADS ${JSON.stringify(shape(start, all("SELECT status, created_at FROM subthreads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at", run.created_at, run.updated_at)))}`);
 }
+const phases = all(
+  "SELECT r.id, r.status, r.created_at, r.updated_at, f.first_text_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'memory.query') AS query_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'context.formed') AS formed_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started') AS model_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation') AS request_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' ORDER BY sequence LIMIT 1 OFFSET 1) AS response_at, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) AS tools, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS tools_before_text, (SELECT count(*) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' AND u.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS calls_before_text, (SELECT json_array(u.input_tokens, u.cache_read_tokens, u.output_tokens) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' ORDER BY u.occurred_at LIMIT 1) AS first_call, (SELECT json_group_array(json_array(i.source, CAST(round((julianday(i.started_at) - julianday(r.created_at)) * 86400000) AS INTEGER), CAST(round((julianday(i.settled_at) - julianday(i.started_at)) * 86400000) AS INTEGER))) FROM model_invocation_identities i WHERE i.run_id = r.id AND i.started_at <= coalesce((SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started'), r.updated_at)) AS before_model FROM runs r LEFT JOIN run_first_text_observations f ON f.run_id = r.id WHERE r.created_at > ? ORDER BY r.created_at",
+  new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+);
+if (!Array.isArray(phases)) console.log(`OPS_TIMELINE_PHASE ${JSON.stringify(phases)}`);
+else
+  for (const run of phases) {
+    const start = Date.parse(run.created_at);
+    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [] })}`);
+  }
+const instants = (start, value, prefix = "", found = {}) => {
+  if (typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/u.test(value) && /(At|_at)$/u.test(prefix)) found[prefix] = Date.parse(value) - start;
+  else if (value && typeof value === "object" && !Array.isArray(value))
+    for (const [key, inner] of Object.entries(value)) instants(start, inner, prefix ? `${prefix}.${key}` : key, found);
+  return found;
+};
+const parsed = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+const jobs = all(
+  "SELECT s.job_id, s.run_id, s.started_at, s.facts_json, (SELECT json_group_array(o.facts_json) FROM sandbox_execution_observations o WHERE o.job_id = s.job_id) AS observations, c.requested_at, t.tool, t.duration_ms, t.occurred_at FROM sandbox_execution_records s JOIN runs r ON r.id = s.run_id LEFT JOIN capability_invocation_receipts c ON c.receipt_ref = s.receipt_ref LEFT JOIN tool_call_observations t ON t.run_id = s.run_id AND t.tool_call_id = json_extract(s.plan_json, '$.identity.toolCallId') WHERE r.created_at > ? ORDER BY coalesce(c.requested_at, s.started_at) DESC LIMIT 40",
+  new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+);
+if (!Array.isArray(jobs)) console.log(`OPS_TIMELINE_SANDBOX_PHASE ${JSON.stringify(jobs)}`);
+else
+  for (const job of jobs) {
+    const start = job.occurred_at && job.duration_ms !== null ? Date.parse(job.occurred_at) - job.duration_ms : Date.parse(job.requested_at ?? job.started_at);
+    const facts = instants(start, parsed(job.facts_json));
+    (parsed(job.observations) ?? []).forEach((text, index) => Object.assign(facts, instants(start, parsed(text), `o${index + 1}`)));
+    console.log(`OPS_TIMELINE_SANDBOX_PHASE ${JSON.stringify({ run: job.run_id.slice(0, 22), tool: job.tool ?? null, duration_ms: job.duration_ms ?? null, requested_ms: offset(start, job.requested_at), started_ms: offset(start, job.started_at), facts })}`);
+  }
 JS
   ) 2>&1 | cut -c1-12000
   echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
