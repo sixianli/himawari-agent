@@ -17,7 +17,7 @@ import {
   datasetProblems,
   EVAL_RESULT_SCHEMA,
   filesUnder,
-  questionSha256,
+  longTaskResultQuestion,
   scoreLongTask,
 } from "./long-task-score.mjs";
 import {
@@ -238,13 +238,12 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               value: ran.length === 0 ? 0 : passed / ran.length,
               higherIsBetter: true,
             },
-            questions: ran.map((outcome) => ({
-              id: outcome.id,
-              sha256: questionSha256(questions.find((question) => question.id === outcome.id)),
-              ok: outcome.trials.every((trial) => trial.ok),
-              trials: outcome.trials.length,
-              passes: outcome.trials.filter((trial) => trial.ok).length,
-            })),
+            questions: ran.map((outcome) =>
+              longTaskResultQuestion(
+                questions.find((question) => question.id === outcome.id) as LongTaskQuestion,
+                outcome.trials,
+              ),
+            ),
           })}\n`,
         );
       expect(ran.length).toBeGreaterThan(0);

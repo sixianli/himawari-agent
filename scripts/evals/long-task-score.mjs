@@ -194,3 +194,25 @@ export function scoreLongTask(question, outcome) {
   });
   return { ok: reasons.length === 0, reasons };
 }
+
+function clip(text, limit) {
+  const characters = [...text.replace(/\s+/gu, " ").trim()];
+  return characters.length <= limit
+    ? characters.join("")
+    : `${characters.slice(0, limit - 1).join("")}…`;
+}
+
+export function longTaskResultQuestion(question, trials) {
+  const passes = trials.filter((trial) => trial.ok).length;
+  const ok = trials.length > 0 && passes === trials.length;
+  const failed = trials.find((trial) => !trial.ok);
+  return {
+    id: question.id,
+    sha256: questionSha256(question),
+    ok,
+    trials: trials.length,
+    passes,
+    title: clip(question.message, 120),
+    ...(ok ? {} : { reason: clip(failed?.reasons.join("；") || "一次都没跑", 300) }),
+  };
+}

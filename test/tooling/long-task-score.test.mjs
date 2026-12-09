@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
   datasetProblems,
+  longTaskResultQuestion,
   questionSha256,
   scoreLongTask,
 } from "../../scripts/evals/long-task-score.mjs";
+import { resultProblems } from "../../scripts/evals/suites.mjs";
 
 const dataset = JSON.parse(
   readFileSync(path.join(repositoryRoot, "test/fixtures/long-task-eval/questions.json"), "utf8"),
@@ -97,6 +99,39 @@ describe("长任务多轮题的题集", () => {
   it("题的指纹不随字段顺序变", () => {
     const reordered = Object.fromEntries(Object.entries(expense).reverse());
     expect(questionSha256(reordered)).toBe(questionSha256(expense));
+  });
+});
+
+describe("长任务题交给评测总账的每题结果", () => {
+  it("说明取题面；没过时理由取第一次没过的原因，几条用分号连起来", () => {
+    const question = longTaskResultQuestion(expense, [
+      { ok: true, reasons: [] },
+      { ok: false, reasons: ["最后一条回答里没有 20,400 或 20400", "没在时限内跑完"] },
+    ]);
+    expect(resultProblems({ schema: "himawari-eval-result.v1", questions: [question] })).toEqual(
+      [],
+    );
+    expect(question).toEqual({
+      id: "long/expense-report",
+      sha256: questionSha256(expense),
+      ok: false,
+      trials: 2,
+      passes: 1,
+      title: expense.message,
+      reason: "最后一条回答里没有 20,400 或 20400；没在时限内跑完",
+    });
+  });
+
+  it("全过时不带理由；理由太长也截短", () => {
+    const passed = longTaskResultQuestion(expense, [{ ok: true, reasons: [] }]);
+    expect(passed.reason).toBeUndefined();
+    const long = longTaskResultQuestion({ ...expense, message: `${"很长".repeat(80)}。后面` }, [
+      { ok: false, reasons: ["错".repeat(400)] },
+    ]);
+    expect([...long.title]).toHaveLength(120);
+    expect(long.title.endsWith("…")).toBe(true);
+    expect([...long.reason]).toHaveLength(300);
+    expect(resultProblems({ schema: "himawari-eval-result.v1", questions: [long] })).toEqual([]);
   });
 });
 
