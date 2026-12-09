@@ -9,6 +9,15 @@ import {
   type ActionUndoResult,
   type ClockPort,
 } from "@himawari-agent/application";
+import {
+  MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_SAVE_CAPABILITY_REF,
+  MEMORY_UPDATE_CAPABILITY_REF,
+} from "./production-memory-write.js";
+import {
+  REMINDER_CANCEL_CAPABILITY_REF,
+  REMINDER_SET_CAPABILITY_REF,
+} from "./production-reminder-writer.js";
 
 export interface ActionUndoTarget {
   readonly entry: ActionLedgerEntry;
@@ -48,8 +57,8 @@ export class ActionUndoService {
     this.#options = options;
   }
 
-  handles(tool: string): boolean {
-    return this.#options.handlers.has(tool);
+  handles(capabilityRef: string): boolean {
+    return this.#options.handlers.has(capabilityRef);
   }
 
   undo(id: string): Promise<ActionUndoOutcome> {
@@ -64,7 +73,7 @@ export class ActionUndoService {
     const { scope, ledger, clock } = this.#options;
     const original = await ledger.get({ ...scope, id });
     if (!original || original.undoOf !== null) return { kind: "not_found" };
-    const handler = this.#options.handlers.get(original.tool);
+    const handler = this.#options.handlers.get(original.capabilityRef);
     if (original.undo !== "program" || original.state !== "done" || !handler)
       return { kind: "not_undoable" };
     const undoId = undoEntryId(id);
@@ -137,16 +146,16 @@ export function actionUndoHandlers(options: {
   const handlers = new Map<string, ActionUndoHandler>();
   const { memory, reminders } = options;
   if (memory) {
-    handlers.set("memory_save", async ({ entry }) =>
+    handlers.set(MEMORY_SAVE_CAPABILITY_REF, async ({ entry }) =>
       memory.undoSave(`${entry.runId}:${entry.toolCallId}`),
     );
-    handlers.set("memory_update", async ({ entry, output }) => {
+    handlers.set(MEMORY_UPDATE_CAPABILITY_REF, async ({ entry, output }) => {
       const number = memoryNumber(await output());
       return number === undefined
         ? "gone"
         : memory.undoUpdate(`${entry.runId}:${entry.toolCallId}`, number);
     });
-    handlers.set("memory_forget", async ({ output }) => {
+    handlers.set(MEMORY_FORGET_CAPABILITY_REF, async ({ output }) => {
       const number = memoryNumber(await output());
       return number === undefined ? "gone" : memory.undoForget(number);
     });
@@ -161,11 +170,11 @@ export function actionUndoHandlers(options: {
           : "gone";
       };
     handlers.set(
-      "reminder_set",
+      REMINDER_SET_CAPABILITY_REF,
       reminder((id, at) => reminders.undoCreate(id, at)),
     );
     handlers.set(
-      "reminder_cancel",
+      REMINDER_CANCEL_CAPABILITY_REF,
       reminder((id, at) => reminders.undoCancel(id, at)),
     );
   }

@@ -241,8 +241,9 @@ it("[ADR-0322] undoing a saved memory puts it in the trash, writes the undo as i
     const { result, entry } = await s.run("memory.save", "call:save", {
       text: "2026年12月搬到东京",
       quote: "我下个月搬到东京",
+      source: "owner_said",
     });
-    expect(entry).toMatchObject({ tool: "memory_save", undo: "program", state: "done" });
+    expect(entry).toMatchObject({ tool: "memory_create", undo: "program", state: "done" });
     const memoryId = await s.state.byNumber({ ...scope, number: result["number"] as number });
     expect((await s.state.read(memoryId as never))?.status).toBe("active");
     s.advance(60_000);
@@ -256,7 +257,7 @@ it("[ADR-0322] undoing a saved memory puts it in the trash, writes the undo as i
         state: "done",
         errorCode: null,
         basis: "approved",
-        tool: "memory_save",
+        tool: "memory_create",
         undo: "none",
       },
     });
@@ -279,12 +280,14 @@ it("[ADR-0322] undoing an updated memory puts the earlier wording back, unless i
     const saved = await s.run("memory.save", "call:first", {
       text: "2026年12月搬到东京",
       quote: "我下个月搬到东京",
+      source: "owner_said",
     });
     const number = saved.result["number"] as number;
     const update = await s.run("memory.update", "call:update", {
       number,
       text: "2027年1月搬到东京",
       quote: "我下个月搬到东京",
+      source: "owner_said",
     });
     expect(await s.textOf(number)).toBe("2027年1月搬到东京");
     s.advance(1_000);
@@ -295,11 +298,13 @@ it("[ADR-0322] undoing an updated memory puts the earlier wording back, unless i
       number,
       text: "2027年2月搬到东京",
       quote: "我下个月搬到东京",
+      source: "owner_said",
     });
     await s.run("memory.update", "call:update-3", {
       number,
       text: "2027年3月搬到东京",
       quote: "我下个月搬到东京",
+      source: "owner_said",
     });
     expect(await s.undo.undo(again.entry.id)).toMatchObject({
       entry: { state: "not_done", errorCode: "UNDO_TARGET_CHANGED" },
@@ -316,6 +321,7 @@ it("[ADR-0322] undoing a forgotten memory brings it back", async () => {
     const saved = await s.run("memory.save", "call:keep", {
       text: "2026年12月搬到东京",
       quote: "我下个月搬到东京",
+      source: "owner_said",
     });
     const number = saved.result["number"] as number;
     const { entry } = await s.run("memory.forget", "call:forget", { number });
@@ -400,6 +406,7 @@ it("[ADR-0322] only finished one-tap entries can be undone: unknown ids, undo en
     const { entry } = await s.run("memory.save", "call:once", {
       text: "2026年12月搬到东京",
       quote: "我下个月搬到东京",
+      source: "owner_said",
     });
     const undone = await s.undo.undo(entry.id);
     expect(undone.kind).toBe("settled");
