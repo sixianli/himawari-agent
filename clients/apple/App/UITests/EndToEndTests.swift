@@ -221,12 +221,21 @@ final class EndToEndTests: XCTestCase {
         round(tool).tap()
         XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the round that used a tool does not show its step")
         attachScreenshot("a round that used a tool", app: app)
+        let step = app.buttons.matching(identifier: "tasks.step").firstMatch
+        XCTAssertTrue(step.waitForExistence(timeout: 10), "the step of the round that used a tool cannot be opened")
+        step.tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.output")).firstMatch.waitForExistence(timeout: 10), "the opened step does not show what came back")
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.input")).firstMatch.exists, "the opened step does not show what the tool was given")
+        attachScreenshot("one step opened", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(step.waitForExistence(timeout: 10), "going back from a step did not return to the round")
         app.navigationBars.buttons.firstMatch.tap()
 
         XCTAssertTrue(round(plain).waitForExistence(timeout: 10), "going back did not return to the tasks list")
         round(plain).tap()
         XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.round.noSteps")).firstMatch.waitForExistence(timeout: 10), "the round that used no tool does not say so")
         XCTAssertFalse(app.texts(containing: answers.toolActivity).firstMatch.exists, "the round that used no tool shows a tool step")
+        XCTAssertFalse(app.buttons.matching(identifier: "tasks.step").firstMatch.exists, "the round that used no tool has a step to open")
         attachScreenshot("a round that used no tool", app: app)
     }
 
@@ -306,14 +315,16 @@ final class EndToEndTests: XCTestCase {
         let text = "history \(UUID().uuidString.prefix(6))"
         send(text)
         let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        var vanished = 0
+        var vanishedFor = 0
+        var longestVanish = 0
         let deadline = Date().addingTimeInterval(90)
         while Date() < deadline, !answerFinished(to: text) {
-            if !app.shows(lastSeeded), !app.shows(sent) { vanished += 1 }
+            vanishedFor = !app.shows(lastSeeded) && !app.shows(sent) ? vanishedFor + 1 : 0
+            longestVanish = max(longestVanish, vanishedFor)
             try await Task.sleep(for: .milliseconds(200))
         }
         XCTAssertTrue(answerFinished(to: text), "the answer to \"\(text)\" never finished")
-        XCTAssertEqual(vanished, 0, "the earlier messages and the new one were both off screen while the new message was answered")
+        XCTAssertLessThan(longestVanish, 3, "the earlier messages and the new one were both off screen for \(longestVanish * 200) ms while the new message was answered, longer than the new message takes to rise into place")
     }
 
     func testEveryRowOnTheHimawariPageOpensAndSwipesBack() async throws {

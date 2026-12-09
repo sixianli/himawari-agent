@@ -250,7 +250,7 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
   if (owner.startsWith(TOOL_REQUEST))
     return {
       name: TOOL_NAME,
-      input: { activity: TOOL_ACTIVITY, activityIcon: "world-search" },
+      input: { query: owner, activity: TOOL_ACTIVITY, activityIcon: "world-search" },
     };
   if (owner.startsWith(APPROVAL_REQUEST))
     return {

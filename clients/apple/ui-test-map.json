@@ -48,16 +48,17 @@
       "uncovered": "演示场景里发消息不会真发出去；发送中、回答中、发两次只发一条、断网后补发，由端到端测试 EndToEndTests 用设置码和通行密钥登录真测试服务器后覆盖，这几个演示场景只用来截图"
     },
     {
-      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；进行中打字时停止和发送并排",
+      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；写文件时那一行变成文件卡片，点开看已写的部分；进行中打字时停止和发送并排；只在模型真在想时写“在想”",
       "scenes": [
         "16-chat-states-8-writing-file",
         "16-chat-states-11-preparing",
         "16-chat-states-12-thinking"
       ],
-      "checks": "写文件时那一行写“写 文件名”，不写“写入文件”；后面跟“已写 N KB · m:ss”；只跑了几秒的一轮不显示用时和大小；点这一行进这一轮的步骤页；进行中打字后停止钮还在，发送钮在它旁边；模型真在想时那一行写“在想”，还没开始想（在准备）时写“在准备”、不写“在想”",
+      "checks": "写文件时那一行变成文件卡片：文件名、“正在写 · 已写 N KB · m:ss”，不写“写入文件”；点卡片看到已写的部分（网页不露标签）；不写文件的一轮没有卡片，点那一行进这一轮的步骤页；只跑了几秒的一轮不显示用时和大小；进行中打字后停止钮还在，发送钮在它旁边；模型真在想时那一行写“在想”，还没开始想（在准备）时写“在准备”、不写“在想”",
       "tests": [
+        "HimawariUITests/ChatComposerTests/testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar",
+        "HimawariUITests/ChatComposerTests/testTheWorkingRowOpensThisRoundsSteps",
         "HimawariUITests/ChatComposerTests/testTheRowSaysThinkingOnlyWhileTheModelIsThinking",
-        "HimawariUITests/ChatComposerTests/testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps",
         "HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
         "HimawariUITests/ChatComposerTests/testTypingWhileItWorksKeepsStopBesideSend"
       ]
@@ -65,11 +66,12 @@
     {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
-      "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选中全文（不另开一页），点别处结束选择",
+      "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testReplyingQuotesTheAnswerAboveTheInputAndCancelTakesItAway",
         "HimawariUITests/ChatMessageMenuTests/testCopyingAnAnswerPutsItWhereYouCanPasteIt",
-        "HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt"
+        "HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt",
+        "HimawariUITests/ChatMessageMenuTests/testSelectingTextStartsFromTheWordUnderTheFingerNotTheWholeAnswer"
       ]
     },
     {
@@ -94,9 +96,10 @@
     {
       "feature": "发附件",
       "scenes": ["next-2-chat-attach"],
-      "checks": "附件面板列出文件、我现在的位置；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
+      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入栏上方；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
       "tests": [
-        "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain"
+        "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain",
+        "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar"
       ]
     },
     {
@@ -258,6 +261,14 @@
       ]
     },
     {
+      "feature": "Himawari 页“任务”：每一轮的步骤，每一步点进去看交给工具的内容和结果",
+      "scenes": [],
+      "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps"
+      ]
+    },
+    {
       "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
       "scenes": ["next-15-her-files"],
       "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来（旧版本的切换要连真实服务器，还没测）",
@@ -393,12 +404,12 @@
       "uncovered": "打开扩展要去系统设置，演示场景里只显示引导"
     },
     {
-      "feature": "聊天：往上翻后点“跳到最新”回到最后一条；消息滚到顶部时不从 Himawari 标志两边透出来",
+      "feature": "聊天：往上翻后点“跳到最新”回到最后一条；消息一直滚到顶部、Himawari 标志两边照常显示文字",
       "scenes": ["motion-scroll-under-glass"],
-      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方；往上滑时顶部 Himawari 标志两边是干净的底色、看不到消息文字，屏幕中间照常看得到消息文字",
+      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方；往上滑时顶部没有不透明的栏，Himawari 标志两边照常看得到消息文字，只有标志自己带一圈淡出的底色",
       "tests": [
         "HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar",
-        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt"
+        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari"
       ]
     },
     {

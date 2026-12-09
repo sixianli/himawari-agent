@@ -6,12 +6,6 @@
     "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
   },
   {
-    "file": "Sources/HimawariChat/MessageFilesView.swift",
-    "code": "system-secondary-text",
-    "count": 1,
-    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
-  },
-  {
     "file": "Sources/HimawariListen/ListenEvalKitView.swift",
     "code": "color-literal",
     "count": 1,

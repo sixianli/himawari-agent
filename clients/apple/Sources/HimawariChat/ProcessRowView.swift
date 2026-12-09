@@ -53,6 +53,8 @@ public struct ProcessRowView: View {
     private var content: some View {
         if offline, line.isInProgress {
             ProcessLineLabel(icon: .alertCircle, text: L.text("process.offline"), tint: .hmMuted, shimmering: false)
+        } else if case let .working(current, nil) = line, current.phase != .failed, current.phase != .unavailable, let name = current.writingFile {
+            WritingFileCard(step: current, name: name, since: since)
         } else if line.isInProgress, let openSteps {
             Button(action: openSteps) {
                 lineContent.contentShape(Rectangle())

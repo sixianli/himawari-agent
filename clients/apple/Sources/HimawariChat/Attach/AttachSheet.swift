@@ -15,6 +15,7 @@ struct AttachSheet: View {
     let failed: (AttachFailure) -> Void
     let close: () -> Void
     @State private var cameraOpen = false
+    @State private var libraryOpen = false
     @State private var filesOpen = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var locating = false
@@ -28,6 +29,7 @@ struct AttachSheet: View {
     private var full: Bool { room == 0 }
     private var allowsImages: Bool { limits.imageCharacters > 0 }
     private var chosenIds: Set<String> { Set(chosen.map(\.id)) }
+    private var pending: Int { chosen.count + loading.subtracting(dropped).count }
 
     var body: some View {
         NavigationStack {
@@ -43,6 +45,9 @@ struct AttachSheet: View {
                 }
                 Section {
                     if allowsImages {
+                        Button { libraryOpen = true } label: { row(.photo, L.text("attach.library")) }
+                            .disabled(full)
+                            .accessibilityIdentifier("attach.library")
                         Button { cameraOpen = true } label: { row(.camera, L.text("attach.camera")) }
                             .disabled(full)
                     }
@@ -69,12 +74,11 @@ struct AttachSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L.text("common.close"), systemImage: "xmark", action: close)
                 }
-                if allowsImages {
-                    ToolbarItem(placement: .primaryAction) {
-                        PhotosPicker(selection: $photos, maxSelectionCount: max(1, room), matching: .images) {
-                            Text(L.text("attach.photos"))
-                        }
-                        .disabled(full)
+                if pending > 0 {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L.format("attach.done", pending), action: close)
+                            .disabled(!loading.subtracting(dropped).isEmpty)
+                            .accessibilityIdentifier("attach.done")
                     }
                 }
             }
@@ -83,6 +87,7 @@ struct AttachSheet: View {
             if allowsImages, readsPhotoLibrary { await recent.start() }
         }
         .onDisappear { recent.stop() }
+        .photosPicker(isPresented: $libraryOpen, selection: $photos, maxSelectionCount: max(1, room), matching: .images)
         .fullScreenCover(isPresented: $cameraOpen) {
             CameraPicker { image in
                 cameraOpen = false
@@ -344,7 +349,7 @@ struct AttachmentChips: View {
                 .frame(width: DesignTokens.Chat.attachRowTile, height: DesignTokens.Chat.attachRowTile)
                 .clipShape(Circle())
         } else {
-            Icon(attachment.place != nil ? .mapPin : .fileText, size: DesignTokens.Chat.attachRowIcon)
+            Icon(attachment.place != nil ? .mapPin : FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
         }
     }
 }

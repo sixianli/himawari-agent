@@ -66,16 +66,4 @@ extension M {
             }
         }
     }
-
-    static func fileIcon(_ kind: OwnerFile.Kind) -> IconName {
-        switch kind {
-        case .document: .fileText
-        case .data: .fileSpreadsheet
-        case .image: .photo
-        case .web: .world
-        case .code: .code
-        case .pdf: .fileText
-        case .other: .fileText
-        }
-    }
 }

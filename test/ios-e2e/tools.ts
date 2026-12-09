@@ -93,7 +93,7 @@ export function e2eTools(input: {
       capabilityRef: LOOKUP_CAPABILITY,
       capabilityHandleRef: HANDLE,
       description: "Look something up for the end-to-end test.",
-      parameters: { type: "object", properties: {} },
+      parameters: { type: "object", properties: { query: { type: "string" } } },
     },
     {
       name: APPROVAL_TOOL,

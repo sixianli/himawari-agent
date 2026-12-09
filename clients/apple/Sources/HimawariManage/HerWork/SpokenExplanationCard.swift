@@ -18,7 +18,7 @@ public struct SpokenExplanationCard: View {
     public var body: some View {
         content
             .padding(DesignTokens.Options.paddingHorizontal)
-            .frame(maxWidth: DesignTokens.Size.bubbleMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.hmFillStrong, in: RoundedRectangle(cornerRadius: DesignTokens.Chat.whyCardRadius, style: .continuous))
             .task { await store.load() }
             .alert(M.whySaveFailed, isPresented: Binding(get: { store.failedSave }, set: { store.failedSave = $0 })) {}
