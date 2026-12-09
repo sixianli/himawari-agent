@@ -2101,7 +2101,14 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const deadlines = record(input["deadlines"], "configuration.deadlines");
   rejectUnknown(
     deadlines,
-    ["runMs", "workerRequestMs", "providerRequestMs", "commandWaitMs", "backgroundCommandMs"],
+    [
+      "runMs",
+      "workerRequestMs",
+      "providerRequestMs",
+      "commandWaitMs",
+      "backgroundCommandMs",
+      "approvalWaitMs",
+    ],
     "configuration.deadlines",
   );
   const runPolicy =
@@ -2282,6 +2289,16 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
               "configuration.deadlines.backgroundCommandMs",
               1000,
               86_400_000,
+            ),
+          }),
+      ...(deadlines["approvalWaitMs"] === undefined
+        ? {}
+        : {
+            approvalWaitMs: integer(
+              deadlines["approvalWaitMs"],
+              "configuration.deadlines.approvalWaitMs",
+              60_000,
+              30 * 86_400_000,
             ),
           }),
     }),

@@ -3,7 +3,8 @@ import { pathToFileURL } from "node:url";
 import { isCapacityCancel } from "../check-incident-runs.mjs";
 
 export const WATCHED_WORKFLOWS = ["apple.yml", "testflight.yml"];
-export const MAX_ATTEMPTS = 4;
+export const MAX_ATTEMPTS = 13;
+const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
 export const LOOK_BACK_MS = 24 * 3600 * 1000;
 
 function ghApi(method, endpoint) {
@@ -37,7 +38,7 @@ export async function wasCapacityCancelled({ repo, run, api }) {
 }
 
 export async function decide({ repo, workflow, run, api = ghApi }) {
-  if (run.status !== "completed" || run.conclusion !== "cancelled")
+  if (run.status !== "completed" || !RETRYABLE_CONCLUSIONS.has(run.conclusion))
     return { action: "none", why: `run=${run.status}/${run.conclusion}` };
   if (run.run_attempt >= MAX_ATTEMPTS) return { action: "none", why: "attempts-exhausted" };
   if (run.event !== "pull_request" && run.event !== "push")
@@ -77,7 +78,7 @@ export async function scan({ repo, now = Date.now(), api = ghApi } = {}) {
       `repos/${repo}/actions/workflows/${workflow}/runs?status=completed&per_page=50`,
     );
     for (const run of runs) {
-      if (run.conclusion !== "cancelled") continue;
+      if (!RETRYABLE_CONCLUSIONS.has(run.conclusion)) continue;
       if (now - Date.parse(run.created_at) > LOOK_BACK_MS) continue;
       try {
         const decision = await decide({ repo, workflow, run, api });

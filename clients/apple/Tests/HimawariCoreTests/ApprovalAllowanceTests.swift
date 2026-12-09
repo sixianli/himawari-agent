@@ -81,10 +81,10 @@ import Testing
     }
 
     @Test func pickingDaysWithoutAKnownCountSendsNoScope() async throws {
-        let exchange = RecordingExchange([challengeReply, ok])
+        let exchange = RecordingExchange([ok])
         let reply = try await api(exchange).respond(to: approval(), approved: true, allowFor: .days, days: nil, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .recorded(status: "approved"))
-        #expect(exchange.requests.count == 2)
+        #expect(exchange.requests.count == 1)
     }
 
     @Test func allowingForThisTaskSendsNullDays() async throws {
@@ -96,19 +96,20 @@ import Testing
     }
 
     @Test func onlyThisTimeSendsNoScope() async throws {
-        let exchange = RecordingExchange([challengeReply, ok])
+        let exchange = RecordingExchange([ok])
         let reply = try await api(exchange).respond(to: approval(), approved: true, allowFor: .once, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .recorded(status: "approved"))
-        #expect(exchange.requests.count == 2)
+        #expect(exchange.requests.count == 1)
+        #expect(exchange.requests[0].value(forHTTPHeaderField: "Signature-Input")?.contains("confirm=(") != true)
     }
 
     @Test func decliningOrAnOnceOnlyCardSendsNoScopeWhateverWasPicked() async throws {
-        let declined = RecordingExchange([challengeReply, ok])
+        let declined = RecordingExchange([ok])
         _ = try await api(declined).respond(to: approval(), approved: false, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
-        #expect(declined.requests.count == 2)
-        let spending = RecordingExchange([challengeReply, ok])
+        #expect(declined.requests.count == 1)
+        let spending = RecordingExchange([ok])
         _ = try await api(spending).respond(to: approval(intent: #""intentId":"owner-scope:a","estimatedCostMicros":1"#), approved: true, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
-        #expect(spending.requests.count == 2)
+        #expect(spending.requests.count == 1)
     }
 
     @Test func aFailedScopeStillCountsTheApproval() async throws {

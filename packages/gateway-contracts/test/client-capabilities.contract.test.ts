@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_CAPABILITY_TABLE,
-  CLIENT_PAGE_TABLE,
   CLIENT_GATEWAY_MESSAGE_TYPES,
   CLIENT_GATEWAY_SCHEMAS,
   CLIENT_GATEWAYS,
+  CLIENT_PAGE_TABLE,
   CLIENT_RESPONSE_ONLY_TYPES,
   ContractValidationError,
   findClientCapability,
@@ -64,6 +64,34 @@ describe("[第11批] 客户端能力表", () => {
     expect(findClientCapability("thread-v3", "thread.background.stop")?.tier).toBe("tighten");
     expect(findClientCapability("thread-v3", "thread.message.submit")?.tier).toBe("not_on_phone");
     expect(findClientCapability("thread-v3", "thread.delete_permanently")?.tier).toBe("change");
+  });
+
+  it("点选项和回应同意卡片本身不要面容，需要面容的由服务器按动作本身的风险再要求", () => {
+    expect(findClientCapability("thread-v3", "thread.option.choose")?.tier).toBe("routine");
+    expect(findClientCapability("v2", "approval.respond")?.tier).toBe("tighten");
+    expect(findClientCapability("v2", "approval.allowance.set")?.tier).toBe("change");
+  });
+
+  it("Himawari 自己这边、能撤回的主动、偏好和设备改名不要面容，仍写审计", () => {
+    for (const type of [
+      "proactive.insight.respond",
+      "proactive.decision.rate",
+      "proactive.audit.respond",
+      "proactive.review.rate",
+      "proactive.review.checkup",
+      "proactive.settings.set",
+      "proactive.source.settings.set",
+      "suggestion.respond",
+      "reflection.configure",
+      "improvement.review",
+      "owner.preferences.set",
+      "quiet_hours.set",
+      "think.settings.change",
+      "device.rename",
+    ])
+      expect(findClientCapability("v2", type)?.tier, type).toBe("tighten");
+    expect(findClientCapability("v2", "device.revoke")?.tier).toBe("change");
+    expect(findClientCapability("v2", "perception.settings.change")?.tier).toBe("change");
   });
 
   it("只有让 Himawari 收集得更少的那个值算收紧，往回打开要面容", () => {
@@ -135,7 +163,6 @@ describe("[第11批] 客户端能力表", () => {
     ])
       expect(tiers(type), type).toBe("read");
     for (const type of [
-      "device.rename",
       "device.revoke",
       "login.device.revoke",
       "login.devices.revoke_others",
@@ -148,12 +175,8 @@ describe("[第11批] 客户端能力表", () => {
 
   it("正文还带别的设置的开关整个算改，暂停提醒用只有方向的单独类型", () => {
     const settings = findClientCapability("v2", "proactive.settings.set");
-    expect(settings?.tier).toBe("change");
+    expect(settings?.tier).toBe("tighten");
     expect(settings?.tightenPayload).toBeUndefined();
-    expect(
-      settings &&
-        requiredClientTier(settings, { enabled: false, quietHours: [], importantSenders: [] }),
-    ).toBe("change");
     expect(findClientCapability("v2", "proactive.pause")?.tier).toBe("tighten");
     const { schemaVersion, schema } = CLIENT_GATEWAY_SCHEMAS.v2;
     expect(() =>
@@ -234,7 +257,7 @@ describe("[第11批] 客户端能力表", () => {
       expect(entry.tier, entry.type).toBe("not_on_phone");
       expect(entry.reason, entry.type).toContain("多端分工");
     }
-    expect(findClientCapability("v2", "approval.respond")?.tier).toBe("change");
+    expect(findClientCapability("v2", "approval.respond")?.tier).toBe("tighten");
     expect(findClientCapability("v2", "capability.list")?.tier).toBe("read");
   });
 });

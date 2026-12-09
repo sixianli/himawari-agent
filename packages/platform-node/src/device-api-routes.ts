@@ -325,6 +325,14 @@ export type DeviceConnectionAddOutcome =
   | { readonly outcome: "invalid_address" }
   | { readonly outcome: "unreachable" };
 
+export type DeviceConnectionOutcome =
+  | "connected"
+  | "denied"
+  | "expired"
+  | "refused"
+  | "exchange_failed"
+  | "failed";
+
 export interface DeviceConnectionsPort {
   list(): Promise<readonly DeviceConnection[]>;
   begin(input: {
@@ -335,7 +343,7 @@ export interface DeviceConnectionsPort {
   complete(input: {
     readonly deviceId: string;
     readonly state: string;
-  }): Promise<"connected" | "denied" | "failed">;
+  }): Promise<DeviceConnectionOutcome>;
   disconnect(input: { readonly connection: string }): Promise<boolean | undefined>;
   add(input: {
     readonly serverUrl: string;

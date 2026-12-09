@@ -199,8 +199,12 @@ extension DeviceAPI: DeviceActionTransport {
             semanticSnapshotHash: approval.semanticSnapshotHash
         )
         do {
-            let challenge = try await issueConfirmChallenge()
-            _ = try await gatewayCall("approval.respond", risk: approval.finalRisk, command: true, payload, nonce: challenge, confirm: signer, reason: reason)
+            if approved && (approval.recentAuthenticationRequired || allowance != nil) {
+                let challenge = try await issueConfirmChallenge()
+                _ = try await gatewayCall("approval.respond", risk: approval.finalRisk, command: true, payload, nonce: challenge, confirm: signer, reason: reason)
+            } else {
+                _ = try await gatewayCall("approval.respond", risk: approval.finalRisk, command: true, payload)
+            }
         } catch let DeviceAPIError.server(status, _, _, _) where status == 409 {
             return .changed
         }
