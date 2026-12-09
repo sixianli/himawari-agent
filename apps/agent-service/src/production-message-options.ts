@@ -82,7 +82,7 @@ export class OfferOptionsInputError extends Error {
 
 export function offerOptionsDescriptor(): RuntimeToolDescriptor {
   return {
-    name: "offer_options",
+    name: "reply_options_create",
     capabilityRef: OFFER_OPTIONS_CAPABILITY_REF,
     capabilityHandleRef: null,
     description: TOOL_OFFER_OPTIONS.text,

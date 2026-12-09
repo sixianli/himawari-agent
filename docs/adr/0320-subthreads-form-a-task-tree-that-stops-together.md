@@ -32,7 +32,7 @@ verified_at: "d7f08f89489608346265a56f7182d4ad0e90dfb8"
 
 - 只有主对话能开子线程，`production-subthreads.ts` 的 `run()` 在对话不是主对话时直接拒绝。
 - 预算按每个子线程各算，默认值 `DEFAULT_SUBTHREAD_BUDGET_MICROS` 写死为 0.5 美元。
-- 停子线程只能由主对话里的模型调用 `stop_subthread`，它取消那个子线程的运行和定时任务；取消运行时没有撤回同意卡片的代码，App 里也没有停的按钮。
+- 停子线程只能由主对话里的模型调用 `subthread_stop`，它取消那个子线程的运行和定时任务；取消运行时没有撤回同意卡片的代码，App 里也没有停的按钮。
 - 没有检查游离子线程的程序。
 
 对标（2026-12-02 查）：Claude Code 允许子代理再开子代理，默认主对话下面最多 3 层，到上限时不给子代理开子代理的工具，后台子代理可以单独停（[子代理文档](https://code.claude.com/docs/en/sub-agents)）。OpenAI Codex 限制同时开着的子线程数，子线程的批准请求会冒到主界面并标明来自哪个子线程（[子代理文档](https://learn.chatgpt.com/docs/agent-configuration/subagents)）。Google ADK 用一个取消信号传遍整次运行，子代理、模型请求、正在调的工具一起中断，已经提交的事件保留（[取消运行](https://adk.dev/runtime/cancel/)）。三家都没有整棵树共用的费用预算，这一条是本项目按 ADR 0285 的花钱原则加的。

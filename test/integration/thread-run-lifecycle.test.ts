@@ -5055,7 +5055,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     for (const [ref, text] of [
       ["cite-ask-1", "上次你推荐的那本科幻小说叫什么？"],
       ["cite-ask-2", "明天早上 7:00 提醒我带伞"],
-      ["cite-recall", "以前对话里和主人这句话相关的原话"],
+      ["cite-recall", "以前对话里和用户这句话相关的原话"],
       ["cite-system", "你是助手。"],
     ] as const)
       await payloads.put(
