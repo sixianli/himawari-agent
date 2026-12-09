@@ -64,7 +64,14 @@ describe("inbox_events migration", () => {
       database,
       path.join(directory, "pre-migration.sqlite"),
     );
-    applyMigrations(database, migrations, { snapshot });
+    applyMigrations(
+      database,
+      migrations.slice(
+        0,
+        migrations.findIndex((migration) => migration.name === "drop_inbox_settings"),
+      ),
+      { snapshot },
+    );
 
     expect(
       database

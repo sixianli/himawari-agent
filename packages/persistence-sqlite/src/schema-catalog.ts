@@ -1049,13 +1049,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its message, its conversation, or Owner or Agent deletion",
   ),
   entry(
-    "inbox_settings",
-    "InboxStorePort",
-    "one row per Owner and Agent holding inbox settings the owner once changed in the app, as a small object of whole numbers; the app page is gone and nothing reads or writes it now, so its values move to the instance configuration and the table is dropped after that",
-    "metadata_only",
-    "cascade with Owner or Agent deletion",
-  ),
-  entry(
     "memory_review_items",
     "MemoryReviewStorePort",
     "one row per Memory and upstream Memory whose change put it up for review, with the reason, chain depth, the Memory it was reached through, whether the chain was cut short and how the owner answered; the upstream id carries no foreign key so a deleted upstream still explains the row",
