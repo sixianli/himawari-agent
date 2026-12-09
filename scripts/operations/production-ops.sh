@@ -515,10 +515,12 @@ computers_probe() {
   echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
   echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
-  (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" <<'JS'
+  local probe_runtime
+  probe_runtime="$("$docker_bin" ps --all --filter label=io.himawari.computer.runtime --format '{{.Label "io.himawari.computer.runtime"}}' 2>/dev/null | grep -m1 .)"
+  (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" "$probe_runtime" <<'JS'
 const { createConnection } = require("node:net");
 const { randomBytes } = require("node:crypto");
-const [socketPath, deadlineText] = process.argv.slice(2);
+const [socketPath, deadlineText, runtimeRoot] = process.argv.slice(2);
 const deadlineMs = Number(deadlineText);
 const owners = { a: "ops-probe-a", b: "ops-probe-b" };
 const mark = `probe-${randomBytes(8).toString("hex")}`;
@@ -536,7 +538,7 @@ const call = (request) =>
     });
     socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
   });
-const exec = async (ownerId, argv, { stdin, allowedDomains = [] } = {}) => {
+const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime } = {}) => {
   const started = Date.now();
   const reply = await call({
     method: "exec",
@@ -545,6 +547,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [] } = {}) => {
       argv,
       ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
       allowedDomains,
+      ...(runtime ? { runtime } : {}),
       deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
       maxOutputBytes: 1048576,
     },
@@ -575,6 +578,7 @@ const verdict = (name, pass, detail) => {
   if (!pass) failed += 1;
   console.log(`OPS_PROBE ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify(detail)}`);
 };
+const runnerTiming = "const { execFileSync } = require(\"node:child_process\");\nconst fs = require(\"node:fs\");\nconst root = \"/opt/himawari/node_modules/@himawari-agent\";\nconst runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;\nif (!fs.existsSync(runner)) { console.log(\"runner_missing\"); process.exit(0); }\nconst cache = \"/tmp/ops-probe-compile-cache\";\nconst time = (name, args, env = {}) => {\n  const started = Date.now();\n  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: \"ignore\", timeout: 60000 }); } catch {}\n  return `${name}=${Date.now() - started}`;\n};\nconst results = [\n  time(\"node\", [\"-e\", \"0\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runtime_pi_import\", [\"--input-type=module\", \"-e\", `await import(\"${root}/runtime-pi/dist/index.js\")`]),\n  time(\"runner_compile_cache_cold\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n  time(\"runner_compile_cache_warm\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n];\nlet files = 0;\nconst readStarted = Date.now();\nconst walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(\".js\") && files < 3000) { fs.readFileSync(full); files += 1; } } };\nwalk(\"/opt/himawari/node_modules\");\nresults.push(`read_${files}_js_files=${Date.now() - readStarted}`);\nfs.rmSync(cache, { recursive: true, force: true });\nconsole.log(results.join(\" \"));\n";
 const main = async () => {
   const write = await exec(owners.a, ["sh", "-c", 'printf %s "$1" > "$HOME/ops-probe.txt" && cat "$HOME/ops-probe.txt"', "sh", mark]);
   verdict("computer_runs_commands", write.exitCode === 0 && write.stdout === mark, { exitCode: write.exitCode, error: write.error, detail: write.detail, seconds: write.seconds });
@@ -598,6 +602,10 @@ const main = async () => {
     timings.push([label, Number(timed.seconds), timed.exitCode ?? timed.error ?? null]);
   }
   console.log(`OPS_PROBE_EXEC_SECONDS ${JSON.stringify(timings)}`);
+  if (runtimeRoot) {
+    const runner = await exec(owners.a, ["node", "-e", runnerTiming], { runtime: runtimeRoot });
+    console.log(`OPS_PROBE_RUNNER_MS ${String(runner.stdout ?? "").trim().slice(0, 600) || JSON.stringify({ exitCode: runner.exitCode, error: runner.error, detail: runner.detail })}`);
+  } else console.log("OPS_PROBE_RUNNER_MS no_runtime_label");
   console.log(`OPS_PROBE_RESULT failed=${failed}`);
   process.exitCode = failed === 0 ? 0 : 1;
 };
@@ -616,34 +624,6 @@ JS
       "$docker_bin" $step >/dev/null 2>&1
       echo "OPS_PROBE_DOCKER_MS ${step%% *} ${step##* } $(( ($(date +%s%N) - started) / 1000000 ))"
     done
-    echo "OPS_PROBE_RUNNER_MS $("$docker_bin" exec "$container" node -e '
-const { execFileSync } = require("node:child_process");
-const fs = require("node:fs");
-const root = "/opt/himawari/node_modules/@himawari-agent";
-const runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;
-if (!fs.existsSync(runner)) { console.log("runner_missing"); process.exit(0); }
-const cache = "/tmp/ops-probe-compile-cache";
-const time = (name, args, env = {}) => {
-  const started = Date.now();
-  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: "ignore", timeout: 60000 }); } catch {}
-  return `${name}=${Date.now() - started}`;
-};
-const results = [
-  time("node", ["-e", "0"]),
-  time("runner_imports", [runner, "{}"]),
-  time("runner_imports", [runner, "{}"]),
-  time("runtime_pi_import", ["--input-type=module", "-e", `await import("${root}/runtime-pi/dist/index.js")`]),
-  time("runner_compile_cache_cold", [runner, "{}"], { NODE_COMPILE_CACHE: cache }),
-  time("runner_compile_cache_warm", [runner, "{}"], { NODE_COMPILE_CACHE: cache }),
-];
-let files = 0;
-const readStarted = Date.now();
-const walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(".js") && files < 3000) { fs.readFileSync(full); files += 1; } } };
-walk("/opt/himawari/node_modules");
-results.push(`read_${files}_js_files=${Date.now() - readStarted}`);
-fs.rmSync(cache, { recursive: true, force: true });
-console.log(results.join(" "));
-' 2>&1 | tr '\n' ' ' | cut -c1-600)"
   fi
   return "$status"
 }
