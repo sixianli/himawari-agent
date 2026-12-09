@@ -107,6 +107,24 @@ describe("testOutcomes", () => {
       ["t/b.test.ts::*", "failed"],
     ]);
   });
+
+  it("keeps a failure when the same file also ran in another project that a stopped run skipped, in either order", () => {
+    const copy = (status) => ({
+      name: "/repo/t/wording.test.ts",
+      status: status === "failed" ? "failed" : "passed",
+      assertionResults: [{ fullName: "keeps the word out", status }],
+    });
+    for (const order of [
+      ["failed", "skipped"],
+      ["skipped", "failed"],
+    ])
+      expect([...testOutcomes({ testResults: order.map(copy) }, "/repo")]).toEqual([
+        ["t/wording.test.ts::keeps the word out", "failed"],
+      ]);
+    expect([...testOutcomes({ testResults: [copy("passed"), copy("skipped")] }, "/repo")]).toEqual([
+      ["t/wording.test.ts::keeps the word out", "passed"],
+    ]);
+  });
 });
 
 describe("judgeCoreChanges", () => {
