@@ -57,7 +57,6 @@ final class RisingLayout: UICollectionViewCompositionalLayout {
         guard rising.contains(itemIndexPath), let attributes = layoutAttributesForItem(at: itemIndexPath)?.copy() as? UICollectionViewLayoutAttributes else {
             return super.initialLayoutAttributesForAppearingItem(at: itemIndexPath)
         }
-        attributes.alpha = 0
         attributes.transform = CGAffineTransform(translationX: 0, y: attributes.size.height)
         return attributes
     }
