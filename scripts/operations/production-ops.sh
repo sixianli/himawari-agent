@@ -986,6 +986,31 @@ else
     const start = Date.parse(run.created_at);
     console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [] })}`);
   }
+const instants = (start, value, prefix = "", found = {}) => {
+  if (typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/u.test(value) && /(At|_at)$/u.test(prefix)) found[prefix] = Date.parse(value) - start;
+  else if (value && typeof value === "object" && !Array.isArray(value))
+    for (const [key, inner] of Object.entries(value)) instants(start, inner, prefix ? `${prefix}.${key}` : key, found);
+  return found;
+};
+const parsed = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+const jobs = all(
+  "SELECT s.job_id, s.run_id, s.started_at, s.facts_json, (SELECT json_group_array(o.facts_json) FROM sandbox_execution_observations o WHERE o.job_id = s.job_id) AS observations, c.requested_at, t.tool, t.duration_ms, t.occurred_at FROM sandbox_execution_records s JOIN runs r ON r.id = s.run_id LEFT JOIN capability_invocation_receipts c ON c.receipt_ref = s.receipt_ref LEFT JOIN tool_call_observations t ON t.run_id = s.run_id AND t.tool_call_id = json_extract(s.plan_json, '$.identity.toolCallId') WHERE r.created_at > ? ORDER BY coalesce(c.requested_at, s.started_at) DESC LIMIT 40",
+  new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+);
+if (!Array.isArray(jobs)) console.log(`OPS_TIMELINE_SANDBOX_PHASE ${JSON.stringify(jobs)}`);
+else
+  for (const job of jobs) {
+    const start = job.occurred_at && job.duration_ms !== null ? Date.parse(job.occurred_at) - job.duration_ms : Date.parse(job.requested_at ?? job.started_at);
+    const facts = instants(start, parsed(job.facts_json));
+    (parsed(job.observations) ?? []).forEach((text, index) => Object.assign(facts, instants(start, parsed(text), `o${index + 1}`)));
+    console.log(`OPS_TIMELINE_SANDBOX_PHASE ${JSON.stringify({ run: job.run_id.slice(0, 22), tool: job.tool ?? null, duration_ms: job.duration_ms ?? null, requested_ms: offset(start, job.requested_at), started_ms: offset(start, job.started_at), facts })}`);
+  }
 JS
   ) 2>&1 | cut -c1-12000
   echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
