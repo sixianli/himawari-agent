@@ -10,7 +10,7 @@
 "NSMotionUsageDescription" = "AirPods が耳に入っているかを確かめ、呼んだのがあなたかを見分けます。";
 "NSLocationWhenInUseUsageDescription" = "どこに着いて、どのくらいいたかを記録し、あなた自身のサーバーに保存します。「いまいる場所」をタップしたときは、現在地を Himawari に送ります。";
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "Himawari を開いていなくても、どこに着いてどのくらいいたかを記録し、あなた自身のサーバーに保存します。";
-"NSHealthShareUsageDescription" = "睡眠・歩数・安静時心拍数・ワークアウトを 1 日 1 回読み取り、1 日 1 件の要約としてあなた自身のサーバーに保存します。";
+"NSHealthShareUsageDescription" = "睡眠・歩数・安静時心拍数・ワークアウトを 1 日 1 回読み取り、1 日 1 件の要約としてあなた自身のサーバーに保存します。その日の詳細を聞かれたときはその場で読み、保存しません。";
 "NSHealthUpdateUsageDescription" = "Himawari はヘルスケアデータを読み取るだけで、ヘルスケア App には何も書き込みません。";
 "NSPhotoLibraryUsageDescription" = "新しく撮った写真とスクリーンショットの日時と場所を記録します。その写真そのものはアップロードしません。「+」で選んだ写真は Himawari に送ります。";
 "CurrentLocation" = "「今どこ」「近くに何がある」と聞かれたとき、正確に答えるには正確な位置情報が必要です。";

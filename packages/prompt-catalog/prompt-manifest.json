@@ -1837,6 +1837,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.device-action.usage.health-read": {
+    "sha256": "dcbd0c36c3789c73a8baf7d6aaae202138b535613d4db6c5ea4d080c17a8ee48",
+    "changedIn": "健康页重做",
+    "reason": "新增 health.read：当场读 iPhone 健康细节、不存"
+  },
   "tools.result.device-action.usage.home-control": {
     "sha256": "019ac8182fa7427aba5bd7784cb667e94d77cbfeb70389ea8baa002518976ff8",
     "changedIn": "提示词改版 PR②",

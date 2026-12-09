@@ -34,6 +34,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_UNKNOWN,
   TOOL_RESULT_DEVICE_ACTION_USAGE_CALENDAR_CHANGE,
   TOOL_RESULT_DEVICE_ACTION_USAGE_CALENDAR_READ,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_CONTACT_SEARCH,
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER,
 } from "@himawari-agent/prompt-catalog";
@@ -2042,6 +2043,8 @@ describe("Himawari reads the owner's calendar and contacts on the device and act
     emails: [],
   };
 
+  const MORNING_STEPS = { kind: "steps", hour: "2026-12-09T08:00", count: 1200 };
+
   function answering() {
     return (delivery: Record<string, unknown>) => {
       if (delivery["action"] === "calendar.read")
@@ -2049,6 +2052,12 @@ describe("Himawari reads the owner's calendar and contacts on the device and act
           outcome: "succeeded",
           readBack: false,
           evidence: { done: { events: [SHOW_EVENT], truncated: false } },
+        };
+      if (delivery["action"] === "health.read")
+        return {
+          outcome: "succeeded",
+          readBack: false,
+          evidence: { done: { entries: [MORNING_STEPS], truncated: false } },
         };
       if (delivery["action"] === "contact.search")
         return {
@@ -2135,6 +2144,48 @@ describe("Himawari reads the owner's calendar and contacts on the device and act
       arguments: { eventId: SHOW_EVENT.eventId },
       detail: { "zh-CN": "删除日程“看话剧”：2026-11-28 19:00–21:00" },
     });
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("reads Health details on the iPhone without asking the owner, and offers it to no other kind of device", async () => {
+    const h = await harness();
+    const phone = await pairAndConfirm(h);
+    await supports(h, phone, ["health.read"]);
+    const device = await connectDevice(h, phone, answering());
+    const { act } = setup(h);
+    await addRun(h, "run-1");
+    const described = (await act("run-1", { action: "describe" })) as {
+      actions: {
+        name: string;
+        confirm: boolean;
+        parameters: Record<string, unknown>;
+        usage?: string;
+      }[];
+    };
+    const health = described.actions.find((entry) => entry.name === "health.read");
+    expect(health).toMatchObject({
+      confirm: false,
+      usage: TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ.text,
+    });
+    expect(Object.keys(health?.parameters ?? {})).toEqual(["from", "to"]);
+    const read = await act("run-1", {
+      action: "health.read",
+      arguments: { from: "2026-12-09T00:00", to: "2026-12-09T09:30" },
+    });
+    expect(read).toMatchObject({
+      done: true,
+      state: "succeeded",
+      evidence: { done: { entries: [MORNING_STEPS], truncated: false } },
+    });
+    expect(device.claimed[0]).toMatchObject({
+      action: "health.read",
+      risk: "LOW",
+      ownerPresence: false,
+      detail: { "zh-CN": "读这台 iPhone 的健康数据：2026-12-09 00:00–09:30" },
+    });
+    const mac = await pairAndConfirm(h, "Mac", "mac");
+    expect(await supports(h, mac, ["health.read"])).toEqual([]);
     await device.close();
     await h.repository.close();
   });

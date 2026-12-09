@@ -10,6 +10,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_STATUS,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HOME_CONTROL,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HOME_READ,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_LOCATION_CURRENT,
 } from "@himawari-agent/prompt-catalog";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -532,6 +533,32 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         "Locate this iPhone once to read where you are now",
         "この iPhone で一度測位して現在地を読む",
       ),
+  },
+  {
+    name: "health.read",
+    schemaVersion: 1,
+    deviceKinds: ["iphone"],
+    parameters: { from: localTime(), to: localTime() },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ.text,
+    title: label("读取健康细节", "Read health details", "ヘルスケアの詳細を読む"),
+    confirmLabel: label("读取", "Read", "読み取る"),
+    declineLabel: label("不读", "Don't read", "読まない"),
+    detail: (args) =>
+      detail((locale) => {
+        const when = period(shownTime(String(args["from"])), shownTime(String(args["to"])));
+        if (locale === "en") return `Read Health on this iPhone: ${when}`;
+        if (locale === "ja") return `この iPhone のヘルスケアを読む：${when}`;
+        return `读这台 iPhone 的健康数据：${when}`;
+      }),
   },
   {
     name: "device.status",

@@ -83,7 +83,7 @@
 		<string>你问“我现在在哪”“附近有什么”时，要用精确位置才答得准。</string>
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
-	<string>每天读一次睡眠、步数、静息心率和锻炼，存成每天一条摘要，放在你自己的服务器上。</string>
+	<string>每天读一次睡眠、步数、静息心率和锻炼，存成每天一条摘要，放在你自己的服务器上；你问到当天的细节时再当场读一次，读完不存。</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Himawari 只读健康数据，不往健康 App 里写任何东西。</string>
 	<key>NSPhotoLibraryUsageDescription</key>

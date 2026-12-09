@@ -25,6 +25,9 @@ public enum AppleDeviceActions {
         #if os(iOS) && canImport(CoreLocation)
         handlers.append(LocationActions())
         #endif
+        #if os(iOS) && canImport(HealthKit)
+        handlers.append(HealthActions())
+        #endif
         #if os(iOS)
         handlers.append(DeviceStatusActions())
         #endif

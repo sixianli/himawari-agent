@@ -464,6 +464,15 @@ export const TOOL_RESULT_DEVICE_ACTION_USAGE_LOCATION_CURRENT = fixedPrompt({
   text: "让这台设备现在定一次位，拿到用户此刻在哪。用户问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问用户。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示用户只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。",
 });
 
+export const TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ = fixedPrompt({
+  id: "tools.result.device-action.usage.health-read",
+  purpose: "device_action describe 结果里 health.read 的用法说明",
+  usedBy: [REGISTRY_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "当场从这台 iPhone 的“健康”里读 from 到 to（设备当地时间）之间的细节，读完不存。感知记录里每天只有一条健康摘要（睡了多久、几点睡几点醒、步数、静息心率），而且要等那天过完才有；用户问今天到现在的步数、昨晚几点醒过、某段时间的睡眠阶段或锻炼这类摘要答不了的细节时用它，不用先问用户。结果 done.entries 按时间排：steps 是每小时步数（hour、count），restingHeartRate 是每天静息心率（day、bpm），sleep 是每段睡眠（start、end、stage：inBed 在床上、awake 醒着、core 浅睡、deep 深睡、rem 快速眼动、asleep 没分阶段），workout 是锻炼（start、end、type、minutes）。truncated 为 true 表示太多没放下，缩短时间段再读。entries 为空不能说明用户没走路或没睡觉：iPhone 不告诉 App 用户有没有关掉“健康”的读取，只照实说这段时间没读到。",
+});
+
 export const TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_STATUS = fixedPrompt({
   id: "tools.result.device-action.usage.device-status",
   purpose: "device_action describe 结果里 device.status 的用法说明",
