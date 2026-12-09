@@ -2056,16 +2056,20 @@ it("[BG-8] gives a bash command its own 30-minute limit instead of the 5-minute 
     vi.fn(async () => ({ modelContent: "unused", isError: false, errorCode: null })),
   );
   const issued: string[] = [];
+  const deadlines: (string | undefined)[] = [];
   const options = {
     ...base,
     coding: { ...base.coding, enabledTools: ["read", "bash"] as const },
     backgroundCommands: { waitMs: 30_000, maximumMs: 1_800_000 },
     fileRead: {
       ...base.fileRead,
-      binding: async () => ({
-        ...(await base.fileRead.binding()),
-        grant: { ...hostGrant, operations: ["read", "create", "update"] as const },
-      }),
+      binding: async (call: RuntimeToolInvocation) => {
+        deadlines.push(call.executionDeadlineAt);
+        return {
+          ...(await base.fileRead.binding()),
+          grant: { ...hostGrant, operations: ["read", "create", "update"] as const },
+        };
+      },
       authorize: vi.fn(async () => ({
         decision: "ALLOW" as const,
         basis: { type: "grant" as const, ref: "grant:test" },
@@ -2096,10 +2100,12 @@ it("[BG-8] gives a bash command its own 30-minute limit instead of the 5-minute 
   };
   await tools.execute(bash).catch(() => undefined);
   await tools.execute(bash).catch(() => undefined);
-  expect(issued).toEqual(["2026-09-06T00:30:00.000Z", "2026-09-06T00:30:00.000Z"]);
+  expect(deadlines.slice(0, 2)).toEqual(["2026-09-06T00:30:00.000Z", "2026-09-06T00:30:00.000Z"]);
+  expect(issued).toEqual([hostGrant.expiresAt, hostGrant.expiresAt]);
   const read = { ...hostCodingCall(), executionDeadlineAt: "2026-09-06T00:05:00.000Z" };
   await tools.execute(read).catch(() => undefined);
   expect(issued).toHaveLength(2);
+  expect(deadlines.at(-1)).toBe("2026-09-06T00:05:00.000Z");
 });
 
 const OWNER_SCOPE_ALLOW = {
