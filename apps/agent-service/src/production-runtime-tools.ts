@@ -251,6 +251,7 @@ import {
 import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
+import { withToolGuidelines } from "./tool-guidelines.js";
 import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
 
 type ExecuteRequest = Extract<ExecutionV2Request, { type: "work.execute" }>;
@@ -898,7 +899,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           capabilityRef: "execution.task.start",
           capabilityHandleRef: null,
           handleBound: true,
-          name: "execution_task_start",
+          name: "background_task_start",
           description: TOOL_TASK_START.text,
           parameters: {
             type: "object",
@@ -947,11 +948,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return offered.length === 0 && conversations.length === 0
-      ? offered
-      : this.#registry.offer([...offered, toolResultRecallDescriptor(), ...conversations], {
-          readOnly,
-        });
+    return withToolGuidelines(
+      offered.length === 0 && conversations.length === 0
+        ? offered
+        : this.#registry.offer([...offered, toolResultRecallDescriptor(), ...conversations], {
+            readOnly,
+          }),
+    );
   }
 
   async #taskStart(invocation: RuntimeToolInvocation): Promise<RuntimeToolInvocation> {

@@ -88,7 +88,7 @@ export const TOOL_RESULT_RECALL_EMPTY = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-memory-recall.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "没有找到相关的记忆或对话摘要。不要编造，直接告诉主人没有记录。",
+  text: "没有找到相关的记忆或对话摘要。不要编造，直接告诉用户没有记录。",
 });
 
 export const TOOL_RESULT_RECALL_TENTATIVE = fixedPrompt({
@@ -97,7 +97,7 @@ export const TOOL_RESULT_RECALL_TENTATIVE = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-memory-recall.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "tentative 为 true 的记忆是系统根据主人的话推测的，主人没有确认过：只能当线索，不能当事实说出口；要用它时先向主人确认。",
+  text: "tentative 为 true 的记忆是系统根据用户的话推测的，用户没有确认过：只能当线索，不能当事实说出口；要用它时先向用户确认。",
 });
 
 export const TOOL_RESULT_RECALL_HISTORY = fixedPrompt({
@@ -162,9 +162,9 @@ export const BACKGROUND_HANDOFF_GUIDANCE = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: [
-    "命令结束时系统会自动把结果发给你，不需要反复查询状态，也不要为了等它而拖住这一轮：可以直接回答用户，告诉他命令在后台运行、结束后会主动汇报。",
+    "命令结束时系统会自动把结果发给你，不需要反复查询状态，也不要为了等它而拖住这一轮：可以直接回答用户，告诉用户命令在后台运行、结束后会主动汇报。",
     "如果命令在你还在回答时结束，结果会马上插进来；如果在你答完之后结束，系统会在这个对话里开新的一轮把结果交给你。",
-    "需要时用 execution_task_status 查看状态，用 execution_task_cancel 停止；命令结束后可用 execution_task_output 分页读取输出。",
+    "需要时用 background_task_status 查看状态，用 background_task_cancel 停止；命令结束后可用 background_task_output 分页读取输出。",
   ].join("\n"),
 });
 
@@ -231,7 +231,7 @@ export const BACKGROUND_DONE_OUTPUT_TRUNCATED = templatePrompt({
   segments: [
     text("输出较长，以上是前 "),
     slot("characters"),
-    text(' 个字符；用 execution_task_output 并把 cursor 设为 "'),
+    text(' 个字符；用 background_task_output 并把 cursor 设为 "'),
     slot("characters"),
     text('" 读取后面的部分。'),
   ],

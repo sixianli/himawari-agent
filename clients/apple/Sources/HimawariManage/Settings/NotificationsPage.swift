@@ -1,5 +1,9 @@
 import HimawariDesign
 import SwiftUI
+#if os(iOS)
+import UIKit
+import UserNotifications
+#endif
 
 struct NotificationsPage: View {
     let store: QuietHoursStore
@@ -7,9 +11,18 @@ struct NotificationsPage: View {
     @State private var failed = false
     @State private var saving: Task<Void, Never>?
     @State private var edits = 0
+    @State private var alertsOff = false
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        SettingsPage(title: M.quietTitle) {
+        SettingsPage(title: M.notificationsTitle) {
+            if alertsOff {
+                SettingsGroup(label: nil) {
+                    SettingsRow(icon: nil, title: M.alertsOffTitle, detail: M.alertsOffDetail)
+                    Button(M.openIPhoneSettings, action: openAlertSettings)
+                }
+            }
             if let hours = store.hours, let shown = store.shown {
                 let start = shown.start
                 let end = shown.end
@@ -44,7 +57,22 @@ struct NotificationsPage: View {
         }
         .refreshable { await store.load() }
         .task { await store.load() }
+        .task(id: scenePhase) { alertsOff = await Self.alertsDenied() }
         .alert(M.actionFailed, isPresented: $failed) {}
+    }
+
+    private static func alertsDenied() async -> Bool {
+        #if os(iOS)
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+        #else
+        false
+        #endif
+    }
+
+    private func openAlertSettings() {
+        #if os(iOS)
+        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+        #endif
     }
 
     private func note(_ text: String) -> some View {

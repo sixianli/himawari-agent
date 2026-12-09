@@ -47,7 +47,7 @@ implementation: in_progress
 5. 微软：“As the original operation runs, the system records information about each step and how to undo it.”；“A compensating transaction doesn't necessarily return the system data to its state at the start”；“you can't safely or meaningfully undo some operations, such as external side effects or legally binding actions.”（<https://learn.microsoft.com/azure/architecture/patterns/compensating-transaction>）
 6. 有后果的工具都走同一个出口（[ADR 0257 决定 3](0257-consequential-tool-calls-go-through-one-authorization-exit.md#decision-exit)：“所有登记为‘有后果’的工具调用，执行前走同一个函数”）；登记表每行已有 `reversible` 和 `sideEffect`，构造时逐行检查（`packages/application/src/services/tool-action-registry.ts` 第 43–44、66–76 行）。
 7. 设备动作已有撤回：登记时给 `undo`，从改之前的快照算出反操作（`packages/application/src/services/device-action-registry.ts` 第 74–82、104–106 行；日历、通讯录在第 635、662、698、765 行）。
-8. 设置改动记 `undoable`，不能撤的报 `SETTINGS_NOT_UNDOABLE`（`apps/agent-service/src/production-settings-tools.ts` 第 122、361–371 行）；规则有 `rule_undo`（`apps/agent-service/src/production-tool-actions.ts` 第 667 行）。
+8. 设置改动记 `undoable`，不能撤的报 `SETTINGS_NOT_UNDOABLE`（`apps/agent-service/src/production-settings-tools.ts` 第 122、361–371 行）；规则有 `rule_revoke`（`apps/agent-service/src/production-tool-actions.ts` 第 667 行）。
 9. 发信和连接应用的调用登记为撤不回：`mail_send`、`app_action` 都是 `reversible: false`、`sideEffect: "irreversible"`（同文件第 346–352、723–731 行）。
 10. Code Mode 里每次调用单独一张确认卡，拒绝时不撤销之前做过的调用（`docs/adr/0313-app-code-mode.md` 第 76、83 行）。
 11. 预先授权、“这几天都行”的授权被用到时已写审计记录 `authorization.owner_allowance.used`（`apps/agent-service/src/owner-scope-authorization.ts` 第 350–362 行）。

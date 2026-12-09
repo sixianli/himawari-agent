@@ -19,7 +19,6 @@ import {
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
-  CHAT_ANSWER_LANGUAGE,
   CHAT_CAPABILITIES_HEADER,
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_CAPABILITIES_SANDBOX_COMMANDS,
@@ -28,7 +27,6 @@ import {
   CHAT_CAPABILITIES_WORKSPACE,
   CHAT_CAPABILITIES_WORKSPACE_COMMANDS,
   CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS,
-  CHAT_FILE_SAFETY,
   CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW,
   CHAT_RUNTIME_ENVIRONMENT_FETCH,
@@ -148,7 +146,7 @@ export function createProductionRunPolicy(options: {
       runId: source.runId,
       purpose: "context" as const,
       operationKey: `run-system-instruction:v7:${createHash("sha256")
-        .update(JSON.stringify([HIMAWARI_IDENTITY, FILE_SAFETY_RULE, capabilities]))
+        .update(JSON.stringify([HIMAWARI_IDENTITY, capabilities]))
         .digest("hex")}`,
     };
     let instruction = await options.artifacts.lookup(identity);
@@ -202,12 +200,8 @@ export function createProductionRunPolicy(options: {
 
 export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
 
-export const FILE_SAFETY_RULE = CHAT_FILE_SAFETY.text;
-
-export const ANSWER_LANGUAGE_RULE = CHAT_ANSWER_LANGUAGE.text;
-
-export function mainSystemInstruction(capabilities: string): string {
-  return `${HIMAWARI_IDENTITY}\n\n${FILE_SAFETY_RULE}\n\n${ANSWER_LANGUAGE_RULE}\n\n${capabilities}`;
+function mainSystemInstruction(capabilities: string): string {
+  return `${HIMAWARI_IDENTITY}\n\n${capabilities}`;
 }
 
 export function runCapabilityNotice(input: {
