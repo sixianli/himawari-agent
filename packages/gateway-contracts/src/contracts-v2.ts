@@ -1,4 +1,8 @@
 import {
+  developerScreenQueryPayloadSchema,
+  developerScreenSnapshotPayloadSchema,
+} from "./developer-screens.js";
+import {
   array,
   booleanValue,
   boundedString,
@@ -183,8 +187,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "timers.change",
   "server.status.read",
   "server.status.snapshot",
-  "developer.overview.read",
-  "developer.overview.snapshot",
+  "developer.screen.read",
+  "developer.screen.snapshot",
   "app.report.submit",
   "home.read",
   "home.snapshot",
@@ -1215,43 +1219,6 @@ const serverStatusSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
-export const DEVELOPER_OVERVIEW_PERIOD_DAYS = [1, 7, 30] as const;
-export type DeveloperOverviewPeriodDays = (typeof DEVELOPER_OVERVIEW_PERIOD_DAYS)[number];
-export const DEVELOPER_OVERVIEW_DEFAULT_PERIOD_DAYS: DeveloperOverviewPeriodDays = 7;
-const developerPeriodDays: Schema<DeveloperOverviewPeriodDays> = {
-  describe: () => ({ type: "integer", enum: [...DEVELOPER_OVERVIEW_PERIOD_DAYS] }),
-  parse(input, path = "$") {
-    if (!DEVELOPER_OVERVIEW_PERIOD_DAYS.includes(input as DeveloperOverviewPeriodDays))
-      throw new ContractValidationError(
-        path,
-        `expected one of ${DEVELOPER_OVERVIEW_PERIOD_DAYS.join(", ")}`,
-      );
-    return input as DeveloperOverviewPeriodDays;
-  },
-};
-const developerLocalDate: Schema<string> = {
-  describe: () => ({ type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
-  parse(input, path = "$") {
-    if (typeof input !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(input))
-      throw new ContractValidationError(path, "expected a local date YYYY-MM-DD");
-    return input;
-  },
-};
-const developerName = boundedString(200);
-const developerCount = integer(0);
-const developerRate = nullable(numberInRange(0, 1));
-const developerDurationSchema = object({
-  count: integer(1),
-  median: developerCount,
-  p95: developerCount,
-});
-const developerTaskTotalsSchema = {
-  finished: developerCount,
-  completed: developerCount,
-  failed: developerCount,
-  cancelled: developerCount,
-  open: developerCount,
-} as const;
 export const APP_REPORT_KINDS = [
   "crash",
   "hang",
@@ -1277,151 +1244,14 @@ const appReportSubmitCommandSchema = object({
     ),
   }),
 });
-const developerOverviewQuerySchema = object({
-  ...envelope("query", "developer.overview.read"),
-  payload: object({ periodDays: nullable(developerPeriodDays) }),
+const developerScreenQuerySchema = object({
+  ...envelope("query", "developer.screen.read"),
+  payload: developerScreenQueryPayloadSchema,
 });
-const developerOverviewSnapshotSchema = object({
-  ...envelope("snapshot", "developer.overview.snapshot"),
-  payload: object({
-    periodDays: developerPeriodDays,
-    periodChoices: array(developerPeriodDays),
-    since: timestamp,
-    until: timestamp,
-    timeZone: boundedString(100),
-    ownerCount: developerCount,
-    activeOwnerCount: developerCount,
-    previousActiveOwnerCount: developerCount,
-    tasks: object({
-      total: object(developerTaskTotalsSchema),
-      previousTotal: object(developerTaskTotalsSchema),
-      successRate: developerRate,
-      previousSuccessRate: developerRate,
-      bySource: array(object({ source: developerName, ...developerTaskTotalsSchema })),
-      daily: array(object({ date: developerLocalDate, ...developerTaskTotalsSchema })),
-      completedDurationMs: nullable(developerDurationSchema),
-      truncated: booleanValue,
-      stuck: developerCount,
-    }),
-    approvals: object({
-      byStatus: array(object({ status: developerName, count: developerCount })),
-      approvalRate: developerRate,
-      medianResponseMs: nullable(developerCount),
-    }),
-    models: array(
-      object({
-        provider: developerName,
-        model: developerName,
-        calls: developerCount,
-        inputTokens: developerCount,
-        outputTokens: developerCount,
-        cacheReadTokens: developerCount,
-        cacheHitRate: developerRate,
-        estimatedCostUsd: nullable(numberInRange(0, 1_000_000_000)),
-        byPurpose: array(object({ purpose: developerName, calls: developerCount })),
-      }),
-    ),
-    actions: object({
-      byTool: array(
-        object({
-          tool: developerName,
-          total: developerCount,
-          byState: array(object({ state: developerName, count: developerCount })),
-        }),
-      ),
-      byUndo: array(object({ undo: developerName, count: developerCount })),
-    }),
-    proposals: object({
-      byOutcome: array(object({ outcome: developerName, count: developerCount })),
-      byRating: array(object({ rating: developerName, count: developerCount })),
-    }),
-    conditionTasks: object({
-      byStatus: array(object({ status: developerName, count: developerCount })),
-      byCreator: array(object({ createdBy: developerName, count: developerCount })),
-      metCount: developerCount,
-    }),
-    speed: object({
-      firstText: nullable(developerDurationSchema),
-      previousFirstText: nullable(developerDurationSchema),
-    }),
-    tools: array(
-      object({
-        tool: developerName,
-        calls: developerCount,
-        failed: developerCount,
-        notDispatched: developerCount,
-        unresolved: developerCount,
-        duration: nullable(developerDurationSchema),
-      }),
-    ),
-    quality: object({
-      costPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
-      previousCostPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
-      toolCallsPerTask: nullable(developerDurationSchema),
-      ownerStops: object({
-        finished: developerCount,
-        stopped: developerCount,
-        rate: developerRate,
-      }),
-      memoryUndo: object({ batches: developerCount, undone: developerCount, rate: developerRate }),
-    }),
-    cache: object({
-      floor: numberInRange(0, 1),
-      drop: numberInRange(0, 1),
-      hitRate: developerRate,
-      previousHitRate: developerRate,
-      unreportedCalls: developerCount,
-      daily: array(
-        object({
-          date: developerLocalDate,
-          provider: developerName,
-          model: developerName,
-          calls: developerCount,
-          inputTokens: developerCount,
-          cacheReadTokens: developerCount,
-          hitRate: developerRate,
-        }),
-      ),
-      releases: array(
-        object({ release: developerName, startedAt: timestamp, date: developerLocalDate }),
-      ),
-      byRelease: array(
-        object({
-          release: developerName,
-          calls: developerCount,
-          inputTokens: developerCount,
-          cacheReadTokens: developerCount,
-          hitRate: developerRate,
-          dropped: booleanValue,
-          misses: array(
-            object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
-          ),
-        }),
-      ),
-      misses: array(
-        object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
-      ),
-    }),
-    memory: object({
-      active: developerCount,
-      changes: array(object({ kind: developerName, count: developerCount })),
-      retired: developerCount,
-      batches: array(
-        object({
-          kind: developerName,
-          status: developerName,
-          undone: booleanValue,
-          count: developerCount,
-          created: developerCount,
-          updated: developerCount,
-          trashed: developerCount,
-        }),
-      ),
-    }),
-  }),
+const developerScreenSnapshotSchema = object({
+  ...envelope("snapshot", "developer.screen.snapshot"),
+  payload: developerScreenSnapshotPayloadSchema,
 });
-export type DeveloperOverview = InferSchema<typeof developerOverviewSnapshotSchema>["payload"];
-export type DeveloperTaskTotals = DeveloperOverview["tasks"]["total"];
 export const DATA_EXPORT_STATES = ["running", "ready", "failed", "cancelled", "expired"] as const;
 const patternString = (pattern: RegExp, expected: string): Schema<string> => ({
   parse(input, path = "$") {
@@ -4150,9 +3980,9 @@ const schemasByType = {
   "timers.change": timersChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
-  "developer.overview.read": developerOverviewQuerySchema,
+  "developer.screen.read": developerScreenQuerySchema,
   "app.report.submit": appReportSubmitCommandSchema,
-  "developer.overview.snapshot": developerOverviewSnapshotSchema,
+  "developer.screen.snapshot": developerScreenSnapshotSchema,
   "home.read": homeQuerySchema,
   "home.snapshot": homeSnapshotSchema,
   "search.ask.read": searchAskQuerySchema,

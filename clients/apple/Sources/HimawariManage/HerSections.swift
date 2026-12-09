@@ -173,7 +173,11 @@ public struct HerSectionView: View {
         case .about:
             AboutPage(server: workspace.server, status: workspace.serverStatus, back: openChat)
         case .developer:
-            DeveloperPage(store: workspace.developer, openWorkSettings: { path.append(.workSettings) }) { path.append(.serverStatus) }
+            DeveloperPage(
+                store: workspace.developer,
+                open: { path.append(.developerScreen($0)) },
+                openWorkSettings: { path.append(.workSettings) },
+                openStatus: { path.append(.serverStatus) })
         }
     }
 
@@ -206,6 +210,8 @@ public struct HerSectionView: View {
             DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
         case .serverStatus:
             ServerStatusPage(store: workspace.serverStatus) { path.removeLast() }
+        case .developerScreen(let route):
+            DeveloperPage(store: workspace.developer, route: route, open: { path.append(.developerScreen($0)) })
         default:
             EmptyView()
         }

@@ -172,12 +172,12 @@ final class SettingsPagesTests: XCTestCase {
         let entry = page.buttons["开发者"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "an operator instance shows no developer entry")
         entry.tap()
-        XCTAssertTrue(app.staticTexts["结束的任务"].firstMatch.waitForExistence(timeout: 10), "the developer page shows no task count")
-        XCTAssertTrue(app.staticTexts["95%"].firstMatch.exists, "the success rate is not shown")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["每完成一个任务的花费"].firstMatch, in: app), "the developer page shows no cost per completed task")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["开始出字"].firstMatch, in: app), "the developer page shows no time to first text")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["工具定义变了"].firstMatch, in: app), "the developer page names no cache miss cause")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["web_search"].firstMatch, in: app), "the developer page lists no tool calls")
+        XCTAssertTrue(app.staticTexts["要处理 3"].firstMatch.waitForExistence(timeout: 10), "the developer page shows nothing to fix")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("2 / 46 轮").exists, "the failed runs are not shown")
+        XCTAssertTrue(app.buttons["7 天"].firstMatch.exists, "the developer page has no time range")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("本该命中没命中 19 次"), in: app), "the cache line does not say how many misses were avoidable")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("所有轮次"), in: app), "the developer page has no line for all runs")
         let status = app.buttons["服务器状态"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(status, in: app), "the developer page has no server status row")
         let work = app.buttons["后台办事"].firstMatch

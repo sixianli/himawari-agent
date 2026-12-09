@@ -1726,6 +1726,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "cacheAlert",
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
+      "dailySpendBudgetMicros",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1845,6 +1846,16 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             "configuration.runPolicy.machineSampleRetentionDays",
             1,
             365,
+          ),
+        }),
+    ...(input["dailySpendBudgetMicros"] === undefined
+      ? {}
+      : {
+          dailySpendBudgetMicros: integer(
+            input["dailySpendBudgetMicros"],
+            "configuration.runPolicy.dailySpendBudgetMicros",
+            1,
+            1_000_000_000_000,
           ),
         }),
     memoryLimit,

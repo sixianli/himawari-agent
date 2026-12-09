@@ -147,6 +147,7 @@ import {
 import {
   PRODUCTION_DEVELOPER_OPERATIONS,
   ProductionDeveloperControl,
+  releaseHistoryReader,
 } from "./production-developer-control.js";
 import { deviceChatModels } from "./production-device-chat-models.js";
 import {
@@ -1969,13 +1970,18 @@ export async function createProductionHttpComposition(
             ownerId,
             agentId,
             timeZone: configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
-            runDeadlineMs: configuration.deadlines.runMs,
-            modelDescriptors: configuration.modelDescriptors,
             metrics: repository.developerMetrics(),
+            releaseHistory: releaseHistoryReader(
+              path.join(configuration.stateRoot, "releases"),
+              configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+            ),
             clock: { now: clock },
             ...(configuration.runPolicy?.cacheAlert
               ? { cacheAlert: configuration.runPolicy.cacheAlert }
               : {}),
+            ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
+              ? {}
+              : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),
           }),
         }
       : {}),

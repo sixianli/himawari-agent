@@ -217,9 +217,9 @@
       ]
     },
     {
-      "feature": "开发者入口、总览和服务器状态",
+      "feature": "开发者入口、首页和服务器状态",
       "scenes": ["next-14-her-developer", "next-14-her-no-developer", "next-10-her-server-status"],
-      "checks": "运营者实例显示“开发者”入口，点进去有任务数和成功率，能打开服务器状态和后台办事；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行",
+      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），能打开服务器状态和后台办事；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"

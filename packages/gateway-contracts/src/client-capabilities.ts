@@ -211,7 +211,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   ownSideChange("v2", "device.rename"),
   change("v2", "device.revoke"),
   query("v2", "server.status.read"),
-  query("v2", "developer.overview.read"),
+  query("v2", "developer.screen.read"),
   routine("v2", "app.report.submit"),
   query("v2", "login.devices.read"),
   change("v2", "login.device.revoke"),

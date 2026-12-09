@@ -1,6 +1,6 @@
 import type {
-  DeveloperMetricsInput,
-  DeveloperMetricsSample,
+  DeveloperFacts,
+  DeveloperFactsInput,
   MachineSample,
   MachineSampleExpiry,
   OwnerRunStop,
@@ -33,26 +33,23 @@ function count(value: unknown): boolean {
 function countOrNull(value: unknown): boolean {
   return value === null || count(value);
 }
-const TERMINAL_RUN_STATUSES = ["completed", "failed", "cancelled"] as const;
-export const DEVELOPER_METRICS_RUN_ROW_LIMIT = 50_000;
 const APP_REPORT_MAXIMUM_ENTRIES = 100;
 
-function scopedInput(value: unknown, fail: SqliteApplicationFailure): DeveloperMetricsInput {
-  const input = value as Partial<DeveloperMetricsInput> | null;
+function factsInput(value: unknown, fail: SqliteApplicationFailure): DeveloperFactsInput {
+  const input = value as Partial<DeveloperFactsInput> | null;
   if (
-    !input ||
-    typeof input.ownerId !== "string" ||
-    typeof input.agentId !== "string" ||
-    typeof input.since !== "string" ||
+    !scoped(input) ||
+    typeof input?.since !== "string" ||
     typeof input.until !== "string" ||
-    typeof input.stuckBefore !== "string" ||
+    typeof input.spendSince !== "string" ||
     !TIME.test(input.since) ||
     !TIME.test(input.until) ||
-    !TIME.test(input.stuckBefore) ||
-    input.since >= input.until
+    !TIME.test(input.spendSince) ||
+    input.since >= input.until ||
+    input.spendSince >= input.until
   )
-    fail("INVALID_INPUT", "Developer metrics need an owner, an agent and a time window");
-  return input as DeveloperMetricsInput;
+    fail("INVALID_INPUT", "Developer facts need an owner, an agent and a time window");
+  return input as DeveloperFactsInput;
 }
 
 export class SqliteDeveloperMetricsOperations {
@@ -65,7 +62,8 @@ export class SqliteDeveloperMetricsOperations {
   }
 
   execute(operation: string, payload: unknown): unknown {
-    if (operation === "developerMetrics.read") return this.read(scopedInput(payload, this.fail));
+    if (operation === "developerMetrics.readFacts")
+      return this.readFacts(factsInput(payload, this.fail));
     if (operation === "developerMetrics.recordReleaseStart")
       return this.recordReleaseStart(payload as ServiceReleaseStart);
     if (operation === "developerMetrics.recordOwnerStop")
@@ -79,6 +77,139 @@ export class SqliteDeveloperMetricsOperations {
     if (operation === "developerMetrics.recordAppReport")
       return this.recordAppReport(payload as AppReport);
     this.fail("INVALID_INPUT", `Unknown developer metrics operation ${operation}`);
+  }
+
+  private readFacts(input: DeveloperFactsInput): DeveloperFacts {
+    const scope = {
+      ownerId: input.ownerId,
+      agentId: input.agentId,
+      since: input.since,
+      until: input.until,
+    };
+    const runs = (
+      this.database
+        .prepare(
+          `SELECT r.id, r.created_at AS createdAt, r.updated_at AS updatedAt, r.status,
+                  t.source_type AS source, f.first_text_at AS firstTextAt,
+                  (SELECT count(*) FROM tool_call_observations c
+                    WHERE c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id) AS toolCalls,
+                  (SELECT count(*) FROM tool_call_observations c
+                    WHERE c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id
+                      AND c.outcome <> 'succeeded') AS toolFailures,
+                  EXISTS (SELECT 1 FROM owner_run_stops s
+                    WHERE s.owner_id = r.owner_id AND s.agent_id = r.agent_id AND s.run_id = r.id) AS stopped,
+                  (SELECT count(*) FROM approval_requests a
+                    WHERE a.owner_id = r.owner_id AND a.agent_id = r.agent_id AND a.run_id = r.id
+                      AND a.status = 'denied') AS denied
+             FROM runs r JOIN triggers t ON t.id = r.trigger_id
+             LEFT JOIN run_first_text_observations f
+               ON f.owner_id = r.owner_id AND f.agent_id = r.agent_id AND f.run_id = r.id
+            WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
+              AND r.created_at >= @since AND r.created_at < @until
+            ORDER BY r.created_at`,
+        )
+        .all(scope) as (Omit<DeveloperFacts["runs"][number], "stopped"> & { stopped: number })[]
+    ).map((run) => ({ ...run, stopped: run.stopped === 1 }));
+    const calls = (
+      this.database
+        .prepare(
+          `SELECT u.run_id AS runId, u.invocation_id AS invocationId, u.occurred_at AS occurredAt,
+                  u.purpose, u.provider, u.model, u.input_tokens AS inputTokens,
+                  u.output_tokens AS outputTokens, u.cache_read_tokens AS cacheReadTokens,
+                  u.cache_reported AS cacheReported,
+                  s.compared_invocation_id AS comparedInvocationId, s.miss_cause AS missCause,
+                  s.missed_tokens AS missedTokens
+             FROM model_usage_observations u
+             LEFT JOIN model_request_shapes s
+               ON s.owner_id = u.owner_id AND s.agent_id = u.agent_id AND s.run_id = u.run_id
+              AND s.invocation_id = u.invocation_id
+            WHERE u.owner_id = @ownerId AND u.agent_id = @agentId
+              AND u.occurred_at >= strftime('%Y-%m-%dT%H:%M:%fZ', @since, '-1 hour')
+              AND u.occurred_at < @until
+            ORDER BY u.occurred_at`,
+        )
+        .all(scope) as (Omit<DeveloperFacts["calls"][number], "cacheReported"> & {
+        cacheReported: number;
+      })[]
+    ).map((call) => ({ ...call, cacheReported: call.cacheReported === 1 }));
+    const invocations = this.database
+      .prepare(
+        `SELECT i.started_at AS startedAt, i.status, i.reason_code AS reasonCode,
+                p.first_chunk_at AS firstChunkAt
+           FROM model_invocation_identities i
+           LEFT JOIN model_request_parts p
+             ON p.owner_id = i.owner_id AND p.agent_id = i.agent_id AND p.run_id = i.run_id
+            AND p.invocation_id = i.invocation_id
+          WHERE i.owner_id = @ownerId AND i.agent_id = @agentId AND i.started_at IS NOT NULL
+            AND i.started_at >= @since AND i.started_at < @until
+          ORDER BY i.started_at`,
+      )
+      .all(scope) as DeveloperFacts["invocations"][number][];
+    const spend = this.database
+      .prepare(
+        `SELECT a.reserved_at AS at,
+                coalesce(a.actual_cost_micros, a.estimated_cost_micros) AS costMicros,
+                t.source_type AS source
+           FROM model_budget_allocations a
+           LEFT JOIN model_budget_accounts b
+             ON b.owner_id = a.owner_id AND b.agent_id = a.agent_id AND b.account_id = a.account_id
+           LEFT JOIN runs r ON r.owner_id = b.owner_id AND r.agent_id = b.agent_id AND r.id = b.run_id
+           LEFT JOIN triggers t ON t.id = r.trigger_id
+          WHERE a.owner_id = @ownerId AND a.agent_id = @agentId
+            AND a.status IN ('settled', 'unknown', 'started')
+            AND a.reserved_at >= @spendSince AND a.reserved_at < @until
+          ORDER BY a.reserved_at`,
+      )
+      .all({ ...scope, spendSince: input.spendSince }) as DeveloperFacts["spend"][number][];
+    const releases = this.database
+      .prepare(
+        `SELECT release, started_at AS startedAt FROM service_release_starts
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND started_at >= coalesce((SELECT max(started_at) FROM service_release_starts
+                                         WHERE owner_id = @ownerId AND agent_id = @agentId
+                                           AND started_at < @since), @since)
+            AND started_at < @until
+          ORDER BY started_at`,
+      )
+      .all(scope) as DeveloperFacts["releases"][number][];
+    const appReports = this.database
+      .prepare(
+        `SELECT kind, occurred_at AS occurredAt, duration_ms AS durationMs FROM app_reports
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND occurred_at >= @since AND occurred_at < @until
+          ORDER BY occurred_at`,
+      )
+      .all(scope) as DeveloperFacts["appReports"][number][];
+    const processes = this.database
+      .prepare(
+        `SELECT started_at AS startedAt, release, last_sample_at AS lastSampleAt,
+                stopped_at AS stoppedAt
+           FROM service_processes
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND started_at < @until
+            AND coalesce(stopped_at, last_sample_at, started_at) >= @since
+          ORDER BY started_at`,
+      )
+      .all(scope) as DeveloperFacts["processes"][number][];
+    const starts = new Map(
+      (
+        this.database
+          .prepare("SELECT metric, started_at AS startedAt FROM developer_recording_starts")
+          .all() as { metric: string; startedAt: string }[]
+      ).map((start) => [start.metric, start.startedAt]),
+    );
+    return {
+      runs,
+      calls,
+      invocations,
+      spend,
+      releases,
+      appReports,
+      processes,
+      recordingStarts: {
+        ownerStops: starts.get("owner_stops") ?? null,
+        toolCalls: starts.get("tool_calls") ?? null,
+      },
+    };
   }
 
   private recordReleaseStart(input: ServiceReleaseStart): void {
@@ -294,272 +425,5 @@ export class SqliteDeveloperMetricsOperations {
          SELECT owner_id, agent_id, id, ? FROM runs WHERE id = ? AND owner_id = ? AND agent_id = ?`,
       )
       .run(input.stoppedAt, input.runId, input.ownerId, input.agentId);
-  }
-
-  private read(input: DeveloperMetricsInput): DeveloperMetricsSample {
-    const scope = {
-      ownerId: input.ownerId,
-      agentId: input.agentId,
-      since: input.since,
-      until: input.until,
-    };
-    const ownerCount = this.database.prepare("SELECT count(*) AS count FROM owners").get() as {
-      count: number;
-    };
-    const activeOwners = this.database
-      .prepare(
-        `SELECT count(DISTINCT owner_id) AS count FROM triggers
-          WHERE source_type = 'user_message' AND occurred_at >= @since AND occurred_at < @until`,
-      )
-      .get(scope) as { count: number };
-    const stuckRuns = this.database
-      .prepare(
-        `SELECT count(*) AS count FROM runs
-          WHERE owner_id = @ownerId AND agent_id = @agentId
-            AND status NOT IN (${TERMINAL_RUN_STATUSES.map(() => "?").join(", ")})
-            AND created_at < @stuckBefore`,
-      )
-      .get(...TERMINAL_RUN_STATUSES, { ...scope, stuckBefore: input.stuckBefore }) as {
-      count: number;
-    };
-    const runRows = this.database
-      .prepare(
-        `SELECT t.source_type AS source, r.status AS status, r.created_at AS createdAt,
-                CASE WHEN r.status IN (${TERMINAL_RUN_STATUSES.map(() => "?").join(", ")})
-                     THEN CAST(round((julianday(r.updated_at) - julianday(r.created_at)) * 86400000) AS INTEGER)
-                     ELSE NULL END AS durationMs
-           FROM runs r JOIN triggers t ON t.id = r.trigger_id
-          WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
-            AND r.created_at >= @since AND r.created_at < @until
-          ORDER BY r.created_at, r.id
-          LIMIT ${DEVELOPER_METRICS_RUN_ROW_LIMIT + 1}`,
-      )
-      .all(...TERMINAL_RUN_STATUSES, scope) as DeveloperMetricsSample["runs"][number][];
-    const runsTruncated = runRows.length > DEVELOPER_METRICS_RUN_ROW_LIMIT;
-    const approvals = this.database
-      .prepare(
-        `SELECT status, count(*) AS count,
-                group_concat(CASE WHEN decided_at IS NOT NULL
-                  THEN CAST(round((julianday(decided_at) - julianday(requested_at)) * 86400000) AS INTEGER)
-                  END) AS responseMs
-           FROM approval_requests
-          WHERE owner_id = @ownerId AND agent_id = @agentId
-            AND requested_at >= @since AND requested_at < @until
-          GROUP BY status ORDER BY status`,
-      )
-      .all(scope) as { status: string; count: number; responseMs: string | null }[];
-    const modelUsage = this.database
-      .prepare(
-        `SELECT provider, model, purpose, count(*) AS calls,
-                sum(input_tokens) AS inputTokens, sum(output_tokens) AS outputTokens,
-                sum(cache_read_tokens) AS cacheReadTokens, sum(cache_write_tokens) AS cacheWriteTokens,
-                sum(cache_reported) AS cacheReportedCalls,
-                sum(CASE WHEN cache_reported = 1 THEN input_tokens ELSE 0 END) AS cacheReportedInputTokens
-           FROM model_usage_observations
-          WHERE owner_id = @ownerId AND agent_id = @agentId
-            AND occurred_at >= @since AND occurred_at < @until
-          GROUP BY provider, model, purpose ORDER BY provider, model, purpose`,
-      )
-      .all(scope) as DeveloperMetricsSample["modelUsage"][number][];
-    const actions = this.database
-      .prepare(
-        `SELECT tool, state, undo, count(*) AS count FROM action_ledger
-          WHERE owner_id = @ownerId AND agent_id = @agentId
-            AND created_at >= @since AND created_at < @until
-          GROUP BY tool, state, undo ORDER BY tool, state, undo`,
-      )
-      .all(scope) as DeveloperMetricsSample["actions"][number][];
-    const proposals = this.database
-      .prepare(
-        `SELECT outcome, owner_rating AS rating, count(*) AS count FROM decision_ledger
-          WHERE owner_id = @ownerId AND agent_id = @agentId AND kind = 'proposal'
-            AND checked_at >= @since AND checked_at < @until
-          GROUP BY outcome, owner_rating ORDER BY outcome, owner_rating`,
-      )
-      .all(scope) as DeveloperMetricsSample["proposals"][number][];
-    const conditionTasks = this.database
-      .prepare(
-        `SELECT status, created_by AS createdBy, count(*) AS count, sum(met_count) AS metCount
-           FROM condition_tasks
-          WHERE owner_id = @ownerId AND agent_id = @agentId
-          GROUP BY status, created_by ORDER BY status, created_by`,
-      )
-      .all(scope) as DeveloperMetricsSample["conditionTasks"][number][];
-    const memoryBatches = this.database
-      .prepare(
-        `SELECT b.kind AS kind, b.status AS status, (b.undone_at IS NOT NULL) AS undone,
-                count(DISTINCT b.id) AS count,
-                sum(CASE WHEN i.action = 'created' THEN 1 ELSE 0 END) AS created,
-                sum(CASE WHEN i.action = 'updated' THEN 1 ELSE 0 END) AS updated,
-                sum(CASE WHEN i.action = 'trashed' THEN 1 ELSE 0 END) AS trashed
-           FROM memory_change_batches b
-           LEFT JOIN memory_change_batch_items i ON i.batch_id = b.id
-          WHERE b.owner_id = @ownerId AND b.agent_id = @agentId
-            AND b.started_at >= @since AND b.started_at < @until
-          GROUP BY b.kind, b.status, undone ORDER BY b.kind, b.status, undone`,
-      )
-      .all(scope) as (Omit<DeveloperMetricsSample["memoryBatches"][number], "undone"> & {
-      undone: number;
-    })[];
-    const activeMemories = this.database
-      .prepare(
-        `SELECT count(*) AS count FROM memory_records
-          WHERE owner_id = @ownerId AND agent_id = @agentId AND status = 'active'`,
-      )
-      .get(scope) as { count: number };
-    const memoryChanges = this.database
-      .prepare(
-        `SELECT h.kind AS kind, count(*) AS count
-           FROM memory_history_events h JOIN memory_records m ON m.id = h.memory_id
-          WHERE m.owner_id = @ownerId AND m.agent_id = @agentId
-            AND h.occurred_at >= @since AND h.occurred_at < @until
-          GROUP BY h.kind ORDER BY h.kind`,
-      )
-      .all(scope) as DeveloperMetricsSample["memoryChanges"][number][];
-    const retiredMemories = this.database
-      .prepare(
-        `SELECT count(*) AS count FROM memory_records
-          WHERE owner_id = @ownerId AND agent_id = @agentId
-            AND status IN ('archived', 'trashed')
-            AND updated_at >= @since AND updated_at < @until`,
-      )
-      .get(scope) as { count: number };
-    const toolCalls = this.database
-      .prepare(
-        `SELECT tool, outcome, count(*) AS count, group_concat(duration_ms) AS durationsMs
-           FROM tool_call_observations
-          WHERE owner_id = @ownerId AND agent_id = @agentId
-            AND occurred_at >= @since AND occurred_at < @until
-          GROUP BY tool, outcome ORDER BY tool, outcome`,
-      )
-      .all(scope) as { tool: string; outcome: string; count: number; durationsMs: string | null }[];
-    const recordedFinishedRuns = (metric: string) =>
-      `FROM runs r
-        WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
-          AND r.created_at >= @since AND r.created_at < @until
-          AND r.status IN (${TERMINAL_RUN_STATUSES.map((status) => `'${status}'`).join(", ")})
-          AND r.created_at >= (SELECT started_at FROM developer_recording_starts
-            WHERE metric = '${metric}')`;
-    const toolCallsPerFinishedRun = (
-      this.database
-        .prepare(
-          `SELECT (SELECT count(*) FROM tool_call_observations c
-                    WHERE c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id) AS calls
-             ${recordedFinishedRuns("tool_calls")}
-            ORDER BY calls`,
-        )
-        .all(scope) as { calls: number }[]
-    ).map((row) => row.calls);
-    const ownerStops = this.database
-      .prepare(
-        `SELECT count(*) AS finishedRuns,
-                coalesce(sum(EXISTS (SELECT 1 FROM owner_run_stops s
-                  WHERE s.owner_id = r.owner_id AND s.agent_id = r.agent_id AND s.run_id = r.id)), 0) AS stopped
-           ${recordedFinishedRuns("owner_stops")}`,
-      )
-      .get(scope) as DeveloperMetricsSample["ownerStops"];
-    const firstText = this.database
-      .prepare(
-        `SELECT CAST(round((julianday(f.first_text_at) - julianday(r.created_at)) * 86400000) AS INTEGER) AS ms
-           FROM run_first_text_observations f
-           JOIN runs r ON r.id = f.run_id AND r.owner_id = f.owner_id AND r.agent_id = f.agent_id
-           JOIN triggers t ON t.id = r.trigger_id
-          WHERE f.owner_id = @ownerId AND f.agent_id = @agentId
-            AND t.source_type = 'user_message'
-            AND r.created_at >= @since AND r.created_at < @until
-            AND f.first_text_at >= r.created_at
-          ORDER BY ms`,
-      )
-      .all(scope) as { ms: number }[];
-    const releaseAt = (table: string) =>
-      `(SELECT rs.release FROM service_release_starts rs
-         WHERE rs.owner_id = ${table}.owner_id AND rs.agent_id = ${table}.agent_id
-           AND rs.started_at <= ${table}.occurred_at
-         ORDER BY rs.started_at DESC LIMIT 1)`;
-    const cacheHours = this.database
-      .prepare(
-        `SELECT strftime('%Y-%m-%dT%H:00:00.000Z', occurred_at) AS hour, provider, model,
-                count(*) AS calls, sum(input_tokens) AS inputTokens,
-                sum(cache_read_tokens) AS cacheReadTokens
-           FROM model_usage_observations
-          WHERE owner_id = @ownerId AND agent_id = @agentId AND cache_reported = 1
-            AND occurred_at >= @since AND occurred_at < @until
-          GROUP BY hour, provider, model ORDER BY hour, provider, model`,
-      )
-      .all(scope) as DeveloperMetricsSample["cacheHours"][number][];
-    const cacheUnreported = this.database
-      .prepare(
-        `SELECT count(*) AS count FROM model_usage_observations
-          WHERE owner_id = @ownerId AND agent_id = @agentId AND cache_reported = 0
-            AND occurred_at >= @since AND occurred_at < @until`,
-      )
-      .get(scope) as { count: number };
-    const cacheMisses = this.database
-      .prepare(
-        `SELECT ${releaseAt("s")} AS release, s.miss_cause AS cause, count(*) AS count,
-                sum(s.missed_tokens) AS missedTokens
-           FROM model_request_shapes s
-          WHERE s.owner_id = @ownerId AND s.agent_id = @agentId AND s.miss_cause IS NOT NULL
-            AND s.occurred_at >= @since AND s.occurred_at < @until
-          GROUP BY release, cause ORDER BY release, cause`,
-      )
-      .all(scope) as DeveloperMetricsSample["cacheMisses"][number][];
-    const releases = this.database
-      .prepare(
-        `SELECT release, started_at AS startedAt FROM service_release_starts
-          WHERE owner_id = @ownerId AND agent_id = @agentId AND started_at < @until
-            AND started_at >= coalesce((
-              SELECT max(started_at) FROM service_release_starts
-               WHERE owner_id = @ownerId AND agent_id = @agentId AND started_at <= @since), @since)
-          ORDER BY started_at`,
-      )
-      .all(scope) as DeveloperMetricsSample["releases"][number][];
-    const cacheByRelease = this.database
-      .prepare(
-        `SELECT release, count(*) AS calls, sum(inputTokens) AS inputTokens,
-                sum(cacheReadTokens) AS cacheReadTokens
-           FROM (SELECT ${releaseAt("o")} AS release, o.input_tokens AS inputTokens,
-                        o.cache_read_tokens AS cacheReadTokens
-                   FROM model_usage_observations o
-                  WHERE o.owner_id = @ownerId AND o.agent_id = @agentId AND o.cache_reported = 1
-                    AND o.occurred_at >= @since AND o.occurred_at < @until)
-          WHERE release IS NOT NULL
-          GROUP BY release`,
-      )
-      .all(scope) as DeveloperMetricsSample["cacheByRelease"][number][];
-    return Object.freeze({
-      cacheHours,
-      cacheUnreportedCalls: cacheUnreported.count,
-      cacheMisses,
-      releases,
-      cacheByRelease,
-      ownerCount: ownerCount.count,
-      activeOwnerCount: activeOwners.count,
-      stuckRuns: stuckRuns.count,
-      runs: runsTruncated ? runRows.slice(0, DEVELOPER_METRICS_RUN_ROW_LIMIT) : runRows,
-      runsTruncated,
-      approvals: approvals.map((row) => ({
-        status: row.status,
-        count: row.count,
-        responseMs: row.responseMs === null ? [] : row.responseMs.split(",").map(Number),
-      })),
-      modelUsage,
-      actions,
-      proposals,
-      conditionTasks,
-      memoryBatches: memoryBatches.map((row) => ({ ...row, undone: row.undone === 1 })),
-      activeMemories: activeMemories.count,
-      memoryChanges,
-      retiredMemories: retiredMemories.count,
-      toolCalls: toolCalls.map((row) => ({
-        tool: row.tool,
-        outcome: row.outcome,
-        count: row.count,
-        durationsMs: row.durationsMs === null ? [] : row.durationsMs.split(",").map(Number),
-      })),
-      toolCallsPerFinishedRun,
-      ownerStops: { finishedRuns: ownerStops.finishedRuns, stopped: ownerStops.stopped },
-      firstTextMs: firstText.map((row) => row.ms),
-    });
   }
 }

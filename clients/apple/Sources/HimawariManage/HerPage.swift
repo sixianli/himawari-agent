@@ -44,6 +44,7 @@ public struct HerPage: View {
         case bubbleColor
         case serverStatus
         case developer
+        case developerScreen(DeveloperRoute)
         case yourData
         case exportData
         case importData
@@ -322,7 +323,13 @@ public struct HerPage: View {
         case .about:
             AboutPage(server: server, status: serverStatus) { path.removeLast() }
         case .developer:
-            DeveloperPage(store: developer, openWorkSettings: { path.append(.workSettings) }) { path.append(.serverStatus) }
+            DeveloperPage(
+                store: developer,
+                open: { path.append(.developerScreen($0)) },
+                openWorkSettings: { path.append(.workSettings) },
+                openStatus: { path.append(.serverStatus) })
+        case .developerScreen(let route):
+            DeveloperPage(store: developer, route: route, open: { path.append(.developerScreen($0)) })
         case .serverStatus:
             ServerStatusPage(store: serverStatus) { path.removeLast() }
         case .exportData:
