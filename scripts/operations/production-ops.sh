@@ -47,7 +47,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers, eval-record, eval-record-key, release-record"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, sandbox-operations, developer-numbers, eval-record, eval-record-key, release-record"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -1229,6 +1229,34 @@ JS
   ) 2>&1 | cut -c1-12000
 }
 
+sandbox_operations_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_SANDBOX unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+console.log(`OPS_SANDBOX_RECORDS ${JSON.stringify(all("SELECT json_extract(r.plan_json, '$.operation') AS operation, json_extract(r.plan_json, '$.operationContract.kind') AS contract_kind, json_extract(r.plan_json, '$.operationContract.version') AS contract_version, r.preparation_state, EXISTS (SELECT 1 FROM sandbox_workspace_occupancy o WHERE o.job_id = r.job_id AND o.released_at IS NULL) AS occupying, count(*) AS n, min(r.started_at) AS first_started_at, max(r.started_at) AS last_started_at FROM sandbox_execution_records r GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"))}`);
+console.log(`OPS_SANDBOX_LEGACY_JOBS ${JSON.stringify(all("SELECT json_extract(plan_json, '$.operation') AS operation, json_extract(observation_json, '$.state') AS state, count(*) AS n FROM sandbox_jobs GROUP BY 1, 2 ORDER BY 1, 2"))}`);
+console.log(`OPS_SANDBOX_COPY_STATE ${JSON.stringify(all("SELECT CASE WHEN key LIKE 'host-workspace:file-operation:%' THEN 'host-workspace:file-operation' WHEN key LIKE 'host-workspace:host-trash:%' THEN 'host-workspace:host-trash' WHEN key LIKE 'workspace-copy-selection:%' THEN 'workspace-copy-selection' ELSE 'workspace-copy' END AS kind, json_extract(value_json, '$.workspaceRef') IS NOT NULL AS selects_copy, count(*) AS n FROM product_state_records WHERE key LIKE 'host-workspace:%' OR key LIKE 'workspace-copy%' GROUP BY 1, 2 ORDER BY 1, 2"))}`);
+const commands = [];
+for (const table of ["command_results", "governance_mutation_receipts", "thread_command_receipts"]) {
+  const rows = all(`SELECT command_type, count(*) AS n FROM ${table} WHERE command_type LIKE 'workspace.copy.%' GROUP BY 1 ORDER BY 1`);
+  commands.push({ table, rows });
+}
+console.log(`OPS_SANDBOX_COPY_COMMANDS ${JSON.stringify(commands)}`);
+JS
+  ) 2>&1 | cut -c1-12000
+}
+
 developer_numbers_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_DEVELOPER unavailable node=$node_bin database=$database"
@@ -1387,6 +1415,12 @@ JS
 
 if [[ "$action" == budget-ledger ]]; then
   budget_ledger_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == sandbox-operations ]]; then
+  sandbox_operations_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
