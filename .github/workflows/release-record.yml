@@ -1,0 +1,71 @@
+name: Release record
+on:
+  workflow_run:
+    workflows: ["Deploy production"]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  record:
+    name: release/record
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/delivery-mode
+      - name: 从这次上线运行和它的日志写出一条上线记录
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_RUN: ${{ github.event.workflow_run.id }}
+          DEPLOY_RUN_JSON: ${{ toJSON(github.event.workflow_run) }}
+        run: |
+          printf '%s' "$DEPLOY_RUN_JSON" > run.json
+          artifact="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "deploy-log") | .id' | head -1)"
+          if [ -n "$artifact" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > deploy-log.zip
+            unzip -o -q deploy-log.zip -d deploy-log
+          fi
+          node scripts/delivery-mode/deploy-attempt-record.mjs run.json deploy-log/deploy.log > record.jsonl
+          { echo '```'; cat record.jsonl; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: 装好 SSH 钥匙并固定服务器指纹
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          PROD_HOST_KEY: ${{ vars.PROD_HOST_KEY }}
+        run: |
+          [ -n "$PROD_SSH_KEY" ] && [ -n "$PROD_HOST" ] && [ -n "$PROD_HOST_KEY" ] || { echo "::error::production 环境缺部署钥匙"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$PROD_HOST" "$PROD_HOST_KEY" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host *
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+          CONFIG
+          chmod 600 ~/.ssh/config
+      - name: 把上线记录和 main 最近的合并送到生产机
+        env:
+          PROD_HOST: ${{ vars.PROD_HOST }}
+        run: |
+          set +e
+          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops release-record" < record.jsonl 2>&1 | tee ops.log
+          status="${PIPESTATUS[0]}"
+          set -e
+          { echo '```'; grep -E '^OPS_(FROM|RELEASE|REFUSED|DONE)' ops.log | cut -c1-600 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: 清掉钥匙
+        if: ${{ always() }}
+        run: rm -rf ~/.ssh

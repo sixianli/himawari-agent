@@ -35,13 +35,16 @@ systemd_dir="${HIMAWARI_OPS_SYSTEMD_DIR:-/etc/systemd/system}"
 keepalive_load="${HIMAWARI_OPS_KEEPALIVE_LOAD:-28}"
 keepalive_settle="${HIMAWARI_OPS_KEEPALIVE_SETTLE:-60}"
 keepalive_sample="${HIMAWARI_OPS_KEEPALIVE_SAMPLE:-30}"
+release_history_dir="${HIMAWARI_OPS_RELEASE_HISTORY:-$state_root/state/releases}"
+release_history_days="${HIMAWARI_OPS_RELEASE_HISTORY_DAYS:-40}"
+release_record_limit="${HIMAWARI_OPS_RELEASE_RECORD_LIMIT:-4096}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers || "$action" == release-record ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers, release-record"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -409,6 +412,107 @@ say("authorize_page", `status=${page.status} location=${location ? new URL(locat
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == release-record ]]; then
+  [[ -x "$node_bin" ]] || refuse RELEASE_RECORD_NODE_MISSING "$node_bin is not executable" 70
+  release_deploy_base="${HIMAWARI_OPS_DEPLOY_BASE:-}"
+  [[ -n "$release_deploy_base" || -z "$lock_file" ]] || release_deploy_base="$(dirname "$lock_file")"
+  [[ -n "$release_deploy_base" ]] || release_deploy_base=/var/lib/himawari-deploy
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  head -c "$((release_record_limit + 1))" > "$work/in"
+  [[ "$(wc -c < "$work/in")" -le "$release_record_limit" ]] || refuse RELEASE_RECORD_TOO_LARGE "more than $release_record_limit bytes on standard input" 65
+  if ! (cd /tmp && "$node_bin" --no-warnings - "$work/in" "$release_deploy_base" "$release_history_days" "$work" <<'JS'
+const { execFileSync } = require("node:child_process");
+const { readdirSync, readFileSync, writeFileSync } = require("node:fs");
+const [input, deployBase, days, work] = process.argv.slice(2);
+const fail = (code, detail) => {
+  console.error(`RELEASE_RECORD_${code} ${detail}`);
+  process.exit(65);
+};
+const lines = readFileSync(input, "utf8").split("\n").filter((line) => line.trim());
+if (lines.length !== 1) fail("INVALID", `expected one line, got ${lines.length}`);
+let record;
+try {
+  record = JSON.parse(lines[0]);
+} catch {
+  fail("INVALID", "not JSON");
+}
+const commit = /^[0-9a-f]{40}$/u;
+const code = /^[A-Za-z0-9_-]{1,64}$/u;
+const instant = (value) => typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
+const fields = {
+  schema: (value) => value === "himawari-deploy-attempt.v1",
+  run: (value) => typeof value === "string" && /^[0-9]{1,20}$/u.test(value),
+  attempt: (value) => Number.isInteger(value) && value >= 1 && value <= 1000,
+  trigger: (value) => value === "merge" || value === "manual",
+  startedAt: instant,
+  finishedAt: instant,
+  conclusion: (value) => typeof value === "string" && code.test(value),
+  commit: (value) => value === null || (typeof value === "string" && commit.test(value)),
+  running: (value) => value === null || (typeof value === "string" && commit.test(value)),
+  outcome: (value) => ["deployed", "skipped", "failed"].includes(value),
+  reason: (value) => value === null || (typeof value === "string" && code.test(value)),
+  production: (value) => ["changed", "unchanged", "restored", "unknown"].includes(value),
+};
+if (record === null || typeof record !== "object" || Array.isArray(record)) fail("INVALID", "not an object");
+for (const key of Object.keys(record)) if (!(key in fields)) fail("INVALID", `unknown field ${key}`.slice(0, 120));
+for (const [key, valid] of Object.entries(fields)) if (!valid(record[key])) fail("INVALID", `field ${key}`);
+const attempt = Object.fromEntries(Object.keys(fields).map((key) => [key, record[key]]));
+writeFileSync(`${work}/attempt`, `${JSON.stringify(attempt)}\n`);
+
+const mirror = `${deployBase}/ops-mirror.git`;
+const git = (...args) => execFileSync("git", ["-C", mirror, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 });
+let head;
+try {
+  head = git("rev-parse", "main").trim();
+} catch {
+  fail("MIRROR_UNREADABLE", mirror);
+}
+const since = new Date(Date.now() - Number(days) * 86400000).toISOString();
+const shipsNothing = /^(docs\/|clients\/|test\/|\.agents\/|\.claude\/|\.github\/|[^/]+\.md$)/u;
+const commits = [];
+for (const chunk of git("log", "--first-parent", "--diff-merges=first-parent", "--name-only", `--since=${since}`, "--format=%x1e%H%x1f%cI%x1f%s%x1f%b%x1d", "main").split("\x1e").slice(1)) {
+  const [header, names = ""] = chunk.split("\x1d");
+  const [sha, at, subject, body] = header.split("\x1f");
+  const merged = /^Merge pull request #(\d+) /u.exec(subject);
+  const squashed = /\(#(\d+)\)$/u.exec(subject);
+  const firstBodyLine = body.split("\n").map((line) => line.trim()).find((line) => line);
+  const title = ((merged ? firstBodyLine : subject) ?? subject).replace(/ \(#\d+\)$/u, "").slice(0, 200);
+  const files = names.split("\n").map((name) => name.trim()).filter(Boolean);
+  commits.push({
+    sha,
+    at: new Date(at).toISOString(),
+    pr: merged ? Number(merged[1]) : squashed ? Number(squashed[1]) : null,
+    title,
+    deployable: files.some((name) => !shipsNothing.test(name)),
+  });
+}
+commits.reverse();
+const releases = {};
+try {
+  for (const name of readdirSync(`${deployBase}/production/release-commits`)) {
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}$/u.test(name)) continue;
+    const recorded = readFileSync(`${deployBase}/production/release-commits/${name}`, "utf8").slice(0, 40);
+    if (commit.test(recorded)) releases[name] = recorded;
+  }
+} catch {}
+writeFileSync(`${work}/main`, `${JSON.stringify({ schema: "himawari-main-history.v1", generatedAt: new Date().toISOString(), since, head, commits, releases })}\n`);
+console.log(`OPS_RELEASE_RECORDED run=${attempt.run} outcome=${attempt.outcome} reason=${attempt.reason ?? "none"} production=${attempt.production}`);
+console.log(`OPS_RELEASE_MAIN head=${head} commits=${commits.length} deployable=${commits.filter((entry) => entry.deployable).length} releases=${Object.keys(releases).length}`);
+JS
+  ) 2> "$work/error"; then
+    refuse RELEASE_RECORD_INVALID "$(grep -E '^RELEASE_RECORD_' "$work/error" | tail -1 | cut -c1-300)" 65
+  fi
+  install -d -o "$service_account" -m 700 "$release_history_dir" || refuse RELEASE_RECORD_DIRECTORY_FAILED "could not make $release_history_dir for $service_account" 70
+  "$runuser_bin" -u "$service_account" -- flock "$release_history_dir/deploys.jsonl.lock" sh -c 'cat >> "$1"' sh "$release_history_dir/deploys.jsonl" < "$work/attempt" \
+    || refuse RELEASE_RECORD_APPEND_FAILED "could not append to $release_history_dir/deploys.jsonl" 70
+  "$runuser_bin" -u "$service_account" -- sh -c 'cat > "$1.new" && mv "$1.new" "$1"' sh "$release_history_dir/main.json" < "$work/main" \
+    || refuse RELEASE_RECORD_MAIN_FAILED "could not write $release_history_dir/main.json" 70
+  echo "OPS_RELEASE_DEPLOYS lines=$(wc -l < "$release_history_dir/deploys.jsonl" 2> /dev/null || echo unknown)"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
