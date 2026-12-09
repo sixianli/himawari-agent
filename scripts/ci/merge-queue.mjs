@@ -16,6 +16,7 @@ export const candidateTimeoutMs = 3 * 3600_000;
 export const requiredJobName = "ci/required";
 export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
+export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
 export const requiredContexts = [
   { name: requiredJobName, kind: "check", passOnSkipped: false },
   { name: "apple/iphone", kind: "check", passOnSkipped: true },
@@ -581,6 +582,13 @@ export async function processQueue({
     const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
+      const failing = waiting.filter((entry) => entry.state === "failure");
+      if (failing.length > 0 && !(await github.hasComment(number, blockedMarker(head)))) {
+        await github.comment(
+          number,
+          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 要有人在 PR 里回复 \`/eval-ok\`。这条提示每个提交只发一次。`,
+        );
+      }
       return { skip: true };
     }
     const review = checkReview(number, head, main);
