@@ -434,7 +434,10 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
       HIMAWARI_OPS_DATABASE: database,
     });
     expect(child.status).toBe(0);
-    expect(child.stdout).toContain('OPS_TIMELINE_RUN {"id":"run:a","status":"completed"');
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_RUN {"id":"run:a","thread_id":"thread:a","status":"completed"',
+    );
+    expect(child.stdout).not.toContain("OPS_TIMELINE_WINDOW");
     expect(child.stdout).toContain('"total_ms":4000');
     expect(child.stdout).toContain(
       'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500]]',
@@ -471,6 +474,81 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "lease-secret-should-not-print", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("run-timeline given a start time lists every run in the next three hours with subthread hand-backs and message commits, without any conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT, thread_id TEXT)");
+db.exec("CREATE TABLE subthreads (thread_id TEXT, parent_thread_id TEXT, matter TEXT, opened_by_run_id TEXT, brief_ref TEXT, result_ref TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE subthread_exchanges (thread_id TEXT, direction TEXT, kind TEXT, text_ref TEXT, created_at TEXT)");
+db.exec("CREATE TABLE thread_messages (thread_id TEXT, sequence INTEGER, role TEXT, content_ref TEXT, classification TEXT, committed_at TEXT)");
+db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+db.exec("CREATE TABLE attention_decisions (run_id TEXT, level TEXT, reason_code TEXT, decision_ref TEXT, decided_at TEXT)");
+db.exec("CREATE TABLE inbox_deliveries (run_id TEXT, result_ref TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("INSERT INTO attention_decisions VALUES ('run:sub', 'SILENT', 'NOT_WORTH_IT', 'payload:guangxi decision', '2026-12-07T00:09:01.000Z')");
+db.exec("INSERT INTO inbox_deliveries VALUES ('run:sub', 'payload:guangxi pdf', 'pending', '2026-12-07T00:09:02.000Z', '2026-12-07T00:09:03.000Z')");
+db.exec("INSERT INTO runs VALUES ('run:before', 'thread:main', 'completed', '2026-12-06T23:00:00.000Z', '2026-12-06T23:01:00.000Z')");
+db.exec("INSERT INTO runs VALUES ('run:ask', 'thread:main', 'completed', '2026-12-07T00:05:48.300Z', '2026-12-07T00:06:22.300Z')");
+db.exec("INSERT INTO runs VALUES ('run:sub', 'thread:sub', 'completed', '2026-12-07T00:06:00.000Z', '2026-12-07T00:09:00.000Z')");
+db.exec("INSERT INTO runs VALUES ('run:after', 'thread:main', 'completed', '2026-12-07T04:00:00.000Z', '2026-12-07T04:01:00.000Z')");
+db.exec("INSERT INTO trace_events VALUES ('run:sub', 1, 'runtime.tool_intent', 'payload:guangxi pdf', '2026-12-07T00:07:00.000Z', 'thread:sub')");
+db.exec("INSERT INTO subthreads VALUES ('thread:sub', 'thread:main', 'guangxi hotels', 'run:ask', 'payload:brief guangxi', 'payload:result guangxi', 'returned', '2026-12-07T00:06:00.000Z', '2026-12-07T00:09:00.000Z')");
+db.exec("INSERT INTO subthread_exchanges VALUES ('thread:sub', 'to_parent', 'result', 'payload:hotels in guilin', '2026-12-07T00:09:00.000Z')");
+db.exec("INSERT INTO payloads VALUES ('payload:answer', zeroblob(42))");
+db.exec("INSERT INTO thread_messages VALUES ('thread:main', 438, 'agent', 'payload:answer', 'sensitive', '2026-12-07T00:06:22.239Z')");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run(
+      "run-timeline",
+      directory,
+      { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+      "2026-12-07T00:05Z\n",
+    );
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW {"from":"2026-12-07T00:05:00.000Z","to":"2026-12-07T03:05:00.000Z","runs":2}',
+    );
+    expect(child.stdout).toContain('OPS_TIMELINE_RUN {"id":"run:ask","thread_id":"thread:main"');
+    expect(child.stdout).toContain('OPS_TIMELINE_RUN {"id":"run:sub","thread_id":"thread:sub"');
+    expect(child.stdout.indexOf("run:ask")).toBeLessThan(child.stdout.indexOf('"id":"run:sub"'));
+    expect(child.stdout).not.toContain('"id":"run:before"');
+    expect(child.stdout).not.toContain('"id":"run:after"');
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_SUBTHREADS [{"thread_id":"thread:sub","parent_thread_id":"thread:main","opened_by_run_id":"run:ask","status":"returned","has_result":1,"created_at":"2026-12-07T00:06:00.000Z","updated_at":"2026-12-07T00:09:00.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_EXCHANGES [{"thread_id":"thread:sub","direction":"to_parent","kind":"result","created_at":"2026-12-07T00:09:00.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_ATTENTION [{"run_id":"run:sub","level":"SILENT","reason_code":"NOT_WORTH_IT","decided_at":"2026-12-07T00:09:01.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_INBOX [{"run_id":"run:sub","status":"pending","created_at":"2026-12-07T00:09:02.000Z","updated_at":"2026-12-07T00:09:03.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_MESSAGES [{"thread_id":"thread:main","sequence":438,"role":"agent","classification":"sensitive","committed_at":"2026-12-07T00:06:22.239Z","bytes":42}]',
+    );
+    for (const leaked of ["guangxi", "guilin", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("run-timeline refuses a start time that is not a plain UTC time", () => {
+    const directory = temporary();
+    const { child } = run("run-timeline", directory, {}, "2026-12-07; rm -rf /\n");
+    expect(child.status).not.toBe(0);
+    expect(child.stderr).toContain("OPS_REFUSED TIMELINE_AT_INVALID");
   });
 
   it("budget-ledger counts the recent model-cost ledger by status and shows each stopped run's settlements, without any conversation text", () => {
