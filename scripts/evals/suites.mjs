@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 export const SUITE_SCHEMA = "himawari-eval-suite.v1";
-export const ROUND_SCHEMA = "himawari-eval-round.v2";
+export const ROUND_SCHEMA = "himawari-eval-round.v3";
 export const RESULT_SCHEMA = "himawari-eval-result.v1";
 const EVALS_DIRECTORY = "evals";
 export const PROMPT_MANIFEST_PATH = "packages/prompt-catalog/prompt-manifest.json";
@@ -471,7 +471,18 @@ export function questionSha256(question) {
 const SHA256 = /^[0-9a-f]{64}$/u;
 const RESULT_FIELDS = ["schema", "metric", "questions"];
 const METRIC_FIELDS = ["name", "value", "higherIsBetter"];
-const QUESTION_FIELDS = ["id", "sha256", "ok", "score", "trials", "passes"];
+const QUESTION_FIELDS = ["id", "sha256", "ok", "score", "trials", "passes", "title", "reason"];
+const TITLE_LIMIT = 120;
+const REASON_LIMIT = 300;
+
+function isLine(value, limit) {
+  return (
+    typeof value === "string" &&
+    value.trim() !== "" &&
+    !value.includes("\n") &&
+    [...value].length <= limit
+  );
+}
 
 function isCount(value) {
   return Number.isInteger(value) && value >= 0;
@@ -524,6 +535,13 @@ export function resultProblems(result) {
       (typeof question.score !== "number" || !Number.isFinite(question.score))
     )
       problems.push(`${where}.score 必须是数`);
+    if (question.title !== undefined && !isLine(question.title, TITLE_LIMIT))
+      problems.push(`${where}.title 必须是 1 到 ${TITLE_LIMIT} 个字的一句话`);
+    if (question.reason !== undefined) {
+      if (question.ok === true) problems.push(`${where}.reason 只写在没过的题上`);
+      if (!isLine(question.reason, REASON_LIMIT))
+        problems.push(`${where}.reason 必须是 1 到 ${REASON_LIMIT} 个字的一句话`);
+    }
     const hasTrials = question.trials !== undefined || question.passes !== undefined;
     if (
       hasTrials &&

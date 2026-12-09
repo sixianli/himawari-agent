@@ -480,7 +480,7 @@ describe("npm run eval", () => {
     });
     const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
     expect(round).toMatchObject({
-      schema: "himawari-eval-round.v2",
+      schema: "himawari-eval-round.v3",
       suite: "recall",
       features: ["memory"],
       set: "regression",
@@ -523,6 +523,45 @@ describe("npm run eval", () => {
       ["q1", true],
       ["q2", false],
     ]);
+  });
+
+  it("keeps each question's one-line title and, when it failed, the one-line reason", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, title: "林峰是谁" },
+        {
+          id: "q2",
+          sha256: HASH,
+          ok: false,
+          title: "周岚是什么人",
+          reason: "没找出 colleague-zhou",
+        },
+      ],
+    });
+    const result = run(root, "--suite", "recall", "--record");
+    expect(result.status, result.stderr).toBe(0);
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    expect(round.questions.map(({ id, title, reason }) => [id, title, reason])).toEqual([
+      ["q1", "林峰是谁", undefined],
+      ["q2", "周岚是什么人", "没找出 colleague-zhou"],
+    ]);
+  });
+
+  it("rejects a title or reason that is empty, too long, or a reason on a passed question", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, title: "", reason: "不该有" },
+        { id: "q2", sha256: HASH, ok: false, title: "长".repeat(121), reason: "因".repeat(301) },
+      ],
+    });
+    const result = run(root, "--suite", "recall");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("questions[0].title 必须是 1 到 120 个字的一句话");
+    expect(result.stderr).toContain("questions[0].reason 只写在没过的题上");
+    expect(result.stderr).toContain("questions[1].title 必须是 1 到 120 个字的一句话");
+    expect(result.stderr).toContain("questions[1].reason 必须是 1 到 300 个字的一句话");
   });
 
   it("fails the round when the reported metric misses the gate or is not reported", () => {
