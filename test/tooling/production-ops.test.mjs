@@ -619,10 +619,10 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       /OPS_DEVELOPER_RUNROW \{"id":"run:broke","t":"[^"]+","e":"[^"]+","s":"failed","f":null,"k":1,"x":1,"p":0,"n":0\}/u,
     );
     expect(child.stdout).toMatch(
-      /OPS_DEVELOPER_CALL \{"t":"[^"]+","run":"run:broke","p":"chat","m":"m","i":1000,"c":900,"r":1,"w":null,"x":null,"v":0\}/u,
+      /OPS_DEVELOPER_CALL \{"t":"[^"]+","run":"run:broke","p":"chat","m":"m","i":1000,"c":900,"o":50,"r":1,"w":null,"x":null,"v":0\}/u,
     );
     expect(child.stdout).toMatch(
-      /OPS_DEVELOPER_CALL \{"t":"[^"]+","run":"run:broke","p":"chat","m":"m","i":1200,"c":0,"r":1,"w":"tools_changed","x":1100,"v":1\}/u,
+      /OPS_DEVELOPER_CALL \{"t":"[^"]+","run":"run:broke","p":"chat","m":"m","i":1200,"c":0,"o":40,"r":1,"w":"tools_changed","x":1100,"v":1\}/u,
     );
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"tool","tool":"web_fetch","outcome":"failed","d":4200,"t":"[^"]+"\}/u,

@@ -1070,7 +1070,7 @@ for (const run of runs) {
   if (run.first_text_at) row.firstText.push(Date.parse(run.first_text_at) - Date.parse(run.created_at));
   byRelease.set(release, row);
 }
-const usage = all("SELECT u.run_id, u.purpose, u.model, u.input_tokens, u.cache_read_tokens, u.cache_reported, u.occurred_at, s.miss_cause, s.missed_tokens, s.compared_invocation_id IS NOT NULL AS compared FROM model_usage_observations u LEFT JOIN model_request_shapes s ON s.run_id = u.run_id AND s.invocation_id = u.invocation_id WHERE u.occurred_at >= ?", since);
+const usage = all("SELECT u.run_id, u.purpose, u.model, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_reported, u.occurred_at, s.miss_cause, s.missed_tokens, s.compared_invocation_id IS NOT NULL AS compared FROM model_usage_observations u LEFT JOIN model_request_shapes s ON s.run_id = u.run_id AND s.invocation_id = u.invocation_id WHERE u.occurred_at >= ?", since);
 const cache = new Map();
 const purposeTokens = new Map();
 for (const call of usage) {
@@ -1141,7 +1141,7 @@ for (const run of runs) {
 for (const run of runs)
   console.log(`OPS_DEVELOPER_RUNROW ${JSON.stringify({ id: run.id.slice(0, 18), t: run.created_at, e: run.updated_at, s: run.status, f: run.first_text_at ? Date.parse(run.first_text_at) - Date.parse(run.created_at) : null, k: run.tools, x: run.tool_failures, p: run.stopped ? 1 : 0, n: run.denied })}`);
 for (const call of usage)
-  console.log(`OPS_DEVELOPER_CALL ${JSON.stringify({ t: call.occurred_at, run: call.run_id.slice(0, 18), p: call.purpose, m: call.model, i: call.input_tokens, c: call.cache_read_tokens, r: call.cache_reported ? 1 : 0, w: call.miss_cause ?? null, x: call.missed_tokens ?? null, v: call.compared ? 1 : 0 })}`);
+  console.log(`OPS_DEVELOPER_CALL ${JSON.stringify({ t: call.occurred_at, run: call.run_id.slice(0, 18), p: call.purpose, m: call.model, i: call.input_tokens, c: call.cache_read_tokens, o: call.output_tokens, r: call.cache_reported ? 1 : 0, w: call.miss_cause ?? null, x: call.missed_tokens ?? null, v: call.compared ? 1 : 0 })}`);
 for (const cost of all("SELECT reserved_at AS t, model_ref AS m, coalesce(actual_cost_micros, estimated_cost_micros) AS u FROM model_budget_allocations WHERE reserved_at >= ? ORDER BY reserved_at", since))
   console.log(`OPS_DEVELOPER_COST ${JSON.stringify(cost)}`);
 for (const row of releases) {
