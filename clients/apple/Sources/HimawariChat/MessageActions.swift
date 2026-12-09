@@ -145,6 +145,57 @@ struct SafariLink: Identifiable {
     var id: String { url.absoluteString }
 }
 
+@MainActor
+enum PressedPoint {
+    private static var last: CGPoint?
+
+    static func record(_ point: CGPoint) { last = point }
+
+    static func take() -> CGPoint? {
+        defer { last = nil }
+        return last
+    }
+}
+
+final class PressPointRecognizer: UIGestureRecognizer {
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first { PressedPoint.record(touch.location(in: nil)) }
+        state = .failed
+    }
+}
+
+struct PressPointGesture: UIGestureRecognizerRepresentable {
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> PressPointRecognizer {
+        let press = PressPointRecognizer()
+        press.cancelsTouchesInView = false
+        press.delaysTouchesBegan = false
+        press.delaysTouchesEnded = false
+        press.delegate = context.coordinator
+        return press
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+    }
+}
+
+enum WordAtPoint {
+    @MainActor
+    static func range(in view: UITextView, at point: CGPoint) -> UITextRange? {
+        guard view.bounds.contains(point), let position = view.closestPosition(to: point) else { return nil }
+        let tokenizer = view.tokenizer
+        if let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.forward)) { return word }
+        if let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.backward)) { return word }
+        return view.characterRange(byExtending: position, in: .right)
+    }
+}
+
 struct SelectableTextView: UIViewRepresentable {
     let attributed: NSAttributedString
     let end: () -> Void
@@ -168,9 +219,14 @@ struct SelectableTextView: UIViewRepresentable {
         let menu = UIEditMenuInteraction(delegate: nil)
         view.addInteraction(menu)
         context.coordinator.menu = menu
+        let pressed = PressedPoint.take()
         DispatchQueue.main.async {
             view.becomeFirstResponder()
-            view.selectedRange = NSRange(location: 0, length: attributed.length)
+            if let pressed, let word = WordAtPoint.range(in: view, at: view.convert(pressed, from: nil)) {
+                view.selectedTextRange = word
+            } else {
+                view.selectedRange = NSRange(location: 0, length: attributed.length)
+            }
             context.coordinator.started = true
             let rect = view.selectedTextRange.map { view.firstRect(for: $0) } ?? .null
             let point = rect.isNull || rect.isInfinite ? CGPoint(x: view.bounds.midX, y: view.bounds.minY) : CGPoint(x: rect.midX, y: rect.minY)

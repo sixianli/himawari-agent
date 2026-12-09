@@ -50,6 +50,7 @@ public final class ChatStore {
     public internal(set) var offlineShown = false {
         didSet { if offlineShown != oldValue { onConnectionChange?(connection == .online, offlineShown) } }
     }
+    public internal(set) var written: [String: WrittenText] = [:]
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
@@ -279,6 +280,9 @@ public final class ChatStore {
         do {
             let fetched = try await api.fullThread(threadId)
             let detail = HeldMessages.keeping(details[threadId], in: fetched)
+            for message in detail.messages where texts[message.contentRef] == nil {
+                if let sent = accepted.first(where: { $0.messageId == message.messageId }) { texts[message.contentRef] = sent.text }
+            }
             if details[threadId] != detail { details[threadId] = detail }
             if accepted.contains(where: { acceptedBefore.contains($0.messageId) }) {
                 accepted.removeAll { acceptedBefore.contains($0.messageId) }
@@ -596,6 +600,11 @@ public final class ChatStore {
             reply.apply(chunk)
             streaming[chunk.threadId] = reply
             StreamingLog.received(chunk, kept: true, shown: reply.text.count, fresh: existing == nil)
+        case let .executionWritten(chunk):
+            var text = written[chunk.itemId] ?? WrittenText(runId: chunk.runId)
+            text.apply(offset: chunk.offset, chunk.text)
+            written = written.filter { $0.value.runId == chunk.runId }
+            written[chunk.itemId] = text
         case let .executionRecords(push):
             await apply(push)
         case let .executionChanged(threadId, runId):

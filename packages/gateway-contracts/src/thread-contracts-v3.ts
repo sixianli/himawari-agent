@@ -66,6 +66,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.event",
   "thread.execution_changed",
   "thread.execution_text",
+  "thread.execution_tool_content",
   "thread.execution_records",
 ] as const;
 export type ThreadGatewayMessageType = (typeof THREAD_GATEWAY_MESSAGE_TYPES)[number];
@@ -679,6 +680,18 @@ export const threadExecutionTextSchema = object({
   }),
 });
 
+export const threadExecutionToolContentSchema = object({
+  ...envelope("event", "thread.execution_tool_content"),
+  payload: object({
+    threadId: machineString,
+    runId: machineString,
+    itemId: machineString,
+    offset: integer(0),
+    text: displayText,
+    observedAt: timestamp,
+  }),
+});
+
 export const threadExecutionRecordSchema = object({
   id: machineString,
   sequence: integer(1),
@@ -970,6 +983,7 @@ const schemasByType = {
   "thread.event": threadEventV3Schema,
   "thread.execution_changed": threadExecutionChangedSchema,
   "thread.execution_text": threadExecutionTextSchema,
+  "thread.execution_tool_content": threadExecutionToolContentSchema,
   "thread.execution_records": threadExecutionRecordsSchema,
 } as const satisfies Record<ThreadGatewayMessageType, Schema<unknown>>;
 
@@ -992,6 +1006,10 @@ export type ThreadExecutionTextEvent = Extract<
   ThreadGatewayMessage,
   { type: "thread.execution_text" }
 >;
+export type ThreadExecutionToolContentEvent = Extract<
+  ThreadGatewayMessage,
+  { type: "thread.execution_tool_content" }
+>;
 export type ThreadExecutionRecordsEvent = Extract<
   ThreadGatewayMessage,
   { type: "thread.execution_records" }
@@ -999,6 +1017,7 @@ export type ThreadExecutionRecordsEvent = Extract<
 export type ThreadExecutionStreamEvent =
   | ThreadExecutionChangedEvent
   | ThreadExecutionTextEvent
+  | ThreadExecutionToolContentEvent
   | ThreadExecutionRecordsEvent;
 export type ThreadGatewayRequestResult = Extract<
   ThreadGatewayMessage,

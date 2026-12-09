@@ -77,6 +77,27 @@ import Testing
         #expect(DeviceEventDecoder.decode(ServerSentEvent(event: "thread.execution_unavailable", data: "{\"code\":\"NOT_FOUND\"}", id: nil)) == .unavailable)
     }
 
+    @Test func decodesWhatAFileHasSoFarApartFromTheAnswer() {
+        let written = """
+        {"type":"thread.execution_tool_content","payload":{"threadId":"t1","runId":"r1","itemId":"tool:a","offset":6,"text":"<p>","observedAt":"2026-11-12T00:00:00Z"}}
+        """
+        #expect(DeviceEventDecoder.decode(ServerSentEvent(event: "thread.execution_tool_content", data: written, id: nil))
+            == .executionWritten(ExecutionText(threadId: "t1", runId: "r1", itemId: "tool:a", offset: 6, text: "<p>")))
+    }
+
+    @Test func aFileBeingWrittenGrowsByItsNewTextAndStartsOverFromAFullCopy() {
+        var text = WrittenText(runId: "r1")
+        text.apply(offset: 0, "大阪")
+        text.apply(offset: 2, "周末")
+        #expect(text.text == "大阪周末")
+        text.apply(offset: 9, "跳过的")
+        #expect(text.text == "大阪周末")
+        text.apply(offset: 2, "两日")
+        #expect(text.text == "大阪两日")
+        text.apply(offset: 0, "重新")
+        #expect(text.text == "重新")
+    }
+
     @Test func decodesTheStepsTheServerPushes() throws {
         let data = """
         {"type":"thread.execution_records","payload":{"threadId":"t1","runId":"r1","runRevision":3,"runStatus":"running","afterSequence":4,"traceSequence":6,"records":[{"id":"e5","sequence":5,"itemId":"tool:a","kind":"tool","phase":"started","name":"web_search","text":"","input":"","output":"","activity":"查大阪天气","activityIcon":"cloud","occurredAt":"2026-12-09T00:00:01.250Z"}],"observedAt":"2026-12-09T00:00:02Z"}}
