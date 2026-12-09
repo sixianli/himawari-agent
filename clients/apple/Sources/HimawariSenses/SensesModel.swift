@@ -9,6 +9,12 @@ public enum SenseDayLoad: Equatable {
     case failed
 }
 
+public enum HealthLoad: Equatable {
+    case loading
+    case loaded(HealthOverviewSnapshot)
+    case failed
+}
+
 public enum SenseScreen: Equatable {
     case intro
     case denied
@@ -22,6 +28,7 @@ public final class SensesModel {
     public private(set) var switchStates: [SenseItem: SenseSwitchState] = [:]
     public private(set) var status: PerceptionStatusSnapshot?
     public private(set) var days: [SenseItem: SenseDayLoad] = [:]
+    public private(set) var health: HealthLoad?
     public private(set) var mirrorCounts: [SenseItem: Int] = [:]
     public private(set) var always: [SenseItem: Bool] = [:]
     public private(set) var working: SenseItem?
@@ -134,6 +141,23 @@ public final class SensesModel {
         await ReadRetry.keepTrying(wait: wait) { await loadDay(item) }
     }
 
+    @discardableResult
+    public func loadHealth() async -> Bool {
+        if health == nil || health == .failed { health = .loading }
+        do {
+            health = .loaded(try await service.health())
+            return true
+        } catch {
+            if case .loaded = health { return false }
+            health = .failed
+            return false
+        }
+    }
+
+    public func keepHealthLoaded(wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async {
+        await ReadRetry.keepTrying(wait: wait) { await loadHealth() }
+    }
+
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
 
     public func turnOn(_ item: SenseItem) async {
@@ -229,6 +253,7 @@ public final class SensesModel {
             let result = try await service.deleteRecords(item, reason: L.format("detail.deleteAll", item.name))
             notice = L.format("detail.deleted", result.removed)
             await loadDay(item)
+            if item == .health { await loadHealth() }
             await reloadStatus()
         } catch SensesGatewayError.confirmationCancelled {
         } catch {
