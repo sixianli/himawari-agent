@@ -106,7 +106,8 @@ final class AppReporterTests: XCTestCase {
         reports.connectionChanged(online: true, offlineShown: false)
         await settle(reports)
 
-        XCTAssertEqual(entries(await server.sent), [])
+        let delivered = await server.sent
+        XCTAssertEqual(entries(delivered), [])
     }
 
     func testOnlyAnOutageShownToTheOwnerIsReportedWithHowLongItLasted() async throws {
@@ -121,7 +122,8 @@ final class AppReporterTests: XCTestCase {
         reports.connectionChanged(online: true, offlineShown: false)
         await settle(reports)
 
-        XCTAssertEqual(entries(await server.sent), [.object([
+        let delivered = await server.sent
+        XCTAssertEqual(entries(delivered), [.object([
             "entryId": .string("offline-a"),
             "kind": .string("server_unreachable"),
             "occurredAt": .string("2026-12-09T08:00:00.000Z"),
@@ -144,7 +146,8 @@ final class AppReporterTests: XCTestCase {
         XCTAssertEqual(restarted.queued.map(\.entryId), ["offline-a"])
         await restarted.flush()
 
-        XCTAssertEqual(entries(await server.sent).count, 1)
+        let delivered = await server.sent
+        XCTAssertEqual(entries(delivered).count, 1)
         XCTAssertEqual(restarted.queued, [])
         XCTAssertEqual(try reporter(server, clock: clock).queued, [])
     }
@@ -167,7 +170,8 @@ final class AppReporterTests: XCTestCase {
         reports.diagnosed([crash])
         await settle(reports)
 
-        XCTAssertEqual(entries(await server.sent), [.object([
+        let delivered = await server.sent
+        XCTAssertEqual(entries(delivered), [.object([
             "entryId": .string("crash-1796716800-1796803200-0"),
             "kind": .string("crash"),
             "occurredAt": .string("2026-12-09T08:00:00.000Z"),
