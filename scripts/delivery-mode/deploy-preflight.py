@@ -21,7 +21,7 @@ ACCEPTANCE_ROOT_FREE_BYTES = 10 * 1024 ** 3
 ROOT_RESERVE_BYTES = 1024 ** 3
 UNMEASURED_INSTALL_FACTOR = 3
 MEASURED_INSTALL_HEADROOM = 1.2
-LAST_INSTALL_USED = "import json, pathlib, re, sys; m = re.search(r'--no-global-search-paths \\S+/([a-z]+-[0-9]{8})/pair-supervisor[.]mjs', pathlib.Path(sys.argv[1]).read_text()); r = json.loads((pathlib.Path(sys.argv[2]) / (m.group(1) + '-evidence') / 's1-result.json').read_text()) if m else {}; print(r['rootFreeBeforeBytes'] - r['rootFreeAfterBytes'] if r.get('passed') else '')"
+LAST_INSTALL_USED = "import json, pathlib, re, sys; m = re.search(r'--no-global-search-paths \\S+/([a-z][a-z0-9]*-[0-9]{8})/pair-supervisor[.]mjs', pathlib.Path(sys.argv[1]).read_text()); r = json.loads((pathlib.Path(sys.argv[2]) / (m.group(1) + '-evidence') / 's1-result.json').read_text()) if m else {}; print(r['rootFreeBeforeBytes'] - r['rootFreeAfterBytes'] if r.get('passed') else '')"
 RUNNING_KERNEL = 'echo "runningKernel=$(/usr/bin/uname -r)"'
 GRUB_CONFIG = '/boot/grub/grub.cfg'
 GRUB_ENVIRONMENT = '/boot/grub/grubenv'

@@ -337,9 +337,21 @@ public struct MessageOptions: Codable, Sendable, Equatable {
         public let label: String
         public let reason: String?
         public let action: Action?
+        public let ownerPresence: Bool
         public let launch: String?
         public let state: State
         public var id: String { optionId }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            optionId = try container.decode(String.self, forKey: .optionId)
+            label = try container.decode(String.self, forKey: .label)
+            reason = try container.decodeIfPresent(String.self, forKey: .reason)
+            action = try container.decodeIfPresent(Action.self, forKey: .action)
+            ownerPresence = try container.decodeIfPresent(Bool.self, forKey: .ownerPresence) ?? (action != nil)
+            launch = try container.decodeIfPresent(String.self, forKey: .launch)
+            state = try container.decode(State.self, forKey: .state)
+        }
         public var isDismiss: Bool { optionId == MessageOptions.dismissId }
         public var isOpen: Bool { state == .open }
     }

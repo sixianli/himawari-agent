@@ -36,6 +36,7 @@ export interface ClientCapabilityEntry {
   readonly tightenPayload?: Readonly<Record<string, boolean>>;
   readonly tightenOpenKeys?: readonly string[];
   readonly tightenEveryItem?: ClientItemTighten;
+  readonly ownSide?: true;
   readonly reason?: string;
 }
 
@@ -63,6 +64,10 @@ function routine(gateway: ClientGateway, type: string): ClientCapabilityEntry {
 
 function tighten(gateway: ClientGateway, type: string): ClientCapabilityEntry {
   return { gateway, type, kind: "command", tier: "tighten" };
+}
+
+function ownSideChange(gateway: ClientGateway, type: string): ClientCapabilityEntry {
+  return { gateway, type, kind: "command", tier: "tighten", ownSide: true };
 }
 
 function tightenOrChange(
@@ -120,7 +125,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   notOnPhone("v1", "trace.query", "query", NO_V1_IN_PRODUCTION),
 
   notOnPhone("v2", "thread.message.submit", "command", VIA_DEVICE_MESSAGES),
-  change("v2", "approval.respond"),
+  tighten("v2", "approval.respond"),
   change("v2", "approval.allowance.set"),
   change("v2", "approval.allowance.days.set"),
   tighten("v2", "approval.allowance.revoke"),
@@ -133,26 +138,26 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   notOnPhone("v2", "push.feedback.record", "command", DEVICE_FEEDBACK),
   query("v2", "push.status.read"),
   query("v2", "proactive.overview.read"),
-  change("v2", "proactive.settings.set"),
+  ownSideChange("v2", "proactive.settings.set"),
   tighten("v2", "proactive.pause"),
-  change("v2", "proactive.insight.respond"),
-  change("v2", "proactive.decision.rate"),
-  change("v2", "proactive.audit.respond"),
+  ownSideChange("v2", "proactive.insight.respond"),
+  ownSideChange("v2", "proactive.decision.rate"),
+  ownSideChange("v2", "proactive.audit.respond"),
   query("v2", "proactive.review.read"),
-  change("v2", "proactive.review.rate"),
-  change("v2", "proactive.review.checkup"),
+  ownSideChange("v2", "proactive.review.rate"),
+  ownSideChange("v2", "proactive.review.checkup"),
   change("v2", "proactive.source.manage"),
   change("v2", "proactive.account.disconnect"),
   change("v2", "proactive.account.set_default"),
   query("v2", "proactive.sources.read"),
-  change("v2", "proactive.source.settings.set"),
+  ownSideChange("v2", "proactive.source.settings.set"),
   tighten("v2", "proactive.source.switch_off"),
   query("v2", "proactive.weekly.read"),
   change("v2", "proactive.observation.start"),
   query("v2", "owner.preferences.read"),
-  change("v2", "owner.preferences.set"),
+  ownSideChange("v2", "owner.preferences.set"),
   query("v2", "quiet_hours.read"),
-  change("v2", "quiet_hours.set"),
+  ownSideChange("v2", "quiet_hours.set"),
   query("v2", "perception.status.read"),
   query("v2", "perception.day.read"),
   query("v2", "perception.episode.read"),
@@ -162,7 +167,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "perception.deletion.read"),
   change("v2", "perception.records.delete"),
   query("v2", "think.settings.read"),
-  change("v2", "think.settings.change"),
+  ownSideChange("v2", "think.settings.change"),
   query("v2", "timers.read"),
   routine("v2", "timers.change"),
   query("v2", "sensitive.interceptions.read"),
@@ -203,7 +208,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "search.ask.read"),
   query("v2", "memory.search.read"),
   query("v2", "device.list.read"),
-  change("v2", "device.rename"),
+  ownSideChange("v2", "device.rename"),
   change("v2", "device.revoke"),
   query("v2", "server.status.read"),
   query("v2", "developer.overview.read"),
@@ -241,9 +246,9 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   notOnPhone("v2", "workspace.copy.select", "command", WEB_OPERATIONS_ONLY),
   notOnPhone("v2", "workspace.stage", "command", WEB_OPERATIONS_ONLY),
   notOnPhone("v2", "workspace.commit", "command", WEB_OPERATIONS_ONLY),
-  change("v2", "suggestion.respond"),
-  change("v2", "reflection.configure"),
-  change("v2", "improvement.review"),
+  ownSideChange("v2", "suggestion.respond"),
+  ownSideChange("v2", "reflection.configure"),
+  ownSideChange("v2", "improvement.review"),
   query("v2", "thread.list"),
   query("v2", "approval.list"),
   query("v2", "approval.detail"),
@@ -277,7 +282,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   routine("thread-v3", "thread.trash"),
   change("thread-v3", "thread.delete_permanently"),
   routine("thread-v3", "thread.task.resolve"),
-  change("thread-v3", "thread.option.choose"),
+  routine("thread-v3", "thread.option.choose"),
   query("thread-v3", "thread.deletion_impact"),
   query("thread-v3", "thread.list"),
   query("thread-v3", "thread.detail"),

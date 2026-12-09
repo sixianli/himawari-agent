@@ -24,7 +24,8 @@ public struct ThreadOptionChooser: Sendable {
             ],
             options: ManageCommandOptions(
                 confirmReason: M.chooseOption,
-                idempotencyKey: options.choiceKey(threadId: threadId, messageId: messageId, item: item)
+                idempotencyKey: options.choiceKey(threadId: threadId, messageId: messageId, item: item),
+                requiresOwnerPresence: item.ownerPresence
             )
         )
     }

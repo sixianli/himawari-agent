@@ -528,11 +528,11 @@ const db = new DatabaseSync(file);
 db.exec("CREATE TABLE runs (id TEXT, owner_id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE service_release_starts (release TEXT, started_at TEXT)");
 db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TEXT)");
-db.exec("CREATE TABLE tool_call_observations (run_id TEXT, outcome TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, outcome TEXT, tool TEXT, duration_ms INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE owner_run_stops (run_id TEXT)");
 db.exec("CREATE TABLE approval_requests (run_id TEXT, status TEXT)");
-db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, cache_reported INTEGER, occurred_at TEXT)");
-db.exec("CREATE TABLE model_budget_allocations (model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, reserved_at TEXT)");
+db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, cache_reported INTEGER, occurred_at TEXT, invocation_id TEXT, output_tokens INTEGER)");
+db.exec("CREATE TABLE model_budget_allocations (model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, reserved_at TEXT, operation_key TEXT)");
 db.exec("CREATE TABLE memory_change_batches (kind TEXT, started_at TEXT, undone_at TEXT)");
 db.prepare("INSERT INTO service_release_starts VALUES ('old1111', ?)").run(t.old);
 db.prepare("INSERT INTO service_release_starts VALUES ('new2222', ?)").run(t.release);
@@ -540,9 +540,9 @@ for (const [id, status, created, updated] of [["run:done", "completed", t.before
   db.prepare("INSERT INTO runs VALUES (?, 'owner:a', 'thread:dinner plans', ?, ?, ?)").run(id, status, created, updated);
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:done', ?)").run(t.before);
 db.exec("INSERT INTO owner_run_stops VALUES ('run:stop')");
-db.exec("INSERT INTO tool_call_observations VALUES ('run:broke', 'failed')");
-db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?)").run(t.after);
-db.prepare("INSERT INTO model_budget_allocations VALUES ('magpie:deepseek', 9000, 1400, ?)").run(t.after);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:broke', 'failed', 'web_fetch', 4200, ?)").run(t.after);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?, 'inv:1', 50)").run(t.after);
+db.prepare("INSERT INTO model_budget_allocations VALUES ('magpie:deepseek', 9000, 1400, ?, 'model-invocation:inv:1')").run(t.after);
 db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.after, t.after);`,
         database,
         JSON.stringify({
@@ -556,9 +556,33 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       { encoding: "utf8" },
     );
     expect(seeded.status).toBe(0);
+    const deployBase = path.join(directory, "deploy");
+    const mirror = path.join(deployBase, "ops-mirror.git");
+    mkdirSync(path.join(deployBase, "production", "release-commits"), { recursive: true });
+    const git = (...args) =>
+      spawnSync("git", ["-C", mirror, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        encoding: "utf8",
+      });
+    mkdirSync(mirror);
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "开发者页加时间范围 (#42)");
+    const commit = git("rev-parse", "HEAD").stdout.trim();
+    git(
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Merge pull request #43 from sixianli/claude/x",
+      "-m",
+      "版本号改成日期加当天序号",
+    );
+    const merge = git("rev-parse", "HEAD").stdout.trim();
+    writeFileSync(path.join(deployBase, "production", "release-commits", "old1111"), `${merge}\n`);
+    writeFileSync(path.join(deployBase, "production", "release-commits", "new2222"), `${commit}\n`);
     const { child } = run("developer-numbers", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_DEPLOY_BASE: deployBase,
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toMatch(
@@ -581,6 +605,29 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       /OPS_DEVELOPER_RUN \{"id":"run:hang",[^\n]*"reasons":\["stuck"\]\}/u,
     );
     expect(child.stdout).not.toMatch(/OPS_DEVELOPER_RUN \{"id":"run:done"/u);
+    expect(child.stdout).toContain(
+      `OPS_DEVELOPER_RELEASE_COMMIT {"release":"new2222","commit":"${commit}","pr":42,"subject":"开发者页加时间范围"}`,
+    );
+    expect(child.stdout).toContain(
+      `OPS_DEVELOPER_RELEASE_COMMIT {"release":"old1111","commit":"${merge}","pr":43,"subject":"版本号改成日期加当天序号"}`,
+    );
+    expect(child.stdout.match(/^OPS_DEVELOPER_RUNROW /gmu)).toHaveLength(4);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_RUNROW \{"id":"run:broke","t":"[^"]+","e":"[^"]+","s":"failed","f":null,"k":1,"x":1,"p":0,"n":0\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_CALL \{"t":"[^"]+","p":"chat","m":"m","i":1000,"c":900,"r":1\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"tool","tool":"web_fetch","outcome":"failed","d":4200,"t":"[^"]+"\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"model","t":"[^"]+","purpose":"chat","model":"m","i":1000,"o":50,"c":900,"u":1400\}/u,
+    );
+    expect(child.stdout).not.toMatch(/OPS_DEVELOPER_STEP \{"run":"run:done"/u);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_COST \{"t":"[^"]+","m":"magpie:deepseek","u":1400\}/u,
+    );
     expect(child.stdout).toContain('"model_ref":"magpie:deepseek","micros":1400,"n":1}]');
     expect(child.stdout).toContain(
       'OPS_DEVELOPER_MEMORY_UNDO [{"kind":"dream","batches":1,"undone":1}]',
