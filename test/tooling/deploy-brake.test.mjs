@@ -114,15 +114,29 @@ describe("失败后自动上线刹车", () => {
       deployRun(258, "success"),
     ]);
     const result = await brake(api);
-    expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("DEPLOY_BRAKE_ON last=259 failure");
     expect(result.output).toBe("braked=true\n");
     expect(result.summary).toContain("运行 259");
   });
 
+  it("[I-261209-4it5] 刹住时这一步失败，运行显示失败并写明没有上线，不显示成功", async () => {
+    const api = await github([deployRun(261, "braked"), deployRun(259, "failure")]);
+    const result = await brake(api);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toMatch(/^::error title=DEPLOY_BRAKED [^\n]*::[^\n]*运行 259/m);
+    expect(result.summary).toContain("自动上线已刹住，这次没有上线");
+    const workflow = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/deploy-production.yml"), "utf8"),
+    );
+    const step = workflow.jobs.deploy.steps.find((candidate) => candidate.id === "brake");
+    expect(step["continue-on-error"]).toBeUndefined();
+    expect(workflow.jobs.deploy["continue-on-error"]).toBeUndefined();
+  });
+
   it("[I-120] 被取消的上线也算没成功", async () => {
     const api = await github([deployRun(259, "cancelled")]);
     const result = await brake(api);
+    expect(result.status).toBe(1);
     expect(result.output).toBe("braked=true\n");
   });
 
