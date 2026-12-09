@@ -1,0 +1,8 @@
+2026-12-06 13:19:32.533 xcodebuild[11194:279212] [MT] IDEDistribution: -[IDEDistributionLogging _createLoggingBundleAtPath:]: Created bundle at path "/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/Himawari_2026-12-06_13-19-32.514.xcdistributionlogs".
+2026-12-06 13:19:55.614 xcodebuild[11194:279212] [MT] IDEDistribution: Failed to cache portal bundle identifiers. Error = Error Domain=NSURLErrorDomain Code=-1009 "The Internet connection appears to be offline." UserInfo={_kCFStreamErrorCodeKey=50, NSUnderlyingError=0x9eff106f0 {Error Domain=kCFErrorDomainCFNetwork Code=-1009 "(null)" UserInfo={_kCFStreamErrorDomainKey=1, _kCFStreamErrorCodeKey=50, _NSURLErrorNWResolutionReportKey=Resolved 0 endpoints in 3ms using unknown from cache, _NSURLErrorNWPathKey=unsatisfied (No network route)}}, _NSURLErrorFailingURLSessionTaskErrorKey=LocalDataTask <C9EA0F15-5735-405E-9E88-B28934206E44>.<58>, _NSURLErrorRelatedURLSessionTaskErrorKey=(
+    "LocalDataTask <C9EA0F15-5735-405E-9E88-B28934206E44>.<58>"
+), NSLocalizedDescription=The Internet connection appears to be offline., NSErrorFailingURLStringKey=https://appstoreconnect.apple.com/xcbuild/v1/bundleIds, NSErrorFailingURLKey=https://appstoreconnect.apple.com/xcbuild/v1/bundleIds, _kCFStreamErrorDomainKey=1}
+error: exportArchive The network connection was lost.
+
+** EXPORT FAILED **
+error: exportArchive No profiles for 'win.siyi.himawari.app.share' were found

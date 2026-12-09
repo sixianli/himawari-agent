@@ -434,4 +434,13 @@ private final class ClearingTransport: PerceptionTransport, @unchecked Sendable 
         try await queue?.discardTrack()
         return TrackIngestResult(stored: points.count, duplicates: 0, limitReached: 0)
     }
+
+    @Test func deviceAbilitiesShowTheSameStatesAsSenses() {
+        #expect(SenseStateRule.state(permission: .authorized, anyAbilityAllowed: true) == .on)
+        #expect(SenseStateRule.state(permission: .authorized, anyAbilityAllowed: false) == .off)
+        #expect(SenseStateRule.state(permission: .denied, anyAbilityAllowed: true) == .systemDenied)
+        #expect(SenseStateRule.state(permission: .unavailable, anyAbilityAllowed: true) == .systemDenied)
+        #expect(SenseStateRule.state(permission: .notDetermined, anyAbilityAllowed: true) == .off)
+        #expect(SenseStateRule.state(permission: .denied, anyAbilityAllowed: false) == .off)
+    }
 }

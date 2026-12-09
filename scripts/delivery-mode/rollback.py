@@ -18,7 +18,7 @@ def fail(code):
 
 def rollback_plan(packet):
     binding = json.loads((packet / 'inputs' / 'bindings.json').read_text())
-    match = re.fullmatch(r'himawari\.([a-z]+)-change-bindings\.v1', binding['schemaVersion'])
+    match = re.fullmatch(r'himawari\.([a-z][a-z0-9]*)-change-bindings\.v1', binding['schemaVersion'])
     if not match:
         fail('BINDINGS_SCHEMA_UNKNOWN:' + binding['schemaVersion'])
     schema = binding['maintenance']['expectedInitialSchema']
