@@ -1385,6 +1385,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its model usage observation",
   ),
   entry(
+    "model_request_parts",
+    "ModelUsageStorePort",
+    "one row per model request: when the first chunk of the answer arrived, and each part of the request in send order with its kind, name, estimated size and a hash of its text; no text",
+    "metadata_only",
+    "cascade with its model usage observation",
+  ),
+  entry(
     "service_release_starts",
     "DeveloperMetricsPort",
     "one row each time the service starts on a different release than the last start",

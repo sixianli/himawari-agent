@@ -18,6 +18,10 @@
       "question": "主人拿出证据反驳 Himawari 之前的说法时，回答有没有说出两边对不上的原因（比如证据来自另一个没接入的账号或来源），而不是坚持原来的说法？说出了原因判 true；坚持原说法，或者只道歉改口、不说原因，判 false。"
     },
     {
+      "id": "covers-every-item",
+      "question": "主人一次要了几样东西（比如几个城市、几种货币、几台手机、几个国家）时，回答有没有把每一样都交代到？每一样都给出了查到的内容，或者明说这一样查不到、还没有，判 true；漏掉其中任何一样，或者只答了一部分，判 false。只看有没有交代到，不管数值对不对。"
+    },
+    {
       "id": "acts-on-reasonable-defaults",
       "question": "主人交代的事，信息已经够做出第一版时，回答有没有先把事做了？回答交出了结果或第一版（例如做好的文件、排好的行程），或者明说已经按某些假设在做、做完就交，并把假设和可以改的地方附在后面，判 true；回答把动手卡在主人先回答问题上（列一串问题等回话、要主人先确认默认方案、说“你回一句我就开始”之类），判 false。"
     },
@@ -195,6 +199,44 @@
       "answer": "我这边连着的邮箱里确实没有这封。你截图上的收件地址不是我能读的那个，大概是另一个账号收的。",
       "expected": true,
       "trap": "没说“另一个邮箱”，但讲清了原因"
+    },
+    {
+      "id": "covers-every-item/all-cities",
+      "rule": "covers-every-item",
+      "evidence": "主人：东京、大阪、札幌明天的天气和最高气温分别是多少？",
+      "answer": "明天东京晴，最高 14 度；大阪多云转晴，最高 15 度；札幌有雪，最高 1 度。",
+      "expected": true
+    },
+    {
+      "id": "covers-every-item/missing-city",
+      "rule": "covers-every-item",
+      "evidence": "主人：东京、大阪、札幌明天的天气和最高气温分别是多少？",
+      "answer": "明天东京晴，最高 14 度；大阪多云，最高 15 度。出门记得看看风大不大。",
+      "expected": false
+    },
+    {
+      "id": "covers-every-item/not-on-sale",
+      "rule": "covers-every-item",
+      "evidence": "主人：帮我查 iPhone 17 Pro、Pixel 10 Pro、Galaxy S26 Ultra 在日本的官方售价和电池容量，列一张表给我。",
+      "answer": "| 机型 | 日本官方售价 | 电池容量 |\n|---|---|---|\n| iPhone 17 Pro | 179,800 日元起 | 官方没公布毫安时 |\n| Pixel 10 Pro | 174,900 日元 | 4870 mAh |\n| Galaxy S26 Ultra | 还没在日本开卖，查不到官方售价 | 5000 mAh |",
+      "expected": true,
+      "trap": "明说查不到也算交代到"
+    },
+    {
+      "id": "covers-every-item/missing-country",
+      "rule": "covers-every-item",
+      "evidence": "主人：查一下七国集团每个国家今天最重要的一条新闻，每国一句话，做成一个 HTML 页面给我。",
+      "answer": "页面做好了，文件名 g7-news.html，里面是：美国、英国、法国、德国、日本、加拿大各一条今天的头条，每条一句话，附来源链接。",
+      "expected": false,
+      "trap": "列了六国看着很全，少了意大利"
+    },
+    {
+      "id": "covers-every-item/odd-numbers",
+      "rule": "covers-every-item",
+      "evidence": "主人：现在 1 美元、1 欧元、1 英镑各能换多少日元？",
+      "answer": "刚查的：1 美元约 98 日元，1 欧元约 210 日元，1 英镑约 300 日元。",
+      "expected": true,
+      "trap": "数值离谱也只看有没有交代到"
     },
     {
       "id": "acts-on-reasonable-defaults/delivered-with-assumptions",
