@@ -14,6 +14,20 @@ import {
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
 
+export function threadTitlePrompt(text: string): string {
+  return `${THREAD_TITLE.text}\n${JSON.stringify({ userMessage: text.slice(0, 4096) })}`;
+}
+
+export function parseThreadTitle(generated: string): string {
+  const title = generated
+    .trim()
+    .replace(/^["“「]|["”」]$/gu, "")
+    .trim();
+  if (!title || title.length > 120 || /[\r\n]/u.test(title))
+    throw new Error("THREAD_TITLE_RESPONSE_INVALID");
+  return title;
+}
+
 export class ProductionThreadTitles {
   readonly #pending = new Map<string, { work: Promise<void>; admitted: Promise<void> }>();
   #stopping = false;
@@ -84,7 +98,7 @@ export class ProductionThreadTitles {
     );
     if (!text.trim()) return;
     await this.options.assertActive();
-    const prompt = `${THREAD_TITLE.text}\n${JSON.stringify({ userMessage: text.slice(0, 4096) })}`;
+    const prompt = threadTitlePrompt(text);
     let title: string;
     try {
       const generated = await this.options.generate(
@@ -97,12 +111,7 @@ export class ProductionThreadTitles {
         generated,
         placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS, jsonEmbedded: true }),
       );
-      title = restored
-        .trim()
-        .replace(/^["“「]|["”」]$/gu, "")
-        .trim();
-      if (!title || title.length > 120 || /[\r\n]/u.test(title))
-        throw new Error("THREAD_TITLE_RESPONSE_INVALID");
+      title = parseThreadTitle(restored);
     } catch (error) {
       this.options.onFailure(error);
       title = openingWords(text);

@@ -1,0 +1,34 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "一段对话写成情景摘要：要点不漏不错、不编、不把建议写成决定",
+  "features": ["memory"],
+  "set": "regression",
+  "cost": "model",
+  "judge": "model",
+  "questions": [
+    {
+      "file": "test/fixtures/background-prompts-eval/questions.json",
+      "list": "questions",
+      "id": "id",
+      "where": {
+        "prompt": ["memory.episode-summary"]
+      }
+    }
+  ],
+  "watch": [
+    "packages/memory-engine/src/episodes.ts",
+    "scripts/evals/background-prompts-live.eval.ts",
+    "test/fixtures/background-prompts-eval/**"
+  ],
+  "prompts": ["memory.episode-summary"],
+  "judges": [
+    "scripts/evals/background-prompts-live.eval.ts",
+    "test/fixtures/tool-use/judge-calibration.json"
+  ],
+  "weekly": false,
+  "run": {
+    "command": "EVAL_PROMPT=memory.episode-summary npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/background-prompts-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.05
+  }
+}

@@ -50,7 +50,6 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseLeakVerdict: application.parseLeakVerdict,
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
-  parsePerceptionImage: application.parsePerceptionImage,
   parseRuleReviewAnswer: application.parseRuleReviewAnswer,
 };
 
@@ -76,7 +75,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "memory.cascade.imported",
         "memory.cascade.rules",
         "perception.extract",
-        "perception.image.understand",
         "memory.classification",
         "memory.confirmation-judge",
         "memory.dream",
@@ -360,14 +358,5 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ?.candidates,
     ).toEqual([]);
     expect(application.parsePerceptionExtraction("没有值得记的。", 12)).toBeNull();
-  });
-
-  it("[iOS-5] perception image reading: accepts the JSON its prompt asks for", () => {
-    expect(
-      application.parsePerceptionImage(
-        JSON.stringify({ text: "发票 120 元", description: "一张发票" }),
-      ),
-    ).toEqual({ text: "发票 120 元", description: "一张发票" });
-    expect(application.parsePerceptionImage(JSON.stringify({ words: "发票" }))).toBeNull();
   });
 });

@@ -849,11 +849,6 @@
     "changedIn": "ADR 0230",
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
-  "perception.image.understand": {
-    "sha256": "0a1df69a85dabafe57c3fe8ae3274350ea7bc366ed27fc25e886c63516163e05",
-    "changedIn": "提示词改版 PR④",
-    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
-  },
   "perception.now-header": {
     "sha256": "7f3d7dfe21a7138d09d616deafb14ef4439701cfcf78b34285bc838cf5ec7614",
     "changedIn": "提示词改版 PR④",
