@@ -45,6 +45,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herNoDeveloper = "next-14-her-no-developer"
     case herWorkSettings = "next-12-her-work-settings"
     case herWorkSetting = "next-12-her-work-setting"
+    case herAppearance = "next-14-her-appearance"
+    case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
 }
 
@@ -135,6 +137,10 @@ public struct ManageDemoView: View {
             her([], developer: false)
         case .herWorkSettings:
             her([.developer, .workSettings])
+        case .herAppearance:
+            her([.personalization, .appearance], personal: true)
+        case .herBubbleColor:
+            her([.personalization, .bubbleColor], personal: true)
         case .herWorkSetting:
             her([.developer, .workSettings, .workSetting("subthreadLayers")])
         case .herFiles:
