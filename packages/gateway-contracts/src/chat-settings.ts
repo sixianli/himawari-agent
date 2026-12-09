@@ -310,6 +310,6 @@ export function chatSettingTier(setting: ChatSetting, payload: unknown): ChatSet
     .filter((rule) => matches(payload, rule.when))
     .map((rule) => rule.tier);
   if (raised.length > 0) return Math.max(...raised) as ChatSettingTier;
-  if (requiredClientTier(setting.entry, payload) === "tighten") return 1;
+  if (!setting.entry.ownSide && requiredClientTier(setting.entry, payload) === "tighten") return 1;
   return setting.row.tier;
 }

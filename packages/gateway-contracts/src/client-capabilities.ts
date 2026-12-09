@@ -36,6 +36,7 @@ export interface ClientCapabilityEntry {
   readonly tightenPayload?: Readonly<Record<string, boolean>>;
   readonly tightenOpenKeys?: readonly string[];
   readonly tightenEveryItem?: ClientItemTighten;
+  readonly ownSide?: true;
   readonly reason?: string;
 }
 
@@ -66,7 +67,7 @@ function tighten(gateway: ClientGateway, type: string): ClientCapabilityEntry {
 }
 
 function ownSideChange(gateway: ClientGateway, type: string): ClientCapabilityEntry {
-  return { gateway, type, kind: "command", tier: "tighten" };
+  return { gateway, type, kind: "command", tier: "tighten", ownSide: true };
 }
 
 function tightenOrChange(
