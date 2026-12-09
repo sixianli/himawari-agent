@@ -1541,6 +1541,28 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
 
+  it("times the tool runner inside the newest computer, and says so when the runner is not there", async () => {
+    const directory = temporary();
+    const bin = path.join(directory, "probe-docker-bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      path.join(bin, "docker"),
+      `#!/bin/bash\ncase "$1" in\n  ps) echo computer-1 ;;\n  exec) shift 2; [[ "$1" == node ]] || exit 0; exec "${process.execPath}" "\${@:2}" ;;\nesac\n`,
+    );
+    chmodSync(path.join(bin, "docker"), 0o755);
+    const { socketPath, server } = await fakeComputers(directory);
+    try {
+      const child = await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
+      });
+      expect(child.stdout).toMatch(/OPS_PROBE_DOCKER_MS exec true \d+/);
+      expect(child.stdout).toMatch(/OPS_PROBE_RUNNER_MS runner_missing/);
+    } finally {
+      server.close();
+    }
+  }, 30000);
+
   it("probes two test users' computers end to end and passes only when each check holds", async () => {
     const directory = temporary();
     const { socketPath, seen, server } = await fakeComputers(directory);
@@ -1564,6 +1586,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       expect(child.stdout).toMatch(
         /OPS_PROBE_EXEC_SECONDS \[\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\]\]/,
       );
+      expect(child.stdout).not.toContain("OPS_PROBE_RUNNER_MS");
       expect(new Set(seen.map((call) => call.ownerId))).toEqual(
         new Set(["ops-probe-a", "ops-probe-b"]),
       );

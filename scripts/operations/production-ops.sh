@@ -616,6 +616,34 @@ JS
       "$docker_bin" $step >/dev/null 2>&1
       echo "OPS_PROBE_DOCKER_MS ${step%% *} ${step##* } $(( ($(date +%s%N) - started) / 1000000 ))"
     done
+    echo "OPS_PROBE_RUNNER_MS $("$docker_bin" exec "$container" node -e '
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const root = "/opt/himawari/node_modules/@himawari-agent";
+const runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;
+if (!fs.existsSync(runner)) { console.log("runner_missing"); process.exit(0); }
+const cache = "/tmp/ops-probe-compile-cache";
+const time = (name, args, env = {}) => {
+  const started = Date.now();
+  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: "ignore", timeout: 60000 }); } catch {}
+  return `${name}=${Date.now() - started}`;
+};
+const results = [
+  time("node", ["-e", "0"]),
+  time("runner_imports", [runner, "{}"]),
+  time("runner_imports", [runner, "{}"]),
+  time("runtime_pi_import", ["--input-type=module", "-e", `await import("${root}/runtime-pi/dist/index.js")`]),
+  time("runner_compile_cache_cold", [runner, "{}"], { NODE_COMPILE_CACHE: cache }),
+  time("runner_compile_cache_warm", [runner, "{}"], { NODE_COMPILE_CACHE: cache }),
+];
+let files = 0;
+const readStarted = Date.now();
+const walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(".js") && files < 3000) { fs.readFileSync(full); files += 1; } } };
+walk("/opt/himawari/node_modules");
+results.push(`read_${files}_js_files=${Date.now() - readStarted}`);
+fs.rmSync(cache, { recursive: true, force: true });
+console.log(results.join(" "));
+' 2>&1 | tr '\n' ' ' | cut -c1-600)"
   fi
   return "$status"
 }
