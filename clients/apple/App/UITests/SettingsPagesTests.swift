@@ -33,7 +33,6 @@ final class SettingsPagesTests: XCTestCase {
             ("next-3-her-personalization", "Personalization", 5),
             ("next-3-her-data", "Data and Apps", 2),
             ("next-3-her-your-data", "Your Data", 2),
-            ("next-12-her-work-settings", "Background work", 3),
         ]
         for entry in pages {
             let app = DemoApp.launch(entry.scene)
@@ -77,16 +76,6 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(standard.isSelected, "tapping Default did not select it again")
     }
 
-    func testTheBackgroundWorkSettingsListTheLayersAndTheBudgetTheServerSends() throws {
-        let app = DemoApp.launch("next-12-her-work-settings")
-        let page = app.collectionViews.firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "the background work settings have no list")
-        for title in ["任务最多几层", "一件后台任务最多花多少钱"] {
-            let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-            XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "\(title) is missing from the background work settings")
-        }
-    }
-
     func testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral() throws {
         let app = DemoApp.launch("next-15-her-files")
         let page = app.collectionViews.firstMatch
@@ -100,18 +89,6 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(several.label.contains("第 6 版"), "the six-version file does not say which version it shows: \(several.label)")
         let single = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
         XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
-    }
-
-    func testALayerCountOutsideTheServerRangeCannotBeSaved() throws {
-        let app = DemoApp.launch("next-12-her-work-setting")
-        let field = app.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "the layer setting has no number field")
-        let done = app.navigationBars.buttons["完成"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 5), "the layer setting has no Done button")
-        XCTAssertTrue(done.isEnabled, "Done is off for the saved value")
-        field.tap()
-        field.typeText("1")
-        XCTAssertFalse(done.isEnabled, "Done stays on for 31 layers, above the server's maximum")
     }
 
     func testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt() throws {
@@ -172,19 +149,15 @@ final class SettingsPagesTests: XCTestCase {
         let entry = page.buttons["开发者"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "an operator instance shows no developer entry")
         entry.tap()
-        XCTAssertTrue(app.staticTexts["结束的任务"].firstMatch.waitForExistence(timeout: 10), "the developer page shows no task count")
-        XCTAssertTrue(app.staticTexts["95%"].firstMatch.exists, "the success rate is not shown")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["每完成一个任务的花费"].firstMatch, in: app), "the developer page shows no cost per completed task")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["开始出字"].firstMatch, in: app), "the developer page shows no time to first text")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["工具定义变了"].firstMatch, in: app), "the developer page names no cache miss cause")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["web_search"].firstMatch, in: app), "the developer page lists no tool calls")
+        XCTAssertTrue(app.staticTexts["要处理 3"].firstMatch.waitForExistence(timeout: 10), "the developer page shows nothing to fix")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("2 / 46 轮").exists, "the failed runs are not shown")
+        XCTAssertTrue(app.buttons["7 天"].firstMatch.exists, "the developer page has no time range")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("本该命中没命中 19 次"), in: app), "the cache line does not say how many misses were avoidable")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("所有轮次"), in: app), "the developer page has no line for all runs")
         let status = app.buttons["服务器状态"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(status, in: app), "the developer page has no server status row")
-        let work = app.buttons["后台办事"].firstMatch
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(work, in: app), "the developer page has no background work row")
-        work.tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "任务最多几层")).firstMatch.waitForExistence(timeout: 10), "the background work settings did not open from the developer page")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertFalse(app.buttons["后台办事"].exists, "the developer page still links to the removed background work settings")
         status.tap()
         XCTAssertTrue(app.staticTexts["一切正常"].firstMatch.waitForExistence(timeout: 10), "the server status page did not open from the developer page")
         app.terminate()

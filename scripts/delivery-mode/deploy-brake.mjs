@@ -80,11 +80,16 @@ async function main() {
   console.log(decision.line);
   if (process.env.GITHUB_OUTPUT)
     appendFileSync(process.env.GITHUB_OUTPUT, `braked=${decision.braked}\n`);
-  if (decision.braked && process.env.GITHUB_STEP_SUMMARY)
+  if (!decision.braked) return;
+  if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
-      `上一次上线（运行 ${attempt.id}，${attempt.conclusion}）没有成功，这次自动上线不跑。修好原因后手动上线一次，成功后自动上线恢复：${attempt.url}\n`,
+      `**自动上线已刹住，这次没有上线。**上一次上线（运行 ${attempt.id}，${attempt.conclusion}）没有成功。修好原因后手动上线一次，成功后自动上线恢复：${attempt.url}\n`,
     );
+  console.log(
+    `::error title=DEPLOY_BRAKED 自动上线已刹住，没有上线::上一次上线（运行 ${attempt.id}，${attempt.conclusion}）没有成功，这次合并的改动没有上生产。修好原因后手动上线一次（workflow_dispatch），成功后自动上线恢复：${attempt.url}`,
+  );
+  process.exitCode = 1;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url))

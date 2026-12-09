@@ -440,47 +440,28 @@ describe("[MU-1] model usage observations", () => {
         ["model_request_shapes", "ModelUsageStorePort"],
         ["service_release_starts", "DeveloperMetricsPort"],
       ]);
-      const sample = await metrics.read({
+      const sample = await metrics.readFacts({
         ...scope,
         since: "2026-10-30T00:00:00.000Z",
         until: "2026-10-30T02:00:00.000Z",
-        stuckBefore: "2026-10-30T00:00:00.000Z",
+        spendSince: "2026-10-30T00:00:00.000Z",
       });
       expect(sample.releases).toEqual([
         { release: "2026-10-29-aaa111", startedAt: at(0) },
         { release: "2026-10-30-bbb222", startedAt: at(10) },
       ]);
-      expect(sample.cacheMisses).toEqual([
-        { release: "2026-10-29-aaa111", cause: "tools_changed", count: 1, missedTokens: 3900 },
-        { release: "2026-10-30-bbb222", cause: "compacted", count: 1, missedTokens: 4000 },
-        { release: "2026-10-30-bbb222", cause: "expired_or_short", count: 1, missedTokens: 4000 },
-        { release: "2026-10-30-bbb222", cause: "messages_changed", count: 1, missedTokens: 4000 },
-        { release: "2026-10-30-bbb222", cause: "model_changed", count: 1, missedTokens: 4000 },
-      ]);
-      expect(sample.cacheUnreportedCalls).toBe(1);
-      expect(sample.cacheByRelease).toEqual(
-        expect.arrayContaining([
-          { release: "2026-10-29-aaa111", calls: 4, inputTokens: 16000, cacheReadTokens: 4000 },
-          { release: "2026-10-30-bbb222", calls: 4, inputTokens: 16000, cacheReadTokens: 0 },
-        ]),
-      );
-      expect(sample.cacheHours).toEqual([
-        {
-          hour: "2026-10-30T01:00:00.000Z",
-          provider: "magpie",
-          model: "himawari-main",
-          calls: 6,
-          inputTokens: 24000,
-          cacheReadTokens: 4000,
-        },
-        {
-          hour: "2026-10-30T01:00:00.000Z",
-          provider: "magpie",
-          model: "other-model",
-          calls: 2,
-          inputTokens: 8000,
-          cacheReadTokens: 0,
-        },
+      expect(
+        sample.calls.map((call) => [call.invocationId, call.missCause, call.missedTokens]),
+      ).toEqual([
+        ["s1-a", null, null],
+        ["s1-b", null, null],
+        ["o1-a", null, null],
+        ["s1-c", "tools_changed", 3900],
+        ["s2-a", "expired_or_short", 4000],
+        ["s2-b", "messages_changed", 4000],
+        ["s2-c", "model_changed", 4000],
+        ["s2-d", "compacted", 4000],
+        ["s2-e", null, null],
       ]);
     } finally {
       await repository.close();

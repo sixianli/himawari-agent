@@ -158,3 +158,46 @@ export function modelUsagePurpose(value: string): ModelUsagePurpose {
     ? (value as ModelUsagePurpose)
     : "other";
 }
+
+export const MODEL_REQUEST_TEXT_RETENTION_DAYS = 30;
+
+export interface ModelRequestText {
+  readonly digest: string;
+  readonly text: string;
+}
+
+export interface ModelRequestTextScope {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+}
+
+export interface ModelRequestTextKeeperPort {
+  keep(
+    input: ModelRequestTextScope & {
+      readonly seenAt: string;
+      readonly texts: readonly ModelRequestText[];
+    },
+  ): Promise<void>;
+}
+
+export interface ModelRequestTextEntry {
+  readonly digest: string;
+  readonly payloadRef: string;
+}
+
+export interface ModelRequestTextIndexPort {
+  touch(
+    input: ModelRequestTextScope & { readonly seenAt: string; readonly digests: readonly string[] },
+  ): Promise<readonly string[]>;
+  record(
+    input: ModelRequestTextScope & {
+      readonly seenAt: string;
+      readonly entries: readonly ModelRequestTextEntry[];
+    },
+  ): Promise<void>;
+  locate(input: ModelRequestTextScope & { readonly digest: string }): Promise<string | null>;
+  expired(
+    input: ModelRequestTextScope & { readonly before: string; readonly limit: number },
+  ): Promise<readonly ModelRequestTextEntry[]>;
+  forget(input: ModelRequestTextScope & { readonly digests: readonly string[] }): Promise<void>;
+}

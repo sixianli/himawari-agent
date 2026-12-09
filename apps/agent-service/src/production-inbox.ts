@@ -47,7 +47,6 @@ export interface InboxOptions {
     readonly maxAttempts?: number;
     readonly summaryCharacters?: number;
   };
-  readonly overrides?: () => Promise<Readonly<Record<string, number>>>;
 }
 
 export type InboxSubmitResult =
@@ -126,16 +125,7 @@ export class ProductionInbox {
   }
 
   get limits() {
-    return this.#merge({});
-  }
-
-  async currentLimits() {
-    const overrides = await this.#options.overrides?.().catch(() => ({}));
-    return this.#merge(overrides ?? {});
-  }
-
-  #merge(overrides: Readonly<Record<string, number>>) {
-    const limits = { ...this.#options.limits, ...overrides };
+    const limits = this.#options.limits ?? {};
     return {
       stalledAfterMinutes: limits.stalledAfterMinutes ?? INBOX_STALLED_AFTER_MINUTES,
       maxAttempts: limits.maxAttempts ?? INBOX_MAX_ATTEMPTS,
@@ -175,7 +165,7 @@ export class ProductionInbox {
       return { accepted: false, reason: "INBOX_THREAD_INVALID" };
     if (source.fromOwner && input.externalContent === true)
       return { accepted: false, reason: "INBOX_OWNER_SOURCE_CANNOT_BE_OUTSIDE" };
-    const limits = await this.currentLimits();
+    const limits = this.limits;
     const summary = source.verbatim
       ? verbatim(input.summary)
       : clip(input.summary, limits.summaryCharacters);
@@ -274,7 +264,7 @@ export class ProductionInbox {
     input: { readonly runsLastUpToMs?: number } = {},
   ): Promise<{ readonly recovered: number }> {
     const now = this.#options.clock.now();
-    const limits = await this.currentLimits();
+    const limits = this.limits;
     const at = Date.parse(now);
     const stalledAfterMs = Math.max(limits.stalledAfterMinutes * 60_000, input.runsLastUpToMs ?? 0);
     const recovered = await this.#options.store.recoverStalled({

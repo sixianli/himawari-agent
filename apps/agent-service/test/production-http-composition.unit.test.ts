@@ -60,6 +60,7 @@ const ISSUER = "https://team.cloudflareaccess.com";
 const JWKS_URL = `${ISSUER}/cdn-cgi/access/certs`;
 const AUDIENCE = "access-audience-production-fixture";
 const NOW = new Date("2026-09-04T00:00:00.000Z");
+const FULL_COMPOSITION_TIMEOUT_MS = 20_000;
 const OWNER_ID = "owner-production-http";
 const AGENT_ID = "agent-production-http";
 const DEPLOYMENT_ID = "deployment-production-http";
@@ -270,573 +271,57 @@ function envelope(kind: "command" | "query", type: string) {
 }
 
 describe("production HTTP composition", () => {
-  it("[R2-D22] authenticates an RS256 assertion, admits a durable Thread run, and replays after restart", async () => {
-    const paths = await fixture();
-    const keyPair = {
-      privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
-      publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
-    };
-    const jwks: JSONWebKeySet = {
-      keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" }],
-    };
-    const token = await new SignJWT({})
-      .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
-      .setIssuer(ISSUER)
-      .setAudience(AUDIENCE)
-      .setSubject("subject-production-http")
-      .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
-      .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
-      .sign(keyPair.privateKey);
-    let identityLookupAvailable = true;
-    const identityFetcher = {
-      async fetch(input: { readonly url: URL; readonly assertionToken: string }) {
-        expect(input.url.href).toBe(`${ISSUER}/cdn-cgi/access/get-identity`);
-        expect(input.assertionToken).toBe(token);
-        if (!identityLookupAvailable) {
-          throw new Error("identity lookup unavailable in controlled fixture");
-        }
-        return {
-          user_uuid: "subject-production-http",
-          iat: Math.floor(NOW.valueOf() / 1000),
-        };
-      },
-    };
-    const jwksFetcher = {
-      async fetch(url: URL) {
-        expect(url.href).toBe(JWKS_URL);
-        return jwks;
-      },
-    };
-    const config = configuration(paths);
-    const configAuthority = authority(config);
-    let repository = await SqliteProductStateRepository.open({
-      stateRoot: paths.stateRoot,
-      databasePath: paths.databasePath,
-      minimumFreeBytes: 0,
-      now: () => NOW.toISOString(),
-    });
-    const acceptedCommandPaths: string[] = [];
-    let composition = await createProductionHttpComposition({
-      configuration: config,
-      repository,
-      authority: () => configAuthority,
-      secretSources: secretSources(),
-      jwksFetcher,
-      identityFetcher,
-      now: () => new Date(NOW),
-      createSessionToken: () => "session-token-production-http",
-      onCommandAccepted: (path) => acceptedCommandPaths.push(path),
-      executionEnvironment: {
-        mode: "strict",
-        unavailableTools: async () => [
-          { toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" },
+  it(
+    "[R2-D22] authenticates an RS256 assertion, admits a durable Thread run, and replays after restart",
+    async () => {
+      const paths = await fixture();
+      const keyPair = {
+        privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
+        publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
+      };
+      const jwks: JSONWebKeySet = {
+        keys: [
+          { ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" },
         ],
-      },
-    });
-    try {
-      const bootstrap = await composition.app.inject({
-        method: "POST",
-        url: "/bootstrap",
-        headers: { host: "agent.example.test" },
-        payload: {
-          token: "bootstrap-token-production-fixture",
-          ownerId: OWNER_ID,
-          assertionToken: token,
-        },
-      });
-      expect(bootstrap.statusCode).toBe(201);
-      const mcpRead = await composition.app.inject({
-        method: "POST",
-        url: MCP_READ_PATH,
-        headers: {
-          host: "agent.example.test",
-          authorization: ["Bearer", "m".repeat(40)].join(" "),
-          "content-type": "application/json",
-        },
-        payload: { jsonrpc: "2.0", id: 1, method: "tools/list" },
-      });
-      expect(mcpRead.statusCode).toBe(404);
-
-      const session = await composition.app.inject({
-        method: "POST",
-        url: "/api/identity/v1/sessions",
-        headers: requestHeaders(token, "", undefined),
-        payload: { deviceLabel: "production HTTP fixture" },
-      });
-      expect(session.statusCode).toBe(201);
-      const cookieHeader = session.headers["set-cookie"];
-      expect(cookieHeader).toContain("himawari_session=session-token-production-http");
-      const cookie = "himawari_session=session-token-production-http";
-      const sessionBody = session.json() as {
-        readonly session: { readonly authenticationRef: string; readonly id: string };
       };
-
-      const configResponse = await composition.app.inject({
-        method: "GET",
-        url: "/api/control-center/v1/config",
-        headers: requestHeaders(token, cookie),
-      });
-      expect(configResponse.statusCode).toBe(200);
-      expect(configResponse.json()).toMatchObject({
-        executionEnvironmentAvailable: true,
-        installedGatewayV2Operations: [
-          "approval.list",
-          "approval.detail",
-          "approval.respond",
-          "approval.allowance.set",
-          "approval.allowance.days.set",
-          "approval.allowance.revoke",
-          "search.authorization.read",
-          "search.authorization.set",
-          "push.status.read",
-          "push.subscription.set",
-          "push.kind.set",
-          "push.test",
-          "presence.heartbeat",
-          "push.feedback.record",
-          "owner.preferences.read",
-          "owner.preferences.set",
-          "sensitive.interceptions.read",
-          "sensitive.interceptions.clear",
-          "server.status.read",
-          "capability.list",
-          "capability.detail",
-          "capability.disable",
-          "device.list.read",
-          "device.rename",
-          "device.revoke",
-          "home.read",
-          "data.export.start",
-          "data.export.cancel",
-          "data.export.status.read",
-          "files.list.read",
-          "files.versions.read",
-          "decision.spoken.read",
-          "decision.spoken.rate",
-          "decision.stats.read",
-          "login.devices.read",
-          "login.device.revoke",
-          "login.devices.revoke_others",
-          "perception.status.read",
-          "perception.day.read",
-          "perception.episode.read",
-          "perception.usage.read",
-          "perception.health.read",
-          "perception.settings.change",
-          "perception.deletion.plan",
-          "perception.deletion.read",
-          "perception.records.delete",
-          "think.settings.read",
-          "think.settings.change",
-        ],
-        healthDependenciesAvailable: true,
-      });
-      const healthResponse = await composition.app.inject({
-        method: "GET",
-        url: "/api/health/v1/dependencies",
-        headers: requestHeaders(token, cookie),
-      });
-      expect(healthResponse.statusCode).toBe(200);
-      expect(healthResponse.json()).toMatchObject({
-        dependencies: expect.arrayContaining([expect.objectContaining({ name: "sqlite" })]),
-      });
-      const browserConfig = configResponse.json() as {
-        readonly csrfToken: string;
-        readonly sessionId: string;
-        readonly recentAuthenticationRef: string;
-      };
-      expect(browserConfig.recentAuthenticationRef).toBe(sessionBody.session.authenticationRef);
-      expect(browserConfig.sessionId).toBe(sessionBody.session.id);
-      const concurrentConfigurations = await Promise.all(
-        Array.from({ length: 12 }, () =>
-          composition.app.inject({
-            method: "GET",
-            url: "/api/control-center/v1/config",
-            headers: requestHeaders(token, cookie),
-          }),
-        ),
-      );
-      expect(concurrentConfigurations.map((response) => response.statusCode)).toEqual(
-        Array(12).fill(200),
-      );
-
-      const csrfRejected = await composition.app.inject({
-        method: "POST",
-        url: "/api/payload/v1/text",
-        headers: {
-          ...requestHeaders(token, cookie),
-          "idempotency-key": "payload-csrf-rejected",
-        },
-        payload: { content: "must not persist", dataClassification: "private" },
-      });
-      expect(csrfRejected.statusCode).toBe(403);
-
-      async function upload(idempotencyKey: string, content: string) {
-        const response = await composition.app.inject({
-          method: "POST",
-          url: "/api/payload/v1/text",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": idempotencyKey,
-          },
-          payload: { content, dataClassification: "private" },
-        });
-        expect(response.statusCode).toBe(201);
-        return (response.json() as { readonly payloadRef: string }).payloadRef;
-      }
-
-      const createResultRef = await upload("payload-create-result", "create-result");
-      expect(await upload("payload-create-result", "create-result")).toBe(createResultRef);
-      const conflictingUpload = await composition.app.inject({
-        method: "POST",
-        url: "/api/payload/v1/text",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": "payload-create-result",
-        },
-        payload: { content: "different-content", dataClassification: "private" },
-      });
-      expect(conflictingUpload.statusCode).toBe(409);
-      const createCommand = {
-        ...envelope("command", "thread.create"),
-        idempotencyKey: "thread-create-production-http",
-        payload: {
-          threadId: "thread-production-http",
-          answerLocale: "zh-CN" as const,
-          resultRef: createResultRef,
+      const token = await new SignJWT({})
+        .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
+        .setIssuer(ISSUER)
+        .setAudience(AUDIENCE)
+        .setSubject("subject-production-http")
+        .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
+        .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
+        .sign(keyPair.privateKey);
+      let identityLookupAvailable = true;
+      const identityFetcher = {
+        async fetch(input: { readonly url: URL; readonly assertionToken: string }) {
+          expect(input.url.href).toBe(`${ISSUER}/cdn-cgi/access/get-identity`);
+          expect(input.assertionToken).toBe(token);
+          if (!identityLookupAvailable) {
+            throw new Error("identity lookup unavailable in controlled fixture");
+          }
+          return {
+            user_uuid: "subject-production-http",
+            iat: Math.floor(NOW.valueOf() / 1000),
+          };
         },
       };
-      const created = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/commands",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": createCommand.idempotencyKey,
-        },
-        payload: createCommand,
-      });
-      expect(created.statusCode).toBe(200);
-      expect(created.json()).toMatchObject({
-        type: "thread.command_result",
-        payload: { threadRevision: 1, replayed: false },
-      });
-
-      const submitResultRef = await upload("payload-submit-result", "submit-result");
-      const contentRef = await upload("payload-submit-content", "hello from the owner");
-      const submitCommand = {
-        ...envelope("command", "thread.message.submit"),
-        messageId: "message:production-http-submit",
-        correlationId: "correlation:production-http-submit",
-        idempotencyKey: "thread-submit-production-http",
-        payload: {
-          threadId: "thread-production-http",
-          expectedRevision: 1,
-          messageId: "message:production-http-owner",
-          turnId: "turn:production-http-owner",
-          runId: "run:production-http-owner",
-          sessionId: sessionBody.session.id,
-          contentRef,
-          sourceProofRef: "proof:production-http-fixture",
-          dataClassification: "private" as const,
-          occurredAt: NOW.toISOString(),
-          resultRef: submitResultRef,
+      const jwksFetcher = {
+        async fetch(url: URL) {
+          expect(url.href).toBe(JWKS_URL);
+          return jwks;
         },
       };
-      const crossSession = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/commands",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": "thread-submit-cross-session",
-        },
-        payload: {
-          ...submitCommand,
-          messageId: "message:production-http-cross-session",
-          correlationId: "correlation:production-http-cross-session",
-          idempotencyKey: "thread-submit-cross-session",
-          payload: { ...submitCommand.payload, sessionId: "session:other" },
-        },
-      });
-      expect(crossSession.statusCode).toBe(403);
-      expect(acceptedCommandPaths).toEqual(["/api/gateway/thread/v3/commands"]);
-
-      const admitted = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/commands",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": submitCommand.idempotencyKey,
-        },
-        payload: submitCommand,
-      });
-      expect(admitted.statusCode).toBe(200);
-      expect(admitted.json()).toMatchObject({
-        type: "thread.command_result",
-        payload: { threadRevision: 2, replayed: false },
-      });
-      expect(acceptedCommandPaths).toEqual([
-        "/api/gateway/thread/v3/commands",
-        "/api/gateway/thread/v3/commands",
-      ]);
-
-      const action: GovernedActionIntent = {
-        contractVersion: "authorization.v2",
-        id: "action-http-approval",
-        ownerId: config.ownerId,
-        agentId: config.agentId,
-        threadId: submitCommand.payload.threadId,
-        runId: submitCommand.payload.runId as GovernedActionIntent["runId"],
-        capabilityRef: "test.communicate",
-        capabilityVersion: "1",
-        operation: "send",
-        resourceRef: "recipient:test-only",
-        resourceRefs: ["recipient:test-only"],
-        targets: [{ type: "recipient", ref: "test-only" }],
-        dataClassification: "private",
-        sideEffect: "irreversible",
-        estimatedCostMicros: 0,
-        frequency: { count: 1, intervalMs: null },
-        idempotencyKey: "http-approval-action" as GovernedActionIntent["idempotencyKey"],
-        reversible: false,
-        requestedAt: NOW.toISOString(),
-        expiresAt: "2026-09-04T01:00:00.000Z",
-        actionKind: "COMMUNICATE",
-        disclosure: "named_recipients",
-        recipients: ["recipient:test-only"],
-        credentialOrAccessChange: false,
-        modelClassification: {
-          actionKind: "COMMUNICATE",
-          suggestedRisk: "HIGH",
-          reasonCode: "test",
-        },
-        deterministicFacts: [],
-        finalRisk: "HIGH",
-      };
-      const approvalId = "approval-production-http";
-      const snapshotHash = actionIntentFingerprint(action);
-      const approval: GovernedApprovalRequest = {
-        id: approvalId,
-        revision: 1,
-        ownerId: config.ownerId,
-        agentId: config.agentId,
-        runId: action.runId,
-        intentId: action.id,
-        intentSnapshot: action,
-        semanticSnapshotHash: snapshotHash,
-        status: "pending",
-        deliveryState: "deliverable",
-        requestedAt: action.requestedAt,
-        expiresAt: action.expiresAt,
-        decidedAt: null,
-        grantId: null,
-        finalRisk: "HIGH",
-        recentAuthenticationRequired: false,
-        recentAuthenticationRef: null,
-      };
-      await repository.authorizationStore().createApproval(approval);
-      const approvalEnvelope = {
-        schemaVersion: "gateway.v2",
-        scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-        authority: configAuthority,
-        actor: { actorType: "owner", actorId: OWNER_ID },
-        dataClassification: "private",
-        risk: "high",
-        authorizationRef: sessionBody.session.authenticationRef,
-        correlationId: "correlation-approval-http",
-        causationId: null,
-      };
-      const approvalQuery = {
-        ...approvalEnvelope,
-        kind: "query",
-        type: "approval.detail",
-        messageId: "approval-query-http",
-        payload: { approvalRequestId: approvalId },
-      };
-      const pendingApproval = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, cookie),
-        payload: approvalQuery,
-      });
-      expect(pendingApproval.statusCode).toBe(200);
-      expect(pendingApproval.json()).toMatchObject({
-        type: "approval.snapshot",
-        payload: { status: "pending", intent: { actionKind: "COMMUNICATE" } },
-      });
-      const approvalCommand = {
-        ...approvalEnvelope,
-        kind: "command",
-        type: "approval.respond",
-        messageId: "approval-command-http",
-        idempotencyKey: "approval-command-http",
-        payload: {
-          approvalRequestId: approvalId,
-          expectedRevision: 1,
-          semanticSnapshotHash: snapshotHash,
-          decision: "approved",
-          editedPayloadRef: null,
-          recentAuthenticationRef: null,
-        },
-      };
-      const approvalWithoutCsrf = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/commands",
-        headers: {
-          ...requestHeaders(token, cookie),
-          "idempotency-key": approvalCommand.idempotencyKey,
-        },
-        payload: approvalCommand,
-      });
-      expect(approvalWithoutCsrf.statusCode).toBe(403);
-      const badAuthority = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/commands",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": approvalCommand.idempotencyKey,
-        },
-        payload: {
-          ...approvalCommand,
-          authority: { ...configAuthority, fencingToken: configAuthority.fencingToken + 1 },
-        },
-      });
-      expect(badAuthority.statusCode).toBe(403);
-      const approved = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/commands",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": approvalCommand.idempotencyKey,
-        },
-        payload: approvalCommand,
-      });
-      expect(approved.statusCode).toBe(200);
-      expect((await repository.authorizationStore().getApproval(approvalId))?.status).toBe(
-        "approved",
-      );
-      const replayedApproval = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/commands",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": approvalCommand.idempotencyKey,
-        },
-        payload: approvalCommand,
-      });
-      expect(replayedApproval.statusCode).toBe(200);
-      expect(replayedApproval.json()).toMatchObject({ replayed: true });
-      expect(
-        await repository.authorizationStore().listGrants(config.ownerId, config.agentId),
-      ).toHaveLength(1);
-
-      const detail = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/queries",
-        headers: requestHeaders(token, cookie),
-        payload: {
-          ...envelope("query", "thread.detail"),
-          payload: {
-            threadId: "thread-production-http",
-            afterSequence: 0,
-            limit: 10,
-          },
-        },
-      });
-      expect(detail.statusCode).toBe(200);
-      expect(detail.json()).toMatchObject({
-        type: "thread.detail_snapshot",
-        payload: {
-          thread: { revision: 2, messageWatermark: 1 },
-          runs: [{ runId: "run:production-http-owner", status: "accepted" }],
-        },
-      });
-      const environment = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/queries",
-        headers: requestHeaders(token, cookie),
-        payload: {
-          ...envelope("query", "thread.execution_environment"),
-          messageId: "message:production-http-environment",
-          payload: {},
-        },
-      });
-      expect(environment.statusCode).toBe(200);
-      expect(environment.json()).toMatchObject({
-        type: "thread.execution_environment_snapshot",
-        payload: {
-          environment: {
-            mode: "strict",
-            programs: [],
-            unavailableTools: [{ toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" }],
-          },
-        },
-      });
-
-      identityLookupAvailable = false;
-      const missingFreshnessConfig = await composition.app.inject({
-        method: "GET",
-        url: "/api/control-center/v1/config",
-        headers: requestHeaders(token, cookie),
-      });
-      expect(missingFreshnessConfig.statusCode).toBe(200);
-      expect(missingFreshnessConfig.json()).toMatchObject({ recentAuthenticationRef: null });
-
-      const readWithoutFreshness = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/queries",
-        headers: requestHeaders(token, cookie),
-        payload: {
-          ...envelope("query", "thread.detail"),
-          messageId: "message:production-http-no-freshness",
-          payload: {
-            threadId: "thread-production-http",
-            afterSequence: 0,
-            limit: 10,
-          },
-        },
-      });
-      expect(readWithoutFreshness.statusCode).toBe(200);
-      expect(readWithoutFreshness.json()).toMatchObject({
-        payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
-      });
-
-      const deleteResultRef = "payload:production-http-delete-result";
-      const sensitiveDelete = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/commands",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": "thread-delete-without-freshness",
-        },
-        payload: {
-          ...envelope("command", "thread.delete_permanently"),
-          messageId: "message:production-http-delete-without-freshness",
-          correlationId: "correlation:production-http-delete-without-freshness",
-          idempotencyKey: "thread-delete-without-freshness",
-          payload: {
-            threadId: "thread-production-http",
-            expectedRevision: 2,
-            reasonCode: "controlled-freshness-rejection",
-            authorizationRef: "authorization:production-http",
-            recentAuthenticationRef: sessionBody.session.authenticationRef,
-            resultRef: deleteResultRef,
-          },
-        },
-      });
-      expect(sensitiveDelete.statusCode).toBe(403);
-      expect(sensitiveDelete.json()).toMatchObject({ error: { code: "PORT_NOT_AUTHORITATIVE" } });
-
-      identityLookupAvailable = true;
-
-      await composition.close();
-      await repository.close();
-      repository = await SqliteProductStateRepository.open({
+      const config = configuration(paths);
+      const configAuthority = authority(config);
+      let repository = await SqliteProductStateRepository.open({
         stateRoot: paths.stateRoot,
         databasePath: paths.databasePath,
         minimumFreeBytes: 0,
         now: () => NOW.toISOString(),
       });
-      const restarted = await createProductionHttpComposition({
+      const acceptedCommandPaths: string[] = [];
+      let composition = await createProductionHttpComposition({
         configuration: config,
         repository,
         authority: () => configAuthority,
@@ -844,82 +329,603 @@ describe("production HTTP composition", () => {
         jwksFetcher,
         identityFetcher,
         now: () => new Date(NOW),
-        createSessionToken: () => "session-token-production-http-02",
-      });
-      composition = restarted;
-      const replay = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/commands",
-        headers: {
-          ...requestHeaders(token, cookie, browserConfig.csrfToken),
-          "idempotency-key": submitCommand.idempotencyKey,
-        },
-        payload: submitCommand,
-      });
-      expect(replay.statusCode).toBe(200);
-      expect(replay.json()).toMatchObject({
-        type: "thread.command_result",
-        payload: { threadRevision: 2, replayed: true },
-      });
-      const restartedDetail = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/queries",
-        headers: requestHeaders(token, cookie),
-        payload: {
-          ...envelope("query", "thread.detail"),
-          messageId: "message:production-http-detail-restarted",
-          payload: { threadId: "thread-production-http", afterSequence: 0, limit: 10 },
+        createSessionToken: () => "session-token-production-http",
+        onCommandAccepted: (path) => acceptedCommandPaths.push(path),
+        executionEnvironment: {
+          mode: "strict",
+          unavailableTools: async () => [
+            { toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" },
+          ],
         },
       });
-      expect(restartedDetail.statusCode).toBe(200);
-      expect(restartedDetail.json()).toMatchObject({
-        payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
-      });
-      const restartedConfig = await composition.app.inject({
-        method: "GET",
-        url: "/api/control-center/v1/config",
-        headers: requestHeaders(token, cookie),
-      });
-      expect(restartedConfig.json()).toMatchObject({ executionEnvironmentAvailable: false });
-      const environmentNotInstalled = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/queries",
-        headers: requestHeaders(token, cookie),
-        payload: {
-          ...envelope("query", "thread.execution_environment"),
-          messageId: "message:production-http-environment-restarted",
-          payload: {},
-        },
-      });
-      expect(environmentNotInstalled.statusCode).not.toBe(200);
-      expect(JSON.stringify(environmentNotInstalled.json())).not.toContain("programs");
+      try {
+        const bootstrap = await composition.app.inject({
+          method: "POST",
+          url: "/bootstrap",
+          headers: { host: "agent.example.test" },
+          payload: {
+            token: "bootstrap-token-production-fixture",
+            ownerId: OWNER_ID,
+            assertionToken: token,
+          },
+        });
+        expect(bootstrap.statusCode).toBe(201);
+        const mcpRead = await composition.app.inject({
+          method: "POST",
+          url: MCP_READ_PATH,
+          headers: {
+            host: "agent.example.test",
+            authorization: ["Bearer", "m".repeat(40)].join(" "),
+            "content-type": "application/json",
+          },
+          payload: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        });
+        expect(mcpRead.statusCode).toBe(404);
 
-      const persistedSession = (
-        await repository.sessionDeviceState().listSessions(config.ownerId, true)
-      ).find(
-        ({ authenticationRef }) => authenticationRef === sessionBody.session.authenticationRef,
-      );
-      expect(persistedSession?.status).toBe("active");
-      if (!persistedSession) throw new Error("session fixture was not persisted");
-      await repository
-        .sessionDeviceState()
-        .revokeSession(persistedSession.id, persistedSession.revision, NOW.toISOString());
-      const revokedSession = await composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/thread/v3/queries",
-        headers: requestHeaders(token, cookie),
-        payload: {
-          ...envelope("query", "thread.detail"),
-          messageId: "message:production-http-revoked",
-          payload: { threadId: "thread-production-http", afterSequence: 0, limit: 10 },
-        },
-      });
-      expect(revokedSession.statusCode).toBe(401);
-    } finally {
-      await composition.close();
-      await repository.close();
-    }
-  });
+        const session = await composition.app.inject({
+          method: "POST",
+          url: "/api/identity/v1/sessions",
+          headers: requestHeaders(token, "", undefined),
+          payload: { deviceLabel: "production HTTP fixture" },
+        });
+        expect(session.statusCode).toBe(201);
+        const cookieHeader = session.headers["set-cookie"];
+        expect(cookieHeader).toContain("himawari_session=session-token-production-http");
+        const cookie = "himawari_session=session-token-production-http";
+        const sessionBody = session.json() as {
+          readonly session: { readonly authenticationRef: string; readonly id: string };
+        };
+
+        const configResponse = await composition.app.inject({
+          method: "GET",
+          url: "/api/control-center/v1/config",
+          headers: requestHeaders(token, cookie),
+        });
+        expect(configResponse.statusCode).toBe(200);
+        expect(configResponse.json()).toMatchObject({
+          executionEnvironmentAvailable: true,
+          installedGatewayV2Operations: [
+            "approval.list",
+            "approval.detail",
+            "approval.respond",
+            "approval.allowance.set",
+            "approval.allowance.days.set",
+            "approval.allowance.revoke",
+            "search.authorization.read",
+            "search.authorization.set",
+            "push.status.read",
+            "push.subscription.set",
+            "push.kind.set",
+            "push.test",
+            "presence.heartbeat",
+            "push.feedback.record",
+            "owner.preferences.read",
+            "owner.preferences.set",
+            "sensitive.interceptions.read",
+            "sensitive.interceptions.clear",
+            "server.status.read",
+            "app.report.submit",
+            "capability.list",
+            "capability.detail",
+            "capability.disable",
+            "device.list.read",
+            "device.rename",
+            "device.revoke",
+            "home.read",
+            "data.export.start",
+            "data.export.cancel",
+            "data.export.status.read",
+            "files.list.read",
+            "files.versions.read",
+            "decision.spoken.read",
+            "decision.spoken.rate",
+            "decision.stats.read",
+            "login.devices.read",
+            "login.device.revoke",
+            "login.devices.revoke_others",
+            "perception.status.read",
+            "perception.day.read",
+            "perception.episode.read",
+            "perception.usage.read",
+            "perception.health.read",
+            "perception.settings.change",
+            "perception.deletion.plan",
+            "perception.deletion.read",
+            "perception.records.delete",
+          ],
+          healthDependenciesAvailable: true,
+        });
+        const healthResponse = await composition.app.inject({
+          method: "GET",
+          url: "/api/health/v1/dependencies",
+          headers: requestHeaders(token, cookie),
+        });
+        expect(healthResponse.statusCode).toBe(200);
+        expect(healthResponse.json()).toMatchObject({
+          dependencies: expect.arrayContaining([expect.objectContaining({ name: "sqlite" })]),
+        });
+        const browserConfig = configResponse.json() as {
+          readonly csrfToken: string;
+          readonly sessionId: string;
+          readonly recentAuthenticationRef: string;
+        };
+        expect(browserConfig.recentAuthenticationRef).toBe(sessionBody.session.authenticationRef);
+        expect(browserConfig.sessionId).toBe(sessionBody.session.id);
+        const concurrentConfigurations = await Promise.all(
+          Array.from({ length: 12 }, () =>
+            composition.app.inject({
+              method: "GET",
+              url: "/api/control-center/v1/config",
+              headers: requestHeaders(token, cookie),
+            }),
+          ),
+        );
+        expect(concurrentConfigurations.map((response) => response.statusCode)).toEqual(
+          Array(12).fill(200),
+        );
+
+        const csrfRejected = await composition.app.inject({
+          method: "POST",
+          url: "/api/payload/v1/text",
+          headers: {
+            ...requestHeaders(token, cookie),
+            "idempotency-key": "payload-csrf-rejected",
+          },
+          payload: { content: "must not persist", dataClassification: "private" },
+        });
+        expect(csrfRejected.statusCode).toBe(403);
+
+        async function upload(idempotencyKey: string, content: string) {
+          const response = await composition.app.inject({
+            method: "POST",
+            url: "/api/payload/v1/text",
+            headers: {
+              ...requestHeaders(token, cookie, browserConfig.csrfToken),
+              "idempotency-key": idempotencyKey,
+            },
+            payload: { content, dataClassification: "private" },
+          });
+          expect(response.statusCode).toBe(201);
+          return (response.json() as { readonly payloadRef: string }).payloadRef;
+        }
+
+        const createResultRef = await upload("payload-create-result", "create-result");
+        expect(await upload("payload-create-result", "create-result")).toBe(createResultRef);
+        const conflictingUpload = await composition.app.inject({
+          method: "POST",
+          url: "/api/payload/v1/text",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": "payload-create-result",
+          },
+          payload: { content: "different-content", dataClassification: "private" },
+        });
+        expect(conflictingUpload.statusCode).toBe(409);
+        const createCommand = {
+          ...envelope("command", "thread.create"),
+          idempotencyKey: "thread-create-production-http",
+          payload: {
+            threadId: "thread-production-http",
+            answerLocale: "zh-CN" as const,
+            resultRef: createResultRef,
+          },
+        };
+        const created = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/commands",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": createCommand.idempotencyKey,
+          },
+          payload: createCommand,
+        });
+        expect(created.statusCode).toBe(200);
+        expect(created.json()).toMatchObject({
+          type: "thread.command_result",
+          payload: { threadRevision: 1, replayed: false },
+        });
+
+        const submitResultRef = await upload("payload-submit-result", "submit-result");
+        const contentRef = await upload("payload-submit-content", "hello from the owner");
+        const submitCommand = {
+          ...envelope("command", "thread.message.submit"),
+          messageId: "message:production-http-submit",
+          correlationId: "correlation:production-http-submit",
+          idempotencyKey: "thread-submit-production-http",
+          payload: {
+            threadId: "thread-production-http",
+            expectedRevision: 1,
+            messageId: "message:production-http-owner",
+            turnId: "turn:production-http-owner",
+            runId: "run:production-http-owner",
+            sessionId: sessionBody.session.id,
+            contentRef,
+            sourceProofRef: "proof:production-http-fixture",
+            dataClassification: "private" as const,
+            occurredAt: NOW.toISOString(),
+            resultRef: submitResultRef,
+          },
+        };
+        const crossSession = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/commands",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": "thread-submit-cross-session",
+          },
+          payload: {
+            ...submitCommand,
+            messageId: "message:production-http-cross-session",
+            correlationId: "correlation:production-http-cross-session",
+            idempotencyKey: "thread-submit-cross-session",
+            payload: { ...submitCommand.payload, sessionId: "session:other" },
+          },
+        });
+        expect(crossSession.statusCode).toBe(403);
+        expect(acceptedCommandPaths).toEqual(["/api/gateway/thread/v3/commands"]);
+
+        const admitted = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/commands",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": submitCommand.idempotencyKey,
+          },
+          payload: submitCommand,
+        });
+        expect(admitted.statusCode).toBe(200);
+        expect(admitted.json()).toMatchObject({
+          type: "thread.command_result",
+          payload: { threadRevision: 2, replayed: false },
+        });
+        expect(acceptedCommandPaths).toEqual([
+          "/api/gateway/thread/v3/commands",
+          "/api/gateway/thread/v3/commands",
+        ]);
+
+        const action: GovernedActionIntent = {
+          contractVersion: "authorization.v2",
+          id: "action-http-approval",
+          ownerId: config.ownerId,
+          agentId: config.agentId,
+          threadId: submitCommand.payload.threadId,
+          runId: submitCommand.payload.runId as GovernedActionIntent["runId"],
+          capabilityRef: "test.communicate",
+          capabilityVersion: "1",
+          operation: "send",
+          resourceRef: "recipient:test-only",
+          resourceRefs: ["recipient:test-only"],
+          targets: [{ type: "recipient", ref: "test-only" }],
+          dataClassification: "private",
+          sideEffect: "irreversible",
+          estimatedCostMicros: 0,
+          frequency: { count: 1, intervalMs: null },
+          idempotencyKey: "http-approval-action" as GovernedActionIntent["idempotencyKey"],
+          reversible: false,
+          requestedAt: NOW.toISOString(),
+          expiresAt: "2026-09-04T01:00:00.000Z",
+          actionKind: "COMMUNICATE",
+          disclosure: "named_recipients",
+          recipients: ["recipient:test-only"],
+          credentialOrAccessChange: false,
+          modelClassification: {
+            actionKind: "COMMUNICATE",
+            suggestedRisk: "HIGH",
+            reasonCode: "test",
+          },
+          deterministicFacts: [],
+          finalRisk: "HIGH",
+        };
+        const approvalId = "approval-production-http";
+        const snapshotHash = actionIntentFingerprint(action);
+        const approval: GovernedApprovalRequest = {
+          id: approvalId,
+          revision: 1,
+          ownerId: config.ownerId,
+          agentId: config.agentId,
+          runId: action.runId,
+          intentId: action.id,
+          intentSnapshot: action,
+          semanticSnapshotHash: snapshotHash,
+          status: "pending",
+          deliveryState: "deliverable",
+          requestedAt: action.requestedAt,
+          expiresAt: action.expiresAt,
+          decidedAt: null,
+          grantId: null,
+          finalRisk: "HIGH",
+          recentAuthenticationRequired: false,
+          recentAuthenticationRef: null,
+        };
+        await repository.authorizationStore().createApproval(approval);
+        const approvalEnvelope = {
+          schemaVersion: "gateway.v2",
+          scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+          authority: configAuthority,
+          actor: { actorType: "owner", actorId: OWNER_ID },
+          dataClassification: "private",
+          risk: "high",
+          authorizationRef: sessionBody.session.authenticationRef,
+          correlationId: "correlation-approval-http",
+          causationId: null,
+        };
+        const approvalQuery = {
+          ...approvalEnvelope,
+          kind: "query",
+          type: "approval.detail",
+          messageId: "approval-query-http",
+          payload: { approvalRequestId: approvalId },
+        };
+        const pendingApproval = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/v2/queries",
+          headers: requestHeaders(token, cookie),
+          payload: approvalQuery,
+        });
+        expect(pendingApproval.statusCode).toBe(200);
+        expect(pendingApproval.json()).toMatchObject({
+          type: "approval.snapshot",
+          payload: { status: "pending", intent: { actionKind: "COMMUNICATE" } },
+        });
+        const approvalCommand = {
+          ...approvalEnvelope,
+          kind: "command",
+          type: "approval.respond",
+          messageId: "approval-command-http",
+          idempotencyKey: "approval-command-http",
+          payload: {
+            approvalRequestId: approvalId,
+            expectedRevision: 1,
+            semanticSnapshotHash: snapshotHash,
+            decision: "approved",
+            editedPayloadRef: null,
+            recentAuthenticationRef: null,
+          },
+        };
+        const approvalWithoutCsrf = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/v2/commands",
+          headers: {
+            ...requestHeaders(token, cookie),
+            "idempotency-key": approvalCommand.idempotencyKey,
+          },
+          payload: approvalCommand,
+        });
+        expect(approvalWithoutCsrf.statusCode).toBe(403);
+        const badAuthority = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/v2/commands",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": approvalCommand.idempotencyKey,
+          },
+          payload: {
+            ...approvalCommand,
+            authority: { ...configAuthority, fencingToken: configAuthority.fencingToken + 1 },
+          },
+        });
+        expect(badAuthority.statusCode).toBe(403);
+        const approved = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/v2/commands",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": approvalCommand.idempotencyKey,
+          },
+          payload: approvalCommand,
+        });
+        expect(approved.statusCode).toBe(200);
+        expect((await repository.authorizationStore().getApproval(approvalId))?.status).toBe(
+          "approved",
+        );
+        const replayedApproval = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/v2/commands",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": approvalCommand.idempotencyKey,
+          },
+          payload: approvalCommand,
+        });
+        expect(replayedApproval.statusCode).toBe(200);
+        expect(replayedApproval.json()).toMatchObject({ replayed: true });
+        expect(
+          await repository.authorizationStore().listGrants(config.ownerId, config.agentId),
+        ).toHaveLength(1);
+
+        const detail = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/queries",
+          headers: requestHeaders(token, cookie),
+          payload: {
+            ...envelope("query", "thread.detail"),
+            payload: {
+              threadId: "thread-production-http",
+              afterSequence: 0,
+              limit: 10,
+            },
+          },
+        });
+        expect(detail.statusCode).toBe(200);
+        expect(detail.json()).toMatchObject({
+          type: "thread.detail_snapshot",
+          payload: {
+            thread: { revision: 2, messageWatermark: 1 },
+            runs: [{ runId: "run:production-http-owner", status: "accepted" }],
+          },
+        });
+        const environment = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/queries",
+          headers: requestHeaders(token, cookie),
+          payload: {
+            ...envelope("query", "thread.execution_environment"),
+            messageId: "message:production-http-environment",
+            payload: {},
+          },
+        });
+        expect(environment.statusCode).toBe(200);
+        expect(environment.json()).toMatchObject({
+          type: "thread.execution_environment_snapshot",
+          payload: {
+            environment: {
+              mode: "strict",
+              programs: [],
+              unavailableTools: [{ toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" }],
+            },
+          },
+        });
+
+        identityLookupAvailable = false;
+        const missingFreshnessConfig = await composition.app.inject({
+          method: "GET",
+          url: "/api/control-center/v1/config",
+          headers: requestHeaders(token, cookie),
+        });
+        expect(missingFreshnessConfig.statusCode).toBe(200);
+        expect(missingFreshnessConfig.json()).toMatchObject({ recentAuthenticationRef: null });
+
+        const readWithoutFreshness = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/queries",
+          headers: requestHeaders(token, cookie),
+          payload: {
+            ...envelope("query", "thread.detail"),
+            messageId: "message:production-http-no-freshness",
+            payload: {
+              threadId: "thread-production-http",
+              afterSequence: 0,
+              limit: 10,
+            },
+          },
+        });
+        expect(readWithoutFreshness.statusCode).toBe(200);
+        expect(readWithoutFreshness.json()).toMatchObject({
+          payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
+        });
+
+        const deleteResultRef = "payload:production-http-delete-result";
+        const sensitiveDelete = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/commands",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": "thread-delete-without-freshness",
+          },
+          payload: {
+            ...envelope("command", "thread.delete_permanently"),
+            messageId: "message:production-http-delete-without-freshness",
+            correlationId: "correlation:production-http-delete-without-freshness",
+            idempotencyKey: "thread-delete-without-freshness",
+            payload: {
+              threadId: "thread-production-http",
+              expectedRevision: 2,
+              reasonCode: "controlled-freshness-rejection",
+              authorizationRef: "authorization:production-http",
+              recentAuthenticationRef: sessionBody.session.authenticationRef,
+              resultRef: deleteResultRef,
+            },
+          },
+        });
+        expect(sensitiveDelete.statusCode).toBe(403);
+        expect(sensitiveDelete.json()).toMatchObject({ error: { code: "PORT_NOT_AUTHORITATIVE" } });
+
+        identityLookupAvailable = true;
+
+        await composition.close();
+        await repository.close();
+        repository = await SqliteProductStateRepository.open({
+          stateRoot: paths.stateRoot,
+          databasePath: paths.databasePath,
+          minimumFreeBytes: 0,
+          now: () => NOW.toISOString(),
+        });
+        const restarted = await createProductionHttpComposition({
+          configuration: config,
+          repository,
+          authority: () => configAuthority,
+          secretSources: secretSources(),
+          jwksFetcher,
+          identityFetcher,
+          now: () => new Date(NOW),
+          createSessionToken: () => "session-token-production-http-02",
+        });
+        composition = restarted;
+        const replay = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/commands",
+          headers: {
+            ...requestHeaders(token, cookie, browserConfig.csrfToken),
+            "idempotency-key": submitCommand.idempotencyKey,
+          },
+          payload: submitCommand,
+        });
+        expect(replay.statusCode).toBe(200);
+        expect(replay.json()).toMatchObject({
+          type: "thread.command_result",
+          payload: { threadRevision: 2, replayed: true },
+        });
+        const restartedDetail = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/queries",
+          headers: requestHeaders(token, cookie),
+          payload: {
+            ...envelope("query", "thread.detail"),
+            messageId: "message:production-http-detail-restarted",
+            payload: { threadId: "thread-production-http", afterSequence: 0, limit: 10 },
+          },
+        });
+        expect(restartedDetail.statusCode).toBe(200);
+        expect(restartedDetail.json()).toMatchObject({
+          payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
+        });
+        const restartedConfig = await composition.app.inject({
+          method: "GET",
+          url: "/api/control-center/v1/config",
+          headers: requestHeaders(token, cookie),
+        });
+        expect(restartedConfig.json()).toMatchObject({ executionEnvironmentAvailable: false });
+        const environmentNotInstalled = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/queries",
+          headers: requestHeaders(token, cookie),
+          payload: {
+            ...envelope("query", "thread.execution_environment"),
+            messageId: "message:production-http-environment-restarted",
+            payload: {},
+          },
+        });
+        expect(environmentNotInstalled.statusCode).not.toBe(200);
+        expect(JSON.stringify(environmentNotInstalled.json())).not.toContain("programs");
+
+        const persistedSession = (
+          await repository.sessionDeviceState().listSessions(config.ownerId, true)
+        ).find(
+          ({ authenticationRef }) => authenticationRef === sessionBody.session.authenticationRef,
+        );
+        expect(persistedSession?.status).toBe("active");
+        if (!persistedSession) throw new Error("session fixture was not persisted");
+        await repository
+          .sessionDeviceState()
+          .revokeSession(persistedSession.id, persistedSession.revision, NOW.toISOString());
+        const revokedSession = await composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/thread/v3/queries",
+          headers: requestHeaders(token, cookie),
+          payload: {
+            ...envelope("query", "thread.detail"),
+            messageId: "message:production-http-revoked",
+            payload: { threadId: "thread-production-http", afterSequence: 0, limit: 10 },
+          },
+        });
+        expect(revokedSession.statusCode).toBe(401);
+      } finally {
+        await composition.close();
+        await repository.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
 
   it("lets an agent connect through standard OAuth: discovery, registration, iPhone approval, tokens, refresh and revocation", async () => {
     const paths = await fixture();
@@ -1967,7 +1973,7 @@ describe("production HTTP composition", () => {
     }
   });
 
-  it("[ADR-0327] answers the developer overview only on an operator instance", async () => {
+  async function developerFixture() {
     const paths = await fixture();
     const keyPair = {
       privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
@@ -2038,92 +2044,239 @@ describe("production HTTP composition", () => {
           .authenticationRef,
       };
     };
-    const overview = (
-      running: Awaited<ReturnType<typeof start>>,
-      signedIn: { cookie: string; authenticationRef: string },
-      periodDays: number | null,
-    ) =>
-      running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, signedIn.cookie),
-        payload: {
-          schemaVersion: "gateway.v2",
-          scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-          authority: authority(withOperator(true)),
-          actor: { actorType: "owner", actorId: OWNER_ID },
-          dataClassification: "private",
-          risk: "medium",
-          authorizationRef: signedIn.authenticationRef,
-          correlationId: "correlation-developer-overview",
-          causationId: null,
-          messageId: `message-developer-overview-${randomUUID()}`,
-          type: "developer.overview.read",
-          kind: "query",
-          payload: { periodDays },
-        },
-      });
+    return { paths, token, withOperator, start, signIn };
+  }
 
-    const running = await start(withOperator(true), "session-token-developer-01");
-    try {
-      const bootstrap = await running.composition.app.inject({
-        method: "POST",
-        url: "/bootstrap",
-        headers: { host: "agent.example.test" },
-        payload: {
-          token: "bootstrap-token-production-fixture",
-          ownerId: OWNER_ID,
-          assertionToken: token,
-        },
-      });
-      expect(bootstrap.statusCode).toBe(201);
-      const operatorSession = await signIn(running, "session-token-developer-01");
-      const response = await overview(running, operatorSession, 7);
-      expect(response.statusCode, response.body).toBe(200);
-      const snapshot = gatewayV2MessageSchema.parseJson(response.body);
-      if (snapshot.type !== "developer.overview.snapshot") throw new Error(snapshot.type);
-      expect(snapshot.payload.periodDays).toBe(7);
-      expect(snapshot.payload.ownerCount).toBe(1);
-      expect(Date.parse(snapshot.payload.until) - Date.parse(snapshot.payload.since)).toBe(
-        7 * 86_400_000,
-      );
-      expect(snapshot.payload.until).toBe(NOW.toISOString());
-      expect(snapshot.payload.tasks.total).toEqual({
-        finished: 0,
-        completed: 0,
-        failed: 0,
-        cancelled: 0,
-        open: 0,
-      });
-      expect(snapshot.payload.tasks.successRate).toBeNull();
-      expect(snapshot.payload.models).toEqual([]);
-      expect((await overview(running, operatorSession, 2)).statusCode).toBe(400);
-      const chosenByServer = gatewayV2MessageSchema.parseJson(
-        (await overview(running, operatorSession, null)).body,
-      );
-      if (chosenByServer.type !== "developer.overview.snapshot")
-        throw new Error(chosenByServer.type);
-      expect(chosenByServer.payload.periodDays).toBe(7);
-      expect(chosenByServer.payload.periodChoices).toEqual([1, 7, 30]);
-    } finally {
-      await running.composition.close();
-      await running.repository.close();
-    }
-    for (const [operator, sessionToken] of [
-      [false, "session-token-developer-02"],
-      [undefined, "session-token-developer-03"],
-    ] as const) {
-      const owner = await start(withOperator(operator), sessionToken);
+  it(
+    "[ADR-0327] answers developer screens on an operator instance",
+    async () => {
+      const { token, withOperator, start, signIn } = await developerFixture();
+      const screen = (
+        running: Awaited<ReturnType<typeof start>>,
+        signedIn: { cookie: string; authenticationRef: string },
+        range: { from: number | null; to: number | null },
+      ) =>
+        running.composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/v2/queries",
+          headers: requestHeaders(token, signedIn.cookie),
+          payload: {
+            schemaVersion: "gateway.v2",
+            scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+            authority: authority(withOperator(true)),
+            actor: { actorType: "owner", actorId: OWNER_ID },
+            dataClassification: "private",
+            risk: "medium",
+            authorizationRef: signedIn.authenticationRef,
+            correlationId: "correlation-developer-screen",
+            causationId: null,
+            messageId: `message-developer-screen-${randomUUID()}`,
+            type: "developer.screen.read",
+            kind: "query",
+            payload: { screen: "home", target: null, ...range },
+          },
+        });
+
+      const running = await start(withOperator(true), "session-token-developer-01");
       try {
-        const refused = await overview(owner, await signIn(owner, sessionToken), 7);
-        expect(refused.statusCode, refused.body).toBe(501);
-        expect(refused.json()).toMatchObject({ error: { code: "PORT_OPERATION_NOT_INSTALLED" } });
+        const bootstrap = await running.composition.app.inject({
+          method: "POST",
+          url: "/bootstrap",
+          headers: { host: "agent.example.test" },
+          payload: {
+            token: "bootstrap-token-production-fixture",
+            ownerId: OWNER_ID,
+            assertionToken: token,
+          },
+        });
+        expect(bootstrap.statusCode).toBe(201);
+        const operatorSession = await signIn(running, "session-token-developer-01");
+        const response = await screen(running, operatorSession, { from: null, to: null });
+        expect(response.statusCode, response.body).toBe(200);
+        const snapshot = gatewayV2MessageSchema.parseJson(response.body);
+        if (snapshot.type !== "developer.screen.snapshot") throw new Error(snapshot.type);
+        expect(snapshot.payload.range).toEqual({
+          from: NOW.getTime() - 7 * 86_400_000,
+          to: NOW.getTime(),
+        });
+        expect(snapshot.payload.title).toBe("开发者");
+        const first = snapshot.payload.blocks[0];
+        expect(first?.kind === "card" ? first.rows.map((row) => row.title) : []).toEqual([
+          "App",
+          "服务器",
+          "模型服务",
+        ]);
+        const reversed = await screen(running, operatorSession, {
+          from: NOW.getTime(),
+          to: NOW.getTime() - 1,
+        });
+        expect(reversed.statusCode, reversed.body).toBe(400);
       } finally {
-        await owner.composition.close();
-        await owner.repository.close();
+        await running.composition.close();
+        await running.repository.close();
       }
-    }
-  });
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it(
+    "[ADR-0327] refuses developer screens on an instance that is not the operator's",
+    async () => {
+      const { token, withOperator, start, signIn } = await developerFixture();
+      const screen = (
+        running: Awaited<ReturnType<typeof start>>,
+        signedIn: { cookie: string; authenticationRef: string },
+        range: { from: number | null; to: number | null },
+      ) =>
+        running.composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/v2/queries",
+          headers: requestHeaders(token, signedIn.cookie),
+          payload: {
+            schemaVersion: "gateway.v2",
+            scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+            authority: authority(withOperator(true)),
+            actor: { actorType: "owner", actorId: OWNER_ID },
+            dataClassification: "private",
+            risk: "medium",
+            authorizationRef: signedIn.authenticationRef,
+            correlationId: "correlation-developer-screen",
+            causationId: null,
+            messageId: `message-developer-screen-${randomUUID()}`,
+            type: "developer.screen.read",
+            kind: "query",
+            payload: { screen: "home", target: null, ...range },
+          },
+        });
+
+      for (const [operator, sessionToken] of [
+        [false, "session-token-developer-02"],
+        [undefined, "session-token-developer-03"],
+      ] as const) {
+        const owner = await start(withOperator(operator), sessionToken);
+        try {
+          if (operator === false) {
+            const bootstrap = await owner.composition.app.inject({
+              method: "POST",
+              url: "/bootstrap",
+              headers: { host: "agent.example.test" },
+              payload: {
+                token: "bootstrap-token-production-fixture",
+                ownerId: OWNER_ID,
+                assertionToken: token,
+              },
+            });
+            expect(bootstrap.statusCode).toBe(201);
+          }
+          const refused = await screen(owner, await signIn(owner, sessionToken), {
+            from: null,
+            to: null,
+          });
+          expect(refused.statusCode, refused.body).toBe(501);
+          expect(refused.json()).toMatchObject({ error: { code: "PORT_OPERATION_NOT_INSTALLED" } });
+        } finally {
+          await owner.composition.close();
+          await owner.repository.close();
+        }
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it(
+    "[APP-REPORT] keeps what the owner's App reports once per entry, on any instance",
+    async () => {
+      const { paths, token, withOperator, start, signIn } = await developerFixture();
+      const running = await start(withOperator(undefined), "session-token-app-report-01");
+      try {
+        const bootstrap = await running.composition.app.inject({
+          method: "POST",
+          url: "/bootstrap",
+          headers: { host: "agent.example.test" },
+          payload: {
+            token: "bootstrap-token-production-fixture",
+            ownerId: OWNER_ID,
+            assertionToken: token,
+          },
+        });
+        expect(bootstrap.statusCode).toBe(201);
+        const session = await signIn(running, "session-token-app-report-01");
+        const { csrfToken } = (
+          await running.composition.app.inject({
+            method: "GET",
+            url: "/api/control-center/v1/config",
+            headers: requestHeaders(token, session.cookie),
+          })
+        ).json() as { readonly csrfToken: string };
+        const report = (idempotencyKey: string, kind: string) =>
+          running.composition.app.inject({
+            method: "POST",
+            url: "/api/gateway/v2/commands",
+            headers: {
+              ...requestHeaders(token, session.cookie, csrfToken),
+              "idempotency-key": idempotencyKey,
+            },
+            payload: {
+              schemaVersion: "gateway.v2",
+              scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+              authority: authority(withOperator(undefined)),
+              actor: { actorType: "owner", actorId: OWNER_ID },
+              dataClassification: "private",
+              risk: "low",
+              authorizationRef: session.authenticationRef,
+              correlationId: "correlation-app-report",
+              causationId: null,
+              messageId: `message-app-report-${randomUUID()}`,
+              type: "app.report.submit",
+              kind: "command",
+              idempotencyKey,
+              payload: {
+                platform: "ios",
+                appVersion: "2026.1209.3",
+                appBuild: "812",
+                osVersion: "26.1",
+                entries: [
+                  {
+                    entryId: "launch-01",
+                    kind,
+                    occurredAt: "2026-12-09T07:59:58.000Z",
+                    durationMs: 1200,
+                  },
+                ],
+              },
+            },
+          });
+        const reported = await report("app-report-http-01", "launch_to_usable");
+        expect(reported.statusCode, reported.body).toBe(200);
+        expect((await report("app-report-http-02", "launch_to_usable")).statusCode).toBe(200);
+        expect((await report("app-report-http-03", "blank_screen")).statusCode).toBe(400);
+        const stored = openQualifiedDatabase(paths.databasePath);
+        try {
+          expect(
+            stored
+              .prepare(
+                "SELECT entry_id, kind, duration_ms, app_version, received_at FROM app_reports",
+              )
+              .all(),
+          ).toEqual([
+            {
+              entry_id: "launch-01",
+              kind: "launch_to_usable",
+              duration_ms: 1200,
+              app_version: "2026.1209.3",
+              received_at: NOW.toISOString(),
+            },
+          ]);
+        } finally {
+          stored.close();
+        }
+      } finally {
+        await running.composition.close();
+        await running.repository.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
 });
 
 describe("production HTTP startup rejection contracts", () => {

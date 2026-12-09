@@ -47,12 +47,12 @@ describe("[ADR-0327] the release the service starts on", () => {
       );
       await start(inRelease("2026-12-07-def5678"), "2026-12-07T01:00:00.000Z");
       await start(inRelease("2026-12-06-abc1234"), "2026-12-07T02:00:00.000Z");
-      const sample = await repository.developerMetrics().read({
+      const sample = await repository.developerMetrics().readFacts({
         ownerId: "o",
         agentId: "a",
         since: "2026-12-01T00:00:00.000Z",
         until: "2026-12-08T00:00:00.000Z",
-        stuckBefore: "2026-12-01T00:00:00.000Z",
+        spendSince: "2026-12-01T00:00:00.000Z",
       });
       expect(sample.releases).toEqual([
         { release: "2026-12-06-abc1234", startedAt: "2026-12-06T01:00:00.000Z" },

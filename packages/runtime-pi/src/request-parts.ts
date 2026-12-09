@@ -3,6 +3,7 @@ import type {
   ModelRequestPart,
   ModelRequestPartSection,
   ModelRequestParts,
+  ModelRequestText,
 } from "@himawari-agent/application/runtime-port";
 import { approximateTokens } from "./compaction-prefix.js";
 import { compactionSummaryMarker } from "./compaction-summary-marker.js";
@@ -29,19 +30,23 @@ function fields(value: unknown): Fields | undefined {
     : undefined;
 }
 
+const texts = new WeakMap<ModelRequestPart, string>();
+
 function part(
   section: ModelRequestPartSection,
   kind: string,
   name: string,
   text: string,
 ): ModelRequestPart {
-  return {
+  const made = {
     section,
     kind,
     name,
     weight: approximateTokens(text),
     digest: createHash("sha256").update(text).digest("hex").slice(0, 32),
   };
+  texts.set(made, text);
+  return made;
 }
 
 function textOf(content: unknown): string {
@@ -241,6 +246,12 @@ function conversationParts(messages: readonly unknown[]): ModelRequestPart[] {
 }
 
 export function requestPartsOf(body: string): ModelRequestParts | undefined {
+  return requestPartsAndTexts(body)?.parts;
+}
+
+export function requestPartsAndTexts(
+  body: string,
+): { readonly parts: ModelRequestParts; readonly texts: readonly ModelRequestText[] } | undefined {
   const parsed = fields(safeJson(body));
   if (parsed === undefined) return undefined;
   const system: ModelRequestPart[] = [];
@@ -259,5 +270,11 @@ export function requestPartsOf(body: string): ModelRequestParts | undefined {
     system.push(...systemSections(textOf(entry?.["content"])));
     leading += 1;
   }
-  return [...tools, ...system, ...conversationParts(messages.slice(leading))];
+  const parts = [...tools, ...system, ...conversationParts(messages.slice(leading))];
+  const unique = new Map<string, string>();
+  for (const made of parts) unique.set(made.digest, texts.get(made) ?? "");
+  return {
+    parts,
+    texts: [...unique].map(([digest, text]) => ({ digest, text })),
+  };
 }

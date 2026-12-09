@@ -386,6 +386,12 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
 
     public static let workingStates: Set<String> = ["accepted", "building_context", "running"]
 
+    public init(runId: String, revision: Int, status: String) {
+        self.runId = runId
+        self.revision = revision
+        self.status = status
+    }
+
     public var isWorking: Bool { Self.workingStates.contains(status) }
 }
 
