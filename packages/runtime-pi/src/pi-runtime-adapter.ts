@@ -46,6 +46,7 @@ import type {
   ModelInvocationPermit,
   ModelInvocationPricing,
   ModelInvocationUsage,
+  ModelRequestTextKeeperPort,
   ModelUsageStorePort,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
@@ -263,6 +264,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly onModelRequestRejected?: (request: RuntimeRequest, rejection: ProviderRejection) => void;
   readonly usage?: {
     readonly store: ModelUsageStorePort;
+    readonly texts?: ModelRequestTextKeeperPort;
     readonly onFailure: (error: unknown) => void;
   };
 }
@@ -1342,6 +1344,8 @@ async function admitPiStream(
       if (usageRecording === undefined) return;
       const shape = requestShape.latest();
       const parts = requestShape.latestParts();
+      const texts = requestShape.latestTexts();
+      const occurredAt = new Date().toISOString();
       try {
         await usageRecording.store.record({
           ownerId: request.ownerId,
@@ -1357,14 +1361,24 @@ async function admitPiStream(
           cacheReadTokens: cacheReported ? usage.cacheReadTokens : 0,
           cacheWriteTokens: cacheReported ? usage.cacheWriteTokens : 0,
           cacheReported,
-          occurredAt: new Date().toISOString(),
+          occurredAt,
           ...(shape === undefined ? {} : { requestShape: shape }),
           ...(parts === undefined ? {} : { requestParts: parts }),
           ...(firstChunkAt === undefined ? {} : { firstChunkAt }),
         });
       } catch (error) {
         usageRecording.onFailure(error);
+        return;
       }
+      if (usageRecording.texts !== undefined && texts !== undefined)
+        void usageRecording.texts
+          .keep({
+            ownerId: request.ownerId,
+            agentId: request.agentId,
+            seenAt: occurredAt,
+            texts,
+          })
+          .catch(usageRecording.onFailure);
     };
     return relayAdmittedPiStream(
       stream,

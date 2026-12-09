@@ -99,6 +99,8 @@ public enum DesignTokens {
         public static let sheetPaddingTop: CGFloat = 16
         public static let sheetPaddingHorizontal: CGFloat = 16
         public static let sheetPaddingBottom: CGFloat = 40
+        public static let sparkHeight: CGFloat = 28
+        public static let sparkWidth: CGFloat = 56
         public static let speakButton: CGFloat = 64
         public static let streamingDot: CGFloat = 9
         public static let switchWidth: CGFloat = 52

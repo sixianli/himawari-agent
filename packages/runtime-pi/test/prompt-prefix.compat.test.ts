@@ -17,6 +17,7 @@ import type {
 import {
   cacheMiss,
   type ModelRequestShape,
+  type ModelRequestTextKeeperPort,
   type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
 import { afterEach, describe, expect, it } from "vitest";
@@ -1831,15 +1832,17 @@ describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary re
 describe("[CACHE-DIAG] every model request records the shape the cache diagnosis compares", () => {
   async function shapes(turns: readonly Turn[], reply: (index: number, body: string) => Reply) {
     const observations: ModelUsageObservation[] = [];
+    const kept: Parameters<ModelRequestTextKeeperPort["keep"]>[0][] = [];
     const { bodies } = await conversation(turns, reply, undefined, {
       usage: {
         store: { record: async (observation) => void observations.push(observation) },
+        texts: { keep: async (input) => void kept.push(input) },
         onFailure: (error) => {
           throw error;
         },
       },
     });
-    return { bodies, observations };
+    return { bodies, observations, kept };
   }
 
   const followUp = (
@@ -1910,6 +1913,21 @@ describe("[CACHE-DIAG] every model request records the shape the cache diagnosis
     );
     expect(lastSections.slice(-2)).toEqual(["steps:tool_call", "steps:tool_result"]);
     expect(sections(observations[0]).some((entry) => entry.startsWith("history:"))).toBe(false);
+  });
+
+  it("hands over the exact text behind every part of each request, stamped with the request's time", async () => {
+    const { observations, kept } = await shapes(THREE_TURNS, (index) => ({ text: `回答${index}` }));
+    const sent = THREE_TURNS[0]?.prompt ?? "";
+
+    expect(kept).toHaveLength(observations.length);
+    for (const [index, observation] of observations.entries()) {
+      const handed = kept[index];
+      expect(handed?.seenAt).toBe(observation.occurredAt);
+      expect(new Set(handed?.texts.map(({ digest }) => digest))).toEqual(
+        new Set(observation.requestParts?.map(({ digest }) => digest)),
+      );
+    }
+    expect(kept[0]?.texts.some(({ text }) => text.includes(sent))).toBe(true);
   });
 
   it("REVERSE: names the system prompt when a turn rewrites it", async () => {

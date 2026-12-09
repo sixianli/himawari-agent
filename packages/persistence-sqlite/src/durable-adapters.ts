@@ -38,6 +38,7 @@ import type {
   MemoryReviewStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelRequestTextIndexPort,
   ModelUsageStorePort,
   OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
@@ -1145,8 +1146,6 @@ export class SqliteDurableAdapters {
       settledSummaries: (input) => this.context.write("inbox.settledSummaries", input),
       summaryReferenced: (input) => this.context.write("inbox.summaryReferenced", input),
       clearSummary: (input) => this.context.write("inbox.clearSummary", input),
-      readSettings: (input) => this.context.write("inbox.readSettings", input),
-      changeSettings: (input) => this.context.write("inbox.changeSettings", input),
       recordUrgency: (input) => this.context.write("inbox.recordUrgency", input),
       readUrgency: (input) => this.context.write("inbox.readUrgency", input),
     });
@@ -1282,10 +1281,16 @@ export class SqliteDurableAdapters {
   }
   developerMetrics(): DeveloperMetricsPort {
     return Object.freeze<DeveloperMetricsPort>({
-      read: (input) => this.context.read("developerMetrics.read", input),
+      readFacts: (input) => this.context.read("developerMetrics.readFacts", input),
       recordReleaseStart: (input) =>
         this.context.write("developerMetrics.recordReleaseStart", input),
       recordOwnerStop: (input) => this.context.write("developerMetrics.recordOwnerStop", input),
+      recordMachineSample: (input) =>
+        this.context.write("developerMetrics.recordMachineSample", input),
+      recordServiceStop: (input) => this.context.write("developerMetrics.recordServiceStop", input),
+      forgetMachineSamples: (input) =>
+        this.context.write("developerMetrics.forgetMachineSamples", input),
+      recordAppReport: (input) => this.context.write("developerMetrics.recordAppReport", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {
@@ -1351,6 +1356,16 @@ export class SqliteDurableAdapters {
     return Object.freeze<RunObservationStorePort>({
       recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
       recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
+    });
+  }
+
+  modelRequestTexts(): ModelRequestTextIndexPort {
+    return Object.freeze<ModelRequestTextIndexPort>({
+      touch: (input) => this.context.write("modelRequestTexts.touch", input),
+      record: (input) => this.context.write("modelRequestTexts.record", input),
+      locate: (input) => this.context.read("modelRequestTexts.locate", input),
+      expired: (input) => this.context.read("modelRequestTexts.expired", input),
+      forget: (input) => this.context.write("modelRequestTexts.forget", input),
     });
   }
 

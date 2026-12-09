@@ -135,7 +135,7 @@ export interface ProductionRunCompositionOptions {
   > & {
     readonly runPolicy?: Pick<
       NonNullable<ProductConfiguration["runPolicy"]>,
-      "freezeThreadPrompts" | "userComputers"
+      "freezeThreadPrompts" | "userComputers" | "inbox"
     >;
   };
   readonly onHandleTools?: (
@@ -762,14 +762,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatch,
     policy: options.policy,
     folds: repository.threadRepository(),
-    foldLimit: async () => {
-      const settings = await repository
-        .inbox()
-        .readSettings({ ownerId, agentId })
-        .catch(() => undefined);
-      const perRun = settings?.overrides["eventsPerRun"] ?? INBOX_LOOP_DEFAULTS.eventsPerRun;
-      return Math.max(0, perRun - 1);
-    },
+    foldLimit: async () =>
+      Math.max(
+        0,
+        (configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun) - 1,
+      ),
   });
   const describeSettledRun = (result: {
     readonly checkpoint: {

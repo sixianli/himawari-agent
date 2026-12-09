@@ -124,8 +124,8 @@ function fakeComputers(directory, { leak = false } = {}) {
       truncated: false,
     },
   });
-  const handle = ({ ownerId, argv, stdin, allowedDomains }) => {
-    seen.push({ ownerId, argv, allowedDomains });
+  const handle = ({ ownerId, argv, stdin, allowedDomains, runtime }) => {
+    seen.push({ ownerId, argv, allowedDomains, runtime });
     const script = argv[2] ?? "";
     if (argv[0] === "himawari-browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
@@ -155,6 +155,8 @@ function fakeComputers(directory, { leak = false } = {}) {
       const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
       return reply({ exitCode: visible ? 1 : 0 });
     }
+    if (argv[0] === "node" && argv[1] === "-e" && runtime)
+      return reply({ stdout: spawnSync(process.execPath, argv.slice(1)).stdout.toString("utf8") });
     if (argv[0] === "sh" && script.includes("curl"))
       return reply({
         stdout: allowedDomains?.length ? "http=200\nhttps=200" : "000\n000",
@@ -332,7 +334,9 @@ db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEX
 db.exec("CREATE TABLE owner_preferences (model_ref TEXT, thinking_level TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (model_ref TEXT, data_classification TEXT, source TEXT, status TEXT, reserved_at TEXT)");
 db.prepare("INSERT INTO owner_preferences VALUES (?, ?, ?)").run("kimi-chat", "medium", new Date().toISOString());
-db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());`,
+db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());
+db.exec("CREATE TABLE inbox_settings (owner_id TEXT, agent_id TEXT, revision INTEGER, overrides TEXT, updated_at TEXT)");
+db.prepare("INSERT INTO inbox_settings VALUES (?, ?, ?, ?, ?)").run("owner-a", "agent-a", 2, '{"subthreadTreeBudgetDollars":2}', "2026-12-01T00:00:00.000Z");`,
         database,
       ],
       { encoding: "utf8" },
@@ -367,6 +371,9 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('OPS_OWNER_MODEL [{"model_ref":"kimi-chat"');
+    expect(child.stdout).toContain(
+      'OPS_INBOX_SETTINGS [{"owner_id":"owner-a","agent_id":"agent-a","revision":2,"overrides":"{\\"subthreadTreeBudgetDollars\\":2}","updated_at":"2026-12-01T00:00:00.000Z"}]',
+    );
     expect(child.stdout).toContain('"model_ref":"kimi-chat","data_classification":"private"');
     expect(child.stdout).toContain(
       'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi","allowedDataClassifications":["public","private"]}]',
@@ -656,6 +663,223 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "owner:a", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("release-record keeps the deploy attempt and main's recent merges for the server, as the service account", () => {
+    const directory = temporary();
+    const deployBase = path.join(directory, "deploy");
+    const mirror = path.join(deployBase, "ops-mirror.git");
+    const history = path.join(directory, "state", "releases");
+    mkdirSync(path.join(deployBase, "production", "release-commits"), { recursive: true });
+    mkdirSync(mirror);
+    const git = (env, ...args) =>
+      spawnSync("git", ["-C", mirror, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+      });
+    const commitTouching = (file, env, ...message) => {
+      mkdirSync(path.dirname(path.join(mirror, file)), { recursive: true });
+      writeFileSync(path.join(mirror, file), file);
+      git(env, "add", ".");
+      git(env, "commit", "-q", ...message.flatMap((part) => ["-m", part]));
+      return git({}, "rev-parse", "HEAD").stdout.trim();
+    };
+    git({}, "init", "-q", "--initial-branch=main");
+    const longAgo = new Date(Date.now() - 50 * 86400000).toISOString();
+    commitTouching(
+      "apps/agent-service/src/old.ts",
+      { GIT_COMMITTER_DATE: longAgo, GIT_AUTHOR_DATE: longAgo },
+      "很久以前 (#1)",
+    );
+    const docs = commitTouching("docs/plan.md", {}, "写方案 (#41)");
+    const merge = commitTouching(
+      "apps/agent-service/src/version.ts",
+      {},
+      "Merge pull request #43 from sixianli/claude/x",
+      "版本号改成日期加当天序号",
+    );
+    writeFileSync(
+      path.join(deployBase, "production", "release-commits", "2026-12-09-c0123456789ab"),
+      `${merge}\n`,
+    );
+    writeFileSync(
+      path.join(deployBase, "production", "release-commits", "not a release"),
+      `${docs}\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const attempt = {
+      schema: "himawari-deploy-attempt.v1",
+      run: "20261209",
+      attempt: 1,
+      trigger: "merge",
+      startedAt: "2026-12-09T05:30:00Z",
+      finishedAt: "2026-12-09T05:42:00Z",
+      conclusion: "failure",
+      commit: merge,
+      running: docs,
+      outcome: "failed",
+      reason: "PREPARE_FAILED",
+      production: "unchanged",
+    };
+
+    const { child } = run(
+      "release-record",
+      directory,
+      {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_DEPLOY_BASE: deployBase,
+        HIMAWARI_OPS_RELEASE_HISTORY: history,
+        HIMAWARI_OPS_RUNUSER: runuser,
+        HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+      },
+      `${JSON.stringify(attempt)}\n`,
+    );
+
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(readFileSync(path.join(history, "deploys.jsonl"), "utf8")).toBe(
+      `${JSON.stringify(attempt)}\n`,
+    );
+    const main = JSON.parse(readFileSync(path.join(history, "main.json"), "utf8"));
+    expect(main.schema).toBe("himawari-main-history.v1");
+    expect(main.head).toBe(merge);
+    expect(main.commits.map(({ at, ...rest }) => rest)).toEqual([
+      { sha: docs, pr: 41, title: "写方案", deployable: false },
+      { sha: merge, pr: 43, title: "版本号改成日期加当天序号", deployable: true },
+    ]);
+    expect(main.releases).toEqual({ "2026-12-09-c0123456789ab": merge });
+    expect(child.stdout).toContain(
+      "OPS_RELEASE_RECORDED run=20261209 outcome=failed reason=PREPARE_FAILED production=unchanged",
+    );
+    expect(child.stdout).toContain(
+      `OPS_RELEASE_MAIN head=${merge} commits=2 deployable=1 releases=1`,
+    );
+    expect(child.stdout).toContain("OPS_RELEASE_DEPLOYS lines=1");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      `runuser -u ${os.userInfo().username}`,
+    );
+  });
+
+  it("release-record calls a merge deployable exactly when the server's deploy would not skip it", () => {
+    const directory = temporary();
+    const deployBase = path.join(directory, "deploy");
+    const mirror = path.join(deployBase, "ops-mirror.git");
+    mkdirSync(mirror, { recursive: true });
+    const git = (...args) =>
+      spawnSync("git", ["-C", mirror, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        encoding: "utf8",
+      });
+    git("init", "-q", "--initial-branch=main");
+    const files = [
+      "docs/a.md",
+      "clients/apple/A.swift",
+      "test/a.test.ts",
+      ".agents/a.md",
+      ".claude/rules/a.md",
+      ".github/workflows/a.yml",
+      "README.md",
+      "packages/p/README.md",
+      "apps/agent-service/src/a.ts",
+      "scripts/a.sh",
+    ];
+    for (const file of files) {
+      mkdirSync(path.dirname(path.join(mirror, file)), { recursive: true });
+      writeFileSync(path.join(mirror, file), file);
+      git("add", ".");
+      git("commit", "-q", "-m", file);
+    }
+    const ciDeploy = readFileSync(
+      path.resolve(operations, "../delivery-mode/ci-deploy.sh"),
+      "utf8",
+    );
+    const skipPattern = /grep -v -E '([^']+)'/u.exec(ciDeploy)[1];
+    const serverWouldDeploy = Object.fromEntries(
+      files.map((file) => [
+        file,
+        spawnSync("grep", ["-v", "-E", skipPattern], { input: `${file}\n` }).status === 0,
+      ]),
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, '#!/bin/bash\nshift 3\nexec "$@"\n');
+    chmodSync(runuser, 0o755);
+    const attempt = {
+      schema: "himawari-deploy-attempt.v1",
+      run: "1",
+      attempt: 1,
+      trigger: "manual",
+      startedAt: "2026-12-09T05:30:00Z",
+      finishedAt: "2026-12-09T05:42:00Z",
+      conclusion: "success",
+      commit: null,
+      running: null,
+      outcome: "skipped",
+      reason: "not-attempted",
+      production: "unchanged",
+    };
+
+    const { child } = run(
+      "release-record",
+      directory,
+      {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_DEPLOY_BASE: deployBase,
+        HIMAWARI_OPS_RELEASE_HISTORY: path.join(directory, "releases"),
+        HIMAWARI_OPS_RUNUSER: runuser,
+        HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+      },
+      `${JSON.stringify(attempt)}\n`,
+    );
+
+    expect(child.status).toBe(0);
+    const main = JSON.parse(readFileSync(path.join(directory, "releases", "main.json"), "utf8"));
+    expect(
+      Object.fromEntries(main.commits.map((entry) => [entry.title, entry.deployable])),
+    ).toEqual(serverWouldDeploy);
+    expect(Object.values(serverWouldDeploy).filter(Boolean)).toHaveLength(3);
+  });
+
+  it.each([
+    ["an unknown field", { extra: 1 }],
+    ["a short commit", { commit: "abc123" }],
+    ["an outcome it does not know", { outcome: "maybe" }],
+  ])("release-record refuses %s and writes nothing", (_, change) => {
+    const directory = temporary();
+    const history = path.join(directory, "releases");
+    const attempt = {
+      schema: "himawari-deploy-attempt.v1",
+      run: "1",
+      attempt: 1,
+      trigger: "merge",
+      startedAt: "2026-12-09T05:30:00Z",
+      finishedAt: "2026-12-09T05:42:00Z",
+      conclusion: "success",
+      commit: null,
+      running: null,
+      outcome: "skipped",
+      reason: "not-attempted",
+      production: "unchanged",
+      ...change,
+    };
+
+    const { child } = run(
+      "release-record",
+      directory,
+      {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_DEPLOY_BASE: path.join(directory, "deploy"),
+        HIMAWARI_OPS_RELEASE_HISTORY: history,
+      },
+      `${JSON.stringify(attempt)}\n`,
+    );
+
+    expect(child.status).toBe(65);
+    expect(child.stderr).toMatch(/^OPS_REFUSED RELEASE_RECORD_INVALID: RELEASE_RECORD_INVALID /mu);
+    expect(existsSync(history)).toBe(false);
   });
 
   it("lists the latest dream batches and what each item did to which memory, without memory text", () => {
@@ -1541,22 +1765,25 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
 
-  it("times the tool runner inside the newest computer, and says so when the runner is not there", async () => {
+  it("times the tool runner in a test computer that mounts the runtime a real computer uses", async () => {
     const directory = temporary();
     const bin = path.join(directory, "probe-docker-bin");
     mkdirSync(bin, { recursive: true });
     writeFileSync(
       path.join(bin, "docker"),
-      `#!/bin/bash\ncase "$1" in\n  ps) echo computer-1 ;;\n  exec) shift 2; [[ "$1" == node ]] || exit 0; exec "${process.execPath}" "\${@:2}" ;;\nesac\n`,
+      `#!/bin/bash\n[[ "$1 $2" == "ps --all" ]] && echo /srv/himawari/releases/r1\nexit 0\n`,
     );
     chmodSync(path.join(bin, "docker"), 0o755);
-    const { socketPath, server } = await fakeComputers(directory);
+    const { socketPath, seen, server } = await fakeComputers(directory);
     try {
       const child = await runAsync("computers-probe", directory, {
         HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
         HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
       });
-      expect(child.stdout).toMatch(/OPS_PROBE_DOCKER_MS exec true \d+/);
+      const timed = seen.filter((call) => call.runtime);
+      expect(timed.map((call) => [call.ownerId, call.argv[0], call.runtime])).toEqual([
+        ["ops-probe-a", "node", "/srv/himawari/releases/r1"],
+      ]);
       expect(child.stdout).toMatch(/OPS_PROBE_RUNNER_MS runner_missing/);
     } finally {
       server.close();
@@ -1586,7 +1813,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       expect(child.stdout).toMatch(
         /OPS_PROBE_EXEC_SECONDS \[\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["true",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\],\["node",[\d.]+,[^\]]+\]\]/,
       );
-      expect(child.stdout).not.toContain("OPS_PROBE_RUNNER_MS");
+      expect(child.stdout).toContain("OPS_PROBE_RUNNER_MS no_runtime_label");
       expect(new Set(seen.map((call) => call.ownerId))).toEqual(
         new Set(["ops-probe-a", "ops-probe-b"]),
       );

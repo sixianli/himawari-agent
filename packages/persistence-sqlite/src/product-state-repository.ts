@@ -49,6 +49,7 @@ import type {
   MemoryReviewStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelRequestTextIndexPort,
   ModelUsageStorePort,
   OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
@@ -777,6 +778,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   developerMetrics(): DeveloperMetricsPort {
     return this.durable.developerMetrics();
+  }
+
+  modelRequestTexts(): ModelRequestTextIndexPort {
+    return this.durable.modelRequestTexts();
   }
 
   runObservations(): RunObservationStorePort {

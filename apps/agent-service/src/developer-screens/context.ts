@@ -1,0 +1,170 @@
+import type { CacheAlertConfiguration } from "@himawari-agent/application";
+import type {
+  DeveloperCallFact,
+  DeveloperFacts,
+  DeveloperRunFact,
+} from "@himawari-agent/application/developer-metrics";
+import { localParts } from "./format.js";
+import type { ReleaseHistory } from "./release-history.js";
+
+export const FIRST_TEXT_TARGET_MS = 10_000;
+export const FIRST_TEXT_TARGET_SHARE = 0.9;
+export const CACHE_WARM_GAP_MS = 5 * 60_000;
+export const CACHE_EXPIRED_GAP_MS = 60 * 60_000;
+export const MODEL_ERROR_RATE_RED = 0.05;
+const MODEL_ERRORS = new Set(["provider_unresolved", "transport_unresolved"]);
+const DAY_STEP_MS = 15 * 60_000;
+
+export interface ScreenContext {
+  readonly now: number;
+  readonly from: number;
+  readonly to: number;
+  readonly timeZone: string;
+  readonly facts: DeveloperFacts;
+  readonly history: ReleaseHistory;
+  readonly cacheAlert: CacheAlertConfiguration;
+  readonly dailyBudgetMicros: number;
+}
+
+export interface LocalDay {
+  readonly key: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+export function localDays(from: number, to: number, timeZone: string): LocalDay[] {
+  const days: LocalDay[] = [];
+  let previous = localParts(from - 2 * 86_400_000, timeZone).day;
+  for (let at = from - 2 * 86_400_000; at <= to; at += DAY_STEP_MS) {
+    const key = localParts(at, timeZone).day;
+    if (key === previous) continue;
+    const last = days[days.length - 1];
+    if (last) days[days.length - 1] = { ...last, end: at };
+    days.push({ key, start: at, end: Number.POSITIVE_INFINITY });
+    previous = key;
+  }
+  const last = days[days.length - 1];
+  if (last) days[days.length - 1] = { ...last, end: last.start + 86_400_000 };
+  return days.filter((day) => day.end > from && day.start < to);
+}
+
+export function within(at: string, from: number, to: number): boolean {
+  const time = Date.parse(at);
+  return time >= from && time < to;
+}
+
+export function runsIn(context: ScreenContext): DeveloperRunFact[] {
+  return context.facts.runs.filter((run) => within(run.createdAt, context.from, context.to));
+}
+
+export function isChat(run: DeveloperRunFact): boolean {
+  return run.source === "user_message";
+}
+
+export function firstTextMs(run: DeveloperRunFact): number | null {
+  return run.firstTextAt === null ? null : Date.parse(run.firstTextAt) - Date.parse(run.createdAt);
+}
+
+export function recordedSince(
+  runs: readonly DeveloperRunFact[],
+  start: string | null,
+): DeveloperRunFact[] {
+  return start === null ? [] : runs.filter((run) => run.createdAt >= start);
+}
+
+export function isHalted(run: DeveloperRunFact): boolean {
+  return run.status === "cancelled" || run.stopped || run.denied > 0;
+}
+
+export function fastShare(runs: readonly DeveloperRunFact[]): number | null {
+  const timed = runs
+    .filter(isChat)
+    .map(firstTextMs)
+    .filter((ms): ms is number => ms !== null);
+  return timed.length
+    ? timed.filter((ms) => ms <= FIRST_TEXT_TARGET_MS).length / timed.length
+    : null;
+}
+
+export interface CacheCall extends DeveloperCallFact {
+  readonly at: number;
+  readonly gapMs: number | null;
+  readonly previous: DeveloperCallFact | null;
+}
+
+export function cacheCalls(context: ScreenContext): CacheCall[] {
+  const chat = context.facts.calls
+    .filter((call) => call.purpose === "chat" && call.cacheReported)
+    .map((call) => ({ ...call, at: Date.parse(call.occurredAt) }))
+    .sort((left, right) => left.at - right.at);
+  return chat
+    .map((call, index) => {
+      const previous = index > 0 ? (chat[index - 1] ?? null) : null;
+      return { ...call, previous, gapMs: previous ? call.at - previous.at : null };
+    })
+    .filter((call) => call.at >= context.from && call.at < context.to);
+}
+
+export function hitRate(calls: readonly CacheCall[]): number | null {
+  const input = calls.reduce((sum, call) => sum + call.inputTokens, 0);
+  return input > 0 ? calls.reduce((sum, call) => sum + call.cacheReadTokens, 0) / input : null;
+}
+
+export function avoidableMisses(calls: readonly CacheCall[]): CacheCall[] {
+  return calls.filter(
+    (call) => call.cacheReadTokens === 0 && call.gapMs !== null && call.gapMs < CACHE_WARM_GAP_MS,
+  );
+}
+
+export function modelErrorRate(context: ScreenContext): number | null {
+  const ended = context.facts.invocations.filter(
+    (invocation) =>
+      within(invocation.startedAt, context.from, context.to) &&
+      (invocation.status === "settled" ||
+        (invocation.status === "unknown" && MODEL_ERRORS.has(invocation.reasonCode ?? ""))),
+  );
+  return ended.length
+    ? ended.filter((invocation) => invocation.status === "unknown").length / ended.length
+    : null;
+}
+
+export function unexpectedRestarts(context: ScreenContext): number[] {
+  const processes = [...context.facts.processes].sort((left, right) =>
+    left.startedAt.localeCompare(right.startedAt),
+  );
+  return processes
+    .map((process, index) => ({ process, before: index > 0 ? processes[index - 1] : undefined }))
+    .filter(
+      ({ process, before }) =>
+        before !== undefined &&
+        before.stoppedAt === null &&
+        within(process.startedAt, context.from, context.to),
+    )
+    .map(({ process }) => Date.parse(process.startedAt));
+}
+
+export function deployTicks(context: ScreenContext): number[] {
+  return context.facts.releases
+    .map((release) => Date.parse(release.startedAt))
+    .filter((at) => at >= context.from && at <= context.to);
+}
+
+export function spendIn(context: ScreenContext, from: number, to: number): number {
+  return context.facts.spend
+    .filter((spend) => within(spend.at, from, to))
+    .reduce((sum, spend) => sum + spend.costMicros, 0);
+}
+
+export function monthStart(at: number, timeZone: string): number {
+  const today = localParts(at, timeZone);
+  const days = localDays(at - 32 * 86_400_000, at, timeZone);
+  const first = days.find((day) => day.key === `${today.day.slice(0, 8)}01`);
+  return first ? first.start : at;
+}
+
+export function daysInMonth(at: number, timeZone: string): number {
+  const today = localParts(at, timeZone).day;
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
