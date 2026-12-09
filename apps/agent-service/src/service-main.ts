@@ -44,6 +44,7 @@ import {
   VaultService,
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
+import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
 import {
   type ExecutionAdmissionPeerBinding,
   payloadBrokerV1BodyBytes,
@@ -151,6 +152,7 @@ import {
   type ProductionHttpCompositionOptions,
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
+import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
 import { ProductionMailRead } from "./production-mail-read.js";
@@ -230,7 +232,7 @@ import {
   type ProductionRealEval,
   RealEvalSampleExpiry,
 } from "./production-real-eval.js";
-import { recordReleaseStart } from "./production-release-start.js";
+import { recordReleaseStart, runningRelease } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
 import { createProductionRunComposition } from "./production-run-composition.js";
@@ -287,6 +289,8 @@ export const AGENT_SERVICE_ERROR_CODES = Object.freeze({
 
 const AUTHORITY_LEASE_DURATION_MS = 30_000;
 const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
+const MACHINE_SAMPLE_INTERVAL_MS = 60_000;
+const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const STARTUP_RETRY_DELAY_MS = 50;
 const ARTIFACT_RECONCILE_DELAY_MS = 60_000;
@@ -1053,6 +1057,56 @@ export async function startTenantRuntime(
           code: stableErrorCode(error),
         }),
     });
+    if (configuration.runPolicy?.operator === true) {
+      const machineFailure = (event: string) => (error: unknown) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event,
+          code: stableErrorCode(error),
+        });
+      const machine = new ProductionMachineSampler({
+        metrics: activeRepository.developerMetrics(),
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        now: () => Date.parse(clock.now()),
+        processStartedAt: new Date(
+          Date.parse(clock.now()) - Math.round(process.uptime() * 1_000),
+        ).toISOString(),
+        release: runningRelease(),
+        retentionDays:
+          configuration.runPolicy.machineSampleRetentionDays ?? MACHINE_SAMPLE_RETENTION_DAYS,
+        read: () =>
+          readMachine({
+            stateRoot: configuration.stateRoot,
+            databasePath: path.join(layout.data, "product.sqlite"),
+          }),
+      });
+      const sampleMachine = () =>
+        void machine.sample().catch(machineFailure("machine-sample.record_failed"));
+      const forgetMachine = () =>
+        void machine.forgetExpired().catch(machineFailure("machine-sample.sweep_failed"));
+      sampleMachine();
+      forgetMachine();
+      const firstMinute = setTimeout(
+        () => {
+          sampleMachine();
+          const everyMinute = setInterval(sampleMachine, MACHINE_SAMPLE_INTERVAL_MS);
+          everyMinute.unref();
+          runtimeTimers.add(everyMinute);
+        },
+        ProductionMachineSampler.msUntilNextMinute(Date.parse(clock.now())),
+      );
+      firstMinute.unref();
+      runtimeTimers.add(firstMinute);
+      const machineSweep = setInterval(forgetMachine, MACHINE_SAMPLE_SWEEP_INTERVAL_MS);
+      machineSweep.unref();
+      runtimeTimers.add(machineSweep);
+      lifecycle.register({
+        name: "machine-sampler",
+        stopAccepting: () => machine.stop().catch(machineFailure("machine-sample.stop_failed")),
+        close: () => undefined,
+      });
+    }
     const activeAuthorityLifecycle = authorityLifecycle;
     const failureIsolation = new FailureIsolation({
       sharedResourcesHealthy: async () => {

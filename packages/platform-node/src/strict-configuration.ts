@@ -1725,6 +1725,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "operator",
       "cacheAlert",
       "requestTextRetentionDays",
+      "machineSampleRetentionDays",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1832,6 +1833,16 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
           requestTextRetentionDays: integer(
             input["requestTextRetentionDays"],
             "configuration.runPolicy.requestTextRetentionDays",
+            1,
+            365,
+          ),
+        }),
+    ...(input["machineSampleRetentionDays"] === undefined
+      ? {}
+      : {
+          machineSampleRetentionDays: integer(
+            input["machineSampleRetentionDays"],
+            "configuration.runPolicy.machineSampleRetentionDays",
             1,
             365,
           ),

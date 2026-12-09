@@ -119,8 +119,43 @@ export interface OwnerRunStop {
   readonly stoppedAt: string;
 }
 
+export const MACHINE_SAMPLE_RETENTION_DAYS = 30;
+
+export interface MachineSample {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly minute: string;
+  readonly processStartedAt: string;
+  readonly release: string | null;
+  readonly cpuPermille: number | null;
+  readonly memoryUsedBytes: number;
+  readonly memoryTotalBytes: number;
+  readonly serviceMemoryBytes: number;
+  readonly diskFreeBytes: number | null;
+  readonly diskTotalBytes: number | null;
+  readonly databaseBytes: number | null;
+  readonly networkReceivedBytes: number | null;
+  readonly networkSentBytes: number | null;
+}
+
+export interface ServiceProcessStop {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly processStartedAt: string;
+  readonly stoppedAt: string;
+}
+
+export interface MachineSampleExpiry {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly before: string;
+}
+
 export interface DeveloperMetricsPort {
   read(input: DeveloperMetricsInput): Promise<DeveloperMetricsSample>;
   recordReleaseStart(input: ServiceReleaseStart): Promise<void>;
   recordOwnerStop(input: OwnerRunStop): Promise<void>;
+  recordMachineSample(input: MachineSample): Promise<void>;
+  recordServiceStop(input: ServiceProcessStop): Promise<void>;
+  forgetMachineSamples(input: MachineSampleExpiry): Promise<number>;
 }

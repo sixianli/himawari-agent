@@ -505,6 +505,7 @@ export interface RunPolicyConfiguration {
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly requestTextRetentionDays?: number;
+  readonly machineSampleRetentionDays?: number;
   readonly memoryLimit: number;
 }
 

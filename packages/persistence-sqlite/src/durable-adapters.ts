@@ -1287,6 +1287,11 @@ export class SqliteDurableAdapters {
       recordReleaseStart: (input) =>
         this.context.write("developerMetrics.recordReleaseStart", input),
       recordOwnerStop: (input) => this.context.write("developerMetrics.recordOwnerStop", input),
+      recordMachineSample: (input) =>
+        this.context.write("developerMetrics.recordMachineSample", input),
+      recordServiceStop: (input) => this.context.write("developerMetrics.recordServiceStop", input),
+      forgetMachineSamples: (input) =>
+        this.context.write("developerMetrics.forgetMachineSamples", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {

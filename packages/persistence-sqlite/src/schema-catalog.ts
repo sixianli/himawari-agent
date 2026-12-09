@@ -1399,6 +1399,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "removed with its payload once not sent for runPolicy.requestTextRetentionDays days; cascade with Owner or Agent deletion",
   ),
   entry(
+    "service_processes",
+    "DeveloperMetricsPort",
+    "one row per start of the service process on an operator instance: its release, its last minute sample and when it stopped cleanly; a row left without a stop time before a later start is an unexpected restart",
+    "metadata_only",
+    "removed once it has no machine samples left after runPolicy.machineSampleRetentionDays; cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "machine_samples",
+    "DeveloperMetricsPort",
+    "one row per minute the service ran on an operator instance: processor busy share, memory, disk free, database size and network byte counters; a missing minute is time the service was down",
+    "metadata_only",
+    "removed after runPolicy.machineSampleRetentionDays (default 30); cascade with Owner or Agent deletion",
+  ),
+  entry(
     "service_release_starts",
     "DeveloperMetricsPort",
     "one row each time the service starts on a different release than the last start",

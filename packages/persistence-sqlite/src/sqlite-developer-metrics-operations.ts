@@ -1,13 +1,34 @@
 import type {
   DeveloperMetricsInput,
   DeveloperMetricsSample,
+  MachineSample,
+  MachineSampleExpiry,
   OwnerRunStop,
+  ServiceProcessStop,
   ServiceReleaseStart,
 } from "@himawari-agent/application/developer-metrics";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
+const MINUTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/u;
+
+function scoped(value: { ownerId?: unknown; agentId?: unknown } | null | undefined): boolean {
+  return (
+    typeof value?.ownerId === "string" &&
+    value.ownerId.length > 0 &&
+    typeof value.agentId === "string" &&
+    value.agentId.length > 0
+  );
+}
+
+function count(value: unknown): boolean {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+function countOrNull(value: unknown): boolean {
+  return value === null || count(value);
+}
 const TERMINAL_RUN_STATUSES = ["completed", "failed", "cancelled"] as const;
 export const DEVELOPER_METRICS_RUN_ROW_LIMIT = 50_000;
 
@@ -44,6 +65,12 @@ export class SqliteDeveloperMetricsOperations {
       return this.recordReleaseStart(payload as ServiceReleaseStart);
     if (operation === "developerMetrics.recordOwnerStop")
       return this.recordOwnerStop(payload as OwnerRunStop);
+    if (operation === "developerMetrics.recordMachineSample")
+      return this.recordMachineSample(payload as MachineSample);
+    if (operation === "developerMetrics.recordServiceStop")
+      return this.recordServiceStop(payload as ServiceProcessStop);
+    if (operation === "developerMetrics.forgetMachineSamples")
+      return this.forgetMachineSamples(payload as MachineSampleExpiry);
     this.fail("INVALID_INPUT", `Unknown developer metrics operation ${operation}`);
   }
 
@@ -83,6 +110,115 @@ export class SqliteDeveloperMetricsOperations {
          VALUES (?, ?, ?, ?)`,
       )
       .run(input.ownerId, input.agentId, input.release, input.startedAt);
+  }
+
+  private recordMachineSample(input: MachineSample): void {
+    if (
+      !scoped(input) ||
+      typeof input.minute !== "string" ||
+      !MINUTE.test(input.minute) ||
+      typeof input.processStartedAt !== "string" ||
+      !TIME.test(input.processStartedAt) ||
+      input.processStartedAt.slice(0, 16) > input.minute.slice(0, 16) ||
+      !(
+        input.release === null ||
+        (typeof input.release === "string" &&
+          input.release.trim().length > 0 &&
+          input.release.length <= 120)
+      ) ||
+      !(
+        input.cpuPermille === null ||
+        (Number.isSafeInteger(input.cpuPermille) &&
+          input.cpuPermille >= 0 &&
+          input.cpuPermille <= 1000)
+      ) ||
+      !count(input.memoryUsedBytes) ||
+      !count(input.memoryTotalBytes) ||
+      input.memoryTotalBytes === 0 ||
+      !count(input.serviceMemoryBytes) ||
+      !countOrNull(input.diskFreeBytes) ||
+      !countOrNull(input.diskTotalBytes) ||
+      input.diskTotalBytes === 0 ||
+      !countOrNull(input.databaseBytes) ||
+      !countOrNull(input.networkReceivedBytes) ||
+      !countOrNull(input.networkSentBytes)
+    )
+      this.fail("INVALID_INPUT", "A machine sample needs a scope, a whole minute and counts");
+    const sampledAt = input.minute < input.processStartedAt ? input.processStartedAt : input.minute;
+    this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO service_processes (owner_id, agent_id, started_at, release, last_sample_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (owner_id, agent_id, started_at)
+           DO UPDATE SET last_sample_at = max(last_sample_at, excluded.last_sample_at)`,
+        )
+        .run(input.ownerId, input.agentId, input.processStartedAt, input.release, sampledAt);
+      this.database
+        .prepare(
+          `INSERT OR REPLACE INTO machine_samples (
+             owner_id, agent_id, minute, process_started_at, cpu_permille,
+             memory_used_bytes, memory_total_bytes, service_memory_bytes,
+             disk_free_bytes, disk_total_bytes, database_bytes,
+             network_received_bytes, network_sent_bytes
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.ownerId,
+          input.agentId,
+          input.minute,
+          input.processStartedAt,
+          input.cpuPermille,
+          input.memoryUsedBytes,
+          input.memoryTotalBytes,
+          input.serviceMemoryBytes,
+          input.diskFreeBytes,
+          input.diskTotalBytes,
+          input.databaseBytes,
+          input.networkReceivedBytes,
+          input.networkSentBytes,
+        );
+    })();
+  }
+
+  private recordServiceStop(input: ServiceProcessStop): void {
+    if (
+      !scoped(input) ||
+      typeof input.processStartedAt !== "string" ||
+      !TIME.test(input.processStartedAt) ||
+      typeof input.stoppedAt !== "string" ||
+      !TIME.test(input.stoppedAt) ||
+      input.stoppedAt < input.processStartedAt
+    )
+      this.fail("INVALID_INPUT", "A service stop needs a scope, the process start and a time");
+    this.database
+      .prepare(
+        `UPDATE service_processes SET stopped_at = ?
+          WHERE owner_id = ? AND agent_id = ? AND started_at = ? AND stopped_at IS NULL`,
+      )
+      .run(input.stoppedAt, input.ownerId, input.agentId, input.processStartedAt);
+  }
+
+  private forgetMachineSamples(input: MachineSampleExpiry): number {
+    if (!scoped(input) || typeof input.before !== "string" || !TIME.test(input.before))
+      this.fail("INVALID_INPUT", "Forgetting machine samples needs a scope and a time");
+    return this.database.transaction(() => {
+      const samples = this.database
+        .prepare("DELETE FROM machine_samples WHERE owner_id = ? AND agent_id = ? AND minute < ?")
+        .run(input.ownerId, input.agentId, input.before).changes;
+      this.database
+        .prepare(
+          `DELETE FROM service_processes
+            WHERE owner_id = ? AND agent_id = ? AND last_sample_at < ?
+              AND NOT EXISTS (
+                SELECT 1 FROM machine_samples m
+                 WHERE m.owner_id = service_processes.owner_id
+                   AND m.agent_id = service_processes.agent_id
+                   AND m.process_started_at = service_processes.started_at)`,
+        )
+        .run(input.ownerId, input.agentId, input.before);
+      return samples;
+    })();
   }
 
   private recordOwnerStop(input: OwnerRunStop): void {

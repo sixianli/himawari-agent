@@ -1257,6 +1257,25 @@ it("[RTR-config] keeps request texts for the configured whole number of days bet
   }
 });
 
+it("[MS-config] keeps machine samples for the configured whole number of days between 1 and 365", () => {
+  const raw = config("/tmp/himawari-machine-sample-retention-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy
+      ?.machineSampleRetentionDays,
+  ).toBeUndefined();
+  raw["runPolicy"] = { ...policy, machineSampleRetentionDays: 14 };
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy
+      ?.machineSampleRetentionDays,
+  ).toBe(14);
+  for (const machineSampleRetentionDays of [0, 366, 2.5, "30"]) {
+    raw["runPolicy"] = { ...policy, machineSampleRetentionDays };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
 it("[HOME-settings] fills home feed settings from the defaults and rejects values outside their bounds", () => {
   const raw = config("/tmp/himawari-home-feed-config");
   const policy = {
