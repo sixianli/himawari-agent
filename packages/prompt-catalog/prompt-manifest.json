@@ -180,9 +180,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "798853be13abf4df62cc5095659f31a318040c320a056562a25d1a27b435f0e9",
-    "changedIn": "提示词改版 PR③",
-    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；身份说明里不写这一轮不一定有的工具名"
+    "sha256": "9970d39dcb27de6bb0250465337ed145f50898cb792f569fca09d95334b2ac6a",
+    "changedIn": "I-261130-3mkp 先做后问",
+    "reason": "Andy 12-07 截图：让做广西游 PDF，模型先列默认方案和四个问题、说“你回一句我就开始”。改成信息够做第一版就按合理假设做完再让用户改，只有做不下去或花钱、外发、撤不回才先问；选项是做完之后的下一步，不是先停下来的理由"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -1528,9 +1528,9 @@
     }
   },
   "tools.offer-options": {
-    "sha256": "81beef1cf460166946e002bd0afa6675cbcf811b574ad4b4633a8071c4a327e5",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "b9cb47be35f1bb3fd81fa76067c5f4b9341381a560de92453a57dee07c404de6",
+    "changedIn": "I-261130-3mkp 先做后问",
+    "reason": "Andy 12-07 截图：让做广西游 PDF，模型先列默认方案和四个问题、说“你回一句我就开始”。改成信息够做第一版就按合理假设做完再让用户改，只有做不下去或花钱、外发、撤不回才先问；选项是做完之后的下一步，不是先停下来的理由"
   },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
