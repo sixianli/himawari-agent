@@ -96,6 +96,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 const evidence = { ref: "supervision-evidence", digest: "e".repeat(64) };
+const PAUSED_DEADLINE = new Date(Date.parse(T2) + 60_000).toISOString();
 function context(
   record: SandboxExecutionRecord,
   facts: SandboxExecutionFacts,
@@ -1045,6 +1046,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     "input-digest",
     "deadline-changed",
     "bash-own-deadline",
+    "deadline-extended-by-approval-wait",
     "revoked-authority",
     "cancelled",
     "completed",
@@ -1190,7 +1192,9 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         "deadline-code-before-deadline",
       ].includes(scenario)
         ? T1
-        : T2;
+        : scenario === "deadline-extended-by-approval-wait"
+          ? PAUSED_DEADLINE
+          : T2;
       if (scenario.startsWith("deadline-code") && !scenario.endsWith("-tool-code"))
         f.database
           .prepare(
@@ -1348,7 +1352,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             "UPDATE sandbox_execution_records SET plan_json=json_set(plan_json,'$.operation','bash')",
           )
           .run();
-      const leaseExpiresAt = new Date(Date.parse(T2) + 30_000).toISOString();
+      const leaseExpiresAt = new Date(Date.parse(PAUSED_DEADLINE) + 30_000).toISOString();
       if (scenario === "missing-receipt")
         f.database.prepare("DELETE FROM sandbox_release_receipts").run();
       if (scenario === "occupancy")
@@ -1468,7 +1472,11 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         frozenInputRef: scenario === "input-ref" ? "missing" : payload.ref,
         frozenInputDigest:
           scenario === "input-digest" ? `sha256:${"0".repeat(64)}` : payload.contentDigest,
-        originalDeadlineAt: ["deadline-changed", "bash-own-deadline"].includes(scenario) ? T1 : T2,
+        originalDeadlineAt: ["deadline-changed", "bash-own-deadline"].includes(scenario)
+          ? T1
+          : scenario === "deadline-extended-by-approval-wait"
+            ? PAUSED_DEADLINE
+            : T2,
         at: now,
         leaseExpiresAt,
       };
@@ -1478,6 +1486,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           "standalone",
           "budget-unknown",
           "bash-own-deadline",
+          "deadline-extended-by-approval-wait",
           "absent-before-deadline",
           "before-deadline",
           "deadline-code-no-records",
