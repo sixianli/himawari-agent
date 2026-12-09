@@ -99,26 +99,26 @@ type MessagesQuery = Parameters<ThreadRepositoryPort["readCommittedMessagesByIds
 
 export const SUBTHREAD_CAPABILITY_PREFIX = "owner.subthread.";
 export const MAIN_SUBTHREAD_TOOLS = [
-  "open_subthread",
-  "send_to_subthread",
-  "stop_subthread",
-  "view_subthread",
-  "schedule_task",
+  "subthread_open",
+  "subthread_send",
+  "subthread_stop",
+  "subthread_view",
+  "scheduled_task_create",
   ...CONDITION_TASK_TOOLS,
 ] as const;
 export const CHILD_SUBTHREAD_TOOLS = [
-  "open_subthread",
-  "send_to_subthread",
-  "stop_subthread",
-  "view_subthread",
+  "subthread_open",
+  "subthread_send",
+  "subthread_stop",
+  "subthread_view",
 ] as const;
 export const SUBTHREAD_SIDE_TOOLS = [
-  "tell_main",
-  "return_result",
-  "record_result",
-  "wait_result",
+  "main_thread_notify",
+  "subthread_return",
+  "result_board_post",
+  "result_board_wait",
 ] as const;
-export const SHARED_SUBTHREAD_TOOLS = ["view_results"] as const;
+export const SHARED_SUBTHREAD_TOOLS = ["result_board_read"] as const;
 export const SUBTHREAD_EVENT_KIND = "subthread";
 export const MAIN_NOTE_EVENT_KIND = "main_note";
 export const RESULT_BOARD_EVENT_KIND = "result_board";
@@ -237,7 +237,7 @@ function descriptor(
 
 function openDescriptor(nested: boolean): RuntimeToolDescriptor {
   return descriptor(
-    "open_subthread",
+    "subthread_open",
     nested ? TOOL_OPEN_NESTED_SUBTHREAD.text : TOOL_OPEN_SUBTHREAD.text,
     {
       type: "object",
@@ -273,7 +273,7 @@ export function childSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
     openDescriptor(true),
     ...mainSubthreadDescriptors().filter(
-      (tool) => nested.has(tool.name) && tool.name !== "open_subthread",
+      (tool) => nested.has(tool.name) && tool.name !== "subthread_open",
     ),
   ];
 }
@@ -281,20 +281,20 @@ export function childSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
 export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
     openDescriptor(false),
-    descriptor("send_to_subthread", TOOL_SEND_TO_SUBTHREAD.text, {
+    descriptor("subthread_send", TOOL_SEND_TO_SUBTHREAD.text, {
       type: "object",
       properties: { subthread: subthreadId, text: field(FIELD_LIMIT), budget: budgetField },
       required: ["subthread", "text"],
       additionalProperties: false,
     }),
-    descriptor("stop_subthread", TOOL_STOP_SUBTHREAD.text, {
+    descriptor("subthread_stop", TOOL_STOP_SUBTHREAD.text, {
       type: "object",
       properties: { subthread: subthreadId, reason: field(1000) },
       required: ["subthread", "reason"],
       additionalProperties: false,
     }),
     descriptor(
-      "view_subthread",
+      "subthread_view",
       TOOL_VIEW_SUBTHREAD.text,
       {
         type: "object",
@@ -304,7 +304,7 @@ export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
       true,
     ),
     viewResultsDescriptor(true),
-    descriptor("schedule_task", TOOL_SCHEDULE_TASK.text, {
+    descriptor("scheduled_task_create", TOOL_SCHEDULE_TASK.text, {
       type: "object",
       properties: {
         task: field(FIELD_LIMIT),
@@ -382,7 +382,7 @@ export interface SubthreadTimerView {
 }
 
 function viewResultsDescriptor(needsMatter: boolean): RuntimeToolDescriptor {
-  return descriptor("view_results", TOOL_VIEW_RESULTS.text, {
+  return descriptor("result_board_read", TOOL_VIEW_RESULTS.text, {
     type: "object",
     properties: {
       matter: field(MATTER_LIMIT),
@@ -397,7 +397,7 @@ function viewResultsDescriptor(needsMatter: boolean): RuntimeToolDescriptor {
 export function subthreadSideDescriptors(): readonly RuntimeToolDescriptor[] {
   const items = { type: "array", items: field(1000), maxItems: ITEMS_LIMIT } as const;
   return [
-    descriptor("tell_main", TOOL_TELL_MAIN.text, {
+    descriptor("main_thread_notify", TOOL_TELL_MAIN.text, {
       type: "object",
       properties: {
         kind: { type: "string", enum: [...TELL_KINDS] },
@@ -408,7 +408,7 @@ export function subthreadSideDescriptors(): readonly RuntimeToolDescriptor[] {
       additionalProperties: false,
     }),
     descriptor(
-      "return_result",
+      "subthread_return",
       TOOL_RETURN_RESULT.text,
       {
         type: "object",
@@ -428,7 +428,7 @@ export function subthreadSideDescriptors(): readonly RuntimeToolDescriptor[] {
       },
       true,
     ),
-    descriptor("record_result", TOOL_RECORD_RESULT.text, {
+    descriptor("result_board_post", TOOL_RECORD_RESULT.text, {
       type: "object",
       properties: {
         name: field(RESULT_NAME_LIMIT * 4),
@@ -439,7 +439,7 @@ export function subthreadSideDescriptors(): readonly RuntimeToolDescriptor[] {
       additionalProperties: false,
     }),
     viewResultsDescriptor(false),
-    descriptor("wait_result", TOOL_WAIT_RESULT.text, {
+    descriptor("result_board_wait", TOOL_WAIT_RESULT.text, {
       type: "object",
       properties: { subthread: subthreadId, name: field(RESULT_NAME_LIMIT * 4) },
       required: ["subthread", "name"],
@@ -857,29 +857,29 @@ export class ProductionSubthreads {
       throw new SubthreadToolError("NOT_HERE");
     const args = invocation.arguments;
     switch (tool) {
-      case "open_subthread":
+      case "subthread_open":
         return this.#open(invocation, conversation, args);
-      case "send_to_subthread":
+      case "subthread_send":
         return this.#send(invocation, conversation.threadId, args);
-      case "stop_subthread":
+      case "subthread_stop":
         return this.#stop(conversation.threadId, args);
-      case "view_subthread":
+      case "subthread_view":
         return this.#view(conversation.threadId, args);
-      case "schedule_task":
+      case "scheduled_task_create":
         return this.#schedule(invocation, conversation.threadId, args);
-      case "create_condition_task":
-      case "update_condition_task":
-      case "stop_condition_task":
+      case "condition_task_create":
+      case "condition_task_update":
+      case "condition_task_cancel":
         return this.#conditions.run(tool, invocation, conversation.threadId);
-      case "tell_main":
+      case "main_thread_notify":
         return this.#tellMain(invocation, conversation.threadId, args);
-      case "return_result":
+      case "subthread_return":
         return this.#return(invocation, conversation.threadId, args);
-      case "record_result":
+      case "result_board_post":
         return this.#record(invocation, conversation.threadId, args);
-      case "view_results":
+      case "result_board_read":
         return this.#viewResults(invocation, conversation, args);
-      case "wait_result":
+      case "result_board_wait":
         return this.#wait(invocation, conversation.threadId, args);
       default:
         throw new SubthreadToolError("INPUT_INVALID");

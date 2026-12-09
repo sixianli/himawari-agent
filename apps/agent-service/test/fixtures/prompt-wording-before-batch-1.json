@@ -15,5 +15,6 @@
   "chat.turn-aborted": "<turn_aborted>The user interrupted the previous turn. Some tools may have partially executed; use recorded results and verify unknown effects. Handle the new user request. Resume earlier work only when requested.</turn_aborted>",
   "chat.turn-aborted.legacy": "<turn_aborted>The user interrupted this turn. The legacy record may omit partial output. Recorded tool results remain authoritative; cancellation does not undo side effects. Handle the new request and resume earlier work only when requested.</turn_aborted>",
   "chat.tool-loop-stopped": "Execution was stopped because repeated tool calls made no progress. Do not call any tool again in this Run; further tool calls will be rejected. Summarize confirmed results and identify any incomplete work. Do not claim overall task success.",
-  "chat.tool-loop-rejected": "Tool not executed: tool calls in this Run were stopped because repeated calls made no progress. Summarize confirmed results without calling tools."
+  "chat.tool-loop-rejected": "Tool not executed: tool calls in this Run were stopped because repeated calls made no progress. Summarize confirmed results without calling tools.",
+  "tools.guideline.reminding": null
 }

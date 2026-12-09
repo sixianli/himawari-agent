@@ -10,7 +10,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
+import { CHAT_IDENTITY, TOOL_GUIDELINE_REMEMBERING } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -403,10 +403,10 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     expect(forget).toContain("回收站");
     for (const source of ["owner_said", "owner_agreed", "inferred"]) expect(save).toContain(source);
     expect(update).toContain("source");
-    expect(update).toContain("带主人原话的记忆不能用推出来的说法改");
-    expect(forget).toContain("一句话告诉主人");
-    expect(forget).not.toContain("不用对主人说明已作废");
-    expect(CHAT_IDENTITY.text).toContain("自己用 memory_save 存进长期记忆");
+    expect(update).toContain("带用户原话的记忆不能用推出来的说法改");
+    expect(forget).toContain("一句话告诉用户");
+    expect(forget).not.toContain("不用对用户说明已作废");
+    expect(TOOL_GUIDELINE_REMEMBERING.text).toContain("自己用 memory_create 存进长期记忆");
     expect(CHAT_IDENTITY.text).not.toContain("系统会在本轮回答后尝试整理进长期记忆");
   });
 

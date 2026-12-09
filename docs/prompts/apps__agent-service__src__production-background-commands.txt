@@ -26,7 +26,7 @@
 位置：appended-message　输出：free-text
 运行时填入：characters（下面用 ⟦名字⟧ 标出）
 ----
-输出较长，以上是前 ⟦characters⟧ 个字符；用 execution_task_output 并把 cursor 设为 "⟦characters⟧" 读取后面的部分。
+输出较长，以上是前 ⟦characters⟧ 个字符；用 background_task_output 并把 cursor 设为 "⟦characters⟧" 读取后面的部分。
 
 == background.done.result ==
 用途：后台命令结束通知里的结果
@@ -91,9 +91,9 @@
 用途：命令转入后台时，告诉模型不要轮询、结果会自动送达、可以用哪些工具
 位置：tool-result　输出：free-text
 ----
-命令结束时系统会自动把结果发给你，不需要反复查询状态，也不要为了等它而拖住这一轮：可以直接回答用户，告诉他命令在后台运行、结束后会主动汇报。
+命令结束时系统会自动把结果发给你，不需要反复查询状态，也不要为了等它而拖住这一轮：可以直接回答用户，告诉用户命令在后台运行、结束后会主动汇报。
 如果命令在你还在回答时结束，结果会马上插进来；如果在你答完之后结束，系统会在这个对话里开新的一轮把结果交给你。
-需要时用 execution_task_status 查看状态，用 execution_task_cancel 停止；命令结束后可用 execution_task_output 分页读取输出。
+需要时用 background_task_status 查看状态，用 background_task_cancel 停止；命令结束后可用 background_task_output 分页读取输出。
 
 == tool-result.background-handoff.started ==
 用途：命令转入后台时告诉模型等了多久
