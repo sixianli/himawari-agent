@@ -325,6 +325,10 @@ describe("[MU-1] model usage observations", () => {
           ]),
         },
       ]);
+      expect(schemaCatalog.find((entry) => entry.table === "model_request_parts")).toMatchObject({
+        productPort: "ModelUsageStorePort",
+        encryption: "metadata_only",
+      });
     } finally {
       await repository.close().catch(() => undefined);
     }
