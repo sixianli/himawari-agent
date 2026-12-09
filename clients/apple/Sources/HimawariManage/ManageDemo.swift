@@ -167,6 +167,14 @@ public enum ManageBench {
     }
 
     public static func modelPage(count: Int) -> some View {
+        NavigationStack { ModelPage(store: benchModelStore(count: count)) {} }
+    }
+
+    public static func modelRowsPage(count: Int) -> some View {
+        NavigationStack { ModelRowsBench(store: benchModelStore(count: count)) }
+    }
+
+    private static func benchModelStore(count: Int) -> PersonalStore {
         let tiers: [ChatModel.PriceTier] = [.low, .mid, .high]
         let options = (0..<count).map { index in
             ChatModel(
@@ -174,16 +182,46 @@ public enum ManageBench {
                 price: .init(input: 0.15, output: 0.6), priceTier: tiers[index % tiers.count]
             )
         }
-        let store = PersonalStore(
+        return PersonalStore(
             gateway: ManageDemo.gateway(),
             preferences: OwnerPreferences(name: "Andy", modelRef: "bench-0", thinkingLevel: "high", revision: 1),
             models: ChatModels(defaultRef: "bench-0", options: options)
         )
-        return NavigationStack { ModelPage(store: store) {} }
     }
 
     public static func herPage() -> some View {
         ManageDemoView(.her)
+    }
+}
+
+struct ModelRowsBench: View {
+    let store: PersonalStore
+    @State private var modelRef = "bench-0"
+
+    var body: some View {
+        Form {
+            if let models = store.models {
+                Section {
+                    ForEach(models.options) { model in
+                        Button {
+                            modelRef = model.ref
+                        } label: {
+                            HStack {
+                                ModelChoiceLabel(model: model)
+                                Spacer()
+                                if model.ref == modelRef {
+                                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .himawariScreenBackground()
+        .navigationTitle(M.modelTitle)
     }
 }
 

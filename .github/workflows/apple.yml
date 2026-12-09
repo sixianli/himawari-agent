@@ -382,7 +382,7 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background
+          --loads baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-modelrows-alone,sheet-modelrows-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background
           --runs 2
           --max-worst-ms 2000
           --profile realistic

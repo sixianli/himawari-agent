@@ -64,6 +64,7 @@ enum ScrollBench {
     enum SheetPage: String {
         case memory
         case models
+        case modelrows
         case her
         case list
     }
@@ -224,6 +225,7 @@ private struct SheetScrollBench: View {
         switch page {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
+        case .modelrows: ManageBench.modelRowsPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage()
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
