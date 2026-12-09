@@ -4,6 +4,7 @@ import SwiftUI
 
 struct DeveloperPage: View {
     let store: DeveloperStore
+    let openWorkSettings: () -> Void
     let openStatus: () -> Void
 
     var body: some View {
@@ -27,6 +28,10 @@ struct DeveloperPage: View {
             Section {
                 Button(action: openStatus) {
                     SettingsRow(icon: nil, title: M.serverStatusTitle, chevron: true)
+                }
+                .buttonStyle(.pressable)
+                Button(action: openWorkSettings) {
+                    SettingsRow(icon: nil, title: M.workSettingsTitle, chevron: true)
                 }
                 .buttonStyle(.pressable)
             } header: {

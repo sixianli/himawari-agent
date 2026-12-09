@@ -3,6 +3,9 @@ import coveragePolicy from "./ci/coverage-policy.json" with { type: "json" };
 import policy from "./ci/policy.json" with { type: "json" };
 import { testWorkerCount } from "./scripts/ci/test-concurrency.mjs";
 
+const typeStrippingHook = new URL("./scripts/ci/ts-load-register.mjs", import.meta.url).href;
+const execArgv = ["--import", typeStrippingHook];
+
 const toolingEnvironment = {
   ...Object.fromEntries(
     Object.keys(process.env)
@@ -32,6 +35,7 @@ export default defineConfig({
         test: {
           name: project.id,
           environment: "node",
+          execArgv,
           include: project.include,
           exclude: project.exclude,
           fileParallelism: project.fileParallelism,
@@ -55,6 +59,7 @@ export default defineConfig({
           test: {
             name: project,
             environment: "node",
+            execArgv,
             include: [path],
             fileParallelism: false,
             retry: 0,
@@ -63,6 +68,7 @@ export default defineConfig({
       {
         test: {
           environment: "node",
+          execArgv,
           include: ["apps/admin-cli/**/*.unit.test.ts"],
           name: "admin-cli",
         },
@@ -70,6 +76,7 @@ export default defineConfig({
       {
         test: {
           environment: "node",
+          execArgv,
           include: [
             "apps/agent-service/**/*.{unit,contract}.test.ts",
             "apps/execution-worker/**/*.{unit,contract}.test.ts",
@@ -80,6 +87,7 @@ export default defineConfig({
       {
         test: {
           environment: "node",
+          execArgv,
           include: [
             "packages/persistence-sqlite/**/*.unit.test.ts",
             "packages/integration-github/**/*.unit.test.ts",

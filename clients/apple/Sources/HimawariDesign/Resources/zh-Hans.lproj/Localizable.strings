@@ -20,5 +20,14 @@
 "fileViewer.tooLarge" = "只显示了开头 %@，还有 %@ 没有显示。";
 "fileViewer.systemTitle" = "这类文件由系统预览打开";
 "fileViewer.systemOpen" = "打开";
+"fileViewer.versions" = "版本";
+"fileViewer.versionNumber" = "第 %d 版";
+"fileViewer.versionEntry" = "第 %1$d 版 · %2$@";
 "fileViewer.position" = "%1$d / %2$d";
 "fileViewer.audio" = "音频";
+
+"accessState.on" = "开着";
+"accessState.off" = "关着";
+"accessState.systemDenied" = "系统里没允许";
+"accessState.paused" = "暂停中";
+"accessState.unsupported" = "服务器还不支持";

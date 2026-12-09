@@ -355,7 +355,7 @@ describe("outside events in the main conversation", () => {
     };
   }
 
-  it("writes the event as a hidden system message, speaks with tell_owner and records the decision", async () => {
+  it("writes the event as a hidden system message, speaks with user_notify and records the decision", async () => {
     const f = await fixture();
     expect((await f.mail("gmail:1", "发件人 school@example.com：周四家长会")).accepted).toBe(true);
     const claim = await f.worker.claim();
@@ -369,7 +369,7 @@ describe("outside events in the main conversation", () => {
     )[0];
     expect(eventMessage).toMatchObject({ role: "system", internal: 1 });
     const eventText = (await f.text(eventMessage?.content_ref ?? "")) ?? "";
-    expect(eventText).toContain("不是主人说的话");
+    expect(eventText).toContain("不是用户说的话");
     expect(eventText).toContain("周四家长会");
     let origins: readonly string[] = [];
     for (let attempt = 0; attempt < 200 && origins.length === 0; attempt += 1) {
@@ -526,7 +526,7 @@ describe("outside events in the main conversation", () => {
     expect(f.query("SELECT 1 FROM inbox_events")).toHaveLength(1);
   });
 
-  it("[ADR-0319] records a proposal she makes with tell_owner on the proposal board, and her later note on it", async () => {
+  it("[ADR-0319] records a proposal she makes with user_notify on the proposal board, and her later note on it", async () => {
     const descriptor = tellOwnerDescriptor() as unknown as {
       readonly description: string;
       readonly parameters: { readonly properties: object };
@@ -578,7 +578,7 @@ describe("outside events in the main conversation", () => {
     await handled;
   });
 
-  it("REVERSE: a plain tell_owner records no proposal, and one without its basis is refused and says nothing", async () => {
+  it("REVERSE: a plain user_notify records no proposal, and one without its basis is refused and says nothing", async () => {
     const f = await fixture();
     await f.mail("gmail:plain", "发件人 school@example.com：周四家长会");
     const claim = await f.worker.claim();
@@ -618,7 +618,7 @@ describe("outside events in the main conversation", () => {
     await handled;
   });
 
-  it("refuses tell_owner outside a run that an outside event started", async () => {
+  it("refuses user_notify outside a run that an outside event started", async () => {
     const f = await fixture();
     await expect(
       f.tellOwner.run({
@@ -631,7 +631,7 @@ describe("outside events in the main conversation", () => {
     ).rejects.toBeInstanceOf(TellOwnerInputError);
   });
 
-  it("REVERSE: refuses tell_owner without an urgency she chose, and writes nothing", async () => {
+  it("REVERSE: refuses user_notify without an urgency she chose, and writes nothing", async () => {
     const f = await fixture();
     await f.mail("gmail:urgency", "发件人 a@example.com：周五前回复");
     const claim = await f.worker.claim();
@@ -773,7 +773,7 @@ describe("outside events in the main conversation", () => {
           runId,
         )[0]?.content_ref ?? "",
       )) ?? "";
-    expect(eventText).toContain("主人定的提醒到点了：交房租（定的时间：北京时间 00:00）");
+    expect(eventText).toContain("用户定的提醒到点了：交房租（定的时间：北京时间 00:00）");
     const said = (await f.tellOwner.run({
       runId,
       toolCallId: "call-rent",
