@@ -117,17 +117,14 @@ function baseText(root, base, entry) {
   return gitMaybe(root, ["show", `${base}:${entry.previous}`]);
 }
 
-const NOT_RUN = new Set(["skipped", "pending", "todo"]);
-
-function weight(status) {
-  if (status === undefined || NOT_RUN.has(status)) return 0;
-  return status === "passed" ? 1 : 2;
-}
+const OUTCOME_WEIGHT = { failed: 3, passed: 2 };
 
 export function testOutcomes(report, root) {
   const outcomes = new Map();
   const record = (key, status) => {
-    if (weight(status) >= weight(outcomes.get(key))) outcomes.set(key, status);
+    const earlier = outcomes.get(key);
+    if (earlier === undefined || (OUTCOME_WEIGHT[status] ?? 1) > (OUTCOME_WEIGHT[earlier] ?? 1))
+      outcomes.set(key, status);
   };
   for (const file of report?.testResults ?? []) {
     const relative = path.relative(root, file.name);

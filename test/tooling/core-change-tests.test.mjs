@@ -108,22 +108,30 @@ describe("testOutcomes", () => {
     ]);
   });
 
-  it("keeps a failure when the same file also ran in another project that a stopped run skipped, in either order", () => {
-    const copy = (status) => ({
-      name: "/repo/t/wording.test.ts",
-      status: status === "failed" ? "failed" : "passed",
-      assertionResults: [{ fullName: "keeps the word out", status }],
-    });
-    for (const order of [
-      ["failed", "skipped"],
-      ["skipped", "failed"],
-    ])
-      expect([...testOutcomes({ testResults: order.map(copy) }, "/repo")]).toEqual([
-        ["t/wording.test.ts::keeps the word out", "failed"],
-      ]);
-    expect([...testOutcomes({ testResults: [copy("passed"), copy("skipped")] }, "/repo")]).toEqual([
-      ["t/wording.test.ts::keeps the word out", "passed"],
-    ]);
+  it("keeps a failure when the same file also ran in a second project that the bail left pending", () => {
+    const outcomes = testOutcomes(
+      {
+        testResults: [
+          {
+            name: "/repo/t/a.test.ts",
+            status: "passed",
+            assertionResults: [{ fullName: "a works", status: "pending" }],
+          },
+          {
+            name: "/repo/t/a.test.ts",
+            status: "failed",
+            assertionResults: [{ fullName: "a works", status: "failed" }],
+          },
+          {
+            name: "/repo/t/a.test.ts",
+            status: "passed",
+            assertionResults: [{ fullName: "a works", status: "skipped" }],
+          },
+        ],
+      },
+      "/repo",
+    );
+    expect([...outcomes]).toEqual([["t/a.test.ts::a works", "failed"]]);
   });
 });
 

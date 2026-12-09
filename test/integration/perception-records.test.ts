@@ -9,6 +9,7 @@ import {
 } from "../fixtures/device-api-harness.ts";
 import {
   devicePost,
+  healthDay,
   ingest,
   perceptionScope,
   power,
@@ -143,6 +144,60 @@ describe("perception records", () => {
       cursor: null,
     });
     expect(detail?.records.map(({ id }) => id)).toEqual([first.id, second.id]);
+  });
+
+  it("keeps body records out of a conversation while other records inside it still join", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const first = utterance(h, "我们聊聊", { seconds: -40 });
+    const body = healthDay(h, -30);
+    const battery = power(h, -25);
+    const last = utterance(h, "好的", { seconds: -20 });
+    await ingest(h, client, [first, body, battery, last]);
+    const late = healthDay(h, -30);
+    await ingest(h, client, [late]);
+    const page = await h.perception.listDay({
+      scope: perceptionScope,
+      day: null,
+      sense: null,
+      types: null,
+      cursor: null,
+    });
+    const episodes = page.rows.flatMap((row) => (row.kind === "episode" ? [row.episode] : []));
+    expect(episodes).toHaveLength(1);
+    const detail = await h.perception.readEpisode({
+      scope: perceptionScope,
+      episodeId: episodes[0]?.id ?? "",
+      cursor: null,
+    });
+    expect(detail?.records.map(({ id }) => id)).toEqual([first.id, battery.id, last.id]);
+    expect(
+      page.rows.flatMap((row) => (row.kind === "record" ? [row.record.id] : [])).sort(),
+    ).toEqual([body.id, late.id].sort());
+  });
+
+  it("refuses the retired motion type and health samples other than workouts", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    for (const record of [
+      { ...healthDay(h, -10), type: "motion.activity", evidence: { activity: "walking" } },
+      {
+        ...healthDay(h, -10),
+        type: "health.sample",
+        evidence: { subtype: "steps", value: 100, unit: "count" },
+      },
+    ]) {
+      const result = await devicePost(h, client, "perception", { records: [record] });
+      expect(result.status, JSON.stringify(record)).toBe(400);
+      expect(result.code).toBe("DEVICE_REQUEST_INVALID");
+    }
+    const workout = {
+      ...healthDay(h, -10),
+      type: "health.sample",
+      evidence: { subtype: "workout", value: 30, unit: "min", workoutType: "running" },
+    };
+    const kept = await ingest(h, client, [workout]);
+    expect(kept.outcomes.map(({ outcome }) => outcome)).toEqual(["stored"]);
   });
 
   it("ends an episode at the owner's midnight so each day lists its own records", async () => {

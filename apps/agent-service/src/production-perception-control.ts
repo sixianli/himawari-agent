@@ -31,6 +31,7 @@ export const PRODUCTION_PERCEPTION_OPERATIONS = Object.freeze([
   "perception.day.read",
   "perception.episode.read",
   "perception.usage.read",
+  "perception.health.read",
   "perception.settings.change",
   "perception.deletion.plan",
   "perception.deletion.read",
@@ -244,6 +245,36 @@ export class ProductionPerceptionControl {
               ? await Promise.all(found.records.map((record) => this.#recordView(record, false)))
               : [],
             nextCursor: found?.nextCursor ?? null,
+            generatedAt,
+          },
+        };
+      }
+      case "perception.health.read": {
+        const overview = await service.healthOverview(scope);
+        const at = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+        return {
+          ...head,
+          type: "perception.health.snapshot",
+          payload: {
+            days: overview.days.map((day) => ({
+              day: day.day,
+              recordIds: day.recordIds,
+              asleepMinutes: day.asleepMinutes,
+              bedAt: at(day.bedAtMs),
+              wakeAt: at(day.wakeAtMs),
+              steps: day.steps,
+              restingHeartRate: day.restingHeartRate,
+              workouts: day.workouts.map((workout) => ({
+                recordId: workout.recordId,
+                startAt: at(workout.startAtMs),
+                endAt: at(workout.endAtMs),
+                minutes: workout.minutes,
+                workoutType: workout.workoutType,
+              })),
+            })),
+            shownDays: overview.shownDays,
+            latestDay: overview.latestDay,
+            sleepMissingDays: overview.sleepMissingDays,
             generatedAt,
           },
         };
