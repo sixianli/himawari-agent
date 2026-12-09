@@ -88,6 +88,7 @@ public struct RoundPage: View {
     let threadId: String
     let runId: String
     @State private var tree: BackgroundWork?
+    @State private var loadFailed = false
 
     public init(store: ChatStore, threadId: String, runId: String) {
         self.store = store
@@ -108,26 +109,32 @@ public struct RoundPage: View {
                 }
             }
             Section {
-                if steps.isEmpty {
+                switch RoundSteps.of(records: store.executions[runId], failed: loadFailed) {
+                case let .steps(steps):
+                    ForEach(steps) { step in
+                        NavigationLink {
+                            StepPage(step: step)
+                        } label: {
+                            StepRow(step: step)
+                        }
+                        .accessibilityIdentifier("tasks.step")
+                    }
+                case .noTools:
                     Text(L.text("tasks.round.noSteps"))
                         .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmMuted)
-                } else {
-                    ForEach(steps) { step in
-                        HStack(spacing: DesignTokens.Size.rowGap) {
-                            Icon(
-                                step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
-                                size: DesignTokens.IconSize.listRow
-                            )
-                            .foregroundStyle(Color.hmText)
-                            Text(step.title)
-                                .hmType(DesignTokens.TypeScale.body)
-                                .foregroundStyle(Color.hmText)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                case .unreadable:
+                    VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
+                        Text(L.text("tasks.round.unreadable"))
+                            .hmType(DesignTokens.TypeScale.body)
+                            .foregroundStyle(Color.hmMuted)
+                        Button(L.text("tasks.round.retry")) {
+                            Task { await load() }
                         }
-                        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-                        .accessibilityElement(children: .combine)
                     }
+                case .loading:
+                    ProgressView()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } header: {
                 sectionTitle("tasks.round.steps")
@@ -158,9 +165,15 @@ public struct RoundPage: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task(id: runId) {
-            await store.showExecution(runId, in: threadId)
+            await load()
             tree = await store.taskTree(runId)
         }
+    }
+
+    private func load() async {
+        loadFailed = false
+        await store.showExecution(runId, in: threadId)
+        loadFailed = store.executions[runId] == nil
     }
 
     private func sectionTitle(_ key: String) -> some View {
@@ -174,10 +187,6 @@ public struct RoundPage: View {
               let text = store.texts[message.contentRef], !text.isEmpty
         else { return nil }
         return text
-    }
-
-    private var steps: [ProcessStep] {
-        ProcessLine.steps(from: store.executions[runId] ?? [])
     }
 
     private var matters: [BackgroundWork.Matter] {

@@ -1618,9 +1618,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     ]);
   });
 
-  it("reports a streamed file write as its path, the model's words and icon, and the bytes written, without storing each moment of it", async () => {
+  it("reports a streamed file write as its path, the model's words and icon, the bytes and the text written so far, without storing each moment of it", async () => {
     const projection = new RecordingProjection();
-    const reported: { calls: { arguments: unknown; bytes: number }[] }[] = [];
+    const reported: { calls: { arguments: unknown; bytes: number; content?: string }[] }[] = [];
     const label = { activity: "写 广西 7 日行程", activityIcon: "file-pencil" };
     const lines = Array.from(
       { length: 400 },
@@ -1703,6 +1703,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     );
     for (const progress of reported.slice(0, -1))
       expect(progress.calls[0]?.arguments).toEqual({ path: "game.html", ...label });
+    expect(reported.slice(0, -1).map((progress) => progress.calls[0]?.content)).toEqual(
+      Array.from({ length: lines.length + 1 }, (_, index) => lines.slice(0, index).join("\n")),
+    );
     expect(reported.at(-1)?.calls).toEqual([]);
   });
 

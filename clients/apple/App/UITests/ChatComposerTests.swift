@@ -49,25 +49,29 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertLessThanOrEqual(lastBottom, field.frame.minY, "the end of the last answer is still behind the input bar after jumping to the latest")
     }
 
-    func testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt() {
+    func testMessagesScrolledUnderTheTopStillShowBesideHimawari() {
         let app = DemoApp.launch("motion-scroll-under-glass")
         let puck = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Himawari", SourceText.zh("HimawariChat", "chat.herPage")])).firstMatch
         XCTAssertTrue(puck.waitForExistence(timeout: 10), "the Himawari mark at the top of the chat is not on screen")
-        Thread.sleep(forTimeInterval: 5)
-        app.swipeUp()
-        Thread.sleep(forTimeInterval: 1.5)
+        let first = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "周五去大阪见田中")).firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 15) { first.exists && first.isHittable }, "the long chat did not scroll back to its first message")
+        Thread.sleep(forTimeInterval: 1)
         let window = app.windows.firstMatch
-        guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
-        let frame = window.frame
-        let mark = puck.frame
-        let band = mark.minY...mark.maxY
-        let sides = [(frame.minX + 12)...(mark.minX - 8), (mark.maxX + 8)...(frame.maxX - 12)]
-        let aroundMark = InkSample.share(of: image, in: frame, rows: band, columns: sides)
+        var mostInk = 0.0
+        for _ in 0..<3 where mostInk <= 0.01 {
+            let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
+            Thread.sleep(forTimeInterval: 1.5)
+            guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
+            let frame = window.frame
+            let mark = puck.frame
+            let lowerHalf = mark.midY...mark.maxY
+            let clear = mark.width / 2
+            let sides = [(frame.minX + 12)...(mark.minX - clear), (mark.maxX + clear)...(frame.maxX - 12)]
+            mostInk = max(mostInk, InkSample.share(of: image, in: frame, rows: lowerHalf, columns: sides))
+        }
         attachScreenshot("chat-top-after-scrolling", app: app)
-        XCTAssertLessThan(aroundMark, 0.005, "message text shows beside the Himawari mark at the top: \(aroundMark) of the pixels there are ink")
-        let middle = (frame.minY + frame.height * 0.35)...(frame.minY + frame.height * 0.55)
-        let belowMark = InkSample.share(of: image, in: frame, rows: middle, columns: [(frame.minX + 12)...(frame.maxX - 12)])
-        XCTAssertGreaterThan(belowMark, 0.02, "the middle of the chat shows no message text, so the top check proves nothing: \(belowMark) ink")
+        XCTAssertGreaterThan(mostInk, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(mostInk) ink at three resting places")
     }
 
     func testDismissingTheMessageMenuLeavesTheBubbleWhereItWas() {
@@ -138,18 +142,34 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("16-chat-states-12-thinking", app: thought)
     }
 
-    func testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps() {
+    func testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar() {
         let app = DemoApp.launch("16-chat-states-8-writing-file")
-        XCTAssertTrue(labelled("写 大阪周末行程.pdf", in: app).waitForExistence(timeout: 10), "the row does not name the file being written")
-        XCTAssertFalse(labelled("写入文件", in: app).exists, "the row still says the tool's generic name")
+        let card = app.descendants(matching: .any)["chat.file.writing"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "the file being written is not a card")
+        XCTAssertTrue(card.label.contains("大阪周末行程.html"), "the card does not name the file: \(card.label)")
+        XCTAssertTrue(card.label.contains(SourceText.zh("HimawariChat", "process.file.writing")), "the card does not say it is being written: \(card.label)")
+        XCTAssertTrue(card.label.contains("已写 13 KB"), "the card does not say how much is written: \(card.label)")
+        XCTAssertTrue(card.label.contains("1:23"), "the card does not say how long the round has run: \(card.label)")
+        XCTAssertFalse(labelled("写入文件", in: app).exists, "the chat still says the tool's generic name")
+        attachScreenshot("file being written", app: app)
+        card.tap()
+        let written = app.descendants(matching: .any)["chat.file.writing.text"].firstMatch
+        XCTAssertTrue(written.waitForExistence(timeout: 5), "tapping the card did not open what is written so far")
+        XCTAssertTrue(written.label.contains("大阪城公园早上人少"), "the viewer does not show the latest written text: \(written.label)")
+        XCTAssertFalse(written.label.contains("<h2>"), "the viewer shows raw markup: \(written.label)")
+        attachScreenshot("what is written so far", app: app)
+        app.buttons[SourceText.zh("HimawariChat", "common.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !written.exists }, "the viewer did not close")
+    }
+
+    func testTheWorkingRowOpensThisRoundsSteps() {
+        let app = DemoApp.launch("16-chat-states-5-answering")
         let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the row cannot be tapped")
-        XCTAssertTrue(row.label.contains("已写 13 KB"), "the row does not say how much is written: \(row.label)")
-        XCTAssertTrue(row.label.contains("1:23"), "the row does not say how long the round has run: \(row.label)")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the working row cannot be tapped")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.file.writing"].firstMatch.exists, "a round that writes no file shows a file card")
         row.tap()
         let steps = SourceText.zh("HimawariChat", "process.sheet.title")
         XCTAssertTrue(app.navigationBars[steps].waitForExistence(timeout: 5), "tapping the row did not open this round's steps")
-        XCTAssertTrue(labelled("翻看你去大阪时记下的偏好", in: app).waitForExistence(timeout: 5), "the steps page does not list the earlier step")
     }
 
     func testAShortRoundShowsNoClockAndNoSize() {

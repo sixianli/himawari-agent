@@ -30,7 +30,7 @@ struct RecalledConversationsCard: View {
             }
         }
         .padding(DesignTokens.Options.paddingHorizontal)
-        .frame(maxWidth: DesignTokens.Size.bubbleMaxWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.hmFillStrong, in: RoundedRectangle(cornerRadius: DesignTokens.Chat.whyCardRadius, style: .continuous))
     }
 
@@ -51,7 +51,7 @@ struct RecalledConversationsCard: View {
                     Label {
                         Text(file.name).lineLimit(1).truncationMode(.middle)
                     } icon: {
-                        Icon(file.isImage ? .photo : file.isPlace ? .mapPin : .fileText, size: DesignTokens.Chat.attachRowIcon)
+                        Icon(file.isImage ? .photo : file.isPlace ? .mapPin : FileType.icon(forName: file.name), size: DesignTokens.Chat.attachRowIcon)
                     }
                     .font(.footnote)
                     .foregroundStyle(Color.hmMuted)

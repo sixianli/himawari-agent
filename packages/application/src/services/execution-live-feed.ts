@@ -10,7 +10,21 @@ export type ExecutionLiveEvent =
       readonly text: string;
       readonly emittedAt: string;
     }
+  | {
+      readonly kind: "toolContent";
+      readonly threadId: string;
+      readonly runId: string;
+      readonly toolCallId: string;
+      readonly offset: number;
+      readonly text: string;
+    }
   | { readonly kind: "changed"; readonly runId: string };
+
+export interface ExecutionLiveToolContent {
+  readonly runId: string;
+  readonly toolCallId: string;
+  readonly text: string;
+}
 
 export interface ExecutionLiveText {
   readonly runId: string;
@@ -41,6 +55,10 @@ export class ExecutionLiveFeed {
 
   readonly #firstEmittedAt = new Map<string, string>();
   readonly #toolProgress = new Map<string, ExecutionLiveToolProgress>();
+  readonly #toolContents = new Map<
+    string,
+    { readonly threadId: string; readonly texts: Map<string, string> }
+  >();
   #toolProgressRevision = 0;
 
   constructor(now: () => string = () => new Date().toISOString()) {
@@ -99,9 +117,12 @@ export class ExecutionLiveFeed {
   toolProgress(input: {
     readonly threadId: string | null;
     readonly runId: string;
-    readonly calls: ExecutionLiveToolProgress["calls"];
+    readonly calls: readonly (ExecutionLiveToolProgress["calls"][number] & {
+      readonly content?: string;
+    })[];
   }): void {
     if (!input.threadId) return;
+    this.#writeContents(input.threadId, input.runId, input.calls);
     if (input.calls.length === 0) {
       if (!this.#toolProgress.delete(input.runId)) return;
     } else {
@@ -109,7 +130,7 @@ export class ExecutionLiveFeed {
       this.#toolProgress.set(input.runId, {
         revision: ++this.#toolProgressRevision,
         emittedAt: this.#now(),
-        calls: input.calls,
+        calls: input.calls.map(({ content: _content, ...call }) => call),
       });
       if (this.#toolProgress.size > RETAINED_RUNS) {
         const oldest = this.#toolProgress.keys().next().value;
@@ -117,6 +138,41 @@ export class ExecutionLiveFeed {
       }
     }
     this.#emit({ kind: "changed", runId: input.runId });
+  }
+
+  toolContents(threadId: string): readonly ExecutionLiveToolContent[] {
+    return [...this.#toolContents.entries()]
+      .filter(([, entry]) => entry.threadId === threadId)
+      .flatMap(([runId, entry]) =>
+        [...entry.texts.entries()].map(([toolCallId, text]) => ({ runId, toolCallId, text })),
+      );
+  }
+
+  #writeContents(
+    threadId: string,
+    runId: string,
+    calls: readonly { readonly id: string; readonly content?: string }[],
+  ): void {
+    const prior = this.#toolContents.get(runId)?.texts;
+    const texts = new Map<string, string>();
+    const changes: { toolCallId: string; offset: number; text: string }[] = [];
+    for (const call of calls) {
+      if (call.content === undefined) continue;
+      texts.set(call.id, call.content);
+      const before = prior?.get(call.id) ?? "";
+      if (prior?.has(call.id) && before === call.content) continue;
+      const offset = call.content.startsWith(before) ? before.length : 0;
+      changes.push({ toolCallId: call.id, offset, text: call.content.slice(offset) });
+    }
+    this.#toolContents.delete(runId);
+    if (texts.size > 0) {
+      this.#toolContents.set(runId, { threadId, texts });
+      if (this.#toolContents.size > RETAINED_RUNS) {
+        const oldest = this.#toolContents.keys().next().value;
+        if (oldest !== undefined) this.#toolContents.delete(oldest);
+      }
+    }
+    for (const change of changes) this.#emit({ kind: "toolContent", threadId, runId, ...change });
   }
 
   toolProgressOf(runId: string): ExecutionLiveToolProgress | null {
@@ -130,6 +186,7 @@ export class ExecutionLiveFeed {
   finished(runId: string): void {
     this.#texts.delete(runId);
     this.#toolProgress.delete(runId);
+    this.#toolContents.delete(runId);
   }
 
   current(threadId: string): readonly ExecutionLiveText[] {
