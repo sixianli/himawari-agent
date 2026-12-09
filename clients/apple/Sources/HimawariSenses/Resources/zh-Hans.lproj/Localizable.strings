@@ -4,12 +4,6 @@
 "senses.footnote" = "每一项都能单独关。关掉后不再记新的，已经记下的留在“感知到的”里，可以删。";
 "senses.close" = "关闭";
 
-"state.on" = "开着";
-"state.off" = "关着";
-"state.systemDenied" = "系统里没允许";
-"state.paused" = "暂停中";
-"state.unsupported" = "服务器还不支持";
-
 "item.location.name" = "位置";
 "item.location.detail" = "到了哪、停了多久";
 "item.location.headline" = "让 Himawari 知道你到了哪";
@@ -134,7 +128,6 @@
 "detail.defaultDays" = "默认 %d 天。";
 "detail.range" = "可以填 %d 到 %d。";
 "record.what" = "记下的事";
-
 
 "demo.office" = "公司";
 "demo.lunch" = "大阪站附近";

@@ -12,8 +12,10 @@ public struct ManageCommandOptions: Sendable {
     public var dataClassification: String
     public var confirmReason: String
     public var idempotencyKey: String?
+    public var requiresOwnerPresence: Bool
 
-    public init(risk: String = "low", dataClassification: String = "private", confirmReason: String, idempotencyKey: String? = nil) {
+    public init(risk: String = "low", dataClassification: String = "private", confirmReason: String, idempotencyKey: String? = nil, requiresOwnerPresence: Bool = false) {
+        self.requiresOwnerPresence = requiresOwnerPresence
         self.risk = risk
         self.dataClassification = dataClassification
         self.confirmReason = confirmReason
@@ -65,7 +67,16 @@ public actor ManageGateway {
         body["idempotencyKey"] = .string(options.idempotencyKey ?? "device-\(makeIdentifier())")
         switch capability.requiredTier(payload: payload) {
         case .read, .routine, .tighten:
-            return try await send(path: Self.gatewayPath, body: .object(body), nonce: nil, confirm: nil)
+            guard options.requiresOwnerPresence else {
+                return try await send(path: Self.gatewayPath, body: .object(body), nonce: nil, confirm: nil)
+            }
+            let challenge = try await issueChallenge()
+            return try await send(
+                path: Self.gatewayPath,
+                body: .object(body),
+                nonce: challenge,
+                confirm: ConfirmPrompt(reason: options.confirmReason)
+            )
         case .change:
             let challenge = try await issueChallenge()
             return try await send(

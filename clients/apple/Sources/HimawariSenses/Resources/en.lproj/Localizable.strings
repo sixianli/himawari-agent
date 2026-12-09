@@ -4,12 +4,6 @@
 "senses.footnote" = "Each one can be turned off on its own. Once off, nothing new is recorded; what was already recorded stays in Sensed, where you can delete it.";
 "senses.close" = "Close";
 
-"state.on" = "On";
-"state.off" = "Off";
-"state.systemDenied" = "Not allowed in iOS";
-"state.paused" = "Paused";
-"state.unsupported" = "Server doesn't support this yet";
-
 "item.location.name" = "Location";
 "item.location.detail" = "Where you went, how long you stayed";
 "item.location.headline" = "Let it know where you are";
@@ -134,7 +128,6 @@
 "detail.defaultDays" = "Default is %d days.";
 "detail.range" = "Enter %d to %d.";
 "record.what" = "What happened";
-
 
 "demo.office" = "the office";
 "demo.lunch" = "near Osaka Station";

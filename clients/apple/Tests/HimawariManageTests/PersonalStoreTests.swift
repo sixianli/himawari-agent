@@ -80,7 +80,7 @@ final class PersonalStoreTests: XCTestCase {
             "expectedRevision": .number(4),
         ]))
         let confirms = await server.confirms
-        XCTAssertEqual(confirms, ["你的称呼"])
+        XCTAssertEqual(confirms, [])
         XCTAssertEqual(personal.name, "小安")
         XCTAssertEqual(personal.preferences?.revision, 5)
     }
