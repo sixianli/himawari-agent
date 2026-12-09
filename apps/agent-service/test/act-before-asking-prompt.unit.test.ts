@@ -12,7 +12,7 @@ describe("[I-261130-3mkp] the main thread does a first version before asking", (
   });
 
   it("describes reply options as the next step after the work, not a reason to stop first", () => {
-    const description = offerOptionsDescriptor().description;
+    const description = JSON.stringify(offerOptionsDescriptor());
     expect(description).toContain("选项是做完之后给的下一步，不是先停下来等用户选的理由");
     expect(description).not.toContain("要用户拿主意的一定给");
   });
