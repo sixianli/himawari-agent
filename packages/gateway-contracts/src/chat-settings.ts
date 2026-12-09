@@ -67,6 +67,7 @@ const MEMORY_CONTENT = "改的是记忆内容，不是设置；记忆走记忆�
 const OPERATIONS = "装、停、回滚能力是运维操作，只在设置页做";
 const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出编号；聊天里先不做";
 const PAGE_SIGNAL = "设置页自己发的“看过了”信号，不是设置";
+const APP_REPORT = "App 自己上报的闪退、卡死、连不上和打开用时，不是设置";
 
 export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("approval.respond", ANSWERS_A_CARD),
@@ -161,11 +162,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     "perception.records.delete",
     "删除要先在设置页生成删除计划、核对条数，命令只带计划编号；聊天里先不做",
   ),
-  setting("think.settings.change", "think.settings.read", 2, {
-    zh: "想一想的设置",
-    en: "Thinking-time settings",
-    ja: "考える時間の設定",
-  }),
   setting("timers.change", "timers.read", 2, {
     zh: "暂停、恢复或取消一个定时任务",
     en: "Pause, resume or cancel a timer",
@@ -194,6 +190,7 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     ja: "記憶の一時停止・再開",
   }),
   notSetting("memory.page.viewed", PAGE_SIGNAL),
+  notSetting("app.report.submit", APP_REPORT),
   notSetting("memory.person.respond", ACTS_ON_ONE_ITEM),
   notSetting("memory.external.respond", ANSWERS_A_CARD),
   notSetting("memory.external.undo", MEMORY_CONTENT),

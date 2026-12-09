@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { requestPartsOf } from "../src/request-parts.js";
+import { requestPartsAndTexts, requestPartsOf } from "../src/request-parts.js";
 
 const TOOL_READ = {
   type: "function",
@@ -133,6 +134,25 @@ describe("request parts", () => {
     expect(owner(first)).toMatch(/^[0-9a-f]{32}$/u);
     expect(owner(second)).toBe(owner(first));
     expect(second?.find((part) => part.kind === "owner")?.digest).not.toBe(owner(first));
+  });
+
+  it("keeps one copy of each distinct text, under the digest of that exact text", () => {
+    const kept = requestPartsAndTexts(
+      body([
+        { role: "user", content: EARLIER_TURN },
+        { role: "assistant", content: "好的" },
+        { role: "user", content: EARLIER_TURN },
+        { role: "assistant", content: "好的" },
+        { role: "user", content: CURRENT_TURN },
+      ]),
+    );
+
+    const partDigests = new Set(kept?.parts.map(({ digest }) => digest));
+    expect(kept?.texts.map(({ digest }) => digest).sort()).toEqual([...partDigests].sort());
+    expect(kept?.parts.length).toBeGreaterThan(partDigests.size);
+    for (const { digest, text } of kept?.texts ?? [])
+      expect(createHash("sha256").update(text).digest("hex").slice(0, 32)).toBe(digest);
+    expect(kept?.texts.some(({ text }) => text.includes("明天东京天气怎么样？"))).toBe(true);
   });
 
   it("reads text kept in content arrays", () => {

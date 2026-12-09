@@ -86,7 +86,6 @@ describe("[第11批] 客户端能力表", () => {
       "improvement.review",
       "owner.preferences.set",
       "quiet_hours.set",
-      "think.settings.change",
       "device.rename",
     ])
       expect(findClientCapability("v2", type)?.tier, type).toBe("tighten");
@@ -154,7 +153,7 @@ describe("[第11批] 客户端能力表", () => {
     for (const type of [
       "device.list.read",
       "server.status.read",
-      "developer.overview.read",
+      "developer.screen.read",
       "login.devices.read",
       "files.list.read",
       "files.versions.read",
