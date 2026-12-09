@@ -504,6 +504,7 @@ export interface RunPolicyConfiguration {
   readonly freezeThreadPrompts?: boolean;
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
+  readonly requestTextRetentionDays?: number;
   readonly memoryLimit: number;
 }
 

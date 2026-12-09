@@ -1724,6 +1724,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
+      "requestTextRetentionDays",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1825,6 +1826,16 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["cacheAlert"] === undefined
       ? {}
       : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
+    ...(input["requestTextRetentionDays"] === undefined
+      ? {}
+      : {
+          requestTextRetentionDays: integer(
+            input["requestTextRetentionDays"],
+            "configuration.runPolicy.requestTextRetentionDays",
+            1,
+            365,
+          ),
+        }),
     memoryLimit,
   });
 }

@@ -1240,6 +1240,23 @@ it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anyt
   }
 });
 
+it("[RTR-config] keeps request texts for the configured whole number of days between 1 and 365", () => {
+  const raw = config("/tmp/himawari-request-text-retention-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.requestTextRetentionDays,
+  ).toBeUndefined();
+  raw["runPolicy"] = { ...policy, requestTextRetentionDays: 7 };
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.requestTextRetentionDays,
+  ).toBe(7);
+  for (const requestTextRetentionDays of [0, 366, 1.5, "30"]) {
+    raw["runPolicy"] = { ...policy, requestTextRetentionDays };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
 it("[HOME-settings] fills home feed settings from the defaults and rejects values outside their bounds", () => {
   const raw = config("/tmp/himawari-home-feed-config");
   const policy = {

@@ -38,6 +38,7 @@ import type {
   MemoryReviewStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelRequestTextIndexPort,
   ModelUsageStorePort,
   OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
@@ -1351,6 +1352,16 @@ export class SqliteDurableAdapters {
     return Object.freeze<RunObservationStorePort>({
       recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
       recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
+    });
+  }
+
+  modelRequestTexts(): ModelRequestTextIndexPort {
+    return Object.freeze<ModelRequestTextIndexPort>({
+      touch: (input) => this.context.write("modelRequestTexts.touch", input),
+      record: (input) => this.context.write("modelRequestTexts.record", input),
+      locate: (input) => this.context.read("modelRequestTexts.locate", input),
+      expired: (input) => this.context.read("modelRequestTexts.expired", input),
+      forget: (input) => this.context.write("modelRequestTexts.forget", input),
     });
   }
 

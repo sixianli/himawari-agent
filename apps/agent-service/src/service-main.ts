@@ -23,6 +23,7 @@ import {
   type IdGeneratorPort,
   INBOX_LOOP_DEFAULTS,
   MemoryCheckupService,
+  MODEL_REQUEST_TEXT_RETENTION_DAYS,
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
@@ -204,6 +205,7 @@ import {
   productionEgressThreadOf,
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
+import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
 import { ProductionObservation, readServiceRevision } from "./production-observation.js";
 import { productionOwnerIntentGate } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
@@ -284,6 +286,7 @@ export const AGENT_SERVICE_ERROR_CODES = Object.freeze({
 } as const);
 
 const AUTHORITY_LEASE_DURATION_MS = 30_000;
+const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const STARTUP_RETRY_DELAY_MS = 50;
 const ARTIFACT_RECONCILE_DELAY_MS = 60_000;
@@ -3453,6 +3456,34 @@ export async function startTenantRuntime(
       });
       observation.start();
       const live = new ExecutionLiveFeed();
+      const requestTexts =
+        configuration.runPolicy?.operator === true
+          ? new ProductionModelRequestTexts({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              index: activeRepository.modelRequestTexts(),
+              payloads: activeRepository.payloadStore(configuration.ownerId, configuration.agentId),
+              protector,
+              clock: productionClock(),
+              retentionDays:
+                configuration.runPolicy.requestTextRetentionDays ??
+                MODEL_REQUEST_TEXT_RETENTION_DAYS,
+            })
+          : undefined;
+      if (requestTexts !== undefined) {
+        const sweepTexts = () =>
+          void requestTexts.sweep().catch((error: unknown) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "model-request-text.sweep_failed",
+              code: stableErrorCode(error),
+            }),
+          );
+        sweepTexts();
+        const textSweepTimer = setInterval(sweepTexts, REQUEST_TEXT_SWEEP_INTERVAL_MS);
+        textSweepTimer.unref();
+        runtimeTimers.add(textSweepTimer);
+      }
       runs = createProductionRunComposition({
         memorySnapshotCharacters,
         externalContent,
@@ -3474,6 +3505,7 @@ export async function startTenantRuntime(
               ...hit,
             }),
           ),
+          ...(requestTexts === undefined ? {} : { texts: requestTexts }),
           onFailure: (error) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",

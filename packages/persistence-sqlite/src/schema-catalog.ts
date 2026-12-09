@@ -1392,6 +1392,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its model usage observation",
   ),
   entry(
+    "model_request_texts",
+    "ModelRequestTextIndexPort",
+    "one row per distinct text sent to the model on an operator instance: the hash of the text, the encrypted payload that holds it, and when it was first and last sent",
+    "metadata_only",
+    "removed with its payload once not sent for runPolicy.requestTextRetentionDays days; cascade with Owner or Agent deletion",
+  ),
+  entry(
     "service_release_starts",
     "DeveloperMetricsPort",
     "one row each time the service starts on a different release than the last start",
