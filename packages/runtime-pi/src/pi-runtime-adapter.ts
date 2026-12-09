@@ -1019,7 +1019,11 @@ function relayAdmittedPiStream(
   model: Model<Api>,
   signal: AbortSignal | undefined,
   gateway: ReturnType<typeof observeGatewayFetch> | undefined,
-  recordUsage: (usage: ModelInvocationUsage, cacheReported: boolean) => Promise<void>,
+  recordUsage: (
+    usage: ModelInvocationUsage,
+    cacheReported: boolean,
+    firstChunkAt: string | undefined,
+  ) => Promise<void>,
   cacheReported: () => Promise<boolean>,
   transcript: TranscriptContext,
   runCancelled: () => boolean,
@@ -1027,6 +1031,7 @@ function relayAdmittedPiStream(
   const output = createAssistantMessageEventStream();
   let accounted = false;
   let partial: AssistantMessage | undefined;
+  let firstChunkAt: string | undefined;
   const settleCancelled = async (): Promise<boolean> => {
     if (gateway !== undefined || !signal?.aborted || !runCancelled()) return false;
     try {
@@ -1054,6 +1059,8 @@ function relayAdmittedPiStream(
     try {
       for await (const event of stream) {
         if ("partial" in event) partial = event.partial;
+        if (firstChunkAt === undefined && event.type !== "start")
+          firstChunkAt = new Date().toISOString();
         if (event.type === "done") {
           let usage = safePiUsage(event.message);
           if (gateway !== undefined && usage !== undefined) {
@@ -1088,7 +1095,7 @@ function relayAdmittedPiStream(
             try {
               await permit.settle(usage);
               accounted = true;
-              await recordUsage(usage, await cacheReported());
+              await recordUsage(usage, await cacheReported(), firstChunkAt);
               output.push(event);
             } catch {
               const accountedUnknown = await markUnknown("transport_unresolved");
@@ -1319,9 +1326,11 @@ async function admitPiStream(
     const recordUsage = async (
       usage: ModelInvocationUsage,
       cacheReported: boolean,
+      firstChunkAt: string | undefined,
     ): Promise<void> => {
       if (usageRecording === undefined) return;
       const shape = requestShape.latest();
+      const parts = requestShape.latestParts();
       try {
         await usageRecording.store.record({
           ownerId: request.ownerId,
@@ -1339,6 +1348,8 @@ async function admitPiStream(
           cacheReported,
           occurredAt: new Date().toISOString(),
           ...(shape === undefined ? {} : { requestShape: shape }),
+          ...(parts === undefined ? {} : { requestParts: parts }),
+          ...(firstChunkAt === undefined ? {} : { firstChunkAt }),
         });
       } catch (error) {
         usageRecording.onFailure(error);
