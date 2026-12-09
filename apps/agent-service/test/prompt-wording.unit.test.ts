@@ -588,3 +588,15 @@ describe("[PROMPT-TOOL-NAMES] identity prompts name only tools that every such r
     expect(toolNamesIn("计划项标 in_progress")).toEqual([]);
   });
 });
+
+describe("[PROMPT-WORDING] multi-step work starts with one sentence about the plan", () => {
+  const preamble = "在第一次调工具的那次回复里，先用一句话告诉用户你打算怎么做";
+
+  it("asks the main thread to say what it is about to do before its first tool call", () => {
+    expect(HIMAWARI_IDENTITY).toContain(preamble);
+  });
+
+  it("keeps it out of a subthread, which does not talk to the user", () => {
+    expect(catalog.SUBTHREAD_IDENTITY.text).not.toContain(preamble);
+  });
+});
