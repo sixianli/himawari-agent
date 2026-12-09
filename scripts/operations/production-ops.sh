@@ -35,6 +35,9 @@ systemd_dir="${HIMAWARI_OPS_SYSTEMD_DIR:-/etc/systemd/system}"
 keepalive_load="${HIMAWARI_OPS_KEEPALIVE_LOAD:-28}"
 keepalive_settle="${HIMAWARI_OPS_KEEPALIVE_SETTLE:-60}"
 keepalive_sample="${HIMAWARI_OPS_KEEPALIVE_SAMPLE:-30}"
+release_history_dir="${HIMAWARI_OPS_RELEASE_HISTORY:-$state_root/state/releases}"
+release_history_days="${HIMAWARI_OPS_RELEASE_HISTORY_DAYS:-40}"
+release_record_limit="${HIMAWARI_OPS_RELEASE_RECORD_LIMIT:-4096}"
 eval_record_key="${HIMAWARI_OPS_EVAL_RECORD_KEY:-/etc/himawari-eval-record/key.pem}"
 eval_rounds="${HIMAWARI_OPS_EVAL_ROUNDS:-$state_root/state/evals/rounds.jsonl}"
 eval_record_limit="${HIMAWARI_OPS_EVAL_RECORD_LIMIT:-8388608}"
@@ -44,7 +47,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, developer-numbers, eval-record, eval-record-key"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == budget-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, budget-ledger, sandbox-operations, developer-numbers, eval-record, eval-record-key, release-record"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -85,6 +88,7 @@ const dreams = all("SELECT b.id, b.status, b.attempts, b.error_code, b.started_a
 console.log(`OPS_MEMORY_DREAMS ${JSON.stringify(dreams)}`);
 console.log(`OPS_MEMORY_DREAM_ITEMS ${JSON.stringify(Array.isArray(dreams) && dreams.length > 0 ? all("SELECT i.ordinal, i.action, i.memory_id, i.before_revision, i.after_revision, i.undone_revision, m.category, m.status, m.tentative, m.inference, m.evidence_verified, m.confidence_permille, m.revision, m.superseded_by FROM memory_change_batch_items i LEFT JOIN memory_records m ON m.id = i.memory_id WHERE i.batch_id = ? ORDER BY i.ordinal LIMIT 200", dreams[0].id) : [])}`);
 console.log(`OPS_OWNER_MODEL ${JSON.stringify(all("SELECT model_ref, thinking_level, updated_at FROM owner_preferences"))}`);
+console.log(`OPS_INBOX_SETTINGS ${JSON.stringify(all("SELECT owner_id, agent_id, revision, overrides, updated_at FROM inbox_settings"))}`);
 console.log(`OPS_MODEL_INVOCATIONS ${JSON.stringify(all("SELECT model_ref, data_classification, source, status, count(*) AS n, max(reserved_at) AS last FROM model_invocation_identities WHERE reserved_at > ? GROUP BY model_ref, data_classification, source, status ORDER BY last", since))}`);
 let descriptors;
 try {
@@ -416,6 +420,107 @@ say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, 
   exit 0
 fi
 
+if [[ "$action" == release-record ]]; then
+  [[ -x "$node_bin" ]] || refuse RELEASE_RECORD_NODE_MISSING "$node_bin is not executable" 70
+  release_deploy_base="${HIMAWARI_OPS_DEPLOY_BASE:-}"
+  [[ -n "$release_deploy_base" || -z "$lock_file" ]] || release_deploy_base="$(dirname "$lock_file")"
+  [[ -n "$release_deploy_base" ]] || release_deploy_base=/var/lib/himawari-deploy
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  head -c "$((release_record_limit + 1))" > "$work/in"
+  [[ "$(wc -c < "$work/in")" -le "$release_record_limit" ]] || refuse RELEASE_RECORD_TOO_LARGE "more than $release_record_limit bytes on standard input" 65
+  if ! (cd /tmp && "$node_bin" --no-warnings - "$work/in" "$release_deploy_base" "$release_history_days" "$work" <<'JS'
+const { execFileSync } = require("node:child_process");
+const { readdirSync, readFileSync, writeFileSync } = require("node:fs");
+const [input, deployBase, days, work] = process.argv.slice(2);
+const fail = (code, detail) => {
+  console.error(`RELEASE_RECORD_${code} ${detail}`);
+  process.exit(65);
+};
+const lines = readFileSync(input, "utf8").split("\n").filter((line) => line.trim());
+if (lines.length !== 1) fail("INVALID", `expected one line, got ${lines.length}`);
+let record;
+try {
+  record = JSON.parse(lines[0]);
+} catch {
+  fail("INVALID", "not JSON");
+}
+const commit = /^[0-9a-f]{40}$/u;
+const code = /^[A-Za-z0-9_-]{1,64}$/u;
+const instant = (value) => typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
+const fields = {
+  schema: (value) => value === "himawari-deploy-attempt.v1",
+  run: (value) => typeof value === "string" && /^[0-9]{1,20}$/u.test(value),
+  attempt: (value) => Number.isInteger(value) && value >= 1 && value <= 1000,
+  trigger: (value) => value === "merge" || value === "manual",
+  startedAt: instant,
+  finishedAt: instant,
+  conclusion: (value) => typeof value === "string" && code.test(value),
+  commit: (value) => value === null || (typeof value === "string" && commit.test(value)),
+  running: (value) => value === null || (typeof value === "string" && commit.test(value)),
+  outcome: (value) => ["deployed", "skipped", "failed"].includes(value),
+  reason: (value) => value === null || (typeof value === "string" && code.test(value)),
+  production: (value) => ["changed", "unchanged", "restored", "unknown"].includes(value),
+};
+if (record === null || typeof record !== "object" || Array.isArray(record)) fail("INVALID", "not an object");
+for (const key of Object.keys(record)) if (!(key in fields)) fail("INVALID", `unknown field ${key}`.slice(0, 120));
+for (const [key, valid] of Object.entries(fields)) if (!valid(record[key])) fail("INVALID", `field ${key}`);
+const attempt = Object.fromEntries(Object.keys(fields).map((key) => [key, record[key]]));
+writeFileSync(`${work}/attempt`, `${JSON.stringify(attempt)}\n`);
+
+const mirror = `${deployBase}/ops-mirror.git`;
+const git = (...args) => execFileSync("git", ["-C", mirror, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 });
+let head;
+try {
+  head = git("rev-parse", "main").trim();
+} catch {
+  fail("MIRROR_UNREADABLE", mirror);
+}
+const since = new Date(Date.now() - Number(days) * 86400000).toISOString();
+const shipsNothing = /^(docs\/|clients\/|test\/|\.agents\/|\.claude\/|\.github\/|[^/]+\.md$)/u;
+const commits = [];
+for (const chunk of git("log", "--first-parent", "--diff-merges=first-parent", "--name-only", `--since=${since}`, "--format=%x1e%H%x1f%cI%x1f%s%x1f%b%x1d", "main").split("\x1e").slice(1)) {
+  const [header, names = ""] = chunk.split("\x1d");
+  const [sha, at, subject, body] = header.split("\x1f");
+  const merged = /^Merge pull request \x23(\d+) /u.exec(subject);
+  const squashed = /\(\x23(\d+)\)$/u.exec(subject);
+  const firstBodyLine = body.split("\n").map((line) => line.trim()).find((line) => line);
+  const title = ((merged ? firstBodyLine : subject) ?? subject).replace(/ \(\x23\d+\)$/u, "").slice(0, 200);
+  const files = names.split("\n").map((name) => name.trim()).filter(Boolean);
+  commits.push({
+    sha,
+    at: new Date(at).toISOString(),
+    pr: merged ? Number(merged[1]) : squashed ? Number(squashed[1]) : null,
+    title,
+    deployable: files.some((name) => !shipsNothing.test(name)),
+  });
+}
+commits.reverse();
+const releases = {};
+try {
+  for (const name of readdirSync(`${deployBase}/production/release-commits`)) {
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}$/u.test(name)) continue;
+    const recorded = readFileSync(`${deployBase}/production/release-commits/${name}`, "utf8").slice(0, 40);
+    if (commit.test(recorded)) releases[name] = recorded;
+  }
+} catch {}
+writeFileSync(`${work}/main`, `${JSON.stringify({ schema: "himawari-main-history.v1", generatedAt: new Date().toISOString(), since, head, commits, releases })}\n`);
+console.log(`OPS_RELEASE_RECORDED run=${attempt.run} outcome=${attempt.outcome} reason=${attempt.reason ?? "none"} production=${attempt.production}`);
+console.log(`OPS_RELEASE_MAIN head=${head} commits=${commits.length} deployable=${commits.filter((entry) => entry.deployable).length} releases=${Object.keys(releases).length}`);
+JS
+  ) 2> "$work/error"; then
+    refuse RELEASE_RECORD_INVALID "$(grep -E '^RELEASE_RECORD_' "$work/error" | tail -1 | cut -c1-300)" 65
+  fi
+  install -d -o "$service_account" -m 700 "$release_history_dir" || refuse RELEASE_RECORD_DIRECTORY_FAILED "could not make $release_history_dir for $service_account" 70
+  "$runuser_bin" -u "$service_account" -- flock "$release_history_dir/deploys.jsonl.lock" sh -c 'cat >> "$1"' sh "$release_history_dir/deploys.jsonl" < "$work/attempt" \
+    || refuse RELEASE_RECORD_APPEND_FAILED "could not append to $release_history_dir/deploys.jsonl" 70
+  "$runuser_bin" -u "$service_account" -- sh -c 'cat > "$1.new" && mv "$1.new" "$1"' sh "$release_history_dir/main.json" < "$work/main" \
+    || refuse RELEASE_RECORD_MAIN_FAILED "could not write $release_history_dir/main.json" 70
+  echo "OPS_RELEASE_DEPLOYS lines=$(wc -l < "$release_history_dir/deploys.jsonl" 2> /dev/null || echo unknown)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 if [[ "$action" == eval-record-key ]]; then
   if [[ -s "$eval_record_key" ]]; then
     echo "OPS_EVAL_RECORD_KEY kept"
@@ -515,10 +620,15 @@ computers_probe() {
   echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
   echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
-  (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" <<'JS'
+  local probe_runtime=""
+  local candidate
+  for candidate in $("$docker_bin" ps --all --filter label=io.himawari.computer.runtime --format '{{.Label "io.himawari.computer.runtime"}}' 2>/dev/null); do
+    [[ -d "$candidate" ]] && { probe_runtime="$candidate"; break; }
+  done
+  (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" "$probe_runtime" <<'JS'
 const { createConnection } = require("node:net");
 const { randomBytes } = require("node:crypto");
-const [socketPath, deadlineText] = process.argv.slice(2);
+const [socketPath, deadlineText, runtimeRoot] = process.argv.slice(2);
 const deadlineMs = Number(deadlineText);
 const owners = { a: "ops-probe-a", b: "ops-probe-b" };
 const mark = `probe-${randomBytes(8).toString("hex")}`;
@@ -536,7 +646,7 @@ const call = (request) =>
     });
     socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
   });
-const exec = async (ownerId, argv, { stdin, allowedDomains = [] } = {}) => {
+const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime } = {}) => {
   const started = Date.now();
   const reply = await call({
     method: "exec",
@@ -545,6 +655,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [] } = {}) => {
       argv,
       ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
       allowedDomains,
+      ...(runtime ? { runtime } : {}),
       deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
       maxOutputBytes: 1048576,
     },
@@ -575,6 +686,7 @@ const verdict = (name, pass, detail) => {
   if (!pass) failed += 1;
   console.log(`OPS_PROBE ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify(detail)}`);
 };
+const runnerTiming = "const { execFileSync } = require(\"node:child_process\");\nconst fs = require(\"node:fs\");\nconst root = \"/opt/himawari/node_modules/@himawari-agent\";\nconst runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;\nif (!fs.existsSync(runner)) { console.log(\"runner_missing\"); process.exit(0); }\nconst cache = \"/tmp/ops-probe-compile-cache\";\nconst time = (name, args, env = {}) => {\n  const started = Date.now();\n  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: \"ignore\", timeout: 60000 }); } catch {}\n  return `${name}=${Date.now() - started}`;\n};\nconst results = [\n  time(\"node\", [\"-e\", \"0\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runtime_pi_import\", [\"--input-type=module\", \"-e\", `await import(\"${root}/runtime-pi/dist/index.js\")`]),\n  time(\"runner_compile_cache_cold\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n  time(\"runner_compile_cache_warm\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n];\nlet files = 0;\nconst readStarted = Date.now();\nconst walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(\".js\") && files < 3000) { fs.readFileSync(full); files += 1; } } };\nwalk(\"/opt/himawari/node_modules\");\nresults.push(`read_${files}_js_files=${Date.now() - readStarted}`);\nfs.rmSync(cache, { recursive: true, force: true });\nconsole.log(results.join(\" \"));\n";
 const main = async () => {
   const write = await exec(owners.a, ["sh", "-c", 'printf %s "$1" > "$HOME/ops-probe.txt" && cat "$HOME/ops-probe.txt"', "sh", mark]);
   verdict("computer_runs_commands", write.exitCode === 0 && write.stdout === mark, { exitCode: write.exitCode, error: write.error, detail: write.detail, seconds: write.seconds });
@@ -592,6 +704,16 @@ const main = async () => {
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  const timings = [];
+  for (const [label, argv] of [["true", ["true"]], ["true", ["true"]], ["true", ["true"]], ["node", ["node", "-e", "0"]], ["node", ["node", "-e", "0"]]]) {
+    const timed = await exec(owners.a, argv);
+    timings.push([label, Number(timed.seconds), timed.exitCode ?? timed.error ?? null]);
+  }
+  console.log(`OPS_PROBE_EXEC_SECONDS ${JSON.stringify(timings)}`);
+  if (runtimeRoot) {
+    const runner = await exec(owners.a, ["node", "-e", runnerTiming], { runtime: runtimeRoot });
+    console.log(`OPS_PROBE_RUNNER_MS ${String(runner.stdout ?? "").trim().slice(0, 600) || JSON.stringify({ exitCode: runner.exitCode, error: runner.error, detail: runner.detail })}`);
+  } else console.log("OPS_PROBE_RUNNER_MS no_runtime_label");
   console.log(`OPS_PROBE_RESULT failed=${failed}`);
   process.exitCode = failed === 0 ? 0 : 1;
 };
@@ -601,6 +723,17 @@ main().catch((error) => {
 });
 JS
   )
+  local status=$? container step started
+  container="$("$docker_bin" ps --latest --quiet --filter label=io.himawari.computer 2>/dev/null)"
+  if [[ -n "$container" ]]; then
+    for step in "container inspect $container" "network ls --quiet" "exec $container true" "exec $container true" "exec $container node -e 0"; do
+      started="$(date +%s%N)"
+      # shellcheck disable=SC2086
+      "$docker_bin" $step >/dev/null 2>&1
+      echo "OPS_PROBE_DOCKER_MS ${step%% *} ${step##* } $(( ($(date +%s%N) - started) / 1000000 ))"
+    done
+  fi
+  return "$status"
 }
 
 if [[ "$action" == computers-probe ]]; then
@@ -1099,6 +1232,34 @@ JS
   ) 2>&1 | cut -c1-12000
 }
 
+sandbox_operations_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_SANDBOX unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+console.log(`OPS_SANDBOX_RECORDS ${JSON.stringify(all("SELECT json_extract(r.plan_json, '$.operation') AS operation, json_extract(r.plan_json, '$.operationContract.kind') AS contract_kind, json_extract(r.plan_json, '$.operationContract.version') AS contract_version, r.preparation_state, EXISTS (SELECT 1 FROM sandbox_workspace_occupancy o WHERE o.job_id = r.job_id AND o.released_at IS NULL) AS occupying, count(*) AS n, min(r.started_at) AS first_started_at, max(r.started_at) AS last_started_at FROM sandbox_execution_records r GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"))}`);
+console.log(`OPS_SANDBOX_LEGACY_JOBS ${JSON.stringify(all("SELECT json_extract(plan_json, '$.operation') AS operation, json_extract(observation_json, '$.state') AS state, count(*) AS n FROM sandbox_jobs GROUP BY 1, 2 ORDER BY 1, 2"))}`);
+console.log(`OPS_SANDBOX_COPY_STATE ${JSON.stringify(all("SELECT CASE WHEN key LIKE 'host-workspace:file-operation:%' THEN 'host-workspace:file-operation' WHEN key LIKE 'host-workspace:host-trash:%' THEN 'host-workspace:host-trash' WHEN key LIKE 'workspace-copy-selection:%' THEN 'workspace-copy-selection' ELSE 'workspace-copy' END AS kind, json_extract(value_json, '$.workspaceRef') IS NOT NULL AS selects_copy, count(*) AS n FROM product_state_records WHERE key LIKE 'host-workspace:%' OR key LIKE 'workspace-copy%' GROUP BY 1, 2 ORDER BY 1, 2"))}`);
+const commands = [];
+for (const table of ["command_results", "governance_mutation_receipts", "thread_command_receipts"]) {
+  const rows = all(`SELECT command_type, count(*) AS n FROM ${table} WHERE command_type LIKE 'workspace.copy.%' GROUP BY 1 ORDER BY 1`);
+  commands.push({ table, rows });
+}
+console.log(`OPS_SANDBOX_COPY_COMMANDS ${JSON.stringify(commands)}`);
+JS
+  ) 2>&1 | cut -c1-12000
+}
+
 developer_numbers_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_DEVELOPER unavailable node=$node_bin database=$database"
@@ -1239,10 +1400,10 @@ for (const row of releases) {
   if (commit) {
     try {
       const [first, ...rest] = execFileSync("git", ["-C", `${process.argv[3]}/ops-mirror.git`, "log", "-1", "--format=%s%n%b", commit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").map((line) => line.trim());
-      const merged = /^Merge pull request #(\d+) /u.exec(first);
-      const squashed = /\(#(\d+)\)$/u.exec(first);
+      const merged = /^Merge pull request \x23(\d+) /u.exec(first);
+      const squashed = /\(\x23(\d+)\)$/u.exec(first);
       pr = merged ? Number(merged[1]) : squashed ? Number(squashed[1]) : null;
-      subject = ((merged ? rest.find((line) => line) : first) ?? first).replace(/ \(#\d+\)$/u, "").slice(0, 200) || null;
+      subject = ((merged ? rest.find((line) => line) : first) ?? first).replace(/ \(\x23\d+\)$/u, "").slice(0, 200) || null;
     } catch {}
   }
   console.log(`OPS_DEVELOPER_RELEASE_COMMIT ${JSON.stringify({ release: row.release, commit, pr, subject })}`);
@@ -1257,6 +1418,12 @@ JS
 
 if [[ "$action" == budget-ledger ]]; then
   budget_ledger_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == sandbox-operations ]]; then
+  sandbox_operations_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

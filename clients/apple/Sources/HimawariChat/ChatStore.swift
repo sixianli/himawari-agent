@@ -42,9 +42,14 @@ public final class ChatStore {
     public private(set) var streamingRuns: [String: String] = [:]
     public private(set) var streamingVisibleRuns: [String: String] = [:]
     public internal(set) var connection: ChatConnection = .offline {
-        didSet { notice?.connectionChanged(online: connection == .online) }
+        didSet {
+            notice?.connectionChanged(online: connection == .online)
+            onConnectionChange?(connection == .online, offlineShown)
+        }
     }
-    public internal(set) var offlineShown = false
+    public internal(set) var offlineShown = false {
+        didSet { if offlineShown != oldValue { onConnectionChange?(connection == .online, offlineShown) } }
+    }
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
@@ -65,6 +70,7 @@ public final class ChatStore {
     @ObservationIgnored private var createdRevisions: [String: Int] = [:]
     @ObservationIgnored private var pendingTextRefs: Set<String> = []
     @ObservationIgnored private var executionLoads = ReloadGate<String>()
+    @ObservationIgnored private var executionShownThrough: [String: Int] = [:]
     @ObservationIgnored private var backgroundLoads = ReloadGate<String>()
     @ObservationIgnored private var threadLoads = ReloadGate<String>()
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
@@ -78,6 +84,7 @@ public final class ChatStore {
     @ObservationIgnored private var notice: OfflineNotice?
     @ObservationIgnored private var networkWatch: NetworkChangeWatch?
     @ObservationIgnored public var onNotification: (@MainActor (DeviceStreamEvent) -> Void)?
+    @ObservationIgnored public var onConnectionChange: (@MainActor (_ online: Bool, _ offlineShown: Bool) -> Void)?
 
     public init(
         api: DeviceAPI,
@@ -371,6 +378,39 @@ public final class ChatStore {
         }
     }
 
+    func apply(_ push: ExecutionPush) async {
+        guard !frozen, details[push.threadId] != nil || executions[push.runId] != nil else { return }
+        if let merged = ExecutionMerge.appending(push, to: executions[push.runId], shownThrough: executionShownThrough[push.runId]) {
+            if executions[push.runId] != merged { executions[push.runId] = merged }
+        } else {
+            await loadExecution(push.runId, in: push.threadId)
+            if let merged = ExecutionMerge.appending(push, to: executions[push.runId], shownThrough: push.afterSequence), executions[push.runId] != merged {
+                executions[push.runId] = merged
+            }
+        }
+        executionShownThrough[push.runId] = max(executionShownThrough[push.runId] ?? 0, push.traceSequence)
+        follow(push)
+    }
+
+    private func follow(_ push: ExecutionPush) {
+        guard let detail = details[push.threadId] else { return }
+        guard let index = detail.runs.firstIndex(where: { $0.runId == push.runId }) else {
+            Task { [weak self] in await self?.reload(push.threadId) }
+            return
+        }
+        let listed = detail.runs[index]
+        guard push.runRevision > listed.revision else { return }
+        var runs = detail.runs
+        runs[index] = ThreadRunSummary(runId: push.runId, revision: push.runRevision, status: push.runStatus)
+        details[push.threadId] = ThreadDetail(thread: detail.thread, messages: detail.messages, runs: runs, nextSequence: detail.nextSequence)
+        if ProcessLine.terminalRunStatuses.contains(push.runStatus), !ProcessLine.terminalRunStatuses.contains(listed.status) {
+            Task { [weak self] in
+                await self?.reload(push.threadId)
+                await self?.refreshBackgroundWork()
+            }
+        }
+    }
+
     public func taskTree(_ runId: String) async -> BackgroundWork? {
         guard !frozen else { return nil }
         return try? await api.taskTree(runId: runId)
@@ -556,6 +596,8 @@ public final class ChatStore {
             reply.apply(chunk)
             streaming[chunk.threadId] = reply
             StreamingLog.received(chunk, kept: true, shown: reply.text.count, fresh: existing == nil)
+        case let .executionRecords(push):
+            await apply(push)
         case let .executionChanged(threadId, runId):
             Task { [weak self] in
                 guard let self else { return }

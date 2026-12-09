@@ -167,8 +167,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "perception.deletion.plan"),
   query("v2", "perception.deletion.read"),
   change("v2", "perception.records.delete"),
-  query("v2", "think.settings.read"),
-  ownSideChange("v2", "think.settings.change"),
   query("v2", "timers.read"),
   routine("v2", "timers.change"),
   query("v2", "sensitive.interceptions.read"),
@@ -212,7 +210,8 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   ownSideChange("v2", "device.rename"),
   change("v2", "device.revoke"),
   query("v2", "server.status.read"),
-  query("v2", "developer.overview.read"),
+  query("v2", "developer.screen.read"),
+  routine("v2", "app.report.submit"),
   query("v2", "login.devices.read"),
   change("v2", "login.device.revoke"),
   change("v2", "login.devices.revoke_others"),
@@ -325,6 +324,7 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
       "thread.event",
       "thread.execution_changed",
       "thread.execution_text",
+      "thread.execution_records",
     ],
   });
 

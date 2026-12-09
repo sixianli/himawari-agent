@@ -6,7 +6,6 @@ import {
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { type InboxScope, ProductionInbox } from "./production-inbox.js";
-import type { ProductionInboxSettings } from "./production-inbox-settings.js";
 import { type InboxDelivery, InboxLoop, ProductionInboxWorker } from "./production-inbox-worker.js";
 
 export function productionInbox(options: {
@@ -16,11 +15,8 @@ export function productionInbox(options: {
   readonly protector: PayloadProtectorPort;
   readonly clock: () => string;
   readonly delivery?: InboxDelivery;
-  readonly settings?: Pick<ProductionInboxSettings, "overrides">;
   readonly onDiagnostic?: (event: Record<string, string>) => void;
 }) {
-  const settings = options.settings;
-  const overrides = settings ? () => settings.overrides() : undefined;
   const { configuration, payloads, protector } = options;
   const policy = configuration.runPolicy?.inbox ?? {};
   const clock = { now: options.clock };
@@ -37,7 +33,6 @@ export function productionInbox(options: {
     protector,
     clock,
     limits,
-    ...(overrides ? { overrides } : {}),
   });
   const diagnostic = options.onDiagnostic ?? (() => undefined);
   if (!options.delivery) return { inbox, worker: undefined, loop: undefined };
@@ -52,7 +47,6 @@ export function productionInbox(options: {
     runTimeoutMs: (runTimeoutMinutes ?? INBOX_LOOP_DEFAULTS.runTimeoutMinutes) * 60_000,
     ...(eventsPerRun === undefined ? {} : { eventsPerRun }),
     ...(limits.maxAttempts === undefined ? {} : { maxAttempts: limits.maxAttempts }),
-    ...(overrides ? { overrides } : {}),
     onFailure: (entryId, error) =>
       diagnostic({
         event: "inbox.failed",
@@ -62,10 +56,7 @@ export function productionInbox(options: {
   });
   const loop = new InboxLoop({
     worker,
-    intervalMs: async () => {
-      const value = (await overrides?.().catch(() => undefined))?.["idleSeconds"];
-      return (value ?? idleSeconds ?? INBOX_LOOP_DEFAULTS.idleSeconds) * 1000;
-    },
+    intervalMs: (idleSeconds ?? INBOX_LOOP_DEFAULTS.idleSeconds) * 1000,
     onFailure: (error) =>
       diagnostic({
         event: "inbox.loop_failed",

@@ -2,7 +2,7 @@
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
 == inbox.reminder-due ==
-用途：主人定的提醒到点时送进主对话的那件事的正文：提醒原文、定的时间，以及这一条要单独用 user_notify 说
+用途：用户定的提醒到点时送进主对话的那件事的正文：提醒原文、定的时间，以及这一条要单独用 user_notify 说
 位置：last-user-message　输出：free-text
 运行时填入：text、due（下面用 ⟦名字⟧ 标出）
 ----

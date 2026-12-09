@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import HimawariCore
 import HimawariListenUI
+import HimawariManage
 import HimawariSenses
 import UIKit
 
@@ -11,6 +12,7 @@ public enum PushBridge {
 
 public final class HimawariAppDelegate: NSObject, UIApplicationDelegate {
     public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        AppLaunchClock.processLaunched(inForeground: application.applicationState != .background)
         NotificationRouter.shared.install()
         #if os(iOS)
         HealthWake.install()

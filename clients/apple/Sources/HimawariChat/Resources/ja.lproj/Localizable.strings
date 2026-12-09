@@ -7,6 +7,8 @@
 "chat.queued.discard" = "送らない";
 "common.ok" = "OK";
 "process.thinking" = "考え中";
+"process.preparing" = "準備中";
+"process.answering" = "回答を書いています";
 "process.offline" = "つながっていません。つながったら続きを返します";
 "process.waiting" = "同意待ち";
 "process.expand" = "各ステップを表示";

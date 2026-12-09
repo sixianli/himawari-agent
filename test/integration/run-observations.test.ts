@@ -230,12 +230,12 @@ async function service(options: { readonly observe: boolean }) {
       firstTexts: read.prepare("SELECT run_id AS runId FROM run_first_text_observations").all() as {
         runId: string;
       }[],
-      metrics: await repository.developerMetrics().read({
+      metrics: await repository.developerMetrics().readFacts({
         ownerId,
         agentId,
         since: "2026-12-06T00:00:00.000Z",
         until: "2026-12-08T00:00:00.000Z",
-        stuckBefore: "2026-12-06T00:00:00.000Z",
+        spendSince: "2026-12-06T00:00:00.000Z",
       }),
     };
   } finally {
@@ -254,12 +254,14 @@ describe("[ADR-0327] a real run leaves the numbers the developer overview reads"
       { runId: observed.runId, toolCallId: "call-tokyo", tool: "weather", outcome: "succeeded" },
     ]);
     expect(observed.firstTexts).toEqual([{ runId: observed.runId }]);
-    expect(observed.metrics.firstTextMs).toHaveLength(1);
-    expect(
-      observed.metrics.toolCalls.map(({ tool, outcome, count }) => ({ tool, outcome, count })),
-    ).toEqual([
-      { tool: "weather", outcome: "failed", count: 1 },
-      { tool: "weather", outcome: "succeeded", count: 1 },
+    expect(observed.metrics.runs).toEqual([
+      expect.objectContaining({
+        id: observed.runId,
+        source: "user_message",
+        firstTextAt: expect.any(String),
+        toolCalls: 2,
+        toolFailures: 1,
+      }),
     ]);
   });
 
@@ -268,7 +270,8 @@ describe("[ADR-0327] a real run leaves the numbers the developer overview reads"
     expect(observed.status).toBe("completed");
     expect(observed.toolCalls).toEqual([]);
     expect(observed.firstTexts).toEqual([]);
-    expect(observed.metrics.toolCalls).toEqual([]);
-    expect(observed.metrics.firstTextMs).toEqual([]);
+    expect(observed.metrics.runs).toEqual([
+      expect.objectContaining({ firstTextAt: null, toolCalls: 0, toolFailures: 0 }),
+    ]);
   });
 });

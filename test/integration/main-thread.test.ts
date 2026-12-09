@@ -360,7 +360,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
     const gateway = new ProductThreadGatewayAdapter({
       repository: threads,
       execution: {
-        read: async () => undefined,
+        read: async () => ({ records: [], nextSequence: null }),
         observeRun: async () => ({
           traceSequence: 0,
           checkpointRevision: null,

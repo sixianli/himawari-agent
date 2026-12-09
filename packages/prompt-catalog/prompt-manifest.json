@@ -1,8 +1,8 @@
 {
   "approval.board.header": {
-    "sha256": "b0c9f56eb1b5430bd78511463a591f50151ed678744374b6b4d3028ea3e1e4be",
-    "changedIn": "ADR 0299",
-    "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
+    "sha256": "266fc69cde58d0a5aed575df18ae7ada112c8ac597f8603c4ce855cbc461cbc3",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "approval.board.line": {
     "sha256": "9d0159a7113d9a790477d198ba83f1007ce2720bedccd50f436276d791abdfae",
@@ -10,9 +10,9 @@
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
   "authorization.owner-intent-question": {
-    "sha256": "afce65646dc2f8bdc9076fd00806baa60eaee67805e089047ea244da805af01c",
-    "changedIn": "ADR 0257",
-    "reason": "新增：读过外来内容之后要做有后果的小事时，让判断模型只凭主人亲口说过的话看主人是不是已经明说要做"
+    "sha256": "7f356095c7b12bf871dc4d55d6e1ed5674dc2a0418c5725d6954d88ccdb2c368",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "background.done.command": {
     "sha256": "6b2b940c870807839122907dea98ccb0c6fe05f65ade487ff2c620de3e86cb82",
@@ -180,9 +180,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "798853be13abf4df62cc5095659f31a318040c320a056562a25d1a27b435f0e9",
-    "changedIn": "提示词改版 PR③",
-    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；身份说明里不写这一轮不一定有的工具名"
+    "sha256": "f3a3d96c1ad9fd4689f33f63549b8c758484ceef39aa61f94b39e2adcdc90ddc",
+    "changedIn": "首字慢方案一",
+    "reason": "多步任务第一次调工具前先用一句话说打算怎么做"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -825,14 +825,14 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "perception.extract": {
-    "sha256": "a733d4be5215106cf9e68aa742d122707d55563f2e596b0fab83e74975ac194c",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "69ca061bc8efabc961aaf03e74d3560c805f507db96f6d3722b8de7dd26a2058",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "perception.extract.calendar-header": {
-    "sha256": "62e60932c45d5d6a400ac46e914ee2a27932490be68a80e6006d86fc4ff28698",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "1f9b5ce1982bd85955a02dd85cdb3082b4a72e407a94ecaa940e4d3e2a59c81a",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "perception.extract.continued-note": {
     "sha256": "6442d0c93d5efae1a0d1d1e845f733a979ce25da88aeb0f4d0d833e5f50bf94e",
@@ -840,9 +840,9 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "perception.extract.open-todos-header": {
-    "sha256": "2f05f1c93c2b7170b1ea84996d9e12923eb9337a280a6149f512db408cd3e804",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "e16e7e2c26103a6302eac87de6e9a78d1b1e9957817bd9ec1680cd86751e452c",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "perception.extract.records-header": {
     "sha256": "45092b26cad3556dddea528e908310e8cb5ff83be2f0d247df446259148d0d0f",
@@ -850,14 +850,14 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "perception.image.understand": {
-    "sha256": "c5657895b67fc6947bb78b8bf15e0d85ca45fabc926fe9139b9d0322b916696f",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "0a1df69a85dabafe57c3fe8ae3274350ea7bc366ed27fc25e886c63516163e05",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "perception.now-header": {
-    "sha256": "717130edd1cf2ec9b6ba5f1d0bdb3f20f86384e6745586712f1e053a7aa7918e",
-    "changedIn": "ADR 0230",
-    "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
+    "sha256": "7f3d7dfe21a7138d09d616deafb14ef4439701cfcf78b34285bc838cf5ec7614",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "proposals.board.header": {
     "sha256": "6a0d0e6ae0bf4133f93dea6a3a5393ee81d924b0bb9e7c3de95da802cd9f921e",
@@ -895,9 +895,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "review.prereview": {
-    "sha256": "b4a2529b91a91177aae2b4203f8fe4d23b8135bcc659b73c24ecc8e28a1ecda6",
-    "changedIn": "P4-8",
-    "reason": "新增：每天打分前让模型盲评一条决策，统计和主人评价的一致率"
+    "sha256": "dbd24a93b5d00bca98bcc23b6c7178d7f9bfc408b829a77b3a8ee7907dd63e68",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "review.typesafe-questions": {
     "sha256": "693762a6b2f60f490e1217f79dea053f4319292232d8043fc8194e949232ac0d",
@@ -905,9 +905,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "rule.review": {
-    "sha256": "81d386ad3305c145522fe129882843b6b12888ab8d7bf3562bdfd17e89ec2a73",
-    "changedIn": "ADR 0232",
-    "reason": "新增：规则的来源记忆被改后，请模型按改后的主人原话重译规则，供程序和现有规则比较"
+    "sha256": "95315ca61e0be8fad019006bd8c9d943113eff9cc0bcb2dba38d21326edeaca2",
+    "changedIn": "提示词改版 PR④",
+    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "rule.review.instructions-header": {
     "sha256": "bc69f86b71bed300c90480a913df92a23d47cfc50e02b1c5331d016e6b8b1156",
@@ -1528,9 +1528,9 @@
     }
   },
   "tools.offer-options": {
-    "sha256": "81beef1cf460166946e002bd0afa6675cbcf811b574ad4b4633a8071c4a327e5",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "b9cb47be35f1bb3fd81fa76067c5f4b9341381a560de92453a57dee07c404de6",
+    "changedIn": "I-261130-3mkp 先做后问",
+    "reason": "Andy 12-07 截图：让做广西游 PDF，模型先列默认方案和四个问题、说“你回一句我就开始”。改成信息够做第一版就按合理假设做完再让用户改，只有做不下去或花钱、外发、撤不回才先问；选项是做完之后的下一步，不是先停下来的理由"
   },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",

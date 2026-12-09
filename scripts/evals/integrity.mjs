@@ -369,10 +369,10 @@ export function evaluate({ base, head, changed }) {
   return items;
 }
 
-export function fingerprint(items, headBlob) {
+export function fingerprint(items, ownChange) {
   const hash = createHash("sha256");
   for (const item of items) {
-    hash.update(`${item.file}\0${item.detail}\0${headBlob(item.file) ?? "deleted"}\n`);
+    hash.update(`${item.file}\0${item.detail}\0${ownChange(item.file)}\n`);
   }
   return hash.digest("hex").slice(0, 16);
 }
@@ -386,12 +386,15 @@ export function checkRefs(root, baseRef, headRef) {
   const head = gitTree(root, headRef);
   const items = evaluate({ base, head, changed });
   const print = fingerprint(items, (file) =>
-    head.has(file) ? git(root, ["rev-parse", `${headRef}:${file}`]).trim() : null,
+    git(root, ["diff", "--no-renames", "--no-ext-diff", "-U0", mergeBase, headRef, "--", file])
+      .split("\n")
+      .filter((line) => /^[-+]/.test(line) && !/^(---|\+\+\+) /.test(line))
+      .join("\n"),
   );
   return { mergeBase, items, fingerprint: print };
 }
 
-export function decide({ items, fingerprint: print, comments, owner }) {
+export function decide({ items, fingerprint: print, comments, owner, pushedAt = null }) {
   if (items.length === 0)
     return { state: "success", description: "没有删减或放宽评测", postComment: false };
   const marker = `${COMMENT_MARKER}${print} -->`;
@@ -399,33 +402,47 @@ export function decide({ items, fingerprint: print, comments, owner }) {
     (comment) => comment.user?.login === BOT_LOGIN && comment.body?.includes(COMMENT_MARKER),
   );
   const latest = notices.at(-1);
-  if (!latest || !latest.body.includes(marker))
-    return {
-      state: "failure",
-      description: `删减或放宽了评测，等 ${owner} 在 PR 里回复 ${APPROVAL_COMMAND}`,
-      postComment: true,
-    };
-  const approved = comments.some(
-    (comment) =>
-      comment.user?.login === owner &&
-      (comment.performed_via_github_app ?? null) === null &&
-      typeof comment.body === "string" &&
-      comment.body.trim() === APPROVAL_COMMAND &&
-      Date.parse(comment.created_at) > Date.parse(latest.created_at),
-  );
-  return approved
-    ? {
-        state: "success",
-        description: `${owner} 已同意这次评测改动`,
-        postComment: false,
-        noticeUrl: latest.html_url,
-      }
-    : {
-        state: "failure",
-        description: `删减或放宽了评测，等 ${owner} 在 PR 里回复 ${APPROVAL_COMMAND}`,
-        postComment: false,
-        noticeUrl: latest.html_url,
-      };
+  const noticed = Boolean(latest?.body.includes(marker));
+  const since = pushedAt ?? (noticed ? latest.created_at : null);
+  const approved =
+    since !== null &&
+    comments.some(
+      (comment) =>
+        comment.user?.login === owner &&
+        (comment.performed_via_github_app ?? null) === null &&
+        typeof comment.body === "string" &&
+        comment.body.trim() === APPROVAL_COMMAND &&
+        Date.parse(comment.created_at) > Date.parse(since),
+    );
+  return {
+    state: approved ? "success" : "failure",
+    description: approved
+      ? `${owner} 已同意这次评测改动`
+      : `删减或放宽了评测，等 ${owner} 在 PR 里回复 ${APPROVAL_COMMAND}`,
+    postComment: !noticed,
+    ...(noticed ? { noticeUrl: latest.html_url } : {}),
+  };
+}
+
+export function commitsWithSamePrint(root, baseRef, headRef, print) {
+  const commits = git(root, ["rev-list", "--first-parent", headRef, `^${baseRef}`])
+    .split("\n")
+    .filter(Boolean);
+  const same = [];
+  for (const commit of commits) {
+    if (checkRefs(root, baseRef, commit).fingerprint !== print) break;
+    same.push(commit);
+  }
+  return same;
+}
+
+export function earliestPush(runsByCommit) {
+  const times = runsByCommit
+    .flat()
+    .filter((run) => run.event === "pull_request")
+    .map((run) => run.created_at)
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
+  return times[0] ?? null;
 }
 
 export function noticeBody(items, print, owner) {
@@ -480,7 +497,20 @@ async function runOnGitHub({ root, repository, number, baseRef, token }) {
     throw new Error(`EVAL_INTEGRITY_HEAD_MOVED ${resolvedHead} ${headSha}`);
   const result = checkRefs(root, baseRef, headSha);
   const comments = await allComments(token, repository, number);
-  const decision = decide({ ...result, comments, owner });
+  let pushedAt = null;
+  if (result.items.length > 0) {
+    const runsByCommit = [];
+    for (const commit of commitsWithSamePrint(root, baseRef, headSha, result.fingerprint)) {
+      const runs = await api(
+        token,
+        "GET",
+        `/repos/${repository}/actions/runs?head_sha=${commit}&event=pull_request&per_page=100`,
+      );
+      runsByCommit.push(runs.workflow_runs);
+    }
+    pushedAt = earliestPush(runsByCommit);
+  }
+  const decision = decide({ ...result, comments, owner, pushedAt });
   let targetUrl = decision.noticeUrl;
   if (decision.postComment) {
     const posted = await api(token, "POST", `/repos/${repository}/issues/${number}/comments`, {
