@@ -1,38 +1,38 @@
 import { createHash } from "node:crypto";
 import {
-  ACTION_KIND_RISK_BASELINE,
   ACTION_HOLD_DEFAULT_SECONDS,
   ACTION_HOLD_MAXIMUM_SECONDS,
   ACTION_HOLD_SETTING_KEY,
+  ACTION_KIND_RISK_BASELINE,
   ACTION_LEDGER_LOCALES,
+  ACTION_RULE_IDS,
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerBasis,
   type ActionLedgerEntry,
   type ActionLedgerStorePort,
-  ACTION_RULE_IDS,
+  ActionPolicyService,
   type ApprovalAskedBecause,
   type ApprovalDisplayInput,
   type ApprovalRequest,
-  ActionPolicyService,
-  actionGateFacts,
   type AuditLedgerPort,
   type AuthorityFence,
   type AuthorizationStorePort,
+  actionGateFacts,
   BUILT_IN_ACTION_RULES,
   type CapabilityAuthorizationFactsPort,
   type ClockPort,
   computeActionRisk,
   decideActionRules,
   type GovernedActionIntent,
-  type IdGeneratorPort,
   type IdempotentAgentCommand,
+  type IdGeneratorPort,
   type PermissionDecision,
   POLICY_FACT_CODES,
   type PolicyFactCode,
   type ProductConfiguration,
   RUN_SOURCE_FACT,
-  RuleJudge,
   type RuleHit,
+  RuleJudge,
   type RuleRecord,
   type RunExecutionSource,
   type RunExecutionSourcePort,
@@ -50,9 +50,9 @@ import {
 } from "./context-external-content.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import type { OwnerIntentGate } from "./owner-intent-gate.js";
-import type { ProductionMessageOptions } from "./production-message-options.js";
 import { appendAuditRecord, applyOwnerPolicyAuthorization } from "./owner-policy-authorization.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
+import type { ProductionMessageOptions } from "./production-message-options.js";
 import { BUILT_IN_CAPABILITY_VERSION, builtInCapabilityFacts } from "./production-tool-actions.js";
 
 export { parameterFingerprint };
@@ -268,12 +268,7 @@ export class OwnerScopeAuthorization {
     )
       return denied("run_source_unavailable");
     const now = clock.now();
-    const deadline = invocation.executionDeadlineAt;
-    const expiresAt = new Date(
-      deadline !== undefined && Number.isFinite(Date.parse(deadline))
-        ? Date.parse(deadline)
-        : Date.parse(now) + this.#options.intentLifetimeMs,
-    ).toISOString();
+    const expiresAt = new Date(Date.parse(now) + this.#options.intentLifetimeMs).toISOString();
     const inputDigest = digest(invocation.arguments);
     const id = intentIdFor(invocation, extras.step);
     const externalSources = await this.#externalSources(invocation, source);

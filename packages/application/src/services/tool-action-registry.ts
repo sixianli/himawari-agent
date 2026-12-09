@@ -13,7 +13,7 @@ export const TOOL_ACTION_FAMILIES = Object.freeze([
 ] as const);
 export type ToolActionFamily = (typeof TOOL_ACTION_FAMILIES)[number];
 
-export const TOOL_CONTENT_ORIGINS = Object.freeze(["owner_data", "external"] as const);
+export const TOOL_CONTENT_ORIGINS = Object.freeze(["owner_data", "external", "workspace"] as const);
 export type ToolContentOrigin = (typeof TOOL_CONTENT_ORIGINS)[number];
 
 export const TOOL_AUTHORIZATION_PATHS = Object.freeze([
