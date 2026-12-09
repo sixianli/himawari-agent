@@ -87,6 +87,12 @@ public final class DeviceActionsModel {
         allowanceDays = try? await api.allowanceDays()
     }
 
+    public func accessState(_ permission: PermissionState) -> SenseState? {
+        guard let policy else { return nil }
+        let anyAllowed = policy.actions.contains { $0.allowed && permissionOfAction[$0.name] == permission.id }
+        return SenseStateRule.state(permission: permission.status, anyAbilityAllowed: anyAllowed)
+    }
+
     public func loadHandled() async {
         guard let api, approvalsAvailable else { return }
         var all: [PendingApproval] = []
