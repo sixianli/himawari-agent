@@ -458,6 +458,17 @@ public enum DesignTokens {
         public static let segmentInset: CGFloat = 3
     }
 
+    public enum BubbleOwnerPresets {
+        public static let all: [BubbleOwnerPreset] = [
+            BubbleOwnerPreset(id: "sunflower", titleZh: "向日葵金", titleJa: "ひまわり", titleEn: "Sunflower", bubble: PaletteToken(light: RGBA(red: 154 / 255, green: 98 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 154 / 255, green: 98 / 255, blue: 0 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "graphite", titleZh: "石墨灰", titleJa: "グラファイト", titleEn: "Graphite", bubble: PaletteToken(light: RGBA(red: 63 / 255, green: 63 / 255, blue: 61 / 255, alpha: 1), dark: RGBA(red: 85 / 255, green: 85 / 255, blue: 79 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "moss", titleZh: "苔绿", titleJa: "モス", titleEn: "Moss", bubble: PaletteToken(light: RGBA(red: 74 / 255, green: 107 / 255, blue: 58 / 255, alpha: 1), dark: RGBA(red: 74 / 255, green: 107 / 255, blue: 58 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "ocean", titleZh: "海蓝", titleJa: "オーシャン", titleEn: "Ocean", bubble: PaletteToken(light: RGBA(red: 47 / 255, green: 95 / 255, blue: 143 / 255, alpha: 1), dark: RGBA(red: 47 / 255, green: 95 / 255, blue: 143 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "plum", titleZh: "梅紫", titleJa: "プラム", titleEn: "Plum", bubble: PaletteToken(light: RGBA(red: 122 / 255, green: 74 / 255, blue: 122 / 255, alpha: 1), dark: RGBA(red: 122 / 255, green: 74 / 255, blue: 122 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "terracotta", titleZh: "陶土红", titleJa: "テラコッタ", titleEn: "Terracotta", bubble: PaletteToken(light: RGBA(red: 160 / 255, green: 80 / 255, blue: 47 / 255, alpha: 1), dark: RGBA(red: 160 / 255, green: 80 / 255, blue: 47 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+        ]
+    }
+
     public enum TypeScale {
         public static let answer = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.45, face: .system, tracking: 0)
         public static let badge = TypeToken(size: 12, weight: 700, lineHeight: nil, face: .system, tracking: 0)
