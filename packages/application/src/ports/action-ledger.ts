@@ -29,6 +29,10 @@ export const ACTION_HOLD_DEFAULT_SECONDS = 10;
 export const ACTION_HOLD_MAXIMUM_SECONDS = 30;
 export const ACTION_HOLD_SETTING_KEY = "action-hold-seconds";
 export const ACTION_WITHDRAWN_ERROR_CODE = "OWNER_WITHDREW";
+export const ACTION_UNDO_CHANGED_ERROR_CODE = "UNDO_TARGET_CHANGED";
+export const ACTION_UNDO_GONE_ERROR_CODE = "UNDO_TARGET_GONE";
+export const ACTION_UNDO_FAILED_ERROR_CODE = "UNDO_FAILED";
+export type ActionUndoResult = "undone" | "changed" | "gone";
 
 export const ACTION_LEDGER_LOCALES = Object.freeze(["zh", "en", "ja"] as const);
 export type ActionLedgerLocale = (typeof ACTION_LEDGER_LOCALES)[number];
@@ -59,13 +63,13 @@ export interface ActionLedgerEntry extends ActionLedgerScope {
   readonly startedAt: string | null;
   readonly settledAt: string | null;
   readonly holdUntil: string | null;
+  readonly undoOf: string | null;
 }
 
 export type ActionLedgerRecordInput = Omit<
   ActionLedgerEntry,
-  "state" | "basis" | "basisRef" | "errorCode" | "startedAt" | "settledAt" | "holdUntil"
-> &
-  (
+  "state" | "basis" | "basisRef" | "errorCode" | "startedAt" | "settledAt" | "holdUntil" | "undoOf"
+> & { readonly undoOf?: string } & (
     | { readonly state: "asked" }
     | {
         readonly state: "started";

@@ -628,6 +628,75 @@ describe("Task 9 Memory and context formation", () => {
     expect(await formWith(whole, "run-context-whole")).toEqual([null]);
   });
 
+  it("[自动原话] reads this conversation's saved history for recall while memory search is still running", async () => {
+    const adapters = createReferenceAdapterSet({ scope: { ownerId: OWNER_ID, agentId: AGENT_ID } });
+    const trace = new SessionTraceRecorder({
+      trace: adapters.trace,
+      artifacts: adapters.runPayloadArtifacts,
+      protector: adapters.payloadProtector,
+      audit: adapters.audit,
+      clock: adapters.clock,
+      ids: adapters.ids,
+    });
+    const reference = await new RuntimeHistoryService({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      clock: adapters.clock,
+      ids: adapters.ids,
+      artifacts: adapters.runPayloadArtifacts,
+      payloads: adapters.payload,
+      protector: adapters.payloadProtector,
+    }).save({
+      runId: RUN_ID,
+      dataClassification: "private",
+      messages: [
+        { role: "user", content: "all words", timestamp: Date.parse("2026-11-20T03:00:00.000Z") },
+      ],
+    });
+    const steps: string[] = [];
+    let historyRead = () => {};
+    const historyReadSeen = new Promise<void>((resolve) => {
+      historyRead = resolve;
+    });
+    await new ContextFormationService({
+      memory: {
+        search: async (input) => {
+          steps.push("search.started");
+          await Promise.race([historyReadSeen, new Promise((resolve) => setTimeout(resolve, 300))]);
+          steps.push("search.finished");
+          return adapters.memory.search(input);
+        },
+      },
+      trace,
+      artifacts: adapters.runPayloadArtifacts,
+      payloads: adapters.payload,
+      protector: adapters.payloadProtector,
+      clock: adapters.clock,
+      ids: adapters.ids,
+      runtimeHistoryKeptSince: (messages) => {
+        steps.push("history.read");
+        historyRead();
+        return historyKeptSince(messages);
+      },
+      threads: {
+        readContextSnapshot: async () => ({
+          thread: {} as never,
+          messages: [],
+          runStates: [],
+          runtimeHistory: { reference, runState: { runId: RUN_ID, status: "running" } },
+          sourceWatermark: null,
+        }),
+      },
+      conversations: {
+        recall: async () => {
+          steps.push("recall.started");
+          return undefined;
+        },
+      },
+    }).form({ ...request("user_message"), runId: createRunId("run-context-recall-overlap") });
+    expect(steps).toEqual(["search.started", "history.read", "search.finished", "recall.started"]);
+  });
+
   it("[ADR-0286] brings every memory that clears the relevance threshold, with no count cap, and leaves out unrelated ones", async () => {
     const written: DecisionLedgerWrite[] = [];
     const { adapters, service } = createService(undefined, {
