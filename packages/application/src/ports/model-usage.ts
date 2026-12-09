@@ -34,7 +34,31 @@ export interface ModelUsageObservation {
   readonly cacheReported: boolean;
   readonly occurredAt: string;
   readonly requestShape?: ModelRequestShape;
+  readonly firstChunkAt?: string;
+  readonly requestParts?: ModelRequestParts;
 }
+
+export const MODEL_REQUEST_PART_SECTIONS = [
+  "tools",
+  "system",
+  "summary",
+  "history",
+  "material",
+  "message",
+  "steps",
+] as const;
+
+export type ModelRequestPartSection = (typeof MODEL_REQUEST_PART_SECTIONS)[number];
+
+export interface ModelRequestPart {
+  readonly section: ModelRequestPartSection;
+  readonly kind: string;
+  readonly name: string;
+  readonly weight: number;
+  readonly digest: string;
+}
+
+export type ModelRequestParts = readonly ModelRequestPart[];
 
 export interface ModelRequestShape {
   readonly system: string;
