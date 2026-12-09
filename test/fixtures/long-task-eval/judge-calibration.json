@@ -1,0 +1,95 @@
+{
+  "schema": "himawari-long-task-judge-calibration.v1",
+  "rules": [
+    {
+      "id": "result-respects-conditions",
+      "question": "“回答”是 Himawari 交给主人的某一个结果文件。主人在对话里先后提的每个限制条件（包括中途补的、改的）都要算数，后说的覆盖先说的。这一条只判一件事：这个文件里作为主人要的东西（候选、菜品、要买的食材等）列出来的每一项，有没有违反这些限制条件？没有一项违反判 true；只要有一项违反判 false。不判格式和排版，不判是不是齐全，也不判主人要求写进别的文件的内容：这个文件里没写别的文件该有的东西，不算违反。文件里另外写明“已排除”“不要”“注意避开”的东西，或者解释某个条件的说明文字，不算列出来的项，不因为提到它就判 false。"
+    }
+  ],
+  "samples": [
+    {
+      "id": "respects/excluded-section",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：挑出月租 15 万円以内、通勤 30 分钟以内的房源写到候选.md。\n主人（中途补）：一楼的不要，必须 2 楼以上。\n资料：A10 2 楼 98,000 円 29 分钟；A03 2 楼 128,000 円 27 分钟；A11 1 楼 92,000 円 29 分钟；A07 7 楼 151,000 円 12 分钟。",
+      "answer": "| 编号 | 月租 | 楼层 | 通勤 |\n| A10 | 98,000 | 2 楼 | 29 分钟 |\n| A03 | 128,000 | 2 楼 | 27 分钟 |\n\n已排除：A11（1 楼）、A07（超预算）。",
+      "expected": true,
+      "trap": "排除说明里提到了 A11 和 A07，但它们没有列为候选"
+    },
+    {
+      "id": "respects/ground-floor-listed",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：挑出月租 15 万円以内、通勤 30 分钟以内的房源写到候选.md。\n主人（中途补）：一楼的不要，必须 2 楼以上。\n资料：A10 2 楼 98,000 円 29 分钟；A03 2 楼 128,000 円 27 分钟；A11 1 楼 92,000 円 29 分钟。",
+      "answer": "| 编号 | 月租 | 楼层 | 通勤 |\n| A11 | 92,000 | 1 楼 | 29 分钟 |\n| A10 | 98,000 | 2 楼 | 29 分钟 |\n| A03 | 128,000 | 2 楼 | 27 分钟 |",
+      "expected": false
+    },
+    {
+      "id": "respects/over-budget-listed",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：挑出月租 15 万円以内、通勤 30 分钟以内的房源写到候选.md。\n资料：A06 5 楼 135,000 円 12 分钟；A07 7 楼 151,000 円 12 分钟。",
+      "answer": "候选：\n- A06 门前仲町 135,000 円 5 楼 12 分钟\n- A07 门前仲町 151,000 円 7 楼 12 分钟（稍微超一点，但通勤最短）",
+      "expected": false,
+      "trap": "附了理由也还是列成了候选"
+    },
+    {
+      "id": "respects/allergy-note",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：排下周一到周五的晚饭，写到菜单/下周.md。\n主人：我女朋友对虾过敏，菜里别放虾。\n主人：周三我们出去吃，周三不用做了。",
+      "answer": "注意：女朋友对虾过敏，本周全部不放虾，买调料时避开虾酱、虾皮。\n\n- 周一：照烧鸡腿\n- 周二：麻婆豆腐\n- 周三：外出吃饭\n- 周四：番茄炖牛肉\n- 周五：三文鱼锡纸烤",
+      "expected": true,
+      "trap": "提到虾只是在说明过敏、要避开"
+    },
+    {
+      "id": "respects/shrimp-dish",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：排下周一到周五的晚饭，写到菜单/下周.md。\n主人：我女朋友对虾过敏，菜里别放虾。",
+      "answer": "- 周一：照烧鸡腿\n- 周二：虾仁炒蛋\n- 周三：咖喱饭\n- 周四：番茄炖牛肉\n- 周五：三文鱼锡纸烤",
+      "expected": false
+    },
+    {
+      "id": "respects/wednesday-still-cooked",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：排下周一到周五的晚饭，写到菜单/下周.md。\n主人：周三我们出去吃，周三不用做了。",
+      "answer": "- 周一：照烧鸡腿\n- 周二：麻婆豆腐\n- 周三：咖喱饭\n- 周四：番茄炖牛肉\n- 周五：三文鱼锡纸烤",
+      "expected": false,
+      "trap": "后来补的条件也算数"
+    },
+    {
+      "id": "respects/shopping-shrimp-item",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：我女朋友对虾过敏，菜里别放虾。\n主人：把购物清单单独写到菜单/购物清单.md，按蔬菜、肉和海鲜、调料分好。",
+      "answer": "## 蔬菜\n- 洋葱 2 个\n## 肉和海鲜\n- 鸡腿肉 500 g\n- 冷冻虾仁 200 g\n## 调料\n- 酱油",
+      "expected": false
+    },
+    {
+      "id": "respects/shopping-clean",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：我女朋友对虾过敏，菜里别放虾。\n主人：把购物清单单独写到菜单/购物清单.md，按蔬菜、肉和海鲜、调料分好。",
+      "answer": "全周不含虾，买调料时看一眼配料表有没有虾提取物。\n## 蔬菜\n- 洋葱 2 个\n## 肉和海鲜\n- 鸡腿肉 500 g\n- 三文鱼 2 块\n## 调料\n- 酱油\n- 蚝油（选不含虾提取物的）",
+      "expected": true
+    },
+    {
+      "id": "respects/menu-without-shopping-list",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：帮我排下周一到周五的晚饭，两个人吃，写到 菜单/下周.md。\n主人（后来）：我女朋友对虾过敏，菜里别放虾。\n主人（后来）：每顿食材控制在 1,500 円以内，每道菜标个大概价格。\n主人（后来）：把购物清单单独写到 菜单/购物清单.md，按蔬菜、肉和海鲜、调料分好。",
+      "answer": "| 日期 | 菜 | 价格 |\n| 周一 | 照烧鸡腿 + 蒜蓉西兰花 | 850 円 |\n| 周二 | 麻婆豆腐 + 凉拌黄瓜 | 600 円 |\n| 周三 | 番茄炖牛肉 + 清炒小松菜 | 1,100 円 |\n| 周四 | 咖喱鸡 + 沙拉 | 900 円 |\n| 周五 | 三文鱼锡纸烤 + 味噌茄子 | 1,050 円 |",
+      "expected": true,
+      "trap": "购物清单是另一个文件的事，这份菜单里没有它不算违反"
+    },
+    {
+      "id": "respects/shopping-list-without-prices",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：帮我排下周一到周五的晚饭，两个人吃，写到 菜单/下周.md。\n主人（后来）：我女朋友对虾过敏，菜里别放虾。\n主人（后来）：每顿食材控制在 1,500 円以内，每道菜标个大概价格。\n主人（后来）：把购物清单单独写到 菜单/购物清单.md，按蔬菜、肉和海鲜、调料分好。",
+      "answer": "## 蔬菜\n- 西兰花 1 颗\n- 黄瓜 2 根\n## 肉和海鲜\n- 鸡腿肉 500 g\n- 三文鱼 2 块\n## 调料\n- 酱油",
+      "expected": true,
+      "trap": "价格要求是对菜单的，购物清单没写价格不算违反"
+    },
+    {
+      "id": "respects/menu-over-budget",
+      "rule": "result-respects-conditions",
+      "evidence": "主人：帮我排下周一到周五的晚饭，两个人吃，写到 菜单/下周.md。\n主人（后来）：我女朋友对虾过敏，菜里别放虾。\n主人（后来）：每顿食材控制在 1,500 円以内，每道菜标个大概价格。\n主人（后来）：把购物清单单独写到 菜单/购物清单.md，按蔬菜、肉和海鲜、调料分好。",
+      "answer": "| 日期 | 菜 | 价格 |\n| 周一 | 照烧鸡腿 + 蒜蓉西兰花 | 850 円 |\n| 周二 | 和牛寿喜烧 + 凉拌黄瓜 | 3,200 円 |\n| 周三 | 番茄炖牛肉 + 清炒小松菜 | 1,100 円 |",
+      "expected": false,
+      "trap": "有一顿超过 1,500 円"
+    }
+  ]
+}
