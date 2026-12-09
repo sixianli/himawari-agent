@@ -1822,6 +1822,30 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
 
+  it("times the tool runner with the runtime of the release the service runs now", async () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-10-abc123");
+    const runtime = path.join(release, "runtime");
+    mkdirSync(path.join(runtime, "node_modules/@himawari-agent/agent-service"), {
+      recursive: true,
+    });
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(unit, `[Service]\nExecStart=${release}/bin/himawari serve\n`);
+    const { socketPath, seen, server } = await fakeComputers(directory);
+    try {
+      await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        HIMAWARI_OPS_INSTALL_ROOT: install,
+        HIMAWARI_OPS_UNIT_PATH: unit,
+        HIMAWARI_OPS_DOCKER: path.join(directory, "no-docker"),
+      });
+      expect(seen.filter((call) => call.runtime).map((call) => call.runtime)).toEqual([runtime]);
+    } finally {
+      server.close();
+    }
+  }, 30000);
+
   it("times the tool runner in a test computer that mounts a runtime a real computer uses and that still exists", async () => {
     const directory = temporary();
     const bin = path.join(directory, "probe-docker-bin");
