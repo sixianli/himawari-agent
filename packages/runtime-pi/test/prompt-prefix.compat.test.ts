@@ -1251,7 +1251,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (index, body) => {
         PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
         return {
-          text: body.includes("Do NOT continue it") ? "摘要：已聊过。" : `回答${index}`,
+          text: body.includes("不要接着对话") ? "摘要：已聊过。" : `回答${index}`,
         };
       },
       () => undefined,
@@ -1269,7 +1269,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     const parsed = bodies.map((body) => JSON.parse(body));
     const summaries = parsed.filter((body) =>
-      JSON.stringify(body.messages.at(-1)).includes("Do NOT continue it"),
+      JSON.stringify(body.messages.at(-1)).includes("不要接着对话"),
     );
     expect(summaries).toHaveLength(1);
     const summary = summaries[0];
@@ -1305,7 +1305,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       turns,
       (index, body) => {
         PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
-        if (body.includes("Do NOT continue it"))
+        if (body.includes("不要接着对话"))
           return { tool: "reminder_create", input: '{"text":"x","due":"2026-11-06 15:00"}' };
         return { text: `回答${index}` };
       },
@@ -1692,7 +1692,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
         { prompt: "好，先这样", occurredAt: "2026-11-02T00:50:00.000Z" },
       ],
       (index, body) => {
-        if (body.includes("Do NOT continue it")) return { text: "摘要：读过五篇网页。" };
+        if (body.includes("不要接着对话")) return { text: "摘要：读过五篇网页。" };
         PROMPT_TOKENS = index === 4 ? 60_000 : index === 6 ? 90_000 : 20_000;
         if (index < 5)
           return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
@@ -1706,7 +1706,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
       },
     );
     expect(shared[0]).toBe(true);
-    const summary = bodies.find((body) => body.includes("Do NOT continue it")) ?? "";
+    const summary = bodies.find((body) => body.includes("不要接着对话")) ?? "";
     expect(summary).toContain("编号 call-0");
     expect(toolContents(summary).some((content) => content.includes("网页正文0："))).toBe(false);
   });

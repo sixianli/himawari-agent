@@ -5,7 +5,10 @@ import type {
   PayloadProtectorPort,
   RunReconciliationCandidate,
 } from "@himawari-agent/application";
-import { createApplicationServiceIdentityFactory } from "@himawari-agent/application";
+import {
+  createApplicationServiceIdentityFactory,
+  pausedDeadline,
+} from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 
@@ -78,7 +81,8 @@ export function createProductionRunExpiry(options: {
     )
       throw new Error("RUN_EXPIRY_INPUT_INVALID");
     const at = options.clock.now();
-    if (at < frozen.deadlineAt && saved.checkpoint.diagnosticCode !== "RUNTIME_TOOL_RESULT_UNKNOWN")
+    const deadlineAt = pausedDeadline(frozen.deadlineAt, saved.checkpoint, at) ?? frozen.deadlineAt;
+    if (at < deadlineAt && saved.checkpoint.diagnosticCode !== "RUNTIME_TOOL_RESULT_UNKNOWN")
       return false;
     const result = await recovery.settleExpired({
       runId: candidate.runId,
@@ -92,7 +96,7 @@ export function createProductionRunExpiry(options: {
       }),
       frozenInputRef: artifact.payloadRef,
       frozenInputDigest: artifact.contentDigest,
-      originalDeadlineAt: frozen.deadlineAt,
+      originalDeadlineAt: deadlineAt,
       at,
       leaseExpiresAt: new Date(Date.parse(at) + options.executionLeaseDurationMs).toISOString(),
     });
