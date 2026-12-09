@@ -394,8 +394,10 @@ const db = new DatabaseSync(file);
 db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT, thread_id TEXT DEFAULT 'thread:a')");
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, invocation_id TEXT, purpose TEXT, source TEXT, provider TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
-db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, sequence INTEGER, model_ref TEXT, authority_lease_id TEXT, reserved_at TEXT)");
+db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, sequence INTEGER, model_ref TEXT, authority_lease_id TEXT, reserved_at TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
 db.exec("CREATE TABLE capability_invocation_receipts (run_id TEXT, capability_ref TEXT, operation TEXT, input_ref TEXT, requested_at TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, occurred_at TEXT)");
+db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TEXT)");
 db.exec("CREATE TABLE sandbox_execution_records (run_id TEXT, sequence INTEGER, plan_json TEXT, started_at TEXT)");
 db.exec("CREATE TABLE subthreads (status TEXT, created_at TEXT)");
 db.exec("CREATE TABLE thread_messages (thread_id TEXT)");
@@ -413,7 +415,9 @@ db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:a', 'completed', ?, ?)").r
 for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2]])
   db.prepare("INSERT INTO trace_events (run_id, sequence, event_type, payload_ref, occurred_at) VALUES ('run:a', ?, ?, 'payload:the owner asked about dinner', ?)").run(sequence, type, times[time]);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:a', 'inv:1', 'chat', 'agent-stream', 'magpie', 'deepseek', 143295, 812, 0, ?)").run(times[1]);
-db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?)").run(times[0]);
+db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?, 'agent-stream', ?, ?)").run(times[0], times[0], times[1]);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:a', ?)").run(times[2]);
+db.prepare("INSERT INTO run_first_text_observations VALUES ('run:a', ?)").run(times[3]);
 db.prepare("INSERT INTO capability_invocation_receipts VALUES ('run:a', 'web.search', 'search', 'payload:dinner query', ?)").run(times[2]);
 db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?)").run(JSON.stringify({ identity: { toolCallId: "call_1" }, command: "cat dinner.txt" }), times[2]);
 db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
@@ -453,6 +457,11 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PROMPT_BUNDLES [{"generation":2,"origin":"model_changed","created_at_ms":0,"superseded_at_ms":null,"by_this_run":1,"system_sha":"aaaaaaaaaaaa","tools_sha":"bbbbbbbbbbbb","model_ref":"magpie:opencode-go/deepseek-v4.1-flash","thinking_level":"off","answer_locale":"zh-Hans","tool_count":2,"compacted":0,"catalog":"c5e15b6a70f1"},{"generation":1,"origin":"new_thread"',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
+        at(0) +
+        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "lease-secret-should-not-print", "OPS_SEALED"])
