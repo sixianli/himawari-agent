@@ -6,8 +6,8 @@ import { pathToFileURL } from "node:url";
 import Ajv from "ajv";
 import { collectArtifactFiles, contentDigest, digestFile, jsonFile } from "./artifact-files.mjs";
 import {
+  contextDiffers,
   fileSha256,
-  identityDiffers,
   parseArguments,
   readJson,
   repositoryRoot,
@@ -149,9 +149,8 @@ export async function verifyExtractedArtifact(
 ) {
   validateRecord("Context", context);
   const record = assertArtifactRecord(await jsonFile(path.join(directory, "artifact-record.json")));
-  for (const field of Object.keys(context))
-    if (identityDiffers(record.context, context, field))
-      throw new Error(`ARTIFACT_CONTEXT_MISMATCH:${field}`);
+  const differing = contextDiffers(record.context, context);
+  if (differing) throw new Error(`ARTIFACT_CONTEXT_MISMATCH:${differing}`);
   for (const field of ["os", "arch", "abi"])
     if (record.platform[field] !== expectedPlatform[field])
       throw new Error(`ARTIFACT_PLATFORM_MISMATCH:${field}`);

@@ -4,8 +4,12 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { INCIDENT_LIST } from "../../scripts/check-incident-gates.mjs";
-import { RUN_RULE_FILE, readRunClaims } from "../../scripts/check-incident-runs.mjs";
+import { INCIDENT_DIRECTORY, INCIDENT_LIST } from "../../scripts/check-incident-gates.mjs";
+import {
+  RUN_RULE_FILE,
+  readRunClaims,
+  withMainCounts,
+} from "../../scripts/check-incident-runs.mjs";
 
 const roots = [];
 const servers = [];
@@ -515,5 +519,24 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(report).toMatch(/permissions:[\s\S]*?pull-requests: read/);
     const paperwork = readFileSync(".github/workflows/pr-paperwork.yml", "utf8");
     expect(paperwork).toMatch(/permissions:[\s\S]*?pull-requests: read/);
+  });
+});
+
+describe("事故清单：main 上一事故一文件的事故也计入次数", () => {
+  it("把 origin/main 上文件里的事故和更大的次数并进分支自己读到的清单", () => {
+    const root = repository("1");
+    mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
+    writeFileSync(
+      join(root, INCIDENT_DIRECTORY, "I-261207-abcd.md"),
+      `${header}\n| I-261207-abcd | 2026-12-07 | 现象 | 根因 | 3 | 无 | 等 Andy |\n`,
+    );
+    commit(root, "main gets a file incident\n\nIncident: none");
+    execFileSync("git", ["update-ref", "refs/remotes/origin/main", "HEAD"], { cwd: root });
+    const own = [{ id: "I-01", count: "1" }];
+    const merged = withMainCounts(root, own);
+    expect(merged.map(({ id, count }) => [id, count])).toEqual([
+      ["I-01", "1"],
+      ["I-261207-abcd", "3"],
+    ]);
   });
 });

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import {
   chmod,
   cp,
@@ -21,7 +21,12 @@ import {
   contentDigest,
   digestFile,
 } from "../../scripts/ci/artifact-files.mjs";
-import { fileSha256, repositoryRoot, safeRelativePath } from "../../scripts/ci/contracts.mjs";
+import {
+  contextDiffers,
+  fileSha256,
+  repositoryRoot,
+  safeRelativePath,
+} from "../../scripts/ci/contracts.mjs";
 import {
   assertArtifactRecord,
   runArchiveTool,
@@ -701,6 +706,22 @@ describe("same-artifact verification", () => {
     ).rejects.toThrow(/inner-fixture/);
   });
 
+  it("accepts a build made in an earlier attempt when only failed jobs are re-run (attempt 1 record, attempt 3 test run)", async () => {
+    const { payload } = await fixture();
+    const rerun = { ...context, attempt: 3 };
+    expect(contextDiffers(context, rerun)).toBeUndefined();
+    expect((await verifyExtractedArtifact(payload, { context: rerun })).context).toEqual(context);
+    expect(contextDiffers(rerun, context)).toBe("attempt");
+    expect(contextDiffers(context, { ...context, testedSha: "b".repeat(40) })).toBe("testedSha");
+  });
+  it("the install-permissions integration test compares the recorded context with the same rule instead of strict equality", () => {
+    const source = readFileSync(
+      path.join(repositoryRoot, "test/integration/node-runtime-installation-permissions.test.ts"),
+      "utf8",
+    );
+    expect(source).toContain("contextDiffers(");
+    expect(source).not.toMatch(/manifest\.context\)\.toEqual/u);
+  });
   it("checks exact regular-file bytes, modes, dependency identity and platform", async () => {
     const { payload } = await fixture();
     expect((await verifyExtractedArtifact(payload, { context })).context).toEqual(context);

@@ -101,7 +101,7 @@ struct SenseDetailView: View {
     }
 
     private var caption: String? {
-        if model.state(item) == .serverPaused { return L.text("state.paused") }
+        if model.state(item) == .serverPaused { return SenseState.serverPaused.label }
         if item.isMirror {
             return model.mirrorCounts[item].map { L.format("item.\(item.rawValue).synced", $0) }
         }

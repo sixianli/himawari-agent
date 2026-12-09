@@ -8,6 +8,7 @@ import {
   type RunModelSelection,
   ThreadCommandService,
   ThreadQueryService,
+  type ToolActionRow,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -30,6 +31,7 @@ import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scop
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import {
   OfferOptionsInputError,
+  optionActionNeedsPresence,
   ProductionMessageOptions,
 } from "../../apps/agent-service/src/production-message-options.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
@@ -59,7 +61,7 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 const directories: string[] = [];
 const closers: (() => Promise<void>)[] = [];
 
-async function fixture() {
+async function fixture(extraRows: readonly ToolActionRow[] = []) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-options-"));
   directories.push(stateRoot);
   await mkdir(path.join(stateRoot, "data"));
@@ -112,7 +114,7 @@ async function fixture() {
     clock: { now },
   });
   const lease = () => ({ leaseId: LEASE_ID, fencingToken: 1 });
-  const registry = productionToolActionRegistry();
+  const registry = productionToolActionRegistry(extraRows);
   let mainId: string | undefined;
   const options = new ProductionMessageOptions({
     ownerId: OWNER_ID,
@@ -391,6 +393,7 @@ describe("options under her messages", () => {
         label: "查哪家最便宜",
         reason: null,
         action: null,
+        ownerPresence: false,
         launch: null,
         state: "open",
       },
@@ -399,6 +402,7 @@ describe("options under her messages", () => {
         label: "发售前一天提醒我",
         reason: "你说过想第一时间买",
         action: null,
+        ownerPresence: false,
         launch: null,
         state: "open",
       },
@@ -407,6 +411,7 @@ describe("options under her messages", () => {
         label: "不用了",
         reason: null,
         action: null,
+        ownerPresence: false,
         launch: null,
         state: "open",
       },
@@ -463,6 +468,7 @@ describe("options under her messages", () => {
         label: "授权发邮件",
         reason: null,
         action: null,
+        ownerPresence: false,
         launch: "connect_gmail",
         state: "open",
       },
@@ -471,6 +477,7 @@ describe("options under her messages", () => {
         label: "不用了",
         reason: null,
         action: null,
+        ownerPresence: false,
         launch: null,
         state: "open",
       },
@@ -522,6 +529,69 @@ describe("options under her messages", () => {
     expect(exact.decision).toBe("ALLOW");
     const again = await f.authorize(chosenRun, "工作日晚上十点后不推送", "call-again");
     expect(again.decision).not.toBe("ALLOW");
+  });
+
+  it("[OPTIONS-NO-FACE-1] shows an ordinary action option as one tap with no owner-presence step and accepts the tap without a confirmation signature", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("工作日晚上别推送了");
+    const offered = await f.offer(run, [
+      {
+        label: "好的",
+        action: { tool: "rule_create", arguments: { text: "工作日晚上十点后不推送" } },
+      },
+      { label: "再想想" },
+    ]);
+    await f.answer(run, "要我立这条规则吗？");
+    const message = await f.agentMessage(run);
+    expect(message.options?.items.map((item) => item["ownerPresence"])).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect((await f.choose(message.messageId, offered.setId, "o1", "tap-no-face")).kind).toBe(
+      "result",
+    );
+  });
+
+  it("[OPTIONS-FACE-1] shows a high-stakes action option as needing presence and refuses a tap that lacks it", async () => {
+    const rule = productionToolActionRegistry().forTool("rule_create") as ToolActionRow;
+    const pay: ToolActionRow = {
+      ...rule,
+      tool: "pay_demo",
+      capabilityRef: "owner.demo.pay",
+      actionKind: "PURCHASE_OR_FUNDS",
+      undo: "none",
+      reversible: false,
+      sideEffect: "irreversible",
+    };
+    const f = await fixture([pay]);
+    const run = await f.ownerSays("帮我付款");
+    const offered = await f.offer(run, [
+      { label: "付", action: { tool: "pay_demo", arguments: { text: "付 1000 日元" } } },
+    ]);
+    await f.answer(run, "要付吗？");
+    const message = await f.agentMessage(run);
+    expect(message.options?.items[0]?.["ownerPresence"]).toBe(true);
+    await expect(f.choose(message.messageId, offered.setId, "o1", "tap-pay")).rejects.toThrow(
+      "OPTION_OWNER_PRESENCE_REQUIRED",
+    );
+    expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:option:%'")).toEqual([]);
+  });
+
+  it("[OPTIONS-NO-FACE-2] asks for owner presence only when the action itself is high-stakes", () => {
+    const base = productionToolActionRegistry().forTool("rule_create") as ToolActionRow;
+    expect(optionActionNeedsPresence(base)).toBe(false);
+    expect(optionActionNeedsPresence({ ...base, actionKind: "PURCHASE_OR_FUNDS" })).toBe(true);
+    expect(optionActionNeedsPresence({ ...base, actionKind: "CREDENTIAL_OR_ACCESS" })).toBe(true);
+    expect(optionActionNeedsPresence({ ...base, actionKind: "DELETE", reversible: false })).toBe(
+      true,
+    );
+    expect(optionActionNeedsPresence({ ...base, actionKind: "DELETE", reversible: true })).toBe(
+      false,
+    );
+    expect(optionActionNeedsPresence({ ...base, disclosure: "public" })).toBe(true);
+    expect(optionActionNeedsPresence({ ...base, ownerPresenceRequired: true })).toBe(true);
+    expect(optionActionNeedsPresence(undefined)).toBe(true);
   });
 
   it("[OPTIONS-4] greys out an action once the owner typed something else, and refuses a late tap", async () => {

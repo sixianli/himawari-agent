@@ -27,7 +27,12 @@ import type {
   WorkerRunPort,
   WorkerRunRequest,
 } from "../ports/index.js";
-import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/index.js";
+import {
+  ApplicationPortError,
+  approvalPauseMs,
+  PORT_ERROR_CODES,
+  pausedDeadline,
+} from "../ports/index.js";
 import type { ContextFormationPort, ContextFormationRequest } from "./context-formation-service.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
@@ -161,7 +166,7 @@ interface ExecutionAttempt {
   readonly runId: RunId;
   readonly executionLeaseId: RunExecutionLeaseId;
   readonly activeWorkerRunIds: Set<string>;
-  readonly deadlineAt?: number;
+  deadlineAt?: number;
   deadlineTimer?: ReturnType<typeof setTimeout>;
   interrupted?: InterruptCoordinatedRunInput;
   interruption?: Promise<void>;
@@ -210,9 +215,7 @@ export class RunCoordinator {
     knownResultRecovery: boolean,
   ): Promise<CoordinatedRunResult> {
     this.assertScope(input);
-    const expiredWait = await this.finishExpiredApprovalWait(input);
-    if (expiredWait) return expiredWait;
-    const attempt = this.beginExecutionAttempt(input);
+    const attempt = this.beginExecutionAttempt(input, false);
     try {
       return await this.executeAttempt(input, attempt, knownResultRecovery);
     } finally {
@@ -222,39 +225,38 @@ export class RunCoordinator {
     }
   }
 
-  private async finishExpiredApprovalWait(
+  private async endApprovalPause(
     input: ExecuteCoordinatedRunInput,
-  ): Promise<CoordinatedRunResult | undefined> {
-    if (
-      input.executionDeadlineAt === undefined ||
-      !Number.isFinite(Date.parse(input.executionDeadlineAt)) ||
-      Date.parse(input.executionDeadlineAt) > this.executionNow()
-    )
-      return undefined;
-    const checkpoint = await this.readCheckpoint(input.runId);
-    if (checkpoint?.checkpoint.phase !== "awaiting_approval") return undefined;
-    const stored = await this.requireRun(input.runId);
-    if (
-      stored.run.ownerId !== input.ownerId ||
-      stored.run.agentId !== input.agentId ||
-      stored.run.sessionId !== input.runtime.sessionId ||
-      (stored.run.threadId ?? null) !== input.runtime.threadId
-    )
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-        "Expired approval Run scope mismatch",
-      );
-    if (isTerminalStatus(stored.run.status))
-      return this.result(stored, checkpoint.checkpoint, true);
-    const failed = await this.transition(input, stored, "failed");
-    const saved = await this.saveCheckpoint(input, checkpoint, {
-      ...checkpoint.checkpoint,
-      phase: "failed",
-      terminalStatus: "failed",
-      output: null,
-      diagnosticCode: "RUN_EXECUTION_DEADLINE_EXCEEDED",
-    });
-    return this.result(failed, saved.checkpoint, true);
+    stored: StoredRunCheckpoint,
+    run: StoredRun,
+  ): Promise<{
+    readonly input: ExecuteCoordinatedRunInput;
+    readonly checkpoint: StoredRunCheckpoint;
+  }> {
+    const now = new Date(this.executionNow()).toISOString();
+    const suspension = stored.checkpoint.suspension;
+    const checkpoint =
+      suspension?.suspendedAt &&
+      !suspension.resumedAt &&
+      stored.checkpoint.phase === "awaiting_approval" &&
+      !isTerminalStatus(run.run.status)
+        ? await this.saveCheckpoint(input, stored, {
+            ...stored.checkpoint,
+            suspension: { ...suspension, resumedAt: now },
+          })
+        : stored;
+    const executionDeadlineAt = pausedDeadline(
+      input.executionDeadlineAt,
+      checkpoint.checkpoint,
+      now,
+    );
+    return {
+      checkpoint,
+      input:
+        executionDeadlineAt === undefined || executionDeadlineAt === input.executionDeadlineAt
+          ? input
+          : { ...input, executionDeadlineAt },
+    };
   }
 
   async interruptAllExecutions(reasonCode: string): Promise<void> {
@@ -324,7 +326,10 @@ export class RunCoordinator {
     return attempt.interruptionResult;
   }
 
-  private beginExecutionAttempt(input: ExecuteCoordinatedRunInput): ExecutionAttempt {
+  private beginExecutionAttempt(
+    input: ExecuteCoordinatedRunInput,
+    armDeadline = true,
+  ): ExecutionAttempt {
     const executionLease = input.executionLease;
     if (this.executionAttempts.has(input.runId)) {
       throw new ApplicationPortError(
@@ -333,6 +338,21 @@ export class RunCoordinator {
         { runId: input.runId, executionLeaseId: executionLease.executionLeaseId },
       );
     }
+    const attempt: ExecutionAttempt = {
+      cancellation: new AbortController(),
+      runId: input.runId,
+      executionLeaseId: executionLease.executionLeaseId,
+      activeWorkerRunIds: new Set(),
+      runtimeActive: false,
+      runtimeCancellationIssued: false,
+      cancelledWorkerRunIds: new Set(),
+    };
+    if (armDeadline) this.armDeadline(attempt, input);
+    this.executionAttempts.set(input.runId, attempt);
+    return attempt;
+  }
+
+  private armDeadline(attempt: ExecutionAttempt, input: ExecuteCoordinatedRunInput): void {
     const deadlineAt =
       input.executionDeadlineAt === undefined ? undefined : Date.parse(input.executionDeadlineAt);
     if (deadlineAt !== undefined && !Number.isFinite(deadlineAt))
@@ -347,22 +367,10 @@ export class RunCoordinator {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "Run execution deadline exceeds one day",
       );
-    const attempt: ExecutionAttempt = {
-      cancellation: new AbortController(),
-      runId: input.runId,
-      executionLeaseId: executionLease.executionLeaseId,
-      activeWorkerRunIds: new Set(),
-      ...(deadlineAt === undefined ? {} : { deadlineAt }),
-      runtimeActive: false,
-      runtimeCancellationIssued: false,
-      cancelledWorkerRunIds: new Set(),
-    };
-    this.executionAttempts.set(input.runId, attempt);
-    if (remaining !== undefined) {
-      attempt.deadlineTimer = setTimeout(() => this.interruptForDeadline(attempt), remaining);
-      attempt.deadlineTimer.unref?.();
-    }
-    return attempt;
+    if (deadlineAt === undefined || remaining === undefined) return;
+    attempt.deadlineAt = deadlineAt;
+    attempt.deadlineTimer = setTimeout(() => this.interruptForDeadline(attempt), remaining);
+    attempt.deadlineTimer.unref?.();
   }
 
   private endExecutionAttempt(attempt: ExecutionAttempt): void {
@@ -405,30 +413,35 @@ export class RunCoordinator {
   }
 
   private async executeAttempt(
-    input: ExecuteCoordinatedRunInput,
+    requested: ExecuteCoordinatedRunInput,
     attempt: ExecutionAttempt,
     knownResultRecovery = false,
   ): Promise<CoordinatedRunResult> {
-    const initialCheckpoint = await this.readCheckpoint(input.runId);
+    const initialCheckpoint = await this.readCheckpoint(requested.runId);
     this.assertExecutionActive(attempt);
     const resumed = initialCheckpoint !== undefined;
-    let storedCheckpoint = initialCheckpoint ?? {
-      runId: input.runId,
-      revision: 0,
-      checkpoint: defaultCheckpoint(),
-    };
-    let storedRun = await this.requireRun(input.runId);
+    let storedRun = await this.requireRun(requested.runId);
     this.assertExecutionActive(attempt);
     if (
-      storedRun.run.ownerId !== input.ownerId ||
-      storedRun.run.agentId !== input.agentId ||
-      storedRun.run.sessionId !== input.runtime.sessionId ||
-      (storedRun.run.threadId ?? null) !== input.runtime.threadId
+      storedRun.run.ownerId !== requested.ownerId ||
+      storedRun.run.agentId !== requested.agentId ||
+      storedRun.run.sessionId !== requested.runtime.sessionId ||
+      (storedRun.run.threadId ?? null) !== requested.runtime.threadId
     )
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_AUTHORITATIVE,
         "Runtime scope does not match the canonical Run",
       );
+    const paused = initialCheckpoint
+      ? await this.endApprovalPause(requested, initialCheckpoint, storedRun)
+      : undefined;
+    const input = paused?.input ?? requested;
+    this.armDeadline(attempt, input);
+    let storedCheckpoint = paused?.checkpoint ?? {
+      runId: input.runId,
+      revision: 0,
+      checkpoint: defaultCheckpoint(),
+    };
 
     if (isTerminalStatus(storedRun.run.status)) {
       return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
@@ -1099,9 +1112,11 @@ export class RunCoordinator {
               version: "runtime-suspension.v1",
               continuationRef: event.continuationRef,
               approval: event.approval,
-              ...(input.executionDeadlineAt === undefined
-                ? {}
-                : { executionDeadlineAt: input.executionDeadlineAt }),
+              suspendedAt: new Date(this.executionNow()).toISOString(),
+              pausedMs: approvalPauseMs(
+                storedCheckpoint.checkpoint,
+                new Date(this.executionNow()).toISOString(),
+              ),
             },
           });
           break;

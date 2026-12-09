@@ -359,3 +359,70 @@ it("binds a real coding approval to exact content and keeps changed content unap
     (await f.store.listGrants(OWNER_ID, AGENT_ID)).find(({ id }) => id === grant.id),
   ).toMatchObject({ uses: 1, maxUses: 1 });
 });
+
+it("keeps a coding approval card past the run deadline and runs it when the paused run resumes", async () => {
+  const f = await fixture("write");
+  const runDeadline = new Date(Date.parse(T1) + 60_000).toISOString();
+  const afterRunDeadline = new Date(Date.parse(T1) + 120_000).toISOString();
+  const resumedDeadline = new Date(Date.parse(T1) + 180_000).toISOString();
+  let now = T1;
+  const values = new Map<string, unknown>();
+  const refs = new Map<string, string>();
+  const phases: string[] = [];
+  const ctx: FileReadExecutionContext = {
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    now: () => now,
+    authorityFence: () => SERVICE_AUTHORITY.product.fencingToken,
+    workerInstanceId: () => SERVICE_AUTHORITY.workerInstanceId,
+    assertActive: async () => {},
+    load: async (key) => values.get(key),
+    save: async (key, value) => {
+      const existing = refs.get(key);
+      if (existing) return { ref: existing, value: values.get(key) };
+      const artifact = await f.persist(`paused:${key}`, value);
+      refs.set(key, artifact.ref);
+      values.set(key, value);
+      return { ref: artifact.ref, value };
+    },
+    phase: async (handle, phase) => {
+      phases.push(`${phase}:${handle.operation}`);
+      return {
+        outcome: "succeeded",
+        resultRef: "controlled-result",
+        modelContent: "controlled Worker result",
+        errorCode: null,
+        externalActionId: null,
+      };
+    },
+  };
+  const call = {
+    ...f.call,
+    toolCallId: "paused",
+    capabilityRef: `${f.input.capabilityRef}.write`,
+    capabilityHandleRef: null,
+    arguments: { path: "note.txt", content: "approved later" },
+    executionDeadlineAt: runDeadline,
+  };
+
+  const first = await executeProductionCodingRequest(call, "write", f.services, ctx);
+
+  expect(first.outcome).toBe("awaiting_approval");
+  const card = (await f.store.listApprovals(OWNER_ID, AGENT_ID)).find(
+    ({ status, intentSnapshot }) => status === "pending" && intentSnapshot.operation === "write",
+  );
+  if (!card) throw new Error("missing coding approval");
+  expect(card.expiresAt).toBe(f.fileBinding.grant.expiresAt);
+  now = afterRunDeadline;
+  await f.approve(card.intentSnapshot as GovernedActionIntent, "one_time");
+
+  const resumed = await executeProductionCodingRequest(
+    { ...call, executionDeadlineAt: resumedDeadline },
+    "write",
+    f.services,
+    ctx,
+  );
+
+  expect(resumed.outcome).toBe("succeeded");
+  expect(phases).toEqual(["write:write"]);
+});

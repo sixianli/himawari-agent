@@ -304,11 +304,6 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
     const h = await harness();
     const client = await pairAndConfirm(h);
     const requests = [
-      gatewayBody({
-        gateway: "v2",
-        type: "proactive.settings.set",
-        payload: { enabled: false, quietHours: [], importantSenders: [] },
-      }),
       ...[
         "correct",
         "archive",
