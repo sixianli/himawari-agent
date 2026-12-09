@@ -563,6 +563,12 @@ function toolNamesIn(text: string): string[] {
   );
 }
 
+describe("[PROMPT-WORDING] the approval board names the waiting person as 用户", () => {
+  it("tells the model to say it is waiting for 用户 to approve, not for 他", () => {
+    expect(catalog.APPROVAL_BOARD_HEADER.text).toContain("用户问起时照实说在等用户点同意");
+  });
+});
+
 describe("[PROMPT-TOOL-NAMES] identity prompts name only tools that every such run is offered", () => {
   it("keeps tool names out of the main conversation's identity, since which tools a turn gets changes", () => {
     expect(toolNamesIn(HIMAWARI_IDENTITY)).toEqual([]);
