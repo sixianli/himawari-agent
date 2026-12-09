@@ -1,0 +1,4 @@
+2026-12-07 18:32:33.921 xcodebuild[4708:263431] [MT] IDEDistribution: -[IDEDistributionLogging _createLoggingBundleAtPath:]: Created bundle at path "/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/Himawari_2026-12-07_18-32-33.916.xcdistributionlogs".
+error: exportArchive The network connection was lost.
+
+** EXPORT FAILED **

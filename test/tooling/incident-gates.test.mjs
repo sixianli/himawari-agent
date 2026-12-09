@@ -7,6 +7,7 @@ import {
   checkCommitMessage,
   checkIncidentGates,
   checkIncidentHistory,
+  INCIDENT_DIRECTORY,
   INCIDENT_LIST,
   openIncidentLines,
   PREMISE_MARK,
@@ -76,6 +77,28 @@ describe("incident and gate list check", () => {
       "INCIDENT_ID_REPEATED I-01",
       "INCIDENT_FIELD_EMPTY I-01 cause",
     ]);
+  });
+
+  it("reads incidents kept one per file next to the table and checks them like table rows", () => {
+    const root = fixture([row({})]);
+    mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
+    const put = (name, text) => writeFileSync(join(root, INCIDENT_DIRECTORY, name), text);
+    put("I-02.md", `${header}\n${row({ id: "I-02", count: "2", state: "缺门槛" })}\n`);
+    expect(checkIncidentGates({ root })).toMatchObject({
+      errors: ["INCIDENT_REPEAT_WITHOUT_HARD_GATE I-02 count=2"],
+      incidents: [{ id: "I-01" }, { id: "I-02" }],
+    });
+    put("I-02.md", `${header}\n${row({ id: "I-02" })}\n`);
+    expect(checkIncidentGates({ root }).errors).toEqual([]);
+    put("I-03.md", `${header}\n${row({ id: "I-04" })}\n`);
+    put("I-05.md", `${header}\n${row({ id: "I-05" })}\n${row({ id: "I-06" })}\n`);
+    put("I-07.md", "没有表格\n");
+    put("I-01.md", `${header}\n${row({ id: "I-01" })}\n`);
+    const errors = checkIncidentGates({ root }).errors;
+    expect(errors).toContain("INCIDENT_FILE_INVALID I-03.md the file name must be the incident id");
+    expect(errors).toContain("INCIDENT_FILE_INVALID I-05.md one incident per file");
+    expect(errors).toContain("INCIDENT_FILE_INVALID I-07.md INCIDENT_TABLE_MISSING");
+    expect(errors).toContain("INCIDENT_ID_REPEATED I-01");
   });
 
   it("refuses incident rows left outside the incident table", () => {
