@@ -49,11 +49,11 @@ public struct HerPage: View {
         case importPreview
         case files
         case tasks
+        case vault(VaultRoute)
+        case permission(String)
     }
 
     @State private var settings: SettingsStore
-    @State private var heroScrolledAway = false
-    @State private var heroScroll = HeroScroll()
     @State private var memory: MemoryStore
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
@@ -70,7 +70,6 @@ public struct HerPage: View {
     @State private var passkeys: PasskeyStore?
     @State private var path: [Page]
     @State private var vaultCount: HerVaultCount = .unknown
-    @State private var vaultOpen = false
     @State private var deletionOpen = false
     private let listening: (any HerListening)?
     private let actions: DeviceActionsModel?
@@ -85,7 +84,7 @@ public struct HerPage: View {
     private var highlightsDevice: String?
     private var memoryOpening: MemoryRootView.Opening?
     private let countVault: () async -> HerVaultCount
-    private let vault: ((@escaping () -> Void) -> AnyView)?
+    private let vault: ((VaultRoute, VaultNav) -> AnyView)?
     private let tasks: (() -> AnyView)?
     private let server: String?
 
@@ -149,7 +148,9 @@ public struct HerPage: View {
             }
         }
         #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
-        vault = { close in AnyView(VaultRootView(api: api, confirmKey: confirmKey, close: close)) }
+        let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
+        let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
+        vault = { route, nav in AnyView(VaultRouteView(route: route, model: vaultModel, settings: vaultSettings, nav: nav, close: nil).task { if route == .list { await vaultModel.load() } }) }
         #else
         vault = nil
         #endif
@@ -186,17 +187,12 @@ public struct HerPage: View {
         let shown = vaultItems
         countVault = { shown }
         server = "https://himawari.example"
-        self.vault = vault.map { shown in { _ in shown } }
+        self.vault = vault.map { shown in { _, _ in shown } }
     }
 
     public var body: some View {
         NavigationStack(path: $path) {
             List {
-                Section {
-                    HerHero(scroll: heroScroll)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                }
                 if let actions, actions.waitingCount > 0 {
                     Section {
                         NavigationLink(value: Page.approvals) {
@@ -215,20 +211,9 @@ public struct HerPage: View {
                     }
                 }
             }
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                HeroScroll.progress(scrolled: geometry.contentOffset.y + geometry.contentInsets.top)
-            } action: { _, progress in
-                heroScroll.progress = progress
-                let away = progress >= 1
-                if away != heroScrolledAway { heroScrolledAway = away }
-            }
             .refreshable { await load() }
             .herList(M.herPage)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    HerTitle(scroll: heroScroll)
-                        .accessibilityHidden(!heroScrolledAway)
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(M.done, action: close)
                 }
@@ -241,18 +226,14 @@ public struct HerPage: View {
         .sheet(isPresented: $deletionOpen) {
             perceptionDeletion?({ deletionOpen = false })
         }
-        .sheet(isPresented: $vaultOpen, onDismiss: { Task { vaultCount = await countVault() } }) {
-            vault?({ vaultOpen = false })
+        .onChange(of: path.isEmpty) { _, atRoot in
+            if atRoot { Task { vaultCount = await countVault() } }
         }
     }
 
     @ViewBuilder
     private func row(_ entry: HerEntry) -> some View {
-        if entry == .passwords {
-            Button { vaultOpen = true } label: {
-                HerButtonLabel(title: entry.title, icon: entry.icon)
-            }
-        } else if let page = page(entry) {
+        if let page = page(entry) {
             NavigationLink(value: page) {
                 HerLinkLabel(title: entry.title, icon: entry.icon)
             }
@@ -268,7 +249,7 @@ public struct HerPage: View {
         case .notifications: .notifications
         case .voice: .voice
         case .dataAndApps: .dataAndApps
-        case .passwords: nil
+        case .passwords: .vault(.list)
         case .noMoreAsking: .allowances
         case .yourData: .yourData
         case .devices: .devices
@@ -372,6 +353,15 @@ public struct HerPage: View {
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }
             }
+        case .permission(let id):
+            if let actions {
+                PermissionAbilitiesPage(model: actions, permissionId: id)
+            }
+        case .vault(let route):
+            vault?(route, VaultNav(
+                push: { path.append(.vault($0)) },
+                pop: { path.removeLast() },
+                backToList: { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } }))
         }
     }
 
@@ -396,70 +386,3 @@ public struct HerPage: View {
         _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 }
-
-@MainActor @Observable
-final class HeroScroll {
-    var progress: CGFloat = 0
-
-    static var distance: CGFloat {
-        DesignTokens.Her.heroPaddingTop + DesignTokens.Her.heroAvatar + DesignTokens.Her.heroGap + DesignTokens.Her.heroWordmarkSize
-    }
-
-    static func progress(scrolled: CGFloat) -> CGFloat {
-        min(1, max(0, scrolled / distance))
-    }
-
-    var heroOpacity: CGFloat {
-        let start = DesignTokens.Her.heroFadeStart
-        return progress <= start ? 1 : max(0, 1 - (progress - start) / (1 - start))
-    }
-
-    var titleOpacity: CGFloat {
-        let start = DesignTokens.Her.heroFadeStart
-        return progress <= start ? 0 : min(1, (progress - start) / (1 - start))
-    }
-
-    var heroScale: CGFloat {
-        1 - (1 - DesignTokens.Her.titleAvatar / DesignTokens.Her.heroAvatar) * progress
-    }
-
-    var titleScale: CGFloat {
-        let grown = DesignTokens.Her.heroAvatar / DesignTokens.Her.titleAvatar
-        return 1 + (grown - 1) * (1 - titleOpacity) * 0.25
-    }
-}
-
-struct HerHero: View {
-    let scroll: HeroScroll
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(spacing: DesignTokens.Her.heroGap) {
-            GlassMark(side: DesignTokens.Her.heroAvatar, mark: DesignTokens.Her.heroMark, seeds: Int(DesignTokens.Chat.puckSeeds))
-            Wordmark(size: DesignTokens.Her.heroWordmarkSize)
-        }
-        .scaleEffect(reduceMotion ? 1 : scroll.heroScale, anchor: .top)
-        .opacity(scroll.heroOpacity)
-        .frame(maxWidth: .infinity)
-        .padding(.top, DesignTokens.Her.heroPaddingTop)
-        .padding(.bottom, DesignTokens.Her.heroPaddingBottom)
-    }
-}
-
-struct HerTitle: View {
-    let scroll: HeroScroll
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Her.heroGap) {
-            GlassMark(side: DesignTokens.Her.titleAvatar, mark: DesignTokens.Her.titleMark)
-            Wordmark(size: DesignTokens.TypeScale.navTitle.size)
-        }
-        .scaleEffect(reduceMotion ? 1 : scroll.titleScale)
-        .opacity(scroll.titleOpacity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(M.herPage))
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-

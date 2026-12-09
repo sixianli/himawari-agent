@@ -767,6 +767,26 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
   });
 
+  it("refuses an approval that needs the owner present when it arrives without a confirmation, but lets a denial through", async () => {
+    const setup = await fixture();
+    const unconfirmed = (decision: "approved" | "denied", suffix: string) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", `command-${suffix}`, `idem-${suffix}`, {
+          approvalRequestId: setup.approval.id,
+          expectedRevision: 1,
+          decision,
+          semanticSnapshotHash: setup.approval.semanticSnapshotHash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: null,
+        }),
+      });
+    await expect(unconfirmed("approved", "no-face")).rejects.toMatchObject({
+      code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+    });
+    expect((await unconfirmed("denied", "deny-no-face")).resultRef).toBeTruthy();
+  });
+
   it("does not authorize a critical approval from a matching ref without valid freshness evidence", async () => {
     const setup = await fixture();
     const invalidAuthentication: GatewayAuthenticationContext = {

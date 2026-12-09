@@ -2027,8 +2027,9 @@ describe("opencode review wrap-up", () => {
     await withScriptedReview(
       (request) => (isWrapUp(request) ? { text: "TIME_WRAPPED" } : { tool: true }),
       async ({ review, requests }) => {
-        const result = await review({ timeoutMs: 90000 });
+        const result = await review({ timeoutMs: 90000, wrapUpMinMs: 5000 });
         expect(result.wrapUp).toBe("time");
+        expect(result.wrapUpSkipped).toBeNull();
         expect(result.outcome).toBe("ok");
         expect(result.summary.text).toBe("TIME_WRAPPED");
         expect(requests.filter((request) => request.wrapUp)).toHaveLength(1);
@@ -2037,6 +2038,19 @@ describe("opencode review wrap-up", () => {
       { record: (request) => ({ wrapUp: isWrapUp(request) }) },
     );
   }, 120000);
+
+  it("skips the wrap-up call and reports wrap-up-time when less than the minimum time is left", async () => {
+    await withScriptedReview(
+      () => ({ tool: true }),
+      async ({ review, requests }) => {
+        const result = await review({ timeoutMs: 10000 });
+        expect(result.wrapUp).toBe("time");
+        expect(result.wrapUpSkipped).toBe("no-time");
+        expect(result.outcome).toBe("wrap-up-time");
+        expect(requests.filter(isWrapUp)).toHaveLength(0);
+      },
+    );
+  }, 60000);
 });
 
 describe("opencode review wrap-up", () => {

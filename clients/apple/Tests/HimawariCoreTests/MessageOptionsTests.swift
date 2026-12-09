@@ -38,6 +38,18 @@ import Testing
         #expect(options.choiceKey(threadId: "t", messageId: "m1", item: options.items[0]) == nil)
     }
 
+    @Test func anActionOptionNeedsFaceIDOnlyWhenTheServerSaysSoAndOlderServersStaySafe() throws {
+        let message = try decode("""
+        {\(base),"options":{"setId":"s1","items":[
+          {"optionId":"o1","label":"立规则","reason":null,"action":{"tool":"rule_set","summary":"立规则"},"ownerPresence":false,"state":"open"},
+          {"optionId":"o2","label":"付款","reason":null,"action":{"tool":"pay","summary":"付款"},"ownerPresence":true,"state":"open"},
+          {"optionId":"o3","label":"旧服务器的动作","reason":null,"action":{"tool":"x","summary":"x"},"state":"open"},
+          {"optionId":"o4","label":"查哪家最便宜","reason":null,"action":null,"state":"open"}]}}
+        """)
+        let options = try #require(message.options)
+        #expect(options.items.map(\.ownerPresence) == [false, true, true, false])
+    }
+
     @Test func onlyTheChosenOrStaleOptionStopsBeingTappable() throws {
         for state in ["chosen", "stale", "something-new"] {
             let message = try decode("""
