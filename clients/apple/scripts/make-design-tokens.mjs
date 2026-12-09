@@ -127,6 +127,23 @@ export function generate(tokens) {
   scalars("Avatar", tokens.avatar ?? {});
   scalars("Options", tokens.options ?? {});
   scalars("Allowance", tokens.allowance ?? {});
+  const presets = tokens.bubbleOwnerPresets ?? [];
+  const presetIds = presets.map((preset) => identifier(preset.id));
+  if (new Set(presetIds).size !== presetIds.length)
+    throw new Error("DESIGN_TOKEN_BUBBLE_PRESET_DUPLICATE");
+  lines.push("    public enum BubbleOwnerPresets {");
+  lines.push("        public static let all: [BubbleOwnerPreset] = [");
+  for (const preset of presets) {
+    for (const key of ["zh", "ja", "en"])
+      if (typeof preset[key] !== "string" || !preset[key])
+        throw new Error(`DESIGN_TOKEN_BUBBLE_PRESET_TITLE ${preset.id} ${key}`);
+    const token = (name) =>
+      `PaletteToken(light: ${rgba(parseColor(preset.light[name]))}, dark: ${rgba(parseColor(preset.dark[name]))})`;
+    lines.push(
+      `            BubbleOwnerPreset(id: ${JSON.stringify(preset.id)}, titleZh: ${JSON.stringify(preset.zh)}, titleJa: ${JSON.stringify(preset.ja)}, titleEn: ${JSON.stringify(preset.en)}, bubble: ${token("bubble")}, onBubble: ${token("on")}),`,
+    );
+  }
+  lines.push("        ]", "    }", "");
   lines.push("    public enum TypeScale {");
   for (const name of Object.keys(tokens.type).sort()) {
     const value = tokens.type[name];
