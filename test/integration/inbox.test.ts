@@ -21,6 +21,7 @@ import {
   InboxLoop,
   ProductionInboxWorker,
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import { SqliteInboxOperations } from "../../packages/persistence-sqlite/src/sqlite-inbox-operations.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -180,6 +181,7 @@ describe("inbox", () => {
       worker,
       rows,
       tables,
+      file,
     };
   }
 
@@ -234,6 +236,35 @@ describe("inbox", () => {
       "think_settings",
     ])
       expect(names).not.toContain(gone);
+  });
+
+  it("no longer reads or changes stored inbox settings, which now live in the instance configuration", async () => {
+    const { make, file } = await fixture();
+    await make().submit(mail("waiting"));
+    const handle = openQualifiedDatabase(file);
+    try {
+      const operations = new SqliteInboxOperations(
+        handle,
+        (code: string, message: string): never => {
+          throw Object.assign(new Error(message), { code });
+        },
+        () => undefined,
+      );
+      expect(operations.execute("inbox.usage", scope)).toMatchObject({ queued: 1 });
+      expect(() => operations.execute("inbox.readSettings", scope)).toThrow(
+        expect.objectContaining({ code: "PORT_INVALID_OPERATION" }),
+      );
+      expect(() =>
+        operations.execute("inbox.changeSettings", {
+          ...scope,
+          expectedRevision: 0,
+          overrides: { eventsPerRun: 3 },
+          now: START,
+        }),
+      ).toThrow(expect.objectContaining({ code: "PORT_INVALID_OPERATION" }));
+    } finally {
+      handle.close();
+    }
   });
 
   it("keeps one row when the same email is read twice and never turns anything away", async () => {
