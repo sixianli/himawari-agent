@@ -15,19 +15,19 @@ import subprocess
 import sys
 import time
 
-STAGE_NAME = re.compile(r'himawari-[a-z]+-[0-9]{8}(\..+)?')
-UPLOAD_NAME = re.compile(r'[a-z]+-packet-upload(\..+)?')
+STAGE_NAME = re.compile(r'himawari-[a-z][a-z0-9]*-[0-9]{8}(\..+)?')
+UPLOAD_NAME = re.compile(r'[a-z][a-z0-9]*-packet-upload(\..+)?')
 SCRATCH_NAME = re.compile(r'h[A-Za-z0-9]{4}')
 SCRATCH_OWNER = 'himawari-prod'
 PACKET_COPY_NAME = re.compile(r'.+-change-packet-[0-9]+')
 DATABASE_COPY = re.compile(r'/[^/]*-raw-schema[0-9]+[^/]*/data/')
 STATE_COPY_NAMES = (('data', re.compile(r'pre-migration-[A-Za-z0-9]+')), ('.', re.compile(r'\.raw-restore-.+-original')))
-EVIDENCE_NAME = re.compile(r'[a-z]+-[0-9]{8}-evidence(\..+)?')
+EVIDENCE_NAME = re.compile(r'[a-z][a-z0-9]*-[0-9]{8}-evidence(\..+)?')
 SERVING_UNIT = re.compile(r'ExecStart=\S+ --no-global-search-paths (/\S+)/pair-supervisor\.mjs --prefix (/\S+) ')
 REBUILDABLE_SUBTREES = {'packet', 'validation', 'input', 'materials', 'runtime-tools', 'question-12-downloads', 'node_modules'}
 KEPT_SUFFIXES = {'.json', '.log', '.txt', '.stdout', '.stderr', '.md', '.diff', '.csv'}
 BUSY_MARKERS = ('/steps/run-step.py', 'transport-packet', 'S1-publish-and-install', 'run-maintenance.mjs', 'S6-limited-host-acceptance')
-TRANSPORT_ARGUMENT = re.compile(r'--approved-r2l13-[a-z]+-transport')
+TRANSPORT_ARGUMENT = re.compile(r'--approved-r2l13-[a-z][a-z0-9]*-transport')
 TERMINATE_WAIT_SECONDS = 10
 SYSTEM_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 
