@@ -1888,6 +1888,30 @@ describe("[CACHE-DIAG] every model request records the shape the cache diagnosis
     }
   });
 
+  it("records every part of the bytes actually sent: the owner's words of this turn, earlier turns as history and this turn's tool steps", async () => {
+    const { bodies, observations } = await shapes(THREE_TURNS, (index, body) => {
+      const lastRole = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
+      return lastRole === "tool"
+        ? { text: `回答${index}` }
+        : { tool: "web_search", input: JSON.stringify({ query: `查询${index}` }) };
+    });
+    const sections = (observation: ModelUsageObservation | undefined) =>
+      (observation?.requestParts ?? []).map((part) => `${part.section}:${part.kind}`);
+    const last = observations.at(-1);
+    const lastSections = sections(last);
+
+    expect(observations).toHaveLength(bodies.length);
+    expect(observations.every((observation) => observation.firstChunkAt !== undefined)).toBe(true);
+    expect(lastSections.filter((entry) => entry === "message:owner")).toHaveLength(1);
+    expect(lastSections).toContain("history:owner");
+    expect(lastSections).toContain("history:tool_result");
+    expect(sections(observations[0])).toEqual(
+      expect.arrayContaining(["material:time", "material:memory-snapshot", "material:memory"]),
+    );
+    expect(lastSections.slice(-2)).toEqual(["steps:tool_call", "steps:tool_result"]);
+    expect(sections(observations[0]).some((entry) => entry.startsWith("history:"))).toBe(false);
+  });
+
   it("REVERSE: names the system prompt when a turn rewrites it", async () => {
     const { observations } = await shapes(
       THREE_TURNS.map((turn, index) => ({
