@@ -7,6 +7,10 @@ import type {
   ServiceProcessStop,
   ServiceReleaseStart,
 } from "@himawari-agent/application/developer-metrics";
+import {
+  APP_REPORT_ENTRY_KINDS,
+  type AppReport,
+} from "@himawari-agent/application/developer-metrics";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -31,6 +35,7 @@ function countOrNull(value: unknown): boolean {
 }
 const TERMINAL_RUN_STATUSES = ["completed", "failed", "cancelled"] as const;
 export const DEVELOPER_METRICS_RUN_ROW_LIMIT = 50_000;
+const APP_REPORT_MAXIMUM_ENTRIES = 100;
 
 function scopedInput(value: unknown, fail: SqliteApplicationFailure): DeveloperMetricsInput {
   const input = value as Partial<DeveloperMetricsInput> | null;
@@ -71,6 +76,8 @@ export class SqliteDeveloperMetricsOperations {
       return this.recordServiceStop(payload as ServiceProcessStop);
     if (operation === "developerMetrics.forgetMachineSamples")
       return this.forgetMachineSamples(payload as MachineSampleExpiry);
+    if (operation === "developerMetrics.recordAppReport")
+      return this.recordAppReport(payload as AppReport);
     this.fail("INVALID_INPUT", `Unknown developer metrics operation ${operation}`);
   }
 
@@ -218,6 +225,55 @@ export class SqliteDeveloperMetricsOperations {
         )
         .run(input.ownerId, input.agentId, input.before);
       return samples;
+    })();
+  }
+
+  private recordAppReport(input: AppReport): number {
+    const label = (value: unknown, limit: number) =>
+      typeof value === "string" && value.trim().length > 0 && value.length <= limit;
+    if (
+      !scoped(input) ||
+      typeof input.receivedAt !== "string" ||
+      !TIME.test(input.receivedAt) ||
+      (input.platform !== "ios" && input.platform !== "macos") ||
+      !label(input.appVersion, 40) ||
+      !label(input.appBuild, 40) ||
+      !label(input.osVersion, 40) ||
+      !Array.isArray(input.entries) ||
+      input.entries.length > APP_REPORT_MAXIMUM_ENTRIES ||
+      !input.entries.every(
+        (entry) =>
+          label(entry?.entryId, 200) &&
+          APP_REPORT_ENTRY_KINDS.includes(entry.kind) &&
+          typeof entry.occurredAt === "string" &&
+          TIME.test(entry.occurredAt) &&
+          countOrNull(entry.durationMs),
+      )
+    )
+      this.fail("INVALID_INPUT", "An app report needs a scope, the app and valid entries");
+    const insert = this.database.prepare(
+      `INSERT OR IGNORE INTO app_reports (
+         owner_id, agent_id, entry_id, kind, occurred_at, duration_ms,
+         platform, app_version, app_build, os_version, received_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    return this.database.transaction(() => {
+      let added = 0;
+      for (const entry of input.entries)
+        added += insert.run(
+          input.ownerId,
+          input.agentId,
+          entry.entryId,
+          entry.kind,
+          entry.occurredAt,
+          entry.durationMs,
+          input.platform,
+          input.appVersion,
+          input.appBuild,
+          input.osVersion,
+          input.receivedAt,
+        ).changes;
+      return added;
     })();
   }
 

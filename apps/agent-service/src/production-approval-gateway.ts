@@ -1,7 +1,3 @@
-import {
-  PRODUCTION_INBOX_OPERATIONS,
-  type ProductionInboxControl,
-} from "./production-inbox-settings.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import {
@@ -23,23 +19,28 @@ import {
   type RecentAuthenticationGuardPort,
   type ThreadCreateInput,
 } from "@himawari-agent/application";
+import {
+  PRODUCTION_INBOX_OPERATIONS,
+  type ProductionInboxControl,
+} from "./production-inbox-settings.js";
 
 type ProductAuthorityFence = ThreadCreateInput["authority"];
 
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { createProductionCapabilityLifecycle } from "./production-capability-lifecycle.js";
+import { OwnerAllowances } from "./owner-allowances.js";
 import {
-  PRODUCTION_TIMER_OPERATIONS,
-  type ProductionTimerControl,
-} from "./production-timer-control.js";
+  PRODUCTION_APP_REPORT_OPERATIONS,
+  type ProductionAppReportControl,
+} from "./production-app-report-control.js";
+import { createProductionCapabilityLifecycle } from "./production-capability-lifecycle.js";
 import {
   PRODUCTION_DATA_EXPORT_OPERATIONS,
   type ProductionDataExportControl,
 } from "./production-data-export.js";
 import {
-  PRODUCTION_QUIET_HOURS_OPERATIONS,
-  type ProductionQuietHoursControl,
-} from "./production-quiet-hours-control.js";
+  PRODUCTION_DEVELOPER_OPERATIONS,
+  type ProductionDeveloperControl,
+} from "./production-developer-control.js";
 import {
   PRODUCTION_DEVICE_OPERATIONS,
   type ProductionDeviceControl,
@@ -62,6 +63,10 @@ import {
   type ProductionMemoryControl,
 } from "./production-memory-control.js";
 import {
+  PRODUCTION_MEMORY_SEARCH_OPERATIONS,
+  type ProductionMemorySearch,
+} from "./production-memory-search.js";
+import {
   PRODUCTION_OBSERVATION_OPERATIONS,
   type ProductionObservation,
 } from "./production-observation.js";
@@ -78,32 +83,31 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import {
-  PRODUCTION_MEMORY_SEARCH_OPERATIONS,
-  type ProductionMemorySearch,
-} from "./production-memory-search.js";
-import {
-  PRODUCTION_SPOKEN_DECISION_OPERATIONS,
-  type ProductionSpokenDecisions,
-} from "./production-spoken-decisions.js";
+  PRODUCTION_QUIET_HOURS_OPERATIONS,
+  type ProductionQuietHoursControl,
+} from "./production-quiet-hours-control.js";
 import { PRODUCTION_SEARCH_OPERATIONS, type ProductionSearchControl } from "./production-search.js";
 import {
   PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
   type ProductionSensitiveInterceptionsControl,
 } from "./production-sensitive-interceptions-control.js";
 import {
-  PRODUCTION_DEVELOPER_OPERATIONS,
-  type ProductionDeveloperControl,
-} from "./production-developer-control.js";
-import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   type ProductionServerStatusControl,
 } from "./production-server-status-control.js";
+import {
+  PRODUCTION_SPOKEN_DECISION_OPERATIONS,
+  type ProductionSpokenDecisions,
+} from "./production-spoken-decisions.js";
+import {
+  PRODUCTION_TIMER_OPERATIONS,
+  type ProductionTimerControl,
+} from "./production-timer-control.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   type ProductionWebPushControl,
 } from "./production-web-push-control.js";
 import { PRODUCTION_COPY_OPERATIONS } from "./production-workspace-copies.js";
-import { OwnerAllowances } from "./owner-allowances.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 
 export const PRODUCTION_APPROVAL_OPERATIONS = Object.freeze([
@@ -146,6 +150,7 @@ export function createProductionApprovalGateway(options: {
   readonly sensitiveInterceptionsControl?: ProductionSensitiveInterceptionsControl;
   readonly serverStatusControl?: ProductionServerStatusControl;
   readonly developerControl?: Pick<ProductionDeveloperControl, "query">;
+  readonly appReportControl?: Pick<ProductionAppReportControl, "execute">;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly deviceControl?: Pick<ProductionDeviceControl, "query" | "execute">;
   readonly homeControl?: Pick<ProductionHomeControl, "query">;
@@ -386,6 +391,8 @@ export function createProductionApprovalGateway(options: {
           return options.spokenControl.execute(command);
         if (command.type.startsWith("timers.") && options.timerControl)
           return options.timerControl.execute(command);
+        if (command.type === "app.report.submit" && options.appReportControl)
+          return options.appReportControl.execute(command);
         if (command.type.startsWith("workspace.copy.") && options.workspaceCopies)
           return options.workspaceCopies.execute({ authentication, command });
         return searchAuthorization.set(command, options.executionAuthority());
@@ -423,6 +430,7 @@ export function createProductionApprovalGateway(options: {
         : []),
       ...(options.serverStatusControl ? PRODUCTION_SERVER_STATUS_OPERATIONS : []),
       ...(options.developerControl ? PRODUCTION_DEVELOPER_OPERATIONS : []),
+      ...(options.appReportControl ? PRODUCTION_APP_REPORT_OPERATIONS : []),
       ...PRODUCTION_CAPABILITY_OPERATIONS,
       ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
       ...(options.deviceControl ? PRODUCTION_DEVICE_OPERATIONS : []),

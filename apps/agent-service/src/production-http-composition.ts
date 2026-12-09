@@ -123,6 +123,10 @@ import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
+import {
+  PRODUCTION_APP_REPORT_OPERATIONS,
+  ProductionAppReportControl,
+} from "./production-app-report-control.js";
 import type { ProductionApplePush } from "./production-apple-push.js";
 import { ProductionApprovalAnswers } from "./production-approval-answers.js";
 import {
@@ -140,6 +144,10 @@ import {
   ProductionDataExportControl,
   registerDataExportRoute,
 } from "./production-data-export.js";
+import {
+  PRODUCTION_DEVELOPER_OPERATIONS,
+  ProductionDeveloperControl,
+} from "./production-developer-control.js";
 import { deviceChatModels } from "./production-device-chat-models.js";
 import {
   PRODUCTION_DEVICE_OPERATIONS,
@@ -219,10 +227,6 @@ import {
   PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
   ProductionSensitiveInterceptionsControl,
 } from "./production-sensitive-interceptions-control.js";
-import {
-  PRODUCTION_DEVELOPER_OPERATIONS,
-  ProductionDeveloperControl,
-} from "./production-developer-control.js";
 import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   ProductionServerStatusControl,
@@ -925,6 +929,7 @@ function routeOptions(
         ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
         ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
+        ...PRODUCTION_APP_REPORT_OPERATIONS,
         ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
         ...PRODUCTION_DEVICE_OPERATIONS,
@@ -1951,6 +1956,12 @@ export async function createProductionHttpComposition(
           }),
         );
       },
+    }),
+    appReportControl: new ProductionAppReportControl({
+      ownerId,
+      agentId,
+      metrics: repository.developerMetrics(),
+      clock: { now: clock },
     }),
     ...(operatorInstance
       ? {

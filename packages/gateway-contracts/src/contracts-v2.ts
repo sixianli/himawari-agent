@@ -185,6 +185,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "server.status.snapshot",
   "developer.overview.read",
   "developer.overview.snapshot",
+  "app.report.submit",
   "home.read",
   "home.snapshot",
   "search.ask.read",
@@ -1251,6 +1252,31 @@ const developerTaskTotalsSchema = {
   cancelled: developerCount,
   open: developerCount,
 } as const;
+export const APP_REPORT_KINDS = [
+  "crash",
+  "hang",
+  "server_unreachable",
+  "launch_to_usable",
+] as const;
+export type AppReportKind = (typeof APP_REPORT_KINDS)[number];
+export const APP_REPORT_MAXIMUM_ENTRIES = 100;
+const appReportSubmitCommandSchema = object({
+  ...commandEnvelope("app.report.submit"),
+  payload: object({
+    platform: enumeration(["ios", "macos"]),
+    appVersion: boundedString(40),
+    appBuild: boundedString(40),
+    osVersion: boundedString(40),
+    entries: array(
+      object({
+        entryId: machineString,
+        kind: enumeration(APP_REPORT_KINDS),
+        occurredAt: timestamp,
+        durationMs: nullable(integer(0)),
+      }),
+    ),
+  }),
+});
 const developerOverviewQuerySchema = object({
   ...envelope("query", "developer.overview.read"),
   payload: object({ periodDays: nullable(developerPeriodDays) }),
@@ -4125,6 +4151,7 @@ const schemasByType = {
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.overview.read": developerOverviewQuerySchema,
+  "app.report.submit": appReportSubmitCommandSchema,
   "developer.overview.snapshot": developerOverviewSnapshotSchema,
   "home.read": homeQuerySchema,
   "home.snapshot": homeSnapshotSchema,

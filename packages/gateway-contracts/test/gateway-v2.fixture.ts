@@ -1674,6 +1674,20 @@ export const governanceMessages = [
   }),
   fixture("command", "memory.settings.set", { capturePaused: true }),
   fixture("command", "memory.page.viewed", {}),
+  fixture("command", "app.report.submit", {
+    platform: "ios",
+    appVersion: "2026.1209.3",
+    appBuild: "812",
+    osVersion: "26.1",
+    entries: [
+      {
+        entryId: "app-report-01",
+        kind: "launch_to_usable",
+        occurredAt: "2026-12-09T08:00:00.000Z",
+        durationMs: 1200,
+      },
+    ],
+  }),
   fixture("command", "memory.person.respond", {
     suggestionId: "person-suggestion-01",
     merge: true,

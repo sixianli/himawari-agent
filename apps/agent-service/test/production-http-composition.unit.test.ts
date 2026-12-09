@@ -399,6 +399,7 @@ describe("production HTTP composition", () => {
           "sensitive.interceptions.read",
           "sensitive.interceptions.clear",
           "server.status.read",
+          "app.report.submit",
           "capability.list",
           "capability.detail",
           "capability.disable",
@@ -1966,7 +1967,7 @@ describe("production HTTP composition", () => {
     }
   });
 
-  it("[ADR-0327] answers the developer overview only on an operator instance", async () => {
+  async function developerFixture() {
     const paths = await fixture();
     const keyPair = {
       privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
@@ -2037,6 +2038,11 @@ describe("production HTTP composition", () => {
           .authenticationRef,
       };
     };
+    return { paths, token, withOperator, start, signIn };
+  }
+
+  it("[ADR-0327] answers the developer overview only on an operator instance", async () => {
+    const { token, withOperator, start, signIn } = await developerFixture();
     const overview = (
       running: Awaited<ReturnType<typeof start>>,
       signedIn: { cookie: string; authenticationRef: string },
@@ -2121,6 +2127,97 @@ describe("production HTTP composition", () => {
         await owner.composition.close();
         await owner.repository.close();
       }
+    }
+  });
+
+  it("[APP-REPORT] keeps what the owner's App reports once per entry, on any instance", async () => {
+    const { paths, token, withOperator, start, signIn } = await developerFixture();
+    const running = await start(withOperator(undefined), "session-token-app-report-01");
+    try {
+      const bootstrap = await running.composition.app.inject({
+        method: "POST",
+        url: "/bootstrap",
+        headers: { host: "agent.example.test" },
+        payload: {
+          token: "bootstrap-token-production-fixture",
+          ownerId: OWNER_ID,
+          assertionToken: token,
+        },
+      });
+      expect(bootstrap.statusCode).toBe(201);
+      const session = await signIn(running, "session-token-app-report-01");
+      const { csrfToken } = (
+        await running.composition.app.inject({
+          method: "GET",
+          url: "/api/control-center/v1/config",
+          headers: requestHeaders(token, session.cookie),
+        })
+      ).json() as { readonly csrfToken: string };
+      const report = (idempotencyKey: string, kind: string) =>
+        running.composition.app.inject({
+          method: "POST",
+          url: "/api/gateway/v2/commands",
+          headers: {
+            ...requestHeaders(token, session.cookie, csrfToken),
+            "idempotency-key": idempotencyKey,
+          },
+          payload: {
+            schemaVersion: "gateway.v2",
+            scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+            authority: authority(withOperator(undefined)),
+            actor: { actorType: "owner", actorId: OWNER_ID },
+            dataClassification: "private",
+            risk: "low",
+            authorizationRef: session.authenticationRef,
+            correlationId: "correlation-app-report",
+            causationId: null,
+            messageId: `message-app-report-${randomUUID()}`,
+            type: "app.report.submit",
+            kind: "command",
+            idempotencyKey,
+            payload: {
+              platform: "ios",
+              appVersion: "2026.1209.3",
+              appBuild: "812",
+              osVersion: "26.1",
+              entries: [
+                {
+                  entryId: "launch-01",
+                  kind,
+                  occurredAt: "2026-12-09T07:59:58.000Z",
+                  durationMs: 1200,
+                },
+              ],
+            },
+          },
+        });
+      const reported = await report("app-report-http-01", "launch_to_usable");
+      expect(reported.statusCode, reported.body).toBe(200);
+      expect((await report("app-report-http-02", "launch_to_usable")).statusCode).toBe(200);
+      expect((await report("app-report-http-03", "blank_screen")).statusCode).toBe(400);
+      const stored = openQualifiedDatabase(paths.databasePath);
+      try {
+        expect(
+          stored
+            .prepare(
+              "SELECT entry_id, kind, duration_ms, app_version, received_at FROM app_reports",
+            )
+            .all(),
+        ).toEqual([
+          {
+            entry_id: "launch-01",
+            kind: "launch_to_usable",
+            duration_ms: 1200,
+            app_version: "2026.1209.3",
+            received_at: NOW.toISOString(),
+          },
+        ]);
+      } finally {
+        stored.close();
+      }
+    } finally {
+      await running.composition.close();
+      await running.repository.close();
     }
   });
 });

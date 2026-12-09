@@ -1399,6 +1399,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "removed with its payload once not sent for runPolicy.requestTextRetentionDays days; cascade with Owner or Agent deletion",
   ),
   entry(
+    "app_reports",
+    "DeveloperMetricsPort",
+    "one row per event the owner's iPhone or Mac App reported: a crash or hang MetricKit found, a time the App showed it could not reach the server and for how long, or how long a launch took until the App was usable; with the App and system version",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "service_processes",
     "DeveloperMetricsPort",
     "one row per start of the service process on an operator instance: its release, its last minute sample and when it stopped cleanly; a row left without a stop time before a later start is an unexpected restart",

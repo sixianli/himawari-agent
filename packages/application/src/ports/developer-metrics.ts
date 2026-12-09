@@ -151,6 +151,29 @@ export interface MachineSampleExpiry {
   readonly before: string;
 }
 
+export const APP_REPORT_ENTRY_KINDS = [
+  "crash",
+  "hang",
+  "server_unreachable",
+  "launch_to_usable",
+] as const;
+
+export interface AppReport {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly receivedAt: string;
+  readonly platform: "ios" | "macos";
+  readonly appVersion: string;
+  readonly appBuild: string;
+  readonly osVersion: string;
+  readonly entries: readonly {
+    readonly entryId: string;
+    readonly kind: (typeof APP_REPORT_ENTRY_KINDS)[number];
+    readonly occurredAt: string;
+    readonly durationMs: number | null;
+  }[];
+}
+
 export interface DeveloperMetricsPort {
   read(input: DeveloperMetricsInput): Promise<DeveloperMetricsSample>;
   recordReleaseStart(input: ServiceReleaseStart): Promise<void>;
@@ -158,4 +181,5 @@ export interface DeveloperMetricsPort {
   recordMachineSample(input: MachineSample): Promise<void>;
   recordServiceStop(input: ServiceProcessStop): Promise<void>;
   forgetMachineSamples(input: MachineSampleExpiry): Promise<number>;
+  recordAppReport(input: AppReport): Promise<number>;
 }

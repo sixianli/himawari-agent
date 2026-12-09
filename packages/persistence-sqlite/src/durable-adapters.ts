@@ -1292,6 +1292,7 @@ export class SqliteDurableAdapters {
       recordServiceStop: (input) => this.context.write("developerMetrics.recordServiceStop", input),
       forgetMachineSamples: (input) =>
         this.context.write("developerMetrics.forgetMachineSamples", input),
+      recordAppReport: (input) => this.context.write("developerMetrics.recordAppReport", input),
     });
   }
   pendingAuthorizations(): PendingAuthorizationStorePort {
