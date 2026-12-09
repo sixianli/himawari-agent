@@ -70,7 +70,11 @@ struct GmailPage: View {
         .alert(
             problem == .denied ? M.gmailDenied : M.gmailFailed,
             isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
-        ) {}
+        ) {} message: {
+            if let problem, let detail = M.connectionProblemDetail(problem, "Gmail") {
+                Text(detail)
+            }
+        }
     }
 
     private func connectButton(_ title: String) -> some View {
@@ -169,7 +173,7 @@ struct GmailPage: View {
                     return nil
                 }
             }
-            if outcome == .denied || outcome == .failed { problem = outcome }
+            if outcome != .connected && outcome != .cancelled { problem = outcome }
         }
     }
 
