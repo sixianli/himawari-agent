@@ -537,7 +537,7 @@ describe("options under her messages", () => {
     const offered = await f.offer(run, [
       {
         label: "好的",
-        action: { tool: "rule_set", arguments: { text: "工作日晚上十点后不推送" } },
+        action: { tool: "rule_create", arguments: { text: "工作日晚上十点后不推送" } },
       },
       { label: "再想想" },
     ]);
@@ -554,7 +554,7 @@ describe("options under her messages", () => {
   });
 
   it("[OPTIONS-FACE-1] shows a high-stakes action option as needing presence and refuses a tap that lacks it", async () => {
-    const rule = productionToolActionRegistry().forTool("rule_set") as ToolActionRow;
+    const rule = productionToolActionRegistry().forTool("rule_create") as ToolActionRow;
     const pay: ToolActionRow = {
       ...rule,
       tool: "pay_demo",
@@ -579,7 +579,7 @@ describe("options under her messages", () => {
   });
 
   it("[OPTIONS-NO-FACE-2] asks for owner presence only when the action itself is high-stakes", () => {
-    const base = productionToolActionRegistry().forTool("rule_set") as ToolActionRow;
+    const base = productionToolActionRegistry().forTool("rule_create") as ToolActionRow;
     expect(optionActionNeedsPresence(base)).toBe(false);
     expect(optionActionNeedsPresence({ ...base, actionKind: "PURCHASE_OR_FUNDS" })).toBe(true);
     expect(optionActionNeedsPresence({ ...base, actionKind: "CREDENTIAL_OR_ACCESS" })).toBe(true);
