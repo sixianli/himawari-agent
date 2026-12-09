@@ -7,10 +7,9 @@ import {
   amendedMessage,
   checkIncidentGates,
   INCIDENT_ID,
-  INCIDENT_LIST,
   REPEAT_LIMIT,
   readAmendments,
-  readIncidents,
+  readIncidentsAt,
 } from "./check-incident-gates.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -249,14 +248,14 @@ export function changedFiles(root, eventPath) {
 }
 
 export function withMainCounts(root, incidents) {
-  let text;
+  let onMain;
   try {
-    text = git(root, ["show", `refs/remotes/origin/main:${INCIDENT_LIST}`]);
+    onMain = readIncidentsAt(root, "refs/remotes/origin/main").incidents;
   } catch {
     return incidents;
   }
   const merged = new Map(incidents.map((incident) => [incident.id, incident]));
-  for (const incident of readIncidents(text).incidents) {
+  for (const incident of onMain) {
     const own = merged.get(incident.id);
     const count = (value) => Number.parseInt(value ?? "", 10) || 0;
     if (!own) merged.set(incident.id, incident);
