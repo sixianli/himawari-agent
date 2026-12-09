@@ -422,6 +422,7 @@ export const messageOptionsV3Schema = object({
       label: boundedString(200),
       reason: nullable(boundedString(500)),
       action: nullable(object({ tool: machineString, summary: boundedString(1000) })),
+      ownerPresence: booleanValue,
       launch: nullable(enumeration(MESSAGE_OPTION_LAUNCHES)),
       state: enumeration(["open", "chosen", "stale"]),
     }),
