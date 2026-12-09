@@ -62,7 +62,7 @@ if [ -n "$queue_app_pr" ]; then
   queue_app_id="$(gh api --paginate "repos/$repository/issues/$queue_app_pr/comments?per_page=100" --jq '.[] | select(.user.login == "'"$queue_app_slug"'[bot]") | .performed_via_github_app.id' | head -n 1)"
 fi
 if [ -z "$queue_app_id" ]; then
-  echo "RULESET_QUEUE_APP_NOT_FOUND 找不到合并队列 App（$queue_app_slug）在本仓库留过的评论，读不出它的编号；规则集一条都没改" >&2
+  echo "RULESET_QUEUE_APP_NOT_FOUND 找不到合并队列 App（${queue_app_slug}）在本仓库留过的评论，读不出它的编号；规则集一条都没改" >&2
   exit 1
 fi
 
