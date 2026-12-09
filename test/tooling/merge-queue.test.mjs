@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
+  blockedMarker,
   candidateTimeoutMs,
   createGithub,
   createRepo,
@@ -380,7 +381,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(state.candidate).toBeNull();
     for (let number = 1; number <= 8; number += 1) {
       expect(env.fake.prs.get(number).labels.map((l) => l.name)).toEqual([queueLabel]);
-      expect(commentsFor(env.fake, number)).toEqual([]);
+      expect(commentsFor(env.fake, number)).toHaveLength([3, 6, 8].includes(number) ? 1 : 0);
     }
     expect(env.fake.calls.some((c) => c[0] === "dispatch")).toBe(false);
     const head = env.fake.prs.get(4).head.sha;
@@ -429,6 +430,20 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 1)[0]).toContain(queueLabel);
     expect(commentsFor(env.fake, 1)[0]).toContain(holdLabel);
     for (const number of [2, 3, 4, 5, 6]) expect(commentsFor(env.fake, number)).toEqual([]);
+    await step(env);
+    expect(commentsFor(env.fake, 1)).toHaveLength(1);
+  });
+
+  it("已进队列的 PR 因为必需检查是失败而一直等：每个提交只在 PR 上说一次，等的是进行中的不说", async () => {
+    const env = setup();
+    const head = env.fake.addPr(1, { "c.txt": "c\n" }, { apple: "failure" });
+    env.fake.addPr(2, { "d.txt": "d\n" }, { apple: "pending" });
+    await step(env);
+    expect(commentsFor(env.fake, 1)).toHaveLength(1);
+    expect(commentsFor(env.fake, 1)[0]).toContain(blockedMarker(head));
+    expect(commentsFor(env.fake, 1)[0]).toContain("apple/iphone");
+    expect(commentsFor(env.fake, 1)[0]).toContain("自动重跑");
+    expect(commentsFor(env.fake, 2)).toEqual([]);
     await step(env);
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
   });
