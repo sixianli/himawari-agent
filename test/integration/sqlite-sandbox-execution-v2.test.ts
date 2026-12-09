@@ -5958,8 +5958,10 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               continuationRef: _ref,
               ...contextScope
             } = invocation.context;
+            const { executionDeadlineAt: _deadline, ...stableExecuting } = executing;
+            const { executionDeadlineAt: _invocationDeadline, ...stableInvocation } = invocation;
             const semantic = {
-              ...executing,
+              ...stableExecuting,
               context: {
                 ...contextScope,
                 authority: {
@@ -5989,7 +5991,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
                 .capabilityStore(OWNER_ID, AGENT_ID)
                 .getExecutionHandle(handleRef);
               await persist("context", {
-                call: { ...invocation, context: semantic.context },
+                call: { ...stableInvocation, context: semantic.context },
                 binding: codingBinding,
                 tool: "read",
                 authorityFence: authority.product.fencingToken,

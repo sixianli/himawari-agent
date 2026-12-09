@@ -664,6 +664,51 @@ describe("production file read workflow through the Worker transport", () => {
     expect(f.executeRequests()).toHaveLength(2);
   });
 
+  it("keeps a read approval card for the approval wait instead of the run deadline", async () => {
+    const f = await fixture();
+    f.setGrant({ expiresAt: "2026-12-01T00:00:00.000Z" });
+    f.permitted.delete("read");
+
+    expect(await (await f.open()).execute(f.call)).toMatchObject({ outcome: "awaiting_approval" });
+
+    const pending = (await f.approvals()).filter(({ status }) => status === "pending");
+    expect(pending.map(({ expiresAt }) => expiresAt)).toEqual(["2026-09-13T00:00:00.000Z"]);
+  });
+
+  it("caps a read approval card at the directory grant expiry", async () => {
+    const f = await fixture();
+    f.permitted.delete("read");
+
+    await (await f.open()).execute(f.call);
+
+    const pending = (await f.approvals()).filter(({ status }) => status === "pending");
+    expect(pending.map(({ expiresAt }) => expiresAt)).toEqual(["2026-09-06T01:00:00.000Z"]);
+  });
+
+  it("runs an approved read after the original run deadline once the paused run resumes", async () => {
+    const f = await fixture();
+    f.permitted.delete("read");
+    expect(await (await f.open()).execute(f.call)).toMatchObject({ outcome: "awaiting_approval" });
+    f.permitted.add("read");
+    f.setTime("2026-09-06T00:30:00.000Z");
+    if (!f.call.context) throw new Error("Expected trusted runtime context");
+    const resumed = {
+      ...f.call,
+      executionDeadlineAt: "2026-09-06T00:31:00.000Z",
+      context: {
+        ...f.call.context,
+        continuationRef: "protected-resume",
+        executionLease: Object.freeze({
+          ...f.call.context.executionLease,
+          expectedLeaseRevision: f.call.context.executionLease.expectedLeaseRevision + 1,
+        }),
+      },
+    };
+
+    expect(await (await f.open()).execute(resumed)).toMatchObject({ outcome: "succeeded" });
+    expect(f.read).toHaveBeenCalledTimes(1);
+  });
+
   it("does not execute pending approval after the shared deadline", async () => {
     const f = await fixture();
     f.permitted.delete("read");

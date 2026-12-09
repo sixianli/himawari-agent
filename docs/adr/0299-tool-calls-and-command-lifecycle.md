@@ -86,6 +86,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 
 - 工具超过时限时报 `SANDBOX_TOOL_DEADLINE_EXCEEDED`，模型收到固定说明，不自动重跑，这一轮继续。
 - 命令前台最多等 `commandWaitMs`（默认 30 秒），还没结束就转为后台，模型拿到 `background-command:` 开头的编号。后台命令登记在 `run_background_holds` 表；`ProductionBackgroundRuns` 每 10 秒续一次租约；命令结束后用一轮系统通知把结果告诉模型；服务重启时没结束的记成 `interrupted`。
+- 读 Mac 文件、在工作区读写和跑命令这几类工具自己生成同意卡片（`production-file-read-workflow.ts`、`production-coding-workflow.ts`），卡片有效期同样是“发起时刻 + `deadlines.approvalWaitMs`”，再不超过目录授权的到期时间，不再取本轮执行期限；各步骤的一次性凭证也用这个有效期。真正动手时仍以当前这一轮（顺延后）的执行期限为上限。执行期限顺延后会变，所以判断“是不是同一次工具调用”时不比执行期限（`executionIdentity`、`stableCall`、`resumeIdentity`）；工具结果恢复（`production-tool-result-recovery.ts`）也按顺延后的期限核对。
 - 转后台那一刻命令要是还在排队等工作区（`sandbox_admission_queue` 里还是 `queued`），工具结果照实说“还没开始运行、在排队等另一条命令用完工作区”，不说“运行超过 30 秒”（`BACKGROUND_HANDOFF_QUEUED`）。
 - 主进程退出后，再静默 100 毫秒就关掉标准输出，不等后台子进程；结果文字提示模型把长输出重定向到文件。
 

@@ -32,11 +32,12 @@ afterEach(async () => {
 function runtimeFingerprint(call: RuntimeToolInvocation) {
   if (!call.context) throw new Error("context missing");
   const { executionLease, continuationRef: _continuation, ...context } = call.context;
+  const { executionDeadlineAt: _deadline, ...stable } = call;
   return createHash("sha256")
     .update(
       JSON.stringify(
         {
-          ...call,
+          ...stable,
           context: {
             ...context,
             authority: {

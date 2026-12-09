@@ -12,6 +12,7 @@ import type {
   RuntimeRequest,
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
+import { pausedDeadline } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import { isSandboxReservationNeverStarted } from "@himawari-agent/application/sandbox-execution-projection";
 import {
@@ -104,10 +105,12 @@ export function createProductionToolResultRecovery(options: {
     if (
       frozen["version"] !== "run-execution-input.v2" ||
       typeof frozen["deadlineAt"] !== "string" ||
-      !Number.isFinite(Date.parse(frozen["deadlineAt"])) ||
-      frozen["deadlineAt"] <= clock.now()
+      !Number.isFinite(Date.parse(frozen["deadlineAt"]))
     )
       return undefined;
+    const deadlineAt =
+      pausedDeadline(frozen["deadlineAt"], saved.checkpoint, clock.now()) ?? frozen["deadlineAt"];
+    if (deadlineAt <= clock.now()) return undefined;
     const trace = [];
     let after = 0;
     for (;;) {
@@ -236,7 +239,7 @@ export function createProductionToolResultRecovery(options: {
         scope["agentId"] !== agentId ||
         scope["runId"] !== candidate.runId ||
         scope["contextEnvelopeRef"] !== saved.checkpoint.contextRef ||
-        scope["executionDeadlineAt"] !== frozen["deadlineAt"] ||
+        scope["executionDeadlineAt"] !== deadlineAt ||
         canonicalAuthorizationSnapshot(scope["authority"]) !==
           canonicalAuthorizationSnapshot(previousAuthority)
       )
@@ -280,7 +283,7 @@ export function createProductionToolResultRecovery(options: {
               ? admission.record.facts.resource.sequence
               : admission.reservation.sequence,
           completedStreamOrdinal: batch.completedStreamOrdinal,
-          deadlineAt: frozen["deadlineAt"],
+          deadlineAt,
         },
         binding: {
           capabilityRef: waiting["capabilityRef"],

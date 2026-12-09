@@ -13,6 +13,7 @@ import type {
   WebProviderId,
 } from "@himawari-agent/application";
 import {
+  APPROVAL_WAIT_DEFAULT_MS,
   resolveHostFileReadPath,
   runtimeToolAuthorizationResult,
 } from "@himawari-agent/application";
@@ -64,6 +65,7 @@ export interface ProductionFileReadServices {
     display?: () => Promise<ApprovalDisplayInput>,
   ): Promise<PermissionDecision>;
   readonly approvalDisplay?: ApprovalDisplayBuilder;
+  readonly approvalWaitMs?: number;
   issue(
     input: Parameters<CapabilityHandleService["issue"]>[0],
   ): ReturnType<CapabilityHandleService["issue"]>;
@@ -124,11 +126,34 @@ export interface FileReadExecutionContext {
     inputRef: string,
   ): Promise<RuntimeToolExecutionResult>;
 }
+export function approvalCardExpiry(
+  services: Pick<ProductionFileReadServices, "approvalWaitMs">,
+  requestedAt: string,
+  grantExpiresAt: string | undefined,
+): string {
+  return new Date(
+    Math.min(
+      Date.parse(requestedAt) + (services.approvalWaitMs ?? APPROVAL_WAIT_DEFAULT_MS),
+      grantExpiresAt === undefined ? Infinity : Date.parse(grantExpiresAt),
+    ),
+  ).toISOString();
+}
+export function executionBound(cardExpiresAt: string, call: RuntimeToolInvocation): string {
+  return call.executionDeadlineAt !== undefined &&
+    Date.parse(call.executionDeadlineAt) < Date.parse(cardExpiresAt)
+    ? call.executionDeadlineAt
+    : cardExpiresAt;
+}
+function withoutDeadline(call: RuntimeToolInvocation) {
+  const { executionDeadlineAt: _deadline, ...stable } = call;
+  return stable;
+}
 function resumeIdentity(call: RuntimeToolInvocation, authority?: WorkflowAuthority) {
-  if (!call.context) return call;
+  const stable = withoutDeadline(call);
+  if (!call.context) return stable;
   const { executionLease, continuationRef: _continuation, ...context } = call.context;
   return {
-    ...call,
+    ...stable,
     context: {
       ...context,
       authority: authority ?? {
@@ -218,11 +243,11 @@ export class ProductionFileReadWorkflow {
       Date.parse(binding.grant.expiresAt) <= Date.parse(now)
     )
       return failure("FILE_READ_DIRECTORY_UNAVAILABLE");
-    const expiresAt = call.executionDeadlineAt;
+    const deadlineAt = call.executionDeadlineAt;
     if (
-      !expiresAt ||
-      !Number.isFinite(Date.parse(expiresAt)) ||
-      Date.parse(expiresAt) <= Date.parse(now)
+      !deadlineAt ||
+      !Number.isFinite(Date.parse(deadlineAt)) ||
+      Date.parse(deadlineAt) <= Date.parse(now)
     )
       return failure("FILE_READ_DEADLINE_REQUIRED");
     const snapshot = {
@@ -230,9 +255,7 @@ export class ProductionFileReadWorkflow {
       binding,
       authorityFence: ctx.authorityFence(),
       requestedAt: now,
-      expiresAt: new Date(
-        Math.min(Date.parse(expiresAt), Date.parse(binding.grant.expiresAt)),
-      ).toISOString(),
+      expiresAt: approvalCardExpiry(this.services, now, binding.grant.expiresAt),
     };
     const stored = (await ctx.save("context", snapshot)).value as typeof snapshot;
     const previousLease = stored.call.context?.executionLease;
@@ -252,7 +275,7 @@ export class ProductionFileReadWorkflow {
       (call.context.continuationRef
         ? hash(resumeIdentity(stored.call)) !==
           hash(resumeIdentity(call, rebound ? previousAuthority : undefined))
-        : hash(stored.call) !== hash(call)) ||
+        : hash(withoutDeadline(stored.call)) !== hash(withoutDeadline(call))) ||
       hash(stored.binding) !== hash(binding) ||
       activeFence !== ctx.authorityFence()
     )
@@ -260,7 +283,7 @@ export class ProductionFileReadWorkflow {
     const active = async () => {
       await ctx.assertActive();
       if (
-        Date.parse(ctx.now()) >= Date.parse(stored.expiresAt) ||
+        Date.parse(ctx.now()) >= Date.parse(executionBound(stored.expiresAt, call)) ||
         ctx.authorityFence() !== activeFence ||
         ctx.workerInstanceId() !== binding.workerInstanceId ||
         hash((await this.services.binding(call)) ?? null) !== hash(binding)

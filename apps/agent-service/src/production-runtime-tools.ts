@@ -363,10 +363,11 @@ function executionIdentity(
   invocation: RuntimeToolInvocation,
   originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },
 ) {
-  if (!invocation.context) return invocation;
+  const { executionDeadlineAt: _deadline, ...stable } = invocation;
+  if (!invocation.context) return stable;
   const { executionLease, continuationRef: _continuation, ...context } = invocation.context;
   return {
-    ...invocation,
+    ...stable,
     context: {
       ...context,
       authority: {

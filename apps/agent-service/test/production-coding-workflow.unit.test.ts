@@ -542,7 +542,7 @@ it("authorizes private-only search without a directory and rejects using that bi
   await executeProductionCodingRequest(call, "web_search", f.services, f.ctx);
   expect(f.authorize).toHaveBeenCalledWith(
     expect.objectContaining({
-      expiresAt: call.executionDeadlineAt,
+      expiresAt: "2026-09-13T00:00:00.000Z",
       targets: expect.not.arrayContaining([expect.objectContaining({ type: "directory-grant" })]),
     }),
     undefined,
