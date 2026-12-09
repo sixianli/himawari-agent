@@ -124,6 +124,20 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(answered.buttons[retry].exists, "an answered round offers \(retry)")
     }
 
+    func testTheRowSaysThinkingOnlyWhileTheModelIsThinking() {
+        let thinking = SourceText.zh("HimawariChat", "process.thinking")
+        let preparing = SourceText.zh("HimawariChat", "process.preparing")
+        let ready = DemoApp.launch("16-chat-states-11-preparing")
+        XCTAssertTrue(labelled(preparing, in: ready).waitForExistence(timeout: 10), "a round that has not started thinking does not say \(preparing)")
+        XCTAssertFalse(labelled(thinking, in: ready).exists, "a round that has not started thinking says \(thinking)")
+        attachScreenshot("16-chat-states-11-preparing", app: ready)
+        ready.terminate()
+        let thought = DemoApp.launch("16-chat-states-12-thinking")
+        XCTAssertTrue(labelled(thinking, in: thought).waitForExistence(timeout: 10), "a round whose model is thinking does not say \(thinking)")
+        XCTAssertFalse(labelled(preparing, in: thought).exists, "a round whose model is thinking still says \(preparing)")
+        attachScreenshot("16-chat-states-12-thinking", app: thought)
+    }
+
     func testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps() {
         let app = DemoApp.launch("16-chat-states-8-writing-file")
         XCTAssertTrue(labelled("写 大阪周末行程.pdf", in: app).waitForExistence(timeout: 10), "the row does not name the file being written")
@@ -174,6 +188,57 @@ final class ChatComposerTests: XCTestCase {
         let field = input(in: app)
         if field.placeholderValue == text || (field.value as? String) == text || field.label == text { return true }
         return app.descendants(matching: .any)[text].exists
+    }
+
+    func testAChosenBubbleColorShowsOnYourMessageAndNoChoiceKeepsTheDefault() throws {
+        let ocean: (red: Double, green: Double, blue: Double) = (47, 95, 143)
+        let chosen = try ownerBubbleColor(arguments: ["-himawari.appearance.ownerBubble", "ocean"])
+        XCTAssertLessThan(distance(chosen, ocean), 12, "your bubble is not the Ocean color after choosing it: \(chosen)")
+        let untouched = try ownerBubbleColor(arguments: [])
+        XCTAssertGreaterThan(distance(untouched, ocean), 60, "your bubble is already Ocean without anyone choosing it: \(untouched)")
+        let unknown = try ownerBubbleColor(arguments: ["-himawari.appearance.ownerBubble", "no-such-color"])
+        XCTAssertLessThan(distance(unknown, untouched), 6, "an unknown stored color changed the bubble: \(unknown) instead of \(untouched)")
+    }
+
+    func distance(_ a: (red: Double, green: Double, blue: Double), _ b: (red: Double, green: Double, blue: Double)) -> Double {
+        ((a.red - b.red) * (a.red - b.red) + (a.green - b.green) * (a.green - b.green) + (a.blue - b.blue) * (a.blue - b.blue)).squareRoot()
+    }
+
+    func ownerBubbleColor(arguments: [String]) throws -> (red: Double, green: Double, blue: Double) {
+        let app = DemoApp.launch("04-chat", arguments: arguments)
+        defer { app.terminate() }
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "周五去大阪见田中")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "your message is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { text.isHittable }, "your message cannot be touched")
+        Thread.sleep(forTimeInterval: 1)
+        attachScreenshot("owner-bubble-\(arguments.last ?? "default")", app: app)
+        let window = app.windows.firstMatch
+        let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")
+        let scale = Double(image.width) / Double(window.frame.width)
+        let x = Int((text.frame.minX - 6 - window.frame.minX) * scale)
+        let y = Int((text.frame.midY - window.frame.minY) * scale)
+        return try XCTUnwrap(Self.color(of: image, x: x, y: y), "could not read the pixel beside your message")
+    }
+
+    static let singlePixel = 1
+
+    static func color(of image: CGImage, x: Int, y: Int) -> (red: Double, green: Double, blue: Double)? {
+        guard x >= 0, y >= 0, x < image.width, y < image.height else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: Self.singlePixel,
+                height: Self.singlePixel,
+                bitsPerComponent: 8,
+                bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+            return true
+        }
+        return drawn ? (Double(pixel[0]), Double(pixel[1]), Double(pixel[2])) : nil
     }
 }
 

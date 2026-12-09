@@ -27,6 +27,7 @@
       "checks": "打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
       "tests": [
         "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
+        "HimawariUITests/ChatComposerTests/testAChosenBubbleColorShowsOnYourMessageAndNoChoiceKeepsTheDefault",
         "HimawariUITests/ChatComposerTests/testLongPressingTheEmptyInputOffersPaste",
         "HimawariUITests/ChatComposerTests/testDismissingTheMessageMenuLeavesTheBubbleWhereItWas",
         "HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
@@ -48,9 +49,14 @@
     },
     {
       "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；进行中打字时停止和发送并排",
-      "scenes": ["16-chat-states-8-writing-file"],
-      "checks": "写文件时那一行写“写 文件名”，不写“写入文件”；后面跟“已写 N KB · m:ss”；只跑了几秒的一轮不显示用时和大小；点这一行进这一轮的步骤页；进行中打字后停止钮还在，发送钮在它旁边",
+      "scenes": [
+        "16-chat-states-8-writing-file",
+        "16-chat-states-11-preparing",
+        "16-chat-states-12-thinking"
+      ],
+      "checks": "写文件时那一行写“写 文件名”，不写“写入文件”；后面跟“已写 N KB · m:ss”；只跑了几秒的一轮不显示用时和大小；点这一行进这一轮的步骤页；进行中打字后停止钮还在，发送钮在它旁边；模型真在想时那一行写“在想”，还没开始想（在准备）时写“在准备”、不写“在想”",
       "tests": [
+        "HimawariUITests/ChatComposerTests/testTheRowSaysThinkingOnlyWhileTheModelIsThinking",
         "HimawariUITests/ChatComposerTests/testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps",
         "HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
         "HimawariUITests/ChatComposerTests/testTypingWhileItWorksKeepsStopBesideSend"
@@ -217,9 +223,9 @@
       ]
     },
     {
-      "feature": "开发者入口、总览和服务器状态",
+      "feature": "开发者入口、首页和服务器状态",
       "scenes": ["next-14-her-developer", "next-14-her-no-developer", "next-10-her-server-status"],
-      "checks": "运营者实例显示“开发者”入口，点进去有任务数和成功率，能打开服务器状态和后台办事；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行",
+      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），能打开服务器状态，没有“后台办事”；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
@@ -243,14 +249,20 @@
       ]
     },
     {
-      "feature": "后台办事设置（在开发者页里）：任务最多几层、一件后台任务最多花多少钱",
-      "scenes": ["next-12-her-work-settings", "next-12-her-work-setting"],
-      "checks": "从开发者页能点进；列表照服务器给的项目列出层数和预算，每一行点开都有页面、能回来；填超出服务器范围的数“完成”按不了；最大字号下能滑到最后一行（真正保存到服务器还没测）",
+      "feature": "个性化里的“外观”（浅色、深色、跟随系统）和“气泡颜色”（你发的消息的气泡）",
+      "scenes": ["next-14-her-appearance", "next-14-her-bubble-color"],
+      "checks": "个性化页有“外观”“气泡颜色”两行，点开有页面、能回来；外观默认选中“跟随系统”，点“深色”后深色被选中、跟随系统不再被选中，再点回去恢复；气泡颜色默认选中“默认”，列表是配置里的预设，点一个后只有它被选中；会话里你发的消息的气泡真的换成选中的颜色（读气泡边上的像素：选了海蓝就是海蓝，没选不是海蓝，存的颜色不认识时保持默认，测试在聊天输入框那组里）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testTheBackgroundWorkSettingsListTheLayersAndTheBudgetTheServerSends",
-        "HimawariUITests/SettingsPagesTests/testALayerCountOutsideTheServerRangeCannotBeSaved",
-        "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected",
+        "HimawariUITests/SettingsPagesTests/testTheBubbleColorChoiceStartsOnDefaultAndOnlyTheTappedColorIsSelected"
+      ]
+    },
+    {
+      "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
+      "scenes": ["next-15-her-files"],
+      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来（旧版本的切换要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral"
       ]
     },
     {
@@ -314,6 +326,15 @@
       "checks": "系统已给完全访问时，点日历开关它变成开，没有弹窗",
       "tests": [
         "HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar"
+      ]
+    },
+    {
+      "feature": "感知：健康页每天一行、某一天的睡眠和活动、几天没读到睡眠的提示",
+      "scenes": ["19-senses-8-health", "19-senses-9-health-sleep-missing"],
+      "checks": "开关下面写最近一次读到哪天；“Himawari 知道的”每天一行，点开有入睡、步数、静息心率；每天都读到睡眠时不出提示，连着 3 天没读到时出“最近 3 天没读到睡眠”和“去 iPhone 设置”，那天点开没有睡眠一组（真去系统设置会跳出 App，演示里没法点）",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity",
+        "HimawariUITests/SensesPageTests/testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings"
       ]
     },
     {

@@ -34,7 +34,31 @@ export interface ModelUsageObservation {
   readonly cacheReported: boolean;
   readonly occurredAt: string;
   readonly requestShape?: ModelRequestShape;
+  readonly firstChunkAt?: string;
+  readonly requestParts?: ModelRequestParts;
 }
+
+export const MODEL_REQUEST_PART_SECTIONS = [
+  "tools",
+  "system",
+  "summary",
+  "history",
+  "material",
+  "message",
+  "steps",
+] as const;
+
+export type ModelRequestPartSection = (typeof MODEL_REQUEST_PART_SECTIONS)[number];
+
+export interface ModelRequestPart {
+  readonly section: ModelRequestPartSection;
+  readonly kind: string;
+  readonly name: string;
+  readonly weight: number;
+  readonly digest: string;
+}
+
+export type ModelRequestParts = readonly ModelRequestPart[];
 
 export interface ModelRequestShape {
   readonly system: string;
@@ -133,4 +157,47 @@ export function modelUsagePurpose(value: string): ModelUsagePurpose {
   return (MODEL_USAGE_PURPOSES as readonly string[]).includes(value)
     ? (value as ModelUsagePurpose)
     : "other";
+}
+
+export const MODEL_REQUEST_TEXT_RETENTION_DAYS = 30;
+
+export interface ModelRequestText {
+  readonly digest: string;
+  readonly text: string;
+}
+
+export interface ModelRequestTextScope {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+}
+
+export interface ModelRequestTextKeeperPort {
+  keep(
+    input: ModelRequestTextScope & {
+      readonly seenAt: string;
+      readonly texts: readonly ModelRequestText[];
+    },
+  ): Promise<void>;
+}
+
+export interface ModelRequestTextEntry {
+  readonly digest: string;
+  readonly payloadRef: string;
+}
+
+export interface ModelRequestTextIndexPort {
+  touch(
+    input: ModelRequestTextScope & { readonly seenAt: string; readonly digests: readonly string[] },
+  ): Promise<readonly string[]>;
+  record(
+    input: ModelRequestTextScope & {
+      readonly seenAt: string;
+      readonly entries: readonly ModelRequestTextEntry[];
+    },
+  ): Promise<void>;
+  locate(input: ModelRequestTextScope & { readonly digest: string }): Promise<string | null>;
+  expired(
+    input: ModelRequestTextScope & { readonly before: string; readonly limit: number },
+  ): Promise<readonly ModelRequestTextEntry[]>;
+  forget(input: ModelRequestTextScope & { readonly digests: readonly string[] }): Promise<void>;
 }

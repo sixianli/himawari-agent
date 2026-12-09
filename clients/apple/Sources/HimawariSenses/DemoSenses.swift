@@ -9,6 +9,8 @@ public enum DemoSensesScene: Int, CaseIterable, Sendable {
     case detail
     case denied
     case calendarOff
+    case health
+    case healthSleepMissing
 }
 
 @MainActor
@@ -24,10 +26,13 @@ public final class DemoSensesService: SensesService {
         knownTypes: nil
     )
 
-    init(authorizations: [SenseItem: SenseAuthorization], prompt: SenseCollector?, now: Date) {
+    private let sleepMissing: Bool
+
+    init(authorizations: [SenseItem: SenseAuthorization], prompt: SenseCollector?, now: Date, sleepMissing: Bool = false) {
         self.authorizations = authorizations
         self.prompt = prompt
         self.now = now
+        self.sleepMissing = sleepMissing
     }
 
     public static func scene(_ scene: DemoSensesScene, now: Date = Date()) -> (model: SensesModel, opening: SenseItem?, opensAutomatically: Bool) {
@@ -57,6 +62,9 @@ public final class DemoSensesService: SensesService {
         case .calendarOff:
             on = [.location, .health, .photos]
             opening = .calendar
+        case .health, .healthSleepMissing:
+            on = [.location, .calendar, .health, .photos]
+            opening = .health
         }
         for item in SenseItem.allCases {
             let seen = on.contains(item) || item == .clipboard || (scene == .calendarOff && item == .calendar)
@@ -65,7 +73,7 @@ public final class DemoSensesService: SensesService {
                 $0.introSeen = seen
             }
         }
-        let service = DemoSensesService(authorizations: authorizations, prompt: prompt, now: now)
+        let service = DemoSensesService(authorizations: authorizations, prompt: prompt, now: now, sleepMissing: scene == .healthSleepMissing)
         return (SensesModel(service: service, store: store), opening, scene == .systemPrompt)
     }
 
@@ -108,6 +116,32 @@ public final class DemoSensesService: SensesService {
             visit("v3", at: (12, 58), until: nil, place: L.text("demo.office")),
         ] : []
         return try Self.decode(["day": Self.dayString(now), "total": rows.count, "rows": rows, "nextCursor": nil])
+    }
+
+    public func health() async throws -> HealthOverviewSnapshot {
+        let iso = ISO8601DateFormatter()
+        let days: [[String: Any?]] = (1...4).map { ago in
+            let asleep = !(sleepMissing && ago <= 3)
+            let workoutIds: [String] = ago == 2 ? ["w\(ago)"] : []
+            let workouts: [[String: Any?]] = workoutIds.map { id in [
+                "recordId": id, "startAt": iso.string(from: time((18, 30), daysAgo: ago)),
+                "endAt": iso.string(from: time((19, 5), daysAgo: ago)), "minutes": 35, "workoutType": "running",
+            ] }
+            return [
+                "day": Self.dayString(time((12, 0), daysAgo: ago)),
+                "recordIds": ["d\(ago)"] + workoutIds,
+                "asleepMinutes": asleep ? 400 + ago * 11 : nil,
+                "bedAt": asleep ? iso.string(from: time((23, 40), daysAgo: ago + 1)) : nil,
+                "wakeAt": asleep ? iso.string(from: time((7, 2), daysAgo: ago)) : nil,
+                "steps": 6000 + ago * 1234,
+                "restingHeartRate": 56 + ago,
+                "workouts": workouts,
+            ]
+        }
+        return try Self.decode([
+            "days": days, "shownDays": 30, "latestDay": Self.dayString(time((12, 0), daysAgo: 1)),
+            "sleepMissingDays": sleepMissing ? 3 : nil,
+        ])
     }
 
     private func visit(_ id: String, at start: (Int, Int), until end: (Int, Int)?, place: String) -> [String: Any?] {

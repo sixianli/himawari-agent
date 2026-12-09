@@ -441,3 +441,32 @@ it("rejects she, her and their Chinese and Japanese forms in Himawari's interfac
     expect(findPronounViolations(line, "X.swift")).toEqual([]);
   }
 });
+
+it("emits bubble color presets and checks their text contrast in both appearances", () => {
+  const preset = (bubble) => ({
+    id: "sample",
+    zh: "样",
+    ja: "サ",
+    en: "Sample",
+    light: { bubble, on: "#fcfcfb" },
+    dark: { bubble, on: "#fcfcfb" },
+  });
+  const swift = generate({ ...tokens, bubbleOwnerPresets: [preset("#2f5f8f")] });
+  expect(swift).toContain("public enum BubbleOwnerPresets {");
+  expect(swift).toContain('BubbleOwnerPreset(id: "sample", titleZh: "样"');
+  expect(() =>
+    generate({ ...tokens, bubbleOwnerPresets: [preset("#2f5f8f"), preset("#3f3f3d")] }),
+  ).toThrow("DESIGN_TOKEN_BUBBLE_PRESET_DUPLICATE");
+  const palette = { bg: "#fcfcfb", surface: "#ffffff", onText: "#fcfcfb", text: "#252921" };
+  const problems = findContrastProblems(
+    {
+      color: { light: palette, dark: palette },
+      bubbleOwnerPresets: [preset("#f2bb4f")],
+    },
+    { minimum: 4.5, foregrounds: [], backgrounds: [], pairs: [] },
+  );
+  expect(problems.map((p) => `${p.appearance} ${p.fg}`)).toEqual([
+    "light sample.on",
+    "dark sample.on",
+  ]);
+});

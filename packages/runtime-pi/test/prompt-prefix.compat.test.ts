@@ -17,6 +17,7 @@ import type {
 import {
   cacheMiss,
   type ModelRequestShape,
+  type ModelRequestTextKeeperPort,
   type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
 import { afterEach, describe, expect, it } from "vitest";
@@ -1251,7 +1252,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (index, body) => {
         PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
         return {
-          text: body.includes("Do NOT continue it") ? "摘要：已聊过。" : `回答${index}`,
+          text: body.includes("不要接着对话") ? "摘要：已聊过。" : `回答${index}`,
         };
       },
       () => undefined,
@@ -1269,7 +1270,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     const parsed = bodies.map((body) => JSON.parse(body));
     const summaries = parsed.filter((body) =>
-      JSON.stringify(body.messages.at(-1)).includes("Do NOT continue it"),
+      JSON.stringify(body.messages.at(-1)).includes("不要接着对话"),
     );
     expect(summaries).toHaveLength(1);
     const summary = summaries[0];
@@ -1305,7 +1306,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       turns,
       (index, body) => {
         PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
-        if (body.includes("Do NOT continue it"))
+        if (body.includes("不要接着对话"))
           return { tool: "reminder_create", input: '{"text":"x","due":"2026-11-06 15:00"}' };
         return { text: `回答${index}` };
       },
@@ -1692,7 +1693,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
         { prompt: "好，先这样", occurredAt: "2026-11-02T00:50:00.000Z" },
       ],
       (index, body) => {
-        if (body.includes("Do NOT continue it")) return { text: "摘要：读过五篇网页。" };
+        if (body.includes("不要接着对话")) return { text: "摘要：读过五篇网页。" };
         PROMPT_TOKENS = index === 4 ? 60_000 : index === 6 ? 90_000 : 20_000;
         if (index < 5)
           return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
@@ -1706,7 +1707,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
       },
     );
     expect(shared[0]).toBe(true);
-    const summary = bodies.find((body) => body.includes("Do NOT continue it")) ?? "";
+    const summary = bodies.find((body) => body.includes("不要接着对话")) ?? "";
     expect(summary).toContain("编号 call-0");
     expect(toolContents(summary).some((content) => content.includes("网页正文0："))).toBe(false);
   });
@@ -1831,15 +1832,17 @@ describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary re
 describe("[CACHE-DIAG] every model request records the shape the cache diagnosis compares", () => {
   async function shapes(turns: readonly Turn[], reply: (index: number, body: string) => Reply) {
     const observations: ModelUsageObservation[] = [];
+    const kept: Parameters<ModelRequestTextKeeperPort["keep"]>[0][] = [];
     const { bodies } = await conversation(turns, reply, undefined, {
       usage: {
         store: { record: async (observation) => void observations.push(observation) },
+        texts: { keep: async (input) => void kept.push(input) },
         onFailure: (error) => {
           throw error;
         },
       },
     });
-    return { bodies, observations };
+    return { bodies, observations, kept };
   }
 
   const followUp = (
@@ -1886,6 +1889,45 @@ describe("[CACHE-DIAG] every model request records the shape the cache diagnosis
         missedTokens: previous.inputTokens,
       });
     }
+  });
+
+  it("records every part of the bytes actually sent: the owner's words of this turn, earlier turns as history and this turn's tool steps", async () => {
+    const { bodies, observations } = await shapes(THREE_TURNS, (index, body) => {
+      const lastRole = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
+      return lastRole === "tool"
+        ? { text: `回答${index}` }
+        : { tool: "web_search", input: JSON.stringify({ query: `查询${index}` }) };
+    });
+    const sections = (observation: ModelUsageObservation | undefined) =>
+      (observation?.requestParts ?? []).map((part) => `${part.section}:${part.kind}`);
+    const last = observations.at(-1);
+    const lastSections = sections(last);
+
+    expect(observations).toHaveLength(bodies.length);
+    expect(observations.every((observation) => observation.firstChunkAt !== undefined)).toBe(true);
+    expect(lastSections.filter((entry) => entry === "message:owner")).toHaveLength(1);
+    expect(lastSections).toContain("history:owner");
+    expect(lastSections).toContain("history:tool_result");
+    expect(sections(observations[0])).toEqual(
+      expect.arrayContaining(["material:time", "material:memory-snapshot", "material:memory"]),
+    );
+    expect(lastSections.slice(-2)).toEqual(["steps:tool_call", "steps:tool_result"]);
+    expect(sections(observations[0]).some((entry) => entry.startsWith("history:"))).toBe(false);
+  });
+
+  it("hands over the exact text behind every part of each request, stamped with the request's time", async () => {
+    const { observations, kept } = await shapes(THREE_TURNS, (index) => ({ text: `回答${index}` }));
+    const sent = THREE_TURNS[0]?.prompt ?? "";
+
+    expect(kept).toHaveLength(observations.length);
+    for (const [index, observation] of observations.entries()) {
+      const handed = kept[index];
+      expect(handed?.seenAt).toBe(observation.occurredAt);
+      expect(new Set(handed?.texts.map(({ digest }) => digest))).toEqual(
+        new Set(observation.requestParts?.map(({ digest }) => digest)),
+      );
+    }
+    expect(kept[0]?.texts.some(({ text }) => text.includes(sent))).toBe(true);
   });
 
   it("REVERSE: names the system prompt when a turn rewrites it", async () => {

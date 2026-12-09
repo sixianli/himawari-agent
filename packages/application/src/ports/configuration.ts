@@ -132,7 +132,10 @@ export interface DeadlineConfiguration {
   readonly providerRequestMs: number;
   readonly commandWaitMs?: number;
   readonly backgroundCommandMs?: number;
+  readonly approvalWaitMs?: number;
 }
+
+export const APPROVAL_WAIT_DEFAULT_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface HttpConfiguration {
   readonly listenHost: string;
@@ -501,6 +504,9 @@ export interface RunPolicyConfiguration {
   readonly freezeThreadPrompts?: boolean;
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
+  readonly requestTextRetentionDays?: number;
+  readonly machineSampleRetentionDays?: number;
+  readonly dailySpendBudgetMicros?: number;
   readonly memoryLimit: number;
 }
 

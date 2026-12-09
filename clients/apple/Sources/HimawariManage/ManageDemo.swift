@@ -43,8 +43,9 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herServerStatus = "next-10-her-server-status"
     case herDeveloper = "next-14-her-developer"
     case herNoDeveloper = "next-14-her-no-developer"
-    case herWorkSettings = "next-12-her-work-settings"
-    case herWorkSetting = "next-12-her-work-setting"
+    case herAppearance = "next-14-her-appearance"
+    case herBubbleColor = "next-14-her-bubble-color"
+    case herFiles = "next-15-her-files"
 }
 
 public struct ManageDemoView: View {
@@ -132,10 +133,12 @@ public struct ManageDemoView: View {
             her([.developer])
         case .herNoDeveloper:
             her([], developer: false)
-        case .herWorkSettings:
-            her([.developer, .workSettings])
-        case .herWorkSetting:
-            her([.developer, .workSettings, .workSetting("subthreadLayers")])
+        case .herAppearance:
+            her([.personalization, .appearance], personal: true)
+        case .herBubbleColor:
+            her([.personalization, .bubbleColor], personal: true)
+        case .herFiles:
+            her([.files], files: ManageDemo.latestFiles())
         case .herAllowanceDays:
             AllowanceDaysSheet(days: 7) { _ in }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -143,14 +146,14 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = []) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
             personal: personal ? ManageDemo.personalStore() : nil,
-            files: OwnerFilesStore(files: []),
+            files: OwnerFilesStore(files: files),
             gateway: ManageDemo.gateway(developer: developer),
             memoryImport: memoryImport,
             listening: DemoListening(),
@@ -230,6 +233,18 @@ extension TimersStore {
 }
 
 enum ManageDemo {
+    static func latestFiles() -> [OwnerFile] {
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        func file(_ id: String, _ name: String, _ kind: OwnerFile.Kind, _ type: String, version: Int, minutesAgo: Double) -> OwnerFile {
+            OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: nil, name: name, kind: kind, origin: .generated, mediaType: type, sizeBytes: 2048, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
+        }
+        return [
+            file("f-peashooter-2", "peashooter.html", .web, "text/html", version: 2, minutesAgo: 5),
+            file("f-beihai-6", "beihai_pdf_v2.py", .code, "text/x-python", version: 6, minutesAgo: 40),
+            file("f-notes-1", "notes.txt", .document, "text/plain", version: 1, minutesAgo: 90),
+        ]
+    }
+
     static let phoneId = "dev_demoPhone000000000000"
     @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false) -> MemoryStore {
         MemoryStore(gateway: gateway(allowances: allowances, batches: batches))
@@ -292,30 +307,12 @@ enum ManageDemo {
         case "memory.search.read": searchHits
         case "memory.rules.read": allowances ? rules : #"{"payload":{"rules":[],"allowances":[],"allowanceDays":7}}"#
         case "server.status.read": serverStatus
-        case "developer.overview.read": developerOverview
-        case "think.settings.read": workSettings
+        case "developer.screen.read": developerHome
         case "memory.import.preview.read": importPreview
         case "quiet_hours.read": #"{"payload":{"version":"v1","editable":true,"enabled":true,"start":"23:00","end":"07:00","classes":["scheduled_reminder","run_result","mail_reminder","her_words"],"rules":[{"ruleId":"rule-quiet","summary":"晚上 11 点到早上 7 点别推"}]}}"#
         default: "{}"
         }
     }
-
-    static let workSettings = #"""
-    {"payload":{"revision":2,"enabled":true,"generatedAt":"2026-12-03T03:00:00Z","items":[
-      {"key":"runTimeoutMinutes","value":10,"defaultValue":10,"minimum":1,"maximum":120,"unit":"minutes","kind":"duration","storageUnit":"min","overridden":false,
-       "label":{"zh-CN":"一次最长时间","en":"Time limit per run","ja":"1 回の最大時間"},
-       "description":{"zh-CN":"一次运行超过这么多分钟还没结束，就停下，这批事回到收件箱重试。","en":"A run still going after this many minutes is stopped and its events go back to the inbox to be tried again.","ja":"1 回の実行がこの時間を過ぎても終わらなければ止め、その件は受信箱に戻して試し直します。"},
-       "unitLabel":{"zh-CN":"分钟","en":"minutes","ja":"分"}},
-      {"key":"subthreadLayers","value":3,"defaultValue":3,"minimum":2,"maximum":10,"unit":"layers","kind":"count","storageUnit":"count","overridden":false,
-       "label":{"zh-CN":"任务最多几层","en":"Task layers","ja":"タスクの最大階層"},
-       "description":{"zh-CN":"主对话算第 1 层，后台子线程还能再开子线程，最多到这么多层。到了最后一层的子线程不再开子线程；改了只影响以后新开的子线程。","en":"The main conversation counts as layer 1, and background subthreads may open subthreads of their own, down to this many layers. A subthread on the last layer cannot open more. A change affects only subthreads opened afterwards.","ja":"メイン会話を第 1 階層と数え、バックグラウンドのサブスレッドがさらにサブスレッドを開けるのはこの階層までです。最後の階層のサブスレッドはこれ以上開けません。変更はこれから開くサブスレッドにだけ効きます。"},
-       "unitLabel":{"zh-CN":"层","en":"layers","ja":"階層"}},
-      {"key":"subthreadTreeBudgetDollars","value":2,"defaultValue":1,"minimum":1,"maximum":100,"unit":"dollars","kind":"count","storageUnit":"count","overridden":true,
-       "label":{"zh-CN":"一件后台任务最多花多少钱","en":"Budget per background task","ja":"バックグラウンドタスク 1 件の予算"},
-       "description":{"zh-CN":"主对话开一个子线程去办一件事时，这个子线程和它下面开的全部子线程合起来最多花这么多，花到就整件事停下，等你决定加钱还是不做了。改了只影响以后新开的任务。","en":"When the main conversation opens a subthread for a task, that subthread and every subthread below it may spend this much in total. Once reached, the whole task pauses until you decide to add money or drop it. A change affects only tasks opened afterwards.","ja":"メイン会話がサブスレッドを開いて 1 件のタスクを任せるとき、そのサブスレッドと配下のサブスレッドを合わせてこの金額まで使えます。達するとタスク全体が止まり、予算を足すかやめるかをあなたが決めます。変更はこれから開くタスクにだけ効きます。"},
-       "unitLabel":{"zh-CN":"美元","en":"US dollars","ja":"米ドル"}}
-    ]}}
-    """#
 
     static let searchHits = #"{"payload":{"query":"过敏","results":[{"kind":"memory","memoryId":"m3","ruleId":null,"text":"对花生过敏","category":"health","tentative":false,"updatedAt":"2026-10-21T03:00:00Z"},{"kind":"rule","memoryId":"m6","ruleId":"r1","text":"给没发过邮件的人发信，先问我","category":"rule","tentative":false,"updatedAt":"2026-10-20T03:00:00Z"}],"generatedAt":"2026-11-26T03:00:00Z"}}"#
 
@@ -331,22 +328,8 @@ enum ManageDemo {
         """#
     }
 
-    static let developerOverview = #"""
-    {"payload":{"periodDays":7,"periodChoices":[1,7,30],"since":"2026-11-29T15:00:00.000Z","until":"2026-12-06T15:00:00.000Z","timeZone":"Asia/Tokyo","ownerCount":1,"activeOwnerCount":1,"previousActiveOwnerCount":1,
-     "tasks":{"total":{"finished":42,"completed":39,"failed":2,"cancelled":1,"open":1},"previousTotal":{"finished":35,"completed":31,"failed":4,"cancelled":0,"open":0},"successRate":0.951,"previousSuccessRate":0.886,
-      "bySource":[{"source":"user_message","finished":36,"completed":34,"failed":1,"cancelled":1,"open":1},{"source":"schedule","finished":6,"completed":5,"failed":1,"cancelled":0,"open":0}],
-      "daily":[{"date":"2026-11-30","finished":5,"completed":5,"failed":0,"cancelled":0,"open":0},{"date":"2026-12-01","finished":7,"completed":6,"failed":1,"cancelled":0,"open":0},{"date":"2026-12-02","finished":4,"completed":4,"failed":0,"cancelled":0,"open":0},{"date":"2026-12-03","finished":8,"completed":7,"failed":0,"cancelled":1,"open":0},{"date":"2026-12-04","finished":6,"completed":6,"failed":0,"cancelled":0,"open":0},{"date":"2026-12-05","finished":9,"completed":8,"failed":1,"cancelled":0,"open":0},{"date":"2026-12-06","finished":3,"completed":3,"failed":0,"cancelled":0,"open":1}],
-      "completedDurationMs":{"count":39,"median":8400,"p95":61000},"truncated":false,"stuck":0},
-     "approvals":{"byStatus":[{"status":"approved","count":5},{"status":"denied","count":1}],"approvalRate":0.833,"medianResponseMs":42000},
-     "models":[{"provider":"magpie","model":"group/himawari-main","calls":318,"inputTokens":4120000,"outputTokens":96000,"cacheReadTokens":3380000,"cacheHitRate":0.82,"estimatedCostUsd":0.4123,"byPurpose":[{"purpose":"chat","calls":260},{"purpose":"memory-capture","calls":58}]}],
-     "actions":{"byTool":[{"tool":"gmail.send","total":3,"byState":[{"state":"done","count":3}]}],"byUndo":[{"undo":"program","count":3}]},
-     "proposals":{"byOutcome":[],"byRating":[]},
-     "conditionTasks":{"byStatus":[{"status":"waiting","count":2}],"byCreator":[{"createdBy":"owner","count":2}],"metCount":1},
-     "speed":{"firstText":{"count":36,"median":2100,"p95":9800},"previousFirstText":{"count":30,"median":2600,"p95":12000}},
-     "tools":[{"tool":"web_search","calls":48,"failed":2,"notDispatched":0,"unresolved":0,"duration":{"count":48,"median":1300,"p95":4200}},{"tool":"gmail_send","calls":3,"failed":0,"notDispatched":1,"unresolved":0,"duration":{"count":2,"median":900,"p95":1100}}],
-     "quality":{"costPerCompletedTaskUsd":0.0063,"previousCostPerCompletedTaskUsd":0.0071,"toolCallsPerTask":{"count":38,"median":1,"p95":6},"ownerStops":{"finished":38,"stopped":2,"rate":0.0526},"memoryUndo":{"batches":7,"undone":1,"rate":0.1429}},
-     "cache":{"floor":0.85,"drop":0.05,"hitRate":0.77,"previousHitRate":0.83,"unreportedCalls":3,"daily":[{"date":"2026-11-30","provider":"magpie","model":"himawari-main","calls":40,"inputTokens":200000,"cacheReadTokens":164000,"hitRate":0.82},{"date":"2026-12-01","provider":"magpie","model":"himawari-main","calls":40,"inputTokens":200000,"cacheReadTokens":168000,"hitRate":0.84},{"date":"2026-12-02","provider":"magpie","model":"himawari-main","calls":40,"inputTokens":200000,"cacheReadTokens":166000,"hitRate":0.83},{"date":"2026-12-03","provider":"magpie","model":"himawari-main","calls":40,"inputTokens":200000,"cacheReadTokens":122000,"hitRate":0.61},{"date":"2026-12-04","provider":"magpie","model":"himawari-main","calls":40,"inputTokens":200000,"cacheReadTokens":115999,"hitRate":0.58},{"date":"2026-12-05","provider":"magpie","model":"himawari-main","calls":40,"inputTokens":200000,"cacheReadTokens":172000,"hitRate":0.86},{"date":"2026-12-06","provider":"magpie","model":"himawari-main","calls":40,"inputTokens":200000,"cacheReadTokens":176000,"hitRate":0.88}],"releases":[{"release":"2026-11-29-a1b2c3d4","startedAt":"2026-11-29T02:00:00.000Z","date":"2026-11-29"},{"release":"2026-12-03-e5f6a7b8","startedAt":"2026-12-03T01:00:00.000Z","date":"2026-12-03"},{"release":"2026-12-05-c9d0e1f2","startedAt":"2026-12-05T00:30:00.000Z","date":"2026-12-05"}],"byRelease":[{"release":"2026-12-05-c9d0e1f2","calls":80,"inputTokens":400000,"cacheReadTokens":348000,"hitRate":0.87,"dropped":false,"misses":[{"cause":"expired_or_short","count":6,"missedTokens":41000}]},{"release":"2026-12-03-e5f6a7b8","calls":80,"inputTokens":400000,"cacheReadTokens":238000,"hitRate":0.595,"dropped":true,"misses":[{"cause":"tools_changed","count":31,"missedTokens":152000},{"cause":"expired_or_short","count":4,"missedTokens":20000}]},{"release":"2026-11-29-a1b2c3d4","calls":120,"inputTokens":600000,"cacheReadTokens":498000,"hitRate":0.83,"dropped":false,"misses":[{"cause":"compacted","count":2,"missedTokens":60000},{"cause":"expired_or_short","count":5,"missedTokens":30000}]}],"misses":[{"cause":"tools_changed","count":31,"missedTokens":152000},{"cause":"expired_or_short","count":15,"missedTokens":91000},{"cause":"compacted","count":2,"missedTokens":60000}]},
-     "memory":{"active":214,"changes":[{"kind":"created","count":12},{"kind":"edited","count":2},{"kind":"updated","count":5}],"retired":2,"batches":[{"kind":"dream","status":"completed","undone":false,"count":7,"created":12,"updated":5,"trashed":2}]}}}
+    static let developerHome = #"""
+    {"payload":{"screen":"home","target":null,"title":"开发者","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"card","rows":[{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"服务器","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常 · 2026.1209.6","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"模型服务","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null}]},{"kind":"section","title":"要处理 3"},{"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,1,0,0,0,1,0,0],"ticks":[0.3,0.62,0.9]},"open":null},{"title":"对话 10 秒内出字","titleTone":"ink","detail":null,"detailTone":"sub","value":"20%","valueTone":"red","swatch":null,"spark":{"values":[0.25,null,0.1,0.3,0.2,0.15,0.2,0.25],"ticks":[0.3,0.62,0.9]},"open":null},{"title":"缓存命中率","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"77%","valueTone":"red","swatch":null,"spark":{"values":[0.7,0.8,0.75,0.82,0.79,0.74,0.77,0.78],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"正常"},{"kind":"card","rows":[{"title":"工具出错","titleTone":"ink","detail":null,"detailTone":"sub","value":"3 / 212 次","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"你叫停或拒绝","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 30 轮","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"本月花费","titleTone":"ink","detail":null,"detailTone":"sub","value":"$41.20 / $155","valueTone":"ink","swatch":null,"spark":{"values":[4100000.0,5200000.0,3800000.0,6000000.0,4400000.0,5100000.0,6300000.0,6300000.0],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"轮次"},{"kind":"card","rows":[{"title":"所有轮次","titleTone":"ink","detail":null,"detailTone":"sub","value":"46","valueTone":"sub","swatch":null,"spark":null,"open":null}]}]}}
     """#
 
     private static let serverStatus = #"{"payload":{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
@@ -436,7 +419,7 @@ private actor DemoTransport: DeviceTransport {
         }
         let body = (try? JSONDecoder().decode([String: JSONValue].self, from: json)) ?? [:]
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
-        if type == "developer.overview.read", !developer {
+        if type == "developer.screen.read", !developer {
             return DeviceResponse(status: 501, body: Data(#"{"error":{"code":"PORT_OPERATION_NOT_INSTALLED"}}"#.utf8))
         }
         if type == "memory.overview.read", let memoryCount {

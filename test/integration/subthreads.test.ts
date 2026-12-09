@@ -591,7 +591,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(required.required ?? []).not.toContain("owner_messages");
     expect(text).toContain("owner_messages 一般不填");
     expect(text).toContain("每一样开一个子线程同时做");
-    expect(HIMAWARI_IDENTITY).toContain("用 subthread_open 每件开一个子线程同时去办");
+    expect(HIMAWARI_IDENTITY).toContain("也每件开一个子线程同时去办");
   });
 
   it("[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time", async () => {
@@ -1129,7 +1129,8 @@ describe("subthreads opened by the main conversation", () => {
     )[0];
     expect(message).toMatchObject({ role: "system", internal: 0 });
     const brief = (await f.text(message?.content_ref ?? "")) ?? "";
-    expect(brief).toContain("你现在在一个子线程里");
+    expect(brief.startsWith("【任务说明】")).toBe(true);
+    expect(brief).not.toContain("plan_item_create");
     expect(brief).toContain("比较三家东京的牙科诊所");
     expect(brief).toContain("- 帮我比较三家东京的牙科诊所");
     expect(
@@ -2948,6 +2949,14 @@ describe("subthreads opened by the main conversation", () => {
       usage.run(OWNER_ID, AGENT_ID, ownerRun, "call-1", 1_000, 40, "2000-01-01T00:00:00.000Z");
       usage.run(OWNER_ID, AGENT_ID, ownerRun, "call-2", 3_500, 60, "2999-01-01T00:00:00.000Z");
       usage.run(OWNER_ID, AGENT_ID, childRun.runId, "call-3", 700, 50, "2000-01-01T00:00:00.000Z");
+      handle
+        .prepare(
+          `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose, source,
+             provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+             cache_reported, occurred_at)
+           VALUES (?, ?, ?, 'title-1', 'thread-title', 'model-port', 'magpie', 'flash', 90, 9, 0, 0, 0, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, ownerRun, "2500-01-01T00:00:00.000Z");
     } finally {
       handle.close();
     }
@@ -2962,6 +2971,7 @@ describe("subthreads opened by the main conversation", () => {
       tooDeepRefusals: 1,
       beforeFirstSplit: { toolCalls: 1, contextTokens: 1_000 },
       contextGrowthTokens: 2_500,
+      main: { modelCalls: 2, toolCalls: 2 },
       spend: {
         main: { costMicros: 20_000, inputTokens: 4_500, outputTokens: 100 },
         subthreads: { costMicros: 300_000, inputTokens: 700, outputTokens: 50 },
@@ -3025,6 +3035,7 @@ describe("subthreads opened by the main conversation", () => {
       subthreads: [],
       deepestLayer: null,
       beforeFirstSplit: null,
+      main: { modelCalls: 0, toolCalls: 0 },
       stop: null,
     });
     expect(await f.subthreads.taskTreeSummary("run:missing")).toBeUndefined();

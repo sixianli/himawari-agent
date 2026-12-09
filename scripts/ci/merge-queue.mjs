@@ -9,13 +9,22 @@ export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
 export const stateBranch = "merge-queue-state";
 export const candidatePrefix = "mq/";
-export const protectedPaths = [".github", "ci", "scripts/ci"];
+export const queueGateFiles = [
+  ".github/workflows/merge-queue.yml",
+  "scripts/ci/merge-queue.mjs",
+  "ci/policy.json",
+  "ci/policy.schema.json",
+  "scripts/ci/check-policy.mjs",
+  "scripts/ci/required.mjs",
+];
+export const queueWorkflowPrefix = ".github/workflows/";
 export const batchLimit = 5;
 export const runGraceMs = 15 * 60_000;
 export const candidateTimeoutMs = 3 * 3600_000;
 export const requiredJobName = "ci/required";
 export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
+export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
 export const requiredContexts = [
   { name: requiredJobName, kind: "check", passOnSkipped: false },
   { name: "apple/iphone", kind: "check", passOnSkipped: true },
@@ -83,10 +92,12 @@ export function validateState(value) {
   return value;
 }
 
-export function touchesProtected(files) {
-  return files.filter((file) =>
-    protectedPaths.some((prefix) => file === prefix || file.startsWith(`${prefix}/`)),
-  );
+export function touchesGateFiles(files) {
+  return files.filter((file) => queueGateFiles.includes(file));
+}
+
+export function touchesWorkflowFiles(files) {
+  return files.filter((file) => file.startsWith(queueWorkflowPrefix));
 }
 
 export function splitGroups(numbers, rest) {
@@ -573,14 +584,22 @@ export async function processQueue({
     if (problem) return { eject: `PR 状态不满足排队条件（${problem}）` };
     const head = repo.fetchPull(number);
     if (head !== pr.head.sha) return { skip: true };
-    const protectedFiles = touchesProtected(repo.changedFiles(main, head));
-    if (protectedFiles.length > 0)
+    const changed = repo.changedFiles(main, head);
+    const workflowFiles = touchesWorkflowFiles(changed);
+    if (workflowFiles.length > 0)
       return {
-        eject: `它改了 CI 自身的文件（${protectedFiles.slice(0, 5).join("、")}），候选的完整 CI 会用到这些改动，不能自己证明自己；请按原流程等 PR 上的 CI 和 main 确认后手动合并。`,
+        eject: `它改了工作流文件（${workflowFiles.slice(0, 5).join("、")}）：合并队列用的 GitHub App 没有 \`workflows\` 权限，GitHub 拒绝推带工作流改动的候选分支（日志：refusing to allow a GitHub App to create or update workflow）。请先把最新 main 合进来，ci/required 绿了再直接合并；给 App 加上 Workflows 权限后再删这条判断。`,
       };
     const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
+      const failing = waiting.filter((entry) => entry.state === "failure");
+      if (failing.length > 0 && !(await github.hasComment(number, blockedMarker(head)))) {
+        await github.comment(
+          number,
+          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 要有人在 PR 里回复 \`/eval-ok\`。这条提示每个提交只发一次。`,
+        );
+      }
       return { skip: true };
     }
     const review = checkReview(number, head, main);
@@ -600,7 +619,7 @@ export async function processQueue({
       return {
         eject: `合并前的模型复核没有覆盖最新提交：\n\n\`\`\`\n${review.output.slice(0, 1500)}\n\`\`\``,
       };
-    return { ready: { number, head } };
+    return { ready: { number, head }, solo: touchesGateFiles(changed).length > 0 };
   };
 
   const start = async () => {
@@ -628,7 +647,11 @@ export async function processQueue({
       if (ready.length >= batchLimit) break;
       const verdict = await readiness(number, main);
       if (verdict.eject) await eject(number, verdict.eject);
-      if (verdict.ready) ready.push(verdict.ready);
+      if (verdict.ready) {
+        if (verdict.solo && ready.length > 0) break;
+        ready.push(verdict.ready);
+        if (verdict.solo) break;
+      }
       if (verdict.halt) return;
     }
     if (ready.length === 0) {
@@ -678,7 +701,8 @@ export async function processQueue({
       if (blockingChecks(await github.requiredStates(pr.head.sha)).length > 0) continue;
       const head = repo.fetchPull(pr.number);
       if (head !== pr.head.sha) continue;
-      if (touchesProtected(repo.changedFiles(main, head)).length > 0) continue;
+      const changedFiles = repo.changedFiles(main, head);
+      if (touchesWorkflowFiles(changedFiles).length > 0) continue;
       if (await github.hasComment(pr.number, nudgeMarker)) continue;
       await github.comment(
         pr.number,

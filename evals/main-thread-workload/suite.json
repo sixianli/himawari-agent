@@ -1,0 +1,27 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "主对话安排工作量：互不依赖的几样查询同时办",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/main-thread-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-task-tree-summary.ts",
+    "scripts/evals/task-tree-live.*",
+    "scripts/evals/task-tree-score.*",
+    "test/fixtures/product-path-harness.ts",
+    "test/fixtures/main-thread-eval/**"
+  ],
+  "prompts": ["chat.", "tools."],
+  "weekly": false,
+  "run": {
+    "command": "EVAL_QUESTIONS_FILE=test/fixtures/main-thread-eval/questions.json bash scripts/evals/task-tree-live.sh scripts/evals/task-tree-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.4
+  },
+  "judges": [
+    "scripts/evals/task-tree-score.mjs",
+    "apps/agent-service/src/production-task-tree-summary.ts"
+  ]
+}

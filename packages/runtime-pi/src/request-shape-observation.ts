@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import type { FetchFunction } from "@earendil-works/pi-ai";
-import { convertToLlm } from "@earendil-works/pi-coding-agent";
-import type { ModelRequestShape } from "@himawari-agent/application/runtime-port";
+import type {
+  ModelRequestParts,
+  ModelRequestShape,
+  ModelRequestText,
+} from "@himawari-agent/application/runtime-port";
+import { compactionSummaryMarker } from "./compaction-summary-marker.js";
+import { requestPartsAndTexts } from "./request-parts.js";
 
 const SYSTEM_FIELDS = new Set(["system", "instructions", "systemInstruction"]);
 const TOOL_FIELDS = new Set(["tools"]);
@@ -11,6 +16,8 @@ const SYSTEM_ROLES = new Set(["system", "developer"]);
 export interface RequestShapeObservation {
   readonly fetch: FetchFunction;
   readonly latest: () => ModelRequestShape | undefined;
+  readonly latestParts: () => ModelRequestParts | undefined;
+  readonly latestTexts: () => readonly ModelRequestText[] | undefined;
 }
 
 function digest(value: unknown): string {
@@ -24,22 +31,6 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
-}
-
-let summaryMarker: string | null | undefined;
-
-function compactionSummaryMarker(): string | null {
-  if (summaryMarker !== undefined) return summaryMarker;
-  const probe = "\u0000";
-  const [converted] = convertToLlm([
-    { role: "compactionSummary", summary: probe, tokensBefore: 0, timestamp: 0 },
-  ] as Parameters<typeof convertToLlm>[0]);
-  const content = converted?.content;
-  const text = Array.isArray(content) && content[0]?.type === "text" ? content[0].text : undefined;
-  const at = text?.indexOf(probe) ?? -1;
-  summaryMarker =
-    text !== undefined && at > 0 ? JSON.stringify(text.slice(0, at)).slice(1, -1) : null;
-  return summaryMarker;
 }
 
 export function requestShapeOf(body: string): ModelRequestShape | undefined {
@@ -86,11 +77,22 @@ export function requestShapeOf(body: string): ModelRequestShape | undefined {
 
 export function observeRequestShape(fetch: FetchFunction): RequestShapeObservation {
   let latest: ModelRequestShape | undefined;
+  let latestParts: ModelRequestParts | undefined;
+  let latestTexts: readonly ModelRequestText[] | undefined;
   return {
     fetch: async (input, init) => {
-      if (typeof init?.body === "string") latest = requestShapeOf(init.body) ?? latest;
+      if (typeof init?.body === "string") {
+        latest = requestShapeOf(init.body) ?? latest;
+        const split = requestPartsAndTexts(init.body);
+        if (split !== undefined) {
+          latestParts = split.parts;
+          latestTexts = split.texts;
+        }
+      }
       return fetch(input, init);
     },
     latest: () => latest,
+    latestParts: () => latestParts,
+    latestTexts: () => latestTexts,
   };
 }

@@ -37,6 +37,7 @@ public struct HimawariRootView: View {
             #endif
         }
         .dismissesKeyboardOnOutsideTap()
+        .preferredColorScheme(AppearancePreferences.shared.appearance.colorScheme)
         .tint(Color.hmSun)
         .environment(\.fileViewerMarkdown, { AnyView(FileMarkdownBody(text: $0)) })
     }
@@ -75,7 +76,11 @@ public struct HimawariRootView: View {
             VaultOTPAuthImportView(api: model.api, confirmKey: model.confirmKey, link: link) { otpauthImport = nil }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.becameActive() }
+            if phase == .active {
+                AppLaunchClock.sceneBecameActive()
+                model.becameActive()
+            }
+            if phase == .background { model.movedToBackground() }
         }
     }
 }

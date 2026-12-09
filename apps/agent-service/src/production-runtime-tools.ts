@@ -252,6 +252,7 @@ import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
 import { withToolGuidelines } from "./tool-guidelines.js";
+import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
 
 type ExecuteRequest = Extract<ExecutionV2Request, { type: "work.execute" }>;
 type WorkerToolCompletion = Pick<
@@ -347,6 +348,30 @@ const unknownResult = (): RuntimeToolSettledResult => ({
   modelContent: "执行结果尚未确认，不能重新执行该操作。",
 });
 
+export function recordedToolOutput(options: {
+  readonly ownerId: RuntimeRequest["ownerId"];
+  readonly agentId: RuntimeRequest["agentId"];
+  readonly artifacts: Pick<RunPayloadArtifactPort, "lookup">;
+  readonly payloads: Pick<PayloadStorePort, "get">;
+  readonly protector: Pick<PayloadProtectorPort, "unprotect">;
+}): (runId: RuntimeToolInvocation["runId"], toolCallId: string) => Promise<unknown> {
+  return async (runId, toolCallId) => {
+    const found = await options.artifacts.lookup({
+      runId,
+      purpose: "trace",
+      operationKey: `runtime-tool-output:${digest([runId, toolCallId])}`,
+    });
+    const payload = found ? await options.payloads.get(found.payloadRef) : undefined;
+    if (!payload || payload.contentType !== "application/json") return undefined;
+    const bytes = await options.protector.unprotect({
+      ownerId: options.ownerId,
+      agentId: options.agentId,
+      payload,
+    });
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  };
+}
+
 function digest(value: unknown): string {
   return createHash("sha256")
     .update(
@@ -362,10 +387,11 @@ function executionIdentity(
   invocation: RuntimeToolInvocation,
   originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },
 ) {
-  if (!invocation.context) return invocation;
+  const { executionDeadlineAt: _deadline, ...stable } = invocation;
+  if (!invocation.context) return stable;
   const { executionLease, continuationRef: _continuation, ...context } = invocation.context;
   return {
-    ...invocation,
+    ...stable,
     context: {
       ...context,
       authority: {
@@ -620,6 +646,7 @@ export interface ProductionRuntimeToolsOptions {
   ) => Promise<SandboxToolCompletion | null | undefined>;
 
   readonly coding?: NonNullable<ProductConfiguration["runPolicy"]>["coding"];
+  readonly codingNetwork?: CodingNetworkFacts;
   readonly publicSearch?: NonNullable<ProductConfiguration["runPolicy"]>["publicSearch"];
   readonly publicFetch?: NonNullable<ProductConfiguration["runPolicy"]>["publicFetch"];
   readonly fileReadEnabled?: boolean;
@@ -655,7 +682,10 @@ export interface ProductionRuntimeToolsOptions {
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
   readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize">;
   readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
-  readonly externalContent?: Pick<ContextExternalContent, "mark" | "read" | "readThread">;
+  readonly externalContent?: Pick<
+    ContextExternalContent,
+    "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace"
+  >;
   readonly taskHandle?: (handle: GovernedCapabilityExecutionHandle) => Promise<boolean>;
   readonly fileRead?: ProductionFileReadServices;
   readonly ownerId: RuntimeRequest["ownerId"];
@@ -999,9 +1029,48 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async #markExternalContent(invocation: RuntimeToolInvocation): Promise<void> {
     const marker = this.#options.externalContent;
     if (!marker) return;
-    const origin = this.#contentOrigin(invocation);
-    if (origin === null) return;
-    await marker.mark(invocation.runId, origin);
+    const workspace = this.#workspaceAccess(invocation);
+    if (!workspace) {
+      const origin = this.#contentOrigin(invocation);
+      if (origin !== null) await marker.mark(invocation.runId, origin);
+      return;
+    }
+    const { runId } = invocation;
+    if (workspace.writes)
+      for (const origin of originsOf(await marker.read(runId)))
+        await marker.markWorkspace(workspace.grantId, runId, origin);
+    if (workspace.command && this.#commandReachesNetwork()) {
+      await marker.markWorkspace(workspace.grantId, runId, "bash");
+      await marker.mark(runId, "bash");
+    }
+    if (workspace.readsResult)
+      for (const origin of originsOf(await marker.readWorkspace(workspace.grantId)))
+        await marker.mark(runId, origin);
+  }
+  #workspaceAccess(invocation: RuntimeToolInvocation) {
+    const grantId = this.#options.coding?.grantId;
+    if (!grantId || invocation.capabilityHandleRef !== null) return undefined;
+    if (
+      invocation.capabilityRef === "execution.task.output" &&
+      this.#background?.manages(invocation)
+    )
+      return { grantId, command: true, writes: false, readsResult: true };
+    const named = this.#codingTool(invocation);
+    const row = named ? this.#registry.forTool(named) : undefined;
+    if (row?.family !== "coding") return undefined;
+    return {
+      grantId,
+      command: row.targetType === "workspace-command",
+      writes: row.actionKind !== "READ",
+      readsResult: row.resultOrigin === "workspace",
+    };
+  }
+  #commandReachesNetwork() {
+    const network = this.#options.codingNetwork;
+    return (
+      !network ||
+      (network.operationNetwork["bash"] !== "disabled" && network.allowedDomains.length > 0)
+    );
   }
   #builtinRow(invocation: RuntimeToolInvocation): ToolActionRow | undefined {
     if (invocation.capabilityHandleRef !== null) return undefined;
@@ -2199,6 +2268,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         (combined) => this.#executeCanonical(command, combined),
         (value) => this.#writeJson(command, `runtime-background-command:${key}`, value),
         (text) => this.#writeText(command, `runtime-background-command-label:${key}`, text),
+        async () => (await this.#queuedPhase(command, key, "bash"))?.status === "queued",
       );
     }
     return this.#executeCanonical(invocation, signal);
@@ -2254,6 +2324,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return result;
   }
 
+  #queuedPhase(invocation: RuntimeToolInvocation, key: string, phase: string) {
+    const childId = `file-phase:${digest([key, phase])}`;
+    return this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
+      runId: invocation.runId,
+      invocationId: `runtime-tool:${digest([invocation.runId, childId])}`,
+    });
+  }
+
   async #executeRequest(invocation: RuntimeToolInvocation, key: string, signal?: AbortSignal) {
     if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead) reject();
     const coding = this.#codingTool(invocation);
@@ -2287,11 +2365,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         const codingTool = this.#codingTool(invocation);
         const phases = codingTool ? [codingTool] : ["inspect", "read"];
         for (const phase of phases) {
-          const childId = `file-phase:${digest([key, phase])}`;
-          const queued = await this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
-            runId: invocation.runId,
-            invocationId: `runtime-tool:${digest([invocation.runId, childId])}`,
-          });
+          const queued = await this.#queuedPhase(invocation, key, phase);
           if (
             queued?.status === "queued" &&
             queued.bindingRevision > 0 &&

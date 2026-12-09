@@ -25,3 +25,9 @@
 "fileViewer.versionEntry" = "第 %1$d 版 · %2$@";
 "fileViewer.position" = "%1$d / %2$d";
 "fileViewer.audio" = "音频";
+
+"accessState.on" = "开着";
+"accessState.off" = "关着";
+"accessState.systemDenied" = "系统里没允许";
+"accessState.paused" = "暂停中";
+"accessState.unsupported" = "服务器还不支持";

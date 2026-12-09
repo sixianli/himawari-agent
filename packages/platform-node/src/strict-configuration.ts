@@ -1724,6 +1724,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
+      "requestTextRetentionDays",
+      "machineSampleRetentionDays",
+      "dailySpendBudgetMicros",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1825,6 +1828,36 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["cacheAlert"] === undefined
       ? {}
       : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
+    ...(input["requestTextRetentionDays"] === undefined
+      ? {}
+      : {
+          requestTextRetentionDays: integer(
+            input["requestTextRetentionDays"],
+            "configuration.runPolicy.requestTextRetentionDays",
+            1,
+            365,
+          ),
+        }),
+    ...(input["machineSampleRetentionDays"] === undefined
+      ? {}
+      : {
+          machineSampleRetentionDays: integer(
+            input["machineSampleRetentionDays"],
+            "configuration.runPolicy.machineSampleRetentionDays",
+            1,
+            365,
+          ),
+        }),
+    ...(input["dailySpendBudgetMicros"] === undefined
+      ? {}
+      : {
+          dailySpendBudgetMicros: integer(
+            input["dailySpendBudgetMicros"],
+            "configuration.runPolicy.dailySpendBudgetMicros",
+            1,
+            1_000_000_000_000,
+          ),
+        }),
     memoryLimit,
   });
 }
@@ -2101,7 +2134,14 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const deadlines = record(input["deadlines"], "configuration.deadlines");
   rejectUnknown(
     deadlines,
-    ["runMs", "workerRequestMs", "providerRequestMs", "commandWaitMs", "backgroundCommandMs"],
+    [
+      "runMs",
+      "workerRequestMs",
+      "providerRequestMs",
+      "commandWaitMs",
+      "backgroundCommandMs",
+      "approvalWaitMs",
+    ],
     "configuration.deadlines",
   );
   const runPolicy =
@@ -2282,6 +2322,16 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
               "configuration.deadlines.backgroundCommandMs",
               1000,
               86_400_000,
+            ),
+          }),
+      ...(deadlines["approvalWaitMs"] === undefined
+        ? {}
+        : {
+            approvalWaitMs: integer(
+              deadlines["approvalWaitMs"],
+              "configuration.deadlines.approvalWaitMs",
+              60_000,
+              30 * 86_400_000,
             ),
           }),
     }),

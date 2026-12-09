@@ -18,7 +18,7 @@
 <a id="merging"></a>
 ### 合并
 
-- PR 标成准备合并后立刻加 `merge-queue` 标签，不等 CI 变绿：队列自己等 `ci/required`、`apple/iphone`（判定不用跑而跳过算通过）和 `eval-integrity` 在最新提交上都过了，再在最新 `main` 上重测后合并；不直接合并（事故 I-261207-9kyl）。要等人先看的 PR 加 `hold`、不加 `merge-queue`。改了 `.github`、`ci`、`scripts/ci` 的 PR 不进队列：先把最新 `main` 合进来，`ci/required` 绿了再直接合并。
+- PR 标成准备合并后立刻加 `merge-queue` 标签，不等 CI 变绿：队列自己等 `ci/required`、`apple/iphone`（判定不用跑而跳过算通过）和 `eval-integrity` 在最新提交上都过了，再在最新 `main` 上重测后合并；不直接合并（事故 I-261207-9kyl）。要等人先看的 PR 加 `hold`、不加 `merge-queue`。改 CI 文件的 PR 也进队列，候选在最新 `main` 上跑完整 CI；但改了 `.github/workflows/` 下文件的 PR 暂时不进（队列用的 GitHub App 没有 `workflows` 权限，推不了候选分支，队列会把它踢出并留评论，事故 I-261209-hcoc），先合最新 `main`、`ci/required` 绿了再直接合并。改了合并队列脚本（`scripts/ci/merge-queue.mjs`）、策略和必需检查的定义（`ci/policy.json`、`ci/policy.schema.json`、`scripts/ci/check-policy.mjs`、`scripts/ci/required.mjs`）的 PR 也进队列，但队列只给它单独一个候选（前面的先成批、它自己一个、后面的再成批）。不要直接合并：规则集要求分支必须是最新的，直接合并要 `main` 在一整轮 CI（约 45 分钟）里不动，队列每 40 到 70 分钟合一批，几乎必败（12-09 一晚连续 4 轮 405）。直接合并只留给队列自己坏了、不再合并的时候（那时 `main` 不动，直接合能成），以及上面那条改工作流文件的 PR。
 - CI 不绿不合并。因本 PR 的改动变红就先查先修；查清与本 PR 无关的（GitHub 故障、别处时好时坏的测试），先找到或推动修复，再重跑到绿。只是 PR 说明或认领类检查红了，用 “Re-run failed jobs”；测试本身红了用 “Re-run all jobs”。
 - 被移出队列（`merge-queue-failed`，评论里写了原因）的，修好后重新加标签。`main` 变红时，引起它的 PR 的线程优先修。
 

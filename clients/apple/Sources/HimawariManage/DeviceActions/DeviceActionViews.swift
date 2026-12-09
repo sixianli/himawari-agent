@@ -406,8 +406,7 @@ struct PermissionAbilitiesPage: View {
                         SettingsRow(
                             icon: nil,
                             title: L.text("abilities.systemAccess"),
-                            value: L.text("permission.status.\(permission.status.rawValue)"),
-                            chevron: true)
+                            value: L.text("permission.status.\(permission.status.rawValue)"))
                     }
                     .buttonStyle(.pressable)
                 }

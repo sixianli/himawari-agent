@@ -1,5 +1,6 @@
 import Foundation
 import HimawariCore
+import HimawariDesign
 
 enum ManageLanguage: String {
     case zh
@@ -45,25 +46,32 @@ enum M {
     static var ruleNeedsReview: String { text("等你看", ja: "確認待ち", en: "Needs your look") }
 
     static var stopRun: String { text("停下这次回答", ja: "この返事を止める", en: "Stop this answer") }
-    static var workSettingsTitle: String { text("后台办事", ja: "バックグラウンドの処理", en: "Background work") }
-    static var workSettingsFooter: String {
-        text(
-            "Himawari 在后台处理事情和分任务时用的上限。项目和说明由服务器给出，改了马上生效。",
-            ja: "Himawari がバックグラウンドで用事を処理し、タスクを分けるときの上限です。項目と説明はサーバーから届き、変えるとすぐに効きます。",
-            en: "Limits Himawari uses when handling things in the background and splitting tasks. The list and wording come from the server, and changes take effect right away."
-        )
-    }
-    static func workSettingValue(_ value: Int, _ unit: String) -> String { "\(value) \(unit)" }
-    static func workSettingRange(_ minimum: Int, _ maximum: Int, _ unit: String) -> String {
-        text("可以填 \(minimum) 到 \(maximum) \(unit)。", ja: "\(minimum)〜\(maximum) \(unit)の範囲で入力できます。", en: "Enter \(minimum) to \(maximum) \(unit).")
-    }
-    static func workSettingReset(_ value: Int, _ unit: String) -> String {
-        text("恢复默认（\(value) \(unit)）", ja: "初期値に戻す（\(value) \(unit)）", en: "Reset to default (\(value) \(unit))")
-    }
     static var stopBackground: String { text("停下后台在办的事", ja: "バックグラウンドの用事を止める", en: "Stop background work") }
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
+    static var appearanceTitle: String { text("外观", ja: "外観", en: "Appearance") }
+    static var appearanceFooter: String { text("“跟随系统”会随 iPhone 的浅色、深色模式自动切换。", ja: "「システム設定に合わせる」は iPhone のライト／ダークモードに自動で切り替わります。", en: "“System” follows your iPhone’s Light or Dark setting.") }
+    static func appearanceName(_ choice: AppearanceChoice) -> String {
+        switch choice {
+        case .system: text("跟随系统", ja: "システム設定に合わせる", en: "System")
+        case .light: text("浅色", ja: "ライト", en: "Light")
+        case .dark: text("深色", ja: "ダーク", en: "Dark")
+        }
+    }
+    static var bubbleColorTitle: String { text("气泡颜色", ja: "吹き出しの色", en: "Bubble Color") }
+    static var bubbleColorDefault: String { text("默认", ja: "デフォルト", en: "Default") }
+    static var bubbleColorFooter: String { text("只改你发的消息的气泡颜色，浅色和深色模式下都会用这个颜色。", ja: "あなたが送るメッセージの吹き出しの色だけを変えます。ライトでもダークでも同じ色になります。", en: "Changes the color of the bubbles for messages you send, in both Light and Dark.") }
+    static func bubbleColorValue(_ preset: BubbleOwnerPreset?) -> String {
+        preset.map(bubblePresetTitle) ?? bubbleColorDefault
+    }
+    static func bubblePresetTitle(_ preset: BubbleOwnerPreset) -> String {
+        switch ManageLanguage.current {
+        case .zh: preset.titleZh
+        case .ja: preset.titleJa
+        case .en: preset.titleEn
+        }
+    }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
@@ -163,6 +171,9 @@ enum M {
     static var aboutTitle: String { text("关于", ja: "このアプリについて", en: "About") }
     static var aboutVersion: String { text("版本", ja: "バージョン", en: "Version") }
     static var aboutServer: String { text("服务器", ja: "サーバー", en: "Server") }
+    static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
+    static var aboutServiceNormal: String { text("正常", ja: "正常", en: "Normal") }
+    static var aboutServiceTrouble: String { text("有问题", ja: "問題あり", en: "Having trouble") }
     static var aboutLicenses: String { text("开源许可", ja: "オープンソースライセンス", en: "Open source licenses") }
     static var aboutNotConnected: String { text("没有连着", ja: "未接続", en: "Not connected") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }
@@ -596,6 +607,22 @@ enum M {
     }
     static func connectionDenied(_ title: String) -> String { text("你没有同意，\(title) 没连上", ja: "許可されなかったため、\(title) に接続していません", en: "Access wasn’t granted, so \(title) isn’t connected") }
     static func connectionFailed(_ title: String) -> String { text("\(title) 没连上，再试一次", ja: "\(title) に接続できませんでした。もう一度お試しください", en: "\(title) didn’t connect. Try again") }
+    static func connectionProblemDetail(_ outcome: ConnectionOutcome, _ title: String) -> String? {
+        switch outcome {
+        case .expired:
+            text("这次授权已经失效（超过 10 分钟没完成，或已经用过一次）。再点一次连接就行。", ja: "この許可は無効になりました（10 分以上かかったか、すでに使われています）。もう一度接続してください。", en: "This sign-in expired (it took over 10 minutes or was already used). Tap Connect again.")
+        case .refused:
+            text("\(title) 那边没有发出授权，可能是权限范围或应用设置有问题。再试一次；还不行就告诉 Himawari。", ja: "\(title) 側が許可を出しませんでした。権限の範囲やアプリの設定に問題がある可能性があります。", en: "\(title) didn’t issue access, possibly because of the requested permissions or the app’s settings. Try again, and tell Himawari if it keeps happening.")
+        case .exchangeFailed:
+            text("你已经同意了，但服务器向 \(title) 换取登录凭证时失败。再试一次；还不行就告诉 Himawari。", ja: "許可は済みましたが、サーバーが \(title) からログイン情報を受け取れませんでした。", en: "You approved it, but the server couldn’t get the sign-in from \(title). Try again, and tell Himawari if it keeps happening.")
+        case .serverRejected:
+            text("服务器没有接受这次连接请求。更新 App 后再试。", ja: "サーバーがこの接続リクエストを受け付けませんでした。App を更新してからもう一度お試しください。", en: "The server didn’t accept this request. Update the app and try again.")
+        case .unreachable:
+            text("现在连不上 Himawari 的服务器，联网后再试。", ja: "Himawari のサーバーにつながりません。ネットワークを確認してもう一度お試しください。", en: "Can’t reach the Himawari server right now. Try again once you’re online.")
+        default:
+            nil
+        }
+    }
     static var connectionAdd: String { text("添加应用", ja: "アプリを追加", en: "Add App") }
     static var connectionAddAddress: String { text("网址", ja: "URL", en: "URL") }
     static var connectionAddName: String { text("名字", ja: "名前", en: "Name") }
