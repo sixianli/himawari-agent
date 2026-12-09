@@ -2,18 +2,28 @@
   "version": 1,
   "stopped": null,
   "candidate": {
-    "branch": "mq/48283420406-1",
-    "sha": "a0099bfd7bec11951b881c902596294a80f8a21a",
-    "base": "d027679f2c9060d9ddfb2a1b91197585dbc4b4a7",
+    "branch": "mq/48291417875-1",
+    "sha": "7f2b1087680a69baebdee7e65b8709e76a4459b2",
+    "base": "8d9e2fe256d0ba1e69c30cf23e3f04d982a9696a",
     "prs": [
       {
-        "number": 1137,
-        "head": "a60a96fec248c9722731f624fdf18a32b2315239",
-        "tree": "9ed497ce785ad091250cc08d02e550c8c063b09c"
+        "number": 1139,
+        "head": "b62ec894c5bd34019df6e54f43c894bc723378dd",
+        "tree": "c64f63d92eacba7b96d7609f93d2b1d728a097e0"
+      },
+      {
+        "number": 1130,
+        "head": "c4a28508edc5f1d86b3b3d3b3001199dfe7a3ebb",
+        "tree": "039d88e0a92dcda968d369ee19fdbce7f3cea88c"
+      },
+      {
+        "number": 1138,
+        "head": "58214a7b237af9ce17db2eefcfe44e9b5591558b",
+        "tree": "5b11b0f7b5f478e6d3bdbd209a4603c7f86971dc"
       }
     ],
-    "createdAt": "2026-12-09T10:43:43.256Z",
-    "runId": 48284099541,
+    "createdAt": "2026-12-09T11:41:39.344Z",
+    "runId": null,
     "fromGroup": false
   },
   "groups": [],
