@@ -376,18 +376,22 @@ const [configPath, secretDir, databasePath] = process.argv.slice(1);
 const word = (value) => (typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(value) ? value : "other");
 const say = (name, value) => console.log(`OPS_CONNECTION ${name} ${value}`);
 const config = JSON.parse(readFileSync(configPath, "utf8"));
-const app = (config.appConnections ?? []).find((entry) => entry.name === "github");
+const app = (config.runPolicy?.appConnections ?? []).find((entry) => entry.name === "github");
 if (!app) { say("config", "github_entry_missing"); process.exit(0); }
+const reference = (config.secretReferences ?? []).find((entry) => entry.ref === app.clientSecretRef && entry.purpose === "app-connection-client");
+if (!reference) say("config", "github_secret_reference_missing");
 const origin = String(config.publicOrigin ?? "https://himawari.siyi.win").replace(/\/$/u, "");
 const redirectUri = `${origin}/api/connections/v1/callback`;
 say("redirect_uri", redirectUri);
 say("client_id_shape", /^Iv[0-9]\.[0-9a-f]{16}$|^Iv[0-9]+[A-Za-z0-9]{10,}$/u.test(app.clientId) ? "github_app" : "unexpected");
 let secret;
-try {
-  secret = readFileSync(`${secretDir}/${app.clientSecret.ref}.${app.clientSecret.version}`, "utf8").trim();
-  say("secret_file", "readable");
-} catch (error) {
-  say("secret_file", `unreadable ${word(error.code)}`);
+if (reference) {
+  try {
+    secret = readFileSync(`${secretDir}/${reference.ref}.${reference.version}`, "utf8").trim();
+    say("secret_file", "readable");
+  } catch (error) {
+    say("secret_file", `unreadable ${word(error.code)}`);
+  }
 }
 if (secret) {
   const answer = await fetch("https://github.com/login/oauth/access_token", {

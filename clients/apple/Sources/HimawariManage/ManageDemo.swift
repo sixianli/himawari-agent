@@ -17,7 +17,6 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herVoice = "next-3-her-voice"
     case herDataAndApps = "next-3-her-data"
     case herYourData = "next-3-her-your-data"
-    case herNotificationsHub = "next-3-her-notifications-hub"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
     case herAllowances = "next-3-her-allowances"
@@ -83,12 +82,10 @@ public struct ManageDemoView: View {
             her([.dataAndApps])
         case .herYourData:
             her([.yourData])
-        case .herNotificationsHub:
-            her([.notificationsHub])
         case .herDevices:
             her([.devices])
         case .herNotifications:
-            her([.notificationsHub, .notifications])
+            her([.notifications])
         case .herAllowances:
             her([.allowances])
         case .herAbout:
@@ -138,13 +135,13 @@ public struct ManageDemoView: View {
         case .herNoDeveloper:
             her([], developer: false)
         case .herWorkSettings:
-            her([.personalization, .workSettings], personal: true)
+            her([.developer, .workSettings])
         case .herAppearance:
             her([.personalization, .appearance], personal: true)
         case .herBubbleColor:
             her([.personalization, .bubbleColor], personal: true)
         case .herWorkSetting:
-            her([.personalization, .workSettings, .workSetting("subthreadLayers")], personal: true)
+            her([.developer, .workSettings, .workSetting("subthreadLayers")])
         case .herAllowanceDays:
             AllowanceDaysSheet(days: 7) { _ in }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -406,7 +403,7 @@ enum ManageDemo {
       {"id":"dev_demoPhone000000000000","revision":1,"kind":"iphone","name":"Andy 的 iPhone","releaseChannel":"testflight","status":"active","pairedAt":"2026-11-26T00:00:00Z","lastSeenAt":"2026-11-26T00:00:00Z"},
       {"id":"dev_demoMac00000000000000","revision":3,"kind":"mac","name":"Andy 的 MacBook Air","releaseChannel":"mac_direct","status":"active","pairedAt":"2026-11-26T01:00:00Z","lastSeenAt":"2026-11-26T02:00:00Z","online":true},
       {"id":"dev_demoWatch000000000000","revision":2,"kind":"watch","name":"Apple Watch","releaseChannel":"direct","status":"active","pairedAt":"2026-11-24T00:00:00Z","lastSeenAt":null}
-    ],"server":{"origin":"https://himawari.example.com","since":"2026-11-26T00:00:00Z"}}
+    ]}
     """#
 }
 

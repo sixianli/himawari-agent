@@ -34,22 +34,22 @@ describe("read-only tool offer", () => {
       "conversation_search",
       "mail_read",
       "memory_open",
+      "memory_search",
       "perception_read",
-      "recall",
+      "plan_item_get",
+      "plan_item_list",
       "reminder_list",
+      "result_board_read",
       "rule_list",
       "settings_list",
       "skill",
-      "task_get",
-      "task_list",
-      "tool_result_recall",
+      "subthread_view",
+      "tool_result_get",
       "vault_list",
-      "view_results",
-      "view_subthread",
       "web_fetch",
       "web_search",
     ]);
-    for (const name of ["reminder_set", "rule_set", "bash", "write", "device_action"])
+    for (const name of ["reminder_create", "rule_create", "bash", "write", "device_action"])
       expect(readOnly).not.toContain(name);
   });
 });

@@ -52,7 +52,7 @@ export const TOOL_ACTIVITY_PARAMETER = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/tool-activity.ts"],
   layer: "tools",
   output: "free-text",
-  text: "可选。用回答的语言写一句话告诉主人这一步在做什么，说事情本身，不写工具名，例如“查东京明天的天气”。不超过 30 个字，不影响工具执行。",
+  text: "可选。用回答的语言写一句话告诉用户这一步在做什么，说事情本身，不写工具名，例如“查东京明天的天气”。不超过 30 个字，不影响工具执行。",
 });
 
 export const TOOL_ACTIVITY_ICON_PARAMETER = fixedPrompt({
@@ -71,7 +71,7 @@ export const CHAT_PROCESS_ICONS_SECTION = fixedPrompt({
   layer: "system",
   output: "free-text",
   text: [
-    "过程图标：调用任何工具时，都可以顺带给 activity（一句话说这一步在做什么）和 activityIcon（下面的名字之一），主人会在过程行上看到它们。",
+    "过程图标：调用任何工具时，都可以顺带给 activity（一句话说这一步在做什么）和 activityIcon（下面的名字之一），用户会在过程行上看到它们。",
     "- 想和记：bulb 想办法，affiliate 找关联，pencil-plus 记下新的事，list-check 核对清单，history 回看以前，stack-2 整理一批东西",
     "- 日程和消息：calendar 日程，bell 提醒，mail 邮件，message-2 消息，phone 电话，clipboard-list 待办",
     "- 出门：train 电车，car 开车或打车，walk 步行，plane 航班，map-pin 地点，cloud 天气",

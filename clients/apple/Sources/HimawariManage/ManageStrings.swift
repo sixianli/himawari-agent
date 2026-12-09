@@ -91,9 +91,16 @@ enum M {
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
     static var yourDataTitle: String { text("你的数据", ja: "あなたのデータ", en: "Your Data") }
-    static var quietTitle: String { text("不打扰", ja: "おやすみ時間", en: "Do Not Disturb") }
     static var rememberNew: String { text("记住新的事", ja: "新しいことを覚える", en: "Remember new things") }
-    static var deleteRecords: String { text("删掉记录", ja: "記録を削除", en: "Delete records") }
+    static var deleteRecords: String { text("删掉感知到的记录", ja: "感知した記録を削除", en: "Delete sensed records") }
+    static var alertsOffTitle: String { text("iPhone 的通知关着", ja: "iPhone の通知がオフです", en: "iPhone notifications are off") }
+    static var alertsOffDetail: String {
+        text(
+            "Himawari 的消息不会响，要你同意的事也收不到提醒。",
+            ja: "Himawari のメッセージは鳴らず、あなたの承認が必要なことも通知されません。",
+            en: "Himawari's messages won't alert you, and you won't be reminded about things that need your approval.")
+    }
+    static var openIPhoneSettings: String { text("去 iPhone 设置", ja: "iPhone の設定を開く", en: "Open iPhone Settings") }
     static var nameRow: String { text("怎么称呼你", ja: "呼び方", en: "What to call you") }
     static var modelRow: String { text("模型", ja: "モデル", en: "Model") }
     static var onThisIPhone: String { text("这台 iPhone 上的", ja: "この iPhone", en: "On This iPhone") }
@@ -227,9 +234,6 @@ enum M {
 
     static func approvalsWaiting(_ count: Int) -> String {
         text("等你同意 · \(count) 件", ja: "あなたの同意待ち · \(count) 件", en: "Waiting for you · \(count)")
-    }
-    static func serverSince(_ date: Date) -> String {
-        text("自\(pairedDay(date))起", ja: "\(pairedDay(date))から", en: "Since \(pairedDay(date))")
     }
     static func inUse(signedIn date: Date?) -> String {
         guard let date else { return text("正在使用", ja: "使用中", en: "In use") }
@@ -490,7 +494,6 @@ enum M {
         return text("\(month) 月 \(day) 日", ja: "\(month)月\(day)日", en: date.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US"))))
     }
 
-    static var server: String { text("服务器", ja: "サーバー", en: "Server") }
 
     static var thisIPhone: String { text("这台 iPhone", ja: "この iPhone", en: "This iPhone") }
 

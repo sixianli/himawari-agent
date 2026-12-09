@@ -101,9 +101,6 @@ struct PersonalizationPage: View {
                 NavigationLink(value: HerPage.Page.memory) {
                     HerLinkLabel(title: M.memoryTitle)
                 }
-                NavigationLink(value: HerPage.Page.workSettings) {
-                    HerLinkLabel(title: M.workSettingsTitle)
-                }
             }
             Section {
                 NavigationLink(value: HerPage.Page.appearance) {
@@ -115,29 +112,6 @@ struct PersonalizationPage: View {
             }
         }
         .herList(M.personalizationTitle)
-    }
-}
-
-struct NotificationsHubPage: View {
-    let timers: TimersStore
-    let quietHours: QuietHoursStore
-
-    var body: some View {
-        List {
-            Section {
-                if timers.phase != .unsupported {
-                    NavigationLink(value: HerPage.Page.timers) {
-                        HerLinkLabel(title: M.timersTitle)
-                    }
-                }
-                if quietHours.hours != nil {
-                    NavigationLink(value: HerPage.Page.notifications) {
-                        HerLinkLabel(title: M.quietTitle)
-                    }
-                }
-            }
-        }
-        .herList(M.notificationsTitle)
     }
 }
 

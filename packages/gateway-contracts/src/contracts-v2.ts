@@ -195,6 +195,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.status.snapshot",
   "files.list.read",
   "files.list.snapshot",
+  "files.versions.read",
+  "files.versions.snapshot",
   "login.devices.read",
   "login.devices.snapshot",
   "login.device.revoke",
@@ -1508,26 +1510,37 @@ const filesListQuerySchema = object({
     search: nullable(boundedString(200)),
   }),
 });
+const fileListItemSchema = object({
+  fileId: machineString,
+  threadId: machineString,
+  threadTitle: nullable(boundedString(256)),
+  name: boundedString(256),
+  kind: enumeration(FILE_LIST_KINDS),
+  origin: enumeration(FILE_LIST_ORIGINS),
+  mediaType: boundedString(128),
+  sizeBytes: integer(0),
+  version: integer(1),
+  createdAt: timestamp,
+  deleted: booleanValue,
+  contentPath: nullable(boundedString(512)),
+});
 const filesListSnapshotSchema = object({
   ...envelope("snapshot", "files.list.snapshot"),
   payload: object({
-    files: array(
-      object({
-        fileId: machineString,
-        threadId: machineString,
-        threadTitle: nullable(boundedString(256)),
-        name: boundedString(256),
-        kind: enumeration(FILE_LIST_KINDS),
-        origin: enumeration(FILE_LIST_ORIGINS),
-        mediaType: boundedString(128),
-        sizeBytes: integer(0),
-        version: integer(1),
-        createdAt: timestamp,
-        deleted: booleanValue,
-        contentPath: nullable(boundedString(512)),
-      }),
-    ),
+    files: array(fileListItemSchema),
     nextCursor: nullable(fileListCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+const filesVersionsQuerySchema = object({
+  ...envelope("query", "files.versions.read"),
+  payload: object({ fileId: machineString }),
+});
+const filesVersionsSnapshotSchema = object({
+  ...envelope("snapshot", "files.versions.snapshot"),
+  payload: object({
+    fileId: machineString,
+    versions: array(fileListItemSchema),
     generatedAt: timestamp,
   }),
 });
@@ -4123,6 +4136,8 @@ const schemasByType = {
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
   "files.list.read": filesListQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
+  "files.versions.read": filesVersionsQuerySchema,
+  "files.versions.snapshot": filesVersionsSnapshotSchema,
   "login.devices.read": loginDevicesQuerySchema,
   "login.devices.snapshot": loginDevicesSnapshotSchema,
   "login.device.revoke": loginDeviceRevokeCommandSchema,
