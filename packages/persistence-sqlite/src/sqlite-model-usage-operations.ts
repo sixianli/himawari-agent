@@ -1,6 +1,8 @@
 import {
   cacheMiss,
+  MODEL_REQUEST_PART_SECTIONS,
   MODEL_USAGE_PURPOSES,
+  type ModelRequestParts,
   type ModelRequestShape,
   type ModelUsageObservation,
   type ModelUsageStorePort,
@@ -35,6 +37,27 @@ function validShape(shape: ModelRequestShape): boolean {
   );
 }
 
+const PART_DIGEST = /^[0-9a-f]{32}$/u;
+const PART_LABEL_MAXIMUM = 160;
+
+function label(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= PART_LABEL_MAXIMUM;
+}
+
+function validParts(parts: ModelRequestParts): boolean {
+  return (
+    Array.isArray(parts) &&
+    parts.every(
+      (part) =>
+        (MODEL_REQUEST_PART_SECTIONS as readonly string[]).includes(part.section) &&
+        label(part.kind) &&
+        label(part.name) &&
+        count(part.weight) &&
+        PART_DIGEST.test(part.digest),
+    )
+  );
+}
+
 function valid(input: ModelUsageObservation): boolean {
   return (
     (MODEL_USAGE_PURPOSES as readonly string[]).includes(input.purpose) &&
@@ -50,7 +73,9 @@ function valid(input: ModelUsageObservation): boolean {
     input.cacheWriteTokens <= input.inputTokens - input.cacheReadTokens &&
     (input.cacheReported || (input.cacheReadTokens === 0 && input.cacheWriteTokens === 0)) &&
     validTime(input.occurredAt) &&
-    (input.requestShape === undefined || validShape(input.requestShape))
+    (input.requestShape === undefined || validShape(input.requestShape)) &&
+    (input.firstChunkAt === undefined || validTime(input.firstChunkAt)) &&
+    (input.requestParts === undefined || validParts(input.requestParts))
   );
 }
 
@@ -124,6 +149,31 @@ export class SqliteModelUsageOperations {
         input.occurredAt,
       );
     if (input.requestShape !== undefined) this.recordShape(input, input.requestShape);
+    if (input.firstChunkAt !== undefined || input.requestParts !== undefined)
+      this.database
+        .prepare(
+          `INSERT OR IGNORE INTO model_request_parts (
+            owner_id, agent_id, run_id, invocation_id, first_chunk_at, parts
+          ) VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.ownerId,
+          input.agentId,
+          input.runId,
+          input.invocationId,
+          input.firstChunkAt ?? null,
+          input.requestParts === undefined
+            ? null
+            : JSON.stringify(
+                input.requestParts.map((part) => [
+                  part.section,
+                  part.kind,
+                  part.name,
+                  part.weight,
+                  part.digest,
+                ]),
+              ),
+        );
   }
 
   private recordShape(input: RecordInput, shape: ModelRequestShape): void {
