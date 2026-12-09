@@ -40,6 +40,24 @@ public struct PaletteToken: Sendable, Equatable {
     }
 }
 
+public struct BubbleOwnerPreset: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let titleZh: String
+    public let titleJa: String
+    public let titleEn: String
+    public let bubble: PaletteToken
+    public let onBubble: PaletteToken
+
+    public init(id: String, titleZh: String, titleJa: String, titleEn: String, bubble: PaletteToken, onBubble: PaletteToken) {
+        self.id = id
+        self.titleZh = titleZh
+        self.titleJa = titleJa
+        self.titleEn = titleEn
+        self.bubble = bubble
+        self.onBubble = onBubble
+    }
+}
+
 public struct ShadowToken: Sendable {
     public let x: CGFloat
     public let y: CGFloat
