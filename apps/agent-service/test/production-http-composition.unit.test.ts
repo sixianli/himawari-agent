@@ -421,6 +421,7 @@ describe("production HTTP composition", () => {
           "perception.day.read",
           "perception.episode.read",
           "perception.usage.read",
+          "perception.health.read",
           "perception.settings.change",
           "perception.deletion.plan",
           "perception.deletion.read",

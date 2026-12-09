@@ -14,6 +14,7 @@ struct SenseItemScreen: View {
         switch model.screen(item) {
         case .intro: SenseIntroView(model: model, item: item, back: back)
         case .denied: SenseDeniedView(item: item, back: back)
+        case .detail where item == .health: HealthDetailView(model: model, back: back)
         case .detail: SenseDetailView(model: model, item: item, back: back)
         }
     }
