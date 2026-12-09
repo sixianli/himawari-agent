@@ -20,6 +20,30 @@ import Testing
         #expect(TranscriptLayout.line(records: nil, runStatus: "failed") == .failed(steps: [], seconds: 0, failure: nil))
     }
 
+    @Test func aRunWhoseResultIsUnconfirmedSaysSomethingWentWrongUnderTheQuestionAndOffersRetry() {
+        let question = message("q", 1, .owner, run: "r1")
+        let later = message("q2", 2, .owner, run: "r2")
+        let entries = TranscriptLayout.entries(messages: [question, later], runs: [run("r1", "reconciling_external_result"), run("r2", "running")])
+        #expect(entries == [.message(question), .process(runId: "r1"), .message(later), .process(runId: "r2")])
+        let line = TranscriptLayout.line(records: nil, runStatus: "reconciling_external_result")
+        #expect(line == .unconfirmed(steps: []))
+        #expect(line?.isInProgress == false)
+        #expect(line?.offersRetry == true)
+        #expect(TranscriptLayout.line(records: nil, runStatus: "failed")?.offersRetry == true)
+        #expect(TranscriptLayout.line(records: nil, runStatus: "accepted")?.offersRetry == false)
+        #expect(TranscriptLayout.line(records: nil, runStatus: "cancelled")?.offersRetry == false)
+    }
+
+    @Test func onlyTheLatestQuestionWithoutFilesCanBeAskedAgain() {
+        let first = message("q1", 1, .owner, run: "r1")
+        let second = message("q2", 2, .owner, run: "r2")
+        #expect(TranscriptLayout.resendableQuestion(of: "r2", in: [first, second]) == second)
+        #expect(TranscriptLayout.resendableQuestion(of: "r1", in: [first, second]) == nil)
+        var withFile = second
+        withFile.files = [MessageFile(fileId: "f", name: "a.pdf", kind: .pdf, mediaType: "application/pdf", sizeBytes: 1)]
+        #expect(TranscriptLayout.resendableQuestion(of: "r2", in: [first, withFile]) == nil)
+    }
+
     @Test func aStoppedRunWithoutAReplySaysItStopped() {
         let question = message("q", 1, .owner, run: "r1")
         let entries = TranscriptLayout.entries(messages: [question], runs: [run("r1", "cancelled")])

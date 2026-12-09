@@ -6,9 +6,6 @@ import {
 import type { AuthorizationStorePort } from "../ports/authorization.js";
 import { resolveSandboxActionGrant } from "./sandbox-action-grant.js";
 
-/** Network scope is a projection of the same action Grant, not another grant
- * consumption. The original admission/start transaction still owns live use.
- * Exact approved hosts are bounded by host inventory; inventory cannot add hosts. */
 export async function resolveSandboxNetworkAuthorization(input: {
   readonly plan: Pick<
     SandboxExecutionPlanCandidate,

@@ -4,7 +4,6 @@ import {
   RULE_REVIEW_INSTRUCTIONS_HEADER,
   TOOL_RULE_SET,
 } from "@himawari-agent/prompt-catalog";
-import type { ClockPort } from "../ports/system.js";
 import type { ModelInvocationRequest } from "../ports/intelligence.js";
 import type { ProductMemoryRecord, ProductMemoryStatePort } from "../ports/memory-projection.js";
 import type { OwnerRuleScope } from "../ports/owner-rules.js";
@@ -16,14 +15,24 @@ import {
   type RuleReviewResolution,
   type RuleReviewStorePort,
 } from "../ports/rule-review.js";
+import type { ClockPort } from "../ports/system.js";
 import { judgeRuleReview, parseRuleReviewAnswer } from "../rules/rule-review.js";
-import { parseOwnerRuleParameters, RuleTypeError } from "../rules/rule-types.js";
+import {
+  parseOwnerRuleParameters,
+  RuleTypeError,
+  ruleChangeNeedsOwner,
+} from "../rules/rule-types.js";
 import type { ProactiveModelInvoker } from "./proactive-mail-check-service.js";
 
 const MAX_OUTPUT_BYTES = 65_536;
 const REQUEST_DEADLINE_MS = 60_000;
 
-export type RuleReviewOutcome = "cleared" | "suspended" | RuleReviewFailureReason | "stale";
+export type RuleReviewOutcome =
+  | "cleared"
+  | "updated"
+  | "suspended"
+  | RuleReviewFailureReason
+  | "stale";
 
 export interface RuleReviewReport {
   readonly ruleId: string;
@@ -47,6 +56,11 @@ function usableSource(memory: ProductMemoryRecord | undefined): boolean {
     memory.attributes?.category === "rule" &&
     !memory.attributes.supersededBy
   );
+}
+
+function currentType(parameters: unknown): string {
+  const type = (parameters as { readonly type?: unknown } | null)?.type;
+  return typeof type === "string" ? type : "";
 }
 
 export function ruleReviewPrompt(memoryText: string, current: unknown): string {
@@ -135,6 +149,11 @@ export class RuleReviewService {
       case "same":
         return this.#resolve(candidate, memory.revision, { outcome: "cleared" });
       case "changed":
+        if (!ruleChangeNeedsOwner([currentType(candidate.parameters), verdict.suggestion.type]))
+          return this.#resolve(candidate, memory.revision, {
+            outcome: "updated",
+            parameters: verdict.suggestion,
+          });
         return this.#resolve(candidate, memory.revision, {
           outcome: "suspended",
           reason: "parameters_changed",

@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { quoteFromOwnerMessage } from "../../apps/agent-service/src/production-memory-capture.ts";
+import { quoteFromOwnerMessage } from "../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   type DreamChange,
   type DreamMemory,

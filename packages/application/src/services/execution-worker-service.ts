@@ -43,7 +43,6 @@ export interface ExecutionWorkerServiceDependencies {
   readonly ids: IdGeneratorPort;
   readonly authorityFence?: () => number;
   readonly authorization?: AuthorizationStorePort;
-  /** Production Worker asks the Agent; it must not copy Grants into volatile delegation state. */
   readonly invocationAuthority?: CapabilityInvocationAuthorityPort;
 }
 
@@ -118,10 +117,6 @@ export class ExecutionWorkerService {
         dataClassification: request.dataClassification,
         resourceCeiling,
       })) {
-        // A result_unknown is an observation that an external side effect may
-        // already exist. Preserve that fact even when the event arrives after
-        // cancellation or the deadline; replacing it with cancellation or a
-        // timeout would make reconciliation impossible.
         if (event.type === "capability.result_unknown") {
           yield this.resultEvent(request, "result_unknown", null, null, event.externalActionId);
           terminal = true;

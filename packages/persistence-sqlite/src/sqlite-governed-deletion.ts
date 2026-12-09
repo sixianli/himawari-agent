@@ -1183,6 +1183,22 @@ export class SqliteGovernedDeletionAdapter {
         "SELECT owner_words_ref FROM subthread_timers WHERE thread_id = ? AND owner_words_ref IS NOT NULL",
         [threadId],
       ),
+      ...this.#values(database, "SELECT condition_ref FROM condition_tasks WHERE thread_id = ?", [
+        threadId,
+      ]),
+      ...this.#values(database, "SELECT action_ref FROM condition_tasks WHERE thread_id = ?", [
+        threadId,
+      ]),
+      ...this.#values(
+        database,
+        "SELECT owner_words_ref FROM condition_tasks WHERE thread_id = ? AND owner_words_ref IS NOT NULL",
+        [threadId],
+      ),
+      ...this.#values(
+        database,
+        "SELECT last_met_ref FROM condition_tasks WHERE thread_id = ? AND last_met_ref IS NOT NULL",
+        [threadId],
+      ),
       ...this.#values(
         database,
         "SELECT summary_ref FROM result_board_entries WHERE writer_thread_id = ?",

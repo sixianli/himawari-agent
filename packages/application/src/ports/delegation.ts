@@ -90,7 +90,6 @@ export interface WorkerResultReaderPort {
 }
 
 export interface WorkerResultVerificationPort {
-  /** Validate output against delegation.outputSchema as well as provenance and citations. */
   verify(input: { readonly delegation: Delegation; readonly result: WorkerResult }): Promise<{
     readonly valid: boolean;
     readonly conflictRefs: readonly string[];

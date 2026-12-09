@@ -1,8 +1,8 @@
 import {
-  type MemoryId,
   createAgentId,
   createMemoryId,
   createOwnerId,
+  type MemoryId,
 } from "@himawari-agent/domain";
 import { describe, expect, it } from "vitest";
 import {
@@ -120,7 +120,7 @@ describe("owner name from settings", () => {
     const { profile, stored } = named(" 小 安 ", [memory("memory-language", "rule", 300)]);
     const result = await profile.compose(request("private"));
     expect(stored[0]?.text).toBe(
-      "主人对 Himawari 的要求（主人亲口说过或在设置里填写的，回答时遵守）：\n- 主人在设置里填写的称呼是「小 安」，称呼主人时用它；对话里出现过不同的称呼时，以最后出现的为准。\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，回答时遵守）：\n- 用户在设置里填写的称呼是「小 安」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。\n- 回答一律用简体中文",
     );
     expect(result.blocks[0]).toMatchObject({ kind: "owner-rules", dataClassification: "private" });
     expect(result.memoryIds).toEqual(["memory-language"]);
@@ -130,7 +130,7 @@ describe("owner name from settings", () => {
     const { profile, stored } = named("Andy");
     const result = await profile.compose(request("private"));
     expect(result.blocks.map(({ kind }) => kind)).toEqual(["owner-rules"]);
-    expect(stored[0]?.text).toContain("- 主人在设置里填写的称呼是「Andy」，称呼主人时用它");
+    expect(stored[0]?.text).toContain("- 用户在设置里填写的称呼是「Andy」，称呼用户时用它");
     expect(result.memoryIds).toEqual([]);
   });
 
@@ -173,7 +173,7 @@ describe("owner profile composition", () => {
       ["memory-snapshot", "memory-snapshot:agent-profile", "sensitive"],
     ]);
     expect(stored.map(({ text }) => text)).toEqual([
-      "主人对 Himawari 的要求（主人亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
       [
         "记忆清单（每条前面是编号；要看日期、原话和旧版本，用 memory_open 按编号打开）：",
         "身份",
@@ -249,7 +249,7 @@ describe("owner profile composition", () => {
         "身份",
         "1 1998年出生",
         "2主人叫 Andy",
-        "待确认（主人还没确认过）",
+        "待确认（用户还没确认过）",
         "3主人偏好明治乳制品",
         "你还能查到的：",
         "- 清单里每条只有一句话，日期、原话和旧版本没有放进来，用 memory_open 按编号打开。",
@@ -320,7 +320,7 @@ describe("owner profile composition", () => {
       now: NOW,
     });
     expect(stored).toEqual([
-      "主人对 Himawari 的要求（主人亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
       [
         "记忆清单（每条前面是编号；要看日期、原话和旧版本，用 memory_open 按编号打开）：",
         "身份",
@@ -385,7 +385,7 @@ describe("owner profile composition", () => {
     });
     expect(result.memoryIds).toContain("memory-milk");
     expect(stored.map(({ text }) => text).join("\n")).toContain(
-      "待确认（主人还没确认过）\n8主人偏好明治乳制品",
+      "待确认（用户还没确认过）\n8主人偏好明治乳制品",
     );
     expect(
       stored
@@ -461,7 +461,7 @@ describe("owner profile composition", () => {
   });
 
   it("[ADR-0286] keeps the whole memory list within its budget, most important first, and says what was left out", async () => {
-    const long = (id: string) => (TEXT[id] ?? "").repeat(6);
+    const long = (id: string) => (TEXT[id] ?? "").repeat(12);
     const snapshotOf = async (snapshotCharacterBudget?: number) => {
       const stored: string[] = [];
       const profile = new OwnerProfileService({
@@ -501,10 +501,11 @@ describe("owner profile composition", () => {
     expect(floor).toBeLessThan(full.text.length);
     const named = ["身份", `2${long("memory-name")}`, "人际关系", `3${long("memory-daughter")}`];
     const budget = floor + named.reduce((sum, line) => sum + line.length + 1, 0);
+    expect(budget).toBeLessThan(full.text.length);
     const tight = await snapshotOf(budget);
     expect(tight.text.length).toBeLessThanOrEqual(budget);
     expect(tight.memoryIds).toEqual(["memory-language", "memory-name", "memory-daughter"]);
-    expect(tight.text).toContain("- 偏好另有 2 条因篇幅没有列出，可以用 recall 搜。");
+    expect(tight.text).toContain("- 偏好另有 2 条因篇幅没有列出，可以用 memory_search 搜。");
     expect(tight.text).not.toContain("身份另有");
     expect(tight.text).toContain("- 旧对话：从 2026-09-30 到 2026-10-25");
 
@@ -844,7 +845,7 @@ describe("owner agenda", () => {
     expect(agenda?.memoryIds).toEqual(["memory-laundry"]);
     expect(text).toBe(
       [
-        "主人接下来 7 天的安排（时间为主人当地时间，Asia/Tokyo）：",
+        "用户接下来 7 天的安排（时间为用户当地时间，Asia/Tokyo）：",
         "- 10/26周一：主人打算洗衣服晾衣服",
       ].join("\n"),
     );

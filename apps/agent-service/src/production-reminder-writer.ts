@@ -24,7 +24,7 @@ import {
   TOOL_RESULT_REMINDER_SET,
 } from "@himawari-agent/prompt-catalog";
 import { externalContentSourceRefs } from "./context-external-content.js";
-import { reminderSchedule } from "./production-memory-capture.js";
+import { reminderSchedule } from "./production-memory-candidates.js";
 
 export const REMINDER_SET_CAPABILITY_REF = "reminder.set";
 export const REMINDER_LIST_CAPABILITY_REF = "reminder.list";
@@ -85,7 +85,7 @@ export class ReminderInputError extends Error {
 export function reminderToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
     {
-      name: "reminder_set",
+      name: "reminder_create",
       capabilityRef: REMINDER_SET_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_REMINDER_SET.text,

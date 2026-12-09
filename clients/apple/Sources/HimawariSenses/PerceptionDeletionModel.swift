@@ -62,6 +62,13 @@ public final class PerceptionDeletionModel {
         _ = await (episodes, counts)
     }
 
+    public func keepLoaded(wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async {
+        await ReadRetry.keepTrying(wait: wait) {
+            await load()
+            return groupsLoad != .failed && daysLoad != .failed
+        }
+    }
+
     private func anchorToday() async {
         if let status = try? await service.status() {
             today = status.day

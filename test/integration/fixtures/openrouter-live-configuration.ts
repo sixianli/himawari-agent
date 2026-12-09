@@ -18,7 +18,60 @@ export const AI_GATEWAY_PRIMARY_ROUTING = Object.freeze({
   sort: "cost" as const,
 });
 
+export const OPENCODE_GO_MODEL = "deepseek-v4.1-flash";
+export const OPENCODE_GO_COST = Object.freeze({
+  input: 0.15,
+  output: 0.6,
+  cacheRead: 0.003,
+  cacheWrite: 0.15,
+});
+const MAGPIE_SECRET_REF = "magpie-api-key";
+
 export function createAiGatewayLiveConfiguration(stateRoot: string) {
+  return liveConfiguration(stateRoot, {
+    ref: "model-primary",
+    role: "primary",
+    provider: "vercel-ai-gateway",
+    model: AI_GATEWAY_PRIMARY_MODEL,
+    version: AI_GATEWAY_GENERATION_SNAPSHOT,
+    priority: 1,
+    name: "DeepSeek V4.1 Flash",
+    api: "openai-completions",
+    reasoning: false,
+    input: ["text"],
+    capabilities: ["text", "tool_calling", "structured_outputs"],
+    cost: { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
+    contextWindow: 1_048_576,
+    maxTokens: 32768,
+    disclosure: "external_remote",
+    secretRef: AI_GATEWAY_PROVIDER_SECRET_REF,
+    providerRouting: AI_GATEWAY_PRIMARY_ROUTING,
+  });
+}
+
+export function createMagpieLiveConfiguration(stateRoot: string, baseUrl: string) {
+  return liveConfiguration(stateRoot, {
+    ref: "model-primary",
+    role: "primary",
+    provider: "magpie",
+    baseUrl,
+    model: OPENCODE_GO_MODEL,
+    version: AI_GATEWAY_GENERATION_SNAPSHOT,
+    priority: 1,
+    name: "DeepSeek V4.1 Flash",
+    api: "openai-completions",
+    reasoning: false,
+    input: ["text"],
+    capabilities: ["text", "tool_calling", "structured_outputs"],
+    cost: { ...OPENCODE_GO_COST },
+    contextWindow: 1_048_576,
+    maxTokens: 32768,
+    disclosure: "external_remote",
+    secretRef: MAGPIE_SECRET_REF,
+  });
+}
+
+function liveConfiguration(stateRoot: string, primary: Record<string, unknown>) {
   return parseProductConfiguration(
     {
       schemaVersion: "himawari.configuration.v1",
@@ -31,25 +84,7 @@ export function createAiGatewayLiveConfiguration(stateRoot: string) {
       publicOrigin: "http://127.0.0.1",
       publicMode: false,
       modelDescriptors: [
-        {
-          ref: "model-primary",
-          role: "primary",
-          provider: "vercel-ai-gateway",
-          model: AI_GATEWAY_PRIMARY_MODEL,
-          version: AI_GATEWAY_GENERATION_SNAPSHOT,
-          priority: 1,
-          name: "DeepSeek V4.1 Flash",
-          api: "openai-completions",
-          reasoning: false,
-          input: ["text"],
-          capabilities: ["text", "tool_calling", "structured_outputs"],
-          cost: { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
-          contextWindow: 1_048_576,
-          maxTokens: 32768,
-          disclosure: "external_remote",
-          secretRef: AI_GATEWAY_PROVIDER_SECRET_REF,
-          providerRouting: AI_GATEWAY_PRIMARY_ROUTING,
-        },
+        primary,
         {
           ref: "model-embedding",
           role: "embedding",
@@ -77,6 +112,16 @@ export function createAiGatewayLiveConfiguration(stateRoot: string) {
           purpose: "model-provider-auth",
           scope: "model",
         },
+        ...(primary["secretRef"] === MAGPIE_SECRET_REF
+          ? [
+              {
+                ref: MAGPIE_SECRET_REF,
+                version: AI_GATEWAY_PROVIDER_SECRET_VERSION,
+                purpose: "model-provider-auth",
+                scope: "model",
+              },
+            ]
+          : []),
       ],
       concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
       deadlines: { runMs: 300_000, workerRequestMs: 30_000, providerRequestMs: 120_000 },

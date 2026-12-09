@@ -49,6 +49,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "proactive.review.rate",
   "proactive.review.checkup",
   "proactive.source.manage",
+  "proactive.account.disconnect",
+  "proactive.account.set_default",
   "proactive.sources.read",
   "proactive.sources.snapshot",
   "proactive.source.settings.set",
@@ -85,8 +87,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "decision.stats.read",
   "decision.stats.snapshot",
   "memory.approval.respond",
-  "memory.tidy.undo",
-  "memory.conversationReview.undo",
+  "memory.batch.undo",
   "memory.reminder.respond",
   "memory.reminder.create",
   "memory.rules.read",
@@ -104,6 +105,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.page.viewed",
   "memory.person.respond",
   "memory.import.commit",
+  "memory.import.paste",
   "memory.import.undo",
   "memory.external.respond",
   "memory.external.undo",
@@ -181,6 +183,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "timers.change",
   "server.status.read",
   "server.status.snapshot",
+  "developer.overview.read",
+  "developer.overview.snapshot",
   "home.read",
   "home.snapshot",
   "search.ask.read",
@@ -191,6 +195,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.status.snapshot",
   "files.list.read",
   "files.list.snapshot",
+  "files.versions.read",
+  "files.versions.snapshot",
   "login.devices.read",
   "login.devices.snapshot",
   "login.device.revoke",
@@ -502,6 +508,15 @@ const proactiveOverviewSnapshotSchema = object({
       account: nullable(boundedString(320)),
       connectedAt: nullable(timestamp),
     }),
+    accounts: array(
+      object({
+        key: machineString,
+        account: nullable(boundedString(320)),
+        status: enumeration(["connected", "needs_reconnect"]),
+        isDefault: booleanValue,
+        connectedAt: timestamp,
+      }),
+    ),
     enabled: booleanValue,
     quietHours: proactiveQuietHoursSchema,
     importantSenders: proactiveSendersSchema,
@@ -968,7 +983,7 @@ const timersSnapshotSchema = object({
     timers: array(
       object({
         timerId: machineString,
-        kind: enumeration(["reminder", "follow_up", "recurring"]),
+        kind: enumeration(["reminder", "follow_up", "recurring", "condition"]),
         title: nullable(codePointString(20)),
         task: codePointString(4000, { allowLineBreaks: true }),
         ownerWords: nullable(codePointString(4000, { allowLineBreaks: true })),
@@ -984,6 +999,8 @@ const timersSnapshotSchema = object({
           object({ text: codePointString(2000, { allowLineBreaks: true }), at: timestamp }),
         ),
         createdAt: timestamp,
+        condition: nullable(codePointString(2000, { allowLineBreaks: true })),
+        checkEveryMinutes: nullable(integer(1)),
       }),
     ),
     generatedAt: timestamp,
@@ -1197,6 +1214,188 @@ const serverStatusSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
+export const DEVELOPER_OVERVIEW_PERIOD_DAYS = [1, 7, 30] as const;
+export type DeveloperOverviewPeriodDays = (typeof DEVELOPER_OVERVIEW_PERIOD_DAYS)[number];
+export const DEVELOPER_OVERVIEW_DEFAULT_PERIOD_DAYS: DeveloperOverviewPeriodDays = 7;
+const developerPeriodDays: Schema<DeveloperOverviewPeriodDays> = {
+  describe: () => ({ type: "integer", enum: [...DEVELOPER_OVERVIEW_PERIOD_DAYS] }),
+  parse(input, path = "$") {
+    if (!DEVELOPER_OVERVIEW_PERIOD_DAYS.includes(input as DeveloperOverviewPeriodDays))
+      throw new ContractValidationError(
+        path,
+        `expected one of ${DEVELOPER_OVERVIEW_PERIOD_DAYS.join(", ")}`,
+      );
+    return input as DeveloperOverviewPeriodDays;
+  },
+};
+const developerLocalDate: Schema<string> = {
+  describe: () => ({ type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
+  parse(input, path = "$") {
+    if (typeof input !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(input))
+      throw new ContractValidationError(path, "expected a local date YYYY-MM-DD");
+    return input;
+  },
+};
+const developerName = boundedString(200);
+const developerCount = integer(0);
+const developerRate = nullable(numberInRange(0, 1));
+const developerDurationSchema = object({
+  count: integer(1),
+  median: developerCount,
+  p95: developerCount,
+});
+const developerTaskTotalsSchema = {
+  finished: developerCount,
+  completed: developerCount,
+  failed: developerCount,
+  cancelled: developerCount,
+  open: developerCount,
+} as const;
+const developerOverviewQuerySchema = object({
+  ...envelope("query", "developer.overview.read"),
+  payload: object({ periodDays: nullable(developerPeriodDays) }),
+});
+const developerOverviewSnapshotSchema = object({
+  ...envelope("snapshot", "developer.overview.snapshot"),
+  payload: object({
+    periodDays: developerPeriodDays,
+    periodChoices: array(developerPeriodDays),
+    since: timestamp,
+    until: timestamp,
+    timeZone: boundedString(100),
+    ownerCount: developerCount,
+    activeOwnerCount: developerCount,
+    previousActiveOwnerCount: developerCount,
+    tasks: object({
+      total: object(developerTaskTotalsSchema),
+      previousTotal: object(developerTaskTotalsSchema),
+      successRate: developerRate,
+      previousSuccessRate: developerRate,
+      bySource: array(object({ source: developerName, ...developerTaskTotalsSchema })),
+      daily: array(object({ date: developerLocalDate, ...developerTaskTotalsSchema })),
+      completedDurationMs: nullable(developerDurationSchema),
+      truncated: booleanValue,
+      stuck: developerCount,
+    }),
+    approvals: object({
+      byStatus: array(object({ status: developerName, count: developerCount })),
+      approvalRate: developerRate,
+      medianResponseMs: nullable(developerCount),
+    }),
+    models: array(
+      object({
+        provider: developerName,
+        model: developerName,
+        calls: developerCount,
+        inputTokens: developerCount,
+        outputTokens: developerCount,
+        cacheReadTokens: developerCount,
+        cacheHitRate: developerRate,
+        estimatedCostUsd: nullable(numberInRange(0, 1_000_000_000)),
+        byPurpose: array(object({ purpose: developerName, calls: developerCount })),
+      }),
+    ),
+    actions: object({
+      byTool: array(
+        object({
+          tool: developerName,
+          total: developerCount,
+          byState: array(object({ state: developerName, count: developerCount })),
+        }),
+      ),
+      byUndo: array(object({ undo: developerName, count: developerCount })),
+    }),
+    proposals: object({
+      byOutcome: array(object({ outcome: developerName, count: developerCount })),
+      byRating: array(object({ rating: developerName, count: developerCount })),
+    }),
+    conditionTasks: object({
+      byStatus: array(object({ status: developerName, count: developerCount })),
+      byCreator: array(object({ createdBy: developerName, count: developerCount })),
+      metCount: developerCount,
+    }),
+    speed: object({
+      firstText: nullable(developerDurationSchema),
+      previousFirstText: nullable(developerDurationSchema),
+    }),
+    tools: array(
+      object({
+        tool: developerName,
+        calls: developerCount,
+        failed: developerCount,
+        notDispatched: developerCount,
+        unresolved: developerCount,
+        duration: nullable(developerDurationSchema),
+      }),
+    ),
+    quality: object({
+      costPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
+      previousCostPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
+      toolCallsPerTask: nullable(developerDurationSchema),
+      ownerStops: object({
+        finished: developerCount,
+        stopped: developerCount,
+        rate: developerRate,
+      }),
+      memoryUndo: object({ batches: developerCount, undone: developerCount, rate: developerRate }),
+    }),
+    cache: object({
+      floor: numberInRange(0, 1),
+      drop: numberInRange(0, 1),
+      hitRate: developerRate,
+      previousHitRate: developerRate,
+      unreportedCalls: developerCount,
+      daily: array(
+        object({
+          date: developerLocalDate,
+          provider: developerName,
+          model: developerName,
+          calls: developerCount,
+          inputTokens: developerCount,
+          cacheReadTokens: developerCount,
+          hitRate: developerRate,
+        }),
+      ),
+      releases: array(
+        object({ release: developerName, startedAt: timestamp, date: developerLocalDate }),
+      ),
+      byRelease: array(
+        object({
+          release: developerName,
+          calls: developerCount,
+          inputTokens: developerCount,
+          cacheReadTokens: developerCount,
+          hitRate: developerRate,
+          dropped: booleanValue,
+          misses: array(
+            object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
+          ),
+        }),
+      ),
+      misses: array(
+        object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
+      ),
+    }),
+    memory: object({
+      active: developerCount,
+      changes: array(object({ kind: developerName, count: developerCount })),
+      retired: developerCount,
+      batches: array(
+        object({
+          kind: developerName,
+          status: developerName,
+          undone: booleanValue,
+          count: developerCount,
+          created: developerCount,
+          updated: developerCount,
+          trashed: developerCount,
+        }),
+      ),
+    }),
+  }),
+});
+export type DeveloperOverview = InferSchema<typeof developerOverviewSnapshotSchema>["payload"];
+export type DeveloperTaskTotals = DeveloperOverview["tasks"]["total"];
 export const DATA_EXPORT_STATES = ["running", "ready", "failed", "cancelled", "expired"] as const;
 const patternString = (pattern: RegExp, expected: string): Schema<string> => ({
   parse(input, path = "$") {
@@ -1311,26 +1510,37 @@ const filesListQuerySchema = object({
     search: nullable(boundedString(200)),
   }),
 });
+const fileListItemSchema = object({
+  fileId: machineString,
+  threadId: machineString,
+  threadTitle: nullable(boundedString(256)),
+  name: boundedString(256),
+  kind: enumeration(FILE_LIST_KINDS),
+  origin: enumeration(FILE_LIST_ORIGINS),
+  mediaType: boundedString(128),
+  sizeBytes: integer(0),
+  version: integer(1),
+  createdAt: timestamp,
+  deleted: booleanValue,
+  contentPath: nullable(boundedString(512)),
+});
 const filesListSnapshotSchema = object({
   ...envelope("snapshot", "files.list.snapshot"),
   payload: object({
-    files: array(
-      object({
-        fileId: machineString,
-        threadId: machineString,
-        threadTitle: nullable(boundedString(256)),
-        name: boundedString(256),
-        kind: enumeration(FILE_LIST_KINDS),
-        origin: enumeration(FILE_LIST_ORIGINS),
-        mediaType: boundedString(128),
-        sizeBytes: integer(0),
-        version: integer(1),
-        createdAt: timestamp,
-        deleted: booleanValue,
-        contentPath: nullable(boundedString(512)),
-      }),
-    ),
+    files: array(fileListItemSchema),
     nextCursor: nullable(fileListCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+const filesVersionsQuerySchema = object({
+  ...envelope("query", "files.versions.read"),
+  payload: object({ fileId: machineString }),
+});
+const filesVersionsSnapshotSchema = object({
+  ...envelope("snapshot", "files.versions.snapshot"),
+  payload: object({
+    fileId: machineString,
+    versions: array(fileListItemSchema),
     generatedAt: timestamp,
   }),
 });
@@ -1655,6 +1865,14 @@ const proactiveSourceManageCommandSchema = object({
     source: proactiveSourceName,
     action: enumeration(["disconnect", "clear_records"]),
   }),
+});
+const proactiveAccountDisconnectCommandSchema = object({
+  ...commandEnvelope("proactive.account.disconnect"),
+  payload: object({ source: proactiveSourceName, accountKey: machineString }),
+});
+const proactiveAccountSetDefaultCommandSchema = object({
+  ...commandEnvelope("proactive.account.set_default"),
+  payload: object({ source: proactiveSourceName, accountKey: machineString }),
 });
 const proactiveSafetyLimitShape = {
   limit: integer(1),
@@ -2012,6 +2230,18 @@ export const MEMORY_EXTERNAL_CATEGORY_NAMES = MEMORY_CATEGORY_NAMES.filter(
 export const MEMORY_EXTERNAL_RESPOND_MAXIMUM = 500;
 export const MCP_SYNC_NOTE_TEXT_MAXIMUM = 60_000;
 export const MEMORY_TRASH_RETENTION_DAYS = 7;
+export const MEMORY_CHANGE_BATCH_KIND_NAMES = ["dream", "cascade"] as const;
+
+export const MEMORY_CHANGE_BATCH_ITEM_ACTIONS = [
+  "created",
+  "updated",
+  "trashed",
+  "stale",
+  "unsure",
+] as const;
+
+export const MEMORY_CHANGE_BATCH_RULE_ACTIONS = ["updated", "suspended", "unsure"] as const;
+
 export const MEMORY_HISTORY_KIND_NAMES = [
   "created",
   "updated",
@@ -2441,28 +2671,28 @@ const memoryOverviewSnapshotSchema = object({
         ),
       }),
     ),
-    tidyUps: array(
+    changeBatches: array(
       object({
-        changeId: machineString,
-        memoryId: machineString,
-        action: enumeration(["merge", "supersede", "archive", "reflect", "hold"]),
-        text: boundedString(2000),
-        relatedText: nullable(boundedString(2000)),
-        createdAt: timestamp,
-        undone: booleanValue,
-        undoable: booleanValue,
-      }),
-    ),
-    conversationReviews: array(
-      object({
-        reviewId: machineString,
+        batchId: machineString,
+        kind: enumeration(MEMORY_CHANGE_BATCH_KIND_NAMES),
         finishedAt: timestamp,
         undone: booleanValue,
-        undoable: booleanValue,
-        changes: array(
+        items: array(
           object({
             memoryId: machineString,
-            action: enumeration(["created", "superseded", "confirmed"]),
+            action: enumeration(MEMORY_CHANGE_BATCH_ITEM_ACTIONS),
+            text: nullable(boundedString(2000)),
+            beforeText: nullable(boundedString(2000)),
+            undone: booleanValue,
+          }),
+        ),
+        rules: array(
+          object({
+            ruleId: machineString,
+            action: enumeration(MEMORY_CHANGE_BATCH_RULE_ACTIONS),
+            summary: boundedString(200),
+            beforeSummary: nullable(boundedString(200)),
+            undone: booleanValue,
           }),
         ),
       }),
@@ -2616,13 +2846,9 @@ const memoryOverviewSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
-const memoryTidyUndoCommandSchema = object({
-  ...commandEnvelope("memory.tidy.undo"),
-  payload: object({ changeId: machineString }),
-});
-const memoryConversationReviewUndoCommandSchema = object({
-  ...commandEnvelope("memory.conversationReview.undo"),
-  payload: object({ reviewId: machineString }),
+const memoryBatchUndoCommandSchema = object({
+  ...commandEnvelope("memory.batch.undo"),
+  payload: object({ batchId: machineString }),
 });
 const memoryReminderRespondCommandSchema = object({
   ...commandEnvelope("memory.reminder.respond"),
@@ -2867,6 +3093,14 @@ const memoryImportCommitCommandSchema = object({
         return items;
       },
     },
+  }),
+});
+export const MEMORY_IMPORT_PASTE_TEXT_MAXIMUM = 50_000;
+const memoryImportPasteCommandSchema = object({
+  ...commandEnvelope("memory.import.paste"),
+  payload: object({
+    batchId: machineString,
+    text: codePointString(MEMORY_IMPORT_PASTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
   }),
 });
 const memoryImportUndoCommandSchema = object({
@@ -3425,7 +3659,7 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
   },
 });
 
-export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 2001;
+export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
 
 const approvalDisplaySchema = object({
   displayTitle: nullable(approvalDisplayText(301)),
@@ -3439,6 +3673,8 @@ const approvalDisplaySchema = object({
     object({
       threadId: machineString,
       threadTitle: nullable(approvalDisplayText(121)),
+      task: nullable(approvalDisplayText(129)),
+      subthread: nullable(approvalDisplayText(21)),
     }),
   ),
 });
@@ -3848,6 +4084,8 @@ const schemasByType = {
   "proactive.review.rate": proactiveReviewRateCommandSchema,
   "proactive.review.checkup": proactiveReviewCheckupCommandSchema,
   "proactive.source.manage": proactiveSourceManageCommandSchema,
+  "proactive.account.disconnect": proactiveAccountDisconnectCommandSchema,
+  "proactive.account.set_default": proactiveAccountSetDefaultCommandSchema,
   "proactive.sources.read": proactiveSourcesQuerySchema,
   "proactive.sources.snapshot": proactiveSourcesSnapshotSchema,
   "proactive.source.settings.set": proactiveSourceSettingsSetCommandSchema,
@@ -3886,6 +4124,8 @@ const schemasByType = {
   "timers.change": timersChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
+  "developer.overview.read": developerOverviewQuerySchema,
+  "developer.overview.snapshot": developerOverviewSnapshotSchema,
   "home.read": homeQuerySchema,
   "home.snapshot": homeSnapshotSchema,
   "search.ask.read": searchAskQuerySchema,
@@ -3896,6 +4136,8 @@ const schemasByType = {
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
   "files.list.read": filesListQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
+  "files.versions.read": filesVersionsQuerySchema,
+  "files.versions.snapshot": filesVersionsSnapshotSchema,
   "login.devices.read": loginDevicesQuerySchema,
   "login.devices.snapshot": loginDevicesSnapshotSchema,
   "login.device.revoke": loginDeviceRevokeCommandSchema,
@@ -3930,8 +4172,7 @@ const schemasByType = {
   "decision.stats.read": decisionStatsQuerySchema,
   "decision.stats.snapshot": decisionStatsSnapshotSchema,
   "memory.approval.respond": memoryApprovalRespondCommandSchema,
-  "memory.tidy.undo": memoryTidyUndoCommandSchema,
-  "memory.conversationReview.undo": memoryConversationReviewUndoCommandSchema,
+  "memory.batch.undo": memoryBatchUndoCommandSchema,
   "memory.reminder.respond": memoryReminderRespondCommandSchema,
   "memory.reminder.create": memoryReminderCreateCommandSchema,
   "memory.rules.read": memoryRulesQuerySchema,
@@ -3949,6 +4190,7 @@ const schemasByType = {
   "memory.page.viewed": memoryPageViewedCommandSchema,
   "memory.person.respond": memoryPersonRespondCommandSchema,
   "memory.import.commit": memoryImportCommitCommandSchema,
+  "memory.import.paste": memoryImportPasteCommandSchema,
   "memory.import.undo": memoryImportUndoCommandSchema,
   "memory.external.respond": memoryExternalRespondCommandSchema,
   "memory.external.undo": memoryExternalUndoCommandSchema,

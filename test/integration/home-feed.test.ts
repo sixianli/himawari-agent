@@ -35,7 +35,7 @@ import { createReferenceAdapterSet, DeterministicIdGenerator } from "@himawari-a
 import { afterEach, describe, expect, it } from "vitest";
 import { HOME_TEXT, ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
 import { ProductionMcpMemoryWriter } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
-import { protectedMemoryCandidates } from "../../apps/agent-service/src/production-memory-capture.ts";
+import { protectedMemoryCandidates } from "../../apps/agent-service/src/production-memory-candidates.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionOwnerRuleWriter } from "../../apps/agent-service/src/production-owner-rules.ts";
 import {
@@ -196,11 +196,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       memory,
       book: repository.memoryBook(),
       ledger: repository.decisionLedger(),
-      consolidation: { store: repository.memoryConsolidation(), undo: async () => undefined },
-      conversationReviews: {
-        store: repository.memoryConversationReviews(),
-        undo: async () => undefined,
-      },
+      basis: repository.memoryBasis(),
       reminders: repository.memoryReminders(),
       ownerRules,
       payloads,
@@ -582,67 +578,12 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         subjectRef: "mcp-client:claude-code",
         sourceKey: null,
       });
-    const tidy = async (id: string, text: string, when: string) => {
-      await repository.memoryConsolidation().begin({
-        id: `consolidation-${id}`,
-        ...scope,
-        day: when.slice(0, 10),
-        triggerRunId: RUN_ID,
-        status: "running",
-        reviewedThrough: null,
-        modelCalled: false,
-        changeCount: 0,
-        errorCode: null,
-        startedAt: when,
-        finishedAt: null,
-      });
-      await remember(`basis-${id}`, `依据 ${id}`);
-      await put(`payload-${id}`, text);
-      await memory.applyProposal(
-        {
-          decision: "create",
-          memory: {
-            id: createMemoryId(id),
-            ...scope,
-            contentRef: `payload-${id}`,
-            dataClassification: "private",
-            sourceThreadId: THREAD_ID,
-            sourceRefs: [`message-${id}`],
-            inference: false,
-            confidencePermille: 1000,
-            policyVersion: "memory-policy-v1",
-          },
-        } as never,
-        GENERATION_ID,
-        undefined,
-        (saved) => ({
-          change: {
-            id: `consolidation-${id}:c1`,
-            consolidationId: `consolidation-${id}`,
-            ...scope,
-            memoryId: createMemoryId(id),
-            relatedMemoryId: createMemoryId(`basis-${id}`),
-            action: "reflect",
-            beforeRevision: null,
-            afterRevision: saved.revision,
-            beforeStatus: "active",
-            beforeSupersededBy: null,
-            beforeValidTo: null,
-            createdAt: when,
-            undoneAt: null,
-          },
-          basisMemoryIds: [createMemoryId(`basis-${id}`)],
-          resultMemoryIds: [createMemoryId(id)],
-        }),
-      );
-    };
 
     return {
       repository,
       home,
       read,
       propose,
-      tidy,
       failureNames,
       sql,
       put,
@@ -1182,24 +1123,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     await f.push.tick();
     expect(f.sender.requests).toHaveLength(1);
     expect(f.sender.requests[0]?.payload).not.toContain("app_badge");
-  });
-
-  it("shows what a tidy-up changed as done, without counting it, and drops it after the recent window", async () => {
-    const f = await fixture();
-    await f.tidy("memory-tidy", "你常在周三下午开会", at(-30));
-    const snapshot = await f.read();
-    expect(snapshot.awaitingCount).toBe(0);
-    expect(snapshot.items).toHaveLength(1);
-    expect(snapshot.items[0]).toMatchObject({
-      key: "tidy:consolidation-memory-tidy:c1",
-      kind: "done",
-      awaitsOwner: false,
-      sentence: "你常在周三下午开会",
-      rank: "recency",
-      target: { type: "memory", id: "memory-tidy" },
-    });
-    f.setNow(at(DEFAULT_HOME_FEED.recentHours * 60 + 1));
-    expect((await f.read()).items).toEqual([]);
   });
 
   it("carries the classification the mail check stored and the one of an upcoming reminder's memory", async () => {

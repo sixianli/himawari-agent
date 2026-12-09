@@ -6,11 +6,16 @@ struct MessageOptionsView: View {
     let options: MessageOptions
     let choose: (@MainActor (MessageOptions.Item) async throws -> Void)?
     @State private var sending: String?
+    @State private var answered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Options.gap) {
-            ForEach(options.items) { item in
-                button(item)
+            if !answered {
+                ForEach(options.items) { item in
+                    button(item)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,12 +63,16 @@ struct MessageOptionsView: View {
         guard let choose, tappable(item) else { return }
         sending = item.optionId
         Haptics.shared.report(.messageSent)
+        if item.launch == nil {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { answered = true }
+        }
         Task {
             do {
                 try await choose(item)
             } catch {
                 Haptics.shared.report(.taskFailed)
                 sending = nil
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { answered = false }
             }
         }
     }
@@ -72,6 +81,7 @@ struct MessageOptionsView: View {
 struct ChosenOptionBubble: View {
     let text: String
     var maxWidth: CGFloat = DesignTokens.Size.bubbleMaxWidth
+    var sentAt: Date?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: DesignTokens.Options.chosenCaptionGap) {
@@ -79,7 +89,7 @@ struct ChosenOptionBubble: View {
                 .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)
                 .padding(.trailing, DesignTokens.Options.chosenCaptionInset)
-            OwnerBubble(text: text, maxWidth: maxWidth)
+            OwnerBubble(text: text, maxWidth: maxWidth, sentAt: sentAt)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }

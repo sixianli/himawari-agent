@@ -4,7 +4,7 @@ import SwiftUI
 
 struct AboutPage: View {
     let server: String?
-    var openStatus: (() -> Void)? = nil
+    var status: ServerStatusStore? = nil
     let back: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -15,16 +15,21 @@ struct AboutPage: View {
         return "\(version) (\(build))"
     }
 
+    static func serviceLine(_ phase: ServerStatusStore.Phase) -> String {
+        switch phase {
+        case .loading: "-"
+        case .loaded(let status): ServerStatusReport(status).summary.level == .good ? M.aboutServiceNormal : M.aboutServiceTrouble
+        case .failed(let failure): M.statusFailureTitle(failure)
+        }
+    }
+
     var body: some View {
         SettingsPage(title: M.aboutTitle) {
             SettingsGroup(label: nil) {
                 SettingsRow(icon: nil, title: M.aboutVersion, value: Self.versionLine ?? "-")
                 SettingsRow(icon: nil, title: M.aboutServer, detail: server ?? M.aboutNotConnected)
-                if server != nil, let openStatus {
-                    Button(action: openStatus) {
-                        SettingsRow(icon: nil, title: M.serverStatusTitle, chevron: true)
-                    }
-                    .buttonStyle(.pressable)
+                if server != nil, let status {
+                    SettingsRow(icon: nil, title: M.aboutService, value: Self.serviceLine(status.phase))
                 }
             }
             SettingsGroup(label: M.aboutLicenses) {
@@ -38,5 +43,6 @@ struct AboutPage: View {
                 }
             }
         }
+        .task { await status?.load() }
     }
 }

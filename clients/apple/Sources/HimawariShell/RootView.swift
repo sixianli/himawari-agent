@@ -19,8 +19,8 @@ public struct HimawariRootView: View {
             #if DEBUG && os(iOS)
             if let turns = SendBench.requestedTurns {
                 SendBenchView(turns: turns)
-            } else if let load = ScrollBench.requested {
-                ScrollBenchView(load: load)
+            } else if let target = ScrollBench.requested, let label = ScrollBench.requestedLabel {
+                ScrollBenchView(target: target, label: label)
             } else if let scene = DemoScene.requested {
                 DemoSceneView(scene: scene)
             } else {
@@ -38,10 +38,12 @@ public struct HimawariRootView: View {
         }
         .dismissesKeyboardOnOutsideTap()
         .tint(Color.hmSun)
+        .environment(\.fileViewerMarkdown, { AnyView(FileMarkdownBody(text: $0)) })
     }
 
     @State private var handoverEntry: HandoverEntryLink?
     @State private var otpauthImport: VaultOTPAuthImport?
+    @State private var launchCovered = true
 
     private var app: some View {
         Group {
@@ -51,6 +53,13 @@ public struct HimawariRootView: View {
                 SignInView(model: model)
             }
         }
+        #if os(iOS)
+        .overlay {
+            if launchCovered {
+                LaunchCover(chatReady: model.phase == .active && model.chat != nil) { launchCovered = false }
+            }
+        }
+        #endif
         .onOpenURL { url in
             handoverEntry = HandoverLink.entry(in: url).map(HandoverEntryLink.init)
         }
@@ -81,13 +90,15 @@ struct MainShell: View {
     let chat: ChatStore
     private let actionsOverride: DeviceActionsModel?
     private let fixedThreadId: String?
-    @State private var mainThreadId: String?
-    @State private var lookupFailed = false
+    @State private var lookup: MainThreadLookup
+    @State private var lookupAttempt = 0
+    @Environment(\.scenePhase) private var scenePhase
     @State private var draft = Draft()
     @State private var listening: ListeningController?
     @State private var herOpen: Bool
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
+    @State private var herOpensMemoryBatch: String?
     @State private var herHighlightsDevice: String?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
@@ -99,6 +110,7 @@ struct MainShell: View {
         self.chat = chat
         actionsOverride = actions
         fixedThreadId = threadId
+        _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
         _herOpen = State(initialValue: herOpen)
     }
 
@@ -111,25 +123,24 @@ struct MainShell: View {
 
     var body: some View {
         Group {
-            if let threadId = fixedThreadId ?? mainThreadId {
-                ChatView(store: chat, threadId: threadId, draft: draft.text, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
+            if let threadId = fixedThreadId ?? lookup.threadId {
+                #if os(iOS)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
                     .id(draft.nonce)
-                    .environment(\.chatStopRun, stopRun)
-                    .environment(\.chatChooseOption, chooseOption)
-                    .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
-                    .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
-                    .environment(\.chatApprovalCard, approvalCard)
-                    .environment(\.chatAttachLimits, model.configuration?.attachments)
-                    #if os(iOS)
-                    .environment(\.chatVoice, dictation)
-                    #endif
+                #else
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch)
+                    .id(draft.nonce)
+                #endif
             } else {
-                MainThreadWaiting(failed: lookupFailed) { Task { await findMainThread() } }
+                MainThreadConnecting()
             }
         }
-        .task {
-            guard fixedThreadId == nil, mainThreadId == nil else { return }
-            await findMainThread()
+        .task(id: lookupAttempt) {
+            guard fixedThreadId == nil else { return }
+            await lookup.keepLooking()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { lookupAttempt += 1 }
         }
         .overlay(alignment: .bottom) {
             if let listening {
@@ -137,7 +148,8 @@ struct MainShell: View {
             }
         }
         .sheet(isPresented: $herOpen) {
-            herPage
+            StableContent(key: herSheetKey) { herPage }
+                .equatable()
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -185,39 +197,17 @@ struct MainShell: View {
         #endif
     }
 
-    private func findMainThread() async {
-        lookupFailed = false
-        do {
-            mainThreadId = try await MainThreadLocator(api: model.api, confirmKey: model.confirmKey).mainThreadId()
-        } catch {
-            lookupFailed = true
-        }
-    }
-
-    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
-        guard let actions else { return nil }
-        return { runId, openList in AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList)) }
-    }
-
-    private var explainSpoken: (ThreadMessage) -> AnyView {
-        let api = model.api
-        let confirmKey = model.confirmKey
-        return { message in
-            AnyView(SpokenExplanationCard(api: api, confirmKey: confirmKey, messageId: message.messageId))
-        }
-    }
-
-    private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
-        let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
-    }
-
-    private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {
-        let chooser = ThreadOptionChooser(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, message, item in
-            guard let options = message.options else { return }
-            try await chooser.choose(threadId: threadId, messageId: message.messageId, options: options, item: item)
-        }
+    private var herSheetKey: HerSheetKey {
+        HerSheetKey(
+            listening: listening.map(ObjectIdentifier.init),
+            actions: actions.map(ObjectIdentifier.init),
+            senses: model.senses.map(ObjectIdentifier.init),
+            passkeys: model.passkeyCeremony != nil,
+            opensDevices: herOpensDevices,
+            highlightsDevice: herHighlightsDevice,
+            opensMemoryBatch: herOpensMemoryBatch,
+            threadId: fixedThreadId ?? lookup.threadId
+        )
     }
 
     private var herPage: some View {
@@ -253,11 +243,14 @@ struct MainShell: View {
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
             opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice
+            highlightsDevice: herHighlightsDevice,
+            opensMemoryBatch: herOpensMemoryBatch,
+            tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } }
         )
         .onDisappear {
             herOpensDevices = false
             herHighlightsDevice = nil
+            herOpensMemoryBatch = nil
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -274,24 +267,85 @@ struct MainShell: View {
     }
 }
 
-struct MainThreadWaiting: View {
-    let failed: Bool
-    let retry: () -> Void
+struct MainChat: View {
+    let model: AppModel
+    let chat: ChatStore
+    let actions: DeviceActionsModel?
+    let threadId: String
+    let draft: String
+    let covered: Bool
+    @Binding var herOpen: Bool
+    @Binding var memoryBatch: String?
+    #if os(iOS)
+    let dictation: ChatDictation
+    #endif
 
     var body: some View {
-        VStack(spacing: DesignTokens.Avatar.wordmarkGap) {
-            HimawariAvatar(busy: !failed)
-            if failed {
-                Button(action: retry) {
-                    Text(L.text("main.retry"))
-                        .hmType(DesignTokens.TypeScale.body)
-                        .foregroundStyle(Color.hmSun)
-                        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-                }
-                .buttonStyle(.pressable)
-            }
+        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
+            .environment(\.stillFrames, covered)
+            .environment(\.chatStopRun, stopRun)
+            .environment(\.chatStopBackground, stopBackground)
+            .environment(\.chatChooseOption, chooseOption)
+            .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
+            .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
+            .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatOpensMemoryBatch, { batchId in
+                memoryBatch = batchId
+                herOpen = true
+            })
+            .environment(\.chatAttachLimits, model.configuration?.attachments)
+            #if os(iOS)
+            .environment(\.chatVoice, dictation)
+            #endif
+    }
+
+    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
+        guard let actions else { return nil }
+        return { runId, openList in AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList)) }
+    }
+
+    private var explainSpoken: (ThreadMessage) -> AnyView {
+        let api = model.api
+        let confirmKey = model.confirmKey
+        return { message in
+            AnyView(SpokenExplanationCard(api: api, confirmKey: confirmKey, messageId: message.messageId))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
+        let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
+    }
+
+    private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
+        let stopper = BackgroundWorkStopper(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, matter in try await stopper.stop(threadId: threadId, matter: matter) }
+    }
+
+    private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {
+        let chooser = ThreadOptionChooser(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, message, item in
+            guard let options = message.options else { return }
+            try await chooser.choose(threadId: threadId, messageId: message.messageId, options: options, item: item)
+        }
+    }
+}
+
+struct MainThreadConnecting: View {
+    var body: some View {
+        VStack(spacing: DesignTokens.Chat.puckBannerGap) {
+            GlassMark(
+                side: DesignTokens.Chat.puckSize,
+                mark: DesignTokens.Chat.puckMark,
+                motion: .idling,
+                seeds: Int(DesignTokens.Chat.puckSeeds)
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "Himawari"))
+            ConnectionCapsule(text: L.text("main.connecting"))
+        }
+        .padding(.top, DesignTokens.Chat.puckTop)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .himawariScreenBackground()
     }
 }

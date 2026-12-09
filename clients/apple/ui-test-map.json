@@ -7,14 +7,31 @@
   ],
   "features": [
     {
+      "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
+      "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
+      "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页有“最近的整理”一组，点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一组（演示里撤回不会真发出去）",
+      "tests": [
+        "HimawariUITests/ChatOptionsTests/testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot",
+        "HimawariUITests/SettingsPagesTests/testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone"
+      ]
+    },
+    {
       "feature": "聊天输入框：打字出现发送钮、长按空输入框能粘贴、长按消息出菜单再收起、没连上时提示",
-      "scenes": ["04-chat", "16-chat-states-4-offline"],
-      "checks": "打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示",
+      "scenes": [
+        "04-chat",
+        "16-chat-states-4-offline",
+        "16-chat-states-7-answering-offline",
+        "16-chat-states-9-result-unconfirmed",
+        "16-chat-states-10-failed"
+      ],
+      "checks": "打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
       "tests": [
         "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
         "HimawariUITests/ChatComposerTests/testLongPressingTheEmptyInputOffersPaste",
         "HimawariUITests/ChatComposerTests/testDismissingTheMessageMenuLeavesTheBubbleWhereItWas",
-        "HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot"
+        "HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
+        "HimawariUITests/ChatComposerTests/testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing",
+        "HimawariUITests/ChatComposerTests/testARoundThatWentWrongSaysSoAndOffersRetryWhileAnAnsweredOneDoesNot"
       ]
     },
     {
@@ -30,13 +47,23 @@
       "uncovered": "演示场景里发消息不会真发出去；发送中、回答中、发两次只发一条、断网后补发，由端到端测试 EndToEndTests 用设置码和通行密钥登录真测试服务器后覆盖，这几个演示场景只用来截图"
     },
     {
+      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；进行中打字时停止和发送并排",
+      "scenes": ["16-chat-states-8-writing-file"],
+      "checks": "写文件时那一行写“写 文件名”，不写“写入文件”；后面跟“已写 N KB · m:ss”；只跑了几秒的一轮不显示用时和大小；点这一行进这一轮的步骤页；进行中打字后停止钮还在，发送钮在它旁边",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps",
+        "HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
+        "HimawariUITests/ChatComposerTests/testTypingWhileItWorksKeepsStopBesideSend"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
-      "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字打开一页能看到这条回答，“完成”能关",
+      "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选中全文（不另开一页），点别处结束选择",
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testReplyingQuotesTheAnswerAboveTheInputAndCancelTakesItAway",
         "HimawariUITests/ChatMessageMenuTests/testCopyingAnAnswerPutsItWhereYouCanPasteIt",
-        "HimawariUITests/ChatMessageMenuTests/testSelectingTextOpensAPageThatDoneCloses"
+        "HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt"
       ]
     },
     {
@@ -52,10 +79,10 @@
     {
       "feature": "消息里的选项：点选项、显示选了哪一个",
       "scenes": ["next-2-chat-options", "next-2-chat-options-chosen"],
-      "checks": "点一个选项后所有选项都点不了；已经选过的回答显示“选了”，旧选项点不了（演示里选了不会真发出去）",
+      "checks": "点一个选项后整组选项收起；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）",
       "tests": [
-        "HimawariUITests/ChatOptionsTests/testPickingAnOptionLocksTheOthers",
-        "HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndCannotBePickedAgain"
+        "HimawariUITests/ChatOptionsTests/testPickingAnOptionFoldsAllTheOptionsAway",
+        "HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions"
       ]
     },
     {
@@ -89,11 +116,10 @@
       ]
     },
     {
-      "feature": "Himawari 页：十个入口分四组，个性化、通知、语音、数据和应用、你的数据、关于、名字、模型",
+      "feature": "Himawari 页：各组入口，个性化、语音、数据和应用、你的数据、关于、名字、模型",
       "scenes": [
         "next-3-her",
         "next-3-her-personalization",
-        "next-3-her-notifications-hub",
         "next-3-her-voice",
         "next-3-her-data",
         "next-3-her-your-data",
@@ -101,10 +127,10 @@
         "next-10-her-name",
         "next-10-her-model"
       ],
-      "checks": "Himawari 页列出照片和文件、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置和旧组名都不再出现；Himawari 页和个性化、通知、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
+      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
-        "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsTheTenEntriesInFourGroupsAndNoOldOnes",
+        "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
@@ -138,12 +164,16 @@
     {
       "feature": "要你同意：点同意、点不用、面容 ID 同意",
       "scenes": ["17-today-more-3-detail-face-id"],
-      "uncovered": "演示场景里没有服务器，点同意、点不用不会改任何东西；端到端测试已能登录真测试服务器，但测试后端还没有会发起“要你同意”的工具，接上后补"
+      "checks": "聊天里等你同意的那一步下面出现同意卡：点“同意”后同一步接着做完、回答说做成了、服务器记成同意；点“不用”后这一步没做、回答说没做成、服务器记成不同意（演示场景里没有服务器，这两条由端到端测试在真测试服务器上点；面容 ID 那一下在模拟器里测不了）",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+        "HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone"
+      ]
     },
     {
-      "feature": "通知设置",
+      "feature": "通知：勿扰时段，iPhone 通知关着时顶上一行提示和去设置的按钮",
       "scenes": ["next-3-her-notifications"],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测；系统通知关着那一行要真改系统设置，模拟器演示里测不了）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
@@ -169,6 +199,8 @@
         "next-9-timer-recurring",
         "next-9-timer-reminder",
         "next-9-timer-paused",
+        "next-9-timer-condition",
+        "next-9-timers-condition-done",
         "next-9-her-no-timers"
       ],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
@@ -178,9 +210,18 @@
     },
     {
       "feature": "导出导入和服务器状态",
-      "scenes": ["next-10-her-transfer", "next-10-her-import-preview", "next-10-her-server-status"],
+      "scenes": ["next-10-her-transfer", "next-10-her-import-preview"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
       "tests": [
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "开发者入口、总览和服务器状态",
+      "scenes": ["next-14-her-developer", "next-14-her-no-developer", "next-10-her-server-status"],
+      "checks": "运营者实例显示“开发者”入口，点进去有任务数和成功率，能打开服务器状态和后台办事；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -193,11 +234,31 @@
         "next-8-background-subthread",
         "next-8-background-exchanges"
       ],
-      "checks": "有后台事时聊天顶上出现胶囊、没有时不出现，点开能关；列表里每个子线程点开都有页面、能回来；往来记录点一下展开、再点收起",
+      "checks": "有后台事时聊天顶上出现胶囊、没有时不出现，点开能关；列表里每个子线程（含缩进的下层）点开都有页面、能回来；左滑停一个子线程，它和它下面的一起停，上级和同级不停；往来记录点一下展开、再点收起",
       "tests": [
         "HimawariUITests/BackgroundWorkTests/testTheCapsuleOpensBackgroundWorkAndShowsOnlyWhenThereIsSome",
         "HimawariUITests/BackgroundWorkTests/testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom",
+        "HimawariUITests/BackgroundWorkTests/testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove",
         "HimawariUITests/BackgroundWorkTests/testTheExchangesOpenAndClose"
+      ]
+    },
+    {
+      "feature": "后台办事设置（在开发者页里）：任务最多几层、一件后台任务最多花多少钱",
+      "scenes": ["next-12-her-work-settings", "next-12-her-work-setting"],
+      "checks": "从开发者页能点进；列表照服务器给的项目列出层数和预算，每一行点开都有页面、能回来；填超出服务器范围的数“完成”按不了；最大字号下能滑到最后一行（真正保存到服务器还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheBackgroundWorkSettingsListTheLayersAndTheBudgetTheServerSends",
+        "HimawariUITests/SettingsPagesTests/testALayerCountOutsideTheServerRangeCannotBeSaved",
+        "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
+      "scenes": ["next-15-her-files"],
+      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来（旧版本的切换要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral"
       ]
     },
     {
@@ -319,11 +380,12 @@
       "uncovered": "打开扩展要去系统设置，演示场景里只显示引导"
     },
     {
-      "feature": "聊天：往上翻后点“跳到最新”回到最后一条",
+      "feature": "聊天：往上翻后点“跳到最新”回到最后一条；消息滚到顶部时不从 Himawari 标志两边透出来",
       "scenes": ["motion-scroll-under-glass"],
-      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方",
+      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方；往上滑时顶部 Himawari 标志两边是干净的底色、看不到消息文字，屏幕中间照常看得到消息文字",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar"
+        "HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar",
+        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt"
       ]
     },
     {

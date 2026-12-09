@@ -60,4 +60,15 @@ describe("instruction link check", () => {
       "INSTRUCTION_PATH_MISSING AGENTS.md -> scripts/gone.mjs",
     ]);
   });
+
+  it("fails when an instruction names an npm script that package.json does not have", () => {
+    const root = fixture({
+      "AGENTS.md": "提交前跑 `npm run check:real`，再看 `npm run check:gone -- --x`。",
+      "package.json": JSON.stringify({ scripts: { "check:real": "true" } }),
+    });
+    expect(checkInstructionLinks({ root })).toEqual({
+      checked: 2,
+      errors: ["INSTRUCTION_NPM_SCRIPT_MISSING AGENTS.md -> npm run check:gone"],
+    });
+  });
 });

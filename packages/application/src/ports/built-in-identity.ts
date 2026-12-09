@@ -1,7 +1,6 @@
 import type { DeviceId, SessionId } from "@himawari-agent/domain";
 import type { ProductSessionRecord } from "./identity.js";
 
-/** Private server records. Never included in a browser projection or model context. */
 export interface BuiltInAccount {
   readonly username: string;
   readonly passwordHash: string;
@@ -15,7 +14,6 @@ export interface BuiltInChallenge {
   readonly credentialRevision: number;
   readonly expiresAt: string;
   readonly deviceLabel: string;
-  /** Present only for an already authenticated session requesting step-up. */
   readonly authenticationRef: string | null;
 }
 
@@ -24,7 +22,6 @@ export interface BuiltInSessionPolicy {
   readonly sessionAbsoluteMilliseconds: number;
 }
 
-/** Owner/Agent scoped; all compound writes are atomic in the durable implementation. */
 export interface BuiltInIdentityStatePort {
   recordFailure(input: {
     readonly now: string;
@@ -36,7 +33,6 @@ export interface BuiltInIdentityStatePort {
     readonly expectedRevision: number | null;
     readonly now: string;
   }): Promise<void>;
-  /** Reserve before expensive password work or factor verification; durable across restarts. */
   reserveAttempt(input: { readonly now: string }): Promise<boolean>;
   issueChallenge(input: {
     readonly challenge: BuiltInChallenge;

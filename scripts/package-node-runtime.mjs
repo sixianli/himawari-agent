@@ -128,8 +128,8 @@ export async function packageNodeRuntime({
     }
     if (relativeRoot === "apps/agent-service") {
       await cp(
-        path.join(repositoryRoot, relativeRoot, "src/document-skill"),
-        path.join(destination, "dist/document-skill"),
+        path.join(repositoryRoot, relativeRoot, "src/skills"),
+        path.join(destination, "dist/skills"),
         { recursive: true },
       );
     }

@@ -17,7 +17,6 @@
   ],
   "prompts": [
     "chat.identity",
-    "chat.answer-language",
     "tools.rule-list",
     "tools.rule-set",
     "tools.rule-undo",

@@ -13,7 +13,6 @@ const entry = object({
 });
 const entries = array(entry);
 export type SandboxExecutionSupport = InferSchema<typeof entries>;
-/** Installed declarations are a compatibility boundary, never a grant or runtime proof. */
 export const sandboxExecutionSupportSchema: Schema<SandboxExecutionSupport> = {
   parse(value, path = "$") {
     const parsed = entries.parse(value, path);
@@ -29,7 +28,6 @@ export const sandboxExecutionSupportSchema: Schema<SandboxExecutionSupport> = {
     return parsed;
   },
 };
-/** Missing declarations may describe an old installation; they never imply v2 support. */
 export function assertSandboxExecutionSupport(
   request: SandboxExecutionSupport[number],
   participants: readonly (SandboxExecutionSupport | undefined)[],

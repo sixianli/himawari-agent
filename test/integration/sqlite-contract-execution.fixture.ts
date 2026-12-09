@@ -4,8 +4,6 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { SqliteDurableOperations } from "../../packages/persistence-sqlite/src/sqlite-durable-operations.ts";
 import { SqliteExecutionContext } from "../../packages/persistence-sqlite/src/sqlite-execution-context.ts";
 
-/** Component contracts use real SQL and production operations; Worker transport
- * and host disk/crash qualification remain covered by the separate worker mode. */
 export function useSqliteContractExecution(execution: "worker" | "direct") {
   const startWorker = SqliteExecutionContext.start.bind(SqliteExecutionContext);
   beforeEach(() => {
@@ -15,9 +13,6 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
         throw new Error("Direct SQL contracts do not model Worker or disk qualifications");
       }
       const database = openQualifiedDatabase(configuration.databasePath);
-      // The legacy state/authority dispatcher is owned by sqlite-worker itself.
-      // Reuse that real dispatcher when a durable contract also needs it; never
-      // emulate its SQL or translate an unknown-operation failure into success.
       let worker: Promise<SqliteExecutionContext> | undefined;
       const workerOwned = new Set([
         "readScopedState",

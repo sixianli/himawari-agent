@@ -14,7 +14,6 @@ public final class SettingsStore {
     public private(set) var phase: Phase = .loading
     public private(set) var devices: [PairedDevice] = []
     public private(set) var thisDeviceId: String?
-    public private(set) var server: DeviceRoster.Server?
 
     @ObservationIgnored let directory: DeviceDirectory
 
@@ -37,7 +36,6 @@ public final class SettingsStore {
 
     private func apply(_ roster: DeviceRoster) {
         thisDeviceId = roster.thisDeviceId
-        server = roster.server
         devices = roster.devices.filter { $0.status != "revoked" }
     }
 

@@ -5,6 +5,7 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
         case reminder
         case recurring
         case followUp = "follow_up"
+        case condition
     }
 
     public enum CreatedBy: String, Decodable, Sendable {
@@ -45,6 +46,8 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
     public let runBudgetMicros: Int?
     public let lastResult: LastResult?
     public let createdAt: Date
+    public let condition: String?
+    public let checkEveryMinutes: Int?
     public var id: String { timerId }
 
     public init(
@@ -62,7 +65,9 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
         spentMicros: Int = 0,
         runBudgetMicros: Int? = nil,
         lastResult: LastResult? = nil,
-        createdAt: Date
+        createdAt: Date,
+        condition: String? = nil,
+        checkEveryMinutes: Int? = nil
     ) {
         self.timerId = timerId
         self.kind = kind
@@ -79,6 +84,8 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
         self.runBudgetMicros = runBudgetMicros
         self.lastResult = lastResult
         self.createdAt = createdAt
+        self.condition = condition
+        self.checkEveryMinutes = checkEveryMinutes
     }
 
     public static let nameLimit = 20
@@ -101,7 +108,7 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
         }
     }
 
-    public var canPause: Bool { kind != .reminder }
+    public var canPause: Bool { kind != .reminder && kind != .condition }
     public var isShown: Bool { status == .active || status == .paused }
 }
 

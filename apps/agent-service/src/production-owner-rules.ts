@@ -99,7 +99,7 @@ export function ownerRuleToolDescriptors(
   };
   return [
     {
-      name: "rule_set",
+      name: "rule_create",
       capabilityRef: RULE_SET_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_RULE_SET.text,
@@ -164,7 +164,7 @@ export function ownerRuleToolDescriptors(
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
     {
-      name: "rule_undo",
+      name: "rule_revoke",
       capabilityRef: RULE_UNDO_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_RULE_UNDO.text,

@@ -82,7 +82,6 @@ async function git(
   });
 }
 
-// These cases execute real Git subprocesses and crash recovery under coverage.
 describe("GitWorkspaceAdapter", { timeout: 15_000 }, () => {
   it.for(["inspect", "update-index", "commit-tree"])(
     "recovers its real Git lock after SIGKILL during %s",

@@ -32,6 +32,7 @@ export interface CaseFailure {
 export interface CaseToolResult {
   readonly tool: string;
   readonly outputs: readonly string[];
+  readonly pages?: Readonly<Record<string, string>>;
 }
 
 export interface CasePermissions {
@@ -45,8 +46,14 @@ export interface RealFailure {
   readonly output?: string;
 }
 
+export interface CaseHistoryTurn {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
 export interface JarvisCase {
   readonly id: string;
+  readonly history?: readonly CaseHistoryTurn[];
   readonly scenario: Scenario;
   readonly title: string;
   readonly prompt: string;

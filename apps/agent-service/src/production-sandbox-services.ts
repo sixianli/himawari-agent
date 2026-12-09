@@ -87,7 +87,6 @@ import type { ProductionFileReadServices } from "./production-file-read-workflow
 import { createProductionManagedTasks } from "./production-managed-tasks.js";
 import { configuredModelDisclosureIdentity } from "./production-model-disclosure.js";
 import { proofValidUntil } from "./production-proof-validity.js";
-import { isGlobalServiceFailure } from "./production-record-failure.js";
 import type { ProductionRuntimeSandbox } from "./production-runtime-tools.js";
 import { createProductionSandboxControl } from "./production-sandbox-control.js";
 import { createProductionSandboxFileRecovery } from "./production-sandbox-file-recovery.js";
@@ -146,8 +145,9 @@ export async function createProductionSandboxServices(options: {
   readonly piFilePreparation?: typeof preparePiFileMutation;
   readonly createPiFilePreparation?: () => typeof preparePiFileMutation;
   readonly backgroundCommandMs?: number;
+  readonly isolateFailure?: (error: unknown) => Promise<void>;
 }) {
-  const { configuration, repository, protector, clock, ids } = options;
+  const { configuration, repository, protector, clock, ids, isolateFailure } = options;
   const backgroundCommandMs = options.backgroundCommandMs ?? 0;
   const environmentDeadline = (callDeadlineAt: string, grantExpiresAt: string) =>
     sandboxEnvironmentDeadline(callDeadlineAt, grantExpiresAt, backgroundCommandMs);
@@ -2286,7 +2286,7 @@ export async function createProductionSandboxServices(options: {
     hostId,
     preparations,
     reconciliation,
-    isGlobalFailure: isGlobalServiceFailure,
+    ...(isolateFailure ? { isolateFailure } : {}),
     reservations: {
       stop: async (plan, signal) => {
         const admission = await preparations.readAdmission(plan.identity);

@@ -82,7 +82,11 @@ public struct URLSessionExchange: HTTPExchange {
                     for try await byte in bytes {
                         line.append(byte)
                         if byte == 0x0A {
-                            continuation.yield(String(decoding: line, as: UTF8.self))
+                            let text = String(decoding: line, as: UTF8.self)
+                            #if DEBUG
+                            E2ENetworkArrivals.shared.received(text)
+                            #endif
+                            continuation.yield(text)
                             line.removeAll(keepingCapacity: true)
                         }
                     }

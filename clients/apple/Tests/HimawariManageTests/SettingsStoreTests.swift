@@ -58,7 +58,6 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(settings.phase, .loaded)
         XCTAssertEqual(settings.thisDevice?.id, "dev_phone")
         XCTAssertEqual(settings.otherDevices.map(\.id), ["dev_mac", "dev_watch"])
-        XCTAssertEqual(settings.server?.origin, "https://h.example")
         XCTAssertEqual(settings.presence(try XCTUnwrap(settings.thisDevice)), .connected)
         XCTAssertEqual(settings.presence(settings.otherDevices[0]), .connected)
         XCTAssertEqual(settings.presence(settings.otherDevices[1]), .neverSeen)

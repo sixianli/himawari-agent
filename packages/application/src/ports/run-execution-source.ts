@@ -12,6 +12,7 @@ export type RunThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "
 export interface RunModelSelection {
   readonly modelRef: string;
   readonly thinkingLevel: RunThinkingLevel;
+  readonly inherited?: true;
 }
 
 export interface RunExecutionSource {

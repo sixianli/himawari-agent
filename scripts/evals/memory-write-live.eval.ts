@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_ANSWER_LANGUAGE,
   CHAT_IDENTITY,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   MEMORY_SNAPSHOT_HEADER,
@@ -10,8 +9,8 @@ import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/production-memory-write.ts";
 import { ownerRuleToolDescriptors } from "../../apps/agent-service/src/production-owner-rules.ts";
-import { RESULT_SCHEMA, questionSha256 } from "./suites.mjs";
 import { scoreWriteTrials } from "./memory-write-score.mjs";
+import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL = process.env["EVAL_MODEL"] ?? "deepseek-v4.1-flash";
@@ -63,7 +62,7 @@ const tools = [
     parameters: descriptor.parameters,
   },
 }));
-const system = `${CHAT_IDENTITY.text}\n\n${CHAT_ANSWER_LANGUAGE.text}`;
+const system = CHAT_IDENTITY.text;
 const usage = { prompt: 0, cached: 0, completion: 0, calls: 0 };
 let spentUsd = 0;
 
@@ -133,7 +132,7 @@ async function writesFor(item: Item): Promise<Write[]> {
   const writes: Write[] = [];
   for (const call of calls) {
     const tool = String(call.function?.name ?? "");
-    if (!tool.startsWith("memory_") && tool !== "rule_set") continue;
+    if (!tool.startsWith("memory_") && tool !== "rule_create") continue;
     try {
       const args = JSON.parse(call.function.arguments);
       writes.push({

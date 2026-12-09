@@ -9,7 +9,6 @@ import type { GovernedPiCodingToolOperations } from "./governed-coding-tools.js"
 
 function timeoutMilliseconds(seconds: number | undefined): number | undefined {
   if (seconds === undefined) return undefined;
-  // Pi validates this in its local BashOperations, which governed I/O replaces.
   const milliseconds = seconds * 1000;
   if (!Number.isFinite(seconds) || seconds <= 0 || milliseconds > 2_147_483_647) {
     throw new Error("PI_GOVERNED_INVALID_TIMEOUT_SECONDS");

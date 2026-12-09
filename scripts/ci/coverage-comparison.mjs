@@ -13,8 +13,6 @@ import { collectSources, createSnapshot, sourceTreeDigest } from "./check-covera
 import { createContext } from "./context.mjs";
 import { readJson, sha256 } from "./contracts.mjs";
 
-// Remeasure the accepted production tree; never replace it with candidate sources.
-// The caller owns cleanup after the comparison verifier has consumed the evidence.
 export async function prepareCoverageComparison({
   root,
   context,
@@ -45,7 +43,6 @@ export async function prepareCoverageComparison({
       stdio: "pipe",
     });
   } catch {
-    // Historical GitHub PR merge commits need not be in a regular branch fetch.
     if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/u.test(context.repository))
       throw new Error("CI_COMPARISON_REPOSITORY_INVALID");
     await run(
@@ -155,8 +152,6 @@ export function retainComparisonEvidence(evidence, output) {
   return retained;
 }
 
-// These two test-only repairs retain every original assertion while allowing
-// measurement under the same restrictive umask and per-file test deadlines.
 export function repairBaselineHarness(root, sourceSha) {
   if (sourceSha !== "c9723c9054f1552b3c2356f26e86ddc9efca61ad") return [];
   const repairs = [

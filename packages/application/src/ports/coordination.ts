@@ -75,7 +75,6 @@ export type WorkerRunEvent =
     };
 
 export interface WorkerRunPort {
-  /** Resume the same logical Worker operation for a stable idempotencyKey. */
   run(request: WorkerRunRequest): AsyncIterable<WorkerRunEvent>;
   cancel(workerRunId: string, reasonCode: string): Promise<void>;
 }

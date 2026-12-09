@@ -22,6 +22,7 @@ import {
   type DeviceConnection,
   type DeviceConnectionAddOutcome,
   type DeviceConnectionAuthorizationStart,
+  type DeviceConnectionOutcome,
   deviceCallbackSchemeOf,
   deviceCallbackState,
 } from "./device-api-routes.js";
@@ -91,7 +92,7 @@ export interface AppConnectionSealPort {
   release(input: AppConnectionScope & { readonly refs: readonly string[] }): Promise<void>;
 }
 
-export type AppConnectionOutcome = "connected" | "denied" | "failed";
+export type AppConnectionOutcome = DeviceConnectionOutcome;
 
 interface Pending {
   readonly name: string;
@@ -337,19 +338,23 @@ export class ProductionAppConnections {
     readonly state: string;
   }): Promise<AppConnectionOutcome> {
     const pending = this.#states.get(input.state);
-    const fail = (reason: string): "failed" => {
+    const fail = (
+      reason: string,
+      outcome: Exclude<AppConnectionOutcome, "connected" | "denied"> = "failed",
+    ): AppConnectionOutcome => {
       this.#options.onFailure?.({ app: pending?.name ?? null, reason });
-      return "failed";
+      return outcome;
     };
-    if (!pending) return fail("state_unknown");
+    if (!pending) return fail("state_unknown", "expired");
     if (pending.deviceId !== input.deviceId) return fail("device_mismatch");
     this.#states.delete(input.state);
     await this.#forget(input.state);
     const reply = pending.reply;
-    if (!reply) return fail("no_callback_received");
-    if (pending.expiresAt <= Date.parse(this.#options.now())) return fail("state_expired");
+    if (!reply) return fail("no_callback_received", "expired");
+    if (pending.expiresAt <= Date.parse(this.#options.now()))
+      return fail("state_expired", "expired");
     if (reply.error === "access_denied") return "denied";
-    if (reply.error !== null) return fail(`provider_error:${oauthToken(reply.error)}`);
+    if (reply.error !== null) return fail(`provider_error:${oauthToken(reply.error)}`, "refused");
     if (reply.code === null) return fail("callback_without_code");
     const resolved = await this.#resolve(pending.name);
     if (!resolved) return fail("app_not_found");
@@ -369,9 +374,10 @@ export class ProductionAppConnections {
         ...(reply.iss === null ? {} : { iss: reply.iss }),
         ...(this.#options.fetch === undefined ? {} : { fetchFn: this.#options.fetch }),
       });
-      if (result !== "AUTHORIZED" || !granted) return fail(`exchange_result:${result}`);
+      if (result !== "AUTHORIZED" || !granted)
+        return fail(`exchange_result:${result}`, "exchange_failed");
     } catch (error) {
-      return fail(`exchange_threw:${exchangeErrorCode(error)}`);
+      return fail(`exchange_threw:${exchangeErrorCode(error)}`, "exchange_failed");
     }
     await this.#saveGrant(definition.name, granted, "connect");
     return "connected";

@@ -1,4 +1,3 @@
-// Real, bounded fake-data process probes. No result certifies a production profile.
 import assert from "node:assert/strict";
 import childProcess, { fork } from "node:child_process";
 import { mkdir, mkdtemp, realpath, readFile, rm, writeFile } from "node:fs/promises";
@@ -11,7 +10,6 @@ const runtimeURL = new URL(
   "../../../dist/node-build/packages/runtime-sandbox/src/index.js",
   import.meta.url,
 );
-// Capture bounded infrastructure diagnostics in the synthetic harness only.
 if (process.argv.includes("--worker")) {
   const originalFork = childProcess.fork;
   childProcess.fork = (...args) => {
@@ -57,7 +55,6 @@ if (process.argv.includes("--worker")) {
         host.stop(observed);
       }
       if (scenario === "ack-loss") {
-        // Lose the caller's start acknowledgement: do not create a second host.
         assert.throws(() => host.start());
         host.stop(observed);
       }
@@ -108,7 +105,6 @@ if (process.argv.includes("--worker")) {
         scratch = path.join(directory, "scratch");
       await mkdir(workspace, { mode: 0o700 });
       await mkdir(scratch, { mode: 0o700 });
-      // Every task also has its own finite lifetime if its supervisor is killed.
       const command =
         scenario === "worker-stall"
           ? "/usr/bin/perl -e 'for(1..40){open(my $f, q(>), q(ticks)) or die; print $f $_; close($f); select(undef,undef,undef,0.1)}'"
@@ -174,7 +170,6 @@ if (process.argv.includes("--worker")) {
                 const second = await readFile(path.join(workspace, "ticks"), "utf8");
                 return { first, second };
               })();
-              // Handle read failure even if the Worker exits before the final check.
               void stallCheck.catch(() => {});
               resumeTimer = setTimeout(() => {
                 if (worker.exitCode === null && worker.signalCode === null) worker.kill("SIGCONT");
@@ -192,7 +187,6 @@ if (process.argv.includes("--worker")) {
         });
         assert.ok(observation);
         if (scenario === "worker-crash") {
-          // Absence of a final authenticated observation is loss, not cleanup.
           evidence.push({
             scenario,
             supervision: "lost",
@@ -218,7 +212,6 @@ if (process.argv.includes("--worker")) {
         clearTimeout(timeout);
         clearTimeout(resumeTimer);
         if (worker.exitCode === null && worker.signalCode === null) worker.kill("SIGKILL");
-        // Also wait on assertion failure, before removing the owned fixture directory.
         await delay(4500);
       }
       await writeFile(path.join(directory, "evidence.json"), JSON.stringify(evidence.at(-1)), {

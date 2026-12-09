@@ -5,10 +5,13 @@ import {
   createAssistantMessageEventStream,
   type Model,
   type SimpleStreamOptions,
+  type TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { estimateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type {
   ModelInvocationAdmissionPort,
   ModelInvocationPermit,
+  RuntimeCancelReason,
   RuntimeEvent,
   RuntimeRequest,
 } from "@himawari-agent/application/runtime-port";
@@ -488,6 +491,69 @@ function gatewayFixture(frames: readonly unknown[] = [gatewayFrame(), "[DONE]"])
     },
   };
 }
+
+describe("a model call stopped mid-stream", () => {
+  async function stopMidStream(reason: RuntimeCancelReason) {
+    const f = fixture();
+    const controller = new AbortController();
+    f.setOptions({ signal: controller.signal });
+    const said: AssistantMessage = {
+      ...message(),
+      content: [{ type: "text", text: "比较三家牙科的评价和价格，先看第一家" }],
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "aborted",
+    };
+    const stream = createAssistantMessageEventStream();
+    let streaming = () => {};
+    const opened = new Promise<void>((resolve) => {
+      streaming = resolve;
+    });
+    f.original.mockImplementation(() => {
+      stream.push({ type: "text_delta", contentIndex: 0, delta: "比较", partial: said });
+      streaming();
+      return stream;
+    });
+    const adapter = new PiAgentRuntimeAdapter(f.dependencies);
+    const events: RuntimeEvent[] = [];
+    const running = (async () => {
+      for await (const event of adapter.run(request)) events.push(event);
+    })();
+    await opened;
+    await adapter.cancel(request.runId, reason);
+    controller.abort();
+    stream.push({ type: "error", reason: "aborted", error: said });
+    stream.end();
+    await running;
+    const sent = f.original.mock.calls[0]?.[1] as unknown as TranscriptContext;
+    return { f, said, sent };
+  }
+
+  it("settles an estimate from what was sent and received when the run is cancelled", async () => {
+    const { f, said, sent } = await stopMidStream("run_cancelled");
+    const inputTokens = estimateContextTokens(sent).tokens;
+    expect(inputTokens).toBeGreaterThan(0);
+    expect(f.permit.settle).toHaveBeenCalledExactlyOnceWith({
+      inputTokens,
+      outputTokens: estimateMessageTokens(said),
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
+    expect(f.permit.markUnknown).not.toHaveBeenCalled();
+  });
+
+  it("keeps the outcome unresolved when the execution is only interrupted", async () => {
+    const { f } = await stopMidStream("execution_interrupted");
+    expect(f.permit.settle).not.toHaveBeenCalled();
+    expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith("cancel_unresolved");
+  });
+});
 
 describe("[R2-L5] Agent Loop gateway billing", () => {
   it.each([

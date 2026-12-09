@@ -119,9 +119,16 @@ async function openMigrated(seedLedger = true) {
     database,
     path.join(directory, "snapshot.sqlite"),
   );
-  applyMigrations(database, migrations, { snapshot });
+  applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
+  const afterRebuild = dumpLedgerTables(database);
+  applyMigrations(database, migrations, {
+    snapshot: await createVerifiedMigrationSnapshot(
+      database,
+      path.join(directory, "later-snapshot.sqlite"),
+    ),
+  });
   database.pragma("foreign_keys = OFF");
-  return { database, before };
+  return { database, before, afterRebuild };
 }
 
 function addMemory(
@@ -172,8 +179,8 @@ function history(database: ReturnType<typeof openQualifiedDatabase>, ruleId: str
 
 describe("rule memory review", () => {
   it("[P2-2] keeps existing rules and history when the link columns are added", async () => {
-    const { database, before } = await openMigrated();
-    expect(dumpLedgerTables(database)).toEqual(before);
+    const { database, before, afterRebuild } = await openMigrated();
+    expect(afterRebuild).toEqual(before);
     expect(rule(database, "r-edit")).toEqual({
       revision: 1,
       status: "active",

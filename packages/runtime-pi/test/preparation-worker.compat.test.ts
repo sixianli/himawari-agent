@@ -31,8 +31,6 @@ it.each(["timeout", "cancel"] as const)(
       if (reason === "timeout") vi.advanceTimersByTime(1000);
       else controller.abort();
       await rejected;
-      // Node sets -1 only when the worker is no longer running. A rejected promise
-      // alone is insufficient evidence that synchronous computation stopped.
       expect(worker.threadId).toBe(-1);
     } finally {
       vi.useRealTimers();

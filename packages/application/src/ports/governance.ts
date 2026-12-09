@@ -13,12 +13,6 @@ export interface GovernanceMutationReceipt {
   readonly committedAt: string | null;
 }
 
-/**
- * Durable receipt boundary for Owner governance commands. Business state remains
- * authoritative; an executing receipt lets a retry reconcile a crash between
- * the domain mutation and receipt completion without accepting a different
- * command under the same idempotency key.
- */
 export interface GovernanceMutationReceiptStorePort {
   get(
     ownerId: OwnerId,

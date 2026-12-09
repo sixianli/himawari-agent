@@ -6,13 +6,22 @@ ARG MICROMAMBA_SHA256_AMD64=9496f94a8b78c536573c93d946ec9bba74bd9ff79ee55aaa4b54
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      bzip2 ca-certificates curl fd-find file git jq less nano procps python3 python3-pip \
-      python3-venv ripgrep unzip wget xz-utils zip \
+      bzip2 ca-certificates curl fd-find file fontconfig fonts-lxgw-wenkai fonts-noto-cjk git jq \
+      less libharfbuzz-subset0 libpango-1.0-0 libpangoft2-1.0-0 nano pandoc procps python3 \
+      python3-pdfminer python3-pip python3-venv ripgrep unzip wget xz-utils zip \
  && rm -rf /var/lib/apt/lists/*
 
 RUN pip3 install --no-cache-dir --break-system-packages \
       matplotlib==3.9.3 openpyxl==3.1.5 pandas==2.2.3 pypdf==5.1.0 python-docx==1.1.2 \
       python-pptx==1.0.2 reportlab==4.2.5
+
+COPY document-python-requirements.txt /tmp/document-python-requirements.txt
+RUN python3 -m venv /usr/lib/himawari-document-python \
+ && /usr/lib/himawari-document-python/bin/python -I -m pip install --no-cache-dir \
+      --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps \
+      -r /tmp/document-python-requirements.txt \
+ && rm /tmp/document-python-requirements.txt \
+ && fc-cache -f >/dev/null
 
 RUN arch="$(dpkg --print-architecture)" \
  && case "$arch" in \

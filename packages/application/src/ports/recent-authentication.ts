@@ -8,10 +8,6 @@ export type RecentAuthenticationEvidenceSource =
   | "provider_step_up"
   | "device_confirmation_key";
 
-/**
- * Evidence that a trusted identity provider observed a recent authentication
- * for this exact product session. This is not an authorization grant.
- */
 export interface RecentAuthenticationEvidence {
   readonly source: RecentAuthenticationEvidenceSource;
   readonly externalSubjectRef: string;
@@ -22,7 +18,6 @@ export interface RecentAuthenticationEvidence {
   readonly expiresAt: string;
 }
 
-/** The provider result before it is bound to the product session. */
 export interface RecentAuthenticationProviderResult {
   readonly source: RecentAuthenticationEvidenceSource;
   readonly externalSubjectRef: string;
@@ -34,13 +29,11 @@ export interface RecentAuthenticationEvidenceProvider {
   read(input: {
     readonly assertionToken: string;
     readonly assertion: VerifiedIdentityAssertion;
-    /** The verified provider `sub`, kept transiently for provider binding. */
     readonly providerSubject: string;
   }): Promise<RecentAuthenticationProviderResult>;
 }
 
 export interface RecentAuthenticationPolicy {
-  /** Required product policy; no implicit duration is supplied. */
   readonly maximumAgeMilliseconds: number;
   readonly clockSkewMilliseconds: number;
 }

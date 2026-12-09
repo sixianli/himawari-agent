@@ -26,30 +26,31 @@ final class ChatMessageMenuTests: XCTestCase {
         choose("chat.menu.copy", fromTheMenuOf: "8:50 出门", in: app)
         let field = app.descendants(matching: .any)["chat.input"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the chat has no input")
-        field.press(forDuration: 1.2)
         let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
-        XCTAssertTrue(paste.waitForExistence(timeout: 5), "after copying, long-pressing the chat input did not offer Paste")
+        XCTAssertTrue(DemoApp.longPress(field, for: 1.2, until: paste), "after copying, long-pressing the chat input did not offer Paste")
         paste.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { ((field.value as? String) ?? "").contains("8:50 出门") }, "pasting after copying did not put the answer into the chat input, it reads \((field.value as? String) ?? "nothing")")
     }
 
-    func testSelectingTextOpensAPageThatDoneCloses() {
+    func testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt() {
         let app = DemoApp.launch("04-chat")
         choose("chat.menu.select", fromTheMenuOf: "8:50 出门", in: app)
-        let done = app.buttons[SourceText.zh(module, "chat.select.done")].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 5), "choosing select text did not open the select text page")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "8:50 出门", "8:50 出门")).firstMatch.exists, "the select text page does not show the answer")
-        done.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !done.exists }, "done did not close the select text page")
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "choosing select text did not make the answer selectable where it is")
+        XCTAssertTrue(((inPlace.value as? String) ?? "").contains("8:50 出门"), "the selectable text is not the answer, it reads \((inPlace.value as? String) ?? "nothing")")
+        XCTAssertFalse(app.navigationBars.firstMatch.buttons.matching(NSPredicate(format: "label IN %@", ["完成", "Done"])).firstMatch.exists, "select text still opens a separate page")
+        let input = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5), "the chat has no input")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !inPlace.exists }, "tapping elsewhere did not end selecting")
     }
 
     private func choose(_ key: String, fromTheMenuOf text: String, in app: XCUIApplication) {
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer \(text) is not on screen")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { answer.isHittable }, "the answer \(text) cannot be touched")
-        answer.press(forDuration: 1.5)
         let item = app.buttons[SourceText.zh(module, key)].firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 5), "long-pressing the answer did not offer \(SourceText.zh(module, key))")
+        XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: item), "long-pressing the answer did not offer \(SourceText.zh(module, key))")
         item.tap()
     }
 }

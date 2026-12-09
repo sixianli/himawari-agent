@@ -5,10 +5,13 @@ enum HerEntryGroup: String, CaseIterable, Sendable {
     case using
     case guarding
     case about
+    case developer
 }
 
 enum HerEntry: String, CaseIterable, Sendable {
     case files
+    case tasks
+    case timers
     case personalization
     case notifications
     case voice
@@ -18,19 +21,23 @@ enum HerEntry: String, CaseIterable, Sendable {
     case yourData
     case devices
     case about
+    case developer
 
     var group: HerEntryGroup {
         switch self {
-        case .files: .files
+        case .files, .tasks, .timers: .files
         case .personalization, .notifications, .voice, .dataAndApps: .using
         case .passwords, .noMoreAsking, .yourData, .devices: .guarding
         case .about: .about
+        case .developer: .developer
         }
     }
 
     var title: String {
         switch self {
         case .files: M.filesTitle
+        case .tasks: M.tasksTitle
+        case .timers: M.timersTitle
         case .personalization: M.personalizationTitle
         case .notifications: M.notificationsTitle
         case .voice: M.voiceTitle
@@ -40,12 +47,15 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .yourData: M.yourDataTitle
         case .devices: M.devicesTitle
         case .about: M.aboutTitle
+        case .developer: M.developerTitle
         }
     }
 
     var icon: IconName {
         switch self {
         case .files: .photo
+        case .tasks: .listCheck
+        case .timers: .alarm
         case .personalization: .user
         case .notifications: .bell
         case .voice: .microphone
@@ -55,6 +65,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .yourData: .download
         case .devices: .deviceMobilePlain
         case .about: .infoCircle
+        case .developer: .code
         }
     }
 

@@ -43,11 +43,6 @@ interface CommitInput extends OperationInput {
   readonly payload: PayloadRecord;
 }
 
-/**
- * Internal transaction input for a result observation. The capability
- * invocation operation supplies the already-bound Run and attempt identity;
- * this writer must never derive them from an untrusted Worker envelope.
- */
 export interface SqliteCapabilityInvocationObservationInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -313,13 +308,6 @@ export class SqliteRunPayloadArtifactOperations {
       .immediate();
   }
 
-  /**
-   * Persists a protected result fact inside the caller's active transaction.
-   * This is intentionally a semantic method rather than a generic terminal
-   * write override: only the capability invocation owner can supply the
-   * frozen Run/attempt identity, and the method fails when called outside a
-   * transaction so a receipt and its artifact cannot be split across commits.
-   */
   commitInvocationObservationWithinTransaction(
     input: SqliteCapabilityInvocationObservationInput,
   ): RunPayloadArtifactCommitResult {

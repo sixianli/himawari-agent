@@ -1,4 +1,9 @@
-import { type DataClassification, highestClassification } from "@himawari-agent/application";
+import {
+  type DataClassification,
+  highestClassification,
+  type ShownMessageFile,
+  shownMessageText,
+} from "@himawari-agent/application";
 import {
   CONVERSATION_RECALL_HEADER,
   CONVERSATION_RECALL_LINE_DAY,
@@ -11,9 +16,11 @@ import { localDay } from "./episodes.js";
 export interface RecalledConversationTurn {
   readonly conversationId: string;
   readonly sequence: number;
+  readonly shownFrom?: number;
   readonly day: string;
   readonly startedAt: string;
   readonly preview: string;
+  readonly files: readonly ShownMessageFile[];
 }
 
 export interface ConversationRecallText {
@@ -34,7 +41,7 @@ function clipped(text: string, maximum: number): string {
 }
 
 function speaker(line: ConversationLine): string {
-  return line.role === "owner" ? "主人" : "你";
+  return line.role === "owner" ? "用户" : "你";
 }
 
 function turnText(
@@ -120,6 +127,7 @@ export function conversationRecallText(
       left.hit.turn.id.localeCompare(right.hit.turn.id),
   );
   const shownLines = new Set<string>();
+  const shownUnder = new Map<string, number>();
   const blocks = chosen.flatMap(({ hit, lines, limit }) => {
     const fresh = lines.filter((line) => {
       const key = `${hit.turn.threadId}\u0000${line.sequence}`;
@@ -128,6 +136,9 @@ export function conversationRecallText(
       return true;
     });
     const text = turnText(hit.turn.threadId, fresh, limit, options.timeZone);
+    const head = fresh[0]?.sequence;
+    if (text !== undefined && head !== undefined)
+      for (const line of fresh) shownUnder.set(`${hit.turn.threadId}\u0000${line.sequence}`, head);
     return text === undefined ? [] : [text];
   });
   return Object.freeze({
@@ -137,21 +148,21 @@ export function conversationRecallText(
       chosen.flatMap(({ lines }) => lines.map((line) => line.dataClassification)),
     ),
     turns: Object.freeze(
-      chosen.map(({ hit, day }) =>
-        Object.freeze({
+      chosen.map(({ hit, day }) => {
+        const shown = shownMessageText(
+          (hit.lines.find((line) => line.role === "owner") ?? hit.lines[0])?.text ?? "",
+        );
+        const from = shownUnder.get(`${hit.turn.threadId}\u0000${hit.turn.firstSequence}`);
+        return Object.freeze({
           conversationId: hit.turn.threadId,
           sequence: hit.turn.firstSequence,
+          ...(from !== undefined && from !== hit.turn.firstSequence ? { shownFrom: from } : {}),
           day,
           startedAt: hit.turn.startedAt,
-          preview: clipped(
-            (hit.lines.find((line) => line.role === "owner") ?? hit.lines[0])?.text.replace(
-              /\s+/gu,
-              " ",
-            ) ?? "",
-            PREVIEW_CHARACTERS,
-          ),
-        }),
-      ),
+          preview: clipped(shown.text, PREVIEW_CHARACTERS),
+          files: Object.freeze(shown.files.map((file) => Object.freeze({ ...file }))),
+        });
+      }),
     ),
   });
 }

@@ -526,6 +526,43 @@ describe("SQLite governed deletion", () => {
     expect(payloadCount("payload-memory-quote")).toBe(0);
   });
 
+  it("[ADR-0319] deleting a Thread removes its condition tasks and the condition, action, owner words and met note they point to", async () => {
+    const resource = await fixture();
+    const database = openQualifiedDatabase(resource.databasePath);
+    const refs = [
+      "payload-condition",
+      "payload-condition-action",
+      "payload-condition-words",
+      "payload-condition-met",
+    ];
+    for (const ref of refs) insertPayload(database, { ref });
+    database
+      .prepare(
+        `INSERT INTO condition_tasks (
+          id, owner_id, agent_id, thread_id, title, condition_ref, action_ref, owner_words_ref,
+          repeat, created_by, timer_id, status, expires_at, last_checked_at, met_count,
+          last_met_at, last_met_ref, revision, created_at, updated_at
+        ) VALUES ('c-0123456789', ?, ?, 'thread-delete', '等山田回信', ?, ?, ?, 'every', 'owner',
+          NULL, 'waiting', NULL, NULL, 1, ?, ?, 1, ?, ?)`,
+      )
+      .run(OWNER_ID, AGENT_ID, refs[0], refs[1], refs[2], T0, refs[3], T0, T0);
+    database
+      .prepare("UPDATE scheduled_jobs SET status = 'paused', revision = revision + 1 WHERE id = ?")
+      .run("task-delete");
+    database.close();
+
+    const thread = await resource.adapter.deleteImmediately({
+      objectType: "thread",
+      objectId: "thread-delete",
+    });
+    expect(thread.lifecycle).toBe("deleted_verified");
+    expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM condition_tasks")).toBe(0);
+    for (const ref of refs)
+      expect(
+        scalar(resource.databasePath, "SELECT COUNT(*) FROM payloads WHERE ref = ?", ref),
+      ).toBe(0);
+  });
+
   it("[P4-5] deleting a Memory also removes its real eval questions and their sealed text", async () => {
     const resource = await fixture();
     const database = openQualifiedDatabase(resource.databasePath);

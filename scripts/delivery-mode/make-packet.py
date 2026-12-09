@@ -26,13 +26,10 @@ INSTANCES = HERE / 'instances'
 BUILDER = HERE / 'hermes'
 PLACEHOLDER = re.compile(r'__PKT_[A-Z0-9_]+?__')
 SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
-UNITS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth']
-TEENS = ['tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth']
-TENS = [('twenty', 'twentieth'), ('thirty', 'thirtieth'), ('forty', 'fortieth'), ('fifty', 'fiftieth'), ('sixty', 'sixtieth'), ('seventy', 'seventieth'), ('eighty', 'eightieth'), ('ninety', 'ninetieth')]
 FIRST_INSTALL_LABEL = 'firstinstall'
+LABEL_SHAPE = re.compile(r'[a-z][a-z0-9]{2,39}')
 FIRST_TOOLS_CAPABILITY_REFS = ('himawari.pi-coding', 'himawari.public-search', 'himawari.public-fetch')
 RETIRED_CONFIGURATION = {'runPolicy': ['museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
-ORDINALS = UNITS + TEENS + [word for base, ordinal in TENS for word in [ordinal] + [base + unit for unit in UNITS]]
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
 MIGRATION_COMPARED_TABLES = ('capability_declarations', 'product_state_records', 'execution_environment_release_receipts')
@@ -107,12 +104,17 @@ def load_instance(name, host=None):
     return instance
 
 
-def next_label(running):
-    if running == FIRST_INSTALL_LABEL:
-        return ORDINALS[0]
-    if running not in ORDINALS or running == ORDINALS[-1]:
-        refuse('PACKET_LABEL_NOT_DERIVABLE', running)
-    return ORDINALS[ORDINALS.index(running) + 1]
+def release_label(commit):
+    if not re.fullmatch(r'[0-9a-f]{40}', commit):
+        refuse('PACKET_COMMIT_INVALID', commit)
+    return 'c' + commit[:12]
+
+
+def retry_label(label):
+    found = re.fullmatch(r'(?P<base>c[0-9a-f]{12})(?:r(?P<attempt>[0-9]+))?', label)
+    if found is None:
+        refuse('PACKET_LABEL_NOT_DERIVABLE', label)
+    return found.group('base') + 'r' + str(int(found.group('attempt') or 1) + 1)
 
 
 def resolve_commit(reference):
@@ -348,7 +350,7 @@ def free_label(instance, date, label):
         if not facts.get('newPathsExist'):
             return interpret_discovery(facts, instance, label)
         print('PACKET_LABEL_TAKEN ' + label + ' ' + json.dumps(facts['newPathsExist']) + ': an earlier attempt left these paths, so this attempt takes the next label', file=sys.stderr)
-        label = next_label(label)
+        label = retry_label(label)
 
 
 def interpret_discovery(facts, instance, label=None):
@@ -374,7 +376,7 @@ def interpret_discovery(facts, instance, label=None):
         refuse('PACKET_FIRST_SIGNER_KEY_NOT_FOUND', signer_keys)
     if facts.get('active') != 'active':
         refuse('PACKET_SERVICE_NOT_ACTIVE', facts.get('active'))
-    pattern = r'ExecStart=\S+ --no-global-search-paths (?P<operations>' + re.escape(fixed['operationsRoot']) + r'/(?:(?P<label>[a-z]+)-[0-9]{8}|(?P<first>first-install)))/pair-supervisor\.mjs --prefix (?P<prefix>' + re.escape(fixed['releasesRoot']) + r'/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+) --config ' + re.escape(fixed['config']) + r' '
+    pattern = r'ExecStart=\S+ --no-global-search-paths (?P<operations>' + re.escape(fixed['operationsRoot']) + r'/(?:(?P<label>[a-z][a-z0-9]*)-[0-9]{8}|(?P<first>first-install)))/pair-supervisor\.mjs --prefix (?P<prefix>' + re.escape(fixed['releasesRoot']) + r'/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+) --config ' + re.escape(fixed['config']) + r' '
     starts = [re.match(pattern, line) for line in facts.get('execStart', [])]
     if len(starts) != 1 or starts[0] is None:
         refuse('PACKET_RUNNING_UNIT_NOT_RECOGNIZED', facts.get('execStart'))
@@ -389,8 +391,8 @@ def interpret_discovery(facts, instance, label=None):
     fetch_bytes = facts.get('publicFetchMaximumBytes')
     if type(fetch_bytes) is not int or fetch_bytes <= 0:
         refuse('PACKET_CONFIG_PUBLIC_FETCH_NOT_READABLE', fetch_bytes)
-    chosen = label or next_label(running_label)
-    if not re.fullmatch(r'[a-z]+', chosen) or chosen == running_label:
+    chosen = label
+    if chosen is not None and (not LABEL_SHAPE.fullmatch(chosen) or chosen == running_label):
         refuse('PACKET_LABEL_INVALID', chosen)
     if facts.get('newPathsExist'):
         refuse('PACKET_TARGET_PATHS_EXIST', facts['newPathsExist'])
@@ -526,15 +528,26 @@ def secret_references_target(app_connections, apple_push=None):
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
 
 
-def run_policy_target(target, app_connections=None, apple_push=None):
+def operator_target(target):
+    if target is None:
+        return None
+    if target is not True:
+        refuse('PACKET_OPERATOR_TARGET_INVALID', target)
+    return True
+
+
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None):
     connections = app_connections_target(app_connections)[0]
     push = apple_push_target(apple_push)[0]
+    is_operator = operator_target(operator)
     if target is None:
         additions = {}
         if connections is not None:
             additions['appConnections'] = connections
         if push is not None:
             additions['applePush'] = push
+        if is_operator:
+            additions['operator'] = True
         return json.dumps(additions, separators=(',', ':'), ensure_ascii=False) if additions else '{}'
     if not isinstance(target, dict) or set(target) != {'browser'}:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
@@ -549,6 +562,8 @@ def run_policy_target(target, app_connections=None, apple_push=None):
         additions['appConnections'] = connections
     if push is not None:
         additions['applePush'] = push
+    if is_operator:
+        additions['operator'] = True
     return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
 
 
@@ -666,7 +681,7 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator')),
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush')),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),
         'STARTUP_PHASE_BASELINE_MS': startup_phase_baseline(instance),
@@ -970,7 +985,7 @@ def read_s0(instance, scripts, output, hostname):
 
 
 def npm_observer_label(scripts):
-    match = re.search(r'--approved-([a-z]+)-production-npm-readonly-observation', (scripts / 'acceptance/helpers/observe-production-npm.py').read_text())
+    match = re.search('--approved-(' + LABEL_SHAPE.pattern + ')-production-npm-readonly-observation', (scripts / 'acceptance/helpers/observe-production-npm.py').read_text())
     if match is None:
         refuse('PACKET_NPM_OBSERVER_FLAG_NOT_FOUND')
     return match.group(1)
@@ -1406,7 +1421,7 @@ def prepare(arguments):
     date = arguments.date or datetime.now(timezone.utc).strftime('%Y-%m-%d')
     discovered = interpret_discovery(discover(instance, arguments.label, date), instance, arguments.label)
     if arguments.label is None:
-        discovered = free_label(instance, date, discovered['LABEL'])
+        discovered = free_label(instance, date, release_label(commit))
     parameters = base_parameters(instance, commit, date, discovered)
     settings = load_builder(discovered['NODE_ARCH'], discovered['HOSTNAME'], instance['host']['address'])
     parameters.update(builder_parameters(commit, discovered, settings))

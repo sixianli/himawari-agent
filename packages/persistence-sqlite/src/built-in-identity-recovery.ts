@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 
-/** Called inside the restore/activation transaction, before restored state admits traffic. */
 export function invalidateRecoveredBuiltInIdentity(
   db: Database.Database,
   input: { ownerId: string; agentId: string; now: string; requireAccountRecovery: boolean },
@@ -21,7 +20,6 @@ export function invalidateRecoveredBuiltInIdentity(
     "UPDATE devices SET status = 'revoked', revision = revision + 1 WHERE owner_id = ? AND status = 'active'",
   ).run(input.ownerId);
   if (input.requireAccountRecovery) {
-    // Backup rollback must never re-enable an old password, consumed recovery code or session.
     db.prepare(
       "UPDATE owner_identity_bindings SET status = 'disabled' WHERE owner_id = ? AND external_subject_ref = ?",
     ).run(input.ownerId, `built-in:${input.ownerId}`);

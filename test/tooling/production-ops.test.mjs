@@ -6,8 +6,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -245,6 +247,42 @@ describe("production-ops", () => {
     expect(section).toContain('original-config.json\n"删文件前先问清楚"');
   });
 
+  it("reaches past newer deploy copies that already lack the retired instruction to the last copy that still has it", () => {
+    const directory = temporary();
+    const live = path.join(directory, "config.json");
+    writeFileSync(live, JSON.stringify({ runPolicy: { version: "v9" } }));
+    const copy = (name, runPolicy, seconds) => {
+      const folder = path.join(directory, "state", name);
+      mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, "original-config.json");
+      writeFileSync(file, JSON.stringify({ runPolicy }));
+      utimesSync(file, seconds, seconds);
+      return file;
+    };
+    const kept = copy(
+      "first-20261203-evidence",
+      { systemInstruction: "删文件前先问清楚" },
+      1_000_000,
+    );
+    for (let index = 0; index < 7; index += 1)
+      copy(`later${index}-20261206-evidence`, { version: `v${index}` }, 2_000_000 + index);
+    const { child, privateKey } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: live,
+      HIMAWARI_OPS_STATE_ROOT: path.join(directory, "state"),
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).not.toContain("删文件前先问清楚");
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, privateKey], { encoding: "utf8" });
+    expect(opened.status).toBe(0);
+    const section = opened.stdout.slice(
+      opened.stdout.indexOf("== retired runPolicy.systemInstruction"),
+    );
+    expect(section).toContain(`-- ${kept}\n"删文件前先问清楚"`);
+  });
+
   it("seals who runs each busy process, what started it, the timers and the logins", async () => {
     const directory = temporary();
     const journal = path.join(directory, "journal");
@@ -338,6 +376,332 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
       'OPS_WEB_ROUTES {"publicSearch":{"providers":["exa-public"]},"publicFetch":null}',
     );
     expect(child.stdout).not.toContain("web-secret-should-not-print");
+  });
+
+  it("run-timeline lays out each recent run's events, model calls and tools by milliseconds, without any conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const start = Date.now() - 600_000;
+    const at = (ms) => new Date(start + ms).toISOString();
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, times] = [process.argv[1], JSON.parse(process.argv[2])];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT, thread_id TEXT DEFAULT 'thread:a')");
+db.exec("CREATE TABLE model_usage_observations (run_id TEXT, invocation_id TEXT, purpose TEXT, source TEXT, provider TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, sequence INTEGER, model_ref TEXT, authority_lease_id TEXT, reserved_at TEXT)");
+db.exec("CREATE TABLE capability_invocation_receipts (run_id TEXT, capability_ref TEXT, operation TEXT, input_ref TEXT, requested_at TEXT)");
+db.exec("CREATE TABLE sandbox_execution_records (run_id TEXT, sequence INTEGER, plan_json TEXT, started_at TEXT)");
+db.exec("CREATE TABLE subthreads (status TEXT, created_at TEXT)");
+db.exec("CREATE TABLE thread_messages (thread_id TEXT)");
+db.exec("CREATE TABLE run_payload_artifacts (run_id TEXT, purpose TEXT, operation_key TEXT, payload_ref TEXT)");
+db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+db.exec("CREATE TABLE thread_prompt_bundles (thread_id TEXT, generation INTEGER, origin TEXT, identity_json TEXT, system_prompt_sha256 TEXT, tools_sha256 TEXT, system_prompt_ref TEXT, created_by_run_id TEXT, created_at TEXT, superseded_at TEXT)");
+for (const [generation, origin, run, model] of [[1, "new_thread", "run:old", "deepseek-primary"], [2, "model_changed", "run:a", "magpie:opencode-go/deepseek-v4.1-flash"]])
+  db.prepare("INSERT INTO thread_prompt_bundles VALUES ('thread:a', ?, ?, ?, ?, ?, 'payload:the dinner system prompt', ?, ?, NULL)").run(generation, origin, JSON.stringify({ modelRef: model, thinkingLevel: "off", answerLocale: "zh-Hans", toolNames: ["tool_one", "tool_two"], compactionId: null, promptCatalogVersion: "c5e15b6a70f1a09b7445c5d8" }), "a".repeat(64), "b".repeat(64), run, times[0]);
+for (const [key, ref, size] of [["runtime:run:a:message:p1", "p1", 10], ["runtime:run:a:message:p2", "p2", 30], ["runtime:run:a:tool_result:p3", "p3", 5]]) {
+  db.prepare("INSERT INTO run_payload_artifacts VALUES ('run:a', 'trace', ?, ?)").run(key, ref);
+  db.prepare("INSERT INTO payloads VALUES (?, ?)").run(ref, new Uint8Array(size));
+}
+db.exec("INSERT INTO thread_messages VALUES ('thread:a'), ('thread:a')");
+db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:a', 'completed', ?, ?)").run(times[0], times[3]);
+for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2]])
+  db.prepare("INSERT INTO trace_events (run_id, sequence, event_type, payload_ref, occurred_at) VALUES ('run:a', ?, ?, 'payload:the owner asked about dinner', ?)").run(sequence, type, times[time]);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:a', 'inv:1', 'chat', 'agent-stream', 'magpie', 'deepseek', 143295, 812, 0, ?)").run(times[1]);
+db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?)").run(times[0]);
+db.prepare("INSERT INTO capability_invocation_receipts VALUES ('run:a', 'web.search', 'search', 'payload:dinner query', ?)").run(times[2]);
+db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?)").run(JSON.stringify({ identity: { toolCallId: "call_1" }, command: "cat dinner.txt" }), times[2]);
+db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
+        database,
+        JSON.stringify([at(0), at(1500), at(2500), at(4000)]),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("run-timeline", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain('OPS_TIMELINE_RUN {"id":"run:a","status":"completed"');
+    expect(child.stdout).toContain('"total_ms":4000');
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500]]',
+    );
+    expect(child.stdout).toContain(
+      '"input_tokens":143295,"output_tokens":812,"cache_read_tokens":0,"occurred_at_ms":1500',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_CAPABILITIES [{"capability_ref":"web.search","operation":"search","requested_at_ms":2500}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_SANDBOX [{"sequence":1,"tool_call_id":"call_1","started_at_ms":2500}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_SUBTHREADS [{"status":"open","created_at_ms":1500}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_PAYLOADS [{"purpose":"trace","kind":"message","n":2,"bytes":40,"max_bytes":30},{"purpose":"trace","kind":"tool_result","n":1,"bytes":5,"max_bytes":5}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":4,"messages":2}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_PROMPT_BUNDLES [{"generation":2,"origin":"model_changed","created_at_ms":0,"superseded_at_ms":null,"by_this_run":1,"system_sha":"aaaaaaaaaaaa","tools_sha":"bbbbbbbbbbbb","model_ref":"magpie:opencode-go/deepseek-v4.1-flash","thinking_level":"off","answer_locale":"zh-Hans","tool_count":2,"compacted":0,"catalog":"c5e15b6a70f1"},{"generation":1,"origin":"new_thread"',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["dinner", "lease-secret-should-not-print", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("budget-ledger counts the recent model-cost ledger by status and shows each stopped run's settlements, without any conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3600 * 1000).toISOString();
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, times] = [process.argv[1], JSON.parse(process.argv[2])];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE model_budget_accounts (owner_id TEXT, agent_id TEXT, account_id TEXT, run_id TEXT, reserved_cost_micros INTEGER, spent_cost_micros INTEGER, status TEXT)");
+db.exec("CREATE TABLE model_budget_allocations (owner_id TEXT, agent_id TEXT, account_id TEXT, operation_key TEXT, model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, status TEXT, reserved_at TEXT, reason_code TEXT)");
+db.exec("CREATE TABLE model_usage_observations (run_id TEXT, invocation_id TEXT)");
+for (const [run, status, created, updated] of [["run:stopped", "cancelled", times.recent, times.recent], ["run:done", "completed", times.recent, times.recent], ["run:old", "cancelled", times.old, times.old]])
+  db.prepare("INSERT INTO runs VALUES (?, 'thread:dinner plans', ?, ?, ?)").run(run, status, created, updated);
+for (const [run, status, reserved, spent] of [["run:stopped", "active", 0, 1400], ["run:done", "active", 0, 30000], ["run:old", "reconcile_required", 177000, 0]])
+  db.prepare("INSERT INTO model_budget_accounts VALUES ('owner:a', 'agent:a', ?, ?, ?, ?, ?)").run("run:" + run, run, reserved, spent, status);
+for (const [run, key, estimated, actual, status, reason, when] of [
+  ["run:stopped", "runtime:run:stopped:dinner question", 177000, 1400, "settled", null, times.recent],
+  ["run:done", "runtime:run:done:1", 177000, 30000, "settled", null, times.recent],
+  ["run:old", "runtime:run:old:1", 177000, null, "unknown", "cancel_unresolved", times.old],
+])
+  db.prepare("INSERT INTO model_budget_allocations VALUES ('owner:a', 'agent:a', ?, ?, 'magpie:deepseek', ?, ?, ?, ?, ?)").run("run:" + run, key, estimated, actual, status, when, reason);
+db.exec("INSERT INTO model_usage_observations VALUES ('run:done', 'inv:1')");`,
+        database,
+        JSON.stringify({ recent: at(1), old: at(72) }),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("budget-ledger", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_BUDGET_ALLOCATIONS [{"status":"settled","reason_code":null,"run_status":"cancelled","model_ref":"magpie:deepseek","n":1,"estimated_micros":177000,"actual_micros":1400,',
+    );
+    expect(child.stdout).toContain(
+      '"status":"settled","reason_code":null,"run_status":"completed"',
+    );
+    expect(child.stdout).not.toContain("cancel_unresolved");
+    expect(child.stdout).toContain(
+      '"account":[{"status":"active","reserved_micros":0,"spent_micros":1400}],"allocations":[{"status":"settled","reason_code":null,"n":1,"estimated_micros":177000,"actual_micros":1400}],"observations":[{"n":0}]}',
+    );
+    expect(child.stdout.match(/^OPS_BUDGET_CANCELLED /gmu)).toHaveLength(1);
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["dinner", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("developer-numbers sums each release's tasks, speed and cache and lists the runs worth a look, without any conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60 * 1000).toISOString();
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, t] = [process.argv[1], JSON.parse(process.argv[2])];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE runs (id TEXT, owner_id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE service_release_starts (release TEXT, started_at TEXT)");
+db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, outcome TEXT, tool TEXT, duration_ms INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE owner_run_stops (run_id TEXT)");
+db.exec("CREATE TABLE approval_requests (run_id TEXT, status TEXT)");
+db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, cache_reported INTEGER, occurred_at TEXT, invocation_id TEXT, output_tokens INTEGER)");
+db.exec("CREATE TABLE model_budget_allocations (model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, reserved_at TEXT, operation_key TEXT)");
+db.exec("CREATE TABLE model_request_shapes (run_id TEXT, invocation_id TEXT, shape TEXT, compared_invocation_id TEXT, miss_cause TEXT, missed_tokens INTEGER)");
+db.exec("CREATE TABLE memory_change_batches (kind TEXT, started_at TEXT, undone_at TEXT)");
+db.prepare("INSERT INTO service_release_starts VALUES ('old1111', ?)").run(t.old);
+db.prepare("INSERT INTO service_release_starts VALUES ('new2222', ?)").run(t.release);
+for (const [id, status, created, updated] of [["run:done", "completed", t.before, t.before], ["run:broke", "failed", t.after, t.after], ["run:stop", "cancelled", t.after, t.after], ["run:hang", "running", t.hang, t.hang]])
+  db.prepare("INSERT INTO runs VALUES (?, 'owner:a', 'thread:dinner plans', ?, ?, ?)").run(id, status, created, updated);
+db.prepare("INSERT INTO run_first_text_observations VALUES ('run:done', ?)").run(t.before);
+db.exec("INSERT INTO owner_run_stops VALUES ('run:stop')");
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:broke', 'failed', 'web_fetch', 4200, ?)").run(t.after);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?, 'inv:1', 50)").run(t.after);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1200, 0, 1, ?, 'inv:2', 40)").run(t.after);
+db.prepare("INSERT INTO model_request_shapes VALUES ('run:broke', 'inv:2', ?, 'inv:1', 'tools_changed', 1100)").run(JSON.stringify({ system: "dinner plans" }));
+db.prepare("INSERT INTO model_budget_allocations VALUES ('magpie:deepseek', 9000, 1400, ?, 'model-invocation:inv:1')").run(t.after);
+db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.after, t.after);`,
+        database,
+        JSON.stringify({
+          old: at(3000),
+          before: at(2000),
+          release: at(600),
+          after: at(300),
+          hang: at(60),
+        }),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const deployBase = path.join(directory, "deploy");
+    const mirror = path.join(deployBase, "ops-mirror.git");
+    mkdirSync(path.join(deployBase, "production", "release-commits"), { recursive: true });
+    const git = (...args) =>
+      spawnSync("git", ["-C", mirror, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        encoding: "utf8",
+      });
+    mkdirSync(mirror);
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "开发者页加时间范围 (#42)");
+    const commit = git("rev-parse", "HEAD").stdout.trim();
+    git(
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Merge pull request #43 from sixianli/claude/x",
+      "-m",
+      "版本号改成日期加当天序号",
+    );
+    const merge = git("rev-parse", "HEAD").stdout.trim();
+    writeFileSync(path.join(deployBase, "production", "release-commits", "old1111"), `${merge}\n`);
+    writeFileSync(path.join(deployBase, "production", "release-commits", "new2222"), `${commit}\n`);
+    const { child } = run("developer-numbers", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_DEPLOY_BASE: deployBase,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_RELEASE \{"release":"old1111",[^\n]*"finished":1,"completed":1,"failed":0,"stopped":0,"first_text_p50_ms":0,"first_text_n":1,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_RELEASE \{"release":"new2222",[^\n]*"finished":2,"completed":0,"failed":1,"stopped":1,[^\n]*"cache_calls":2,"cache_rate":0.409\d*\}/u,
+    );
+    expect(child.stdout.match(/^OPS_DEVELOPER_DAY /gmu).length).toBeGreaterThanOrEqual(2);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_DAY \{"day":"[0-9-]{10}","finished":1,"completed":1,"failed":0,"stopped":0,"first_text_p50_ms":0,"first_text_n":1,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_RUN \{"id":"run:broke",[^\n]*"reasons":\["failed","tool_failed"\]\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_RUN \{"id":"run:stop",[^\n]*"reasons":\["stopped"\]\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_RUN \{"id":"run:hang",[^\n]*"reasons":\["stuck"\]\}/u,
+    );
+    expect(child.stdout).not.toMatch(/OPS_DEVELOPER_RUN \{"id":"run:done"/u);
+    expect(child.stdout).toContain(
+      `OPS_DEVELOPER_RELEASE_COMMIT {"release":"new2222","commit":"${commit}","pr":42,"subject":"开发者页加时间范围"}`,
+    );
+    expect(child.stdout).toContain(
+      `OPS_DEVELOPER_RELEASE_COMMIT {"release":"old1111","commit":"${merge}","pr":43,"subject":"版本号改成日期加当天序号"}`,
+    );
+    expect(child.stdout.match(/^OPS_DEVELOPER_RUNROW /gmu)).toHaveLength(4);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_RUNROW \{"id":"run:broke","t":"[^"]+","e":"[^"]+","s":"failed","f":null,"k":1,"x":1,"p":0,"n":0\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_CALL \{"t":"[^"]+","run":"run:broke","p":"chat","m":"m","i":1000,"c":900,"o":50,"r":1,"w":null,"x":null,"v":0\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_CALL \{"t":"[^"]+","run":"run:broke","p":"chat","m":"m","i":1200,"c":0,"o":40,"r":1,"w":"tools_changed","x":1100,"v":1\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"tool","tool":"web_fetch","outcome":"failed","d":4200,"t":"[^"]+"\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"model","t":"[^"]+","purpose":"chat","model":"m","i":1000,"o":50,"c":900,"u":1400\}/u,
+    );
+    expect(child.stdout).not.toMatch(/OPS_DEVELOPER_STEP \{"run":"run:done"/u);
+    expect(child.stdout).not.toMatch(/dinner plans/u);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_COST \{"t":"[^"]+","m":"magpie:deepseek","u":1400\}/u,
+    );
+    expect(child.stdout).toContain('"model_ref":"magpie:deepseek","micros":1400,"n":1}]');
+    expect(child.stdout).toContain(
+      'OPS_DEVELOPER_MEMORY_UNDO [{"kind":"dream","batches":1,"undone":1}]',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["dinner", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("lists the latest dream batches and what each item did to which memory, without memory text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE memory_change_batches (id TEXT, kind TEXT, status TEXT, attempts INTEGER, error_code TEXT, started_at TEXT, finished_at TEXT, source_through_at TEXT, undone_at TEXT)");
+db.exec("CREATE TABLE memory_change_batch_items (batch_id TEXT, ordinal INTEGER, action TEXT, memory_id TEXT, before_revision INTEGER, after_revision INTEGER, undone_revision INTEGER, before_content_ref TEXT)");
+db.exec("CREATE TABLE memory_records (id TEXT, content_ref TEXT, category TEXT, status TEXT, tentative INTEGER, inference INTEGER, evidence_verified INTEGER, confidence_permille INTEGER, revision INTEGER, superseded_by TEXT)");
+const batch = db.prepare("INSERT INTO memory_change_batches VALUES (?, 'dream', ?, ?, ?, ?, ?, ?, NULL)");
+batch.run("dream:old", "completed", 1, null, "2026-12-03T18:00:00.000Z", "2026-12-03T18:01:00.000Z", "2026-12-03T17:00:00.000Z");
+batch.run("dream:new", "completed", 2, null, "2026-12-04T18:00:00.000Z", "2026-12-04T18:02:00.000Z", "2026-12-04T17:00:00.000Z");
+const item = db.prepare("INSERT INTO memory_change_batch_items VALUES ('dream:new', ?, ?, ?, ?, ?, NULL, ?)");
+item.run(0, "created", "memory-a", null, 1, null);
+item.run(1, "updated", "memory-b", 2, 3, "payload:before-text-should-not-print");
+item.run(2, "trashed", "memory-c", 1, 2, null);
+const memory = db.prepare("INSERT INTO memory_records VALUES (?, ?, ?, 'active', ?, ?, ?, 700, ?, NULL)");
+memory.run("memory-a", "payload:memory-text-should-not-print", "preference", 1, 1, 0, 1);
+memory.run("memory-b", "payload:memory-text-should-not-print", "fact", 0, 0, 1, 3);`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    const line = (name) =>
+      JSON.parse(
+        child.stdout
+          .split("\n")
+          .find((text) => text.startsWith(`${name} `))
+          .slice(name.length + 1),
+      );
+    const dreams = line("OPS_MEMORY_DREAMS");
+    expect(dreams.map((dream) => dream.id)).toEqual(["dream:new", "dream:old"]);
+    expect(dreams[0]).toMatchObject({
+      status: "completed",
+      attempts: 2,
+      created: 1,
+      updated: 1,
+      trashed: 1,
+    });
+    const items = line("OPS_MEMORY_DREAM_ITEMS");
+    expect(items.map((entry) => [entry.action, entry.memory_id, entry.category])).toEqual([
+      ["created", "memory-a", "preference"],
+      ["updated", "memory-b", "fact"],
+      ["trashed", "memory-c", null],
+    ]);
+    expect(items[0]).toMatchObject({ tentative: 1, inference: 1, evidence_verified: 0 });
+    expect(child.stdout).not.toContain("should-not-print");
   });
 
   it("counts each device's sense records by day and kind, sealed, without their content", () => {
@@ -536,6 +900,150 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
   });
 
+  it("eval-chats exports chats read-only as the service account and prints them only sealed to the eval key", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-04-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho "cli $*" >> ${JSON.stringify(path.join(directory, "calls"))}\nwhile [[ $# -gt 0 ]]; do [[ "$1" == --out ]] && out="$2"; shift; done\nmkdir -p "$out"\necho "owner: 下周三和佐藤吃饭" > "$out/CHATS.md"\necho '{"command":"data.export-chats","counts":{"threads":1,"messages":2},"withheld":{"messages":0},"sealed":false}'\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    mkdirSync(path.join(directory, "eval-keys-dir"));
+    const evalKeys = keys(path.join(directory, "eval-keys-dir"));
+    const mirror = path.join(directory, "eval-mirror");
+    mkdirSync(path.join(mirror, "scripts", "operations"), { recursive: true });
+    cpSync(evalKeys.publicKey, path.join(mirror, "scripts", "operations", "eval-export.pub.pem"));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const { child } = run("eval-chats", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_MIRROR: mirror,
+      HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
+      HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
+    });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain('OPS_EVAL_CHATS "counts":{"threads":1,"messages":2}');
+    expect(child.stdout).not.toContain("佐藤");
+    const calls = readFileSync(path.join(directory, "calls"), "utf8");
+    expect(calls).toContain("runuser -u himawari-prod");
+    expect(calls).toMatch(
+      /cli data export-chats --live --allow-unsealed --config \/etc\/himawari\/config.json --secret-dir \/var\/lib\/himawari\/state\/secrets --out \S+\/chats --operator eval-chats/,
+    );
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, evalKeys.privateKey]);
+    expect(opened.status).toBe(0);
+    const unpacked = path.join(directory, "unpacked");
+    mkdirSync(unpacked);
+    expect(spawnSync("tar", ["-xz", "-C", unpacked], { input: opened.stdout }).status).toBe(0);
+    expect(readFileSync(path.join(unpacked, "chats", "CHATS.md"), "utf8")).toContain(
+      "下周三和佐藤吃饭",
+    );
+    mkdirSync(path.join(directory, "wrong-keys"));
+    const wrongKey = keys(path.join(directory, "wrong-keys"));
+    expect(spawnSync("bash", [opener, log, wrongKey.privateKey]).status).not.toBe(0);
+  });
+
+  it("eval-chats names the export error code without printing what the export wrote", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-04-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho '{"event":"export.plan","note":"下周三和佐藤吃饭"}'\necho '{"error":{"code":"SQLITE_CANTOPEN"}}' >&2\nexit 1\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    mkdirSync(path.join(directory, "eval-keys-dir"));
+    const evalKeys = keys(path.join(directory, "eval-keys-dir"));
+    const mirror = path.join(directory, "eval-mirror");
+    mkdirSync(path.join(mirror, "scripts", "operations"), { recursive: true });
+    cpSync(evalKeys.publicKey, path.join(mirror, "scripts", "operations", "eval-export.pub.pem"));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const { child } = run("eval-chats", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_MIRROR: mirror,
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain(
+      "OPS_REFUSED EVAL_CHATS_EXPORT_FAILED: the release CLI exited 1 code=SQLITE_CANTOPEN",
+    );
+    expect(`${child.stdout}${child.stderr}`).not.toContain("佐藤");
+  });
+
+  it("eval-chats refuses when main has no eval key and never runs the export", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-04-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho "cli $*" >> ${JSON.stringify(path.join(directory, "calls"))}\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const { child } = run("eval-chats", directory, {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: path.join(directory, "no-runuser"),
+      HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+    });
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED EVAL_CHATS_KEY_MISSING");
+    expect(
+      existsSync(path.join(directory, "calls")) &&
+        readFileSync(path.join(directory, "calls"), "utf8"),
+    ).not.toContain("cli ");
+  });
+
   it("keepalive-status reports the host and finishes without a stress-ng process", () => {
     const directory = temporary();
     const { child } = run("keepalive-status", directory, {});
@@ -589,10 +1097,16 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toContain("OPS_REFUSED PUSH_TEST_RELEASE_UNKNOWN");
   });
 
-  it("runs the connection probe as the service account and says so when the config has no github entry", () => {
+  it("runs the connection probe as the service account and says so when runPolicy has no github entry, ignoring a stray top-level one", () => {
     const directory = temporary();
     const config = path.join(directory, "config.json");
-    writeFileSync(config, JSON.stringify({ appConnections: [] }));
+    writeFileSync(
+      config,
+      JSON.stringify({
+        appConnections: [{ name: "github" }],
+        runPolicy: { appConnections: [{ name: "linear" }] },
+      }),
+    );
     const runuser = path.join(directory, "runuser");
     writeFileSync(
       runuser,
@@ -984,6 +1498,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).not.toContain("HIDDEN_VALUE");
     expect(child.stdout).not.toContain("HIDDEN-VALUE");
     expect(child.stdout).not.toContain("OPS_DEPLOY_STEP_FAILED");
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_MOUNT \S+ \S+ /);
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_DEVICE device=\S+ scheduler=.+ cgroup=\S+/);
+    expect(child.stdout).toMatch(/OPS_DEPLOY_STORAGE_REFLINK (yes|no)\n/);
+    expect(readdirSync(state).filter((name) => name.startsWith(".reflink-probe"))).toEqual([]);
     expect(child.stdout).toContain("OPS_DONE");
   });
 

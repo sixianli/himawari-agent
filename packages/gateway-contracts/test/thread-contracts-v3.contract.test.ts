@@ -128,6 +128,10 @@ describe("Thread Gateway v3 contracts", () => {
     ).toThrow();
     const subthread = {
       subthreadId: "thread:subthread:abc",
+      parentSubthreadId: null,
+      layer: 2,
+      waitingApproval: false,
+      doing: { text: "在查新干线时刻", icon: "train" },
       status: "open",
       activity: "running",
       openedAt: "2026-11-25T00:00:00.000Z",
@@ -165,6 +169,27 @@ describe("Thread Gateway v3 contracts", () => {
       payload: { work, generatedAt: "2026-11-25T00:02:00.000Z" },
     };
     expect(threadGatewayMessageSchema.parse(snapshot)).toEqual(snapshot);
+    const tree = {
+      ...envelope,
+      kind: "query",
+      type: "thread.task_tree",
+      payload: { runId: "run:main:1" },
+    };
+    expect(threadGatewayMessageSchema.parse(tree)).toEqual(tree);
+    expect(() => threadGatewayMessageSchema.parse({ ...tree, payload: {} })).toThrow();
+    const treeSnapshot = {
+      ...envelope,
+      kind: "snapshot",
+      type: "thread.task_tree_snapshot",
+      payload: { runId: "run:main:1", work, generatedAt: "2026-11-25T00:02:00.000Z" },
+    };
+    expect(threadGatewayMessageSchema.parse(treeSnapshot)).toEqual(treeSnapshot);
+    expect(() =>
+      threadGatewayMessageSchema.parse({
+        ...treeSnapshot,
+        payload: { work, generatedAt: "2026-11-25T00:02:00.000Z" },
+      }),
+    ).toThrow();
     for (const patch of [
       { activity: "thinking" },
       { status: "failed" },
@@ -179,6 +204,11 @@ describe("Thread Gateway v3 contracts", () => {
         ],
       },
       { brief: "任务说明原文" },
+      { layer: 1 },
+      { waitingApproval: "yes" },
+      { parentSubthreadId: undefined },
+      { doing: undefined },
+      { doing: { text: "x" } },
     ])
       expect(() =>
         threadBackgroundWorkSchema.parse({
@@ -344,6 +374,7 @@ describe("Thread Gateway v3 contracts", () => {
           label: "回复 田中：周四可以",
           reason: null,
           action: { tool: "mail_reply", summary: "给田中回邮件：周四可以" },
+          ownerPresence: false,
           launch: null,
           state: "open",
         },
@@ -352,6 +383,7 @@ describe("Thread Gateway v3 contracts", () => {
           label: "不用了",
           reason: null,
           action: null,
+          ownerPresence: false,
           launch: null,
           state: "open",
         },
@@ -472,6 +504,19 @@ describe("Thread Gateway v3 contracts", () => {
               chosenFrom: null,
               spoken: false,
               files: [],
+              memoryNotices: [
+                {
+                  batchId: "cascade:7",
+                  kind: "cascade",
+                  changed: 2,
+                  trashed: 0,
+                  unsure: 1,
+                  stale: 0,
+                  rulesChanged: 1,
+                  rulesWaiting: 0,
+                  rulesUnsure: 0,
+                },
+              ],
             },
           ],
           runs: [

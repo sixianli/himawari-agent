@@ -13,10 +13,32 @@ public struct GmailOverview: Decodable, Sendable, Equatable {
         public let verdict: String
     }
 
+    public struct Account: Decodable, Sendable, Equatable {
+        public let key: String
+        public let account: String?
+        public let status: String
+        public let isDefault: Bool
+        public let connectedAt: String
+    }
+
     public let source: String
     public let connection: Connection
+    public let accounts: [Account]
     public let dailyLimitReached: Bool
     public let decisions: [Check]
+
+    private enum CodingKeys: String, CodingKey {
+        case source, connection, accounts, dailyLimitReached, decisions
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        source = try values.decode(String.self, forKey: .source)
+        connection = try values.decode(Connection.self, forKey: .connection)
+        accounts = try values.decodeIfPresent([Account].self, forKey: .accounts) ?? []
+        dailyLimitReached = try values.decode(Bool.self, forKey: .dailyLimitReached)
+        decisions = try values.decode([Check].self, forKey: .decisions)
+    }
 }
 
 public struct GmailWatching: Equatable, Sendable {
@@ -69,6 +91,8 @@ public final class GmailStore {
     }
 
     public var available: Bool { phase == .loaded && overview != nil }
+
+    public var accounts: [GmailOverview.Account] { overview?.accounts ?? [] }
 
     public var status: Status? {
         guard let overview else { return nil }
@@ -170,6 +194,26 @@ public final class GmailStore {
             .v2,
             "proactive.source.manage",
             payload: ["source": .string(Self.source), "action": .string("disconnect")],
+            options: ManageCommandOptions(confirmReason: reason)
+        )
+        await load()
+    }
+
+    public func disconnectAccount(_ key: String, reason: String) async throws {
+        _ = try await gateway.command(
+            .v2,
+            "proactive.account.disconnect",
+            payload: ["source": .string(Self.source), "accountKey": .string(key)],
+            options: ManageCommandOptions(confirmReason: reason)
+        )
+        await load()
+    }
+
+    public func makeDefault(_ key: String, reason: String) async throws {
+        _ = try await gateway.command(
+            .v2,
+            "proactive.account.set_default",
+            payload: ["source": .string(Self.source), "accountKey": .string(key)],
             options: ManageCommandOptions(confirmReason: reason)
         )
         await load()

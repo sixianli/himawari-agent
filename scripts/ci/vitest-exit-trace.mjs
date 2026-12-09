@@ -12,6 +12,7 @@ if (directory) {
     process[installed] = true;
     process.on("exit", (code) => write(`exit ${code}`));
   }
+  write(`boot ${expect.getState().testPath}`);
   beforeAll(() => write(`start ${expect.getState().testPath}`));
   afterAll(() => write(`done ${expect.getState().testPath}`));
 }

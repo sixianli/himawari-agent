@@ -52,6 +52,7 @@ public final class ChatStore {
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let cache: ThreadCache
+    @ObservationIgnored private let cacheWriter: ThreadCacheWriter
     @ObservationIgnored private let events: DeviceEventStream
     @ObservationIgnored private let onSessionInvalid: @MainActor () -> Void
     @ObservationIgnored private let onDeviceActions: @MainActor () -> Void
@@ -93,6 +94,7 @@ public final class ChatStore {
         self.answerLocale = answerLocale
         outbox = Outbox(store: store)
         cache = ThreadCache(store: store)
+        cacheWriter = ThreadCacheWriter(cache: cache)
         events = DeviceEventStream(http: api.http, cursors: StoredCursor(store: store), heartbeat: heartbeatSeconds)
         self.onSessionInvalid = onSessionInvalid
         self.onDeviceActions = onDeviceActions
@@ -254,7 +256,8 @@ public final class ChatStore {
                 cursor = page.nextCursor
                 if let cursor, !seen.insert(cursor).inserted { throw DeviceAPIError.invalidResponse }
             } while cursor != nil
-            threads = collected.sorted(by: Self.listOrder)
+            let sorted = collected.sorted(by: Self.listOrder)
+            if threads != sorted { threads = sorted }
             await loadTexts(threads.compactMap(\.titleRef))
             persist()
         } catch {
@@ -269,9 +272,11 @@ public final class ChatStore {
         do {
             let fetched = try await api.fullThread(threadId)
             let detail = HeldMessages.keeping(details[threadId], in: fetched)
-            details[threadId] = detail
-            accepted.removeAll { acceptedBefore.contains($0.messageId) }
-            if let index = threads.firstIndex(where: { $0.threadId == threadId }) {
+            if details[threadId] != detail { details[threadId] = detail }
+            if accepted.contains(where: { acceptedBefore.contains($0.messageId) }) {
+                accepted.removeAll { acceptedBefore.contains($0.messageId) }
+            }
+            if let index = threads.firstIndex(where: { $0.threadId == threadId }), threads[index] != detail.thread {
                 threads[index] = detail.thread
             }
             await loadTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
@@ -308,6 +313,19 @@ public final class ChatStore {
 
     public func run(_ runId: String, in threadId: String) -> ThreadRunSummary? {
         details[threadId]?.runs.first { $0.runId == runId }
+    }
+
+    public func resendableText(forRun runId: String, in threadId: String) -> String? {
+        guard let owner = TranscriptLayout.resendableQuestion(of: runId, in: messages(in: threadId)),
+              let text = texts[owner.contentRef], !text.isEmpty,
+              !isBusy(in: threadId), acceptedMessages(in: threadId).isEmpty, queuedMessages(in: threadId).isEmpty
+        else { return nil }
+        return text
+    }
+
+    public func resend(run runId: String, in threadId: String) async {
+        guard let text = resendableText(forRun: runId, in: threadId) else { return }
+        await send(text, in: threadId)
     }
 
     public func processLine(for runId: String, in threadId: String) -> ProcessLine? {
@@ -353,12 +371,18 @@ public final class ChatStore {
         }
     }
 
+    public func taskTree(_ runId: String) async -> BackgroundWork? {
+        guard !frozen else { return nil }
+        return try? await api.taskTree(runId: runId)
+    }
+
     public func refreshBackgroundWork() async {
         guard !frozen else { return }
         guard backgroundLoads.begin("work") else { return }
         while true {
             do {
-                backgroundWork = try await api.backgroundWork()
+                let work = try await api.backgroundWork()
+                if backgroundWork != work { backgroundWork = work }
             } catch {
                 backgroundLoads.cancel("work")
                 return
@@ -562,6 +586,12 @@ public final class ChatStore {
         return try LocalFileName.write(data, fileId: file.fileId, name: file.name, mediaType: file.mediaType)
     }
 
+    public func openCopy(of file: MessageFile) async throws -> URL {
+        let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        return try await localCopy(of: file)
+    }
+
     public func previewCopy(of file: MessageFile) async -> URL? {
         let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
         if FileManager.default.fileExists(atPath: kept.path) { return kept }
@@ -581,14 +611,17 @@ public final class ChatStore {
         defer { pendingTextRefs.subtract(missing) }
         do {
             let resolved = try await api.texts(for: missing)
-            texts.merge(resolved) { _, new in new }
+            if resolved.contains(where: { texts[$0.key] != $0.value }) {
+                await AnswerText.prepare(Array(resolved.values))
+                texts.merge(resolved) { _, new in new }
+            }
         } catch {
             await handle(error)
         }
     }
 
     private func persist() {
-        cache.save(ThreadCacheSnapshot(threads: threads, texts: texts, details: details))
+        cacheWriter.save(ThreadCacheSnapshot(threads: threads, texts: texts, details: details))
     }
 
     static func listOrder(_ left: ThreadSummary, _ right: ThreadSummary) -> Bool {

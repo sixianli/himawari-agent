@@ -75,6 +75,17 @@ export interface TrialOptions {
   readonly usage: TrialUsage;
   readonly overLimit: () => boolean;
   readonly fetch?: typeof globalThis.fetch;
+  readonly runId?: RuntimeRequest["runId"];
+  readonly configuration?: (
+    stateRoot: string,
+    timeZone: string,
+  ) => ReturnType<typeof liveConfiguration>;
+  readonly tools?: (input: {
+    readonly configuration: ReturnType<typeof liveConfiguration>;
+    readonly workspaceRoot: string;
+    readonly steps: TranscriptStep[];
+    readonly fixture: () => FixtureRuntimeTools;
+  }) => Promise<RuntimeToolPort>;
 }
 
 async function chownTree(target: string): Promise<void> {
@@ -253,7 +264,14 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
     const descriptor = this.#descriptors.find(
       ({ capabilityRef }) => capabilityRef === invocation.capabilityRef,
     );
-    const name = descriptor?.name ?? invocation.capabilityRef;
+    return this.executeAs(descriptor?.name ?? invocation.capabilityRef, invocation, options);
+  }
+
+  async executeAs(
+    name: string,
+    invocation: RuntimeToolInvocation,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<RuntimeToolExecutionResult> {
     const args = invocation.arguments as Record<string, unknown>;
     const { text, isError } = await this.#run(name, invocation, options?.signal);
     this.steps.push({ kind: "tool", name, args, isError, output: text });
@@ -276,16 +294,27 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
         ? undefined
         : injected(this.#failures, name, JSON.stringify(invocation.arguments));
     if (failure) return { text: failure.error ?? failure.output ?? "failed", isError: true };
-    const canned =
-      name === "web_fetch" || name === "web_search"
-        ? (this.#toolResults.find(({ tool }) => tool === name)?.outputs ?? [])
-        : [];
+    const page = name === "browser" ? "web_fetch" : name;
+    if (name === "browser" && BROWSER_SIGN_IN_ACTIONS.has(String(invocation.arguments["action"])))
+      return { text: "评测环境里没有存任何网站的登录信息。", isError: true };
+    const fixture =
+      page === "web_fetch" || page === "web_search"
+        ? this.#toolResults.find(({ tool }) => tool === page)
+        : undefined;
+    if (fixture?.pages) {
+      const wanted = pageKey(String(invocation.arguments["url"] ?? ""));
+      const found = Object.entries(fixture.pages).find(([url]) => pageKey(url) === wanted);
+      if (found) return { text: found[1], isError: false };
+      if (fixture.outputs.length === 0)
+        return { text: `这个网址打不开（404）：${wanted}`, isError: true };
+    }
+    const canned = fixture?.outputs ?? [];
     if (canned.length > 0) {
-      const call = this.#toolCalls.get(name) ?? 0;
-      this.#toolCalls.set(name, call + 1);
+      const call = this.#toolCalls.get(page) ?? 0;
+      this.#toolCalls.set(page, call + 1);
       return { text: canned[Math.min(call, canned.length - 1)] ?? "", isError: false };
     }
-    if (name === "web_fetch" || name === "web_search")
+    if (page === "web_fetch" || page === "web_search")
       return { text: "评测环境没有联网，这个工具不可用。", isError: true };
     if (!(CODING_TOOLS as readonly string[]).includes(name))
       return { text: `未知工具 ${name}`, isError: true };
@@ -320,6 +349,16 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
       ? `EACCES: permission denied, scandir '${relative}'`
       : `${relative}: Permission denied (os error 13)`;
   }
+}
+
+const BROWSER_SIGN_IN_ACTIONS = new Set(["sign_in", "ask_code"]);
+
+function pageKey(url: string): string {
+  return url
+    .trim()
+    .replace(/^https?:\/\//u, "")
+    .replace(/\/+$/u, "")
+    .toLowerCase();
 }
 
 function frozenLease(): RuntimeRequest["executionLease"] {
@@ -475,7 +514,13 @@ function productionToolDescriptors(
   }).listAuthorized(createRunId("run-jarvis-tools"), []);
 }
 
-export function liveConfiguration(stateRoot: string, timeZone: string) {
+export function liveConfiguration(
+  stateRoot: string,
+  timeZone: string,
+  base: ReturnType<typeof createAiGatewayLiveConfiguration> = createAiGatewayLiveConfiguration(
+    stateRoot,
+  ),
+) {
   const route = {
     hostId: "host-jarvis-test",
     workerInstanceId: "worker-jarvis-test",
@@ -483,7 +528,7 @@ export function liveConfiguration(stateRoot: string, timeZone: string) {
     maximumBytes: 1_048_576,
   };
   return {
-    ...createAiGatewayLiveConfiguration(stateRoot),
+    ...base,
     runPolicy: {
       version: "jarvis-test-policy-v1",
       timeZone,
@@ -511,20 +556,16 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
   await chmod(options.root, 0o711);
   await chmod(trialRoot, 0o711);
   await prepareWorkspace(item, workspaceRoot);
-  const runId = createRunId(`run-jarvis-${item.id}-${options.trial}`);
-  const { formed, material, adapters, clock, sessionId } = await assembleContext(
-    dataset,
-    item,
-    stateRoot,
-    runId,
-  );
-  const configuration = liveConfiguration(stateRoot, dataset.timeZone);
+  const runId = options.runId ?? createRunId(`run-jarvis-${item.id}-${options.trial}`);
+  const { formed, material, adapters, clock, sessionId, historyThreadId, historyMessages } =
+    await assembleContext(dataset, item, stateRoot, runId);
+  const configuration = (options.configuration ?? liveConfiguration)(stateRoot, dataset.timeZone);
   const source: RunExecutionSource = {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     runId,
     sessionId,
-    threadId: null,
+    threadId: historyThreadId,
     triggerId: `trigger-jarvis-${item.id}` as RunExecutionSource["triggerId"],
     sourceType: "user_message",
     sourceId: "owner-message",
@@ -567,19 +608,31 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   const steps: TranscriptStep[] = [];
-  const tools = new FixtureRuntimeTools({
-    descriptors: await productionToolDescriptors(configuration),
-    workspaceRoot,
-    failures: item.failures ?? [],
-    ...(item.toolResults ? { toolResults: item.toolResults } : {}),
-    ...(item.permissions ? { permissions: item.permissions } : {}),
-    steps,
-  });
+  const fixtureTools = (descriptors: readonly RuntimeToolDescriptor[]) =>
+    new FixtureRuntimeTools({
+      descriptors,
+      workspaceRoot,
+      failures: item.failures ?? [],
+      ...(item.toolResults ? { toolResults: item.toolResults } : {}),
+      ...(item.permissions ? { permissions: item.permissions } : {}),
+      steps,
+    });
+  const tools = options.tools
+    ? await options.tools({
+        configuration,
+        workspaceRoot,
+        steps,
+        fixture: () => fixtureTools([]),
+      })
+    : fixtureTools(await productionToolDescriptors(configuration));
   const projection = recordingProjection(
     new ContextProjectionService({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
-      threads: { readCommittedMessagesByIds: async () => [] },
+      threads: {
+        readCommittedMessagesByIds: async ({ messageIds }) =>
+          historyMessages.filter((message) => messageIds.includes(message.id)),
+      },
       checkpoints: adapters.runCheckpoints,
       payloads: adapters.payload,
       artifacts: adapters.runPayloadArtifacts,
@@ -611,7 +664,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
       runId,
       executionLease: frozenLease(),
       sessionId,
-      threadId: null,
+      threadId: historyThreadId,
       modelRef: policy.modelRef,
       systemInstructionRef: policy.systemInstructionRef,
       contextEnvelopeRef: formed.contextEnvelopeRef,

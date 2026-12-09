@@ -17,6 +17,7 @@ import {
   SPOKEN_VERDICTS,
   type SpokenDecisionRecord,
   type SpokenStats,
+  type UnneededSpokenRecord,
 } from "@himawari-agent/application/decision-ledger";
 import { GMAIL_SOURCE } from "@himawari-agent/application/proactive-sources";
 import { parseRuleRef, type RuleBookVersion } from "@himawari-agent/application/rule-ref";
@@ -313,6 +314,8 @@ export class SqliteDecisionLedgerOperations {
         return this.readSpoken(payload as Input<"readSpoken">);
       case "decisionLedger.spokenStats":
         return this.spokenStats(payload as Input<"spokenStats">);
+      case "decisionLedger.unneededSpoken":
+        return this.unneededSpoken(payload as Input<"unneededSpoken">);
       case "decisionLedger.list":
         return this.list(payload as Input<"list">);
       case "decisionLedger.read":
@@ -463,6 +466,34 @@ export class SqliteDecisionLedgerOperations {
           reasonRef: (value["reasonRef"] as string | null) ?? null,
           rating: (value["rating"] as SpokenDecisionRecord["rating"]) ?? null,
           durationMs: Number(value["durationMs"] ?? 0),
+        });
+      });
+  }
+
+  private unneededSpoken(input: Input<"unneededSpoken">): readonly UnneededSpokenRecord[] {
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 200)
+      this.fail("PORT_INVALID_OPERATION", "Unneeded spoken limit is invalid");
+    return this.database
+      .prepare(
+        `SELECT json_extract(inputs, '$.messageId') AS messageId,
+           MAX(checked_at) AS decidedAt, MAX(rated_at) AS ratedAt, MAX(reason_ref) AS reasonRef
+         FROM decision_ledger
+         WHERE owner_id = ? AND agent_id = ? AND kind = 'proactive'
+           AND reason_code IN (${SPOKEN_REASONS})
+           AND owner_rating = 'unneeded' AND rated_at IS NOT NULL
+           AND json_extract(inputs, '$.messageId') IS NOT NULL
+         GROUP BY messageId
+         ORDER BY ratedAt DESC, messageId
+         LIMIT ?`,
+      )
+      .all(input.ownerId, input.agentId, input.limit)
+      .map((row) => {
+        const value = row as Record<string, unknown>;
+        return Object.freeze({
+          messageId: value["messageId"] as string,
+          decidedAt: value["decidedAt"] as string,
+          ratedAt: value["ratedAt"] as string,
+          reasonRef: (value["reasonRef"] as string | null) ?? null,
         });
       });
   }

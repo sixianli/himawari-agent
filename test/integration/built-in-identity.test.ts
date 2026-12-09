@@ -167,7 +167,6 @@ describe.each(["worker", "direct"] as const)("built-in-identity through %s", (ex
         await expect(auth.authenticate(tokenInput(recovered.token))).rejects.toMatchObject({
           code: "IDENTITY_LOGIN_REJECTED",
         });
-        // Provisioning is a protected host action and must invalidate outstanding login challenges.
         now = new Date(now.getTime() + 300000);
         const pending = await begin();
         await state().provision({ account, expectedRevision: 1, now: now.toISOString() });

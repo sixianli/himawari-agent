@@ -35,18 +35,6 @@ struct HerDevicesPage: View {
                     }
                 }
             }
-            if let server = store.server {
-                Section(M.server) {
-                    VStack(alignment: .leading) {
-                        Text(URL(string: server.origin)?.host() ?? server.origin)
-                            .foregroundStyle(Color.hmText)
-                            .textSelection(.enabled)
-                        if let since = server.since.flatMap(Timestamp.parse) {
-                            Text(M.serverSince(since)).font(.footnote).foregroundStyle(Color.hmMuted)
-                        }
-                    }
-                }
-            }
             if let passkeys, store.thisDevice != nil {
                 PasskeySection(store: passkeys)
             }

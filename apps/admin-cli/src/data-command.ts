@@ -13,6 +13,7 @@ import {
   importPortableExport,
   LATEST_MIGRATION_SEQUENCE,
   openQualifiedDatabase,
+  openReadOnlyDatabase,
   parsePortable,
   readPortableDirectory,
   SEALED_FILE,
@@ -39,7 +40,7 @@ const VALUE_OPTIONS = [
   "--locale",
   "--passphrase-file",
 ] as const;
-const FLAG_OPTIONS = ["--with-evidence", "--dry-run", "--allow-unsealed"] as const;
+const FLAG_OPTIONS = ["--with-evidence", "--dry-run", "--allow-unsealed", "--live"] as const;
 
 export const DATA_COMMAND_ERROR_CODES = Object.freeze({
   ARGUMENT_INVALID: "ADMIN_DATA_ARGUMENT_INVALID",
@@ -86,6 +87,8 @@ function parse(arguments_: readonly string[]): ParsedData {
     values.set(name, value);
     index += 2;
   }
+  if (flags.has("--live") && action !== "export-chats")
+    throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   return { action, values, flags };
 }
 
@@ -203,13 +206,18 @@ export async function runDataCommand(
     activeKey: { keyRef: payloadKey.ref, kekVersion: payloadKey.version, dekVersion: "dek-v1" },
   });
   const passphrase = await readPassphrase(values.get("--passphrase-file"));
-  const lock = await lockStoppedTarget(configuration.stateRoot);
+  const live = flags.has("--live");
+  const databasePath = path.join(configuration.stateRoot, "data", "product.sqlite");
+  const lock = live
+    ? { release: async () => undefined }
+    : await lockStoppedTarget(configuration.stateRoot);
   try {
-    const database = openQualifiedDatabase(
-      path.join(configuration.stateRoot, "data", "product.sqlite"),
-    );
+    const database = live
+      ? openReadOnlyDatabase(databasePath)
+      : openQualifiedDatabase(databasePath);
     try {
-      assertWritableSchema(database, LATEST_MIGRATION_SEQUENCE, bundledSchemaFingerprint());
+      if (!live)
+        assertWritableSchema(database, LATEST_MIGRATION_SEQUENCE, bundledSchemaFingerprint());
       if (action === "export") {
         const out = values.get("--out");
         if (!out) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
@@ -269,7 +277,7 @@ export async function runDataCommand(
           event: "export.plan",
           action: "data.export-chats",
           target: `agent:${configuration.agentId}`,
-          stoppedServiceRequired: true,
+          stoppedServiceRequired: !live,
           withheldMessages: result.manifest.withheld.messages,
           sealed: passphrase !== undefined,
         });

@@ -63,15 +63,35 @@ final class EndToEndTests: XCTestCase {
         let shownAt = try XCTUnwrap(app.firstShown(startingWith: opening), "the app did not record when it first showed the start of \"\(opening)\"")
         let latency = shownAt.timeIntervalSince(modelAt)
         print("E2E_FIRST_TEXT_LATENCY_MS \(Int(latency * 1000)) probed=\(Int((firstShown?.timeIntervalSince(modelAt) ?? 0) * 1000))")
+        reportNetworkTiming(steps: steps, from: modelAt)
         XCTAssertLessThan(latency, Self.firstTextLatencyLimit, "the phone showed the first text of \"\(opening)\" \(Int(latency * 1000)) ms after the model wrote its first character")
     }
 
     static let firstTextLatencyLimit: TimeInterval = 3
 
+    private func reportNetworkTiming(steps: [(at: Date, length: Int)], from modelAt: Date) {
+        guard let last = steps.last?.at else { return }
+        let arrivals = app.networkArrivals().filter {
+            $0.at >= modelAt.addingTimeInterval(-1) && $0.at <= last.addingTimeInterval(1)
+        }
+        guard arrivals.count > 1 else {
+            print("E2E_NETWORK_INTERVAL_MS none arrivals=\(arrivals.count)")
+            return
+        }
+        let gaps = zip(arrivals, arrivals.dropFirst()).map { $1.at.timeIntervalSince($0.at) }.sorted()
+        print("E2E_NETWORK_INTERVAL_MS max=\(Int((gaps.last ?? 0) * 1000)) median=\(Int(gaps[gaps.count / 2] * 1000)) arrivals=\(arrivals.count)")
+        let lags = steps.compactMap { step -> TimeInterval? in
+            guard let arrival = arrivals.first(where: { $0.end >= step.length }) else { return nil }
+            return step.at.timeIntervalSince(arrival.at)
+        }.sorted()
+        if let worst = lags.last {
+            print("E2E_NETWORK_TO_SCREEN_MS max=\(Int(worst * 1000)) median=\(Int(lags[lags.count / 2] * 1000)) matched=\(lags.count)")
+        }
+    }
+
     func testTappingSendTwiceQuicklySendsTheMessageOnce() async throws {
         let text = "twice \(UUID().uuidString.prefix(6))"
-        let composer = app.composer
-        composer.tap()
+        let composer = focusedComposer()
         composer.typeText(text)
         XCTAssertTrue(app.waitFor(5) { app.sendButton.exists }, "no send button after typing")
         app.sendButton.doubleTap()
@@ -87,7 +107,7 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testStaysConnectedWhileIdle() async throws {
-        let offline = [AppStrings.text("chat.offline"), AppStrings.text("main.retry"), AppStrings.text("chat.queued.offline")]
+        let offline = [AppStrings.text("chat.offline"), AppStrings.text("main.connecting"), AppStrings.text("chat.reconnecting"), AppStrings.text("chat.queued.offline")]
         let shownOffline = app.waitFor(20, poll: 0.5) {
             offline.contains { app.texts(containing: $0).firstMatch.exists } || app.composer.placeholderValue == offline[0]
         }
@@ -116,6 +136,29 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(sent, 1, "the server stored the offline message \(sent) times")
     }
 
+    func testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart() async throws {
+        XCTAssertTrue(app.waitFor(60) { app.composer.exists }, "the main chat never opened while the server was up")
+        app.terminate()
+        try await backend.goOffline()
+        app.launch()
+        let reconnecting = AppStrings.text("chat.reconnecting")
+        XCTAssertTrue(
+            app.waitFor(5) { app.composer.exists },
+            "the main chat from the last launch did not show at once while the server was down"
+        )
+        XCTAssertFalse(app.texts(containing: AppStrings.text("main.connecting")).firstMatch.exists, "the app waited for the server instead of showing the remembered chat")
+        XCTAssertTrue(
+            app.waitFor(30) { app.texts(containing: reconnecting).firstMatch.exists },
+            "the chat did not say it was reconnecting while the server was down"
+        )
+        try await backend.goOnline()
+        XCTAssertTrue(
+            app.waitFor(60) { !app.texts(containing: reconnecting).firstMatch.exists },
+            "the chat still says it is reconnecting after the server came back"
+        )
+        XCTAssertTrue(app.composer.exists, "the main chat went away after the server came back")
+    }
+
     func testLongPressOnAMessageOpensItsMenu() async throws {
         let text = "menu \(UUID().uuidString.prefix(6))"
         send(text)
@@ -123,34 +166,68 @@ final class EndToEndTests: XCTestCase {
             app.waitFor(60) { answerFinished(to: text) },
             "no finished answer for \"\(text)\""
         )
-        if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
-        }
-        if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
-        }
-        XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
         let bubble = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        _ = app.waitFor(10) {
-            if app.shows(bubble) { return true }
-            app.swipeUp(velocity: .slow)
-            return false
-        }
-        var lastFrame = CGRect.null
-        let settled = app.waitFor(15, poll: 0.5) {
-            guard app.shows(bubble), let frame = try? bubble.snapshot().frame else { return false }
-            defer { lastFrame = frame }
-            return frame == lastFrame
-        }
-        XCTAssertTrue(settled, "the sent message did not stay still on screen long enough to press")
-        bubble.press(forDuration: 1.0)
         let copy = app.buttons[AppStrings.text("chat.menu.copy")]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press did not open the message menu")
+        XCTAssertTrue(pressWhenStill(bubble, until: copy), "long press did not open the message menu")
         attachScreenshot("message menu", app: app)
         XCTAssertTrue(app.buttons[AppStrings.text("chat.menu.reply")].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(app.waitFor(5) { !copy.exists }, "the message menu did not close")
+    }
+
+    func testLongPressOnAnAnswerThatUsedAToolOpensItsSteps() async throws {
+        let text = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        let steps = app.buttons[AppStrings.text("chat.menu.steps")]
+        XCTAssertTrue(pressWhenStill(answer(to: text), until: steps), "the menu of an answer that used a tool has no steps item")
+        attachScreenshot("menu of an answer that used a tool", app: app)
+        steps.tap()
+        XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the steps sheet does not show the tool step")
+        attachScreenshot("steps of an answer that used a tool", app: app)
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(app.waitFor(5) { !app.texts(containing: answers.toolActivity).firstMatch.exists }, "the steps sheet did not close")
+
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        let copy = app.buttons[AppStrings.text("chat.menu.copy")]
+        XCTAssertTrue(pressWhenStill(answer(to: plain), until: copy), "long press did not open the message menu")
+        XCTAssertFalse(app.buttons[AppStrings.text("chat.menu.steps")].exists, "an answer that used no tool offers steps")
+        attachScreenshot("menu of an answer that used no tool", app: app)
+    }
+
+    func testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps() async throws {
+        let tool = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
+        send(tool)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: tool) }, "no finished answer for \"\(tool)\"")
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
+        let list = app.himawariPageList
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
+        let tasks = list.buttons[AppStrings.text("tasks.title")].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the Himawari page has no tasks row")
+        tasks.tap()
+        let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(round(tool).waitForExistence(timeout: 10), "the tasks list has no row for \"\(tool)\"")
+        XCTAssertTrue(round(plain).exists, "the tasks list has no row for \"\(plain)\"")
+        let plainTop = try round(plain).snapshot().frame.minY
+        let toolTop = try round(tool).snapshot().frame.minY
+        XCTAssertLessThan(plainTop, toolTop, "the newest round is not on top")
+        attachScreenshot("tasks list", app: app)
+
+        round(tool).tap()
+        XCTAssertTrue(app.texts(containing: answers.toolActivity).firstMatch.waitForExistence(timeout: 10), "the round that used a tool does not show its step")
+        attachScreenshot("a round that used a tool", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(round(plain).waitForExistence(timeout: 10), "going back did not return to the tasks list")
+        round(plain).tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.round.noSteps")).firstMatch.waitForExistence(timeout: 10), "the round that used no tool does not say so")
+        XCTAssertFalse(app.texts(containing: answers.toolActivity).firstMatch.exists, "the round that used no tool shows a tool step")
+        attachScreenshot("a round that used no tool", app: app)
     }
 
     func testALongConversationScrollsToItsStartAndBack() async throws {
@@ -161,9 +238,15 @@ final class EndToEndTests: XCTestCase {
         send(long)
         XCTAssertTrue(app.waitFor(120) { answerFinished(to: long) }, "the long answer did not finish")
         let start = app.staticTexts.matching(NSPredicate(format: "label == %@", first)).firstMatch
-        let reachedStart = app.waitFor(30, poll: 0.1) {
-            if app.shows(start) { return true }
-            app.swipeDown(velocity: .fast)
+        dismissKeyboard()
+        let window = (try? app.windows.firstMatch.snapshot().frame) ?? .zero
+        let reachedStart = app.waitFor(120, poll: 0.1) {
+            guard let frame = try? start.snapshot().frame, !frame.isEmpty else {
+                app.swipeDown()
+                return false
+            }
+            if frame.minY >= window.minY, frame.maxY <= window.maxY { return true }
+            if frame.minY > window.midY { app.swipeUp() } else { app.swipeDown() }
             return false
         }
         XCTAssertTrue(reachedStart, "could not scroll back to the start of the conversation")
@@ -211,6 +294,26 @@ final class EndToEndTests: XCTestCase {
         jump.tap()
         XCTAssertTrue(app.waitFor(30) { app.shows(lastSeeded) }, "the newest message did not come back within 30 seconds after jumping to the latest")
         XCTAssertLessThan(Date().timeIntervalSince(started), 30)
+    }
+
+    func testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering() async throws {
+        let total = try await backend.seedMainThread(messages: 90)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open after 90 messages were added")
+        let lastSeeded = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "seed \(total)")).firstMatch
+        XCTAssertTrue(app.waitFor(60) { app.shows(lastSeeded) }, "the newest old message is not on screen after opening a \(total)-message conversation")
+        let text = "history \(UUID().uuidString.prefix(6))"
+        send(text)
+        let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
+        var vanished = 0
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline, !answerFinished(to: text) {
+            if !app.shows(lastSeeded), !app.shows(sent) { vanished += 1 }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertTrue(answerFinished(to: text), "the answer to \"\(text)\" never finished")
+        XCTAssertEqual(vanished, 0, "the earlier messages and the new one were both off screen while the new message was answered")
     }
 
     func testEveryRowOnTheHimawariPageOpensAndSwipesBack() async throws {
@@ -284,16 +387,173 @@ final class EndToEndTests: XCTestCase {
         )
     }
 
+    func testAStopButtonShowsWhileAnsweringAndStopsTheAnswer() async throws {
+        let text = "\(answers.longRequest) stop \(UUID().uuidString.prefix(6))"
+        send(text)
+        let opening = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
+        XCTAssertTrue(app.waitFor(60) { opening.exists }, "the answer did not start")
+        let stop = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
+        XCTAssertTrue(app.waitFor(5) { stop.exists && stop.isEnabled }, "no stop button while Himawari is answering")
+        XCTAssertFalse(answerFinished(to: text), "the answer finished before the stop button could be tested")
+        stop.tap()
+        XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
+        try await Task.sleep(for: .seconds(8))
+        XCTAssertFalse(answerFinished(to: text), "the answer kept arriving after tapping stop")
+        let stored = try await backend.messages().filter { $0.role == "agent" && $0.text.contains(text) }
+        XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
+    }
+
+    func testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.approvalRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let agree = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.confirm"))).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(60) { reveal(agree) }, "no approval card with an agree button in the chat while the step waits for the owner")
+        XCTAssertFalse(shownAnswer(to: text).contains(answers.sent), "the answer said the email was sent before the owner agreed")
+        attachScreenshot("approval card in the chat", app: app)
+        agree.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after agreeing on the card")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.sent), "after agreeing the answer does not say the email was sent")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.map(\.status), ["approved"], "the server did not record exactly one approved approval for this step")
+    }
+
+    func testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.approvalRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let decline = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.deny"))).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(60) { reveal(decline) }, "no approval card with a decline button in the chat while the step waits for the owner")
+        decline.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after declining on the card")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.notSent), "after declining the answer does not say the email was not sent")
+        XCTAssertFalse(shownAnswer(to: text).contains(answers.sent), "after declining the answer still says the email was sent")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one denied approval for this step")
+    }
+
+    func testWhatABackgroundRoundWritesStaysOutOfTheMainConversation() async throws {
+        let marker = "后台记号 \(UUID().uuidString.prefix(6))"
+        try await backend.startBackgroundRound(saying: marker)
+        var round = try await backend.backgroundRound(saying: marker)
+        let deadline = Date().addingTimeInterval(210)
+        while round.state == "running", Date() < deadline {
+            try await Task.sleep(for: .seconds(1))
+            round = try await backend.backgroundRound(saying: marker)
+        }
+        print("E2E_BACKGROUND_ROUND_MS elapsed=\(round.elapsedMs) yields=\(round.yields) state=\(round.state)")
+        XCTAssertEqual(
+            round.state, "finished",
+            "the background round did not finish on the server: yields=\(round.yields) busy=\(round.busy) delivering=\(round.deliveringMs.map(String.init) ?? "-")ms error=\(round.error ?? "-")"
+        )
+        _ = try await backend.firstCharacterArrival(of: marker)
+        let leaked = app.waitFor(5, poll: 1) { app.texts(containing: marker).firstMatch.exists }
+        attachScreenshot("main conversation after a background round", app: app)
+        XCTAssertFalse(leaked, "the words a background round wrote showed up in the main conversation")
+
+        send(marker)
+        XCTAssertTrue(
+            app.waitFor(60) { app.texts(containing: "\(answers.opening)“\(marker)”").firstMatch.exists },
+            "the same words as the owner's own message were not answered in the main conversation"
+        )
+    }
+
+    func testAFileHimawariWroteOpensFromItsAnswer() async throws {
+        let tag = String(UUID().uuidString.prefix(6))
+        let name = "e2e-\(tag).txt"
+        let text = "\(answers.fileRequest) \(tag)"
+        send(text)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        let fileRows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.file."))
+        let file = fileRows.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(30) { reveal(file) }, "the answer has no attachment row for \(name)")
+        attachScreenshot("answer with a file", app: app)
+        file.tap()
+        XCTAssertTrue(
+            app.waitFor(30) { app.texts(containing: answers.fileBody).firstMatch.exists },
+            "opening \(name) did not show what Himawari wrote in it"
+        )
+        attachScreenshot("the file Himawari wrote", app: app)
+        app.buttons[AppStrings.text("fileViewer.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(10) { !app.texts(containing: answers.fileBody).firstMatch.exists }, "the file viewer did not close")
+
+        let shownBefore = fileRows.count
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        dismissKeyboard()
+        XCTAssertLessThanOrEqual(fileRows.count, shownBefore, "an answer that wrote no file shows an attachment row")
+    }
+
+    private func shownAnswer(to text: String) -> String {
+        let answer = answer(to: text)
+        guard answer.exists else { return "" }
+        return [answer.label, answer.value as? String ?? ""].joined()
+    }
+
+    private func reveal(_ element: XCUIElement) -> Bool {
+        if element.exists, element.isHittable { return true }
+        if element.exists { app.swipeUp(velocity: .slow) }
+        return false
+    }
+
+    private func dismissKeyboard() {
+        if app.keyboards.firstMatch.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
+        }
+        if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
+        }
+        XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
+    }
+
+    private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
+        dismissKeyboard()
+        _ = app.waitFor(10) {
+            if app.shows(bubble) { return true }
+            app.swipeUp(velocity: .slow)
+            return false
+        }
+        var lastFrame = CGRect.null
+        let settled = app.waitFor(15, poll: 0.5) {
+            guard app.shows(bubble), let frame = try? bubble.snapshot().frame else { return false }
+            defer { lastFrame = frame }
+            return frame == lastFrame
+        }
+        XCTAssertTrue(settled, "the message did not stay still on screen long enough to press")
+        return DemoApp.longPress(bubble, for: 1.0, until: menuItem)
+    }
+
+    private func answer(to text: String) -> XCUIElement {
+        app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
+    }
+
     private func answerFinished(to text: String) -> Bool {
         if app.texts(containing: "\(answers.ending)（\(text)）").firstMatch.exists { return true }
         let answer = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
         return answer.exists && [answer.label, answer.value as? String ?? ""].joined().contains(answers.ending)
     }
 
-    private func send(_ text: String) {
+    private func focusedComposer() -> XCUIElement {
         let composer = app.composer
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "no chat input box")
-        composer.tap()
+        let focused = app.waitFor(20, poll: 1) {
+            if (composer.value(forKey: "hasKeyboardFocus") as? Bool) == true { return true }
+            if composer.isHittable { composer.tap() }
+            return false
+        }
+        XCTAssertTrue(focused, "the chat input box did not take keyboard focus after tapping it for 20 seconds")
+        return composer
+    }
+
+    private func send(_ text: String) {
+        let composer = focusedComposer()
         composer.typeText(text)
         XCTAssertTrue(app.waitFor(5) { app.sendButton.exists }, "no send button after typing")
         app.sendButton.tap()

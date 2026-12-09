@@ -33,7 +33,7 @@ interface Options {
   readonly authority: () => CapabilityInvocationAuthority;
   readonly now: () => string;
   readonly timeoutMs: number;
-  readonly isGlobalFailure?: (error: unknown) => boolean;
+  readonly isolateFailure?: (error: unknown) => Promise<void>;
 }
 
 function expectedRace(error: unknown): boolean {
@@ -47,8 +47,6 @@ function expectedRace(error: unknown): boolean {
   );
 }
 
-/** Resource-only work over the existing journal. No model, tool dispatch or grant port.
- * The cursor advances across paused/foreign-host records so they cannot starve later work. */
 export class SandboxResourceRecoveryService {
   private readonly options: Options;
   private afterJobId: string | null = null;
@@ -116,7 +114,8 @@ export class SandboxResourceRecoveryService {
                 error.message === "SANDBOX_RECONCILIATION_INTERRUPTED")
             )
               return;
-            if (this.options.isGlobalFailure?.(error) ?? true) throw error;
+            if (!this.options.isolateFailure) throw error;
+            await this.options.isolateFailure(error);
           }
         });
         if (tasks.length >= Math.min(maximum, 100)) break;

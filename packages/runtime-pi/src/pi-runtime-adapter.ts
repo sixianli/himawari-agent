@@ -22,6 +22,7 @@ import {
   normalizeContext,
 } from "@earendil-works/pi-ai";
 import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
+import { estimateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -48,6 +49,7 @@ import type {
   ModelUsageStorePort,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
+  RuntimeCancelReason,
   RuntimeContinuationPort,
   RuntimeEvent,
   RuntimeProjection,
@@ -74,6 +76,8 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_TIME,
   renderPrompt,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+  TOOL_ACTIVITY_PARAMETER_NAME,
   TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION,
   TOOL_POLICY_BLOCKED_FILE_REQUEST,
   TOOL_POLICY_BLOCKED_HANDLE,
@@ -120,6 +124,7 @@ import {
   observeProviderRejections,
   type ProviderRejection,
 } from "./provider-rejection-observation.js";
+import { observeRequestShape } from "./request-shape-observation.js";
 import {
   contextBlockMarker,
   runtimeEnvironmentAfterCompaction,
@@ -239,6 +244,10 @@ export interface PiAgentRuntimeAdapterDependencies {
     request: RuntimeRequest,
     message: { readonly timestamp: unknown; readonly text: string },
   ) => void;
+  readonly onToolCallProgress?: (
+    request: RuntimeRequest,
+    progress: RuntimeToolCallProgress,
+  ) => void;
   readonly onModelAdmissionFailed?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly reason: string | null },
@@ -281,13 +290,33 @@ const contentBoundaries = {
   toolcall_start: { field: "outputBoundary", value: { kind: "toolCall" } },
 } as const;
 
-function argumentLines(value: unknown): number {
-  if (typeof value === "string") return value.length ? value.split("\n").length : 0;
+const PROGRESS_LABEL_ARGUMENTS = [
+  TOOL_ACTIVITY_PARAMETER_NAME,
+  TOOL_ACTIVITY_ICON_PARAMETER_NAME,
+] as const;
+const PROGRESS_LABEL_MAX_LENGTH = 200;
+
+function argumentBytes(value: unknown, key?: string): number {
+  if (key === "path" || (PROGRESS_LABEL_ARGUMENTS as readonly (string | undefined)[]).includes(key))
+    return 0;
+  if (typeof value === "string") return Buffer.byteLength(value, "utf8");
   if (value === null || typeof value !== "object") return 0;
   return Object.entries(value).reduce(
-    (total, [key, entry]) => total + (key === "path" ? 0 : argumentLines(entry)),
+    (total, [entryKey, entry]) => total + argumentBytes(entry, entryKey),
     0,
   );
+}
+
+function progressArguments(
+  value: Readonly<Record<string, unknown>> | undefined,
+): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const key of ["path", ...PROGRESS_LABEL_ARGUMENTS]) {
+    const entry = value?.[key];
+    if (typeof entry === "string")
+      kept[key] = [...entry].slice(0, PROGRESS_LABEL_MAX_LENGTH).join("");
+  }
+  return kept;
 }
 
 function withToolCallProgress<T extends { readonly role: string }>(message: T): T {
@@ -298,22 +327,72 @@ function withToolCallProgress<T extends { readonly role: string }>(message: T): 
     content: assistant.content.map((block) => {
       if (block.type !== "toolCall") return block;
       const partial = (block as { readonly partialArgs?: unknown }).partialArgs;
-      const path = block.arguments?.["path"];
       return {
         type: "toolCall",
         id: block.id,
         name: block.name,
-        arguments: typeof path === "string" ? { path } : {},
+        arguments: progressArguments(block.arguments),
         streaming: {
           characters:
             typeof partial === "string"
               ? partial.length
               : JSON.stringify(block.arguments ?? {}).length,
-          lines: argumentLines(block.arguments),
+          bytes: argumentBytes(block.arguments),
         },
       };
     }),
   };
+}
+
+export interface RuntimeToolCallProgress {
+  readonly timestamp: unknown;
+  readonly calls: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly arguments: Readonly<Record<string, unknown>>;
+    readonly bytes: number;
+  }[];
+}
+
+function toolCallProgress(message: { readonly role: string }): RuntimeToolCallProgress {
+  const streamed = withToolCallProgress(message) as unknown as {
+    readonly timestamp?: unknown;
+    readonly content?: readonly unknown[];
+  };
+  const calls: RuntimeToolCallProgress["calls"][number][] = [];
+  for (const block of streamed.content ?? []) {
+    const call = block as {
+      readonly type?: unknown;
+      readonly id?: unknown;
+      readonly name?: unknown;
+      readonly arguments?: Readonly<Record<string, unknown>>;
+      readonly streaming?: { readonly bytes?: unknown };
+    };
+    if (call.type !== "toolCall" || typeof call.id !== "string" || typeof call.name !== "string")
+      continue;
+    calls.push({
+      id: call.id,
+      name: call.name,
+      arguments: call.arguments ?? {},
+      bytes: typeof call.streaming?.bytes === "number" ? call.streaming.bytes : 0,
+    });
+  }
+  return { timestamp: streamed.timestamp, calls };
+}
+
+function withoutStreamedContent<T extends { readonly role: string }>(message: T): T {
+  if (message.role !== "assistant") return message;
+  const assistant = withToolCallProgress(message) as unknown as AssistantMessage;
+  return {
+    ...assistant,
+    content: assistant.content.map((block) =>
+      block.type === "text"
+        ? { ...block, text: "" }
+        : block.type === "thinking"
+          ? { ...block, thinking: "" }
+          : block,
+    ),
+  } as unknown as T;
 }
 
 function contentBoundary(
@@ -745,17 +824,11 @@ function himawariSummaryContext(requested: TranscriptContext): Context | undefin
 }
 
 function piSessionId(request: RuntimeRequest): string {
-  return `himawari-${createHash("sha256")
-    .update(
-      JSON.stringify([
-        "pi-session.v1",
-        request.ownerId,
-        request.agentId,
-        request.sessionId,
-        request.threadId,
-      ]),
-    )
-    .digest("hex")}`;
+  const conversation =
+    request.threadId === null
+      ? ["pi-session.v1", request.ownerId, request.agentId, request.sessionId, request.threadId]
+      : ["pi-thread.v1", request.ownerId, request.agentId, request.threadId];
+  return `himawari-${createHash("sha256").update(JSON.stringify(conversation)).digest("hex")}`;
 }
 
 function prehydrateSession(
@@ -836,6 +909,18 @@ function safePiUsage(message: AssistantMessage): ModelInvocationUsage | undefine
     outputTokens,
     cacheReadTokens: usage.cacheRead,
     cacheWriteTokens: usage.cacheWrite,
+  });
+}
+
+function cancelledRunUsage(
+  transcript: TranscriptContext,
+  partial: AssistantMessage | undefined,
+): ModelInvocationUsage {
+  return Object.freeze({
+    inputTokens: estimateContextTokens(transcript).tokens,
+    outputTokens: partial === undefined ? 0 : estimateMessageTokens(partial),
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
   });
 }
 
@@ -936,13 +1021,27 @@ function relayAdmittedPiStream(
   gateway: ReturnType<typeof observeGatewayFetch> | undefined,
   recordUsage: (usage: ModelInvocationUsage, cacheReported: boolean) => Promise<void>,
   cacheReported: () => Promise<boolean>,
+  transcript: TranscriptContext,
+  runCancelled: () => boolean,
 ): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
   let accounted = false;
+  let partial: AssistantMessage | undefined;
+  const settleCancelled = async (): Promise<boolean> => {
+    if (gateway !== undefined || !signal?.aborted || !runCancelled()) return false;
+    try {
+      await permit.settle(cancelledRunUsage(transcript, partial));
+      accounted = true;
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const markUnknown = async (
     reasonCode: "provider_unresolved" | "transport_unresolved" | "cancel_unresolved",
   ): Promise<boolean> => {
     if (accounted) return true;
+    if (reasonCode === "cancel_unresolved" && (await settleCancelled())) return true;
     try {
       await permit.markUnknown(reasonCode);
       accounted = true;
@@ -954,6 +1053,7 @@ function relayAdmittedPiStream(
   void (async () => {
     try {
       for await (const event of stream) {
+        if ("partial" in event) partial = event.partial;
         if (event.type === "done") {
           let usage = safePiUsage(event.message);
           if (gateway !== undefined && usage !== undefined) {
@@ -1005,6 +1105,7 @@ function relayAdmittedPiStream(
           return;
         }
         if (event.type === "error") {
+          partial = event.error;
           const accountedUnknown = await markUnknown(
             signal?.aborted ? "cancel_unresolved" : "provider_unresolved",
           );
@@ -1055,11 +1156,12 @@ async function admitPiStream(
   original: PiStreamFunction,
   logicalSlotFor: (request: RuntimeRequest, ordinal: number) => string,
   egress: ModelEgress,
-  onAdmissionFailed?: PiAgentRuntimeAdapterDependencies["onModelAdmissionFailed"],
-  usageRecording?: PiAgentRuntimeAdapterDependencies["usage"],
-  redactionRuleset?: number,
-  usagePurpose: "chat" | "other" = "chat",
-  onRequestRejected?: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
+  onAdmissionFailed: PiAgentRuntimeAdapterDependencies["onModelAdmissionFailed"],
+  usageRecording: PiAgentRuntimeAdapterDependencies["usage"],
+  redactionRuleset: number | undefined,
+  usagePurpose: "chat" | "other",
+  onRequestRejected: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
+  runCancelled: () => boolean,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
   let started = false;
@@ -1161,9 +1263,10 @@ async function admitPiStream(
       purpose: "chat",
       ...(redactionRuleset === undefined ? {} : { redactionRuleset }),
     });
+    const requestShape = observeRequestShape(options?.fetch ?? globalThis.fetch);
     const cacheFields = observeCacheFields(
       observeProviderRejections(
-        exchange.wrapFetch(options?.fetch ?? globalThis.fetch),
+        exchange.wrapFetch(requestShape.fetch),
         onRequestRejected === undefined
           ? undefined
           : (rejection) => onRequestRejected(request, rejection),
@@ -1193,7 +1296,14 @@ async function admitPiStream(
     await permit.markStarted();
     started = true;
     if (options?.signal?.aborted) {
-      await permit.markUnknown("cancel_unresolved");
+      if (gateway === undefined && runCancelled())
+        await permit.settle({
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        });
+      else await permit.markUnknown("cancel_unresolved");
       return failedPiStream(model, "Model invocation was cancelled");
     }
     const stream = restoreModelStream(
@@ -1211,6 +1321,7 @@ async function admitPiStream(
       cacheReported: boolean,
     ): Promise<void> => {
       if (usageRecording === undefined) return;
+      const shape = requestShape.latest();
       try {
         await usageRecording.store.record({
           ownerId: request.ownerId,
@@ -1227,6 +1338,7 @@ async function admitPiStream(
           cacheWriteTokens: cacheReported ? usage.cacheWriteTokens : 0,
           cacheReported,
           occurredAt: new Date().toISOString(),
+          ...(shape === undefined ? {} : { requestShape: shape }),
         });
       } catch (error) {
         usageRecording.onFailure(error);
@@ -1240,6 +1352,8 @@ async function admitPiStream(
       gateway,
       recordUsage,
       cacheFields.reported,
+      transcript,
+      runCancelled,
     );
   } catch (error) {
     onAdmissionFailed?.(request, admissionFailure(error));
@@ -1294,6 +1408,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #dependencies: PiAgentRuntimeAdapterDependencies;
   readonly #activeSessions = new Map<RuntimeRequest["runId"], AgentSession>();
   readonly #cancelledRuns = new Set<RuntimeRequest["runId"]>();
+  readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
   readonly #historyWrites = new Map<RuntimeRequest["runId"], Promise<unknown>>();
   readonly #visibleClassification = new Map<RuntimeRequest["runId"], DataClassification>();
 
@@ -1311,9 +1426,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       await producer;
     } finally {
       queue.close();
-      if (this.#activeSessions.has(request.runId)) await this.cancel(request.runId);
+      if (this.#activeSessions.has(request.runId))
+        await this.cancel(request.runId, "execution_interrupted");
       await producer.catch(() => undefined);
       this.#cancelledRuns.delete(request.runId);
+      this.#runsCancelledForGood.delete(request.runId);
       this.#visibleClassification.delete(request.runId);
     }
   }
@@ -1337,8 +1454,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     );
   }
 
-  async cancel(runId: RuntimeRequest["runId"]): Promise<void> {
+  async cancel(runId: RuntimeRequest["runId"], reason: RuntimeCancelReason): Promise<void> {
     this.#cancelledRuns.add(runId);
+    if (reason === "run_cancelled") this.#runsCancelledForGood.add(runId);
     const session = this.#activeSessions.get(runId);
     if (session) await session.abort();
     await this.#historyWrites.get(runId);
@@ -1383,9 +1501,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let unknownTool: Extract<RuntimeEvent, { type: "runtime.result_unknown" }> | undefined;
     const parallelToolsInFlight = new Set<string>();
     let abortWhenToolsSettle = false;
-    let pendingUpdate: { event: AgentSessionEvent; occurredAt: string } | undefined;
+    let shownToolProgress = "";
     const enqueue = (operation: () => Promise<void> | void): Promise<void> => {
-      pendingUpdate = undefined;
       eventChain = eventChain.then(operation);
       return eventChain;
     };
@@ -1787,6 +1904,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             bundle?.redactionRuleset,
             summaryContext ? "other" : "chat",
             this.#dependencies.onModelRequestRejected,
+            () => this.#runsCancelledForGood.has(request.runId),
           );
         },
       );
@@ -1970,6 +2088,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           } catch {}
         }
 
+        if (event.type === "message_update" || event.type === "message_end")
+          this.#reportToolCallProgress(request, event, shownToolProgress, (shown) => {
+            shownToolProgress = shown;
+          });
+        if (
+          event.type === "message_update" &&
+          !Object.hasOwn(contentBoundaries, event.assistantMessageEvent?.type ?? "")
+        )
+          return;
         const observed = {
           event:
             event.type === "message_start" ||
@@ -1979,24 +2106,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               : event,
           occurredAt: this.now(),
         };
-        const coalescible =
-          event.type === "message_update" &&
-          !Object.hasOwn(contentBoundaries, event.assistantMessageEvent?.type ?? "");
-        if (coalescible && pendingUpdate) {
-          Object.assign(pendingUpdate, observed);
-          return;
-        }
         void enqueue(async () => {
-          if (pendingUpdate === observed) pendingUpdate = undefined;
           const event = observed.event;
           if (suspended) return;
           if (restored && event.type === "agent_end") settled = true;
           if (event.type === "message_end" && event.message.role === "assistant") {
             finalAssistant = event.message;
-            if (
-              (event.message.stopReason === "stop" || event.message.stopReason === "toolUse") &&
-              !event.message.content.some((part) => part.type === "toolCall")
-            ) {
+            if (event.message.stopReason === "stop" || event.message.stopReason === "toolUse") {
               const answered = event.message.content
                 .flatMap((part) => (part.type === "text" ? [part.text] : []))
                 .join("");
@@ -2030,7 +2146,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           failed ||= mapped.failed;
           aborted ||= mapped.aborted;
         });
-        if (coalescible) pendingUpdate = observed;
       });
 
       try {
@@ -2221,6 +2336,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       name: descriptor.name,
       label: descriptor.name,
       description: "description" in descriptor ? descriptor.description : "",
+      ...("promptGuidelines" in descriptor && descriptor.promptGuidelines
+        ? { promptGuidelines: [...descriptor.promptGuidelines] }
+        : {}),
       parameters: withActivity(descriptor.parameters as ToolDefinition["parameters"]),
     };
   }
@@ -2425,6 +2543,27 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     };
   }
 
+  #reportToolCallProgress(
+    request: RuntimeRequest,
+    event: Extract<AgentSessionEvent, { type: "message_update" | "message_end" }>,
+    shown: string,
+    remember: (shown: string) => void,
+  ): void {
+    const report = this.#dependencies.onToolCallProgress;
+    if (!report || event.message.role !== "assistant") return;
+    const progress: RuntimeToolCallProgress =
+      event.type === "message_end"
+        ? { timestamp: event.message.timestamp, calls: [] }
+        : toolCallProgress(event.message);
+    if (progress.calls.length === 0 && shown === "") return;
+    const key = progress.calls.length === 0 ? "" : JSON.stringify(progress);
+    if (key === shown) return;
+    remember(key);
+    try {
+      report(request, progress);
+    } catch {}
+  }
+
   private async mapEvent(
     request: RuntimeRequest,
     event: AgentSessionEvent,
@@ -2473,7 +2612,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       case "message_update":
       case "message_end": {
         const observation = redactObservation(
-          event.type === "message_update" ? withToolCallProgress(event.message) : event.message,
+          event.type === "message_update" ? withoutStreamedContent(event.message) : event.message,
         );
         const servedModel =
           event.type === "message_end" && event.message.role === "assistant"

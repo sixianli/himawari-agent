@@ -56,6 +56,18 @@ import Testing
         #expect(stats.recallTrend == .down)
     }
 
+    @Test func decodesTheVersionsOfOneFileNewestFirst() throws {
+        let json = """
+        {"payload":{"fileId":"thread-artifact:1","versions":[
+          {"fileId":"thread-artifact:2","threadId":"t1","threadTitle":null,"name":"a.py","kind":"code","origin":"generated","mediaType":"text/x-python","sizeBytes":9,"version":2,"createdAt":"2026-11-24T01:00:00.000Z","deleted":false,"contentPath":"/api/files/v1/content/y"},
+          {"fileId":"thread-artifact:1","threadId":"t1","threadTitle":null,"name":"a.py","kind":"code","origin":"generated","mediaType":"text/x-python","sizeBytes":5,"version":1,"createdAt":"2026-11-24T00:00:00.000Z","deleted":false,"contentPath":"/api/files/v1/content/x"}
+        ],"generatedAt":"2026-11-26T00:00:00.000Z"}}
+        """
+        let lineage = try OwnerFileVersions.decode(Data(json.utf8))
+        #expect(lineage.versions.map(\.version) == [2, 1])
+        #expect(lineage.versions.map(\.fileId) == ["thread-artifact:2", "thread-artifact:1"])
+    }
+
     @Test func decodesAFilePageAndTreatsUnknownKindsAsOther() throws {
         let json = """
         {"payload":{"files":[

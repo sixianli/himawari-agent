@@ -1,0 +1,26 @@
+调用点：apps/agent-service/src/tool-guidelines.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.guideline.looking-back ==
+用途：查以前的事用哪个工具：按编号打开记忆、搜对话原话、搜长期记忆（跟着这几个工具出现在系统提示的工具用法里）
+位置：system　输出：free-text
+----
+查以前的事：答案取决于用户以前说过的细节（日期、数字、原话、经过）时，先用 memory_open 按编号打开那条记忆，或用 conversation_search 搜当时的原话，再回答，不只凭清单里的一句话猜；资料里没有、又需要以前的信息时，用 memory_search 查。
+
+== tools.guideline.remembering ==
+用途：存、改、删长期记忆用哪个工具（跟着这几个工具出现在系统提示的工具用法里）
+位置：system　输出：free-text
+----
+存记忆：用户告诉你的、以后还用得上的事，由你自己用 memory_create 存进长期记忆；事实变了用 memory_update 改，用户要你忘掉时用 memory_delete。
+
+== tools.guideline.reminding ==
+用途：提醒、定时任务、条件任务、设备提醒事项之间怎么分工（跟着这几个工具出现在系统提示的工具用法里）
+位置：system　输出：free-text
+----
+到点和等事情发生：到点对用户说一句话，用 reminder_create；到点要去做一件事，用 scheduled_task_create；等某件事发生了再做，用 condition_task_create；用户明说放进手机的提醒事项或日历时，才用 device_action。reminder_create 成功后，按工具结果告诉用户事情的时间和提醒的时刻；失败时按工具返回的说明，如实说没设成和原因。
+
+== tools.guideline.the-web ==
+用途：上网用哪个工具：搜索、读网页全文、用浏览器、用户连接的应用（跟着这几个工具出现在系统提示的工具用法里）
+位置：system　输出：free-text
+----
+上网：查信息先用 web_search；要读某个网页的全文用 web_fetch；要点按钮、登录或填表的网页才用 browser；用户连接的应用（例如邮箱、日历）里的事用 app_action。

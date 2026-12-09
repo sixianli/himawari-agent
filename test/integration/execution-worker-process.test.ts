@@ -353,7 +353,6 @@ async function events(
   return result;
 }
 
-// Restart/crash cases have two serial 15-second readiness phases plus UDS operations.
 describe("Execution Worker real process boundary", { timeout: 60_000 }, () => {
   it("runs work, cancellation, cursor reconnect and unknown-result reconciliation across UDS", async () => {
     const runtime = await newRuntime();

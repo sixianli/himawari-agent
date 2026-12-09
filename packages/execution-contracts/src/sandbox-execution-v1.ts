@@ -13,7 +13,6 @@ import {
   timestamp,
 } from "./validation.ts";
 
-/** Product job contract; deliberately contains no SRT SDK types or raw credentials. */
 export const SANDBOX_EXECUTION_SCHEMA_VERSION = "sandbox-execution.v1" as const;
 
 const digest: Schema<string> = {
@@ -78,8 +77,6 @@ const planFields = {
     maxOutputBytes: integer(1),
     maxProgressEvents: integer(1),
   }),
-  // An opaque, authorized product scope. The Worker resolves and compiles it;
-  // model arguments never supply a platform policy or claim qualification.
   binding: object({
     scopeRef: machineString,
     scopeDigest: digest,
@@ -152,7 +149,6 @@ const resourceObservationSchema = object({
   peakObservedMemoryBytes: integer(0),
 });
 export type SandboxJobReceipt = InferSchema<typeof receiptShape> & {
-  /** Optional for observations written before resource sampling was introduced. */
   readonly resources?: InferSchema<typeof resourceObservationSchema>;
 };
 export const sandboxJobReceiptSchema: Schema<SandboxJobReceipt> = {
@@ -220,7 +216,6 @@ const transitions: Readonly<Record<SandboxJobState, readonly SandboxJobState[]>>
   failed: [],
 };
 
-/** Validation only, not a second durable ledger. Caller persists with the existing CAS/fence. */
 export function validateSandboxJobObservation(
   plan: SandboxExecutionPlan,
   value: unknown,

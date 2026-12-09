@@ -118,6 +118,15 @@ public enum SenseStateRule {
         return .on
     }
 
+    public static func state(permission: DevicePermissionStatus, anyAbilityAllowed: Bool) -> SenseState {
+        guard anyAbilityAllowed else { return .off }
+        switch permission {
+        case .authorized: return .on
+        case .denied, .unavailable: return .systemDenied
+        case .notDetermined: return .off
+        }
+    }
+
     public static func collects(_ state: SenseState) -> Bool {
         state == .on
     }

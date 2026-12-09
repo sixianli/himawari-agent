@@ -32,6 +32,7 @@ import {
   applyMigrations,
   loadBundledMigrations,
   openQualifiedDatabase,
+  SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
   digestSandboxRuntime,
@@ -45,9 +46,15 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import Database from "better-sqlite3";
 import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from "jose";
 import {
+  ProductionSubthreads,
+  type ProductionSubthreadsOptions,
+} from "../../apps/agent-service/src/production-subthreads.ts";
+import type { TaskTreeSummary } from "../../apps/agent-service/src/production-task-tree-summary.ts";
+import {
   buildProductPathConfiguration,
   PRODUCT_PATH_AUDIENCE,
   PRODUCT_PATH_CODING_TOOLS,
+  type ProductPathPrimaryModel,
 } from "./product-path-configuration.ts";
 import { prepareProductPathTiming } from "./product-path-timing.ts";
 import { ACCEPTANCE_SELECTABLE_MODELS } from "./release-acceptance-models.ts";
@@ -170,7 +177,17 @@ async function createCertificates(root: string) {
     await chmod(item.key, 0o600);
   }
   await chmod(ca.key, 0o600);
-  return { ca: ca.cert, provider, front };
+  const trusted = path.join(root, "trusted.pem");
+  const inherited = process.env["NODE_EXTRA_CA_CERTS"];
+  await writeFile(
+    trusted,
+    Buffer.concat([
+      await readFile(ca.cert),
+      Buffer.from("\n"),
+      inherited ? await readFile(inherited).catch(() => Buffer.alloc(0)) : Buffer.alloc(0),
+    ]),
+  );
+  return { ca: ca.cert, trusted, provider, front };
 }
 
 async function listen(server: HttpsServer | HttpServer): Promise<number> {
@@ -378,6 +395,7 @@ export interface ProductPathInstallation {
   ): Promise<{ code: number | null; output: string; error: string }>;
   deliveryCrashEntered(): Promise<{ jobId: string; runId: string } | null>;
   running(): boolean;
+  taskTreeSummary(runId: string): Promise<TaskTreeSummary | undefined>;
   readonly certificateAuthority: string;
   issueSetupCode(): Promise<string>;
   close(): Promise<void>;
@@ -568,7 +586,11 @@ export async function installProductPath(options: {
   readonly approval?: "workspace_auto" | "ask";
   readonly webSearch?: boolean;
   readonly selectableModels?: boolean;
-  readonly realMagpie?: { readonly url: string; readonly keyFile: string };
+  readonly realMagpie?: {
+    readonly url: string;
+    readonly keyFile: string;
+    readonly model?: ProductPathPrimaryModel;
+  };
 }): Promise<ProductPathInstallation> {
   if (options.realMagpie) assertLoopbackMagpieUrl(options.realMagpie.url);
   const testRoot = await realpath(await mkdtemp(productPathTemporaryPrefix()));
@@ -1013,6 +1035,7 @@ export async function installProductPath(options: {
     approval: options.approval,
     webSearch: options.webSearch,
     modelCatalogUrl: magpieUrl,
+    primaryModel: options.realMagpie?.model,
   });
   await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
 
@@ -1059,7 +1082,7 @@ export async function installProductPath(options: {
     ...process.env,
     NODE_PATH: "",
     NODE_OPTIONS: "",
-    NODE_EXTRA_CA_CERTS: certificates.ca,
+    NODE_EXTRA_CA_CERTS: certificates.trusted,
     ...(options.timing
       ? {
           HIMAWARI_TEST_TIMING_MANIFEST: timingManifest,
@@ -1543,6 +1566,32 @@ export async function installProductPath(options: {
         () => null,
       ),
     running: () => (processes ? alive(processes.main) : false),
+    taskTreeSummary: async (runId) => {
+      if (processes) throw new Error("PRODUCT_PATH_SUMMARY_NEEDS_STOPPED_SERVICE");
+      const repository = await SqliteProductStateRepository.open({
+        stateRoot,
+        databasePath,
+        minimumFreeBytes: 0,
+        now: () => new Date().toISOString(),
+      });
+      try {
+        const subthreads = new ProductionSubthreads({
+          ownerId: createOwnerId(ownerId),
+          agentId: createAgentId(agentId),
+          store: repository.subthreads(),
+          traces: repository.traceStore(),
+          payloads: repository.payloadStore(createOwnerId(ownerId), createAgentId(agentId)),
+          protector: new EnvelopePayloadProtector({
+            keys: new RestrictedSecretFileSource(secretDirectory),
+            activeKey: { keyRef: "payload-kek", kekVersion: "v1", dekVersion: "dek-v1" },
+          }),
+          clock: { now: () => new Date().toISOString() },
+        } as unknown as ProductionSubthreadsOptions);
+        return await subthreads.taskTreeSummary(runId);
+      } finally {
+        await repository.close();
+      }
+    },
     certificateAuthority: certificates.ca,
     issueSetupCode: async () => {
       const issued = JSON.parse(

@@ -10,11 +10,6 @@ import {
 import type { ClockPort } from "../ports/system.js";
 import type { CommandProfileService } from "./command-profile-service.js";
 
-/**
- * Executes a frozen CommandProfile only through a qualified sandbox. The
- * sandbox owns secret resolution and literal redaction; this service persists
- * only protected, already-redacted stream payloads.
- */
 export class CommandExecutionService {
   readonly #profiles: CommandProfileService;
   readonly #sandbox: CommandSandboxPort;

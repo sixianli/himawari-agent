@@ -231,7 +231,63 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var chosenFrom: ChosenOption? = nil
     public var spoken = false
     public var files: [MessageFile] = []
+    public var memoryNotices: [MemoryNotice] = []
     public var id: String { messageId }
+}
+
+public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
+    public enum Kind: String, Codable, Sendable {
+        case dream
+        case cascade
+    }
+
+    public let batchId: String
+    public let kind: Kind
+    public let changed: Int
+    public let trashed: Int
+    public let unsure: Int
+    public let stale: Int
+    public let rulesChanged: Int
+    public let rulesWaiting: Int
+    public let rulesUnsure: Int
+    public var id: String { batchId }
+
+    public init(
+        batchId: String,
+        kind: Kind,
+        changed: Int,
+        trashed: Int,
+        unsure: Int,
+        stale: Int,
+        rulesChanged: Int = 0,
+        rulesWaiting: Int = 0,
+        rulesUnsure: Int = 0
+    ) {
+        self.batchId = batchId
+        self.kind = kind
+        self.changed = changed
+        self.trashed = trashed
+        self.unsure = unsure
+        self.stale = stale
+        self.rulesChanged = rulesChanged
+        self.rulesWaiting = rulesWaiting
+        self.rulesUnsure = rulesUnsure
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            batchId: try container.decode(String.self, forKey: .batchId),
+            kind: try container.decode(Kind.self, forKey: .kind),
+            changed: try container.decode(Int.self, forKey: .changed),
+            trashed: try container.decode(Int.self, forKey: .trashed),
+            unsure: try container.decode(Int.self, forKey: .unsure),
+            stale: try container.decode(Int.self, forKey: .stale),
+            rulesChanged: try container.decodeIfPresent(Int.self, forKey: .rulesChanged) ?? 0,
+            rulesWaiting: try container.decodeIfPresent(Int.self, forKey: .rulesWaiting) ?? 0,
+            rulesUnsure: try container.decodeIfPresent(Int.self, forKey: .rulesUnsure) ?? 0
+        )
+    }
 }
 
 extension ThreadMessage {
@@ -249,6 +305,7 @@ extension ThreadMessage {
         chosenFrom = try? container.decodeIfPresent(ChosenOption.self, forKey: .chosenFrom)
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
+        memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
     }
 }
 
@@ -280,9 +337,21 @@ public struct MessageOptions: Codable, Sendable, Equatable {
         public let label: String
         public let reason: String?
         public let action: Action?
+        public let ownerPresence: Bool
         public let launch: String?
         public let state: State
         public var id: String { optionId }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            optionId = try container.decode(String.self, forKey: .optionId)
+            label = try container.decode(String.self, forKey: .label)
+            reason = try container.decodeIfPresent(String.self, forKey: .reason)
+            action = try container.decodeIfPresent(Action.self, forKey: .action)
+            ownerPresence = try container.decodeIfPresent(Bool.self, forKey: .ownerPresence) ?? (action != nil)
+            launch = try container.decodeIfPresent(String.self, forKey: .launch)
+            state = try container.decode(State.self, forKey: .state)
+        }
         public var isDismiss: Bool { optionId == MessageOptions.dismissId }
         public var isOpen: Bool { state == .open }
     }
@@ -302,7 +371,7 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
     public let revision: Int
     public let status: String
 
-    public static let workingStates: Set<String> = ["accepted", "building_context", "running", "reconciling_external_result"]
+    public static let workingStates: Set<String> = ["accepted", "building_context", "running"]
 
     public var isWorking: Bool { Self.workingStates.contains(status) }
 }

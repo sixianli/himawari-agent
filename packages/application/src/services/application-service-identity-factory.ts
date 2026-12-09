@@ -15,12 +15,6 @@ function assertExecutionLeaseRevision(value: number): void {
   }
 }
 
-/**
- * Constructs the small set of service-owned identities that cross from the
- * application composition into durable coordination.  This is deliberately
- * a composite factory, rather than a re-export of the whole domain identity
- * module.
- */
 export function createApplicationServiceIdentityFactory(): ApplicationServiceIdentityFactory {
   const factory: ApplicationServiceIdentityFactory = {
     createAuthorityLease(input) {

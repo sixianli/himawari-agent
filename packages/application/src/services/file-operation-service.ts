@@ -137,8 +137,6 @@ export class FileOperationService {
     if (operation.status !== "prepared" && operation.status !== "executing")
       this.#reject("Prepared file operation is not recoverable");
     if (operation.status === "executing" && operation.publication) {
-      // Historical effect verification and removal of our private staging alias
-      // cannot launch a new write or disclose file content after authority ends.
       const recoveryGrant = await this.#state.readGrant(operation.grantId);
       if (!recoveryGrant || recoveryGrant.hostId !== this.#hostId)
         this.#reject("Publication recovery host is unavailable");
@@ -532,8 +530,6 @@ export class FileOperationService {
     const previousDigest = operation.previousDigest;
     const grant = await this.#usableGrant(operation.grantId, "trash");
     const current = await this.#platform.inspect(grant, operation.relativePath);
-    // An absent source in an executing operation is historical recovery. The
-    // platform must verify the operation-owned Trash inode; no new removal runs.
     if (current) await this.#assertCopyDependencies(operation, grant);
     if (
       operation.status === "prepared" &&

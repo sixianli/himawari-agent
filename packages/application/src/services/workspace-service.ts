@@ -66,7 +66,6 @@ export class WorkspaceService {
         evidence.beforeDigest === (prior?.worktreeDigest ?? null) &&
         evidence.afterDigest === file.worktreeDigest &&
         file.indexDigest === (prior?.indexDigest ?? null);
-      // A path that already held Owner changes stays Owner-owned, even after a controlled write.
       if (prior && prior.state !== "clean" && prior.owner === "owner")
         return Object.freeze({ ...file, owner: "owner" });
       if (controlled && (!prior || prior.state === "clean" || prior.owner === "task"))

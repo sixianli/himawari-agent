@@ -1,9 +1,20 @@
-import { chmod, mkdir, mkdtemp, readdir, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
+  acquireStateRootLock,
   applyMigrations,
   LATEST_MIGRATION_SEQUENCE,
   loadBundledMigrations,
@@ -391,6 +402,72 @@ describe("data admin CLI", () => {
     const files = await readdir(out, { recursive: true });
     expect(files).toContain("CHATS.md");
     expect(files).toContain("sealed/sealed.enc");
+  });
+
+  it("[EVAL-CHATS] export-chats --live reads a running deployment read-only and keeps passwords out", async () => {
+    const source = await prepare("live", true, true);
+    const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
+    try {
+      const out = path.join(source.root, "live-export");
+      const base = [
+        "data",
+        "export-chats",
+        "--config",
+        source.configurationPath,
+        "--secret-dir",
+        source.secretDirectory,
+        "--out",
+        out,
+        "--allow-unsealed",
+        "--operator",
+        "eval",
+      ];
+      const stopped = await run(base);
+      expect(stopped.code).not.toBe(0);
+      const live = await run([...base, "--live"]);
+      expect(live.code).toBe(0);
+      expect(JSON.parse(live.lines.at(-1) ?? "{}")).toMatchObject({
+        command: "data.export-chats",
+        counts: { threads: 1, messages: 2 },
+        withheld: { messages: 1 },
+        sealed: false,
+      });
+      const files = await readdir(out, { recursive: true });
+      expect(files).toContain("CHATS.md");
+      expect(files).not.toContain("sealed/sealed.enc");
+      const text = (
+        await Promise.all(
+          files
+            .filter(
+              (name) => name.endsWith(".md") || name.endsWith(".json") || name.endsWith(".jsonl"),
+            )
+            .map((name) => readFile(path.join(out, name), "utf8")),
+        )
+      ).join("\n");
+      expect(text).toContain("早上好");
+      expect(text).not.toContain(SECRET_PASSWORD);
+    } finally {
+      await serviceLock.release();
+    }
+  });
+
+  it("[EVAL-CHATS][reverse] --live is refused for anything but export-chats", async () => {
+    const source = await prepare("livewrong", true);
+    const refused = await run([
+      "data",
+      "export",
+      "--config",
+      source.configurationPath,
+      "--secret-dir",
+      source.secretDirectory,
+      "--out",
+      path.join(source.root, "export"),
+      "--live",
+      "--operator",
+      "eval",
+    ]);
+    expect(refused.code).not.toBe(0);
+    await expect(readdir(path.join(source.root, "export"))).rejects.toThrow();
   });
 
   it("[多人7][reverse] export-chats on a database without chats gives an empty export and needs no passphrase", async () => {

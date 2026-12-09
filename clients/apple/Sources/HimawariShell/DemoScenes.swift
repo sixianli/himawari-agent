@@ -23,7 +23,6 @@ enum DemoScene: String, CaseIterable {
     case herVoice = "next-3-her-voice"
     case herDataAndApps = "next-3-her-data"
     case herYourData = "next-3-her-your-data"
-    case herNotificationsHub = "next-3-her-notifications-hub"
     case herApprovals = "next-3-her-approvals"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
@@ -32,6 +31,9 @@ enum DemoScene: String, CaseIterable {
     case herAllowanceDays = "next-3-her-allowance-days"
     case memoryVersions = "next-4-memory-versions"
     case memoryTrash = "next-4-memory-trash"
+    case memoryTidyUps = "next-13-memory-tidy-ups"
+    case memoryBatch = "next-13-memory-batch"
+    case chatMemoryNotice = "next-13-chat-memory-notice"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -39,12 +41,19 @@ enum DemoScene: String, CaseIterable {
     case herTimerRecurring = "next-9-timer-recurring"
     case herTimerReminder = "next-9-timer-reminder"
     case herTimerPaused = "next-9-timer-paused"
+    case herTimerCondition = "next-9-timer-condition"
+    case herTimersConditionDone = "next-9-timers-condition-done"
     case herNoTimers = "next-9-her-no-timers"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
+    case herWorkSettings = "next-12-her-work-settings"
+    case herWorkSetting = "next-12-her-work-setting"
+    case herFiles = "next-15-her-files"
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
+    case herDeveloper = "next-14-her-developer"
+    case herNoDeveloper = "next-14-her-no-developer"
     case chatEmptyFlower = "next-6-chat-empty"
     case backgroundEntry = "next-8-background"
     case backgroundNone = "next-8-background-none"
@@ -67,6 +76,10 @@ enum DemoScene: String, CaseIterable {
     case chatOffline = "16-chat-states-4-offline"
     case chatAnswering = "16-chat-states-5-answering"
     case chatSteps = "16-chat-states-6-steps"
+    case chatAnsweringOffline = "16-chat-states-7-answering-offline"
+    case chatWritingFile = "16-chat-states-8-writing-file"
+    case chatResultUnconfirmed = "16-chat-states-9-result-unconfirmed"
+    case chatFailedBeforeStarting = "16-chat-states-10-failed"
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
     case chatRich = "next-5-chat-rich"
@@ -185,12 +198,24 @@ struct DemoSceneView: View {
                 .himawariScreenBackground()
         case .chat:
             chat(DemoChatFixtures.answered())
+        case .chatMemoryNotice:
+            chat(DemoChatFixtures.memoryNoticed())
+                .environment(\.chatOpensMemoryBatch, { _ in })
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
             chat(DemoChatFixtures.offline())
         case .chatAnswering, .motionShimmer:
             chat(DemoChatFixtures.answering())
+        case .chatWritingFile:
+            chat(DemoChatFixtures.writingFile())
+                .environment(\.chatStopRun, { _, _ in })
+        case .chatAnsweringOffline:
+            chat(DemoChatFixtures.answeringOffline())
+        case .chatResultUnconfirmed:
+            chat(DemoChatFixtures.resultUnconfirmed())
+        case .chatFailedBeforeStarting:
+            chat(DemoChatFixtures.failedBeforeStarting())
         case .chatFormat:
             chat(DemoChatFixtures.formatted())
         case .chatFormatStreaming:
@@ -210,7 +235,7 @@ struct DemoSceneView: View {
         case .backgroundNone:
             chat(DemoChatFixtures.backgroundWork(empty: true))
         case .backgroundSheet:
-            BackgroundWorkSheet(store: .demo(DemoChatFixtures.backgroundWork())) {}
+            DemoBackgroundSheet()
         case .backgroundSubthread:
             subthread(DemoChatFixtures.backgroundFlightsId, opensExchanges: false)
         case .backgroundExchanges:
@@ -295,7 +320,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herNotificationsHub, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herName, .herModel:
+        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herDeveloper, .herNoDeveloper, .herName, .herModel, .herWorkSettings, .herWorkSetting, .herFiles:
             EmptyView()
         }
     }
@@ -430,6 +455,18 @@ struct ListenDemoScene: View {
             date: time.formatted(.dateTime.month().day().weekday(.abbreviated)),
             content: content
         )
+    }
+}
+
+private struct DemoBackgroundSheet: View {
+    @State private var store = ChatStore.demo(DemoChatFixtures.backgroundWork())
+
+    var body: some View {
+        let store = store
+        BackgroundWorkSheet(store: store, threadId: "thread-main") {}
+            .environment(\.chatStopBackground, { threadId, matter in
+                store.demoStopBackground(threadId, matter: matter)
+            })
     }
 }
 

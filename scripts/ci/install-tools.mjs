@@ -350,11 +350,15 @@ export async function downloadArtifact(
   return path;
 }
 
+export const QUIET_GIT_CONFIG = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n";
+
 export function isolatedEnvironment(directory, binDirectory, { temporaryDirectory } = {}) {
   const home = join(directory, "home");
   const temporary = temporaryDirectory ?? join(directory, "tmp");
   mkdirSync(home, { recursive: true });
   mkdirSync(temporary, { recursive: true });
+  const gitConfig = join(home, ".gitconfig");
+  if (!existsSync(gitConfig)) writeFileSync(gitConfig, QUIET_GIT_CONFIG);
   return {
     HOME: home,
     TMPDIR: temporary,

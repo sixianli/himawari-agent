@@ -43,7 +43,6 @@ struct HerLinkLabel: View {
                     Text(title).foregroundStyle(Color.hmText)
                 } icon: {
                     RowIcon(icon)
-                        .foregroundStyle(Color.hmGlyph)
                 }
             } else {
                 Text(title).foregroundStyle(Color.hmText)
@@ -53,17 +52,13 @@ struct HerLinkLabel: View {
     }
 }
 
-struct HerButtonLabel: View {
+struct HerActionLabel: View {
     let title: String
     var icon: IconName? = nil
     var value: String? = nil
 
     var body: some View {
-        HStack {
-            HerLinkLabel(title: title, icon: icon, value: value)
-            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                .foregroundStyle(Color.hmMuted)
-        }
+        HerLinkLabel(title: title, icon: icon, value: value)
     }
 }
 
@@ -108,29 +103,6 @@ struct PersonalizationPage: View {
     }
 }
 
-struct NotificationsHubPage: View {
-    let timers: TimersStore
-    let quietHours: QuietHoursStore
-
-    var body: some View {
-        List {
-            Section {
-                if timers.phase != .unsupported {
-                    NavigationLink(value: HerPage.Page.timers) {
-                        HerLinkLabel(title: M.timersTitle)
-                    }
-                }
-                if quietHours.hours != nil {
-                    NavigationLink(value: HerPage.Page.notifications) {
-                        HerLinkLabel(title: M.quietTitle)
-                    }
-                }
-            }
-        }
-        .herList(M.notificationsTitle)
-    }
-}
-
 struct VoicePage: View {
     let listening: any HerListening
     let openListening: () -> Void
@@ -148,7 +120,7 @@ struct VoicePage: View {
                 Button {
                     if listening.hasVoiceprint { forgetVoiceprint = true } else { openVoiceprint() }
                 } label: {
-                    HerButtonLabel(title: M.voiceprint, value: listening.hasVoiceprint ? M.voiceprintKept : M.voiceprintNone)
+                    HerActionLabel(title: M.voiceprint, value: listening.hasVoiceprint ? M.voiceprintKept : M.voiceprintNone)
                 }
             }
         }
@@ -166,7 +138,6 @@ struct DataAndAppsPage: View {
     let agents: AgentsStore
     let actions: DeviceActionsModel?
     let senses: HerSenses?
-    @State private var primer: PermissionState?
 
     private enum Local: Hashable {
         case sense(SenseItem)
@@ -220,14 +191,6 @@ struct DataAndAppsPage: View {
         .herList(M.dataAndAppsTitle)
         .refreshable { await reload() }
         .task { await reload() }
-        .sheet(item: $primer) { permission in
-            PermissionPrimerView(permission: permissions.first { $0.id == permission.id } ?? permission) {
-                Task { await actions?.request(permission.id) }
-            } close: {
-                primer = nil
-            }
-            .presentationDetents([.medium, .large])
-        }
     }
 
     @ViewBuilder
@@ -243,8 +206,8 @@ struct DataAndAppsPage: View {
             }
         case .permission(let id):
             if let permission = permissions.first(where: { $0.id == id }) {
-                Button { primer = permission } label: {
-                    HerButtonLabel(title: permission.name, icon: Self.icon(id), value: L.text("permission.status.\(permission.status.rawValue)"))
+                NavigationLink(value: HerPage.Page.permission(id)) {
+                    HerLinkLabel(title: permission.name, icon: Self.icon(id), value: actions?.accessState(permission)?.label)
                 }
             }
         }
@@ -273,7 +236,7 @@ struct DataAndAppsPage: View {
     private func reload() async {
         async let listed: Void = connections.load()
         async let agentsListed: Void = agents.load()
-        await actions?.refreshPermissions()
+        await actions?.refresh()
         await senses?.refresh()
         _ = await (listed, agentsListed)
     }
@@ -309,7 +272,7 @@ struct YourDataPage: View {
                 }
                 if let openDeletion {
                     Button(action: openDeletion) {
-                        HerButtonLabel(title: M.deleteRecords)
+                        HerActionLabel(title: M.deleteRecords)
                     }
                 }
             }

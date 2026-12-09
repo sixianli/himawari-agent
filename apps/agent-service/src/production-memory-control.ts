@@ -7,15 +7,14 @@ import {
   type DecisionLedgerPort,
   type DurableMemoryService,
   isModelVisible,
-  isReviewChangeUndoable,
   type MailMatchParameters,
   type McpMemorySyncStorePort,
   MEMORY_REVIEW_EXPAND_BATCH,
   MEMORY_REVIEW_LIST_LIMIT,
+  type MemoryBasisStorePort,
   type MemoryBookStorePort,
   type MemoryCategory,
-  type MemoryConsolidationStorePort,
-  type MemoryConversationReviewStorePort,
+  type MemoryChangeBatchStorePort,
   type MemoryExtractionAuditRecord,
   type MemoryHistoryEvent,
   type MemoryProjectionJobStatePort,
@@ -23,6 +22,7 @@ import {
   type MemoryReviewStorePort,
   type MemorySourceMessage,
   modelVisibleCeiling,
+  OWNER_RULE_SUMMARY_LIMIT,
   type OwnerProfileService,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -41,11 +41,11 @@ import {
   type GatewayV2Command,
   type GatewayV2Query,
   type GatewayV2Snapshot,
+  MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM,
   MEMORY_SOURCE_REF_MAX_LENGTH,
   MEMORY_TRASH_RETENTION_DAYS,
   RULE_CONDITION_FIELDS,
 } from "@himawari-agent/gateway-contracts";
-import { isConsolidationUndoable } from "@himawari-agent/memory-engine";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import {
@@ -54,6 +54,7 @@ import {
   type ImportFileParse,
   importFlag,
   importFlagSelectable,
+  normalizeImportText,
   parseImportFile,
 } from "./memory-import-preview.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
@@ -65,7 +66,7 @@ import {
 import {
   createProductionAutomaticMemory,
   protectedMemoryCandidates,
-} from "./production-memory-capture.js";
+} from "./production-memory-candidates.js";
 import {
   CREDENTIAL_TEXT,
   type MemoryClassification,
@@ -105,8 +106,7 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "decision.chain.read",
   "memory.approval.respond",
   "memory.mutate",
-  "memory.tidy.undo",
-  "memory.conversationReview.undo",
+  "memory.batch.undo",
   "memory.reminder.respond",
   "memory.reminder.create",
   "memory.rules.read",
@@ -120,6 +120,7 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.page.viewed",
   "memory.person.respond",
   "memory.import.commit",
+  "memory.import.paste",
   "memory.import.undo",
   "memory.external.respond",
   "memory.external.undo",
@@ -135,7 +136,15 @@ const PINNABLE_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
   "project",
   "rule",
 ]);
-const TIDY_UPS_SHOWN = 30;
+const CHANGE_BATCHES_LISTED = 20;
+const CHANGE_BATCHES_SHOWN_MS = 7 * 24 * 60 * 60_000;
+
+function ruleSummary(parameters: unknown, ruleId: string): string {
+  const summary = (parameters as { readonly summary?: unknown } | null)?.summary;
+  return typeof summary === "string" && summary.trim().length > 0
+    ? summary.trim().slice(0, OWNER_RULE_SUMMARY_LIMIT)
+    : ruleId;
+}
 const REMINDERS_SHOWN = 10;
 const UPCOMING_SHOWN = 20;
 const UPCOMING_WINDOW_MS = 60 * 24 * 3_600_000;
@@ -264,13 +273,13 @@ export class ProductionMemoryControl {
     readonly book: MemoryBookStorePort;
     readonly ledger?: DecisionLedgerPort;
     readonly profile?: Pick<OwnerProfileService, "outline">;
-    readonly consolidation?: {
-      readonly store: Pick<MemoryConsolidationStorePort, "listChanges" | "readBasisChain">;
-      readonly undo: (changeId: string) => Promise<unknown>;
-    };
-    readonly conversationReviews?: {
-      readonly store: Pick<MemoryConversationReviewStorePort, "listWithChanges" | "listChanges">;
-      readonly undo: (reviewId: string) => Promise<unknown>;
+    readonly basis?: Pick<MemoryBasisStorePort, "readBasisChain">;
+    readonly changeBatches?: {
+      readonly store: Pick<
+        MemoryChangeBatchStorePort,
+        "list" | "listItems" | "listFlags" | "listRules" | "read" | "requestCascadeForNew"
+      >;
+      readonly undo: (batchId: string) => Promise<unknown>;
     };
     readonly reminders?: Pick<
       MemoryReminderStorePort,
@@ -292,7 +301,7 @@ export class ProductionMemoryControl {
       "listPending" | "pendingSummary" | "listBatches" | "undoBatch" | "respond"
     >;
     readonly mcpSync?: McpMemorySyncStorePort;
-    readonly classifier?: Pick<ProductionMemoryClassifier, "classify">;
+    readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: Pick<ProductionImportDuplicateChecker, "check" | "existingLimit">;
     readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
@@ -459,18 +468,6 @@ export class ProductionMemoryControl {
     const imports = await this.options.book.listImportBatches({ ...scope, limit: IMPORTS_SHOWN });
     const pins = await this.options.book.listProfilePins(scope);
     const pending = await this.options.approvals.listPending(ownerId, null);
-    const changes =
-      (await this.options.consolidation?.store.listChanges({
-        ownerId,
-        agentId,
-        limit: TIDY_UPS_SHOWN,
-      })) ?? [];
-    const reviews =
-      (await this.options.conversationReviews?.store.listWithChanges({
-        ownerId,
-        agentId,
-        limit: TIDY_UPS_SHOWN,
-      })) ?? [];
     const due = await this.#dueReminders();
     const external = (await this.options.externalProposals?.pendingSummary(
       EXTERNAL_PROPOSALS_SHOWN,
@@ -480,8 +477,6 @@ export class ProductionMemoryControl {
     return JSON.stringify([
       active.map(({ id, revision }) => [id, revision, historyCount.get(id) ?? 0]),
       pending.map(({ id }) => id),
-      changes.map(({ id, undoneAt }) => [id, undoneAt]),
-      reviews.map(({ id, undoneAt }) => [id, undoneAt]),
       due.map(({ id, updatedAt }) => [id, updatedAt]),
       inactive.map(({ id, revision }) => [id, revision]),
       settings.updatedAt,
@@ -685,108 +680,78 @@ export class ProductionMemoryControl {
     return views;
   }
 
-  async tidyUpViews(limit: number) {
+  async changeBatchViews(): Promise<OverviewSnapshot["payload"]["changeBatches"]> {
+    const changeBatches = this.options.changeBatches;
+    if (!changeBatches) return [];
     const { ownerId, agentId } = this.options.configuration;
-    const changes =
-      (await this.options.consolidation?.store.listChanges({ ownerId, agentId, limit })) ?? [];
-    const touched = new Map(
-      (
-        await this.options.state.readMany({
-          ownerId,
-          agentId,
-          memoryIds: [
-            ...new Set(
-              changes.flatMap(({ memoryId, relatedMemoryId }) =>
-                relatedMemoryId ? [memoryId, relatedMemoryId] : [memoryId],
-              ),
-            ),
-          ],
-        })
-      ).map((memory) => [memory.id, memory]),
+    const since = Date.parse(this.options.clock.now()) - CHANGE_BATCHES_SHOWN_MS;
+    const batches = (
+      await changeBatches.store.list({ ownerId, agentId, limit: CHANGE_BATCHES_LISTED })
+    ).filter(
+      (batch) =>
+        batch.status === "completed" &&
+        batch.finishedAt !== null &&
+        Date.parse(batch.finishedAt) >= since,
     );
-    const textOf = async (memoryId: string | null) => {
-      const memory = memoryId ? touched.get(memoryId as MemoryId) : undefined;
-      if (
-        !memory ||
-        memory.status === "deletion_pending" ||
-        memory.status === "deleted_verified" ||
-        memory.status === "trashed"
-      )
-        return null;
-      return singleLine(await this.readText(memory.contentRef).catch(() => "")) || null;
-    };
-    const tidyUps: (OverviewSnapshot["payload"]["tidyUps"][number] & {
-      readonly dataClassification: ProductMemoryRecord["dataClassification"];
-    })[] = [];
-    for (const change of changes) {
-      const text = await textOf(change.memoryId);
-      const memory = touched.get(change.memoryId);
-      if (!text || !memory) continue;
-      tidyUps.push({
-        changeId: change.id,
-        memoryId: change.memoryId,
-        action: change.action,
-        text,
-        relatedText: await textOf(change.relatedMemoryId),
-        createdAt: change.createdAt,
-        undone: change.undoneAt !== null,
-        undoable: isConsolidationUndoable(change, memory),
-        dataClassification: memory.dataClassification,
-      });
-    }
-    return tidyUps;
-  }
-
-  async conversationReviewViews(limit: number, options: { readonly lead: boolean }) {
-    const { ownerId, agentId } = this.options.configuration;
-    const conversationReviews: (OverviewSnapshot["payload"]["conversationReviews"][number] & {
-      readonly lead: {
-        readonly memoryId: string;
-        readonly text: string;
-        readonly dataClassification: ProductMemoryRecord["dataClassification"];
-      } | null;
-    })[] = [];
-    for (const review of (await this.options.conversationReviews?.store.listWithChanges({
-      ownerId,
-      agentId,
-      limit,
-    })) ?? []) {
-      const reviewChanges = (
-        (await this.options.conversationReviews?.store.listChanges(review.id)) ?? []
-      ).filter(({ afterRevision }) => afterRevision !== null);
-      if (reviewChanges.length === 0) continue;
-      const current = new Map(
+    const views: OverviewSnapshot["payload"]["changeBatches"][number][] = [];
+    for (const batch of batches) {
+      const items = await changeBatches.store.listItems(batch.id);
+      const flags = await changeBatches.store.listFlags(batch.id);
+      const records = new Map(
         (
           await this.options.state.readMany({
             ownerId,
             agentId,
-            memoryIds: reviewChanges.map(({ memoryId }) => memoryId),
+            memoryIds: [
+              ...new Set([...items, ...flags].map(({ memoryId }) => memoryId as MemoryId)),
+            ],
           })
         ).map((memory) => [memory.id as string, memory]),
       );
-      let lead: (typeof conversationReviews)[number]["lead"] = null;
-      for (const { memoryId } of options.lead ? reviewChanges : []) {
-        const memory = current.get(memoryId);
-        if (!memory || memory.status !== "active") continue;
-        const text = singleLine(await this.readText(memory.contentRef).catch(() => ""));
-        if (!text) continue;
-        lead = { memoryId, text, dataClassification: memory.dataClassification };
-        break;
-      }
-      conversationReviews.push({
-        reviewId: review.id,
-        finishedAt: review.finishedAt ?? review.startedAt,
-        undone: review.undoneAt !== null,
-        undoable:
-          review.undoneAt === null &&
-          reviewChanges.every((change) =>
-            isReviewChangeUndoable(change, current.get(change.memoryId)),
-          ),
-        changes: reviewChanges.map(({ memoryId, action }) => ({ memoryId, action })),
-        lead,
+      const visibleText = async (ref: string | null, memoryId: string) => {
+        const memory = records.get(memoryId);
+        if (!ref || !memory || !isModelVisible(memory.dataClassification)) return null;
+        return singleLine(await this.readText(ref).catch(() => "")) || null;
+      };
+      const rows: OverviewSnapshot["payload"]["changeBatches"][number]["items"][number][] = [];
+      for (const item of items)
+        rows.push({
+          memoryId: item.memoryId,
+          action: item.action,
+          text: await visibleText(records.get(item.memoryId)?.contentRef ?? null, item.memoryId),
+          beforeText:
+            item.action === "updated"
+              ? await visibleText(item.beforeContentRef, item.memoryId)
+              : null,
+          undone: item.undoneRevision !== null,
+        });
+      for (const flag of flags)
+        rows.push({
+          memoryId: flag.memoryId,
+          action: flag.flag,
+          text: await visibleText(records.get(flag.memoryId)?.contentRef ?? null, flag.memoryId),
+          beforeText: null,
+          undone: false,
+        });
+      const rules = (await changeBatches.store.listRules(batch.id)).map((rule) => ({
+        ruleId: rule.ruleId,
+        action: rule.action,
+        summary: ruleSummary(rule.afterParameters ?? rule.beforeParameters, rule.ruleId),
+        beforeSummary:
+          rule.action === "unsure" ? null : ruleSummary(rule.beforeParameters, rule.ruleId),
+        undone: rule.undoneRevision !== null,
+      }));
+      if ((rows.length === 0 && rules.length === 0) || batch.finishedAt === null) continue;
+      views.push({
+        batchId: batch.id,
+        kind: batch.kind,
+        finishedAt: batch.finishedAt,
+        undone: batch.undoneAt !== null,
+        items: rows,
+        rules,
       });
     }
-    return conversationReviews;
+    return views;
   }
 
   async #externalProposals(limit: number) {
@@ -929,13 +894,13 @@ export class ProductionMemoryControl {
     query: Extract<GatewayV2Query, { type: "memory.basis.read" }>,
   ): Promise<GatewayV2Snapshot> {
     const { memoryId } = query.payload;
-    if (!this.options.consolidation)
+    if (!this.options.basis)
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
         "MEMORY_OPERATION_NOT_INSTALLED",
       );
     const { ownerId, agentId } = this.options.configuration;
-    const root = await this.options.consolidation.store.readBasisChain({
+    const root = await this.options.basis.readBasisChain({
       ownerId,
       agentId,
       memoryId: memoryId as MemoryId,
@@ -1285,8 +1250,8 @@ export class ProductionMemoryControl {
   async #decisionChain(
     query: Extract<GatewayV2Query, { type: "decision.chain.read" }>,
   ): Promise<GatewayV2Snapshot> {
-    const { ledger, consolidation } = this.options;
-    if (!ledger || !consolidation)
+    const { ledger, basis } = this.options;
+    if (!ledger || !basis)
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
         "MEMORY_OPERATION_NOT_INSTALLED",
@@ -1297,7 +1262,7 @@ export class ProductionMemoryControl {
         scope,
         ledger,
         readBasisChain: (memoryId) =>
-          consolidation.store.readBasisChain({ ...scope, memoryId: memoryId as MemoryId }),
+          basis.readBasisChain({ ...scope, memoryId: memoryId as MemoryId }),
         views: async (memoryIds) => {
           const records = await this.options.state.readMany({
             ...scope,
@@ -1363,12 +1328,7 @@ export class ProductionMemoryControl {
     const memories = (await this.#memoryViews(records, false)).flatMap(({ item }) =>
       item ? [item] : [],
     );
-    const tidyUps = (await this.tidyUpViews(TIDY_UPS_SHOWN)).map(
-      ({ dataClassification: _dataClassification, ...change }) => change,
-    );
-    const conversationReviews = (
-      await this.conversationReviewViews(TIDY_UPS_SHOWN, { lead: false })
-    ).map(({ lead: _lead, ...review }) => review);
+    const changeBatches = await this.changeBatchViews();
     const outline = await this.options.profile?.outline({
       ownerId,
       agentId,
@@ -1457,8 +1417,7 @@ export class ProductionMemoryControl {
         pending,
         externalProposals,
         mcpSync,
-        tidyUps,
-        conversationReviews,
+        changeBatches,
         reminders,
         upcoming,
         cancelled,
@@ -1815,6 +1774,75 @@ export class ProductionMemoryControl {
     return { resultRef: batchId, replayed: false };
   }
 
+  async #importPaste(command: Command<"memory.import.paste">) {
+    const { batchId, text } = command.payload;
+    const scope = this.#scope();
+    const existing = await this.options.book.listImportBatches({ ...scope, limit: 1000 });
+    if (existing.some(({ id }) => id === batchId)) return { resultRef: batchId, replayed: true };
+    const classifier = this.options.classifier;
+    if (!classifier)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.OPERATION_NOT_INSTALLED,
+        "MEMORY_OPERATION_NOT_INSTALLED",
+      );
+    const split = await classifier.split(text);
+    if (split.failedChunks > 0)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.PROVIDER_FAILURE,
+        "MEMORY_IMPORT_SPLIT_FAILED",
+      );
+    const seen = new Set<string>();
+    const candidates = split.items
+      .filter((item) => {
+        const key = normalizeImportText(item.text);
+        if (seen.has(key) || containsCredential(item.text)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM);
+    const refs: string[] = [];
+    for (const candidate of candidates)
+      refs.push(await this.#importPayload(candidate.text, "private"));
+    const checker = this.options.importDuplicates;
+    const verdicts =
+      checker && refs.length > 0 ? await this.#checkImportDuplicates(checker, refs) : [];
+    const kept = candidates.flatMap((candidate, index) =>
+      verdicts[index]?.verdict === "same" ? [] : [{ ...candidate, contentRef: refs[index] ?? "" }],
+    );
+    if (kept.length === 0) return { resultRef: batchId, replayed: false };
+    const cascades = this.options.changeBatches?.store;
+    const now = this.options.clock.now();
+    await this.options.unitOfWork.run(async () => {
+      await this.options.book.createImportBatch({
+        ...scope,
+        id: batchId,
+        source: "assistant",
+        itemCount: kept.length,
+        createdAt: now,
+        undoneAt: null,
+      });
+      for (const [ordinal, item] of kept.entries()) {
+        const record = await this.#createMemory({
+          id: `memory:import:${batchId}:${ordinal}` as MemoryId,
+          contentRef: item.contentRef,
+          category: item.category,
+          subCategory: null,
+          topic: null,
+          policyVersion: IMPORT_POLICY_VERSION,
+          importBatchId: batchId,
+        });
+        if (cascades)
+          await cascades.requestCascadeForNew({
+            ...scope,
+            memoryId: record.id,
+            afterRevision: record.revision,
+            requestedAt: now,
+          });
+      }
+    });
+    return { resultRef: batchId, replayed: false };
+  }
+
   async #importUndo(command: Command<"memory.import.undo">) {
     const { batchId } = command.payload;
     const { ownerId, agentId } = this.options.configuration;
@@ -1877,6 +1905,7 @@ export class ProductionMemoryControl {
     if (command.type === "memory.category.set") return this.#setCategory(command);
     if (command.type === "memory.import.commit") return this.#importCommit(command);
     if (command.type === "memory.import.undo") return this.#importUndo(command);
+    if (command.type === "memory.import.paste") return this.#importPaste(command);
     if (command.type === "memory.external.respond") return this.#externalRespond(command);
     if (command.type === "memory.external.undo") return this.#externalUndo(command);
     if (
@@ -2125,44 +2154,20 @@ export class ProductionMemoryControl {
         throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "MEMORY_REMINDER_CHANGED");
       return { resultRef: reminderId, replayed: false };
     }
-    if (command.type === "memory.tidy.undo") {
-      if (!this.options.consolidation)
+    if (command.type === "memory.batch.undo") {
+      const changeBatches = this.options.changeBatches;
+      if (!changeBatches)
         throw new ApplicationPortError(
           PORT_ERROR_CODES.INVALID_OPERATION,
           "MEMORY_OPERATION_NOT_INSTALLED",
         );
-      const { changeId } = command.payload;
+      const { batchId } = command.payload;
       const { ownerId, agentId } = this.options.configuration;
-      const owned = (
-        await this.options.consolidation.store.listChanges({ ownerId, agentId, limit: 500 })
-      ).some(({ id }) => id === changeId);
-      if (!owned)
-        throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_TIDY_CHANGE_NOT_FOUND");
-      await this.options.consolidation.undo(changeId);
-      return { resultRef: changeId, replayed: false };
-    }
-    if (command.type === "memory.conversationReview.undo") {
-      if (!this.options.conversationReviews)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "MEMORY_OPERATION_NOT_INSTALLED",
-        );
-      const { reviewId } = command.payload;
-      const { ownerId, agentId } = this.options.configuration;
-      const owned = (
-        await this.options.conversationReviews.store.listWithChanges({
-          ownerId,
-          agentId,
-          limit: 200,
-        })
-      ).some(({ id }) => id === reviewId);
-      if (!owned)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.NOT_FOUND,
-          "MEMORY_CONVERSATION_REVIEW_NOT_FOUND",
-        );
-      await this.options.conversationReviews.undo(reviewId);
-      return { resultRef: reviewId, replayed: false };
+      const batch = await changeBatches.store.read(batchId);
+      if (!batch || batch.ownerId !== ownerId || batch.agentId !== agentId)
+        throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_BATCH_NOT_FOUND");
+      if (batch.undoneAt === null) await changeBatches.undo(batchId);
+      return { resultRef: batchId, replayed: batch.undoneAt !== null };
     }
     if (command.type === "memory.mutate") {
       const { memoryId, action, expectedRevision, contentRef, historyId } = command.payload;

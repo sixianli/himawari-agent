@@ -84,6 +84,7 @@ export interface RuleTypeDefinition {
   readonly id: string;
   readonly gate: RuleGate;
   readonly outcome: RuleOutcome;
+  readonly actsOutside: boolean;
   readonly tests: string | null;
   parse(value: unknown): RuleParameters;
   expression(parameters: RuleParameters): string;
@@ -232,6 +233,7 @@ function mailMatchType(id: string, outcome: RuleOutcome, tests: string | null): 
     id,
     gate: "mail_item" as const,
     outcome,
+    actsOutside: false,
     tests,
     parse: parseMailMatch,
     expression: (parameters: RuleParameters) =>
@@ -329,6 +331,7 @@ function pushQuietType(id: string, tests: string | null): RuleTypeDefinition {
     id,
     gate: "push_delivery" as const,
     outcome: "defer_to_quiet_hours" as const,
+    actsOutside: false,
     tests,
     parse: parsePushQuiet,
     expression: (parameters: RuleParameters) =>
@@ -361,6 +364,13 @@ export function ruleType(
   const found = registry.find((candidate) => candidate.id === id);
   if (!found) throw new RuleTypeError("RULE_TYPE_UNKNOWN", `没有这种规则类型：${id}`);
   return found;
+}
+
+export function ruleChangeNeedsOwner(
+  types: readonly string[],
+  registry: readonly RuleTypeDefinition[] = RULE_TYPES,
+): boolean {
+  return types.some((type) => registry.find(({ id }) => id === type)?.actsOutside !== false);
 }
 
 export function writableRuleType(

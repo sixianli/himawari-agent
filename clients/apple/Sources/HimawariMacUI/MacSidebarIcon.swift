@@ -16,10 +16,14 @@ struct MacSidebarIcon: View {
             Image(systemName: "person.crop.circle")
         case .her(.notifications):
             Image(systemName: "bell")
+        case .her(.timers):
+            Image(systemName: "alarm")
         case .her(.passwords):
             Image(systemName: "key")
         case .her(.noMoreAsking):
             Image(systemName: "checkmark.shield")
+        case .her(.developer):
+            Image(systemName: "hammer")
         case .her(.about):
             Image(systemName: "info.circle")
         }

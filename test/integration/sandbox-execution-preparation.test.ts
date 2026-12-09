@@ -771,8 +771,6 @@ describe("atomic execution reservation and runtime binding", () => {
         .get() as { request_json: string };
       const changed = JSON.parse(original.request_json);
       changed.plan.identity.agentId = "other-agent";
-      // Fault injection bypasses the write guard to test independent corruption detection.
-      // The binding tests separately verify that ordinary UPDATE is rejected.
       f.database.exec("DROP TRIGGER sandbox_queue_original_request_immutable");
       f.database
         .prepare("UPDATE sandbox_admission_queue SET request_json=?")
@@ -781,7 +779,6 @@ describe("atomic execution reservation and runtime binding", () => {
       f.database
         .prepare("UPDATE sandbox_admission_queue SET request_json=?")
         .run(original.request_json);
-      // Deliberately oversized test database: the reader must fail before returning a partial history.
       f.database.exec(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<10000)
         INSERT INTO sandbox_admission_queue(job_id,owner_id,agent_id,run_id,host_id,handle_ref,deadline_at,status,request_json,claims_json)
         SELECT job_id || '-' || n,owner_id,agent_id,run_id,host_id,handle_ref,deadline_at,status,request_json,claims_json

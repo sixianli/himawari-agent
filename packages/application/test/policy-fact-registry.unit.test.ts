@@ -12,14 +12,14 @@ import {
   assertRuleExamples,
   BUILT_IN_ACTION_RULES,
   computeActionRisk,
-  decideActionRules,
   type DeterministicPolicyFact,
+  decideActionRules,
   type GovernedActionIntent,
   POLICY_FACT_CODES,
   POLICY_FACT_REGISTRY,
   RULE_GATES,
-  type RuleRecord,
   RuleJudge,
+  type RuleRecord,
   runtimePolicyFacts,
   sortPolicyFacts,
   ToolActionRegistry,
@@ -41,7 +41,7 @@ function intent(facts: readonly DeterministicPolicyFact[]): GovernedActionIntent
     operation: "set",
     resourceRef: "owner-scope:test",
     resourceRefs: ["owner-scope:test"],
-    targets: [{ type: "tool", ref: "reminder_set" }],
+    targets: [{ type: "tool", ref: "reminder_create" }],
     dataClassification: "private",
     sideEffect: "reversible",
     estimatedCostMicros: 0,
@@ -240,7 +240,7 @@ describe("action gate", () => {
 
 describe("tool action registry", () => {
   const row: ToolActionRow = {
-    tool: "reminder_set",
+    tool: "reminder_create",
     family: "builtin",
     capabilityRef: "reminder.set",
     operation: "set",
@@ -291,7 +291,7 @@ describe("tool action registry", () => {
         authorization: "governed_workflow",
       },
     ]);
-    expect(registry.forTool("reminder_set")).toBe(row);
+    expect(registry.forTool("reminder_create")).toBe(row);
     expect(registry.forTool("authorized_abc")?.tool).toBe("authorized_");
     expect(registry.forTool("unknown_tool")).toBeUndefined();
     expect(registry.forCapability("device.calendar.delete")?.device?.snapshotBefore).toBe(true);
@@ -328,7 +328,9 @@ describe("tool action registry", () => {
 
   it("[ADR-0322] accepts every way to undo that the action allows and leaves reads out", () => {
     for (const undo of ["program", "assisted", "none", "not_listed"] as const)
-      expect(new ToolActionRegistry([{ ...row, undo }]).forTool("reminder_set")?.undo).toBe(undo);
+      expect(new ToolActionRegistry([{ ...row, undo }]).forTool("reminder_create")?.undo).toBe(
+        undo,
+      );
     for (const undo of ["assisted", "none", "not_listed"] as const)
       expect(
         new ToolActionRegistry([{ ...row, reversible: false, sideEffect: "irreversible", undo }])
@@ -341,13 +343,13 @@ describe("tool action registry", () => {
       sideEffect: "none",
       authorization: "read",
     };
-    expect(new ToolActionRegistry([read]).forTool("reminder_set")?.undo).toBeUndefined();
+    expect(new ToolActionRegistry([read]).forTool("reminder_create")?.undo).toBeUndefined();
   });
 
   it("[ADR-0257] does not offer an unregistered tool or a parallel tool that has consequences", () => {
     const registry = new ToolActionRegistry([row]);
     const descriptor = {
-      name: "reminder_set",
+      name: "reminder_create",
       capabilityRef: "reminder.set",
       capabilityHandleRef: null,
       description: "x",

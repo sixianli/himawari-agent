@@ -10,7 +10,6 @@ struct FilePreviewCard: View {
     nonisolated static let pixels = 900
 
     let file: MessageFile
-    let opening: Bool
     let open: () -> Void
     @Environment(\.chatFilePreview) private var copy
     @State private var image: UIImage?
@@ -46,7 +45,6 @@ struct FilePreviewCard: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    if opening { ProgressView() }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -56,7 +54,6 @@ struct FilePreviewCard: View {
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
         }
         .buttonStyle(.pressable)
-        .disabled(opening)
         .accessibilityLabel(Text("\(file.name), \(MessageFileStyle.detail(file))"))
         .task(id: file.fileId) { await load() }
     }

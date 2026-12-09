@@ -30,7 +30,6 @@ export const PRODUCTION_COPY_OPERATIONS = [
   "workspace.copy.prepare",
 ] as const;
 
-/** Owner controls store data; commands still run through the existing Pi/Worker/SRT path. */
 export async function createProductionWorkspaceCopies(options: {
   readonly configuration: Pick<
     ProductConfiguration,

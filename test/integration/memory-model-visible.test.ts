@@ -246,7 +246,7 @@ class RecallTools implements RuntimeToolPort {
       {
         capabilityRef: "memory.recall",
         capabilityHandleRef: null,
-        name: "recall",
+        name: "memory_search",
         description: "Recall owner memory",
         parameters: {
           type: "object",
@@ -503,7 +503,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
       tools: new RecallTools("sensitive"),
       reply: (index) =>
         index === 0
-          ? { tool: "recall", input: JSON.stringify({ query: "过敏" }) }
+          ? { tool: "memory_search", input: JSON.stringify({ query: "过敏" }) }
           : { text: "你对青霉素过敏，不能吃阿莫西林。" },
     });
     expect(chat.events.at(-1)?.type).toBe("runtime.completed");
@@ -524,7 +524,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
         {
           role: "toolResult",
           toolCallId: "call-0",
-          toolName: "recall",
+          toolName: "memory_search",
           content: [{ type: "text", text: HEALTH }],
           isError: false,
           timestamp: 2,
@@ -554,7 +554,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
         {
           role: "toolResult",
           toolCallId: "call-0",
-          toolName: "recall",
+          toolName: "memory_search",
           content: [{ type: "text", text: HEALTH }],
           isError: false,
           timestamp: 2,

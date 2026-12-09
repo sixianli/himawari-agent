@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const INCIDENT_LIST = "docs/incidents-and-gates.md";
+export const INCIDENT_DIRECTORY = "docs/incidents";
 export const INCIDENT_STATES = Object.freeze(["已落门槛", "缺门槛", "等 Andy", "仓库外"]);
 const HARD_GATE_STATES = new Set(["已落门槛", "等 Andy", "仓库外"]);
 const OPEN_STATES = new Set(INCIDENT_STATES.filter((state) => state !== "已落门槛"));
@@ -65,17 +66,68 @@ export function readIncidents(text) {
   return { incidents, errors };
 }
 
+export function readIncidentFile(name, text) {
+  const { incidents, errors } = readIncidents(text);
+  const expected = name.replace(/\.md$/, "");
+  const found = [...errors.map((error) => `INCIDENT_FILE_INVALID ${name} ${error}`)];
+  if (incidents.length !== 1) found.push(`INCIDENT_FILE_INVALID ${name} one incident per file`);
+  else if (incidents[0].id !== expected)
+    found.push(`INCIDENT_FILE_INVALID ${name} the file name must be the incident id`);
+  return { incidents, errors: found };
+}
+
+function combineIncidents(table, files) {
+  const incidents = [...table.incidents];
+  const errors = [...table.errors];
+  for (const { name, text } of files) {
+    const read = readIncidentFile(name, text);
+    incidents.push(...read.incidents);
+    errors.push(...read.errors);
+  }
+  return { incidents, errors };
+}
+
+export function readIncidentsAt(root, ref) {
+  const table = readIncidents(git(root, ["show", `${ref}:${INCIDENT_LIST}`]));
+  let names = [];
+  try {
+    names = git(root, ["ls-tree", "--name-only", ref, `${INCIDENT_DIRECTORY}/`])
+      .split("\n")
+      .filter((name) => name.endsWith(".md"))
+      .map((name) => path.posix.basename(name));
+  } catch {}
+  const files = names.map((name) => ({
+    name,
+    text: git(root, ["show", `${ref}:${INCIDENT_DIRECTORY}/${name}`]),
+  }));
+  return combineIncidents(table, files);
+}
+
+function readIncidentFiles(root) {
+  const directory = path.join(root, INCIDENT_DIRECTORY);
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .sort((left, right) => (left.name < right.name ? -1 : 1))
+    .map((entry) => ({
+      name: entry.name,
+      text: readFileSync(path.join(directory, entry.name), "utf8"),
+    }));
+}
+
 export function checkIncidentGates({ root = repositoryRoot } = {}) {
   const file = path.join(root, INCIDENT_LIST);
   if (!existsSync(file))
     return { incidents: [], errors: [`INCIDENT_LIST_MISSING ${INCIDENT_LIST}`] };
   let text;
+  let files;
   try {
     text = readFileSync(file, "utf8");
+    files = readIncidentFiles(root);
   } catch {
     return { incidents: [], errors: [`INCIDENT_LIST_UNREADABLE ${INCIDENT_LIST}`] };
   }
-  const { incidents, errors } = readIncidents(text);
+  const { incidents, errors } = combineIncidents(readIncidents(text), files);
   const runners = runnerText(root);
   const seen = new Set();
   for (const incident of incidents) {
@@ -234,19 +286,29 @@ function requiredCommits(root, activation) {
 }
 
 function countsAt(root, sha) {
-  let text;
   try {
-    text = git(root, ["show", `${sha}:${INCIDENT_LIST}`]);
+    return new Map(
+      readIncidentsAt(root, sha).incidents.map((incident) => [incident.id, incident.count]),
+    );
   } catch {
     return new Map();
   }
-  return new Map(readIncidents(text).incidents.map((incident) => [incident.id, incident.count]));
 }
 
 function commitsAddingRow(root, id) {
   return [
     ...new Set(
-      git(root, ["log", "-m", "--format=%H", "-S", `| ${id} |`, "HEAD", "--", INCIDENT_LIST])
+      git(root, [
+        "log",
+        "-m",
+        "--format=%H",
+        "-S",
+        `| ${id} |`,
+        "HEAD",
+        "--",
+        INCIDENT_LIST,
+        INCIDENT_DIRECTORY,
+      ])
         .split("\n")
         .filter(Boolean),
     ),

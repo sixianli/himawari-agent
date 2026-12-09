@@ -284,3 +284,5 @@ export function mailOf(item: ProactiveMailItem): ProactiveMail {
     ...(item.extra.participants === undefined ? {} : { participants: item.extra.participants }),
   };
 }
+
+export const LEGACY_ACCOUNT_KEY = "primary";

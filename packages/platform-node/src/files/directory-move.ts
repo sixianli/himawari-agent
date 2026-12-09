@@ -12,8 +12,6 @@ export interface DirectoryMoveProof {
   readonly device: string;
   readonly inode: string;
 }
-/** The fixed runner owns this private directory. Its receipt binds an inode, not
- * merely a destination name. Recovery is inspection only after resource release. */
 export function createDirectoryMoveJournal(input: {
   readonly scope: SandboxScope;
   readonly workspace: string;

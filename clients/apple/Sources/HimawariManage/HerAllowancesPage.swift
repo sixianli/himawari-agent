@@ -22,7 +22,7 @@ struct HerAllowancesPage: View {
             if let days = memory.allowanceDays {
                 Section {
                     Button { choosingDays = true } label: {
-                        SettingsRow(icon: nil, title: M.allowanceDaysTitle, value: M.allowanceDaysValue(days), chevron: true)
+                        SettingsRow(icon: nil, title: M.allowanceDaysTitle, value: M.allowanceDaysValue(days))
                     }
                     .buttonStyle(.pressable)
                 } footer: {

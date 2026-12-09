@@ -37,12 +37,11 @@ import type {
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
+  MemoryBasisStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
-  MemoryConsolidationStorePort,
-  MemoryConversationReviewStorePort,
   MemoryEpisodeStorePort,
   MemoryIndexStorePort,
   MemoryProjectionJobStatePort,
@@ -98,6 +97,8 @@ import {
   PORT_ERROR_CODES,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
+import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
+import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type {
   AgentAuthorityLease,
   AgentId,
@@ -154,9 +155,17 @@ export interface SqliteProductStateRepositoryOptions {
   readonly transactionScopeTimeoutMs?: number;
   readonly extraReadThreadBudget?: SqliteExtraReadThreadBudget;
   readonly proactiveSources?: SqliteWorkerConfiguration["proactiveSources"];
+  readonly checkpointIntervalMs?: number;
+  readonly onCheckpoint?: (checkpoint: SqliteBackgroundCheckpoint) => void;
+  readonly onCheckpointFailure?: (error: unknown) => void;
 }
 
 export const DEFAULT_TRANSACTION_SCOPE_TIMEOUT_MS = 2000;
+export const DEFAULT_CHECKPOINT_INTERVAL_MS = 1000;
+
+export interface SqliteBackgroundCheckpoint extends SqliteCheckpointResult {
+  readonly runMs: number;
+}
 
 interface TransactionScope {
   ended: boolean;
@@ -203,6 +212,12 @@ function validMinimumFreeBytes(value: number): number {
 const READ_WORKER_COUNT = 3;
 const SLOW_SCOPE_MILLISECONDS = 500;
 
+function validCheckpointInterval(value: number): number {
+  if (!Number.isInteger(value) || value < 10 || value > 600_000)
+    throw new RangeError("checkpointIntervalMs must be an integer between 10 and 600000");
+  return value;
+}
+
 function validScopeTimeout(value: number): number {
   if (!Number.isInteger(value) || value < 1 || value > 30_000)
     throw new RangeError("transactionScopeTimeoutMs must be an integer between 1 and 30000");
@@ -213,6 +228,11 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   readonly stateRoot: string;
   readonly databasePath: string;
   private readonly context: SqliteExecutionContext;
+  private readonly checkpointContext: SqliteExecutionContext;
+  private readonly checkpointTimer: NodeJS.Timeout;
+  private checkpointInFlight: Promise<void> | undefined;
+  private readonly onCheckpoint: ((checkpoint: SqliteBackgroundCheckpoint) => void) | undefined;
+  private readonly onCheckpointFailure: ((error: unknown) => void) | undefined;
   private readonly readContexts: SqliteExecutionContext[];
   private readonly startReadContext: () => Promise<SqliteExecutionContext>;
   private readonly readStarts = new Set<Promise<void>>();
@@ -235,6 +255,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     stateRoot: string;
     databasePath: string;
     context: SqliteExecutionContext;
+    checkpointContext: SqliteExecutionContext;
+    checkpointIntervalMs: number;
+    onCheckpoint: ((checkpoint: SqliteBackgroundCheckpoint) => void) | undefined;
+    onCheckpointFailure: ((error: unknown) => void) | undefined;
     readContext: SqliteExecutionContext;
     startReadContext: () => Promise<SqliteExecutionContext>;
     lock: StateRootLock;
@@ -248,6 +272,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     this.stateRoot = input.stateRoot;
     this.databasePath = input.databasePath;
     this.context = input.context;
+    this.checkpointContext = input.checkpointContext;
+    this.onCheckpoint = input.onCheckpoint;
+    this.onCheckpointFailure = input.onCheckpointFailure;
+    this.checkpointTimer = setInterval(
+      () => this.checkpointInBackground(),
+      input.checkpointIntervalMs,
+    );
+    this.checkpointTimer.unref();
     this.readContexts = [input.readContext];
     this.startReadContext = input.startReadContext;
     this.lock = input.lock;
@@ -274,6 +306,9 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       options.databasePath ?? path.join(stateRoot, "product.sqlite"),
     );
     const busyTimeoutMs = validBusyTimeout(options.busyTimeoutMs ?? 5000);
+    const checkpointIntervalMs = validCheckpointInterval(
+      options.checkpointIntervalMs ?? DEFAULT_CHECKPOINT_INTERVAL_MS,
+    );
     const scopeTimeoutMs = validScopeTimeout(
       options.transactionScopeTimeoutMs ?? DEFAULT_TRANSACTION_SCOPE_TIMEOUT_MS,
     );
@@ -326,7 +361,21 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
             ...(options.onOperation ? { onOperation: options.onOperation } : {}),
           },
         );
+      const checkpointContext = await SqliteExecutionContext.start(
+        {
+          databasePath,
+          writerSequence: migrations.length,
+          busyTimeoutMs,
+          minimumFreeBytes,
+          warningFreeBytes,
+        },
+        options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {},
+      ).catch(async (error) => {
+        await context.close();
+        throw error;
+      });
       const readContext = await startReadContext().catch(async (error) => {
+        await checkpointContext.close();
         await context.close();
         throw error;
       });
@@ -334,6 +383,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         stateRoot,
         databasePath,
         context,
+        checkpointContext,
+        checkpointIntervalMs,
+        onCheckpoint: options.onCheckpoint,
+        onCheckpointFailure: options.onCheckpointFailure,
         readContext,
         startReadContext,
         lock,
@@ -606,8 +659,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.memoryEpisodes();
   }
 
-  memoryConsolidation(): MemoryConsolidationStorePort {
-    return this.durable.memoryConsolidation();
+  memoryBasis(): MemoryBasisStorePort {
+    return this.durable.memoryBasis();
   }
 
   ownerRules(): OwnerRuleStorePort {
@@ -670,10 +723,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.memoryChangeBatches();
   }
 
-  memoryConversationReviews(): MemoryConversationReviewStorePort {
-    return this.durable.memoryConversationReviews();
-  }
-
   modelUsage(): ModelUsageStorePort {
     return this.durable.modelUsage();
   }
@@ -724,6 +773,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   actionLedger(): ActionLedgerStorePort {
     return this.durable.actionLedger();
+  }
+
+  developerMetrics(): DeveloperMetricsPort {
+    return this.durable.developerMetrics();
+  }
+
+  runObservations(): RunObservationStorePort {
+    return this.durable.runObservations();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {
@@ -807,6 +864,27 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.writeRequest("checkpoint", { mode });
   }
 
+  private checkpointInBackground(): void {
+    if (this.closed || this.checkpointInFlight) return;
+    const startedAt = performance.now();
+    this.checkpointInFlight = this.checkpointContext
+      .request<SqliteCheckpointResult>("checkpoint", { mode: "passive" })
+      .then(
+        (result) => {
+          this.onCheckpoint?.({
+            ...result,
+            runMs: Math.round(performance.now() - startedAt),
+          });
+        },
+        (error: unknown) => {
+          this.onCheckpointFailure?.(error);
+        },
+      )
+      .finally(() => {
+        this.checkpointInFlight = undefined;
+      });
+  }
+
   async operationalStatus(): Promise<SqliteOperationalStatus> {
     this.assertOpen();
     const worker = await this.context.request<
@@ -824,7 +902,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     while (this.scopeGate) await this.scopeGate;
     if (this.closed) return;
     this.closed = true;
+    clearInterval(this.checkpointTimer);
     try {
+      await this.checkpointInFlight;
+      await this.checkpointContext.close();
       await Promise.all(this.readStarts);
       await Promise.all(this.readContexts.map((read) => read.close()));
       await this.context.close();

@@ -50,14 +50,14 @@ async function copyRecovery(binding, prefix, schema, id, state) {
   return { ...result, spaceBefore: beforeSpace, spaceAfter: diskSpace() };
 }
 
-async function verifyRetainedRecovery(binding, expectedDigest) {
+async function verifyRetainedRecovery(binding, expectedDigest, light = false) {
   const id = recoveryIdForSchema(binding, currentSchema);
   const report = jsonFile(`${evidenceRoot}/s3_copy51-result.json`);
   assert(report.passed === true && report.action === "S3_COPY51", "__PKT_LABEL_UPPER___MAINTENANCE_RECOVERY_POINT_NOT_VERIFIED");
   requireStepBinding(report, "S3_COPY51", "__PKT_LABEL_UPPER___MAINTENANCE_RECOVERY_BINDING_CHANGED");
   assert(report.recovery?.method === recoveryMethod && report.recovery.recoveryId === id, "__PKT_LABEL_UPPER___MAINTENANCE_RECOVERY_POINT_CHANGED");
   const reference = jsonFile(`${evidenceRoot}/s3-copy-after__PKT_CURRENT_SCHEMA__.json`);
-  const proof = await verifyRawRecoveryPoint({ ...await recoveryOptions(binding, oldPrefix, currentSchema, id, reference.ledger), expectedDigest: expectedDigest ?? report.recovery.digest });
+  const proof = await verifyRawRecoveryPoint({ ...await recoveryOptions(binding, oldPrefix, currentSchema, id, reference.ledger), expectedDigest: expectedDigest ?? report.recovery.digest, light });
   assert.equal(proof.digest, report.recovery.digest, "__PKT_LABEL_UPPER___MAINTENANCE_RECOVERY_DIGEST_CHANGED");
   return { proof, reference };
 }
@@ -163,7 +163,7 @@ async function main(action) {
       report.after = retain("s7-config-apply-after__PKT_TARGET_SCHEMA__.json", applied);
     } else if (action === "S7_CATALOG_UPGRADE" && currentConfigurationStage(binding) === "prepared") {
       requirePassedStep("S7_CONFIG_APPLY");
-      report.recoveryReadback = (await verifyRetainedRecovery(binding)).proof;
+      report.recoveryReadback = (await verifyRetainedRecovery(binding, undefined, true)).proof;
       const resumed = readCatalogResume(binding);
       report.resume = resumed.approval;
       Object.assign(report, resumed.retained);
@@ -181,7 +181,7 @@ async function main(action) {
       report.postUpgradeState = retain("s7-post-upgrade-state.json", postUpgradeState(binding, after));
     } else if (action === "S7_CATALOG_UPGRADE") {
       requirePassedStep("S7_CONFIG_APPLY");
-      report.recoveryReadback = (await verifyRetainedRecovery(binding)).proof;
+      report.recoveryReadback = (await verifyRetainedRecovery(binding, undefined, true)).proof;
       const before = await readMaintenanceState(binding, newPrefix);
       requireSchemaGate(before, targetSchema);
       verifyHistoryUnchanged(jsonFile(`${evidenceRoot}/s7-preswitch-state.json`), before);

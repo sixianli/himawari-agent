@@ -27,7 +27,6 @@ async function assertPrivateDirectory(directory: string): Promise<void> {
     throw invalid();
 }
 
-/** Credentials and enrolment material travel through private files, never argv or diagnostics. */
 export async function runAccountCommand(arguments_: readonly string[]): Promise<unknown> {
   const action = arguments_[1];
   if (action !== "create" && action !== "recover") throw invalid();
@@ -133,7 +132,6 @@ export async function runAccountCommand(arguments_: readonly string[]): Promise<
     keys,
     activeKey: { keyRef: key[0].ref, kekVersion: key[0].version, dekVersion: "dek-v1" },
   });
-  // Opening the repository obtains the same exclusive state-root lock as the service.
   const repo = await SqliteProductStateRepository.open({
     stateRoot: configuration.stateRoot,
     databasePath: path.join(configuration.stateRoot, "data", "product.sqlite"),

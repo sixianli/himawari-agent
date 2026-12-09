@@ -299,9 +299,10 @@ beforeEach(() => {
     "mcpOAuth",
     "mcpConnections",
     "proactive",
-    "memoryConsolidation",
+    "memoryBasis",
     "threadRepository",
     "sensitiveInterceptions",
+    "developerMetrics",
   ])
     repository[key] = vi.fn(() => ({}));
   repository["ledgerObservation"] = vi.fn(() => ({
@@ -789,12 +790,14 @@ function web() {
     "runExecutionSource",
     "modelBudgetPort",
     "modelUsage",
+    "runObservations",
     "decisionLedger",
     "perception",
     "pairedDevices",
     "deviceActions",
     "vault",
     "subthreads",
+    "threadArtifacts",
     "appConnections",
     "actionLedger",
   ])
@@ -1184,9 +1187,9 @@ describe("service request readiness and runtime callbacks", () => {
     const source = readFileSync(new URL("../src/service-main.ts", import.meta.url), "utf8");
     for (const event of [
       "thread-title.failed",
-      "memory-capture.failed",
+      "memory-dream.failed",
       "memory-episode.failed",
-      "memory-consolidation.failed",
+      "memory-cascade.failed",
       "conversation-turn.failed",
     ]) {
       const start = source.indexOf(`event: "${event}"`);

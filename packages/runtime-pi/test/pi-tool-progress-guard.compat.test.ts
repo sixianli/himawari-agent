@@ -59,19 +59,26 @@ it("[ADR-0257] stops after the configured refusals in a row or in total, and kee
   const limits = { consecutive: 3, total: 5 };
   let guard = new PiToolProgressGuard(undefined, limits);
   for (let i = 0; i < 2; i++)
-    guard.observe("reminder_set", { text: `a${i}` }, "refused", true, "action_rule_refused", true);
+    guard.observe(
+      "reminder_create",
+      { text: `a${i}` },
+      "refused",
+      true,
+      "action_rule_refused",
+      true,
+    );
   guard = new PiToolProgressGuard(guard.snapshot(), limits);
   expect(guard.blocked).toBe(false);
-  guard.observe("reminder_set", { text: "a2" }, "refused", true, "action_rule_refused", true);
+  guard.observe("reminder_create", { text: "a2" }, "refused", true, "action_rule_refused", true);
   expect(guard.blocked).toBe(true);
 
   const total = new PiToolProgressGuard(undefined, limits);
   for (let i = 0; i < 4; i++) {
-    total.observe("rule_set", { text: `r${i}` }, "refused", true, undefined, true);
+    total.observe("rule_create", { text: `r${i}` }, "refused", true, undefined, true);
     total.observe("read", { path: `file-${i}` }, `content ${i}`, false);
   }
   expect(total.blocked).toBe(false);
-  total.observe("rule_set", { text: "r4" }, "refused", true, undefined, true);
+  total.observe("rule_create", { text: "r4" }, "refused", true, undefined, true);
   expect(total.blocked).toBe(true);
 
   const untouched = new PiToolProgressGuard(undefined, limits);

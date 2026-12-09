@@ -27,9 +27,6 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 
-/** Fixed installation diagnostic in an exclusively created, separate database.
- * Synthetic initial rows are not user approvals, model output or host qualification.
- * Every admission, start CAS and recovery below uses the production SQLite ports. */
 export async function qualifySandboxJournal(evidenceRoot: string) {
   const root = await mkdtemp(path.join(evidenceRoot, "journal-"));
   const databasePath = path.join(root, "product.sqlite");

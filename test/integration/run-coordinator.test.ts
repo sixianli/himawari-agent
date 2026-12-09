@@ -5,6 +5,7 @@ import {
   RunCoordinator,
   type RunExecutionLeaseClaim,
   RunStateCommitCoordinator,
+  type RuntimeCancelReason,
   type RuntimeEvent,
   type RuntimeRequest,
   type RuntimeToolInvocation,
@@ -237,38 +238,47 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     await setup.coordinator.execute(setup.input);
     expect(requests).toHaveLength(3);
   });
-  it("fails a durable approval wait at the original deadline without entering Pi again", async () => {
-    const suffix = "expired-suspension";
+  it("[ADR-0299] does not count time spent waiting for the owner's answer against the Run deadline", async () => {
+    const suffix = "paused-suspension";
     const runId = createRunId(`run-${suffix}`);
-    let attempts = 0;
+    const requests: RuntimeRequest[] = [];
     const runtime: AgentRuntimePort = {
-      async *run() {
-        attempts += 1;
-        yield {
-          type: "runtime.suspended",
-          runId,
-          occurredAt: T1,
-          continuationRef: "expired-continuation",
-          approval: {
-            approvalRequestId: "pending",
-            semanticSnapshotHash: "frozen",
-            expiresAt: "2099-01-01T00:00:00.000Z",
-          },
-        };
+      async *run(request) {
+        requests.push(request);
+        if (requests.length <= 2)
+          yield {
+            type: "runtime.suspended",
+            runId,
+            occurredAt: T1,
+            continuationRef: `paused-continuation-${requests.length}`,
+            approval: {
+              approvalRequestId: `paused-approval-${requests.length}`,
+              semanticSnapshotHash: "frozen",
+              expiresAt: "2026-09-01T00:00:00.000Z",
+            },
+          };
+        else
+          yield {
+            type: "runtime.completed",
+            runId,
+            occurredAt: T2,
+            output: { kind: "assistant-answer", contentRef: "final-paused-answer" },
+          };
       },
       async cancel() {},
     };
     const setup = await fixture(suffix, runtime);
-    const input = { ...setup.input, executionDeadlineAt: T2 };
-    await setup.coordinator.execute(input);
-    setup.clock.set(T2);
-    const result = await setup.coordinator.execute(input);
-    expect(result.run.run.status).toBe("failed");
-    expect(result.checkpoint).toMatchObject({
-      phase: "failed",
-      diagnosticCode: "RUN_EXECUTION_DEADLINE_EXCEEDED",
-    });
-    expect(attempts).toBe(1);
+    const input = { ...setup.input, executionDeadlineAt: "2026-08-25T00:00:15.000Z" };
+    setup.clock.set("2026-08-25T00:00:05.000Z");
+    expect((await setup.coordinator.execute(input)).run.run.status).toBe("awaiting_approval");
+    setup.clock.set("2026-08-25T00:00:30.000Z");
+    const second = await setup.coordinator.execute(input);
+    expect(second.run.run.status).toBe("awaiting_approval");
+    expect(requests[1]?.executionDeadlineAt).toBe("2026-08-25T00:00:40.000Z");
+    setup.clock.set("2026-08-25T00:00:50.000Z");
+    const third = await setup.coordinator.execute(input);
+    expect(third.run.run.status).toBe("completed");
+    expect(requests[2]?.executionDeadlineAt).toBe("2026-08-25T00:01:00.000Z");
   });
   it("does not resume a cancelled approval wait after a late decision", async () => {
     const suffix = "cancel-suspension";
@@ -303,8 +313,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     });
     const resumed = await setup.coordinator.execute(setup.input);
     expect(resumed.run.run.status).toBe("cancelled");
-    // The reference Run adapter checks terminal dispatch here; SQLite tests below
-    // cover atomic cancellation of the checkpoint and lease.
     expect(attempts).toBe(1);
   });
   it("interrupts the runtime at its deadline without accepting a late successful answer", async () => {
@@ -347,7 +355,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       await running;
       await vi.advanceTimersByTimeAsync(1000);
       await rejected;
-      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(runId, "execution_interrupted");
       expect((await setup.runs.readRun(runId))?.run.status).toBe("running");
       expect((await setup.adapters.runCheckpoints.read(runId))?.checkpoint).toMatchObject({
         phase: "runtime_running",
@@ -863,7 +871,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     const released = new Promise<void>((resolve) => {
       releaseRuntime = resolve;
     });
-    let cancelled = false;
+    let cancelled: RuntimeCancelReason | undefined;
     const blockingRuntime: AgentRuntimePort = {
       async *run(_request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
         signalStarted?.();
@@ -877,8 +885,8 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
           };
         }
       },
-      async cancel(cancelledRunId) {
-        if (cancelledRunId === runId) cancelled = true;
+      async cancel(cancelledRunId, reason) {
+        if (cancelledRunId === runId) cancelled = reason;
         releaseRuntime?.();
       },
     };
@@ -898,7 +906,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       run: { run: { status: "cancelled" } },
       checkpoint: { terminalStatus: "cancelled" },
     });
-    expect(cancelled).toBe(true);
+    expect(cancelled).toBe("run_cancelled");
   });
 });
 

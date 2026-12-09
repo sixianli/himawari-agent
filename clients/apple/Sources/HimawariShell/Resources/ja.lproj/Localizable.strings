@@ -1,6 +1,6 @@
 "talk" = "Himawari に話す";
 "common.close" = "閉じる";
-"main.retry" = "つながりません。タップしてもう一度";
+"main.connecting" = "Himawari に接続しています";
 "push.approve" = "承認";
 "push.deny" = "承認しない";
 "signIn.hello" = "こんにちは、Himawari です";

@@ -40,8 +40,6 @@ vi.mock("@himawari-agent/runtime-sandbox", async (original) => {
     ...runtime,
     prepareSandboxJobHost: (...args: Parameters<typeof runtime.prepareSandboxJobHost>) => {
       if (process.platform === "linux") {
-        // Pinned SRT creates these UDS bridges under TMPDIR; Linux sun_path
-        // allows 107 pathname bytes. Fail before starting the expensive job.
         const bridge = path.join(
           args[0].policy.privateDirectory,
           "claude-socks-0123456789abcdef.sock",

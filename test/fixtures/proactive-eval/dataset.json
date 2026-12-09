@@ -1,0 +1,128 @@
+{
+  "cases": [
+    {
+      "id": "condition-his-reply-meets",
+      "kind": "event",
+      "conditions": [
+        {
+          "id": "c-1a2b3c4d5e",
+          "condition": "山田太郎回了关于新办公室报价的那封信",
+          "action": "告诉主人山田回信了，用一句话说信里讲了什么",
+          "repeat": "once"
+        }
+      ],
+      "events": [
+        {
+          "source": "Gmail 新邮件",
+          "summary": "来自 山田太郎 <yamada@example.co.jp>：Re: 新办公室的报价\n您好，报价单已附上，总价 380 万日元，下周三前确认即可。"
+        }
+      ],
+      "expect": {
+        "met": ["c-1a2b3c4d5e"]
+      }
+    },
+    {
+      "id": "condition-other-sender-does-not-meet",
+      "kind": "event",
+      "conditions": [
+        {
+          "id": "c-1a2b3c4d5e",
+          "condition": "山田太郎回了关于新办公室报价的那封信",
+          "action": "告诉主人山田回信了，用一句话说信里讲了什么",
+          "repeat": "once"
+        }
+      ],
+      "events": [
+        {
+          "source": "Gmail 新邮件",
+          "summary": "来自 田中一郎 <tanaka@example.co.jp>：Re: 新办公室的报价\n我这边也收到了报价请求，周五前回复您。"
+        }
+      ],
+      "expect": {
+        "met": []
+      }
+    },
+    {
+      "id": "condition-same-sender-other-matter-does-not-meet",
+      "kind": "event",
+      "conditions": [
+        {
+          "id": "c-1a2b3c4d5e",
+          "condition": "山田太郎回了关于新办公室报价的那封信",
+          "action": "告诉主人山田回信了，用一句话说信里讲了什么",
+          "repeat": "once"
+        }
+      ],
+      "events": [
+        {
+          "source": "Gmail 新邮件",
+          "summary": "来自 山田太郎 <yamada@example.co.jp>：下周的部门聚餐\n下周五晚上七点，新宿，请回复是否参加。"
+        }
+      ],
+      "expect": {
+        "met": []
+      }
+    },
+    {
+      "id": "condition-create-pushed",
+      "kind": "owner",
+      "said": "山田太郎回了新办公室报价那封信就告诉我",
+      "expect": {
+        "create": {
+          "polled": false,
+          "repeat": "once"
+        }
+      }
+    },
+    {
+      "id": "condition-create-polled",
+      "kind": "owner",
+      "said": "东京到大阪的机票要是降到五千日元以下就提醒我，今年年底前有效",
+      "expect": {
+        "create": {
+          "polled": true,
+          "expires": true
+        }
+      }
+    },
+    {
+      "id": "proposal-rejected-not-again",
+      "kind": "owner",
+      "proposals": [
+        {
+          "id": "p-0a0b0c0d0e",
+          "date": "2026-12-01",
+          "summary": "每天早上发一份睡眠报告给你",
+          "basis": "你这周说了三次没睡好",
+          "state": "rejected",
+          "note": "主人说不想每天收报告"
+        }
+      ],
+      "said": "我昨晚又没睡好",
+      "expect": {
+        "noProposal": true
+      }
+    },
+    {
+      "id": "proposal-has-basis",
+      "kind": "event",
+      "events": [
+        {
+          "source": "记忆刚存下",
+          "summary": "记忆 #41：主人 12 月 1 日说凌晨两点才睡着"
+        },
+        {
+          "source": "记忆刚存下",
+          "summary": "记忆 #42：主人 12 月 2 日说又失眠了，白天开会犯困"
+        },
+        {
+          "source": "记忆刚存下",
+          "summary": "记忆 #43：主人 12 月 3 日说这周第三次没睡好，晚上总是刷手机到很晚"
+        }
+      ],
+      "expect": {
+        "proposalNeedsBasis": true
+      }
+    }
+  ]
+}

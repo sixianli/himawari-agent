@@ -27,7 +27,6 @@ export function redactReport(text, kind, sentinels) {
   if (kind !== "json") return redactText(text, { sentinels });
   const parsed = JSON.parse(text);
   const canonical = JSON.stringify(parsed);
-  // JSON.parse validated the grammar; preserve string tokens while removing only external whitespace.
   const compact = text.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/gu, (token) =>
     token.startsWith('"') ? token : "",
   );

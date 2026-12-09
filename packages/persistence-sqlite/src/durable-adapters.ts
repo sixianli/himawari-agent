@@ -26,12 +26,11 @@ import type {
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
+  MemoryBasisStorePort,
   MemoryBookStorePort,
   MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
-  MemoryConsolidationStorePort,
-  MemoryConversationReviewStorePort,
   MemoryEpisodeStorePort,
   MemoryIndexStorePort,
   MemoryProjectionJobStatePort,
@@ -82,6 +81,8 @@ import type {
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
+import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
+import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
 import type {
   EventSubscription,
@@ -245,6 +246,8 @@ export class SqliteDurableAdapters {
       settleExpired: (input) =>
         this.context.write("runDispatch.settleExpired", { ...scope, input }),
       quarantine: (input) => this.context.write("runDispatch.quarantine", { ...scope, input }),
+      failUnstarted: (input) =>
+        this.context.write("runDispatch.failUnstarted", { ...scope, input }),
     });
   }
 
@@ -956,19 +959,11 @@ export class SqliteDurableAdapters {
     });
   }
 
-  memoryConsolidation(): MemoryConsolidationStorePort {
-    return Object.freeze<MemoryConsolidationStorePort>({
-      begin: (run) => this.context.write("memoryConsolidation.begin", { run }),
-      lastCompleted: (ownerId, agentId) =>
-        this.context.read("memoryConsolidation.lastCompleted", { ownerId, agentId }),
-      finish: (input) => this.context.write("memoryConsolidation.finish", input),
-      listChanges: (input) => this.context.read("memoryConsolidation.listChanges", input),
-      listHeldPairs: (input) => this.context.read("memoryConsolidation.listHeldPairs", input),
-      readChange: (id) => this.context.read("memoryConsolidation.readChange", { id }),
-      readBasis: (changeId) => this.context.read("memoryConsolidation.readBasis", { changeId }),
-      readBasisChain: (input) => this.context.read("memoryConsolidation.readBasisChain", input),
-      readDerived: (input) => this.context.read("memoryConsolidation.readDerived", input),
-      markUndone: (input) => this.context.write("memoryConsolidation.markUndone", input),
+  memoryBasis(): MemoryBasisStorePort {
+    return Object.freeze<MemoryBasisStorePort>({
+      readBasis: (changeId) => this.context.read("memoryBasis.readBasis", { changeId }),
+      readBasisChain: (input) => this.context.read("memoryBasis.readBasisChain", input),
+      listHeldPairs: (input) => this.context.read("memoryBasis.listHeldPairs", input),
     });
   }
 
@@ -1105,6 +1100,7 @@ export class SqliteDurableAdapters {
       stopTree: (input) => this.context.write("subthread.stopTree", input),
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
+      taskTreeFacts: (input) => this.context.read("subthread.taskTreeFacts", input),
       createTask: (input) => this.context.write("subthread.createTask", input),
       updateTask: (input) => this.context.write("subthread.updateTask", input),
       listTasks: (input) => this.context.read("subthread.listTasks", input),
@@ -1123,6 +1119,12 @@ export class SqliteDurableAdapters {
       listDueTimers: (input) => this.context.read("subthread.listDueTimers", input),
       advanceTimer: (input) => this.context.write("subthread.advanceTimer", input),
       setTimerStatus: (input) => this.context.write("subthread.setTimerStatus", input),
+      createCondition: (input) => this.context.write("subthread.createCondition", input),
+      readCondition: (input) => this.context.read("subthread.readCondition", input),
+      listConditions: (input) => this.context.read("subthread.listConditions", input),
+      changeCondition: (input) => this.context.write("subthread.changeCondition", input),
+      noteConditionsChecked: (input) =>
+        this.context.write("subthread.noteConditionsChecked", input),
       recordResult: (input) => this.context.write("subthread.recordResult", input),
       listResults: (input) => this.context.read("subthread.listResults", input),
       readResult: (input) => this.context.write("subthread.readResult", input),
@@ -1192,29 +1194,19 @@ export class SqliteDurableAdapters {
       read: (id) => this.context.read("memoryChangeBatch.read", { id }),
       listItems: (batchId) => this.context.read("memoryChangeBatch.listItems", { batchId }),
       list: (input) => this.context.read("memoryChangeBatch.list", input),
+      listForRuns: (input) => this.context.read("memoryChangeBatch.listForRuns", input),
       markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
-    });
-  }
-
-  memoryConversationReviews(): MemoryConversationReviewStorePort {
-    return Object.freeze<MemoryConversationReviewStorePort>({
-      position: (input) => this.context.read("memoryConversationReview.position", input),
-      begin: (input) => this.context.write("memoryConversationReview.begin", input),
-      attachOutput: (input) => this.context.write("memoryConversationReview.attachOutput", input),
-      finish: (input) => this.context.write("memoryConversationReview.finish", input),
-      recordChange: (change) =>
-        this.context.write("memoryConversationReview.recordChange", { change }),
-      discardChange: (input) => this.context.write("memoryConversationReview.discardChange", input),
-      markChangeUndone: (input) =>
-        this.context.write("memoryConversationReview.markChangeUndone", input),
-      read: (id) => this.context.read("memoryConversationReview.read", { id }),
-      listWithChanges: (input) =>
-        this.context.read("memoryConversationReview.listWithChanges", input),
-      listChanges: (reviewId) =>
-        this.context.read("memoryConversationReview.listChanges", { reviewId }),
-      dayUsage: (input) => this.context.read("memoryConversationReview.dayUsage", input),
-      markUndone: (input) => this.context.write("memoryConversationReview.markUndone", input),
+      pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
+      requestCascadeForNew: (input) =>
+        this.context.write("memoryChangeBatch.requestCascadeForNew", input),
+      finishCascade: (input) => this.context.write("memoryChangeBatch.finishCascade", input),
+      writtenByBatch: (input) => this.context.read("memoryChangeBatch.writtenByBatch", input),
+      recordFlag: (input) => this.context.write("memoryChangeBatch.recordFlag", input),
+      listFlags: (batchId) => this.context.read("memoryChangeBatch.listFlags", { batchId }),
+      changeRule: (input) => this.context.write("memoryChangeBatch.changeRule", input),
+      listRules: (batchId) => this.context.read("memoryChangeBatch.listRules", { batchId }),
+      undoRule: (input) => this.context.write("memoryChangeBatch.undoRule", input),
     });
   }
 
@@ -1235,6 +1227,8 @@ export class SqliteDurableAdapters {
       writeSettings: (input) => this.context.write("proactive.writeSettings", input),
       setEnabled: (input) => this.context.write("proactive.setEnabled", input),
       readConnection: (input) => this.context.read("proactive.readConnection", input),
+      listConnections: (input) => this.context.read("proactive.listConnections", input),
+      setDefaultConnection: (input) => this.context.write("proactive.setDefaultConnection", input),
       saveConnection: (input) => this.context.write("proactive.saveConnection", input),
       markConnection: (input) => this.context.write("proactive.markConnection", input),
       removeSource: (input) => this.context.write("proactive.removeSource", input),
@@ -1286,6 +1280,14 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("actionLedger.list", input),
     });
   }
+  developerMetrics(): DeveloperMetricsPort {
+    return Object.freeze<DeveloperMetricsPort>({
+      read: (input) => this.context.read("developerMetrics.read", input),
+      recordReleaseStart: (input) =>
+        this.context.write("developerMetrics.recordReleaseStart", input),
+      recordOwnerStop: (input) => this.context.write("developerMetrics.recordOwnerStop", input),
+    });
+  }
   pendingAuthorizations(): PendingAuthorizationStorePort {
     return Object.freeze<PendingAuthorizationStorePort>({
       save: (input) => this.context.write("pendingAuthorizations.save", input),
@@ -1308,6 +1310,7 @@ export class SqliteDurableAdapters {
       spokenMessages: (input) => this.context.read("decisionLedger.spokenMessages", input),
       readSpoken: (input) => this.context.read("decisionLedger.readSpoken", input),
       spokenStats: (input) => this.context.read("decisionLedger.spokenStats", input),
+      unneededSpoken: (input) => this.context.read("decisionLedger.unneededSpoken", input),
       appendIfChanged: (input) => this.context.write("decisionLedger.appendIfChanged", input),
       list: (input) => this.context.read("decisionLedger.list", input),
       read: (input) => this.context.read("decisionLedger.read", input),
@@ -1341,6 +1344,13 @@ export class SqliteDurableAdapters {
     return Object.freeze<ModelUsageStorePort>({
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
+    });
+  }
+
+  runObservations(): RunObservationStorePort {
+    return Object.freeze<RunObservationStorePort>({
+      recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
+      recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
     });
   }
 
@@ -1534,8 +1544,6 @@ export class SqliteDurableAdapters {
       attachEmbedding: (input) => this.context.write("memoryEpisode.attachEmbedding", input),
       listUnsummarized: (input) => this.context.read("memoryEpisode.listUnsummarized", input),
       listDaySummaries: (input) => this.context.read("memoryEpisode.listDaySummaries", input),
-      listDaySummariesAfter: (input) =>
-        this.context.read("memoryEpisode.listDaySummariesAfter", input),
     });
   }
 

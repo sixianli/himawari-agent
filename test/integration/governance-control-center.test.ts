@@ -290,9 +290,7 @@ async function fixture(
     async query() {
       throw new Error("unexpected non-governance query");
     },
-    async *subscribe() {
-      // No governance-specific stream events in this adapter.
-    },
+    async *subscribe() {},
   };
   const dependencyReads: GovernanceDependencyReadPort = {
     async listTaskRefsByCapability() {
@@ -460,11 +458,11 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     expect(legacy).toMatchObject({ payload: { display: null } });
   });
 
-  it("[ADR-0285] shows an approval asked from a subthread as coming from the main conversation, and leaves other threads as frozen", async () => {
+  it("[ADR-0285] shows an approval asked from a subthread as coming from the main conversation with its task and subthread named, and leaves other threads as frozen", async () => {
     const setup = await fixture({
       approvalOrigin: async (threadId) =>
         threadId === "thread-governance-ui"
-          ? { threadId: "main", threadTitle: "和她的对话" }
+          ? { threadId: "main", threadTitle: "和她的对话", task: "找牙医", subthread: "查价格" }
           : null,
     });
     const frozen = { threadId: "thread-governance-ui", threadTitle: "查航班" };
@@ -491,10 +489,23 @@ describe("S4 Task 11 governance Control Center boundary", () => {
       return setup.reads.query(query("approval.detail", `${id}-detail`, { approvalRequestId: id }));
     };
     expect(await create("approval-subthread", "thread-governance-ui")).toMatchObject({
-      payload: { display: { origin: { threadId: "main", threadTitle: "和她的对话" } } },
+      payload: {
+        display: {
+          origin: {
+            threadId: "main",
+            threadTitle: "和她的对话",
+            task: "找牙医",
+            subthread: "查价格",
+          },
+        },
+      },
     });
     expect(await create("approval-own-thread", "thread-other")).toMatchObject({
-      payload: { display: { origin: { threadId: "thread-other", threadTitle: "查航班" } } },
+      payload: {
+        display: {
+          origin: { threadId: "thread-other", threadTitle: "查航班", task: null, subthread: null },
+        },
+      },
     });
   });
 
@@ -754,6 +765,26 @@ describe("S4 Task 11 governance Control Center boundary", () => {
         }),
       }),
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
+  });
+
+  it("refuses an approval that needs the owner present when it arrives without a confirmation, but lets a denial through", async () => {
+    const setup = await fixture();
+    const unconfirmed = (decision: "approved" | "denied", suffix: string) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", `command-${suffix}`, `idem-${suffix}`, {
+          approvalRequestId: setup.approval.id,
+          expectedRevision: 1,
+          decision,
+          semanticSnapshotHash: setup.approval.semanticSnapshotHash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: null,
+        }),
+      });
+    await expect(unconfirmed("approved", "no-face")).rejects.toMatchObject({
+      code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+    });
+    expect((await unconfirmed("denied", "deny-no-face")).resultRef).toBeTruthy();
   });
 
   it("does not authorize a critical approval from a matching ref without valid freshness evidence", async () => {

@@ -316,7 +316,6 @@ export function resolveCoverageDiff({ root, context, sources, sourceState = "com
           )
         : [];
     changed[filename] = hunks.flatMap((hunk) => {
-      // Preserve each head line: merge-only insertions must not enter the PR denominator.
       if (hunk.newCount)
         return Array.from({ length: hunk.newCount }, (_, index) => {
           const line = mapLineToTested(hunk.newStart + index, shift);
@@ -577,7 +576,6 @@ export function main(argv = process.argv.slice(2)) {
     files: Object.keys(analysis.files).length,
     diff,
   };
-  // Recheck all sources after parsing the report; concurrent edits invalidate the measurement.
   verifySnapshot(current, createSnapshot({ root, context, policy, sourceState }));
   writeOutput(root, args["--output"], result);
   if (mode === "measure" && result.status === "passed") {

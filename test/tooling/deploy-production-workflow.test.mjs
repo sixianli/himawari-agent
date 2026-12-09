@@ -102,6 +102,15 @@ describe("自动上线选哪个提交", () => {
     });
   });
 
+  it("确认后等 10 分钟再上线，让这段时间内的合并并成一次；手动触发不等", () => {
+    expect(target.env.DEPLOY_DEBOUNCE_SECONDS).toContain(
+      "github.event_name == 'workflow_run' && '600'",
+    );
+    expect(target.env.DEPLOY_DEBOUNCE_SECONDS).toContain("|| '0'");
+    expect(target.run).toContain("deploy-batch.mjs");
+    expect(target.run).toContain("DEPLOY_BATCH_UNAVAILABLE");
+  });
+
   it("同一时间只排一个待上线的运行，新的替换旧的，正在跑的不取消", () => {
     expect(workflow.concurrency).toEqual({
       group: "deploy-production",

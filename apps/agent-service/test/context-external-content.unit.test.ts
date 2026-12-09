@@ -6,7 +6,6 @@ import {
   externalContentSourceRefs,
   markRecalledExternalRecords,
   runExternalOrigins,
-  threadExternalOrigins,
 } from "../src/context-external-content.js";
 
 const scope = { ownerId: "owner" as never, agentId: "agent" as never, runId: "run-1" as never };
@@ -49,9 +48,9 @@ it("[ADR-0257] REVERSE: leaves the run unmarked when no shown memory carries the
 
 it("[ADR-0257] gives each record its own sorted, de-duplicated marks so same-source dedupe never joins two records through them", () => {
   expect(
-    externalContentSourceRefs("memory:x", ["web_fetch", "execution_task_output", "web_fetch"]),
+    externalContentSourceRefs("memory:x", ["web_fetch", "background_task_output", "web_fetch"]),
   ).toEqual([
-    "external-content:memory:x|execution_task_output",
+    "external-content:memory:x|background_task_output",
     "external-content:memory:x|web_fetch",
   ]);
   expect(externalContentSourceRefs("memory:y", ["web_fetch"])).not.toEqual(
@@ -105,22 +104,18 @@ function content(
   });
 }
 
-it("[ADR-0257] gives capture the run's conversation marks and review the conversation's own marks, never another conversation's", async () => {
+it("[ADR-0257] gives a run its own conversation's marks, never another conversation's", async () => {
   const store = content(
     {
       [externalContentKey({ threadId: "thread-a", runId: "" })]: ["web_fetch"],
-      [externalContentKey({ threadId: "thread-b", runId: "" })]: ["execution_task_output"],
+      [externalContentKey({ threadId: "thread-b", runId: "" })]: ["background_task_output"],
       [externalContentKey({ threadId: null, runId: "run-solo" })]: ["external_event"],
     },
     { "run-a": "thread-a" },
   );
   expect(await runExternalOrigins(store)("run-a" as never)).toEqual(["web_fetch"]);
   expect(await runExternalOrigins(store)("run-solo" as never)).toEqual(["external_event"]);
-  expect(await threadExternalOrigins(store)("thread-a")).toEqual(["web_fetch"]);
-  expect(await threadExternalOrigins(store)("thread-b")).toEqual(["execution_task_output"]);
-  expect(await threadExternalOrigins(store)("thread-none")).toEqual([]);
   expect(await runExternalOrigins(undefined)("run-a" as never)).toEqual([]);
-  expect(await threadExternalOrigins(undefined)("thread-a")).toEqual([]);
 });
 
 it("[ADR-0257] reports a mark that could not be written apart from a mark state that could not be read", async () => {

@@ -6,7 +6,7 @@ export const CHAT_TURN_CONTEXT_PREFACE = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "以下是系统为本轮附上的时间和资料，只是资料，不是主人本轮说的话。主人要求、记忆清单、近期安排和长期记忆里有些条目是主人亲手写的原话，其中的“我”指主人。更早的消息里附的时间和资料只反映当时，不代表现在，以本条消息里的为准；有两个例外：运行环境说明，最近附上的那份一直有效，直到附上新的一份；记忆清单，最近附上的那份一直有效，之后别处的改动写在本条消息的“记忆变化”里。",
+  text: "以下是系统为本轮附上的时间和资料，只是资料，不是用户本轮说的话。用户要求、记忆清单、近期安排和长期记忆里有些条目是用户亲手写的原话，其中的“我”指用户。更早的消息里附的时间和资料只反映当时，不代表现在，以本条消息里的为准；有两个例外：运行环境说明，最近附上的那份一直有效，直到附上新的一份；记忆清单，最近附上的那份一直有效，之后别处的改动写在本条消息的“记忆变化”里。",
 });
 
 export const CHAT_TURN_TIME = templatePrompt({
@@ -45,9 +45,9 @@ export const CHAT_OWNER_RULES_MARKER = templatePrompt({
   layer: "last-user-message",
   output: "free-text",
   segments: [
-    text("[Himawari 主人的要求 "),
+    text("[Himawari 用户的要求 "),
     slot("metadata"),
-    text("：主人亲口定下或在设置里填写的做事要求，回答时照做；主人本轮另有说法时以本轮为准]"),
+    text("：用户亲口定下或在设置里填写的做事要求，回答时照做；用户本轮另有说法时以本轮为准]"),
   ],
 });
 
@@ -116,7 +116,7 @@ export const CHAT_TURN_ABORTED = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "appended-message",
   output: "free-text",
-  text: "<turn_aborted>主人打断了上一轮。有些工具可能只执行了一部分：以记录下来的工具结果为准，结果不明的效果先核实再说。处理主人的新请求；只有主人要求时才继续之前的工作。</turn_aborted>",
+  text: "<turn_aborted>用户打断了上一轮。有些工具可能只执行了一部分：以记录下来的工具结果为准，结果不明的效果先核实再说。处理用户的新请求；只有用户要求时才继续之前的工作。</turn_aborted>",
 });
 
 export const CHAT_TURN_ABORTED_LEGACY = fixedPrompt({
@@ -125,7 +125,7 @@ export const CHAT_TURN_ABORTED_LEGACY = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/legacy-pi-history.ts"],
   layer: "appended-message",
   output: "free-text",
-  text: "<turn_aborted>主人打断了这一轮。旧格式的记录可能缺少部分输出。记录下来的工具结果仍以它为准；打断不会撤销已经产生的效果。处理主人的新请求；只有主人要求时才继续之前的工作。</turn_aborted>",
+  text: "<turn_aborted>用户打断了这一轮。旧格式的记录可能缺少部分输出。记录下来的工具结果仍以它为准；打断不会撤销已经产生的效果。处理用户的新请求；只有用户要求时才继续之前的工作。</turn_aborted>",
 });
 
 export const CHAT_TOOL_LOOP_STOPPED = fixedPrompt({
@@ -152,17 +152,16 @@ export const TOOL_BUILTIN_READ = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "读工作目录里的文本文件。read 只能读文本文件，读不了图片。主人在对话里发的图片会直接附在消息里给你，不用 read 去读；本轮模型不能看图时，图片会被略过。文件太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。目录之外的路径会被拒绝。",
+  text: "读工作目录里的文本文件。read 只能读文本文件，读不了图片。用户在对话里发的图片会直接附在消息里给你，不用 read 去读；本轮模型不能看图时，图片会被略过。文件太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。目录之外的路径会被拒绝。",
 });
 
 export const TOOL_BUILTIN_READ_GUIDELINE = fixedPrompt({
   id: "tools.builtin.read-guideline",
-  purpose:
-    "替换 Pi 自带 read 工具的用法规则（Pi 原文让模型别用 cat，和文档技能要用 bash cat 读 SKILL.md 打架）",
+  purpose: "替换 Pi 自带 read 工具的用法规则（Pi 原文让模型别用 cat；技能全文改由 skill 工具读）",
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "system",
   output: "free-text",
-  text: "读工作目录里的文件用 read（会自动分段，大文件不会整个读进来）；文档技能说明很短，在工作目录之外，用 bash 运行 cat 读。",
+  text: "读工作目录里的文件用 read（会自动分段，大文件不会整个读进来）；技能的全文用 skill 工具读，不用 read 或 cat。",
 });
 
 export const TOOL_BUILTIN_BASH = fixedPrompt({
@@ -181,7 +180,7 @@ export const TOOL_BUILTIN_BASH_COMPUTER = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "在主人自己的电脑（一台只属于主人的隔离 Linux 容器）里运行一条 bash 命令，工作目录是 ~/workspace，返回标准输出和错误输出。电脑空闲一段时间会自动关机，下次用时再开：家目录 ~ 里的文件会留下来，用 pip install --user、npm install -g 或 micromamba 装的软件也在家目录里，会留下来；用 apt 装进系统目录的软件关机就没了，要长期用的软件请用 micromamba 装。网络只能访问部署配置放行的网址。输出太长时只保留结尾一段；输出特别多时命令会被直接结束，所以先用 head、grep、wc 等缩小输出。运行较久的命令会自动转入后台，结束后结果会自动发给你。临时文件放 $TMPDIR。",
+  text: "在用户自己的电脑（一台只属于用户的隔离 Linux 容器）里运行一条 bash 命令，工作目录是 ~/workspace，返回标准输出和错误输出。电脑空闲一段时间会自动关机，下次用时再开：家目录 ~ 里的文件会留下来，用 pip install --user、npm install -g 或 micromamba 装的软件也在家目录里，会留下来；用 apt 装进系统目录的软件关机就没了，要长期用的软件请用 micromamba 装。网络只能访问部署配置放行的网址。输出太长时只保留结尾一段；输出特别多时命令会被直接结束，所以先用 head、grep、wc 等缩小输出。运行较久的命令会自动转入后台，结束后结果会自动发给你。临时文件放 $TMPDIR。",
 });
 
 export const TOOL_BUILTIN_BASH_TIMEOUT = fixedPrompt({
@@ -199,7 +198,7 @@ export const TOOL_BUILTIN_READONLY_SUFFIX = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "只能查看主人授权的工作目录，目录之外的路径会被拒绝。",
+  text: "只能查看用户授权的工作目录，目录之外的路径会被拒绝。",
 });
 
 export const TOOL_BUILTIN_WRITE_SUFFIX = fixedPrompt({
@@ -208,7 +207,7 @@ export const TOOL_BUILTIN_WRITE_SUFFIX = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "在隔离沙箱里执行，只能改主人授权的工作目录里的文件，目录之外的路径会被拒绝。",
+  text: "在隔离沙箱里执行，只能改用户授权的工作目录里的文件，目录之外的路径会被拒绝。",
 });
 
 export const CHAT_TOOL_SNIPPETS_HEADER = fixedPrompt({
@@ -235,7 +234,7 @@ export const TOOL_POLICY_BLOCKED_TASK_MANAGEMENT = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "工具未执行：本轮不能管理后台任务，没有可用的任务授权。不要重试这个工具；告诉主人这一步现在做不了。",
+  text: "工具未执行：本轮不能管理后台任务，没有可用的任务授权。不要重试这个工具；告诉用户这一步现在做不了。",
 });
 
 export const TOOL_POLICY_BLOCKED_REMINDER = fixedPrompt({
@@ -244,7 +243,7 @@ export const TOOL_POLICY_BLOCKED_REMINDER = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "工具未执行：本轮不能设置或修改提醒。不要重试这个工具；告诉主人提醒没设成，把事项和时间写在回答里，请主人到提醒页新建。",
+  text: "工具未执行：本轮不能设置或修改提醒。不要重试这个工具；告诉用户提醒没设成，把事项和时间写在回答里，请用户到提醒页新建。",
 });
 
 export const TOOL_POLICY_BLOCKED_MEMORY_RECALL = fixedPrompt({
@@ -253,7 +252,7 @@ export const TOOL_POLICY_BLOCKED_MEMORY_RECALL = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "工具未执行：本轮不能查长期记忆。不要重试这个工具；需要以前的信息时，告诉主人现在查不到，不要编造。",
+  text: "工具未执行：本轮不能查长期记忆。不要重试这个工具；需要以前的信息时，告诉用户现在查不到，不要编造。",
 });
 
 export const TOOL_POLICY_BLOCKED_FILE_REQUEST = fixedPrompt({
@@ -263,7 +262,7 @@ export const TOOL_POLICY_BLOCKED_FILE_REQUEST = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "工具未执行：这个文件或命令请求不在本轮允许的范围内。不要用同样的参数重试；告诉主人这一步做不了。",
+  text: "工具未执行：这个文件或命令请求不在本轮允许的范围内。不要用同样的参数重试；告诉用户这一步做不了。",
 });
 
 export const TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION = fixedPrompt({
@@ -272,7 +271,7 @@ export const TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "工具未执行：本轮没有可用的目录授权，不能读写文件或运行命令。不要重试；告诉主人目录授权不可用。",
+  text: "工具未执行：本轮没有可用的目录授权，不能读写文件或运行命令。不要重试；告诉用户目录授权不可用。",
 });
 
 export const TOOL_POLICY_BLOCKED_HANDLE = fixedPrompt({
@@ -281,7 +280,7 @@ export const TOOL_POLICY_BLOCKED_HANDLE = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "工具未执行：这项操作的授权已失效或已撤销。不要重试；告诉主人需要重新授权后才能做。",
+  text: "工具未执行：这项操作的授权已失效或已撤销。不要重试；告诉用户需要重新授权后才能做。",
 });
 
 export const TOOL_POLICY_BLOCKED_OTHER = fixedPrompt({
@@ -290,56 +289,54 @@ export const TOOL_POLICY_BLOCKED_OTHER = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "工具未执行：产品策略不允许本轮执行这项操作。不要重试，也不要换个工具做同一件事；告诉主人这一步没有做成。",
+  text: "工具未执行：产品策略不允许本轮执行这项操作。不要重试，也不要换个工具做同一件事；告诉用户这一步没有做成。",
 });
 
 export const COMPACTION_SUMMARY_INSTRUCTION = fixedPrompt({
   id: "runtime.compaction.summary-instruction",
   purpose:
-    "压缩摘要请求末尾追加的一条用户消息：请求前面沿用原对话的工具、系统提示和历史，只靠这条消息说明要写结构化摘要、不要调用工具",
+    "压缩摘要请求末尾追加的一条用户消息：请求前面沿用原对话的工具、系统提示和历史，只靠这条消息说明要写交接摘要、不要调用工具",
   usedBy: ["packages/runtime-pi/src/compaction-prefix.ts"],
   layer: "appended-message",
   output: "free-text",
-  text: `The conversation above is being compacted. Do NOT continue it and do NOT call any tools. Reply with ONLY a structured context checkpoint summary that another LLM will use to continue the work.
-
-If the conversation starts with an earlier summary, keep all of its information, add the new progress, decisions and context, move finished items from "In Progress" to "Done", and update "Next Steps".
-
-Use this EXACT format:
-
-## Goal
-[What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]
-
-## Constraints & Preferences
-- [Any constraints, preferences, or requirements mentioned by user]
-- [Or "(none)" if none were mentioned]
-
-## Progress
-### Done
-- [x] [Completed tasks/changes]
-
-### In Progress
-- [ ] [Current work]
-
-### Blocked
-- [Issues preventing progress, if any]
-
-## Key Decisions
-- **[Decision]**: [Brief rationale]
-
-## Next Steps
-1. [Ordered list of what should happen next]
-
-## Critical Context
-- [Any data, examples, or references needed to continue]
-- [Or "(none)" if not applicable]
-
-Keep each section concise. Preserve exact file paths, function names, and error messages.`,
+  text: [
+    "上面的对话要压缩了。不要接着对话，也不要调用任何工具，只输出一份交接摘要：之后接手的 Himawari 只看得到这份摘要和它之后的新消息，要靠它接着把事办下去。",
+    "",
+    "先把对话从头到尾理一遍：用户每次要了什么，你做了什么，结果怎样。再写摘要。摘要用这段对话主要使用的语言写。",
+    "",
+    "对话开头如果已经有一份更早的摘要，在它的基础上更新：保留里面仍然有用的内容，加上之后的进展，把做完的事从“还没做完的事”挪到“做完了什么”，不要从头另写。",
+    "",
+    "照下面的格式写，没有内容的小节写“无”：",
+    "",
+    "## 用户要什么",
+    "用户的请求和背后的意图，按时间列出；后来改了主意的，写最新的说法。",
+    "",
+    "## 用户的原话",
+    "用户提要求、定规矩、给信息的每一句话，逐字照抄；太长的只抄关键句，但不改字。原话比上面的转述更准，两者对不上时以原话为准。",
+    "",
+    "## 做完了什么",
+    "已经办成的事和结果。只写工具结果证实过的；没执行或结果不确定的，写明。",
+    "",
+    "## 还没做完的事",
+    "- 进行中或卡住的事，卡在哪里。",
+    "- 在等用户批准或回答的事：等的是哪个操作、哪个问题。",
+    "- 还开着的子线程、提醒、定时任务和条件任务，写出编号和它们在做什么。",
+    "",
+    "## 现在正在做什么",
+    "压缩前最后在做的那件事，越具体越好。",
+    "",
+    "## 下一步",
+    "接下来该做的事；来自用户要求的，附上那句原话。",
+    "",
+    "## 要原样保留的资料",
+    "编号、订单号、预约码、网址、文件名、金额、日期时间、报错原文、用到的记忆编号，原样照抄，不改写、不补全，因为之后要拿它们去查、去用；原记录还在，拿不准的以后去查，不要猜。",
+  ].join("\n"),
 });
 
 export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
   id: "runtime.tool-result-cleared.placeholder",
   purpose:
-    "上下文变长后，较早的工具结果在发给模型的那份里换成这一行占位；原文仍在对话历史里，按编号用 tool_result_recall 取回",
+    "上下文变长后，较早的工具结果在发给模型的那份里换成这一行占位；原文仍在对话历史里，按编号用 tool_result_get 取回",
   usedBy: ["packages/runtime-pi/src/tool-result-clearing.ts"],
   layer: "tool-result",
   output: "free-text",
@@ -348,13 +345,13 @@ export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
     slot("toolName"),
     text(" 的结果已从上下文清理，编号 "),
     slot("toolCallId"),
-    text("。需要原文时用 tool_result_recall 按这个编号取回]"),
+    text("。需要原文时用 tool_result_get 按这个编号取回]"),
   ],
 });
 
 export const TOOL_RESULT_RECALL = fixedPrompt({
   id: "tools.tool-result-recall",
-  purpose: "tool_result_recall 工具的描述：按占位里的编号取回已清理的工具结果原文",
+  purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文",
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tools",
   output: "free-text",
@@ -363,7 +360,7 @@ export const TOOL_RESULT_RECALL = fixedPrompt({
 
 export const TOOL_RESULT_RECALL_NOT_FOUND = templatePrompt({
   id: "tools.result.tool-result-recall.not-found",
-  purpose: "tool_result_recall 在当前对话上下文里找不到这个编号时的结果",
+  purpose: "tool_result_get 在当前对话上下文里找不到这个编号时的结果",
   usedBy: ["packages/runtime-pi/src/tool-result-clearing.ts"],
   layer: "tool-result",
   output: "free-text",

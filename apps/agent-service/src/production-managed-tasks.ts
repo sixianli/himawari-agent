@@ -24,7 +24,7 @@ export function managedTaskDescriptors(): RuntimeToolDescriptor[] {
   return MANAGED_TASK_ACTIONS.map((action) => ({
     capabilityRef: `execution.task.${action}`,
     capabilityHandleRef: null,
-    name: `execution_task_${action}`,
+    name: `background_task_${action}`,
     description:
       action === "status"
         ? TOOL_TASK_STATUS.text

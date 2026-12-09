@@ -11,6 +11,7 @@ import AppKit
 enum AnswerFont {
     static let chineseRegular = "NotoSerifSC-Regular"
     static let chineseSemibold = "NotoSerifSC-SemiBold"
+    static let fullWidthPunctuationTypesetting = "en"
 
     static let registered: Bool = {
         let urls = [chineseRegular, chineseSemibold].compactMap {
@@ -31,6 +32,11 @@ enum AnswerFont {
     }
 
     private static func build(size: CGFloat, semibold: Bool) -> CTFont {
+        #if DEBUG && canImport(UIKit)
+        if AnswerFontBench.systemFont {
+            return UIFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular) as CTFont
+        }
+        #endif
         _ = registered
         let chinese = semibold ? chineseSemibold : chineseRegular
         #if canImport(UIKit)
@@ -47,6 +53,12 @@ enum AnswerFont {
     }
 }
 
+#if DEBUG
+public enum AnswerFontBench {
+    nonisolated(unsafe) public static var systemFont = false
+}
+#endif
+
 struct AnswerType: ViewModifier {
     let token: TypeToken
     var semibold = false
@@ -57,6 +69,7 @@ struct AnswerType: ViewModifier {
         content
             .font(Font(AnswerFont.make(size: token.size * ratio, semibold: semibold)))
             .tracking(token.tracking)
+            .typesettingLanguage(Locale.Language(identifier: AnswerFont.fullWidthPunctuationTypesetting))
             .hmLineHeight(token.lineHeight.map { $0 * ratio })
     }
 }

@@ -17,8 +17,6 @@ import {
   sandboxExecutionFactsSchema,
 } from "@himawari-agent/execution-contracts";
 
-/** Recover facts only after authenticated release. No launch, business mutation,
- * grant issuance or disclosure port is available to this service. */
 export function createProductionSandboxFileRecovery(options: {
   readonly journal: Pick<SandboxExecutionJournalPort, "recordOperation">;
   readonly verifyFresh: (record: SandboxExecutionRecord) => Promise<SandboxExecutionVerification>;

@@ -131,16 +131,7 @@ public final class SensesModel {
     }
 
     public func keepDayLoaded(_ item: SenseItem, wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async {
-        var failures = 0
-        while !Task.isCancelled {
-            if await loadDay(item) { return }
-            failures += 1
-            do {
-                try await wait(ReadRetry.onScreenDelay(afterFailures: failures))
-            } catch {
-                return
-            }
-        }
+        await ReadRetry.keepTrying(wait: wait) { await loadDay(item) }
     }
 
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")

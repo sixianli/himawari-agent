@@ -361,9 +361,6 @@ export class ModelRouterService {
               this.dependencies.clock.now(),
             );
           }
-          // Providers may retry a streamed chunk after a transport boundary. A
-          // repeated sequence is not a second business result and must not create
-          // another Trace/Payload reference.
           if (event.type === "model.output") {
             if (outputSequences.has(event.sequence)) continue;
             outputSequences.add(event.sequence);

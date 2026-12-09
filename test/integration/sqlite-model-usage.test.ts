@@ -1,13 +1,16 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ModelUsageObservation } from "@himawari-agent/application";
+import type { ModelRequestShape } from "@himawari-agent/application/model-usage";
 import { createAgentId, createOwnerId, createRunId } from "@himawari-agent/domain";
 import {
   applyMigrations,
   loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
+  schemaCatalog,
 } from "@himawari-agent/persistence-sqlite";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
@@ -275,6 +278,159 @@ describe("[MU-1] model usage observations", () => {
       expect(row).toMatchObject({ requests: 1, reported: 1 });
     } finally {
       await repository.close().catch(() => undefined);
+    }
+  });
+
+  it("[MU-3] compares each request with the thread's previous one, names why the cache missed and counts it under the running release", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-usage-shapes-"));
+    directories.push(stateRoot);
+    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+    applyMigrations(database, await loadBundledMigrations());
+    database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
+    database
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+      .run(AGENT_ID, OWNER_ID);
+    database.pragma("foreign_keys = OFF");
+    const insertRun = database.prepare(
+      `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'session', ?, 0, 'completed', ?, ?)`,
+    );
+    insertRun.run("run-s1", OWNER_ID, AGENT_ID, "thread-s", "trigger-s1", T0, T0);
+    insertRun.run("run-s2", OWNER_ID, AGENT_ID, "thread-s", "trigger-s2", T0, T0);
+    insertRun.run("run-o1", OWNER_ID, AGENT_ID, "thread-o", "trigger-o1", T0, T0);
+    database.pragma("foreign_keys = ON");
+    database.close();
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot,
+      minimumFreeBytes: 0,
+      now: () => T0,
+    });
+    const hash = (seed: string) => createHash("sha256").update(seed).digest("hex").slice(0, 16);
+    const shape = (messages: string[], overrides: Partial<ModelRequestShape> = {}) => ({
+      system: hash("a"),
+      tools: hash("b"),
+      settings: hash("c"),
+      messages: messages.map(hash),
+      compactionSummaryAt: null,
+      ...overrides,
+    });
+    const at = (minute: number) => `2026-10-30T01:${String(minute).padStart(2, "0")}:00.000Z`;
+    try {
+      const metrics = repository.developerMetrics();
+      await metrics.recordReleaseStart({
+        ...scope,
+        release: "2026-10-29-aaa111",
+        startedAt: at(0),
+      });
+      await metrics.recordReleaseStart({
+        ...scope,
+        release: "2026-10-29-aaa111",
+        startedAt: at(1),
+      });
+      const store = repository.modelUsage();
+      const call = (
+        id: string,
+        run: string,
+        minute: number,
+        overrides: Partial<ModelUsageObservation>,
+      ) =>
+        store.record(
+          observation(id, { runId: createRunId(run), occurredAt: at(minute), ...overrides }),
+        );
+      await call("s1-a", "run-s1", 2, { cacheReadTokens: 0, requestShape: shape(["1"]) });
+      await call("s1-b", "run-s1", 3, { cacheReadTokens: 3900, requestShape: shape(["1", "2"]) });
+      await call("o1-a", "run-o1", 4, { cacheReadTokens: 0, requestShape: shape(["9"]) });
+      await call("s1-c", "run-s1", 5, {
+        cacheReadTokens: 100,
+        requestShape: shape(["1", "2", "3"], { tools: hash("d") }),
+      });
+      await metrics.recordReleaseStart({
+        ...scope,
+        release: "2026-10-30-bbb222",
+        startedAt: at(10),
+      });
+      await call("s2-a", "run-s2", 11, {
+        cacheReadTokens: 0,
+        requestShape: shape(["1", "2", "3", "4"], { tools: hash("d") }),
+      });
+      await call("s2-b", "run-s2", 12, {
+        cacheReadTokens: 0,
+        requestShape: shape(["1", "x", "3", "4", "5"], { tools: hash("d") }),
+      });
+      await call("s2-c", "run-s2", 13, {
+        model: "other-model",
+        cacheReadTokens: 0,
+        requestShape: shape(["1", "x", "3", "4", "5", "6"], { tools: hash("d") }),
+      });
+      await call("s2-d", "run-s2", 14, {
+        model: "other-model",
+        cacheReadTokens: 0,
+        requestShape: shape(["s", "7"], { tools: hash("d"), compactionSummaryAt: 0 }),
+      });
+      await call("s2-e", "run-s2", 15, {
+        model: "other-model",
+        cacheReported: false,
+        cacheReadTokens: 0,
+      });
+      await expect(
+        call("bad-shape", "run-s2", 16, {
+          requestShape: { ...shape([]), messages: ["not a digest"] },
+        }),
+      ).rejects.toThrow();
+      expect(
+        schemaCatalog
+          .filter((entry) =>
+            ["model_request_shapes", "service_release_starts"].includes(entry.table),
+          )
+          .map((entry) => [entry.table, entry.productPort]),
+      ).toEqual([
+        ["model_request_shapes", "ModelUsageStorePort"],
+        ["service_release_starts", "DeveloperMetricsPort"],
+      ]);
+      const sample = await metrics.read({
+        ...scope,
+        since: "2026-10-30T00:00:00.000Z",
+        until: "2026-10-30T02:00:00.000Z",
+        stuckBefore: "2026-10-30T00:00:00.000Z",
+      });
+      expect(sample.releases).toEqual([
+        { release: "2026-10-29-aaa111", startedAt: at(0) },
+        { release: "2026-10-30-bbb222", startedAt: at(10) },
+      ]);
+      expect(sample.cacheMisses).toEqual([
+        { release: "2026-10-29-aaa111", cause: "tools_changed", count: 1, missedTokens: 3900 },
+        { release: "2026-10-30-bbb222", cause: "compacted", count: 1, missedTokens: 4000 },
+        { release: "2026-10-30-bbb222", cause: "expired_or_short", count: 1, missedTokens: 4000 },
+        { release: "2026-10-30-bbb222", cause: "messages_changed", count: 1, missedTokens: 4000 },
+        { release: "2026-10-30-bbb222", cause: "model_changed", count: 1, missedTokens: 4000 },
+      ]);
+      expect(sample.cacheUnreportedCalls).toBe(1);
+      expect(sample.cacheByRelease).toEqual(
+        expect.arrayContaining([
+          { release: "2026-10-29-aaa111", calls: 4, inputTokens: 16000, cacheReadTokens: 4000 },
+          { release: "2026-10-30-bbb222", calls: 4, inputTokens: 16000, cacheReadTokens: 0 },
+        ]),
+      );
+      expect(sample.cacheHours).toEqual([
+        {
+          hour: "2026-10-30T01:00:00.000Z",
+          provider: "magpie",
+          model: "himawari-main",
+          calls: 6,
+          inputTokens: 24000,
+          cacheReadTokens: 4000,
+        },
+        {
+          hour: "2026-10-30T01:00:00.000Z",
+          provider: "magpie",
+          model: "other-model",
+          calls: 2,
+          inputTokens: 8000,
+          cacheReadTokens: 0,
+        },
+      ]);
+    } finally {
+      await repository.close();
     }
   });
 });

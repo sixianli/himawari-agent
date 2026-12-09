@@ -38,6 +38,16 @@ export const identityFields = [
   "toolchainSha256",
   "initialization",
 ];
+export const identityDiffers = (recorded, current, field) =>
+  field === "attempt"
+    ? !(
+        Number.isSafeInteger(recorded?.attempt) &&
+        recorded.attempt >= 1 &&
+        recorded.attempt <= current.attempt
+      )
+    : recorded?.[field] !== current[field];
+export const contextDiffers = (recorded, current) =>
+  Object.keys(current).find((field) => identityDiffers(recorded, current, field));
 export const readJson = (filename) => JSON.parse(readFileSync(filename, "utf8"));
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export const fileSha256 = (filename) => sha256(readFileSync(filename));

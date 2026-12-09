@@ -8,7 +8,6 @@ import type {
 import type { SensitiveMemoryTopic } from "./automatic-memory.js";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { DecisionLedgerWrite } from "./decision-ledger.js";
-import type { MemoryConsolidationWrite } from "./memory-consolidation.js";
 import type {
   MemoryDerivationQuery,
   MemoryDerivationTree,
@@ -175,7 +174,6 @@ export interface ProductMemoryStatePort {
     readonly job: MemoryProjectionJob;
     readonly history?: MemoryHistoryNote;
     readonly ledger?: DecisionLedgerWrite;
-    readonly consolidation?: MemoryConsolidationWrite;
     readonly derivation?: MemoryDerivationWrite;
   }): Promise<ProductMemoryRecord>;
   downstreamOf(input: MemoryDerivationQuery): Promise<MemoryDerivationTree>;

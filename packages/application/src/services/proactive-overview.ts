@@ -11,8 +11,7 @@ import {
   type ProactiveStorePort,
   type ProactiveVerdict,
 } from "../ports/proactive-checks.js";
-import type { ProactiveSource } from "../ports/proactive-sources.js";
-import type { ProactiveMail } from "../ports/proactive-sources.js";
+import type { ProactiveMail, ProactiveSource } from "../ports/proactive-sources.js";
 import type { WebPushFeedback } from "../ports/web-push.js";
 import { ruleBookFor } from "../rules/rule-book.js";
 import {
@@ -77,6 +76,13 @@ export interface ProactiveOverview {
     readonly connectedAt: string | null;
     readonly changedAt: string | null;
   };
+  readonly accounts: readonly {
+    readonly key: string;
+    readonly account: string | null;
+    readonly status: "connected" | "needs_reconnect";
+    readonly isDefault: boolean;
+    readonly connectedAt: string;
+  }[];
   readonly enabled: boolean;
   readonly quietHours: readonly ProactiveQuietPeriod[];
   readonly importantSenders: readonly string[];
@@ -121,9 +127,22 @@ export async function readProactiveOverview(options: {
   const { scope, store, seal, now } = options;
   const settings = await store.readSettings(scope);
   const rules = ruleBookFor(settings);
-  const connection = await store.readConnection({ ...scope, source: options.source });
+  const connections = await store.listConnections({ ...scope, source: options.source });
+  const connection =
+    connections.find(({ status }) => status === "needs_reconnect") ?? connections[0];
   const open = (ref: string) => seal.open({ ...scope, ref });
   const account = connection ? ((await open(connection.accountRef)) ?? null) : null;
+  const accounts = await Promise.all(
+    connections.map(async (entry) =>
+      Object.freeze({
+        key: entry.accountKey,
+        account: (await open(entry.accountRef)) ?? null,
+        status: entry.status,
+        isDefault: entry.isDefault,
+        connectedAt: entry.connectedAt,
+      }),
+    ),
+  );
   const today = startOfZonedDay(now, options.timeZone);
   const decisionsToday = await store.listDecisions({ ...scope, since: today, limit: 500 });
   const dailyLimitReached =
@@ -286,6 +305,7 @@ export async function readProactiveOverview(options: {
       connectedAt: connection?.connectedAt ?? null,
       changedAt: connection?.updatedAt ?? null,
     }),
+    accounts: Object.freeze(accounts),
     enabled: settings.enabled,
     quietHours: settings.quietHours,
     importantSenders: settings.importantSenders,

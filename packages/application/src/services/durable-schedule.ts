@@ -109,13 +109,6 @@ function dailyCandidates(
   return candidates;
 }
 
-/**
- * Evaluate one durable schedule tick. Periodic misfires are coalesced and old
- * occurrences are skipped; a one-shot misfire becomes terminal MISSED. Daily
- * schedules are resolved through Intl's IANA database. A nonexistent DST wall
- * time therefore has no candidate, while a repeated wall time is deduplicated
- * by local calendar date and runs only at its first occurrence.
- */
 export function evaluateDurableSchedule(
   schedule: DurableSchedule,
   input: { readonly now: string; readonly lastScheduledAt: string | null },

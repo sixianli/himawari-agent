@@ -12,6 +12,7 @@ import {
 } from "@himawari-agent/domain";
 import {
   type MessageFileV3,
+  type MessageMemoryNoticeV3,
   type MessageOptionsV3,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -76,6 +77,14 @@ export interface ThreadSpokenMessagesPort {
   }): Promise<ReadonlySet<string>>;
 }
 
+export interface ThreadMemoryNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageMemoryNoticeV3[]>>;
+}
+
 export interface ThreadMessageFilesPort {
   files(input: {
     readonly ownerId: ReturnType<typeof createOwnerId>;
@@ -90,6 +99,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly messageFiles?: ThreadMessageFilesPort;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly spokenMessages?: ThreadSpokenMessagesPort;
+  readonly memoryNotices?: ThreadMemoryNoticesPort;
   readonly execution?: {
     readState?(input: {
       ownerId: string;
@@ -123,6 +133,9 @@ export interface ProductThreadGatewayAdapterDependencies {
   };
   readonly backgroundWork?: {
     read(): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
+    taskTree?(
+      runId: string,
+    ): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
     stop?(input: {
       readonly threadId: string;
       readonly matter: string | null;
@@ -443,6 +456,19 @@ export class ProductThreadGatewayAdapter
           payload: { work, generatedAt },
         });
       }
+      case "thread.task_tree": {
+        const taskTree = this.#dependencies.backgroundWork?.taskTree;
+        if (!taskTree)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_TASK_TREE_NOT_INSTALLED",
+          );
+        const work = await taskTree(query.payload.runId);
+        return parseResult({
+          ...responseEnvelope(query, "snapshot", "thread.task_tree_snapshot"),
+          payload: { runId: query.payload.runId, work, generatedAt },
+        });
+      }
       case "thread.execution_environment": {
         if (!this.#dependencies.executionEnvironment)
           throw new ApplicationPortError(
@@ -518,6 +544,13 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Set<string>();
+        const memoryNotices = this.#dependencies.memoryNotices
+          ? await this.#dependencies.memoryNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageMemoryNoticeV3[]>();
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
           payload: {
@@ -536,6 +569,7 @@ export class ProductThreadGatewayAdapter
               chosenFrom: decorations.get(message.id)?.chosenFrom ?? null,
               spoken: spoken.has(message.id),
               files: files.get(message.id) ?? [],
+              memoryNotices: memoryNotices.get(message.id) ?? [],
             })),
             runs: result.runs.map((run) => ({ ...run, runId: run.runId })),
             nextSequence,
@@ -866,6 +900,7 @@ export class ProductThreadGatewayAdapter
               traceSequence: observation.traceSequence,
               resourceRevision: observation.resourceRevision,
               checkpointRevision: observation.checkpointRevision,
+              liveRevision: observation.liveRevision,
             });
             watched.set(run.runId, {
               runRevision: run.revision,

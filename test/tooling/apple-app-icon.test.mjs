@@ -88,3 +88,59 @@ it("[UI-2] draws the home-screen icon from 105 seeds in one gold, with a generat
   expect(seeds.filter(({ color }) => color === NEWEST_SEED).length).toBeLessThan(10);
   expect(appIconSvg().match(/<circle /gu)).toHaveLength(105);
 });
+
+it("[UI-2] paints the icon as gold beads on polished dark glass: shaded seeds, a graded board and a thin top light", async () => {
+  const generator = path.join(path.dirname(app), "scripts/make-app-icons.mjs");
+  const { appIconSvg } = await import(generator);
+  for (const svg of [appIconSvg(), appIconSvg({ mac: true }), appIconSvg({ gray: true })]) {
+    const seeds = [...svg.matchAll(/<circle [^>]*fill="([^"]+)"/gu)].map((match) => match[1]);
+    expect(seeds).toHaveLength(105);
+    for (const fill of seeds) expect(fill).toMatch(/^url\(#bead-/u);
+    expect(svg).toMatch(/<radialGradient id="bead-/u);
+    expect(svg).toMatch(/<linearGradient id="board"/u);
+    expect(svg).toMatch(/fill="url\(#board\)"/u);
+    expect(svg).toMatch(/<linearGradient id="rim"/u);
+    expect(svg).toMatch(/feDropShadow/u);
+  }
+});
+
+it("[UI-2] opens on the glass mark the chat puck lands from, sized from the design tokens, in light and dark", async () => {
+  const plist = readFileSync(path.join(app, "iOS/Info.plist"), "utf8");
+  const launch = plist.slice(plist.indexOf("<key>UILaunchScreen</key>"));
+  expect(launch).toMatch(/<key>UIColorName<\/key>\s*<string>LaunchBackground<\/string>/u);
+  expect(launch).toMatch(/<key>UIImageName<\/key>\s*<string>LaunchMark<\/string>/u);
+  const generator = path.join(path.dirname(app), "scripts/make-app-icons.mjs");
+  const { launchSize } = await import(generator);
+  const tokens = JSON.parse(
+    readFileSync(
+      path.join(app, "../../../docs/assets/apple-clients/2026-11-25-v4/tokens.json"),
+      "utf8",
+    ),
+  );
+  expect(launchSize()).toBeGreaterThan(tokens.chat.launch.size);
+  const dir = path.join(catalog, "LaunchMark.imageset");
+  const { images } = JSON.parse(readFileSync(path.join(dir, "Contents.json"), "utf8"));
+  expect(images.map((image) => image.appearances?.[0]?.value ?? "any")).toEqual([
+    "any",
+    "any",
+    "dark",
+    "dark",
+  ]);
+  for (const image of images) {
+    const { width, height } = pngInfo(path.join(dir, image.filename));
+    const side = launchSize() * Number(image.scale.replace("x", ""));
+    expect([width, height], image.filename).toEqual([side, side]);
+  }
+  const colors = JSON.parse(
+    readFileSync(path.join(catalog, "LaunchBackground.colorset/Contents.json"), "utf8"),
+  ).colors;
+  const hex = (entry) =>
+    `#${["red", "green", "blue"]
+      .map((key) =>
+        Math.round(Number(entry.color.components[key]) * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")}`;
+  expect(colors.map(hex)).toEqual([tokens.color.light.bg, tokens.color.dark.bg]);
+});

@@ -4,8 +4,6 @@ import { createIdempotencyKey } from "@himawari-agent/domain";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { AGENT_ID, OWNER_ID, SERVICE_AUTHORITY } from "./sqlite-capability-invocation-fixture.ts";
 
-/** Withdraw only this synthetic directory Grant through the production state CAS.
- * Does not revoke the action Grant or manufacture any resource/event outcome. */
 export async function revokeFixtureDirectoryGrant(
   repository: SqliteProductStateRepository,
   id: string,

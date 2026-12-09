@@ -1,7 +1,3 @@
-/** Correlated with the canonical runs row `r`; bind resourceNow to the current
- * transaction clock. Journal writers authenticate receipts before storing them.
- * A release alone is insufficient while a later barrier or queued dispatch lives.
- */
 export const RUN_RESOURCES_RELEASED_SQL = `
   NOT EXISTS (
     SELECT 1 FROM sandbox_execution_records resource
@@ -50,8 +46,6 @@ export const RUN_RESOURCES_RELEASED_SQL = `
       )
   )`;
 
-/** The only reconciliation state that may be claimed for result delivery.
- * Uses existing aliases r/c; it confers no model or tool execution authority. */
 export const RUN_COMPLETION_RECOVERY_SQL = `
   r.status IN ('running','reconciling_external_result')
   AND ((c.phase='runtime_settled' AND c.terminal_status='completed')

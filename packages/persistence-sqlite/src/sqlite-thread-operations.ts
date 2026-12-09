@@ -1330,6 +1330,19 @@ export class SqliteThreadOperations {
         this.database
           .prepare("UPDATE runs SET model_selection_json = ? WHERE id = ?")
           .run(JSON.stringify(input.modelSelection), input.runId);
+      else
+        this.database
+          .prepare(
+            `UPDATE runs SET model_selection_json = (
+              SELECT json_set(previous.model_selection_json, '$.inherited', json('true'))
+              FROM runs previous
+              WHERE previous.owner_id = ? AND previous.agent_id = ? AND previous.thread_id = ?
+                AND previous.id != ? AND previous.model_selection_json IS NOT NULL
+              ORDER BY previous.created_at DESC, previous.rowid DESC
+              LIMIT 1
+            ) WHERE id = ?`,
+          )
+          .run(input.ownerId, input.agentId, input.threadId, input.runId, input.runId);
       this.database
         .prepare(
           `INSERT INTO turns (
@@ -1463,7 +1476,8 @@ export class SqliteThreadOperations {
       const alreadyFolded = new Set(existing.map(({ runId }) => runId as string));
       const head = this.database
         .prepare(
-          `SELECT r.status AS status, r.thread_id AS threadId, r.model_selection_json AS selection,
+          `SELECT r.status AS status, r.thread_id AS threadId,
+             json_remove(r.model_selection_json, '$.inherited') AS selection,
              t.source_type AS sourceType, u.turn_index AS turnIndex
            FROM runs r
            JOIN triggers t ON t.id = r.trigger_id
@@ -1489,7 +1503,8 @@ export class SqliteThreadOperations {
         return input.whileRunning ? [] : existing;
       const later = this.database
         .prepare(
-          `SELECT r.id AS runId, r.status AS status, r.model_selection_json AS selection,
+          `SELECT r.id AS runId, r.status AS status,
+             json_remove(r.model_selection_json, '$.inherited') AS selection,
              t.source_type AS sourceType, t.source_id AS messageId,
              EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started
            FROM turns u
@@ -2126,9 +2141,19 @@ export class SqliteThreadOperations {
         LEFT JOIN run_background_holds h ON h.run_id = r.id AND h.owner_id = r.owner_id
           AND h.agent_id = r.agent_id AND h.released_at IS NULL
         WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
-          AND NOT EXISTS (
-            SELECT 1 FROM triggers t JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
-            WHERE t.id = r.trigger_id AND m.internal = 1
+          AND (
+            NOT EXISTS (
+              SELECT 1 FROM triggers t JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
+              WHERE t.id = r.trigger_id AND m.internal = 1
+            )
+            OR (
+              r.status IN ('completed', 'failed', 'cancelled')
+              AND EXISTS (
+                SELECT 1 FROM thread_messages said
+                WHERE said.run_id = r.id AND said.owner_id = r.owner_id AND said.agent_id = r.agent_id
+                  AND said.role = 'agent' AND said.internal = 0
+              )
+            )
           )
         GROUP BY r.id
         ORDER BY r.created_at, r.id`,

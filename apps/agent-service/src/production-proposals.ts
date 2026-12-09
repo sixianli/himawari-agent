@@ -104,7 +104,7 @@ export function proposalId(setId: string): string {
 
 export function recordProposalOutcomeDescriptor(): RuntimeToolDescriptor {
   return {
-    name: "record_proposal_outcome",
+    name: "proposal_outcome_record",
     capabilityRef: RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
     capabilityHandleRef: null,
     description: TOOL_RECORD_PROPOSAL_OUTCOME.text,
@@ -165,6 +165,30 @@ export class ProductionProposals {
       await this.#write(`${RECORD_PREFIX}${id}`, () => value);
     await this.#index(id);
     await this.#write(`${RUN_PREFIX}${input.runId}`, () => ({ id }));
+    return id;
+  }
+
+  async recordSaid(input: {
+    readonly key: string;
+    readonly runId: string;
+    readonly threadId: string;
+    readonly proposal: ProposalInput;
+  }): Promise<string> {
+    const id = proposalId(`said:${input.key}`);
+    const value: StoredProposal = {
+      id,
+      setId: `said:${input.key}`,
+      runId: input.runId,
+      threadId: input.threadId,
+      summary: input.proposal.summary,
+      basis: input.proposal.basis,
+      createdAt: this.#options.clock.now(),
+      superseded: false,
+      outcome: null,
+    };
+    if (!(await this.#read(`${RECORD_PREFIX}${id}`)))
+      await this.#write(`${RECORD_PREFIX}${id}`, () => value);
+    await this.#index(id);
     return id;
   }
 

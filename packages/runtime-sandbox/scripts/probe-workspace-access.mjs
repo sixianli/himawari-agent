@@ -1,5 +1,3 @@
-// Synthetic current-directory access checks through the installed Job Host.
-// Passing this probe does not issue a production qualification.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import {

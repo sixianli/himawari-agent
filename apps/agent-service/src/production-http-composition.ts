@@ -53,11 +53,9 @@ import {
   type ThreadGatewayAccessPolicyPort,
   type ThreadMessageOptionsPort,
   ThreadQueryService,
-  threadCommandFingerprint,
   type VaultService,
 } from "@himawari-agent/application";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
-import { MemoryConsolidationService, undoConversationReview } from "@himawari-agent/memory-engine";
 import {
   SqliteGovernedDeletionAdapter,
   type SqliteProductStateRepository,
@@ -176,7 +174,9 @@ import {
   PRODUCTION_MEMORY_OPERATIONS,
   ProductionMemoryControl,
 } from "./production-memory-control.js";
+import { undoMemoryChangeBatch } from "./production-memory-dream.js";
 import { ProductionMemoryInbox } from "./production-memory-inbox.js";
+import { memoryNoticesReader } from "./production-memory-notices.js";
 import {
   PRODUCTION_MEMORY_SEARCH_OPERATIONS,
   ProductionMemorySearch,
@@ -193,6 +193,7 @@ import {
   ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
 import { ProductionOwnerRuleWriter } from "./production-owner-rules.js";
+import { recordingOwnerStops } from "./production-owner-stops.js";
 import {
   PRODUCTION_PERCEPTION_OPERATIONS,
   ProductionPerceptionControl,
@@ -219,6 +220,10 @@ import {
   ProductionSensitiveInterceptionsControl,
 } from "./production-sensitive-interceptions-control.js";
 import {
+  PRODUCTION_DEVELOPER_OPERATIONS,
+  ProductionDeveloperControl,
+} from "./production-developer-control.js";
+import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   ProductionServerStatusControl,
   readServerDeployment,
@@ -236,6 +241,7 @@ import {
   spokenMessagesReader,
 } from "./production-spoken-decisions.js";
 import {
+  cancelSubthreadRuns,
   DEFAULT_TIMER_TIME_ZONE,
   localTime,
   type ProductionSubthreads,
@@ -303,7 +309,10 @@ export interface ProductionHttpCompositionOptions {
     price?: { input: number; output: number };
     priceTier?: "low" | "mid" | "high";
   }[];
-  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "firstEmittedAt">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf"
+  >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -353,7 +362,7 @@ export interface ProductionHttpCompositionOptions {
     readonly mcpSync?: McpMemorySyncStorePort;
     readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
-    readonly classifier?: Pick<ProductionMemoryClassifier, "classify">;
+    readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
@@ -881,6 +890,7 @@ function routeOptions(
   timersAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
+  const operatorInstance = configuration.runPolicy?.operator === true;
   if (!http || !configuration.identity) {
     return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
@@ -914,6 +924,7 @@ function routeOptions(
         ...(memoryAvailable ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
         ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
+        ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
         ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
         ...PRODUCTION_DEVICE_OPERATIONS,
@@ -979,6 +990,7 @@ export async function createProductionHttpComposition(
   const clock = () => now().toISOString();
   const ownerId = configuration.ownerId;
   const agentId = configuration.agentId;
+  const operatorInstance = configuration.runPolicy?.operator === true;
   const identityState = scopedIdentityState(repository.ownerIdentityState(), ownerId);
   const sessionsState = repository.sessionDeviceState();
   const deviceConfiguration = configuration.runPolicy?.device ?? {
@@ -1180,6 +1192,7 @@ export async function createProductionHttpComposition(
       ? {
           backgroundWork: {
             read: () => backgroundWork.backgroundWork(),
+            taskTree: (runId: string) => backgroundWork.taskTree(runId),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
           },
@@ -1187,6 +1200,7 @@ export async function createProductionHttpComposition(
       : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
+    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
     messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
@@ -1204,7 +1218,22 @@ export async function createProductionHttpComposition(
           "MODEL_SELECTION_NOT_ALLOWED",
         );
     },
-    ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+    ...(options.cancelRun
+      ? {
+          cancelRun: recordingOwnerStops({
+            cancelRun: options.cancelRun,
+            metrics: repository.developerMetrics(),
+            ownerId,
+            agentId,
+            clock,
+            onFailure: (error) =>
+              options.inbox?.onDiagnostic?.({
+                event: "owner-stop.record_failed",
+                code: error instanceof Error ? error.name : "unknown",
+              }),
+          }),
+        }
+      : {}),
     ...(options.live ? { live: options.live } : {}),
     execution: new ThreadExecutionProjection({
       threads,
@@ -1213,6 +1242,7 @@ export async function createProductionHttpComposition(
       trace: repository.traceStore(),
       payloads: () => repository.payloadStore(ownerId, agentId),
       protector: payloadProtector,
+      ...(options.live ? { live: options.live } : {}),
       resources: {
         readInventory: async (scope) => {
           if (scope.ownerId !== ownerId || scope.agentId !== agentId)
@@ -1347,21 +1377,6 @@ export async function createProductionHttpComposition(
       })
     : undefined;
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
-  const memoryJobs = repository.memoryProjectionJobs();
-  const memoryTidyUp = options.memory
-    ? new MemoryConsolidationService({
-        store: repository.memoryConsolidation(),
-        state: repository.productMemoryState(),
-        memory: options.memory.service,
-        generationFor: async (memoryId) =>
-          (await memoryJobs.listByMemory(memoryId)).at(-1)?.generationId,
-        readText: async () => undefined,
-        storeText: async () => {
-          throw new Error("MEMORY_CONSOLIDATION_WRITE_UNAVAILABLE");
-        },
-        now: clock,
-      })
-    : undefined;
   const inboxSettings = new ProductionInboxSettings({
     scope: { ownerId, agentId },
     store: repository.inbox(),
@@ -1477,22 +1492,22 @@ export async function createProductionHttpComposition(
       inbox: inbox.inbox,
       ...(cancelRun
         ? {
-            cancelThreadRuns: async (threadId: string) => {
-              const runs = await threads.listRuns(ownerId, agentId, threadId as never);
-              for (const run of runs)
-                if (!["completed", "failed", "cancelled"].includes(run.status))
-                  await cancelRun({
-                    runId: run.runId,
-                    command: {
-                      idempotencyKey: `subthread-stop:${run.runId}` as never,
-                      commandFingerprint: threadCommandFingerprint({
-                        type: "subthread.stop",
-                        runId: run.runId,
-                      }),
-                      payloadRef: run.runId as never,
-                    },
-                  }).catch(() => undefined);
-            },
+            cancelThreadRuns: cancelSubthreadRuns({
+              listRuns: (threadId) => threads.listRuns(ownerId, agentId, threadId as never),
+              cancelRun,
+              onFailure: (runId, error) =>
+                options.inbox?.onDiagnostic?.({
+                  event: "subthread.run_cancel_failed",
+                  runId,
+                  code:
+                    error instanceof ApplicationPortError
+                      ? error.code
+                      : error instanceof Error
+                        ? error.name
+                        : "unknown",
+                  error: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+                }),
+            }),
           }
         : {}),
     });
@@ -1549,24 +1564,21 @@ export async function createProductionHttpComposition(
             ? { timeZone: configuration.runPolicy.timeZone }
             : {}),
         }),
-        consolidation: {
-          store: repository.memoryConsolidation(),
-          undo: (changeId) => memoryTidyUp?.undo(changeId) ?? Promise.resolve(),
-        },
-        conversationReviews: {
-          store: repository.memoryConversationReviews(),
-          undo: (reviewId) =>
+        basis: repository.memoryBasis(),
+        changeBatches: {
+          store: repository.memoryChangeBatches(),
+          undo: (batchId) =>
             options.memory
-              ? undoConversationReview(
+              ? undoMemoryChangeBatch(
                   {
-                    store: repository.memoryConversationReviews(),
+                    store: repository.memoryChangeBatches(),
                     state: repository.productMemoryState(),
                     memory: options.memory.service,
-                    generationFor: async (memoryId) =>
-                      (await memoryJobs.listByMemory(memoryId)).at(-1)?.generationId,
-                    now: clock,
+                    book: repository.memoryBook(),
+                    clock: { now: clock },
                   },
-                  reviewId,
+                  { ownerId, agentId },
+                  batchId,
                 )
               : Promise.resolve(),
         },
@@ -1828,12 +1840,14 @@ export async function createProductionHttpComposition(
     ...(subthreads
       ? {
           approvalOrigin: async (threadId: string) => {
-            const parent = await subthreads.parentOf(threadId).catch(() => undefined);
-            if (!parent) return null;
-            const title = await approvalThreadTitle(parent).catch(() => null);
+            const origin = await subthreads.origin(threadId).catch(() => undefined);
+            if (!origin) return null;
+            const title = await approvalThreadTitle(origin.mainThreadId).catch(() => null);
             return {
-              threadId: parent,
+              threadId: origin.mainThreadId,
               threadTitle: title === null ? null : (approvalBodyPreview(title, 120) ?? null),
+              task: approvalBodyPreview(origin.matter, 128),
+              subthread: origin.title === null ? null : approvalBodyPreview(origin.title, 20),
             };
           },
         }
@@ -1938,6 +1952,22 @@ export async function createProductionHttpComposition(
         );
       },
     }),
+    ...(operatorInstance
+      ? {
+          developerControl: new ProductionDeveloperControl({
+            ownerId,
+            agentId,
+            timeZone: configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+            runDeadlineMs: configuration.deadlines.runMs,
+            modelDescriptors: configuration.modelDescriptors,
+            metrics: repository.developerMetrics(),
+            clock: { now: clock },
+            ...(configuration.runPolicy?.cacheAlert
+              ? { cacheAlert: configuration.runPolicy.cacheAlert }
+              : {}),
+          }),
+        }
+      : {}),
     dataExportControl: new ProductionDataExportControl({
       configuration,
       jobs: dataExportJobs,

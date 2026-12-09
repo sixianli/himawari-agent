@@ -79,9 +79,19 @@ export interface ConfiguredMemoryDescriptor {
   readonly minimumSimilarity?: number;
   readonly toolResultShare?: number;
   readonly retrieval?: ConfiguredMemoryRetrieval;
-  readonly conversationReview?: ConfiguredConversationReview;
   readonly write?: ConfiguredMemoryWrite;
   readonly dream?: ConfiguredMemoryDream;
+  readonly cascade?: ConfiguredMemoryCascade;
+}
+
+export interface ConfiguredMemoryCascade {
+  readonly enabled?: boolean;
+  readonly maximumDepth?: number;
+  readonly maximumDerived?: number;
+  readonly maximumRelated?: number;
+  readonly requestsPerPass?: number;
+  readonly maximumOutputTokens?: number;
+  readonly requestTimeoutMs?: number;
 }
 
 export interface ConfiguredMemoryDream {
@@ -93,18 +103,8 @@ export interface ConfiguredMemoryDream {
 }
 
 export interface ConfiguredMemoryWrite {
-  readonly enabled?: boolean;
   readonly maximumCharacters?: number;
   readonly maximumWritesPerRun?: number;
-}
-
-export interface ConfiguredConversationReview {
-  readonly enabled?: boolean;
-  readonly maximumSegmentsPerDay?: number;
-  readonly maximumSourceCharacters?: number;
-  readonly maximumRelatedMemories?: number;
-  readonly maximumNewMemoriesPerDay?: number;
-  readonly maximumOutputTokens?: number;
 }
 
 export interface ConfiguredMemoryRetrieval {
@@ -114,10 +114,16 @@ export interface ConfiguredMemoryRetrieval {
   readonly dedupeSameSource?: boolean;
 }
 
+export interface IsolatedFailureBudgetConfiguration {
+  readonly maximum: number;
+  readonly windowMs: number;
+}
+
 export interface ConcurrencyConfiguration {
   readonly totalRuns: number;
   readonly foregroundReserved: number;
   readonly perCategory: Readonly<Record<string, number>>;
+  readonly isolatedFailures?: IsolatedFailureBudgetConfiguration;
 }
 
 export interface DeadlineConfiguration {
@@ -126,7 +132,10 @@ export interface DeadlineConfiguration {
   readonly providerRequestMs: number;
   readonly commandWaitMs?: number;
   readonly backgroundCommandMs?: number;
+  readonly approvalWaitMs?: number;
 }
+
+export const APPROVAL_WAIT_DEFAULT_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface HttpConfiguration {
   readonly listenHost: string;
@@ -493,7 +502,14 @@ export interface RunPolicyConfiguration {
   readonly automaticReview?: AutomaticReviewConfiguration;
   readonly version: string;
   readonly freezeThreadPrompts?: boolean;
+  readonly operator?: boolean;
+  readonly cacheAlert?: CacheAlertConfiguration;
   readonly memoryLimit: number;
+}
+
+export interface CacheAlertConfiguration {
+  readonly floorPermille: number;
+  readonly dropPermille: number;
 }
 
 export interface AutomaticReviewConfiguration {

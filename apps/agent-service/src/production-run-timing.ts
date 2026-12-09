@@ -142,7 +142,7 @@ export class ProductionRunTimings {
   runtime(runtime: AgentRuntimePort, prefix: string): AgentRuntimePort {
     const timings = this;
     return {
-      cancel: (runId) => runtime.cancel(runId),
+      cancel: (runId, reason) => runtime.cancel(runId, reason),
       async *run(request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
         const iterator = runtime.run(request)[Symbol.asyncIterator]();
         let label = `${prefix}.first_event`;

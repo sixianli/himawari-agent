@@ -32,7 +32,6 @@ export class TestStateStore implements StateStorePort {
   }
 }
 
-/** Stable test-only digest; production hashing remains platform-owned. */
 export function testDigest(value: string | Uint8Array): string {
   const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
   let hash = 0x811c9dc5;

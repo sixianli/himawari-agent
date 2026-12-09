@@ -145,7 +145,7 @@ describe("recalling a cleared result", () => {
     const messages = [
       ...reading(120_000, [4_000, 4_000, 4_000, 4_000, 4_000]),
       assistant(1_000),
-      result("recall-1", 4_000, "tool_result_recall"),
+      result("recall-1", 4_000, "tool_result_get"),
     ];
     const recalled = recallToolResult(messages, "recall-1");
     expect(recalled.found).toBe(true);
@@ -156,7 +156,7 @@ describe("recalling a cleared result", () => {
     const messages = [
       ...reading(120_000, [4_000]),
       assistant(1_000),
-      { ...result("recall-1", 10, "tool_result_recall"), isError: true },
+      { ...result("recall-1", 10, "tool_result_get"), isError: true },
     ];
     expect(recallToolResult(messages, "recall-1").found).toBe(false);
   });

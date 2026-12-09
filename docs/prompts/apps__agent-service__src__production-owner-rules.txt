@@ -2,25 +2,25 @@
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
 == tools.result.rule-set.ask-owner ==
-用途：rule_set 不能直接生效时给她的说明：用消息下的选项问主人
+用途：rule_create 不能直接生效时给她的说明：用消息下的选项问主人
 位置：tools　输出：free-text
 ----
-这条规则还没生效：它不是主人原话里明说的一直有效的要求。要立的话，在你这次回主人的话里问一句，并用 offer_options 给一个带动作的选项，action 的 tool 写 rule_set，arguments 和这次调用完全相同；主人点了，你再用同样的参数调用一次 rule_set 就生效。
+这条规则还没生效：它不是用户原话里明说的一直有效的要求。要立的话，在你这次回用户的话里问一句，并用 reply_options_create 给一个带动作的选项，action 的 tool 写 rule_create，arguments 和这次调用完全相同；用户点了，你再用同样的参数调用一次 rule_create 就生效。
 
 == tools.rule-list ==
 用途：rule_list 工具的描述
 位置：tools　输出：free-text
 ----
-列出主人立下的、正在生效的长期规则（含 ruleId、说明、状态）。主人问有哪些规矩，或要撤销某条前使用。只读。
+列出用户立下的、正在生效的长期规则（含 ruleId、说明、状态）。用户问有哪些规矩，或要撤销某条前使用。只读。
 
 == tools.rule-set ==
-用途：rule_set 工具的描述：主人立常设规矩时把一句话译成规则参数
+用途：rule_create 工具的描述：主人立常设规矩时把一句话译成规则参数
 位置：tools　输出：free-text
 ----
-把主人立下的常设规矩记成长期规则。只在主人说的是以后一直有效的要求时使用（例如“以后……一律……”“……必须提醒我”“……都要……”）；只针对这一次的话（例如“这封先不用管”“今天别提醒我”）不要使用。quote 照抄主人原话里表达这条规矩的那一句，不改字；standing 由你读整句话判断：这句话是没有期限、以后一直有效的要求就填 true（例如“以后……一律……”“夜里别提醒我”），只管今晚、这一次、这一封、现在这一阵的就填 false，填 false 时规则不会直接生效，要主人点头；inferred 填 true 表示这是你从对话里推断出的、主人没有明说的规矩，这时不会直接生效，要主人点头；type 填 soft 时只记主人的原话，inferred 填 false。type 选规则类型：mail_must_notify 是某类邮件一定告诉主人；mail_read_whole_thread 是某类邮件判断前一定先用 mail_read 读完同一邮件串里的全部往来，读不全就交给主人自己看；这两种邮件规则不由程序执行，新邮件交给你时，命中的规则会写在那封邮件旁边，由你照着判断；push_quiet_hours 是静默时段里指定类别的推送先不发、等时段结束再发（例如“夜里别提醒我”）；都不合适或者是语气、格式、回答长短这类偏好时填 soft，只记成给你参考的偏好，不由程序强制执行。params 写匹配条件：senderDomains 是发件域名（含子域名，例如 isa.go.jp），senderAddresses 是完整发件地址，phrases 是邮件主题或正文里出现的词（不分大小写和全半角，中日英各写常见说法），words 是英文整词（只算完整单词）；英文词写进 words 而不是 phrases，否则 subscribe 会误中 unsubscribe；同一个机构或事情要列出正式名称、简称和常见变体（例如出入国在留管理庁、出入国在留管理局、入管）；mail_must_notify 和 mail_read_whole_thread 至少写一项，不要写正则。push_quiet_hours 不写上面的匹配条件，只写 periods 和 classes：periods 是静默时段列表，每项有 days（0 是星期日、6 是星期六，整数列表）、start 和 end（24 小时制 HH:MM，跨午夜就写 start 23:00、end 07:00，开始含、结束不含）；主人只说“夜里”没给钟点时先问清楚钟点，再写；classes 可选 run_result（任务完成或失败）、mail_reminder（邮件提醒）、her_words（你写给主人、推到手机上的话）、scheduled_reminder（主人自己定的到点提醒），主人没点名就不写 classes（默认管任务完成、邮件提醒和你的话），主人明说连到点提醒也别响才加上 scheduled_reminder，这时把要管的类别都写上；写了 run_result 的规则同时管 her_words，因为主人的消息叫起的任务跑完，推的是你回他的那句话，summary 和回主人的话里要说到这一点；审批和系统告警永远照常推送，规则管不到，不要向主人承诺能拦住它们。excludePhrases 是出现了就不算的词，用来去掉明显不相干的一类邮件（例如付费订阅规则排除“newsletter”“メルマガ”这类资讯邮件）。summary 用一句话写这条规则做什么，给主人看。返回里有试算例子，邮件类规则还有在历史邮件上的回放结果（push_quiet_hours 没有回放，replay 为空），照实告诉主人；status 是 ask_owner 时规则还没生效，照结果里的 note 用选项问主人。主人随时可以撤销。
+把用户立下的常设规矩记成长期规则。只在用户说的是以后一直有效的要求时使用（例如“以后……一律……”“……必须提醒我”“……都要……”）；只针对这一次的话（例如“这封先不用管”“今天别提醒我”）不要使用。quote 照抄用户原话里表达这条规矩的那一句，不改字；standing 由你读整句话判断：这句话是没有期限、以后一直有效的要求就填 true（例如“以后……一律……”“夜里别提醒我”），只管今晚、这一次、这一封、现在这一阵的就填 false，填 false 时规则不会直接生效，要用户点头；inferred 填 true 表示这是你从对话里推断出的、用户没有明说的规矩，这时不会直接生效，要用户点头；type 填 soft 时只记用户的原话，inferred 填 false。type 选规则类型：mail_must_notify 是某类邮件一定告诉用户；mail_read_whole_thread 是某类邮件判断前一定先用 mail_read 读完同一邮件串里的全部往来，读不全就交给用户自己看；这两种邮件规则不由程序执行，新邮件交给你时，命中的规则会写在那封邮件旁边，由你照着判断；push_quiet_hours 是静默时段里指定类别的推送先不发、等时段结束再发（例如“夜里别提醒我”）；都不合适或者是语气、格式、回答长短这类偏好时填 soft，只记成给你参考的偏好，不由程序强制执行。params 写匹配条件：senderDomains 是发件域名（含子域名，例如 isa.go.jp），senderAddresses 是完整发件地址，phrases 是邮件主题或正文里出现的词（不分大小写和全半角，中日英各写常见说法），words 是英文整词（只算完整单词）；英文词写进 words 而不是 phrases，否则 subscribe 会误中 unsubscribe；同一个机构或事情要列出正式名称、简称和常见变体（例如出入国在留管理庁、出入国在留管理局、入管）；mail_must_notify 和 mail_read_whole_thread 至少写一项，不要写正则。push_quiet_hours 不写上面的匹配条件，只写 periods 和 classes：periods 是静默时段列表，每项有 days（0 是星期日、6 是星期六，整数列表）、start 和 end（24 小时制 HH:MM，跨午夜就写 start 23:00、end 07:00，开始含、结束不含）；用户只说“夜里”没给钟点时先问清楚钟点，再写；classes 可选 run_result（任务完成或失败）、mail_reminder（邮件提醒）、her_words（你写给用户、推到手机上的话）、scheduled_reminder（用户自己定的到点提醒），用户没点名就不写 classes（默认管任务完成、邮件提醒和你的话），用户明说连到点提醒也别响才加上 scheduled_reminder，这时把要管的类别都写上；写了 run_result 的规则同时管 her_words，因为用户的消息叫起的任务跑完，推的是你回用户的那句话，summary 和回用户的话里要说到这一点；审批和系统告警永远照常推送，规则管不到，不要向用户承诺能拦住它们。excludePhrases 是出现了就不算的词，用来去掉明显不相干的一类邮件（例如付费订阅规则排除“newsletter”“メルマガ”这类资讯邮件）。summary 用一句话写这条规则做什么，给用户看。返回里有试算例子，邮件类规则还有在历史邮件上的回放结果（push_quiet_hours 没有回放，replay 为空），照实告诉用户；status 是 ask_owner 时规则还没生效，照结果里的 note 用选项问用户。用户随时可以撤销。
 
 == tools.rule-undo ==
-用途：rule_undo 工具的描述
+用途：rule_revoke 工具的描述
 位置：tools　输出：free-text
 ----
-撤销主人的一条长期规则，撤销后立即不再执行，记录保留。ruleId 取自 rule_set 或 rule_list 的返回；不确定是哪一条时先用 rule_list，不要猜。
+撤销用户的一条长期规则，撤销后立即不再执行，记录保留。ruleId 取自 rule_create 或 rule_list 的返回；不确定是哪一条时先用 rule_list，不要猜。

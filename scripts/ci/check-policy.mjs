@@ -45,10 +45,12 @@ export const REQUIRED_AFTER_ENTRY = githubExpression(
 );
 export const SHARE_ROOT_COMMAND =
   'mkdir -p "$RUNNER_TEMP/ci-share" && echo "HIMAWARI_CI_SHARE=$RUNNER_TEMP/ci-share" >> "$GITHUB_ENV"';
-const runShareKey = `${githubExpression("github.run_id")}-${githubExpression("github.run_attempt")}`;
+const runShareId = githubExpression("github.run_id");
 export const sharePath = (name) =>
-  `${githubExpression("runner.temp")}/ci-share/${runShareKey}/${name}`;
-export const shareCacheKey = (name) => `ci-share-${runShareKey}-${name}`;
+  `${githubExpression("runner.temp")}/ci-share/${runShareId}/${name}`;
+export const shareCachePrefix = (name) => `ci-share-${runShareId}-${name}-`;
+export const shareCacheKey = (name) =>
+  `${shareCachePrefix(name)}${githubExpression("github.run_attempt")}`;
 export const SHARE_AFTER_PUT = githubExpression("always() && steps.share.outcome == 'success'");
 const actionRepository = (uses) => uses.split("@")[0].split("/").slice(0, 2).join("/");
 const isCacheAction = (step, kind) =>
@@ -56,7 +58,8 @@ const isCacheAction = (step, kind) =>
 const restoresShare = (step, name) =>
   isCacheAction(step, "restore") &&
   step.with?.path === sharePath(name) &&
-  step.with?.key === shareCacheKey(name);
+  step.with?.key === shareCacheKey(name) &&
+  step.with?.["restore-keys"] === shareCachePrefix(name);
 export const REQUIRED_GATE_COMMAND =
   '.ci-output/tools/bin/node scripts/ci/required.mjs --reports .ci-output/reports --output .ci-output/gate --base "$CI_BASE"';
 const assert = (condition, message) => {

@@ -81,6 +81,25 @@ public final class MemoryStore {
         await load()
     }
 
+    public var recentBatches: [MemoryChangeBatch] {
+        (overview?.changeBatches ?? []).filter { !$0.undone }.sorted { $0.finishedAt > $1.finishedAt }
+    }
+
+    public func changeBatch(_ id: String) -> MemoryChangeBatch? {
+        overview?.changeBatches?.first { $0.batchId == id }
+    }
+
+    public func undoBatch(_ batch: MemoryChangeBatch, reason: String) async throws -> Int {
+        _ = try await gateway.command(
+            .v2,
+            "memory.batch.undo",
+            payload: ["batchId": .string(batch.batchId)],
+            options: ManageCommandOptions(confirmReason: reason)
+        )
+        await load()
+        return changeBatch(batch.batchId)?.keptAfterUndo ?? 0
+    }
+
     public var trashed: [MemoryItem] {
         (overview?.memories ?? []).filter { $0.status == "trashed" }
     }

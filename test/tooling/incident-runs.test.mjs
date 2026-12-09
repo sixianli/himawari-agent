@@ -4,8 +4,12 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { INCIDENT_LIST } from "../../scripts/check-incident-gates.mjs";
-import { RUN_RULE_FILE, readRunClaims } from "../../scripts/check-incident-runs.mjs";
+import { INCIDENT_DIRECTORY, INCIDENT_LIST } from "../../scripts/check-incident-gates.mjs";
+import {
+  RUN_RULE_FILE,
+  readRunClaims,
+  withMainCounts,
+} from "../../scripts/check-incident-runs.mjs";
 
 const roots = [];
 const servers = [];
@@ -50,7 +54,7 @@ const run = (id, name = "Deploy production", extra = {}) => ({
   ...extra,
 });
 
-async function github(runs, details = {}, { failures = () => 0 } = {}) {
+async function github(runs, details = {}, { failures = () => 0, pulls = {} } = {}) {
   const requests = [];
   const seen = new Map();
   const server = createServer((request, response) => {
@@ -74,6 +78,15 @@ async function github(runs, details = {}, { failures = () => 0 } = {}) {
             ({ id: jobId, name, conclusion }) => ({ id: jobId, name, conclusion }),
           ),
         }),
+      );
+    } else if (url.pathname === "/repos/owner/name/pulls") {
+      response.end(
+        JSON.stringify(Object.keys(pulls).map((number) => ({ number: Number(number) }))),
+      );
+    } else if (/^\/repos\/owner\/name\/pulls\/\d+\/commits$/.test(url.pathname)) {
+      const number = url.pathname.split("/").at(-2);
+      response.end(
+        JSON.stringify((pulls[number] ?? []).map((message) => ({ commit: { message } }))),
       );
     } else if (/^\/repos\/owner\/name\/check-runs\/\d+\/annotations$/.test(url.pathname)) {
       const jobId = Number(url.pathname.split("/").at(-2));
@@ -409,6 +422,68 @@ describe("failed runs on the default branch are counted without anyone rememberi
     ]);
   });
 
+  it("counts a claim pushed in an open pull request, so one stuck claim no longer blocks every other PR (PR 1017 waited on 1014 and 1015)", async () => {
+    const root = repository();
+    const { api, requests } = await github(
+      [run(11), run(12)],
+      {},
+      {
+        pulls: {
+          1015: [
+            "fix: x\n\nIncident: none",
+            "docs: claim\n\nIncident: I-01\nIncident-run: 11 12 I-01",
+          ],
+          1020: ["feat: other\n\nIncident: none"],
+        },
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("INCIDENT_RUNS_CLAIMED_IN_OPEN_PR run=11");
+    expect(result.stdout).toContain("pr=1015 I-01");
+    expect(requests.some((url) => url.startsWith("/repos/owner/name/pulls/1015/commits"))).toBe(
+      true,
+    );
+  });
+
+  it("still blocks when open pull requests claim only part of the failures", async () => {
+    const root = repository();
+    const { api } = await github(
+      [run(11), run(12), run(13)],
+      {},
+      {
+        pulls: { 1015: ["docs: claim\n\nIncident: I-01\nIncident-run: 11 I-01"] },
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'INCIDENT_RUNS_UNCLAIMED workflow="Deploy production" failures=2 runs=12,13',
+    );
+  });
+
+  it("asks GitHub about open pull requests only when something would block", async () => {
+    const root = repository();
+    const { api, requests } = await github([run(11)]);
+    const result = await check(root, api);
+    expect(result.status).toBe(0);
+    expect(requests.some((url) => url.startsWith("/repos/owner/name/pulls"))).toBe(false);
+  });
+
+  it("fails closed when the open pull requests cannot be read", async () => {
+    const root = repository();
+    const { api } = await github(
+      [run(11), run(12)],
+      {},
+      {
+        failures: (pathname) => (pathname === "/repos/owner/name/pulls" ? 99 : 0),
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("INCIDENT_RUNS_UNAVAILABLE /repos/owner/name/pulls");
+  });
+
   it("fails closed when GitHub cannot be read", async () => {
     const root = repository();
     const result = await check(root, "http://127.0.0.1:9");
@@ -430,15 +505,38 @@ describe("failed runs on the default branch are counted without anyone rememberi
     ]);
   });
 
-  it("CI runs this check in ci/required on pull requests with read access to Actions", () => {
+  it("CI runs this check in ci/required on pull requests with read access to Actions and pull requests", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
     expect(workflow).toContain(
       'run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-incident-runs.mjs; fi',
     );
     expect(workflow).toMatch(/name: ci\/required[\s\S]*?permissions:[\s\S]*?actions: read/);
+    expect(workflow).toMatch(/name: ci\/required[\s\S]*?permissions:[\s\S]*?pull-requests: read/);
     const report = readFileSync(".github/workflows/incident-runs-report.yml", "utf8");
     expect(report).toMatch(/schedule:\n\s+- cron:/);
     expect(report).toContain("run: node scripts/check-incident-runs.mjs --report");
     expect(report).toMatch(/permissions:[\s\S]*?actions: read/);
+    expect(report).toMatch(/permissions:[\s\S]*?pull-requests: read/);
+    const paperwork = readFileSync(".github/workflows/pr-paperwork.yml", "utf8");
+    expect(paperwork).toMatch(/permissions:[\s\S]*?pull-requests: read/);
+  });
+});
+
+describe("事故清单：main 上一事故一文件的事故也计入次数", () => {
+  it("把 origin/main 上文件里的事故和更大的次数并进分支自己读到的清单", () => {
+    const root = repository("1");
+    mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
+    writeFileSync(
+      join(root, INCIDENT_DIRECTORY, "I-261207-abcd.md"),
+      `${header}\n| I-261207-abcd | 2026-12-07 | 现象 | 根因 | 3 | 无 | 等 Andy |\n`,
+    );
+    commit(root, "main gets a file incident\n\nIncident: none");
+    execFileSync("git", ["update-ref", "refs/remotes/origin/main", "HEAD"], { cwd: root });
+    const own = [{ id: "I-01", count: "1" }];
+    const merged = withMainCounts(root, own);
+    expect(merged.map(({ id, count }) => [id, count])).toEqual([
+      ["I-01", "1"],
+      ["I-261207-abcd", "3"],
+    ]);
   });
 });

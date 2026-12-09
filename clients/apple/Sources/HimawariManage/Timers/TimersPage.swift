@@ -114,6 +114,11 @@ enum TimerText {
     static func when(_ date: Date, now: Date) -> String { M.timerWhen(TimerWhen(date, now: now)) }
 
     static func line(_ timer: OwnerTimer, now: Date) -> String {
+        if timer.kind == .condition {
+            var parts = [M.conditionCheck(timer.checkEveryMinutes), M.timerBy(timer.createdBy)]
+            if timer.runCount > 0 { parts.append(M.conditionMet(timer.runCount)) }
+            return parts.joined(separator: " · ")
+        }
         var parts: [String] = []
         if timer.status == .paused {
             parts.append(M.timerPaused)
@@ -126,6 +131,12 @@ enum TimerText {
         return parts.joined(separator: " · ")
     }
 
+    static func checkDetail(_ timer: OwnerTimer, now: Date) -> String {
+        var parts = [M.conditionCheck(timer.checkEveryMinutes)]
+        if let last = timer.lastAt { parts.append(M.conditionChecked(when(last, now: now))) }
+        return parts.joined(separator: " · ")
+    }
+
     static func whenDetail(_ timer: OwnerTimer, now: Date) -> String {
         if timer.status == .paused { return timer.schedule + " · " + M.timerPaused }
         guard let next = timer.nextAt else { return timer.schedule }
@@ -135,9 +146,10 @@ enum TimerText {
 
 extension View {
     @ViewBuilder
-    func timersListStyle() -> some View {
+    func timersListStyle(iconRows: Bool = true) -> some View {
         #if os(iOS)
         listStyle(.insetGrouped)
+            .environment(\.defaultMinListRowHeight, iconRows ? ManageLayout.SettingsSheet.rowMinHeight : ManageLayout.SettingsSheet.readoutRowMinHeight)
         #else
         listStyle(.inset)
         #endif

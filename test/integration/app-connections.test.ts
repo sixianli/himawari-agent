@@ -239,7 +239,7 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
       "connected",
     );
     expect(await h.connections.complete({ deviceId: "device-a", state: replayed.state })).toBe(
-      "failed",
+      "expired",
     );
     await h.connections.disconnect("github");
 
@@ -248,13 +248,13 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     ).toBeUndefined();
     expect(
       await h.connections.complete({ deviceId: "device-a", state: "forged-state-000000" }),
-    ).toBe("failed");
+    ).toBe("expired");
 
     const late = await begin();
     await h.signIn(late.url);
     h.clock.advance(11 * 60_000);
     expect(await h.connections.complete({ deviceId: "device-a", state: late.state })).toBe(
-      "failed",
+      "expired",
     );
 
     expect((await h.connections.list())[0]?.status).toBe("disconnected");
@@ -264,6 +264,40 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
       { app: null, reason: "state_unknown" },
       { app: null, reason: "state_unknown" },
       { app: "github", reason: "state_expired" },
+    ]);
+  });
+
+  it("[reverse] tells the app why it did not connect: the provider refused, or the code could not be exchanged", async () => {
+    const h = await setup();
+    const begin = async () => {
+      const started = await h.connections.begin({
+        deviceId: "device-a",
+        connection: "github",
+        callbackScheme: SCHEME,
+      });
+      const url = started?.kind === "browser" ? started.authorizationUrl : "";
+      return new URL(url).searchParams.get("state") ?? "";
+    };
+
+    const refused = await begin();
+    h.connections.callback({ state: refused, code: null, error: "invalid_scope", iss: null });
+    expect(await h.connections.complete({ deviceId: "device-a", state: refused })).toBe("refused");
+
+    const badCode = await begin();
+    h.connections.callback({
+      state: badCode,
+      code: "not-a-code-github-issued",
+      error: null,
+      iss: null,
+    });
+    expect(await h.connections.complete({ deviceId: "device-a", state: badCode })).toBe(
+      "exchange_failed",
+    );
+
+    expect((await h.connections.list())[0]?.status).toBe("disconnected");
+    expect(h.failures.map(({ reason }) => reason.split(":")[0])).toEqual([
+      "provider_error",
+      "exchange_threw",
     ]);
   });
 
@@ -307,7 +341,7 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     const again = await h.restarted();
     expect(again.owns(late.state)).toBe(false);
     expect(await again.complete({ deviceId: "device-a", state: early.state })).toBe("connected");
-    expect(await again.complete({ deviceId: "device-a", state: early.state })).toBe("failed");
+    expect(await again.complete({ deviceId: "device-a", state: early.state })).toBe("expired");
     expect(
       again.callback({ state: "forged.bm90IGEgc2NoZW1l", code: "x", error: null, iss: null }),
     ).toBeUndefined();
@@ -336,7 +370,7 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     h.clock.advance(11 * 60_000);
     const later = await h.restarted();
     expect(later.owns(state)).toBe(false);
-    expect(await later.complete({ deviceId: "device-a", state })).toBe("failed");
+    expect(await later.complete({ deviceId: "device-a", state })).toBe("expired");
     expect((await later.list())[0]?.status).toBe("disconnected");
   });
 });

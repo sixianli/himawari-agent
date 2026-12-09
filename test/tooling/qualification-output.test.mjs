@@ -5,7 +5,6 @@ vi.mock("vite", async (importOriginal) => {
   return {
     ...actual,
     createServer: vi.fn(async (config) => {
-      // Reproduce Vite's cold-cache diagnostic without running sandbox I/O.
       const logger = config.customLogger ?? actual.createLogger();
       logger.info("Re-optimizing dependencies because vite config has changed");
       logger.warn("qualification diagnostic warning");
@@ -37,7 +36,6 @@ it("keeps qualification stdout as one JSON value and preserves diagnostics on st
     stderr.push(String(chunk));
     return true;
   });
-  // Vitest redirects the global console; retain real stream behavior here.
   vi.spyOn(console, "log").mockImplementation((message) => process.stdout.write(`${message}\n`));
   vi.spyOn(console, "warn").mockImplementation((message) => process.stderr.write(`${message}\n`));
   await import("../../packages/runtime-sandbox/scripts/qualify-production.mjs");

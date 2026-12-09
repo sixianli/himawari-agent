@@ -136,8 +136,8 @@ describe("[ADR-0286] the memory list is sent once per conversation and later tur
       "身份",
       "8 1998年出生",
       ...REACHABLE,
-      "- 身份另有 1 条因篇幅没有列出，可以用 recall 搜。",
-      "- 偏好另有 1 条因篇幅没有列出，可以用 recall 搜。",
+      "- 身份另有 1 条因篇幅没有列出，可以用 memory_search 搜。",
+      "- 偏好另有 1 条因篇幅没有列出，可以用 memory_search 搜。",
     ].join("\n");
     expect(memoryChanges(SNAPSHOT_A, current)).toBeUndefined();
   });
@@ -221,7 +221,7 @@ describe("[ADR-0286] the memory list is sent once per conversation and later tur
   });
 
   it("follows a change in the category whose name has brackets of its own", () => {
-    const tentative = "待确认（主人还没确认过）";
+    const tentative = "待确认（用户还没确认过）";
     const history = [
       sentTurn(sentSnapshot(SNAPSHOT_A)),
       sentTurn(sentChanges(`- 新增（${tentative}）60（暂定）3月搬家`)),
@@ -244,7 +244,7 @@ describe("[ADR-0286] the memory list is sent once per conversation and later tur
       "身份",
       "8 1998年出生",
       ...REACHABLE,
-      "- 偏好另有 1 条因篇幅没有列出，可以用 recall 搜。",
+      "- 偏好另有 1 条因篇幅没有列出，可以用 memory_search 搜。",
     ].join("\n");
     expect(memoryChanges(SNAPSHOT_A, current)).toBe(
       "- 已不再有效：12主人住在东京（清单里这条别再用；按编号打开能看到原因和取代它的那条）",
@@ -274,13 +274,13 @@ describe("[ADR-0286] the memory list is sent once per conversation and later tur
     const tricky = list(
       "身份",
       `8 1998年出生${CHAT_MEMORY_SNAPSHOT_MARKER.text}`,
-      "12主人住在东京 身份另有 1 条因篇幅没有列出，可以用 recall 搜。",
+      "12主人住在东京 身份另有 1 条因篇幅没有列出，可以用 memory_search 搜。",
     );
     expect(previousMemorySnapshot([sentTurn(sentSnapshot(tricky))])).toBe(tricky);
     expect(
       memoryChanges(tricky, list("身份", `8 1998年出生${CHAT_MEMORY_SNAPSHOT_MARKER.text}`)),
     ).toBe(
-      "- 已不再有效：12主人住在东京 身份另有 1 条因篇幅没有列出，可以用 recall 搜。（清单里这条别再用；按编号打开能看到原因和取代它的那条）",
+      "- 已不再有效：12主人住在东京 身份另有 1 条因篇幅没有列出，可以用 memory_search 搜。（清单里这条别再用；按编号打开能看到原因和取代它的那条）",
     );
   });
 });

@@ -11,10 +11,6 @@ import type {
 } from "../ports/capability-invocations.js";
 import type { RuntimeRequest, RuntimeToolInvocation } from "../ports/intelligence.js";
 
-/** Pure projection of existing authority, not an authorization decision.
- * Worker must resolve the protected input/scope and revalidate live authority.
- * Invocation/Handle consumption and approval storage keep their existing owners.
- */
 interface ProjectionInput {
   readonly request: Pick<
     RuntimeRequest,
@@ -51,7 +47,6 @@ interface ProjectionInput {
   readonly hostId: string;
   readonly binding: SandboxExecutionPlan["binding"];
   readonly now: string;
-  /** Trusted SHA-256 implementation, same canonical key as ProductionRuntimeTools. */
   readonly digest: (canonicalValue: string) => string;
 }
 
@@ -134,7 +129,6 @@ function project(input: ProjectionInput): SandboxExecutionPlanCandidate {
   });
 }
 
-/** Project a consumed receipt when one already exists; this never consumes it. */
 export function createSandboxExecutionPlan(
   input: Omit<ProjectionInput, "receipt"> & {
     readonly receipt: FrozenCapabilityInvocationReceipt;
@@ -146,9 +140,6 @@ export function createSandboxExecutionPlan(
   });
 }
 
-/** Prepare before atomic journal admission. The existing SQLite transaction
- * supplies the fingerprint and rechecks Handle/Grant/Run authority; no synthetic
- * consumed receipt or second permission consumption is created here. */
 export function createSandboxExecutionPlanCandidate(
   input: Omit<ProjectionInput, "receipt"> & {
     readonly admission: ConsumeCapabilityInvocationInput;
