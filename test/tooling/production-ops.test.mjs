@@ -567,6 +567,17 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     git("init", "-q");
     git("commit", "-q", "--allow-empty", "-m", "开发者页加时间范围 (#42)");
     const commit = git("rev-parse", "HEAD").stdout.trim();
+    git(
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Merge pull request #43 from sixianli/claude/x",
+      "-m",
+      "版本号改成日期加当天序号",
+    );
+    const merge = git("rev-parse", "HEAD").stdout.trim();
+    writeFileSync(path.join(deployBase, "production", "release-commits", "old1111"), `${merge}\n`);
     writeFileSync(path.join(deployBase, "production", "release-commits", "new2222"), `${commit}\n`);
     const { child } = run("developer-numbers", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
@@ -595,10 +606,10 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     );
     expect(child.stdout).not.toMatch(/OPS_DEVELOPER_RUN \{"id":"run:done"/u);
     expect(child.stdout).toContain(
-      `OPS_DEVELOPER_RELEASE_COMMIT {"release":"new2222","commit":"${commit}","subject":"开发者页加时间范围 (#42)"}`,
+      `OPS_DEVELOPER_RELEASE_COMMIT {"release":"new2222","commit":"${commit}","pr":42,"subject":"开发者页加时间范围"}`,
     );
     expect(child.stdout).toContain(
-      'OPS_DEVELOPER_RELEASE_COMMIT {"release":"old1111","commit":null,"subject":null}',
+      `OPS_DEVELOPER_RELEASE_COMMIT {"release":"old1111","commit":"${merge}","pr":43,"subject":"版本号改成日期加当天序号"}`,
     );
     expect(child.stdout.match(/^OPS_DEVELOPER_RUNROW /gmu)).toHaveLength(4);
     expect(child.stdout).toMatch(

@@ -1147,16 +1147,21 @@ for (const cost of all("SELECT reserved_at AS t, model_ref AS m, coalesce(actual
 for (const row of releases) {
   let commit = null;
   let subject = null;
+  let pr = null;
   try {
     const recorded = readFileSync(`${process.argv[3]}/production/release-commits/${row.release}`, "utf8").slice(0, 40);
     if (/^[0-9a-f]{40}$/u.test(recorded)) commit = recorded;
   } catch {}
   if (commit) {
     try {
-      subject = execFileSync("git", ["-C", `${process.argv[3]}/ops-mirror.git`, "log", "-1", "--format=%s", commit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().slice(0, 200) || null;
+      const [first, ...rest] = execFileSync("git", ["-C", `${process.argv[3]}/ops-mirror.git`, "log", "-1", "--format=%s%n%b", commit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").map((line) => line.trim());
+      const merged = /^Merge pull request #(\d+) /u.exec(first);
+      const squashed = /\(#(\d+)\)$/u.exec(first);
+      pr = merged ? Number(merged[1]) : squashed ? Number(squashed[1]) : null;
+      subject = ((merged ? rest.find((line) => line) : first) ?? first).replace(/ \(#\d+\)$/u, "").slice(0, 200) || null;
     } catch {}
   }
-  console.log(`OPS_DEVELOPER_RELEASE_COMMIT ${JSON.stringify({ release: row.release, commit, subject })}`);
+  console.log(`OPS_DEVELOPER_RELEASE_COMMIT ${JSON.stringify({ release: row.release, commit, pr, subject })}`);
 }
 console.log(`OPS_DEVELOPER_SPEND ${JSON.stringify(all("SELECT substr(reserved_at, 1, 10) AS day, model_ref, sum(coalesce(actual_cost_micros, estimated_cost_micros)) AS micros, count(*) AS n FROM model_budget_allocations WHERE reserved_at >= ? GROUP BY 1, 2 ORDER BY 1, 2", since))}`);
 console.log(`OPS_DEVELOPER_PURPOSE_TOKENS ${JSON.stringify(Object.fromEntries(purposeTokens))}`);
