@@ -20,5 +20,8 @@
 "fileViewer.tooLarge" = "Showing the first %@. The other %@ isn’t shown.";
 "fileViewer.systemTitle" = "This kind of file opens in the system preview";
 "fileViewer.systemOpen" = "Open";
+"fileViewer.versions" = "Versions";
+"fileViewer.versionNumber" = "Version %d";
+"fileViewer.versionEntry" = "Version %1$d · %2$@";
 "fileViewer.position" = "%1$d of %2$d";
 "fileViewer.audio" = "Audio";

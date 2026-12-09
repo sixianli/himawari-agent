@@ -5,10 +5,7 @@ import type { RunExecutionSource } from "@himawari-agent/application";
 import { createRunId, createSessionId } from "@himawari-agent/domain";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import {
-  createProductionRunPolicy,
-  FILE_SAFETY_RULE,
-} from "../../../apps/agent-service/src/production-run-policy.js";
+import { createProductionRunPolicy } from "../../../apps/agent-service/src/production-run-policy.js";
 import { createAiGatewayLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
 import { useSqliteContractExecution } from "../sqlite-contract-execution.fixture.ts";
 import { loadDataset } from "./cases.ts";
@@ -67,7 +64,7 @@ describe("Jarvis Test #9 next step: the material given to the model", () => {
     "%s %s: lists the dated memory without a reminder in the next seven days",
     async (_id, _title, item) => {
       const text = await material(item);
-      expect(text).toContain("主人接下来 7 天的安排");
+      expect(text).toContain("用户接下来 7 天的安排");
       for (const memory of item.memories ?? [])
         expect(text, memory.id).toContain(`（这 7 天里没有提醒）：${memory.text}`);
     },
@@ -78,7 +75,7 @@ describe("Jarvis Test #9 next step: the material given to the model", () => {
       .filter(({ memories }) => (memories?.length ?? 0) === 0)
       .map((item) => [item.id, item.title, item] as const),
   )("REVERSE %s %s: carries no agenda when nothing is dated", async (_id, _title, item) => {
-    expect(await material(item)).not.toContain("主人接下来 7 天的安排");
+    expect(await material(item)).not.toContain("用户接下来 7 天的安排");
   });
 });
 
@@ -118,7 +115,7 @@ describe("Jarvis Test fixed today", () => {
         ids: adapters.ids,
       })(source);
       const instruction = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
-      expect(instruction).toContain(FILE_SAFETY_RULE);
+      expect(instruction).toContain("修改或删除文件前先确认路径和内容");
       expect(instruction).not.toContain("本轮请求时间");
       expect(instruction.match(/\d{4}-\d{2}-\d{2}/gu) ?? []).toEqual([]);
     } finally {

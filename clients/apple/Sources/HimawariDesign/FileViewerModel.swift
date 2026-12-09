@@ -1,8 +1,23 @@
 import HimawariCore
 import SwiftUI
 
+public struct FileViewerVersion: Identifiable, Sendable {
+    public let number: Int
+    public let date: Date
+    public let item: FileViewerItem
+    public var id: String { item.id }
+
+    public init(number: Int, date: Date, item: FileViewerItem) {
+        self.number = number
+        self.date = date
+        self.item = item
+    }
+}
+
 public struct FileViewerItem: Identifiable, Sendable {
     public let id: String
+    public let version: Int?
+    public let loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])?
     public let name: String
     public let sizeBytes: Int?
     public let kind: FileViewKind
@@ -16,6 +31,8 @@ public struct FileViewerItem: Identifiable, Sendable {
         sizeBytes: Int?,
         ownerKind: OwnerFile.Kind? = nil,
         deleted: Bool = false,
+        version: Int? = nil,
+        loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])? = nil,
         load: @escaping @MainActor @Sendable () async throws -> URL
     ) {
         self.id = id
@@ -23,6 +40,8 @@ public struct FileViewerItem: Identifiable, Sendable {
         self.sizeBytes = sizeBytes
         self.kind = FileViewKind.classify(name: name, mediaType: mediaType, ownerKind: ownerKind)
         self.deleted = deleted
+        self.version = version
+        self.loadVersions = loadVersions
         self.load = load
     }
 
@@ -34,6 +53,7 @@ public struct FileViewerItem: Identifiable, Sendable {
     public var subtitle: String {
         var parts: [String] = []
         if !typeLabel.isEmpty { parts.append(typeLabel) }
+        if let version, version > 1 { parts.append(FileViewerText.format("versionNumber", version)) }
         if let sizeBytes { parts.append(ByteCountFormatter.string(fromByteCount: Int64(sizeBytes), countStyle: .file)) }
         return parts.joined(separator: " · ")
     }

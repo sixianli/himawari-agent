@@ -274,7 +274,7 @@ export function judgeCoreChanges({
   for (const change of pending) {
     const related = useful.filter((test) => reaches(test, change.file));
     const files = related.length > 0 ? related : useful;
-    const reverted = swap(change, () => runTests(files));
+    const reverted = swap(change, () => runTests(files, { stopAtFirstFailure: true }));
     const caught = newlyFailing(baseline, reverted, files);
     if (caught.length === 0)
       errors.push(
@@ -289,7 +289,7 @@ export function judgeCoreChanges({
 }
 
 function vitestRunner(root) {
-  return (tests) => {
+  return (tests, { stopAtFirstFailure = false } = {}) => {
     const directory = mkdtempSync(path.join(os.tmpdir(), "core-change-tests-"));
     const output = path.join(directory, "report.json");
     try {
@@ -303,6 +303,7 @@ function vitestRunner(root) {
           "--reporter=json",
           `--outputFile=${output}`,
           "--passWithNoTests",
+          ...(stopAtFirstFailure ? ["--bail=1"] : []),
           ...tests,
         ],
         { cwd: root, stdio: ["ignore", "ignore", "ignore"], env: process.env },

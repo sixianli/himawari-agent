@@ -2,14 +2,14 @@
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
 == runtime.tool-result-cleared.placeholder ==
-用途：上下文变长后，较早的工具结果在发给模型的那份里换成这一行占位；原文仍在对话历史里，按编号用 tool_result_recall 取回
+用途：上下文变长后，较早的工具结果在发给模型的那份里换成这一行占位；原文仍在对话历史里，按编号用 tool_result_get 取回
 位置：tool-result　输出：free-text
 运行时填入：toolName、toolCallId（下面用 ⟦名字⟧ 标出）
 ----
-[这次 ⟦toolName⟧ 的结果已从上下文清理，编号 ⟦toolCallId⟧。需要原文时用 tool_result_recall 按这个编号取回]
+[这次 ⟦toolName⟧ 的结果已从上下文清理，编号 ⟦toolCallId⟧。需要原文时用 tool_result_get 按这个编号取回]
 
 == tools.result.tool-result-recall.not-found ==
-用途：tool_result_recall 在当前对话上下文里找不到这个编号时的结果
+用途：tool_result_get 在当前对话上下文里找不到这个编号时的结果
 位置：tool-result　输出：free-text
 运行时填入：toolCallId（下面用 ⟦名字⟧ 标出）
 ----

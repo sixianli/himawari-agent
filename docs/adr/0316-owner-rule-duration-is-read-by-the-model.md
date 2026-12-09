@@ -32,7 +32,7 @@ verified_at: "a7473f093f96971944295b4e4e9204dec7fca5d1"
 ## 决定
 
 1. 删掉 isStandingQuote和五张词表。
-2. `rule_set` 工具加必填的布尔参数 `standing`：模型读整句话，没有期限、以后一直有效的要求填 `true`，只管今晚、这一次、这一封的填 `false`。
+2. `rule_create` 工具加必填的布尔参数 `standing`：模型读整句话，没有期限、以后一直有效的要求填 `true`，只管今晚、这一次、这一封的填 `false`。
 3. 程序只做校验：`standing` 为 `true`、模型没标 `inferred`、而且 quote 确实是主人最近说过的原话，规则才直接生效；其余情况仍返回 `ask_owner`，由主人点头。外部 agent 经 MCP 提的规则本来就是推断的，不受影响。
 4. 从词表登记表删掉这五行。
 
@@ -46,8 +46,8 @@ verified_at: "a7473f093f96971944295b4e4e9204dec7fca5d1"
 
 ## 后果
 
-- `rule_set` 的工具定义变了，已有对话在下一轮重新冻结一次，缓存重建一次（[ADR 0303](0303-what-the-model-is-sent.md)）。
+- `rule_create` 的工具定义变了，已有对话在下一轮重新冻结一次，缓存重建一次（[ADR 0303](0303-what-the-model-is-sent.md)）。
 - 判断对不对取决于模型；判错的最坏结果是一条主人可以撤销的规矩，或者多问主人一次。
-- 测试用本机回环模型桩跑真实 SQLite 和真实 `rule_set` 调用；用真模型的小批量评测是 `scripts/evals/owner-rule-live.eval.ts`，花钱前按“钱和模型”一节先问。
+- 测试用本机回环模型桩跑真实 SQLite 和真实 `rule_create` 调用；用真模型的小批量评测是 `scripts/evals/owner-rule-live.eval.ts`，花钱前按“钱和模型”一节先问。
 
 [↑ 回到阅读导航](#contents)
