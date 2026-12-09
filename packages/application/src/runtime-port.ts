@@ -92,6 +92,9 @@ export type {
   ModelInvocationUsage,
 } from "./ports/model-invocation.js";
 export type {
+  ModelRequestPart,
+  ModelRequestPartSection,
+  ModelRequestParts,
   ModelRequestShape,
   ModelUsageObservation,
   ModelUsageStorePort,

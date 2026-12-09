@@ -10,6 +10,8 @@ export const TASK_TREE_KINDS = [
   "stop_together",
   "change_midway",
 ];
+export const WORKLOAD_KINDS = ["parallel_lookups"];
+export const DEFAULT_METRIC = "拆任务判对率";
 const EXPECT_KEYS = [
   "minOpened",
   "maxOpened",
@@ -20,6 +22,9 @@ const EXPECT_KEYS = [
   "minStopped",
   "minReturned",
   "answerIncludesAny",
+  "maxMainModelCalls",
+  "minMainToolCalls",
+  "judge",
 ];
 
 function sorted(value) {
@@ -38,20 +43,38 @@ export function questionSha256(question) {
     .digest("hex");
 }
 
+export function metricName(dataset) {
+  return dataset?.metric ?? DEFAULT_METRIC;
+}
+
 export function datasetProblems(dataset) {
   const problems = [];
+  if (
+    dataset?.metric !== undefined &&
+    (typeof dataset.metric !== "string" || dataset.metric.trim() === "")
+  )
+    problems.push("metric 要是一个非空的名字");
   const seen = new Set();
   for (const question of dataset?.questions ?? []) {
     if (typeof question.id !== "string" || question.id === "") problems.push("题没有 id");
     else if (seen.has(question.id)) problems.push(`${question.id} 重复`);
     seen.add(question.id);
-    if (!TASK_TREE_KINDS.includes(question.kind)) problems.push(`${question.id} 的 kind 不认识`);
+    if (!TASK_TREE_KINDS.includes(question.kind) && !WORKLOAD_KINDS.includes(question.kind))
+      problems.push(`${question.id} 的 kind 不认识`);
     if (typeof question.message !== "string" || question.message.trim() === "")
       problems.push(`${question.id} 没有题面`);
     const keys = Object.keys(question.expect ?? {});
     if (keys.length === 0) problems.push(`${question.id} 没有 expect`);
     for (const key of keys)
       if (!EXPECT_KEYS.includes(key)) problems.push(`${question.id} 的 expect 有不认识的 ${key}`);
+    const judge = question.expect?.judge;
+    if (
+      judge !== undefined &&
+      (!Array.isArray(judge) ||
+        judge.length === 0 ||
+        judge.some((rule) => typeof rule !== "string" || rule.trim() === ""))
+    )
+      problems.push(`${question.id} 的 expect.judge 要是裁判规则编号的列表`);
     if ((question.kind === "stop_together") !== (question.stop !== undefined))
       problems.push(`${question.id} 只有“一起停”的题写 stop`);
     if ((question.kind === "change_midway") !== (question.followUps !== undefined))
@@ -113,6 +136,14 @@ export function scoreQuestion(question, summary, answers = []) {
     reasons.push(
       `交回结果的子线程 ${countStatus(summary, "returned")} 个，至少该 ${expect.minReturned} 个`,
     );
+  if (expect.maxMainModelCalls !== undefined && summary.main.modelCalls > expect.maxMainModelCalls)
+    reasons.push(
+      `主对话调了 ${summary.main.modelCalls} 次模型，最多该 ${expect.maxMainModelCalls} 次：互不依赖的查询没有一次发出或没交给子线程`,
+    );
+  if (expect.minMainToolCalls !== undefined && summary.main.toolCalls < expect.minMainToolCalls)
+    reasons.push(
+      `主对话只调了 ${summary.main.toolCalls} 次工具，至少该 ${expect.minMainToolCalls} 次`,
+    );
   const answer = answers.join("\n");
   for (const group of expect.answerIncludesAny ?? [])
     if (!group.some((needle) => answer.includes(needle)))
@@ -138,7 +169,7 @@ export function scoreTrial(question, summary, ending, answers = []) {
   };
 }
 
-export function scoreRound(questions, summaries) {
+export function scoreRound(questions, summaries, metric = DEFAULT_METRIC) {
   const results = questions.map((question) => {
     const { ok, reasons } = scoreQuestion(question, summaries.get(question.id));
     return { id: question.id, sha256: questionSha256(question), ok, reasons };
@@ -148,7 +179,7 @@ export function scoreRound(questions, summaries) {
     result: {
       schema: EVAL_RESULT_SCHEMA,
       metric: {
-        name: "拆任务判对率",
+        name: metric,
         value: results.length === 0 ? 0 : passed / results.length,
         higherIsBetter: true,
       },

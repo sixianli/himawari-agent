@@ -40,13 +40,14 @@ struct SenseLinesTests {
 
     @Test func linesAreOrderedByTimeAndKeepEveryKind() throws {
         let lines = SenseLines.lines(try day([
-            row("steps", "health.sample", evidence([("subtype", "steps"), ("value", "4210")])),
+            row("steps", "health.day", evidence([("steps", "4210"), ("restingHeartRate", "58")])),
             row("visit", "location.visit", evidence([("arrivedAtMs", String(Int(arrived)))])),
             row("copy", "clipboard.item", [], text: "hello"),
         ]))
         #expect(lines.map(\.id) == ["visit", "copy", "steps"])
         #expect(lines[1].title.contains("hello"))
         #expect(lines[2].title.contains("4,210") || lines[2].title.contains("4210"))
+        #expect(lines[2].title.contains("58"))
     }
 
     @Test func recordsWithoutReadableTimeAreLeftOut() throws {
