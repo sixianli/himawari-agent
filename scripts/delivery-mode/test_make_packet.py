@@ -663,6 +663,27 @@ class TemplateTest(RenderedPacket):
         problems = self.consistency_problems(packet)
         self.assertEqual([problem for problem in problems if not problem.startswith('CANDIDATE_ARCHIVE_MISSING')], [])
 
+    def test_a_commit_label_is_found_again_in_the_rendered_npm_observer(self):
+        for label in ('c86f877cf15fc', 'c86f877cf15fcr2', 'ninetyeighth'):
+            packet = self.render(LABEL=label)
+            self.assertEqual(packet_maker.npm_observer_label(packet), label)
+
+    def test_every_script_that_reads_a_label_back_accepts_every_label_make_packet_gives(self):
+        label = packet_maker.retry_label(packet_maker.release_label('86f877cf15fc' + '0' * 28))
+        self.assertRegex(label, '^' + packet_maker.LABEL_SHAPE.pattern + '$')
+        here = Path(packet_maker.__file__).parent
+        readers = []
+        for path in sorted(here.glob('*.py')):
+            if path.name.startswith('test_'):
+                continue
+            for pattern in re.findall(r"r?'(--approved-\([^']*\)-[a-z0-9-]+)'", path.read_text()):
+                readers.append((path.name, pattern))
+        self.assertTrue(readers)
+        for name, pattern in readers:
+            flag = re.sub(r'\(.*\)', label, pattern, count=1)
+            with self.subTest(script=name, pattern=pattern):
+                self.assertIsNotNone(re.search(pattern, flag))
+
     def test_regenerated_hashes_satisfy_the_packet_consistency_check(self):
         packet = self.render()
         (packet / 'systemd' / 'S2-stop-and-inspect.py').write_text((packet / 'systemd' / 'S2-stop-and-inspect.py').read_text() + '\n')
