@@ -131,6 +131,21 @@ export const BACKGROUND_HANDOFF_STARTED = templatePrompt({
   ],
 });
 
+export const BACKGROUND_HANDOFF_QUEUED = templatePrompt({
+  id: "tool-result.background-handoff.queued",
+  purpose: "命令转入后台时它其实还在排队，照实告诉模型在等什么",
+  usedBy: ["apps/agent-service/src/production-background-commands.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("命令等了 "),
+    slot("seconds"),
+    text(
+      " 秒还没开始运行：工作区正被另一条命令占着，它在排队。轮到它会自动开始，已转入后台，没有被取消。",
+    ),
+  ],
+});
+
 export const BACKGROUND_HANDOFF_TASK = templatePrompt({
   id: "tool-result.background-handoff.task",
   purpose: "命令转入后台时给出任务编号",
