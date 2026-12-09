@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
-import { attemptRecord } from "../../scripts/delivery-mode/deploy-attempt-record.mjs";
+import { attemptRecord } from "../../scripts/operations/deploy-attempt-record.mjs";
 
-const script = path.join(repositoryRoot, "scripts/delivery-mode/deploy-attempt-record.mjs");
+const script = path.join(repositoryRoot, "scripts/operations/deploy-attempt-record.mjs");
 const running = "a".repeat(40);
 const target = "b".repeat(40);
 const directories = [];

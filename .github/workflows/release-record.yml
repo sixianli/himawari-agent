@@ -35,7 +35,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > deploy-log.zip
             unzip -o -q deploy-log.zip -d deploy-log
           fi
-          node scripts/delivery-mode/deploy-attempt-record.mjs run.json deploy-log/deploy.log > record.jsonl
+          node scripts/operations/deploy-attempt-record.mjs run.json deploy-log/deploy.log > record.jsonl
           { echo '```'; cat record.jsonl; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: 装好 SSH 钥匙并固定服务器指纹
         env:
