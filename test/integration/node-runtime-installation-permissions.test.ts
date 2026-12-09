@@ -6,8 +6,8 @@ import {
   lstat,
   mkdir,
   mkdtemp,
-  readFile,
   readdir,
+  readFile,
   rm,
   symlink,
   writeFile,
@@ -15,13 +15,14 @@ import {
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
-import { digestSandboxRuntime as digestSourceRuntime } from "../../packages/platform-node/src/capabilities/sandbox-host-verifier.js";
 import { describe, expect, it } from "vitest";
+import { digestSandboxRuntime as digestSourceRuntime } from "../../packages/platform-node/src/capabilities/sandbox-host-verifier.js";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 type RuntimeFile = { path: string; sha256: string; bytes: number; mode: number };
-const [{ assertArtifactRecord }, artifactFiles] = await Promise.all([
+const [{ assertArtifactRecord }, { contextDiffers }, artifactFiles] = await Promise.all([
   import(pathToFileURL(path.join(repositoryRoot, "scripts/ci/verify-artifact.mjs")).href),
+  import(pathToFileURL(path.join(repositoryRoot, "scripts/ci/contracts.mjs")).href),
   import(pathToFileURL(path.join(repositoryRoot, "scripts/ci/artifact-files.mjs")).href),
 ]);
 const contentDigest: (files: RuntimeFile[]) => string = artifactFiles.contentDigest;
@@ -103,9 +104,12 @@ const expectedRuntimeFiles: RuntimeFile[] = await (async () => {
   );
   expect(record.status, record.stderr).toBe(0);
   const manifest = assertArtifactRecord(JSON.parse(record.stdout));
-  expect(manifest.context).toEqual(
-    JSON.parse(await readFile(process.env["HIMAWARI_TEST_CONTEXT"], "utf8")),
-  );
+  expect(
+    contextDiffers(
+      manifest.context,
+      JSON.parse(await readFile(process.env["HIMAWARI_TEST_CONTEXT"], "utf8")),
+    ),
+  ).toBeUndefined();
   const files: RuntimeFile[] = manifest.files
     .filter((file: { path: string }) => file.path.startsWith("runtime/"))
     .map((file: { path: string; sha256: string; bytes: number; mode: number }) => ({

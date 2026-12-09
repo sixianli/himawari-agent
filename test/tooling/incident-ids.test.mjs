@@ -8,10 +8,12 @@ import {
   checkIncidentHistory,
   GENERATED_INCIDENT_ID,
   HAND_PICKED_MARK,
+  INCIDENT_DIRECTORY,
   INCIDENT_LIST,
   RULE_FILE,
+  readIncidentsAt,
 } from "../../scripts/check-incident-gates.mjs";
-import { addIncident, insertIncidentRow, nextIncidentId } from "../../scripts/new-incident.mjs";
+import { addIncident, nextIncidentId } from "../../scripts/new-incident.mjs";
 
 const NEW_INCIDENT = "scripts/new-incident.mjs";
 const roots = [];
@@ -57,7 +59,14 @@ function addRule(root) {
 
 function appendRow(root, id) {
   const file = join(root, INCIDENT_LIST);
-  writeFileSync(file, insertIncidentRow(readFileSync(file, "utf8"), row(id)));
+  const lines = readFileSync(file, "utf8").split("\n");
+  lines.splice(lines.findLastIndex((line) => line.startsWith("| I-")) + 1, 0, row(id));
+  writeFileSync(file, lines.join("\n"));
+}
+
+function writeIncidentFile(root, id) {
+  mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
+  writeFileSync(join(root, INCIDENT_DIRECTORY, `${id}.md`), `${header}\n${row(id)}\n`);
 }
 
 const history = (root) =>
@@ -74,15 +83,17 @@ describe("incident:new hands out ids no other thread can pick", () => {
     expect(GENERATED_INCIDENT_ID.test(id)).toBe(true);
   });
 
-  it("adds an open row at the end of the table and refuses text that would break the table", () => {
+  it("writes an open incident into a file of its own and refuses text that would break the table", () => {
     const root = repository(["I-01"]);
+    const listBefore = readFileSync(join(root, INCIDENT_LIST), "utf8");
     const id = addIncident("上线停在 S6", { root, now: new Date("2026-11-28T03:00:00Z") });
-    const text = readFileSync(join(root, INCIDENT_LIST), "utf8");
-    expect(text).toContain(`| I-01 |`);
-    expect(text).toContain(
-      `| ${id} | 2026-11-28 | 上线停在 S6 | 待查 | 1 | 待定 | 缺门槛 |\n\n后文`,
+    expect(readFileSync(join(root, INCIDENT_LIST), "utf8")).toBe(listBefore);
+    expect(readFileSync(join(root, INCIDENT_DIRECTORY, `${id}.md`), "utf8")).toContain(
+      `| ${id} | 2026-11-28 | 上线停在 S6 | 待查 | 1 | 待定 | 缺门槛 |\n`,
     );
-    expect(checkIncidentGates({ root }).errors).toEqual([]);
+    const { incidents, errors } = checkIncidentGates({ root });
+    expect(errors).toEqual([]);
+    expect(incidents.map((incident) => incident.id)).toEqual(["I-01", id]);
     expect(() => addIncident("a | b", { root })).toThrow("INCIDENT_NEW_SYMPTOM_INVALID");
     expect(() => addIncident("  ", { root })).toThrow("INCIDENT_NEW_SYMPTOM_INVALID");
   });
@@ -97,7 +108,7 @@ describe("incident:new hands out ids no other thread can pick", () => {
     expect(result.status).toBe(0);
     const id = result.stdout.trim();
     expect(GENERATED_INCIDENT_ID.test(id)).toBe(true);
-    expect(readFileSync(join(root, INCIDENT_LIST), "utf8")).toContain(`| ${id} |`);
+    expect(readFileSync(join(root, INCIDENT_DIRECTORY, `${id}.md`), "utf8")).toContain(`| ${id} |`);
     const refused = spawnSync("node", [join(root, NEW_INCIDENT)], { cwd: root, encoding: "utf8" });
     expect(refused.status).toBe(2);
     expect(refused.stderr).toContain("INCIDENT_NEW_SYMPTOM_INVALID");
@@ -127,13 +138,33 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
     }
     git(root, ["checkout", "-q", "main"]);
     git(root, ["merge", "-q", "--no-ff", "--no-edit", "iphone-new"]);
-    spawnSync("git", [...identity, "merge", "-q", "--no-ff", "--no-edit", "other-new"], {
-      cwd: root,
-    });
-    writeList(root, ["I-127", "I-128", ...ids]);
-    commit(root, "Merge other-new, keeping both rows");
+    git(root, ["merge", "-q", "--no-ff", "--no-edit", "other-new"]);
     expect(new Set(ids).size).toBe(2);
+    expect(checkIncidentGates({ root }).incidents.map((incident) => incident.id)).toEqual([
+      "I-127",
+      "I-128",
+      ...ids.sort(),
+    ]);
     expect(history(root)).toEqual([]);
+  });
+
+  it("refuses a hand-picked number written as an incident file too", () => {
+    const root = repository(["I-127"]);
+    addRule(root);
+    git(root, ["checkout", "-q", "-b", "side", "main"]);
+    writeIncidentFile(root, "I-128");
+    commit(root, "record I-128 by hand\n\nIncident: I-128");
+    expect(picked(root)).toEqual([expect.stringMatching(/^INCIDENT_ID_HAND_PICKED I-128 /)]);
+  });
+
+  it("reads incidents from a git ref the same way as from the work tree", () => {
+    const root = repository(["I-01"]);
+    writeIncidentFile(root, "I-02");
+    commit(root, "file\n\nIncident: none");
+    expect(readIncidentsAt(root, "HEAD").incidents.map((incident) => incident.id)).toEqual([
+      "I-01",
+      "I-02",
+    ]);
   });
 
   it("keeps old numbers and a numbered row a branch added before the rule", () => {

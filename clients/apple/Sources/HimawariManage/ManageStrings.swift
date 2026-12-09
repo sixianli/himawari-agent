@@ -596,6 +596,22 @@ enum M {
     }
     static func connectionDenied(_ title: String) -> String { text("你没有同意，\(title) 没连上", ja: "許可されなかったため、\(title) に接続していません", en: "Access wasn’t granted, so \(title) isn’t connected") }
     static func connectionFailed(_ title: String) -> String { text("\(title) 没连上，再试一次", ja: "\(title) に接続できませんでした。もう一度お試しください", en: "\(title) didn’t connect. Try again") }
+    static func connectionProblemDetail(_ outcome: ConnectionOutcome, _ title: String) -> String? {
+        switch outcome {
+        case .expired:
+            text("这次授权已经失效（超过 10 分钟没完成，或已经用过一次）。再点一次连接就行。", ja: "この許可は無効になりました（10 分以上かかったか、すでに使われています）。もう一度接続してください。", en: "This sign-in expired (it took over 10 minutes or was already used). Tap Connect again.")
+        case .refused:
+            text("\(title) 那边没有发出授权，可能是权限范围或应用设置有问题。再试一次；还不行就告诉 Himawari。", ja: "\(title) 側が許可を出しませんでした。権限の範囲やアプリの設定に問題がある可能性があります。", en: "\(title) didn’t issue access, possibly because of the requested permissions or the app’s settings. Try again, and tell Himawari if it keeps happening.")
+        case .exchangeFailed:
+            text("你已经同意了，但服务器向 \(title) 换取登录凭证时失败。再试一次；还不行就告诉 Himawari。", ja: "許可は済みましたが、サーバーが \(title) からログイン情報を受け取れませんでした。", en: "You approved it, but the server couldn’t get the sign-in from \(title). Try again, and tell Himawari if it keeps happening.")
+        case .serverRejected:
+            text("服务器没有接受这次连接请求。更新 App 后再试。", ja: "サーバーがこの接続リクエストを受け付けませんでした。App を更新してからもう一度お試しください。", en: "The server didn’t accept this request. Update the app and try again.")
+        case .unreachable:
+            text("现在连不上 Himawari 的服务器，联网后再试。", ja: "Himawari のサーバーにつながりません。ネットワークを確認してもう一度お試しください。", en: "Can’t reach the Himawari server right now. Try again once you’re online.")
+        default:
+            nil
+        }
+    }
     static var connectionAdd: String { text("添加应用", ja: "アプリを追加", en: "Add App") }
     static var connectionAddAddress: String { text("网址", ja: "URL", en: "URL") }
     static var connectionAddName: String { text("名字", ja: "名前", en: "Name") }

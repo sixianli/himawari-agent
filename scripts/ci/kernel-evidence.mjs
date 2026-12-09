@@ -7,8 +7,11 @@ const SIGNAL_PROGRAM = [
   "tracepoint:signal:signal_generate",
   "/args->sig != 17 && args->sig != 18 && args->sig != 23 && args->sig != 28/",
   '{ printf("SIGNAL sig=%d from=%d(%s) to=%d(%s) code=%d\\n", args->sig, pid, comm, args->pid, args->comm, args->code); }',
+].join(" ");
+
+const OOM_PROGRAM = [
   "tracepoint:oom:mark_victim",
-  '{ printf("OOM_VICTIM to=%d(%s)\\n", args->pid, args->comm); }',
+  '{ printf("OOM_VICTIM to=%d(%s)\\n", args->pid, str(args->comm)); }',
 ].join(" ");
 
 const EXIT_PROGRAM = [
@@ -68,6 +71,16 @@ export function signalTraceSummary(text) {
   return `CI_SIGNAL_TRACE signals=${signals} oom_victims=${oom} exits=${exits}${other ? ` first_other_line=${other.slice(0, 200)}` : ""}`;
 }
 
+export function traceError(text) {
+  const line = text
+    .split("\n")
+    .find(
+      (entry) =>
+        /^(?:stdin:\d+:|ERROR\b|Attaching\b.*fail)/u.test(entry) || /\bERROR:/u.test(entry),
+    );
+  return line ? line.slice(0, 200) : "";
+}
+
 export function startSignalTrace(
   file,
   {
@@ -76,10 +89,11 @@ export function startSignalTrace(
   } = {},
 ) {
   if (!enabled) return { stop: async () => "off", read: () => "" };
-  const files = [file, `${file}.exit`];
+  const programs = [SIGNAL_PROGRAM, OOM_PROGRAM, EXIT_PROGRAM];
+  const files = [file, `${file}.oom`, `${file}.exit`];
   const descriptors = [];
   try {
-    for (const [index, program] of [SIGNAL_PROGRAM, EXIT_PROGRAM].entries()) {
+    for (const [index, program] of programs.entries()) {
       const descriptor = openSync(files[index], "w");
       descriptors.push(descriptor);
       const child = launch("sudo", ["-n", "bpftrace", "-q", "-e", program], {

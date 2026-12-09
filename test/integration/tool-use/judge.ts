@@ -37,7 +37,7 @@ export function relayReasoningJudge(input: {
             model: input.model,
             stream: false,
             temperature: 0,
-            max_tokens: 2000,
+            max_tokens: 8000,
             messages: [{ role: "user", content: reasoningPrompt(item) }],
           }),
         });

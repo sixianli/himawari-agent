@@ -3,6 +3,11 @@ import Foundation
 public enum ConnectionOutcome: Equatable, Sendable {
     case connected
     case denied
+    case expired
+    case refused
+    case exchangeFailed
+    case serverRejected
+    case unreachable
     case failed
     case cancelled
     case clientRequired(redirectUri: String)
@@ -39,10 +44,17 @@ enum ConnectionAuthorization {
             switch try JSONDecoder().decode(Finished.self, from: finishedData).outcome {
             case "connected": return .connected
             case "denied": return .denied
+            case "expired": return .expired
+            case "refused": return .refused
+            case "exchange_failed": return .exchangeFailed
             default: return .failed
             }
         } catch is CancellationError {
             return .cancelled
+        } catch ManageGatewayError.rejected {
+            return .serverRejected
+        } catch is URLError {
+            return .unreachable
         } catch {
             return .failed
         }

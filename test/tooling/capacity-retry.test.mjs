@@ -61,6 +61,34 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     expect(calls.at(-1)).toBe("POST repos/o/r/actions/runs/7/rerun-failed-jobs");
   });
 
+  it("2026-12-08 的情形：整轮结论被记成 failure，但唯一没成功的作业是排队 15 分钟没分到机器被取消 → 照样重跑；真测试失败（作业是 failure）不重跑", async () => {
+    const queued = fake();
+    expect(
+      await decide({
+        repo: "o/r",
+        workflow: "apple.yml",
+        run: run({ conclusion: "failure" }),
+        api: queued.api,
+      }),
+    ).toEqual({ action: "rerun", run: 7, attempt: 1 });
+    const failed = fake({ jobs: [{ id: 1, conclusion: "failure" }], notes: {} });
+    expect(
+      await decide({
+        repo: "o/r",
+        workflow: "apple.yml",
+        run: run({ conclusion: "failure" }),
+        api: failed.api,
+      }),
+    ).toEqual({ action: "none", why: "not-a-capacity-cancel" });
+    const lines = await scan({
+      repo: "o/r",
+      api: fake({ runs: [run({ conclusion: "failure" })] }).api,
+    });
+    expect(lines.filter((line) => line.startsWith("CAPACITY_RETRY run="))).toHaveLength(
+      WATCHED_WORKFLOWS.length,
+    );
+  });
+
   it("被同一个 PR 的新推送顶掉、被人取消、被红了取消的，都不是容量问题，不重跑", async () => {
     for (const notes of [
       {
@@ -111,7 +139,7 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     );
   });
 
-  it("main 上的推送（含 TestFlight）同样重跑，但手动触发的不动；重跑最多 3 次", async () => {
+  it("main 上的推送（含 TestFlight）同样重跑，但手动触发的不动；重跑有上限", async () => {
     const { api } = fake();
     const push = run({ event: "push", head_branch: "main", pull_requests: [] });
     expect((await decide({ repo: "o/r", workflow: "testflight.yml", run: push, api })).action).toBe(
