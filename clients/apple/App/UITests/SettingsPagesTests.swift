@@ -67,6 +67,24 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(done.isEnabled, "Done stays on for 31 layers, above the server's maximum")
     }
 
+    func testTheModelPageMarksOnlyTheChosenModelAndMovesTheMarkOnTap() throws {
+        let app = DemoApp.launch("next-10-her-model")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the model page has no list")
+        func row(_ name: String) -> XCUIElement {
+            page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        }
+        let saved = row("DeepSeek V4.1 Flash")
+        let other = row("GLM 5.3 Flash")
+        XCTAssertTrue(saved.waitForExistence(timeout: 5), "the model page has no row for the saved model")
+        XCTAssertTrue(other.exists, "the model page has no row for another model")
+        XCTAssertTrue(saved.isSelected, "the saved model is not marked as chosen")
+        XCTAssertFalse(other.isSelected, "a model that was not chosen is marked as chosen")
+        other.tap()
+        XCTAssertTrue(other.isSelected, "tapping a model did not mark it as chosen")
+        XCTAssertFalse(saved.isSelected, "the old model stayed marked after choosing another")
+    }
+
     func testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt() throws {
         let app = DemoApp.launch("next-3-her-voice")
         let page = app.collectionViews.firstMatch
