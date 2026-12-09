@@ -21,7 +21,8 @@ import {
   reviewPaused,
   runGraceMs,
   splitGroups,
-  touchesTrustRoot,
+  touchesGateFiles,
+  touchesWorkflowFiles,
   validateState,
 } from "../../scripts/ci/merge-queue.mjs";
 import { REVIEW_NOT_COVERED_EXIT } from "../../scripts/model-review/exit-codes.mjs";
@@ -345,28 +346,58 @@ describe("合并队列 [ADR-0268]", () => {
     expect(env.fake.prs.get(2).labels.map((l) => l.name)).toEqual([failedLabel]);
   });
 
-  it("改了合并队列自己、策略和必需检查的定义、交付模式的 PR 不进候选，移出队列并说明要先合最新 main 再直接合并", async () => {
+  it("改了合并队列脚本、策略和必需检查的定义的 PR 照常排队，但单独成一个候选：排在它前面的先成批，它自己一个候选，后面的再成批；改交付模式的 PR 和普通 PR 一样可以成批", async () => {
     const env = setup();
-    env.fake.addPr(1, { "ci/policy.json": '{"x":1}\n' });
-    env.fake.addPr(2, { "scripts/ci/required.mjs": "x\n" });
+    env.fake.addPr(1, { "c.txt": "c\n" });
+    env.fake.addPr(2, { "ci/policy.json": '{"x":1}\n' });
     env.fake.addPr(3, { DELIVERY_MODE: "full\n" });
-    env.fake.addPr(4, { ".github/workflows/merge-queue.yml": "x\n" });
-    env.fake.addPr(5, { "c.txt": "c\n" });
-    const state = await step(env);
+    env.fake.addPr(4, { "d.txt": "d\n" });
+    env.fake.addPr(5, { "scripts/ci/required.mjs": "x\n" });
+    let state = await step(env);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1]);
+    env.fake.finish("success");
+    state = await step(env);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([2]);
+    env.fake.finish("success");
+    state = await step(env);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([3, 4]);
+    env.fake.finish("success");
+    state = await step(env);
     expect(state.candidate.prs.map((pr) => pr.number)).toEqual([5]);
-    expect(commentsFor(env.fake, 1)[0]).toContain("ci/policy.json");
-    expect(commentsFor(env.fake, 1)[0]).toContain("直接合并");
-    expect(commentsFor(env.fake, 2)[0]).toContain("scripts/ci/required.mjs");
-    expect(commentsFor(env.fake, 3)[0]).toContain("DELIVERY_MODE");
-    expect(commentsFor(env.fake, 4)[0]).toContain(".github/workflows/merge-queue.yml");
-    for (const number of [1, 2, 3, 4])
-      expect(env.fake.prs.get(number).labels.map((l) => l.name)).toEqual([failedLabel]);
+    for (const number of [1, 2, 3, 4]) expect(env.fake.prs.get(number).state).toBe("closed");
+    expect(commentsFor(env.fake, 5)).toEqual([]);
+    expect(env.fake.prs.get(5).labels.map((l) => l.name)).toEqual([queueLabel]);
   });
 
-  it("只改别的 CI 脚本、工作流和配置的 PR 照常进候选，由候选的完整 CI 在最新 main 上测", async () => {
+  it("改了合并队列的工作流文件的 PR 因为是工作流文件被踢出，不进候选", async () => {
+    const env = setup();
+    env.fake.addPr(1, { ".github/workflows/merge-queue.yml": "x\n" });
+    env.fake.addPr(2, { "c.txt": "c\n" });
+    const state = await step(env);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([2]);
+    expect(commentsFor(env.fake, 1)[0]).toContain(".github/workflows/merge-queue.yml");
+    expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
+  });
+
+  it("改了工作流文件的 PR 被踢出并留评论说明，不影响同一轮里别的 PR 进候选（队列 App 没有 workflows 权限，推不了带工作流改动的候选分支）", async () => {
+    const env = setup();
+    env.fake.addPr(1, { ".github/workflows/apple.yml": "x\n" });
+    env.fake.addPr(2, { "c.txt": "c\n", ".github/workflows/new.yml": "y\n" });
+    env.fake.addPr(3, { "d.txt": "d\n" });
+    const state = await step(env);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([3]);
+    expect(commentsFor(env.fake, 1)[0]).toContain(".github/workflows/apple.yml");
+    expect(commentsFor(env.fake, 1)[0]).toContain("workflows");
+    expect(commentsFor(env.fake, 2)[0]).toContain(".github/workflows/new.yml");
+    for (const number of [1, 2])
+      expect(env.fake.prs.get(number).labels.map((l) => l.name)).toEqual([failedLabel]);
+    expect(env.fake.prs.get(3).labels.map((l) => l.name)).toEqual([queueLabel]);
+  });
+
+  it("只改别的 CI 脚本和配置的 PR 照常进候选，由候选的完整 CI 在最新 main 上测", async () => {
     const env = setup();
     env.fake.addPr(1, { "scripts/ci/run.mjs": "x\n" });
-    env.fake.addPr(2, { ".github/workflows/apple.yml": "x\n", "ci/other.json": "{}\n" });
+    env.fake.addPr(2, { "ci/other.json": "{}\n", "scripts/ci/more.mjs": "y\n" });
     env.fake.addPr(3, { "c.txt": "c\n" });
     const state = await step(env);
     expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1, 2, 3]);
@@ -374,14 +405,14 @@ describe("合并队列 [ADR-0268]", () => {
     expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([queueLabel]);
   });
 
-  it("把策略文件改名移出 ci 目录的 PR 同样移出队列", async () => {
+  it("把策略文件改名移出 ci 目录的 PR 同样算改了策略：单独成候选，后面的 PR 下一轮再上", async () => {
     const env = setup();
     env.fake.addPr(1, {}, { moves: [["ci/policy.json", "docs/policy.json"]] });
     env.fake.addPr(2, { "c.txt": "c\n" });
     const state = await step(env);
-    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([2]);
-    expect(commentsFor(env.fake, 1)[0]).toContain("ci/policy.json");
-    expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1]);
+    expect(commentsFor(env.fake, 1)).toEqual([]);
+    expect(env.fake.prs.get(2).labels.map((l) => l.name)).toEqual([queueLabel]);
   });
 
   it("PR 上三项必需检查（ci/required、apple/iphone、eval-integrity）没全过时不进候选，也不摘标签，失败的也一样；之后过了才进候选", async () => {
@@ -431,7 +462,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([queueLabel]);
   });
 
-  it("绿了却没声明进队列的 PR 只提醒一次；已声明、要等人看、没全绿、草稿、改了队列/策略/必需检查/交付模式文件的都不提醒；改别的 CI 文件的照常提醒", async () => {
+  it("绿了却没声明进队列的 PR 只提醒一次；已声明、要等人看、没全绿、草稿、改了工作流文件的都不提醒；改队列/策略/必需检查/别的 CI 文件的照常提醒", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" }, { label: false });
     env.fake.addPr(2, { "d.txt": "d\n" }, { label: false });
@@ -441,13 +472,15 @@ describe("合并队列 [ADR-0268]", () => {
     env.fake.prs.get(4).draft = true;
     env.fake.addPr(5, { "scripts/ci/check-policy.mjs": "x\n" }, { label: false });
     env.fake.addPr(6, { "g.txt": "g\n" });
-    env.fake.addPr(7, { ".github/workflows/x.yml": "x\n" }, { label: false });
+    env.fake.addPr(7, { "scripts/ci/other.mjs": "x\n" }, { label: false });
+    env.fake.addPr(8, { ".github/workflows/x.yml": "x\n" }, { label: false });
     await step(env);
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
     expect(commentsFor(env.fake, 1)[0]).toContain(nudgeMarker);
     expect(commentsFor(env.fake, 1)[0]).toContain(queueLabel);
     expect(commentsFor(env.fake, 1)[0]).toContain(holdLabel);
-    for (const number of [2, 3, 4, 5, 6]) expect(commentsFor(env.fake, number)).toEqual([]);
+    for (const number of [2, 3, 4, 6, 8]) expect(commentsFor(env.fake, number)).toEqual([]);
+    expect(commentsFor(env.fake, 5)[0]).toContain(nudgeMarker);
     expect(commentsFor(env.fake, 7)[0]).toContain(nudgeMarker);
     await step(env);
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
@@ -724,9 +757,9 @@ describe("合并队列 [ADR-0268]", () => {
 });
 
 describe("合并队列的辅助逻辑 [ADR-0268]", () => {
-  it("只认队列自己、策略和必需检查的定义、交付模式这几处，其余 CI 文件和同名前缀的文件不算", () => {
+  it("只认队列脚本和工作流、策略和必需检查的定义这几处，交付模式、其余 CI 文件和同名前缀的文件不算", () => {
     expect(
-      touchesTrustRoot([
+      touchesGateFiles([
         ".github/workflows/merge-queue.yml",
         ".github/workflows/ci.yml",
         "ci/policy.json",
@@ -738,7 +771,6 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
         "scripts/ci/run.mjs",
         "DELIVERY_MODE",
         "scripts/delivery-mode/deploy.sh",
-        "scripts/delivery-modes/x",
         "docs/ci/a.md",
       ]),
     ).toEqual([
@@ -747,9 +779,20 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "scripts/ci/merge-queue.mjs",
       "scripts/ci/check-policy.mjs",
       "scripts/ci/required.mjs",
-      "DELIVERY_MODE",
-      "scripts/delivery-mode/deploy.sh",
     ]);
+  });
+
+  it("只有 .github/workflows/ 下的文件算工作流文件，同名前缀的其他路径不算", () => {
+    expect(
+      touchesWorkflowFiles([
+        ".github/workflows/ci.yml",
+        ".github/workflows/sub/x.yml",
+        ".github/actions/x/action.yml",
+        ".github/workflowsx/a.yml",
+        "docs/.github/workflows/a.yml",
+        "scripts/ci/run.mjs",
+      ]),
+    ).toEqual([".github/workflows/ci.yml", ".github/workflows/sub/x.yml"]);
   });
 
   it("拆分时前一半多一个，剩下的分组排在后面", () => {

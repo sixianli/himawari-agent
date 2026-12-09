@@ -258,6 +258,6 @@ describe("[P4-1] RuleReviewService", () => {
       memory: "以后 boss@b.com 的邮件必须提醒我",
       currentRule: { type: "mail_must_notify", params: expect.anything() },
     });
-    expect(first.startsWith("主人以前用一句话立过")).toBe(true);
+    expect(first.startsWith("用户以前用一句话立过")).toBe(true);
   });
 });
