@@ -796,7 +796,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           name,
           capabilityRef: `${coding.capabilityRef}.${name}`,
           capabilityHandleRef: null,
-          ...(this.#options.fileRead?.hostReadOnly && ["read", "ls", "find", "grep"].includes(name)
+          ...(this.#options.fileRead?.computer && ["read", "ls", "find", "grep"].includes(name)
             ? { executionMode: "parallel" as const }
             : {}),
         });

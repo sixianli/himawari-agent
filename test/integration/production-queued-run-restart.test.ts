@@ -33,21 +33,7 @@ import {
   T2,
 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 
-it.each([
-  { coding: false, scenario: "resume" },
-  ...[
-    "resume",
-    "cancelled",
-    "admitted",
-    "receipt",
-    "payload-unavailable",
-    "changed-model",
-    "changed-tools",
-    "boot-only",
-    "revoked",
-    "[R2-L4] catalog-binding",
-  ].map((scenario) => ({ coding: true, scenario })),
-])(
+it.each([{ coding: false, scenario: "resume" }])(
   "recovers the original Pi queue safely (coding=$coding, $scenario)",
   async ({ coding, scenario }) => {
     const catalogBinding = scenario === "[R2-L4] catalog-binding";

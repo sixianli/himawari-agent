@@ -6,8 +6,6 @@ import {
   type CapabilityManifest,
   type ClockPort,
   type HostDirectoryGrant,
-  type HostReadOnlyPort,
-  type HostWorkspaceSnapshotPort,
   hostDirectoryGrantStateKey,
   type IdGeneratorPort,
   isModelVisible,
@@ -23,11 +21,9 @@ import type {
   ProductionFileReadServices,
   WebProviderSecretBinding,
 } from "./production-file-read-workflow.js";
-import { createProductionHostReadOnly } from "./production-host-read.js";
 import type { ProductionHostWeb } from "./production-host-web.js";
 import { configuredModelDisclosureIdentity } from "./production-model-disclosure.js";
 import { ProductionThreadArtifacts } from "./production-thread-artifacts.js";
-import { createProductionWorkspaceLedger } from "./production-workspace-ledger.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 import { WebToolMemory } from "./web-tool-memory.js";
 import type { WorkspaceAutoAuthorization } from "./workspace-auto-authorization.js";
@@ -50,8 +46,6 @@ export function createProductionFileReadServices(options: {
   readonly ids: IdGeneratorPort;
   readonly automaticReview?: AutomaticActionReviewPort;
   readonly workspaceAuto?: WorkspaceAutoAuthorization;
-  readonly hostReadOnlyPort?: HostReadOnlyPort;
-  readonly workspaceSnapshotPort?: HostReadOnlyPort & HostWorkspaceSnapshotPort;
   readonly hostWeb?: ProductionHostWeb;
   readonly computer?: ProductionComputerTools;
   readonly externalTag?: () => Promise<ExternalRedactionOptions["tag"]>;
@@ -89,20 +83,6 @@ export function createProductionFileReadServices(options: {
     authority: () => options.authority().lease,
   });
   const handles = new CapabilityHandleService({ store: capabilities, clock, ids });
-  const hostPort = options.hostReadOnlyPort;
-  const hostReadOnly = hostPort?.available ? createProductionHostReadOnly(hostPort) : undefined;
-  const snapshotPort = options.workspaceSnapshotPort;
-  const workspaceLedger = snapshotPort?.available
-    ? createProductionWorkspaceLedger({ port: snapshotPort })
-    : undefined;
-  const threadArtifacts = snapshotPort?.available
-    ? new ProductionThreadArtifacts({
-        store: repository.threadArtifacts(),
-        files: snapshotPort,
-        ids,
-        now: () => clock.now(),
-      })
-    : undefined;
   const webMemory =
     configuration.runPolicy?.publicSearch || configuration.runPolicy?.publicFetch
       ? new WebToolMemory({ now: () => Date.parse(clock.now()) })
@@ -121,10 +101,7 @@ export function createProductionFileReadServices(options: {
       };
     });
   return {
-    ...(hostReadOnly ? { hostReadOnly } : {}),
     ...(options.computer ? { computer: options.computer } : {}),
-    ...(workspaceLedger ? { workspaceLedger } : {}),
-    ...(threadArtifacts ? { threadArtifacts } : {}),
     ...(options.computer?.files
       ? {
           computerArtifacts: (files) =>
@@ -134,32 +111,6 @@ export function createProductionFileReadServices(options: {
               ids,
               now: () => clock.now(),
             }),
-        }
-      : {}),
-    ...(threadArtifacts && !options.computer
-      ? {
-          reconcileDeletedArtifacts: async () => {
-            const route = configuration.runPolicy?.coding;
-            if (!route) return 0;
-            const stored = await repository.readScopedState(
-              configuration.ownerId,
-              configuration.agentId,
-              hostDirectoryGrantStateKey(route.grantId),
-            );
-            const grant = stored?.value as unknown as HostDirectoryGrant | undefined;
-            if (
-              !grant ||
-              grant.id !== route.grantId ||
-              grant.hostId !== route.hostId ||
-              grant.revokedAt
-            )
-              return 0;
-            return threadArtifacts.reconcileDeleted({
-              ownerId: configuration.ownerId,
-              agentId: configuration.agentId,
-              grant,
-            });
-          },
         }
       : {}),
     ...(webMemory && options.hostWeb ? { hostWeb: options.hostWeb } : {}),
