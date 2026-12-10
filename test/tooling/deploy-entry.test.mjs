@@ -240,11 +240,28 @@ describe("himawari-deploy-entry", () => {
     const { pid } = holdLock(base, { detached: true });
     const child = runEntry(`deploy ${main} - 1`, repo, fakeTools(), base, {
       HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
+      HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
     });
-    expect(child.stdout).toContain(`DEPLOY_ENTRY_ORPHAN_CLEARED pids=${pid}`);
+    expect(child.stdout).toMatch(new RegExp(`DEPLOY_ENTRY_ORPHAN_SUSPECTED pids=${pid} ?:`));
+    expect(child.stdout).toMatch(new RegExp(`DEPLOY_ENTRY_ORPHAN_CLEARED pids=${pid} ?:`));
     expect(child.status).toBe(0);
     expect(child.stdout).toContain(`STUB commit=${main}`);
     expect(alive(pid)).toBe(false);
+  });
+
+  it("[I-261211-n0b3] counts only other processes as holders of the lock, not the entry's own short-lived scanners", () => {
+    const { repo, main } = source();
+    const base = temporary();
+    const { pid } = holdLock(base, { detached: true });
+    const child = runEntry(`deploy ${main} - 1`, repo, fakeTools(), base, {
+      HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
+      HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
+    });
+    const named = [...child.stdout.matchAll(/DEPLOY_ENTRY_ORPHAN_\w+ pids=([\d ]*):/g)].map(
+      (match) => match[1].trim(),
+    );
+    expect(named.length).toBeGreaterThan(0);
+    expect(new Set(named)).toEqual(new Set([String(pid)]));
   });
 
   it("[I-120] stops a packet builder a cut-off deploy left holding the builder lock and goes on", () => {
