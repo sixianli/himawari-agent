@@ -34,6 +34,8 @@ public struct DeveloperRow: Decodable, Sendable, Equatable {
     public let detailTone: DeveloperTone
     public let value: String?
     public let valueTone: DeveloperTone
+    public let compare: String?
+    public let swatch: String?
     public let spark: DeveloperSpark?
     public let open: DeveloperRoute?
 }
@@ -58,6 +60,41 @@ public struct DeveloperBars: Decodable, Sendable, Equatable {
     public let format: String
 }
 
+public struct DeveloperShare: Decodable, Sendable, Equatable {
+    public let swatch: String
+    public let share: Double
+}
+
+public struct DeveloperLegend: Decodable, Sendable, Equatable {
+    public let swatch: String
+    public let label: String
+}
+
+public struct DeveloperScatterPoint: Decodable, Sendable, Equatable {
+    public let t: Int64
+    public let ms: Int64
+    public let scale: Double
+    public let lead: String?
+    public let parts: [DeveloperShare]
+    public let row: DeveloperRow
+}
+
+public struct DeveloperScatter: Decodable, Sendable, Equatable {
+    public let from: Int64
+    public let to: Int64
+    public let thresholdMs: Int64
+    public let deploys: [Int64]
+    public let legend: [DeveloperLegend]
+    public let points: [DeveloperScatterPoint]
+}
+
+public struct DeveloperStackBar: Decodable, Sendable, Equatable {
+    public let label: String?
+    public let total: String?
+    public let scale: Double
+    public let segments: [DeveloperShare]
+}
+
 public struct DeveloperPair: Decodable, Sendable, Equatable {
     public let key: String
     public let value: String
@@ -77,10 +114,12 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
     case bars(DeveloperBars)
     case pairs([DeveloperPair])
     case picker([DeveloperPickerOption])
+    case scatter(DeveloperScatter)
+    case stack([DeveloperStackBar])
     case unknown(String)
 
     private enum Keys: String, CodingKey {
-        case kind, title, rows, items, pairs, options
+        case kind, title, rows, items, pairs, options, bars
     }
 
     public init(from decoder: Decoder) throws {
@@ -93,6 +132,8 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
         case "bars": self = .bars(try DeveloperBars(from: decoder))
         case "pairs": self = .pairs(try container.decode([DeveloperPair].self, forKey: .pairs))
         case "picker": self = .picker(try container.decode([DeveloperPickerOption].self, forKey: .options))
+        case "scatter": self = .scatter(try DeveloperScatter(from: decoder))
+        case "stack": self = .stack(try container.decode([DeveloperStackBar].self, forKey: .bars))
         default: self = .unknown(kind)
         }
     }

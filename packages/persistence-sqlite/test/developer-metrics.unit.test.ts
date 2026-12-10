@@ -288,12 +288,14 @@ describe("[ADR-0327] developer facts read from the product database", () => {
       });
       expect(facts.invocations).toEqual([
         {
+          runId: "r-first",
           startedAt: "2026-12-01T00:00:01.000Z",
           status: "settled",
           reasonCode: null,
           firstChunkAt: "2026-12-01T00:00:03.500Z",
         },
         {
+          runId: "r-first",
           startedAt: "2026-12-01T00:00:05.000Z",
           status: "unknown",
           reasonCode: "provider_unresolved",
@@ -442,6 +444,36 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         },
         { id: "r-inbox", firstTextAt: null, toolCalls: 1, toolFailures: 0, stopped: false },
       ]);
+      expect(facts.tools).toEqual([
+        {
+          runId: "r-first",
+          tool: "web_search",
+          outcome: "succeeded",
+          durationMs: 10,
+          occurredAt: "2026-12-01T00:00:01.000Z",
+        },
+        {
+          runId: "r-first",
+          tool: "web_search",
+          outcome: "failed",
+          durationMs: 10,
+          occurredAt: "2026-12-01T00:00:01.000Z",
+        },
+        {
+          runId: "r-first",
+          tool: "web_search",
+          outcome: "not_dispatched",
+          durationMs: 10,
+          occurredAt: "2026-12-01T00:00:01.000Z",
+        },
+        {
+          runId: "r-inbox",
+          tool: "web_search",
+          outcome: "succeeded",
+          durationMs: 10,
+          occurredAt: "2026-12-01T00:00:01.000Z",
+        },
+      ]);
       expect(facts.recordingStarts).toEqual({
         ownerStops: "2026-12-05T00:00:00.000Z",
         toolCalls: "2026-12-01T00:00:01.000Z",
@@ -454,6 +486,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         spendSince: MONTH,
       });
       expect(other.runs.map((run) => run.stopped)).toEqual([false]);
+      expect(other.tools).toEqual([]);
       expect(schemaCatalog.map((entry) => entry.table)).toEqual(
         expect.arrayContaining([
           "tool_call_observations",

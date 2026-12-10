@@ -283,6 +283,7 @@ const row = (title: string, value: string | null, extra: object = {}) => ({
   detailTone: "sub",
   value,
   valueTone: "ink",
+  compare: null,
   swatch: null,
   spark: null,
   open: null,
@@ -319,6 +320,7 @@ describe("[ADR-0327] developer home screen", () => {
             }),
             row("对话 10 秒内出字", "50%", {
               valueTone: "red",
+              open: { screen: "ttft", target: null },
               spark: { values: [1, null, 0, null, null, null, null, null], ticks: tick },
             }),
             row("缓存命中率", "48%", {
@@ -381,6 +383,7 @@ describe("[ADR-0327] developer home screen", () => {
               open: { screen: "failed", target: null },
             }),
             row("对话 10 秒内出字", "—", {
+              open: { screen: "ttft", target: null },
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
             }),
             row("缓存命中率", "—", {
@@ -684,6 +687,172 @@ describe("[ADR-0327] developer failure screens", () => {
         kind: "card",
         rows: [row("这段时间没有", null, { titleTone: "sub" })],
       });
+    } finally {
+      await close();
+    }
+  });
+});
+
+function answeredAfterTools(database: ReturnType<typeof openQualifiedDatabase>): void {
+  busyWeek(database);
+  database
+    .prepare(
+      `INSERT INTO model_invocation_identities (owner_id, agent_id, run_id, logical_slot,
+         sequence, invocation_id, model_ref, provider, model, data_classification, source,
+         ordinal, pricing_input, pricing_output, pricing_cache_read, pricing_cache_write,
+         pricing_fingerprint, estimated_cost_micros, budget_account_id, budget_operation_key,
+         authority_lease_id, authority_deployment_id, authority_epoch, authority_fencing_token,
+         execution_lease_id, execution_expected_lease_revision, execution_authority_lease_id,
+         execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
+         execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
+         observed_at, settled_at, actual_cost_micros, reason_code)
+       VALUES ('o', 'a', 'chat-slow', 'slot', 99, 'answer', 'm', 'opencode', 'deepseek',
+         'private', 'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'run:chat-slow', 'answer', 'lease',
+         'deployment', 1, 1, 'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', 'settled',
+         '2026-12-03T01:00:10.000Z', '2026-12-03T01:00:10.000Z', NULL,
+         '2026-12-03T01:00:20.000Z', 10, NULL)`,
+    )
+    .run();
+}
+
+describe("[ADR-0327] developer first-text screen", () => {
+  it("plots every chat run and splits its wait into preparing, calling tools and the model", async () => {
+    const { read, close } = await developer(answeredAfterTools);
+    try {
+      const ttft = await read("ttft");
+      expect(ttft.title).toBe("首字时间");
+      expect(ttft.blocks).toEqual([
+        {
+          kind: "headline",
+          items: [
+            {
+              value: "50%",
+              valueTone: "red",
+              label: "对话里 10 秒内出第一个字",
+              sub: "目标 ≥ 90% · 2 轮 · P50 3.0 秒 · P90 15.0 秒",
+              subTone: "sub",
+            },
+          ],
+        },
+        {
+          kind: "scatter",
+          from: Date.parse("2026-12-01T03:00:00.000Z"),
+          to: Date.parse(NOW),
+          thresholdMs: 10_000,
+          deploys: [Date.parse("2026-12-04T00:00:00.000Z")],
+          legend: [
+            { swatch: "tool", label: "先调工具" },
+            { swatch: "model", label: "模型出第一个字前" },
+            { swatch: "prep", label: "准备上下文" },
+          ],
+          points: [
+            {
+              t: Date.parse("2026-12-01T05:00:00.000Z"),
+              ms: 3000,
+              scale: 0.2,
+              lead: null,
+              parts: [],
+              row: row("对话", "3.0 秒", { detail: "12-01 14:00 · 对话" }),
+            },
+            {
+              t: Date.parse("2026-12-03T01:00:00.000Z"),
+              ms: 15_000,
+              scale: 1,
+              lead: "tool",
+              parts: [
+                { swatch: "prep", share: 4 / 15 },
+                { swatch: "tool", share: 6 / 15 },
+                { swatch: "model", share: 5 / 15 },
+              ],
+              row: row("先调工具 6.0 秒 · web_search ×2", "15.0 秒", {
+                detail: "12-03 10:00 · 对话",
+                valueTone: "red",
+              }),
+            },
+          ],
+        },
+        { kind: "section", title: "慢在哪" },
+        {
+          kind: "stack",
+          head: null,
+          bars: [
+            {
+              label: "全部轮次",
+              total: "15.0s",
+              scale: 1,
+              segments: [
+                { swatch: "prep", share: 4 / 15 },
+                { swatch: "tool", share: 6 / 15 },
+                { swatch: "model", share: 5 / 15 },
+              ],
+            },
+            {
+              label: "最慢 10%",
+              total: "15.0s",
+              scale: 1,
+              segments: [
+                { swatch: "prep", share: 4 / 15 },
+                { swatch: "tool", share: 6 / 15 },
+                { swatch: "model", share: 5 / 15 },
+              ],
+            },
+          ],
+          legend: [],
+          caption: null,
+        },
+        {
+          kind: "card",
+          rows: [
+            row("准备上下文", "4.0s", {
+              compare: "→ 4.0s",
+              detail: "读记忆、拼提示词",
+              swatch: "prep",
+            }),
+            row("先调工具", "6.0s", {
+              compare: "→ 6.0s",
+              detail: "回答前先查东西，用户在这段只看到“在想”",
+              swatch: "tool",
+            }),
+            row("模型出第一个字前", "5.0s", {
+              compare: "→ 5.0s",
+              detail: "模型排队和思考",
+              swatch: "model",
+            }),
+          ],
+        },
+        { kind: "section", title: "最慢的几轮" },
+        {
+          kind: "card",
+          rows: [
+            row("对话", "15.0 秒", { detail: "12-03 10:00", valueTone: "red" }),
+            row("对话", "3.0 秒", { detail: "12-01 14:00" }),
+          ],
+        },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("leaves out inbox runs and shows only the headline when no one waited", async () => {
+    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
+    try {
+      const ttft = await read("ttft");
+      expect(ttft.blocks).toEqual([
+        {
+          kind: "headline",
+          items: [
+            {
+              value: "—",
+              valueTone: "ink",
+              label: "对话里 10 秒内出第一个字",
+              sub: "目标 ≥ 90% · 0 轮 · P50 — · P90 —",
+              subTone: "sub",
+            },
+          ],
+        },
+        expect.objectContaining({ kind: "scatter", points: [] }),
+      ]);
     } finally {
       await close();
     }

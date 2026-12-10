@@ -120,6 +120,7 @@ export const developerRowSchema = object({
   detailTone: tone,
   value: optionalText,
   valueTone: tone,
+  compare: optionalText,
   swatch: nullable(swatch),
   spark: nullable(sparkSchema),
   open: nullable(developerScreenRouteSchema),
@@ -164,9 +165,19 @@ const blockSchemas = {
     kind: literal("scatter"),
     from: instant,
     to: instant,
-    points: limited(object({ t: instant, ms: integer(0), row: developerRowSchema })),
+    points: limited(
+      object({
+        t: instant,
+        ms: integer(0),
+        row: developerRowSchema,
+        scale: fraction,
+        lead: nullable(swatch),
+        parts: limited(object({ swatch, share: fraction }), 3),
+      }),
+    ),
     thresholdMs: integer(1),
     deploys: limited(instant, 400),
+    legend: limited(object({ swatch, label: text }), 3),
   }),
   pairs: object({
     kind: literal("pairs"),

@@ -3,6 +3,8 @@
   --color-bubble: rgba(239, 239, 236, 1);
   --color-bubble-code: rgba(37, 41, 33, 0.11);
   --color-bubble-owner: rgba(236, 233, 226, 1);
+  --color-chart-prep: rgba(142, 139, 132, 1);
+  --color-chart-tool: rgba(201, 162, 39, 1);
   --color-danger: rgba(167, 60, 48, 1);
   --color-fill: rgba(37, 41, 33, 0.06);
   --color-fill-2: rgba(37, 41, 33, 0.11);
@@ -69,11 +71,18 @@
   --size-pill-small: 36px;
   --size-row-gap: 14px;
   --size-row-min-height: 60px;
+  --size-scatter-dot: 6px;
+  --size-scatter-dot-picked: 9px;
+  --size-segment-bar: 12px;
+  --size-segment-bar-thin: 6px;
   --size-sheet-padding: 16px 16px 40px;
   --size-spark-height: 28px;
   --size-spark-width: 56px;
   --size-speak-button: 64px;
+  --size-stack-label-width: 64px;
+  --size-stack-total-width: 44px;
   --size-streaming-dot: 9px;
+  --size-swatch-dot: 8px;
   --size-switch: 52px 32px;
   --size-switch-knob: 28px;
   --size-usage-bar: 6px;
@@ -234,6 +243,8 @@
     --color-bubble: rgba(44, 44, 43, 1);
     --color-bubble-code: rgba(255, 255, 255, 0.06);
     --color-bubble-owner: rgba(51, 48, 45, 1);
+    --color-chart-prep: rgba(142, 139, 132, 1);
+    --color-chart-tool: rgba(212, 176, 60, 1);
     --color-danger: rgba(239, 160, 149, 1);
     --color-fill: rgba(228, 228, 225, 0.08);
     --color-fill-2: rgba(228, 228, 225, 0.15);

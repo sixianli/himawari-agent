@@ -1,6 +1,9 @@
 import Charts
 import HimawariDesign
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct DeveloperPage: View {
     let store: DeveloperStore
@@ -69,6 +72,8 @@ struct DeveloperBlocks: View {
         case bars(DeveloperBars)
         case pair(DeveloperPair)
         case picker([DeveloperPickerOption])
+        case scatter(DeveloperScatter)
+        case stack([DeveloperStackBar])
     }
 
     struct Group: Identifiable {
@@ -84,20 +89,38 @@ struct DeveloperBlocks: View {
             groups.append(Group(id: index, header: header, items: items))
             header = nil
         }
+        func joins(_ fits: (Item) -> Bool) -> Int? {
+            guard header == nil, let last = groups.indices.last, let item = groups[last].items.last, fits(item) else { return nil }
+            return last
+        }
+        let afterHeadline = { (item: Item) in if case .headline = item { true } else { false } }
+        let afterStack = { (item: Item) in if case .stack = item { true } else { false } }
         for (index, block) in blocks.enumerated() {
             switch block {
             case .section(let title):
                 header = title
             case .card(let rows):
-                start(index, rows.map(Item.row))
+                if let last = joins(afterStack) {
+                    groups[last].items += rows.map(Item.row)
+                } else {
+                    start(index, rows.map(Item.row))
+                }
             case .headline(let items):
                 start(index, [.headline(items)])
             case .bars(let bars):
-                if header == nil, let last = groups.indices.last, case .headline = groups[last].items.last {
+                if let last = joins(afterHeadline) {
                     groups[last].items.append(.bars(bars))
                 } else {
                     start(index, [.bars(bars)])
                 }
+            case .scatter(let scatter):
+                if let last = joins(afterHeadline) {
+                    groups[last].items.append(.scatter(scatter))
+                } else {
+                    start(index, [.scatter(scatter)])
+                }
+            case .stack(let bars):
+                start(index, [.stack(bars)])
             case .pairs(let pairs):
                 start(index, pairs.map(Item.pair))
             case .picker(let options):
@@ -139,6 +162,10 @@ struct DeveloperBlocks: View {
             LabeledContent(pair.key) {
                 Text(pair.value).foregroundStyle(pair.valueTone.color)
             }
+        case .scatter(let scatter):
+            DeveloperScatterView(scatter: scatter, open: open)
+        case .stack(let bars):
+            DeveloperStackView(bars: bars)
         case .picker(let options):
             SegmentPicker(
                 selection: Binding(
@@ -219,6 +246,345 @@ enum DeveloperFormat {
         default: "\(Int(value.rounded()))"
         }
     }
+
+    private static let stampFormat: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "M-dd HH:mm"
+        return formatter
+    }()
+
+    static func stamp(_ millis: Int64) -> String {
+        stampFormat.string(from: Date(millis: millis))
+    }
+}
+
+extension Date {
+    init(millis: Int64) {
+        self.init(timeIntervalSince1970: TimeInterval(millis) / 1000)
+    }
+}
+
+enum DeveloperSwatch {
+    static func color(_ swatch: String) -> Color {
+        switch swatch {
+        case "model": Color.hmText
+        case "tool": DesignTokens.Colors.chartTool.color
+        case "prep": DesignTokens.Colors.chartPrep.color
+        default: Color.hmSeparator
+        }
+    }
+}
+
+struct DeveloperSegments: View {
+    let segments: [DeveloperShare]
+    let height: CGFloat
+
+    var body: some View {
+        let total = max(segments.reduce(0) { $0 + $1.share }, .leastNonzeroMagnitude)
+        GeometryReader { box in
+            HStack(spacing: 0) {
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                    DeveloperSwatch.color(segment.swatch)
+                        .frame(width: box.size.width * segment.share / total)
+                }
+            }
+        }
+        .frame(height: height)
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+struct DeveloperStackView: View {
+    let bars: [DeveloperStackBar]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
+                HStack(spacing: SL.rowGap) {
+                    if let label = bar.label {
+                        Text(label)
+                            .font(.footnote)
+                            .foregroundStyle(Color.hmMuted)
+                            .frame(width: DesignTokens.Size.stackLabelWidth, alignment: .leading)
+                    }
+                    GeometryReader { box in
+                        let room = max(0, box.size.width - DesignTokens.Size.stackTotalWidth - SL.rowGap)
+                        HStack(spacing: SL.rowGap) {
+                            DeveloperSegments(segments: bar.segments, height: DesignTokens.Size.segmentBar)
+                                .frame(width: room * bar.scale)
+                            if let total = bar.total {
+                                Text(total)
+                                    .font(.footnote)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.hmMuted)
+                                    .frame(width: DesignTokens.Size.stackTotalWidth, alignment: .trailing)
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                    }
+                    .frame(minHeight: DesignTokens.Size.segmentBar)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+struct DeveloperScatterView: View {
+    let scatter: DeveloperScatter
+    let open: (DeveloperRoute) -> Void
+    @State private var picked: Int64?
+
+    private static let ticks: [Double] = [1, 3, 10, 30, 100, 300]
+    private static let shown = 8
+    private static let spanParts: Int64 = 24
+
+    private var half: Int64 { (scatter.to - scatter.from) / Self.spanParts }
+    private var top: Double { max(300, Double(scatter.points.map(\.ms).max() ?? 0) / 1000) }
+    private var threshold: Double { Double(scatter.thresholdMs) / 1000 }
+
+    private func inside(_ point: DeveloperScatterPoint) -> Bool {
+        guard let picked else { return false }
+        return abs(point.t - picked) <= half
+    }
+
+    private var hits: [DeveloperScatterPoint] {
+        scatter.points.filter(inside).sorted { $0.ms > $1.ms }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            chart
+            if let picked {
+                summary(around: picked)
+            } else {
+                Text(M.developerScatterHint).font(.footnote).foregroundStyle(Color.hmMuted)
+            }
+        }
+        if picked != nil {
+            pickedRows
+        }
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(Array(scatter.deploys.enumerated()), id: \.offset) { _, deploy in
+                RuleMark(x: .value("deploy", Date(millis: deploy))).foregroundStyle(Color.hmSeparator)
+            }
+            if let picked {
+                RectangleMark(
+                    xStart: .value("from", Date(millis: max(scatter.from, picked - half))),
+                    xEnd: .value("to", Date(millis: min(scatter.to, picked + half))),
+                    yStart: .value("low", 1.0),
+                    yEnd: .value("high", top))
+                    .foregroundStyle(DesignTokens.Colors.chartTool.color.opacity(DesignTokens.Opacity.chartPick))
+            }
+            RectangleMark(
+                xStart: .value("from", Date(millis: scatter.from)),
+                xEnd: .value("to", Date(millis: scatter.to)),
+                yStart: .value("low", threshold),
+                yEnd: .value("high", top))
+                .foregroundStyle(Color.hmDanger.opacity(DesignTokens.Opacity.chartBand))
+            ForEach(Array(scatter.points.enumerated()), id: \.offset) { _, point in
+                let dim = picked != nil && !inside(point)
+                PointMark(
+                    x: .value("t", Date(millis: min(scatter.to, max(scatter.from, point.t)))),
+                    y: .value("s", max(Double(point.ms) / 1000, 1)))
+                    .symbolSize(dotArea(inside(point)))
+                    .foregroundStyle(point.ms > scatter.thresholdMs ? Color.hmDanger : Color.hmText)
+                    .opacity(dim ? DesignTokens.Opacity.chartDotDim : DesignTokens.Opacity.chartDot)
+            }
+            RuleMark(y: .value("threshold", threshold))
+                .foregroundStyle(Color.hmText.opacity(DesignTokens.Opacity.chartThreshold))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        }
+        .chartXScale(domain: Date(millis: scatter.from)...Date(millis: scatter.to))
+        .chartYScale(domain: 1...top, type: .log)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: Self.ticks.filter { $0 <= top }) { value in
+                AxisValueLabel {
+                    if let seconds = value.as(Double.self) { Text(M.developerSeconds(Int(seconds))) }
+                }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: [Date(millis: scatter.from), Date(millis: scatter.to)]) { value in
+                AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
+                    if let date = value.as(Date.self) {
+                        Text(DeveloperFormat.stamp(Int64(date.timeIntervalSince1970 * 1000)))
+                    }
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { box in
+                Rectangle()
+                    .fill(Color.clear)
+                    .contentShape(Rectangle())
+                    .modifier(DeveloperChartPick { location in pick(location, proxy: proxy, box: box) })
+            }
+        }
+        .frame(height: DesignTokens.Size.chartHeight)
+        .accessibilityLabel(M.developerScatterHint)
+        .accessibilityIdentifier("developer.scatter")
+    }
+
+    private func pick(_ location: CGPoint, proxy: ChartProxy, box: GeometryProxy) {
+        guard let plot = proxy.plotFrame else { return }
+        let x = location.x - box[plot].origin.x
+        if let date: Date = proxy.value(atX: x) {
+            let millis = Int64(date.timeIntervalSince1970 * 1000)
+            picked = min(scatter.to, max(scatter.from, millis))
+        }
+    }
+
+    private func dotArea(_ inside: Bool) -> CGFloat {
+        let size = inside ? DesignTokens.Size.scatterDotPicked : DesignTokens.Size.scatterDot
+        return size * size
+    }
+
+    @ViewBuilder
+    private func summary(around picked: Int64) -> some View {
+        let hits = hits
+        HStack {
+            Text(M.developerScatterSpan(
+                from: DeveloperFormat.stamp(max(scatter.from, picked - half)),
+                to: DeveloperFormat.stamp(min(scatter.to, picked + half)),
+                count: hits.count))
+            Spacer()
+            Button(M.developerScatterClear) { self.picked = nil }
+                .buttonStyle(.pressable)
+                .foregroundStyle(Color.hmMuted)
+        }
+        .font(.subheadline)
+        if let lead = leadLine(hits) {
+            Text(lead).font(.footnote).foregroundStyle(Color.hmMuted)
+        }
+        if hits.isEmpty {
+            Text(M.developerScatterEmpty).font(.footnote).foregroundStyle(Color.hmMuted)
+        }
+    }
+
+    @ViewBuilder
+    private var pickedRows: some View {
+        let hits = hits
+        ForEach(Array(hits.prefix(Self.shown).enumerated()), id: \.offset) { _, point in
+            if let route = point.row.open {
+                Button { open(route) } label: { DeveloperPointRow(point: point, opens: true) }
+                    .buttonStyle(.pressable)
+            } else {
+                DeveloperPointRow(point: point, opens: false)
+            }
+        }
+        if hits.count > Self.shown {
+            Text(M.developerScatterMore(hits.count - Self.shown)).font(.footnote).foregroundStyle(Color.hmMuted)
+        }
+    }
+
+    private func leadLine(_ hits: [DeveloperScatterPoint]) -> String? {
+        let slow = hits.filter { $0.ms > scatter.thresholdMs }
+        guard !slow.isEmpty else { return nil }
+        var counted: [(index: Int, label: String, count: Int)] = []
+        for (index, entry) in scatter.legend.enumerated() {
+            let count = slow.filter { $0.lead == entry.swatch }.count
+            if count > 0 { counted.append((index: index, label: entry.label, count: count)) }
+        }
+        counted.sort { left, right in
+            left.count == right.count ? left.index < right.index : left.count > right.count
+        }
+        let ranked: [(String, Int)] = counted.map { ($0.label, $0.count) }
+        return M.developerScatterLead(seconds: Int(scatter.thresholdMs / 1000), count: slow.count, parts: ranked)
+    }
+}
+
+struct DeveloperChartPick: ViewModifier {
+    let moved: (CGPoint) -> Void
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .gesture(DeveloperChartTap(moved: moved))
+            .gesture(DeveloperSidewaysPan(moved: moved))
+        #else
+        content.gesture(DragGesture(minimumDistance: 0).onChanged { moved($0.location) })
+        #endif
+    }
+}
+
+#if os(iOS)
+struct DeveloperChartTap: UIGestureRecognizerRepresentable {
+    let moved: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        UITapGestureRecognizer()
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) {
+        guard recognizer.state == .ended else { return }
+        moved(context.converter.localLocation)
+    }
+}
+
+struct DeveloperSidewaysPan: UIGestureRecognizerRepresentable {
+    let moved: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        guard recognizer.state == .began || recognizer.state == .changed else { return }
+        moved(context.converter.localLocation)
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways {
+        Sideways()
+    }
+
+    final class Sideways: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+}
+#endif
+
+struct DeveloperPointRow: View {
+    let point: DeveloperScatterPoint
+    let opens: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: SL.rowGap) {
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                Text(point.row.title).font(.subheadline).foregroundStyle(point.row.titleTone.color)
+                if let detail = point.row.detail {
+                    Text(detail).font(.footnote).foregroundStyle(point.row.detailTone.color)
+                }
+                if !point.parts.isEmpty {
+                    GeometryReader { box in
+                        DeveloperSegments(segments: point.parts, height: DesignTokens.Size.segmentBarThin)
+                            .frame(width: box.size.width * point.scale)
+                    }
+                    .frame(height: DesignTokens.Size.segmentBarThin)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let value = point.row.value {
+                Text(value).monospacedDigit().foregroundStyle(point.row.valueTone.color)
+            }
+            if opens {
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
 }
 
 struct DeveloperRowView: View {
@@ -227,6 +593,12 @@ struct DeveloperRowView: View {
 
     var body: some View {
         HStack(spacing: SL.rowGap) {
+            if let swatch = row.swatch {
+                Circle()
+                    .fill(DeveloperSwatch.color(swatch))
+                    .frame(width: DesignTokens.Size.swatchDot, height: DesignTokens.Size.swatchDot)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
                 Text(row.title).foregroundStyle(row.titleTone.color)
                 if let detail = row.detail {
@@ -238,7 +610,12 @@ struct DeveloperRowView: View {
                 DeveloperSparkView(spark: spark, tone: row.valueTone)
             }
             if let value = row.value {
-                Text(value).monospacedDigit().foregroundStyle(row.valueTone.color)
+                if let compare = row.compare {
+                    Text("\(Text(value).foregroundStyle(row.valueTone.color)) \(Text(compare).foregroundStyle(Color.hmDanger))")
+                        .monospacedDigit()
+                } else {
+                    Text(value).monospacedDigit().foregroundStyle(row.valueTone.color)
+                }
             }
             if opens {
                 Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
