@@ -920,6 +920,7 @@ if [[ "$action" == backup-run ]]; then
   take_lock
   run_work="$(mktemp -d)"
   trap 'rm -rf "$run_work"' EXIT
+  echo "OPS_BACKUP_SIZES $(for item in "$database" "$database-wal" "$state_root/data/payload-ciphertext" "$state_root/recovery-points"; do printf '%s=%sMB ' "$(basename "$item")" "$(du -sm "$item" 2>/dev/null | cut -f1 || echo 0)"; done)"
   echo "OPS_BACKUP_WRITEBACK $(for key in dirty_background_bytes dirty_bytes dirty_background_ratio dirty_ratio; do printf '%s=%s ' "$key" "$(cat "/proc/sys/vm/$key" 2>/dev/null || echo unknown)"; done)"
   sample_device="$(basename "$(df --output=source "$state_root" 2>/dev/null | tail -1)")"
   (cd /tmp && "$node_bin" --no-warnings - "$database" "$sample_device" "$run_work/done" "$state_root/.ops-fsync-probe" <<'JS'

@@ -1788,6 +1788,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toMatch(
       /OPS_BACKUP_WRITEBACK dirty_background_bytes=\S+ dirty_bytes=\S+ dirty_background_ratio=\S+ dirty_ratio=\S+/,
     );
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SIZES \S+\.sqlite=\d+MB \S+\.sqlite-wal=\S*MB payload-ciphertext=\S*MB recovery-points=\S*MB/,
+    );
     const launched = readFileSync(path.join(directory, "systemd-run.log"), "utf8");
     expect(launched).toContain("-p Nice=19 -p CPUWeight=20 python3 -I");
     expect(launched).not.toContain("BandwidthMax");
