@@ -7,7 +7,6 @@ import {
   type PerceptionExtractionSource,
   type PerceptionRecord,
   parsePerceptionExtraction,
-  parsePerceptionImage,
   perceptionCalendarTable,
   quotedSource,
 } from "../src/index.js";
@@ -215,17 +214,6 @@ describe("perception extraction output", () => {
       doneHints: [],
       dropped: 0,
     });
-  });
-});
-
-describe("perception image reading", () => {
-  it("reads an image result only when it has both text and a short description", () => {
-    expect(parsePerceptionImage('{"text":"发票 120 元","description":"一张发票"}')).toEqual({
-      text: "发票 120 元",
-      description: "一张发票",
-    });
-    expect(parsePerceptionImage('{"text":"发票"}')).toBeNull();
-    expect(parsePerceptionImage("看不清")).toBeNull();
   });
 });
 

@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "手动添加和导入的记忆按意思分类，不因碰巧提到的词分错",
+  "features": ["memory"],
+  "set": "regression",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/background-prompts-eval/questions.json",
+      "list": "questions",
+      "id": "id",
+      "where": {
+        "prompt": ["memory.classification"]
+      }
+    }
+  ],
+  "watch": [
+    "apps/agent-service/src/production-memory-classification.ts",
+    "scripts/evals/background-prompts-live.eval.ts",
+    "test/fixtures/background-prompts-eval/**"
+  ],
+  "prompts": ["memory.classification"],
+  "judges": ["scripts/evals/background-prompts-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "EVAL_PROMPT=memory.classification npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/background-prompts-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.05
+  }
+}

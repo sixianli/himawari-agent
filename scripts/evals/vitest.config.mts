@@ -14,6 +14,7 @@ export default defineConfig({
       "scripts/evals/memory-dream-live.eval.ts",
       "scripts/evals/memory-cascade-live.eval.ts",
       "scripts/evals/long-task-live.eval.ts",
+      "scripts/evals/background-prompts-live.eval.ts",
     ],
     testTimeout: 3_600_000,
     fileParallelism: false,

@@ -755,9 +755,9 @@
     "reason": "新增：本机向量模型档案的查询和文档前缀；8B 的查询格式从代码搬进目录，文字不变"
   },
   "memory.episode-summary": {
-    "sha256": "2e37567fb5e7eca7a069cf2ef91008f490284c6edbb45698cb4ef76003bfef86",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "625638e50abc0437aba51f28cf73b89861d560a0484a010c01c9d968191c7a02",
+    "changedIn": "提示词改版 B4",
+    "reason": "情景摘要里有时用“她”指 Himawari，加一句提到 Himawari 时直接写名字"
   },
   "memory.episode-summary.intro": {
     "sha256": "41ea66c95803be6ac897b7ce4bfe8000905a3b833ead4ab5ddb8c2356bee1d02",
@@ -848,11 +848,6 @@
     "sha256": "45092b26cad3556dddea528e908310e8cb5ff83be2f0d247df446259148d0d0f",
     "changedIn": "ADR 0230",
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
-  },
-  "perception.image.understand": {
-    "sha256": "0a1df69a85dabafe57c3fe8ae3274350ea7bc366ed27fc25e886c63516163e05",
-    "changedIn": "提示词改版 PR④",
-    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "perception.now-header": {
     "sha256": "7f3d7dfe21a7138d09d616deafb14ef4439701cfcf78b34285bc838cf5ec7614",
