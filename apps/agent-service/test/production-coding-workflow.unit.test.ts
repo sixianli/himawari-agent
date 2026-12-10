@@ -1097,35 +1097,6 @@ it("[NL-2] still asks for permission before a host web search and stops when it 
   expect(execute).not.toHaveBeenCalled();
 });
 
-function ledgerFixture() {
-  const f = fixture();
-  const baselineValue = { snapshot: { complete: true, entries: [] }, scanMs: 3 };
-  const ledger = {
-    baseline: vi.fn(async () => baselineValue),
-    record: vi.fn(async () => ({
-      version: "workspace-changes.v1" as const,
-      complete: true,
-      beforeScanMs: 3,
-      afterScanMs: 4,
-      changes: [],
-      summary: "工作目录改动：新建 out.txt",
-    })),
-  };
-  const issue = vi.fn(async () => ({ ref: "handle:bash" }));
-  const services = {
-    ...f.services,
-    authorize: allowRead(),
-    issue,
-    workspaceLedger: ledger,
-  } as unknown as typeof f.services;
-  const call = {
-    ...f.call,
-    capabilityRef: "coding.bash",
-    arguments: { command: "echo hi > out.txt" },
-  };
-  return { f, ledger, services, call, baselineValue };
-}
-
 function memoryArtifactStore() {
   const rows: ThreadArtifact[] = [];
   const latest = (threadId: string, path: string) =>
@@ -1171,49 +1142,3 @@ function memoryArtifactStore() {
   };
   return { rows, store };
 }
-
-function artifactFixture(files: Record<string, string>) {
-  const { f, ledger, services, call } = ledgerFixture();
-  const { rows, store } = memoryArtifactStore();
-  let counter = 0;
-  const readFile = vi.fn(async ({ relativePath }: { relativePath: string }) => {
-    const content = files[relativePath];
-    if (content === undefined) throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.PROTECTED);
-    return new TextEncoder().encode(content);
-  });
-  const threadArtifacts = new ProductionThreadArtifacts({
-    store,
-    files: {
-      readFile,
-      inspectEntry: async ({ relativePath }) => (files[relativePath] === undefined ? null : "file"),
-    },
-    ids: { next: (scope) => `${scope}:${++counter}` },
-    now: () => now,
-    warn: () => {},
-  });
-  const copies = new Map<string, { bytes: Uint8Array; contentType: string }>();
-  f.ctx.saveCopy = async (key, bytes, contentType) => {
-    copies.set(key, { bytes, contentType });
-    return { ref: `copy:${key}` };
-  };
-  const withArtifacts = { ...services, threadArtifacts } as typeof services;
-  return { f, ledger, services: withArtifacts, call, rows, copies, readFile, threadArtifacts };
-}
-
-const ledgerRecord = (changes: readonly Record<string, unknown>[]) => ({
-  version: "workspace-changes.v1" as const,
-  complete: true,
-  beforeScanMs: 3,
-  afterScanMs: 4,
-  changes,
-  summary: "工作目录改动：新建 game/index.html",
-});
-
-const fileChange = (path: string, change = "created", size = 5) => ({
-  path,
-  kind: "file",
-  change,
-  before: null,
-  after: { size: String(size), modifiedAtNs: "1", sha256: null },
-});
-
