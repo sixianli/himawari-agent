@@ -1027,7 +1027,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(requiredContexts.map((entry) => entry.name)).toEqual(names);
   });
 
-  it("GitHub 接口：读取遇 502 Server Error 或断网时退避重试，4xx 和写操作不重试（main 运行 47240555767 等三次）", async () => {
+  it("GitHub 接口：读取遇 502 Server Error 或断网时退避重试，4xx 不重试（main 运行 47240555767 等三次）", async () => {
     const seen = [];
     const waits = [];
     let failures = 2;
@@ -1081,10 +1081,99 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     seen.length = 0;
     await expect(github.requiredJobConclusion(run)).rejects.toThrow(/^MQ_GITHUB_404/u);
     expect(seen).toHaveLength(1);
-    failures = 0;
-    seen.length = 0;
-    await expect(github.comment(7, "x")).rejects.toThrow(/^MQ_GITHUB_502 POST/u);
-    expect(seen).toHaveLength(1);
+  });
+
+  it("GitHub 接口：写操作遇 5xx 同样退避重试，4xx 不重试；推候选、合并、加标签都不会因为一次 500/504 让整次运行失败（main 运行 48584625847、48601840769）", async () => {
+    const sha = "a".repeat(40);
+    const writes = {
+      dispatch: (github) => github.dispatch("mq/1-1", sha),
+      cancel: (github) => github.cancel(5),
+      removeLabel: (github) => github.removeLabel(7, queueLabel),
+      addLabel: (github) => github.addLabel(7, failedLabel),
+      comment: (github) => github.comment(7, "x"),
+    };
+    for (const [name, write] of Object.entries(writes)) {
+      for (const failure of [500, 504, "network"]) {
+        const seen = [];
+        const waits = [];
+        let pending = 2;
+        const request = async (_url, init) => {
+          seen.push(init.method);
+          if (init.method !== "GET" && pending > 0) {
+            pending -= 1;
+            if (failure === "network") throw new TypeError("fetch failed");
+            return { ok: false, status: failure, text: async () => "{}" };
+          }
+          return { ok: true, status: 200, text: async () => "{}" };
+        };
+        const github = createGithub({
+          token: "t",
+          repository,
+          request,
+          sleep: async (ms) => {
+            waits.push(ms);
+          },
+        });
+        await write(github);
+        expect(waits.slice(0, 2), `${name} ${failure}`).toEqual([2000, 4000]);
+        expect(
+          seen.filter((method) => method !== "GET").length,
+          `${name} ${failure}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+      const seen = [];
+      const github = createGithub({
+        token: "t",
+        repository,
+        request: async (_url, init) => {
+          seen.push(init.method);
+          return { ok: false, status: 403, text: async () => "{}" };
+        },
+        sleep: async () => {},
+      });
+      await expect(write(github), name).rejects.toThrow(/^MQ_GITHUB_403/u);
+      expect(seen, name).toHaveLength(1);
+    }
+  });
+
+  it("GitHub 接口：合并请求回 500 时先看 PR 是不是已经合入，合入了就算成功，没合入再试，一直 500 才失败", async () => {
+    const sha = "a".repeat(40);
+    const build = ({ mergedAfter, alwaysFail }) => {
+      const seen = [];
+      let puts = 0;
+      const request = async (_url, init) => {
+        seen.push(init.method);
+        if (init.method === "PUT") {
+          puts += 1;
+          if (alwaysFail || puts === 1) return { ok: false, status: 500, text: async () => "{}" };
+          return { ok: true, status: 200, text: async () => "{}" };
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ merged: mergedAfter }),
+        };
+      };
+      return {
+        seen,
+        github: createGithub({ token: "t", repository, request, sleep: async () => {} }),
+      };
+    };
+    const landed = build({ mergedAfter: true });
+    expect(await landed.github.merge(4, sha)).toEqual({ merged: true });
+    expect(landed.seen.filter((method) => method === "PUT")).toHaveLength(1);
+    const retried = build({ mergedAfter: false });
+    expect(await retried.github.merge(4, sha)).toEqual({ merged: true });
+    expect(retried.seen.filter((method) => method === "PUT")).toHaveLength(2);
+    const broken = build({ mergedAfter: false, alwaysFail: true });
+    await expect(broken.github.merge(4, sha)).rejects.toThrow(/^MQ_GITHUB_500 PUT/u);
+    expect(broken.seen.filter((method) => method === "PUT")).toHaveLength(4);
+  });
+
+  it("队列脚本里写 GitHub 的调用都走带重试的 send，只有合并请求自己处理 5xx", () => {
+    const source = readFileSync(path.join(repositoryRoot, "scripts/ci/merge-queue.mjs"), "utf8");
+    const direct = [...source.matchAll(/\bcall\(\s*"([A-Z]+)"/gu)].map((match) => match[1]);
+    expect(direct.sort()).toEqual(["GET", "PUT"]);
   });
 
   it("工作流只在 main 的检出上运行队列脚本，不检出 PR 代码，不用 pull_request_target", () => {
