@@ -87,10 +87,10 @@ function runEntry(request, repo, tools = fakeTools(), base = temporary(), extra 
   });
 }
 
-function holdLock(base, { detached, lock = path.join(base, "deploy.lock") }) {
+function holdLock(base, { detached, lock = path.join(base, "deploy.lock"), seconds = 60 }) {
   const ready = path.join(base, "holder.ready");
   const pidFile = path.join(base, "holder.pid");
-  const script = `exec 9> ${JSON.stringify(lock)}; flock -n 9 || exit 3; echo $$ > ${JSON.stringify(pidFile)}; touch ${JSON.stringify(ready)}; exec sleep 60`;
+  const script = `exec 9> ${JSON.stringify(lock)}; flock -n 9 || exit 3; echo $$ > ${JSON.stringify(pidFile)}; touch ${JSON.stringify(ready)}; exec sleep ${seconds}`;
   const child = detached
     ? spawn("setsid", ["-f", "bash", "-c", script], { stdio: "ignore" })
     : spawn("bash", ["-c", script], { stdio: "ignore" });
@@ -203,17 +203,35 @@ describe("himawari-deploy-entry", () => {
     expect(child.stderr).toContain("TOOLS_MISSING");
   });
 
-  it("[I-120] refuses while the deploy holding the lock is still in a connected session", () => {
+  it("[I-120] refuses once its wait runs out while the holder of the lock is still in a connected session", () => {
     const { repo, main } = source();
     const base = temporary();
     const { pid } = holdLock(base, { detached: false });
     const child = runEntry(`deploy ${main} - 1`, repo, fakeTools(), base, {
       HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
+      HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS: "2",
+      HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
     });
     expect(child.status).toBe(75);
+    expect(child.stdout).toContain(`DEPLOY_ENTRY_WAITING pid=${pid}`);
     expect(child.stderr).toContain(`ALREADY_RUNNING`);
     expect(child.stderr).toContain(`pid ${pid} is still in a connected session`);
     expect(alive(pid)).toBe(true);
+  });
+
+  it("[I-261210-n3jw] waits for an ops action that holds the lock in a connected session and deploys after it", () => {
+    const { repo, main } = source();
+    const base = temporary();
+    const { pid } = holdLock(base, { detached: false, seconds: 3 });
+    const child = runEntry(`deploy ${main} - 1`, repo, fakeTools(), base, {
+      HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
+      HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
+    });
+    expect(child.stdout).toContain(`DEPLOY_ENTRY_WAITING pid=${pid}`);
+    expect(child.stderr).not.toContain("ALREADY_RUNNING");
+    expect(child.stdout).not.toContain("DEPLOY_ENTRY_ORPHAN_CLEARED");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(`STUB commit=${main}`);
   });
 
   it("[I-120] stops what a cut-off deploy left holding the lock and goes on", () => {
