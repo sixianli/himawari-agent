@@ -53,6 +53,28 @@ describe("SQLite product schema contract", () => {
     });
   });
 
+  it("catalogues exactly the tables the migrations leave behind, so a dropped table leaves the catalogue too", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-tables-"));
+    temporaryDirectories.push(directory);
+    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    let tables: string[];
+    try {
+      applyMigrations(database, await loadBundledMigrations());
+      tables = (
+        database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
+          name: string;
+        }[]
+      ).map(({ name }) => name);
+    } finally {
+      database.close();
+    }
+    const missing = schemaCatalog
+      .map(({ table }) => table)
+      .filter((table) => !tables.includes(table));
+    expect(missing).toEqual([]);
+    expect(tables).not.toContain("inbox_settings");
+  });
+
   it("[ADR-0322] catalogues the list of what Himawari did as a store of its own that only moves forward", () => {
     const ledger = schemaCatalog.find(({ table }) => table === "action_ledger");
     expect(ledger?.productPort).toBe("ActionLedgerStorePort");

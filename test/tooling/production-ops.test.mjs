@@ -334,9 +334,7 @@ db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEX
 db.exec("CREATE TABLE owner_preferences (model_ref TEXT, thinking_level TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (model_ref TEXT, data_classification TEXT, source TEXT, status TEXT, reserved_at TEXT)");
 db.prepare("INSERT INTO owner_preferences VALUES (?, ?, ?)").run("kimi-chat", "medium", new Date().toISOString());
-db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());
-db.exec("CREATE TABLE inbox_settings (owner_id TEXT, agent_id TEXT, revision INTEGER, overrides TEXT, updated_at TEXT)");
-db.prepare("INSERT INTO inbox_settings VALUES (?, ?, ?, ?, ?)").run("owner-a", "agent-a", 2, '{"subthreadTreeBudgetDollars":2}', "2026-12-01T00:00:00.000Z");`,
+db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());`,
         database,
       ],
       { encoding: "utf8" },
@@ -371,9 +369,6 @@ db.prepare("INSERT INTO inbox_settings VALUES (?, ?, ?, ?, ?)").run("owner-a", "
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('OPS_OWNER_MODEL [{"model_ref":"kimi-chat"');
-    expect(child.stdout).toContain(
-      'OPS_INBOX_SETTINGS [{"owner_id":"owner-a","agent_id":"agent-a","revision":2,"overrides":"{\\"subthreadTreeBudgetDollars\\":2}","updated_at":"2026-12-01T00:00:00.000Z"}]',
-    );
     expect(child.stdout).toContain('"model_ref":"kimi-chat","data_classification":"private"');
     expect(child.stdout).toContain(
       'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi","allowedDataClassifications":["public","private"]}]',
