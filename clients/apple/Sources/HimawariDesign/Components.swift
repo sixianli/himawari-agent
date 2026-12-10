@@ -405,16 +405,22 @@ public struct EdgeFade: View {
 
     public var body: some View {
         LinearGradient(
-            stops: [
-                .init(color: Color.hmBackground, location: 0),
-                .init(color: Color.hmBackground, location: solid),
-                .init(color: Color.hmBackground.opacity(0), location: 1),
-            ],
+            stops: Self.cover(solid: solid).map { .init(color: Color.hmBackground.opacity($0.opacity), location: $0.location) },
             startPoint: edge == .top ? .top : .bottom,
             endPoint: edge == .top ? .bottom : .top
         )
         .frame(height: height)
         .allowsHitTesting(false)
+    }
+
+    public static func cover(solid: CGFloat, steps: Int = 8) -> [(location: CGFloat, opacity: Double)] {
+        let start = min(max(solid, 0), 1)
+        let fading = (0...steps).map { step -> (location: CGFloat, opacity: Double) in
+            let progress = CGFloat(step) / CGFloat(steps)
+            let eased = progress * progress * (3 - 2 * progress)
+            return (start + (1 - start) * progress, Double(1 - eased))
+        }
+        return start > 0 ? [(0, 1)] + fading : fading
     }
 }
 

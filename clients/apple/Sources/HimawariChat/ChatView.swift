@@ -118,7 +118,7 @@ public struct ChatView: View {
         GeometryReader { proxy in
             let inset = proxy.safeAreaInsets.top
             let height = inset + DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize / 2
-            EdgeFade(.top, height: height, solid: inset / height)
+            EdgeFade(.top, height: height, solid: 0)
                 .offset(y: -inset)
         }
         .allowsHitTesting(false)
