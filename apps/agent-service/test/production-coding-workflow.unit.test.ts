@@ -799,7 +799,7 @@ describe("工具在主人自己的电脑里跑", () => {
     files["report.docx"] = "v2";
     changed.splice(0, changed.length, { path: "report.docx", sizeBytes: 2 });
     const second = fixture();
-    second.ctx.saveCopy = f.ctx.saveCopy;
+    if (f.ctx.saveCopy) second.ctx.saveCopy = f.ctx.saveCopy;
     const rename = {
       ...f.call,
       toolCallId: "call:rename",
