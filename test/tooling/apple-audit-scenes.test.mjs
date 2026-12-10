@@ -79,7 +79,9 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     ).toEqual([]);
     const all = auditSceneNames(read(DEMO_SCENES));
     const sample = sampled(all);
-    expect(pick(["clients/apple/App/UITests/AccessibilityAuditTests.swift"]).scenes).toEqual(sample);
+    expect(pick(["clients/apple/App/UITests/AccessibilityAuditTests.swift"]).scenes).toEqual(
+      sample,
+    );
     expect(pick(["clients/apple/App/Himawari.xcodeproj/project.pbxproj"]).scenes).toEqual(sample);
     expect(pick(["clients/apple/Package.swift"]).scenes).toEqual(sample);
   });

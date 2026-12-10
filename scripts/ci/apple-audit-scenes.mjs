@@ -287,7 +287,8 @@ export function affectedScenes({ changed, files, read, baseBaseline, headBaselin
   }
   if (sources.length > 0) {
     const unindexable = sources.filter((file) => !file.endsWith(".swift"));
-    if (unindexable.length > 0) return { scenes: sampled(all), reason: `unindexed:${unindexable[0]}` };
+    if (unindexable.length > 0)
+      return { scenes: sampled(all), reason: `unindexed:${unindexable[0]}` };
     const sets = sceneFileSets(files, read);
     for (const [scene, reached] of sets) {
       if (reached === null || sources.some((file) => reached.has(file))) picked.add(scene);
@@ -295,7 +296,8 @@ export function affectedScenes({ changed, files, read, baseBaseline, headBaselin
   }
   const hit = all.filter((scene) => picked.has(scene));
   const scenes = sampled(hit);
-  const reason = hit.length === 0 ? "none" : scenes.length < hit.length ? "affected:sampled" : "affected";
+  const reason =
+    hit.length === 0 ? "none" : scenes.length < hit.length ? "affected:sampled" : "affected";
   return { scenes, reason };
 }
 
