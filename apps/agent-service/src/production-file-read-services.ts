@@ -218,6 +218,7 @@ export function createProductionFileReadServices(options: {
         ...(signal ? { signal } : {}),
       });
     },
+    commitDispatch: (permission, dispatchRef) => policy.commitDispatch(permission, dispatchRef),
     issue: (input) => handles.issue(input),
   };
 }

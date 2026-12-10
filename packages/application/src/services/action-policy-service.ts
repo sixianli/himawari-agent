@@ -295,6 +295,17 @@ export class ActionPolicyService {
     this.dependencies = dependencies;
   }
 
+  async commitDispatch(permission: PermissionDecision, dispatchRef: string): Promise<void> {
+    if (permission.decision !== "ALLOW" || !permission.authorizationReservation) return;
+    const commit = this.dependencies.store.commitAuthorization;
+    if (!commit) throw new Error("Authorization store cannot commit quota");
+    await commit.call(this.dependencies.store, {
+      reservationId: permission.authorizationReservation.id,
+      dispatchRef,
+      now: this.dependencies.clock.now(),
+    });
+  }
+
   async evaluate(
     source: GovernedActionIntent,
     options: {

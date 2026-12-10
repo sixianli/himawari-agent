@@ -55,6 +55,7 @@ export interface ProductionFileReadServices {
     signal?: AbortSignal,
     display?: () => Promise<ApprovalDisplayInput>,
   ): Promise<PermissionDecision>;
+  commitDispatch(permission: PermissionDecision, dispatchRef: string): Promise<void>;
   readonly approvalDisplay?: ApprovalDisplayBuilder;
   readonly approvalWaitMs?: number;
   issue(

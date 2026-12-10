@@ -5783,6 +5783,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
                 },
                 fileRead: {
                   binding: async () => codingBinding,
+                  commitDispatch: async () => undefined,
                   issue: async (): Promise<never> => {
                     throw new Error("RECOVERY_CANNOT_ISSUE_HANDLE");
                   },

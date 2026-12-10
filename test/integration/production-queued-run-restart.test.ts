@@ -276,6 +276,7 @@ it.each([{ coding: false, scenario: "resume" }])(
       });
       const fileRead = {
         binding: async () => f.fileBinding,
+        commitDispatch: async () => undefined,
         issue: async (input: Parameters<typeof handles.issue>[0]) => {
           issueCount++;
           return handles.issue(input);

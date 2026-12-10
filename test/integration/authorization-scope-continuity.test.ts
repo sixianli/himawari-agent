@@ -307,7 +307,18 @@ it("binds a real coding approval to exact content and keeps changed content unap
       intentSnapshot.operation === "write" && intentSnapshot.id !== f.intent.id,
   );
   if (!original) throw new Error("missing coding approval");
-  await f.approve(original.intentSnapshot as GovernedActionIntent, "one_time");
+  const grant = await f.approve(original.intentSnapshot as GovernedActionIntent, "one_time");
+  expect(
+    (await executeProductionCodingRequest(first.call, "write", f.services, first.ctx)).outcome,
+  ).toBe("succeeded");
+  expect(
+    f.db
+      .prepare("SELECT COUNT(*) AS count FROM authorization_usage WHERE grant_id=?")
+      .get(grant.id),
+  ).toEqual({ count: 1 });
+  expect(
+    (await f.store.listGrants(OWNER_ID, AGENT_ID)).find(({ id }) => id === grant.id),
+  ).toMatchObject({ uses: 1, maxUses: 1 });
   expect(
     (await executeProductionCodingRequest(first.call, "write", f.services, first.ctx)).outcome,
   ).toBe("succeeded");
