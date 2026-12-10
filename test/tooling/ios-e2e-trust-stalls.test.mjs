@@ -121,6 +121,27 @@ describe("信任库下载自检的命令行", () => {
     expect(result.stdout).toContain("IOS_E2E_TRUST_STORE_DOWNLOAD_HELP");
   });
 
+  it("校验一直没回来：用例有失败就失败；用例全过就只提示，不算卡住（I-261130-njes 第 13、14 次）", () => {
+    const run2 = (passed) => {
+      const file = path.join(mkdtempSync(path.join(tmpdir(), "trust-stalls-")), "network.log");
+      writeFileSync(
+        file,
+        `${testflight403.split("\n")[1]}\n2026-11-30 03:23:00.000 Df trustd[1:1] idle`,
+      );
+      return spawnSync(process.execPath, [script, file], {
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_ACTIONS: "true", HIMAWARI_E2E_TESTS_PASSED: passed },
+      });
+    };
+    expect(run2("0").status).toBe(1);
+    const ok = run2("1");
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain("IOS_E2E_TRUST_STALL_IGNORED");
+    expect(
+      readFileSync(path.join(repositoryRoot, "clients/apple/scripts/e2e.sh"), "utf8"),
+    ).toContain('HIMAWARI_E2E_TESTS_PASSED="$tests_passed" node "$here/trust-stalls.mjs"');
+  });
+
   it("本机没挡地址，下载只打印不失败；没有下载时 GitHub 机器上也通过", () => {
     expect(run(downloadOnly, "false").status).toBe(0);
     expect(run(healthy, "true").status).toBe(0);

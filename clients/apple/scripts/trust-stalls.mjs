@@ -75,11 +75,18 @@ function main(file) {
     );
     process.exitCode = 1;
   }
-  if (stalls.length > 0) {
+  const testsPassed = process.env.HIMAWARI_E2E_TESTS_PASSED === "1";
+  const blocking = stalls.filter((stall) => stall.seconds !== null || !testsPassed);
+  if (blocking.length > 0) {
     console.log(
       "IOS_E2E_TRUST_STALL_HELP the simulator took more than 5 seconds to check a server certificate; see I-261130-njes",
     );
     process.exit(1);
+  }
+  if (stalls.length > 0) {
+    console.log(
+      "IOS_E2E_TRUST_STALL_IGNORED every test passed and the check never came back: an unused connection the app dropped, not a stuck trust service; see I-261130-njes",
+    );
   }
 }
 

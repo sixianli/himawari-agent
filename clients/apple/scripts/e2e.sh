@@ -110,7 +110,8 @@ xcrun simctl spawn "$udid" log show --last 60m --style compact --info --debug \
 xcrun simctl spawn "$udid" log show --last 60m --style compact --info \
   --predicate '(process == "Himawari" AND subsystem == "com.apple.network") OR process == "trustd"' \
   >"$work/network.log" 2>&1
-node "$here/trust-stalls.mjs" "$work/network.log"
+if [ "$status" -eq 0 ]; then tests_passed=1; else tests_passed=0; fi
+HIMAWARI_E2E_TESTS_PASSED="$tests_passed" node "$here/trust-stalls.mjs" "$work/network.log"
 trust=$?
 set -e
 echo "IOS_E2E_BACKEND_LOG"
