@@ -61,8 +61,40 @@ export function trustStalls(text, limitSeconds = 5) {
   return { stalls, downloads };
 }
 
+const trustPeer =
+  /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2}):\d{2}\.\d+ .*trustd\[\d+:\w+\].* activating connection: .*name=com\.apple\.trustd\.peer\[(\d+)\]/u;
+
+export function busiestTrustPeer(text) {
+  const peers = new Map();
+  for (const line of text.split("\n")) {
+    const match = trustPeer.exec(line);
+    if (!match) continue;
+    const [, minute, pid] = match;
+    const peer = peers.get(pid) ?? { pid, connections: 0, minutes: new Map() };
+    peer.connections += 1;
+    peer.minutes.set(minute, (peer.minutes.get(minute) ?? 0) + 1);
+    peers.set(pid, peer);
+  }
+  let busiest = null;
+  for (const peer of peers.values())
+    if (!busiest || peer.connections > busiest.connections) busiest = peer;
+  if (!busiest) return null;
+  return {
+    pid: busiest.pid,
+    connections: busiest.connections,
+    minutes: busiest.minutes.size,
+    peakPerMinute: Math.max(...busiest.minutes.values()),
+  };
+}
+
 function main(file) {
-  const { stalls, downloads } = trustStalls(readFileSync(file, "utf8"));
+  const text = readFileSync(file, "utf8");
+  const { stalls, downloads } = trustStalls(text);
+  const busiest = busiestTrustPeer(text);
+  if (busiest)
+    console.log(
+      `IOS_E2E_TRUST_BUSIEST_PEER pid=${busiest.pid} connections=${busiest.connections} minutes=${busiest.minutes} peak_per_minute=${busiest.peakPerMinute}`,
+    );
   for (const at of downloads) console.log(`IOS_E2E_TRUST_STORE_DOWNLOAD at=${at}`);
   for (const stall of stalls) {
     console.log(

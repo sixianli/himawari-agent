@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { trustStalls } from "../../clients/apple/scripts/trust-stalls.mjs";
+import { busiestTrustPeer, trustStalls } from "../../clients/apple/scripts/trust-stalls.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const testflight403 = [
@@ -173,5 +173,28 @@ describe("端到端脚本", () => {
     expect(script.indexOf("trust-stalls.mjs")).toBeGreaterThan(
       script.indexOf('>"$work/network.log"'),
     );
+  });
+});
+
+describe("找出一直缠着证书校验服务的那个进程（build 479 的 network.log）", () => {
+  const build479 = [
+    "2026-12-09 23:44:59.120 Df trustd[1972:9d53] [com.apple.xpc:connection] [0x1019126c0] activating connection: mach=false listener=false peer=true name=com.apple.trustd.peer[1919].0x1019126c0",
+    "2026-12-09 23:45:37.202 Df trustd[1972:13311] [com.apple.xpc:connection] [0x101912940] activating connection: mach=false listener=false peer=true name=com.apple.trustd.peer[29917].0x101912940",
+    "2026-12-09 23:45:37.268 Df trustd[1972:9d53] [com.apple.xpc:connection] [0x1019126c0] activating connection: mach=false listener=false peer=true name=com.apple.trustd.peer[1919].0x1019126c0",
+    "2026-12-09 23:45:41.534 Df trustd[1972:13311] [com.apple.xpc:connection] [0x101912a80] activating connection: mach=false listener=false peer=true name=com.apple.trustd.peer[1919].0x101912a80",
+    "2026-12-09 23:45:41.534 Df trustd[1972:13311] [com.apple.xpc:connection] [0x1019126c0] invalidated because the client process (pid 1919) either cancelled the connection or exited",
+  ].join("\n");
+
+  it("按连接次数挑出最忙的进程，并给出每分钟最多几次", () => {
+    expect(busiestTrustPeer(build479)).toEqual({
+      pid: "1919",
+      connections: 3,
+      minutes: 2,
+      peakPerMinute: 2,
+    });
+  });
+
+  it("没有任何进程连证书校验服务时不报", () => {
+    expect(busiestTrustPeer(healthy)).toBeNull();
   });
 });
