@@ -275,6 +275,11 @@ export interface AuthorizationStorePort {
     readonly now: string;
     readonly reasonCode: string;
   }): Promise<AuthorizationReservation>;
+  commitAuthorization?(input: {
+    readonly reservationId: string;
+    readonly dispatchRef: string;
+    readonly now: string;
+  }): Promise<AuthorizationReservation>;
   isPolicyAuthorizationCurrent?(input: {
     ownerId: OwnerId;
     agentId: AgentId;

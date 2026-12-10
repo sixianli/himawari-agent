@@ -130,6 +130,10 @@ def copy_tree(source, destination):
     return True
 
 
+def link_tree(source, destination):
+    shutil.copytree(source, destination, symlinks=True, copy_function=os.link)
+
+
 def stage_bundle(settings, backup_id, report, reason, release, clock):
     work = Path(settings["workRoot"])
     bundle = work / "bundle"
@@ -137,7 +141,7 @@ def stage_bundle(settings, backup_id, report, reason, release, clock):
         shutil.rmtree(bundle)
     bundle.mkdir(mode=0o700, parents=True)
     state = Path(settings["stateRoot"])
-    copy_tree(state / "recovery-points" / backup_id, bundle / "state" / "recovery-points" / backup_id)
+    link_tree(state / "recovery-points" / backup_id, bundle / "state" / "recovery-points" / backup_id)
     copy_tree(state / "authority.json", bundle / "state" / "authority.json")
     copy_tree(state / "configuration.json", bundle / "state" / "configuration.json")
     copy_tree(Path(secret_directory(settings)), bundle / "state" / "secrets")

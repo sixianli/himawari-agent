@@ -323,6 +323,7 @@ describe("SQLite capability invocation authority", () => {
             modelRef: "model:test",
             modelIdentity: "model:test:fixed",
           }),
+          commitDispatch: async () => undefined,
           issue: (input) => handles.issue(input),
           authorize: async (intent) => ({
             decision: "ALLOW",

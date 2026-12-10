@@ -104,6 +104,7 @@ function fixture() {
   const services: ProductionFileReadServices = {
     binding: async () => binding,
     authorize,
+    commitDispatch: vi.fn(async () => undefined),
     issue: vi.fn(async () => {
       throw new Error("must not issue before permission");
     }),
@@ -647,6 +648,48 @@ describe("工具在主人自己的电脑里跑", () => {
     await executeProductionCodingRequest(call, "bash", services, { ...f.ctx, signal: stop.signal });
     expect(execute.mock.calls[0]?.[0]).toMatchObject({ tool: "bash", relativePath: null });
     expect(execute.mock.calls[0]?.[0].signal).toBe(stop.signal);
+  });
+
+  it("真正交给电脑之前才记一次授权用量；记不上就不执行", async () => {
+    const f = fixture();
+    const order: string[] = [];
+    const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
+      async () => {
+        order.push("execute");
+        return { modelContent: "pi-result.v1", isError: false, errorCode: null };
+      },
+    );
+    const commitDispatch = vi.fn<ProductionFileReadServices["commitDispatch"]>(async () => {
+      order.push("commit");
+    });
+    const services = {
+      ...f.services,
+      authorize: allowRead(),
+      commitDispatch,
+      computer: { execute },
+    };
+    const call = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "pwd" } };
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(order).toEqual(["commit", "execute"]);
+    expect(commitDispatch.mock.calls[0]?.[0]).toMatchObject({ decision: "ALLOW" });
+    expect(typeof commitDispatch.mock.calls[0]?.[1]).toBe("string");
+
+    const g = fixture();
+    const refused = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>();
+    const blocked = {
+      ...g.services,
+      authorize: allowRead(),
+      commitDispatch: vi.fn<ProductionFileReadServices["commitDispatch"]>(async () => {
+        throw new Error("reservation expired");
+      }),
+      computer: { execute: refused },
+    };
+    expect(await executeProductionCodingRequest(call, "bash", blocked, g.ctx)).toMatchObject({
+      outcome: "failed",
+      dispatchState: "not_sent",
+      errorCode: "AUTHORIZATION_COMMIT_FAILED",
+    });
+    expect(refused).not.toHaveBeenCalled();
   });
 
   it("反向：工作目录以外的路径不交给电脑", async () => {
