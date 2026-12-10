@@ -19,6 +19,7 @@ const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 async function answer(
   computers: UserComputers & UserComputerWorkspaces,
   input: unknown,
+  signal: AbortSignal,
 ): Promise<EncodedExecResult | UserComputerSeedResult> {
   if (!input || typeof input !== "object") throw new UserComputerError("COMPUTER_REQUEST_INVALID");
   const request = input as Partial<ExecRequest | SeedRequest>;
@@ -37,6 +38,7 @@ async function answer(
   const result = await computers.exec({
     ...rest,
     ...(stdin === undefined ? {} : { stdin: new Uint8Array(Buffer.from(stdin, "base64")) }),
+    signal,
   });
   return {
     exitCode: result.exitCode,
@@ -52,12 +54,15 @@ export function serveUserComputers(
 ): Promise<Server> {
   const server = createServer((socket) => {
     socket.on("error", () => undefined);
+    const disconnected = new AbortController();
+    socket.once("close", () => disconnected.abort());
     void (async () => {
       let reply: Reply;
       try {
         const result = await answer(
           computers,
           JSON.parse(await readLine(socket, MAX_REQUEST_BYTES)),
+          disconnected.signal,
         );
         reply = { ok: true, result };
       } catch (error) {

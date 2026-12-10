@@ -1,10 +1,17 @@
-import { HOST_READ_ONLY_ERROR_CODES, HostReadOnlyError } from "@himawari-agent/application";
+import {
+  HOST_READ_ONLY_ERROR_CODES,
+  type HostDirectoryGrant,
+  HostReadOnlyError,
+} from "@himawari-agent/application";
 import type {
   UserComputerExecInput,
   UserComputers,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { describe, expect, it, vi } from "vitest";
-import { createProductionComputerFiles } from "../src/production-computer-tools.js";
+import {
+  createProductionComputerFiles,
+  createProductionComputerTools,
+} from "../src/production-computer-tools.js";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -78,5 +85,59 @@ describe("电脑里的文件", () => {
     await expect(
       reader.readFile({ grant, relativePath: "none", maximumBytes: 10 }),
     ).rejects.toBeInstanceOf(HostReadOnlyError);
+  });
+});
+
+describe("电脑里的工具调用", () => {
+  const grant: HostDirectoryGrant = {
+    id: "grant-a",
+    revision: 1,
+    hostId: "host-a",
+    canonicalRootId: "root-a",
+    displayPath: "/workspace",
+    operations: ["read", "create", "update"],
+    authorizationRef: "authorization-a",
+    expiresAt: "2026-09-06T01:00:00.000Z",
+    revokedAt: null,
+    dataClassification: "private",
+    disclosure: "model",
+    pathPolicy: "same_filesystem_no_links",
+    mountPolicy: "fixed_device",
+  };
+  const tools = (signalSeen: (signal: AbortSignal | undefined) => void) =>
+    createProductionComputerTools({
+      computers: {
+        exec: async (input) => {
+          signalSeen(input.signal);
+          return {
+            exitCode: 0,
+            stdout: bytes(JSON.stringify({ isError: false })),
+            stderr: new Uint8Array(),
+            truncated: false,
+          };
+        },
+        seedWorkspace: async () => ({ copied: false, seededFrom: null, seededAt: null }),
+      },
+      runtimeRoot: () => "/opt/himawari",
+      networkDomains: () => [],
+    });
+  const input = {
+    ownerId: "owner-a",
+    tool: "bash" as const,
+    toolCallId: "call-a",
+    hostId: "host-a",
+    grant,
+    parameters: { command: "sleep 600" },
+    relativePath: null,
+    maximumOutputBytes: 1024,
+    deadlineAt: "2026-09-06T00:30:00.000Z",
+  };
+
+  it("点停的信号原样交给电脑，电脑才能停掉正在跑的命令；反向：没有信号时不凭空造一个", async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const stop = new AbortController();
+    await tools((signal) => seen.push(signal)).execute({ ...input, signal: stop.signal });
+    await tools((signal) => seen.push(signal)).execute(input);
+    expect(seen).toEqual([stop.signal, undefined]);
   });
 });
