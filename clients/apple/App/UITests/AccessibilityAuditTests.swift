@@ -70,6 +70,7 @@ final class AccessibilityAuditTests: XCTestCase {
                     return true
                 }
                 found = try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app)
+                if mode.name == "light" { found = Self.reverifiedAtLargestText(found, scene: scene) }
                 if found.contains(where: { $0.element == "(no element)" }) {
                     let tree = app.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ ")
                     print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(tree.prefix(6000))")
@@ -116,6 +117,40 @@ final class AccessibilityAuditTests: XCTestCase {
             kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
         }
         return kept
+    }
+
+    private static func reverifiedAtLargestText(_ initial: [AuditFinding], scene: String) -> [AuditFinding] {
+        let pending = initial.filter { $0.key.type == "dynamicType" && $0.identity != nil && $0.standardHeight > 0 }
+        guard !pending.isEmpty else { return initial }
+        let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
+        defer { app.terminate() }
+        Thread.sleep(forTimeInterval: 1)
+        var grew: Set<String> = []
+        for finding in pending {
+            guard let identity = finding.identity else { continue }
+            if let height = heightScrollingTo(identity, in: app), height >= finding.standardHeight * largestTextGrowth {
+                grew.insert(finding.element)
+                print("A11Y_AUDIT_SCALES \(scene) \(finding.element) -> \(Int(height))")
+            }
+        }
+        return initial.filter { !grew.contains($0.element) }
+    }
+
+    private static let largestTextGrowth: CGFloat = 1.3
+
+    private static func heightScrollingTo(_ identity: ElementIdentity, in app: XCUIApplication) -> CGFloat? {
+        let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
+        let element = app.descendants(matching: identity.type).matching(predicate).firstMatch
+        var previous = app.windows.firstMatch.screenshot().pngRepresentation
+        for _ in 0...maxScrollPasses {
+            if element.exists, app.windows.firstMatch.frame.intersects(element.frame) { return element.frame.height }
+            DemoApp.drag(app, contentUp: true)
+            Thread.sleep(forTimeInterval: 0.6)
+            let current = app.windows.firstMatch.screenshot().pngRepresentation
+            if current == previous { break }
+            previous = current
+        }
+        return element.exists ? element.frame.height : nil
     }
 
     private static func isFullyOnScreen(_ identity: ElementIdentity, in app: XCUIApplication, window: CGRect) -> Bool {
@@ -238,8 +273,10 @@ struct AuditFinding {
     let element: String
     let detail: String
     let identity: ElementIdentity?
+    let standardHeight: CGFloat
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
+        standardHeight = issue.element?.frame.height ?? 0
         identity = issue.element.flatMap { element -> ElementIdentity? in
             guard let name = [element.identifier, element.label].first(where: { !$0.isEmpty }) else { return nil }
             return ElementIdentity(type: element.elementType, name: name)
@@ -254,6 +291,7 @@ struct AuditFinding {
     }
 
     init(scene: String, mode: String, failure: Error) {
+        standardHeight = 0
         identity = nil
         key = AuditKey(scene: scene, mode: mode, type: "auditDidNotFinish")
         element = "(no element)"
