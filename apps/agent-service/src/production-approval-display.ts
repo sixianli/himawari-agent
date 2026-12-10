@@ -46,11 +46,6 @@ export function toolApprovalBodyText(
       return text(args["query"]);
     case "web_fetch":
       return text(args["url"]);
-    case "move_directory": {
-      const from = text(args["path"]);
-      const to = text(args["destination"]);
-      return from && to ? `${from} → ${to}` : (from ?? to);
-    }
     case "read":
     case "ls":
     case "find":

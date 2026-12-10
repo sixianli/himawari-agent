@@ -180,42 +180,6 @@ export const TOOL_TASK_LIMIT = fixedPrompt({
   text: "这一次最多读多少，不填时用默认值。",
 });
 
-export const TOOL_SAVE_COPY = fixedPrompt({
-  id: "tools.save-copy",
-  purpose: "save_copy 工具的描述",
-  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
-  layer: "tools",
-  output: "free-text",
-  text: "把副本里已经准备好的一项文件改动（新建、修改、移动或移到回收站）保存到用户授权的目录，一次保存一项。只在之前的工具结果给出了这项改动的 operationId 和 canonicalHash 时使用。原文件或它依赖的改动在这期间变了时不会保存，副本会保留，结果里会说明。",
-});
-
-export const TOOL_SAVE_COPY_OPERATION_ID = fixedPrompt({
-  id: "tools.save-copy.operation-id",
-  purpose: "save_copy 的 operationId 参数说明",
-  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
-  layer: "tools",
-  output: "free-text",
-  text: "要保存的那项改动的编号：照抄之前工具结果里的 operationId。",
-});
-
-export const TOOL_SAVE_COPY_EXPECTED_HASH = fixedPrompt({
-  id: "tools.save-copy.expected-hash",
-  purpose: "save_copy 的 expectedHash 参数说明：填准备结果里的 canonicalHash",
-  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
-  layer: "tools",
-  output: "free-text",
-  text: "同一项改动的 canonicalHash：照抄之前工具结果里的 canonicalHash；和保存时的记录对不上就不会保存。",
-});
-
-export const TOOL_MOVE_DIRECTORY = fixedPrompt({
-  id: "tools.move-directory",
-  purpose: "move_directory 工具的描述",
-  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
-  layer: "tools",
-  output: "free-text",
-  text: "在已授权目录内移动或重命名一个目录；目标必须不存在。等待相关文件操作后执行，不支持跨文件系统移动。",
-});
-
 export const TOOL_WEB_SEARCH = fixedPrompt({
   id: "tools.web-search",
   purpose: "web_search 工具的描述（固定文字，服务商见运行环境说明）",

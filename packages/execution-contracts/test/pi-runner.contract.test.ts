@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  PI_COPY_SAVE_CONTRACT,
-  PI_DIRECTORY_MOVE_CONTRACT,
   PI_FIXED_FILE_CONTRACT,
   PI_PREPARED_FILE_CONTRACT,
   PI_RUNNER_CONTRACT,
@@ -132,28 +130,6 @@ it("requires an explicit foreground network-only deployment contract for private
     expect(() => sandboxOperationBindingsSchema.parse([changed])).toThrow();
 });
 
-it("keeps optional copy authority separate from source writes and fixed-file targets", () => {
-  const scope = {
-    ...input.scope,
-    operation: "bash",
-    workspaceCopy: {
-      canonicalRootId: "workspace-copy:fixture",
-      canonicalPath: "/private/workspace-copies/copy-abc/source",
-      device: "1",
-      inode: "2",
-    },
-  };
-  expect(sandboxScopeSchema.parse(scope).workspaceCopy?.inode).toBe("2");
-  expect(() => sandboxScopeSchema.parse({ ...scope, operation: "write" })).toThrow();
-  expect(() =>
-    sandboxScopeSchema.parse({
-      ...scope,
-      directoryGrant: { ...scope.directoryGrant, operations: ["read", "update"] },
-    }),
-  ).toThrow();
-  expect(() => sandboxScopeSchema.parse({ ...scope, fileTarget: {} })).toThrow();
-});
-
 describe("[R2-P2] SRT task-environment session kind", () => {
   const command = { ...PI_RUNNER_CONTRACT, kind: "command" } as const;
   const write = {
@@ -191,12 +167,10 @@ describe("[R2-P2] SRT task-environment session kind", () => {
     ["a version-1 read", plan("read", { ...PI_RUNNER_CONTRACT, kind: "fixed_read" })],
     ["a fixed-file write", plan("write", { ...write, ...PI_FIXED_FILE_CONTRACT })],
     ["a prepared-file edit", plan("edit", { ...write, ...PI_PREPARED_FILE_CONTRACT })],
-    ["a directory move", plan("move_directory", { ...write, ...PI_DIRECTORY_MOVE_CONTRACT })],
-    ["a copy save", plan("save_copy", { ...write, ...PI_COPY_SAVE_CONTRACT })],
     ["bash under another contract", plan("bash", { ...command, ref: "other-tool" })],
     ["a write declared as a command", plan("write", command)],
     ["bash declared as a verified effect", plan("bash", write)],
-    ["a write with another verifier", plan("write", { ...write, verifierRef: "host-copy-save" })],
+    ["a write with another verifier", plan("write", { ...write, verifierRef: "other-verifier" })],
   ])("[R2-P2] keeps %s out of task-environment sessions", (_case, input) => {
     expect(srtTaskEnvironmentSession(input)).toBeNull();
   });

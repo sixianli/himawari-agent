@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Worker, WorkerOptions } from "node:worker_threads";
@@ -20,7 +20,6 @@ import {
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import {
   ConstrainedHostFileSystem,
-  createDirectoryMoveJournal,
   createPiFilePublicationJournal,
 } from "@himawari-agent/platform-node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -670,7 +669,6 @@ describe("fixed file recovery into the original SQLite invocation", () => {
     "unbound-artifact",
     "wrong-invocation",
     "production",
-    "production-directory",
     "concurrent-before-output",
     "concurrent-before-write",
     "concurrent-different-before-output",
@@ -678,37 +676,28 @@ describe("fixed file recovery into the original SQLite invocation", () => {
     "revoked-before-output",
     "revoked-before-write",
   ])("requires release and bound durable output (%s)", async (scenario) => {
-    const moving = scenario === "production-directory";
-    const parameters = moving
-      ? { path: "reports", destination: "recovered" }
-      : { path: "recovered.txt", content: "candidate" };
-    const targetPath = moving ? "recovered/note.txt" : "recovered.txt";
+    const parameters = { path: "recovered.txt", content: "candidate" };
+    const targetPath = "recovered.txt";
     const f = await productionSandboxScope(
       {
         ...descriptor,
-        operation: moving ? "move_directory" : "write",
-        directoryOperations: moving ? ["move"] : ["read", "create", "update"],
+        operation: "write",
+        directoryOperations: ["read", "create", "update"],
         contract: {
           ...PI_FIXED_FILE_CONTRACT,
-          ...(moving ? { version: "4" } : {}),
           kind: "verified_effect",
-          verifierRef: moving ? "host-directory-move" : PI_WRITE_VERIFIER.ref,
+          verifierRef: PI_WRITE_VERIFIER.ref,
           verifierVersion: PI_WRITE_VERIFIER.version,
-          targetRef: moving ? "pi-input:source-destination" : PI_WRITE_VERIFIER.targetRef,
+          targetRef: PI_WRITE_VERIFIER.targetRef,
         },
       },
       undefined,
       {
         piParameters: parameters,
         realFileIdentity: true,
-        ...(moving ? { directoryOperations: ["read", "move"] as const } : {}),
       },
     );
     cleanups.push(f.close);
-    if (moving) {
-      await mkdir(path.join(f.host.workspace, "reports"));
-      await writeFile(path.join(f.host.workspace, "reports/note.txt"), "candidate");
-    }
     let record = await startParent(f, false);
     const { scope } = await f.services.brokerV2.resolveScope(record.plan);
     if (scope.schemaVersion !== "sandbox-scope.v1") throw new Error("expected directory scope");
@@ -720,44 +709,25 @@ describe("fixed file recovery into the original SQLite invocation", () => {
       displayPath: f.host.workspace,
       operations: ["read", "create", "update"] as const,
     };
-    const publication = moving
-      ? undefined
-      : createPiFilePublicationJournal({
-          privateDirectory,
-          workspace: f.host.workspace,
-          scope,
-          parametersJson: JSON.stringify({ path: "recovered.txt", content: "candidate" }),
-        });
+    const publication = createPiFilePublicationJournal({
+      privateDirectory,
+      workspace: f.host.workspace,
+      scope,
+      parametersJson: JSON.stringify({ path: "recovered.txt", content: "candidate" }),
+    });
     const bytes = Buffer.from("candidate"),
       digest = createHash("sha256").update(bytes).digest("hex");
     const platform = new ConstrainedHostFileSystem();
-    if (moving) {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      try {
-        vi.setSystemTime(new Date(T1));
-        await createDirectoryMoveJournal({
-          scope,
-          workspace: f.host.workspace,
-          privateDirectory,
-          directoryRenameExecutable: directoryRenameExecutable(),
-        }).execute();
-      } finally {
-        vi.useRealTimers();
-      }
-    } else {
-      if (!publication) throw new Error("publication missing");
-      await platform.createExclusive(grant, "recovered.txt", bytes, {
-        beforePublish: (proof) =>
-          publication.prepared({
-            publication: proof,
-            relativePath: "recovered.txt",
-            byteLength: bytes.length,
-            contentDigest: digest,
-          }),
-      });
-    }
+    await platform.createExclusive(grant, "recovered.txt", bytes, {
+      beforePublish: (proof) =>
+        publication.prepared({
+          publication: proof,
+          relativePath: "recovered.txt",
+          byteLength: bytes.length,
+          contentDigest: digest,
+        }),
+    });
     const recoverOutput = vi.fn(async () => {
-      if (!publication) throw new Error("directory recovery must use production composition");
       const proof = await publication.recover(grant);
       expect(proof).toMatchObject({ contentDigest: digest });
       const value = { recovered: proof };
@@ -836,7 +806,7 @@ describe("fixed file recovery into the original SQLite invocation", () => {
         ).record;
       }
     }
-    if (scenario === "production" || moving) {
+    if (scenario === "production") {
       const delivery = {
         assertDisclosure: vi.fn(async () => {}),
         saveReceipt: vi.fn(async () => {}),
@@ -1195,43 +1165,3 @@ it.each(["cancelled-before", "revoked-before", "stale-authority", "cancelled-dur
     }
   },
 );
-
-it("freezes three directory resources and rejects a queued path replacement before admission", async () => {
-  const f = await productionSandboxScope(
-    {
-      ...descriptor,
-      operation: "move_directory",
-      directoryOperations: ["move"],
-      contract: {
-        ref: "pi-coding-tool",
-        version: "4",
-        kind: "verified_effect",
-        verifierRef: "host-directory-move",
-        verifierVersion: "1",
-        targetRef: "pi-input:source-destination",
-      },
-    },
-    undefined,
-    {
-      realFileIdentity: true,
-      directoryOperations: ["read", "move"],
-      piParameters: { path: "reports", destination: "archive" },
-    },
-  );
-  cleanups.push(f.close);
-  await mkdir(path.join(f.host.workspace, "reports"));
-  const prepared = await f.services.runtime.prepare(f.input, f.call);
-  if (!("reservation" in prepared)) throw new Error("expected reservation");
-  expect(prepared.workspaces).toHaveLength(3);
-  expect(prepared.reservation.workspaceConflictRefs).toHaveLength(3);
-  await f.services.brokerV2.preparations.enqueue({ ...prepared, invocation: f.input });
-  await rename(path.join(f.host.workspace, "reports"), path.join(f.host.workspace, "old"));
-  await mkdir(path.join(f.host.workspace, "reports"));
-  await expect(f.services.runtime.prepare(f.input, f.call)).rejects.toThrow(
-    "DIRECTORY_MOVE_TARGET_CHANGED",
-  );
-  expect(
-    (await f.services.brokerV2.preparations.readRunInventory({ runId: f.call.runId })).queue[0]
-      ?.status,
-  ).toBe("queued");
-});

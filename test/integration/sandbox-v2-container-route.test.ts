@@ -70,8 +70,7 @@ type Scenario =
   | "revoked-after-bind"
   | "bind-replayed"
   | "write-general"
-  | "fixed-file"
-  | "workspace-copy";
+  | "fixed-file";
 
 async function run(scenario: Scenario) {
   const f = await openSandboxJournal();
@@ -202,16 +201,6 @@ async function run(scenario: Scenario) {
                   ...f.scope,
                   operation: tool,
                   profileRef: "authorized-project.v1",
-                  ...(scenario === "workspace-copy"
-                    ? {
-                        workspaceCopy: {
-                          canonicalRootId: "copy-root",
-                          canonicalPath: "/copies/copy-root",
-                          device: "1",
-                          inode: "20",
-                        },
-                      }
-                    : {}),
                 },
                 allowedDomains: [],
               }
@@ -401,7 +390,7 @@ it("does not report truncated output as a completed result", async () => {
   expect(last?.effect.kind).toBe("unknown");
 });
 
-it.each(["no-environment", "write-general", "fixed-file", "workspace-copy"] as const)(
+it.each(["no-environment", "write-general", "fixed-file"] as const)(
   "refuses %s before binding or executing",
   async (scenario) => {
     const { outcome, calls, diagnostics, executed } = await run(scenario);

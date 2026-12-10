@@ -42,8 +42,6 @@ type Tool =
   | "find"
   | "grep"
   | "ls"
-  | "move_directory"
-  | "save_copy"
   | "web_search"
   | "web_fetch";
 const webTool = (tool: Tool) => tool === "web_search" || tool === "web_fetch";
@@ -150,28 +148,16 @@ export async function executeProductionCodingRequest(
     binding.workerInstanceId !== ctx.workerInstanceId()
   )
     return failed("CODING_BINDING_UNAVAILABLE");
-  if (binding.workspaceCopy && tool !== "bash") return failed("CODING_COPY_REQUIRES_BASH");
-  if (
-    tool === "save_copy" &&
-    (!binding.copySaveOperation ||
-      binding.copySaveOperation.id !== call.arguments["operationId"] ||
-      binding.copySaveOperation.canonicalHash !== call.arguments["expectedHash"])
-  )
-    return failed("COPY_SAVE_OPERATION_UNAVAILABLE");
   const grant = binding.grant;
   if (!isModelVisible(call.dataClassification) || (grant === null && !webTool(tool)))
     return failed("CODING_DIRECTORY_UNAVAILABLE");
-  const write = ["write", "edit", "bash", "move_directory", "save_copy"].includes(tool);
+  const write = ["write", "edit", "bash"].includes(tool);
   const required =
-    tool === "save_copy" && binding.copySaveOperation
-      ? ["read", binding.copySaveOperation.operation]
-      : tool === "move_directory"
-        ? ["move"]
-        : tool === "write" || (tool === "bash" && !binding.workspaceCopy)
-          ? ["read", "create", "update"]
-          : tool === "edit"
-            ? ["read", "update"]
-            : ["read"];
+    tool === "write" || tool === "bash"
+      ? ["read", "create", "update"]
+      : tool === "edit"
+        ? ["read", "update"]
+        : ["read"];
   if (
     grant !== null &&
     (grant.hostId !== binding.hostId ||
@@ -223,7 +209,7 @@ export async function executeProductionCodingRequest(
       return failed("WEB_FETCH_INPUT_INVALID");
     }
   }
-  if (tool !== "bash" && !webTool(tool) && tool !== "save_copy") {
+  if (tool !== "bash" && !webTool(tool)) {
     if (!grant) return failed("CODING_DIRECTORY_UNAVAILABLE");
     const target =
       args["path"] ?? (tool === "ls" || tool === "find" || tool === "grep" ? "." : undefined);
@@ -234,14 +220,6 @@ export async function executeProductionCodingRequest(
       const rootQuery =
         ["ls", "find", "grep"].includes(tool) && (target === "." || target === grant.displayPath);
       if (!rootQuery) resolveHostFileReadPath(grant, target);
-      if (tool === "move_directory") {
-        if (
-          typeof args["destination"] !== "string" ||
-          Object.keys(args).some((key) => !["path", "destination"].includes(key))
-        )
-          return failed("CODING_PATH_REQUIRED");
-        resolveHostFileReadPath(grant, args["destination"]);
-      }
     } catch {
       return failed("CODING_PATH_OUTSIDE_SCOPE");
     }
@@ -290,13 +268,7 @@ export async function executeProductionCodingRequest(
   };
   const resourceRef = `coding:${hash([call.runId, call.toolCallId, tool, args, binding])}`;
   const actionKind =
-    tool === "bash"
-      ? "INSTALL_OR_EXECUTE_CODE"
-      : binding.copySaveOperation?.operation === "trash"
-        ? "DELETE"
-        : write
-          ? "CREATE_OR_UPDATE"
-          : "READ";
+    tool === "bash" ? "INSTALL_OR_EXECUTE_CODE" : write ? "CREATE_OR_UPDATE" : "READ";
   const unrated: Omit<GovernedActionIntent, "finalRisk"> = {
     contractVersion: "authorization.v2",
     id: resourceRef,
@@ -317,20 +289,11 @@ export async function executeProductionCodingRequest(
             { type: "directory-path", ref: grant.displayPath },
           ]
         : []),
-      ...(binding.workspaceCopy
-        ? [{ type: "workspace-copy", ref: binding.workspaceCopy.canonicalRootId }]
-        : []),
-      ...(binding.copySaveOperation
-        ? [{ type: "prepared-file-operation", ref: binding.copySaveOperation.id }]
-        : []),
       { type: "tool", ref: tool },
       { type: "input-digest", ref: hash(args) },
       { type: "model", ref: binding.modelIdentity },
       ...(webTool(tool)
         ? webProviderEgress(binding.providers).map((ref) => ({ type: "network-domain", ref }))
-        : []),
-      ...(typeof args["destination"] === "string"
-        ? [{ type: "destination-path", ref: args["destination"] }]
         : []),
       ...(typeof args["path"] === "string" ? [{ type: "file-path", ref: args["path"] }] : []),
     ],
@@ -425,7 +388,7 @@ export async function executeProductionCodingRequest(
     return result.outcome === "failed" ? { ...result, dispatchState: "not_sent" } : result;
   }
   await active();
-  if (services.computer && grant !== null && !binding.workspaceCopy && isComputerTool(tool)) {
+  if (services.computer && grant !== null && isComputerTool(tool)) {
     const finished = (await ctx.load("computer-result")) as RuntimeToolSettledResult | undefined;
     if (finished) {
       await recordComputerArtifacts(
@@ -644,10 +607,7 @@ export async function executeProductionCodingRequest(
   if (!saved) throw new Error("CODING_HANDLE_UNAVAILABLE");
   await active();
   timing.mark("handle");
-  const ledger =
-    tool === "bash" && grant !== null && !binding.workspaceCopy
-      ? services.workspaceLedger
-      : undefined;
+  const ledger = tool === "bash" && grant !== null ? services.workspaceLedger : undefined;
   if (ledger && grant !== null) {
     let baseline = (await ctx.load("workspace-before")) as WorkspaceLedgerBaseline | undefined;
     if (!baseline) {

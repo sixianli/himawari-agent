@@ -95,10 +95,6 @@ const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [
     "apps/agent-service/src/production-runtime-tools.ts",
     '"操作未执行：当前是严格模式，所有工具都必须在容器里运行，这',
   ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"目录位置或目标已变化，本次操作未执行。请重新读取目录位置后',
-  ],
   ["apps/agent-service/src/production-runtime-tools.ts", '"操作尚未派发，未开始执行。"'],
   [
     "apps/agent-service/src/production-runtime-tools.ts",
@@ -117,10 +113,6 @@ const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [
   [
     "apps/agent-service/src/capability-programs/pi-coding-request.ts",
     '"目标路径是目录，不是文件。查看目录内容请用 ls；找到具体',
-  ],
-  [
-    "packages/platform-node/src/files/pi-host-publication.ts",
-    '"目录已移动。后续操作需要重新解析目标位置。"',
   ],
   [
     "packages/platform-node/src/files/pi-host-publication.ts",
@@ -152,21 +144,12 @@ const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [
   ],
   [
     "apps/agent-service/src/production-sandbox-services.ts",
-    '"已核验本次目录移动；结果来自原操作记录，未再次执行移动。"',
-  ],
-  [
-    "apps/agent-service/src/production-sandbox-services.ts",
     '"已核验本次文件保存；结果来自原操作的持久发布记录，未再次执',
   ],
   [
     "packages/application/src/services/context-projection-service.ts",
     '"[Himawari 系统记录：此历史请求所属任务已取消，仅',
   ],
-  [
-    "packages/platform-node/src/files/pi-host-publication.ts",
-    '"原文件或依赖已变化；尚未开始保存，副本保留。"',
-  ],
-  ["packages/platform-node/src/files/pi-host-publication.ts", '"本次副本改动已逐文件保存并核验。"'],
 ];
 
 const isEntry = (value: unknown): value is PromptEntry =>

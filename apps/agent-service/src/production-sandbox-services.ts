@@ -29,8 +29,6 @@ import {
   executionV2MessageSchema,
   FILE_WRITE_NOT_STARTED,
   isSandboxToolResultLost,
-  PI_COPY_SAVE_CONTRACT,
-  PI_DIRECTORY_MOVE_CONTRACT,
   PI_FIXED_FILE_CONTRACT,
   PI_PREPARED_FILE_CONTRACT,
   piFileRecoveryOperationKey,
@@ -45,7 +43,6 @@ import {
   type SandboxHostBinding,
   type SandboxOperationBinding,
   type SandboxScope,
-  type SandboxWorkspaceCopy,
   SRT_BACKEND_REF,
   SRT_TASK_ENVIRONMENT_BACKEND_REF,
   sandboxBackendKind,
@@ -62,10 +59,8 @@ import {
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   CapabilityDeploymentSnapshotLoader,
-  createDirectoryMoveJournal,
   createPiFilePublicationJournal,
   createReusingSandboxHostVerifier,
-  resolveSandboxDirectoryMoveScope,
   resolveSandboxFileScope,
   resolveSandboxWorkspaceClaim,
   revalidateCapabilityDeploymentSnapshot,
@@ -77,11 +72,6 @@ import {
 import type { preparePiFileMutation } from "@himawari-agent/runtime-pi";
 import { readMachineBootId } from "@himawari-agent/runtime-sandbox/control";
 import { JOB_HOST_MAXIMUM_SESSION_MS } from "@himawari-agent/runtime-sandbox/job-host-limits";
-import {
-  importProductionCopySave,
-  prepareProductionCopySave,
-  resolveProductionCopySaveClaims,
-} from "./production-copy-save.js";
 import { prepareProductionFile } from "./production-file-preparation.js";
 import type { ProductionFileReadServices } from "./production-file-read-workflow.js";
 import { createProductionManagedTasks } from "./production-managed-tasks.js";
@@ -435,11 +425,7 @@ export async function createProductionSandboxServices(options: {
           ? raw.directoryGrant !== null
           : raw.directoryGrant === null ||
             descriptor.directoryOperations.some(
-              (op) =>
-                !(
-                  raw.schemaVersion === "sandbox-scope.v1" &&
-                  (raw.workspaceCopy || raw.copySave)
-                ) && !raw.directoryGrant?.operations.includes(op),
+              (op) => !raw.directoryGrant?.operations.includes(op),
             ) ||
             raw.directoryGrant.operations.some(
               (op) => !descriptor.directoryOperations.includes(op),
@@ -447,15 +433,6 @@ export async function createProductionSandboxServices(options: {
         (descriptor.network === "disabled" && raw.networkAuthorizationRef !== null)
       )
         throw new Error("SANDBOX_OPERATION_SCOPE_CHANGED");
-      if (
-        raw.schemaVersion === "sandbox-scope.v1" &&
-        raw.workspaceCopy &&
-        (plan.operation !== "bash" ||
-          plan.mode !== "foreground" ||
-          plan.operationContract.kind !== "command" ||
-          descriptor.scopeSource !== "grant_targets")
-      )
-        throw new Error("SANDBOX_COPY_CONTRACT_CHANGED");
       if (descriptor.scopeSource === "grant_targets" || descriptor.scopeSource === "private_temp") {
         const { intent } = await resolveSandboxActionGrant({
           plan,
@@ -463,14 +440,6 @@ export async function createProductionSandboxServices(options: {
           now: () => clock.now(),
         });
         const directories = intent.targets.filter((item) => item.type === "directory-grant");
-        const copies = intent.targets.filter((item) => item.type === "workspace-copy");
-        const copy = raw.schemaVersion === "sandbox-scope.v1" ? raw.workspaceCopy : undefined;
-        if (
-          copy
-            ? copies.length !== 1 || copies[0]?.ref !== copy.canonicalRootId
-            : copies.length !== 0
-        )
-          throw new Error("SANDBOX_COPY_AUTHORIZATION_CHANGED");
         if (
           (descriptor.scopeSource === "private_temp"
             ? intent.targets.some((item) =>
@@ -553,49 +522,7 @@ export async function createProductionSandboxServices(options: {
         workspaceClaim = current.claim;
       }
     }
-    let workspaceClaims = [workspaceClaim];
-    const moving =
-      plan.schemaVersion === "sandbox-execution.v2" &&
-      plan.operationContract.ref === PI_DIRECTORY_MOVE_CONTRACT.ref &&
-      plan.operationContract.version === PI_DIRECTORY_MOVE_CONTRACT.version;
-    if (Boolean(directoryScope.directoryMove) !== moving)
-      throw new Error("SANDBOX_DIRECTORY_MOVE_CONTRACT_CHANGED");
-    if (moving && plan.schemaVersion === "sandbox-execution.v2") {
-      if (plan.operation !== "move_directory")
-        throw new Error("SANDBOX_DIRECTORY_MOVE_CONTRACT_CHANGED");
-      const admission = await preparations.readAdmission(plan.identity);
-      if (admission?.phase === "bound") {
-        workspaceClaims = [...admission.record.workspaces];
-        if (workspaceClaims.length !== 3) throw new Error("SANDBOX_DIRECTORY_MOVE_CLAIMS_CHANGED");
-      } else {
-        const current = await directoryMoveTarget(directoryScope, binding).catch(
-          (error: NodeJS.ErrnoException) => {
-            if (
-              error.code === "ENOENT" ||
-              ["HOST_FILE_TARGET_EXISTS", "SANDBOX_HOST_PATH_CHANGED"].includes(error.message)
-            )
-              throw new Error("SANDBOX_DIRECTORY_MOVE_TARGET_CHANGED");
-            throw error;
-          },
-        );
-        if (hash(current.target) !== hash(directoryScope.directoryMove))
-          throw new Error("SANDBOX_DIRECTORY_MOVE_TARGET_CHANGED");
-        workspaceClaims = [...current.claims];
-      }
-    }
-    const saving =
-      plan.schemaVersion === "sandbox-execution.v2" &&
-      plan.operationContract.ref === PI_COPY_SAVE_CONTRACT.ref &&
-      plan.operationContract.version === PI_COPY_SAVE_CONTRACT.version;
-    if (Boolean(directoryScope.copySave) !== saving) throw new Error("COPY_SAVE_CONTRACT_CHANGED");
-    if (saving && plan.schemaVersion === "sandbox-execution.v2") {
-      const admission = await preparations.readAdmission(plan.identity);
-      workspaceClaims =
-        admission?.phase === "bound"
-          ? [...admission.record.workspaces]
-          : await resolveProductionCopySaveClaims({ scope: directoryScope, binding });
-      if (!workspaceClaims.length) throw new Error("COPY_SAVE_CLAIMS_REQUIRED");
-    }
+    const workspaceClaims = [workspaceClaim];
     return { binding, qualification, workspaceClaims, directoryClaim, ...resolved };
   };
   const fixedFileContract = (contract: { readonly ref: string; readonly version: string }) =>
@@ -623,48 +550,12 @@ export async function createProductionSandboxServices(options: {
       access: scope.operation === "read" ? "read" : "write",
     });
   };
-  const directoryMoveTarget = async (scope: SandboxScope, binding: SandboxHostBinding) => {
-    const parameters = (await readJson(scope.inputRef)) as {
-      path?: unknown;
-      destination?: unknown;
-    };
-    const root = binding.roots.find(
-      (item) => item.canonicalRootId === scope.directoryGrant.canonicalRootId,
-    );
-    if (
-      !root ||
-      typeof parameters?.path !== "string" ||
-      typeof parameters.destination !== "string" ||
-      Object.keys(parameters).some((key) => !["path", "destination"].includes(key))
-    )
-      throw new Error("SANDBOX_DIRECTORY_MOVE_INPUT_INVALID");
-    return resolveSandboxDirectoryMoveScope({
-      binding,
-      scope,
-      sourceRelativePath: path.relative(
-        root.canonicalPath,
-        path.resolve(root.canonicalPath, parameters.path),
-      ),
-      destinationRelativePath: path.relative(
-        root.canonicalPath,
-        path.resolve(root.canonicalPath, parameters.destination),
-      ),
-    });
-  };
   const freezeFileScope = async (
     scope: SandboxScope,
     binding: SandboxHostBinding,
     contract: { readonly ref: string; readonly version: string },
   ) => {
-    const { fileTarget: _parentTarget, directoryMove: _parentMove, ...plain } = scope;
-    if (
-      contract.ref === PI_DIRECTORY_MOVE_CONTRACT.ref &&
-      contract.version === PI_DIRECTORY_MOVE_CONTRACT.version
-    )
-      return sandboxScopeSchema.parse({
-        ...plain,
-        directoryMove: (await directoryMoveTarget(plain, binding)).target,
-      });
+    const { fileTarget: _parentTarget, ...plain } = scope;
     return fixedFileContract(contract)
       ? sandboxScopeSchema.parse({
           ...plain,
@@ -831,7 +722,6 @@ export async function createProductionSandboxServices(options: {
       ),
     ).toISOString();
     let grant: HostDirectoryGrant | undefined;
-    let workspaceCopy: SandboxWorkspaceCopy | undefined;
     if (descriptor.scopeSource === "file_workflow") {
       const file = await options.fileRead.binding(parentCall ?? call);
       if (
@@ -862,24 +752,6 @@ export async function createProductionSandboxServices(options: {
         now: () => clock.now(),
       });
       const targets = intent.targets.filter((item) => item.type === "directory-grant");
-      const copyTargets = intent.targets.filter((item) => item.type === "workspace-copy");
-      if (copyTargets.length) {
-        const file = await options.fileRead.binding(parentCall ?? call);
-        if (
-          descriptor.scopeSource !== "grant_targets" ||
-          input.operation !== "bash" ||
-          descriptor.mode !== "foreground" ||
-          descriptor.contract.kind !== "command" ||
-          !file?.grant ||
-          !file.workspaceCopy ||
-          copyTargets.length !== 1 ||
-          copyTargets[0]?.ref !== file.workspaceCopy.canonicalRootId ||
-          targets.length !== 1 ||
-          targets[0]?.ref !== file.grant.id
-        )
-          throw new Error("SANDBOX_COPY_BINDING_CHANGED");
-        workspaceCopy = file.workspaceCopy;
-      }
       if (
         (descriptor.scopeSource === "private_temp"
           ? intent.targets.some((item) =>
@@ -906,36 +778,6 @@ export async function createProductionSandboxServices(options: {
       expiresAt = new Date(
         Math.min(Date.parse(expiresAt), Date.parse(grant.expiresAt)),
       ).toISOString();
-    let copyOperation: import("@himawari-agent/application").PreparedFileOperation | undefined;
-    if (input.operation === "save_copy") {
-      if (
-        !grant ||
-        descriptor.contract.ref !== PI_COPY_SAVE_CONTRACT.ref ||
-        descriptor.contract.version !== PI_COPY_SAVE_CONTRACT.version ||
-        descriptor.mode !== "foreground"
-      )
-        throw new Error("COPY_SAVE_CONTRACT_CHANGED");
-      const parameters = (await readJson(input.inputRef)) as {
-        operationId?: unknown;
-        expectedHash?: unknown;
-      };
-      if (typeof parameters.operationId !== "string") throw new Error("COPY_SAVE_INPUT_INVALID");
-      copyOperation = (
-        await repository.readScopedState(
-          configuration.ownerId,
-          configuration.agentId,
-          `host-workspace:file-operation:${parameters.operationId}`,
-        )
-      )?.value as unknown as typeof copyOperation;
-      if (
-        !copyOperation ||
-        copyOperation.canonicalHash !== parameters.expectedHash ||
-        copyOperation.grantId !== grant.id ||
-        !["create", "update", "move", "trash"].includes(copyOperation.operation) ||
-        !descriptor.directoryOperations.includes(copyOperation.operation)
-      )
-        throw new Error("COPY_SAVE_OPERATION_UNAVAILABLE");
-    }
     const scope = sandboxExecutionScopeSchema.parse({
       schemaVersion: grant ? "sandbox-scope.v1" : "sandbox-scope.v2",
       ownerId: configuration.ownerId,
@@ -958,14 +800,9 @@ export async function createProductionSandboxServices(options: {
             revision: grant.revision,
             canonicalRootId: grant.canonicalRootId,
             authorizationRef: grant.authorizationRef,
-            operations: workspaceCopy
-              ? ["read"]
-              : copyOperation
-                ? ["read", copyOperation.operation]
-                : descriptor.directoryOperations,
+            operations: descriptor.directoryOperations,
           }
         : null,
-      ...(workspaceCopy ? { workspaceCopy } : {}),
       networkAuthorizationRef:
         descriptor.network === "grant_targets" ? handle.authorizationRef : null,
       expiresAt,
@@ -977,12 +814,9 @@ export async function createProductionSandboxServices(options: {
         grant.hostId !== hostId ||
         grant.pathPolicy !== "same_filesystem_no_links" ||
         grant.mountPolicy !== "fixed_device" ||
-        (workspaceCopy
-          ? !grant.operations.includes("read")
-          : (copyOperation
-              ? ["read", copyOperation.operation]
-              : descriptor.directoryOperations
-            ).some((operation) => !grant.operations.some((allowed) => allowed === operation))))
+        descriptor.directoryOperations.some(
+          (operation) => !grant.operations.some((allowed) => allowed === operation),
+        ))
     )
       throw new Error("SANDBOX_DIRECTORY_GRANT_UNAVAILABLE");
     const retainedScope = await artifacts().lookup({
@@ -993,47 +827,13 @@ export async function createProductionSandboxServices(options: {
     let frozenScope: SandboxExecutionScope;
     if (retainedScope) {
       frozenScope = sandboxExecutionScopeSchema.parse(await readJson(retainedScope.payloadRef));
-      const {
-        fileTarget: _target,
-        preparedFile: _prepared,
-        directoryMove: _move,
-        copySave: _copySave,
-        ...baseScope
-      } = frozenScope;
+      const { fileTarget: _target, preparedFile: _prepared, ...baseScope } = frozenScope;
       if (hash(baseScope) !== hash(scope)) throw new Error("SANDBOX_SCOPE_CHANGED");
     } else {
       frozenScope =
         scope.schemaVersion === "sandbox-scope.v1"
           ? await freezeFileScope(scope, binding, descriptor.contract)
           : scope;
-      if (copyOperation && grant && frozenScope.schemaVersion === "sandbox-scope.v1") {
-        frozenScope = await prepareProductionCopySave({
-          scope: frozenScope,
-          binding,
-          grant,
-          now: clock.now(),
-          parameters: (await readJson(input.inputRef)) as Record<string, unknown>,
-          readPrepared: async (id) =>
-            (
-              await repository.readScopedState(
-                configuration.ownerId,
-                configuration.agentId,
-                `host-workspace:file-operation:${id}`,
-              )
-            )?.value as unknown as
-              | import("@himawari-agent/application").PreparedFileOperation
-              | undefined,
-          readBytes: async (ref) => {
-            const payload = await payloads.get(ref);
-            if (!payload) throw new Error("COPY_SAVE_PAYLOAD_MISSING");
-            return protector.unprotect({
-              ownerId: configuration.ownerId,
-              agentId: configuration.agentId,
-              payload,
-            });
-          },
-        });
-      }
       if (
         descriptor.contract.ref === PI_PREPARED_FILE_CONTRACT.ref &&
         descriptor.contract.version === PI_PREPARED_FILE_CONTRACT.version
@@ -1353,8 +1153,6 @@ export async function createProductionSandboxServices(options: {
         const inherited = await resolve(prior);
         if (
           inherited.scope.schemaVersion !== "sandbox-scope.v1" ||
-          inherited.scope.workspaceCopy !== undefined ||
-          inherited.scope.copySave !== undefined ||
           descriptor.scopeSource === "private_temp"
         )
           throw new Error("SANDBOX_CHILD_SCOPE_UNSUPPORTED");
@@ -1633,9 +1431,7 @@ export async function createProductionSandboxServices(options: {
                 now,
               });
         const recovered =
-          (fixedFileContract(plan.operationContract) ||
-            (plan.operationContract.ref === PI_DIRECTORY_MOVE_CONTRACT.ref &&
-              plan.operationContract.version === PI_DIRECTORY_MOVE_CONTRACT.version)) &&
+          fixedFileContract(plan.operationContract) &&
           plan.operationContract.kind === "verified_effect"
             ? await artifacts().lookup({
                 runId: plan.identity.runId as RuntimeToolInvocation["runId"],
@@ -1693,31 +1489,6 @@ export async function createProductionSandboxServices(options: {
           scope: sandboxScopeSchema.parse(await readJson(plan.binding.scopeRef)),
         });
         if (verifiedOutcome !== expectedOutcome) throw new Error("PI_WRITE_EVIDENCE_INVALID");
-        if (plan.operation === "save_copy") {
-          const scope = sandboxScopeSchema.parse(await readJson(plan.binding.scopeRef));
-          const { binding } = await entryFor(plan.capabilityRef, plan.capabilityVersion);
-          const root = binding.roots.find(
-            (item) => item.canonicalRootId === scope.directoryGrant.canonicalRootId,
-          );
-          if (!root) throw new Error("COPY_SAVE_ROOT_UNAVAILABLE");
-          const saved = await importProductionCopySave({
-            scope,
-            workspace: root.canonicalPath,
-            privateDirectory: path.join(binding.privateRoot, plan.identity.jobId),
-            repository,
-            authority: options.authority().lease,
-            now,
-          });
-          const proof = JSON.parse(Buffer.from(bytes).toString()).verifiedCopySave;
-          if (
-            !saved ||
-            (verifiedOutcome === "conflict"
-              ? !saved.conflict
-              : saved.operation.status !== "verified") ||
-            saved.operation.revision !== proof.revision
-          )
-            throw new Error("COPY_SAVE_CHECKPOINT_UNAVAILABLE");
-        }
         fixedFileClosed =
           JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)).fileCommitClosed ===
           true;
@@ -1846,54 +1617,15 @@ export async function createProductionSandboxServices(options: {
         pathPolicy: "same_filesystem_no_links",
         mountPolicy: "fixed_device",
       };
-      const moving = plan.operation === "move_directory";
-      const saving = plan.operation === "save_copy";
       const privateDirectory = path.join(entry.binding.privateRoot, plan.identity.jobId);
-      const savedCopy = saving
-        ? await importProductionCopySave({
-            scope,
-            workspace: root.canonicalPath,
-            privateDirectory,
-            repository,
-            authority: options.authority().lease,
-            now: clock.now(),
-            recover: true,
-          })
-        : undefined;
-      const publication =
-        moving || saving
-          ? undefined
-          : createPiFilePublicationJournal({
-              privateDirectory,
-              workspace: root.canonicalPath,
-              scope,
-              parametersJson: JSON.stringify(parameters),
-            });
-      const fileConflict =
-        saving && savedCopy?.conflict
-          ? {
-              operationId: savedCopy.operation.id,
-              canonicalHash: savedCopy.operation.canonicalHash,
-            }
-          : await publication?.recoverConflict();
-      const proof = fileConflict
-        ? undefined
-        : saving
-          ? savedCopy?.operation.status === "verified"
-            ? {
-                operationId: savedCopy.operation.id,
-                canonicalHash: savedCopy.operation.canonicalHash,
-                status: "verified",
-                revision: savedCopy.operation.revision,
-              }
-            : undefined
-          : moving
-            ? await createDirectoryMoveJournal({
-                privateDirectory,
-                workspace: root.canonicalPath,
-                scope,
-              }).recover()
-            : await publication?.recover(grant);
+      const publication = createPiFilePublicationJournal({
+        privateDirectory,
+        workspace: root.canonicalPath,
+        scope,
+        parametersJson: JSON.stringify(parameters),
+      });
+      const fileConflict = await publication.recoverConflict();
+      const proof = fileConflict ? undefined : await publication.recover(grant);
       if (!proof && !fileConflict) return undefined;
       const invocationPrefix = "runtime-tool:";
       if (!plan.identity.invocationId.startsWith(invocationPrefix))
@@ -1923,33 +1655,13 @@ export async function createProductionSandboxServices(options: {
             type: "text",
             text: fileConflict
               ? "已核验原操作在发布前因版本冲突停止；候选保留，未重新执行。"
-              : moving
-                ? "已核验本次目录移动；结果来自原操作记录，未再次执行移动。"
-                : "已核验本次文件保存；结果来自原操作的持久发布记录，未再次执行写入。",
+              : "已核验本次文件保存；结果来自原操作的持久发布记录，未再次执行写入。",
           },
         ],
         details: { recoveredPublication: true },
         fullOutput: null,
         commandExitCode: null,
-        ...(fileConflict
-          ? {
-              fileConflict,
-              ...(saving && savedCopy
-                ? {
-                    verifiedCopySave: {
-                      operationId: savedCopy.operation.id,
-                      canonicalHash: savedCopy.operation.canonicalHash,
-                      status: "not_started",
-                      revision: savedCopy.operation.revision,
-                    },
-                  }
-                : {}),
-            }
-          : saving
-            ? { verifiedCopySave: proof }
-            : moving
-              ? { verifiedMove: proof }
-              : { verifiedWrite: proof }),
+        ...(fileConflict ? { fileConflict } : { verifiedWrite: proof }),
         source: {
           workspace: root.canonicalPath,
           toolCallId: scope.toolCallId,
@@ -2056,28 +1768,6 @@ export async function createProductionSandboxServices(options: {
           const outcome = verifyPiWriteEvidence({ bytes, parameters, plan, scope });
           if (termination.exitCode === 0 && outcome !== "published")
             throw new Error("PI_WRITE_EVIDENCE_INVALID");
-          if (plan.operation === "save_copy") {
-            const { binding } = await entryFor(plan.capabilityRef, plan.capabilityVersion);
-            const root = binding.roots.find(
-              (item) => item.canonicalRootId === scope.directoryGrant.canonicalRootId,
-            );
-            if (!root) throw new Error("COPY_SAVE_ROOT_UNAVAILABLE");
-            const saved = await importProductionCopySave({
-              scope,
-              workspace: root.canonicalPath,
-              privateDirectory: path.join(binding.privateRoot, plan.identity.jobId),
-              repository,
-              authority: options.authority().lease,
-              now: clock.now(),
-            });
-            const proof = JSON.parse(Buffer.from(bytes).toString()).verifiedCopySave;
-            if (
-              !saved ||
-              (outcome === "conflict" ? !saved.conflict : saved.operation.status !== "verified") ||
-              saved.operation.revision !== proof.revision
-            )
-              throw new Error("COPY_SAVE_CHECKPOINT_UNAVAILABLE");
-          }
           effect = {
             kind: "verified",
             verifierRef: contract.verifierRef,
