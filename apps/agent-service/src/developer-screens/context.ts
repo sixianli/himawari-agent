@@ -5,7 +5,7 @@ import type {
   DeveloperRunFact,
 } from "@himawari-agent/application/developer-metrics";
 import { localParts } from "./format.js";
-import type { ReleaseHistory } from "./release-history.js";
+import { commitOfRelease, type ReleaseHistory } from "./release-history.js";
 
 export const FIRST_TEXT_TARGET_MS = 10_000;
 export const FIRST_TEXT_TARGET_SHARE = 0.9;
@@ -24,6 +24,8 @@ export interface ScreenContext {
   readonly history: ReleaseHistory;
   readonly cacheAlert: CacheAlertConfiguration;
   readonly dailyBudgetMicros: number;
+  readonly target: string | null;
+  readonly questions: ReadonlyMap<string, string>;
 }
 
 export interface LocalDay {
@@ -167,4 +169,19 @@ export function daysInMonth(at: number, timeZone: string): number {
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function runVersion(context: ScreenContext, run: DeveloperRunFact): string {
+  const live = context.facts.releases
+    .filter((release) => release.startedAt <= run.createdAt)
+    .at(-1);
+  if (live) return commitOfRelease(context.history, live.release)?.version ?? live.release;
+  const first = context.facts.releases[0];
+  if (!first) return "版本没记下";
+  const day = localParts(Date.parse(first.startedAt), context.timeZone);
+  return `${day.month}-${String(day.date).padStart(2, "0")} 之前的版本`;
+}
+
+export function runDurationMs(run: DeveloperRunFact): number {
+  return Date.parse(run.updatedAt) - Date.parse(run.createdAt);
 }
