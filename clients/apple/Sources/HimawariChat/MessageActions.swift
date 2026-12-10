@@ -68,6 +68,24 @@ struct MessageMenuItems: View {
     }
 }
 
+extension MessageMenuItems {
+    static func menu(_ actions: MessageMenuActions) -> UIMenu {
+        var children: [UIMenuElement] = []
+        if let reply = actions.reply {
+            children.append(UIAction(title: L.text("chat.menu.reply"), image: UIImage(systemName: "arrowshape.turn.up.left")) { _ in reply() })
+        }
+        children.append(UIAction(title: L.text("chat.menu.copy"), image: UIImage(systemName: "doc.on.doc")) { _ in actions.copy() })
+        children.append(UIAction(title: L.text("chat.menu.select"), image: UIImage(systemName: "text.cursor")) { _ in actions.select() })
+        if let why = actions.why {
+            children.append(UIAction(title: L.text("chat.menu.why"), image: UIImage(systemName: "questionmark.circle")) { _ in why() })
+        }
+        if let steps = actions.steps {
+            children.append(UIAction(title: L.text("chat.menu.steps"), image: UIImage(systemName: "list.bullet")) { _ in steps() })
+        }
+        return UIMenu(title: actions.sentAt.map { BubbleTime.label($0, now: Date()) } ?? "", children: children)
+    }
+}
+
 struct FramedMessageMenu: ViewModifier {
     let actions: MessageMenuActions
     @State private var width: CGFloat?

@@ -1,0 +1,524 @@
+#if os(iOS)
+import CoreText
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+import UIKit
+
+final class AnswerImage: @unchecked Sendable {
+    let image: CGImage
+
+    init(_ image: CGImage) {
+        self.image = image
+    }
+}
+
+enum AnswerPainter {
+    nonisolated(unsafe) private static let images: NSCache<NSString, AnswerImage> = {
+        let cache = NSCache<NSString, AnswerImage>()
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
+
+    nonisolated(unsafe) static var moving = false
+
+    static func cached(_ key: String) -> CGImage? {
+        images.object(forKey: key as NSString)?.image
+    }
+
+    static func store(_ image: CGImage, _ key: String) {
+        images.setObject(AnswerImage(image), forKey: key as NSString, cost: image.bytesPerRow * image.height)
+    }
+
+    static func paint(size: CGSize, scale: CGFloat, draw: (CGContext, CGFloat) -> Void) -> CGImage? {
+        let pixelWidth = Int((size.width * scale).rounded(.up))
+        let pixelHeight = Int((size.height * scale).rounded(.up))
+        guard pixelWidth > 0, pixelHeight > 0,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: pixelWidth, height: pixelHeight, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        context.textMatrix = .identity
+        draw(context, size.height)
+        return context.makeImage()
+    }
+
+    static func draw(_ box: AnswerTextBox, offset: CGPoint, in context: CGContext, height: CGFloat, palette: AnswerPalette) {
+        func flipped(_ rect: CGRect) -> CGRect {
+            CGRect(x: offset.x + rect.minX, y: height - (offset.y + rect.maxY), width: rect.width, height: rect.height)
+        }
+        context.setFillColor(palette.fill)
+        for mark in box.marks {
+            context.addPath(CGPath(roundedRect: flipped(mark), cornerWidth: DesignTokens.Chat.inlineCodeRadius, cornerHeight: DesignTokens.Chat.inlineCodeRadius, transform: nil))
+            context.fillPath()
+        }
+        for line in box.lines {
+            context.textPosition = CGPoint(x: offset.x + line.origin.x, y: height - (offset.y + line.origin.y))
+            CTLineDraw(line.line, context)
+        }
+        context.setFillColor(palette.link)
+        for link in box.links {
+            for underline in link.underlines { context.fill(flipped(underline)) }
+        }
+        if let dot = box.dot {
+            context.setFillColor(palette.dot)
+            context.fillEllipse(in: flipped(dot))
+        }
+    }
+
+    static func image(for box: AnswerTextBox, palette: AnswerPalette, scale: CGFloat) -> CGImage? {
+        paint(size: box.frame.size, scale: scale) { context, height in
+            draw(box, offset: .zero, in: context, height: height, palette: palette)
+        }
+    }
+
+    static func image(for table: AnswerTableBox, palette: AnswerPalette, scale: CGFloat) -> CGImage? {
+        paint(size: table.contentSize, scale: scale) { context, height in
+            context.setFillColor(palette.separator)
+            let hairline = 1 / max(scale, 1)
+            for y in table.separators {
+                context.fill(CGRect(x: 0, y: height - y - hairline, width: table.contentSize.width, height: hairline))
+            }
+            for cell in table.cells {
+                draw(cell, offset: cell.frame.origin, in: context, height: height, palette: palette)
+            }
+        }
+    }
+}
+
+final class AnswerPaintedLayer: CALayer, @unchecked Sendable {
+    var key = ""
+
+    override func action(forKey event: String) -> CAAction? {
+        NSNull()
+    }
+
+    @MainActor
+    func show(key: String, scale: CGFloat, make: @escaping @Sendable () -> CGImage?) {
+        self.key = key
+        contentsScale = scale
+        contentsGravity = .resize
+        if let image = AnswerPainter.cached(key) {
+            contents = image
+            return
+        }
+        guard AnswerPainter.moving else {
+            let image = make()
+            if let image { AnswerPainter.store(image, key) }
+            contents = image
+            return
+        }
+        contents = nil
+        let wanted = key
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard let image = make() else { return }
+            AnswerPainter.store(image, wanted)
+            let painted = AnswerImage(image)
+            await MainActor.run {
+                guard let self, self.key == wanted else { return }
+                self.contents = painted.image
+            }
+        }
+    }
+}
+
+final class AnswerLinkElement: UIAccessibilityElement {
+    var url: URL?
+    var open: (URL) -> Void = { _ in }
+
+    override func accessibilityActivate() -> Bool {
+        guard let url else { return false }
+        open(url)
+        return true
+    }
+}
+
+@MainActor
+final class AnswerView: UIView {
+    var open: (URL) -> Void = { _ in }
+    var copyCode: (String) -> Void = { _ in }
+    var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
+    var ready: () -> Void = {}
+
+    private(set) var shown: AnswerLayout?
+    private var pending: (text: String, style: AnswerStyle)?
+    private var building = false
+    private var painted: [AnswerPaintedLayer] = []
+    private var shapes: [CALayer] = []
+    private var blocks: [UIView] = []
+    private var elements: [UIAccessibilityElement] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        addGestureRecognizer(tap)
+        accessibilityIdentifier = "chat.answer"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError()
+    }
+
+    override var intrinsicContentSize: CGSize {
+        shown?.size ?? .zero
+    }
+
+    func layout(for text: String, streaming: Bool, style: AnswerStyle) -> AnswerLayout {
+        let layouts = AnswerLayouts.shared
+        if let found = layouts.cached(text, streaming: streaming, style: style) {
+            show(found)
+            return found
+        }
+        if streaming, let shown, shown.streaming, shown.style == style {
+            pending = (text, style)
+            buildPending()
+            return shown
+        }
+        let made = layouts.layout(text, streaming: streaming, style: style)
+        show(made)
+        return made
+    }
+
+    private func buildPending() {
+        guard !building, let next = pending else { return }
+        pending = nil
+        building = true
+        Task.detached(priority: .userInitiated) { [weak self] in
+            AnswerLayouts.shared.build(next.text, streaming: true, style: next.style)
+            await MainActor.run {
+                guard let self else { return }
+                self.building = false
+                if self.pending != nil {
+                    self.buildPending()
+                } else {
+                    self.ready()
+                }
+            }
+        }
+    }
+
+    func show(_ layout: AnswerLayout) {
+        guard layout !== shown else { return }
+        shown = layout
+        rebuild(layout)
+        invalidateIntrinsicContentSize()
+    }
+
+    private func rebuild(_ layout: AnswerLayout) {
+        painted.forEach { $0.removeFromSuperlayer() }
+        shapes.forEach { $0.removeFromSuperlayer() }
+        blocks.forEach { $0.removeFromSuperview() }
+        painted = []
+        shapes = []
+        blocks = []
+        elements = []
+        let scale = layout.style.displayScale
+        let palette = layout.palette
+        for (index, piece) in layout.pieces.enumerated() {
+            let key = "\(layout.id)#\(index)"
+            switch piece {
+            case let .text(box):
+                let layer = AnswerPaintedLayer()
+                layer.frame = box.frame
+                layer.show(key: key, scale: scale) { AnswerPainter.image(for: box, palette: palette, scale: scale) }
+                self.layer.addSublayer(layer)
+                painted.append(layer)
+                addElements(for: box, offset: .zero)
+            case let .bar(rect):
+                addShape(rect, color: palette.separator, radius: rect.width / 2)
+            case let .rule(rect):
+                addShape(rect, color: palette.separator)
+            case let .dot(rect):
+                addShape(rect, color: palette.dot, radius: rect.width / 2)
+            case let .code(box):
+                let view = AnswerCodeView(box: box, palette: palette, scale: scale, key: key)
+                view.copy = { [weak self] in self?.copyCode($0) }
+                view.menu = { [weak self] in self?.codeMenu($0) }
+                addSubview(view)
+                blocks.append(view)
+            case let .table(box):
+                let view = AnswerTableView(box: box, palette: palette, scale: scale, key: key)
+                addSubview(view)
+                blocks.append(view)
+            }
+        }
+    }
+
+    private func addShape(_ rect: CGRect, color: CGColor, radius: CGFloat = .zero) {
+        let shape = CALayer()
+        shape.frame = rect
+        shape.backgroundColor = color
+        shape.cornerRadius = radius
+        shape.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull()]
+        layer.addSublayer(shape)
+        shapes.append(shape)
+    }
+
+    private func addElements(for box: AnswerTextBox, offset: CGPoint) {
+        guard !box.spoken.isEmpty else { return }
+        let element = UIAccessibilityElement(accessibilityContainer: self)
+        element.accessibilityLabel = box.spoken
+        element.accessibilityFrameInContainerSpace = box.frame.offsetBy(dx: offset.x, dy: offset.y)
+        element.accessibilityTraits = box.header ? [.staticText, .header] : .staticText
+        elements.append(element)
+        for link in box.links {
+            let linkElement = AnswerLinkElement(accessibilityContainer: self)
+            linkElement.url = link.url
+            linkElement.open = { [weak self] in self?.open($0) }
+            linkElement.accessibilityLabel = link.text.isEmpty ? link.url.absoluteString : link.text
+            linkElement.accessibilityTraits = .link
+            let union = link.rects.reduce(CGRect.null) { $0.union($1) }
+            linkElement.accessibilityFrameInContainerSpace = union.offsetBy(dx: box.frame.minX, dy: box.frame.minY)
+            elements.append(linkElement)
+        }
+    }
+
+    override var accessibilityElements: [Any]? {
+        get {
+            guard let shown else { return elements }
+            var all: [Any] = []
+            var blockIndex = 0
+            var textIndex = 0
+            for piece in shown.pieces {
+                switch piece {
+                case let .text(box):
+                    guard !box.spoken.isEmpty else { continue }
+                    let count = 1 + box.links.count
+                    all.append(contentsOf: elements[textIndex..<min(textIndex + count, elements.count)].map { $0 as Any })
+                    textIndex += count
+                case .code, .table:
+                    if blockIndex < blocks.count { all.append(blocks[blockIndex]) }
+                    blockIndex += 1
+                default:
+                    continue
+                }
+            }
+            return all
+        }
+        set {}
+    }
+
+    private func link(at point: CGPoint) -> URL? {
+        guard let shown else { return nil }
+        for piece in shown.pieces {
+            guard case let .text(box) = piece, box.frame.insetBy(dx: -4, dy: -4).contains(point) else { continue }
+            let local = CGPoint(x: point.x - box.frame.minX, y: point.y - box.frame.minY)
+            for link in box.links where link.rects.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(local) }) {
+                return link.url
+            }
+        }
+        return nil
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer is UITapGestureRecognizer else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        return link(at: gestureRecognizer.location(in: self)) != nil
+    }
+
+    @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
+        if let url = link(at: recognizer.location(in: self)) { open(url) }
+    }
+}
+
+@MainActor
+final class AnswerCodeView: UIView, UIContextMenuInteractionDelegate {
+    var copy: (String) -> Void = { _ in }
+    var menu: (String) -> MessageMenuActions? = { _ in nil }
+
+    private let box: AnswerCodeBox
+    private let button = UIButton(type: .system)
+    private var copiedReset: Task<Void, Never>?
+
+    init(box: AnswerCodeBox, palette: AnswerPalette, scale: CGFloat, key: String) {
+        self.box = box
+        super.init(frame: box.frame)
+        layer.backgroundColor = palette.codeBackground
+        layer.cornerRadius = DesignTokens.Chat.codeRadius
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        if let language = box.language {
+            let label = AnswerPaintedLayer()
+            label.frame = language.frame
+            label.show(key: key + "#language", scale: scale) { AnswerPainter.image(for: language, palette: palette, scale: scale) }
+            layer.addSublayer(label)
+        }
+        let scroller = UIScrollView(frame: CGRect(x: 0, y: box.header, width: box.frame.width, height: box.frame.height - box.header))
+        scroller.showsHorizontalScrollIndicator = false
+        scroller.showsVerticalScrollIndicator = false
+        scroller.alwaysBounceHorizontal = false
+        scroller.contentSize = CGSize(width: box.contentWidth, height: scroller.bounds.height)
+        let code = AnswerPaintedLayer()
+        code.frame = CGRect(x: box.code.frame.minX, y: 0, width: box.code.frame.width, height: box.code.frame.height)
+        let codeBox = box.code
+        code.show(key: key + "#code", scale: scale) { AnswerPainter.image(for: codeBox, palette: palette, scale: scale) }
+        scroller.layer.addSublayer(code)
+        addSubview(scroller)
+        let side = DesignTokens.Size.minTapTarget
+        button.frame = CGRect(x: box.frame.width - side - DesignTokens.Chat.codePadding + (side - DesignTokens.TypeScale.caption.size) / 2, y: 0, width: side, height: side)
+        button.tintColor = UIColor(cgColor: palette.muted)
+        button.setImage(UIImage(systemName: "doc.on.doc", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+        button.accessibilityLabel = L.text("chat.copyCode")
+        button.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
+        addSubview(button)
+        addInteraction(UIContextMenuInteraction(delegate: self))
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError()
+    }
+
+    override var accessibilityElements: [Any]? {
+        get {
+            let code = UIAccessibilityElement(accessibilityContainer: self)
+            code.accessibilityLabel = [box.language?.spoken, box.source].compactMap { $0 }.joined(separator: ", ")
+            code.accessibilityFrameInContainerSpace = CGRect(x: 0, y: box.header, width: bounds.width, height: bounds.height - box.header)
+            code.accessibilityTraits = .staticText
+            return [code, button]
+        }
+        set {}
+    }
+
+    @objc private func copyTapped() {
+        copy(box.source)
+        Haptics.shared.report(.copied)
+        button.setImage(UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+        copiedReset?.cancel()
+        copiedReset = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            self?.button.setImage(UIImage(systemName: "doc.on.doc", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+        }
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let actions = menu(box.source) else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            MessageMenuItems.menu(actions)
+        }
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        let parameters = UIPreviewParameters()
+        parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: DesignTokens.Chat.codeRadius)
+        parameters.backgroundColor = UIColor(Color.hmBubble)
+        return UITargetedPreview(view: self, parameters: parameters)
+    }
+}
+
+@MainActor
+final class AnswerTableView: UIView {
+    private let box: AnswerTableBox
+
+    init(box: AnswerTableBox, palette: AnswerPalette, scale: CGFloat, key: String) {
+        self.box = box
+        super.init(frame: box.frame)
+        let scroller = UIScrollView(frame: bounds)
+        scroller.showsHorizontalScrollIndicator = false
+        scroller.showsVerticalScrollIndicator = false
+        scroller.contentSize = box.contentSize
+        scroller.isScrollEnabled = box.contentSize.width > box.frame.width + 0.5
+        let content = AnswerPaintedLayer()
+        content.frame = CGRect(origin: .zero, size: box.contentSize)
+        content.show(key: key + "#table", scale: scale) { AnswerPainter.image(for: box, palette: palette, scale: scale) }
+        scroller.layer.addSublayer(content)
+        addSubview(scroller)
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError()
+    }
+
+    override var accessibilityElements: [Any]? {
+        get {
+            guard !box.rows.isEmpty else { return [] }
+            let rowHeight = bounds.height / CGFloat(box.rows.count)
+            return box.rows.enumerated().map { index, row in
+                let element = UIAccessibilityElement(accessibilityContainer: self)
+                element.accessibilityLabel = row
+                element.accessibilityTraits = index == 0 ? [.staticText, .header] : .staticText
+                element.accessibilityFrameInContainerSpace = CGRect(x: 0, y: CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
+                return element
+            }
+        }
+        set {}
+    }
+}
+
+extension AnswerStyle {
+    @MainActor
+    static func make(width: CGFloat, environment: EnvironmentValues, muted: Bool) -> AnswerStyle {
+        let scale = max(environment.displayScale, 1)
+        return AnswerStyle(
+            width: (width * scale).rounded(.down) / scale,
+            bodyScale: TextScale.ratio(for: environment.dynamicTypeSize, style: .body),
+            smallScale: TextScale.ratio(for: environment.dynamicTypeSize, style: DesignTokens.TypeScale.secondary.textStyle),
+            captionScale: TextScale.ratio(for: environment.dynamicTypeSize, style: DesignTokens.TypeScale.caption.textStyle),
+            dark: environment.colorScheme == .dark,
+            muted: muted,
+            displayScale: scale
+        )
+    }
+
+    @MainActor
+    static func contentWidth(herWidth: CGFloat, dynamicType: DynamicTypeSize) -> CGFloat {
+        herWidth - 2 * TextScale.ratio(for: dynamicType, style: .body) * DesignTokens.Chat.bubblePaddingX
+    }
+}
+
+struct AnswerCanvas: UIViewRepresentable {
+    let text: String
+    let streaming: Bool
+    let muted: Bool
+    let width: CGFloat
+    let copyCode: (String) -> Void
+    let codeMenu: (String) -> MessageMenuActions?
+    let revision: Int
+    let ready: () -> Void
+
+    func makeUIView(context: Context) -> AnswerView {
+        let view = AnswerView()
+        view.setContentHuggingPriority(.required, for: .vertical)
+        return view
+    }
+
+    func updateUIView(_ view: AnswerView, context: Context) {
+        let openURL = context.environment.openURL
+        view.open = { openURL($0) }
+        view.copyCode = copyCode
+        view.codeMenu = codeMenu
+        view.ready = ready
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnswerView, context: Context) -> CGSize? {
+        var available = width
+        if let offered = proposal.width, offered.isFinite, offered >= 1, offered < width - 0.5 {
+            available = offered
+        }
+        let style = AnswerStyle.make(width: available, environment: context.environment, muted: muted)
+        return uiView.layout(for: text, streaming: streaming, style: style).size
+    }
+}
+
+struct AnswerBody: View {
+    let text: String
+    var streaming = false
+    var muted = false
+    let width: CGFloat
+    var copyCode: (String) -> Void = { _ in }
+    var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
+    @State private var revision = 0
+
+    var body: some View {
+        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, codeMenu: codeMenu, revision: revision) {
+            revision &+= 1
+        }
+    }
+}
+#endif

@@ -298,6 +298,8 @@ struct CPUSpan {
     var configures = 0
     var layoutSeconds: Double = 0
     var longestLayoutSeconds: Double = 0
+    var answerLayoutsBuilt = 0
+    private var answerLayoutsAtStart = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
     private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
 
@@ -306,6 +308,7 @@ struct CPUSpan {
         let cost = TranscriptCost.shared
         cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
         cost.resetLongest()
+        answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
@@ -324,6 +327,7 @@ struct CPUSpan {
             configures = cost.configures - cellsAtStart.configures
             layoutSeconds = cost.layoutSeconds - cellsAtStart.layout
             longestLayoutSeconds = cost.longestLayoutSeconds
+            answerLayoutsBuilt = cost.answerLayoutsBuiltWhileShowing - answerLayoutsAtStart
         }
     }
 
@@ -337,6 +341,7 @@ struct CPUSpan {
             "cellSizings": sizings,
             "cellConfigureMsPerS": per(configureSeconds),
             "cellConfigures": configures,
+            "answerLayoutsBuiltWhileShowing": answerLayoutsBuilt,
             "cellLayoutMsPerS": per(layoutSeconds),
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]

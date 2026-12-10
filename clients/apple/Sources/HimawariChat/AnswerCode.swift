@@ -25,6 +25,12 @@ enum CodeColors {
 }
 
 final class HighlightCache: @unchecked Sendable {
+    static let shared = HighlightCache()
+
+    static func key(_ code: String, _ language: String?, _ dark: Bool) -> String {
+        "\(dark ? 1 : 0)|\(language ?? "")|\(code)"
+    }
+
     private final class Box {
         let value: AttributedString?
         init(_ value: AttributedString?) { self.value = value }
@@ -118,10 +124,10 @@ struct AnswerCodeBlock: View {
         return AttributedString(code)
     }
 
-    private static let done = HighlightCache()
+    private static var done: HighlightCache { .shared }
 
     private static func key(_ code: String, _ language: String?, _ dark: Bool) -> String {
-        "\(dark ? 1 : 0)|\(language ?? "")|\(code)"
+        HighlightCache.key(code, language, dark)
     }
 
     private struct HighlightKey: Hashable {

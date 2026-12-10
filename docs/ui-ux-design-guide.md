@@ -128,14 +128,14 @@ verified_at: "1bcd30c34f7be4d7f00bde4bc5210d0375611131"
 82. **不用到时自己消失的界面传达要紧的事。** 提示条、气泡这类定时消失的东西，只用来说“已复制”这种不看也不要紧的话；要主人知道或决定的事，留在原处等他自己关。【官方】[Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility)（“Minimize use of time-boxed interface elements”）。门槛：无，进验收清单。
 83. **系统控件的位置用系统的图标。** 返回、关闭、分享、搜索、更多这类系统控件，用系统按钮自带的 SF Symbols（苹果的系统图标库），不换成别的图标；第 54 条按 Andy 圈定换的图标只用在 Himawari 自己的内容上（过程行的 40 个动作图标、“她的页面”列表行、输入条）。【官方】[Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)（“Prefer system-provided symbols”）、[Dark Mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode)（“Use SF Symbols wherever possible”）。门槛：无，进验收清单。
 84. **门槛要能挡住后来者，已有的问题单独记账。** 新规则上线时已经存在的违规，记在登记表里并写明原因，新代码不许再增加；修好一处就把登记的数量减下来：代码检查不减就失败；无障碍审计在真模拟器上跑，同一场景每次数出的问题会差一两个，所以不减只在 CI 上给出警告（`A11Y_AUDIT_STALE`），由看到警告的线程把数字改小。审计超时会自动重跑一次，两次都超时记为 `auditDidNotFinish`。这是 SwiftLint 0.55 起的 `--baseline` 用法（【社区】，[SwiftLint 0.55.0 发布说明](https://github.com/realm/SwiftLint/releases/tag/0.55.0)）。本项目的两张登记表：`clients/apple/scripts/design-baseline.json`（代码检查）和 `clients/apple/App/UITests/accessibility-baseline.json`（无障碍审计）。
-85. **主对话照 Claude iOS App：她的回答不放气泡、占满宽，你的话是右边低调的圆角气泡。** 取代 2026-11-26 的“两边都是 IM 气泡”。Andy 2026-12-09 原话：“你如果设计不好 Himawa 里 iOS App 的 UI，那你就抄 Claude Code 的 iOS App……请你模仿人家的设计风格”；起因是长回答按段落拆成多个格子后，每格各画一个气泡，一条回答看起来像好多条，表格也被气泡截掉。
-    - 她的回答没有底色和内边距，离屏幕两边各 16 点；表格和代码框横向滚动时能滚到屏幕边。你的气泡靠右，暖灰底（token `color.bubbleOwner`，浅色 #ece9e2、深色 #33302d），字用 `color.onBubbleOwner`（对比度约 5:1 以上），最宽是屏幕宽的 78%；以前的向日葵金底取消。
+85. **主对话：她的每条回答整条放在一个气泡里，你的话是右边低调的圆角气泡；其余风格照 Claude iOS App。** 取代 2026-12-09 的“她的回答不放气泡、占满宽”，那一条又取代过 2026-11-26 的“两边都是 IM 气泡”。Andy 2026-12-10 原话：“把回复的消息放到气泡里面，并且只有一个气泡……不是把一次回复拆成好几段、每段一个气泡”。起因是长回答按段落拆成多个格子后，长按只浮起其中一段，浮起的预览还是透明的。现在一条回答就是列表里的一个格子：文字排版在后台线程提前算好并缓存（`clients/apple/Sources/HimawariChat/AnswerLayout.swift`，iMessage、Telegram 也是这样做的），滑动时主线程只把排好的字贴上去，不按段拆格子。门槛：滚动测试里 `answerLayoutsBuiltWhileShowing`（滑动时临时现排的回答数）和掉帧率。
+    - 她的气泡底色是 token `color.bubble`（浅色 #efefec、深色 #2c2c2b），内边距 `chat.bubblePaddingX`、`chat.bubblePaddingY`，离屏幕两边各 16 点；表格和代码框在气泡里横向滚动。你的气泡靠右，暖灰底（token `color.bubbleOwner`，浅色 #ece9e2、深色 #33302d），字用 `color.onBubbleOwner`（对比度约 5:1 以上），最宽是屏幕宽的 78%；以前的向日葵金底取消。
     - 顶部不放不透明的栏，消息一直滚到顶，标志两边照常显示文字；只有标志自己带一圈淡出的底色（`CircleHalo`）。门槛：`ChatComposerTests.testMessagesScrolledUnderTheTopStillShowBesideHimawari`。
     - “为什么说这个”从长按菜单打开，用系统底部弹层（中、大两档），不在回答下面常驻。
     - 回答下面的文件统一成一种卡片：左边是文件类型图标（按系统的文件类型对应，`clients/apple/Sources/HimawariDesign/FileType.swift`，PDF、纯文本、代码、网页、表格、演示、压缩包、音频、视频各一个，认不出的用普通文件图标）或缩略图，右边是文件名和“类型 · 大小”；照片仍按图片显示。“照片和文件”列表用同一套图标。
     - 圆角 20，连续圆角，不带尾巴（Andy 2026-11-28 定：“把这个消息的小尾巴去掉”）。同一人连着说的几条算一组，组里的气泡隔 2 点，换人隔 14 点。两条话隔 15 分钟以上，中间插一行居中的 12 点灰字时间。分组和时间在 `BubbleLayout` 里先算好，不在每一行的 `body` 里算。尺寸都在 `tokens.json` 的 `chat.bubble`。
     - 过程行、她话下面的选项、同意卡片都在气泡外面，和气泡左对齐。回答里有列表、表格、代码框、引用或标题时，气泡撑到最宽；代码框和表格在气泡里横向滚动，不撑破气泡。
-    - 长按整个气泡出菜单，预览就是气泡本身的圆角形状（`.contentShape(.contextMenuPreview, …)`）。她的回答还没出第一个字时不放空气泡，也不放“正在输入”的三个点，“她在忙”只由顶上小圆表达。
+    - 长按整条回答的任何地方，浮起的都是整个气泡，预览带底色、不透明，形状是气泡本身的圆角（`.contentShape(.contextMenuPreview, …)`）；长按代码框只浮起代码框，出代码自己的菜单。她的回答还没出第一个字时不放空气泡，也不放“正在输入”的三个点，“她在忙”只由顶上小圆表达。
     - 滚到最上面时，第一条从小圆下方开始：系统顶部栏位的高度（安全区加 6 加 67，后台在办时再加一行小胶囊）由系统自动让出，再加 12（`tokens.json` 里 `chat` 下 `puck` 的 top、size、contentGap）。
     - 你发的位置不是文件：发出去的是一行 `<place …/>`（坐标、精度、地址），对话里画成“信息”App 那样的地图卡片，点开进“地图”；不上传、不进“照片和文件”。
 
