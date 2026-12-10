@@ -48,7 +48,6 @@
 "attach.files" = "文件";
 "attach.location" = "我现在的位置";
 "attach.remove" = "去掉 %@";
-"attach.retry" = "重试";
 "attach.problem.tooMany" = "最多 %d 个";
 "attach.problem.tooLarge" = "太大了，Himawari 收不下";
 "attach.problem.fileTooLarge" = "这个文件太大了（最大 %d MB）";

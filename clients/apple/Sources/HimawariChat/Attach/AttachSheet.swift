@@ -296,7 +296,6 @@ private struct RecentPhotoTile: View {
 
 struct AttachmentChips: View {
     let attachments: [ChatAttachment]
-    var retry: (() -> Void)?
     let remove: (String) -> Void
 
     var body: some View {
@@ -319,20 +318,6 @@ struct AttachmentChips: View {
                     .padding(.horizontal, DesignTokens.Chat.listMarkerGap)
                     .frame(minHeight: DesignTokens.Chat.attachRowTile + DesignTokens.Chat.listMarkerGap)
                     .glassEffect(.regular, in: Capsule())
-                }
-                if let retry {
-                    Button(action: retry) {
-                        HStack(spacing: DesignTokens.Chat.listMarkerGap) {
-                            Icon(.refresh, size: DesignTokens.Chat.attachRowIcon)
-                            Text(L.text("attach.retry")).hmType(DesignTokens.TypeScale.caption)
-                        }
-                        .foregroundStyle(Color.hmText)
-                        .padding(.horizontal, DesignTokens.Chat.listMarkerGap)
-                        .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Chat.attachRowTile + DesignTokens.Chat.listMarkerGap)
-                        .glassEffect(.regular, in: Capsule())
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.pressable)
                 }
             }
             .padding(.horizontal, DesignTokens.Size.composerInsetX)

@@ -48,7 +48,6 @@
 "attach.files" = "Files";
 "attach.location" = "Where I am";
 "attach.remove" = "Remove %@";
-"attach.retry" = "Retry";
 "attach.problem.tooMany" = "Up to %d";
 "attach.problem.tooLarge" = "Too large for Himawari to take";
 "attach.problem.fileTooLarge" = "This file is too large (up to %d MB)";

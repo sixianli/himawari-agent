@@ -111,6 +111,25 @@ extension MessageAttachments {
         return fields
     }
 
+    public static let localRefPrefix = "local:"
+
+    public static func provisional(text: String, attachments chosen: [ChatAttachment]) -> (text: String, images: [String: Data]) {
+        var images: [String: Data] = [:]
+        let tags = chosen.compactMap { attachment -> MessageAttachment? in
+            let ref = localRefPrefix + attachment.id
+            switch attachment.content {
+            case let .image(data, _):
+                images[ref] = data
+                return MessageAttachment(name: attachment.name, ref: ref, bytes: attachment.originalBytes ?? data.count, kind: .image, truncated: false)
+            case let .text(body, kind):
+                return MessageAttachment(name: attachment.name, ref: ref, bytes: attachment.originalBytes ?? Data(body.utf8).count, kind: kind, truncated: false)
+            case .place:
+                return nil
+            }
+        }
+        return (compose(text: text, attachments: tags, places: chosen.compactMap(\.place)), images)
+    }
+
     static func cleanAttribute(_ value: String) -> String {
         let banned = Set("\"<>".unicodeScalars)
         let kept = String(String.UnicodeScalarView(value.unicodeScalars.filter { !banned.contains($0) }))
