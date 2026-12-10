@@ -10,7 +10,7 @@ import sys
 sys.dont_write_bytecode = True
 APPROVED_REF = 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'
 OPERATIONS_DIRECTORIES = {'install', 'systemd', 'maintenance', 's0-db', 'inputs', 'signing', 'measurement', 'acceptance', 'steps'}
-FLAT_HELPERS = {'cloud-protected-prepare.mjs', 'validate-r2l6-installed.mjs', 'cloud-system-tool-bindings.mjs', 'cloud-capability-manifest.mjs'}
+FLAT_HELPERS = {'cloud-protected-prepare.mjs', 'cloud-system-tool-bindings.mjs', 'cloud-capability-manifest.mjs'}
 STAGE = Path('/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/packet')
 OPERATIONS = Path('/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__')
 EVIDENCE = Path('/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence')

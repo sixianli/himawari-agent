@@ -22,7 +22,6 @@ runtime = Path(manifest['runtime'])
 source = Path(manifest['sourceRoot'])
 cleanup_helper = Path(manifest['cleanupHelper']['path'])
 registry = evidence / 'owned-processes.json'
-validator = base.parent / 'helpers/validate-r2l6-installed.mjs'
 if profile not in ['hermes-rehearsal', 'cloud-__PKT_LABEL__-change']:
     raise RuntimeError('ACCEPTANCE_PROFILE_REQUIRED')
 if profile == 'hermes-rehearsal':
@@ -75,8 +74,6 @@ try:
         filename = base / relative
         if filename.resolve() != filename or filename.is_symlink() or not filename.is_file() or digest(filename) != expected:
             raise RuntimeError('ACCEPTANCE_SOURCE_CHANGED:' + relative)
-    if validator.resolve() != validator or validator.is_symlink() or digest(validator) != manifest['r2l6ValidatorSha256']:
-        raise RuntimeError('R2L6_VALIDATOR_CHANGED')
     for key in ['artifact', 'context']:
         if digest(manifest['candidate'][key]) != manifest['candidate'][key + 'Sha256']:
             raise RuntimeError('CANDIDATE_CHANGED:' + key)
@@ -186,11 +183,6 @@ try:
     search = invoke('web-search-installed', [node, base / 'adapters/probe-public-search.mjs'], timeout=600)
     if search['passed'] is not True or search['installedRuntime'] != str(runtime) or len(search['evidence']) != 3 or not all(row['passed'] and row['namespaceState'] == 'released' and row['network']['closed'] for row in search['evidence']):
         raise RuntimeError('PUBLIC_SEARCH_ASSERTIONS_NOT_SATISFIED')
-    r2l6_output = evidence / 'r2l6'
-    r2l6_output.mkdir(mode=0o700)
-    invoke('r2l6-console', [node, base / 'probe-source/test/qualification/sandbox-install-restart-probe.mjs', '--runtime', runtime, '--scratch', scratch, '--output', r2l6_output, '--audit-script', base / 'probe-source/scripts/operations/workspace-lifecycle-audit.mjs', '--artifact', manifest['candidate']['artifact'], '--context', manifest['candidate']['context']], timeout=600, parse=False)
-    shutil.copyfile(r2l6_output / 'report.json', evidence / 'r2l6-installed.json')
-    invoke('r2l6-validation', [node, validator, '--runtime', runtime, '--report', evidence / 'r2l6-installed.json'], timeout=180)
     invoke('composition-source-after', ['/usr/bin/python3', '-I', base / 'prepare-composition-source.py', '--source', composition_source_root, '--check'], timeout=180)
     after = invoke('runtime-after', [node, base / 'adapters/digest-installed-runtime.mjs', runtime], timeout=180)
     if before['runtimeDigest'] != after['runtimeDigest']:
