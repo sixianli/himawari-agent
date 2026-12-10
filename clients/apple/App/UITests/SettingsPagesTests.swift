@@ -189,4 +189,17 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(owner.staticTexts["服务"].firstMatch.waitForExistence(timeout: 10), "the about page has no one-line service status")
         XCTAssertFalse(owner.buttons["服务器状态"].exists, "the about page still links to the full server status")
     }
+    func testTheAboutPageListsWhatChangedEachDayInPlainWords() throws {
+        let app = DemoApp.launch("next-14-her-no-developer")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons["关于"].firstMatch, in: app), "the about entry is missing")
+        page.buttons["关于"].firstMatch.tap()
+        let row = app.buttons["更新内容"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the about page has no what's-new row")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["12月10日"].firstMatch.waitForExistence(timeout: 10), "the what's-new page has no day heading")
+        XCTAssertTrue(app.staticTexts["健康页重做，每天只给一条摘要"].firstMatch.exists, "a bundled note is not shown")
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'feat' OR label BEGINSWITH 'fix'")).firstMatch.exists, "a commit-style line reached the what's-new page")
+    }
 }

@@ -148,27 +148,6 @@ describe("Gateway v2 fail-closed validation", () => {
       },
     ],
     [
-      "permanent deletion without recent authentication",
-      fixture("command", "host.file.execute", {
-        operationPlanRef: "permanent-deletion-01",
-        expectedRevision: 1,
-        operation: "permanent_delete",
-        canonicalHash: "sha256-permanent-deletion-01",
-        recentAuthenticationRef: null,
-      }),
-    ],
-    [
-      "workspace staging without task-owned paths",
-      fixture("command", "workspace.stage", {
-        workspaceSnapshotId: "workspace-snapshot-01",
-        expectedTaskChangeSetRevision: 2,
-        taskPathRefs: [],
-        validationResultRefs: ["validation-01"],
-        commitMessageRef: "payload-commit-message-01",
-        expiresAt: "2026-08-26T01:00:00.000Z",
-      }),
-    ],
-    [
       "[P4-6] memory checkup merge without the memory to keep",
       fixture("command", "proactive.review.checkup", {
         key: "checkup:checkup-01",

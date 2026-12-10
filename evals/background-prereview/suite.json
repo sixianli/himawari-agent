@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "每天打分前替用户预评系统做过的决定，明显的对错要猜中",
+  "features": ["proactive"],
+  "set": "regression",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/background-prompts-eval/questions.json",
+      "list": "questions",
+      "id": "id",
+      "where": {
+        "prompt": ["review.prereview"]
+      }
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/review-prereview.ts",
+    "scripts/evals/background-prompts-live.eval.ts",
+    "test/fixtures/background-prompts-eval/**"
+  ],
+  "prompts": ["review.prereview"],
+  "judges": ["scripts/evals/background-prompts-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "EVAL_PROMPT=review.prereview npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/background-prompts-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.05
+  }
+}

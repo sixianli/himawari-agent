@@ -10,7 +10,6 @@ import {
   type CapabilityReactivationVerifierPort,
   type ClockPort,
   type GatewayV2AccessPolicyPort,
-  type GatewayV2ControlPlanePort,
   GovernanceGatewayV2ControlPlane,
   GovernanceGatewayV2ReadModel,
   GrantService,
@@ -103,7 +102,6 @@ import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   type ProductionWebPushControl,
 } from "./production-web-push-control.js";
-import { PRODUCTION_COPY_OPERATIONS } from "./production-workspace-copies.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 
 export const PRODUCTION_APPROVAL_OPERATIONS = Object.freeze([
@@ -136,7 +134,6 @@ export function createProductionApprovalGateway(options: {
   readonly recentAuthentication: RecentAuthenticationGuardPort;
   readonly clock: ClockPort;
   readonly authority: () => ProductAuthorityFence;
-  readonly workspaceCopies?: GatewayV2ControlPlanePort;
   readonly memoryControl?: ProductionMemoryControl;
   readonly webPushControl?: ProductionWebPushControl;
   readonly proactiveControl?: Pick<ProductionProactive, "query" | "execute">;
@@ -383,8 +380,6 @@ export function createProductionApprovalGateway(options: {
           return options.timerControl.execute(command);
         if (command.type === "app.report.submit" && options.appReportControl)
           return options.appReportControl.execute(command);
-        if (command.type.startsWith("workspace.copy.") && options.workspaceCopies)
-          return options.workspaceCopies.execute({ authentication, command });
         return searchAuthorization.set(command, options.executionAuthority());
       },
     },
@@ -408,7 +403,6 @@ export function createProductionApprovalGateway(options: {
   return new AgentGatewayV2Service({
     installedOperations: [
       ...PRODUCTION_APPROVAL_OPERATIONS,
-      ...(options.workspaceCopies ? PRODUCTION_COPY_OPERATIONS : []),
       ...(options.memoryControl ? PRODUCTION_MEMORY_OPERATIONS : []),
       ...(options.webPushControl ? PRODUCTION_WEB_PUSH_OPERATIONS : []),
       ...(options.proactiveControl ? PRODUCTION_PROACTIVE_OPERATIONS : []),

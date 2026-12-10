@@ -470,12 +470,12 @@ describe("HTTP Gateway contract and security boundary", () => {
         url: "/api/gateway/v2/queries",
         headers: requestHeaders(),
         payload: {
-          ...envelope("query", "workspace.list"),
+          ...envelope("query", "improvement.list"),
           schemaVersion: "gateway.v2",
           risk: "low",
           authorizationRef: null,
           authority: { deploymentId: "deployment-01", authorityEpoch: 1, fencingToken: 1 },
-          payload: { afterCursor: null, limit: 10 },
+          payload: { status: null, afterCursor: null, limit: 10 },
         },
       });
       expect(response.statusCode).toBe(501);

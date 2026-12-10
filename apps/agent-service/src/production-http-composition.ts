@@ -257,10 +257,6 @@ import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
 } from "./production-web-push-control.js";
-import {
-  createProductionWorkspaceCopies,
-  PRODUCTION_COPY_OPERATIONS,
-} from "./production-workspace-copies.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -879,7 +875,6 @@ function routeOptions(
   authority: ProductAuthorityFence,
   modelCatalog: ProductionHttpCompositionOptions["modelCatalog"],
   canCancelRun: boolean,
-  workspaceCopiesAvailable: boolean,
   executionEnvironmentAvailable: boolean,
   memoryAvailable: boolean,
   proactiveAvailable: boolean,
@@ -915,7 +910,6 @@ function routeOptions(
       availableModels: modelCatalog ?? [],
       installedGatewayV2Operations: [
         ...PRODUCTION_APPROVAL_OPERATIONS,
-        ...(workspaceCopiesAvailable ? PRODUCTION_COPY_OPERATIONS : []),
         ...(memoryAvailable ? PRODUCTION_MEMORY_OPERATIONS : []),
         ...PRODUCTION_WEB_PUSH_OPERATIONS,
         ...(proactiveAvailable ? PRODUCTION_PROACTIVE_OPERATIONS : []),
@@ -1367,15 +1361,6 @@ export async function createProductionHttpComposition(
   });
   const health = options.health ?? new RuntimeHealthModel({ publicMode: true, now: clock });
   const metrics = new RuntimeMetricsRegistry({ now: clock });
-  const workspaceCopies = options.executionAuthority
-    ? await createProductionWorkspaceCopies({
-        configuration,
-        repository,
-        protector: payloadProtector,
-        authority: options.executionAuthority,
-        clock: { now: clock },
-      })
-    : undefined;
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
   const retentionDeletion = () =>
     new SqliteGovernedDeletionAdapter({
@@ -1844,7 +1829,6 @@ export async function createProductionHttpComposition(
           },
         }
       : {}),
-    ...(workspaceCopies ? { workspaceCopies } : {}),
     ...(options.executionAuthority ? { executionAuthority: options.executionAuthority } : {}),
     ...(memoryControl ? { memoryControl } : {}),
     webPushControl: new ProductionWebPushControl({
@@ -2024,7 +2008,6 @@ export async function createProductionHttpComposition(
       authority,
       options.modelCatalog,
       Boolean(options.cancelRun),
-      Boolean(workspaceCopies),
       Boolean(options.executionEnvironment),
       Boolean(memoryControl),
       Boolean(options.proactive),

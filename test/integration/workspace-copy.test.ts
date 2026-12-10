@@ -4,21 +4,14 @@ import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:
 import path from "node:path";
 import { promisify } from "node:util";
 import {
-  type CommitGateService,
-  DurableHostWorkspaceProjectionAdapter,
   DurableHostWorkspaceStateAdapter,
   FileOperationService,
-  type GovernanceMutationReceipt,
   type HostFileOperationKind,
-  type HostFileReadService,
-  HostWorkspaceGatewayV2ControlPlane,
   type PreparedFileOperation,
   type StateStorePort,
   WorkspaceCopyService,
-  type WorkspaceService,
 } from "@himawari-agent/application";
-import { createAgentId, createIdempotencyKey, createOwnerId } from "@himawari-agent/domain";
-import { type GatewayV2Command, gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
+import { createIdempotencyKey } from "@himawari-agent/domain";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   ConstrainedHostFileSystem,
@@ -26,6 +19,7 @@ import {
   WorkspaceCopyStore,
 } from "@himawari-agent/platform-node";
 import { InMemoryStateStore } from "@himawari-agent/testing";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AGENT_ID,
@@ -34,7 +28,6 @@ import {
   SERVICE_AUTHORITY,
   T0,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
-import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 
 const execFile = promisify(execFileCallback);
 const roots: string[] = [];
@@ -205,140 +198,6 @@ async function fixture(
 const expiresAt = "2026-09-21T01:00:00.000Z";
 
 describe("optional workspace copies", () => {
-  it("routes copy creation and preparation through Owner Gateway commands and original file execution", async () => {
-    const f = await fixture();
-    const ownerId = createOwnerId("copy-owner"),
-      agentId = createAgentId("copy-agent");
-    const receipts = new Map<string, GovernanceMutationReceipt>();
-    const protectJson = async (value: unknown) => {
-      const ref = `payload:gateway:${f.payloads.size}`;
-      f.payloads.set(ref, Buffer.from(JSON.stringify(value)));
-      return ref;
-    };
-    const readText = async (ref: string) => new TextDecoder().decode(await f.readPayload(ref));
-    const gateway = new HostWorkspaceGatewayV2ControlPlane({
-      ownerId,
-      agentId,
-      files: f.files,
-      copies: f.makeService(),
-      hostState: f.state,
-      workspaceState: f.state,
-      projections: new DurableHostWorkspaceProjectionAdapter(f.store),
-      clock: f.clock,
-      payloads: { readBytes: f.readPayload, readText, protectJson },
-      receipts: {
-        get: async (_o, _a, key) => receipts.get(key),
-        create: async (receipt) => {
-          receipts.set(receipt.idempotencyKey, receipt);
-          return receipt;
-        },
-        complete: async (receipt, revision) => {
-          expect(receipts.get(receipt.idempotencyKey)?.revision).toBe(revision);
-          receipts.set(receipt.idempotencyKey, receipt);
-          return receipt;
-        },
-      },
-      delegate: {
-        execute: async () => {
-          throw new Error("unexpected delegation");
-        },
-      },
-      reads: {} as HostFileReadService,
-      workspaces: {} as WorkspaceService,
-      commits: {} as CommitGateService,
-    });
-    const invoke = (type: GatewayV2Command["type"], payload: unknown, key: string) => {
-      const command = gatewayV2MessageSchema.parse({
-        schemaVersion: "gateway.v2",
-        kind: "command",
-        type,
-        messageId: key,
-        correlationId: "copy-flow",
-        causationId: null,
-        dataClassification: "private",
-        risk: "high",
-        authorizationRef: "authorization:copy",
-        scope: { ownerId, agentId },
-        authority: { deploymentId: "deployment-copy", authorityEpoch: 1, fencingToken: 1 },
-        actor: { actorType: "owner", actorId: ownerId },
-        idempotencyKey: key,
-        payload,
-      });
-      if (command.kind !== "command") throw new Error("invalid command fixture");
-      return gateway.execute({
-        command,
-        authentication: {
-          ownerId,
-          subjectId: ownerId,
-          deviceId: "copy-device",
-          authenticatedAt: f.clock.now(),
-          authenticationRef: "authentication:copy",
-        },
-      });
-    };
-    f.payloads.set("payload:path-a", Buffer.from("a.txt"));
-    const created = await invoke(
-      "workspace.copy.create",
-      {
-        grantId: f.grant.id,
-        expectedGrantRevision: f.grant.revision,
-        inputPathRefs: ["payload:path-a"],
-        allowedPathRefs: ["payload:path-a"],
-        spaceBudgetBytes: 4096,
-      },
-      "copy-create",
-    );
-    const { workspaceRef } = JSON.parse(await readText(created.resultRef));
-    await writeFile(path.join(workspaceRef, "a.txt"), "gateway candidate");
-    const prepared = await invoke(
-      "workspace.copy.prepare",
-      { workspaceRef: created.resultRef, pathRefs: ["payload:path-a"], expiresAt },
-      "copy-prepare",
-    );
-    const { operationRefs } = JSON.parse(await readText(prepared.resultRef));
-    const op = await f.state.readPrepared(operationRefs[0]);
-    if (!op) throw new Error("missing prepared result");
-    const payload = {
-      operationPlanRef: op.id,
-      expectedRevision: op.revision,
-      operation: op.operation,
-      canonicalHash: op.canonicalHash,
-      recentAuthenticationRef: null,
-    };
-    await invoke("host.file.execute", payload, "copy-save");
-    expect(await readFile(path.join(f.source, "a.txt"), "utf8")).toBe("gateway candidate");
-    expect((await invoke("host.file.execute", payload, "copy-save")).replayed).toBe(true);
-    expect((await f.state.readPrepared(op.id))?.status).toBe("verified");
-  });
-  it.each([false, true])(
-    "uses current selected files and saves only selected differences (Git=%s)",
-    async (git) => {
-      const f = await fixture(git);
-      const copy = await f.create();
-      expect(await readFile(path.join(copy, "a.txt"), "utf8")).toBe("owner dirty input");
-      expect(await readFile(path.join(copy, "b.txt"), "utf8")).toBe("owner untracked input");
-      await expect(readFile(path.join(copy, "excluded.txt"))).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-      await expect(readFile(path.join(copy, ".git"))).rejects.toMatchObject({ code: "ENOENT" });
-      await writeFile(path.join(copy, "a.txt"), "task a");
-      await writeFile(path.join(copy, "new.txt"), "task new");
-      const plans = await f
-        .makeService()
-        .prepare({ workspaceRef: copy, paths: ["a.txt", "new.txt"], expiresAt });
-      expect(await readFile(path.join(f.source, "a.txt"), "utf8")).toBe("owner dirty input");
-      for (const op of plans) {
-        await f.execute(op);
-        expect((await f.state.readPrepared(op.id))?.status).toBe("verified");
-      }
-      expect(await readFile(path.join(f.source, "a.txt"), "utf8")).toBe("task a");
-      expect(await readFile(path.join(f.source, "new.txt"), "utf8")).toBe("task new");
-      expect(await readFile(path.join(f.source, "b.txt"), "utf8")).toBe("owner untracked input");
-      await writeFile(path.join(f.source, "a.txt"), "later owner edit");
-      await f.execute(required(plans[0]));
-      expect(await readFile(path.join(f.source, "a.txt"), "utf8")).toBe("later owner edit");
-    },
-  );
   it("copies a file that holds a machine secret byte for byte", async () => {
     const f = await fixture();
     const secret = Buffer.from(`token = sk-${"a".repeat(24)}\r\nGITHUB=ghp_${"b".repeat(36)}\n`);

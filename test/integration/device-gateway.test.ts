@@ -465,7 +465,7 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
     const commit = await gateway(
       h,
       client,
-      gatewayBody({ gateway: "v2", type: "workspace.commit", payload: {} }),
+      gatewayBody({ gateway: "v2", type: "push.test", payload: {} }),
       { nonce: issued.challenge },
     );
     expect(commit.statusCode).toBe(403);

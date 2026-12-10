@@ -1,0 +1,32 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "规则的来源记忆改了以后重新译成规则：只改措辞判不变、改了意思判改、作废判不再有效",
+  "features": ["proactive"],
+  "set": "regression",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/background-prompts-eval/questions.json",
+      "list": "questions",
+      "id": "id",
+      "where": {
+        "prompt": ["rule.review"]
+      }
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/rule-review-service.ts",
+    "packages/application/src/rules/rule-review.ts",
+    "scripts/evals/background-prompts-live.eval.ts",
+    "test/fixtures/background-prompts-eval/**"
+  ],
+  "prompts": ["rule.review"],
+  "judges": ["scripts/evals/background-prompts-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "EVAL_PROMPT=rule.review npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/background-prompts-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.05
+  }
+}

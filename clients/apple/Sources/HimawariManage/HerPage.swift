@@ -36,6 +36,7 @@ public struct HerPage: View {
         case timers
         case timer(String)
         case about
+        case changelog
         case name
         case model
         case appearance
@@ -316,7 +317,9 @@ public struct HerPage: View {
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
         case .about:
-            AboutPage(server: server, status: serverStatus) { path.removeLast() }
+            AboutPage(server: server, status: serverStatus, openChangelog: { path.append(.changelog) }) { path.removeLast() }
+        case .changelog:
+            ChangelogPage()
         case .developer:
             DeveloperPage(
                 store: developer,

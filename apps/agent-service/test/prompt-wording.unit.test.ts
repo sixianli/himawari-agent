@@ -600,3 +600,11 @@ describe("[PROMPT-WORDING] multi-step work starts with one sentence about the pl
     expect(catalog.SUBTHREAD_IDENTITY.text).not.toContain(preamble);
   });
 });
+
+describe("[PROMPT-WORDING] episode summaries name Himawari instead of 她 or 他", () => {
+  it("tells the summarizer to write Himawari rather than a gendered pronoun", () => {
+    expect(catalog.MEMORY_EPISODE_SUMMARY.text).toContain(
+      "提到 Himawari 时直接写 Himawari，不用“她”或“他”指代。",
+    );
+  });
+});
