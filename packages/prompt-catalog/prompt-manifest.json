@@ -1509,19 +1509,6 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
-  "tools.move-directory": {
-    "sha256": "d8f94421f7ec0dacf4c53d77757ddace3d4edbe9ada61d8aa0fd04bc542bc9c2",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变",
-    "emphasis": {
-      "kind": "hard-condition",
-      "phrases": ["目标必须不存在"],
-      "evidence": [
-        "packages/platform-node/src/capabilities/directory-move-scope.ts#HOST_FILE_TARGET_EXISTS"
-      ],
-      "reason": "执行端的硬条件，目标已存在时报 HOST_FILE_TARGET_EXISTS"
-    }
-  },
   "tools.offer-options": {
     "sha256": "b9cb47be35f1bb3fd81fa76067c5f4b9341381a560de92453a57dee07c404de6",
     "changedIn": "I-261130-3mkp 先做后问",
@@ -2016,21 +2003,6 @@
     "sha256": "54f688a9fe3e3ed34055c0e33a3e7b813476149bfe69849e6dc3ff10c6ec7cd8",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "tools.save-copy": {
-    "sha256": "1aef06b01465d139540f3f45f04f98390684b6af3ba88276af33f9b4ae04476b",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "tools.save-copy.expected-hash": {
-    "sha256": "df71f2d2a68bd9fd4f5cf67995c4f319f0432093540df057864f0483af94a6e8",
-    "changedIn": "ADR 0166",
-    "reason": "W-15a：新增参数说明，写明 expectedHash 填准备结果里的 canonicalHash"
-  },
-  "tools.save-copy.operation-id": {
-    "sha256": "101f34dda3cc16f8f8e96e1977ddbd83927e8b2a602e0e91aa336c3f3653651e",
-    "changedIn": "ADR 0166",
-    "reason": "W-15a：新增参数说明"
   },
   "tools.schedule-task": {
     "sha256": "4e4a2520a96b571f90f15efca289606f44037878d68db26f00cf1bb236d48af1",

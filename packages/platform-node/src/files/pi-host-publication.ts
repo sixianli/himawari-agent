@@ -2,14 +2,12 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { SandboxScope } from "@himawari-agent/execution-contracts";
 import { ConstrainedHostFileSystem } from "./constrained-file-system.js";
-import { createDirectoryMoveJournal } from "./directory-move.js";
 import { createPiFilePublicationJournal } from "./pi-file-publication.js";
 import { exportPiOutputFile } from "./pi-output-export.js";
 import {
   COMMAND_OUTPUT_CEILING_MULTIPLIER,
   createSandboxedCodingOperations,
 } from "./sandboxed-coding-operations.js";
-import { createWorkspaceCopyPublication } from "./workspace-copy-publication.js";
 
 export type PiHostResultOutputFitter = (json: string, maxBytes: number) => string | null;
 
@@ -35,11 +33,7 @@ export function isPiHostPublication(input: {
   readonly tool: string;
   readonly scope: Pick<SandboxScope, "preparedFile">;
 }): boolean {
-  return (
-    input.tool === "save_copy" ||
-    input.tool === "move_directory" ||
-    (["write", "edit"].includes(input.tool) && input.scope.preparedFile !== undefined)
-  );
+  return ["write", "edit"].includes(input.tool) && input.scope.preparedFile !== undefined;
 }
 
 const FULL_OUTPUT_ENVELOPE_RESERVE = 512;
@@ -177,74 +171,6 @@ export async function publishPreparedPiOperation(
     directoryGrantRevision: input.scope.directoryGrant.revision,
     parameters,
   };
-  if (input.tool === "save_copy") {
-    const copySave = input.scope.copySave;
-    if (
-      input.executionMode !== "foreground" ||
-      !copySave ||
-      args["operationId"] !== copySave.operationId ||
-      args["expectedHash"] !== copySave.canonicalHash ||
-      Object.keys(args).some((key) => !["operationId", "expectedHash"].includes(key))
-    )
-      throw new Error("COPY_SAVE_INPUT_CHANGED");
-    const journal = await createWorkspaceCopyPublication(input);
-    let conflict = false;
-    const verifiedCopySave = await journal.execute().catch(async (error) => {
-      const proof = await journal.conflicted(error);
-      conflict = true;
-      return proof;
-    });
-    const output = JSON.stringify({
-      schemaVersion: "pi-result.v1",
-      tool: input.tool,
-      isError: conflict,
-      ...(conflict
-        ? {
-            fileConflict: {
-              operationId: copySave.operationId,
-              canonicalHash: copySave.canonicalHash,
-            },
-          }
-        : {}),
-      content: [
-        {
-          type: "text",
-          text: conflict
-            ? "原文件或依赖已变化；尚未开始保存，副本保留。"
-            : "本次副本改动已逐文件保存并核验。",
-        },
-      ],
-      verifiedCopySave,
-      fileCommitClosed: true,
-      source,
-    });
-    return { output: bounded(output, input.maxOutputBytes), exitCode: conflict ? 1 : 0 };
-  }
-  if (input.tool === "move_directory") {
-    const move = input.scope.directoryMove;
-    if (
-      !move ||
-      input.executionMode !== "foreground" ||
-      typeof args["path"] !== "string" ||
-      typeof args["destination"] !== "string" ||
-      path.resolve(input.workspace, args["path"]) !==
-        path.join(input.workspace, move.sourceRelativePath) ||
-      path.resolve(input.workspace, args["destination"]) !==
-        path.join(input.workspace, move.destinationRelativePath)
-    )
-      throw new Error("HOST_DIRECTORY_MOVE_SCOPE_CHANGED");
-    const verifiedMove = await createDirectoryMoveJournal(input).execute();
-    const output = JSON.stringify({
-      schemaVersion: "pi-result.v1",
-      tool: input.tool,
-      content: [{ type: "text", text: "目录已移动。后续操作需要重新解析目标位置。" }],
-      isError: false,
-      verifiedMove,
-      fileCommitClosed: true,
-      source,
-    });
-    return { output: bounded(output, input.maxOutputBytes), exitCode: 0 };
-  }
   const prepared = input.scope.preparedFile;
   const fileTarget = input.scope.fileTarget;
   if (!prepared || !target || !fileTarget) throw new Error("PI_PREPARED_TARGET_REQUIRED");

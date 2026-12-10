@@ -1,4 +1,4 @@
-import { sandboxHostPathSchema, sandboxNetworkDomainSchema } from "./sandbox-host-binding-v1.ts";
+import { sandboxNetworkDomainSchema } from "./sandbox-host-binding-v1.ts";
 import {
   array,
   ContractValidationError,
@@ -155,73 +155,16 @@ export const sandboxPreparedFileSchema = object({
   resultDigest: digest,
 });
 export type SandboxPreparedFile = InferSchema<typeof sandboxPreparedFileSchema>;
-export const sandboxDirectoryMoveSchema = object({
-  schemaVersion: literal("sandbox-directory-move.v1"),
-  sourceRelativePath: relativeFilePath,
-  destinationRelativePath: relativeFilePath,
-  sourceIdentity: object({ device: machineString, inode: machineString }),
-  sourceLineage: array(object({ device: machineString, inode: machineString })),
-  destinationLineage: array(object({ device: machineString, inode: machineString })),
-});
-export type SandboxDirectoryMove = InferSchema<typeof sandboxDirectoryMoveSchema>;
-
-export const sandboxWorkspaceCopySchema = object({
-  canonicalRootId: machineString,
-  canonicalPath: sandboxHostPathSchema,
-  device: machineString,
-  inode: machineString,
-});
-export type SandboxWorkspaceCopy = InferSchema<typeof sandboxWorkspaceCopySchema>;
-
-export const sandboxCopySaveSchema = object({
-  operationId: machineString,
-  canonicalHash: machineString,
-  snapshot: publication,
-  snapshotDigest: digest,
-  targets: array(sandboxFileTargetSchema),
-});
-export type SandboxCopySave = InferSchema<typeof sandboxCopySaveSchema>;
-
 export type SandboxScope = InferSchema<typeof sandboxScopeShape> & {
-  readonly workspaceCopy?: SandboxWorkspaceCopy;
-  readonly copySave?: SandboxCopySave;
   readonly fileTarget?: SandboxFileTarget;
   readonly preparedFile?: SandboxPreparedFile;
-  readonly directoryMove?: SandboxDirectoryMove;
 };
 export const sandboxScopeSchema: Schema<SandboxScope> = {
   parse(value, path = "$") {
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new ContractValidationError(path, "invalid sandbox scope");
-    const { fileTarget, preparedFile, directoryMove, workspaceCopy, copySave, ...base } =
-      value as Record<string, unknown>;
+    const { fileTarget, preparedFile, ...base } = value as Record<string, unknown>;
     const scope = sandboxScopeShape.parse(base, path);
-    if (
-      copySave !== undefined &&
-      (scope.operation !== "save_copy" ||
-        workspaceCopy !== undefined ||
-        fileTarget !== undefined ||
-        preparedFile !== undefined ||
-        directoryMove !== undefined)
-    )
-      throw new ContractValidationError(path, "copy save requires its own fixed operation");
-    if (
-      workspaceCopy !== undefined &&
-      (scope.operation !== "bash" ||
-        fileTarget !== undefined ||
-        preparedFile !== undefined ||
-        directoryMove !== undefined ||
-        scope.directoryGrant.operations.length !== 1 ||
-        scope.directoryGrant.operations[0] !== "read")
-    )
-      throw new ContractValidationError(path, "working copy requires a source-read Bash scope");
-    if (
-      directoryMove !== undefined &&
-      (scope.operation !== "move_directory" ||
-        fileTarget !== undefined ||
-        preparedFile !== undefined)
-    )
-      throw new ContractValidationError(path, "directory move must have its own fixed operation");
     if (
       preparedFile !== undefined &&
       (fileTarget === undefined || !["write", "edit"].includes(scope.operation))
@@ -229,19 +172,6 @@ export const sandboxScopeSchema: Schema<SandboxScope> = {
       throw new ContractValidationError(path, "prepared file requires a fixed write target");
     return Object.freeze({
       ...scope,
-      ...(copySave === undefined
-        ? {}
-        : { copySave: sandboxCopySaveSchema.parse(copySave, `${path}.copySave`) }),
-      ...(workspaceCopy === undefined
-        ? {}
-        : {
-            workspaceCopy: sandboxWorkspaceCopySchema.parse(workspaceCopy, `${path}.workspaceCopy`),
-          }),
-      ...(directoryMove === undefined
-        ? {}
-        : {
-            directoryMove: sandboxDirectoryMoveSchema.parse(directoryMove, `${path}.directoryMove`),
-          }),
       ...(preparedFile === undefined
         ? {}
         : { preparedFile: sandboxPreparedFileSchema.parse(preparedFile, `${path}.preparedFile`) }),
@@ -262,8 +192,6 @@ const sandboxNetworkScopeShape = object({
 export type SandboxNetworkScope = InferSchema<typeof sandboxNetworkScopeShape> & {
   readonly fileTarget?: never;
   readonly preparedFile?: never;
-  readonly copySave?: never;
-  readonly directoryMove?: never;
 };
 export type SandboxExecutionScope = SandboxScope | SandboxNetworkScope;
 export const sandboxExecutionScopeSchema: Schema<SandboxExecutionScope> = {

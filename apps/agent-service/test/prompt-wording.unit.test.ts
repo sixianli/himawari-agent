@@ -167,12 +167,6 @@ const CLAIMS: readonly Claim[] = [
     mustNotContain: ["默认用简体中文"],
   },
   {
-    problem: "W-15a",
-    ids: ["tools.save-copy.expected-hash"],
-    mustContain: ["canonicalHash"],
-    mustNotContain: [],
-  },
-  {
     problem: "W-21",
     ids: [
       "chat.turn.context-material-marker",

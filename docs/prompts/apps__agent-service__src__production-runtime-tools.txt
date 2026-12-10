@@ -110,30 +110,6 @@
 ----
 在后台启动一项已经授权的任务。capabilityHandleRef 从列出的授权里选一个，inputRef 填这项授权给出的输入编号。返回 started 只表示任务已经开始，不表示已经完成；之后用 background_task_status 查状态。
 
-== tools.move-directory ==
-用途：move_directory 工具的描述
-位置：tools　输出：free-text
-----
-在已授权目录内移动或重命名一个目录；目标必须不存在。等待相关文件操作后执行，不支持跨文件系统移动。
-
-== tools.save-copy ==
-用途：save_copy 工具的描述
-位置：tools　输出：free-text
-----
-把副本里已经准备好的一项文件改动（新建、修改、移动或移到回收站）保存到用户授权的目录，一次保存一项。只在之前的工具结果给出了这项改动的 operationId 和 canonicalHash 时使用。原文件或它依赖的改动在这期间变了时不会保存，副本会保留，结果里会说明。
-
-== tools.save-copy.expected-hash ==
-用途：save_copy 的 expectedHash 参数说明：填准备结果里的 canonicalHash
-位置：tools　输出：free-text
-----
-同一项改动的 canonicalHash：照抄之前工具结果里的 canonicalHash；和保存时的记录对不上就不会保存。
-
-== tools.save-copy.operation-id ==
-用途：save_copy 的 operationId 参数说明
-位置：tools　输出：free-text
-----
-要保存的那项改动的编号：照抄之前工具结果里的 operationId。
-
 == tools.web-fetch ==
 用途：web_fetch 工具的描述（固定文字，服务商和单次上限见运行环境说明）
 位置：tools　输出：free-text

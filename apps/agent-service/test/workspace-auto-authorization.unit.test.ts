@@ -448,7 +448,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
   const negatives: Array<[string, Partial<GovernedActionIntent>]> = [
     ["capability ref", { capabilityRef: "other.capability" }],
     ["capability version", { capabilityVersion: "9.9.9" }],
-    ["operation outside the seven", { operation: "move_directory" }],
+    ["operation outside the seven", { operation: "web_fetch" }],
     ["delete action kind", { operation: "write", actionKind: "DELETE" }],
     ["a password or key classification", { dataClassification: "restricted" }],
     ["credential change", { credentialOrAccessChange: true }],

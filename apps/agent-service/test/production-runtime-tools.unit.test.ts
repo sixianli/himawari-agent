@@ -2140,17 +2140,7 @@ function everyToolOptions(f: ReturnType<typeof fixture>) {
     ...base,
     coding: {
       ...base.coding,
-      enabledTools: [
-        "read",
-        "write",
-        "edit",
-        "bash",
-        "find",
-        "grep",
-        "ls",
-        "move_directory",
-        "save_copy",
-      ] as const,
+      enabledTools: ["read", "write", "edit", "bash", "find", "grep", "ls"] as const,
     },
     publicSearch: route,
     publicFetch: route,
@@ -2535,8 +2525,6 @@ const EVERY_TOOL_NAMES = [
   "find",
   "grep",
   "ls",
-  "move_directory",
-  "save_copy",
   "web_search",
   "web_fetch",
   "authorized_945a82d2850afbce529963f7",
@@ -2557,11 +2545,11 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "deba44207d68291b51d7b70077e01d8b3583e84d33c9d57c7e5dbf6042596c8a";
+  "df3c4039894bc4e1514e67e54caa03dd5e432c3e261b9e83aebbe5899b80775c";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "9225ec80ab1a3570e6c5ddbf0d9625eabe0c19db77ac75488c243b9b18756c46";
+  "79a69f39d1ecec73d31a9f6c775d66280c93309b06384cf7e0f4a20f2137d897";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "18ab8b936f85831591d87c1f8b6083f62c608dac4d086307d8e82bedb9d2fe6f";
+  "afef0288ddc926bfb266bb6916d75429e7ba449cf82967fdde482c2d04f04557";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
