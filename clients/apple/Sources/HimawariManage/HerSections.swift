@@ -169,7 +169,7 @@ public struct HerSectionView: View {
         case .noMoreAsking:
             HerAllowancesPage(memory: workspace.memory, back: openChat)
         case .about:
-            AboutPage(server: workspace.server, status: workspace.serverStatus, back: openChat)
+            AboutPage(server: workspace.server, status: workspace.serverStatus, openChangelog: { path.append(.changelog) }, back: openChat)
         case .developer:
             DeveloperPage(
                 store: workspace.developer,
@@ -203,6 +203,8 @@ public struct HerSectionView: View {
             DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
         case .serverStatus:
             ServerStatusPage(store: workspace.serverStatus) { path.removeLast() }
+        case .changelog:
+            ChangelogPage()
         case .developerScreen(let route):
             DeveloperPage(store: workspace.developer, route: route, open: { path.append(.developerScreen($0)) })
         default:
