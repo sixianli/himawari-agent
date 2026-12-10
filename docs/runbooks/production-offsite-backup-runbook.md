@@ -41,7 +41,7 @@ date: "2026-11-26"
 | --- | --- | --- |
 | `himawari-backup.timer` | 每天 03:30 左右 | 拍恢复点、上传、按保留规则删旧快照、本机只留最近 3 个恢复点 |
 | `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新拍一份并上传，再从对象存储下载回来，在临时目录用当前版本的 `himawari backup verify` 解密核对，最后抽查 10% 的仓库数据 |
-| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 拍一份 `pre-deploy` 快照；失败就不上线。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本改为限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf` 的 `vm.dirty_background_bytes`、`vm.dirty_bytes`），大写入边写边落盘 |
+| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 拍一份 `pre-deploy` 快照；失败就不上线。碰到每天的定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本改为限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf` 的 `vm.dirty_background_bytes`、`vm.dirty_bytes`），大写入边写边落盘 |
 
 保留规则（`scripts/operations/backup/pins.json`）：日备 7 天、周备 4 周、上线前 5 份、演练 2 份。
 
@@ -162,7 +162,7 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 | --- | --- | --- |
 | `BACKUP_REPOSITORY_UNREACHABLE` | `RCLONE_CONFIG=/etc/himawari-backup/rclone.conf rclone lsd himawari-oci:` | 多半是 Oracle 策略或动态组没包含这台机器；在控制台核对后重试 |
 | `BACKUP_CLI_MISSING` / `BACKUP_RELEASE_UNKNOWN` | `grep -o '/opt/himawari/releases/[^ ]*' /etc/systemd/system/himawari-prod.service` | 服务单元里没有在用版本，先修好上线再备份 |
-| `BACKUP_ALREADY_RUNNING` | `systemctl status himawari-backup.service` | 等前一次跑完 |
+| `BACKUP_ALREADY_RUNNING` | `systemctl status himawari-backup.service` | 等前一次跑完；上线前备份已经自己等过 45 分钟，仍出现说明前一次卡住了，查它的日志 |
 | 上线报 `CI_DEPLOY_REFUSED BACKUP_FAILED` | 同上几条 | 先修好备份再上线；不要跳过 |
 | `RECOVERY_POINT_TARGET_NOT_STOPPED` | `systemctl is-active himawari-prod.service` | 先停服务再恢复；不要删状态目录里的锁 |
 | `RECOVERY_POINT_AUTHENTICATION_FAILED`、`RECOVERY_POINT_DIGEST_MISMATCH`、`RECOVERY_POINT_PAYLOAD_INVALID`、`RECOVERY_POINT_SQLITE_CORRUPT` | 记下恢复点号和报错，不改恢复点文件 | 这份恢复点不能用，换另一份 |

@@ -113,6 +113,7 @@ remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/l
 
 writeback_background="${HIMAWARI_DEPLOY_DIRTY_BACKGROUND_BYTES:-16777216}"
 writeback_ceiling="${HIMAWARI_DEPLOY_DIRTY_BYTES:-67108864}"
+backup_wait_seconds="${HIMAWARI_DEPLOY_BACKUP_WAIT_SECONDS:-2700}"
 
 echo "CI_DEPLOY_STALE_BACKUP"
 remote "for unit in \$(/usr/bin/systemctl list-units --type=service --state=active --plain --no-legend 'run-*' | cut -d' ' -f1); do /usr/bin/systemctl show -p ExecStart \"\$unit\" | grep -q 'himawari-backup run --reason pre-deploy' && echo \"CI_DEPLOY_STALE_BACKUP_STOPPED \$unit\" && /usr/bin/systemctl stop \"\$unit\"; done; true" || echo "CI_DEPLOY_STALE_BACKUP_UNCHECKED: a backup left by a cancelled deploy may still hold the backup lock on $host" >&2
@@ -123,7 +124,7 @@ remote "rm -f /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -w
 if remote "test -f /etc/himawari-backup/settings.json"; then
   remote "bash '$repo/scripts/operations/backup/install-backup.sh' refresh" || refuse BACKUP_REFRESH_FAILED "could not update /usr/local/sbin/himawari-backup and its timers on $host" 6
   echo "CI_DEPLOY_BACKUP_START"
-  remote "/usr/bin/systemd-run --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy" || refuse BACKUP_FAILED "the backup before deploying failed, so nothing was deployed; see journalctl -t himawari-backup or run himawari-backup run --reason pre-deploy on $host" 6
+  remote "/usr/bin/systemd-run --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy --wait-seconds $backup_wait_seconds" || refuse BACKUP_FAILED "the backup before deploying failed, so nothing was deployed; see journalctl -t himawari-backup or run himawari-backup run --reason pre-deploy on $host" 6
 else
   echo "CI_DEPLOY_BACKUP_NOT_INSTALLED: no /etc/himawari-backup/settings.json on $host; install it with scripts/operations/backup/install-backup.sh" >&2
 fi
