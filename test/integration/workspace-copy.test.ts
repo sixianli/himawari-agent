@@ -11,7 +11,7 @@ import {
   type StateStorePort,
   WorkspaceCopyService,
 } from "@himawari-agent/application";
-import { createIdempotencyKey, } from "@himawari-agent/domain";
+import { createIdempotencyKey } from "@himawari-agent/domain";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   ConstrainedHostFileSystem,
