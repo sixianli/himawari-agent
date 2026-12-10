@@ -33,6 +33,7 @@ echo "IOS_E2E_SIMULATOR $udid"
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b
 "$here/pause-simulator-push-daemon.sh" "$udid"
+paused_at="$(date '+%Y-%m-%d %H:%M:%S')"
 
 signing=(
   CODE_SIGN_STYLE=Manual
@@ -108,7 +109,7 @@ xcrun simctl spawn "$udid" log show --last 60m --style compact \
 xcrun simctl spawn "$udid" log show --last 60m --style compact --info --debug \
   --predicate 'subsystem BEGINSWITH "win.siyi.himawari"' \
   >"$work/app-own.log" 2>&1
-xcrun simctl spawn "$udid" log show --last 60m --style compact --info \
+xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact --info \
   --predicate '(process == "Himawari" AND subsystem == "com.apple.network") OR process == "trustd"' \
   >"$work/network.log" 2>&1
 node "$here/trust-stalls.mjs" "$work/network.log" | tee "$work/trust.txt"

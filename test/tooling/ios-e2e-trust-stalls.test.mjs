@@ -242,5 +242,11 @@ describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占�
     expect(pauser).toContain("ApplePushService.framework/apsd");
     expect(pauser).toContain("kill -STOP");
     expect(pauser).toContain('pgrep -P "$launchd"');
+    const e2e = readFileSync(path.join(repositoryRoot, "clients/apple/scripts/e2e.sh"), "utf8");
+    const pausedAt = e2e.indexOf('paused_at="$(date');
+    expect(pausedAt).toBeGreaterThan(e2e.indexOf("pause-simulator-push-daemon.sh"));
+    expect(e2e).toMatch(
+      /log show --start "\$paused_at" .*\n.*trustd.*\n\s*>"\$work\/network\.log"/u,
+    );
   });
 });
