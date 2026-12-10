@@ -128,7 +128,7 @@ function codingRead(tool: "read" | "ls" | "find" | "grep", wording: Wording): To
   };
 }
 
-function codingWrite(tool: "write" | "edit" | "move_directory", wording: Wording): ToolActionRow {
+function codingWrite(tool: "write" | "edit", wording: Wording): ToolActionRow {
   return {
     ...GOVERNED_DEFAULTS,
     tool,
@@ -179,7 +179,6 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   codingRead("grep", { zh: "搜文件内容", en: "Search file contents", ja: "ファイル内を検索" }),
   codingWrite("write", { zh: "写文件", en: "Write file", ja: "ファイルを書く" }),
   codingWrite("edit", { zh: "改文件", en: "Edit file", ja: "ファイルを編集" }),
-  codingWrite("move_directory", { zh: "移动文件夹", en: "Move folder", ja: "フォルダを移動" }),
   {
     ...GOVERNED_DEFAULTS,
     tool: "bash",
@@ -194,24 +193,6 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     executor: "coding_workflow",
     deduplication: "coding_intent",
     detail: detail({ zh: "运行命令", en: "Run command", ja: "コマンドを実行" }, "command"),
-  },
-  {
-    ...GOVERNED_DEFAULTS,
-    tool: "save_copy",
-    undo: "not_listed",
-    family: "coding",
-    operation: "save_copy",
-    actionKind: "DELETE",
-    reversible: true,
-    sideEffect: "reversible",
-    targetType: "workspace-file",
-    resultOrigin: "owner_data",
-    executor: "coding_workflow",
-    deduplication: "prepared_file_operation",
-    detail: detail(
-      { zh: "把副本里的改动存回原处", en: "Save copy changes back", ja: "コピーの変更を元に保存" },
-      "operationId",
-    ),
   },
   {
     ...GOVERNED_DEFAULTS,

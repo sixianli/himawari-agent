@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   ActionPolicyService,
@@ -33,21 +33,7 @@ import {
   T2,
 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 
-it.each([
-  { coding: false, scenario: "resume" },
-  ...[
-    "resume",
-    "cancelled",
-    "admitted",
-    "receipt",
-    "payload-unavailable",
-    "changed-model",
-    "changed-tools",
-    "boot-only",
-    "revoked",
-    "[R2-L4] catalog-binding",
-  ].map((scenario) => ({ coding: true, scenario })),
-])(
+it.each([{ coding: false, scenario: "resume" }])(
   "recovers the original Pi queue safely (coding=$coding, $scenario)",
   async ({ coding, scenario }) => {
     const catalogBinding = scenario === "[R2-L4] catalog-binding";
@@ -56,15 +42,8 @@ it.each([
     const conflicting =
       live && !catalogBinding && process.env["HIMAWARI_LIVE_FILE_CONFLICT"] === "1";
     const expectedFile = conflicting ? "external edit" : "queued";
-    const moving = live && !catalogBinding && process.env["HIMAWARI_LIVE_DIRECTORY_MOVE"] === "1";
-    const codingName = live
-      ? catalogBinding
-        ? "read"
-        : moving
-          ? "move_directory"
-          : "write"
-      : "bash";
-    const effectPath = moving ? "archive/queued.txt" : "queued.txt";
+    const codingName = live ? (catalogBinding ? "read" : "write") : "bash";
+    const effectPath = "queued.txt";
     let liveWorker:
       | Awaited<ReturnType<typeof import("../fixtures/queued-live-worker.ts").queuedLiveWorker>>
       | undefined;
@@ -89,17 +68,16 @@ it.each([
             ? { ref: "pi-coding-tool", version: "2", kind: "fixed_read" }
             : {
                 ref: "pi-coding-tool",
-                version: moving ? "4" : "3",
+                version: "3",
                 kind: "verified_effect",
-                verifierRef: moving ? "host-directory-move" : "pi-atomic-write",
+                verifierRef: "pi-atomic-write",
                 verifierVersion: "1",
-                targetRef: moving ? "pi-input:source-destination" : "pi-input:path",
+                targetRef: "pi-input:path",
               }
           : { ref: "bash", version: "1", kind: "command" },
         backendRef: "srt",
         scopeSource: "grant_targets",
-        directoryOperations:
-          catalogBinding && live ? ["read"] : moving ? ["move"] : ["read", "create", "update"],
+        directoryOperations: catalogBinding && live ? ["read"] : ["read", "create", "update"],
         network: "disabled",
       },
       undefined,
@@ -111,9 +89,6 @@ it.each([
               ),
               realFileIdentity: true,
               fixedFileCompletionQualification: fixedCompletion,
-              ...(moving
-                ? { directoryOperations: ["read", "create", "update", "move"] as const }
-                : {}),
             }
           : {}),
         authority: () => authority,
@@ -179,10 +154,6 @@ it.each([
       if (live) await writeFile(path.join(f.host.workspace, effectPath), expectedFile);
     }
     const originalCatalogBytes = readCatalogBytes();
-    if (moving) {
-      await mkdir(path.join(f.host.workspace, "reports"));
-      await writeFile(path.join(f.host.workspace, "reports/queued.txt"), "queued");
-    }
     milestone("fixture-ready");
     const adapters = createReferenceAdapterSet({ clock });
     const runId = f.call.runId;
@@ -200,9 +171,7 @@ it.each([
           ? live
             ? catalogBinding
               ? { path: "queued.txt" }
-              : moving
-                ? { path: "reports", destination: "archive" }
-                : { path: "queued.txt", content: "queued" }
+              : { path: "queued.txt", content: "queued" }
             : { command: "printf queued" }
           : f.call.arguments,
       },
@@ -307,6 +276,7 @@ it.each([
       });
       const fileRead = {
         binding: async () => f.fileBinding,
+        commitDispatch: async () => undefined,
         issue: async (input: Parameters<typeof handles.issue>[0]) => {
           issueCount++;
           return handles.issue(input);

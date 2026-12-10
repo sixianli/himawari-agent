@@ -920,12 +920,26 @@ if [[ "$action" == backup-run ]]; then
   take_lock
   run_work="$(mktemp -d)"
   trap 'rm -rf "$run_work"' EXIT
+  echo "OPS_BACKUP_SIZES $(for item in "$database" "$database-wal" "$state_root/data/payload-ciphertext" "$state_root/recovery-points"; do printf '%s=%sMB ' "$(basename "$item")" "$(du -sm "$item" 2>/dev/null | cut -f1 || echo 0)"; done)"
+  echo "OPS_BACKUP_WRITEBACK $(for key in dirty_background_bytes dirty_bytes dirty_background_ratio dirty_ratio; do printf '%s=%s ' "$key" "$(cat "/proc/sys/vm/$key" 2>/dev/null || echo unknown)"; done)"
   sample_device="$(basename "$(df --output=source "$state_root" 2>/dev/null | tail -1)")"
-  (cd /tmp && "$node_bin" --no-warnings - "$database" "$sample_device" "$run_work/done" <<'JS'
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$sample_device" "$run_work/done" "$state_root/.ops-fsync-probe" <<'JS'
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const { execFileSync } = require("node:child_process");
-const [databasePath, device, doneFile] = process.argv.slice(2);
+const [databasePath, device, doneFile, fsyncFile] = process.argv.slice(2);
+const fsyncTime = () => {
+  const begun = process.hrtime.bigint();
+  try {
+    const handle = fs.openSync(fsyncFile, "w", 0o600);
+    fs.writeSync(handle, Buffer.alloc(4096, 1));
+    fs.fsyncSync(handle);
+    fs.closeSync(handle);
+    return `${Number(process.hrtime.bigint() - begun) / 1e6 | 0}ms`;
+  } catch (error) {
+    return `error:${String(error.code ?? error.message).slice(0, 40)}`;
+  }
+};
 const started = Date.now();
 const pressure = (kind) => {
   try {
@@ -944,7 +958,7 @@ const disk = () => {
 const memory = () => {
   const text = fs.readFileSync("/proc/meminfo", "utf8");
   const value = (name) => Math.round(Number(new RegExp(`${name}:\\s+(\\d+)`).exec(text)?.[1] ?? 0) / 1024);
-  return `avail=${value("MemAvailable")}MB swap_used=${value("SwapTotal") - value("SwapFree")}MB`;
+  return `avail=${value("MemAvailable")}MB swap_used=${value("SwapTotal") - value("SwapFree")}MB dirty=${value("Dirty")}MB writeback=${value("Writeback")}MB`;
 };
 const phase = () => {
   let listing = "";
@@ -979,18 +993,20 @@ const tick = () => {
     : "disk=n/a";
   previous = current;
   previousAt = now;
-  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()}`);
+  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()} fsync=${fsyncTime()}`);
 };
 const timer = setInterval(() => {
   tick();
-  if (fs.existsSync(doneFile)) clearInterval(timer);
+  if (fs.existsSync(doneFile)) {
+    clearInterval(timer);
+    fs.rmSync(fsyncFile, { force: true });
+  }
 }, 3000);
 JS
   ) &
   sampler=$!
   sleep "$sample_pad_seconds"
-  io_limit="${HIMAWARI_DEPLOY_IO_BACKUP_BYTES:-15M}"
-  (cd /tmp && "$systemd_run_bin" --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 -p IOReadBandwidthMax="$state_root $io_limit" -p IOWriteBandwidthMax="$state_root $io_limit" "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
+  (cd /tmp && "$systemd_run_bin" --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
   run_status=$?
   sleep "$sample_pad_seconds"
   touch "$run_work/done"

@@ -15,6 +15,7 @@ import { threadCommandFingerprint } from "@himawari-agent/application";
 import {
   INBOX_EVENT_ENTRY,
   INBOX_EVENTS_PREFACE,
+  INBOX_SUBTHREAD_RESULTS_PREFACE,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import {
@@ -31,7 +32,7 @@ import type {
 } from "./production-inbox-worker.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
 import { isReminderEvent, type ProductionReminderInbox } from "./production-reminder-inbox.js";
-import type { ProductionSubthreads } from "./production-subthreads.js";
+import { type ProductionSubthreads, SUBTHREAD_EVENT_KIND } from "./production-subthreads.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
 type OwnerId = Admission["ownerId"];
@@ -95,9 +96,16 @@ function batchKey(events: readonly InboxDeliveryEvent[]): string {
     .slice(0, 32);
 }
 
-export function inboxEventsMessage(events: readonly InboxDeliveryEvent[]): string {
+export function answersOwner(events: readonly InboxDeliveryEvent[]): boolean {
+  return events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND);
+}
+
+export function inboxEventsMessage(
+  events: readonly InboxDeliveryEvent[],
+  answering = false,
+): string {
   return [
-    INBOX_EVENTS_PREFACE.text,
+    (answering ? INBOX_SUBTHREAD_RESULTS_PREFACE : INBOX_EVENTS_PREFACE).text,
     ...events.map((event) =>
       renderPrompt(INBOX_EVENT_ENTRY, {
         eventId: event.entry.id,
@@ -203,10 +211,14 @@ export class ProductionInboxDelivery implements InboxDelivery {
         createdAt: entry.createdAt,
       })),
     };
+    const answering = answersOwner(events);
     this.#options.registry.open(run);
     try {
-      const classification = await this.#writeMessage(contentRef, inboxEventsMessage(events));
-      await this.#admit(main, key, events, runId, contentRef, classification, true);
+      const classification = await this.#writeMessage(
+        contentRef,
+        inboxEventsMessage(events, answering),
+      );
+      await this.#admit(main, key, events, runId, contentRef, classification, true, answering);
       await this.#markOutside(runId, events);
       let status: string;
       try {
@@ -229,6 +241,8 @@ export class ProductionInboxDelivery implements InboxDelivery {
           };
         return { status: "retry", reasonCode: `run_${status}` };
       }
+      if (answering)
+        return { status: "handled", outcome: "answered", reasonCode: "answered_owner", runId };
       const told = await this.#recordSilence(run);
       return {
         status: "handled",
@@ -283,7 +297,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
         })),
       ),
     );
-    await this.#admit(threadId, key, events, runId, contentRef, classification, false);
+    await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
     await this.#markOutside(runId, events);
     const status = await this.#await(threadId, runId, contentRef, signal, false, true);
     if (status === "awaiting_approval") {
@@ -402,6 +416,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     contentRef: string,
     dataClassification: Admission["dataClassification"],
     internal: boolean,
+    visibleAnswer: boolean,
   ): Promise<void> {
     const ownerId = this.#options.ownerId as OwnerId;
     const agentId = this.#options.agentId as AgentId;
@@ -415,6 +430,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
         await this.#options.commands.admitOwnerMessage({
           triggerSource: outside ? "external_event" : "schedule",
           ...(internal ? { internal: true as const } : {}),
+          ...(internal && visibleAnswer ? { visibleAnswer: true as const } : {}),
           ownerId,
           agentId,
           threadId,

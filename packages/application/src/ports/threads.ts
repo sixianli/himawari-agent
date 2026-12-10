@@ -87,6 +87,7 @@ export interface AdmitOwnerMessageInput {
   readonly resultRef: PayloadRef;
   readonly authority: ProductAuthorityFence;
   readonly internal?: true;
+  readonly visibleAnswer?: true;
 }
 
 export interface CommitAssistantMessageInput {

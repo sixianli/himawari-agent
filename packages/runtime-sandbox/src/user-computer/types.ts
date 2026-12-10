@@ -10,6 +10,7 @@ export interface UserComputerExecInput {
   readonly deadlineAt: string;
   readonly maxOutputBytes: number;
   readonly runtime?: string;
+  readonly signal?: AbortSignal;
 }
 
 export interface UserComputerExecResult {
@@ -54,6 +55,7 @@ export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_DEADLINE_PASSED",
   "COMPUTER_REQUEST_INVALID",
   "COMPUTER_SEED_FAILED",
+  "COMPUTER_CANCELLED",
 ] as const;
 
 export type UserComputerErrorCode = (typeof USER_COMPUTER_ERROR_CODES)[number];

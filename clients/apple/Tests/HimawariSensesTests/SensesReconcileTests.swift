@@ -16,8 +16,10 @@ final class RecordingSensesService: SensesService {
     func configuredRetention(_ key: String) -> Int? { nil }
     func authorization(_ item: SenseItem) async -> SenseAuthorization { authorizationValue }
     private(set) var requested: [SenseItem] = []
+    var grantedOnRequest: SenseAuthorization?
     func requestAuthorization(_ item: SenseItem) async -> SenseAuthorization {
         requested.append(item)
+        if let grantedOnRequest { authorizationValue = grantedOnRequest }
         return authorizationValue
     }
     func alwaysAllowed(_ item: SenseItem) -> Bool? { nil }
@@ -76,6 +78,25 @@ struct SensesReconcileTests {
         service.authorizationValue = .denied
         await model.refresh()
         #expect(service.stopped.contains(.clipboard))
+    }
+
+    @Test func refreshAsksAgainWhenASwitchedOnItemNowNeedsMoreSystemAccess() async throws {
+        let service = RecordingSensesService()
+        let model = try makeModel(on: .health, service: service)
+        service.authorizationValue = .notAsked
+        service.grantedOnRequest = .allowed
+        await model.refresh()
+        #expect(service.requested == [.health])
+        #expect(service.started == [.health])
+    }
+
+    @Test func refreshNeverAsksForSystemAccessForAnItemThatIsSwitchedOff() async throws {
+        let service = RecordingSensesService()
+        let model = try makeModel(on: .clipboard, service: service)
+        service.authorizationValue = .notAsked
+        await model.refresh()
+        #expect(service.requested == [.clipboard])
+        #expect(!service.requested.contains(.health))
     }
 
     @Test func refreshNeverStartsAnItemThatIsSwitchedOff() async throws {

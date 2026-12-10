@@ -18,8 +18,6 @@ import {
   type PayloadBrokerSandboxExecutionResult,
   PI_CONTAINER_RUNNER_PATH,
   PI_CONTAINER_WORKSPACE_ROOT,
-  PI_COPY_SAVE_CONTRACT,
-  PI_DIRECTORY_MOVE_CONTRACT,
   PI_FIXED_FILE_CONTRACT,
   PI_PREPARED_FILE_CONTRACT,
   PI_RESIDENT_RUNNER_FLAG,
@@ -144,8 +142,6 @@ const SRT_PREWARM_SESSIONS = ["command", "file_write"] as const;
 const CONTAINER_TOOLS = new Set(["read", "bash", "find", "grep", "ls"]);
 const HOST_PUBLICATION_CONTRACTS: ReadonlyMap<string, readonly string[]> = new Map([
   [PI_PREPARED_FILE_CONTRACT.version, ["write", "edit"]],
-  [PI_DIRECTORY_MOVE_CONTRACT.version, ["move_directory"]],
-  [PI_COPY_SAVE_CONTRACT.version, ["save_copy"]],
 ]);
 export class ProductionSandboxExecutionV2 {
   private readonly options: Options;
@@ -341,7 +337,7 @@ export class ProductionSandboxExecutionV2 {
               ? "service_start"
               : tool === "bash"
                 ? "command"
-                : ["write", "edit", "move_directory", "save_copy"].includes(tool)
+                : ["write", "edit"].includes(tool)
                   ? "verified_effect"
                   : "fixed_read";
         if (
@@ -349,17 +345,11 @@ export class ProductionSandboxExecutionV2 {
             PI_RUNNER_CONTRACT.version,
             PI_FIXED_FILE_CONTRACT.version,
             PI_PREPARED_FILE_CONTRACT.version,
-            PI_DIRECTORY_MOVE_CONTRACT.version,
-            PI_COPY_SAVE_CONTRACT.version,
           ].some((version) => version === plan.operationContract.version) ||
           ([PI_FIXED_FILE_CONTRACT.version, PI_PREPARED_FILE_CONTRACT.version].some(
             (version) => version === plan.operationContract.version,
           ) &&
             !["read", "write", "edit"].includes(tool)) ||
-          (plan.operationContract.version === PI_DIRECTORY_MOVE_CONTRACT.version) !==
-            (tool === "move_directory") ||
-          (plan.operationContract.version === PI_COPY_SAVE_CONTRACT.version) !==
-            (tool === "save_copy") ||
           plan.operationContract.kind !== kind
         )
           throw new Error("PI_RUNNER_CONTRACT_UNSUPPORTED");
@@ -379,12 +369,6 @@ export class ProductionSandboxExecutionV2 {
       )
         throw new Error("SANDBOX_SCOPE_CHANGED");
       const scope = resolved.scope;
-      if (
-        scope.schemaVersion === "sandbox-scope.v1" &&
-        scope.workspaceCopy &&
-        (plan.mode !== "foreground" || plan.operationContract.kind !== "command")
-      )
-        throw new Error("SANDBOX_COPY_CONTRACT_CHANGED");
       const privateOnly = plan.operationContract.kind === "network_only";
       if (privateOnly !== (scope.directoryGrant === null)) throw new Error("SANDBOX_SCOPE_CHANGED");
       const root =
@@ -392,11 +376,7 @@ export class ProductionSandboxExecutionV2 {
           ? undefined
           : await resolveSandboxWorkspaceRoot({ binding, scope });
       if (!privateOnly && !root) throw new Error("SANDBOX_ROOT_UNAVAILABLE");
-      if (
-        root &&
-        !(scope.schemaVersion === "sandbox-scope.v1" && scope.workspaceCopy) &&
-        scope.directoryGrant?.operations.some((operation) => operation !== "read")
-      )
+      if (root && scope.directoryGrant?.operations.some((operation) => operation !== "read"))
         await ensureHostControlDirectories(root.canonicalPath);
       const { policy, compiled } = await prepareJobPolicy({
         workspace: root?.canonicalPath ?? null,
@@ -404,9 +384,7 @@ export class ProductionSandboxExecutionV2 {
         jobId: plan.identity.jobId,
         ...(readiness ? { readinessSocketName: readiness.socketName } : {}),
         writable: Boolean(
-          scope.directoryGrant &&
-            (scope.workspaceCopy ||
-              scope.directoryGrant.operations.some((operation) => operation !== "read")),
+          scope.directoryGrant?.operations.some((operation) => operation !== "read"),
         ),
         readOnlyToolchainPaths: [binding.runtimeRoot, ...binding.readOnlyToolchainPaths],
         protectedPaths:
@@ -416,10 +394,8 @@ export class ProductionSandboxExecutionV2 {
                 ...[
                   ".env",
                   ".git",
-                  ...(plan.operation === "save_copy" ? [] : [".himawari-trash"]),
-                  ...(["write", "edit", "save_copy"].includes(plan.operation)
-                    ? []
-                    : [".himawari-recovery"]),
+                  ".himawari-trash",
+                  ...(["write", "edit"].includes(plan.operation) ? [] : [".himawari-recovery"]),
                 ].map((name) => path.join(root.canonicalPath, name)),
               ]
             : binding.protectedPaths,
@@ -451,18 +427,12 @@ export class ProductionSandboxExecutionV2 {
           PI_RUNNER_CONTRACT.version,
           PI_FIXED_FILE_CONTRACT.version,
           PI_PREPARED_FILE_CONTRACT.version,
-          PI_DIRECTORY_MOVE_CONTRACT.version,
-          PI_COPY_SAVE_CONTRACT.version,
         ].some((version) => version === plan.operationContract.version) ||
           [PI_FIXED_FILE_CONTRACT.version, PI_PREPARED_FILE_CONTRACT.version].some(
             (version) => version === plan.operationContract.version,
           ) !== Boolean(resolved.scope.fileTarget) ||
           (plan.operationContract.version === PI_PREPARED_FILE_CONTRACT.version) !==
             Boolean(resolved.scope.preparedFile) ||
-          (plan.operationContract.version === PI_DIRECTORY_MOVE_CONTRACT.version) !==
-            Boolean(resolved.scope.directoryMove) ||
-          (plan.operationContract.version === PI_COPY_SAVE_CONTRACT.version) !==
-            Boolean(resolved.scope.copySave) ||
           resolved.scope.profileRef !== "authorized-project.v1")
       )
         throw new Error("PI_RUNNER_CONTRACT_UNSUPPORTED");
@@ -1084,14 +1054,10 @@ export class ProductionSandboxExecutionV2 {
       scope.operation !== plan.operation ||
       scope.schemaVersion !== "sandbox-scope.v1" ||
       scope.profileRef !== "authorized-project.v1" ||
-      scope.workspaceCopy ||
       (plan.operationContract.version === PI_PREPARED_FILE_CONTRACT.version) !==
         Boolean(scope.preparedFile && scope.fileTarget) ||
       (plan.operationContract.version !== PI_PREPARED_FILE_CONTRACT.version &&
-        Boolean(scope.fileTarget || scope.preparedFile)) ||
-      (plan.operationContract.version === PI_DIRECTORY_MOVE_CONTRACT.version) !==
-        Boolean(scope.directoryMove) ||
-      (plan.operationContract.version === PI_COPY_SAVE_CONTRACT.version) !== Boolean(scope.copySave)
+        Boolean(scope.fileTarget || scope.preparedFile))
     )
       throw new Error("SANDBOX_SCOPE_CHANGED");
     if (
@@ -1490,11 +1456,8 @@ export class ProductionSandboxExecutionV2 {
       scope.operation !== plan.operation ||
       scope.schemaVersion !== "sandbox-scope.v1" ||
       scope.profileRef !== "authorized-project.v1" ||
-      scope.workspaceCopy ||
       scope.fileTarget ||
       scope.preparedFile ||
-      scope.directoryMove ||
-      scope.copySave ||
       !scope.directoryGrant
     )
       throw new Error("SANDBOX_SCOPE_CHANGED");

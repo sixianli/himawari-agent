@@ -295,9 +295,33 @@ export class SqliteAuthorizationReservations {
       .prepare("SELECT id FROM authorization_reservations WHERE handle_ref=?")
       .get(handleRef) as { id: string } | undefined;
     if (!row) return;
-    const record = this.get(row.id);
+    this.settle(row.id, invocationRef, now, "invocation_admitted");
+  }
+
+  commitDispatch(input: {
+    reservationId: string;
+    dispatchRef: string;
+    now: string;
+  }): AuthorizationReservation {
+    return this.db
+      .transaction(() => {
+        const record = this.get(input.reservationId);
+        if (record?.handleRef)
+          this.fail("PORT_CONFLICT", "Handle-bound reservations commit through their invocation");
+        return this.settle(input.reservationId, input.dispatchRef, input.now, "dispatched");
+      })
+      .immediate();
+  }
+
+  private settle(
+    id: string,
+    invocationRef: string,
+    now: string,
+    reasonCode: string,
+  ): AuthorizationReservation {
+    const record = this.get(id);
     if (!record) this.fail("PORT_NOT_FOUND", "Reservation disappeared during commit");
-    if (record.status === "committed" && record.invocationRef === invocationRef) return;
+    if (record.status === "committed" && record.invocationRef === invocationRef) return record;
     if (record.status !== "reserved")
       this.fail("PORT_CONFLICT", "Reservation cannot authorize another invocation");
     const grant = this.live(record, now);
@@ -314,12 +338,12 @@ export class SqliteAuthorizationReservations {
       },
       record.id,
     );
-    this.save({
+    return this.save({
       ...record,
       status: "committed",
       invocationRef,
       resolvedAt: now,
-      reasonCode: "invocation_admitted",
+      reasonCode,
     });
   }
 }

@@ -220,6 +220,7 @@ export async function qualifyProductionSandbox(
         authorize: async () => {
           throw new Error("unused");
         },
+        commitDispatch: async () => undefined,
         issue: async () => {
           throw new Error("unused");
         },

@@ -1726,15 +1726,6 @@ describe("每人一台电脑的配置", () => {
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
     expect(() => parseProductConfiguration(raw, AT)).toThrow();
   });
-
-  it("工具在电脑里跑时不能开改原目录的 move_directory 和 save_copy", () => {
-    for (const tool of ["move_directory", "save_copy"]) {
-      const raw = withComputers({ socketPath: "/run/computers.sock" }, ["read", "bash", tool]);
-      expect(() => parseProductConfiguration(raw, AT)).toThrow();
-      delete (raw["runPolicy"] as Record<string, unknown>)["userComputers"];
-      expect(parseProductConfiguration(raw, AT).runPolicy?.coding?.enabledTools).toContain(tool);
-    }
-  });
 });
 
 it("[WP-7] accepts web push only with a web-push secret and an https or mailto subject", () => {

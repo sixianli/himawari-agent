@@ -297,7 +297,7 @@ if b'REPLACE_' in new_fragment or b'S0_DB:' in new_fragment:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_FINAL_UNIT_REQUIRED')
 if sha(new_fragment) != binding['service']['newUnitSha256']:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_UNIT_NOT_BOUND')
-for filename in ['cloud-protected-prepare.mjs', 'validate-r2l6-installed.mjs', 'cloud-system-tool-bindings.mjs', 'cloud-capability-manifest.mjs', 'runtime-protection.json']:
+for filename in ['cloud-protected-prepare.mjs', 'cloud-system-tool-bindings.mjs', 'cloud-capability-manifest.mjs', 'runtime-protection.json']:
     regular(operations / filename)
 regular(Path(binding['service']['workerTokenFile']), __PKT_SERVICE_UID__, 0o600)
 initial_enabled = subprocess.run(['/usr/bin/systemctl', 'is-enabled', unit], capture_output=True, text=True, timeout=15).stdout.strip()

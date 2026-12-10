@@ -12,9 +12,9 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import type {
-  ProductionHostReadOnlyInput,
-  ProductionHostReadOnlyResult,
-} from "../src/production-host-read.js";
+  ProductionComputerToolInput,
+  ProductionComputerToolResult,
+} from "../src/production-computer-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
 import {
@@ -1311,7 +1311,7 @@ function hostCodingCall(): RuntimeToolInvocation {
   };
 }
 
-type HostExecute = (input: ProductionHostReadOnlyInput) => Promise<ProductionHostReadOnlyResult>;
+type HostExecute = (input: ProductionComputerToolInput) => Promise<ProductionComputerToolResult>;
 
 function hostOptions(f: ReturnType<typeof fixture>, execute: HostExecute) {
   return {
@@ -1352,43 +1352,15 @@ function hostOptions(f: ReturnType<typeof fixture>, execute: HostExecute) {
           maxFrequency: { count: 1, intervalMs: null },
         },
       })),
+      commitDispatch: async () => undefined,
       issue: vi.fn(async () => {
         throw new Error("must not issue");
       }),
-      hostReadOnly: { execute },
+      computer: { execute },
     },
     completeSandboxToolResult: vi.fn(async () => null),
   };
 }
-
-it("[R2-P1] recovers a saved host read result instead of rejecting it", async () => {
-  const f = fixture();
-  const execute = vi.fn(
-    async (_input: ProductionHostReadOnlyInput): Promise<ProductionHostReadOnlyResult> => ({
-      modelContent: "pi-result.v1",
-      isError: false,
-      errorCode: null,
-    }),
-  );
-  const call = hostCodingCall();
-  const tool = new ProductionRuntimeTools(hostOptions(f, execute));
-  await tool.listAuthorized(call.runId, []);
-  const first = await tool.execute(call);
-  expect(first).toMatchObject({ outcome: "succeeded", dispatchState: "accepted" });
-  expect(execute).toHaveBeenCalledTimes(1);
-  const recovered = await tool.recoverResult(call, {
-    toolCallId: call.toolCallId,
-    capabilityRef: call.capabilityRef,
-    invocationId: "runtime-tool:test",
-    jobId: "job:test",
-    continuationRef: call.context?.continuationRef ?? ("payload:continuation" as PayloadRef),
-  });
-  expect(recovered).toMatchObject({
-    outcome: "succeeded",
-    modelContent: "pi-result.v1",
-    dispatchState: "accepted",
-  });
-});
 
 describe("[R2-T14] failed command output for the model", () => {
   const envelope = (overrides: Record<string, unknown> = {}) => ({
@@ -1876,7 +1848,7 @@ it("does not offer recall when memory is not configured", async () => {
 it("[NL-1] marks only service-process read-only tools for parallel execution", async () => {
   const f = fixture();
   const execute = vi.fn(
-    async (_input: ProductionHostReadOnlyInput): Promise<ProductionHostReadOnlyResult> => ({
+    async (_input: ProductionComputerToolInput): Promise<ProductionComputerToolResult> => ({
       modelContent: "unused",
       isError: false,
       errorCode: null,
@@ -1959,7 +1931,7 @@ it("[NL-11] tells the model how to continue reading a long page with offset", as
 it("exposes task management only when a task can start or bash can move to the background", async () => {
   const f = fixture();
   const execute = vi.fn(
-    async (_input: ProductionHostReadOnlyInput): Promise<ProductionHostReadOnlyResult> => ({
+    async (_input: ProductionComputerToolInput): Promise<ProductionComputerToolResult> => ({
       modelContent: "unused",
       isError: false,
       errorCode: null,
@@ -2051,11 +2023,14 @@ it("[PR-B] marks task tools that only a task handle brings, so they stay out of 
 
 it("[BG-8] gives a bash command its own 30-minute limit instead of the 5-minute answer limit", async () => {
   const f = fixture();
+  const issued: string[] = [];
   const base = hostOptions(
     f,
-    vi.fn(async () => ({ modelContent: "unused", isError: false, errorCode: null })),
+    vi.fn(async (input: ProductionComputerToolInput) => {
+      issued.push(input.deadlineAt);
+      return { modelContent: "ok", isError: false, errorCode: null };
+    }),
   );
-  const issued: string[] = [];
   const deadlines: (string | undefined)[] = [];
   const options = {
     ...base,
@@ -2084,10 +2059,6 @@ it("[BG-8] gives a bash command its own 30-minute limit instead of the 5-minute 
           maxFrequency: { count: 1, intervalMs: null },
         },
       })),
-      issue: vi.fn(async (input: { expiresAt: string }) => {
-        issued.push(input.expiresAt);
-        throw new Error("STOP_AFTER_HANDLE");
-      }),
     },
   };
   const tools = new ProductionRuntimeTools(options);
@@ -2101,10 +2072,9 @@ it("[BG-8] gives a bash command its own 30-minute limit instead of the 5-minute 
   await tools.execute(bash).catch(() => undefined);
   await tools.execute(bash).catch(() => undefined);
   expect(deadlines.slice(0, 2)).toEqual(["2026-09-06T00:30:00.000Z", "2026-09-06T00:30:00.000Z"]);
-  expect(issued).toEqual([hostGrant.expiresAt, hostGrant.expiresAt]);
+  expect(issued).toEqual(["2026-09-06T00:30:00.000Z"]);
   const read = { ...hostCodingCall(), executionDeadlineAt: "2026-09-06T00:05:00.000Z" };
   await tools.execute(read).catch(() => undefined);
-  expect(issued).toHaveLength(2);
   expect(deadlines.at(-1)).toBe("2026-09-06T00:05:00.000Z");
 });
 
@@ -2140,17 +2110,7 @@ function everyToolOptions(f: ReturnType<typeof fixture>) {
     ...base,
     coding: {
       ...base.coding,
-      enabledTools: [
-        "read",
-        "write",
-        "edit",
-        "bash",
-        "find",
-        "grep",
-        "ls",
-        "move_directory",
-        "save_copy",
-      ] as const,
+      enabledTools: ["read", "write", "edit", "bash", "find", "grep", "ls"] as const,
     },
     publicSearch: route,
     publicFetch: route,
@@ -2535,8 +2495,6 @@ const EVERY_TOOL_NAMES = [
   "find",
   "grep",
   "ls",
-  "move_directory",
-  "save_copy",
   "web_search",
   "web_fetch",
   "authorized_945a82d2850afbce529963f7",
@@ -2557,11 +2515,11 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "deba44207d68291b51d7b70077e01d8b3583e84d33c9d57c7e5dbf6042596c8a";
+  "df3c4039894bc4e1514e67e54caa03dd5e432c3e261b9e83aebbe5899b80775c";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "9225ec80ab1a3570e6c5ddbf0d9625eabe0c19db77ac75488c243b9b18756c46";
+  "79a69f39d1ecec73d31a9f6c775d66280c93309b06384cf7e0f4a20f2137d897";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "18ab8b936f85831591d87c1f8b6083f62c608dac4d086307d8e82bedb9d2fe6f";
+  "afef0288ddc926bfb266bb6916d75429e7ba449cf82967fdde482c2d04f04557";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>

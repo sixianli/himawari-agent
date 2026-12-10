@@ -25,7 +25,6 @@ import {
   ConstrainedHostFileSystem,
   createPiFilePublicationJournal,
   verifiedPiWriteFailure,
-  verifyPiWriteEvidence,
 } from "@himawari-agent/platform-node";
 import { compileSandboxPolicy, prepareSandboxJobHost } from "@himawari-agent/runtime-sandbox";
 import { resolveReadOnlyToolchainPaths } from "@himawari-agent/testing/read-only-toolchain";
@@ -373,69 +372,6 @@ describe("prepared files through the installed runner", () => {
       expect(await readFile(f.filename, "utf8")).toBe("later user edit");
     },
   );
-  it("runs the installed no-overwrite directory program and verifies the original inode", async () => {
-    const f = await setup("write");
-    const workspace = f.input.workspace;
-    await mkdir(path.join(workspace, "reports"));
-    await writeFile(path.join(workspace, "reports/note.txt"), "retained");
-    const root = await stat(workspace),
-      source = await stat(path.join(workspace, "reports"));
-    const rootIdentity = { device: String(root.dev), inode: String(root.ino) };
-    const sourceIdentity = { device: String(source.dev), inode: String(source.ino) };
-    const { fileTarget: _file, preparedFile: _prepared, ...base } = f.input.scope;
-    const scope = sandboxScopeSchema.parse({
-      ...base,
-      operation: "move_directory",
-      directoryGrant: { ...base.directoryGrant, operations: ["read", "move"] },
-      directoryMove: {
-        schemaVersion: "sandbox-directory-move.v1",
-        sourceRelativePath: "reports",
-        destinationRelativePath: "archive",
-        sourceIdentity,
-        sourceLineage: [rootIdentity, sourceIdentity],
-        destinationLineage: [rootIdentity],
-      },
-    });
-    const parameters = { path: "reports", destination: "archive" };
-    const input: PiRunnerInput = {
-      ...f.input,
-      tool: "move_directory",
-      scope,
-      parametersJson: JSON.stringify(parameters),
-    };
-    const result = await run(input);
-    expect(result, result.err).toMatchObject({ code: 0, err: "" });
-    const verification = {
-      bytes: Buffer.from(result.out),
-      parameters,
-      scope,
-      workspace,
-      plan: {
-        operation: "move_directory",
-        identity: { toolCallId: scope.toolCallId },
-        operationContract: {
-          ref: "pi-coding-tool",
-          version: "4",
-          kind: "verified_effect" as const,
-          verifierRef: "host-directory-move",
-          verifierVersion: "1",
-          targetRef: "pi-input:source-destination",
-        },
-      },
-    };
-    expect(verifyPiWriteEvidence(verification)).toBe("published");
-    const changed = JSON.parse(result.out);
-    changed.verifiedMove.inode = "999999";
-    expect(() =>
-      verifyPiWriteEvidence({ ...verification, bytes: Buffer.from(JSON.stringify(changed)) }),
-    ).toThrow("PI_WRITE_EVIDENCE_INVALID");
-    expect((await stat(path.join(workspace, "archive"))).ino).toBe(source.ino);
-    expect(await readFile(path.join(workspace, "archive/note.txt"), "utf8")).toBe("retained");
-    await expect(stat(path.join(workspace, "reports"))).rejects.toMatchObject({ code: "ENOENT" });
-    expect((await run(input)).code).toBe(1);
-    expect(await readFile(path.join(workspace, "archive/note.txt"), "utf8")).toBe("retained");
-  });
-
   it("never certifies no effect once the publication syscall was durably armed", async () => {
     const f = await setup("edit");
     const journal = createPiFilePublicationJournal(f.input);

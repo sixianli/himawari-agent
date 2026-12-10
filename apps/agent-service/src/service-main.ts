@@ -69,7 +69,6 @@ import {
   createGmailSender,
   createGoogleOAuth,
   createWebPushSender,
-  DescriptorRelativeReadOnly,
   DeviceActionHub,
   DeviceNotificationHub,
   DevicePresence,
@@ -293,7 +292,6 @@ const MACHINE_SAMPLE_INTERVAL_MS = 60_000;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const STARTUP_RETRY_DELAY_MS = 50;
-const ARTIFACT_RECONCILE_DELAY_MS = 60_000;
 const MAXIMUM_BODY_BYTES = 65_536;
 const MAXIMUM_PAYLOAD_BYTES = 48 * 1024;
 const PI_FILE_PREPARATION_MEMORY_BYTES = 256 * 1024 * 1024;
@@ -1307,7 +1305,6 @@ export async function startTenantRuntime(
       onReadFailed: (failure) =>
         writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
     });
-    const hostReadOnlyPort = new DescriptorRelativeReadOnly();
     const computer = await createConfiguredComputerTools(configuration, clock);
     const skillCatalog = loadSkillCatalog();
     const skillTools = new ProductionSkillTools({
@@ -1327,8 +1324,6 @@ export async function startTenantRuntime(
       authority: invocationAuthority,
       clock,
       ids,
-      hostReadOnlyPort,
-      workspaceSnapshotPort: hostReadOnlyPort,
       ...(hostWeb ? { hostWeb } : {}),
       ...(computer ? { computer } : {}),
       externalTag: async () => {
@@ -1343,17 +1338,6 @@ export async function startTenantRuntime(
       ...(automaticReview ? { automaticReview } : {}),
       ...(workspaceAuto ? { workspaceAuto } : {}),
     });
-    const reconcileTimer = setTimeout(() => {
-      void fileReadServices.reconcileDeletedArtifacts?.().catch((error: unknown) => {
-        writeServiceDiagnostic(errorOutput, {
-          component: "agent-service",
-          event: "thread.artifact.reconcile_failed",
-          code: stableErrorCode(error),
-        });
-      });
-    }, ARTIFACT_RECONCILE_DELAY_MS);
-    reconcileTimer.unref();
-    runtimeTimers.add(reconcileTimer);
     let workerSandboxSupport: SandboxExecutionSupport | undefined;
     const taskEnvironmentConfiguration = configuration.taskEnvironments;
     const sandboxServices = await createProductionSandboxServices({

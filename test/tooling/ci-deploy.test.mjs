@@ -87,12 +87,12 @@ function workspace() {
       '[ -n "$FAKE_HOST_SYSTEM_EXIT" ] || FAKE_HOST_SYSTEM_EXIT=0',
       '[ -n "$FAKE_HEARTBEAT_INSTALLED" ] || FAKE_HEARTBEAT_INSTALLED=1',
       '[ -n "$FAKE_HEARTBEAT_EXIT" ] || FAKE_HEARTBEAT_EXIT=0',
-      '[ -n "$FAKE_IO_LIMITS_EXIT" ] || FAKE_IO_LIMITS_EXIT=0',
+      '[ -n "$FAKE_WRITEBACK_EXIT" ] || FAKE_WRITEBACK_EXIT=0',
       `echo "$command" >> ${repo}-remote.log`,
       'case "$command" in',
       '  "test -f /etc/himawari-backup/settings.json") exit "$FAKE_BACKUP_INSTALLED" ;;',
       "  *install-backup.sh*refresh) exit 0 ;;",
-      '  *"systemctl set-property"*) exit "$FAKE_IO_LIMITS_EXIT" ;;',
+      '  *"systemctl set-property"*) exit "$FAKE_WRITEBACK_EXIT" ;;',
       '  *"himawari-backup run"*) exit "$FAKE_BACKUP_EXIT" ;;',
       '  "test -f /etc/himawari-heartbeat/healthcheck-url") exit "$FAKE_HEARTBEAT_INSTALLED" ;;',
       '  *install-heartbeat.sh*) exit "$FAKE_HEARTBEAT_EXIT" ;;',
@@ -340,7 +340,7 @@ describe("ci-deploy.sh", () => {
     );
   });
 
-  it("rate limits the packet builder and the backup so they cannot starve the live database", () => {
+  it("caps unwritten data instead of rate limiting the packet builder and the backup, so their writes never queue in front of the live database", () => {
     const { repo, fakeSsh } = workspace();
     const second = commitFile(repo, "src/app.ts", "changed");
     const child = run(repo, {
@@ -350,27 +350,34 @@ describe("ci-deploy.sh", () => {
       FAKE_BACKUP_INSTALLED: "0",
     });
     const output = child.stdout;
-    expect(output.indexOf("CI_DEPLOY_IO_LIMITS")).toBeGreaterThan(-1);
-    expect(output.indexOf("CI_DEPLOY_IO_LIMITS")).toBeLessThan(output.indexOf("CI_DEPLOY_PREPARE"));
+    expect(output.indexOf("CI_DEPLOY_WRITEBACK")).toBeGreaterThan(-1);
+    expect(output.indexOf("CI_DEPLOY_WRITEBACK")).toBeLessThan(
+      output.indexOf("CI_DEPLOY_BACKUP_START"),
+    );
+    expect(output.indexOf("CI_DEPLOY_WRITEBACK")).toBeLessThan(output.indexOf("CI_DEPLOY_PREPARE"));
     const log = readFileSync(`${repo}-remote.log`, "utf8");
-    expect(log).toMatch(/systemctl set-property user-\$\{uid\}\.slice/);
-    expect(log).toContain("IOReadBandwidthMax='/var/lib/himawari 20M'");
-    expect(log).toContain("IOWriteBandwidthMax='/var/lib/himawari 20M'");
+    expect(log).toContain(
+      "printf 'vm.dirty_background_bytes = %s\\nvm.dirty_bytes = %s\\n' '16777216' '67108864' > /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -p /etc/sysctl.d/60-himawari-writeback.conf",
+    );
     expect(log).toMatch(
-      /systemd-run --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 -p IOReadBandwidthMax='\/var\/lib\/himawari 15M' -p IOWriteBandwidthMax='\/var\/lib\/himawari 15M' \/usr\/bin\/python3 -I \/usr\/local\/sbin\/himawari-backup run --reason pre-deploy/,
+      /systemctl set-property user-\$\{uid\}\.slice IOReadBandwidthMax= IOWriteBandwidthMax= CPUWeight=20/,
+    );
+    expect(log).not.toMatch(/BandwidthMax='/);
+    expect(log).toContain(
+      "/usr/bin/systemd-run --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy",
     );
   });
 
-  it("keeps deploying and says so when the rate limits cannot be applied", () => {
+  it("keeps deploying and says so when the cap on unwritten data cannot be applied", () => {
     const { repo, fakeSsh } = workspace();
     const second = commitFile(repo, "src/app.ts", "changed");
     const child = run(repo, {
       HIMAWARI_PACKET_HOST: "198.51.100.9",
       HIMAWARI_PACKET_SSH: fakeSsh,
       HIMAWARI_DEPLOY_COMMIT: second,
-      FAKE_IO_LIMITS_EXIT: "1",
+      FAKE_WRITEBACK_EXIT: "1",
     });
-    expect(child.stderr).toContain("CI_DEPLOY_IO_LIMITS_NOT_APPLIED");
+    expect(child.stderr).toContain("CI_DEPLOY_WRITEBACK_NOT_APPLIED");
     expect(child.stdout).toContain("CI_DEPLOY_PREPARE");
   });
 

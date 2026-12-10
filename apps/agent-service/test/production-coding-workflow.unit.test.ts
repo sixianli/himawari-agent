@@ -104,6 +104,7 @@ function fixture() {
   const services: ProductionFileReadServices = {
     binding: async () => binding,
     authorize,
+    commitDispatch: vi.fn(async () => undefined),
     issue: vi.fn(async () => {
       throw new Error("must not issue before permission");
     }),
@@ -336,15 +337,11 @@ it("rejects invalid public search queries before disclosure approval", async () 
   expect(f.authorize).not.toHaveBeenCalled();
 });
 
-it("discloses a configured provider chain to every provider and freezes it into the program input", async () => {
-  const f = fixture();
-  f.services.binding = async () => ({
-    ...f.binding,
-    grant: null,
-    providers: ["exa-public", "deepseek"],
-  });
-  const issue = vi.fn(async () => ({ ref: "handle:search" }));
-  const services = { ...f.services, authorize: allowRead(), issue } as unknown as typeof f.services;
+it("discloses a configured provider chain to every provider and sends it to the host web search", async () => {
+  const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
+    async () => ({ ok: true, code: null, output: "{}" }),
+  );
+  const { f, services } = hostWebFixture(execute);
   await executeProductionCodingRequest(
     { ...f.call, capabilityRef: "coding.web_search", arguments: { query: "Tokyo forecast" } },
     "web_search",
@@ -361,48 +358,15 @@ it("discloses a configured provider chain to every provider and freezes it into 
     }),
     undefined,
   );
-  expect(f.values.get("input")).toEqual({
-    query: "Tokyo forecast",
-    providers: ["exa-public", "deepseek"],
-  });
-});
-it("grants only the configured provider secret by name and keeps its value out of the program input", async () => {
-  const f = fixture();
-  f.services.binding = async () => ({
-    ...f.binding,
-    grant: null,
-    providers: ["deepseek", "exa-public"],
-    providerSecrets: [
-      {
-        provider: "deepseek",
-        secretRef: "deepseek-web",
-        secretVersion: "v1",
-        purpose: "web-provider",
-      },
-    ],
-  });
-  const issue = vi.fn(async (_input: { secretRefs: unknown }) => ({ ref: "handle:search" }));
-  const services = { ...f.services, authorize: allowRead(), issue } as unknown as typeof f.services;
-  await executeProductionCodingRequest(
-    { ...f.call, capabilityRef: "coding.web_search", arguments: { query: "Tokyo forecast" } },
-    "web_search",
-    services,
-    f.ctx,
+  expect(execute).toHaveBeenCalledWith(
+    expect.objectContaining({ providers: ["exa-public", "deepseek"] }),
   );
-  expect(issue.mock.calls[0]?.[0].secretRefs).toEqual([
-    { secretRef: "deepseek-web", secretVersion: "v1", purpose: "web-provider" },
-  ]);
-  expect(f.values.get("input")).toEqual({
-    query: "Tokyo forecast",
-    providers: ["deepseek", "exa-public"],
-    secretRefs: { deepseek: "deepseek-web" },
-  });
 });
-it("fetches a public page through the provider with the configured size and no model-chosen fields", async () => {
-  const f = fixture();
-  f.services.binding = async () => ({ ...f.binding, grant: null });
-  const issue = vi.fn(async () => ({ ref: "handle:fetch" }));
-  const services = { ...f.services, authorize: allowRead(), issue } as unknown as typeof f.services;
+it("fetches a public page through the host with the configured size and no model-chosen fields", async () => {
+  const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
+    async () => ({ ok: true, code: null, output: "page" }),
+  );
+  const { f, services } = hostWebFixture(execute);
   await executeProductionCodingRequest(
     { ...f.call, capabilityRef: "coding.web_fetch", arguments: { url: "https://example.org/a" } },
     "web_fetch",
@@ -410,24 +374,22 @@ it("fetches a public page through the provider with the configured size and no m
     f.ctx,
   );
   expect(services.authorize).toHaveBeenCalledWith(
-    expect.objectContaining({
-      operation: "web_fetch",
-      recipients: [f.binding.modelIdentity, "https://mcp.exa.ai"],
-      targets: expect.arrayContaining([{ type: "network-domain", ref: "mcp.exa.ai:443" }]),
-      sideEffect: "none",
-    }),
+    expect.objectContaining({ operation: "web_fetch", sideEffect: "none" }),
     undefined,
   );
-  expect(f.values.get("input")).toEqual({
-    url: "https://example.org/a",
-    maximumBytes: f.binding.maximumBytes,
-  });
+  expect(execute).toHaveBeenCalledWith(
+    expect.objectContaining({
+      tool: "web_fetch",
+      arguments: { url: "https://example.org/a" },
+      maximumBytes: f.binding.maximumBytes,
+    }),
+  );
 });
-it("[NL-11] passes the model's continuation offset to the fetch program", async () => {
-  const f = fixture();
-  f.services.binding = async () => ({ ...f.binding, grant: null });
-  const issue = vi.fn(async () => ({ ref: "handle:fetch" }));
-  const services = { ...f.services, authorize: allowRead(), issue } as unknown as typeof f.services;
+it("[NL-11] passes the model's continuation offset to the host web fetch", async () => {
+  const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
+    async () => ({ ok: true, code: null, output: "page" }),
+  );
+  const { f, services } = hostWebFixture(execute);
   await executeProductionCodingRequest(
     {
       ...f.call,
@@ -438,72 +400,27 @@ it("[NL-11] passes the model's continuation offset to the fetch program", async 
     services,
     f.ctx,
   );
-  expect(f.values.get("input")).toEqual({
-    url: "https://example.org/a",
-    offset: 102400,
-    maximumBytes: f.binding.maximumBytes,
-  });
-});
-it("answers a repeated approved search from host memory without a second provider request", async () => {
-  const memory = new WebToolMemory();
-  const run = async (toolCallId: string) => {
-    const f = fixture();
-    f.services.binding = async () => ({ ...f.binding, grant: null });
-    const issue = vi.fn(async () => ({ ref: `handle:${toolCallId}` }));
-    const services = {
-      ...f.services,
-      authorize: allowRead(),
-      issue,
-      webMemory: memory,
-    } as unknown as typeof f.services;
-    const result = await executeProductionCodingRequest(
-      {
-        ...f.call,
-        toolCallId,
-        capabilityRef: "coding.web_search",
-        arguments: { query: "Tokyo  Forecast" },
-      },
-      "web_search",
-      services,
-      f.ctx,
-    );
-    return { f, issue, services, result };
-  };
-  const first = await run("call-a");
-  expect(first.f.ctx.phase).toHaveBeenCalledTimes(1);
-  const second = await run("call-b");
-  expect(second.services.authorize).toHaveBeenCalledTimes(1);
-  expect(second.issue).not.toHaveBeenCalled();
-  expect(second.f.ctx.phase).not.toHaveBeenCalled();
-  expect(second.result).toMatchObject({
-    outcome: "succeeded",
-    dispatchState: "not_sent",
-    modelContent: "actual tool result",
-  });
-  expect(second.f.values.get("host-result")).toEqual(second.result);
+  expect(execute).toHaveBeenCalledWith(
+    expect.objectContaining({ arguments: { url: "https://example.org/a", offset: 102400 } }),
+  );
 });
 it.each([
-  { url: "http://localhost:8080/admin" },
-  { url: "http://192.168.1.10/" },
-  { url: "file:///etc/passwd" },
-  { url: "https://example.org/", maximumBytes: 1 },
-  { url: "https://example.org/", offset: -1 },
-  { url: "https://example.org/", offset: 1.5 },
-  { url: "https://example.org/", offset: "100" },
-  { url: "https://example.org/", offset: 10_000_001 },
-])("rejects a private or widened fetch request %j before disclosure", async (args) => {
+  ["web_search", { query: "Tokyo forecast" }, "WEB_SEARCH_UNAVAILABLE"],
+  ["web_fetch", { url: "https://example.org/a" }, "WEB_FETCH_UNAVAILABLE"],
+] as const)("反向：没有网页直连时 %s 不执行，也不发沙箱", async (tool, args, code) => {
   const f = fixture();
   f.services.binding = async () => ({ ...f.binding, grant: null });
+  const services = { ...f.services, authorize: allowRead() } as unknown as typeof f.services;
   const result = await executeProductionCodingRequest(
-    { ...f.call, capabilityRef: "coding.web_fetch", arguments: args },
-    "web_fetch",
-    f.services,
+    { ...f.call, capabilityRef: `coding.${tool}`, arguments: args },
+    tool,
+    services,
     f.ctx,
   );
-  expect(result.errorCode).toBe("WEB_FETCH_INPUT_INVALID");
-  expect(f.authorize).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ outcome: "failed", errorCode: code });
+  expect(f.services.issue).not.toHaveBeenCalled();
+  expect(f.ctx.phase).not.toHaveBeenCalled();
 });
-
 it("passes cancellation to coding authorization before a handle or file effect exists", async () => {
   const f = fixture();
   const controller = new AbortController();
@@ -671,124 +588,6 @@ it("replays a verified Worker conflict as accepted without dispatching or renewi
   expect(f.services.issue).not.toHaveBeenCalled();
   expect(f.ctx.phase).not.toHaveBeenCalled();
 });
-it("freezes both directory move paths under the original move permission", async () => {
-  const f = fixture();
-  f.services.binding = async () => ({
-    ...f.binding,
-    grant: { ...f.binding.grant, operations: ["read", "move"] },
-  });
-  const call = {
-    ...f.call,
-    capabilityRef: "coding.move_directory",
-    arguments: { path: "reports", destination: "archive" },
-  };
-  await executeProductionCodingRequest(call, "move_directory", f.services, f.ctx);
-  expect(f.authorize).toHaveBeenCalledWith(
-    expect.objectContaining({
-      operation: "move_directory",
-      targets: expect.arrayContaining([
-        { type: "file-path", ref: "reports" },
-        { type: "destination-path", ref: "archive" },
-      ]),
-    }),
-    undefined,
-  );
-  f.authorize.mockClear();
-  expect(
-    await executeProductionCodingRequest(
-      { ...call, arguments: { path: "reports", destination: "../outside" } },
-      "move_directory",
-      f.services,
-      f.ctx,
-    ),
-  ).toMatchObject({ outcome: "failed" });
-  expect(f.authorize).not.toHaveBeenCalled();
-});
-
-it.each(["create", "update", "move", "trash"] as const)(
-  "authorizes the actual prepared copy %s effect",
-  async (operation) => {
-    const f = fixture();
-    f.services.binding = async () => ({
-      ...f.binding,
-      grant: { ...f.binding.grant, operations: ["read", operation] },
-      copySaveOperation: { id: "prepared:copy", operation, canonicalHash: "sha256:copy" },
-    });
-    const call = {
-      ...f.call,
-      capabilityRef: "coding.save_copy",
-      arguments: { operationId: "prepared:copy", expectedHash: "sha256:copy" },
-    };
-    await executeProductionCodingRequest(call, "save_copy", f.services, f.ctx);
-    expect(f.authorize).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionKind: operation === "trash" ? "DELETE" : "CREATE_OR_UPDATE",
-        targets: expect.arrayContaining([
-          { type: "prepared-file-operation", ref: "prepared:copy" },
-        ]),
-      }),
-      undefined,
-    );
-    f.authorize.mockClear();
-    expect(
-      await executeProductionCodingRequest(
-        { ...call, arguments: { ...call.arguments, expectedHash: "changed" } },
-        "save_copy",
-        f.services,
-        f.ctx,
-      ),
-    ).toMatchObject({ outcome: "failed" });
-    expect(f.authorize).not.toHaveBeenCalled();
-  },
-);
-
-it("[R2-P1] executes read-only tools in the host process and reuses the saved result", async () => {
-  const f = fixture();
-  const execute = vi.fn(async () => ({
-    modelContent: "pi-result.v1",
-    isError: false,
-    errorCode: null,
-  }));
-  const services = { ...f.services, authorize: allowRead(), hostReadOnly: { execute } };
-  const call = { ...f.call, capabilityRef: "coding.read", arguments: { path: "notes.txt" } };
-  const first = await executeProductionCodingRequest(call, "read", services, f.ctx);
-  expect(first).toMatchObject({
-    outcome: "succeeded",
-    dispatchState: "accepted",
-    modelContent: "pi-result.v1",
-    executionTiming: expect.any(Object),
-  });
-  expect(execute).toHaveBeenCalledTimes(1);
-  expect(f.ctx.phase).not.toHaveBeenCalled();
-  expect(f.services.issue).not.toHaveBeenCalled();
-  const second = await executeProductionCodingRequest(call, "read", services, f.ctx);
-  expect(second).toMatchObject({
-    outcome: "succeeded",
-    dispatchState: "accepted",
-    modelContent: "pi-result.v1",
-  });
-  expect(execute).toHaveBeenCalledTimes(1);
-});
-
-it("[R2-P1] marks a host read that ran and failed as dispatched, not as not sent", async () => {
-  const f = fixture();
-  const execute = vi.fn(async () => ({
-    modelContent: "ENOENT: no such file or directory, open 'missing.txt'",
-    isError: true,
-    errorCode: "ENOENT",
-  }));
-  const services = { ...f.services, authorize: allowRead(), hostReadOnly: { execute } };
-  const call = { ...f.call, capabilityRef: "coding.read", arguments: { path: "missing.txt" } };
-  const result = await executeProductionCodingRequest(call, "read", services, f.ctx);
-  expect(result).toMatchObject({
-    outcome: "failed",
-    dispatchState: "accepted",
-    errorCode: "ENOENT",
-    executionTiming: expect.any(Object),
-  });
-  expect(execute).toHaveBeenCalledTimes(1);
-});
-
 it("[R2-P1] keeps a read rejected before execution as not sent", async () => {
   const f = fixture();
   const execute = vi.fn(async () => ({
@@ -845,8 +644,52 @@ describe("工具在主人自己的电脑里跑", () => {
     );
     const services = { ...f.services, authorize: allowRead(), computer: { execute } };
     const call = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "pwd" } };
-    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    const stop = new AbortController();
+    await executeProductionCodingRequest(call, "bash", services, { ...f.ctx, signal: stop.signal });
     expect(execute.mock.calls[0]?.[0]).toMatchObject({ tool: "bash", relativePath: null });
+    expect(execute.mock.calls[0]?.[0].signal).toBe(stop.signal);
+  });
+
+  it("真正交给电脑之前才记一次授权用量；记不上就不执行", async () => {
+    const f = fixture();
+    const order: string[] = [];
+    const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
+      async () => {
+        order.push("execute");
+        return { modelContent: "pi-result.v1", isError: false, errorCode: null };
+      },
+    );
+    const commitDispatch = vi.fn<ProductionFileReadServices["commitDispatch"]>(async () => {
+      order.push("commit");
+    });
+    const services = {
+      ...f.services,
+      authorize: allowRead(),
+      commitDispatch,
+      computer: { execute },
+    };
+    const call = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "pwd" } };
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(order).toEqual(["commit", "execute"]);
+    expect(commitDispatch.mock.calls[0]?.[0]).toMatchObject({ decision: "ALLOW" });
+    expect(typeof commitDispatch.mock.calls[0]?.[1]).toBe("string");
+
+    const g = fixture();
+    const refused = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>();
+    const blocked = {
+      ...g.services,
+      authorize: allowRead(),
+      commitDispatch: vi.fn<ProductionFileReadServices["commitDispatch"]>(async () => {
+        throw new Error("reservation expired");
+      }),
+      computer: { execute: refused },
+    };
+    expect(await executeProductionCodingRequest(call, "bash", blocked, g.ctx)).toMatchObject({
+      outcome: "failed",
+      dispatchState: "not_sent",
+      errorCode: "AUTHORIZATION_COMMIT_FAILED",
+    });
+    expect(refused).not.toHaveBeenCalled();
   });
 
   it("反向：工作目录以外的路径不交给电脑", async () => {
@@ -861,6 +704,26 @@ describe("工具在主人自己的电脑里跑", () => {
     });
     expect(execute).not.toHaveBeenCalled();
   });
+
+  it.each(["read", "write", "bash"] as const)(
+    "反向：没开每人一台电脑时 %s 不执行，也不发沙箱",
+    async (tool) => {
+      const f = fixture();
+      const services = { ...f.services, authorize: allowRead() };
+      const call = {
+        ...f.call,
+        capabilityRef: `coding.${tool}`,
+        arguments: tool === "bash" ? { command: "ls" } : { path: "note.txt", content: "x" },
+      };
+      expect(await executeProductionCodingRequest(call, tool, services, f.ctx)).toMatchObject({
+        outcome: "failed",
+        dispatchState: "not_sent",
+        errorCode: "CODING_COMPUTER_UNAVAILABLE",
+      });
+      expect(f.services.issue).not.toHaveBeenCalled();
+      expect(f.ctx.phase).not.toHaveBeenCalled();
+    },
+  );
 
   it("发出去以后服务重启、没拿到结果时报结果未知，不重做", async () => {
     const f = fixture();
@@ -925,7 +788,8 @@ describe("工具在主人自己的电脑里跑", () => {
                 throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.TARGET_MISSING);
               return new TextEncoder().encode(content);
             },
-            inspectEntry: async () => "file" as const,
+            inspectEntry: async ({ relativePath }: { relativePath: string }) =>
+              files[relativePath] === undefined ? null : ("file" as const),
           }),
         },
       },
@@ -965,6 +829,32 @@ describe("工具在主人自己的电脑里跑", () => {
     ]);
     expect(rows[0]?.copyRef).toMatch(/^copy:/);
     expect(copies.size).toBe(1);
+  });
+
+  it("[产物] 电脑里后一条 bash 删掉了早先登记的文件，那条记录标成已删除，还在的文件不动", async () => {
+    const files: Record<string, string> = { "report-v1.docx": "v1", "notes.md": "n" };
+    const changed = [
+      { path: "report-v1.docx", sizeBytes: 2 },
+      { path: "notes.md", sizeBytes: 1 },
+    ];
+    const { f, rows, services } = computerArtifactFixture(files, changed);
+    const first = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "make" } };
+    await executeProductionCodingRequest(first, "bash", services, f.ctx);
+    delete files["report-v1.docx"];
+    files["report.docx"] = "v2";
+    changed.splice(0, changed.length, { path: "report.docx", sizeBytes: 2 });
+    const second = fixture();
+    if (f.ctx.saveCopy) second.ctx.saveCopy = f.ctx.saveCopy;
+    const rename = {
+      ...f.call,
+      toolCallId: "call:rename",
+      capabilityRef: "coding.bash",
+      arguments: { command: "mv report-v1.docx report.docx" },
+    };
+    await executeProductionCodingRequest(rename, "bash", services, second.ctx);
+    expect(rows.find((row) => row.path === "report-v1.docx")?.deletedAt).toBe(now);
+    expect(rows.find((row) => row.path === "notes.md")?.deletedAt).toBeNull();
+    expect(rows.find((row) => row.path === "report.docx")?.deletedAt).toBeNull();
   });
 
   it("[产物] 电脑里 write 写出来的文件按路径登记，重放同一次调用不重复登记", async () => {
@@ -1127,30 +1017,6 @@ it("[mask-not-block] masks secrets in a search query once at entry and sends, ca
   expect(sent[2]).toBe("Tokyo forecast");
 });
 
-it("[mask-not-block] saves the masked query as the sandboxed search program input", async () => {
-  const f = fixture();
-  f.services.binding = async () => ({ ...f.binding, grant: null });
-  const issue = vi.fn(async () => ({ ref: "handle:search" }));
-  const services = {
-    ...f.services,
-    authorize: allowRead(),
-    issue,
-    externalTag,
-  } as unknown as typeof f.services;
-  const result = await executeProductionCodingRequest(
-    {
-      ...f.call,
-      capabilityRef: "coding.web_search",
-      arguments: { query: `deploy ${webToken()} failing` },
-    },
-    "web_search",
-    services,
-    f.ctx,
-  );
-  expect(result.errorCode).not.toBe("WEB_SEARCH_INPUT_INVALID");
-  expect(f.values.get("input")).toEqual({ query: "deploy [密钥] failing" });
-});
-
 it.each([
   ["web_search", { query: "Tokyo forecast" }, "WEB_SEARCH_UNAVAILABLE"],
   ["web_fetch", { url: "https://example.org/a" }, "WEB_FETCH_UNAVAILABLE"],
@@ -1206,29 +1072,24 @@ it.each([
   ],
   ["https://example.org/a?page=2", "https://example.org/a?page=2"],
 ])(
-  "[mask-not-block] cleans a fetch url %s once at entry and saves that value",
+  "[mask-not-block] cleans a fetch url %s once at entry and sends that value",
   async (url, saved) => {
-    const f = fixture();
-    f.services.binding = async () => ({ ...f.binding, grant: null });
-    const issue = vi.fn(async () => ({ ref: "handle:fetch" }));
-    const services = {
-      ...f.services,
-      authorize: allowRead(),
-      issue,
-      externalTag,
-    } as unknown as typeof f.services;
+    const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
+      async () => ({ ok: true, code: null, output: "page" }),
+    );
+    const { f, services } = hostWebFixture(execute);
     const result = await executeProductionCodingRequest(
       { ...f.call, capabilityRef: "coding.web_fetch", arguments: { url } },
       "web_fetch",
-      services,
+      { ...services, externalTag },
       f.ctx,
     );
     expect(result.errorCode).not.toBe("WEB_FETCH_INPUT_INVALID");
-    const input = f.values.get("input") as { url: string };
-    if (typeof saved === "string") expect(input.url).toBe(saved);
-    else expect(input.url).toMatch(saved);
-    expect(input.url).not.toContain("pw@");
-    expect(input.url).not.toContain("abcdef123456");
+    const sent = (execute.mock.calls[0]?.[0].arguments as { url: string }).url;
+    if (typeof saved === "string") expect(sent).toBe(saved);
+    else expect(sent).toMatch(saved);
+    expect(sent).not.toContain("pw@");
+    expect(sent).not.toContain("abcdef123456");
   },
 );
 
@@ -1308,109 +1169,6 @@ it("[NL-2] still asks for permission before a host web search and stops when it 
   expect(execute).not.toHaveBeenCalled();
 });
 
-function ledgerFixture() {
-  const f = fixture();
-  const baselineValue = { snapshot: { complete: true, entries: [] }, scanMs: 3 };
-  const ledger = {
-    baseline: vi.fn(async () => baselineValue),
-    record: vi.fn(async () => ({
-      version: "workspace-changes.v1" as const,
-      complete: true,
-      beforeScanMs: 3,
-      afterScanMs: 4,
-      changes: [],
-      summary: "工作目录改动：新建 out.txt",
-    })),
-  };
-  const issue = vi.fn(async () => ({ ref: "handle:bash" }));
-  const services = {
-    ...f.services,
-    authorize: allowRead(),
-    issue,
-    workspaceLedger: ledger,
-  } as unknown as typeof f.services;
-  const call = {
-    ...f.call,
-    capabilityRef: "coding.bash",
-    arguments: { command: "echo hi > out.txt" },
-  };
-  return { f, ledger, services, call, baselineValue };
-}
-
-it("[BW-3] records workspace changes around a command and tells the model what changed", async () => {
-  const { f, ledger, services, call, baselineValue } = ledgerFixture();
-  const order: string[] = [];
-  ledger.baseline.mockImplementation(async () => {
-    order.push("before");
-    return baselineValue;
-  });
-  vi.mocked(f.ctx.phase).mockImplementation(async () => {
-    order.push("command");
-    return {
-      outcome: "succeeded" as const,
-      resultRef: "result:tool",
-      errorCode: null,
-      externalActionId: null,
-      modelContent: "actual tool result",
-    };
-  });
-  ledger.record.mockImplementation(async () => {
-    order.push("after");
-    return {
-      version: "workspace-changes.v1" as const,
-      complete: true,
-      beforeScanMs: 3,
-      afterScanMs: 4,
-      changes: [],
-      summary: "工作目录改动：新建 out.txt",
-    };
-  });
-  const result = await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  expect(order).toEqual(["before", "command", "after"]);
-  expect(result).toMatchObject({
-    outcome: "succeeded",
-    modelContent: "actual tool result\n\n工作目录改动：新建 out.txt",
-  });
-  expect(f.values.get("workspace-changes")).toMatchObject({
-    runId: call.runId,
-    toolCallId: call.toolCallId,
-    threadId: f.binding.threadId,
-    grantId: f.binding.grant.id,
-    command: "echo hi > out.txt",
-    summary: "工作目录改动：新建 out.txt",
-  });
-});
-
-it("[BW-3] reuses the saved baseline and change record when a command is resumed", async () => {
-  const { f, ledger, services, call } = ledgerFixture();
-  await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  const again = await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  expect(ledger.baseline).toHaveBeenCalledTimes(1);
-  expect(ledger.record).toHaveBeenCalledTimes(1);
-  expect(again.modelContent).toContain("工作目录改动：新建 out.txt");
-});
-
-it("[BW-3] does not run a command whose workspace baseline cannot be taken", async () => {
-  const { f, ledger, services, call } = ledgerFixture();
-  ledger.baseline.mockRejectedValue(new Error("HOST_READ_ROOT_IDENTITY_CHANGED"));
-  const result = await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  expect(result).toMatchObject({ outcome: "failed", errorCode: "WORKSPACE_LEDGER_UNAVAILABLE" });
-  expect(f.ctx.phase).not.toHaveBeenCalled();
-});
-
-it("[BW-3] keeps the command result and notes a failed change record", async () => {
-  const { f, ledger, services, call } = ledgerFixture();
-  ledger.record.mockRejectedValue(new Error("HOST_READ_ROOT_IDENTITY_CHANGED"));
-  const result = await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  expect(result).toMatchObject({
-    outcome: "succeeded",
-    modelContent: "actual tool result\n\n工作目录改动：这次没能记录",
-  });
-  expect(f.values.get("workspace-changes")).toMatchObject({
-    errorCode: "HOST_READ_ROOT_IDENTITY_CHANGED",
-  });
-});
-
 function memoryArtifactStore() {
   const rows: ThreadArtifact[] = [];
   const latest = (threadId: string, path: string) =>
@@ -1456,226 +1214,3 @@ function memoryArtifactStore() {
   };
   return { rows, store };
 }
-
-function artifactFixture(files: Record<string, string>) {
-  const { f, ledger, services, call } = ledgerFixture();
-  const { rows, store } = memoryArtifactStore();
-  let counter = 0;
-  const readFile = vi.fn(async ({ relativePath }: { relativePath: string }) => {
-    const content = files[relativePath];
-    if (content === undefined) throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.PROTECTED);
-    return new TextEncoder().encode(content);
-  });
-  const threadArtifacts = new ProductionThreadArtifacts({
-    store,
-    files: {
-      readFile,
-      inspectEntry: async ({ relativePath }) => (files[relativePath] === undefined ? null : "file"),
-    },
-    ids: { next: (scope) => `${scope}:${++counter}` },
-    now: () => now,
-    warn: () => {},
-  });
-  const copies = new Map<string, { bytes: Uint8Array; contentType: string }>();
-  f.ctx.saveCopy = async (key, bytes, contentType) => {
-    copies.set(key, { bytes, contentType });
-    return { ref: `copy:${key}` };
-  };
-  const withArtifacts = { ...services, threadArtifacts } as typeof services;
-  return { f, ledger, services: withArtifacts, call, rows, copies, readFile, threadArtifacts };
-}
-
-const ledgerRecord = (changes: readonly Record<string, unknown>[]) => ({
-  version: "workspace-changes.v1" as const,
-  complete: true,
-  beforeScanMs: 3,
-  afterScanMs: 4,
-  changes,
-  summary: "工作目录改动：新建 game/index.html",
-});
-
-const fileChange = (path: string, change = "created", size = 5) => ({
-  path,
-  kind: "file",
-  change,
-  before: null,
-  after: { size: String(size), modifiedAtNs: "1", sha256: null },
-});
-
-it("[FD-1] registers files a command created or changed and keeps an encrypted copy", async () => {
-  const { f, ledger, services, call, rows, copies } = artifactFixture({
-    "game/index.html": "<html>",
-    "node_modules/x/a.js": "x",
-  });
-  ledger.record.mockResolvedValue(
-    ledgerRecord([
-      fileChange("game/index.html"),
-      fileChange("node_modules/x/a.js"),
-      fileChange("old.txt", "deleted"),
-      { ...fileChange("game"), kind: "directory" },
-    ]) as never,
-  );
-  await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  expect(rows).toMatchObject([
-    {
-      threadId: f.binding.threadId,
-      runId: call.runId,
-      toolCallId: call.toolCallId,
-      source: "bash",
-      path: "game/index.html",
-      kind: "web",
-      mediaType: "text/html",
-      sizeBytes: 6,
-      version: 1,
-      overlapped: false,
-    },
-  ]);
-  expect(rows[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
-  expect([...copies.values()]).toMatchObject([{ contentType: "text/html" }]);
-  expect(rows[0]?.copyRef).toBe(`copy:${[...copies.keys()][0]}`);
-});
-
-it("[FD-1] marks an earlier registered file as deleted when a later command deletes it", async () => {
-  const files: Record<string, string> = { "海里的一封信.docx": "v1" };
-  const { f, ledger, services, call, rows } = artifactFixture(files);
-  ledger.record.mockResolvedValue(ledgerRecord([fileChange("海里的一封信.docx")]) as never);
-  await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  expect(rows).toMatchObject([{ path: "海里的一封信.docx", deletedAt: null }]);
-
-  delete files["海里的一封信.docx"];
-  files["海的记事.docx"] = "v2";
-  ledger.record.mockResolvedValue(
-    ledgerRecord([
-      fileChange("海的记事.docx"),
-      fileChange("海里的一封信.docx", "deleted"),
-    ]) as never,
-  );
-  f.values.clear();
-  await executeProductionCodingRequest(
-    { ...call, toolCallId: "tool:second" },
-    "bash",
-    services,
-    f.ctx,
-  );
-  expect(rows.map(({ path, deletedAt }) => [path, deletedAt !== null])).toEqual([
-    ["海里的一封信.docx", true],
-    ["海的记事.docx", false],
-  ]);
-});
-
-it("[FD-1] a command that only deletes a file still marks its earlier record as deleted", async () => {
-  const files: Record<string, string> = { "draft.docx": "v1" };
-  const { f, ledger, services, call, rows } = artifactFixture(files);
-  ledger.record.mockResolvedValue(ledgerRecord([fileChange("draft.docx")]) as never);
-  await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  delete files["draft.docx"];
-  ledger.record.mockResolvedValue(ledgerRecord([fileChange("draft.docx", "deleted")]) as never);
-  f.values.clear();
-  await executeProductionCodingRequest({ ...call, toolCallId: "tool:rm" }, "bash", services, f.ctx);
-  expect(rows.map(({ path, deletedAt }) => [path, deletedAt !== null])).toEqual([
-    ["draft.docx", true],
-  ]);
-});
-
-it("[FD-1] when commands overlapped, a file that still exists is not marked deleted", async () => {
-  const files: Record<string, string> = { "keep.docx": "v1", "gone.docx": "v1" };
-  const { f, ledger, services, call, rows, threadArtifacts } = artifactFixture(files);
-  ledger.record.mockResolvedValue(
-    ledgerRecord([fileChange("keep.docx"), fileChange("gone.docx")]) as never,
-  );
-  await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  delete files["gone.docx"];
-  await threadArtifacts.recordDeleted({
-    ownerId: f.ctx.ownerId,
-    agentId: f.ctx.agentId,
-    threadId: f.binding.threadId,
-    runId: call.runId,
-    toolCallId: "tool:overlap",
-    paths: ["keep.docx", "gone.docx"],
-    grant: {} as never,
-    overlapped: true,
-  });
-  expect(rows.map(({ path, deletedAt }) => [path, deletedAt !== null]).sort()).toEqual([
-    ["gone.docx", true],
-    ["keep.docx", false],
-  ]);
-});
-
-it("[FD-1] records one version per command end and none when the content did not change", async () => {
-  const files: Record<string, string> = { "notes.md": "one" };
-  const { f, ledger, services, call, rows, copies } = artifactFixture(files);
-  ledger.record.mockResolvedValue(ledgerRecord([fileChange("notes.md", "modified")]) as never);
-  await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  const second = { ...call, toolCallId: "tool:second" };
-  f.values.clear();
-  await executeProductionCodingRequest(second, "bash", services, f.ctx);
-  expect(rows).toHaveLength(1);
-  expect(copies.size).toBe(1);
-  files["notes.md"] = "two";
-  const third = { ...call, toolCallId: "tool:third" };
-  f.values.clear();
-  await executeProductionCodingRequest(third, "bash", services, f.ctx);
-  expect(rows.map(({ version, toolCallId }) => [version, toolCallId])).toEqual([
-    [1, call.toolCallId],
-    [2, "tool:third"],
-  ]);
-});
-
-it("[FD-1] marks a version when another command ran in the same directory at the same time", async () => {
-  const { f, ledger, services, call, rows, threadArtifacts } = artifactFixture({ "out.csv": "a" });
-  ledger.record.mockResolvedValue(ledgerRecord([fileChange("out.csv")]) as never);
-  const finishOther = threadArtifacts.begin(f.binding.grant.id);
-  await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  expect(finishOther()).toBe(true);
-  expect(rows).toMatchObject([{ path: "out.csv", kind: "data", overlapped: true }]);
-});
-
-it("[FD-1] registers a file without a copy when it is over the copy limit", async () => {
-  const { f, ledger, services, call, rows, copies, readFile } = artifactFixture({});
-  ledger.record.mockResolvedValue(
-    ledgerRecord([
-      {
-        ...fileChange("video.bin", "created", 40 * 1024 * 1024),
-        after: { size: String(40 * 1024 * 1024), modifiedAtNs: "1", sha256: null },
-      },
-    ]) as never,
-  );
-  await executeProductionCodingRequest(call, "bash", services, f.ctx);
-  expect(readFile).not.toHaveBeenCalled();
-  expect(copies.size).toBe(0);
-  expect(rows).toMatchObject([
-    { path: "video.bin", copyRef: null, sha256: null, sizeBytes: 40 * 1024 * 1024 },
-  ]);
-});
-
-it("[FD-1] registers the file a write or edit changed under its workspace-relative path", async () => {
-  const { f, call, rows, services } = artifactFixture({ "report.md": "# hi" });
-  const write = {
-    ...call,
-    capabilityRef: "coding.write",
-    arguments: { path: "/workspace/report.md", content: "# hi" },
-  };
-  const result = await executeProductionCodingRequest(write, "write", services, f.ctx);
-  expect(result.outcome).toBe("succeeded");
-  expect(rows).toMatchObject([
-    { source: "write", path: "report.md", kind: "document", mediaType: "text/markdown" },
-  ]);
-});
-
-it("[FD-1] does not register anything when the write failed", async () => {
-  const { f, call, rows, services } = artifactFixture({ "report.md": "# hi" });
-  vi.mocked(f.ctx.phase).mockResolvedValue({
-    outcome: "failed",
-    resultRef: null,
-    errorCode: "FILE_VERSION_CONFLICT",
-    externalActionId: null,
-    modelContent: "failed",
-  });
-  await executeProductionCodingRequest(
-    { ...call, capabilityRef: "coding.write", arguments: { path: "report.md", content: "x" } },
-    "write",
-    services,
-    f.ctx,
-  );
-  expect(rows).toEqual([]);
-});

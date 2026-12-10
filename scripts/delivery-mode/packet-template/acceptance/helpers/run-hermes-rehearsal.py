@@ -164,7 +164,7 @@ try:
     acceptance = json.loads((run / 'acceptance-report.json').read_text())
     if report['passed'] is not True or report['scratchCleanupPending'] is not False or acceptance['passed'] is not True or acceptance['productionQualificationIssued'] is not False:
         raise RuntimeError('COMPLETE_REHEARSAL_READBACK_FAILED')
-    names = ['pi-installed.json', 'composition-installed.json', 'network-installed.json', 'boundary-installed.json', 'worker-loss-installed.json', 'web-search-installed.json', 'r2l6-installed.json']
+    names = ['pi-installed.json', 'composition-installed.json', 'network-installed.json', 'boundary-installed.json', 'worker-loss-installed.json', 'web-search-installed.json']
     record['reports'] = [{'name': name, 'sha256': hashlib.sha256((run / name).read_bytes()).hexdigest(), 'bytes': (run / name).stat().st_size} for name in names]
     record['innerScratchCleanup'] = {'scratch': report['scratch'], 'deleted': report['scratchDeleted'], 'rootFreeBeforeBytes': report['rootFreeBeforeBytes'], 'rootLowestFreeBytes': report['rootLowestFreeBytes'], 'rootFreeAfterBytes': report['rootFreeAfterCleanupBytes'], 'scratchPeakBytes': report['scratchPeakBytes']}
     record['outerScratchCleanupPending'] = True

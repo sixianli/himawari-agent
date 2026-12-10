@@ -197,6 +197,7 @@ export class ThreadCommandService {
     readonly runId?: RunId;
     readonly occurredAt?: string;
     readonly internal?: true;
+    readonly visibleAnswer?: true;
   }) {
     const occurredAt = input.occurredAt ?? this.dependencies.clock.now();
     const idempotencyKey = createIdempotencyKey(input.idempotencyKey);
@@ -229,6 +230,7 @@ export class ThreadCommandService {
           ? { triggerSource: input.triggerSource }
           : {}),
         ...(input.internal === true ? { internal: true } : {}),
+        ...(input.internal === true && input.visibleAnswer === true ? { visibleAnswer: true } : {}),
       }),
       occurredAt,
       authority: this.dependencies.authority(),

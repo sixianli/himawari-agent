@@ -1110,18 +1110,7 @@ function parseCodingRoute(value: unknown): NonNullable<RunPolicyConfiguration["c
     enabledTools.length === 0 ||
     new Set(enabledTools).size !== enabledTools.length ||
     enabledTools.some(
-      (tool) =>
-        ![
-          "read",
-          "write",
-          "edit",
-          "bash",
-          "find",
-          "grep",
-          "ls",
-          "move_directory",
-          "save_copy",
-        ].includes(tool),
+      (tool) => !["read", "write", "edit", "bash", "find", "grep", "ls"].includes(tool),
     )
   )
     throw invalid(
@@ -2153,14 +2142,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       runPolicy.webPush.secretRef,
       WEB_PUSH_SECRET_PURPOSE,
       "configuration.runPolicy.webPush.secretRef",
-    );
-  if (
-    runPolicy?.userComputers &&
-    runPolicy.coding?.enabledTools.some((tool) => tool === "move_directory" || tool === "save_copy")
-  )
-    throw invalid(
-      "configuration.runPolicy.coding.enabledTools",
-      "move_directory and save_copy work on the original host directory, so they cannot be enabled while tools run in each user's computer",
     );
   if (runPolicy?.browser && !runPolicy.userComputers)
     throw invalid(

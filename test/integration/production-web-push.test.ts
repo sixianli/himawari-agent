@@ -104,6 +104,7 @@ describe("[WP-3] web push dispatch", () => {
       status: "completed" | "failed" | "cancelled",
       when: string,
       startedBy: "user_message" | "schedule" | "external_event" = "user_message",
+      answerVisible = false,
     ) => {
       const seed = openQualifiedDatabase(file);
       try {
@@ -119,10 +120,10 @@ describe("[WP-3] web push dispatch", () => {
           .prepare(
             `INSERT INTO runs (
               id, owner_id, agent_id, thread_id, session_id, trigger_id, revision, status,
-              created_at, updated_at
-            ) VALUES (?, ?, ?, 'thread-1', 'session', ?, 2, ?, ?, ?)`,
+              created_at, updated_at, answer_visible
+            ) VALUES (?, ?, ?, 'thread-1', 'session', ?, 2, ?, ?, ?, ?)`,
           )
-          .run(id, OWNER_ID, AGENT_ID, `trigger-${id}`, status, when, when);
+          .run(id, OWNER_ID, AGENT_ID, `trigger-${id}`, status, when, when, answerVisible ? 1 : 0);
       } finally {
         seed.close();
       }
@@ -845,6 +846,22 @@ describe("[WP-3] web push dispatch", () => {
       ["已完成"],
     );
     expect(context.rules.outbox("said:7:message")).toBeDefined();
+  });
+
+  it("[I-261210-simu] pushes the main conversation's answer after a subthread hands its result back, as her own words, and nothing when that run failed", async () => {
+    const context = await setup();
+    await context.subscribe("phone", "zh-CN");
+    const push = context.create();
+    await push.tick();
+    context.setClock(T0);
+    context.finishRun("run-answered", "completed", at(T0, -6), "external_event", true);
+    await context.say("run-answered", "七天广西行程的 PDF 做好了，就在这条消息下面。");
+    context.finishRun("run-answer-failed", "failed", at(T0, -5), "schedule", true);
+    await push.tick();
+    await push.tick();
+    expect(context.sender.notifications().map(({ notification }) => notification["body"])).toEqual([
+      "七天广西行程的 PDF 做好了，就在这条消息下面。",
+    ]);
   });
 
   it("[SAID-1] REVERSE: an internal message between the main conversation and a sub-thread is never pushed", async () => {

@@ -154,6 +154,7 @@ async function setup(holdSeconds?: number) {
     startedByOutsideEvent,
     approvals,
     respond,
+    grants: () => store.listGrants(OWNER_ID, AGENT_ID),
     close: async () => {
       await repository.close();
       await rm(resource.stateRoot, { recursive: true, force: true });
@@ -220,10 +221,22 @@ it("[ADR-0257] asks the owner through the unified approval once outside content 
     expect(await s.authorization.resolve?.(pending?.id ?? "")).toEqual({ decision: "pending" });
     if (!pending) throw new Error("approval expected");
     await s.respond(pending, "approved");
+    expect(await s.grants()).toEqual([expect.objectContaining({ uses: 0, maxUses: 1 })]);
     expect(await s.authorization.resolve?.(pending.id)).toEqual({
       decision: "allow",
       ownerPresent: false,
     });
+    expect(await s.grants()).toEqual([expect.objectContaining({ uses: 1, maxUses: 1 })]);
+    expect(await s.authorization.resolve?.(pending.id)).toEqual({
+      decision: "allow",
+      ownerPresent: false,
+    });
+    expect(await s.grants()).toEqual([expect.objectContaining({ uses: 1, maxUses: 1 })]);
+    expect(await s.authorization.authorize(intent(ASKED))).toEqual({
+      decision: "allow",
+      ownerPresent: false,
+    });
+    expect(await s.grants()).toEqual([expect.objectContaining({ uses: 1, maxUses: 1 })]);
   } finally {
     await s.close();
   }

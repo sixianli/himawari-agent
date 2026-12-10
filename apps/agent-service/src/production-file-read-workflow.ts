@@ -18,23 +18,14 @@ import {
   runtimeToolAuthorizationResult,
 } from "@himawari-agent/application";
 
-import type { SandboxWorkspaceCopy } from "@himawari-agent/execution-contracts";
 import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture";
 import type { ApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
-import type { ProductionHostReadOnly } from "./production-host-read.js";
 import type { ProductionHostWeb } from "./production-host-web.js";
 import type { ProductionThreadArtifacts } from "./production-thread-artifacts.js";
-import type { ProductionWorkspaceLedger } from "./production-workspace-ledger.js";
 import type { WebToolMemory } from "./web-tool-memory.js";
 
 export interface FileReadBinding {
-  readonly workspaceCopy?: SandboxWorkspaceCopy;
-  readonly copySaveOperation?: {
-    readonly id: string;
-    readonly operation: "create" | "update" | "move" | "trash";
-    readonly canonicalHash: string;
-  };
   readonly workerInstanceId: string;
   readonly revision: number;
   readonly hostId: string;
@@ -64,19 +55,16 @@ export interface ProductionFileReadServices {
     signal?: AbortSignal,
     display?: () => Promise<ApprovalDisplayInput>,
   ): Promise<PermissionDecision>;
+  commitDispatch(permission: PermissionDecision, dispatchRef: string): Promise<void>;
   readonly approvalDisplay?: ApprovalDisplayBuilder;
   readonly approvalWaitMs?: number;
   issue(
     input: Parameters<CapabilityHandleService["issue"]>[0],
   ): ReturnType<CapabilityHandleService["issue"]>;
-  readonly hostReadOnly?: ProductionHostReadOnly;
   readonly computer?: ProductionComputerTools;
-  readonly workspaceLedger?: ProductionWorkspaceLedger;
-  readonly threadArtifacts?: ProductionThreadArtifacts;
   computerArtifacts?(
     files: ConstructorParameters<typeof ProductionThreadArtifacts>[0]["files"],
   ): ProductionThreadArtifacts;
-  reconcileDeletedArtifacts?(): Promise<number>;
   readonly hostWeb?: ProductionHostWeb;
   readonly webMemory?: WebToolMemory;
   externalTag?(): Promise<ExternalRedactionOptions["tag"]>;
@@ -119,8 +107,6 @@ export interface FileReadExecutionContext {
       | "find"
       | "grep"
       | "ls"
-      | "move_directory"
-      | "save_copy"
       | "web_search"
       | "web_fetch",
     inputRef: string,
@@ -360,8 +346,6 @@ export class ProductionFileReadWorkflow {
         | "find"
         | "grep"
         | "ls"
-        | "move_directory"
-        | "save_copy"
         | "web_search"
         | "web_fetch",
       payload: unknown,

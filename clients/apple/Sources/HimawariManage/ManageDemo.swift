@@ -43,6 +43,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herServerStatus = "next-10-her-server-status"
     case herDeveloper = "next-14-her-developer"
     case herNoDeveloper = "next-14-her-no-developer"
+    case herDeveloperFailed = "next-14-her-developer-failed"
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
@@ -133,6 +134,8 @@ public struct ManageDemoView: View {
             her([.developer])
         case .herNoDeveloper:
             her([], developer: false)
+        case .herDeveloperFailed:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "failed"))])
         case .herAppearance:
             her([.personalization, .appearance], personal: true)
         case .herBubbleColor:
@@ -304,7 +307,6 @@ enum ManageDemo {
         case "memory.search.read": searchHits
         case "memory.rules.read": allowances ? rules : #"{"payload":{"rules":[],"allowances":[],"allowanceDays":7}}"#
         case "server.status.read": serverStatus
-        case "developer.screen.read": developerHome
         case "memory.import.preview.read": importPreview
         case "quiet_hours.read": #"{"payload":{"version":"v1","editable":true,"enabled":true,"start":"23:00","end":"07:00","classes":["scheduled_reminder","run_result","mail_reminder","her_words"],"rules":[{"ruleId":"rule-quiet","summary":"晚上 11 点到早上 7 点别推"}]}}"#
         default: "{}"
@@ -326,8 +328,50 @@ enum ManageDemo {
     }
 
     static let developerHome = #"""
-    {"payload":{"screen":"home","target":null,"title":"开发者","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"card","rows":[{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"服务器","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常 · 2026.1209.6","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"模型服务","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null}]},{"kind":"section","title":"要处理 3"},{"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,1,0,0,0,1,0,0],"ticks":[0.3,0.62,0.9]},"open":null},{"title":"对话 10 秒内出字","titleTone":"ink","detail":null,"detailTone":"sub","value":"20%","valueTone":"red","swatch":null,"spark":{"values":[0.25,null,0.1,0.3,0.2,0.15,0.2,0.25],"ticks":[0.3,0.62,0.9]},"open":null},{"title":"缓存命中率","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"77%","valueTone":"red","swatch":null,"spark":{"values":[0.7,0.8,0.75,0.82,0.79,0.74,0.77,0.78],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"正常"},{"kind":"card","rows":[{"title":"工具出错","titleTone":"ink","detail":null,"detailTone":"sub","value":"3 / 212 次","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"你叫停或拒绝","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 30 轮","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"本月花费","titleTone":"ink","detail":null,"detailTone":"sub","value":"$41.20 / $155","valueTone":"ink","swatch":null,"spark":{"values":[4100000.0,5200000.0,3800000.0,6000000.0,4400000.0,5100000.0,6300000.0,6300000.0],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"轮次"},{"kind":"card","rows":[{"title":"所有轮次","titleTone":"ink","detail":null,"detailTone":"sub","value":"46","valueTone":"sub","swatch":null,"spark":null,"open":null}]}]}}
+    {"payload":{"screen":"home","target":null,"title":"开发者","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"card","rows":[{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"服务器","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常 · 2026.1209.6","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"模型服务","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null}]},{"kind":"section","title":"要处理 3"},{"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,1,0,0,0,1,0,0],"ticks":[0.3,0.62,0.9]},"open":{"screen":"failed","target":null}},{"title":"对话 10 秒内出字","titleTone":"ink","detail":null,"detailTone":"sub","value":"20%","valueTone":"red","swatch":null,"spark":{"values":[0.25,null,0.1,0.3,0.2,0.15,0.2,0.25],"ticks":[0.3,0.62,0.9]},"open":null},{"title":"缓存命中率","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"77%","valueTone":"red","swatch":null,"spark":{"values":[0.7,0.8,0.75,0.82,0.79,0.74,0.77,0.78],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"正常"},{"kind":"card","rows":[{"title":"工具出错","titleTone":"ink","detail":null,"detailTone":"sub","value":"3 / 212 次","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"你叫停或拒绝","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 30 轮","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"本月花费","titleTone":"ink","detail":null,"detailTone":"sub","value":"$41.20 / $155","valueTone":"ink","swatch":null,"spark":{"values":[4100000.0,5200000.0,3800000.0,6000000.0,4400000.0,5100000.0,6300000.0,6300000.0],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"轮次"},{"kind":"card","rows":[{"title":"所有轮次","titleTone":"ink","detail":null,"detailTone":"sub","value":"46","valueTone":"sub","swatch":null,"spark":null,"open":{"screen":"runs","target":"all"}}]}]}}
     """#
+
+    static func developerScreen(_ screen: String, target: String?) -> String {
+        switch screen {
+        case "failed": developerFailed
+        case "cause": developerCause
+        case "runs": developerRuns(target ?? "all")
+        default: developerHome
+        }
+    }
+
+    private static func demoRow(_ title: String, detail: String?, value: String?, red: Bool, open: String?) -> String {
+        let detailText = detail.map { #""\#($0)""# } ?? "null"
+        let valueText = value.map { #""\#($0)""# } ?? "null"
+        return #"{"title":"\#(title)","titleTone":"ink","detail":\#(detailText),"detailTone":"sub","value":\#(valueText),"valueTone":"\#(red ? "red" : "sub")","swatch":null,"spark":null,"open":\#(open ?? "null")}"#
+    }
+
+    static let developerFailed = #"""
+    {"payload":{"screen":"failed","target":null,"title":"失败","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"headline","items":[{"value":"2 轮","valueTone":"red","label":"失败 · 共 46 轮","sub":null,"subTone":"sub"}]},{"kind":"bars","bars":[{"label":"12-03","value":0},{"label":"12-04","value":1},{"label":"12-05","value":0},{"label":"12-06","value":0},{"label":"12-07","value":0},{"label":"12-08","value":1},{"label":"12-09","value":0},{"label":"12-10","value":0}],"maximum":3,"redFrom":1,"format":"count"},{"kind":"section","title":"按原因"},{"kind":"card","rows":[{"title":"模型服务限流（429）","titleTone":"ink","detail":"模型调用","detailTone":"sub","value":"1 轮","valueTone":"red","swatch":null,"spark":null,"open":{"screen":"cause","target":"PI_MODEL_RATE_LIMITED"}},{"title":"跑太久，超过时限","titleTone":"ink","detail":"服务器","detailTone":"sub","value":"1 轮","valueTone":"red","swatch":null,"spark":null,"open":{"screen":"cause","target":"RUN_EXECUTION_DEADLINE_EXCEEDED"}}]},{"kind":"section","title":"这几轮"},{"kind":"card","rows":[{"title":"12-08 07:30","titleTone":"ink","detail":null,"detailTone":"sub","value":"2026.1208.8","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"12-04 22:14","titleTone":"ink","detail":null,"detailTone":"sub","value":"2026.1204.2","valueTone":"sub","swatch":null,"spark":null,"open":null}]}]}}
+    """#
+
+    static let developerCause = #"""
+    {"payload":{"screen":"cause","target":"PI_MODEL_RATE_LIMITED","title":"失败原因","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"pairs","pairs":[{"key":"错误","value":"模型服务限流（429）","valueTone":"ink"},{"key":"出在","value":"模型调用","valueTone":"ink"},{"key":"次数","value":"1","valueTone":"ink"},{"key":"涉及版本","value":"2026.1208.8","valueTone":"ink"}]},{"kind":"section","title":"这几轮 · 点进去看是哪一步"},{"kind":"card","rows":[{"title":"收件箱","titleTone":"ink","detail":"12-08 07:30 · 2.4 分钟 · 工具 6 次 · 2026.1208.8","detailTone":"sub","value":"失败","valueTone":"red","swatch":null,"spark":null,"open":null}]}]}}
+    """#
+
+    static func developerRuns(_ target: String) -> String {
+        let rows: [(String, String, String?, Bool, [String])] = [
+            ("明天东京天气怎么样？", "12-10 08:12 · 对话 · 首字 3.1 秒", nil, false, []),
+            ("收件箱", "12-08 07:30 · 收件箱 · 工具 6 次", "失败", true, ["failed"]),
+            ("帮我把周报发给老板", "12-07 21:40 · 对话 · 首字 14.2 秒 · 工具 2 次", "你叫停", false, ["slow", "halted"]),
+            ("下周去大阪的新干线订好了吗", "12-04 22:14 · 对话 · 首字 8.4 秒 · 工具 4 次", "失败、工具出错", true, ["failed", "tool"]),
+        ]
+        let filters = [("all", "全部"), ("failed", "失败"), ("slow", "慢"), ("halted", "叫停"), ("tool", "工具出错")]
+        let counts = ["all": 4, "failed": 2, "slow": 1, "halted": 1, "tool": 1]
+        let options = filters.map { key, label in
+            #"{"label":"\#(label) \#(counts[key] ?? 0)","selected":\#(key == target),"open":{"screen":"runs","target":"\#(key)"}}"#
+        }
+        let shown = rows.filter { target == "all" || $0.4.contains(target) }
+        let cards = shown.isEmpty
+            ? [demoRow("这段时间没有", detail: nil, value: nil, red: false, open: nil)]
+            : shown.map { demoRow($0.0, detail: $0.1, value: $0.2, red: $0.3, open: nil) }
+        return #"{"payload":{"screen":"runs","target":"\#(target)","title":"所有轮次","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"picker","options":[\#(options.joined(separator: ","))]},{"kind":"card","rows":[\#(cards.joined(separator: ","))]}]}}"#
+    }
 
     private static let serverStatus = #"{"payload":{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
 
@@ -424,6 +468,11 @@ private actor DemoTransport: DeviceTransport {
         }
         if type == "memory.overview.read", batches {
             return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesWithBatches.utf8))
+        }
+        if type == "developer.screen.read", case .object(let payload)? = body["payload"] {
+            let screen = payload["screen"].flatMap { if case .string(let name) = $0 { name } else { nil } } ?? "home"
+            let target = payload["target"].flatMap { if case .string(let name) = $0 { name } else { nil } }
+            return DeviceResponse(status: 200, body: Data(ManageDemo.developerScreen(screen, target: target).utf8))
         }
         return DeviceResponse(status: 200, body: Data(ManageDemo.answer(type, allowances: allowances).utf8))
     }

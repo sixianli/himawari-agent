@@ -3,7 +3,6 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { lstat, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { hostname, release } from "node:os";
 import { pathToFileURL } from "node:url";
-import { validateR2l6Installed } from "./validate-r2l6-installed.mjs";
 import { validateSystemToolBindings } from "./cloud-system-tool-bindings.mjs";
 import { assertCapabilityCompatibility, assertPrepareConfigurationIdentity, createCapabilityManifest } from "./cloud-capability-manifest.mjs";
 
@@ -71,11 +70,9 @@ assert(process.getuid() > 0, "RUNTIME_ACCOUNT_REQUIRED");
 assert.equal(receipt.schema, "himawari-installed-foreground-receipt.v2");
 assert.deepEqual(Object.keys(receipt.artifacts).sort(), [
   "pi-installed", "composition-installed", "network-installed", "boundary-installed",
-  "worker-loss-installed", "web-search-installed", "r2l6-installed",
+  "worker-loss-installed", "web-search-installed",
 ].sort());
-const r2l6 = await validateR2l6Installed({ runtime, reportPath: q + "/r2l6-installed.json" });
-assert.equal(r2l6.reportSha256, receipt.artifacts["r2l6-installed"]);
-assert.equal(r2l6.runtimeDigest, receipt.runtimeDigest);
+assert.equal(await platform.digestSandboxRuntime(runtime), receipt.runtimeDigest);
 assert.equal(receipt.bindingInputs.acceptanceUid, process.getuid());
 const originalConfigBytes = await safeRead(configPath);
 let config = JSON.parse(originalConfigBytes),

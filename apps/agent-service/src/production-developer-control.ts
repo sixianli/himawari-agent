@@ -1,4 +1,10 @@
-import type { CacheAlertConfiguration, ClockPort } from "@himawari-agent/application";
+import {
+  type CacheAlertConfiguration,
+  type ClockPort,
+  isModelVisible,
+  type PayloadProtectorPort,
+  type PayloadStorePort,
+} from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import {
   ContractValidationError,
@@ -9,10 +15,12 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
-import { monthStart, type ScreenContext } from "./developer-screens/context.js";
+import { monthStart, runsIn, type ScreenContext } from "./developer-screens/context.js";
+import { causeScreen, failedScreen } from "./developer-screens/failed.js";
 import { DAY_MS } from "./developer-screens/format.js";
 import { homeScreen } from "./developer-screens/home.js";
 import { type ReleaseHistory, readReleaseHistory } from "./developer-screens/release-history.js";
+import { runsScreen } from "./developer-screens/runs.js";
 
 export const PRODUCTION_DEVELOPER_OPERATIONS = Object.freeze(["developer.screen.read"] as const);
 
@@ -23,14 +31,22 @@ export const DEFAULT_CACHE_ALERT: CacheAlertConfiguration = Object.freeze({
 export const DEFAULT_DAILY_SPEND_BUDGET_MICROS = 5_000_000;
 export const DEVELOPER_DEFAULT_RANGE_MS = 7 * DAY_MS;
 const RANGE_LIMIT_MS = 400 * DAY_MS;
+const QUESTION_CHARACTERS = 80;
 
 const SCREENS: Partial<
   Record<
     DeveloperScreenName,
-    { title: string; build: (context: ScreenContext) => DeveloperBlock[] }
+    {
+      title: string;
+      build: (context: ScreenContext) => DeveloperBlock[];
+      questions?: boolean;
+    }
   >
 > = {
   home: { title: "开发者", build: homeScreen },
+  failed: { title: "失败", build: failedScreen },
+  cause: { title: "失败原因", build: causeScreen, questions: true },
+  runs: { title: "所有轮次", build: runsScreen, questions: true },
 };
 
 export interface ProductionDeveloperControlOptions {
@@ -42,6 +58,19 @@ export interface ProductionDeveloperControlOptions {
   readonly clock: ClockPort;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly dailySpendBudgetMicros?: number;
+  readonly question?: (ref: string) => Promise<string | null>;
+}
+
+export function firstLine(text: string): string | null {
+  const line = text
+    .split("\n")
+    .map((part) => part.trim())
+    .find((part) => part.length > 0);
+  if (!line) return null;
+  const characters = [...line];
+  return characters.length > QUESTION_CHARACTERS
+    ? `${characters.slice(0, QUESTION_CHARACTERS).join("")}…`
+    : line;
 }
 
 function reachable(row: DeveloperRow): DeveloperRow {
@@ -84,7 +113,7 @@ export class ProductionDeveloperControl {
       }),
       this.#options.releaseHistory(),
     ]);
-    const context: ScreenContext = {
+    const base: ScreenContext = {
       now,
       from,
       to,
@@ -93,7 +122,10 @@ export class ProductionDeveloperControl {
       history,
       cacheAlert: this.#options.cacheAlert ?? DEFAULT_CACHE_ALERT,
       dailyBudgetMicros: this.#options.dailySpendBudgetMicros ?? DEFAULT_DAILY_SPEND_BUDGET_MICROS,
+      target,
+      questions: new Map(),
     };
+    const context = page.questions ? { ...base, questions: await this.#questions(base) } : base;
     const payload: DeveloperScreen = {
       screen,
       target,
@@ -109,8 +141,45 @@ export class ProductionDeveloperControl {
       payload,
     };
   }
+
+  async #questions(context: ScreenContext): Promise<Map<string, string>> {
+    const read = this.#options.question;
+    if (!read) return new Map();
+    const runs = runsIn(context).filter((run) => run.questionRef !== null);
+    const lines = await Promise.all(
+      runs.map(async (run) => {
+        const text = await read(run.questionRef as string).catch(() => null);
+        return [run.id, text === null ? null : firstLine(text)] as const;
+      }),
+    );
+    return new Map(lines.filter((line): line is readonly [string, string] => line[1] !== null));
+  }
 }
 
 export function releaseHistoryReader(directory: string, timeZone: string) {
   return () => readReleaseHistory(directory, timeZone);
+}
+
+export function payloadTextReader(options: {
+  readonly ownerId: Parameters<PayloadProtectorPort["unprotect"]>[0]["ownerId"];
+  readonly agentId: Parameters<PayloadProtectorPort["unprotect"]>[0]["agentId"];
+  readonly payloads: Pick<PayloadStorePort, "get">;
+  readonly protector: Pick<PayloadProtectorPort, "unprotect">;
+}): (ref: string) => Promise<string | null> {
+  return async (ref) => {
+    const payload = await options.payloads.get(ref);
+    if (
+      !payload ||
+      !payload.contentType.startsWith("text/") ||
+      !isModelVisible(payload.dataClassification)
+    )
+      return null;
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      await options.protector.unprotect({
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        payload,
+      }),
+    );
+  };
 }

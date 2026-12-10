@@ -39,8 +39,6 @@ describe("Pi container runner input", () => {
     ["another directory of the computer", { workspace: "/home/himawari" }],
     ["a write through a read grant", { tool: "write" }],
     ["an edit through a read grant", { tool: "edit" }],
-    ["the host copy save", { tool: "save_copy", access: "write" }],
-    ["the host directory move", { tool: "move_directory", access: "write" }],
     ["oversized parameters", { parametersJson: "x".repeat(49153) }],
     ["an unbounded output", { maxOutputBytes: 0 }],
     ["an unknown field", { runtimeRoot: "/opt/himawari" }],

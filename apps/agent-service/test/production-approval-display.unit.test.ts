@@ -20,7 +20,6 @@ describe("approval display facts", () => {
     expect(
       toolApprovalBodyText("edit", { path: "a", edits: [{ oldText: "x", newText: "y" }] }),
     ).toBe("- x\n+ y");
-    expect(toolApprovalBodyText("move_directory", { path: "a", destination: "b" })).toBe("a → b");
     expect(toolApprovalBodyText("read", { path: "notes/a.md" })).toBe("notes/a.md");
   });
 
@@ -28,7 +27,7 @@ describe("approval display facts", () => {
     expect(toolApprovalBodyText("bash", {})).toBeNull();
     expect(toolApprovalBodyText("bash", { command: "   " })).toBeNull();
     expect(toolApprovalBodyText("write", { content: 5 })).toBeNull();
-    expect(toolApprovalBodyText("save_copy", { operationId: "x" })).toBeNull();
+    expect(toolApprovalBodyText("move_directory", { path: "a", destination: "b" })).toBeNull();
     expect(
       toolApprovalBodyText("send_email", { to: "tanaka@example.com", body: "周五见", path: "x" }),
     ).toBeNull();
