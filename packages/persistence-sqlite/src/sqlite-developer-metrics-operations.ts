@@ -141,7 +141,7 @@ export class SqliteDeveloperMetricsOperations {
     ).map((call) => ({ ...call, cacheReported: call.cacheReported === 1 }));
     const invocations = this.database
       .prepare(
-        `SELECT i.started_at AS startedAt, i.status, i.reason_code AS reasonCode,
+        `SELECT i.run_id AS runId, i.started_at AS startedAt, i.status, i.reason_code AS reasonCode,
                 p.first_chunk_at AS firstChunkAt
            FROM model_invocation_identities i
            LEFT JOIN model_request_parts p
@@ -152,6 +152,15 @@ export class SqliteDeveloperMetricsOperations {
           ORDER BY i.started_at`,
       )
       .all(scope) as DeveloperFacts["invocations"][number][];
+    const tools = this.database
+      .prepare(
+        `SELECT run_id AS runId, tool, outcome, duration_ms AS durationMs, occurred_at AS occurredAt
+           FROM tool_call_observations
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND occurred_at >= @since AND occurred_at < @until
+          ORDER BY occurred_at, run_id, tool_call_id`,
+      )
+      .all(scope) as DeveloperFacts["tools"][number][];
     const spend = this.database
       .prepare(
         `SELECT a.reserved_at AS at,
@@ -208,6 +217,7 @@ export class SqliteDeveloperMetricsOperations {
       runs,
       calls,
       invocations,
+      tools,
       spend,
       releases,
       appReports,

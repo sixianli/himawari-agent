@@ -107,6 +107,7 @@ export interface DeveloperCallFact {
 }
 
 export interface DeveloperInvocationFact {
+  readonly runId: string;
   readonly startedAt: string;
   readonly status: string;
   readonly reasonCode: string | null;
@@ -125,6 +126,14 @@ export interface DeveloperAppReportFact {
   readonly durationMs: number | null;
 }
 
+export interface DeveloperToolFact {
+  readonly runId: string;
+  readonly tool: string;
+  readonly outcome: string;
+  readonly durationMs: number | null;
+  readonly occurredAt: string;
+}
+
 export interface DeveloperProcessFact {
   readonly startedAt: string;
   readonly release: string | null;
@@ -136,6 +145,7 @@ export interface DeveloperFacts {
   readonly runs: readonly DeveloperRunFact[];
   readonly calls: readonly DeveloperCallFact[];
   readonly invocations: readonly DeveloperInvocationFact[];
+  readonly tools: readonly DeveloperToolFact[];
   readonly spend: readonly DeveloperSpendFact[];
   readonly releases: readonly { readonly release: string; readonly startedAt: string }[];
   readonly appReports: readonly DeveloperAppReportFact[];
