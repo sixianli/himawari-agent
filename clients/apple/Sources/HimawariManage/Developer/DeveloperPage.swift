@@ -466,11 +466,15 @@ struct DeveloperScatterView: View {
     private func leadLine(_ hits: [DeveloperScatterPoint]) -> String? {
         let slow = hits.filter { $0.ms > scatter.thresholdMs }
         guard !slow.isEmpty else { return nil }
-        let ranked = scatter.legend.enumerated()
-            .map { index, entry in (index: index, label: entry.label, count: slow.filter { $0.lead == entry.swatch }.count) }
-            .filter { $0.count > 0 }
-            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.index < $1.index }
-            .map { ($0.label, $0.count) }
+        var counted: [(index: Int, label: String, count: Int)] = []
+        for (index, entry) in scatter.legend.enumerated() {
+            let count = slow.filter { $0.lead == entry.swatch }.count
+            if count > 0 { counted.append((index: index, label: entry.label, count: count)) }
+        }
+        counted.sort { left, right in
+            left.count == right.count ? left.index < right.index : left.count > right.count
+        }
+        let ranked: [(String, Int)] = counted.map { ($0.label, $0.count) }
         return M.developerScatterLead(seconds: Int(scatter.thresholdMs / 1000), count: slow.count, parts: ranked)
     }
 }
