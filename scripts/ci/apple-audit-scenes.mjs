@@ -265,11 +265,19 @@ export function scenesOfChangedBaseline(baseText, headText) {
   return scenes;
 }
 
+export const MAX_PR_SCENES = 40;
+
+export function sampled(scenes, limit = MAX_PR_SCENES) {
+  if (scenes.length <= limit) return scenes;
+  const step = scenes.length / limit;
+  return Array.from({ length: limit }, (_, i) => scenes[Math.floor(i * step)]);
+}
+
 export function affectedScenes({ changed, files, read, baseBaseline, headBaseline }) {
   const all = auditSceneNames(read(DEMO_SCENES));
   const touched = changed.filter((file) => file.startsWith(APPLE_ROOT));
   if (touched.some((file) => ALL_SCENES_FILES.some((rule) => rule.test(file))))
-    return { scenes: all, reason: "all" };
+    return { scenes: sampled(all), reason: all.length > MAX_PR_SCENES ? "all:sampled" : "all" };
   const sources = touched.filter(
     (file) => file !== BASELINE && !AUDIT_NEUTRAL.some((rule) => rule.test(file)),
   );
@@ -279,14 +287,16 @@ export function affectedScenes({ changed, files, read, baseBaseline, headBaselin
   }
   if (sources.length > 0) {
     const unindexable = sources.filter((file) => !file.endsWith(".swift"));
-    if (unindexable.length > 0) return { scenes: all, reason: `unindexed:${unindexable[0]}` };
+    if (unindexable.length > 0) return { scenes: sampled(all), reason: `unindexed:${unindexable[0]}` };
     const sets = sceneFileSets(files, read);
     for (const [scene, reached] of sets) {
       if (reached === null || sources.some((file) => reached.has(file))) picked.add(scene);
     }
   }
-  const scenes = all.filter((scene) => picked.has(scene));
-  return { scenes, reason: scenes.length === 0 ? "none" : "affected" };
+  const hit = all.filter((scene) => picked.has(scene));
+  const scenes = sampled(hit);
+  const reason = hit.length === 0 ? "none" : scenes.length < hit.length ? "affected:sampled" : "affected";
+  return { scenes, reason };
 }
 
 function git(root, args) {

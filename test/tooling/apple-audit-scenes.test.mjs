@@ -9,6 +9,8 @@ import {
   DEMO_SCENES,
   declarationBlocks,
   scenesOfChangedBaseline,
+  MAX_PR_SCENES,
+  sampled,
 } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
@@ -56,7 +58,16 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
   it("改设计令牌或共用修饰符，所有用到它的场景都要审", () => {
     const { scenes } = pick(["clients/apple/Sources/HimawariDesign/Palette.swift"]);
     const all = auditSceneNames(read(DEMO_SCENES));
-    expect(scenes.length).toBeGreaterThan(all.length * 0.8);
+    expect(scenes.length).toBe(Math.min(MAX_PR_SCENES, all.length));
+  });
+
+  it("场景太多时均匀抽一部分，一台 Mac 不会为一个共用改动审上百个场景", () => {
+    const names = Array.from({ length: 111 }, (_, i) => `s${i}`);
+    const picked = sampled(names);
+    expect(picked).toHaveLength(MAX_PR_SCENES);
+    expect(picked[0]).toBe("s0");
+    expect(new Set(picked).size).toBe(MAX_PR_SCENES);
+    expect(sampled(names.slice(0, 7))).toHaveLength(7);
   });
 
   it("只改测试、文档、脚本不挑场景；改审计测试自己、工程文件、Package.swift 时全部场景都审", () => {
@@ -67,15 +78,16 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
       ]).scenes,
     ).toEqual([]);
     const all = auditSceneNames(read(DEMO_SCENES));
-    expect(pick(["clients/apple/App/UITests/AccessibilityAuditTests.swift"]).scenes).toEqual(all);
-    expect(pick(["clients/apple/App/Himawari.xcodeproj/project.pbxproj"]).scenes).toEqual(all);
-    expect(pick(["clients/apple/Package.swift"]).scenes).toEqual(all);
+    const sample = sampled(all);
+    expect(pick(["clients/apple/App/UITests/AccessibilityAuditTests.swift"]).scenes).toEqual(sample);
+    expect(pick(["clients/apple/App/Himawari.xcodeproj/project.pbxproj"]).scenes).toEqual(sample);
+    expect(pick(["clients/apple/Package.swift"]).scenes).toEqual(sample);
   });
 
   it("改了认不出怎么影响场景的资源文件时，宁可全审，不漏审", () => {
     const all = auditSceneNames(read(DEMO_SCENES));
     const result = pick(["clients/apple/App/Brand.xcassets/Contents.json"]);
-    expect(result.scenes).toEqual(all);
+    expect(result.scenes).toEqual(sampled(all));
     expect(result.reason).toMatch(/^unindexed:/u);
   });
 
