@@ -437,6 +437,7 @@ export async function executeProductionCodingRequest(
       relativePath,
       maximumOutputBytes: binding.maximumBytes,
       deadlineAt: executionBound(frozen.expiresAt, call),
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
     });
     await active();
     const settled: RuntimeToolSettledResult = {

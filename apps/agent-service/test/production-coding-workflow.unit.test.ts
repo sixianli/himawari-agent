@@ -643,8 +643,10 @@ describe("工具在主人自己的电脑里跑", () => {
     );
     const services = { ...f.services, authorize: allowRead(), computer: { execute } };
     const call = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "pwd" } };
-    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    const stop = new AbortController();
+    await executeProductionCodingRequest(call, "bash", services, { ...f.ctx, signal: stop.signal });
     expect(execute.mock.calls[0]?.[0]).toMatchObject({ tool: "bash", relativePath: null });
+    expect(execute.mock.calls[0]?.[0].signal).toBe(stop.signal);
   });
 
   it("反向：工作目录以外的路径不交给电脑", async () => {

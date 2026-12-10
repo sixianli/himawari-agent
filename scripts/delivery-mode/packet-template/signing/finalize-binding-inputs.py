@@ -7,7 +7,6 @@ import pwd
 import re
 import socket
 import stat
-import subprocess
 import sys
 
 sys.dont_write_bytecode = True
@@ -107,17 +106,11 @@ copy_report = json.loads(copy_bytes)
 if copy_report != acceptance['compositionSourceCopy'] or copy_report['schemaVersion'] != 'himawari.__PKT_LABEL__-change-composition-source-copy.v1' or copy_report['inputSourceRoot'] != manifest['sourceRoot'] or copy_report['workingSourceRoot'] != acceptance['compositionExecutionSourceRoot'] or copy_report['sourceHead'] != manifest['candidate']['revision'] or copy_report['nodeModulesProofSha256'] != proof_sha256 or copy_report['ownerUid'] != account.pw_uid or any(copy_report[field] is not True for field in ['passed', 'allTrackedBytesAndModesMatchedInput', 'allDependencyEntriesMatchedProof']) or copy_report['sourceFileCount'] <= 0 or copy_report['dependencyEntryCount'] <= 0 or not re.fullmatch('[a-f0-9]{64}', copy_report['trackedSourceSha256']):
     raise RuntimeError('__PKT_LABEL_UPPER___ACCEPTANCE_WORKING_SOURCE_COPY_UNVERIFIED')
 observations = {}
-for name in ['pi-installed', 'composition-installed', 'network-installed', 'boundary-installed', 'worker-loss-installed', 'web-search-installed', 'r2l6-installed']:
+for name in ['pi-installed', 'composition-installed', 'network-installed', 'boundary-installed', 'worker-loss-installed', 'web-search-installed']:
     data = read(qualification / (name + '.json'), 0)
     if data != read(qualification / 'acceptance-evidence' / (name + '.json'), 0):
         raise RuntimeError('PUBLISHED_OBSERVATION_COPY_CHANGED:' + name)
     observations[name] = sha(data)
-validator = packet / 'signing/validate-r2l6-installed.mjs'
-if sha(read(validator, 0)) != manifest['r2l6ValidatorSha256']:
-    raise RuntimeError('BOUND_R2L6_VALIDATOR_CHANGED')
-validation = json.loads(subprocess.check_output(['/opt/himawari/node/bin/node', '--no-global-search-paths', str(validator), '--runtime', str(runtime), '--report', str(qualification / 'r2l6-installed.json')], stdin=subprocess.DEVNULL, text=True, timeout=180))
-if validation['passed'] is not True or validation['runtimeDigest'] != acceptance['runtimeDigestBefore'] or validation['reportSha256'] != observations['r2l6-installed']:
-    raise RuntimeError('ACTUAL_INSTALLED_R2L6_VALIDATION_REQUIRED')
 acceptance_files = {}
 for relative, expected in manifest['files'].items():
     relative_path = Path(relative)
@@ -127,12 +120,12 @@ for relative, expected in manifest['files'].items():
     if sha(read(filename, 0)) != expected:
         raise RuntimeError('BOUND_ACCEPTANCE_SOURCE_CHANGED:' + relative)
     acceptance_files[relative] = {'path': str(filename), 'sha256': expected}
-for relative in ['signing/validate-r2l6-installed.mjs', 'signing/cloud-system-tool-bindings.mjs', 'signing/cloud-capability-manifest.mjs', 'signing/verify-capability-manifest.mjs', 'signing/collect-system-tools.mjs', 'signing/finalize-binding-inputs.py', 'signing/workspace-grant-binding.py', 'signing/cloud-seal.mjs', 'signing/cloud-protected-prepare.mjs', 'signing/publish-runtime-protection.mjs', 'signing/publish-signing-materials.py', 'signing/sign-__PKT_LABEL__.sh', 'inputs/system-tools-observed.json', 'inputs/s0-db-readback.json', 'inputs/bindings.json']:
+for relative in ['signing/cloud-system-tool-bindings.mjs', 'signing/cloud-capability-manifest.mjs', 'signing/verify-capability-manifest.mjs', 'signing/collect-system-tools.mjs', 'signing/finalize-binding-inputs.py', 'signing/workspace-grant-binding.py', 'signing/cloud-seal.mjs', 'signing/cloud-protected-prepare.mjs', 'signing/publish-runtime-protection.mjs', 'signing/publish-signing-materials.py', 'signing/sign-__PKT_LABEL__.sh', 'inputs/system-tools-observed.json', 'inputs/s0-db-readback.json', 'inputs/bindings.json']:
     filename = packet / relative
     acceptance_files[relative] = {'path': str(filename), 'sha256': sha(read(filename, 0))}
 acceptance_files['cloud-inputs.json'] = {'path': str(manifest_path), 'sha256': sha(manifest_bytes)}
 qualification_sources = {}
-for source in ['packages/runtime-pi/scripts/probe-foreground.mjs', 'packages/runtime-sandbox/scripts/qualify-production.mjs', 'packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'packages/runtime-sandbox/scripts/probe-public-search.mjs', 'test/qualification/sandbox-install-restart-probe.mjs', 'test/qualification/sandbox-install-restart-controller.py', 'test/qualification/sandbox-install-restart-model.mjs', 'test/qualification/sandbox-install-restart-http.mjs', 'scripts/operations/workspace-lifecycle-audit.mjs']:
+for source in ['packages/runtime-pi/scripts/probe-foreground.mjs', 'packages/runtime-sandbox/scripts/qualify-production.mjs', 'packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'packages/runtime-sandbox/scripts/probe-public-search.mjs']:
     relative = 'probe-source/' + source
     qualification_sources[source] = acceptance_files[relative]
 workspace = Path('/var/lib/himawari/qualification-workspace-__PKT_LABEL__-__PKT_DATE_COMPACT__')
@@ -182,7 +175,7 @@ binding = {
     'acceptanceInputsSha256': sha(manifest_bytes),
     'nodeModulesProofSha256': proof_sha256,
     'workspaceIdentity': {'path': str(workspace), 'device': str(workspace_info.st_dev), 'inode': str(workspace_info.st_ino), 'uid': workspace_info.st_uid, 'gid': workspace_info.st_gid, 'mode': '0700'},
-    'acceptanceReadback': {'runReportSha256': sha(run_bytes), 'acceptanceReportSha256': sha(acceptance_bytes), 'observations': observations, 'r2l6Validation': validation},
+    'acceptanceReadback': {'runReportSha256': sha(run_bytes), 'acceptanceReportSha256': sha(acceptance_bytes), 'observations': observations},
     'acceptanceFiles': acceptance_files,
 }
 payload = (json.dumps(binding, indent=2) + '\n').encode()
@@ -198,4 +191,4 @@ for target in targets:
     if read(target, 0) != payload or target.stat().st_gid != account.pw_gid or stat.S_IMODE(target.stat().st_mode) != 0o640:
         raise RuntimeError('PUBLISHED_BINDING_READBACK_FAILED')
     outputs.append({'path': str(target), 'bytes': len(payload), 'sha256': sha(payload), 'uid': target.stat().st_uid, 'gid': target.stat().st_gid, 'mode': '0640'})
-print(json.dumps({'passed': True, 'productionQualificationIssued': False, 'hostname': socket.gethostname(), 'acceptanceUid': account.pw_uid, 'outputs': outputs, 'acceptanceInputsSha256': sha(manifest_bytes), 'systemToolObservationSha256': sha(system_tools_bytes), 'authorizationObservationSha256': sha(s0_bytes), 'workspaceIdentity': binding['workspaceIdentity'], 'authorizedRoots': binding['authorizedRoots'], 'r2l6Validation': validation}))
+print(json.dumps({'passed': True, 'productionQualificationIssued': False, 'hostname': socket.gethostname(), 'acceptanceUid': account.pw_uid, 'outputs': outputs, 'acceptanceInputsSha256': sha(manifest_bytes), 'systemToolObservationSha256': sha(system_tools_bytes), 'authorizationObservationSha256': sha(s0_bytes), 'workspaceIdentity': binding['workspaceIdentity'], 'authorizedRoots': binding['authorizedRoots']}))

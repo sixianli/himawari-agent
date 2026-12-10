@@ -25,7 +25,10 @@ const LABEL = "io.himawari.computer";
 const POLICY_LABEL = `${LABEL}.policy`;
 const RUNTIME_LABEL = `${LABEL}.runtime`;
 const WORKSPACE_DIRECTORY = "workspace";
+const EXEC_ID_VARIABLE = "HIMAWARI_EXEC_ID";
+const STOP_EXEC_SCRIPT = `for round in 1 2 3; do for process in /proc/[0-9]*; do case "$(tr '\\0' '\\n' < "$process/environ" 2>/dev/null)" in *"${EXEC_ID_VARIABLE}=$0"*) kill -KILL "\${process#/proc/}" 2>/dev/null;; esac; done; done`;
 const RESERVED_VARIABLES = new Set([
+  EXEC_ID_VARIABLE,
   "HOME",
   "HTTP_PROXY",
   "HTTPS_PROXY",
@@ -169,6 +172,7 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
         this.ensureRunning(ownerKey, entry, request.deadlineMs, runtime),
       );
       if (!entry.egress) throw new UserComputerError("COMPUTER_UNAVAILABLE", "出口代理没有准备好");
+      if (input.signal?.aborted) throw new UserComputerError("COMPUTER_CANCELLED");
       const release = entry.egress.allowlist.open(request.targets);
       try {
         return await this.run(running.containerId, entry.egress.proxyUrl, input, request);
@@ -692,8 +696,10 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
   ): Promise<UserComputerExecResult> {
     const seconds = Math.floor((request.deadlineMs - this.now()) / 1000);
     if (seconds < 1) throw new UserComputerError("COMPUTER_DEADLINE_PASSED");
+    const execId = randomUUID();
     const environment: Record<string, string> = {
       ...(input.env ?? {}),
+      [EXEC_ID_VARIABLE]: execId,
       HOME: COMPUTER_HOME,
       HTTP_PROXY: proxyUrl,
       HTTPS_PROXY: proxyUrl,
@@ -739,21 +745,35 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
       child.stderr.on("data", collect("stderr"));
       child.stdin.on("error", () => undefined);
       child.stdin.end(input.stdin ? Buffer.from(input.stdin) : undefined);
-      let killed = false;
+      let stopped: "deadline" | "cancelled" | null = null;
+      let stopping: Promise<void> = Promise.resolve();
+      const stop = (reason: "deadline" | "cancelled") => {
+        if (stopped) return;
+        stopped = reason;
+        stopping = this.stopExec(containerId, execId).finally(() => child.kill("SIGKILL"));
+      };
+      const cancel = () => stop("cancelled");
+      input.signal?.addEventListener("abort", cancel, { once: true });
       const timer = setTimeout(
-        () => {
-          killed = true;
-          child.kill("SIGKILL");
-        },
+        () => stop("deadline"),
         (seconds + KILL_AFTER_SECONDS) * 1000 + CLIENT_GRACE_MS,
       );
-      child.on("error", (error) => {
+      const settle = () => {
         clearTimeout(timer);
+        input.signal?.removeEventListener("abort", cancel);
+      };
+      child.on("error", (error) => {
+        settle();
         reject(new UserComputerError("COMPUTER_UNAVAILABLE", error.message));
       });
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        if (killed || code === null) {
+      child.on("close", async (code) => {
+        settle();
+        await stopping;
+        if (stopped === "cancelled") {
+          reject(new UserComputerError("COMPUTER_CANCELLED"));
+          return;
+        }
+        if (stopped || code === null) {
           reject(new UserComputerError("COMPUTER_UNAVAILABLE", "命令没有按时结束，结果未知"));
           return;
         }
@@ -765,6 +785,12 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
         });
       });
     });
+  }
+
+  private async stopExec(containerId: string, execId: string) {
+    await this.command(["exec", containerId, "sh", "-c", STOP_EXEC_SCRIPT, execId], 15_000).catch(
+      () => undefined,
+    );
   }
 
   private stateFile(ownerKey: string) {

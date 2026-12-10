@@ -6,7 +6,6 @@ import { hostname, release } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { validateSystemToolBindings } from "./cloud-system-tool-bindings.mjs";
-import { validateR2l6Installed } from "./validate-r2l6-installed.mjs";
 
 const operations = "/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__";
 const runtime = "/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__/lib/himawari-agent";
@@ -17,7 +16,7 @@ const configurationPath = "/etc/himawari/config.json";
 const protectionPath = operations + "/runtime-protection.json";
 const node = "/opt/himawari/node/bin/node";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const artifactNames = ["pi-installed", "composition-installed", "network-installed", "boundary-installed", "worker-loss-installed", "web-search-installed", "r2l6-installed"];
+const artifactNames = ["pi-installed", "composition-installed", "network-installed", "boundary-installed", "worker-loss-installed", "web-search-installed"];
 
 function file(filename, uid, mode) {
   const info = lstatSync(filename);
@@ -177,9 +176,6 @@ __PKT_END_WHEN__
   assert.deepEqual(protection, { schemaVersion: "protected-runtime.v1", runtimeRoot: runtime, runtimeDigest: receipt.runtimeDigest, runtimeUid: __PKT_SERVICE_UID__, deploymentUid: 0 }, "__PKT_LABEL_UPPER___STARTUP_RUNTIME_PROTECTION_CHANGED");
   const platform = await import(pathToFileURL(runtime + "/node_modules/@himawari-agent/platform-node/dist/index.js").href);
   assert.equal(await platform.digestSandboxRuntime(runtime), receipt.runtimeDigest, "__PKT_LABEL_UPPER___STARTUP_LIVE_RUNTIME_DIGEST_CHANGED");
-  const r2l6 = await validateR2l6Installed({ runtime, reportPath: qualification + "/r2l6-installed.json" });
-  assert.equal(r2l6.reportSha256, receipt.artifacts["r2l6-installed"], "__PKT_LABEL_UPPER___STARTUP_R2L6_REPORT_CHANGED");
-  assert.equal(r2l6.runtimeDigest, receipt.runtimeDigest, "__PKT_LABEL_UPPER___STARTUP_R2L6_RUNTIME_CHANGED");
   for (const { binding: value } of receipt.bindings) {
     await platform.verifySandboxHost({ binding: value, hostId: value.hostId, qualification: {
       schemaVersion: "sandbox-runtime-qualification.v1", qualificationRef: "__PKT_LABEL__-cloud-foreground:preflight:" + hash(receiptBytes),

@@ -40,6 +40,7 @@ export interface ProductionComputerToolInput {
   readonly relativePath: string | null;
   readonly maximumOutputBytes: number;
   readonly deadlineAt: string;
+  readonly signal?: AbortSignal;
 }
 
 export interface ProductionComputerToolResult {
@@ -286,6 +287,7 @@ export function createProductionComputerTools(options: {
           deadlineAt: input.deadlineAt,
           maxOutputBytes: input.maximumOutputBytes,
           runtime: options.runtimeRoot(),
+          ...(input.signal ? { signal: input.signal } : {}),
         });
       } catch (error) {
         return computerFailure(error);

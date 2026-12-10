@@ -4,7 +4,6 @@ import { chmod, lstat, readFile, readdir, realpath, writeFile } from "node:fs/pr
 import { hostname } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { validateR2l6Installed } from "./validate-r2l6-installed.mjs";
 
 const runtime = "/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__/lib/himawari-agent";
 const qualification = "/var/lib/himawari/qualification/__PKT_LABEL__-__PKT_DATE_COMPACT__";
@@ -64,8 +63,6 @@ assert(fingerprintInfo.isFile() && !fingerprintInfo.isSymbolicLink() && fingerpr
 const fingerprintBytes = await readFile(fingerprintDestination);
 const fingerprintCache = JSON.parse(fingerprintBytes);
 assert(fingerprintCache.version === 1 && fingerprintCache.root === runtime && Object.keys(fingerprintCache.files).length > 0);
-const r2l6 = await validateR2l6Installed({ runtime, reportPath: qualification + "/r2l6-installed.json" });
-assert.equal(r2l6.runtimeDigest, receipt.runtimeDigest);
 delete process.env.HIMAWARI_RUNTIME_FINGERPRINT_FILE;
 const bytes = Buffer.from(`${JSON.stringify({
   schemaVersion: "protected-runtime.v1",

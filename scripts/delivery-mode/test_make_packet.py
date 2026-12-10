@@ -25,11 +25,11 @@ TWELFTH = json.loads((FIXTURES / 'twelfth-parameters.json').read_text())
 TWELFTH_FROZEN = json.loads((FIXTURES / 'twelfth-frozen-sha256.json').read_text())
 TWELFTH_COMMIT = TWELFTH['COMMIT']
 MEMORY_PAGE_COMMIT = '4ca2d24c4af3dba5868a1d18ea882b371462845b'
-REMOVED_FILES = {'install/S9-clean-transport.py', 'install/S9-clean-transport.md', 'install/verify-s9-clean-transport-fixtures.py', 'measurement/S6-service-read.py', 'measurement/P11-single-read.md'}
+REMOVED_FILES = {'acceptance/helpers/validate-r2l6-installed.mjs', 'signing/validate-r2l6-installed.mjs', 'acceptance/cloud/r2l6-source-manifest.json', 'acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-controller.py', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-http.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-model.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'install/S9-clean-transport.py', 'install/S9-clean-transport.md', 'install/verify-s9-clean-transport-fixtures.py', 'measurement/S6-service-read.py', 'measurement/P11-single-read.md'}
 ADDED_FILES = {'maintenance/copy-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'systemd/verify-startup-readiness-fixtures.mjs'}
 RENAMED_FILES = {'systemd/fixtures/verify-doctor-fixtures.mjs': 'systemd/fixtures/verify-doctor.test.mjs'}
 INTENDED_CHANGES = {
-    'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/r2l6-source-manifest.json',
+    'acceptance/cloud/check-entry-paths-06.py', 'acceptance/cloud/finalize-cloud-inputs.py', 'acceptance/helpers/run-hermes-rehearsal.py', 'signing/publish-signing-materials.py', 'acceptance/cloud/run-network-preparation.py',
     'measurement/probe/read-driver.mjs', 'signing/verify-finalize-capability-check.py', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs',
     'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs',
     'acceptance/helpers/collect-installer-dependencies.mjs', 'install/collect-installer-dependencies.mjs', 'steps/transport-packet.py', 'steps/packet-common.py',
@@ -600,8 +600,8 @@ class TemplateTest(RenderedPacket):
     SWITCH_FILES = ('systemd/S2-stop-and-inspect.py', 'systemd/S7-startup-readback.mjs', 'systemd/S7-switch-start-readback.py')
     UPGRADE_SWITCH_SHA256 = {
     'systemd/S2-stop-and-inspect.py': 'cc8bb293f6a4c6b84d48644e344b7e5d7f08e6b795c7b7336d43404681ea4a42',
-    'systemd/S7-startup-readback.mjs': '80e880d599317d208c4300bbfbcb255cb8ecb098cfa0e4bfa5282149b990200c',
-    'systemd/S7-switch-start-readback.py': '31206d3f2d7d8bc6c31f590e08fdb1b393feeaf12a3bc881e99643a5b141ac1f',
+    'systemd/S7-startup-readback.mjs': '3aa2939e3b83e2b08b65edff73c6a6c2c83dc3af859976b1d24985e08c0c53c5',
+    'systemd/S7-switch-start-readback.py': '10590b9c213152234b3654a19983fa26bced2b0491d8c08612aec4f2bd026564',
     }
 
     def render_first_tools(self):
@@ -735,24 +735,6 @@ class TemplateTest(RenderedPacket):
         draft = (packet_maker.TEMPLATE / 'acceptance' / 'cloud' / 'cloud-inputs.draft.json').read_text()
         helper = packet_maker.TEMPLATE / 'acceptance' / 'helpers' / 'check-p5-scratch-cleanup.py'
         self.assertEqual(re.findall(r'"cleanupHelper": \{\s*"path": "[^"]+",\s*"sha256": "([0-9a-f]{64})"', draft), [hashlib.sha256(helper.read_bytes()).hexdigest()])
-
-    def test_carried_copies_follow_the_commit(self):
-        head = packet_maker.resolve_commit('HEAD')
-        audit = 'scripts/operations/workspace-lifecycle-audit.mjs'
-        packet = self.render(COMMIT=head)
-        copy_path = packet / 'acceptance/cloud/probe-source' / audit
-        expected = packet_maker.git('show', head + ':' + audit, binary=True)
-        refreshed = packet_maker.refresh_carried_copies(packet, head)
-        self.assertEqual(copy_path.read_bytes(), expected)
-        if refreshed:
-            self.assertIn(audit, refreshed)
-        self.assertEqual(packet_maker.adapter_drift(packet, head), [])
-        packet_maker.regenerate_hashes(packet)
-        self.assertEqual([problem for problem in self.consistency_problems(packet) if not problem.startswith('CANDIDATE_ARCHIVE_MISSING')], [])
-        carry = json.loads((packet / packet_maker.CARRY_MANIFEST).read_text())
-        entry = next(item for item in carry['files'] if item['source'] == audit)
-        self.assertEqual((entry['sha256'], entry['bytes']), (hashlib.sha256(expected).hexdigest(), len(expected)))
-        self.assertIn(entry['sha256'], (packet / packet_maker.ADAPTATION_MANIFEST).read_text())
 
     def test_old_config_digest_is_set_and_reset_in_both_holders(self):
         packet = self.render()
@@ -1240,6 +1222,35 @@ class TemplateNeutralityTest(unittest.TestCase):
         self.assertEqual((clean.returncode, clean.stdout.strip()), (0, 'TEMPLATE_NEUTRAL'))
 
 
+class ProductionOnlyAcceptanceTest(unittest.TestCase):
+    TAG = '[I-261210-lo65]'
+    SCRIPT = HERE / 'packet-template/acceptance/cloud/run-network-preparation.py'
+    WORKFLOWS = HERE.parent.parent / '.github/workflows'
+    PRODUCTION_ONLY = frozenset({
+        'scratch-guard', 'bwrap-identities', 'composition-source-preparation', 'runtime-before', 'pi-installed',
+        'composition-installed', 'network-installed', 'boundary-installed', 'worker-loss-installed',
+        'web-search-installed', 'composition-source-after', 'runtime-after', 'runtime-after-failure',
+    })
+    INVOKE = re.compile(r"invoke\('([^']+)', \[[^\]]*?/ '([^']+)'")
+
+    def commands(self, text):
+        return {name: Path(script).name for name, script in self.INVOKE.findall(text)}
+
+    def unrun(self, text):
+        workflows = ''.join(path.read_text() for path in sorted(self.WORKFLOWS.glob('*.yml')))
+        return sorted(name for name, script in self.commands(text).items() if name not in self.PRODUCTION_ONLY and script not in workflows)
+
+    def test_every_new_acceptance_command_also_runs_before_merge(self):
+        self.assertEqual(self.unrun(self.SCRIPT.read_text()), [])
+
+    def test_the_production_only_list_only_names_commands_that_still_run(self):
+        self.assertEqual(sorted(self.PRODUCTION_ONLY - set(self.commands(self.SCRIPT.read_text()))), [])
+
+    def test_the_r2l6_console_probe_that_only_ran_in_production_is_refused(self):
+        line = "    invoke('r2l6-console', [node, base / 'probe-source/test/qualification/sandbox-install-restart-probe.mjs', '--runtime', runtime], timeout=600, parse=False)\n"
+        self.assertEqual(self.unrun(self.SCRIPT.read_text() + line), ['r2l6-console'])
+
+
 class ArmTargetTest(RenderedPacket):
     TAG = '[PG-6]'
     ARM = {'SERVICE_UID': 1001, 'SERVICE_GID': 1002, 'NODE_SHA256': 'a' * 64, 'SYSTEM_BWRAP_SHA256': 'f' * 64, 'NODE_ARCH': 'arm64', 'HOSTNAME': 'tokyo-a1', 'ADDRESS': '192.0.2.7', 'FIRST_SIGNER_KEY_PATH': '/var/lib/himawari/qualification/zeroth-20261101/host-qualification-public-key.pem', 'PYTHON_SHA256': 'b' * 64, 'PYTHON_BYTES': 123, 'BUILDER_HOSTNAME': 'tokyo-a1', 'REHEARSAL_HOSTNAME': ''}
@@ -1460,9 +1471,8 @@ class ArmHostPathsTest(unittest.TestCase):
 
     def test_sandbox_read_paths_leave_out_lib64_on_a_host_that_has_none(self):
         template = HERE / 'packet-template'
-        carried = {'acceptance/cloud/' + copy for copy in re.findall(r'"packetCopy": "([^"]+)"', (template / 'acceptance/cloud/r2l6-source-manifest.json').read_text())}
-        executed = [path for path in sorted(template.rglob('*.mjs')) if not path.relative_to(template).as_posix().startswith('acceptance/cloud/basis-04/') and path.relative_to(template).as_posix() not in carried]
-        sources = executed + sorted((HERE.parents[1] / 'packages/runtime-sandbox/scripts').glob('probe-*.mjs')) + [HERE.parents[1] / 'packages/runtime-pi/scripts/probe-foreground.mjs', HERE.parents[1] / 'test/qualification/sandbox-install-restart-model.mjs']
+        executed = [path for path in sorted(template.rglob('*.mjs')) if not path.relative_to(template).as_posix().startswith('acceptance/cloud/basis-04/')]
+        sources = executed + sorted((HERE.parents[1] / 'packages/runtime-sandbox/scripts').glob('probe-*.mjs')) + [HERE.parents[1] / 'packages/runtime-pi/scripts/probe-foreground.mjs']
         bare = [str(path.relative_to(HERE.parents[1])) + ':' + str(number) for path in sources for number, line in enumerate(path.read_text().splitlines(), 1) if '"/lib64"' in line and self.OPTIONAL_LIB64 not in line]
         self.assertEqual(bare, [])
         seal = (HERE / 'packet-template/signing/cloud-seal.mjs').read_text()
@@ -1664,46 +1674,6 @@ class PacketChecksRunnerTest(unittest.TestCase):
         self.archive.unlink()
         with self.assertRaisesRegex(SystemExit, 'PACKET_CHECKS_CANDIDATE_ARCHIVE_COUNT 0'):
             self.run_check((checks_runner.MIGRATE_FIXTURE, [str(self.node), 'fixture.mjs'], 'migrate'))
-
-    def write_audit_copy(self, text):
-        path = self.packet / checks_runner.AUDIT_COPY
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-
-    def test_a_packet_whose_audit_script_stops_short_of_the_target_schema_is_refused(self):
-        self.write_audit_copy('export const SUPPORTED_SCHEMA_MAX = 67;\n')
-        self.assertEqual(checks_runner.audit_script_problem(self.packet, 68), 'PACKET_CHECKS_AUDIT_SCRIPT_BEHIND supported=67 targetSchema=68')
-
-    def test_a_packet_whose_audit_script_covers_the_target_schema_passes(self):
-        self.write_audit_copy('export const SUPPORTED_SCHEMA_MAX = 68;\n')
-        self.assertIsNone(checks_runner.audit_script_problem(self.packet, 68))
-        self.assertIsNone(checks_runner.audit_script_problem(self.packet, 57))
-
-    def test_a_packet_whose_audit_script_reads_the_schema_by_introspection_passes_for_any_target(self):
-        self.write_audit_copy('export const LEGACY_MIGRATION_COUNT = 95;\nexport const AUDIT_READ_TABLES = Object.freeze([\n  "runs",\n]);\n')
-        self.assertIsNone(checks_runner.audit_script_problem(self.packet, 96))
-        self.assertIsNone(checks_runner.audit_script_problem(self.packet, 500))
-
-    def test_a_packet_whose_audit_script_lists_no_tables_is_refused(self):
-        self.write_audit_copy('export const LEGACY_MIGRATION_COUNT = 95;\nexport const AUDIT_READ_TABLES = Object.freeze([]);\n')
-        self.assertIsNotNone(checks_runner.audit_script_problem(self.packet, 96))
-
-    def test_a_packet_with_an_audit_script_without_a_declared_limit_or_without_the_script_is_refused(self):
-        self.assertEqual(checks_runner.audit_script_problem(self.packet, 68), 'PACKET_CHECKS_AUDIT_SCRIPT_MISSING ' + checks_runner.AUDIT_COPY)
-        self.write_audit_copy('if (version > 67) throw 1;\n')
-        self.assertEqual(checks_runner.audit_script_problem(self.packet, 68), 'PACKET_CHECKS_AUDIT_SCRIPT_LIMIT_MISSING ' + checks_runner.AUDIT_COPY)
-
-    def test_the_runner_stops_before_any_check_when_the_audit_script_is_behind(self):
-        for holder in checks_runner.OLD_CONFIG_HOLDERS:
-            (self.packet / holder).parent.mkdir(parents=True, exist_ok=True)
-            (self.packet / holder).write_text(checks_runner.OLD_CONFIG_PENDING)
-        (self.packet / 'maintenance').mkdir(exist_ok=True)
-        (self.packet / 'maintenance/maintenance-common.mjs').write_text('export const currentSchema = 68;\nexport const targetSchema = 68;\n')
-        self.write_audit_copy('export const SUPPORTED_SCHEMA_MAX = 67;\n')
-        run = subprocess.run([sys.executable, '-I', str(HERE / 'run-packet-checks.py'), str(self.packet), '--node', str(self.node), '--source', str(self.source), '--logs', str(self.logs)], capture_output=True, text=True, check=False)
-        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
-        self.assertIn('PACKET_CHECKS_AUDIT_SCRIPT_BEHIND supported=67 targetSchema=68', run.stdout)
-        self.assertEqual([path.name for path in self.logs.iterdir()], [])
 
     def test_an_upgrade_without_the_locked_python_stops_before_any_check(self):
         for holder in checks_runner.OLD_CONFIG_HOLDERS:
