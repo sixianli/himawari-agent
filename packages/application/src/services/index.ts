@@ -51,7 +51,6 @@ export * from "./owner-intent-answer.js";
 export * from "./owner-profile-service.js";
 export * from "./owner-rule-replay.js";
 export * from "./perception-extraction.js";
-export * from "./perception-image-prompts.js";
 export * from "./permission-service.js";
 export * from "./policy-fact-registry.js";
 export * from "./proactive-mail-body.js";
