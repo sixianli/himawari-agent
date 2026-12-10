@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -369,12 +370,29 @@ def status(settings, output):
     return rows
 
 
+def take_lock(lock, wait_seconds, errors):
+    deadline = time.monotonic() + max(wait_seconds, 0)
+    waiting = False
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            if time.monotonic() >= deadline:
+                return False
+            if not waiting:
+                print(f"BACKUP_WAITING another backup holds the lock; waiting up to {wait_seconds}s", file=errors, flush=True)
+                waiting = True
+            time.sleep(min(1, max(deadline - time.monotonic(), 0.1)))
+
+
 def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), output=sys.stdout, errors=sys.stderr, opener=urllib.request.urlopen):
     parser = argparse.ArgumentParser(prog="himawari-backup")
     parser.add_argument("--settings", default=DEFAULT_SETTINGS)
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run")
     run_parser.add_argument("--reason", choices=("daily", "pre-deploy", "manual"), default="daily")
+    run_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("drill")
     commands.add_parser("status")
     check_parser = commands.add_parser("check")
@@ -388,9 +406,7 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     lock_path = Path(settings["workRoot"]) / "backup.lock"
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(lock_path, "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        if not take_lock(lock, getattr(arguments, "wait_seconds", 0), errors):
             print("BACKUP_ALREADY_RUNNING", file=errors)
             return 75
         if arguments.command == "status":
