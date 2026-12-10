@@ -120,7 +120,7 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static func reverifiedAtLargestText(_ initial: [AuditFinding], scene: String) -> [AuditFinding] {
-        let pending = initial.filter { $0.key.type == "dynamicType" && $0.identity != nil && $0.standardHeight > 0 }
+        let pending = initial.filter { ($0.key.type == "dynamicType" || $0.key.type == "textClipped") && $0.identity != nil && $0.standardHeight > 0 }
         guard !pending.isEmpty else { return initial }
         let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
         defer { app.terminate() }

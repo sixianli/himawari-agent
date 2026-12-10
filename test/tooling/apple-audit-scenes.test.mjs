@@ -97,6 +97,8 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     expect([...scenesOfChangedBaseline(base, head)]).toEqual(["next-9-timer-condition"]);
     const result = pick([BASELINE], { baseBaseline: base, headBaseline: head });
     expect(result.scenes).toEqual(["next-9-timer-condition"]);
+    const lowered = pick([BASELINE], { baseBaseline: head, headBaseline: base });
+    expect(lowered.scenes).toEqual([]);
   });
 
   it("没改苹果客户端就没有场景要审", () => {

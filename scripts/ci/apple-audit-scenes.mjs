@@ -260,7 +260,7 @@ export function scenesOfChangedBaseline(baseText, headText) {
   const after = baselineCounts(headText);
   const scenes = new Set();
   for (const key of new Set([...before.keys(), ...after.keys()])) {
-    if (before.get(key) !== after.get(key)) scenes.add(key.split("|")[0]);
+    if ((after.get(key) ?? 0) > (before.get(key) ?? 0)) scenes.add(key.split("|")[0]);
   }
   return scenes;
 }
