@@ -337,6 +337,7 @@ struct DeveloperScatterView: View {
     private static let ticks: [Double] = [1, 3, 10, 30, 100, 300]
     private static let shown = 8
     private static let spanParts: Int64 = 24
+    private static let tapSlop: CGFloat = 10
 
     private var half: Int64 { (scatter.to - scatter.from) / Self.spanParts }
     private var top: Double { max(300, Double(scatter.points.map(\.ms).max() ?? 0) / 1000) }
@@ -420,19 +421,30 @@ struct DeveloperScatterView: View {
                 Rectangle()
                     .fill(Color.clear)
                     .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                        guard let plot = proxy.plotFrame else { return }
-                        let x = drag.location.x - box[plot].origin.x
-                        if let date: Date = proxy.value(atX: x) {
-                            let millis = Int64(date.timeIntervalSince1970 * 1000)
-                            picked = min(scatter.to, max(scatter.from, millis))
+                    .simultaneousGesture(DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                            pick(drag.location, proxy: proxy, box: box)
                         }
-                    })
+                        .onEnded { drag in
+                            guard abs(drag.translation.width) < Self.tapSlop,
+                                  abs(drag.translation.height) < Self.tapSlop else { return }
+                            pick(drag.location, proxy: proxy, box: box)
+                        })
             }
         }
         .frame(height: DesignTokens.Size.chartHeight)
         .accessibilityLabel(M.developerScatterHint)
         .accessibilityIdentifier("developer.scatter")
+    }
+
+    private func pick(_ location: CGPoint, proxy: ChartProxy, box: GeometryProxy) {
+        guard let plot = proxy.plotFrame else { return }
+        let x = location.x - box[plot].origin.x
+        if let date: Date = proxy.value(atX: x) {
+            let millis = Int64(date.timeIntervalSince1970 * 1000)
+            picked = min(scatter.to, max(scatter.from, millis))
+        }
     }
 
     private func dotArea(_ inside: Bool) -> CGFloat {
