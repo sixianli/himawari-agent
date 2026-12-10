@@ -28,6 +28,8 @@ service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
 backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
 backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
+systemd_run_bin="${HIMAWARI_OPS_SYSTEMD_RUN:-/usr/bin/systemd-run}"
+sample_pad_seconds="${HIMAWARI_OPS_SAMPLE_PAD_SECONDS:-15}"
 unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
 runuser_bin="${HIMAWARI_OPS_RUNUSER:-runuser}"
 stress_bin="${HIMAWARI_OPS_STRESS_NG:-/usr/bin/stress-ng}"
@@ -919,8 +921,81 @@ if [[ "$action" == backup-run ]]; then
   take_lock
   run_work="$(mktemp -d)"
   trap 'rm -rf "$run_work"' EXIT
-  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
+  sample_device="$(basename "$(df --output=source "$state_root" 2>/dev/null | tail -1)")"
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$sample_device" "$run_work/done" <<'JS'
+const fs = require("node:fs");
+const { DatabaseSync } = require("node:sqlite");
+const { execFileSync } = require("node:child_process");
+const [databasePath, device, doneFile] = process.argv.slice(2);
+const started = Date.now();
+const pressure = (kind) => {
+  try {
+    const text = fs.readFileSync(`/proc/pressure/${kind}`, "utf8");
+    const some = /some avg10=([\d.]+)/.exec(text)?.[1];
+    const full = /full avg10=([\d.]+)/.exec(text)?.[1];
+    return `${some ?? "-"}/${full ?? "-"}`;
+  } catch {
+    return "n/a";
+  }
+};
+const disk = () => {
+  const row = fs.readFileSync("/proc/diskstats", "utf8").split("\n").map((line) => line.trim().split(/\s+/)).find((fields) => fields[2] === device);
+  return row ? { read: Number(row[5]), write: Number(row[9]), ticks: Number(row[12]) } : null;
+};
+const memory = () => {
+  const text = fs.readFileSync("/proc/meminfo", "utf8");
+  const value = (name) => Math.round(Number(new RegExp(`${name}:\\s+(\\d+)`).exec(text)?.[1] ?? 0) / 1024);
+  return `avail=${value("MemAvailable")}MB swap_used=${value("SwapTotal") - value("SwapFree")}MB`;
+};
+const phase = () => {
+  let listing = "";
+  try {
+    listing = execFileSync("ps", ["-eo", "args"], { encoding: "utf8" });
+  } catch {}
+  if (/backup create/.test(listing)) return "create";
+  if (/restic.*\bbackup\b/.test(listing)) return "upload";
+  if (/restic.*\b(forget|prune)\b/.test(listing)) return "retention";
+  if (/himawari-backup/.test(listing)) return "other";
+  return "none";
+};
+const query = () => {
+  const begun = process.hrtime.bigint();
+  try {
+    const database = new DatabaseSync(databasePath, { readOnly: true });
+    database.prepare("SELECT count(*) AS n FROM runs").get();
+    database.close();
+    return `${Number(process.hrtime.bigint() - begun) / 1e6 | 0}ms`;
+  } catch (error) {
+    return `error:${String(error.code ?? error.message).slice(0, 40)}`;
+  }
+};
+let previous = disk();
+let previousAt = Date.now();
+const tick = () => {
+  const now = Date.now();
+  const current = disk();
+  const seconds = (now - previousAt) / 1000;
+  const io = current && previous
+    ? `read=${((current.read - previous.read) * 512 / 1048576 / seconds).toFixed(1)}MB/s write=${((current.write - previous.write) * 512 / 1048576 / seconds).toFixed(1)}MB/s util=${Math.min(100, Math.round((current.ticks - previous.ticks) / (now - previousAt) * 100))}%`
+    : "disk=n/a";
+  previous = current;
+  previousAt = now;
+  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()}`);
+};
+const timer = setInterval(() => {
+  tick();
+  if (fs.existsSync(doneFile)) clearInterval(timer);
+}, 3000);
+JS
+  ) &
+  sampler=$!
+  sleep "$sample_pad_seconds"
+  io_limit="${HIMAWARI_DEPLOY_IO_BACKUP_BYTES:-15M}"
+  (cd /tmp && "$systemd_run_bin" --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 -p IOReadBandwidthMax="$state_root $io_limit" -p IOWriteBandwidthMax="$state_root $io_limit" "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
   run_status=$?
+  sleep "$sample_pad_seconds"
+  touch "$run_work/done"
+  wait "$sampler"
   if [[ "$run_status" -ne 0 ]]; then
     echo "OPS_BACKUP_RUN failed code=$(backup_code "$run_work/err") exit=$run_status"
     backup_report || true
