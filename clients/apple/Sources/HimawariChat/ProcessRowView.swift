@@ -53,6 +53,8 @@ public struct ProcessRowView: View {
     private var content: some View {
         if offline, line.isInProgress {
             ProcessLineLabel(icon: .alertCircle, text: L.text("process.offline"), tint: .hmMuted, shimmering: false)
+        } else if case let .working(current, nil) = line, current.phase != .failed, current.phase != .unavailable, let name = current.writingFile {
+            WritingFileCard(step: current, name: name, since: since)
         } else if line.isInProgress, let openSteps {
             Button(action: openSteps) {
                 lineContent.contentShape(Rectangle())
@@ -68,8 +70,12 @@ public struct ProcessRowView: View {
     @ViewBuilder
     private var lineContent: some View {
         switch line {
+        case .preparing:
+            ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
         case .thinking:
             ProcessLineLabel(icon: .bulb, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
+        case .answering:
+            ProcessLineLabel(icon: .pencil, text: L.text("process.answering"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
         case let .working(current, setback):
             VStack(alignment: .leading, spacing: 12) {
                 if let setback {

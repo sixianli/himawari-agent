@@ -7,10 +7,6 @@ import {
   type SandboxExecutionVerification,
 } from "@himawari-agent/application";
 import {
-  COPY_SAVE_VERIFIER,
-  DIRECTORY_MOVE_VERIFIER,
-  PI_COPY_SAVE_CONTRACT,
-  PI_DIRECTORY_MOVE_CONTRACT,
   PI_FIXED_FILE_CONTRACT,
   PI_PREPARED_FILE_CONTRACT,
   PI_WRITE_VERIFIER,
@@ -38,30 +34,17 @@ export function createProductionSandboxFileRecovery(options: {
     )
       return record;
     const contract = plan.operationContract;
-    const moving =
-      contract.version === PI_DIRECTORY_MOVE_CONTRACT.version &&
-      plan.operation === "move_directory";
-    const saving =
-      contract.version === PI_COPY_SAVE_CONTRACT.version && plan.operation === "save_copy";
-    const verifier = saving
-      ? COPY_SAVE_VERIFIER
-      : moving
-        ? DIRECTORY_MOVE_VERIFIER
-        : PI_WRITE_VERIFIER;
     if (
       plan.mode !== "foreground" ||
       contract.ref !== PI_FIXED_FILE_CONTRACT.ref ||
-      ![
-        PI_FIXED_FILE_CONTRACT.version,
-        PI_PREPARED_FILE_CONTRACT.version,
-        PI_DIRECTORY_MOVE_CONTRACT.version,
-        PI_COPY_SAVE_CONTRACT.version,
-      ].some((version) => version === contract.version) ||
+      ![PI_FIXED_FILE_CONTRACT.version, PI_PREPARED_FILE_CONTRACT.version].some(
+        (version) => version === contract.version,
+      ) ||
       contract.kind !== "verified_effect" ||
-      contract.verifierRef !== verifier.ref ||
-      contract.verifierVersion !== verifier.version ||
-      contract.targetRef !== verifier.targetRef ||
-      !(saving || moving || ["write", "edit"].includes(plan.operation)) ||
+      contract.verifierRef !== PI_WRITE_VERIFIER.ref ||
+      contract.verifierVersion !== PI_WRITE_VERIFIER.version ||
+      contract.targetRef !== PI_WRITE_VERIFIER.targetRef ||
+      !["write", "edit"].includes(plan.operation) ||
       (record.facts.result && record.facts.result.kind !== "unknown")
     )
       return record;

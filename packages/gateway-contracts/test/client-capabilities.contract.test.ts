@@ -86,7 +86,6 @@ describe("[第11批] 客户端能力表", () => {
       "improvement.review",
       "owner.preferences.set",
       "quiet_hours.set",
-      "think.settings.change",
       "device.rename",
     ])
       expect(findClientCapability("v2", type)?.tier, type).toBe("tighten");
@@ -154,7 +153,7 @@ describe("[第11批] 客户端能力表", () => {
     for (const type of [
       "device.list.read",
       "server.status.read",
-      "developer.overview.read",
+      "developer.screen.read",
       "login.devices.read",
       "files.list.read",
       "files.versions.read",
@@ -239,20 +238,16 @@ describe("[第11批] 客户端能力表", () => {
   });
 
   it("运维类页面留在网页：三页和它们的消息类型手机上不做，点头和服务器状态不受影响", () => {
-    for (const webPage of ["host-workspaces", "workers", "health-deployment"]) {
+    for (const webPage of ["workers", "health-deployment"]) {
       const page = CLIENT_PAGE_TABLE.find((entry) => entry.webPage === webPage);
       expect(page && "notOnPhone" in page ? page.notOnPhone : undefined, webPage).toContain(
         "多端分工",
       );
     }
     const operations = CLIENT_CAPABILITY_TABLE.filter(
-      (entry) =>
-        entry.gateway === "v2" &&
-        (entry.type.startsWith("workspace.") ||
-          entry.type.startsWith("host.") ||
-          entry.type.startsWith("delegation.")),
+      (entry) => entry.gateway === "v2" && entry.type.startsWith("delegation."),
     );
-    expect(operations.length).toBeGreaterThanOrEqual(12);
+    expect(operations.length).toBeGreaterThanOrEqual(2);
     for (const entry of operations) {
       expect(entry.tier, entry.type).toBe("not_on_phone");
       expect(entry.reason, entry.type).toContain("多端分工");

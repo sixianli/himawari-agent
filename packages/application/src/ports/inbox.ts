@@ -36,12 +36,6 @@ export interface InboxUsage {
   readonly byStatus: Readonly<Record<string, number>>;
 }
 
-export interface InboxSettingsRecord {
-  readonly revision: number;
-  readonly overrides: Readonly<Record<string, number>>;
-  readonly updatedAt: string | null;
-}
-
 export interface InboxStorePort {
   enqueue(
     input: OwnerRuleScope & {
@@ -96,14 +90,6 @@ export interface InboxStorePort {
   clearSummary(
     input: OwnerRuleScope & { readonly id: string; readonly summaryRef: string },
   ): Promise<boolean>;
-  readSettings(input: OwnerRuleScope): Promise<InboxSettingsRecord>;
-  changeSettings(
-    input: OwnerRuleScope & {
-      readonly expectedRevision: number;
-      readonly overrides: Readonly<Record<string, number>>;
-      readonly now: string;
-    },
-  ): Promise<InboxSettingsRecord>;
   recordUrgency(
     input: OwnerRuleScope & {
       readonly messageId: string;

@@ -1,252 +1,130 @@
 import Foundation
 import Observation
 
-public struct DeveloperOverview: Decodable, Sendable, Equatable {
-    public struct TaskTotals: Decodable, Sendable, Equatable {
-        public let finished: Int
-        public let completed: Int
-        public let failed: Int
-        public let cancelled: Int
-        public let open: Int
+public struct DeveloperRoute: Hashable, Codable, Sendable {
+    public let screen: String
+    public let target: String?
+
+    public init(screen: String, target: String? = nil) {
+        self.screen = screen
+        self.target = target
     }
 
-    public struct SourceTotals: Decodable, Sendable, Equatable {
-        public let source: String
-        public let finished: Int
-        public let completed: Int
-        public let failed: Int
-        public let cancelled: Int
-        public let open: Int
+    public static let home = DeveloperRoute(screen: "home")
+}
+
+public enum DeveloperTone: String, Decodable, Sendable {
+    case ink, sub, red
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = DeveloperTone(rawValue: raw) ?? .ink
+    }
+}
+
+public struct DeveloperSpark: Decodable, Sendable, Equatable {
+    public let values: [Double?]
+    public let ticks: [Double]
+}
+
+public struct DeveloperRow: Decodable, Sendable, Equatable {
+    public let title: String
+    public let titleTone: DeveloperTone
+    public let detail: String?
+    public let detailTone: DeveloperTone
+    public let value: String?
+    public let valueTone: DeveloperTone
+    public let spark: DeveloperSpark?
+    public let open: DeveloperRoute?
+}
+
+public struct DeveloperHeadline: Decodable, Sendable, Equatable {
+    public let value: String
+    public let valueTone: DeveloperTone
+    public let label: String
+    public let sub: String?
+    public let subTone: DeveloperTone
+}
+
+public struct DeveloperBar: Decodable, Sendable, Equatable {
+    public let label: String
+    public let value: Double
+}
+
+public struct DeveloperBars: Decodable, Sendable, Equatable {
+    public let bars: [DeveloperBar]
+    public let maximum: Double
+    public let redFrom: Double?
+    public let format: String
+}
+
+public struct DeveloperPair: Decodable, Sendable, Equatable {
+    public let key: String
+    public let value: String
+    public let valueTone: DeveloperTone
+}
+
+public struct DeveloperPickerOption: Decodable, Sendable, Equatable {
+    public let label: String
+    public let selected: Bool
+    public let open: DeveloperRoute
+}
+
+public enum DeveloperBlock: Decodable, Sendable, Equatable {
+    case section(String)
+    case card([DeveloperRow])
+    case headline([DeveloperHeadline])
+    case bars(DeveloperBars)
+    case pairs([DeveloperPair])
+    case picker([DeveloperPickerOption])
+    case unknown(String)
+
+    private enum Keys: String, CodingKey {
+        case kind, title, rows, items, pairs, options
     }
 
-    public struct DayTotals: Decodable, Sendable, Equatable {
-        public let date: String
-        public let finished: Int
-        public let completed: Int
-        public let failed: Int
-        public let cancelled: Int
-        public let open: Int
-    }
-
-    public struct Durations: Decodable, Sendable, Equatable {
-        public let count: Int
-        public let median: Int
-        public let p95: Int
-    }
-
-    public struct Tasks: Decodable, Sendable, Equatable {
-        public let total: TaskTotals
-        public let previousTotal: TaskTotals
-        public let successRate: Double?
-        public let previousSuccessRate: Double?
-        public let bySource: [SourceTotals]
-        public let daily: [DayTotals]
-        public let completedDurationMs: Durations?
-        public let truncated: Bool
-        public let stuck: Int
-    }
-
-    public struct Count: Decodable, Sendable, Equatable {
-        public let name: String
-        public let count: Int
-
-        enum CodingKeys: String, CodingKey {
-            case status, outcome, rating, createdBy, state, undo, kind, count
-        }
-
-        public init(name: String, count: Int) {
-            self.name = name
-            self.count = count
-        }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            count = try container.decode(Int.self, forKey: .count)
-            let keys: [CodingKeys] = [.status, .outcome, .rating, .createdBy, .state, .undo, .kind]
-            guard let key = keys.first(where: container.contains) else {
-                throw DecodingError.keyNotFound(CodingKeys.status, .init(codingPath: decoder.codingPath, debugDescription: "no name"))
-            }
-            name = try container.decode(String.self, forKey: key)
-        }
-    }
-
-    public struct Approvals: Decodable, Sendable, Equatable {
-        public let byStatus: [Count]
-        public let approvalRate: Double?
-        public let medianResponseMs: Int?
-    }
-
-    public struct PurposeCalls: Decodable, Sendable, Equatable {
-        public let purpose: String
-        public let calls: Int
-    }
-
-    public struct Model: Decodable, Sendable, Equatable {
-        public let provider: String
-        public let model: String
-        public let calls: Int
-        public let inputTokens: Int
-        public let outputTokens: Int
-        public let cacheReadTokens: Int
-        public let cacheHitRate: Double?
-        public let estimatedCostUsd: Double?
-        public let byPurpose: [PurposeCalls]
-
-        public var key: String { "\(provider)/\(model)" }
-    }
-
-    public struct Tool: Decodable, Sendable, Equatable {
-        public let tool: String
-        public let total: Int
-        public let byState: [Count]
-    }
-
-    public struct Actions: Decodable, Sendable, Equatable {
-        public let byTool: [Tool]
-        public let byUndo: [Count]
-    }
-
-    public struct Proposals: Decodable, Sendable, Equatable {
-        public let byOutcome: [Count]
-        public let byRating: [Count]
-    }
-
-    public struct ConditionTasks: Decodable, Sendable, Equatable {
-        public let byStatus: [Count]
-        public let byCreator: [Count]
-        public let metCount: Int
-    }
-
-    public struct MemoryBatch: Decodable, Sendable, Equatable {
-        public let kind: String
-        public let status: String
-        public let undone: Bool
-        public let count: Int
-        public let created: Int
-        public let updated: Int
-        public let trashed: Int
-    }
-
-    public struct Memory: Decodable, Sendable, Equatable {
-        public let active: Int
-        public let changes: [Count]
-        public let retired: Int
-        public let batches: [MemoryBatch]
-    }
-
-    public struct Speed: Decodable, Sendable, Equatable {
-        public let firstText: Durations?
-        public let previousFirstText: Durations?
-    }
-
-    public struct OwnerStops: Decodable, Sendable, Equatable {
-        public let finished: Int
-        public let stopped: Int
-        public let rate: Double?
-    }
-
-    public struct MemoryUndo: Decodable, Sendable, Equatable {
-        public let batches: Int
-        public let undone: Int
-        public let rate: Double?
-    }
-
-    public struct Quality: Decodable, Sendable, Equatable {
-        public let costPerCompletedTaskUsd: Double?
-        public let previousCostPerCompletedTaskUsd: Double?
-        public let toolCallsPerTask: Durations?
-        public let ownerStops: OwnerStops
-        public let memoryUndo: MemoryUndo
-    }
-
-    public struct ToolCalls: Decodable, Sendable, Equatable {
-        public let tool: String
-        public let calls: Int
-        public let failed: Int
-        public let notDispatched: Int
-        public let unresolved: Int
-        public let duration: Durations?
-    }
-
-    public struct CacheDay: Decodable, Sendable, Equatable {
-        public let date: String
-        public let provider: String
-        public let model: String
-        public let calls: Int
-        public let inputTokens: Int
-        public let cacheReadTokens: Int
-        public let hitRate: Double?
-
-        public var key: String { "\(provider)/\(model)" }
-    }
-
-    public struct Release: Decodable, Sendable, Equatable {
-        public let release: String
-        public let startedAt: String
-        public let date: String
-    }
-
-    public struct CacheMiss: Decodable, Sendable, Equatable {
-        public let cause: String
-        public let count: Int
-        public let missedTokens: Int
-    }
-
-    public struct ReleaseCache: Decodable, Sendable, Equatable {
-        public let release: String
-        public let calls: Int
-        public let inputTokens: Int
-        public let cacheReadTokens: Int
-        public let hitRate: Double?
-        public let dropped: Bool
-        public let misses: [CacheMiss]
-    }
-
-    public struct Cache: Decodable, Sendable, Equatable {
-        public let floor: Double
-        public let drop: Double
-        public let hitRate: Double?
-        public let previousHitRate: Double?
-        public let unreportedCalls: Int
-        public let daily: [CacheDay]
-        public let releases: [Release]
-        public let byRelease: [ReleaseCache]
-        public let misses: [CacheMiss]
-
-        public func belowFloor(_ rate: Double?) -> Bool {
-            guard let rate else { return false }
-            return rate < floor
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Keys.self)
+        let kind = try container.decode(String.self, forKey: .kind)
+        switch kind {
+        case "section": self = .section(try container.decode(String.self, forKey: .title))
+        case "card": self = .card(try container.decode([DeveloperRow].self, forKey: .rows))
+        case "headline": self = .headline(try container.decode([DeveloperHeadline].self, forKey: .items))
+        case "bars": self = .bars(try DeveloperBars(from: decoder))
+        case "pairs": self = .pairs(try container.decode([DeveloperPair].self, forKey: .pairs))
+        case "picker": self = .picker(try container.decode([DeveloperPickerOption].self, forKey: .options))
+        default: self = .unknown(kind)
         }
     }
+}
 
-    public let periodDays: Int
-    public let periodChoices: [Int]
-    public let since: String
-    public let until: String
-    public let timeZone: String
-    public let ownerCount: Int
-    public let activeOwnerCount: Int
-    public let previousActiveOwnerCount: Int
-    public let tasks: Tasks
-    public let approvals: Approvals
-    public let models: [Model]
-    public let actions: Actions
-    public let proposals: Proposals
-    public let conditionTasks: ConditionTasks
-    public let speed: Speed
-    public let tools: [ToolCalls]
-    public let quality: Quality
-    public let cache: Cache
-    public let memory: Memory
+public struct DeveloperRange: Decodable, Sendable, Equatable {
+    public let from: Int64
+    public let to: Int64
+}
 
-    public var approvalTotal: Int { approvals.byStatus.reduce(0) { $0 + $1.count } }
-    public var conditionTaskTotal: Int { conditionTasks.byStatus.reduce(0) { $0 + $1.count } }
-    public var proposalTotal: Int { proposals.byOutcome.reduce(0) { $0 + $1.count } }
-    public var estimatedCostUsd: Double? {
-        let priced = models.compactMap(\.estimatedCostUsd)
-        return priced.isEmpty ? nil : priced.reduce(0, +)
+public struct DeveloperScreen: Decodable, Sendable, Equatable {
+    public let screen: String
+    public let target: String?
+    public let title: String
+    public let range: DeveloperRange?
+    public let blocks: [DeveloperBlock]
+
+    public var route: DeveloperRoute { DeveloperRoute(screen: screen, target: target) }
+}
+
+public enum DeveloperPreset: String, CaseIterable, Hashable, Sendable {
+    case hour, day, week, month, custom
+
+    var span: TimeInterval? {
+        switch self {
+        case .hour: 3_600
+        case .day: 86_400
+        case .week: 7 * 86_400
+        case .month: 30 * 86_400
+        case .custom: nil
+        }
     }
-    public var unpricedModels: [Model] { models.filter { $0.estimatedCostUsd == nil } }
 }
 
 @MainActor
@@ -255,47 +133,76 @@ public final class DeveloperStore {
     public enum Phase: Equatable {
         case loading
         case unsupported
-        case loaded(DeveloperOverview)
+        case loaded(DeveloperScreen)
         case failed
     }
 
-    public private(set) var phase: Phase = .loading
     public private(set) var confirmed = false
-    public private(set) var periodDays: Int?
+    public private(set) var preset: DeveloperPreset = .week
+    public private(set) var custom: DateInterval?
+    public private(set) var revision = 0
+    public private(set) var screens: [DeveloperRoute: Phase] = [:]
 
     @ObservationIgnored private let gateway: ManageGateway
+    @ObservationIgnored private let now: () -> Date
 
-    public init(gateway: ManageGateway) {
+    public init(gateway: ManageGateway, now: @escaping () -> Date = Date.init) {
         self.gateway = gateway
+        self.now = now
     }
 
-    public var overview: DeveloperOverview? {
-        if case .loaded(let overview) = phase { return overview }
-        return nil
+    public func phase(_ route: DeveloperRoute) -> Phase {
+        screens[route] ?? .loading
     }
 
     public func load() async {
+        await load(.home)
+    }
+
+    public func load(_ route: DeveloperRoute) async {
         do {
-            let payload: JSONValue = ["periodDays": periodDays.map { JSONValue.number(Double($0)) } ?? JSONValue.null]
-            let data = try await gateway.read(.v2, "developer.overview.read", payload: payload)
-            let overview = try JSONDecoder().decode(Snapshot<DeveloperOverview>.self, from: data).payload
-            periodDays = overview.periodDays
+            let data = try await gateway.read(.v2, "developer.screen.read", payload: payload(route))
+            let screen = try JSONDecoder().decode(Snapshot<DeveloperScreen>.self, from: data).payload
             confirmed = true
-            phase = .loaded(overview)
+            screens[route] = .loaded(screen)
         } catch {
             if Self.notInstalled(error) {
-                confirmed = false
-                phase = .unsupported
+                if route == .home { confirmed = false }
+                screens[route] = .unsupported
             } else {
-                phase = .failed
+                screens[route] = .failed
             }
         }
     }
 
-    public func choose(periodDays days: Int) async {
-        guard days != periodDays else { return }
-        periodDays = days
-        await load()
+    public func choose(_ next: DeveloperPreset) {
+        guard next != .custom, next != preset else { return }
+        preset = next
+        custom = nil
+        revision += 1
+    }
+
+    public func choose(from start: Date, to end: Date) {
+        guard start < end else { return }
+        preset = .custom
+        custom = DateInterval(start: start, end: end)
+        revision += 1
+    }
+
+    private func payload(_ route: DeveloperRoute) -> JSONValue {
+        let range: (from: Date, to: Date?)
+        if let custom, preset == .custom {
+            range = (custom.start, custom.end)
+        } else {
+            range = (now().addingTimeInterval(-(preset.span ?? 0)), nil)
+        }
+        let millis = { (date: Date) in JSONValue.number((date.timeIntervalSince1970 * 1000).rounded()) }
+        return [
+            "screen": .string(route.screen),
+            "target": route.target.map(JSONValue.string) ?? .null,
+            "from": millis(range.from),
+            "to": range.to.map(millis) ?? .null,
+        ]
     }
 
     static func notInstalled(_ error: Error) -> Bool {

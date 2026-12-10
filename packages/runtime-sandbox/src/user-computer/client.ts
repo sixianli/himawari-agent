@@ -27,7 +27,7 @@ export {
 
 export interface ExecRequest {
   readonly method: "exec";
-  readonly params: Omit<UserComputerExecInput, "stdin"> & { readonly stdin?: string };
+  readonly params: Omit<UserComputerExecInput, "stdin" | "signal"> & { readonly stdin?: string };
 }
 
 export interface SeedRequest {
@@ -95,14 +95,17 @@ export class UserComputerClient implements UserComputers, UserComputerWorkspaces
   }
 
   async exec(input: UserComputerExecInput): Promise<UserComputerExecResult> {
-    const { stdin, ...rest } = input;
-    const result = (await this.call({
-      method: "exec",
-      params: {
-        ...rest,
-        ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
+    const { stdin, signal, ...rest } = input;
+    const result = (await this.call(
+      {
+        method: "exec",
+        params: {
+          ...rest,
+          ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
+        },
       },
-    })) as EncodedExecResult;
+      signal,
+    )) as EncodedExecResult;
     return {
       exitCode: result.exitCode,
       stdout: new Uint8Array(Buffer.from(result.stdout, "base64")),
@@ -117,9 +120,17 @@ export class UserComputerClient implements UserComputers, UserComputerWorkspaces
 
   private call(
     request: ExecRequest | SeedRequest,
+    signal?: AbortSignal,
   ): Promise<EncodedExecResult | UserComputerSeedResult> {
+    if (signal?.aborted) return Promise.reject(new UserComputerError("COMPUTER_CANCELLED"));
     return new Promise((resolve, reject) => {
       const socket = createConnection(this.socketPath);
+      const cancel = () => {
+        socket.destroy();
+        reject(new UserComputerError("COMPUTER_CANCELLED"));
+      };
+      signal?.addEventListener("abort", cancel, { once: true });
+      socket.once("close", () => signal?.removeEventListener("abort", cancel));
       socket.once("error", (error) =>
         reject(new UserComputerError("COMPUTER_UNAVAILABLE", error.message)),
       );

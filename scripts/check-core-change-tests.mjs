@@ -117,15 +117,21 @@ function baseText(root, base, entry) {
   return gitMaybe(root, ["show", `${base}:${entry.previous}`]);
 }
 
+const OUTCOME_WEIGHT = { failed: 3, passed: 2 };
+
 export function testOutcomes(report, root) {
   const outcomes = new Map();
+  const record = (key, status) => {
+    const earlier = outcomes.get(key);
+    if (earlier === undefined || (OUTCOME_WEIGHT[status] ?? 1) > (OUTCOME_WEIGHT[earlier] ?? 1))
+      outcomes.set(key, status);
+  };
   for (const file of report?.testResults ?? []) {
     const relative = path.relative(root, file.name);
     const assertions = file.assertionResults ?? [];
-    if (assertions.length === 0 && file.status === "failed")
-      outcomes.set(`${relative}::*`, "failed");
+    if (assertions.length === 0 && file.status === "failed") record(`${relative}::*`, "failed");
     for (const assertion of assertions)
-      outcomes.set(`${relative}::${assertion.fullName}`, assertion.status);
+      record(`${relative}::${assertion.fullName}`, assertion.status);
   }
   return outcomes;
 }

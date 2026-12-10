@@ -27,6 +27,7 @@
       "checks": "打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
       "tests": [
         "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
+        "HimawariUITests/ChatComposerTests/testAChosenBubbleColorShowsOnYourMessageAndNoChoiceKeepsTheDefault",
         "HimawariUITests/ChatComposerTests/testLongPressingTheEmptyInputOffersPaste",
         "HimawariUITests/ChatComposerTests/testDismissingTheMessageMenuLeavesTheBubbleWhereItWas",
         "HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
@@ -47,11 +48,17 @@
       "uncovered": "演示场景里发消息不会真发出去；发送中、回答中、发两次只发一条、断网后补发，由端到端测试 EndToEndTests 用设置码和通行密钥登录真测试服务器后覆盖，这几个演示场景只用来截图"
     },
     {
-      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；进行中打字时停止和发送并排",
-      "scenes": ["16-chat-states-8-writing-file"],
-      "checks": "写文件时那一行写“写 文件名”，不写“写入文件”；后面跟“已写 N KB · m:ss”；只跑了几秒的一轮不显示用时和大小；点这一行进这一轮的步骤页；进行中打字后停止钮还在，发送钮在它旁边",
+      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；写文件时那一行变成文件卡片，点开看已写的部分；进行中打字时停止和发送并排；只在模型真在想时写“在想”",
+      "scenes": [
+        "16-chat-states-8-writing-file",
+        "16-chat-states-11-preparing",
+        "16-chat-states-12-thinking"
+      ],
+      "checks": "写文件时那一行变成文件卡片：文件名、“正在写 · 已写 N KB · m:ss”，不写“写入文件”；点卡片看到已写的部分（网页不露标签）；不写文件的一轮没有卡片，点那一行进这一轮的步骤页；只跑了几秒的一轮不显示用时和大小；进行中打字后停止钮还在，发送钮在它旁边；模型真在想时那一行写“在想”，还没开始想（在准备）时写“在准备”、不写“在想”",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testAFileBeingWrittenSaysWhatHowMuchAndHowLongAndTheRowOpensTheSteps",
+        "HimawariUITests/ChatComposerTests/testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar",
+        "HimawariUITests/ChatComposerTests/testTheWorkingRowOpensThisRoundsSteps",
+        "HimawariUITests/ChatComposerTests/testTheRowSaysThinkingOnlyWhileTheModelIsThinking",
         "HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
         "HimawariUITests/ChatComposerTests/testTypingWhileItWorksKeepsStopBesideSend"
       ]
@@ -59,11 +66,12 @@
     {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
-      "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选中全文（不另开一页），点别处结束选择",
+      "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testReplyingQuotesTheAnswerAboveTheInputAndCancelTakesItAway",
         "HimawariUITests/ChatMessageMenuTests/testCopyingAnAnswerPutsItWhereYouCanPasteIt",
-        "HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt"
+        "HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt",
+        "HimawariUITests/ChatMessageMenuTests/testSelectingTextStartsFromTheWordUnderTheFingerNotTheWholeAnswer"
       ]
     },
     {
@@ -88,9 +96,10 @@
     {
       "feature": "发附件",
       "scenes": ["next-2-chat-attach"],
-      "checks": "附件面板列出文件、我现在的位置；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
+      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入栏上方；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
       "tests": [
-        "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain"
+        "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain",
+        "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar"
       ]
     },
     {
@@ -133,6 +142,7 @@
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
+        "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -151,6 +161,12 @@
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
+    },
+    {
+      "feature": "点通知：点横幅打开 App 不闪退",
+      "scenes": [],
+      "checks": "App 自己发一条本地通知，在系统横幅上点一下，App 仍在前台、有窗口、没有退出",
+      "tests": ["HimawariUITests/ApprovalsTests/testTappingANotificationBannerKeepsTheAppRunning"]
     },
     {
       "feature": "要你同意：列表、详情",
@@ -217,9 +233,14 @@
       ]
     },
     {
-      "feature": "开发者入口、总览和服务器状态",
-      "scenes": ["next-14-her-developer", "next-14-her-no-developer", "next-10-her-server-status"],
-      "checks": "运营者实例显示“开发者”入口，点进去有任务数和成功率，能打开服务器状态和后台办事；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行",
+      "feature": "开发者入口、首页和服务器状态",
+      "scenes": [
+        "next-14-her-developer",
+        "next-14-her-no-developer",
+        "next-10-her-server-status",
+        "next-14-her-developer-failed"
+      ],
+      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
@@ -243,14 +264,20 @@
       ]
     },
     {
-      "feature": "后台办事设置（在开发者页里）：任务最多几层、一件后台任务最多花多少钱",
-      "scenes": ["next-12-her-work-settings", "next-12-her-work-setting"],
-      "checks": "从开发者页能点进；列表照服务器给的项目列出层数和预算，每一行点开都有页面、能回来；填超出服务器范围的数“完成”按不了；最大字号下能滑到最后一行（真正保存到服务器还没测）",
+      "feature": "个性化里的“外观”（浅色、深色、跟随系统）和“气泡颜色”（你发的消息的气泡）",
+      "scenes": ["next-14-her-appearance", "next-14-her-bubble-color"],
+      "checks": "个性化页有“外观”“气泡颜色”两行，点开有页面、能回来；外观默认选中“跟随系统”，点“深色”后深色被选中、跟随系统不再被选中，再点回去恢复；气泡颜色默认选中“默认”，列表是配置里的预设，点一个后只有它被选中；会话里你发的消息的气泡真的换成选中的颜色（读气泡边上的像素：选了海蓝就是海蓝，没选不是海蓝，存的颜色不认识时保持默认，测试在聊天输入框那组里）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testTheBackgroundWorkSettingsListTheLayersAndTheBudgetTheServerSends",
-        "HimawariUITests/SettingsPagesTests/testALayerCountOutsideTheServerRangeCannotBeSaved",
-        "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected",
+        "HimawariUITests/SettingsPagesTests/testTheBubbleColorChoiceStartsOnDefaultAndOnlyTheTappedColorIsSelected"
+      ]
+    },
+    {
+      "feature": "Himawari 页“任务”：每一轮的步骤，每一步点进去看交给工具的内容和结果",
+      "scenes": [],
+      "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps"
       ]
     },
     {
@@ -325,6 +352,15 @@
       ]
     },
     {
+      "feature": "感知：健康页每天一行、某一天的睡眠和活动、几天没读到睡眠的提示",
+      "scenes": ["19-senses-8-health", "19-senses-9-health-sleep-missing"],
+      "checks": "开关下面写最近一次读到哪天；“Himawari 知道的”每天一行，点开有入睡、步数、静息心率；每天都读到睡眠时不出提示，连着 3 天没读到时出“最近 3 天没读到睡眠”和“去 iPhone 设置”，那天点开没有睡眠一组（真去系统设置会跳出 App，演示里没法点）",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity",
+        "HimawariUITests/SensesPageTests/testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings"
+      ]
+    },
+    {
       "feature": "感知：介绍、系统授权、被拒绝",
       "scenes": ["19-senses-2-intro", "19-senses-3-system-prompt", "19-senses-5-denied"],
       "uncovered": "“允许”要系统弹权限框、“去设置”会跳出 App，演示场景里没法真操作"
@@ -380,12 +416,12 @@
       "uncovered": "打开扩展要去系统设置，演示场景里只显示引导"
     },
     {
-      "feature": "聊天：往上翻后点“跳到最新”回到最后一条；消息滚到顶部时不从 Himawari 标志两边透出来",
+      "feature": "聊天：往上翻后点“跳到最新”回到最后一条；消息一直滚到顶部、Himawari 标志两边照常显示文字",
       "scenes": ["motion-scroll-under-glass"],
-      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方；往上滑时顶部 Himawari 标志两边是干净的底色、看不到消息文字，屏幕中间照常看得到消息文字",
+      "checks": "长对话翻到最上面后出现“跳到最新”钮，点它后钮消失，最后一条回答的结尾整段露在输入条上方；往上滑时顶部没有不透明的栏，Himawari 标志两边照常看得到消息文字，只有标志自己带一圈淡出的底色",
       "tests": [
         "HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar",
-        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopDoNotShowAroundHimawariButStillShowBelowIt"
+        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari"
       ]
     },
     {

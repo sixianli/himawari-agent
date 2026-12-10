@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,13 +21,13 @@ import {
 
 const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const root = path.resolve(process.env.EVAL_REPOSITORY_ROOT ?? scriptRoot);
-const VALUE_OPTIONS = new Set(["suite", "base", "max-usd"]);
+const VALUE_OPTIONS = new Set(["suite", "base", "max-usd", "record-to", "questions-file"]);
 const FLAG_OPTIONS = new Set(["list", "changed", "weekly", "allow-cost", "record", "dry-run"]);
 
 function usage(message) {
   console.error(`EVAL_USAGE ${message}`);
   console.error(
-    "用法：npm run eval -- --list | --suite <名字> | --changed [--base <分支>] | --weekly，另可加 --allow-cost、--max-usd <美元>、--record、--dry-run",
+    "用法：npm run eval -- --list | --suite <名字> | --changed [--base <分支>] | --weekly，另可加 --allow-cost、--max-usd <美元>、--record、--record-to <文件>、--dry-run；--suite 跑不进仓库的私有题时加 --questions-file <题文件> --record-to <文件>",
   );
   process.exit(2);
 }
@@ -50,6 +51,11 @@ function parse(argv) {
   }
   const modes = ["list", "suite", "changed", "weekly"].filter((mode) => options.has(mode));
   if (modes.length !== 1) usage("--list、--suite、--changed、--weekly 正好选一个");
+  if (options.has("record") && options.has("record-to")) usage("--record 和 --record-to 只选一个");
+  if (options.has("questions-file")) {
+    if (!options.has("suite")) usage("--questions-file 只能和 --suite 一起用");
+    if (options.has("record")) usage("私有题的成绩不写进仓库，用 --record-to <文件>");
+  }
   return options;
 }
 
@@ -97,7 +103,14 @@ function list(suites) {
 }
 
 function record(entry, round) {
-  appendFileSync(path.join(root, "evals", entry.id, "rounds.jsonl"), `${JSON.stringify(round)}\n`);
+  const target = options.has("record-to")
+    ? path.resolve(options.get("record-to"))
+    : path.join(root, "evals", entry.id, "rounds.jsonl");
+  appendFileSync(target, `${JSON.stringify(round)}\n`);
+}
+
+function privateQuestionsSha256(file) {
+  return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
 function readResult(file) {
@@ -179,6 +192,11 @@ if (options.has("dry-run")) {
 }
 
 const commit = git("rev-parse", "HEAD")?.trim() || null;
+const privateQuestions = options.has("questions-file")
+  ? path.resolve(options.get("questions-file"))
+  : null;
+if (privateQuestions && !existsSync(privateQuestions))
+  usage(`--questions-file ${privateQuestions} 不存在`);
 let failed = 0;
 for (const entry of runnable) {
   const { run } = entry.manifest;
@@ -197,6 +215,7 @@ for (const entry of runnable) {
       EVAL_RUNS: String(run.trials),
       EVAL_CONFIRM_COST: String(run.budgetUsd),
       EVAL_RESULT: resultFile,
+      ...(privateQuestions ? { EVAL_QUESTIONS_FILE: privateQuestions } : {}),
     },
   });
   const exitCode = result.status ?? 1;
@@ -220,7 +239,10 @@ for (const entry of runnable) {
     judge: entry.manifest.judge,
     recordedAt: new Date().toISOString(),
     commit,
-    questionsSha256: questionsSha256(root, entry.manifest),
+    ...(privateQuestions ? { private: true } : {}),
+    questionsSha256: privateQuestions
+      ? privateQuestionsSha256(privateQuestions)
+      : questionsSha256(root, entry.manifest),
     command: run.command,
     trials: run.trials,
     budgetUsd: run.budgetUsd,
@@ -230,7 +252,7 @@ for (const entry of runnable) {
     questions: outcome.result ? outcome.result.questions : null,
     durationMs: Date.now() - started,
   };
-  if (options.has("record")) record(entry, round);
+  if (options.has("record") || options.has("record-to")) record(entry, round);
   console.log(
     `EVAL_${passed ? "PASSED" : "FAILED"} ${entry.id} 退出码 ${exitCode}，用时 ${round.durationMs} 毫秒`,
   );

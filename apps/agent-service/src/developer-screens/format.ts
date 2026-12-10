@@ -1,0 +1,64 @@
+import type { DeveloperRow } from "@himawari-agent/gateway-contracts";
+
+export const HOUR_MS = 3_600_000;
+export const DAY_MS = 24 * HOUR_MS;
+
+export function percent(value: number | null): string {
+  return value === null ? "—" : `${Math.round(value * 100)}%`;
+}
+
+export function seconds(ms: number | null): string {
+  if (ms === null) return "—";
+  return ms < 60_000 ? `${(ms / 1000).toFixed(1)} 秒` : `${(ms / 60_000).toFixed(1)} 分钟`;
+}
+
+export function dollars(micros: number): string {
+  return `$${(micros / 1e6).toFixed(2)}`;
+}
+
+export function wholeDollars(micros: number): string {
+  return `$${Math.round(micros / 1e6)}`;
+}
+
+export function localParts(at: number, timeZone: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date(at))
+      .map((part) => [part.type, part.value]),
+  );
+  return {
+    day: `${parts["year"]}-${parts["month"]}-${parts["day"]}`,
+    month: Number(parts["month"]),
+    date: Number(parts["day"]),
+    time: `${parts["hour"]}:${parts["minute"]}`,
+    second: parts["second"] as string,
+  };
+}
+
+export function stamp(at: number, timeZone: string, withSeconds = false): string {
+  const local = localParts(at, timeZone);
+  return `${local.month}-${String(local.date).padStart(2, "0")} ${local.time}${withSeconds ? `:${local.second}` : ""}`;
+}
+
+export function row(input: Partial<DeveloperRow> & { title: string }): DeveloperRow {
+  return {
+    title: input.title,
+    titleTone: input.titleTone ?? "ink",
+    detail: input.detail ?? null,
+    detailTone: input.detailTone ?? "sub",
+    value: input.value ?? null,
+    valueTone: input.valueTone ?? "ink",
+    swatch: input.swatch ?? null,
+    spark: input.spark ?? null,
+    open: input.open ?? null,
+  };
+}

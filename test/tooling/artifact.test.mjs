@@ -570,7 +570,7 @@ describe("same-artifact verification", () => {
     await writeFile(path.join(payload, "artifact-record.json"), JSON.stringify(record));
     await expect(verifyExtractedArtifact(payload, { context })).rejects.toThrow(code);
   });
-  it("packages nested import-only dependencies, bundles the Pi runner and rejects missing mandatory dependencies", async () => {
+  it("packages nested import-only dependencies, bundles the Pi runner and the computer tool runner and rejects missing mandatory dependencies", async () => {
     const temporary = await mkdtemp(path.join(os.tmpdir(), "himawari-closure-test-"));
     directories.push(temporary);
     const roots = [
@@ -621,6 +621,10 @@ describe("same-artifact verification", () => {
     await writeFile(
       runnerSource,
       'process.env.FIXTURE_ORDER = "configured";\nconst { read } = await import("outer-fixture");\nprocess.stdout.write(read());\n',
+    );
+    await writeFile(
+      path.join(path.dirname(runnerSource), "container-pi-main.js"),
+      'process.env.FIXTURE_ORDER = "container";\nconst { read } = await import("outer-fixture");\nprocess.stdout.write(read());\n',
     );
     const skills = path.join(temporary, "apps/agent-service/src/skills/fixture");
     await mkdir(skills, { recursive: true });
@@ -682,6 +686,14 @@ describe("same-artifact verification", () => {
         encoding: "utf8",
       }).stdout,
     ).toBe("configured:1");
+    const containerRunner = await readFile(path.join(programs, "container-pi-main.js"), "utf8");
+    expect(containerRunner).not.toContain("outer-fixture");
+    expect(
+      spawnSync(process.execPath, [path.join(programs, "container-pi-main.js")], {
+        cwd: os.tmpdir(),
+        encoding: "utf8",
+      }).stdout,
+    ).toBe("container:1");
     expect((await lstat(path.join(programs, "rename-native"))).mode & 0o111).not.toBe(0);
     expect(
       await readFile(

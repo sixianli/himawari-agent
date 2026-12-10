@@ -6,10 +6,11 @@ import XCTest
 enum DemoApp {
     static let largestText = "UICTContentSizeCategoryAccessibilityXXXL"
 
-    static func launch(_ scene: String, textSize: String? = nil) -> XCUIApplication {
+    static func launch(_ scene: String, textSize: String? = nil, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-HimawariDemoScene", scene, "-HimawariDemoAppearance", "light", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
+        app.launchArguments += arguments
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "\(scene) did not reach the foreground")
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10), "\(scene) showed no window")
@@ -37,6 +38,14 @@ enum DemoApp {
 
     @discardableResult
     static func longPress(_ target: XCUIElement, for duration: TimeInterval, until appears: XCUIElement, attempts: Int = 3, patience: TimeInterval = 3) -> Bool {
+        for _ in 0..<attempts {
+            target.press(forDuration: duration)
+            if appears.waitForExistence(timeout: patience) { return true }
+        }
+        return appears.exists
+    }
+
+    static func longPress(at target: XCUICoordinate, for duration: TimeInterval, until appears: XCUIElement, attempts: Int = 3, patience: TimeInterval = 3) -> Bool {
         for _ in 0..<attempts {
             target.press(forDuration: duration)
             if appears.waitForExistence(timeout: patience) { return true }

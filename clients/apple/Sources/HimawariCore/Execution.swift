@@ -30,6 +30,7 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
     public let activity: String?
     public let activityIcon: String?
     public let output: String?
+    public let input: String?
 
     public init(
         id: String,
@@ -42,7 +43,8 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
         occurredAt: Date,
         activity: String? = nil,
         activityIcon: String? = nil,
-        output: String? = nil
+        output: String? = nil,
+        input: String? = nil
     ) {
         self.id = id
         self.sequence = sequence
@@ -55,6 +57,7 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
         self.activity = activity
         self.activityIcon = activityIcon
         self.output = output
+        self.input = input
     }
 }
 
@@ -123,6 +126,45 @@ public struct ExecutionPage: Codable, Sendable, Equatable {
     public let nextSequence: Int?
 }
 
+public struct ExecutionPush: Codable, Sendable, Equatable {
+    public let threadId: String
+    public let runId: String
+    public let runRevision: Int
+    public let runStatus: String
+    public let afterSequence: Int
+    public let traceSequence: Int
+    public let records: [ExecutionRecord]
+
+    public init(threadId: String, runId: String, runRevision: Int, runStatus: String, afterSequence: Int, traceSequence: Int, records: [ExecutionRecord]) {
+        self.threadId = threadId
+        self.runId = runId
+        self.runRevision = runRevision
+        self.runStatus = runStatus
+        self.afterSequence = afterSequence
+        self.traceSequence = traceSequence
+        self.records = records
+    }
+}
+
+public enum ExecutionMerge {
+    public static func isLive(_ record: ExecutionRecord) -> Bool {
+        record.id.hasPrefix("live:")
+    }
+
+    public static func stored(_ records: [ExecutionRecord]) -> [ExecutionRecord] {
+        records.filter { !isLive($0) }
+    }
+
+    public static func appending(_ push: ExecutionPush, to known: [ExecutionRecord]?, shownThrough: Int?) -> [ExecutionRecord]? {
+        let kept = stored(known ?? [])
+        let through = max(shownThrough ?? 0, kept.map(\.sequence).max() ?? 0)
+        guard push.afterSequence <= through else { return nil }
+        var seen = Set(kept.map(\.id))
+        let added = push.records.filter { isLive($0) || seen.insert($0.id).inserted }
+        return (kept + added).sorted { $0.sequence < $1.sequence }
+    }
+}
+
 public enum ProcessIcon: String, CaseIterable, Sendable {
     case bulb, affiliate, pencilPlus = "pencil-plus", listCheck = "list-check", history, stack2 = "stack-2"
     case calendar, bell, mail, message2 = "message-2", phone, clipboardList = "clipboard-list"
@@ -149,6 +191,9 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public let startedAt: Date
     public let endedAt: Date
     public var writtenBytes: Int? = nil
+    public var writingFile: String? = nil
+    public var input: String? = nil
+    public var output: String? = nil
 }
 
 public struct RunFailure: Sendable, Equatable {
@@ -172,7 +217,9 @@ public struct RunFailure: Sendable, Equatable {
 }
 
 public enum ProcessLine: Sendable, Equatable {
+    case preparing
     case thinking
+    case answering
     case working(current: ProcessStep, setback: ProcessStep?)
     case waiting(ProcessStep)
     case finished(steps: [ProcessStep], seconds: Int)
@@ -183,6 +230,24 @@ public enum ProcessLine: Sendable, Equatable {
     public static let unconfirmedRunStatus = "reconciling_external_result"
     public static let terminalRunStatuses: Set<String> = ["completed", "failed", "cancelled"]
     public static let writingRecordName = "runtime.tool_call.writing"
+    static let modelPreparingRecordNames: Set<String> = ["runtime.turn_started", "runtime.thinking.ended", "runtime.tool_call.started"]
+    static let thinkingRecordName = "runtime.thinking.started"
+    static let answeringRecordName = "runtime.text.started"
+
+    static func modelActivity(of record: ExecutionRecord) -> ProcessLine? {
+        guard record.kind == .status else { return nil }
+        if record.phase == .started { return .preparing }
+        if record.name == thinkingRecordName { return .thinking }
+        if record.name == answeringRecordName { return .answering }
+        return modelPreparingRecordNames.contains(record.name) ? .preparing : nil
+    }
+
+    static func latestModelActivity(in sorted: [ExecutionRecord], after stepSequence: Int?) -> ProcessLine? {
+        guard let latest = sorted.last(where: { modelActivity(of: $0) != nil }),
+              stepSequence.map({ latest.sequence > $0 }) ?? true
+        else { return nil }
+        return modelActivity(of: latest)
+    }
 
     public static func startedAt(records: [ExecutionRecord]) -> Date? {
         records.map(\.occurredAt).min()
@@ -214,11 +279,14 @@ public enum ProcessLine: Sendable, Equatable {
                 text: record.text,
                 occurredAt: record.occurredAt,
                 activity: Self.present(record.activity) ?? previous?.activity,
-                activityIcon: Self.present(record.activityIcon) ?? previous?.activityIcon
+                activityIcon: Self.present(record.activityIcon) ?? previous?.activityIcon,
+                output: Self.present(record.output) ?? previous?.output,
+                input: Self.present(record.input) ?? previous?.input
             )
         }
         return order.compactMap { itemId in
             guard let last = latest[itemId], let start = first[itemId] else { return nil }
+            let bytes = written[itemId].flatMap { $0.sequence >= last.sequence ? $0.bytes : nil }
             return ProcessStep(
                 id: itemId,
                 title: last.activity ?? last.name,
@@ -226,9 +294,24 @@ public enum ProcessLine: Sendable, Equatable {
                 phase: last.kind == .unrecognized ? .unrecognized : last.phase,
                 startedAt: start.occurredAt,
                 endedAt: last.occurredAt,
-                writtenBytes: written[itemId].flatMap { $0.sequence >= last.sequence ? $0.bytes : nil }
+                writtenBytes: bytes,
+                writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
+                input: last.input,
+                output: last.output
             )
         }
+    }
+
+    public static let writeToolName = "write"
+
+    static func fileName(input: String?) -> String? {
+        struct Arguments: Decodable { let path: String? }
+        guard let data = input?.data(using: .utf8),
+              let path = (try? JSONDecoder().decode(Arguments.self, from: data))?.path,
+              let name = path.split(separator: "/").last.map(String.init),
+              let named = present(name)
+        else { return nil }
+        return named
     }
 
     static func present(_ value: String?) -> String? {
@@ -264,7 +347,11 @@ public enum ProcessLine: Sendable, Equatable {
         if let unknown = latestUnknownStatus, unknown == sorted.last || steps.isEmpty {
             return .working(current: ProcessStep(id: unknown.itemId, title: Self.present(unknown.activity) ?? unknown.name, icon: .point, phase: .unrecognized, startedAt: unknown.occurredAt, endedAt: unknown.occurredAt), setback: nil)
         }
-        guard let current = steps.last else { return .thinking }
+        let stepSequence = sorted.last(where: { $0.kind == .tool || $0.kind == .unrecognized })?.sequence
+        guard let current = steps.last else { return latestModelActivity(in: sorted, after: nil) ?? .preparing }
+        if current.phase != .failed, current.phase != .unavailable, let activity = latestModelActivity(in: sorted, after: stepSequence) {
+            return activity
+        }
         let setback = steps.dropLast().last.flatMap { $0.phase == .failed || $0.phase == .unavailable ? $0 : nil }
         if current.phase == .failed || current.phase == .unavailable {
             return .working(current: current, setback: nil)
@@ -281,7 +368,7 @@ public extension ProcessLine {
 
     public var isInProgress: Bool {
         switch self {
-        case .thinking, .working: true
+        case .preparing, .thinking, .answering, .working: true
         case .waiting, .finished, .failed, .stopped, .unconfirmed: false
         }
     }
@@ -289,7 +376,7 @@ public extension ProcessLine {
     public var offersRetry: Bool {
         switch self {
         case .failed, .unconfirmed: true
-        case .thinking, .working, .waiting, .finished, .stopped: false
+        case .preparing, .thinking, .answering, .working, .waiting, .finished, .stopped: false
         }
     }
 
@@ -305,9 +392,9 @@ public extension ProcessLine {
 }
 
 public enum ExecutionRefresh {
-    public static func needed(loaded: Bool, runStatus: String?) -> Bool {
-        guard loaded, let runStatus else { return true }
-        return !ProcessLine.terminalRunStatuses.contains(runStatus)
+    public static func needed(loaded: Bool, loadedAfterEnd: Bool, runStatus: String?) -> Bool {
+        guard loaded, let runStatus, ProcessLine.terminalRunStatuses.contains(runStatus) else { return true }
+        return !loadedAfterEnd
     }
 }
 
@@ -354,5 +441,52 @@ public enum TranscriptLayout {
         if ProcessLine.terminalRunStatuses.contains(runStatus), records == nil, !unansweredEndings.contains(runStatus) { return nil }
         let line = ProcessLine.make(records: records ?? [], runStatus: runStatus)
         return line.hasNothingToShow ? nil : line
+    }
+}
+
+public struct StepInputField: Sendable, Equatable, Identifiable {
+    public let key: String
+    public let value: String
+
+    public var id: String { key }
+
+    public static func fields(of input: String?) -> [StepInputField] {
+        guard let input, let data = input.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return [] }
+        return object.keys.sorted().compactMap { key in
+            guard let value = text(object[key]), !value.isEmpty else { return nil }
+            return StepInputField(key: key, value: value)
+        }
+    }
+
+    private static func text(_ value: Any?) -> String? {
+        switch value {
+        case let string as String:
+            return string.trimmingCharacters(in: .whitespacesAndNewlines)
+        case let number as NSNumber:
+            return number.stringValue
+        case let list as [Any]:
+            let items = list.compactMap(text)
+            return items.allSatisfy { !$0.contains("\n") } ? items.joined(separator: "\n") : nil
+        case let object as [String: Any]:
+            guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else { return nil }
+            return String(data: data, encoding: .utf8)
+        default:
+            return nil
+        }
+    }
+}
+
+public enum RoundSteps: Sendable, Equatable {
+    case loading
+    case unreadable
+    case noTools
+    case steps([ProcessStep])
+
+    public static func of(records: [ExecutionRecord]?, failed: Bool) -> RoundSteps {
+        guard let records else { return failed ? .unreadable : .loading }
+        let steps = ProcessLine.steps(from: records)
+        return steps.isEmpty ? .noTools : .steps(steps)
     }
 }

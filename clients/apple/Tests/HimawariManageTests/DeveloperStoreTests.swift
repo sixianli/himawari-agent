@@ -3,30 +3,20 @@ import XCTest
 @testable import HimawariManage
 
 private actor DeveloperServer: DeviceTransport {
-    private(set) var periods: [JSONValue] = []
+    private(set) var requests: [[String: JSONValue]] = []
     let status: Int
 
     init(status: Int) {
         self.status = status
     }
 
-    static let overview = #"""
-    {"payload":{"periodDays":7,"periodChoices":[1,7,30],"since":"2026-11-29T00:00:00.000Z","until":"2026-12-06T00:00:00.000Z","timeZone":"Asia/Tokyo","ownerCount":1,"activeOwnerCount":1,"previousActiveOwnerCount":1,
-     "tasks":{"total":{"finished":10,"completed":9,"failed":1,"cancelled":0,"open":2},"previousTotal":{"finished":4,"completed":3,"failed":1,"cancelled":0,"open":0},"successRate":0.9,"previousSuccessRate":0.75,
-      "bySource":[{"source":"user_message","finished":10,"completed":9,"failed":1,"cancelled":0,"open":2}],
-      "daily":[{"date":"2026-12-05","finished":10,"completed":9,"failed":1,"cancelled":0,"open":2}],
-      "completedDurationMs":{"count":9,"median":4200,"p95":31000},"truncated":false,"stuck":0},
-     "approvals":{"byStatus":[{"status":"approved","count":3}],"approvalRate":1,"medianResponseMs":12000},
-     "models":[{"provider":"magpie","model":"group/himawari-main","calls":40,"inputTokens":120000,"outputTokens":8000,"cacheReadTokens":90000,"cacheHitRate":0.75,"estimatedCostUsd":0.0123,"byPurpose":[{"purpose":"chat","calls":40}]},
-               {"provider":"other","model":"not-configured","calls":1,"inputTokens":500,"outputTokens":10,"cacheReadTokens":0,"cacheHitRate":null,"estimatedCostUsd":null,"byPurpose":[{"purpose":"memory-capture","calls":1}]}],
-     "actions":{"byTool":[{"tool":"gmail.send","total":2,"byState":[{"state":"done","count":2}]}],"byUndo":[{"undo":"program","count":2}]},
-     "proposals":{"byOutcome":[{"outcome":"accepted","count":1}],"byRating":[{"rating":"useful","count":1}]},
-     "conditionTasks":{"byStatus":[{"status":"waiting","count":1}],"byCreator":[{"createdBy":"owner","count":1}],"metCount":0},
-     "speed":{"firstText":{"count":9,"median":1800,"p95":5200},"previousFirstText":null},
-     "tools":[{"tool":"web_search","calls":12,"failed":1,"notDispatched":0,"unresolved":0,"duration":null}],
-     "quality":{"costPerCompletedTaskUsd":0.0042,"previousCostPerCompletedTaskUsd":null,"toolCallsPerTask":{"count":5,"median":2,"p95":7},"ownerStops":{"finished":5,"stopped":1,"rate":0.2},"memoryUndo":{"batches":5,"undone":0,"rate":0}},
-     "cache":{"floor":0.85,"drop":0.05,"hitRate":0.42,"previousHitRate":null,"unreportedCalls":1,"daily":[{"date":"2026-12-05","provider":"magpie","model":"himawari-main","calls":3,"inputTokens":9000,"cacheReadTokens":3780,"hitRate":0.42}],"releases":[{"release":"2026-12-04-bbb2222","startedAt":"2026-12-04T20:00:00.000Z","date":"2026-12-05"}],"byRelease":[{"release":"2026-12-04-bbb2222","calls":3,"inputTokens":9000,"cacheReadTokens":3780,"hitRate":0.42,"dropped":false,"misses":[{"cause":"tools_changed","count":2,"missedTokens":5000}]}],"misses":[{"cause":"tools_changed","count":2,"missedTokens":5000}]},
-     "memory":{"active":321,"changes":[{"kind":"created","count":4}],"retired":1,"batches":[{"kind":"dream","status":"completed","undone":false,"count":5,"created":4,"updated":1,"trashed":0}]}}}
+    static let home = #"""
+    {"payload":{"screen":"home","target":null,"title":"开发者","range":{"from":1796223600000,"to":1796828400000},"blocks":[
+     {"kind":"card","rows":[{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":{"screen":"app","target":null}}]},
+     {"kind":"section","title":"要处理 1"},
+     {"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,null,1],"ticks":[0.5]},"open":null},
+                            {"title":"新的行","titleTone":"glow","detail":null,"detailTone":"sub","value":null,"valueTone":"ink","swatch":"model","spark":null,"open":null}]},
+     {"kind":"budget","days":31,"actual":[],"forecast":[],"capMicros":0,"capRed":false,"labels":[]}]}}
     """#
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -35,71 +25,127 @@ private actor DeveloperServer: DeviceTransport {
     }
 
     private func answer(_ body: [String: JSONValue]) -> DeviceResponse {
-        guard case .object(let payload)? = body["payload"], let period = payload["periodDays"] else {
+        guard case .object(let payload)? = body["payload"] else {
             return DeviceResponse(status: 400, body: Data())
         }
-        periods.append(period)
+        requests.append(payload)
         if status != 200 {
             return DeviceResponse(status: status, body: Data(#"{"error":{"code":"PORT_OPERATION_NOT_INSTALLED"}}"#.utf8))
         }
-        return DeviceResponse(status: 200, body: Data(Self.overview.utf8))
+        return DeviceResponse(status: 200, body: Data(Self.home.utf8))
     }
 }
 
 @MainActor
 final class DeveloperStoreTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_796_828_400)
+
     private func store(_ server: DeveloperServer) -> DeveloperStore {
-        DeveloperStore(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
+        let now = now
+        return DeveloperStore(
+            gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
+            now: { now })
     }
 
-    func testAnOperatorInstanceConfirmsTheEntryAndLetsTheServerPickTheFirstPeriod() async {
+    private func millis(_ date: Date) -> JSONValue {
+        .number((date.timeIntervalSince1970 * 1000).rounded())
+    }
+
+    func testAnOperatorInstanceShowsTheScreenTheServerBuiltAndSkipsBlocksItDoesNotKnow() async {
         let server = DeveloperServer(status: 200)
         let developer = store(server)
         await developer.load()
         XCTAssertTrue(developer.confirmed)
-        guard let overview = developer.overview else { return XCTFail("expected an overview") }
-        XCTAssertEqual(overview.periodChoices, [1, 7, 30])
-        XCTAssertEqual(overview.tasks.total.finished, 10)
-        XCTAssertEqual(overview.approvals.byStatus.map(\.name), ["approved"])
-        XCTAssertEqual(overview.proposals.byRating.map(\.name), ["useful"])
-        XCTAssertEqual(overview.estimatedCostUsd, 0.0123)
-        XCTAssertEqual(overview.unpricedModels.map(\.model), ["not-configured"])
-        XCTAssertEqual(overview.speed.firstText?.median, 1800)
-        XCTAssertNil(overview.speed.previousFirstText)
-        XCTAssertEqual(overview.quality.costPerCompletedTaskUsd, 0.0042)
-        XCTAssertNil(overview.quality.previousCostPerCompletedTaskUsd)
-        XCTAssertEqual(overview.quality.toolCallsPerTask?.median, 2)
-        XCTAssertEqual(overview.quality.ownerStops.stopped, 1)
-        XCTAssertEqual(overview.quality.memoryUndo.rate, 0)
-        XCTAssertEqual(overview.tools.map(\.tool), ["web_search"])
-        XCTAssertEqual(overview.memory.changes.map(\.name), ["created"])
-        XCTAssertEqual(overview.memory.retired, 1)
-        XCTAssertEqual(overview.cache.misses.map(\.cause), ["tools_changed"])
-        XCTAssertTrue(overview.cache.belowFloor(overview.cache.hitRate))
-        XCTAssertEqual(overview.cache.drop, 0.05)
-        XCTAssertEqual(overview.cache.byRelease.map(\.dropped), [false])
-        XCTAssertFalse(overview.cache.belowFloor(nil))
-        XCTAssertEqual(M.developerReleaseName("2026-12-04-bbb2222abcdef"), "12-04 bbb2222")
-        XCTAssertNotEqual(M.developerCacheCause("tools_changed"), "tools_changed")
-        XCTAssertEqual(M.developerCacheCause("a_new_cause"), "a_new_cause")
-        let firstPeriod = await server.periods.first
-        XCTAssertEqual(firstPeriod, JSONValue.null)
-        await developer.choose(periodDays: 30)
-        let chosen = await server.periods.last
-        XCTAssertEqual(chosen, JSONValue.number(30))
+        guard case .loaded(let screen) = developer.phase(.home) else { return XCTFail("expected the home screen") }
+        XCTAssertEqual(screen.title, "开发者")
+        XCTAssertEqual(screen.blocks.count, 4)
+        XCTAssertEqual(screen.blocks[1], .section("要处理 1"))
+        XCTAssertEqual(screen.blocks[3], .unknown("budget"))
+        guard case .card(let status) = screen.blocks[0], case .card(let problems) = screen.blocks[2] else {
+            return XCTFail("expected two cards")
+        }
+        XCTAssertEqual(status.first?.open, DeveloperRoute(screen: "app"))
+        XCTAssertEqual(problems.first?.valueTone, .red)
+        XCTAssertEqual(problems.first?.detailTone, .red)
+        XCTAssertEqual(problems.first?.spark?.values, [0, nil, 1])
+        XCTAssertEqual(problems.first?.spark?.ticks, [0.5])
+        XCTAssertNil(problems.first?.open)
+        XCTAssertEqual(problems.last?.titleTone, .ink)
+        let first = await server.requests.first
+        XCTAssertEqual(first, [
+            "screen": .string("home"),
+            "target": .null,
+            "from": millis(now.addingTimeInterval(-7 * 86_400)),
+            "to": .null,
+        ])
+    }
+
+    func testEveryPageAsksForTheRangeChosenLast() async {
+        let server = DeveloperServer(status: 200)
+        let developer = store(server)
+        developer.choose(.hour)
+        XCTAssertEqual(developer.revision, 1)
+        await developer.load(DeveloperRoute(screen: "failed"))
+        var last = await server.requests.last
+        XCTAssertEqual(last?["screen"], .string("failed"))
+        XCTAssertEqual(last?["from"], millis(now.addingTimeInterval(-3_600)))
+        XCTAssertEqual(last?["to"], .null)
+        let start = now.addingTimeInterval(-90_061)
+        let end = now.addingTimeInterval(-61)
+        developer.choose(from: end, to: start)
+        XCTAssertEqual(developer.preset, .hour)
+        developer.choose(from: start, to: end)
+        XCTAssertEqual(developer.preset, .custom)
+        XCTAssertEqual(developer.revision, 2)
+        await developer.load(DeveloperRoute(screen: "run", target: "run-1"))
+        last = await server.requests.last
+        XCTAssertEqual(last?["target"], .string("run-1"))
+        XCTAssertEqual(last?["from"], millis(start))
+        XCTAssertEqual(last?["to"], millis(end))
+        developer.choose(.custom)
+        XCTAssertEqual(developer.revision, 2)
+        developer.choose(.month)
+        XCTAssertNil(developer.custom)
+        XCTAssertEqual(developer.revision, 3)
     }
 
     func testAnInstanceWithoutTheOperationHidesTheEntry() async {
         let developer = store(DeveloperServer(status: 501))
         await developer.load()
         XCTAssertFalse(developer.confirmed)
-        XCTAssertEqual(developer.phase, .unsupported)
+        XCTAssertEqual(developer.phase(.home), .unsupported)
     }
 
     func testAServerErrorIsAFailureNotAMissingEntry() async {
         let developer = store(DeveloperServer(status: 503))
         await developer.load()
         XCTAssertFalse(developer.confirmed)
-        XCTAssertEqual(developer.phase, .failed)
+        XCTAssertEqual(developer.phase(.home), .failed)
+    }
+
+    func testTheFailedScreenKeepsItsHeadlineAndDailyBarsInOneCardAndOpensFilters() throws {
+        let json = #"""
+        {"screen":"failed","target":null,"title":"失败","range":{"from":1,"to":2},"blocks":[
+         {"kind":"headline","items":[{"value":"3 轮","valueTone":"red","label":"失败 · 共 4 轮","sub":null,"subTone":"sub"}]},
+         {"kind":"bars","bars":[{"label":"12-05","value":1},{"label":"12-06","value":0}],"maximum":3,"redFrom":1,"format":"count"},
+         {"kind":"section","title":"按原因"},
+         {"kind":"pairs","pairs":[{"key":"出在","value":"模型调用","valueTone":"ink"}]},
+         {"kind":"picker","options":[{"label":"全部 4","selected":false,"open":{"screen":"runs","target":"all"}},
+                                     {"label":"失败 3","selected":true,"open":{"screen":"runs","target":"failed"}}]}]}
+        """#
+        let screen = try JSONDecoder().decode(DeveloperScreen.self, from: Data(json.utf8))
+        guard case .headline(let headline) = screen.blocks[0], case .bars(let bars) = screen.blocks[1],
+              case .picker(let options) = screen.blocks[4] else {
+            return XCTFail("expected a headline, bars and a picker")
+        }
+        XCTAssertEqual(headline.first?.value, "3 轮")
+        XCTAssertEqual(headline.first?.valueTone, .red)
+        XCTAssertEqual(bars.bars.map(\.value), [1, 0])
+        XCTAssertEqual(bars.redFrom, 1)
+        XCTAssertEqual(options.first(where: \.selected)?.open, DeveloperRoute(screen: "runs", target: "failed"))
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.items.count), [2, 1, 1])
+        XCTAssertEqual(groups.map(\.header), [nil, "按原因", nil])
+        XCTAssertEqual(DeveloperFormat.text(3, "count"), "3")
     }
 }

@@ -76,7 +76,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 1. **编号在写代码时就定死，而且必须全局连续**（前提 1、2）。并行开发的两个 PR 不知道对方存在，只能取同一个“下一个号”。
 2. **引擎只认“前缀”**（前提 3、4）：库里的记录必须正好是定义的前 N 条，只跑第 N 条之后的。即使两个 PR 号不撞，晚合进来的小号也永远跑不了。所以连“先占号、后合并”都不行，必须按号的顺序合并。
-3. **每加一个迁移都要改几处所有人共用的行**：数组末尾（前提 1）、`SUPPORTED_SCHEMA_MAX`（前提 10）、写死版本号的测试（前提 11）。两个 PR 改同一行，git 就报冲突，后合的必须变基、推送、再等一轮 CI。
+3. **每加一个迁移都要改几处所有人共用的行**：数组末尾（前提 1）、[SUPPORTED_SCHEMA_MAX](https://github.com/sixianli/himawari-agent/blob/4995b66c914aab45ffecc51fe8c9c7802139951e/scripts/delivery-mode/packet-template/acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs)（前提 10）、写死版本号的测试（前提 11）。两个 PR 改同一行，git 就报冲突，后合的必须变基、推送、再等一轮 CI。
 4. **真冲突没有自动检查，而且数据设计制造了大量“假的真冲突”**：`decision_ledger.kind` 写成 CHECK 枚举（前提 13、14），每加一种决定就要整表重建，把本来无关的功能（网页推送、感知、设备动作）都变成“改同一张表”；两个重建同时写，后跑的会把先跑的改动整个盖掉（上面 `perception_records` 的例子）。现在唯一的防线是协调者排队。
 
 只解决 1（例如换成时间戳编号）而不解决 2、3，仍要排队；只解决 1–3 而不解决 4，会把“排队”换成“偶尔上线失败或静默丢约束”，违反[记忆可靠性优先于效率](../product-vision.md)。
@@ -119,7 +119,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 引擎启动时扫描迁移目录，和冻结的旧清单合成一份清单，这是唯一的来源。0001 到冻结时 main 上最后一个四位号的数组原样冻结成“旧清单”，以后不再往里加；`LATEST_MIGRATION_SEQUENCE` 改成这份合成清单的个数（现在取数组最后一项，`migration-engine.ts:747`，冻结后就不会再变，必须改）。
 - 所有扫描迁移目录的脚本（`make-packet.py`、`check-audit-schema-range.mjs` 等）遇到既不是旧四位格式、也不是新时间戳格式的文件一律报错，不许静默跳过。现在它们只认四位号，新文件会被悄悄忽略，打包会以为没有新迁移。
-- 审计脚本 `workspace-lifecycle-audit.mjs` 不再按版本号判断：删掉 `SUPPORTED_SCHEMA_MAX` 和 `version >= 33` 这类按号开关，改成数老清单（`LEGACY_MIGRATION_COUNT`，现在是 95）和检查它读的 16 张表（`AUDIT_READ_TABLES`）都在；版本不低于 95 时表缺了就拒绝，低于 95 的老库保留原来的按版本号读法，因为它们读的表本来就可能还没建。新迁移碰了这些表，`check-audit-schema-range.mjs` 要求在 `AUDIT_REVIEWED_MIGRATIONS` 里登记审计脚本已复核（I-46 要防的就是“新迁移改了审计读的表”）。代价：这道复核只在仓库检查里，生产机上直接跑审计脚本时，遇到带编号的新迁移不再像以前那样因“版本太高”而拒绝；这是有意的取舍，因为再写死一个上界就要每个迁移改一次共用的行，那正是要去掉的。
+- 审计脚本 `workspace-lifecycle-audit.mjs` 不再按版本号判断：删掉 [SUPPORTED_SCHEMA_MAX](https://github.com/sixianli/himawari-agent/blob/4995b66c914aab45ffecc51fe8c9c7802139951e/scripts/delivery-mode/packet-template/acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs) 和 `version >= 33` 这类按号开关，改成数老清单（`LEGACY_MIGRATION_COUNT`，现在是 95）和检查它读的 16 张表（`AUDIT_READ_TABLES`）都在；版本不低于 95 时表缺了就拒绝，低于 95 的老库保留原来的按版本号读法，因为它们读的表本来就可能还没建。新迁移碰了这些表，`check-audit-schema-range.mjs` 要求在 `AUDIT_REVIEWED_MIGRATIONS` 里登记审计脚本已复核（I-46 要防的就是“新迁移改了审计读的表”）。代价：这道复核只在仓库检查里，生产机上直接跑审计脚本时，遇到带编号的新迁移不再像以前那样因“版本太高”而拒绝；这是有意的取舍，因为再写死一个上界就要每个迁移改一次共用的行，那正是要去掉的。
 - 写死版本号的测试改成从清单推算（`docs/lessons.md:667` 已建议的方向）。
 
 ### 三、库里按“跑过哪些”记，晚合的也能补跑（对应根因 1、2）
@@ -197,7 +197,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 引擎 PR 合并后，每个排队的 PR 做一次（各自线程做，互不等待）：
 
-1. 把自己的 00NN_x.sql 用 `npm run migration:new` 换成新编号文件，内容不变；删掉自己在 `bundledMigrationFiles`、`SUPPORTED_SCHEMA_MAX`、测试里加的那几行。
+1. 把自己的 00NN_x.sql 用 `npm run migration:new` 换成新编号文件，内容不变；删掉自己在 `bundledMigrationFiles`、[SUPPORTED_SCHEMA_MAX](https://github.com/sixianli/himawari-agent/blob/4995b66c914aab45ffecc51fe8c9c7802139951e/scripts/delivery-mode/packet-template/acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs)、测试里加的那几行。
 2. 重建 `decision_ledger` 只为加种类的（web_push_gate、perception_records、proactive_source_registry、device_actions），等参照表 PR 合并后，把 600 多行的重建换成几行 `INSERT`。
 3. 跑 `npm run check:migration-conflicts`。通过就按平常流程合并，不用再找协调者要号；失败就按提示处理，这时只有真正碰同一处的 PR 需要先后处理。
 

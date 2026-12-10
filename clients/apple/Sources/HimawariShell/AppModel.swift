@@ -40,6 +40,10 @@ public final class AppModel {
     public private(set) var actions: DeviceActionsModel?
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
+    @ObservationIgnored private var reports: AppReporter?
+    #if canImport(MetricKit) && (os(iOS) || os(macOS))
+    @ObservationIgnored private var diagnostics: AppDiagnosticsSubscriber?
+    #endif
 
     @ObservationIgnored public let api: DeviceAPI
     public var confirmKey: DeviceKeySigner { keys.signer(.confirm) }
@@ -373,6 +377,12 @@ public final class AppModel {
                 images: Self.imageFitter
             )
             chat.onNotification = onDeviceNotification
+            let reports = AppReporter(api: api, confirmKey: keys.signer(.confirm), store: store)
+            chat.onConnectionChange = { [weak reports] online, offlineShown in
+                reports?.connectionChanged(online: online, offlineShown: offlineShown)
+            }
+            self.reports = reports
+            startDiagnostics()
             self.chat = chat
             let service = LiveSensesService(
                 api: api,
@@ -454,6 +464,21 @@ public final class AppModel {
 
     private func checkRevoked() {
         Task { await refreshConfiguration() }
+    }
+
+    public func movedToBackground() {
+        reports?.movedToBackground()
+    }
+
+    private func startDiagnostics() {
+        #if canImport(MetricKit) && (os(iOS) || os(macOS))
+        guard diagnostics == nil else { return }
+        let subscriber = AppDiagnosticsSubscriber { [weak self] findings in
+            self?.reports?.diagnosed(findings)
+        }
+        diagnostics = subscriber
+        subscriber.start()
+        #endif
     }
 
     public func becameActive() {

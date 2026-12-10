@@ -15,9 +15,11 @@ afterEach(async () => {
 
 const SINCE = "2026-12-01T00:00:00.000Z";
 const UNTIL = "2026-12-08T00:00:00.000Z";
+const MONTH = "2026-11-30T15:00:00.000Z";
 
 function seed(databasePath: string): void {
   const database = openQualifiedDatabase(databasePath);
+  database.pragma("foreign_keys = OFF");
   try {
     for (const [owner, agent] of [
       ["o", "a"],
@@ -27,433 +29,438 @@ function seed(databasePath: string): void {
       database
         .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
         .run(agent, owner);
-      database
-        .prepare(
-          `INSERT INTO payloads (ref, owner_id, agent_id, classification, storage_kind, ciphertext,
-             content_digest, encryption_algorithm, key_ref, lifecycle_state, created_at, content_type)
-           VALUES (?, ?, ?, 'private', 'sqlite_blob', X'00', ?, 'fixture', 'fixture-key', 'active',
-             ?, 'text/plain')`,
-        )
-        .run(`p-${owner}`, owner, agent, `sha256:${owner}`, SINCE);
     }
-    const run = (
-      id: string,
-      owner: string,
-      source: string,
-      status: string,
-      createdAt: string,
-      updatedAt: string,
-    ) => {
-      const agent = owner === "o" ? "a" : "a2";
+    const agentOf = (owner: string) => (owner === "o" ? "a" : "a2");
+    const run = (id: string, owner: string, source: string, status: string, createdAt: string) => {
       database
         .prepare(
           `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
              source_id, payload_ref, source_proof_ref, occurred_at)
-           VALUES (?, ?, ?, NULL, ?, ?, 'source', ?, 'proof', ?)`,
+           VALUES (?, ?, ?, NULL, ?, ?, 'source', 'p', 'proof', ?)`,
         )
-        .run(`t-${id}`, owner, agent, `key-${id}`, source, `p-${owner}`, createdAt);
+        .run(`t-${id}`, owner, agentOf(owner), `key-${id}`, source, createdAt);
       database
         .prepare(
           `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
              status, created_at, updated_at)
            VALUES (?, ?, ?, NULL, 'session', ?, 0, ?, ?, ?)`,
         )
-        .run(id, owner, agent, `t-${id}`, status, createdAt, updatedAt);
+        .run(id, owner, agentOf(owner), `t-${id}`, status, createdAt, createdAt);
     };
-    run("r-first", "o", "user_message", "completed", SINCE, "2026-12-01T00:00:04.000Z");
-    run(
-      "r-failed",
-      "o",
-      "user_message",
-      "failed",
-      "2026-12-03T10:00:00.000Z",
-      "2026-12-03T10:00:30.000Z",
-    );
-    run(
-      "r-open",
-      "o",
-      "schedule",
-      "running",
-      "2026-12-04T10:00:00.000Z",
-      "2026-12-04T10:05:00.000Z",
-    );
-    run(
-      "r-before",
-      "o",
-      "user_message",
-      "completed",
-      "2026-11-30T23:59:59.999Z",
-      "2026-12-01T00:00:01.000Z",
-    );
-    run("r-at-until", "o", "user_message", "completed", UNTIL, "2026-12-08T00:00:01.000Z");
-    run(
-      "r-other-owner",
-      "o2",
-      "user_message",
-      "completed",
-      "2026-12-02T00:00:00.000Z",
-      "2026-12-02T00:00:01.000Z",
-    );
-    const approval = (id: string, status: string, requestedAt: string, decidedAt: string | null) =>
+    run("r-first", "o", "user_message", "completed", SINCE);
+    run("r-inbox", "o", "schedule", "failed", "2026-12-03T10:00:00.000Z");
+    run("r-before", "o", "user_message", "completed", "2026-11-30T23:59:59.999Z");
+    run("r-at-until", "o", "user_message", "completed", UNTIL);
+    run("r-other", "o2", "user_message", "completed", "2026-12-02T00:00:00.000Z");
+    const approval = (id: string, owner: string, runId: string, status: string) =>
       database
         .prepare(
           `INSERT INTO approval_requests (id, owner_id, agent_id, run_id, revision, status, risk,
              intent_ref, semantic_snapshot_hash, requested_at, decided_at)
-           VALUES (?, 'o', 'a', 'r-failed', 0, ?, 'medium', 'p-o', 'hash', ?, ?)`,
+           VALUES (?, ?, ?, ?, 0, ?, 'medium', 'p', 'hash', ?, ?)`,
         )
-        .run(id, status, requestedAt, decidedAt);
-    approval("ap-yes", "approved", "2026-12-03T10:00:00.000Z", "2026-12-03T10:00:05.000Z");
-    approval("ap-wait", "pending", "2026-12-03T11:00:00.000Z", null);
-    const usage = (
-      owner: string,
-      invocation: string,
-      input: number,
-      cacheRead: number,
-      cacheReported: number,
-    ) =>
+        .run(id, owner, agentOf(owner), runId, status, SINCE, SINCE);
+    approval("ap-denied", "o", "r-first", "denied");
+    approval("ap-approved", "o", "r-first", "approved");
+    approval("ap-other", "o2", "r-other", "denied");
+    const usage = (owner: string, runId: string, invocation: string, at: string) =>
       database
         .prepare(
           `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose,
              source, provider, model, input_tokens, output_tokens, cache_read_tokens,
              cache_write_tokens, cache_reported, occurred_at)
-           VALUES (?, ?, 'r-first', ?, 'chat', 'agent-stream', 'magpie', 'group/himawari-main',
-             ?, 100, ?, 0, ?, '2026-12-01T00:00:02.000Z')`,
+           VALUES (?, ?, ?, ?, 'chat', 'agent-stream', 'opencode', 'deepseek', 2000, 50, 1500, 0,
+             1, ?)`,
         )
-        .run(owner, owner === "o" ? "a" : "a2", invocation, input, cacheRead, cacheReported);
-    usage("o", "call-1", 2000, 1500, 1);
-    usage("o", "call-2", 1000, 0, 0);
-    usage("o2", "call-other", 9000, 9000, 1);
+        .run(owner, agentOf(owner), runId, invocation, at);
+    usage("o", "r-before", "call-two-hours-early", "2026-11-30T22:00:00.000Z");
+    usage("o", "r-before", "call-half-hour-early", "2026-11-30T23:30:00.000Z");
+    usage("o", "r-first", "call-in", "2026-12-01T00:00:02.000Z");
+    usage("o2", "r-other", "call-other", "2026-12-02T00:00:02.000Z");
     database
       .prepare(
-        `INSERT INTO action_ledger (id, owner_id, agent_id, run_id, tool_call_id, thread_id, tool,
-           capability_ref, detail, undo, state, basis, created_at, started_at, settled_at)
-         VALUES ('act-1', 'o', 'a', 'r-first', 'tool-call-1', 'thread-1', 'gmail.send', 'cap',
-           '{"zh":"发","en":"send","ja":"送"}', 'program', 'done', 'approved',
-           '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:01.000Z')`,
+        `INSERT INTO model_request_parts (owner_id, agent_id, run_id, invocation_id, first_chunk_at)
+         VALUES ('o', 'a', 'r-first', 'call-in', '2026-12-01T00:00:03.500Z')`,
       )
       .run();
-    const memory = (id: string, owner: string, status: string) =>
+    const invocation = (
+      owner: string,
+      runId: string,
+      id: string,
+      status: string,
+      startedAt: string | null,
+      reason: string | null,
+    ) =>
       database
         .prepare(
-          `INSERT INTO memory_records (id, owner_id, agent_id, revision, status, content_ref,
-             classification, inference, confidence_permille, policy_version, updated_at)
-           VALUES (?, ?, ?, 1, ?, ?, 'private', 0, 900, 'v1', ?)`,
+          `INSERT INTO model_invocation_identities (owner_id, agent_id, run_id, logical_slot,
+             sequence, invocation_id, model_ref, provider, model, data_classification, source,
+             ordinal, pricing_input, pricing_output, pricing_cache_read, pricing_cache_write,
+             pricing_fingerprint, estimated_cost_micros, budget_account_id, budget_operation_key,
+             authority_lease_id, authority_deployment_id, authority_epoch, authority_fencing_token,
+             execution_lease_id, execution_expected_lease_revision, execution_authority_lease_id,
+             execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
+             execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
+             observed_at, settled_at, released_at, actual_cost_micros, reason_code)
+           VALUES (@owner, @agent, @runId, 'slot', @sequence, @id, 'm', 'opencode', 'deepseek',
+             'private', 'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'run:' || @runId, @id, 'lease',
+             'deployment', 1, 1, 'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', @status,
+             @reservedAt, @startedAt, @observedAt, @settledAt, @releasedAt, @cost, @reason)`,
         )
-        .run(id, owner, owner === "o" ? "a" : "a2", status, `p-${owner}`, SINCE);
-    memory("m-1", "o", "active");
-    memory("m-2", "o", "active");
-    memory("m-3", "o", "trashed");
-    memory("m-other", "o2", "active");
-    const history = (memoryId: string, kind: string, occurredAt: string) =>
+        .run({
+          owner,
+          agent: agentOf(owner),
+          runId,
+          id,
+          sequence: id.length,
+          status,
+          reservedAt: startedAt ?? SINCE,
+          startedAt,
+          observedAt: status === "unknown" ? startedAt : null,
+          settledAt: status === "settled" ? startedAt : null,
+          releasedAt: status === "released" ? SINCE : null,
+          cost: status === "settled" ? 10 : null,
+          reason,
+        });
+    invocation("o", "r-first", "call-in", "settled", "2026-12-01T00:00:01.000Z", null);
+    invocation(
+      "o",
+      "r-first",
+      "call-lost",
+      "unknown",
+      "2026-12-01T00:00:05.000Z",
+      "provider_unresolved",
+    );
+    invocation("o", "r-first", "call-released", "released", null, null);
+    invocation("o2", "r-other", "call-other", "settled", "2026-12-02T00:00:01.000Z", null);
+    const account = (owner: string, runId: string) =>
       database
         .prepare(
-          `INSERT INTO memory_history_events (memory_id, kind, content_ref, occurred_at)
+          `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
+             data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
+           VALUES (?, ?, ?, 'run', ?, 'private', 0, 0, 'active', 0)`,
+        )
+        .run(owner, agentOf(owner), `run:${runId}`, runId);
+    account("o", "r-first");
+    account("o", "r-inbox");
+    account("o2", "r-other");
+    const allocation = (
+      owner: string,
+      runId: string,
+      key: string,
+      status: string,
+      reservedAt: string,
+      estimated: number,
+      actual: number | null,
+    ) =>
+      database
+        .prepare(
+          `INSERT INTO model_budget_allocations (owner_id, agent_id, account_id, operation_key,
+             model_ref, data_classification, estimated_cost_micros, actual_cost_micros, status,
+             reserved_at, settled_at, observed_at, reason_code)
+           VALUES (?, ?, ?, ?, 'm', 'private', ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          owner,
+          agentOf(owner),
+          `run:${runId}`,
+          key,
+          estimated,
+          actual,
+          status,
+          reservedAt,
+          status === "settled" ? reservedAt : null,
+          status === "unknown" ? reservedAt : null,
+          status === "unknown" ? "provider_unresolved" : null,
+        );
+    allocation("o", "r-first", "settled", "settled", "2026-12-01T00:00:02.000Z", 900, 1200);
+    allocation("o", "r-inbox", "unknown", "unknown", "2026-12-03T10:00:01.000Z", 700, null);
+    allocation("o", "r-first", "released", "released", "2026-12-01T00:00:03.000Z", 500, null);
+    allocation("o", "r-first", "last-month", "settled", "2026-11-30T14:00:00.000Z", 1, 1);
+    allocation("o2", "r-other", "other", "settled", "2026-12-02T00:00:02.000Z", 1, 1);
+    const release = (owner: string, name: string, at: string) =>
+      database
+        .prepare(
+          `INSERT INTO service_release_starts (owner_id, agent_id, release, started_at)
            VALUES (?, ?, ?, ?)`,
         )
-        .run(memoryId, kind, memoryId === "m-other" ? "p-o2" : "p-o", occurredAt);
-    history("m-1", "created", "2026-12-02T00:00:00.000Z");
-    history("m-2", "created", "2026-12-02T00:00:00.000Z");
-    history("m-1", "edited", "2026-12-03T00:00:00.000Z");
-    history("m-2", "updated", "2026-11-30T00:00:00.000Z");
-    history("m-other", "created", "2026-12-02T00:00:00.000Z");
+        .run(owner, agentOf(owner), name, at);
+    release("o", "2026-11-20-c000000000000", "2026-11-20T00:00:00.000Z");
+    release("o", "2026-11-28-c111111111111", "2026-11-28T00:00:00.000Z");
+    release("o", "2026-12-04-c222222222222", "2026-12-04T00:00:00.000Z");
+    release("o2", "2026-12-05-c333333333333", "2026-12-05T00:00:00.000Z");
+    const report = (owner: string, entry: string, kind: string, at: string) =>
+      database
+        .prepare(
+          `INSERT INTO app_reports (owner_id, agent_id, entry_id, kind, occurred_at, duration_ms,
+             platform, app_version, app_build, os_version, received_at)
+           VALUES (?, ?, ?, ?, ?, NULL, 'ios', '1.0', '1', '26.0', ?)`,
+        )
+        .run(owner, agentOf(owner), entry, kind, at, at);
+    report("o", "crash-in", "crash", "2026-12-02T00:00:00.000Z");
+    report("o", "crash-before", "crash", "2026-11-29T00:00:00.000Z");
+    report("o2", "crash-other", "crash", "2026-12-02T00:00:00.000Z");
+    const process = (owner: string, startedAt: string, last: string, stopped: string | null) =>
+      database
+        .prepare(
+          `INSERT INTO service_processes (owner_id, agent_id, started_at, release, last_sample_at,
+             stopped_at)
+           VALUES (?, ?, ?, NULL, ?, ?)`,
+        )
+        .run(owner, agentOf(owner), startedAt, last, stopped);
+    process(
+      "o",
+      "2026-11-25T00:00:00.000Z",
+      "2026-11-26T00:00:00.000Z",
+      "2026-11-26T00:00:00.000Z",
+    );
+    process("o", "2026-11-29T00:00:00.000Z", "2026-12-02T00:00:00.000Z", null);
+    process("o", "2026-12-02T00:01:00.000Z", "2026-12-07T00:00:00.000Z", null);
+    process("o2", "2026-12-03T00:00:00.000Z", "2026-12-04T00:00:00.000Z", null);
   } finally {
     database.close();
   }
 }
 
-describe("[ADR-0327] developer metrics read from the product database", () => {
-  it("counts only this owner's rows inside the window and reports how many owners exist", async () => {
-    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
-    directories.push(stateRoot);
-    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+async function openSeeded() {
+  const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
+  directories.push(stateRoot);
+  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+  seed(path.join(stateRoot, "product.sqlite"));
+  return { repository, databasePath: path.join(stateRoot, "product.sqlite") };
+}
+
+describe("[ADR-0327] developer facts read from the product database", () => {
+  it("reads this owner's runs, calls, spend, releases, reports and processes for the window", async () => {
+    const { repository } = await openSeeded();
     try {
-      seed(path.join(stateRoot, "product.sqlite"));
-      const sample = await repository.developerMetrics().read({
-        ownerId: "o",
-        agentId: "a",
-        since: SINCE,
-        until: UNTIL,
-        stuckBefore: "2026-12-04T12:00:00.000Z",
-      });
-      expect(sample.ownerCount).toBe(2);
-      expect(sample.activeOwnerCount).toBe(2);
-      expect(sample.stuckRuns).toBe(1);
-      expect(sample.runsTruncated).toBe(false);
-      expect(sample.runs).toEqual([
+      const facts = await repository
+        .developerMetrics()
+        .readFacts({ ownerId: "o", agentId: "a", since: SINCE, until: UNTIL, spendSince: MONTH });
+      expect(facts.runs).toEqual([
         {
-          source: "user_message",
-          status: "completed",
+          id: "r-first",
           createdAt: SINCE,
-          durationMs: 4000,
-        },
-        {
+          updatedAt: SINCE,
+          status: "completed",
           source: "user_message",
-          status: "failed",
+          firstTextAt: null,
+          toolCalls: 0,
+          toolFailures: 0,
+          stopped: false,
+          denied: 1,
+          failureCode: null,
+          questionRef: "p",
+        },
+        {
+          id: "r-inbox",
           createdAt: "2026-12-03T10:00:00.000Z",
-          durationMs: 30000,
-        },
-        {
+          updatedAt: "2026-12-03T10:00:00.000Z",
+          status: "failed",
           source: "schedule",
-          status: "running",
-          createdAt: "2026-12-04T10:00:00.000Z",
-          durationMs: null,
+          firstTextAt: null,
+          toolCalls: 0,
+          toolFailures: 0,
+          stopped: false,
+          denied: 0,
+          failureCode: null,
+          questionRef: "p",
         },
       ]);
-      expect(sample.approvals).toEqual([
-        { status: "approved", count: 1, responseMs: [5000] },
-        { status: "pending", count: 1, responseMs: [] },
+      expect(facts.calls.map((call) => call.invocationId)).toEqual([
+        "call-half-hour-early",
+        "call-in",
       ]);
-      expect(sample.modelUsage).toEqual([
+      expect(facts.calls[1]).toEqual({
+        runId: "r-first",
+        invocationId: "call-in",
+        occurredAt: "2026-12-01T00:00:02.000Z",
+        purpose: "chat",
+        provider: "opencode",
+        model: "deepseek",
+        inputTokens: 2000,
+        outputTokens: 50,
+        cacheReadTokens: 1500,
+        cacheReported: true,
+        comparedInvocationId: null,
+        missCause: null,
+        missedTokens: null,
+      });
+      expect(facts.invocations).toEqual([
         {
-          provider: "magpie",
-          model: "group/himawari-main",
-          purpose: "chat",
-          calls: 2,
-          inputTokens: 3000,
-          outputTokens: 200,
-          cacheReadTokens: 1500,
-          cacheWriteTokens: 0,
-          cacheReportedCalls: 1,
-          cacheReportedInputTokens: 2000,
+          startedAt: "2026-12-01T00:00:01.000Z",
+          status: "settled",
+          reasonCode: null,
+          firstChunkAt: "2026-12-01T00:00:03.500Z",
+        },
+        {
+          startedAt: "2026-12-01T00:00:05.000Z",
+          status: "unknown",
+          reasonCode: "provider_unresolved",
+          firstChunkAt: null,
         },
       ]);
-      expect(sample.actions).toEqual([
-        { tool: "gmail.send", state: "done", undo: "program", count: 1 },
+      expect(facts.spend).toEqual([
+        { at: "2026-12-01T00:00:02.000Z", costMicros: 1200, source: "user_message" },
+        { at: "2026-12-03T10:00:01.000Z", costMicros: 700, source: "schedule" },
       ]);
-      expect(sample.activeMemories).toBe(2);
-      expect(sample.proposals).toEqual([]);
-      expect(sample.conditionTasks).toEqual([]);
-      expect(sample.memoryBatches).toEqual([]);
-      expect(sample.memoryChanges).toEqual([
-        { kind: "created", count: 2 },
-        { kind: "edited", count: 1 },
+      expect(facts.releases).toEqual([
+        { release: "2026-11-28-c111111111111", startedAt: "2026-11-28T00:00:00.000Z" },
+        { release: "2026-12-04-c222222222222", startedAt: "2026-12-04T00:00:00.000Z" },
       ]);
-      expect(sample.retiredMemories).toBe(1);
-      expect(sample.toolCalls).toEqual([]);
-      expect(sample.firstTextMs).toEqual([]);
+      expect(facts.appReports).toEqual([
+        { kind: "crash", occurredAt: "2026-12-02T00:00:00.000Z", durationMs: null },
+      ]);
+      expect(facts.processes.map((process) => process.startedAt)).toEqual([
+        "2026-11-29T00:00:00.000Z",
+        "2026-12-02T00:01:00.000Z",
+      ]);
+      expect(facts.recordingStarts).toEqual({ ownerStops: null, toolCalls: null });
     } finally {
       await repository.close();
     }
   });
 
-  it("returns empty counts for a window with nothing in it and refuses a reversed window", async () => {
-    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
-    directories.push(stateRoot);
-    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+  it("returns nothing for an empty window and refuses a reversed window or a missing scope", async () => {
+    const { repository } = await openSeeded();
     try {
-      seed(path.join(stateRoot, "product.sqlite"));
-      const empty = await repository.developerMetrics().read({
+      const metrics = repository.developerMetrics();
+      const empty = await metrics.readFacts({
         ownerId: "o",
         agentId: "a",
         since: "2026-10-01T00:00:00.000Z",
         until: "2026-10-08T00:00:00.000Z",
-        stuckBefore: "2026-10-01T00:00:00.000Z",
+        spendSince: "2026-10-01T00:00:00.000Z",
       });
-      expect(empty.activeOwnerCount).toBe(0);
-      expect(empty.stuckRuns).toBe(0);
       expect(empty.runs).toEqual([]);
-      expect(empty.approvals).toEqual([]);
-      expect(empty.modelUsage).toEqual([]);
-      expect(empty.actions).toEqual([]);
+      expect(empty.calls).toEqual([]);
+      expect(empty.spend).toEqual([]);
+      expect(empty.appReports).toEqual([]);
       await expect(
-        repository
-          .developerMetrics()
-          .read({ ownerId: "o", agentId: "a", since: UNTIL, until: SINCE, stuckBefore: SINCE }),
+        metrics.readFacts({
+          ownerId: "o",
+          agentId: "a",
+          since: UNTIL,
+          until: SINCE,
+          spendSince: MONTH,
+        }),
+      ).rejects.toThrow();
+      await expect(
+        metrics.readFacts({
+          ownerId: "",
+          agentId: "a",
+          since: SINCE,
+          until: UNTIL,
+          spendSince: MONTH,
+        }),
       ).rejects.toThrow();
     } finally {
       await repository.close();
     }
   });
 
-  it("keeps tool calls and the first answer text through the observation store and reads them back", async () => {
-    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
-    directories.push(stateRoot);
-    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+  it("joins recorded tool calls, first text and owner stops onto each run", async () => {
+    const { repository } = await openSeeded();
     try {
-      seed(path.join(stateRoot, "product.sqlite"));
       const observations = repository.runObservations();
+      const metrics = repository.developerMetrics();
       const toolCall = (
-        ownerId: string,
         toolCallId: string,
-        tool: string,
-        outcome: "succeeded" | "failed" | "not_dispatched" | "unresolved",
-        durationMs: number | null,
-        occurredAt: string,
+        outcome: "succeeded" | "failed" | "not_dispatched",
+        runId = "r-first",
       ) =>
         observations.recordToolCall({
-          ownerId: ownerId as never,
-          agentId: (ownerId === "o" ? "a" : "a2") as never,
-          runId: "r-first" as never,
-          toolCallId,
-          tool,
-          outcome,
-          durationMs,
-          occurredAt,
-        });
-      await toolCall("o", "c1", "web_search", "succeeded", 800, "2026-12-01T00:00:01.000Z");
-      await toolCall("o", "c2", "web_search", "succeeded", 1200, "2026-12-01T00:00:02.000Z");
-      await toolCall("o", "c3", "web_search", "failed", 300, "2026-12-01T00:00:03.000Z");
-      await toolCall("o", "c3", "web_search", "succeeded", 1, "2026-12-01T00:00:03.500Z");
-      await toolCall("o", "c4", "gmail_send", "not_dispatched", null, "2026-12-02T00:00:00.000Z");
-      await toolCall("o", "c5", "web_fetch", "succeeded", 10, "2026-11-30T00:00:00.000Z");
-      await toolCall("o2", "c6", "web_search", "failed", 5, "2026-12-02T00:00:00.000Z");
-      const firstText = (ownerId: string, runId: string, firstTextAt: string) =>
-        observations.recordFirstText({
-          ownerId: ownerId as never,
-          agentId: (ownerId === "o" ? "a" : "a2") as never,
-          runId: runId as never,
-          firstTextAt,
-        });
-      await firstText("o", "r-first", "2026-12-01T00:00:01.500Z");
-      await firstText("o", "r-first", "2026-12-01T00:00:03.000Z");
-      await firstText("o", "r-failed", "2026-12-03T10:00:02.000Z");
-      await firstText("o", "r-open", "2026-12-04T10:00:09.000Z");
-      await firstText("o", "r-before", "2026-12-01T00:00:00.500Z");
-      await firstText("o2", "r-other-owner", "2026-12-02T00:00:00.100Z");
-      await expect(
-        toolCall("o", "c7", "", "succeeded", 1, "2026-12-01T00:00:01.000Z"),
-      ).rejects.toThrow();
-      await expect(firstText("o", "r-first", "2026-12-01 00:00:01")).rejects.toThrow();
-      const sample = await repository.developerMetrics().read({
-        ownerId: "o",
-        agentId: "a",
-        since: SINCE,
-        until: UNTIL,
-        stuckBefore: SINCE,
-      });
-      expect(
-        sample.toolCalls.map((row) => ({
-          ...row,
-          durationsMs: [...row.durationsMs].sort((left, right) => left - right),
-        })),
-      ).toEqual([
-        { tool: "gmail_send", outcome: "not_dispatched", count: 1, durationsMs: [] },
-        { tool: "web_search", outcome: "failed", count: 1, durationsMs: [300] },
-        { tool: "web_search", outcome: "succeeded", count: 2, durationsMs: [800, 1200] },
-      ]);
-      expect(sample.firstTextMs).toEqual([1500, 2000]);
-      expect(schemaCatalog.map((entry) => entry.table)).toEqual(
-        expect.arrayContaining(["tool_call_observations", "run_first_text_observations"]),
-      );
-    } finally {
-      await repository.close();
-    }
-  });
-
-  it("counts tool calls per finished task and owner stops only for tasks started after recording began", async () => {
-    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
-    directories.push(stateRoot);
-    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
-    try {
-      const databasePath = path.join(stateRoot, "product.sqlite");
-      seed(databasePath);
-      const database = openQualifiedDatabase(databasePath);
-      try {
-        database
-          .prepare(
-            `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
-               source_id, payload_ref, source_proof_ref, occurred_at)
-             VALUES ('t-r-stopped', 'o', 'a', NULL, 'key-r-stopped', 'user_message', 'source', 'p-o',
-               'proof', '2026-12-05T00:00:00.000Z')`,
-          )
-          .run();
-        database
-          .prepare(
-            `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
-               status, created_at, updated_at)
-             VALUES ('r-stopped', 'o', 'a', NULL, 'session', 't-r-stopped', 0, 'cancelled',
-               '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:03.000Z')`,
-          )
-          .run();
-      } finally {
-        database.close();
-      }
-      const metrics = repository.developerMetrics();
-      const observations = repository.runObservations();
-      await observations.recordFirstText({
-        ownerId: "o" as never,
-        agentId: "a" as never,
-        runId: "r-failed" as never,
-        firstTextAt: "2026-12-02T00:00:00.000Z",
-      });
-      const recordingStarts = () => {
-        const reader = openQualifiedDatabase(databasePath);
-        try {
-          return reader
-            .prepare(
-              "SELECT metric, started_at AS startedAt FROM developer_recording_starts ORDER BY metric",
-            )
-            .all();
-        } finally {
-          reader.close();
-        }
-      };
-      expect(recordingStarts()).toEqual([]);
-      await metrics.recordReleaseStart({
-        ownerId: "o",
-        agentId: "a",
-        release: "2026-12-02-first01",
-        startedAt: "2026-12-02T00:00:00.000Z",
-      });
-      await metrics.recordReleaseStart({
-        ownerId: "o",
-        agentId: "a",
-        release: "2026-12-09-later02",
-        startedAt: "2026-12-09T00:00:00.000Z",
-      });
-      expect(recordingStarts()).toEqual([
-        { metric: "owner_stops", startedAt: "2026-12-02T00:00:00.000Z" },
-        { metric: "tool_calls", startedAt: "2026-12-02T00:00:00.000Z" },
-      ]);
-      for (const [runId, toolCallId] of [
-        ["r-failed", "f1"],
-        ["r-failed", "f2"],
-        ["r-first", "x1"],
-      ] as const)
-        await observations.recordToolCall({
           ownerId: "o" as never,
           agentId: "a" as never,
           runId: runId as never,
           toolCallId,
           tool: "web_search",
-          outcome: "succeeded",
+          outcome,
           durationMs: 10,
-          occurredAt: "2026-12-03T10:00:01.000Z",
+          occurredAt: "2026-12-01T00:00:01.000Z",
         });
-      const stop = (ownerId: string, agentId: string, runId: string) =>
-        metrics.recordOwnerStop({ ownerId, agentId, runId, stoppedAt: "2026-12-05T00:00:01.000Z" });
-      await stop("o", "a", "r-stopped");
-      await stop("o", "a", "r-stopped");
-      await stop("o", "a", "r-first");
-      await stop("o", "a", "r-other-owner");
-      await stop("o", "a", "r-missing");
+      await toolCall("c1", "succeeded");
+      await toolCall("c2", "failed");
+      await toolCall("c3", "not_dispatched");
+      await toolCall("c4", "succeeded", "r-inbox");
       await expect(
-        metrics.recordOwnerStop({
-          ownerId: "o",
-          agentId: "a",
-          runId: "r-stopped",
-          stoppedAt: "2026-12-05 00:00:01",
+        observations.recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: "r-first" as never,
+          toolCallId: "c5",
+          tool: "",
+          outcome: "succeeded",
+          durationMs: 1,
+          occurredAt: "2026-12-01T00:00:01.000Z",
         }),
       ).rejects.toThrow();
-      const sample = await metrics.read({
+      const firstText = (firstTextAt: string) =>
+        observations.recordFirstText({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: "r-first" as never,
+          firstTextAt,
+        });
+      await firstText("2026-12-01T00:00:01.500Z");
+      await firstText("2026-12-01T00:00:03.000Z");
+      await expect(firstText("2026-12-01 00:00:01")).rejects.toThrow();
+      await metrics.recordReleaseStart({
+        ownerId: "o",
+        agentId: "a",
+        release: "2026-12-05-c444444444444",
+        startedAt: "2026-12-05T00:00:00.000Z",
+      });
+      const stop = (ownerId: string, agentId: string, runId: string) =>
+        metrics.recordOwnerStop({ ownerId, agentId, runId, stoppedAt: "2026-12-05T00:00:01.000Z" });
+      await stop("o", "a", "r-first");
+      await stop("o", "a", "r-first");
+      await stop("o", "a", "r-other");
+      await stop("o", "a", "r-missing");
+      const facts = await metrics.readFacts({
         ownerId: "o",
         agentId: "a",
         since: SINCE,
         until: UNTIL,
-        stuckBefore: SINCE,
+        spendSince: MONTH,
       });
-      expect(sample.toolCallsPerFinishedRun).toEqual([0, 2]);
-      expect(sample.ownerStops).toEqual({ finishedRuns: 2, stopped: 1 });
-      const other = await metrics.read({
+      expect(
+        facts.runs.map(({ id, firstTextAt, toolCalls, toolFailures, stopped }) => ({
+          id,
+          firstTextAt,
+          toolCalls,
+          toolFailures,
+          stopped,
+        })),
+      ).toEqual([
+        {
+          id: "r-first",
+          firstTextAt: "2026-12-01T00:00:01.500Z",
+          toolCalls: 3,
+          toolFailures: 2,
+          stopped: true,
+        },
+        { id: "r-inbox", firstTextAt: null, toolCalls: 1, toolFailures: 0, stopped: false },
+      ]);
+      expect(facts.recordingStarts).toEqual({
+        ownerStops: "2026-12-05T00:00:00.000Z",
+        toolCalls: "2026-12-01T00:00:01.000Z",
+      });
+      const other = await metrics.readFacts({
         ownerId: "o2",
         agentId: "a2",
         since: SINCE,
         until: UNTIL,
-        stuckBefore: SINCE,
+        spendSince: MONTH,
       });
-      expect(other.ownerStops).toEqual({ finishedRuns: 1, stopped: 0 });
+      expect(other.runs.map((run) => run.stopped)).toEqual([false]);
       expect(schemaCatalog.map((entry) => entry.table)).toEqual(
-        expect.arrayContaining(["owner_run_stops", "developer_recording_starts"]),
+        expect.arrayContaining([
+          "tool_call_observations",
+          "run_first_text_observations",
+          "owner_run_stops",
+          "developer_recording_starts",
+        ]),
       );
     } finally {
       await repository.close();

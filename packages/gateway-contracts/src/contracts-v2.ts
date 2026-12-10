@@ -1,4 +1,8 @@
 import {
+  developerScreenQueryPayloadSchema,
+  developerScreenSnapshotPayloadSchema,
+} from "./developer-screens.js";
+import {
   array,
   booleanValue,
   boundedString,
@@ -121,13 +125,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "capability.disable",
   "capability.rollback",
   "capability.reactivate",
-  "host.file.prepare",
-  "host.file.execute",
-  "workspace.copy.create",
-  "workspace.copy.prepare",
-  "workspace.copy.select",
-  "workspace.stage",
-  "workspace.commit",
   "suggestion.respond",
   "reflection.configure",
   "improvement.review",
@@ -138,9 +135,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "capability.detail",
   "grant.list",
   "grant.detail",
-  "host.directory.detail",
-  "workspace.detail",
-  "workspace.list",
   "suggestion.list",
   "suggestion.detail",
   "reflection.detail",
@@ -152,8 +146,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "approval.snapshot",
   "capability.snapshot",
   "grant.snapshot",
-  "host.directory.snapshot",
-  "workspace.snapshot",
   "suggestion.snapshot",
   "reflection.snapshot",
   "delegation.snapshot",
@@ -170,21 +162,21 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "perception.episode.snapshot",
   "perception.usage.read",
   "perception.usage.snapshot",
+  "perception.health.read",
+  "perception.health.snapshot",
   "perception.settings.change",
   "perception.deletion.plan",
   "perception.deletion.read",
   "perception.deletion.snapshot",
   "perception.records.delete",
-  "think.settings.read",
-  "think.settings.snapshot",
-  "think.settings.change",
   "timers.read",
   "timers.snapshot",
   "timers.change",
   "server.status.read",
   "server.status.snapshot",
-  "developer.overview.read",
-  "developer.overview.snapshot",
+  "developer.screen.read",
+  "developer.screen.snapshot",
+  "app.report.submit",
   "home.read",
   "home.snapshot",
   "search.ask.read",
@@ -608,8 +600,6 @@ const ownerPreferencesSetCommandSchema = object({
   ...commandEnvelope("owner.preferences.set"),
   payload: object({ ...ownerPreferencesSchema, expectedRevision: integer(0) }),
 });
-const settingValueKindSchema = enumeration(["ratio", "duration", "count"]);
-const settingStorageUnitSchema = enumeration(["permille", "ms", "s", "min", "h", "d", "count"]);
 const quietClock = proactiveClockSchema;
 const quietHoursQuerySchema = object({
   ...envelope("query", "quiet_hours.read"),
@@ -850,6 +840,39 @@ const perceptionEpisodeSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
+const perceptionHealthQuerySchema = object({
+  ...envelope("query", "perception.health.read"),
+  payload: object({}),
+});
+const perceptionHealthSnapshotSchema = object({
+  ...envelope("snapshot", "perception.health.snapshot"),
+  payload: object({
+    days: array(
+      object({
+        day: perceptionDaySchema,
+        recordIds: array(machineString),
+        asleepMinutes: nullable(integer(0, 1440)),
+        bedAt: nullable(timestamp),
+        wakeAt: nullable(timestamp),
+        steps: nullable(integer(0)),
+        restingHeartRate: nullable(integer(1, 300)),
+        workouts: array(
+          object({
+            recordId: machineString,
+            startAt: nullable(timestamp),
+            endAt: nullable(timestamp),
+            minutes: numberInRange(0, 1_000_000_000),
+            workoutType: nullable(boundedString(64)),
+          }),
+        ),
+      }),
+    ),
+    shownDays: integer(1),
+    latestDay: nullable(perceptionDaySchema),
+    sleepMissingDays: nullable(integer(1)),
+    generatedAt: timestamp,
+  }),
+});
 const perceptionUsageQuerySchema = object({
   ...envelope("query", "perception.usage.read"),
   payload: object({}),
@@ -931,47 +954,6 @@ const perceptionDeletionSnapshotSchema = object({
 const perceptionRecordsDeleteCommandSchema = object({
   ...commandEnvelope("perception.records.delete"),
   payload: object({ planId: machineString }),
-});
-const thinkSettingsQuerySchema = object({
-  ...envelope("query", "think.settings.read"),
-  payload: object({}),
-});
-const thinkSettingTextSchema = object({
-  "zh-CN": boundedString(400),
-  en: boundedString(400),
-  ja: boundedString(400),
-});
-const thinkSettingsSnapshotSchema = object({
-  ...envelope("snapshot", "think.settings.snapshot"),
-  payload: object({
-    revision: integer(0),
-    enabled: booleanValue,
-    items: array(
-      object({
-        key: machineString,
-        value: integer(0),
-        defaultValue: integer(0),
-        minimum: integer(0),
-        maximum: integer(0),
-        unit: machineString,
-        kind: settingValueKindSchema,
-        storageUnit: settingStorageUnitSchema,
-        overridden: booleanValue,
-        label: thinkSettingTextSchema,
-        description: thinkSettingTextSchema,
-        unitLabel: thinkSettingTextSchema,
-      }),
-    ),
-    generatedAt: timestamp,
-  }),
-});
-const thinkSettingsChangeCommandSchema = object({
-  ...commandEnvelope("think.settings.change"),
-  payload: object({
-    expectedRevision: integer(0),
-    key: machineString,
-    value: nullable(integer(0)),
-  }),
 });
 const timersQuerySchema = object({
   ...envelope("query", "timers.read"),
@@ -1214,188 +1196,39 @@ const serverStatusSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
-export const DEVELOPER_OVERVIEW_PERIOD_DAYS = [1, 7, 30] as const;
-export type DeveloperOverviewPeriodDays = (typeof DEVELOPER_OVERVIEW_PERIOD_DAYS)[number];
-export const DEVELOPER_OVERVIEW_DEFAULT_PERIOD_DAYS: DeveloperOverviewPeriodDays = 7;
-const developerPeriodDays: Schema<DeveloperOverviewPeriodDays> = {
-  describe: () => ({ type: "integer", enum: [...DEVELOPER_OVERVIEW_PERIOD_DAYS] }),
-  parse(input, path = "$") {
-    if (!DEVELOPER_OVERVIEW_PERIOD_DAYS.includes(input as DeveloperOverviewPeriodDays))
-      throw new ContractValidationError(
-        path,
-        `expected one of ${DEVELOPER_OVERVIEW_PERIOD_DAYS.join(", ")}`,
-      );
-    return input as DeveloperOverviewPeriodDays;
-  },
-};
-const developerLocalDate: Schema<string> = {
-  describe: () => ({ type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
-  parse(input, path = "$") {
-    if (typeof input !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(input))
-      throw new ContractValidationError(path, "expected a local date YYYY-MM-DD");
-    return input;
-  },
-};
-const developerName = boundedString(200);
-const developerCount = integer(0);
-const developerRate = nullable(numberInRange(0, 1));
-const developerDurationSchema = object({
-  count: integer(1),
-  median: developerCount,
-  p95: developerCount,
-});
-const developerTaskTotalsSchema = {
-  finished: developerCount,
-  completed: developerCount,
-  failed: developerCount,
-  cancelled: developerCount,
-  open: developerCount,
-} as const;
-const developerOverviewQuerySchema = object({
-  ...envelope("query", "developer.overview.read"),
-  payload: object({ periodDays: nullable(developerPeriodDays) }),
-});
-const developerOverviewSnapshotSchema = object({
-  ...envelope("snapshot", "developer.overview.snapshot"),
+export const APP_REPORT_KINDS = [
+  "crash",
+  "hang",
+  "server_unreachable",
+  "launch_to_usable",
+] as const;
+export type AppReportKind = (typeof APP_REPORT_KINDS)[number];
+export const APP_REPORT_MAXIMUM_ENTRIES = 100;
+const appReportSubmitCommandSchema = object({
+  ...commandEnvelope("app.report.submit"),
   payload: object({
-    periodDays: developerPeriodDays,
-    periodChoices: array(developerPeriodDays),
-    since: timestamp,
-    until: timestamp,
-    timeZone: boundedString(100),
-    ownerCount: developerCount,
-    activeOwnerCount: developerCount,
-    previousActiveOwnerCount: developerCount,
-    tasks: object({
-      total: object(developerTaskTotalsSchema),
-      previousTotal: object(developerTaskTotalsSchema),
-      successRate: developerRate,
-      previousSuccessRate: developerRate,
-      bySource: array(object({ source: developerName, ...developerTaskTotalsSchema })),
-      daily: array(object({ date: developerLocalDate, ...developerTaskTotalsSchema })),
-      completedDurationMs: nullable(developerDurationSchema),
-      truncated: booleanValue,
-      stuck: developerCount,
-    }),
-    approvals: object({
-      byStatus: array(object({ status: developerName, count: developerCount })),
-      approvalRate: developerRate,
-      medianResponseMs: nullable(developerCount),
-    }),
-    models: array(
+    platform: enumeration(["ios", "macos"]),
+    appVersion: boundedString(40),
+    appBuild: boundedString(40),
+    osVersion: boundedString(40),
+    entries: array(
       object({
-        provider: developerName,
-        model: developerName,
-        calls: developerCount,
-        inputTokens: developerCount,
-        outputTokens: developerCount,
-        cacheReadTokens: developerCount,
-        cacheHitRate: developerRate,
-        estimatedCostUsd: nullable(numberInRange(0, 1_000_000_000)),
-        byPurpose: array(object({ purpose: developerName, calls: developerCount })),
+        entryId: machineString,
+        kind: enumeration(APP_REPORT_KINDS),
+        occurredAt: timestamp,
+        durationMs: nullable(integer(0)),
       }),
     ),
-    actions: object({
-      byTool: array(
-        object({
-          tool: developerName,
-          total: developerCount,
-          byState: array(object({ state: developerName, count: developerCount })),
-        }),
-      ),
-      byUndo: array(object({ undo: developerName, count: developerCount })),
-    }),
-    proposals: object({
-      byOutcome: array(object({ outcome: developerName, count: developerCount })),
-      byRating: array(object({ rating: developerName, count: developerCount })),
-    }),
-    conditionTasks: object({
-      byStatus: array(object({ status: developerName, count: developerCount })),
-      byCreator: array(object({ createdBy: developerName, count: developerCount })),
-      metCount: developerCount,
-    }),
-    speed: object({
-      firstText: nullable(developerDurationSchema),
-      previousFirstText: nullable(developerDurationSchema),
-    }),
-    tools: array(
-      object({
-        tool: developerName,
-        calls: developerCount,
-        failed: developerCount,
-        notDispatched: developerCount,
-        unresolved: developerCount,
-        duration: nullable(developerDurationSchema),
-      }),
-    ),
-    quality: object({
-      costPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
-      previousCostPerCompletedTaskUsd: nullable(numberInRange(0, 1_000_000_000)),
-      toolCallsPerTask: nullable(developerDurationSchema),
-      ownerStops: object({
-        finished: developerCount,
-        stopped: developerCount,
-        rate: developerRate,
-      }),
-      memoryUndo: object({ batches: developerCount, undone: developerCount, rate: developerRate }),
-    }),
-    cache: object({
-      floor: numberInRange(0, 1),
-      drop: numberInRange(0, 1),
-      hitRate: developerRate,
-      previousHitRate: developerRate,
-      unreportedCalls: developerCount,
-      daily: array(
-        object({
-          date: developerLocalDate,
-          provider: developerName,
-          model: developerName,
-          calls: developerCount,
-          inputTokens: developerCount,
-          cacheReadTokens: developerCount,
-          hitRate: developerRate,
-        }),
-      ),
-      releases: array(
-        object({ release: developerName, startedAt: timestamp, date: developerLocalDate }),
-      ),
-      byRelease: array(
-        object({
-          release: developerName,
-          calls: developerCount,
-          inputTokens: developerCount,
-          cacheReadTokens: developerCount,
-          hitRate: developerRate,
-          dropped: booleanValue,
-          misses: array(
-            object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
-          ),
-        }),
-      ),
-      misses: array(
-        object({ cause: developerName, count: developerCount, missedTokens: developerCount }),
-      ),
-    }),
-    memory: object({
-      active: developerCount,
-      changes: array(object({ kind: developerName, count: developerCount })),
-      retired: developerCount,
-      batches: array(
-        object({
-          kind: developerName,
-          status: developerName,
-          undone: booleanValue,
-          count: developerCount,
-          created: developerCount,
-          updated: developerCount,
-          trashed: developerCount,
-        }),
-      ),
-    }),
   }),
 });
-export type DeveloperOverview = InferSchema<typeof developerOverviewSnapshotSchema>["payload"];
-export type DeveloperTaskTotals = DeveloperOverview["tasks"]["total"];
+const developerScreenQuerySchema = object({
+  ...envelope("query", "developer.screen.read"),
+  payload: developerScreenQueryPayloadSchema,
+});
+const developerScreenSnapshotSchema = object({
+  ...envelope("snapshot", "developer.screen.snapshot"),
+  payload: developerScreenSnapshotPayloadSchema,
+});
 export const DATA_EXPORT_STATES = ["running", "ready", "failed", "cancelled", "expired"] as const;
 const patternString = (pattern: RegExp, expected: string): Schema<string> => ({
   parse(input, path = "$") {
@@ -3354,93 +3187,6 @@ export const reactivateCapabilityCommandSchema = object({
   }),
 });
 
-const hostFileOperationSchema = enumeration([
-  "read",
-  "create",
-  "update",
-  "move",
-  "trash",
-  "restore",
-  "permanent_delete",
-]);
-
-export const prepareHostFileCommandSchema = object({
-  ...commandEnvelope("host.file.prepare"),
-  payload: object({
-    grantId: machineString,
-    expectedGrantRevision: integer(1),
-    operation: hostFileOperationSchema,
-    relativePathRef: machineString,
-    destinationPathRef: nullable(machineString),
-    candidatePayloadRef: nullable(machineString),
-    redactedDiffRef: nullable(machineString),
-    irreversibleScopeRef: nullable(machineString),
-    expiresAt: timestamp,
-  }),
-});
-
-export const executeHostFileCommandSchema = object({
-  ...commandEnvelope("host.file.execute"),
-  payload: object({
-    operationPlanRef: machineString,
-    expectedRevision: integer(1),
-    operation: hostFileOperationSchema,
-    canonicalHash: machineString,
-    recentAuthenticationRef: nullable(machineString),
-  }),
-});
-
-export const createWorkspaceCopyCommandSchema = object({
-  ...commandEnvelope("workspace.copy.create"),
-  payload: object({
-    grantId: machineString,
-    expectedGrantRevision: integer(1),
-    inputPathRefs: array(machineString),
-    allowedPathRefs: array(machineString),
-    spaceBudgetBytes: integer(1),
-  }),
-});
-
-export const selectWorkspaceCopyCommandSchema = object({
-  ...commandEnvelope("workspace.copy.select"),
-  payload: object({
-    threadId: machineString,
-    workspaceRef: nullable(machineString),
-    expectedRevision: nullable(integer(1)),
-  }),
-});
-
-export const prepareWorkspaceCopyCommandSchema = object({
-  ...commandEnvelope("workspace.copy.prepare"),
-  payload: object({
-    workspaceRef: machineString,
-    pathRefs: array(machineString),
-    expiresAt: timestamp,
-  }),
-});
-
-export const stageWorkspaceCommandSchema = object({
-  ...commandEnvelope("workspace.stage"),
-  payload: object({
-    workspaceSnapshotId: machineString,
-    expectedTaskChangeSetRevision: integer(1),
-    taskPathRefs: array(machineString),
-    validationResultRefs: array(machineString),
-    commitMessageRef: machineString,
-    expiresAt: timestamp,
-  }),
-});
-
-export const commitWorkspaceCommandSchema = object({
-  ...commandEnvelope("workspace.commit"),
-  payload: object({
-    commitPreviewId: machineString,
-    expectedRevision: integer(1),
-    semanticSnapshotHash: machineString,
-    recentAuthenticationRef: machineString,
-  }),
-});
-
 export const respondSuggestionCommandSchema = object({
   ...commandEnvelope("suggestion.respond"),
   payload: object({
@@ -3532,21 +3278,6 @@ export const grantListQuerySchema = object({
 export const grantDetailQuerySchema = object({
   ...envelope("query", "grant.detail"),
   payload: object({ grantId: machineString }),
-});
-
-export const hostDirectoryDetailQuerySchema = object({
-  ...envelope("query", "host.directory.detail"),
-  payload: object({ grantId: machineString }),
-});
-
-export const workspaceDetailQuerySchema = object({
-  ...envelope("query", "workspace.detail"),
-  payload: object({ workspaceId: machineString }),
-});
-
-export const workspaceListQuerySchema = object({
-  ...envelope("query", "workspace.list"),
-  payload: object({ ...pagePayload }),
 });
 
 export const suggestionListQuerySchema = object({
@@ -3878,52 +3609,6 @@ export const grantSnapshotSchema = object({
   }),
 });
 
-export const hostDirectorySnapshotSchema = object({
-  ...envelope("snapshot", "host.directory.snapshot"),
-  payload: object({
-    grantId: machineString,
-    revision: integer(1),
-    hostId: machineString,
-    displayPath: boundedString(4096),
-    operations: array(hostFileOperationSchema),
-    pathPolicy: literal("same_filesystem_no_links"),
-    mountPolicy: literal("fixed_device"),
-    disclosure: enumeration(["none", "model", "worker", "external_approved"]),
-    expiresAt: timestamp,
-    revokedAt: nullable(timestamp),
-    preparedOperationRefs: array(machineString),
-    trashRecordRefs: array(machineString),
-    recoveryRefs: array(machineString),
-    generatedAt: timestamp,
-  }),
-});
-
-export const workspaceSnapshotV2Schema = object({
-  ...envelope("snapshot", "workspace.snapshot"),
-  payload: object({
-    workspaceId: machineString,
-    snapshotId: machineString,
-    revision: integer(1),
-    hostId: machineString,
-    repositoryKind: enumeration(["git", "non_git"]),
-    branch: nullable(boundedString(512)),
-    head: nullable(machineString),
-    upstreamObservation: nullable(boundedString(1024)),
-    detached: booleanValue,
-    unborn: booleanValue,
-    taskChangeSetRevision: integer(1),
-    ownerPathRefs: array(machineString),
-    taskPathRefs: array(machineString),
-    concurrentPathRefs: array(machineString),
-    commandProfileRefs: array(machineString),
-    commandObservationRefs: array(machineString),
-    commitPreviewRef: nullable(machineString),
-    recoveryRefs: array(machineString),
-    directoryGrantRefs: array(machineString),
-    generatedAt: timestamp,
-  }),
-});
-
 export const suggestionSnapshotSchema = object({
   ...envelope("snapshot", "suggestion.snapshot"),
   payload: object({
@@ -4111,21 +3796,21 @@ const schemasByType = {
   "perception.episode.snapshot": perceptionEpisodeSnapshotSchema,
   "perception.usage.read": perceptionUsageQuerySchema,
   "perception.usage.snapshot": perceptionUsageSnapshotSchema,
+  "perception.health.read": perceptionHealthQuerySchema,
+  "perception.health.snapshot": perceptionHealthSnapshotSchema,
   "perception.settings.change": perceptionSettingsChangeCommandSchema,
   "perception.deletion.plan": perceptionDeletionPlanQuerySchema,
   "perception.deletion.read": perceptionDeletionReadQuerySchema,
   "perception.deletion.snapshot": perceptionDeletionSnapshotSchema,
   "perception.records.delete": perceptionRecordsDeleteCommandSchema,
-  "think.settings.read": thinkSettingsQuerySchema,
-  "think.settings.snapshot": thinkSettingsSnapshotSchema,
-  "think.settings.change": thinkSettingsChangeCommandSchema,
   "timers.read": timersQuerySchema,
   "timers.snapshot": timersSnapshotSchema,
   "timers.change": timersChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
-  "developer.overview.read": developerOverviewQuerySchema,
-  "developer.overview.snapshot": developerOverviewSnapshotSchema,
+  "developer.screen.read": developerScreenQuerySchema,
+  "app.report.submit": appReportSubmitCommandSchema,
+  "developer.screen.snapshot": developerScreenSnapshotSchema,
   "home.read": homeQuerySchema,
   "home.snapshot": homeSnapshotSchema,
   "search.ask.read": searchAskQuerySchema,
@@ -4206,13 +3891,6 @@ const schemasByType = {
   "capability.disable": disableCapabilityCommandSchema,
   "capability.rollback": rollbackCapabilityCommandSchema,
   "capability.reactivate": reactivateCapabilityCommandSchema,
-  "host.file.prepare": prepareHostFileCommandSchema,
-  "host.file.execute": executeHostFileCommandSchema,
-  "workspace.copy.create": createWorkspaceCopyCommandSchema,
-  "workspace.copy.prepare": prepareWorkspaceCopyCommandSchema,
-  "workspace.copy.select": selectWorkspaceCopyCommandSchema,
-  "workspace.stage": stageWorkspaceCommandSchema,
-  "workspace.commit": commitWorkspaceCommandSchema,
   "suggestion.respond": respondSuggestionCommandSchema,
   "reflection.configure": configureReflectionCommandSchema,
   "improvement.review": reviewImprovementCommandSchema,
@@ -4223,9 +3901,6 @@ const schemasByType = {
   "capability.detail": capabilityDetailQuerySchema,
   "grant.list": grantListQuerySchema,
   "grant.detail": grantDetailQuerySchema,
-  "host.directory.detail": hostDirectoryDetailQuerySchema,
-  "workspace.detail": workspaceDetailQuerySchema,
-  "workspace.list": workspaceListQuerySchema,
   "suggestion.list": suggestionListQuerySchema,
   "suggestion.detail": suggestionDetailQuerySchema,
   "reflection.detail": reflectionDetailQuerySchema,
@@ -4237,8 +3912,6 @@ const schemasByType = {
   "approval.snapshot": approvalSnapshotSchema,
   "capability.snapshot": capabilitySnapshotSchema,
   "grant.snapshot": grantSnapshotSchema,
-  "host.directory.snapshot": hostDirectorySnapshotSchema,
-  "workspace.snapshot": workspaceSnapshotV2Schema,
   "suggestion.snapshot": suggestionSnapshotSchema,
   "reflection.snapshot": reflectionSnapshotSchema,
   "delegation.snapshot": delegationSnapshotSchema,
@@ -4274,42 +3947,6 @@ function parseGatewayV2Message(input: unknown): GatewayV2Message {
     throw new ContractValidationError(
       "$.authorizationRef",
       "high and critical risk commands require an authorization reference",
-    );
-  }
-  if (
-    parsed.type === "host.file.prepare" &&
-    (parsed.payload.operation === "permanent_delete") !==
-      (parsed.payload.irreversibleScopeRef !== null)
-  ) {
-    throw new ContractValidationError(
-      "$.payload.irreversibleScopeRef",
-      "only permanent deletion requires an irreversible scope reference",
-    );
-  }
-  if (
-    parsed.type === "host.file.prepare" &&
-    ["create", "update"].includes(parsed.payload.operation) !==
-      (parsed.payload.candidatePayloadRef !== null)
-  ) {
-    throw new ContractValidationError(
-      "$.payload.candidatePayloadRef",
-      "only create and update require a candidate payload",
-    );
-  }
-  if (
-    parsed.type === "host.file.execute" &&
-    parsed.payload.operation === "permanent_delete" &&
-    parsed.payload.recentAuthenticationRef === null
-  ) {
-    throw new ContractValidationError(
-      "$.payload.recentAuthenticationRef",
-      "permanent deletion requires recent authentication",
-    );
-  }
-  if (parsed.type === "workspace.stage" && parsed.payload.taskPathRefs.length === 0) {
-    throw new ContractValidationError(
-      "$.payload.taskPathRefs",
-      "workspace staging requires at least one task-owned path reference",
     );
   }
   return parsed;

@@ -9,7 +9,15 @@ export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
 export const stateBranch = "merge-queue-state";
 export const candidatePrefix = "mq/";
-export const protectedPaths = [".github", "ci", "scripts/ci"];
+export const queueGateFiles = [
+  ".github/workflows/merge-queue.yml",
+  "scripts/ci/merge-queue.mjs",
+  "ci/policy.json",
+  "ci/policy.schema.json",
+  "scripts/ci/check-policy.mjs",
+  "scripts/ci/required.mjs",
+];
+export const workflowRefusal = /refusing to allow a GitHub App to create or update workflow/u;
 export const batchLimit = 5;
 export const runGraceMs = 15 * 60_000;
 export const candidateTimeoutMs = 3 * 3600_000;
@@ -84,10 +92,8 @@ export function validateState(value) {
   return value;
 }
 
-export function touchesProtected(files) {
-  return files.filter((file) =>
-    protectedPaths.some((prefix) => file === prefix || file.startsWith(`${prefix}/`)),
-  );
+export function touchesGateFiles(files) {
+  return files.filter((file) => queueGateFiles.includes(file));
 }
 
 export function splitGroups(numbers, rest) {
@@ -574,11 +580,7 @@ export async function processQueue({
     if (problem) return { eject: `PR 状态不满足排队条件（${problem}）` };
     const head = repo.fetchPull(number);
     if (head !== pr.head.sha) return { skip: true };
-    const protectedFiles = touchesProtected(repo.changedFiles(main, head));
-    if (protectedFiles.length > 0)
-      return {
-        eject: `它改了 CI 自身的文件（${protectedFiles.slice(0, 5).join("、")}），候选的完整 CI 会用到这些改动，不能自己证明自己；请按原流程等 PR 上的 CI 和 main 确认后手动合并。`,
-      };
+    const changed = repo.changedFiles(main, head);
     const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
@@ -608,7 +610,7 @@ export async function processQueue({
       return {
         eject: `合并前的模型复核没有覆盖最新提交：\n\n\`\`\`\n${review.output.slice(0, 1500)}\n\`\`\``,
       };
-    return { ready: { number, head } };
+    return { ready: { number, head }, solo: touchesGateFiles(changed).length > 0 };
   };
 
   const start = async () => {
@@ -636,7 +638,11 @@ export async function processQueue({
       if (ready.length >= batchLimit) break;
       const verdict = await readiness(number, main);
       if (verdict.eject) await eject(number, verdict.eject);
-      if (verdict.ready) ready.push(verdict.ready);
+      if (verdict.ready) {
+        if (verdict.solo && ready.length > 0) break;
+        ready.push(verdict.ready);
+        if (verdict.solo) break;
+      }
       if (verdict.halt) return;
     }
     if (ready.length === 0) {
@@ -659,7 +665,26 @@ export async function processQueue({
       repo.deleteBranch(orphan);
     }
     const branch = `${candidatePrefix}${runTag}`;
-    repo.pushBranch(built.sha, branch);
+    try {
+      repo.pushBranch(built.sha, branch);
+    } catch (error) {
+      if (!workflowRefusal.test(String(error?.message ?? error))) throw error;
+      const refused = built.merged
+        .map((pr) => ({
+          number: pr.number,
+          files: repo
+            .changedFiles(main, pr.head)
+            .filter((file) => file.startsWith(".github/workflows/")),
+        }))
+        .filter((entry) => entry.files.length > 0);
+      if (refused.length === 0) throw error;
+      for (const { number, files } of refused)
+        await eject(
+          number,
+          `GitHub 拒绝了带它的候选分支（${files.slice(0, 5).join("、")}）：合并队列用的 GitHub App 没有 \`workflows\` 权限（日志：refusing to allow a GitHub App to create or update workflow）。给 App 加上 Workflows 读写权限并在安装处接受后，重新加 \`${queueLabel}\` 标签即可；在那之前请先把最新 main 合进来，ci/required 绿了再直接合并。`,
+        );
+      return;
+    }
     await github.dispatch(branch, main);
     state = {
       ...state,
@@ -677,16 +702,12 @@ export async function processQueue({
   };
 
   const nudgeUndeclared = async () => {
-    const main = repo.fetchMain();
     for (const pr of await github.listOpenPulls()) {
       if (pr.draft || pr.base?.ref !== "main" || pr.head?.repo?.full_name !== github.repository)
         continue;
       const names = (pr.labels ?? []).map((label) => label.name);
       if (names.some((name) => [queueLabel, holdLabel, failedLabel].includes(name))) continue;
       if (blockingChecks(await github.requiredStates(pr.head.sha)).length > 0) continue;
-      const head = repo.fetchPull(pr.number);
-      if (head !== pr.head.sha) continue;
-      if (touchesProtected(repo.changedFiles(main, head)).length > 0) continue;
       if (await github.hasComment(pr.number, nudgeMarker)) continue;
       await github.comment(
         pr.number,

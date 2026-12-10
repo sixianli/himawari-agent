@@ -1,5 +1,6 @@
 import Foundation
 import HimawariCore
+import HimawariDesign
 
 enum ManageLanguage: String {
     case zh
@@ -45,25 +46,32 @@ enum M {
     static var ruleNeedsReview: String { text("等你看", ja: "確認待ち", en: "Needs your look") }
 
     static var stopRun: String { text("停下这次回答", ja: "この返事を止める", en: "Stop this answer") }
-    static var workSettingsTitle: String { text("后台办事", ja: "バックグラウンドの処理", en: "Background work") }
-    static var workSettingsFooter: String {
-        text(
-            "Himawari 在后台处理事情和分任务时用的上限。项目和说明由服务器给出，改了马上生效。",
-            ja: "Himawari がバックグラウンドで用事を処理し、タスクを分けるときの上限です。項目と説明はサーバーから届き、変えるとすぐに効きます。",
-            en: "Limits Himawari uses when handling things in the background and splitting tasks. The list and wording come from the server, and changes take effect right away."
-        )
-    }
-    static func workSettingValue(_ value: Int, _ unit: String) -> String { "\(value) \(unit)" }
-    static func workSettingRange(_ minimum: Int, _ maximum: Int, _ unit: String) -> String {
-        text("可以填 \(minimum) 到 \(maximum) \(unit)。", ja: "\(minimum)〜\(maximum) \(unit)の範囲で入力できます。", en: "Enter \(minimum) to \(maximum) \(unit).")
-    }
-    static func workSettingReset(_ value: Int, _ unit: String) -> String {
-        text("恢复默认（\(value) \(unit)）", ja: "初期値に戻す（\(value) \(unit)）", en: "Reset to default (\(value) \(unit))")
-    }
     static var stopBackground: String { text("停下后台在办的事", ja: "バックグラウンドの用事を止める", en: "Stop background work") }
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
+    static var appearanceTitle: String { text("外观", ja: "外観", en: "Appearance") }
+    static var appearanceFooter: String { text("“跟随系统”会随 iPhone 的浅色、深色模式自动切换。", ja: "「システム設定に合わせる」は iPhone のライト／ダークモードに自動で切り替わります。", en: "“System” follows your iPhone’s Light or Dark setting.") }
+    static func appearanceName(_ choice: AppearanceChoice) -> String {
+        switch choice {
+        case .system: text("跟随系统", ja: "システム設定に合わせる", en: "System")
+        case .light: text("浅色", ja: "ライト", en: "Light")
+        case .dark: text("深色", ja: "ダーク", en: "Dark")
+        }
+    }
+    static var bubbleColorTitle: String { text("气泡颜色", ja: "吹き出しの色", en: "Bubble Color") }
+    static var bubbleColorDefault: String { text("默认", ja: "デフォルト", en: "Default") }
+    static var bubbleColorFooter: String { text("只改你发的消息的气泡颜色，浅色和深色模式下都会用这个颜色。", ja: "あなたが送るメッセージの吹き出しの色だけを変えます。ライトでもダークでも同じ色になります。", en: "Changes the color of the bubbles for messages you send, in both Light and Dark.") }
+    static func bubbleColorValue(_ preset: BubbleOwnerPreset?) -> String {
+        preset.map(bubblePresetTitle) ?? bubbleColorDefault
+    }
+    static func bubblePresetTitle(_ preset: BubbleOwnerPreset) -> String {
+        switch ManageLanguage.current {
+        case .zh: preset.titleZh
+        case .ja: preset.titleJa
+        case .en: preset.titleEn
+        }
+    }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
@@ -161,8 +169,16 @@ enum M {
         }
     }
     static var aboutTitle: String { text("关于", ja: "このアプリについて", en: "About") }
+    static var changelogTitle: String { text("更新内容", ja: "アップデート内容", en: "What's new") }
+    static var changelogEmpty: String { text("还没有更新记录", ja: "まだ記録がありません", en: "No updates yet") }
+    static func changelogDay(month: Int, day: Int) -> String {
+        text("\(month)月\(day)日", ja: "\(month)月\(day)日", en: "\(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][max(0, min(11, month - 1))]) \(day)")
+    }
     static var aboutVersion: String { text("版本", ja: "バージョン", en: "Version") }
     static var aboutServer: String { text("服务器", ja: "サーバー", en: "Server") }
+    static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
+    static var aboutServiceNormal: String { text("正常", ja: "正常", en: "Normal") }
+    static var aboutServiceTrouble: String { text("有问题", ja: "問題あり", en: "Having trouble") }
     static var aboutLicenses: String { text("开源许可", ja: "オープンソースライセンス", en: "Open source licenses") }
     static var aboutNotConnected: String { text("没有连着", ja: "未接続", en: "Not connected") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }

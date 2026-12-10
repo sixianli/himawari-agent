@@ -98,6 +98,14 @@ struct PersonalizationPage: View {
                     HerLinkLabel(title: M.memoryTitle)
                 }
             }
+            Section {
+                NavigationLink(value: HerPage.Page.appearance) {
+                    HerLinkLabel(title: M.appearanceTitle, value: M.appearanceName(AppearancePreferences.shared.appearance))
+                }
+                NavigationLink(value: HerPage.Page.bubbleColor) {
+                    HerLinkLabel(title: M.bubbleColorTitle, value: M.bubbleColorValue(AppearancePreferences.shared.preset))
+                }
+            }
         }
         .herList(M.personalizationTitle)
     }

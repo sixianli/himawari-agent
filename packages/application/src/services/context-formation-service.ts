@@ -284,8 +284,17 @@ export class ContextFormationService implements ContextFormationPort {
       queryTerms: request.memoryQueryTerms,
       limit: request.memoryLimit,
     });
+    const recallSince = this.dependencies.conversations
+      ? this.threadInContextSince(request, snapshot, eligibleHistory, selectedHistory).catch(
+          (error: unknown) => {
+            if (request.signal?.aborted) throw error;
+            return null;
+          },
+        )
+      : Promise.resolve(null);
+    recallSince.catch(() => undefined);
     const recalling = searched.then(
-      () => this.recallConversations(request, snapshot, eligibleHistory, selectedHistory),
+      () => this.recallConversations(request, recallSince),
       () => undefined,
     );
     const [profile, found, recalled] = await Promise.all([composing, searched, recalling]);
@@ -536,22 +545,12 @@ export class ContextFormationService implements ContextFormationPort {
 
   private async recallConversations(
     request: ContextFormationRequest,
-    snapshot: ThreadContextSnapshot | undefined,
-    eligibleHistory: readonly ContextThreadMessage[],
-    selectedHistory: readonly ContextThreadMessage[],
+    recallSince: Promise<string | null>,
   ): Promise<ContextConversationRecall | undefined> {
     const conversations = this.dependencies.conversations;
     if (!conversations) return undefined;
     try {
-      const threadInContextSince = await this.threadInContextSince(
-        request,
-        snapshot,
-        eligibleHistory,
-        selectedHistory,
-      ).catch((error: unknown) => {
-        if (request.signal?.aborted) throw error;
-        return null;
-      });
+      const threadInContextSince = await recallSince;
       return await conversations.recall({
         ownerId: request.ownerId,
         agentId: request.agentId,

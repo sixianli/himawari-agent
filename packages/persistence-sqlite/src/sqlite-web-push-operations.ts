@@ -641,6 +641,7 @@ export class SqliteWebPushOperations {
           `SELECT id AS runId, thread_id AS threadId, status, updated_at AS finishedAt,
              (SELECT trigger.source_type FROM triggers trigger
                WHERE trigger.id = runs.trigger_id) AS startedBy,
+             runs.answer_visible AS answersOwner,
              (SELECT reply.id FROM thread_messages reply
                WHERE reply.run_id = runs.id AND reply.thread_id = runs.thread_id
                  AND reply.role = 'agent' AND reply.message_status = 'committed'
@@ -655,9 +656,9 @@ export class SqliteWebPushOperations {
              AND status IN ('completed', 'failed')
              AND NOT EXISTS (SELECT 1 FROM threads hidden
                WHERE hidden.id = runs.thread_id AND hidden.origin = 'think')
-             AND NOT EXISTS (SELECT 1 FROM triggers trigger
+             AND (runs.answer_visible = 1 OR NOT EXISTS (SELECT 1 FROM triggers trigger
                JOIN thread_messages source ON source.id = trigger.source_id
-               WHERE trigger.id = runs.trigger_id AND source.internal = 1)
+               WHERE trigger.id = runs.trigger_id AND source.internal = 1))
              AND NOT EXISTS (SELECT 1 FROM run_background_holds hold
                WHERE hold.owner_id = runs.owner_id AND hold.agent_id = runs.agent_id
                  AND hold.run_id = runs.id)
@@ -665,10 +666,14 @@ export class SqliteWebPushOperations {
            ORDER BY updated_at, id LIMIT ?`,
         )
         .all(input.ownerId, input.agentId, after, after, afterId, input.limit) as Array<
-        Omit<WebPushFinishedRun, "cursor" | "resultUnconfirmed"> & { resultUnconfirmed: number }
+        Omit<WebPushFinishedRun, "cursor" | "resultUnconfirmed" | "answersOwner"> & {
+          resultUnconfirmed: number;
+          answersOwner: number;
+        }
       >
     ).map((run) => ({
       ...run,
+      answersOwner: run.answersOwner === 1,
       resultUnconfirmed: Boolean(run.resultUnconfirmed),
       cursor: `${run.finishedAt}|${run.runId}`,
     }));

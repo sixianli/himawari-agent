@@ -60,9 +60,6 @@ for relative, expected in manifest['files'].items():
     filename = base / relative
     if not relative or Path(relative).is_absolute() or '..' in Path(relative).parts or sha(read(filename, 0)) != expected:
         raise RuntimeError('BOUND_ACCEPTANCE_SOURCE_CHANGED:' + relative)
-validator = stage / 'packet/acceptance/helpers/validate-r2l6-installed.mjs'
-if sha(read(validator, 0)) != manifest['r2l6ValidatorSha256']:
-    raise RuntimeError('BOUND_R2L6_VALIDATOR_CHANGED')
 helper = stage / 'packet/acceptance/helpers/check-p5-scratch-cleanup.py'
 if manifest['cleanupHelper']['path'] != str(helper) or sha(read(helper, 0)) != manifest['cleanupHelper']['sha256']:
     raise RuntimeError('BOUND_CLEANUP_HELPER_CHANGED')

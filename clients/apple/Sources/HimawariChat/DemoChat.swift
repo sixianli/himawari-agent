@@ -11,6 +11,7 @@ public struct DemoChatState {
     public var connection: ChatConnection = .online
     public var executions: [String: [ExecutionRecord]] = [:]
     public var backgroundWork: BackgroundWork?
+    public var written: [String: WrittenText] = [:]
 
     public init() {}
 }
@@ -65,6 +66,7 @@ extension ChatStore {
         store.offlineShown = state.connection != .online
         store.executions = state.executions
         store.backgroundWork = state.backgroundWork
+        store.written = state.written
         return store
     }
 }
@@ -370,6 +372,11 @@ public enum DemoChatFixtures {
         return try! JSONSerialization.jsonObject(with: data)
     }
 
+    public static let chosenAttachments: [ChatAttachment] = [
+        ChatAttachment(id: "demo-attach-1", name: "大阪行程.txt", content: .text("第一天 道顿堀\n第二天 环球影城", kind: .text)),
+        ChatAttachment(id: "demo-attach-2", name: "酒店确认.txt", content: .text("入住 12月24日", kind: .text)),
+    ]
+
     public static func offline() -> DemoChatState {
         let start = todayAt(14, 48)
         var state = osaka(
@@ -401,6 +408,29 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func preparing() -> DemoChatState {
+        let start = now.addingTimeInterval(-4)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start)],
+            runs: [("run:0d", "running")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0d"] = [
+            ExecutionRecord(id: "run:0d-0", sequence: 1, itemId: "run:0d-0", kind: .status, phase: .started, name: "primary", occurredAt: start),
+            ExecutionRecord(id: "run:0d-1", sequence: 2, itemId: "run:0d-1", kind: .status, phase: .updated, name: "runtime.turn_started", occurredAt: start.addingTimeInterval(1)),
+        ]
+        return state
+    }
+
+    public static func thinking() -> DemoChatState {
+        var state = preparing()
+        let start = now.addingTimeInterval(-4)
+        state.executions["run:0d", default: []].append(
+            ExecutionRecord(id: "run:0d-2:thinking", sequence: 3, itemId: "thinking", kind: .status, phase: .updated, name: "runtime.thinking.started", occurredAt: start.addingTimeInterval(2))
+        )
+        return state
+    }
+
     public static func writingFile() -> DemoChatState {
         let start = now.addingTimeInterval(-83)
         var state = osaka(
@@ -411,11 +441,23 @@ public enum DemoChatFixtures {
         state.executions["run:0c"] = [
             ExecutionRecord(id: "run:0c-0", sequence: 1, itemId: "memory", kind: .tool, phase: .started, name: "recall", occurredAt: start, activity: "翻看你去大阪时记下的偏好", activityIcon: "history"),
             ExecutionRecord(id: "run:0c-1", sequence: 2, itemId: "memory", kind: .tool, phase: .completed, name: "recall", occurredAt: start.addingTimeInterval(9)),
-            ExecutionRecord(id: "live:plan:call", sequence: 2, itemId: "plan", kind: .tool, phase: .updated, name: "write", occurredAt: start.addingTimeInterval(20), activity: "写 大阪周末行程.pdf", activityIcon: "file-pencil"),
+            ExecutionRecord(id: "live:plan:call", sequence: 2, itemId: "plan", kind: .tool, phase: .updated, name: "write", occurredAt: start.addingTimeInterval(20), activity: "写 大阪周末行程.html", activityIcon: "file-pencil", input: #"{"path": "trips/大阪周末行程.html"}"#),
             ExecutionRecord(id: "live:plan:writing", sequence: 2, itemId: "plan", kind: .status, phase: .updated, name: ProcessLine.writingRecordName, text: "12800", occurredAt: start.addingTimeInterval(80)),
         ]
+        var plan = WrittenText(runId: "run:0c")
+        plan.apply(offset: 0, writtenPlan)
+        state.written["plan"] = plan
         return state
     }
+
+    static let writtenPlan = """
+    <html><body><h1>大阪周末行程 · 12/13 – 12/14</h1>
+    <p>关西机场进出，住难波，两天都走路加地铁。</p>
+    <h2>周六 · 难波和道顿堀</h2>
+    <p>上午黑门市场吃早饭，下午心斋桥，傍晚道顿堀看招牌。</p>
+    <h2>周日 · 大阪城</h2>
+    <p>大阪城公园早上人少
+    """
 
     public static func answeringOffline() -> DemoChatState {
         var state = answering()
@@ -429,7 +471,7 @@ public enum DemoChatFixtures {
         var texts: [String: String] = [:]
         var runs: [(String, String)] = []
         var state = DemoChatState()
-        for index in 0..<8 {
+        for index in 0..<16 {
             let runId = "run:\(String(format: "%02x", index + 16))"
             let at = start.addingTimeInterval(Double(index * 600))
             messages.append(message("q\(index)", index * 2 + 1, role: "owner", at: at))

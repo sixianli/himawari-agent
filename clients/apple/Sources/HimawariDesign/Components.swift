@@ -418,6 +418,32 @@ public struct EdgeFade: View {
     }
 }
 
+public struct CircleHalo: View {
+    private let inner: CGFloat
+    private let outer: CGFloat
+
+    public init(inner: CGFloat, outer: CGFloat) {
+        self.inner = inner
+        self.outer = outer
+    }
+
+    public var body: some View {
+        RadialGradient(
+            stops: [
+                .init(color: Color.hmBackground, location: 0),
+                .init(color: Color.hmBackground, location: inner / outer),
+                .init(color: Color.hmBackground.opacity(0), location: 1),
+            ],
+            center: .center,
+            startRadius: 0,
+            endRadius: outer
+        )
+        .frame(width: outer * 2, height: outer * 2)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 extension View {
     public func hmCover<Cover: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Cover) -> some View {
         #if os(iOS)

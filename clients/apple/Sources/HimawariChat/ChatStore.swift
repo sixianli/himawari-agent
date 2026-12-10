@@ -42,9 +42,15 @@ public final class ChatStore {
     public private(set) var streamingRuns: [String: String] = [:]
     public private(set) var streamingVisibleRuns: [String: String] = [:]
     public internal(set) var connection: ChatConnection = .offline {
-        didSet { notice?.connectionChanged(online: connection == .online) }
+        didSet {
+            notice?.connectionChanged(online: connection == .online)
+            onConnectionChange?(connection == .online, offlineShown)
+        }
     }
-    public internal(set) var offlineShown = false
+    public internal(set) var offlineShown = false {
+        didSet { if offlineShown != oldValue { onConnectionChange?(connection == .online, offlineShown) } }
+    }
+    public internal(set) var written: [String: WrittenText] = [:]
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
@@ -65,6 +71,8 @@ public final class ChatStore {
     @ObservationIgnored private var createdRevisions: [String: Int] = [:]
     @ObservationIgnored private var pendingTextRefs: Set<String> = []
     @ObservationIgnored private var executionLoads = ReloadGate<String>()
+    @ObservationIgnored private var executionShownThrough: [String: Int] = [:]
+    @ObservationIgnored private var executionsLoadedAfterEnd: Set<String> = []
     @ObservationIgnored private var backgroundLoads = ReloadGate<String>()
     @ObservationIgnored private var threadLoads = ReloadGate<String>()
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
@@ -78,6 +86,7 @@ public final class ChatStore {
     @ObservationIgnored private var notice: OfflineNotice?
     @ObservationIgnored private var networkWatch: NetworkChangeWatch?
     @ObservationIgnored public var onNotification: (@MainActor (DeviceStreamEvent) -> Void)?
+    @ObservationIgnored public var onConnectionChange: (@MainActor (_ online: Bool, _ offlineShown: Bool) -> Void)?
 
     public init(
         api: DeviceAPI,
@@ -272,6 +281,9 @@ public final class ChatStore {
         do {
             let fetched = try await api.fullThread(threadId)
             let detail = HeldMessages.keeping(details[threadId], in: fetched)
+            for message in detail.messages where texts[message.contentRef] == nil {
+                if let sent = accepted.first(where: { $0.messageId == message.messageId }) { texts[message.contentRef] = sent.text }
+            }
             if details[threadId] != detail { details[threadId] = detail }
             if accepted.contains(where: { acceptedBefore.contains($0.messageId) }) {
                 accepted.removeAll { acceptedBefore.contains($0.messageId) }
@@ -347,7 +359,7 @@ public final class ChatStore {
     }
 
     public func showExecution(_ runId: String, in threadId: String) async {
-        guard ExecutionRefresh.needed(loaded: executions[runId] != nil, runStatus: run(runId, in: threadId)?.status) else { return }
+        guard ExecutionRefresh.needed(loaded: executions[runId] != nil, loadedAfterEnd: executionsLoadedAfterEnd.contains(runId), runStatus: run(runId, in: threadId)?.status) else { return }
         await loadExecution(runId, in: threadId)
     }
 
@@ -356,8 +368,10 @@ public final class ChatStore {
         guard executionLoads.begin(runId) else { return }
         while true {
             do {
+                let ended = run(runId, in: threadId).map { ProcessLine.terminalRunStatuses.contains($0.status) } ?? false
                 let records = try await api.executionRecords(threadId: threadId, runId: runId, known: executions[runId] ?? [])
                 if executions[runId] != records { executions[runId] = records }
+                if ended { executionsLoadedAfterEnd.insert(runId) }
             } catch {
                 executionLoads.cancel(runId)
                 await handle(error)
@@ -368,6 +382,39 @@ public final class ChatStore {
                 return
             }
             if !executionLoads.finish(runId) { return }
+        }
+    }
+
+    func apply(_ push: ExecutionPush) async {
+        guard !frozen, details[push.threadId] != nil || executions[push.runId] != nil else { return }
+        if let merged = ExecutionMerge.appending(push, to: executions[push.runId], shownThrough: executionShownThrough[push.runId]) {
+            if executions[push.runId] != merged { executions[push.runId] = merged }
+        } else {
+            await loadExecution(push.runId, in: push.threadId)
+            if let merged = ExecutionMerge.appending(push, to: executions[push.runId], shownThrough: push.afterSequence), executions[push.runId] != merged {
+                executions[push.runId] = merged
+            }
+        }
+        executionShownThrough[push.runId] = max(executionShownThrough[push.runId] ?? 0, push.traceSequence)
+        follow(push)
+    }
+
+    private func follow(_ push: ExecutionPush) {
+        guard let detail = details[push.threadId] else { return }
+        guard let index = detail.runs.firstIndex(where: { $0.runId == push.runId }) else {
+            Task { [weak self] in await self?.reload(push.threadId) }
+            return
+        }
+        let listed = detail.runs[index]
+        guard push.runRevision > listed.revision else { return }
+        var runs = detail.runs
+        runs[index] = ThreadRunSummary(runId: push.runId, revision: push.runRevision, status: push.runStatus)
+        details[push.threadId] = ThreadDetail(thread: detail.thread, messages: detail.messages, runs: runs, nextSequence: detail.nextSequence)
+        if ProcessLine.terminalRunStatuses.contains(push.runStatus), !ProcessLine.terminalRunStatuses.contains(listed.status) {
+            Task { [weak self] in
+                await self?.reload(push.threadId)
+                await self?.refreshBackgroundWork()
+            }
         }
     }
 
@@ -556,6 +603,13 @@ public final class ChatStore {
             reply.apply(chunk)
             streaming[chunk.threadId] = reply
             StreamingLog.received(chunk, kept: true, shown: reply.text.count, fresh: existing == nil)
+        case let .executionWritten(chunk):
+            var text = written[chunk.itemId] ?? WrittenText(runId: chunk.runId)
+            text.apply(offset: chunk.offset, chunk.text)
+            written = written.filter { $0.value.runId == chunk.runId }
+            written[chunk.itemId] = text
+        case let .executionRecords(push):
+            await apply(push)
         case let .executionChanged(threadId, runId):
             Task { [weak self] in
                 guard let self else { return }

@@ -133,6 +133,49 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     expect(decode(failed.stderr)).toBe("oops\n");
   }, 120_000);
 
+  it("点停：正在跑的命令和它放到后台的进程马上停掉，不等到期；反向：没点停的命令照常跑完", async () => {
+    const left = async () =>
+      decode(
+        (await shell(userA, "pgrep -f 'sleep 30[1]' >/dev/null && echo up || echo none")).stdout,
+      );
+    const controller = new AbortController();
+    const startedAt = Date.now();
+    const running = client.exec({
+      ownerId: userA,
+      argv: ["sh", "-c", "sleep 301 & sleep 301"],
+      allowedDomains: [],
+      deadlineAt: deadline(),
+      maxOutputBytes: 1024,
+      signal: controller.signal,
+    });
+    const settled = running.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    while ((await left()) !== "up\n") await new Promise((resolve) => setTimeout(resolve, 200));
+    controller.abort();
+    const error = await settled;
+    expect(error).toBeInstanceOf(UserComputerError);
+    expect((error as UserComputerError).code).toBe("COMPUTER_CANCELLED");
+    let remaining = await left();
+    for (let tries = 0; remaining !== "none\n" && tries < 25; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      remaining = await left();
+    }
+    expect(remaining).toBe("none\n");
+    expect(Date.now() - startedAt).toBeLessThan(30_000);
+    const untouched = new AbortController();
+    const finished = await client.exec({
+      ownerId: userA,
+      argv: ["sh", "-c", "sleep 1; echo done"],
+      allowedDomains: [],
+      deadlineAt: deadline(),
+      maxOutputBytes: 1024,
+      signal: untouched.signal,
+    });
+    expect(decode(finished.stdout)).toBe("done\n");
+  }, 120_000);
+
   it("空闲够久就关机，再用时开机，家目录里的东西还在", async () => {
     clock += 60 * 1000;
     expect(await manager.stopIdle()).toEqual([]);

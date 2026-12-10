@@ -25,8 +25,7 @@ struct FilePreviewCard: View {
                             .resizable()
                             .scaledToFill()
                     } else if failed || copy == nil {
-                        Icon(MessageFileStyle.icon(file.kind), size: DesignTokens.IconSize.listRow)
-                            .foregroundStyle(Color.hmSun)
+                        FileTypeTile(name: file.name, mimeType: file.mediaType)
                     } else {
                         ProgressView()
                     }
@@ -63,11 +62,7 @@ struct FilePreviewCard: View {
             failed = true
             return
         }
-        if file.playsInWebView {
-            image = await Self.pageImage(url)
-        } else {
-            image = await Self.photoImage(url)
-        }
+        image = await Self.photoImage(url)
         failed = image == nil
     }
 
@@ -79,13 +74,25 @@ struct FilePreviewCard: View {
         return data.flatMap { UIImage(data: $0) }
     }
 
-    private static func pageImage(_ url: URL) async -> UIImage? {
+    static func pageImage(_ url: URL) async -> UIImage? {
         let sidecar = url.appendingPathExtension("preview.jpg")
         if let kept = try? Data(contentsOf: sidecar), let image = UIImage(data: kept) { return image }
         let side = UIScreen.main.bounds.width
         guard let shot = await HTMLSnapshot.image(of: url, size: CGSize(width: side, height: height * 2)) else { return nil }
         try? shot.jpegData(compressionQuality: 0.8)?.write(to: sidecar, options: .atomic)
         return shot
+    }
+}
+#endif
+
+#if os(iOS)
+import QuickLookThumbnailing
+
+enum FileThumbnails {
+    static func image(of url: URL, playsInWebView: Bool, side: CGFloat, scale: CGFloat) async -> UIImage? {
+        if playsInWebView { return await FilePreviewCard.pageImage(url) }
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side), scale: scale, representationTypes: .thumbnail)
+        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
     }
 }
 #endif

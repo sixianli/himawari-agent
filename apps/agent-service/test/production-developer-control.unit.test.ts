@@ -1,15 +1,26 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ConfiguredModelDescriptor } from "@himawari-agent/application";
-import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
+import {
+  ContractValidationError,
+  type DeveloperScreen,
+  type DeveloperScreenName,
+  gatewayV2MessageSchema,
+} from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import {
+  EnvelopePayloadProtector,
+  InMemoryDevelopmentSecretSource,
+} from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { ProductionDeveloperControl } from "../src/production-developer-control.js";
-import { recordingOwnerStops } from "../src/production-owner-stops.js";
+import {
+  ProductionDeveloperControl,
+  payloadTextReader,
+  releaseHistoryReader,
+} from "../src/production-developer-control.js";
 
 const directories: string[] = [];
 
@@ -19,483 +30,662 @@ afterEach(async () => {
   );
 });
 
-const NOW = "2026-12-08T00:00:00.000Z";
+const NOW = "2026-12-08T03:00:00.000Z";
+const LIVE_SHA = "2222222222220000000000000000000000000000";
 
-const PRIMARY = {
-  ref: "model-primary",
-  role: "primary",
-  provider: "magpie",
-  model: "group/himawari-main",
-  version: "v1",
-  disclosure: "local_only",
-  secretRef: null,
-  capabilities: ["text"],
-  cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1.25 },
-  priority: 1,
-  name: "primary",
-  api: "openai-completions",
-  reasoning: false,
-  input: ["text"],
-  contextWindow: 8192,
-  maxTokens: 1024,
-} as const satisfies ConfiguredModelDescriptor;
+type Seeder = (database: ReturnType<typeof openQualifiedDatabase>) => void;
 
-function seed(databasePath: string): void {
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
-    database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
+function busyWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
+  const run = (id: string, source: string, status: string, createdAt: string) => {
     database
       .prepare(
-        `INSERT INTO payloads (ref, owner_id, agent_id, classification, storage_kind, ciphertext,
-           content_digest, encryption_algorithm, key_ref, lifecycle_state, created_at, content_type)
-         VALUES ('p', 'o', 'a', 'private', 'sqlite_blob', X'00', 'sha256:p', 'fixture',
-           'fixture-key', 'active', ?, 'text/plain')`,
+        `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+           source_id, payload_ref, source_proof_ref, occurred_at)
+         VALUES (?, 'o', 'a', NULL, ?, ?, 'source', 'p', 'proof', ?)`,
       )
-      .run(NOW);
-    const run = (id: string, source: string, status: string, createdAt: string, ms: number) => {
-      const updatedAt = new Date(Date.parse(createdAt) + ms).toISOString();
-      database
-        .prepare(
-          `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
-             source_id, payload_ref, source_proof_ref, occurred_at)
-           VALUES (?, 'o', 'a', NULL, ?, ?, 'source', 'p', 'proof', ?)`,
-        )
-        .run(`t-${id}`, `key-${id}`, source, createdAt);
-      database
-        .prepare(
-          `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
-             status, created_at, updated_at)
-           VALUES (?, 'o', 'a', NULL, 'session', ?, 0, ?, ?, ?)`,
-        )
-        .run(id, `t-${id}`, status, createdAt, updatedAt);
-    };
-    run("late-tokyo-day-one", "user_message", "completed", "2026-12-01T14:59:00.000Z", 1000);
-    run("early-tokyo-day-two", "user_message", "completed", "2026-12-01T15:01:00.000Z", 3000);
-    run("failed", "schedule", "failed", "2026-12-05T00:00:00.000Z", 9000);
-    run("waiting", "external_event", "awaiting_approval", "2026-12-06T00:00:00.000Z", 1000);
-    run("previous", "user_message", "failed", "2026-11-28T00:00:00.000Z", 1000);
-    const usage = (invocation: string, input: number, cacheRead: number, reported: number) =>
-      database
-        .prepare(
-          `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose,
-             source, provider, model, input_tokens, output_tokens, cache_read_tokens,
-             cache_write_tokens, cache_reported, occurred_at)
-           VALUES ('o', 'a', 'failed', ?, 'chat', 'agent-stream', 'magpie', 'group/himawari-main',
-             ?, 100, ?, 0, ?, '2026-12-05T00:00:01.000Z')`,
-        )
-        .run(invocation, input, cacheRead, reported);
-    usage("reported", 2000, 1500, 1);
-    usage("unreported", 1000, 0, 0);
+      .run(`t-${id}`, `key-${id}`, source, createdAt);
+    database
+      .prepare(
+        `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+           status, created_at, updated_at)
+         VALUES (?, 'o', 'a', NULL, 'session', ?, 0, ?, ?, ?)`,
+      )
+      .run(id, `t-${id}`, status, createdAt, createdAt);
+  };
+  run("chat-fast", "user_message", "completed", "2026-12-01T05:00:00.000Z");
+  run("chat-slow", "user_message", "completed", "2026-12-03T01:00:00.000Z");
+  run("inbox-failed", "schedule", "failed", "2026-12-05T00:00:00.000Z");
+  run("chat-stopped", "user_message", "cancelled", "2026-12-06T00:00:00.000Z");
+  run("before-range", "user_message", "failed", "2026-11-30T00:00:00.000Z");
+  const firstText = (runId: string, at: string) =>
+    database
+      .prepare(
+        `INSERT INTO run_first_text_observations (owner_id, agent_id, run_id, first_text_at)
+         VALUES ('o', 'a', ?, ?)`,
+      )
+      .run(runId, at);
+  firstText("chat-fast", "2026-12-01T05:00:03.000Z");
+  firstText("chat-slow", "2026-12-03T01:00:15.000Z");
+  const toolCall = (id: string, outcome: string) =>
+    database
+      .prepare(
+        `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool,
+           outcome, duration_ms, occurred_at)
+         VALUES ('o', 'a', 'chat-slow', ?, 'web_search', ?, 10, '2026-12-03T01:00:01.000Z')`,
+      )
+      .run(id, outcome);
+  toolCall("ok", "succeeded");
+  toolCall("broken", "failed");
+  database
+    .prepare(
+      `INSERT INTO developer_recording_starts (metric, started_at)
+       VALUES ('tool_calls', '2026-12-01T00:00:00.000Z'), ('owner_stops', '2026-12-02T00:00:00.000Z')`,
+    )
+    .run();
+  const call = (runId: string, id: string, at: string, input: number, cacheRead: number) =>
     database
       .prepare(
         `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose,
            source, provider, model, input_tokens, output_tokens, cache_read_tokens,
            cache_write_tokens, cache_reported, occurred_at)
-         VALUES ('o', 'a', 'failed', 'unpriced', 'memory-capture', 'model-port', 'other',
-           'not-configured', 500, 10, 0, 0, 0, '2026-12-05T00:00:02.000Z')`,
+         VALUES ('o', 'a', ?, ?, 'chat', 'agent-stream', 'opencode', 'deepseek', ?, 10, ?, 0, 1, ?)`,
       )
-      .run();
-    const release = (name: string, at: string) =>
-      database
-        .prepare(
-          `INSERT INTO service_release_starts (owner_id, agent_id, release, started_at)
-           VALUES ('o', 'a', ?, ?)`,
-        )
-        .run(name, at);
-    release("2026-11-20-old000", "2026-11-20T00:00:00.000Z");
-    release("2026-11-30-aaa111", "2026-11-30T00:00:00.000Z");
-    release("2026-12-04-bbb222", "2026-12-04T20:00:00.000Z");
+      .run(runId, id, input, cacheRead, at);
+  call("chat-fast", "a1", "2026-12-01T05:00:02.000Z", 1000, 1000);
+  call("chat-slow", "b1", "2026-12-03T01:00:05.000Z", 1000, 0);
+  call("chat-slow", "b2", "2026-12-03T01:01:00.000Z", 1000, 900);
+  call("chat-slow", "b3", "2026-12-03T01:02:00.000Z", 1000, 0);
+  const invocation = (id: string, status: "settled" | "unknown") =>
     database
       .prepare(
-        `INSERT INTO model_request_shapes (owner_id, agent_id, run_id, invocation_id, thread_id,
-           purpose, shape, compared_invocation_id, miss_cause, missed_tokens, occurred_at)
-         VALUES ('o', 'a', 'failed', 'reported', NULL, 'chat', '{}', 'earlier', 'tools_changed',
-           400, '2026-12-05T00:00:01.000Z')`,
+        `INSERT INTO model_invocation_identities (owner_id, agent_id, run_id, logical_slot,
+           sequence, invocation_id, model_ref, provider, model, data_classification, source,
+           ordinal, pricing_input, pricing_output, pricing_cache_read, pricing_cache_write,
+           pricing_fingerprint, estimated_cost_micros, budget_account_id, budget_operation_key,
+           authority_lease_id, authority_deployment_id, authority_epoch, authority_fencing_token,
+           execution_lease_id, execution_expected_lease_revision, execution_authority_lease_id,
+           execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
+           execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
+           observed_at, settled_at, actual_cost_micros, reason_code)
+         VALUES ('o', 'a', 'chat-slow', 'slot', @sequence, @id, 'm', 'opencode', 'deepseek',
+           'private', 'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'run:chat-slow', @id, 'lease',
+           'deployment', 1, 1, 'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', @status,
+           @at, @at, @observed, @settled, @cost, @reason)`,
       )
-      .run();
-    const firstText = (runId: string, at: string) =>
-      database
-        .prepare(
-          `INSERT INTO run_first_text_observations (owner_id, agent_id, run_id, first_text_at)
-           VALUES ('o', 'a', ?, ?)`,
-        )
-        .run(runId, at);
-    firstText("late-tokyo-day-one", "2026-12-01T14:59:00.500Z");
-    firstText("early-tokyo-day-two", "2026-12-01T15:01:01.500Z");
-    firstText("failed", "2026-12-05T00:00:00.100Z");
-    firstText("previous", "2026-11-28T00:00:04.000Z");
-    const toolCall = (id: string, tool: string, outcome: string, ms: number | null) =>
-      database
-        .prepare(
-          `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool,
-             outcome, duration_ms, occurred_at)
-           VALUES ('o', 'a', 'failed', ?, ?, ?, ?, '2026-12-05T00:00:01.000Z')`,
-        )
-        .run(id, tool, outcome, ms);
-    toolCall("c1", "web_fetch", "succeeded", 100);
-    toolCall("c2", "web_search", "succeeded", 200);
-    toolCall("c3", "web_search", "failed", 400);
-    toolCall("c4", "web_search", "unresolved", null);
-    toolCall("c5", "gmail_send", "not_dispatched", null);
+      .run({
+        id,
+        sequence: id.charCodeAt(1),
+        status,
+        at: "2026-12-03T01:00:04.000Z",
+        observed: status === "unknown" ? "2026-12-03T01:00:04.000Z" : null,
+        settled: status === "settled" ? "2026-12-03T01:00:04.000Z" : null,
+        cost: status === "settled" ? 10 : null,
+        reason: status === "unknown" ? "provider_unresolved" : null,
+      });
+  invocation("i1", "settled");
+  invocation("i2", "settled");
+  invocation("i3", "settled");
+  invocation("i4", "unknown");
+  database
+    .prepare(
+      `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
+         data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
+       VALUES ('o', 'a', 'run:chat-slow', 'run', 'chat-slow', 'private', 0, 0, 'active', 0)`,
+    )
+    .run();
+  const spend = (key: string, at: string, micros: number) =>
     database
       .prepare(
-        `INSERT INTO developer_recording_starts (metric, started_at)
-             VALUES ('tool_calls', '2026-11-01T00:00:00.000Z'), ('owner_stops', '2026-11-01T00:00:00.000Z')`,
+        `INSERT INTO model_budget_allocations (owner_id, agent_id, account_id, operation_key,
+           model_ref, data_classification, estimated_cost_micros, actual_cost_micros, status,
+           reserved_at, settled_at)
+         VALUES ('o', 'a', 'run:chat-slow', ?, 'm', 'private', ?, ?, 'settled', ?, ?)`,
       )
-      .run();
+      .run(key, micros, micros, at, at);
+  spend("last-month", "2026-11-30T10:00:00.000Z", 9_000_000);
+  spend("tokyo-first-hour", "2026-11-30T16:00:00.000Z", 500_000);
+  spend("week", "2026-12-03T01:00:04.000Z", 2_000_000);
+  const release = (name: string, at: string) =>
     database
       .prepare(
-        `INSERT INTO owner_run_stops (owner_id, agent_id, run_id, stopped_at)
-         VALUES ('o', 'a', 'failed', '2026-12-05T00:00:05.000Z')`,
+        `INSERT INTO service_release_starts (owner_id, agent_id, release, started_at)
+         VALUES ('o', 'a', ?, ?)`,
       )
-      .run();
+      .run(name, at);
+  release("2026-11-28-c111111111111", "2026-11-28T00:00:00.000Z");
+  release("2026-12-04-c222222222222", "2026-12-04T00:00:00.000Z");
+  database
+    .prepare(
+      `INSERT INTO app_reports (owner_id, agent_id, entry_id, kind, occurred_at, duration_ms,
+         platform, app_version, app_build, os_version, received_at)
+       VALUES ('o', 'a', 'crash-1', 'crash', '2026-12-04T05:00:00.000Z', NULL, 'ios', '1.0', '1',
+         '26.0', '2026-12-04T05:00:00.000Z')`,
+    )
+    .run();
+  const process = (startedAt: string, last: string) =>
+    database
+      .prepare(
+        `INSERT INTO service_processes (owner_id, agent_id, started_at, release, last_sample_at)
+         VALUES ('o', 'a', ?, NULL, ?)`,
+      )
+      .run(startedAt, last);
+  process("2026-12-02T00:00:00.000Z", "2026-12-03T00:00:00.000Z");
+  process("2026-12-04T00:00:00.000Z", "2026-12-08T02:59:00.000Z");
+}
+
+interface StoredText {
+  readonly ref: string;
+  readonly text: string;
+  readonly classification: "private" | "restricted";
+}
+
+async function developer(
+  seeder: Seeder | null,
+  main: object | null = null,
+  texts: readonly StoredText[] = [],
+) {
+  const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-screens-"));
+  directories.push(stateRoot);
+  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+  database.pragma("foreign_keys = OFF");
+  try {
+    database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
+    database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
+    seeder?.(database);
   } finally {
     database.close();
   }
+  const protector = new EnvelopePayloadProtector({
+    keys: new InMemoryDevelopmentSecretSource({ "developer-kek@v1": new Uint8Array(32).fill(5) }),
+    activeKey: { keyRef: "developer-kek", kekVersion: "v1", dekVersion: "dek-v1" },
+  });
+  const payloads = repository.payloadStore("o" as never, "a" as never);
+  for (const stored of texts)
+    await payloads.put(
+      await protector.protect({
+        ownerId: "o" as never,
+        agentId: "a" as never,
+        ref: stored.ref,
+        dataClassification: stored.classification,
+        contentType: "text/plain",
+        plaintext: new TextEncoder().encode(stored.text),
+        createdAt: NOW,
+      }),
+    );
+  const releases = path.join(stateRoot, "releases");
+  await mkdir(releases);
+  if (main) await writeFile(path.join(releases, "main.json"), JSON.stringify(main));
+  const control = new ProductionDeveloperControl({
+    ownerId: "o",
+    agentId: "a",
+    timeZone: "Asia/Tokyo",
+    metrics: repository.developerMetrics(),
+    releaseHistory: releaseHistoryReader(releases, "Asia/Tokyo"),
+    clock: { now: () => NOW },
+    question: payloadTextReader({
+      ownerId: "o" as never,
+      agentId: "a" as never,
+      payloads,
+      protector,
+    }),
+  });
+  const read = async (
+    screen: DeveloperScreenName,
+    range: { from?: number; to?: number } = {},
+    target: string | null = null,
+  ): Promise<DeveloperScreen> => {
+    const snapshot = await control.query(
+      gatewayV2MessageSchema.parse({
+        schemaVersion: "gateway.v2",
+        kind: "query",
+        type: "developer.screen.read",
+        messageId: "message-developer",
+        correlationId: "correlation-developer",
+        causationId: null,
+        dataClassification: "private",
+        risk: "low",
+        authorizationRef: null,
+        scope: { ownerId: "o", agentId: "a" },
+        authority: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 },
+        actor: { actorType: "owner", actorId: "o" },
+        payload: { screen, target, from: range.from ?? null, to: range.to ?? null },
+      }) as never,
+    );
+    expect(gatewayV2MessageSchema.parse(snapshot)).toEqual(snapshot);
+    if (snapshot.type !== "developer.screen.snapshot") throw new Error(snapshot.type);
+    return snapshot.payload;
+  };
+  return { read, close: () => repository.close() };
 }
 
-describe("[ADR-0327] developer overview", () => {
-  it("turns stored runs and model calls into the numbers the overview page shows", async () => {
-    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-overview-"));
-    directories.push(stateRoot);
-    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+const MAIN = {
+  schema: "himawari-main-history.v1",
+  since: "2026-11-01T00:00:00.000Z",
+  head: LIVE_SHA,
+  commits: [
+    {
+      sha: "1111111111110000000000000000000000000000",
+      at: "2026-12-03T16:00:00.000Z",
+      pr: 1,
+      title: "first of the day",
+      deployable: true,
+    },
+    { sha: LIVE_SHA, at: "2026-12-03T17:00:00.000Z", pr: 2, title: "live", deployable: true },
+  ],
+  releases: {},
+};
+
+const row = (title: string, value: string | null, extra: object = {}) => ({
+  title,
+  titleTone: "ink",
+  detail: null,
+  detailTone: "sub",
+  value,
+  valueTone: "ink",
+  swatch: null,
+  spark: null,
+  open: null,
+  ...extra,
+});
+
+describe("[ADR-0327] developer home screen", () => {
+  it("puts every metric past its red line under 要处理 and the rest under 正常", async () => {
+    const { read, close } = await developer(busyWeek, MAIN);
     try {
-      seed(path.join(stateRoot, "product.sqlite"));
-      const control = new ProductionDeveloperControl({
-        ownerId: "o",
-        agentId: "a",
-        timeZone: "Asia/Tokyo",
-        runDeadlineMs: 86_400_000,
-        modelDescriptors: [PRIMARY],
-        metrics: repository.developerMetrics(),
-        clock: { now: () => NOW },
+      const home = await read("home");
+      expect(home.range).toEqual({
+        from: Date.parse("2026-12-01T03:00:00.000Z"),
+        to: Date.parse(NOW),
       });
-      const snapshot = gatewayV2MessageSchema.parse(
-        JSON.parse(
-          JSON.stringify(
-            await control.query({
-              schemaVersion: "gateway.v2",
-              kind: "query",
-              type: "developer.overview.read",
-              scope: { ownerId: "o", agentId: "a" },
-              authority: { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 },
-              actor: { actorType: "owner", actorId: "o" },
-              dataClassification: "private",
-              risk: "medium",
-              authorizationRef: null,
-              correlationId: "c",
-              causationId: null,
-              messageId: "m",
-              payload: { periodDays: 7 },
-            } as never),
-          ),
-        ),
-      );
-      if (snapshot.type !== "developer.overview.snapshot") throw new Error(snapshot.type);
-      const overview = snapshot.payload;
-      expect(overview.since).toBe("2026-12-01T00:00:00.000Z");
-      expect(overview.periodChoices).toEqual([1, 7, 30]);
-      expect(overview.tasks.total).toEqual({
-        finished: 3,
-        completed: 2,
-        failed: 1,
-        cancelled: 0,
-        open: 1,
-      });
-      expect(overview.tasks.successRate).toBeCloseTo(2 / 3);
-      expect(overview.tasks.stuck).toBe(1);
-      expect(overview.activeOwnerCount).toBe(1);
-      expect(overview.previousActiveOwnerCount).toBe(1);
-      expect(overview.tasks.previousTotal).toEqual({
-        finished: 1,
-        completed: 0,
-        failed: 1,
-        cancelled: 0,
-        open: 0,
-      });
-      expect(overview.tasks.previousSuccessRate).toBe(0);
-      expect(
-        overview.tasks.daily.map(({ date, finished, open }) => [date, finished, open]),
-      ).toEqual([
-        ["2026-12-01", 1, 0],
-        ["2026-12-02", 1, 0],
-        ["2026-12-05", 1, 0],
-        ["2026-12-06", 0, 1],
-      ]);
-      expect(overview.tasks.completedDurationMs).toEqual({ count: 2, median: 1000, p95: 3000 });
-      expect(overview.tasks.bySource.map(({ source }) => source).sort()).toEqual([
-        "external_event",
-        "schedule",
-        "user_message",
-      ]);
-      expect(overview.models).toEqual([
+      const tick = [69 / 168];
+      expect(home.blocks).toEqual([
         {
-          provider: "magpie",
-          model: "group/himawari-main",
-          calls: 2,
-          inputTokens: 3000,
-          outputTokens: 200,
-          cacheReadTokens: 1500,
-          cacheHitRate: 0.75,
-          estimatedCostUsd: (1500 * 1 + 1500 * 0.1 + 200 * 2) / 1_000_000,
-          byPurpose: [{ purpose: "chat", calls: 2 }],
+          kind: "card",
+          rows: [
+            row("App", "闪退 1 次", { valueTone: "red" }),
+            row("服务器", "意外重启 1 次 · 2026.1204.2", { valueTone: "red" }),
+            row("模型服务", "出错 25%", { valueTone: "red" }),
+          ],
         },
+        { kind: "section", title: "要处理 3" },
         {
-          provider: "other",
-          model: "not-configured",
-          calls: 1,
-          inputTokens: 500,
-          outputTokens: 10,
-          cacheReadTokens: 0,
-          cacheHitRate: null,
-          estimatedCostUsd: null,
-          byPurpose: [{ purpose: "memory-capture", calls: 1 }],
+          kind: "card",
+          rows: [
+            row("失败", "1 / 4 轮", {
+              valueTone: "red",
+              open: { screen: "failed", target: null },
+              spark: { values: [0, 0, 0, 0, 1, 0, 0, 0], ticks: tick },
+            }),
+            row("对话 10 秒内出字", "50%", {
+              valueTone: "red",
+              spark: { values: [1, null, 0, null, null, null, null, null], ticks: tick },
+            }),
+            row("缓存命中率", "48%", {
+              valueTone: "red",
+              detail: "本该命中没命中 1 次",
+              detailTone: "red",
+              spark: { values: [1, null, 0.3, null, null, null, null, null], ticks: tick },
+            }),
+          ],
+        },
+        { kind: "section", title: "正常" },
+        {
+          kind: "card",
+          rows: [
+            row("工具出错", "1 / 2 次"),
+            row("你叫停或拒绝", "1 / 2 轮"),
+            row("本月花费", "$2.50 / $155", {
+              spark: {
+                values: [500_000, 0, 2_000_000, 0, 0, 0, 0, 0],
+                ticks: tick,
+              },
+            }),
+          ],
+        },
+        { kind: "section", title: "轮次" },
+        {
+          kind: "card",
+          rows: [
+            row("所有轮次", "4", {
+              valueTone: "sub",
+              open: { screen: "runs", target: "all" },
+            }),
+          ],
         },
       ]);
-      expect(overview.quality).toEqual({
-        costPerCompletedTaskUsd: null,
-        previousCostPerCompletedTaskUsd: null,
-        toolCallsPerTask: { count: 3, median: 0, p95: 5 },
-        ownerStops: { finished: 3, stopped: 1, rate: 1 / 3 },
-        memoryUndo: { batches: 0, undone: 0, rate: null },
-      });
-      expect(overview.speed).toEqual({
-        firstText: { count: 2, median: 500, p95: 1500 },
-        previousFirstText: { count: 1, median: 4000, p95: 4000 },
-      });
-      expect(overview.tools).toEqual([
-        {
-          tool: "web_search",
-          calls: 3,
-          failed: 1,
-          notDispatched: 0,
-          unresolved: 1,
-          duration: { count: 2, median: 200, p95: 400 },
-        },
-        {
-          tool: "gmail_send",
-          calls: 1,
-          failed: 0,
-          notDispatched: 1,
-          unresolved: 0,
-          duration: null,
-        },
-        {
-          tool: "web_fetch",
-          calls: 1,
-          failed: 0,
-          notDispatched: 0,
-          unresolved: 0,
-          duration: { count: 1, median: 100, p95: 100 },
-        },
-      ]);
-      expect(overview.memory.changes).toEqual([]);
-      expect(overview.memory.retired).toBe(0);
-      expect(overview.cache).toEqual({
-        floor: 0.85,
-        drop: 0.05,
-        hitRate: 0.75,
-        previousHitRate: null,
-        unreportedCalls: 2,
-        daily: [
-          {
-            date: "2026-12-05",
-            provider: "magpie",
-            model: "group/himawari-main",
-            calls: 1,
-            inputTokens: 2000,
-            cacheReadTokens: 1500,
-            hitRate: 0.75,
-          },
-        ],
-        releases: [
-          {
-            release: "2026-11-30-aaa111",
-            startedAt: "2026-11-30T00:00:00.000Z",
-            date: "2026-11-30",
-          },
-          {
-            release: "2026-12-04-bbb222",
-            startedAt: "2026-12-04T20:00:00.000Z",
-            date: "2026-12-05",
-          },
-        ],
-        byRelease: [
-          {
-            release: "2026-12-04-bbb222",
-            calls: 1,
-            inputTokens: 2000,
-            cacheReadTokens: 1500,
-            hitRate: 0.75,
-            dropped: false,
-            misses: [{ cause: "tools_changed", count: 1, missedTokens: 400 }],
-          },
-        ],
-        misses: [{ cause: "tools_changed", count: 1, missedTokens: 400 }],
-      });
     } finally {
-      await repository.close();
+      await close();
     }
   });
 
-  it("prices each completed task and counts the tasks the owner stopped from the app", async () => {
-    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-quality-"));
-    directories.push(stateRoot);
-    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+  it("shows a quiet home with nothing to fix when nothing happened", async () => {
+    const { read, close } = await developer(null);
     try {
-      const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-      try {
-        database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
-        database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
-        database
-          .prepare(
-            `INSERT INTO payloads (ref, owner_id, agent_id, classification, storage_kind, ciphertext,
-               content_digest, encryption_algorithm, key_ref, lifecycle_state, created_at, content_type)
-             VALUES ('p', 'o', 'a', 'private', 'sqlite_blob', X'00', 'sha256:p', 'fixture',
-               'fixture-key', 'active', ?, 'text/plain')`,
-          )
-          .run(NOW);
-        for (const [id, status] of [
-          ["done", "completed"],
-          ["stopped", "cancelled"],
-          ["refused", "cancelled"],
-        ] as const) {
-          database
-            .prepare(
-              `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
-                 source_id, payload_ref, source_proof_ref, occurred_at)
-               VALUES (?, 'o', 'a', NULL, ?, 'user_message', 'source', 'p', 'proof',
-                 '2026-12-06T00:00:00.000Z')`,
-            )
-            .run(`t-${id}`, `key-${id}`);
-          database
-            .prepare(
-              `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
-                 status, created_at, updated_at)
-               VALUES (?, 'o', 'a', NULL, 'session', ?, 0, ?, '2026-12-06T00:00:00.000Z',
-                 '2026-12-06T00:00:05.000Z')`,
-            )
-            .run(id, `t-${id}`, status);
-        }
-        database
-          .prepare(
-            `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose,
-               source, provider, model, input_tokens, output_tokens, cache_read_tokens,
-               cache_write_tokens, cache_reported, occurred_at)
-             VALUES ('o', 'a', 'done', 'call', 'chat', 'agent-stream', 'magpie',
-               'group/himawari-main', 1000, 100, 0, 0, 1, '2026-12-06T00:00:01.000Z')`,
-          )
-          .run();
-        database
-          .prepare(
-            `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose,
-               source, provider, model, input_tokens, output_tokens, cache_read_tokens,
-               cache_write_tokens, cache_reported, occurred_at)
-             VALUES ('o', 'a', 'done', 'earlier', 'chat', 'agent-stream', 'magpie',
-               'group/himawari-main', 1000, 0, 900, 0, 1, '2026-12-05T12:00:00.000Z')`,
-          )
-          .run();
-        for (const [release, at] of [
-          ["2026-12-05-good111", "2026-12-05T00:00:00.000Z"],
-          ["2026-12-06-bad2222", "2026-12-06T00:00:00.000Z"],
-        ])
-          database
-            .prepare(
-              `INSERT INTO service_release_starts (owner_id, agent_id, release, started_at)
-               VALUES ('o', 'a', ?, ?)`,
-            )
-            .run(release, at);
-        database
-          .prepare(
-            `INSERT INTO developer_recording_starts (metric, started_at)
-             VALUES ('tool_calls', '2026-12-01T00:00:00.000Z'), ('owner_stops', '2026-12-01T00:00:00.000Z')`,
-          )
-          .run();
-      } finally {
-        database.close();
-      }
-      const cancelled: string[] = [];
-      const failures: unknown[] = [];
-      const cancelRun = recordingOwnerStops({
-        cancelRun: async (input) => {
-          if (input.runId === "refused") throw new Error("RUN_REVISION_CONFLICT");
-          cancelled.push(input.runId);
+      const home = await read("home");
+      expect(home.blocks).toEqual([
+        {
+          kind: "card",
+          rows: [
+            row("App", "正常", { valueTone: "sub" }),
+            row("服务器", "正常", { valueTone: "sub" }),
+            row("模型服务", "正常", { valueTone: "sub" }),
+          ],
         },
-        metrics: repository.developerMetrics(),
-        ownerId: "o",
-        agentId: "a",
-        clock: () => "2026-12-06T00:00:02.000Z",
-        onFailure: (error) => failures.push(error),
-      });
-      const command = { idempotencyKey: "k", commandFingerprint: "f", payloadRef: "p" } as never;
-      await cancelRun({ runId: "stopped" as never, command });
-      await expect(cancelRun({ runId: "refused" as never, command })).rejects.toThrow(
-        "RUN_REVISION_CONFLICT",
-      );
-      expect(cancelled).toEqual(["stopped"]);
-      expect(failures).toEqual([]);
-      const control = new ProductionDeveloperControl({
-        ownerId: "o",
-        agentId: "a",
-        timeZone: "Asia/Tokyo",
-        runDeadlineMs: 86_400_000,
-        modelDescriptors: [PRIMARY],
-        metrics: repository.developerMetrics(),
-        clock: { now: () => NOW },
-        cacheAlert: { floorPermille: 700, dropPermille: 100 },
-      });
-      const snapshot = gatewayV2MessageSchema.parse(
-        JSON.parse(
-          JSON.stringify(
-            await control.query({
-              schemaVersion: "gateway.v2",
-              kind: "query",
-              type: "developer.overview.read",
-              scope: { ownerId: "o", agentId: "a" },
-              authority: { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 },
-              actor: { actorType: "owner", actorId: "o" },
-              dataClassification: "private",
-              risk: "medium",
-              authorizationRef: null,
-              correlationId: "c",
-              causationId: null,
-              messageId: "m",
-              payload: { periodDays: 7 },
-            } as never),
-          ),
-        ),
-      ) as unknown as {
-        payload: {
-          quality: unknown;
-          cache: {
-            floor: number;
-            drop: number;
-            byRelease: { release: string; hitRate: number | null; dropped: boolean }[];
-          };
-        };
-      };
-      expect(snapshot.payload.cache.floor).toBe(0.7);
-      expect(snapshot.payload.cache.drop).toBe(0.1);
-      expect(
-        snapshot.payload.cache.byRelease.map(({ release, hitRate, dropped }) => ({
-          release,
-          hitRate,
-          dropped,
-        })),
-      ).toEqual([
-        { release: "2026-12-06-bad2222", hitRate: 0, dropped: true },
-        { release: "2026-12-05-good111", hitRate: 0.9, dropped: false },
+        { kind: "section", title: "正常" },
+        {
+          kind: "card",
+          rows: [
+            row("失败", "0 / 0 轮", {
+              spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] },
+              open: { screen: "failed", target: null },
+            }),
+            row("对话 10 秒内出字", "—", {
+              spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
+            }),
+            row("缓存命中率", "—", {
+              spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
+            }),
+            row("工具出错", "0 / 0 次"),
+            row("你叫停或拒绝", "0 / 0 轮"),
+            row("本月花费", "$0.00 / $155", {
+              spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] },
+            }),
+          ],
+        },
+        { kind: "section", title: "轮次" },
+        {
+          kind: "card",
+          rows: [
+            row("所有轮次", "0", {
+              valueTone: "sub",
+              open: { screen: "runs", target: "all" },
+            }),
+          ],
+        },
       ]);
-      expect(snapshot.payload.quality).toEqual({
-        costPerCompletedTaskUsd: 0.00139,
-        previousCostPerCompletedTaskUsd: null,
-        toolCallsPerTask: { count: 3, median: 0, p95: 0 },
-        ownerStops: { finished: 3, stopped: 1, rate: 1 / 3 },
-        memoryUndo: { batches: 0, undone: 0, rate: null },
+    } finally {
+      await close();
+    }
+  });
+
+  it("keeps the range inside now and 400 days and refuses screens that are not built", async () => {
+    const { read, close } = await developer(null);
+    try {
+      const day = 86_400_000;
+      const clipped = await read("home", {
+        from: Date.parse(NOW) - day,
+        to: Date.parse(NOW) + day,
+      });
+      expect(clipped.range).toEqual({ from: Date.parse(NOW) - day, to: Date.parse(NOW) });
+      await expect(
+        read("home", { from: Date.parse(NOW), to: Date.parse(NOW) - 1 }),
+      ).rejects.toThrow(ContractValidationError);
+      await expect(read("home", { from: Date.parse(NOW) - 401 * day })).rejects.toThrow(
+        ContractValidationError,
+      );
+      await expect(read("step")).rejects.toThrow(ContractValidationError);
+    } finally {
+      await close();
+    }
+  });
+});
+
+function failures(database: ReturnType<typeof openQualifiedDatabase>): void {
+  const run = (
+    id: string,
+    source: string,
+    status: string,
+    createdAt: string,
+    updatedAt: string,
+    message: string | null,
+  ) => {
+    database
+      .prepare(
+        `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+           source_id, payload_ref, source_proof_ref, occurred_at)
+         VALUES (?, 'o', 'a', NULL, ?, ?, ?, 'trigger-payload', 'proof', ?)`,
+      )
+      .run(`t-${id}`, `key-${id}`, source, message ?? "source", createdAt);
+    database
+      .prepare(
+        `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+           status, created_at, updated_at)
+         VALUES (?, 'o', 'a', NULL, 'session', ?, 0, ?, ?, ?)`,
+      )
+      .run(id, `t-${id}`, status, createdAt, updatedAt);
+  };
+  const message = (id: string, ref: string) =>
+    database
+      .prepare(
+        `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+           content_ref, classification, committed_at)
+         VALUES (?, 'o', 'a', 'thread', 0, ?, 'owner', ?, 'private', '2026-12-01T00:00:00.000Z')`,
+      )
+      .run(id, Number(id.slice(-1)), ref);
+  const failedWith = (runId: string, code: string) =>
+    database
+      .prepare(
+        `INSERT INTO run_coordination_checkpoints (run_id, owner_id, agent_id, revision, phase,
+           terminal_status, runtime_event_count, diagnostic_code, updated_at)
+         VALUES (?, 'o', 'a', 1, 'failed', 'failed', 0, ?, '2026-12-07T00:00:00.000Z')`,
+      )
+      .run(runId, code);
+  run(
+    "asked",
+    "user_message",
+    "completed",
+    "2026-12-02T01:00:00.000Z",
+    "2026-12-02T01:00:12.000Z",
+    "m-1",
+  );
+  message("m-1", "ref-asked");
+  run(
+    "limited-inbox",
+    "schedule",
+    "failed",
+    "2026-12-05T00:00:00.000Z",
+    "2026-12-05T00:00:30.000Z",
+    null,
+  );
+  failedWith("limited-inbox", "PI_MODEL_RATE_LIMITED");
+  run(
+    "limited-chat",
+    "user_message",
+    "failed",
+    "2026-12-06T02:00:00.000Z",
+    "2026-12-06T02:01:30.000Z",
+    "m-2",
+  );
+  message("m-2", "ref-secret");
+  failedWith("limited-chat", "PI_MODEL_RATE_LIMITED");
+  run(
+    "unexplained",
+    "user_message",
+    "failed",
+    "2026-12-07T03:00:00.000Z",
+    "2026-12-07T03:00:05.000Z",
+    "m-3",
+  );
+  message("m-3", "ref-unexplained");
+  run(
+    "older",
+    "user_message",
+    "failed",
+    "2026-11-20T00:00:00.000Z",
+    "2026-11-20T00:00:01.000Z",
+    null,
+  );
+  failedWith("older", "PI_MODEL_RATE_LIMITED");
+  database
+    .prepare(
+      `INSERT INTO service_release_starts (owner_id, agent_id, release, started_at)
+       VALUES ('o', 'a', '2026-12-04-c333333333333', '2026-12-04T00:00:00.000Z')`,
+    )
+    .run();
+}
+
+const FAILURE_TEXTS: readonly StoredText[] = [
+  { ref: "ref-asked", text: "\n  明天东京天气怎么样？\n顺便提醒我带伞", classification: "private" },
+  { ref: "ref-secret", text: "我的银行密码是 1234", classification: "restricted" },
+  { ref: "ref-unexplained", text: "帮我把周报发给老板", classification: "private" },
+];
+
+describe("[ADR-0327] developer failure screens", () => {
+  it("counts failed runs per day and groups them by the code the run stopped with", async () => {
+    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
+    try {
+      const failed = await read("failed");
+      expect(failed.title).toBe("失败");
+      expect(failed.blocks).toEqual([
+        {
+          kind: "headline",
+          items: [
+            { value: "3 轮", valueTone: "red", label: "失败 · 共 4 轮", sub: null, subTone: "sub" },
+          ],
+        },
+        {
+          kind: "bars",
+          bars: [
+            { label: "12-01", value: 0 },
+            { label: "12-02", value: 0 },
+            { label: "12-03", value: 0 },
+            { label: "12-04", value: 0 },
+            { label: "12-05", value: 1 },
+            { label: "12-06", value: 1 },
+            { label: "12-07", value: 1 },
+            { label: "12-08", value: 0 },
+          ],
+          maximum: 3,
+          redFrom: 1,
+          format: "count",
+        },
+        { kind: "section", title: "按原因" },
+        {
+          kind: "card",
+          rows: [
+            row("模型服务限流（429）", "2 轮", {
+              detail: "模型调用",
+              valueTone: "red",
+              open: { screen: "cause", target: "PI_MODEL_RATE_LIMITED" },
+            }),
+            row("没记下原因", "1 轮", {
+              detail: "—",
+              valueTone: "red",
+              open: { screen: "cause", target: "none" },
+            }),
+          ],
+        },
+        { kind: "section", title: "这几轮" },
+        {
+          kind: "card",
+          rows: [
+            row("12-07 12:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
+            row("12-06 11:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
+            row("12-05 09:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
+          ],
+        },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows no red and no cause list when nothing failed", async () => {
+    const { read, close } = await developer(null);
+    try {
+      const failed = await read("failed");
+      expect(failed.blocks).toHaveLength(2);
+      expect(failed.blocks[0]).toEqual({
+        kind: "headline",
+        items: [
+          { value: "0 轮", valueTone: "ink", label: "失败 · 共 0 轮", sub: null, subTone: "sub" },
+        ],
       });
     } finally {
-      await repository.close();
+      await close();
+    }
+  });
+
+  it("lists the runs of one cause with the first line of what was asked, and withholds secret text", async () => {
+    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
+    try {
+      const cause = await read("cause", {}, "PI_MODEL_RATE_LIMITED");
+      expect(cause.blocks).toEqual([
+        {
+          kind: "pairs",
+          pairs: [
+            { key: "错误", value: "模型服务限流（429）", valueTone: "ink" },
+            { key: "出在", value: "模型调用", valueTone: "ink" },
+            { key: "次数", value: "2", valueTone: "ink" },
+            { key: "涉及版本", value: "2026-12-04-c333333333333", valueTone: "ink" },
+          ],
+        },
+        { kind: "section", title: "这几轮 · 点进去看是哪一步" },
+        {
+          kind: "card",
+          rows: [
+            row("对话", "失败", {
+              detail: "12-06 11:00 · 1.5 分钟 · 工具 0 次 · 2026-12-04-c333333333333",
+              valueTone: "red",
+            }),
+            row("收件箱", "失败", {
+              detail: "12-05 09:00 · 30.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
+              valueTone: "red",
+            }),
+          ],
+        },
+      ]);
+      const unexplained = await read("cause", {}, "none");
+      expect(unexplained.blocks[2]).toEqual({
+        kind: "card",
+        rows: [
+          row("帮我把周报发给老板", "失败", {
+            detail: "12-07 12:00 · 5.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
+            valueTone: "red",
+          }),
+        ],
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  it("lists every run with filters that count what each one keeps", async () => {
+    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
+    try {
+      const all = await read("runs", {}, "all");
+      expect(all.blocks[0]).toEqual({
+        kind: "picker",
+        options: [
+          { label: "全部 4", selected: true, open: { screen: "runs", target: "all" } },
+          { label: "失败 3", selected: false, open: { screen: "runs", target: "failed" } },
+          { label: "慢 0", selected: false, open: { screen: "runs", target: "slow" } },
+          { label: "叫停 0", selected: false, open: { screen: "runs", target: "halted" } },
+          { label: "工具出错 0", selected: false, open: { screen: "runs", target: "tool" } },
+        ],
+      });
+      expect(all.blocks[1]).toMatchObject({
+        kind: "card",
+        rows: [
+          { title: "帮我把周报发给老板", value: "失败", valueTone: "red" },
+          { title: "对话" },
+          { title: "收件箱", detail: "12-05 09:00 · 收件箱" },
+          {
+            title: "明天东京天气怎么样？",
+            detail: "12-02 10:00 · 对话",
+            value: null,
+            valueTone: "sub",
+          },
+        ],
+      });
+      const slow = await read("runs", {}, "slow");
+      expect(slow.blocks[1]).toEqual({
+        kind: "card",
+        rows: [row("这段时间没有", null, { titleTone: "sub" })],
+      });
+    } finally {
+      await close();
     }
   });
 });

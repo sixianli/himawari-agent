@@ -1240,6 +1240,59 @@ it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anyt
   }
 });
 
+it("[DEV-budget] takes the developer page's daily spend budget as whole micro dollars", () => {
+  const raw = config("/tmp/himawari-daily-spend-budget-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.dailySpendBudgetMicros,
+  ).toBeUndefined();
+  raw["runPolicy"] = { ...policy, dailySpendBudgetMicros: 5_000_000 };
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.dailySpendBudgetMicros,
+  ).toBe(5_000_000);
+  for (const dailySpendBudgetMicros of [0, 1.5, "5000000", 1_000_000_000_001]) {
+    raw["runPolicy"] = { ...policy, dailySpendBudgetMicros };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
+it("[RTR-config] keeps request texts for the configured whole number of days between 1 and 365", () => {
+  const raw = config("/tmp/himawari-request-text-retention-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.requestTextRetentionDays,
+  ).toBeUndefined();
+  raw["runPolicy"] = { ...policy, requestTextRetentionDays: 7 };
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.requestTextRetentionDays,
+  ).toBe(7);
+  for (const requestTextRetentionDays of [0, 366, 1.5, "30"]) {
+    raw["runPolicy"] = { ...policy, requestTextRetentionDays };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
+it("[MS-config] keeps machine samples for the configured whole number of days between 1 and 365", () => {
+  const raw = config("/tmp/himawari-machine-sample-retention-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy
+      ?.machineSampleRetentionDays,
+  ).toBeUndefined();
+  raw["runPolicy"] = { ...policy, machineSampleRetentionDays: 14 };
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy
+      ?.machineSampleRetentionDays,
+  ).toBe(14);
+  for (const machineSampleRetentionDays of [0, 366, 2.5, "30"]) {
+    raw["runPolicy"] = { ...policy, machineSampleRetentionDays };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
 it("[HOME-settings] fills home feed settings from the defaults and rejects values outside their bounds", () => {
   const raw = config("/tmp/himawari-home-feed-config");
   const policy = {
@@ -1672,15 +1725,6 @@ describe("每人一台电脑的配置", () => {
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
     expect(() => parseProductConfiguration(raw, AT)).toThrow();
-  });
-
-  it("工具在电脑里跑时不能开改原目录的 move_directory 和 save_copy", () => {
-    for (const tool of ["move_directory", "save_copy"]) {
-      const raw = withComputers({ socketPath: "/run/computers.sock" }, ["read", "bash", tool]);
-      expect(() => parseProductConfiguration(raw, AT)).toThrow();
-      delete (raw["runPolicy"] as Record<string, unknown>)["userComputers"];
-      expect(parseProductConfiguration(raw, AT).runPolicy?.coding?.enabledTools).toContain(tool);
-    }
   });
 });
 

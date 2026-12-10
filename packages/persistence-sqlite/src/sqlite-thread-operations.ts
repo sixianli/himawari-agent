@@ -1021,7 +1021,8 @@ export class SqliteThreadOperations {
         .prepare(
           `SELECT 1 FROM runs r JOIN triggers t ON t.id = r.trigger_id
             JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
-           WHERE r.id = ? AND r.owner_id = ? AND r.agent_id = ? AND m.internal = 1 LIMIT 1`,
+           WHERE r.id = ? AND r.owner_id = ? AND r.agent_id = ? AND m.internal = 1
+             AND r.answer_visible = 0 LIMIT 1`,
         )
         .get(runId, ownerId, agentId),
     );
@@ -1313,8 +1314,8 @@ export class SqliteThreadOperations {
         .prepare(
           `INSERT INTO runs (
             id, owner_id, agent_id, thread_id, session_id, trigger_id,
-            revision, status, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, 1, 'accepted', ?, ?)`,
+            revision, status, created_at, updated_at, answer_visible
+          ) VALUES (?, ?, ?, ?, ?, ?, 1, 'accepted', ?, ?, ?)`,
         )
         .run(
           input.runId,
@@ -1325,6 +1326,7 @@ export class SqliteThreadOperations {
           input.triggerId,
           input.occurredAt,
           input.occurredAt,
+          input.internal === true && input.visibleAnswer === true ? 1 : 0,
         );
       if (input.modelSelection)
         this.database

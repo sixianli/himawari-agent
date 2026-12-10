@@ -36,12 +36,14 @@ public struct HerPage: View {
         case timers
         case timer(String)
         case about
+        case changelog
         case name
         case model
-        case workSettings
-        case workSetting(String)
+        case appearance
+        case bubbleColor
         case serverStatus
         case developer
+        case developerScreen(DeveloperRoute)
         case yourData
         case exportData
         case importData
@@ -58,7 +60,6 @@ public struct HerPage: View {
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
     @State private var personal: PersonalStore
-    @State private var workSettings: WorkSettingsStore
     @State private var files: OwnerFilesStore
     @State private var connections: ConnectionsStore
     @State private var agents: AgentsStore
@@ -117,7 +118,6 @@ public struct HerPage: View {
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }))
-        _workSettings = State(initialValue: WorkSettingsStore(gateway: gateway))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
         _agents = State(initialValue: AgentsStore(gateway: gateway))
@@ -163,7 +163,6 @@ public struct HerPage: View {
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
         let demoGateway = gateway ?? ManageGateway(transport: NoTransport())
         _personal = State(initialValue: personal ?? PersonalStore(gateway: demoGateway, loadModels: { nil }))
-        _workSettings = State(initialValue: WorkSettingsStore(gateway: demoGateway))
         _files = State(initialValue: files ?? OwnerFilesStore(files: nil))
         _connections = State(initialValue: connections ?? ConnectionsStore(connections: nil))
         _agents = State(initialValue: agents ?? AgentsStore(agents: nil))
@@ -318,9 +317,16 @@ public struct HerPage: View {
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
         case .about:
-            AboutPage(server: server, status: serverStatus) { path.removeLast() }
+            AboutPage(server: server, status: serverStatus, openChangelog: { path.append(.changelog) }) { path.removeLast() }
+        case .changelog:
+            ChangelogPage()
         case .developer:
-            DeveloperPage(store: developer, openWorkSettings: { path.append(.workSettings) }) { path.append(.serverStatus) }
+            DeveloperPage(
+                store: developer,
+                open: { path.append(.developerScreen($0)) },
+                openStatus: { path.append(.serverStatus) })
+        case .developerScreen(let route):
+            DeveloperPage(store: developer, route: route, open: { path.append(.developerScreen($0)) })
         case .serverStatus:
             ServerStatusPage(store: serverStatus) { path.removeLast() }
         case .exportData:
@@ -345,10 +351,10 @@ public struct HerPage: View {
             NamePage(store: personal) { path.removeLast() }
         case .model:
             ModelPage(store: personal) { path.removeLast() }
-        case .workSettings:
-            WorkSettingsPage(store: workSettings)
-        case .workSetting(let key):
-            WorkSettingPage(store: workSettings, key: key) { path.removeLast() }
+        case .appearance:
+            AppearancePage()
+        case .bubbleColor:
+            BubbleColorPage()
         case .approvals:
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }

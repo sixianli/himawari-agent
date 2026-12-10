@@ -74,7 +74,7 @@ def execute_case(name, interrupted_sample=False, final_sample_failure=False, acc
     helper = case_root / 'fixture-cleanup-decision.py'
     helper.write_text("import json\nfrom pathlib import Path\nimport sys\narguments = sys.argv[1:]\nevidence = Path(arguments[arguments.index('--evidence') + 1])\nresult = {'deleteAllowed': True, 'fixtureCleanupDecision': True}\n(evidence / 'scratch-cleanup-decision.json').write_text(json.dumps(result) + '\\n')\nprint(json.dumps(result))\n")
     helper.chmod(0o600)
-    report_names = ['pi-installed.json', 'composition-installed.json', 'network-installed.json', 'boundary-installed.json', 'worker-loss-installed.json', 'web-search-installed.json', 'r2l6-installed.json']
+    report_names = ['pi-installed.json', 'composition-installed.json', 'network-installed.json', 'boundary-installed.json', 'worker-loss-installed.json', 'web-search-installed.json']
     acceptance = {'passed': acceptance_passed, 'fixtureSevenReportBoundary': True, 'reports': report_names, 'productionQualificationIssued': False}
     (case_evidence / 'acceptance-report.json').write_text(json.dumps(acceptance) + '\n')
     context = {'__name__': 'resource_retention_fixture_stage', '__file__': str(stage), 'evidence': case_evidence}

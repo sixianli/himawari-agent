@@ -5,7 +5,7 @@ public enum DesignTokens {
         public static let bg = PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1))
         public static let bubble = PaletteToken(light: RGBA(red: 239 / 255, green: 239 / 255, blue: 236 / 255, alpha: 1), dark: RGBA(red: 44 / 255, green: 44 / 255, blue: 43 / 255, alpha: 1))
         public static let bubbleCode = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.06))
-        public static let bubbleOwner = PaletteToken(light: RGBA(red: 154 / 255, green: 98 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 154 / 255, green: 98 / 255, blue: 0 / 255, alpha: 1))
+        public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 233 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 51 / 255, green: 48 / 255, blue: 45 / 255, alpha: 1))
         public static let danger = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 1))
         public static let fill = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.06), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.08))
         public static let fill2 = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.15))
@@ -15,7 +15,7 @@ public enum DesignTokens {
         public static let glyph = PaletteToken(light: RGBA(red: 138 / 255, green: 90 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 187 / 255, blue: 79 / 255, alpha: 1))
         public static let highlight = PaletteToken(light: RGBA(red: 248 / 255, green: 235 / 255, blue: 203 / 255, alpha: 1), dark: RGBA(red: 75 / 255, green: 63 / 255, blue: 37 / 255, alpha: 1))
         public static let muted = PaletteToken(light: RGBA(red: 86 / 255, green: 91 / 255, blue: 80 / 255, alpha: 1), dark: RGBA(red: 180 / 255, green: 180 / 255, blue: 174 / 255, alpha: 1))
-        public static let onBubbleOwner = PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))
+        public static let onBubbleOwner = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 1))
         public static let onText = PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1))
         public static let scrim = PaletteToken(light: RGBA(red: 0 / 255, green: 0 / 255, blue: 0 / 255, alpha: 0.28), dark: RGBA(red: 0 / 255, green: 0 / 255, blue: 0 / 255, alpha: 0.5))
         public static let separator = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.09), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.1))
@@ -65,6 +65,8 @@ public enum DesignTokens {
 
     public enum Size {
         public static let badge: CGFloat = 18
+        public static let barChartHeight: CGFloat = 104
+        public static let barRadius: CGFloat = 2
         public static let bubbleMaxWidth: CGFloat = 290
         public static let cardPaddingX: CGFloat = 20
         public static let chartHeight: CGFloat = 160
@@ -99,6 +101,8 @@ public enum DesignTokens {
         public static let sheetPaddingTop: CGFloat = 16
         public static let sheetPaddingHorizontal: CGFloat = 16
         public static let sheetPaddingBottom: CGFloat = 40
+        public static let sparkHeight: CGFloat = 28
+        public static let sparkWidth: CGFloat = 56
         public static let speakButton: CGFloat = 64
         public static let streamingDot: CGFloat = 9
         public static let switchWidth: CGFloat = 52
@@ -124,6 +128,12 @@ public enum DesignTokens {
         public static let breathLowOpacity: CGFloat = 0.45
         public static let breathSeconds: CGFloat = 1.6
         public static let elapsedAfterSeconds: CGFloat = 10
+        public static let fileBarHeight: CGFloat = 3
+        public static let fileBarSeconds: CGFloat = 1.4
+        public static let fileCardPaddingX: CGFloat = 14
+        public static let fileCardPaddingY: CGFloat = 12
+        public static let fileCardWidth: CGFloat = 300
+        public static let fileShownCharacters: CGFloat = 30000
         public static let fontSize: CGFloat = 17
         public static let gap: CGFloat = 10
         public static let shimmerSeconds: CGFloat = 2.4
@@ -328,7 +338,6 @@ public enum DesignTokens {
         public static let backgroundTagPaddingY: CGFloat = 3
         public static let bubbleEdge: CGFloat = 16
         public static let bubbleGroupGap: CGFloat = 2
-        public static let bubbleHerRoom: CGFloat = 40
         public static let bubbleOwnerShare: CGFloat = 0.78
         public static let bubblePaddingX: CGFloat = 14
         public static let bubblePaddingY: CGFloat = 9
@@ -347,10 +356,10 @@ public enum DesignTokens {
         public static let emptyMark: CGFloat = 120
         public static let emptyWordmarkGap: CGFloat = 14
         public static let emptyWordmarkSize: CGFloat = 22
-        public static let headerFade: CGFloat = 140
-        public static let headerFadeSolid: CGFloat = 110
-        public static let headerFadeWithBackground: CGFloat = 186
-        public static let headerFadeWithBackgroundSolid: CGFloat = 156
+        public static let fileCardPadding: CGFloat = 10
+        public static let fileTile: CGFloat = 44
+        public static let fileTileLabelShrink: CGFloat = 0.7
+        public static let fileTileRadius: CGFloat = 10
         public static let inlineCodePadding: CGFloat = 3
         public static let inlineCodeRadius: CGFloat = 4
         public static let launchFadeSeconds: CGFloat = 0.25
@@ -380,6 +389,8 @@ public enum DesignTokens {
         public static let replyFlashOpacity: CGFloat = 0.18
         public static let replyFlashSeconds: CGFloat = 0.6
         public static let replyQuoteGap: CGFloat = 8
+        public static let stepFieldLines: CGFloat = 6
+        public static let stepOutputLines: CGFloat = 12
         public static let tableCellPaddingVertical: CGFloat = 10
         public static let tableCellPaddingHorizontal: CGFloat = 14
         public static let tableFontSize: CGFloat = 15
@@ -456,6 +467,17 @@ public enum DesignTokens {
         public static let segmentGap: CGFloat = 3
         public static let segmentHeight: CGFloat = 38
         public static let segmentInset: CGFloat = 3
+    }
+
+    public enum BubbleOwnerPresets {
+        public static let all: [BubbleOwnerPreset] = [
+            BubbleOwnerPreset(id: "sunflower", titleZh: "向日葵金", titleJa: "ひまわり", titleEn: "Sunflower", bubble: PaletteToken(light: RGBA(red: 154 / 255, green: 98 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 154 / 255, green: 98 / 255, blue: 0 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "graphite", titleZh: "石墨灰", titleJa: "グラファイト", titleEn: "Graphite", bubble: PaletteToken(light: RGBA(red: 63 / 255, green: 63 / 255, blue: 61 / 255, alpha: 1), dark: RGBA(red: 85 / 255, green: 85 / 255, blue: 79 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "moss", titleZh: "苔绿", titleJa: "モス", titleEn: "Moss", bubble: PaletteToken(light: RGBA(red: 74 / 255, green: 107 / 255, blue: 58 / 255, alpha: 1), dark: RGBA(red: 74 / 255, green: 107 / 255, blue: 58 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "ocean", titleZh: "海蓝", titleJa: "オーシャン", titleEn: "Ocean", bubble: PaletteToken(light: RGBA(red: 47 / 255, green: 95 / 255, blue: 143 / 255, alpha: 1), dark: RGBA(red: 47 / 255, green: 95 / 255, blue: 143 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "plum", titleZh: "梅紫", titleJa: "プラム", titleEn: "Plum", bubble: PaletteToken(light: RGBA(red: 122 / 255, green: 74 / 255, blue: 122 / 255, alpha: 1), dark: RGBA(red: 122 / 255, green: 74 / 255, blue: 122 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+            BubbleOwnerPreset(id: "terracotta", titleZh: "陶土红", titleJa: "テラコッタ", titleEn: "Terracotta", bubble: PaletteToken(light: RGBA(red: 160 / 255, green: 80 / 255, blue: 47 / 255, alpha: 1), dark: RGBA(red: 160 / 255, green: 80 / 255, blue: 47 / 255, alpha: 1)), onBubble: PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1))),
+        ]
     }
 
     public enum TypeScale {

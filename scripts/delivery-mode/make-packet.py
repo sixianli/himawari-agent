@@ -42,7 +42,6 @@ OLD_CONFIG_PENDING = "OLD_CONFIG_SHA = 'PENDING:s0.service.configurationSha256'"
 OLD_CONFIG_LINE = re.compile(r"^OLD_CONFIG_SHA = '[^'\n]*'$", re.M)
 OWNED_SUMS = {'measurement/OWNED-SHA256SUMS': 'measurement', 'systemd/OWNED-SHA256SUMS': 'systemd', 'acceptance/OWNED-SHA256SUMS': 'acceptance', 'maintenance/OWNED-SHA256SUMS': ''}
 CLOUD_INPUTS = 'acceptance/cloud/cloud-inputs.draft.json'
-CARRY_MANIFEST = 'acceptance/cloud/r2l6-source-manifest.json'
 ADAPTATION_MANIFEST = 'acceptance/cloud/adaptation-manifest.json'
 SOURCE_CACHE_NAME = 'source-cache.git'
 PARAMETERS = 'packet-parameters.json'
@@ -199,7 +198,7 @@ def startup_phase_baseline(instance):
 ROW_PRESERVING_REBUILDS = {'0083_model_invocation_owner_lost.sql': ('f268bbd8b8999496d5e2eaa50ad8c62e7e671934511a1439d8da700d94aa8acc', ('model_budget_allocations', 'model_invocation_identities'))}
 
 
-ADDED_COLUMN_BACKFILLS = {'20261115045512_thread_origin.sql': ('817407da2a5be720c26f6a8689af2508cd85d051a9567525dfe1d80b40fcf060', {'threads': 'origin'})}
+ADDED_COLUMN_BACKFILLS = {'20261115045512_thread_origin.sql': ('817407da2a5be720c26f6a8689af2508cd85d051a9567525dfe1d80b40fcf060', {'threads': 'origin'}), '20261210004401_run_answer_visible.sql': ('b09551ab05af1620912d894c39e1d4760d19716e7cc92ccdb87f4a3cfe51019d', {'runs': 'answer_visible'})}
 
 
 def added_column_backfills(file_name, sql, touched):
@@ -893,29 +892,6 @@ def adapter_drift(packet, commit):
     return drifted
 
 
-def refresh_carried_copies(packet, commit):
-    carry_path = packet / CARRY_MANIFEST
-    carry = json.loads(carry_path.read_text())
-    adaptation_text = (packet / ADAPTATION_MANIFEST).read_text()
-    refreshed = []
-    for entry in carry['files']:
-        if entry.get('byteIdentical') is not True:
-            continue
-        data = git('show', commit + ':' + entry['source'], binary=True)
-        if sha(data) == entry['sha256']:
-            continue
-        pattern = re.compile(r'("sha256": ")' + entry['sha256'] + r'(",\s*"bytes": )' + str(entry['bytes']) + r'\b')
-        adaptation_text, count = pattern.subn(r'\g<1>' + sha(data) + r'\g<2>' + str(len(data)), adaptation_text)
-        if count != 1:
-            refuse('PACKET_CARRIED_COPY_NOT_IN_ADAPTATION_MANIFEST', entry['source'])
-        (packet / 'acceptance/cloud' / entry['packetCopy']).write_bytes(data)
-        entry['sha256'], entry['bytes'] = sha(data), len(data)
-        refreshed.append(entry['source'])
-    carry_path.write_text(json.dumps(carry, indent=2) + '\n')
-    (packet / ADAPTATION_MANIFEST).write_text(adaptation_text)
-    return refreshed
-
-
 def packet_member(staged_path):
     marker = '/packet/'
     member = staged_path.split(marker, 1)[-1]
@@ -1265,11 +1241,9 @@ def assemble(packet, parameters, materials):
     drifted = adapter_drift(packet, parameters['COMMIT'])
     if drifted:
         refuse('PACKET_ADAPTER_SOURCE_CHANGED', drifted)
-    refreshed = refresh_carried_copies(packet, parameters['COMMIT'])
     fill_draft(packet, candidate_values(packet, parameters['COMMIT'], materials))
     regenerate_hashes(packet)
     (packet / PARAMETERS).write_text(json.dumps(dict(sorted(parameters.items())), indent=2) + '\n')
-    return refreshed
 
 
 def finalize(packet, *arguments):
@@ -1458,9 +1432,7 @@ def build_packet(arguments, instance, commit, date, parameters, hermes, work, st
     parameters.update(describe_materials(materials, commit, parameters['PYTHON_SHA256'], parameters['PYTHON_VERSION']))
     packet.mkdir(parents=True)
     shutil.move(str(materials), str(packet / 'materials'))
-    refreshed = assemble(packet, parameters, packet / 'materials')
-    if refreshed:
-        print('PACKET_CARRIED_COPIES_REFRESHED ' + json.dumps(refreshed), flush=True)
+    assemble(packet, parameters, packet / 'materials')
     for name in S0_OUTPUTS:
         shutil.copy(work / 's0' / (name + '.json'), packet / 'inputs' / (name + '.json'))
     write_readme(packet, parameters)

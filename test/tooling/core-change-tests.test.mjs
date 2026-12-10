@@ -107,6 +107,47 @@ describe("testOutcomes", () => {
       ["t/b.test.ts::*", "failed"],
     ]);
   });
+
+  it("keeps a failure when a file run by two projects failed in one copy and was skipped in the other", () => {
+    const copy = (status) => ({
+      name: "/repo/t/a.test.ts",
+      status: "failed",
+      assertionResults: [{ fullName: "a works", status }],
+    });
+
+    expect([...testOutcomes({ testResults: [copy("failed"), copy("skipped")] }, "/repo")]).toEqual([
+      ["t/a.test.ts::a works", "failed"],
+    ]);
+    expect([...testOutcomes({ testResults: [copy("skipped"), copy("passed")] }, "/repo")]).toEqual([
+      ["t/a.test.ts::a works", "passed"],
+    ]);
+  });
+
+  it("keeps a failure when the same file also ran in a second project that the bail left pending", () => {
+    const outcomes = testOutcomes(
+      {
+        testResults: [
+          {
+            name: "/repo/t/a.test.ts",
+            status: "passed",
+            assertionResults: [{ fullName: "a works", status: "pending" }],
+          },
+          {
+            name: "/repo/t/a.test.ts",
+            status: "failed",
+            assertionResults: [{ fullName: "a works", status: "failed" }],
+          },
+          {
+            name: "/repo/t/a.test.ts",
+            status: "passed",
+            assertionResults: [{ fullName: "a works", status: "skipped" }],
+          },
+        ],
+      },
+      "/repo",
+    );
+    expect([...outcomes]).toEqual([["t/a.test.ts::a works", "failed"]]);
+  });
 });
 
 describe("judgeCoreChanges", () => {

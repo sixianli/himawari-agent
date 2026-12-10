@@ -6,7 +6,6 @@ import { lstat, open, readFile, readdir, realpath, stat, writeFile } from "node:
 import { hostname, release } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { validateR2l6Installed } from "./validate-r2l6-installed.mjs";
 import { validateSystemToolBindings } from "./cloud-system-tool-bindings.mjs";
 import { assertCapabilityCompatibility, createCapabilityManifest, newCapabilityRefs, webNetwork, webProviderSecretRef } from "./cloud-capability-manifest.mjs";
 
@@ -102,7 +101,6 @@ for (const name of [
   "boundary-installed",
   "worker-loss-installed",
   "web-search-installed",
-  "r2l6-installed",
 ]) {
   const bytes = await readFile(q + "/" + name + ".json");
   observations[name] = JSON.parse(bytes);
@@ -136,10 +134,6 @@ assert(
     (x) => x.passed && x.namespaceState === "released" && x.network.closed,
   ),
 );
-const r2l6 = await validateR2l6Installed({ runtime, reportPath: q + "/r2l6-installed.json" });
-assert.equal(r2l6.reportSha256, artifacts["r2l6-installed"]);
-assert.equal(observations["r2l6-installed"].input.artifactSha256, input.candidate.artifactSha256);
-assert.equal(observations["r2l6-installed"].input.contextSha256, input.candidate.contextSha256);
 const acceptanceEvidence = {};
 async function readAcceptanceEvidence(directory) {
   for (const name of await readdir(directory)) {
@@ -155,7 +149,7 @@ async function readAcceptanceEvidence(directory) {
   }
 }
 await readAcceptanceEvidence(q + "/acceptance-evidence");
-for (const filename of ["run-report.json", "acceptance-report.json", "resources.jsonl", "proc.jsonl", "r2l6/controller.json", "r2l6/commands.json", "r2l6/audits.json", "r2l6/original-marker.bin", "owned-processes.json", "scratch-cleanup-decision.json", "bwrap-identities.json", "composition-source-preparation.json", "composition-source-after.json", "composition-source-copy.json", "transport-node-modules-proof.json"])
+for (const filename of ["run-report.json", "acceptance-report.json", "resources.jsonl", "proc.jsonl", "owned-processes.json", "scratch-cleanup-decision.json", "bwrap-identities.json", "composition-source-preparation.json", "composition-source-after.json", "composition-source-copy.json", "transport-node-modules-proof.json"])
   assert(Object.hasOwn(acceptanceEvidence, filename), "ACCEPTANCE_EVIDENCE_MISSING:" + filename);
 const run = JSON.parse(await readFile(q + "/acceptance-evidence/run-report.json", "utf8"));
 assert.equal(run.passed, true);
@@ -177,15 +171,14 @@ assert.equal(acceptance.acceptanceUid, input.acceptanceUid);
 assert.equal(acceptance.runtime, runtime);
 assert.equal(acceptance.sourceRoot, input.compositionSourceRoot);
 assert.equal(acceptance.productionQualificationIssued, false);
-assert.equal(acceptance.runtimeDigestBefore, r2l6.runtimeDigest);
-assert.equal(acceptance.runtimeDigestAfter, r2l6.runtimeDigest);
+assert.equal(acceptance.runtimeDigestAfter, acceptance.runtimeDigestBefore);
 assert.equal(acceptance.inputManifestSha256, input.acceptanceInputsSha256);
 assert.equal(input.acceptanceFiles["cloud-inputs.json"].sha256, input.acceptanceInputsSha256);
 for (const name of Object.keys(artifacts))
   assert.equal(acceptanceEvidence[name + ".json"], artifacts[name], "ACCEPTANCE_REPORT_COPY_CHANGED");
 const runtimeDigest = await digestSandboxRuntime(runtime),
   executable = runtime + "/pi-tools/bin/node";
-assert.equal(runtimeDigest, r2l6.runtimeDigest);
+assert.equal(runtimeDigest, acceptance.runtimeDigestBefore);
 const jobHost = runtime + "/node_modules/@himawari-agent/runtime-sandbox/dist/job-host-main.js";
 assert.equal(await fileHash(jobHost), observations["network-installed"].runnerDigest);
 assert.equal(await fileHash(jobHost), observations["boundary-installed"].jobHostDigest);
@@ -461,11 +454,6 @@ const requiredSources = [
   "packages/runtime-sandbox/scripts/probe-network-boundary.mjs",
   "packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs",
   "packages/runtime-sandbox/scripts/probe-public-search.mjs",
-  "test/qualification/sandbox-install-restart-probe.mjs",
-  "test/qualification/sandbox-install-restart-controller.py",
-  "test/qualification/sandbox-install-restart-model.mjs",
-  "test/qualification/sandbox-install-restart-http.mjs",
-  "scripts/operations/workspace-lifecycle-audit.mjs",
 ];
 for (const source of requiredSources) {
   const entry = input.qualificationSources[source];
@@ -477,7 +465,6 @@ for (const source of requiredSources) {
   qualificationSources[source] = await fileHash(entry.path);
   assert.equal(qualificationSources[source], entry.sha256, "QUALIFICATION_SOURCE_CHANGED");
 }
-assert.equal(observations["r2l6-installed"].auditScriptSha256, qualificationSources["scripts/operations/workspace-lifecycle-audit.mjs"]);
 const acceptanceSources = {};
 for (const [name, entry] of Object.entries(input.acceptanceFiles)) {
   assert(path.isAbsolute(entry.path));
@@ -505,7 +492,6 @@ const receipt = {
   artifacts,
   bindings,
   capabilityCompatibility,
-  r2l6Installed: r2l6,
   acceptanceSources,
   acceptanceEvidence,
   bindingInputs: input,

@@ -235,17 +235,7 @@ export type PublicFetchRouteConfiguration = Omit<FileReadRouteConfiguration, "gr
 } & WebProviderRouteConfiguration;
 
 export interface CodingRouteConfiguration extends FileReadRouteConfiguration {
-  readonly enabledTools: readonly (
-    | "read"
-    | "write"
-    | "edit"
-    | "bash"
-    | "find"
-    | "grep"
-    | "ls"
-    | "move_directory"
-    | "save_copy"
-  )[];
+  readonly enabledTools: readonly ("read" | "write" | "edit" | "bash" | "find" | "grep" | "ls")[];
   readonly approval?: "workspace_auto" | "ask";
 }
 
@@ -504,6 +494,9 @@ export interface RunPolicyConfiguration {
   readonly freezeThreadPrompts?: boolean;
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
+  readonly requestTextRetentionDays?: number;
+  readonly machineSampleRetentionDays?: number;
+  readonly dailySpendBudgetMicros?: number;
   readonly memoryLimit: number;
 }
 

@@ -83,7 +83,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 现有的启动绑定文件 `execution-worker.boot.json` 的格式和写入时机都不变，agent-service 启动时等的仍是它，启动顺序不受影响。
 - 读写沿用启动绑定的安全做法，和启动绑定共用同一对函数（`commitWorkerRuntimeRecord`、`readWorkerRuntimeRecord`）：临时文件加原子改名、权限 0600；读时拒绝符号链接、组或其他人可读写的文件、属主不是服务账号的文件、超过 16384 字节的文件、多余字段。
 - 两个进程成对重启（前提 8），所以不考虑新旧版本混跑，文件不做旧格式兼容。
-- 上线脚本不用改：`scripts/delivery-mode/` 下读启动绑定的有两处，`packet-template/systemd/S7-startup-readback.mjs` 和 `packet-template/acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs`（都调用 `readWorkerServiceBootBinding`），它们读的那份文件没有变。
+- 上线脚本不用改：`scripts/delivery-mode/` 下读启动绑定的是 `packet-template/systemd/S7-startup-readback.mjs`（调用 `readWorkerServiceBootBinding`），它读的那份文件没有变。
 
 [↑ 返回阅读导航](#contents)
 

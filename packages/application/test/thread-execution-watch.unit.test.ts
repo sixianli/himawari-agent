@@ -5,7 +5,10 @@ import type { SandboxExecutionRunInventory } from "../src/ports/sandbox-executio
 import { ExecutionLiveFeed } from "../src/services/execution-live-feed.js";
 import { ProductThreadGatewayAdapter } from "../src/services/product-thread-gateway-adapter.js";
 import type { ThreadExecutionObservation } from "../src/services/thread-execution-projection.js";
-import { ThreadExecutionProjection } from "../src/services/thread-execution-projection.js";
+import {
+  executionToolItemId,
+  ThreadExecutionProjection,
+} from "../src/services/thread-execution-projection.js";
 import { nextThreadExecutionResourceChangeAt } from "../src/services/thread-execution-resources.js";
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 9, 25, 0, 0, seconds)).toISOString();
@@ -106,6 +109,21 @@ describe("thread execution observation", () => {
     expect(readRun).toHaveBeenLastCalledWith(runId, 3, 1000);
   });
 
+  it("skips the Trace when asked to look only at resources", async () => {
+    const { value, readRun } = projection({ events: [event(1), event(2)] });
+    await expect(
+      value.observeRun({
+        ...scope,
+        threadId: "thread-watch",
+        runId,
+        afterSequence: 0,
+        readTrace: false,
+        known: null,
+      }),
+    ).resolves.toMatchObject({ traceSequence: 0 });
+    expect(readRun).not.toHaveBeenCalled();
+  });
+
   it("refuses Trace rows outside the Run scope", async () => {
     const { value } = projection({ events: [event(1, { ownerId: "owner-other" } as never)] });
     await expect(observe(value)).rejects.toThrow("THREAD_EXECUTION_SCOPE_MISMATCH");
@@ -183,6 +201,55 @@ describe("product thread execution watch", () => {
     let ticks = 0;
     let calls = 0;
     const observeRun = vi.fn(async ({ runId }: { runId: string }) => input.observe(runId, calls++));
+    const read = vi.fn(
+      async ({ runId, afterSequence }: { runId: string; afterSequence: number }) => ({
+        records: [
+          {
+            id: `${runId}:${afterSequence + 1}`,
+            sequence: afterSequence + 1,
+            itemId: `${runId}:step`,
+            kind: "tool",
+            phase: "started",
+            name: "web_search",
+            text: "",
+            input: "",
+            output: "",
+            activity: "",
+            activityIcon: "",
+            occurredAt: at(0),
+          },
+          {
+            id: `${runId}:later`,
+            sequence: 99,
+            itemId: `${runId}:later`,
+            kind: "tool",
+            phase: "started",
+            name: "web_fetch",
+            text: "",
+            input: "",
+            output: "",
+            activity: "",
+            activityIcon: "",
+            occurredAt: at(0),
+          },
+          {
+            id: `live:${runId}:writing`,
+            sequence: 99,
+            itemId: `${runId}:step`,
+            kind: "status",
+            phase: "updated",
+            name: "runtime.tool_call.writing",
+            text: "120",
+            input: "",
+            output: "",
+            activity: "",
+            activityIcon: "",
+            occurredAt: at(0),
+          },
+        ],
+        nextSequence: null,
+      }),
+    );
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: input.threadStatus ?? "active" }),
@@ -194,13 +261,13 @@ describe("product thread execution watch", () => {
             updatedAt: at(0),
           })),
       },
-      execution: { read: vi.fn(), observeRun },
+      execution: { read, observeRun },
       clock: { now: input.clock },
       waitForEvents: async () => {
         if (++ticks >= input.ticks) controller.abort();
       },
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
-    return { adapter, controller, observeRun };
+    return { adapter, controller, observeRun, read };
   }
   async function collect(target: ReturnType<typeof watcher>) {
     const events = [];
@@ -212,6 +279,62 @@ describe("product thread execution watch", () => {
       if (event.type === "thread.execution_changed") events.push(event.payload);
     return events;
   }
+  async function pushed(target: ReturnType<typeof watcher>) {
+    const events = [];
+    for await (const event of target.adapter.watchExecution({
+      authentication,
+      subscription: subscription as never,
+      signal: target.controller.signal,
+    }))
+      if (event.type === "thread.execution_records") events.push(event.payload);
+    return events;
+  }
+
+  it("pushes the new steps of a Run in progress and never scans the Trace of a finished one", async () => {
+    let now = 0;
+    const target = watcher({
+      runs: () => [
+        { runId: "run-active", revision: 2, status: "running" },
+        { runId: "run-settled", revision: 4, status: "completed" },
+      ],
+      observe: (runId, call) =>
+        runId === "run-active"
+          ? observation({ traceSequence: call < 4 ? 1 : 2 })
+          : observation({ traceSequence: 0 }),
+      clock: () => at(now++),
+      ticks: 4,
+    });
+    const events = await pushed(target);
+    expect(
+      events.map(({ runId, afterSequence, traceSequence, runStatus, records }) => [
+        runId,
+        runStatus,
+        afterSequence,
+        traceSequence,
+        records.map((record) => record.id),
+      ]),
+    ).toEqual([
+      ["run-active", "running", 0, 1, ["run-active:1", "live:run-active:writing"]],
+      ["run-active", "running", 1, 2, ["run-active:2", "live:run-active:writing"]],
+    ]);
+    expect(target.read.mock.calls.map(([input]) => input.afterSequence)).toEqual([0, 1]);
+    expect(
+      target.observeRun.mock.calls
+        .filter(([input]) => input.runId === "run-settled")
+        .map(([input]) => (input as { readTrace?: boolean }).readTrace),
+    ).toEqual([false]);
+  });
+
+  it("does not ask the phone to reread the conversation while a Run only adds steps", async () => {
+    let now = 0;
+    const target = watcher({
+      runs: () => [{ runId: "run-active", revision: 2, status: "running" }],
+      observe: (_runId, call) => observation({ traceSequence: call + 1 }),
+      clock: () => at(now++),
+      ticks: 4,
+    });
+    expect(await collect(target)).toEqual([]);
+  });
 
   it("announces unsettled Runs once, then only when their markers change", async () => {
     let now = 0;
@@ -222,27 +345,25 @@ describe("product thread execution watch", () => {
       ],
       observe: (runId, call) =>
         runId === "run-active"
-          ? observation({ traceSequence: call < 4 ? 1 : 2 })
+          ? observation({
+              traceSequence: call < 4 ? 1 : 2,
+              resourceRevision: call < 4 ? "thread-command:v1:resource" : "thread-command:v1:other",
+            })
           : observation({ traceSequence: 9 }),
       clock: () => at(now++),
       ticks: 4,
     });
     const events = await collect(target);
-    expect(events.map(({ runId, traceSequence }) => [runId, traceSequence])).toEqual([
-      ["run-active", 1],
-      ["run-active", 2],
+    expect(events.map(({ runId, resourceRevision }) => [runId, resourceRevision])).toEqual([
+      ["run-active", "thread-command:v1:other"],
     ]);
-    expect(events[0]).toMatchObject({
-      threadId: "thread-watch",
-      runRevision: 2,
-      resourceRevision: "thread-command:v1:resource",
-    });
+    expect(events[0]).toMatchObject({ threadId: "thread-watch", runRevision: 2 });
     expect(
       target.observeRun.mock.calls.filter(([input]) => input.runId === "run-settled"),
     ).toHaveLength(1);
   });
 
-  it("announces a Run again when only its in-memory writing progress moved", async () => {
+  it("pushes a Run again when only its in-memory writing progress moved", async () => {
     let now = 0;
     const target = watcher({
       runs: () => [{ runId: "run-writing", revision: 2, status: "running" }],
@@ -250,10 +371,16 @@ describe("product thread execution watch", () => {
       clock: () => at(now++),
       ticks: 4,
     });
-    const events = await collect(target);
-    expect(events.map(({ runId, traceSequence }) => [runId, traceSequence])).toEqual([
-      ["run-writing", 1],
-      ["run-writing", 1],
+    const events = await pushed(target);
+    expect(
+      events.map(({ afterSequence, traceSequence, records }) => [
+        afterSequence,
+        traceSequence,
+        records.filter((record) => record.id.startsWith("live:")).length,
+      ]),
+    ).toEqual([
+      [0, 1, 1],
+      [1, 1, 1],
     ]);
   });
 
@@ -291,12 +418,17 @@ describe("product thread execution watch", () => {
     let listed = 0;
     const target = watcher({
       runs: () => [{ runId: "run-revised", revision: ++listed > 1 ? 2 : 1, status: "completed" }],
-      observe: () => observation(),
+      observe: (_runId, call) => observation({ traceSequence: call === 0 ? 0 : 1 }),
       clock: () => at(0),
       ticks: 3,
     });
-    expect((await collect(target)).map((item) => item.runRevision)).toEqual([2]);
+    expect(
+      (await pushed(target)).map((item) => [item.runRevision, item.afterSequence, item.runStatus]),
+    ).toEqual([[2, 0, "completed"]]);
     expect(target.observeRun).toHaveBeenCalledTimes(2);
+    expect(
+      target.observeRun.mock.calls.map(([input]) => (input as { readTrace?: boolean }).readTrace),
+    ).toEqual([false, true]);
     const trashed = watcher({
       runs: () => [],
       observe: () => observation(),
@@ -325,7 +457,10 @@ describe("product thread execution watch", () => {
           },
         ],
       },
-      execution: { read: vi.fn(), observeRun },
+      execution: {
+        read: vi.fn(async () => ({ records: [], nextSequence: null })),
+        observeRun,
+      },
       clock: { now: () => at(0) },
       executionPollMilliseconds: 60_000,
       live,
@@ -342,7 +477,11 @@ describe("product thread execution watch", () => {
       seen.push(
         event.type === "thread.execution_text"
           ? ["text", event.payload.offset, event.payload.text]
-          : ["changed", event.payload.traceSequence],
+          : event.type === "thread.execution_changed"
+            ? ["changed", event.payload.traceSequence]
+            : event.type === "thread.execution_records"
+              ? ["steps", event.payload.traceSequence]
+              : ["written", event.payload.offset, event.payload.text],
       );
       if (seen.length === 2) {
         live.assistantText({
@@ -366,9 +505,9 @@ describe("product thread execution watch", () => {
     }
     expect(seen).toEqual([
       ["text", 0, "向日"],
-      ["changed", 1],
+      ["steps", 1],
       ["text", 2, "葵的一生"],
-      ["changed", 2],
+      ["steps", 2],
     ]);
     expect(Date.now() - started).toBeLessThan(5_000);
   });
@@ -390,7 +529,10 @@ describe("product thread execution watch", () => {
           },
         ],
       },
-      execution: { read: vi.fn(), observeRun: vi.fn(async () => observation()) },
+      execution: {
+        read: vi.fn(async () => ({ records: [], nextSequence: null })),
+        observeRun: vi.fn(async () => observation()),
+      },
       clock: { now: () => at(30) },
       executionPollMilliseconds: 60_000,
       live,
@@ -420,6 +562,51 @@ describe("product thread execution watch", () => {
     expect(stamps).toEqual([
       ["好的", "2026-11-26T03:00:01.000Z", at(30)],
       ["，查到了", "2026-11-26T03:00:02.000Z", at(30)],
+    ]);
+  });
+  it("sends a joining watcher what the file has so far, then only the new text, on the step's own item", async () => {
+    const live = new ExecutionLiveFeed();
+    const controller = new AbortController();
+    const adapter = new ProductThreadGatewayAdapter({
+      repository: {
+        read: async () => ({ id: "thread-watch", status: "active" }),
+        listRuns: async () => [
+          {
+            runId: createRunId("run-live"),
+            revision: 1,
+            status: "running",
+            createdAt: at(0),
+            updatedAt: at(0),
+          },
+        ],
+      },
+      execution: { read: vi.fn(), observeRun: vi.fn(async () => observation()) },
+      clock: { now: () => at(0) },
+      executionPollMilliseconds: 60_000,
+      live,
+    } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
+    const write = (content: string) =>
+      live.toolProgress({
+        threadId: "thread-watch",
+        runId: "run-live",
+        calls: [{ id: "call-1", name: "write", arguments: { path: "a.html" }, bytes: 1, content }],
+      });
+    write("<html>");
+    const written: unknown[] = [];
+    for await (const event of adapter.watchExecution({
+      authentication,
+      subscription: subscription as never,
+      signal: controller.signal,
+    })) {
+      if (event.type !== "thread.execution_tool_content") continue;
+      written.push([event.payload.itemId, event.payload.offset, event.payload.text]);
+      if (written.length === 1) write("<html><p>Hi");
+      if (written.length === 2) controller.abort();
+    }
+    const item = executionToolItemId("call-1");
+    expect(written).toEqual([
+      [item, 0, "<html>"],
+      [item, 6, "<p>Hi"],
     ]);
   });
 });

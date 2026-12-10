@@ -46,6 +46,7 @@ import type {
   ModelInvocationPermit,
   ModelInvocationPricing,
   ModelInvocationUsage,
+  ModelRequestTextKeeperPort,
   ModelUsageStorePort,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
@@ -263,6 +264,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly onModelRequestRejected?: (request: RuntimeRequest, rejection: ProviderRejection) => void;
   readonly usage?: {
     readonly store: ModelUsageStorePort;
+    readonly texts?: ModelRequestTextKeeperPort;
     readonly onFailure: (error: unknown) => void;
   };
 }
@@ -351,7 +353,16 @@ export interface RuntimeToolCallProgress {
     readonly name: string;
     readonly arguments: Readonly<Record<string, unknown>>;
     readonly bytes: number;
+    readonly content?: string;
   }[];
+}
+
+function writtenContent(message: { readonly role: string }, id: string): string | undefined {
+  const block = (message as unknown as AssistantMessage).content.find(
+    (entry) => entry.type === "toolCall" && entry.id === id,
+  ) as { readonly arguments?: Readonly<Record<string, unknown>> } | undefined;
+  const content = block?.arguments?.["content"];
+  return typeof content === "string" ? content : undefined;
 }
 
 function toolCallProgress(message: { readonly role: string }): RuntimeToolCallProgress {
@@ -370,11 +381,13 @@ function toolCallProgress(message: { readonly role: string }): RuntimeToolCallPr
     };
     if (call.type !== "toolCall" || typeof call.id !== "string" || typeof call.name !== "string")
       continue;
+    const content = writtenContent(message, call.id);
     calls.push({
       id: call.id,
       name: call.name,
       arguments: call.arguments ?? {},
       bytes: typeof call.streaming?.bytes === "number" ? call.streaming.bytes : 0,
+      ...(content === undefined ? {} : { content }),
     });
   }
   return { timestamp: streamed.timestamp, calls };
@@ -1019,7 +1032,11 @@ function relayAdmittedPiStream(
   model: Model<Api>,
   signal: AbortSignal | undefined,
   gateway: ReturnType<typeof observeGatewayFetch> | undefined,
-  recordUsage: (usage: ModelInvocationUsage, cacheReported: boolean) => Promise<void>,
+  recordUsage: (
+    usage: ModelInvocationUsage,
+    cacheReported: boolean,
+    firstChunkAt: string | undefined,
+  ) => Promise<void>,
   cacheReported: () => Promise<boolean>,
   transcript: TranscriptContext,
   runCancelled: () => boolean,
@@ -1027,6 +1044,7 @@ function relayAdmittedPiStream(
   const output = createAssistantMessageEventStream();
   let accounted = false;
   let partial: AssistantMessage | undefined;
+  let firstChunkAt: string | undefined;
   const settleCancelled = async (): Promise<boolean> => {
     if (gateway !== undefined || !signal?.aborted || !runCancelled()) return false;
     try {
@@ -1054,6 +1072,8 @@ function relayAdmittedPiStream(
     try {
       for await (const event of stream) {
         if ("partial" in event) partial = event.partial;
+        if (firstChunkAt === undefined && event.type !== "start")
+          firstChunkAt = new Date().toISOString();
         if (event.type === "done") {
           let usage = safePiUsage(event.message);
           if (gateway !== undefined && usage !== undefined) {
@@ -1088,7 +1108,7 @@ function relayAdmittedPiStream(
             try {
               await permit.settle(usage);
               accounted = true;
-              await recordUsage(usage, await cacheReported());
+              await recordUsage(usage, await cacheReported(), firstChunkAt);
               output.push(event);
             } catch {
               const accountedUnknown = await markUnknown("transport_unresolved");
@@ -1319,9 +1339,13 @@ async function admitPiStream(
     const recordUsage = async (
       usage: ModelInvocationUsage,
       cacheReported: boolean,
+      firstChunkAt: string | undefined,
     ): Promise<void> => {
       if (usageRecording === undefined) return;
       const shape = requestShape.latest();
+      const parts = requestShape.latestParts();
+      const texts = requestShape.latestTexts();
+      const occurredAt = new Date().toISOString();
       try {
         await usageRecording.store.record({
           ownerId: request.ownerId,
@@ -1337,12 +1361,24 @@ async function admitPiStream(
           cacheReadTokens: cacheReported ? usage.cacheReadTokens : 0,
           cacheWriteTokens: cacheReported ? usage.cacheWriteTokens : 0,
           cacheReported,
-          occurredAt: new Date().toISOString(),
+          occurredAt,
           ...(shape === undefined ? {} : { requestShape: shape }),
+          ...(parts === undefined ? {} : { requestParts: parts }),
+          ...(firstChunkAt === undefined ? {} : { firstChunkAt }),
         });
       } catch (error) {
         usageRecording.onFailure(error);
+        return;
       }
+      if (usageRecording.texts !== undefined && texts !== undefined)
+        void usageRecording.texts
+          .keep({
+            ownerId: request.ownerId,
+            agentId: request.agentId,
+            seenAt: occurredAt,
+            texts,
+          })
+          .catch(usageRecording.onFailure);
     };
     return relayAdmittedPiStream(
       stream,
@@ -2556,7 +2592,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         ? { timestamp: event.message.timestamp, calls: [] }
         : toolCallProgress(event.message);
     if (progress.calls.length === 0 && shown === "") return;
-    const key = progress.calls.length === 0 ? "" : JSON.stringify(progress);
+    const key =
+      progress.calls.length === 0
+        ? ""
+        : JSON.stringify({
+            timestamp: progress.timestamp,
+            calls: progress.calls.map(({ content: _content, ...call }) => call),
+          });
     if (key === shown) return;
     remember(key);
     try {

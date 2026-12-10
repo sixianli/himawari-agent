@@ -57,7 +57,6 @@ import {
 import {
   renderPrompt,
   TOOL_AUTHORIZED,
-  TOOL_MOVE_DIRECTORY,
   TOOL_RESULT_APP_ACTION_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
@@ -83,9 +82,6 @@ import {
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
-  TOOL_SAVE_COPY,
-  TOOL_SAVE_COPY_EXPECTED_HASH,
-  TOOL_SAVE_COPY_OPERATION_ID,
   TOOL_TASK_START,
   TOOL_WEB_FETCH,
   TOOL_WEB_FETCH_OFFSET,
@@ -348,6 +344,30 @@ const unknownResult = (): RuntimeToolSettledResult => ({
   modelContent: "执行结果尚未确认，不能重新执行该操作。",
 });
 
+export function recordedToolOutput(options: {
+  readonly ownerId: RuntimeRequest["ownerId"];
+  readonly agentId: RuntimeRequest["agentId"];
+  readonly artifacts: Pick<RunPayloadArtifactPort, "lookup">;
+  readonly payloads: Pick<PayloadStorePort, "get">;
+  readonly protector: Pick<PayloadProtectorPort, "unprotect">;
+}): (runId: RuntimeToolInvocation["runId"], toolCallId: string) => Promise<unknown> {
+  return async (runId, toolCallId) => {
+    const found = await options.artifacts.lookup({
+      runId,
+      purpose: "trace",
+      operationKey: `runtime-tool-output:${digest([runId, toolCallId])}`,
+    });
+    const payload = found ? await options.payloads.get(found.payloadRef) : undefined;
+    if (!payload || payload.contentType !== "application/json") return undefined;
+    const bytes = await options.protector.unprotect({
+      ownerId: options.ownerId,
+      agentId: options.agentId,
+      payload,
+    });
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  };
+}
+
 function digest(value: unknown): string {
   return createHash("sha256")
     .update(
@@ -587,11 +607,6 @@ function preDispatchFailure(error: unknown): { reasonCode: string; modelContent:
         modelContent:
           "操作未执行：当前是严格模式，所有工具都必须在容器里运行，这个工具还不能在容器里运行，所以在严格模式下不可用。不要改用其他方式执行同样的操作，请告诉用户这个限制。",
       };
-    case "SANDBOX_DIRECTORY_MOVE_TARGET_CHANGED":
-      return {
-        reasonCode: "DIRECTORY_TARGET_CHANGED",
-        modelContent: "目录位置或目标已变化，本次操作未执行。请重新读取目录位置后提出新请求。",
-      };
     default:
       return {
         reasonCode: "WORKER_NOT_DISPATCHED",
@@ -776,50 +791,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       )
         descriptors.splice(0, 1);
       for (const name of coding.enabledTools)
-        descriptors.push(
-          name === "save_copy"
-            ? {
-                name,
-                capabilityRef: `${coding.capabilityRef}.${name}`,
-                capabilityHandleRef: null,
-                description: TOOL_SAVE_COPY.text,
-                parameters: {
-                  type: "object",
-                  properties: {
-                    operationId: { type: "string", description: TOOL_SAVE_COPY_OPERATION_ID.text },
-                    expectedHash: {
-                      type: "string",
-                      description: TOOL_SAVE_COPY_EXPECTED_HASH.text,
-                    },
-                  },
-                  required: ["operationId", "expectedHash"],
-                  additionalProperties: false,
-                },
-              }
-            : name === "move_directory"
-              ? {
-                  name,
-                  capabilityRef: `${coding.capabilityRef}.${name}`,
-                  capabilityHandleRef: null,
-                  description: TOOL_MOVE_DIRECTORY.text,
-                  parameters: {
-                    type: "object",
-                    properties: { path: { type: "string" }, destination: { type: "string" } },
-                    required: ["path", "destination"],
-                    additionalProperties: false,
-                  },
-                }
-              : {
-                  definition: "builtin-coding",
-                  name,
-                  capabilityRef: `${coding.capabilityRef}.${name}`,
-                  capabilityHandleRef: null,
-                  ...(this.#options.fileRead?.hostReadOnly &&
-                  ["read", "ls", "find", "grep"].includes(name)
-                    ? { executionMode: "parallel" as const }
-                    : {}),
-                },
-        );
+        descriptors.push({
+          definition: "builtin-coding",
+          name,
+          capabilityRef: `${coding.capabilityRef}.${name}`,
+          capabilityHandleRef: null,
+          ...(this.#options.fileRead?.computer && ["read", "ls", "find", "grep"].includes(name)
+            ? { executionMode: "parallel" as const }
+            : {}),
+        });
     }
     if (this.#options.publicSearch)
       descriptors.push({

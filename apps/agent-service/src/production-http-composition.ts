@@ -123,6 +123,10 @@ import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
+import {
+  PRODUCTION_APP_REPORT_OPERATIONS,
+  ProductionAppReportControl,
+} from "./production-app-report-control.js";
 import type { ProductionApplePush } from "./production-apple-push.js";
 import { ProductionApprovalAnswers } from "./production-approval-answers.js";
 import {
@@ -140,6 +144,12 @@ import {
   ProductionDataExportControl,
   registerDataExportRoute,
 } from "./production-data-export.js";
+import {
+  PRODUCTION_DEVELOPER_OPERATIONS,
+  ProductionDeveloperControl,
+  payloadTextReader,
+  releaseHistoryReader,
+} from "./production-developer-control.js";
 import { deviceChatModels } from "./production-device-chat-models.js";
 import {
   PRODUCTION_DEVICE_OPERATIONS,
@@ -149,11 +159,6 @@ import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./productio
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
 import { productionInbox } from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
-import {
-  PRODUCTION_INBOX_OPERATIONS,
-  ProductionInboxControl,
-  ProductionInboxSettings,
-} from "./production-inbox-settings.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
@@ -220,10 +225,6 @@ import {
   ProductionSensitiveInterceptionsControl,
 } from "./production-sensitive-interceptions-control.js";
 import {
-  PRODUCTION_DEVELOPER_OPERATIONS,
-  ProductionDeveloperControl,
-} from "./production-developer-control.js";
-import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   ProductionServerStatusControl,
   readServerDeployment,
@@ -257,10 +258,6 @@ import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
 } from "./production-web-push-control.js";
-import {
-  createProductionWorkspaceCopies,
-  PRODUCTION_COPY_OPERATIONS,
-} from "./production-workspace-copies.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -311,7 +308,7 @@ export interface ProductionHttpCompositionOptions {
   }[];
   readonly live?: Pick<
     ExecutionLiveFeed,
-    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf"
+    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
@@ -879,7 +876,6 @@ function routeOptions(
   authority: ProductAuthorityFence,
   modelCatalog: ProductionHttpCompositionOptions["modelCatalog"],
   canCancelRun: boolean,
-  workspaceCopiesAvailable: boolean,
   executionEnvironmentAvailable: boolean,
   memoryAvailable: boolean,
   proactiveAvailable: boolean,
@@ -915,7 +911,6 @@ function routeOptions(
       availableModels: modelCatalog ?? [],
       installedGatewayV2Operations: [
         ...PRODUCTION_APPROVAL_OPERATIONS,
-        ...(workspaceCopiesAvailable ? PRODUCTION_COPY_OPERATIONS : []),
         ...(memoryAvailable ? PRODUCTION_MEMORY_OPERATIONS : []),
         ...PRODUCTION_WEB_PUSH_OPERATIONS,
         ...(proactiveAvailable ? PRODUCTION_PROACTIVE_OPERATIONS : []),
@@ -925,6 +920,7 @@ function routeOptions(
         ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
         ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
+        ...PRODUCTION_APP_REPORT_OPERATIONS,
         ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
         ...PRODUCTION_DEVICE_OPERATIONS,
@@ -937,7 +933,6 @@ function routeOptions(
         ...PRODUCTION_LOGIN_DEVICE_OPERATIONS,
         ...(mcpConnectionsAvailable ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
         ...PRODUCTION_PERCEPTION_OPERATIONS,
-        ...PRODUCTION_INBOX_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
@@ -1367,23 +1362,7 @@ export async function createProductionHttpComposition(
   });
   const health = options.health ?? new RuntimeHealthModel({ publicMode: true, now: clock });
   const metrics = new RuntimeMetricsRegistry({ now: clock });
-  const workspaceCopies = options.executionAuthority
-    ? await createProductionWorkspaceCopies({
-        configuration,
-        repository,
-        protector: payloadProtector,
-        authority: options.executionAuthority,
-        clock: { now: clock },
-      })
-    : undefined;
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
-  const inboxSettings = new ProductionInboxSettings({
-    scope: { ownerId, agentId },
-    store: repository.inbox(),
-    configuration: configuration.runPolicy?.inbox,
-    clock: { now: clock },
-    enabled: options.inbox?.delivery !== undefined || options.inbox?.mainThread !== undefined,
-  });
   const retentionDeletion = () =>
     new SqliteGovernedDeletionAdapter({
       stateRoot: configuration.stateRoot,
@@ -1433,7 +1412,6 @@ export async function createProductionHttpComposition(
         })
       : undefined);
   const inbox = productionInbox({
-    settings: inboxSettings,
     configuration,
     repository,
     payloads: memoryPayloads,
@@ -1852,7 +1830,6 @@ export async function createProductionHttpComposition(
           },
         }
       : {}),
-    ...(workspaceCopies ? { workspaceCopies } : {}),
     ...(options.executionAuthority ? { executionAuthority: options.executionAuthority } : {}),
     ...(memoryControl ? { memoryControl } : {}),
     webPushControl: new ProductionWebPushControl({
@@ -1888,11 +1865,6 @@ export async function createProductionHttpComposition(
       configuration,
       devices: pairedDevices,
       deviceConfiguration: () => deviceConfiguration,
-      clock: { now: clock },
-    }),
-    inboxControl: new ProductionInboxControl({
-      settings: inboxSettings,
-      scope: { ownerId, agentId },
       clock: { now: clock },
     }),
     ...(options.inbox?.mainThread?.subthreads
@@ -1952,19 +1924,36 @@ export async function createProductionHttpComposition(
         );
       },
     }),
+    appReportControl: new ProductionAppReportControl({
+      ownerId,
+      agentId,
+      metrics: repository.developerMetrics(),
+      clock: { now: clock },
+    }),
     ...(operatorInstance
       ? {
           developerControl: new ProductionDeveloperControl({
             ownerId,
             agentId,
             timeZone: configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
-            runDeadlineMs: configuration.deadlines.runMs,
-            modelDescriptors: configuration.modelDescriptors,
             metrics: repository.developerMetrics(),
+            releaseHistory: releaseHistoryReader(
+              path.join(configuration.stateRoot, "releases"),
+              configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+            ),
             clock: { now: clock },
             ...(configuration.runPolicy?.cacheAlert
               ? { cacheAlert: configuration.runPolicy.cacheAlert }
               : {}),
+            ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
+              ? {}
+              : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),
+            question: payloadTextReader({
+              ownerId,
+              agentId,
+              payloads: memoryPayloads,
+              protector: payloadProtector,
+            }),
           }),
         }
       : {}),
@@ -2026,7 +2015,6 @@ export async function createProductionHttpComposition(
       authority,
       options.modelCatalog,
       Boolean(options.cancelRun),
-      Boolean(workspaceCopies),
       Boolean(options.executionEnvironment),
       Boolean(memoryControl),
       Boolean(options.proactive),

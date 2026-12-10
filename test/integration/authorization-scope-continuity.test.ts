@@ -52,6 +52,7 @@ async function fixture(operation: "read" | "write" = "read") {
   );
   if (!config.runPolicy) throw new Error("missing run policy");
   const clock = { now: () => T1 };
+  const executed: { toolCallId: string; parameters: Readonly<Record<string, unknown>> }[] = [];
   let seq = 0;
   const ids = { next: (prefix: string) => `${prefix}:scope:${++seq}` };
   const services = createProductionFileReadServices({
@@ -77,6 +78,12 @@ async function fixture(operation: "read" | "write" = "read") {
     authority: () => SERVICE_AUTHORITY,
     clock,
     ids,
+    computer: {
+      execute: async (input) => {
+        executed.push({ toolCallId: input.toolCallId, parameters: input.parameters });
+        return { modelContent: "computer result", isError: false, errorCode: null };
+      },
+    },
   });
   const store = f.repository.authorizationStore();
   const grants = new GrantService({ store, clock, ids });
@@ -170,7 +177,7 @@ async function fixture(operation: "read" | "write" = "read") {
   cleanups.push(async () => {
     db.close();
   });
-  return { ...f, services, store, approve, action, consume, db };
+  return { ...f, services, store, approve, action, consume, db, executed };
 }
 
 it("reuses a safe read scope for a new intent but asks again when risk rises", async () => {
@@ -256,7 +263,6 @@ it("does not reuse a safe scope for a different resource, version, recipient, co
 
 it("binds a real coding approval to exact content and keeps changed content unapproved", async () => {
   const f = await fixture("write");
-  const phases: string[] = [];
   const run = async (toolCallId: string, content: string) => {
     const call = {
       ...f.call,
@@ -283,30 +289,8 @@ it("binds a real coding approval to exact content and keeps changed content unap
         values.set(key, value);
         return { ref: artifact.ref, value };
       },
-      phase: async (handle, _phase, inputRef) => {
-        const request = {
-          ...f.input,
-          receiptRef: `receipt:${toolCallId}`,
-          handleRef: handle.ref,
-          authorizationRef: handle.authorizationRef,
-          invocationId: `invocation:${toolCallId}`,
-          idempotencyKey: toolCallId,
-          inputRef,
-          delegatedContextRefs: [],
-          requestedAt: T1,
-          consumedAt: T1,
-        };
-        const port = f.repository.capabilityInvocationReceiptPort(OWNER_ID, AGENT_ID);
-        expect(await port.consume(request)).toMatchObject({ replayed: false });
-        expect(await port.consume(request)).toMatchObject({ replayed: true });
-        phases.push(toolCallId);
-        return {
-          outcome: "succeeded",
-          resultRef: "controlled-result",
-          modelContent: "controlled Worker result",
-          errorCode: null,
-          externalActionId: null,
-        };
+      phase: async () => {
+        throw new Error("must not reach the sandbox");
       },
     };
     return {
@@ -323,7 +307,7 @@ it("binds a real coding approval to exact content and keeps changed content unap
       intentSnapshot.operation === "write" && intentSnapshot.id !== f.intent.id,
   );
   if (!original) throw new Error("missing coding approval");
-  const grant = await f.approve(original.intentSnapshot as GovernedActionIntent, "one_time");
+  await f.approve(original.intentSnapshot as GovernedActionIntent, "one_time");
   expect(
     (await executeProductionCodingRequest(first.call, "write", f.services, first.ctx)).outcome,
   ).toBe("succeeded");
@@ -344,20 +328,8 @@ it("binds a real coding approval to exact content and keeps changed content unap
   expect(next).toBeDefined();
   expect(next?.intentId).not.toBe(original.intentId);
   expect(next?.semanticSnapshotHash).not.toBe(original.semanticSnapshotHash);
-  expect(phases).toEqual(["original"]);
-  expect(
-    f.db
-      .prepare("SELECT COUNT(*) AS count FROM capability_handles WHERE authorization_ref=?")
-      .get(grant.id),
-  ).toEqual({ count: 1 });
-  expect(
-    f.db
-      .prepare("SELECT COUNT(*) AS count FROM authorization_usage WHERE grant_id=?")
-      .get(grant.id),
-  ).toEqual({ count: 1 });
-  expect(
-    (await f.store.listGrants(OWNER_ID, AGENT_ID)).find(({ id }) => id === grant.id),
-  ).toMatchObject({ uses: 1, maxUses: 1 });
+  expect(f.executed.map(({ toolCallId }) => toolCallId)).toEqual(["original"]);
+  expect(f.executed[0]?.parameters).toEqual({ path: "note.txt", content: "first content" });
 });
 
 it("keeps a coding approval card past the run deadline and runs it when the paused run resumes", async () => {
@@ -368,7 +340,6 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
   let now = T1;
   const values = new Map<string, unknown>();
   const refs = new Map<string, string>();
-  const phases: string[] = [];
   const ctx: FileReadExecutionContext = {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -385,15 +356,8 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
       values.set(key, value);
       return { ref: artifact.ref, value };
     },
-    phase: async (handle, phase) => {
-      phases.push(`${phase}:${handle.operation}`);
-      return {
-        outcome: "succeeded",
-        resultRef: "controlled-result",
-        modelContent: "controlled Worker result",
-        errorCode: null,
-        externalActionId: null,
-      };
+    phase: async () => {
+      throw new Error("must not reach the sandbox");
     },
   };
   const call = {
@@ -424,5 +388,5 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
   );
 
   expect(resumed.outcome).toBe("succeeded");
-  expect(phases).toEqual(["write:write"]);
+  expect(f.executed.map(({ toolCallId }) => toolCallId)).toEqual(["paused"]);
 });
