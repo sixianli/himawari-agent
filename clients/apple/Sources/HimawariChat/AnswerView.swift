@@ -110,14 +110,14 @@ final class AnswerPaintedLayer: CALayer, @unchecked Sendable {
         }
         contents = nil
         let wanted = key
-        Task.detached(priority: .userInitiated) { [weak self] in
-            guard let image = make() else { return }
-            AnswerPainter.store(image, wanted)
-            let painted = AnswerImage(image)
-            await MainActor.run {
-                guard let self, self.key == wanted else { return }
-                self.contents = painted.image
-            }
+        Task { @MainActor [weak self] in
+            let painted = await Task.detached(priority: .userInitiated) { () -> AnswerImage? in
+                guard let image = make() else { return nil }
+                AnswerPainter.store(image, wanted)
+                return AnswerImage(image)
+            }.value
+            guard let painted, let self, self.key == wanted else { return }
+            self.contents = painted.image
         }
     }
 }
