@@ -372,13 +372,17 @@ final class AnswerCodeView: UIView, UIContextMenuInteractionDelegate {
         fatalError()
     }
 
+    private lazy var spokenCode: UIAccessibilityElement = {
+        let code = UIAccessibilityElement(accessibilityContainer: self)
+        code.accessibilityLabel = [box.language?.spoken, box.source].compactMap { $0 }.joined(separator: ", ")
+        code.accessibilityTraits = .staticText
+        return code
+    }()
+
     override var accessibilityElements: [Any]? {
         get {
-            let code = UIAccessibilityElement(accessibilityContainer: self)
-            code.accessibilityLabel = [box.language?.spoken, box.source].compactMap { $0 }.joined(separator: ", ")
-            code.accessibilityFrameInContainerSpace = CGRect(x: 0, y: box.header, width: bounds.width, height: bounds.height - box.header)
-            code.accessibilityTraits = .staticText
-            return [code, button]
+            spokenCode.accessibilityFrameInContainerSpace = CGRect(x: 0, y: box.header, width: bounds.width, height: bounds.height - box.header)
+            return [spokenCode, button]
         }
         set {}
     }
@@ -435,17 +439,21 @@ final class AnswerTableView: UIView {
         fatalError()
     }
 
+    private lazy var spokenRows: [UIAccessibilityElement] = box.rows.enumerated().map { index, row in
+        let element = UIAccessibilityElement(accessibilityContainer: self)
+        element.accessibilityLabel = row
+        element.accessibilityTraits = index == 0 ? [.staticText, .header] : .staticText
+        return element
+    }
+
     override var accessibilityElements: [Any]? {
         get {
-            guard !box.rows.isEmpty else { return [] }
-            let rowHeight = bounds.height / CGFloat(box.rows.count)
-            return box.rows.enumerated().map { index, row in
-                let element = UIAccessibilityElement(accessibilityContainer: self)
-                element.accessibilityLabel = row
-                element.accessibilityTraits = index == 0 ? [.staticText, .header] : .staticText
+            guard !spokenRows.isEmpty else { return [] }
+            let rowHeight = bounds.height / CGFloat(spokenRows.count)
+            for (index, element) in spokenRows.enumerated() {
                 element.accessibilityFrameInContainerSpace = CGRect(x: 0, y: CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
-                return element
             }
+            return spokenRows
         }
         set {}
     }
