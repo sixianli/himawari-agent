@@ -480,7 +480,7 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("run-steps counts each recent run's tool records and how many can no longer be read, without any conversation text", () => {
+  it("run-steps counts each recent run's tool records, how many can no longer be read and how long the owner's words were, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
@@ -495,13 +495,16 @@ const db = new DatabaseSync(file);
 db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT)");
 db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+db.exec("CREATE TABLE thread_messages (run_id TEXT, role TEXT, sequence INTEGER, content_ref TEXT)");
+db.exec("INSERT INTO payloads VALUES ('payload:asked dinner', x'0102030405')");
+db.exec("INSERT INTO thread_messages VALUES ('run:a', 'owner', 7, 'payload:asked dinner')");
 db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:main-abcdef', 'completed', ?, ?)").run(times[0], times[0]);
 db.prepare("INSERT INTO runs VALUES ('run:old', 'thread:main-abcdef', 'completed', ?, ?)").run(times[1], times[1]);
 db.exec("INSERT INTO payloads VALUES ('payload:kept dinner', x'00')");
 for (const [sequence, type, ref] of [[1, "runtime.tool_intent", "payload:kept dinner"], [2, "runtime.tool_result", "payload:gone dinner"], [3, "runtime.message", "payload:kept dinner"], [4, "runtime.completed", null]])
   db.prepare("INSERT INTO trace_events VALUES ('run:a', ?, ?, ?, ?)").run(sequence, type, ref, times[0]);`,
         database,
-        JSON.stringify([at(10), at(60 * 72)]),
+        JSON.stringify([at(10), at(60 * 120)]),
       ],
       { encoding: "utf8" },
     );
@@ -513,7 +516,7 @@ for (const [sequence, type, ref] of [[1, "runtime.tool_intent", "payload:kept di
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('"id":"run:a","thread":"abcdef","status":"completed"');
     expect(child.stdout).toContain(
-      '"intents":1,"results":1,"messages":1,"unreadable":1,"events":4',
+      '"intents":1,"results":1,"messages":1,"unreadable":1,"events":4,"asked_bytes":5',
     );
     expect(child.stdout).not.toContain("run:old");
     expect(child.stdout).toContain("OPS_DONE");
