@@ -41,7 +41,7 @@ export async function decide({ repo, workflow, run, api = ghApi }) {
   if (run.status !== "completed" || !RETRYABLE_CONCLUSIONS.has(run.conclusion))
     return { action: "none", why: `run=${run.status}/${run.conclusion}` };
   if (run.run_attempt >= MAX_ATTEMPTS) return { action: "none", why: "attempts-exhausted" };
-  if (run.event !== "pull_request" && run.event !== "push")
+  if (!["pull_request", "push", "schedule"].includes(run.event))
     return { action: "none", why: `event=${run.event}` };
   if (!(await wasCapacityCancelled({ repo, run, api })))
     return { action: "none", why: "not-a-capacity-cancel" };

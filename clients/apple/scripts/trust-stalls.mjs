@@ -61,13 +61,53 @@ export function trustStalls(text, limitSeconds = 5) {
   return { stalls, downloads };
 }
 
+const trustPeer =
+  /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2}):\d{2}\.\d+ .*trustd\[\d+:\w+\].* activating connection: .*name=com\.apple\.trustd\.peer\[(\d+)\]/u;
+
+export const trustFloodPerMinute = 300;
+
+export function busiestTrustPeer(text) {
+  const peers = new Map();
+  for (const line of text.split("\n")) {
+    const match = trustPeer.exec(line);
+    if (!match) continue;
+    const [, minute, pid] = match;
+    const peer = peers.get(pid) ?? { pid, connections: 0, minutes: new Map() };
+    peer.connections += 1;
+    peer.minutes.set(minute, (peer.minutes.get(minute) ?? 0) + 1);
+    peers.set(pid, peer);
+  }
+  let busiest = null;
+  for (const peer of peers.values())
+    if (!busiest || peer.connections > busiest.connections) busiest = peer;
+  if (!busiest) return null;
+  return {
+    pid: busiest.pid,
+    connections: busiest.connections,
+    minutes: busiest.minutes.size,
+    peakPerMinute: Math.max(...busiest.minutes.values()),
+  };
+}
+
 function main(file) {
-  const { stalls, downloads } = trustStalls(readFileSync(file, "utf8"));
+  const text = readFileSync(file, "utf8");
+  const { stalls, downloads } = trustStalls(text);
+  const busiest = busiestTrustPeer(text);
+  if (busiest)
+    console.log(
+      `IOS_E2E_TRUST_BUSIEST_PEER pid=${busiest.pid} connections=${busiest.connections} minutes=${busiest.minutes} peak_per_minute=${busiest.peakPerMinute}`,
+    );
   for (const at of downloads) console.log(`IOS_E2E_TRUST_STORE_DOWNLOAD at=${at}`);
   for (const stall of stalls) {
     console.log(
       `IOS_E2E_TRUST_STALL connection=${stall.connection} started=${stall.started} seconds=${stall.seconds ?? "never-returned"}`,
     );
+  }
+  if (busiest && busiest.peakPerMinute > trustFloodPerMinute) {
+    console.log(
+      `IOS_E2E_TRUST_FLOOD pid=${busiest.pid} peak_per_minute=${busiest.peakPerMinute} limit=${trustFloodPerMinute} one simulator process keeps the certificate service busy; see I-261130-njes`,
+    );
+    process.exitCode = 1;
   }
   if (downloads.length > 0 && process.env.GITHUB_ACTIONS === "true") {
     console.log(
@@ -75,18 +115,11 @@ function main(file) {
     );
     process.exitCode = 1;
   }
-  const testsPassed = process.env.HIMAWARI_E2E_TESTS_PASSED === "1";
-  const blocking = stalls.filter((stall) => stall.seconds !== null || !testsPassed);
-  if (blocking.length > 0) {
+  if (stalls.length > 0) {
     console.log(
       "IOS_E2E_TRUST_STALL_HELP the simulator took more than 5 seconds to check a server certificate; see I-261130-njes",
     );
     process.exit(1);
-  }
-  if (stalls.length > 0) {
-    console.log(
-      "IOS_E2E_TRUST_STALL_IGNORED every test passed and the check never came back: an unused connection the app dropped, not a stuck trust service; see I-261130-njes",
-    );
   }
 }
 

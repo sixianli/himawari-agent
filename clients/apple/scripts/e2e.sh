@@ -32,6 +32,8 @@ fi
 echo "IOS_E2E_SIMULATOR $udid"
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b
+"$here/pause-simulator-push-daemon.sh" "$udid"
+paused_at="$(date '+%Y-%m-%d %H:%M:%S')"
 
 signing=(
   CODE_SIGN_STYLE=Manual
@@ -52,7 +54,7 @@ elif ! xcodebuild build-for-testing \
   -destination "id=$udid" \
   -derivedDataPath "$derived" \
   "${signing[@]}" >"$work/build.log" 2>&1; then
-  grep -E 'error:' "$work/build.log" | head -50 || tail -50 "$work/build.log"
+  grep -E -A3 'error:' "$work/build.log" | head -80 || tail -50 "$work/build.log"
   echo "IOS_E2E_BUILD_FAILED"
   exit 1
 fi
@@ -107,12 +109,17 @@ xcrun simctl spawn "$udid" log show --last 60m --style compact \
 xcrun simctl spawn "$udid" log show --last 60m --style compact --info --debug \
   --predicate 'subsystem BEGINSWITH "win.siyi.himawari"' \
   >"$work/app-own.log" 2>&1
-xcrun simctl spawn "$udid" log show --last 60m --style compact --info \
+xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact --info \
   --predicate '(process == "Himawari" AND subsystem == "com.apple.network") OR process == "trustd"' \
   >"$work/network.log" 2>&1
-if [ "$status" -eq 0 ]; then tests_passed=1; else tests_passed=0; fi
-HIMAWARI_E2E_TESTS_PASSED="$tests_passed" node "$here/trust-stalls.mjs" "$work/network.log"
-trust=$?
+node "$here/trust-stalls.mjs" "$work/network.log" | tee "$work/trust.txt"
+trust=${PIPESTATUS[0]}
+peer="$(sed -n 's/^IOS_E2E_TRUST_BUSIEST_PEER pid=\([0-9]*\) .*/\1/p' "$work/trust.txt")"
+if [ -n "$peer" ]; then
+  echo "IOS_E2E_TRUST_BUSIEST_PEER_PROCESS $(ps -o command= -p "$peer" || echo exited)"
+  xcrun simctl spawn "$udid" log show --last 5m --style compact --info --debug \
+    --predicate "processID == $peer" >"$work/trust-peer.log" 2>&1 || true
+fi
 set -e
 echo "IOS_E2E_BACKEND_LOG"
 grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT|CONTROL|STREAM_OPEN) ' | head -120 || true
