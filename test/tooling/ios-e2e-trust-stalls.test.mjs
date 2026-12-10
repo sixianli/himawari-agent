@@ -249,4 +249,14 @@ describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占�
       /log show --start "\$paused_at" .*\n.*trustd.*\n\s*>"\$work\/network\.log"/u,
     );
   });
+
+  it("Apple 工作流里每次等模拟器开机完成后都暂停 apsd", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
+    const waits = [
+      ...text.matchAll(
+        /xcrun simctl bootstatus "([^"]+)" -b\n\s*clients\/apple\/scripts\/pause-simulator-push-daemon\.sh "\1"/gu,
+      ),
+    ];
+    expect(waits.length).toBe(text.match(/xcrun simctl bootstatus/gu).length);
+  });
 });
