@@ -222,18 +222,17 @@ describe("inbox", () => {
     runId: "run-1",
   };
 
-  it("renames the old table, drops the daily counter and its declined table", async () => {
+  it("renames the old table, drops the daily counter, its declined table and the settings table", async () => {
     const { tables } = await fixture();
     const names = tables();
-    expect(names).toEqual(
-      expect.arrayContaining(["inbox_events", "inbox_events_queue", "inbox_settings"]),
-    );
+    expect(names).toEqual(expect.arrayContaining(["inbox_events", "inbox_events_queue"]));
     for (const gone of [
       "think_inbox",
       "think_inbox_declined",
       "think_inbox_queue",
       "think_inbox_day",
       "think_settings",
+      "inbox_settings",
     ])
       expect(names).not.toContain(gone);
   });

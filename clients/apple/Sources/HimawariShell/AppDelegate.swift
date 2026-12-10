@@ -16,6 +16,7 @@ public final class HimawariAppDelegate: NSObject, UIApplicationDelegate {
         NotificationRouter.shared.install()
         #if os(iOS)
         HealthWake.install()
+        E2ENotificationProbe.scheduleIfRequested()
         #endif
         _ = AppModel.launched
         return true

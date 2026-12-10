@@ -15,6 +15,7 @@ import {
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -334,9 +335,7 @@ db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEX
 db.exec("CREATE TABLE owner_preferences (model_ref TEXT, thinking_level TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (model_ref TEXT, data_classification TEXT, source TEXT, status TEXT, reserved_at TEXT)");
 db.prepare("INSERT INTO owner_preferences VALUES (?, ?, ?)").run("kimi-chat", "medium", new Date().toISOString());
-db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());
-db.exec("CREATE TABLE inbox_settings (owner_id TEXT, agent_id TEXT, revision INTEGER, overrides TEXT, updated_at TEXT)");
-db.prepare("INSERT INTO inbox_settings VALUES (?, ?, ?, ?, ?)").run("owner-a", "agent-a", 2, '{"subthreadTreeBudgetDollars":2}', "2026-12-01T00:00:00.000Z");`,
+db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());`,
         database,
       ],
       { encoding: "utf8" },
@@ -371,9 +370,6 @@ db.prepare("INSERT INTO inbox_settings VALUES (?, ?, ?, ?, ?)").run("owner-a", "
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('OPS_OWNER_MODEL [{"model_ref":"kimi-chat"');
-    expect(child.stdout).toContain(
-      'OPS_INBOX_SETTINGS [{"owner_id":"owner-a","agent_id":"agent-a","revision":2,"overrides":"{\\"subthreadTreeBudgetDollars\\":2}","updated_at":"2026-12-01T00:00:00.000Z"}]',
-    );
     expect(child.stdout).toContain('"model_ref":"kimi-chat","data_classification":"private"');
     expect(child.stdout).toContain(
       'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi","allowedDataClassifications":["public","private"]}]',
@@ -441,7 +437,10 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
       HIMAWARI_OPS_DATABASE: database,
     });
     expect(child.status).toBe(0);
-    expect(child.stdout).toContain('OPS_TIMELINE_RUN {"id":"run:a","status":"completed"');
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_RUN {"id":"run:a","thread_id":"thread:a","status":"completed"',
+    );
+    expect(child.stdout).not.toContain("OPS_TIMELINE_WINDOW");
     expect(child.stdout).toContain('"total_ms":4000');
     expect(child.stdout).toContain(
       'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500]]',
@@ -480,7 +479,82 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("run-steps counts each recent run's tool records and how many can no longer be read, without any conversation text", () => {
+  it("run-timeline given a start time lists every run in the next three hours with subthread hand-backs and message commits, without any conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT, thread_id TEXT)");
+db.exec("CREATE TABLE subthreads (thread_id TEXT, parent_thread_id TEXT, matter TEXT, opened_by_run_id TEXT, brief_ref TEXT, result_ref TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE subthread_exchanges (thread_id TEXT, direction TEXT, kind TEXT, text_ref TEXT, created_at TEXT)");
+db.exec("CREATE TABLE thread_messages (thread_id TEXT, sequence INTEGER, role TEXT, content_ref TEXT, classification TEXT, committed_at TEXT)");
+db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+db.exec("CREATE TABLE attention_decisions (run_id TEXT, level TEXT, reason_code TEXT, decision_ref TEXT, decided_at TEXT)");
+db.exec("CREATE TABLE inbox_deliveries (run_id TEXT, result_ref TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("INSERT INTO attention_decisions VALUES ('run:sub', 'SILENT', 'NOT_WORTH_IT', 'payload:guangxi decision', '2026-12-07T00:09:01.000Z')");
+db.exec("INSERT INTO inbox_deliveries VALUES ('run:sub', 'payload:guangxi pdf', 'pending', '2026-12-07T00:09:02.000Z', '2026-12-07T00:09:03.000Z')");
+db.exec("INSERT INTO runs VALUES ('run:before', 'thread:main', 'completed', '2026-12-06T23:00:00.000Z', '2026-12-06T23:01:00.000Z')");
+db.exec("INSERT INTO runs VALUES ('run:ask', 'thread:main', 'completed', '2026-12-07T00:05:48.300Z', '2026-12-07T00:06:22.300Z')");
+db.exec("INSERT INTO runs VALUES ('run:sub', 'thread:sub', 'completed', '2026-12-07T00:06:00.000Z', '2026-12-07T00:09:00.000Z')");
+db.exec("INSERT INTO runs VALUES ('run:after', 'thread:main', 'completed', '2026-12-07T04:00:00.000Z', '2026-12-07T04:01:00.000Z')");
+db.exec("INSERT INTO trace_events VALUES ('run:sub', 1, 'runtime.tool_intent', 'payload:guangxi pdf', '2026-12-07T00:07:00.000Z', 'thread:sub')");
+db.exec("INSERT INTO subthreads VALUES ('thread:sub', 'thread:main', 'guangxi hotels', 'run:ask', 'payload:brief guangxi', 'payload:result guangxi', 'returned', '2026-12-07T00:06:00.000Z', '2026-12-07T00:09:00.000Z')");
+db.exec("INSERT INTO subthread_exchanges VALUES ('thread:sub', 'to_parent', 'result', 'payload:hotels in guilin', '2026-12-07T00:09:00.000Z')");
+db.exec("INSERT INTO payloads VALUES ('payload:answer', zeroblob(42))");
+db.exec("INSERT INTO thread_messages VALUES ('thread:main', 438, 'agent', 'payload:answer', 'sensitive', '2026-12-07T00:06:22.239Z')");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run(
+      "run-timeline",
+      directory,
+      { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+      "2026-12-07T00:05Z\n",
+    );
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW {"from":"2026-12-07T00:05:00.000Z","to":"2026-12-07T03:05:00.000Z","runs":2}',
+    );
+    expect(child.stdout).toContain('OPS_TIMELINE_RUN {"id":"run:ask","thread_id":"thread:main"');
+    expect(child.stdout).toContain('OPS_TIMELINE_RUN {"id":"run:sub","thread_id":"thread:sub"');
+    expect(child.stdout.indexOf("run:ask")).toBeLessThan(child.stdout.indexOf('"id":"run:sub"'));
+    expect(child.stdout).not.toContain('"id":"run:before"');
+    expect(child.stdout).not.toContain('"id":"run:after"');
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_SUBTHREADS [{"thread_id":"thread:sub","parent_thread_id":"thread:main","opened_by_run_id":"run:ask","status":"returned","has_result":1,"created_at":"2026-12-07T00:06:00.000Z","updated_at":"2026-12-07T00:09:00.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_EXCHANGES [{"thread_id":"thread:sub","direction":"to_parent","kind":"result","created_at":"2026-12-07T00:09:00.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_ATTENTION [{"run_id":"run:sub","level":"SILENT","reason_code":"NOT_WORTH_IT","decided_at":"2026-12-07T00:09:01.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_INBOX [{"run_id":"run:sub","status":"pending","created_at":"2026-12-07T00:09:02.000Z","updated_at":"2026-12-07T00:09:03.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_MESSAGES [{"thread_id":"thread:main","sequence":438,"role":"agent","classification":"sensitive","committed_at":"2026-12-07T00:06:22.239Z","bytes":42}]',
+    );
+    for (const leaked of ["guangxi", "guilin", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("run-timeline refuses a start time that is not a plain UTC time", () => {
+    const directory = temporary();
+    const { child } = run("run-timeline", directory, {}, "2026-12-07; rm -rf /\n");
+    expect(child.status).not.toBe(0);
+    expect(child.stderr).toContain("OPS_REFUSED TIMELINE_AT_INVALID");
+  });
+
+  it("run-steps counts each recent run's tool records, how many can no longer be read and how long the owner's words were, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
@@ -493,15 +567,18 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
 const [file, times] = [process.argv[1], JSON.parse(process.argv[2])];
 const db = new DatabaseSync(file);
 db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
-db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT)");
+db.exec("CREATE TABLE trace_events (id TEXT, run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT)");
 db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+db.exec("CREATE TABLE thread_messages (run_id TEXT, role TEXT, sequence INTEGER, content_ref TEXT)");
+db.exec("INSERT INTO payloads VALUES ('payload:asked dinner', x'0102030405')");
+db.exec("INSERT INTO thread_messages VALUES ('run:a', 'owner', 7, 'payload:asked dinner')");
 db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:main-abcdef', 'completed', ?, ?)").run(times[0], times[0]);
 db.prepare("INSERT INTO runs VALUES ('run:old', 'thread:main-abcdef', 'completed', ?, ?)").run(times[1], times[1]);
 db.exec("INSERT INTO payloads VALUES ('payload:kept dinner', x'00')");
 for (const [sequence, type, ref] of [[1, "runtime.tool_intent", "payload:kept dinner"], [2, "runtime.tool_result", "payload:gone dinner"], [3, "runtime.message", "payload:kept dinner"], [4, "runtime.completed", null]])
-  db.prepare("INSERT INTO trace_events VALUES ('run:a', ?, ?, ?, ?)").run(sequence, type, ref, times[0]);`,
+  db.prepare("INSERT INTO trace_events VALUES (?, 'run:a', ?, ?, ?, ?)").run("trace:" + "x".repeat(sequence), sequence, type, ref, times[0]);`,
         database,
-        JSON.stringify([at(10), at(60 * 72)]),
+        JSON.stringify([at(10), at(60 * 120)]),
       ],
       { encoding: "utf8" },
     );
@@ -513,7 +590,7 @@ for (const [sequence, type, ref] of [[1, "runtime.tool_intent", "payload:kept di
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('"id":"run:a","thread":"abcdef","status":"completed"');
     expect(child.stdout).toContain(
-      '"intents":1,"results":1,"messages":1,"unreadable":1,"events":4',
+      '"intents":1,"results":1,"messages":1,"unreadable":1,"events":4,"longest_event_id":10,"asked_bytes":5',
     );
     expect(child.stdout).not.toContain("run:old");
     expect(child.stdout).toContain("OPS_DONE");
@@ -1561,7 +1638,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       tool,
       `import sys, json\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n${behaviour}\n`,
     );
-    return { settings, tool, calls };
+    const systemdRun = path.join(directory, "systemd-run");
+    writeFileSync(
+      systemdRun,
+      '#!/bin/bash\nwhile [[ "$1" == --* || "$1" == -p ]]; do [[ "$1" == -p ]] && shift; shift; done\nexec "$@"\n',
+    );
+    chmodSync(systemdRun, 0o755);
+    return { settings, tool, calls, systemdRun };
   }
 
   const snapshots = [
@@ -1577,7 +1660,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 
   it("shows when each kind of backup last succeeded, the timers and the last results, without settings or journal text", () => {
     const directory = temporary();
-    const { settings, tool, calls } = backupTool(
+    const { settings, tool, calls, systemdRun } = backupTool(
       directory,
       `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
     );
@@ -1585,6 +1668,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toMatch(/OPS_BACKUP_TIMER himawari-backup\.timer ActiveState=active/);
@@ -1608,7 +1693,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 
   it("names only the error code when the snapshot list cannot be read", () => {
     const directory = temporary();
-    const { settings, tool } = backupTool(
+    const { settings, tool, systemdRun } = backupTool(
       directory,
       'print("BACKUP_REPOSITORY_UNREACHABLE: Fatal: unable to open rclone:himawari-oci:secret-bucket/restic", file=sys.stderr)\nsys.exit(1)',
     );
@@ -1616,6 +1701,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
     });
     expect(child.status).toBe(70);
     expect(child.stdout).toContain(
@@ -1648,7 +1735,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       rows: { totalRows: 12345, tables: 40, largest: { owner_secret_table: 9000 } },
       localRemoved: ["auto-daily-20261120T183900000Z"],
     };
-    const { settings, tool, calls } = backupTool(
+    const { settings, tool, calls, systemdRun } = backupTool(
       directory,
       `print("BACKUP_PASSED " + json.dumps(${JSON.stringify(summary)}))`,
     );
@@ -1656,6 +1743,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
     });
     expect(child.status, child.stderr).toBe(0);
@@ -1670,9 +1759,36 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_BACKUP_LATEST");
   });
 
+  it("samples disk, pressure, memory and a database read every few seconds while the hand backup runs", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seed = new DatabaseSync(database);
+    seed.exec("CREATE TABLE runs (id TEXT)");
+    seed.close();
+    const { settings, tool, systemdRun } = backupTool(
+      directory,
+      'import time\ntime.sleep(4)\nprint("BACKUP_PASSED {}")',
+    );
+    const { child } = run("backup-run", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "1",
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_STATE_ROOT: directory,
+      HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB db_read=\d+ms/,
+    );
+  }, 30000);
+
   it("reports a failed hand backup by its code only and fails the run", () => {
     const directory = temporary();
-    const { settings, tool } = backupTool(
+    const { settings, tool, systemdRun } = backupTool(
       directory,
       'print("BACKUP_FAILED BACKUP_COMMAND_FAILED: restic backup --json --host exit=1 secret-bucket denied", file=sys.stderr)\nsys.exit(1)',
     );
@@ -1680,6 +1796,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
     });
     expect(child.status).toBe(70);
@@ -1690,7 +1808,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 
   it("does not start a hand backup while a deploy holds the lock", async () => {
     const directory = temporary();
-    const { settings, tool, calls } = backupTool(directory, 'print("BACKUP_PASSED {}")');
+    const { settings, tool, calls, systemdRun } = backupTool(
+      directory,
+      'print("BACKUP_PASSED {}")',
+    );
     const lock = path.join(directory, "deploy.lock");
     const holder = spawn("flock", [lock, "sleep", "20"], { stdio: "ignore" });
     try {
@@ -1702,6 +1823,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         HIMAWARI_OPS_BACKUP: tool,
         HIMAWARI_OPS_BACKUP_SETTINGS: settings,
         HIMAWARI_OPS_PYTHON: "python3",
+        HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
         HIMAWARI_OPS_LOCK: lock,
       });
       expect(child.status).toBe(75);
@@ -1861,6 +1983,30 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
+
+  it("times the tool runner with the runtime of the release the service runs now", async () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-10-abc123");
+    const runtime = path.join(release, "runtime");
+    mkdirSync(path.join(runtime, "node_modules/@himawari-agent/agent-service"), {
+      recursive: true,
+    });
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(unit, `[Service]\nExecStart=${release}/bin/himawari serve\n`);
+    const { socketPath, seen, server } = await fakeComputers(directory);
+    try {
+      await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        HIMAWARI_OPS_INSTALL_ROOT: install,
+        HIMAWARI_OPS_UNIT_PATH: unit,
+        HIMAWARI_OPS_DOCKER: path.join(directory, "no-docker"),
+      });
+      expect(seen.filter((call) => call.runtime).map((call) => call.runtime)).toEqual([runtime]);
+    } finally {
+      server.close();
+    }
+  }, 30000);
 
   it("times the tool runner in a test computer that mounts a runtime a real computer uses and that still exists", async () => {
     const directory = temporary();
