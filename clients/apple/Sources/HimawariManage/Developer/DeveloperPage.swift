@@ -1,6 +1,9 @@
 import Charts
 import HimawariDesign
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct DeveloperPage: View {
     let store: DeveloperStore
@@ -337,7 +340,6 @@ struct DeveloperScatterView: View {
     private static let ticks: [Double] = [1, 3, 10, 30, 100, 300]
     private static let shown = 8
     private static let spanParts: Int64 = 24
-    private static let tapSlop: CGFloat = 10
 
     private var half: Int64 { (scatter.to - scatter.from) / Self.spanParts }
     private var top: Double { max(300, Double(scatter.points.map(\.ms).max() ?? 0) / 1000) }
@@ -421,16 +423,7 @@ struct DeveloperScatterView: View {
                 Rectangle()
                     .fill(Color.clear)
                     .contentShape(Rectangle())
-                    .simultaneousGesture(DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
-                            pick(drag.location, proxy: proxy, box: box)
-                        }
-                        .onEnded { drag in
-                            guard abs(drag.translation.width) < Self.tapSlop,
-                                  abs(drag.translation.height) < Self.tapSlop else { return }
-                            pick(drag.location, proxy: proxy, box: box)
-                        })
+                    .modifier(DeveloperChartPick { location in pick(location, proxy: proxy, box: box) })
             }
         }
         .frame(height: DesignTokens.Size.chartHeight)
@@ -505,6 +498,62 @@ struct DeveloperScatterView: View {
         return M.developerScatterLead(seconds: Int(scatter.thresholdMs / 1000), count: slow.count, parts: ranked)
     }
 }
+
+struct DeveloperChartPick: ViewModifier {
+    let moved: (CGPoint) -> Void
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .gesture(DeveloperChartTap(moved: moved))
+            .gesture(DeveloperSidewaysPan(moved: moved))
+        #else
+        content.gesture(DragGesture(minimumDistance: 0).onChanged { moved($0.location) })
+        #endif
+    }
+}
+
+#if os(iOS)
+struct DeveloperChartTap: UIGestureRecognizerRepresentable {
+    let moved: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        UITapGestureRecognizer()
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) {
+        guard recognizer.state == .ended else { return }
+        moved(context.converter.localLocation)
+    }
+}
+
+struct DeveloperSidewaysPan: UIGestureRecognizerRepresentable {
+    let moved: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        guard recognizer.state == .began || recognizer.state == .changed else { return }
+        moved(context.converter.localLocation)
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways {
+        Sideways()
+    }
+
+    final class Sideways: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+}
+#endif
 
 struct DeveloperPointRow: View {
     let point: DeveloperScatterPoint
