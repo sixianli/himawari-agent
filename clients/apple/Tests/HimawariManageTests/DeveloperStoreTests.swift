@@ -148,4 +148,32 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(groups.map(\.header), [nil, "按原因", nil])
         XCTAssertEqual(DeveloperFormat.text(3, "count"), "3")
     }
+
+    func testTheFirstTextScreenKeepsTheScatterUnderItsHeadlineAndTheSplitRowsUnderTheirBars() throws {
+        let row = #"{"title":"先调工具","titleTone":"ink","detail":null,"detailTone":"sub","value":"6.2s","valueTone":"ink","compare":"→ 41.5s","swatch":"tool","spark":null,"open":null}"#
+        let json = #"""
+        {"screen":"ttft","target":null,"title":"首字时间","range":{"from":0,"to":86400000},"blocks":[
+         {"kind":"headline","items":[{"value":"20%","valueTone":"red","label":"对话里 10 秒内出第一个字","sub":null,"subTone":"sub"}]},
+         {"kind":"scatter","from":0,"to":86400000,"thresholdMs":10000,"deploys":[3600000],
+          "legend":[{"swatch":"tool","label":"先调工具"}],
+          "points":[{"t":7200000,"ms":41500,"scale":1,"lead":"tool","parts":[{"swatch":"prep","share":0.05},{"swatch":"tool","share":0.85},{"swatch":"model","share":0.1}],"row":\#(row)}]},
+         {"kind":"section","title":"慢在哪"},
+         {"kind":"stack","head":null,"bars":[{"label":"全部轮次","total":"15.5s","scale":0.3,"segments":[{"swatch":"tool","share":0.4}]}],"legend":[],"caption":null},
+         {"kind":"card","rows":[\#(row),\#(row)]}]}
+        """#
+        let screen = try JSONDecoder().decode(DeveloperScreen.self, from: Data(json.utf8))
+        guard case .scatter(let scatter) = screen.blocks[1], case .stack(let bars) = screen.blocks[3],
+              case .card(let rows) = screen.blocks[4] else {
+            return XCTFail("expected a scatter, a stack and a card")
+        }
+        XCTAssertEqual(scatter.points.first?.lead, "tool")
+        XCTAssertEqual(scatter.points.first?.parts.map(\.swatch), ["prep", "tool", "model"])
+        XCTAssertEqual(scatter.thresholdMs, 10_000)
+        XCTAssertEqual(bars.first?.total, "15.5s")
+        XCTAssertEqual(rows.first?.compare, "→ 41.5s")
+        XCTAssertEqual(rows.first?.swatch, "tool")
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.items.count), [2, 3])
+        XCTAssertEqual(groups.map(\.header), [nil, "慢在哪"])
+    }
 }

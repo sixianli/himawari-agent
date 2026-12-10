@@ -12,6 +12,13 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
     public var attempts: Int
     public var lastErrorCode: String?
     public var id: String { message.messageId }
+
+    public init(message: OutgoingMessage, state: OutboxState, attempts: Int, lastErrorCode: String?) {
+        self.message = message
+        self.state = state
+        self.attempts = attempts
+        self.lastErrorCode = lastErrorCode
+    }
 }
 
 public protocol MessageSender: Sendable {

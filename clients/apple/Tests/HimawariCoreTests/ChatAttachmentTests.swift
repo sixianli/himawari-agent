@@ -24,6 +24,30 @@ import Testing
         }
     }
 
+    @Test func theBubbleShownBeforeUploadingLaysOutLikeTheSentMessageWithTheLocalPhoto() async throws {
+        let place = SharedPlace(latitude: 34.70251, longitude: 135.49594, accuracy: 12.4, address: "大阪市北区梅田一丁目")
+        let chosen = [
+            ChatAttachment(id: "P1", name: "照片", content: .image(data: Data([1, 2, 3]), mimeType: "image/png")),
+            ChatAttachment(id: "F1", name: "合同.pdf", content: .text("正文", kind: .pdf), originalBytes: 677_000),
+            ChatAttachment(name: "我现在的位置", content: .place(place)),
+        ]
+        let early = MessageAttachments.provisional(text: "这是哪", attachments: chosen)
+        #expect(early.images == ["local:P1": Data([1, 2, 3])])
+        let exchange = RecordingExchange([
+            ok(config()),
+            ok(#"{"ref":"payload:img"}"#, status: 201),
+            ok(#"{"ref":"payload:pdf"}"#, status: 201),
+        ])
+        let sent = try await api(exchange).compose(text: "这是哪", attachments: chosen, requestId: "REQ", images: nil)
+        let before = MessageAttachments.shown(early.text)
+        let after = MessageAttachments.shown(sent)
+        #expect(before.text == after.text)
+        #expect(before.attachments.map(\.name) == after.attachments.map(\.name))
+        #expect(before.attachments.map(\.kind) == after.attachments.map(\.kind))
+        #expect(before.attachments.map(\.ref) == ["local:P1", "local:F1"])
+        #expect(MessageAttachments.places(early.text) == MessageAttachments.places(sent))
+    }
+
     @Test func aPhotoIsUploadedButALocationGoesInTheMessageAsAPlaceNotAFile() async throws {
         let exchange = RecordingExchange([
             ok(config()),

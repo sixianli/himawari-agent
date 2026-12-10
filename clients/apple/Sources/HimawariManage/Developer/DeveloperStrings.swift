@@ -16,6 +16,25 @@ extension M {
     static var developerRangeStart: String { text("开始", ja: "開始", en: "Start") }
     static var developerRangeEnd: String { text("结束", ja: "終了", en: "End") }
     static var developerRangeSecond: String { text("秒", ja: "秒", en: "Second") }
+    static var developerScatterHint: String { text("在图上拖选一段看轮次", ja: "グラフをドラッグして範囲内の回を表示", en: "Drag across the chart to list runs") }
+    static var developerScatterClear: String { text("清除", ja: "クリア", en: "Clear") }
+    static var developerScatterEmpty: String { text("这一段没有轮次", ja: "この範囲に回はありません", en: "No runs in this span") }
+    static func developerScatterSpan(from start: String, to end: String, count: Int) -> String {
+        text("\(start) – \(end) · \(count) 轮", ja: "\(start) – \(end) · \(count) 回", en: "\(start) – \(end) · \(count) runs")
+    }
+    static func developerScatterLead(seconds: Int, count: Int, parts: [(String, Int)]) -> String {
+        let zh = parts.map { "\($0.0) \($0.1) 轮" }.joined(separator: "，")
+        let ja = parts.map { "\($0.0) \($0.1) 回" }.joined(separator: "、")
+        let en = parts.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        return text(
+            "超过 \(seconds) 秒的 \(count) 轮里，最大头是：\(zh)",
+            ja: "\(seconds) 秒を超えた \(count) 回で一番大きいのは：\(ja)",
+            en: "Of \(count) runs over \(seconds) s, most time went to: \(en)")
+    }
+    static func developerScatterMore(_ count: Int) -> String {
+        text("还有 \(count) 轮，拖窄一点或放大时间范围", ja: "ほかに \(count) 回。範囲を狭めるか期間を広げてください", en: "\(count) more. Narrow the span or widen the time range")
+    }
+    static func developerSeconds(_ seconds: Int) -> String { "\(seconds)s" }
     static func developerRangeLine(from start: Date, to end: Date) -> String {
         let format = Date.FormatStyle()
             .month(.twoDigits).day(.twoDigits)

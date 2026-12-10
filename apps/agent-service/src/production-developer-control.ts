@@ -21,6 +21,7 @@ import { DAY_MS } from "./developer-screens/format.js";
 import { homeScreen } from "./developer-screens/home.js";
 import { type ReleaseHistory, readReleaseHistory } from "./developer-screens/release-history.js";
 import { runsScreen } from "./developer-screens/runs.js";
+import { ttftScreen } from "./developer-screens/ttft.js";
 
 export const PRODUCTION_DEVELOPER_OPERATIONS = Object.freeze(["developer.screen.read"] as const);
 
@@ -47,6 +48,7 @@ const SCREENS: Partial<
   failed: { title: "失败", build: failedScreen },
   cause: { title: "失败原因", build: causeScreen, questions: true },
   runs: { title: "所有轮次", build: runsScreen, questions: true },
+  ttft: { title: "首字时间", build: ttftScreen, questions: true },
 };
 
 export interface ProductionDeveloperControlOptions {
@@ -78,7 +80,13 @@ function reachable(row: DeveloperRow): DeveloperRow {
 }
 
 function onlyReachable(block: DeveloperBlock): DeveloperBlock {
-  return block.kind === "card" ? { ...block, rows: block.rows.map(reachable) } : block;
+  if (block.kind === "card") return { ...block, rows: block.rows.map(reachable) };
+  if (block.kind === "scatter")
+    return {
+      ...block,
+      points: block.points.map((point) => ({ ...point, row: reachable(point.row) })),
+    };
+  return block;
 }
 
 export class ProductionDeveloperControl {

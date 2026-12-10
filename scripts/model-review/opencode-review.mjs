@@ -1662,36 +1662,56 @@ function changedOutside(repo, from, to, ledgerPath) {
   return result.stdout.split("\0").filter((file) => file && !file.startsWith(`${ledgerPath}/`));
 }
 
+const OWN_DIFF_ARGS = [
+  "diff",
+  "-U0",
+  "--binary",
+  "--inter-hunk-context=0",
+  "--no-textconv",
+  "--no-ext-diff",
+  "--no-renames",
+];
+
+function diffSectionsByFile(repo, baseCommit, commit, names) {
+  const whole = spawnSync("git", [...OWN_DIFF_ARGS, baseCommit, commit], {
+    cwd: repo,
+    maxBuffer: 1 << 28,
+  });
+  if (whole.status !== 0 || whole.error) return null;
+  const text = whole.stdout.toString("latin1");
+  const starts = [];
+  for (const match of text.matchAll(/^diff --git /gm)) starts.push(match.index);
+  if (starts.length !== names.length) return null;
+  const sections = new Map();
+  names.forEach((name, index) => {
+    sections.set(name, text.slice(starts[index], starts[index + 1] ?? text.length));
+  });
+  return sections;
+}
+
+function diffSectionOf(repo, baseCommit, commit, file) {
+  const diff = spawnSync("git", [...OWN_DIFF_ARGS, baseCommit, commit, "--", `:(literal)${file}`], {
+    cwd: repo,
+    maxBuffer: 1 << 28,
+  });
+  return diff.status !== 0 || diff.stdout.length === 0 ? null : diff.stdout.toString("latin1");
+}
+
 function ownChangePrints(repo, commit, mainRef, ledgerPath, only) {
   const base = gitStatus(["merge-base", mainRef, commit], repo);
   if (base.status !== 0) return null;
   const baseCommit = base.stdout.trim();
   const names = gitStatus(["diff", "-z", "--no-renames", "--name-only", baseCommit, commit], repo);
   if (names.status !== 0) return null;
+  const all = names.stdout.split("\0").filter(Boolean);
+  const sections = diffSectionsByFile(repo, baseCommit, commit, all);
   const prints = new Map();
-  for (const file of names.stdout.split("\0")) {
-    if (!file || file.startsWith(`${ledgerPath}/`) || (only && !only.has(file))) continue;
+  for (const file of all) {
+    if (file.startsWith(`${ledgerPath}/`) || (only && !only.has(file))) continue;
     if (file.includes("\uFFFD")) return null;
-    const diff = spawnSync(
-      "git",
-      [
-        "diff",
-        "-U0",
-        "--binary",
-        "--inter-hunk-context=0",
-        "--no-textconv",
-        "--no-ext-diff",
-        "--no-renames",
-        baseCommit,
-        commit,
-        "--",
-        `:(literal)${file}`,
-      ],
-      { cwd: repo, maxBuffer: 1 << 28 },
-    );
-    if (diff.status !== 0 || diff.stdout.length === 0) return null;
-    const stable = diff.stdout
-      .toString("latin1")
+    const section = sections?.get(file) ?? diffSectionOf(repo, baseCommit, commit, file);
+    if (section === null || section.length === 0) return null;
+    const stable = section
       .split("\n")
       .filter((line) => !line.startsWith("@@ ") && !line.startsWith("index "))
       .join("\n");

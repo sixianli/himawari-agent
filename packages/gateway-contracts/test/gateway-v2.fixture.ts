@@ -719,6 +719,7 @@ export const governanceMessages = [
             detailTone: "sub",
             value: "2 / 46 轮",
             valueTone: "red",
+            compare: null,
             swatch: null,
             spark: { values: [0, 1, null, 1], ticks: [0.5] },
             open: { screen: "failed", target: null },

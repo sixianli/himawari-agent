@@ -35,6 +35,7 @@ public final class ChatStore {
     public internal(set) var details: [String: ThreadDetail] = [:]
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
+    public internal(set) var preparing: [OutboxItem] = []
     private var sending: [String: OutgoingMessage] = [:]
     public internal(set) var streaming: [String: StreamingReply] = [:] {
         didSet { syncStreamingRuns() }
@@ -81,6 +82,9 @@ public final class ChatStore {
     @ObservationIgnored private let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
     @ObservationIgnored private var attachmentImages: [String: Data] = [:]
+    @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
+    @ObservationIgnored private var preparingTasks: [String: Task<String, Error>] = [:]
+    @ObservationIgnored private var preparingWithdrawn: Set<String> = []
     @ObservationIgnored private var wantedThreadId: String?
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
@@ -121,6 +125,7 @@ public final class ChatStore {
             guard let self else { return }
             for await items in await outbox.updates() {
                 queued = items
+                settlePreparing(Set(items.map(\.id)))
             }
         })
         tasks.append(Task { [weak self] in
@@ -205,7 +210,12 @@ public final class ChatStore {
     }
 
     public func queuedMessages(in threadId: String) -> [OutboxItem] {
-        queued.filter { $0.message.threadId == threadId }
+        let listed = Set(queued.map(\.id))
+        return (queued + preparing.filter { !listed.contains($0.id) }).filter { $0.message.threadId == threadId }
+    }
+
+    public func isPreparing(in threadId: String) -> Bool {
+        preparing.contains { $0.message.threadId == threadId && $0.state == .sending }
     }
 
     private func syncStreamingRuns() {
@@ -477,21 +487,89 @@ public final class ChatStore {
             await send(text, in: threadId, spoken: spoken, messageId: messageId)
             return
         }
-        let composed = try await api.compose(
-            text: text.trimmingCharacters(in: .whitespacesAndNewlines),
-            attachments: attachments,
-            requestId: requestId,
-            images: images
-        )
-        let sentImages = attachments.compactMap { attachment -> Data? in
-            if case let .image(data, _) = attachment.content { data } else { nil }
-        }
-        let refs = MessageAttachments.shown(composed).attachments.filter { $0.kind == .image }.map(\.ref)
-        if refs.count == sentImages.count {
-            for (ref, data) in zip(refs, sentImages) { attachmentImages[ref] = data }
-        }
-        await send(composed, in: threadId, spoken: spoken, messageId: messageId)
+        guard !frozen else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let early = MessageAttachments.provisional(text: trimmed, attachments: attachments)
+        for (ref, data) in early.images { attachmentImages[ref] = data }
+        let revision = details[threadId]?.thread.revision ?? threads.first(where: { $0.threadId == threadId })?.revision ?? createdRevisions[threadId] ?? 1
+        let shown = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: early.text, createdAt: Date(), spoken: spoken)
+        preparingWork[messageId] = PreparedSend(text: trimmed, attachments: attachments, requestId: requestId, spoken: spoken)
+        preparing.append(OutboxItem(message: shown, state: .sending, attempts: 0, lastErrorCode: nil))
+        try await prepare(messageId)
     }
+
+    public func withdrawPreparing(in threadId: String) {
+        for item in preparing where item.message.threadId == threadId && item.state == .sending {
+            preparingWithdrawn.insert(item.id)
+            preparingTasks[item.id]?.cancel()
+        }
+    }
+
+    private func prepare(_ messageId: String) async throws {
+        guard let work = preparingWork[messageId], let index = preparing.firstIndex(where: { $0.id == messageId }) else { return }
+        let threadId = preparing[index].message.threadId
+        preparing[index].state = .sending
+        let api = api
+        let images = images
+        let upload = Task { try await api.compose(text: work.text, attachments: work.attachments, requestId: work.requestId, images: images) }
+        preparingTasks[messageId] = upload
+        let watchdog = Task {
+            try? await Task.sleep(for: Self.uploadLimit)
+            upload.cancel()
+        }
+        defer {
+            watchdog.cancel()
+            preparingTasks[messageId] = nil
+        }
+        let outcome: Result<String, Error>
+        do {
+            outcome = .success(try await upload.value)
+        } catch {
+            outcome = .failure(error)
+        }
+        if preparingWithdrawn.remove(messageId) != nil {
+            dropPreparing(messageId)
+            throw CancellationError()
+        }
+        switch outcome {
+        case let .success(composed):
+            let sentImages = work.attachments.compactMap { attachment -> Data? in
+                if case let .image(data, _) = attachment.content { data } else { nil }
+            }
+            let refs = MessageAttachments.shown(composed).attachments.filter { $0.kind == .image }.map(\.ref)
+            if refs.count == sentImages.count {
+                for (ref, data) in zip(refs, sentImages) { attachmentImages[ref] = data }
+            }
+            preparingWork[messageId] = nil
+            if let shown = preparing.firstIndex(where: { $0.id == messageId }) {
+                let early = preparing[shown].message
+                preparing[shown].message = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: early.expectedRevision, text: composed, createdAt: early.createdAt, spoken: work.spoken)
+                preparing[shown].state = .waiting
+            }
+            await send(composed, in: threadId, spoken: work.spoken, messageId: messageId)
+        case let .failure(error):
+            if let problem = error as? ChatAttachmentProblem, problem != .uploadFailed {
+                dropPreparing(messageId)
+                throw problem
+            }
+            if let failed = preparing.firstIndex(where: { $0.id == messageId }) {
+                preparing[failed].state = .failed
+                preparing[failed].attempts += 1
+            }
+        }
+    }
+
+    private func dropPreparing(_ messageId: String) {
+        preparingWork[messageId] = nil
+        preparing.removeAll { $0.id == messageId }
+    }
+
+    private func settlePreparing(_ listed: Set<String>) {
+        guard preparing.contains(where: { listed.contains($0.id) && preparingWork[$0.id] == nil }) else { return }
+        preparing.removeAll { listed.contains($0.id) && preparingWork[$0.id] == nil }
+    }
+
+    static let uploadLimit: Duration = .seconds(90)
 
     public func attachmentImage(_ ref: String) async -> Data? {
         if let known = attachmentImages[ref] { return known }
@@ -503,12 +581,21 @@ public final class ChatStore {
     }
 
     public func retry(_ messageId: String) async {
+        if preparingWork[messageId] != nil {
+            try? await prepare(messageId)
+            return
+        }
         await outbox.retry(messageId)
         if connection != .online { events.reconnectNow() }
         await flush()
     }
 
     public func discard(_ messageId: String) async {
+        if preparingWork[messageId] != nil {
+            preparingTasks[messageId]?.cancel()
+            dropPreparing(messageId)
+            return
+        }
         await outbox.discard(messageId)
     }
 
@@ -541,10 +628,12 @@ public final class ChatStore {
             for result in results {
                 switch result {
                 case let .delivered(messageId, _):
+                    settlePreparing([messageId])
                     guard let message = sending.removeValue(forKey: messageId) else { continue }
                     accepted.append(message)
                     if !deliveredThreads.contains(message.threadId) { deliveredThreads.append(message.threadId) }
                 case let .rejected(messageId, _):
+                    settlePreparing([messageId])
                     sending[messageId] = nil
                 case .retryLater:
                     break
@@ -706,4 +795,11 @@ enum StreamingLog {
         logger.notice("cleared run=\(runId, privacy: .public) ownRunListed=\(ownRunListed) runs=\(runs) characters=\(characters)")
         #endif
     }
+}
+
+struct PreparedSend {
+    let text: String
+    let attachments: [ChatAttachment]
+    let requestId: String
+    let spoken: Bool
 }

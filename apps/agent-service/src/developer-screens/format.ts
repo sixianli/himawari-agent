@@ -57,6 +57,7 @@ export function row(input: Partial<DeveloperRow> & { title: string }): Developer
     detailTone: input.detailTone ?? "sub",
     value: input.value ?? null,
     valueTone: input.valueTone ?? "ink",
+    compare: input.compare ?? null,
     swatch: input.swatch ?? null,
     spark: input.spark ?? null,
     open: input.open ?? null,

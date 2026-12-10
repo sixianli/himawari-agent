@@ -681,7 +681,7 @@ export async function processQueue({
       for (const { number, files } of refused)
         await eject(
           number,
-          `GitHub 拒绝了带它的候选分支（${files.slice(0, 5).join("、")}）：合并队列用的 GitHub App 没有 \`workflows\` 权限（日志：refusing to allow a GitHub App to create or update workflow）。给 App 加上 Workflows 读写权限并在安装处接受后，重新加 \`${queueLabel}\` 标签即可；在那之前请先把最新 main 合进来，ci/required 绿了再直接合并。`,
+          `GitHub 拒绝了带它的候选分支（${files.slice(0, 5).join("、")}）：推送用的令牌没有 \`workflows\` 权限（日志：refusing to allow a GitHub App to create or update workflow）。队列的检出必须用合并队列 App 的令牌（.github/workflows/merge-queue.yml 里 checkout 的 token），App 要有 Workflows 读写权限；请把最新 main 合进来后重新加 \`${queueLabel}\` 标签，仍被拒就找 CI 线程。`,
         );
       return;
     }

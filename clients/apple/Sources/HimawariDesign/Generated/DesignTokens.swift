@@ -6,6 +6,8 @@ public enum DesignTokens {
         public static let bubble = PaletteToken(light: RGBA(red: 239 / 255, green: 239 / 255, blue: 236 / 255, alpha: 1), dark: RGBA(red: 44 / 255, green: 44 / 255, blue: 43 / 255, alpha: 1))
         public static let bubbleCode = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.06))
         public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 233 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 51 / 255, green: 48 / 255, blue: 45 / 255, alpha: 1))
+        public static let chartPrep = PaletteToken(light: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1), dark: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1))
+        public static let chartTool = PaletteToken(light: RGBA(red: 201 / 255, green: 162 / 255, blue: 39 / 255, alpha: 1), dark: RGBA(red: 212 / 255, green: 176 / 255, blue: 60 / 255, alpha: 1))
         public static let danger = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 1))
         public static let fill = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.06), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.08))
         public static let fill2 = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.15))
@@ -98,13 +100,20 @@ public enum DesignTokens {
         public static let pillSmall: CGFloat = 36
         public static let rowGap: CGFloat = 14
         public static let rowMinHeight: CGFloat = 60
+        public static let scatterDot: CGFloat = 6
+        public static let scatterDotPicked: CGFloat = 9
+        public static let segmentBar: CGFloat = 12
+        public static let segmentBarThin: CGFloat = 6
         public static let sheetPaddingTop: CGFloat = 16
         public static let sheetPaddingHorizontal: CGFloat = 16
         public static let sheetPaddingBottom: CGFloat = 40
         public static let sparkHeight: CGFloat = 28
         public static let sparkWidth: CGFloat = 56
         public static let speakButton: CGFloat = 64
+        public static let stackLabelWidth: CGFloat = 64
+        public static let stackTotalWidth: CGFloat = 44
         public static let streamingDot: CGFloat = 9
+        public static let swatchDot: CGFloat = 8
         public static let switchWidth: CGFloat = 52
         public static let switchHeight: CGFloat = 32
         public static let switchKnob: CGFloat = 28
@@ -140,6 +149,11 @@ public enum DesignTokens {
     }
 
     public enum Opacity {
+        public static let chartBand: Double = 0.05
+        public static let chartDot: Double = 0.75
+        public static let chartDotDim: Double = 0.2
+        public static let chartPick: Double = 0.18
+        public static let chartThreshold: Double = 0.5
         public static let emptyMark: Double = 0.55
         public static let watchHalo: Double = 0.3
         public static let watchPressed: Double = 0.7
