@@ -920,6 +920,8 @@ if [[ "$action" == backup-run ]]; then
   take_lock
   run_work="$(mktemp -d)"
   trap 'rm -rf "$run_work"' EXIT
+  echo "OPS_BACKUP_SIZES $(for item in "$database" "$database-wal" "$state_root/data/payload-ciphertext" "$state_root/recovery-points"; do printf '%s=%sMB ' "$(basename "$item")" "$(du -sm "$item" 2>/dev/null | cut -f1 || echo 0)"; done)"
+  echo "OPS_BACKUP_WRITEBACK $(for key in dirty_background_bytes dirty_bytes dirty_background_ratio dirty_ratio; do printf '%s=%s ' "$key" "$(cat "/proc/sys/vm/$key" 2>/dev/null || echo unknown)"; done)"
   sample_device="$(basename "$(df --output=source "$state_root" 2>/dev/null | tail -1)")"
   (cd /tmp && "$node_bin" --no-warnings - "$database" "$sample_device" "$run_work/done" "$state_root/.ops-fsync-probe" <<'JS'
 const fs = require("node:fs");
@@ -956,7 +958,7 @@ const disk = () => {
 const memory = () => {
   const text = fs.readFileSync("/proc/meminfo", "utf8");
   const value = (name) => Math.round(Number(new RegExp(`${name}:\\s+(\\d+)`).exec(text)?.[1] ?? 0) / 1024);
-  return `avail=${value("MemAvailable")}MB swap_used=${value("SwapTotal") - value("SwapFree")}MB`;
+  return `avail=${value("MemAvailable")}MB swap_used=${value("SwapTotal") - value("SwapFree")}MB dirty=${value("Dirty")}MB writeback=${value("Writeback")}MB`;
 };
 const phase = () => {
   let listing = "";
@@ -1004,8 +1006,7 @@ JS
   ) &
   sampler=$!
   sleep "$sample_pad_seconds"
-  io_limit="${HIMAWARI_DEPLOY_IO_BACKUP_BYTES:-15M}"
-  (cd /tmp && "$systemd_run_bin" --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 -p IOReadBandwidthMax="$state_root $io_limit" -p IOWriteBandwidthMax="$state_root $io_limit" "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
+  (cd /tmp && "$systemd_run_bin" --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
   run_status=$?
   sleep "$sample_pad_seconds"
   touch "$run_work/done"
