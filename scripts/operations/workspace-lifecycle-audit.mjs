@@ -25,6 +25,7 @@ export const AUDIT_REVIEWED_MIGRATIONS = Object.freeze([
   "20261125110947",
   "20261207011928",
   "20261207114234",
+  "20261210004401",
 ]);
 const sections = ["executions", "legacy", "queue", "environments"];
 function assertArgument(condition) {
