@@ -1,0 +1,32 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "导入记忆前查重：换了说法算同一件事，多了新信息或只是话题相关不算",
+  "features": ["memory"],
+  "set": "regression",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/background-prompts-eval/questions.json",
+      "list": "questions",
+      "id": "id",
+      "where": {
+        "prompt": ["memory.import-duplicate-question"]
+      }
+    }
+  ],
+  "watch": [
+    "packages/platform-node/src/memory-import-duplicate-decision.ts",
+    "packages/application/src/services/memory-import-duplicates.ts",
+    "scripts/evals/background-prompts-live.eval.ts",
+    "test/fixtures/background-prompts-eval/**"
+  ],
+  "prompts": ["memory.import-duplicate-question"],
+  "judges": ["scripts/evals/background-prompts-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "EVAL_PROMPT=memory.import-duplicate-question npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/background-prompts-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.05
+  }
+}
