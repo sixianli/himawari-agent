@@ -17,8 +17,10 @@ const ALL_SCENES_FILES = [
 const AUDIT_NEUTRAL = [
   /^clients\/apple\/App\/UITests\//u,
   /^clients\/apple\/scripts\//u,
+  /^clients\/apple\/ui-test-map\.json$/u,
   /\.md$/u,
   /^clients\/apple\/Sources\/[^/]+\/Resources\/.*\.(md|txt)$/u,
+  /^clients\/apple\/Sources\/[^/]+\/Changes\/.*\.txt$/u,
   /^clients\/apple\/Tests\//u,
   /^clients\/apple\/Sources\/[^/]+Tests?\//u,
 ];
