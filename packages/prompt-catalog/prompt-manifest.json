@@ -414,6 +414,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "inbox.events.preface.subthread-results": {
+    "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
+    "changedIn": "子线程交回后主对话的回答直接显示",
+    "reason": "I-261207 广西 PDF 做好了却存成内部消息：子线程交回结果是用户交代的事的后续，这一轮最后写的回答和文件直接交给用户"
+  },
   "inbox.memory-saved": {
     "sha256": "2e44c36e7b437e44c11c73796494ae8ce321448d9ec7f09c7c07125101fdd485",
     "changedIn": "提示词改版 PR②",

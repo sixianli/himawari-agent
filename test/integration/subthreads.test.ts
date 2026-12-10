@@ -1192,7 +1192,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.query("SELECT COUNT(*) AS n FROM inbox_events")).toEqual([{ n: 0 }]);
   });
 
-  it("keeps a plan, refuses to hand back while a to-do is open, then wakes the main conversation with the result", async () => {
+  it("[I-261210-simu] keeps a plan, refuses to hand back while a to-do is open, then wakes the main conversation and shows its answer to the owner", async () => {
     const f = await fixture();
     const { subthread, runId: ownerRun } = await f.open();
     await f.finish(await f.mainThread.ensure(), ownerRun);
@@ -1259,6 +1259,7 @@ describe("subthreads opened by the main conversation", () => {
     const event = (await f.text(message?.content_ref ?? "")) ?? "";
     expect(event).toContain(`子线程 ${subthread}（找牙医）result`);
     expect(event).toContain("A 诊所评价最好");
+    expect(event).toContain("这一轮你最后写的回答会直接显示给用户");
     expect(await f.externalContent.readThread(main)).toEqual([]);
     const viewed = (await f.call(toMain.runId, "subthread_view", {
       subthread,
@@ -1269,12 +1270,31 @@ describe("subthreads opened by the main conversation", () => {
     expect(viewed.value.history).toHaveLength(5);
     await f.finish(main, toMain.runId);
     await toMain.handled;
+    const answer = f.query<{ id: string; internal: number }>(
+      "SELECT id, internal FROM thread_messages WHERE run_id = ? AND role = 'agent'",
+      toMain.runId,
+    );
+    expect(answer).toMatchObject([{ internal: 0 }]);
+    const shown = await f.repository
+      .threadRepository()
+      .listMessages(OWNER_ID, AGENT_ID, main, 0, 50);
+    expect(shown.map(({ id }) => id)).toContain(answer[0]?.id);
+    expect(f.query("SELECT 1 FROM decision_ledger WHERE kind = 'proactive'")).toEqual([]);
     const finished = await f.repository.webPush().listFinishedRuns({
       ...scope,
       afterCursor: "2000-01-01T00:00:00.000Z|",
       limit: 50,
     });
-    expect(finished.map(({ runId }) => runId)).toEqual([ownerRun]);
+    expect(
+      finished.map(({ runId, answersOwner, replyMessageId }) => ({
+        runId,
+        answersOwner,
+        replyMessageId,
+      })),
+    ).toEqual([
+      { runId: ownerRun, answersOwner: false, replyMessageId: expect.any(String) },
+      { runId: toMain.runId, answersOwner: true, replyMessageId: answer[0]?.id },
+    ]);
   });
 
   it("wakes the main conversation for a question but only notes plain progress", async () => {
