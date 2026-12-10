@@ -756,8 +756,12 @@ describe("[R2-L4][prod-sandbox-D2-admin] offline reservation administration", ()
       if (table !== "schema_migration_ledger" && table !== "schema_metadata")
         expect(
           migrated[table]?.map((row) =>
-            table === "threads"
-              ? Object.fromEntries(Object.entries(row).filter(([column]) => column !== "origin"))
+            table === "threads" || table === "runs"
+              ? Object.fromEntries(
+                  Object.entries(row).filter(
+                    ([column]) => column !== "origin" && column !== "answer_visible",
+                  ),
+                )
               : row,
           ),
         ).toEqual(rows);

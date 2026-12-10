@@ -921,11 +921,23 @@ if [[ "$action" == backup-run ]]; then
   run_work="$(mktemp -d)"
   trap 'rm -rf "$run_work"' EXIT
   sample_device="$(basename "$(df --output=source "$state_root" 2>/dev/null | tail -1)")"
-  (cd /tmp && "$node_bin" --no-warnings - "$database" "$sample_device" "$run_work/done" <<'JS'
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$sample_device" "$run_work/done" "$state_root/.ops-fsync-probe" <<'JS'
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const { execFileSync } = require("node:child_process");
-const [databasePath, device, doneFile] = process.argv.slice(2);
+const [databasePath, device, doneFile, fsyncFile] = process.argv.slice(2);
+const fsyncTime = () => {
+  const begun = process.hrtime.bigint();
+  try {
+    const handle = fs.openSync(fsyncFile, "w", 0o600);
+    fs.writeSync(handle, Buffer.alloc(4096, 1));
+    fs.fsyncSync(handle);
+    fs.closeSync(handle);
+    return `${Number(process.hrtime.bigint() - begun) / 1e6 | 0}ms`;
+  } catch (error) {
+    return `error:${String(error.code ?? error.message).slice(0, 40)}`;
+  }
+};
 const started = Date.now();
 const pressure = (kind) => {
   try {
@@ -979,11 +991,14 @@ const tick = () => {
     : "disk=n/a";
   previous = current;
   previousAt = now;
-  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()}`);
+  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()} fsync=${fsyncTime()}`);
 };
 const timer = setInterval(() => {
   tick();
-  if (fs.existsSync(doneFile)) clearInterval(timer);
+  if (fs.existsSync(doneFile)) {
+    clearInterval(timer);
+    fs.rmSync(fsyncFile, { force: true });
+  }
 }, 3000);
 JS
   ) &

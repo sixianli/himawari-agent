@@ -408,8 +408,8 @@ export class ProductionWebPush {
       : [];
     for (const run of runs) {
       if (Date.parse(now) - Date.parse(run.finishedAt) >= RUN_WINDOW_MS) continue;
-      if (run.startedBy === "external_event") continue;
-      if (run.startedBy === "user_message" && run.status === "completed" && run.replyMessageId) {
+      const reply = run.startedBy === "user_message" || run.answersOwner;
+      if (reply && run.status === "completed" && run.replyMessageId) {
         items.push({
           ...scope,
           sourceKey: await herWordsPushKey({ messageId: run.replyMessageId }),
@@ -421,6 +421,7 @@ export class ProductionWebPush {
         });
         continue;
       }
+      if (run.answersOwner || run.startedBy === "external_event") continue;
       items.push({
         ...scope,
         sourceKey: `run:${run.runId}:${run.status}${run.resultUnconfirmed ? ":unconfirmed" : ""}`,
