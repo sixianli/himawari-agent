@@ -142,6 +142,7 @@
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
+        "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -160,6 +161,12 @@
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
+    },
+    {
+      "feature": "点通知：点横幅打开 App 不闪退",
+      "scenes": [],
+      "checks": "App 自己发一条本地通知，在系统横幅上点一下，App 仍在前台、有窗口、没有退出",
+      "tests": ["HimawariUITests/ApprovalsTests/testTappingANotificationBannerKeepsTheAppRunning"]
     },
     {
       "feature": "要你同意：列表、详情",

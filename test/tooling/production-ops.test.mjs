@@ -15,6 +15,7 @@ import {
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -334,9 +335,7 @@ db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEX
 db.exec("CREATE TABLE owner_preferences (model_ref TEXT, thinking_level TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (model_ref TEXT, data_classification TEXT, source TEXT, status TEXT, reserved_at TEXT)");
 db.prepare("INSERT INTO owner_preferences VALUES (?, ?, ?)").run("kimi-chat", "medium", new Date().toISOString());
-db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());
-db.exec("CREATE TABLE inbox_settings (owner_id TEXT, agent_id TEXT, revision INTEGER, overrides TEXT, updated_at TEXT)");
-db.prepare("INSERT INTO inbox_settings VALUES (?, ?, ?, ?, ?)").run("owner-a", "agent-a", 2, '{"subthreadTreeBudgetDollars":2}', "2026-12-01T00:00:00.000Z");`,
+db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());`,
         database,
       ],
       { encoding: "utf8" },
@@ -371,9 +370,6 @@ db.prepare("INSERT INTO inbox_settings VALUES (?, ?, ?, ?, ?)").run("owner-a", "
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('OPS_OWNER_MODEL [{"model_ref":"kimi-chat"');
-    expect(child.stdout).toContain(
-      'OPS_INBOX_SETTINGS [{"owner_id":"owner-a","agent_id":"agent-a","revision":2,"overrides":"{\\"subthreadTreeBudgetDollars\\":2}","updated_at":"2026-12-01T00:00:00.000Z"}]',
-    );
     expect(child.stdout).toContain('"model_ref":"kimi-chat","data_classification":"private"');
     expect(child.stdout).toContain(
       'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi","allowedDataClassifications":["public","private"]}]',
@@ -1642,7 +1638,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       tool,
       `import sys, json\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n${behaviour}\n`,
     );
-    return { settings, tool, calls };
+    const systemdRun = path.join(directory, "systemd-run");
+    writeFileSync(
+      systemdRun,
+      '#!/bin/bash\nwhile [[ "$1" == --* || "$1" == -p ]]; do [[ "$1" == -p ]] && shift; shift; done\nexec "$@"\n',
+    );
+    chmodSync(systemdRun, 0o755);
+    return { settings, tool, calls, systemdRun };
   }
 
   const snapshots = [
@@ -1658,7 +1660,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 
   it("shows when each kind of backup last succeeded, the timers and the last results, without settings or journal text", () => {
     const directory = temporary();
-    const { settings, tool, calls } = backupTool(
+    const { settings, tool, calls, systemdRun } = backupTool(
       directory,
       `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
     );
@@ -1666,6 +1668,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toMatch(/OPS_BACKUP_TIMER himawari-backup\.timer ActiveState=active/);
@@ -1689,7 +1693,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 
   it("names only the error code when the snapshot list cannot be read", () => {
     const directory = temporary();
-    const { settings, tool } = backupTool(
+    const { settings, tool, systemdRun } = backupTool(
       directory,
       'print("BACKUP_REPOSITORY_UNREACHABLE: Fatal: unable to open rclone:himawari-oci:secret-bucket/restic", file=sys.stderr)\nsys.exit(1)',
     );
@@ -1697,6 +1701,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
     });
     expect(child.status).toBe(70);
     expect(child.stdout).toContain(
@@ -1729,7 +1735,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       rows: { totalRows: 12345, tables: 40, largest: { owner_secret_table: 9000 } },
       localRemoved: ["auto-daily-20261120T183900000Z"],
     };
-    const { settings, tool, calls } = backupTool(
+    const { settings, tool, calls, systemdRun } = backupTool(
       directory,
       `print("BACKUP_PASSED " + json.dumps(${JSON.stringify(summary)}))`,
     );
@@ -1737,6 +1743,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
     });
     expect(child.status, child.stderr).toBe(0);
@@ -1751,9 +1759,36 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_BACKUP_LATEST");
   });
 
+  it("samples disk, pressure, memory and a database read every few seconds while the hand backup runs", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seed = new DatabaseSync(database);
+    seed.exec("CREATE TABLE runs (id TEXT)");
+    seed.close();
+    const { settings, tool, systemdRun } = backupTool(
+      directory,
+      'import time\ntime.sleep(4)\nprint("BACKUP_PASSED {}")',
+    );
+    const { child } = run("backup-run", directory, {
+      HIMAWARI_OPS_BACKUP: tool,
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "1",
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_STATE_ROOT: directory,
+      HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB db_read=\d+ms/,
+    );
+  }, 30000);
+
   it("reports a failed hand backup by its code only and fails the run", () => {
     const directory = temporary();
-    const { settings, tool } = backupTool(
+    const { settings, tool, systemdRun } = backupTool(
       directory,
       'print("BACKUP_FAILED BACKUP_COMMAND_FAILED: restic backup --json --host exit=1 secret-bucket denied", file=sys.stderr)\nsys.exit(1)',
     );
@@ -1761,6 +1796,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
     });
     expect(child.status).toBe(70);
@@ -1771,7 +1808,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 
   it("does not start a hand backup while a deploy holds the lock", async () => {
     const directory = temporary();
-    const { settings, tool, calls } = backupTool(directory, 'print("BACKUP_PASSED {}")');
+    const { settings, tool, calls, systemdRun } = backupTool(
+      directory,
+      'print("BACKUP_PASSED {}")',
+    );
     const lock = path.join(directory, "deploy.lock");
     const holder = spawn("flock", [lock, "sleep", "20"], { stdio: "ignore" });
     try {
@@ -1783,6 +1823,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         HIMAWARI_OPS_BACKUP: tool,
         HIMAWARI_OPS_BACKUP_SETTINGS: settings,
         HIMAWARI_OPS_PYTHON: "python3",
+        HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
         HIMAWARI_OPS_LOCK: lock,
       });
       expect(child.status).toBe(75);
@@ -1942,6 +1983,30 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).not.toContain("INSTRUCTION-HIDDEN-TEXT");
   });
+
+  it("times the tool runner with the runtime of the release the service runs now", async () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-10-abc123");
+    const runtime = path.join(release, "runtime");
+    mkdirSync(path.join(runtime, "node_modules/@himawari-agent/agent-service"), {
+      recursive: true,
+    });
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(unit, `[Service]\nExecStart=${release}/bin/himawari serve\n`);
+    const { socketPath, seen, server } = await fakeComputers(directory);
+    try {
+      await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        HIMAWARI_OPS_INSTALL_ROOT: install,
+        HIMAWARI_OPS_UNIT_PATH: unit,
+        HIMAWARI_OPS_DOCKER: path.join(directory, "no-docker"),
+      });
+      expect(seen.filter((call) => call.runtime).map((call) => call.runtime)).toEqual([runtime]);
+    } finally {
+      server.close();
+    }
+  }, 30000);
 
   it("times the tool runner in a test computer that mounts a runtime a real computer uses and that still exists", async () => {
     const directory = temporary();

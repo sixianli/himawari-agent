@@ -5,6 +5,7 @@ import SwiftUI
 struct AboutPage: View {
     let server: String?
     var status: ServerStatusStore? = nil
+    var openChangelog: (() -> Void)? = nil
     let back: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -30,6 +31,14 @@ struct AboutPage: View {
                 SettingsRow(icon: nil, title: M.aboutServer, detail: server ?? M.aboutNotConnected)
                 if server != nil, let status {
                     SettingsRow(icon: nil, title: M.aboutService, value: Self.serviceLine(status.phase))
+                }
+            }
+            if let openChangelog, !Changelog.bundled().isEmpty {
+                SettingsGroup(label: nil) {
+                    Button(action: openChangelog) {
+                        SettingsRow(icon: nil, title: M.changelogTitle, chevron: true)
+                    }
+                    .buttonStyle(.pressable)
                 }
             }
             SettingsGroup(label: M.aboutLicenses) {

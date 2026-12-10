@@ -28,6 +28,8 @@ service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
 backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
 backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
+systemd_run_bin="${HIMAWARI_OPS_SYSTEMD_RUN:-/usr/bin/systemd-run}"
+sample_pad_seconds="${HIMAWARI_OPS_SAMPLE_PAD_SECONDS:-15}"
 unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
 runuser_bin="${HIMAWARI_OPS_RUNUSER:-runuser}"
 stress_bin="${HIMAWARI_OPS_STRESS_NG:-/usr/bin/stress-ng}"
@@ -88,7 +90,6 @@ const dreams = all("SELECT b.id, b.status, b.attempts, b.error_code, b.started_a
 console.log(`OPS_MEMORY_DREAMS ${JSON.stringify(dreams)}`);
 console.log(`OPS_MEMORY_DREAM_ITEMS ${JSON.stringify(Array.isArray(dreams) && dreams.length > 0 ? all("SELECT i.ordinal, i.action, i.memory_id, i.before_revision, i.after_revision, i.undone_revision, m.category, m.status, m.tentative, m.inference, m.evidence_verified, m.confidence_permille, m.revision, m.superseded_by FROM memory_change_batch_items i LEFT JOIN memory_records m ON m.id = i.memory_id WHERE i.batch_id = ? ORDER BY i.ordinal LIMIT 200", dreams[0].id) : [])}`);
 console.log(`OPS_OWNER_MODEL ${JSON.stringify(all("SELECT model_ref, thinking_level, updated_at FROM owner_preferences"))}`);
-console.log(`OPS_INBOX_SETTINGS ${JSON.stringify(all("SELECT owner_id, agent_id, revision, overrides, updated_at FROM inbox_settings"))}`);
 console.log(`OPS_MODEL_INVOCATIONS ${JSON.stringify(all("SELECT model_ref, data_classification, source, status, count(*) AS n, max(reserved_at) AS last FROM model_invocation_identities WHERE reserved_at > ? GROUP BY model_ref, data_classification, source, status ORDER BY last", since))}`);
 let descriptors;
 try {
@@ -620,9 +621,14 @@ computers_probe() {
   echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
   echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
-  local probe_runtime=""
-  local candidate
-  for candidate in $("$docker_bin" ps --all --filter label=io.himawari.computer.runtime --format '{{.Label "io.himawari.computer.runtime"}}' 2>/dev/null); do
+  local probe_runtime="" candidate serving releases_pattern
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  if [[ -n "$serving" ]]; then
+    candidate="$(find "$serving" -maxdepth 5 -type d -path '*/node_modules/@himawari-agent/agent-service' 2> /dev/null | head -1)"
+    [[ -n "$candidate" ]] && probe_runtime="${candidate%/node_modules/@himawari-agent/agent-service}"
+  fi
+  [[ -n "$probe_runtime" ]] || for candidate in $("$docker_bin" ps --all --filter label=io.himawari.computer.runtime --format '{{.Label "io.himawari.computer.runtime"}}' 2>/dev/null); do
     [[ -d "$candidate" ]] && { probe_runtime="$candidate"; break; }
   done
   (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" "$probe_runtime" <<'JS'
@@ -686,7 +692,7 @@ const verdict = (name, pass, detail) => {
   if (!pass) failed += 1;
   console.log(`OPS_PROBE ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify(detail)}`);
 };
-const runnerTiming = "const { execFileSync } = require(\"node:child_process\");\nconst fs = require(\"node:fs\");\nconst root = \"/opt/himawari/node_modules/@himawari-agent\";\nconst runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;\nif (!fs.existsSync(runner)) { console.log(\"runner_missing\"); process.exit(0); }\nconst cache = \"/tmp/ops-probe-compile-cache\";\nconst time = (name, args, env = {}) => {\n  const started = Date.now();\n  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: \"ignore\", timeout: 60000 }); } catch {}\n  return `${name}=${Date.now() - started}`;\n};\nconst results = [\n  time(\"node\", [\"-e\", \"0\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runtime_pi_import\", [\"--input-type=module\", \"-e\", `await import(\"${root}/runtime-pi/dist/index.js\")`]),\n  time(\"runner_compile_cache_cold\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n  time(\"runner_compile_cache_warm\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n];\nlet files = 0;\nconst readStarted = Date.now();\nconst walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(\".js\") && files < 3000) { fs.readFileSync(full); files += 1; } } };\nwalk(\"/opt/himawari/node_modules\");\nresults.push(`read_${files}_js_files=${Date.now() - readStarted}`);\nfs.rmSync(cache, { recursive: true, force: true });\nconsole.log(results.join(\" \"));\n";
+const runnerTiming = "const { execFileSync } = require(\"node:child_process\");\nconst fs = require(\"node:fs\");\nconst root = \"/opt/himawari/node_modules/@himawari-agent\";\nconst runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;\nif (!fs.existsSync(runner)) { console.log(\"runner_missing\"); process.exit(0); }\nconst cache = \"/tmp/ops-probe-compile-cache\";\nconst time = (name, args, env = {}) => {\n  const started = Date.now();\n  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: \"ignore\", timeout: 60000 }); } catch {}\n  return `${name}=${Date.now() - started}`;\n};\nfs.mkdirSync(\"/home/himawari/workspace\", { recursive: true });\nconst listing = JSON.stringify({ schemaVersion: \"pi-container-runner.v1\", tool: \"ls\", toolCallId: \"ops-probe\", hostId: \"ops-probe\", canonicalRootId: \"ops-probe\", workspace: \"/home/himawari/workspace\", grantRef: \"ops-probe\", grantRevision: 1, authorizationRef: \"ops-probe\", access: \"read\", expiresAt: new Date(Date.now() + 600000).toISOString(), maxOutputBytes: 65536, parametersJson: \"{}\" });\nconst results = [\n  time(\"node\", [\"-e\", \"0\"]),\n  time(\"runner_ls\", [runner, listing]),\n  time(\"runner_ls\", [runner, listing]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runtime_pi_import\", [\"--input-type=module\", \"-e\", `await import(\"${root}/runtime-pi/dist/index.js\")`]),\n  time(\"runner_compile_cache_cold\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n  time(\"runner_compile_cache_warm\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n];\nlet files = 0;\nconst readStarted = Date.now();\nconst walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(\".js\") && files < 3000) { fs.readFileSync(full); files += 1; } } };\nwalk(\"/opt/himawari/node_modules\");\nresults.push(`read_${files}_js_files=${Date.now() - readStarted}`);\nfs.rmSync(cache, { recursive: true, force: true });\nconsole.log(results.join(\" \"));\n";
 const main = async () => {
   const write = await exec(owners.a, ["sh", "-c", 'printf %s "$1" > "$HOME/ops-probe.txt" && cat "$HOME/ops-probe.txt"', "sh", mark]);
   verdict("computer_runs_commands", write.exitCode === 0 && write.stdout === mark, { exitCode: write.exitCode, error: write.error, detail: write.detail, seconds: write.seconds });
@@ -914,8 +920,81 @@ if [[ "$action" == backup-run ]]; then
   take_lock
   run_work="$(mktemp -d)"
   trap 'rm -rf "$run_work"' EXIT
-  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
+  sample_device="$(basename "$(df --output=source "$state_root" 2>/dev/null | tail -1)")"
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$sample_device" "$run_work/done" <<'JS'
+const fs = require("node:fs");
+const { DatabaseSync } = require("node:sqlite");
+const { execFileSync } = require("node:child_process");
+const [databasePath, device, doneFile] = process.argv.slice(2);
+const started = Date.now();
+const pressure = (kind) => {
+  try {
+    const text = fs.readFileSync(`/proc/pressure/${kind}`, "utf8");
+    const some = /some avg10=([\d.]+)/.exec(text)?.[1];
+    const full = /full avg10=([\d.]+)/.exec(text)?.[1];
+    return `${some ?? "-"}/${full ?? "-"}`;
+  } catch {
+    return "n/a";
+  }
+};
+const disk = () => {
+  const row = fs.readFileSync("/proc/diskstats", "utf8").split("\n").map((line) => line.trim().split(/\s+/)).find((fields) => fields[2] === device);
+  return row ? { read: Number(row[5]), write: Number(row[9]), ticks: Number(row[12]) } : null;
+};
+const memory = () => {
+  const text = fs.readFileSync("/proc/meminfo", "utf8");
+  const value = (name) => Math.round(Number(new RegExp(`${name}:\\s+(\\d+)`).exec(text)?.[1] ?? 0) / 1024);
+  return `avail=${value("MemAvailable")}MB swap_used=${value("SwapTotal") - value("SwapFree")}MB`;
+};
+const phase = () => {
+  let listing = "";
+  try {
+    listing = execFileSync("ps", ["-eo", "args"], { encoding: "utf8" });
+  } catch {}
+  if (/backup create/.test(listing)) return "create";
+  if (/restic.*\bbackup\b/.test(listing)) return "upload";
+  if (/restic.*\b(forget|prune)\b/.test(listing)) return "retention";
+  if (/himawari-backup/.test(listing)) return "other";
+  return "none";
+};
+const query = () => {
+  const begun = process.hrtime.bigint();
+  try {
+    const database = new DatabaseSync(databasePath, { readOnly: true });
+    database.prepare("SELECT count(*) AS n FROM runs").get();
+    database.close();
+    return `${Number(process.hrtime.bigint() - begun) / 1e6 | 0}ms`;
+  } catch (error) {
+    return `error:${String(error.code ?? error.message).slice(0, 40)}`;
+  }
+};
+let previous = disk();
+let previousAt = Date.now();
+const tick = () => {
+  const now = Date.now();
+  const current = disk();
+  const seconds = (now - previousAt) / 1000;
+  const io = current && previous
+    ? `read=${((current.read - previous.read) * 512 / 1048576 / seconds).toFixed(1)}MB/s write=${((current.write - previous.write) * 512 / 1048576 / seconds).toFixed(1)}MB/s util=${Math.min(100, Math.round((current.ticks - previous.ticks) / (now - previousAt) * 100))}%`
+    : "disk=n/a";
+  previous = current;
+  previousAt = now;
+  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()}`);
+};
+const timer = setInterval(() => {
+  tick();
+  if (fs.existsSync(doneFile)) clearInterval(timer);
+}, 3000);
+JS
+  ) &
+  sampler=$!
+  sleep "$sample_pad_seconds"
+  io_limit="${HIMAWARI_DEPLOY_IO_BACKUP_BYTES:-15M}"
+  (cd /tmp && "$systemd_run_bin" --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 -p IOReadBandwidthMax="$state_root $io_limit" -p IOWriteBandwidthMax="$state_root $io_limit" "$python_bin" -I "$backup_bin" --settings "$backup_settings" run --reason manual) > "$run_work/out" 2> "$run_work/err"
   run_status=$?
+  sleep "$sample_pad_seconds"
+  touch "$run_work/done"
+  wait "$sampler"
   if [[ "$run_status" -ne 0 ]]; then
     echo "OPS_BACKUP_RUN failed code=$(backup_code "$run_work/err") exit=$run_status"
     backup_report || true
