@@ -21,3 +21,22 @@ public struct GlassMark: View {
             .overlay(Circle().strokeBorder(Color.hmGlassLine, lineWidth: DesignTokens.Chat.puckLine))
     }
 }
+
+#if os(iOS) || os(macOS)
+public struct GlassAvatar: View {
+    private let side: CGFloat
+    private let mood: AvatarMood
+
+    public init(side: CGFloat, mood: AvatarMood) {
+        self.side = side
+        self.mood = mood
+    }
+
+    public var body: some View {
+        AvatarView(mood: mood, side: side)
+            .frame(width: side, height: side)
+            .hmRaised(Circle(), fill: .ultraThinMaterial, shadow: DesignTokens.Shadows.puck)
+            .overlay(Circle().strokeBorder(Color.hmGlassLine, lineWidth: DesignTokens.Chat.puckLine))
+    }
+}
+#endif

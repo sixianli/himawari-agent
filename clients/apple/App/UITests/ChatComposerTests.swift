@@ -91,6 +91,23 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 3) { answer.frame == before }, "the answer did not settle back where it was after the menu closed: \(before) became \(answer.frame)")
     }
 
+    func testTheAvatarAtTheTopShowsWhatHimawariIsDoing() {
+        let idle = DemoApp.launch("04-chat")
+        XCTAssertTrue(avatar("idle", in: idle).waitForExistence(timeout: 10), "the quiet chat does not show the idle avatar")
+        XCTAssertFalse(avatar("working", in: idle).exists, "the quiet chat shows the avatar at work")
+        idle.terminate()
+        let working = DemoApp.launch("16-chat-states-5-answering")
+        XCTAssertTrue(avatar("working", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
+        working.terminate()
+        let offline = DemoApp.launch("16-chat-states-4-offline")
+        XCTAssertTrue(avatar("offline", in: offline).waitForExistence(timeout: 10), "the chat without a connection does not show the sleeping avatar")
+        XCTAssertFalse(avatar("idle", in: offline).exists, "the chat without a connection shows the idle avatar")
+    }
+
+    private func avatar(_ mood: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["chat.avatar.\(mood)"]
+    }
+
     func testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot() {
         let notice = SourceText.zh("HimawariChat", "chat.offline")
         let reconnecting = SourceText.zh("HimawariChat", "chat.reconnecting")
