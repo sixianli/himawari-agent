@@ -139,7 +139,7 @@ struct DeveloperBlocks: View {
                     itemView(item)
                 }
             } header: {
-                if let header = group.header { Text(header) }
+                if let header = group.header { Text(header).foregroundStyle(Color.hmMuted) }
             }
         }
     }
@@ -302,32 +302,71 @@ struct DeveloperStackView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {
             ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
-                HStack(spacing: SL.rowGap) {
-                    if let label = bar.label {
-                        Text(label)
-                            .font(.footnote)
-                            .foregroundStyle(Color.hmMuted)
-                            .frame(width: DesignTokens.Size.stackLabelWidth, alignment: .leading)
-                    }
-                    GeometryReader { box in
-                        let room = max(0, box.size.width - DesignTokens.Size.stackTotalWidth - SL.rowGap)
-                        HStack(spacing: SL.rowGap) {
-                            DeveloperSegments(segments: bar.segments, height: DesignTokens.Size.segmentBar)
-                                .frame(width: room * bar.scale)
-                            if let total = bar.total {
-                                Text(total)
-                                    .font(.footnote)
-                                    .monospacedDigit()
-                                    .foregroundStyle(Color.hmMuted)
-                                    .frame(width: DesignTokens.Size.stackTotalWidth, alignment: .trailing)
-                            }
-                        }
-                        .frame(maxHeight: .infinity)
-                    }
-                    .frame(minHeight: DesignTokens.Size.segmentBar)
-                }
-                .accessibilityElement(children: .combine)
+                DeveloperStackRow(bar: bar)
             }
+        }
+    }
+}
+
+struct DeveloperStackRow: View {
+    let bar: DeveloperStackBar
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SL.rowTextGap))
+            : AnyLayout(HStackLayout(spacing: SL.rowGap))
+        layout {
+            if let label = bar.label {
+                Text(label)
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmMuted)
+                    .frame(minWidth: DesignTokens.Size.stackLabelWidth, alignment: .leading)
+                    .layoutPriority(1)
+            }
+            DeveloperBarLayout(scale: bar.scale, totalRoom: DesignTokens.Size.stackTotalWidth, gap: SL.rowGap) {
+                DeveloperSegments(segments: bar.segments, height: DesignTokens.Size.segmentBar)
+                if let total = bar.total {
+                    Text(total)
+                        .font(.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.hmMuted)
+                        .fixedSize()
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(bar.spoken)
+    }
+}
+
+struct DeveloperBarLayout: Layout {
+    let scale: Double
+    let totalRoom: CGFloat
+    let gap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let total = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified) : .zero
+        let barHeight = subviews.first?.sizeThatFits(.unspecified).height ?? 0
+        let reserved = max(total.width, totalRoom) + gap
+        return CGSize(width: proposal.width ?? reserved, height: max(barHeight, total.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let bar = subviews.first else { return }
+        let total = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified) : .zero
+        let room = max(0, bounds.width - max(total.width, totalRoom) - gap)
+        let width = room * min(max(scale, 0), 1)
+        let barHeight = bar.sizeThatFits(.unspecified).height
+        bar.place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY - barHeight / 2),
+            proposal: ProposedViewSize(width: width, height: barHeight)
+        )
+        if subviews.count > 1 {
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX + width + gap, y: bounds.midY - total.height / 2),
+                proposal: ProposedViewSize(total)
+            )
         }
     }
 }

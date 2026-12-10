@@ -187,9 +187,15 @@ export function ttftScreen(context: ScreenContext): DeveloperBlock[] {
             head: null,
             bars: [known, slow].map((group, index) => {
               const total = totals[index] ?? 0;
+              const [label, whose] =
+                index === 0 ? ["全部轮次", "全部轮次"] : ["最慢 10%", "最慢 10% 的轮次"];
+              const parts = PARTS.map(
+                (part) => `${part.name} ${oneDecimal(average(group, part.key))}`,
+              ).join("，");
               return {
-                label: index === 0 ? "全部轮次" : "最慢 10%",
+                label,
                 total: `${(total / 1000).toFixed(1)}s`,
+                spoken: `${whose}平均 ${oneDecimal(total)}出第一个字：${parts}`,
                 scale: total / widest,
                 segments: PARTS.map((part) => ({
                   swatch: part.swatch,

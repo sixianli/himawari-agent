@@ -47,7 +47,7 @@ struct AddAppConnectionPage: View {
                 }
             } footer: {
                 if advanced {
-                    Text(M.connectionAddAdvancedNote)
+                    Text(M.connectionAddAdvancedNote).foregroundStyle(Color.hmMuted)
                 }
             }
         }

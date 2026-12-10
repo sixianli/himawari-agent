@@ -164,6 +164,8 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("· 对话").exists, "the picked span lists no runs")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["慢在哪"].firstMatch, in: app), "the first-text page does not split where the time went")
         XCTAssertTrue(line("→ 57.7s").exists, "the split rows do not compare all runs with the slowest tenth")
+        XCTAssertTrue(line("全部轮次平均 24.9 秒出第一个字：准备上下文 1.4 秒，先调工具 17.3 秒").exists, "VoiceOver does not read the all-runs bar as a sentence")
+        XCTAssertFalse(line("24.9s").exists, "VoiceOver still reads the all-runs bar as a label and a bare number")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("本该命中没命中 19 次"), in: app), "the cache line does not say how many misses were avoidable")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("所有轮次"), in: app), "the developer page has no line for all runs")
