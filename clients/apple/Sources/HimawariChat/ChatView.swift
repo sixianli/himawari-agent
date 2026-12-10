@@ -795,6 +795,7 @@ public struct ChatView: View {
             return
         }
         let requestId = sendRequestId
+        sendRequestId = OutgoingMessage.newId()
         attachments.removeAll { item in carried.contains { $0.id == item.id } }
         Task {
             do {
