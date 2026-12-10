@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { trustStalls } from "../../clients/apple/scripts/trust-stalls.mjs";
+import { busiestTrustPeer, trustStalls } from "../../clients/apple/scripts/trust-stalls.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const testflight403 = [
@@ -173,5 +173,90 @@ describe("端到端脚本", () => {
     expect(script.indexOf("trust-stalls.mjs")).toBeGreaterThan(
       script.indexOf('>"$work/network.log"'),
     );
+  });
+});
+
+describe("找出一直缠着证书校验服务的那个进程（build 479 的 network.log）", () => {
+  const build479 = [
+    "2026-12-09 23:44:59.120 Df trustd[1972:9d53] [com.apple.xpc:connection] [0x1019126c0] activating connection: mach=false listener=false peer=true name=com.apple.trustd.peer[1919].0x1019126c0",
+    "2026-12-09 23:45:37.202 Df trustd[1972:13311] [com.apple.xpc:connection] [0x101912940] activating connection: mach=false listener=false peer=true name=com.apple.trustd.peer[29917].0x101912940",
+    "2026-12-09 23:45:37.268 Df trustd[1972:9d53] [com.apple.xpc:connection] [0x1019126c0] activating connection: mach=false listener=false peer=true name=com.apple.trustd.peer[1919].0x1019126c0",
+    "2026-12-09 23:45:41.534 Df trustd[1972:13311] [com.apple.xpc:connection] [0x101912a80] activating connection: mach=false listener=false peer=true name=com.apple.trustd.peer[1919].0x101912a80",
+    "2026-12-09 23:45:41.534 Df trustd[1972:13311] [com.apple.xpc:connection] [0x1019126c0] invalidated because the client process (pid 1919) either cancelled the connection or exited",
+  ].join("\n");
+
+  it("按连接次数挑出最忙的进程，并给出每分钟最多几次", () => {
+    expect(busiestTrustPeer(build479)).toEqual({
+      pid: "1919",
+      connections: 3,
+      minutes: 2,
+      peakPerMinute: 2,
+    });
+  });
+
+  it("没有任何进程连证书校验服务时不报", () => {
+    expect(busiestTrustPeer(healthy)).toBeNull();
+  });
+});
+
+describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占满（I-261130-njes 第 12 次）", () => {
+  const flood = path.join(
+    repositoryRoot,
+    "test/fixtures/ios-e2e-trust/run-48430596030-trustd-2345.txt",
+  );
+  const checker = path.join(repositoryRoot, "clients/apple/scripts/trust-stalls.mjs");
+
+  it("build 479 那一分钟的真实日志（一个进程连了 378 次）会被拦下", () => {
+    const run = spawnSync(process.execPath, [checker, flood], { encoding: "utf8" });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("IOS_E2E_TRUST_FLOOD pid=1919 peak_per_minute=378");
+  });
+
+  it("同一分钟里去掉 apsd 那个进程，剩下的正常连接不拦", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "trust-flood-"));
+    const calm = path.join(dir, "network.log");
+    writeFileSync(
+      calm,
+      readFileSync(flood, "utf8")
+        .split("\n")
+        .filter((line) => !line.includes("peer[1919]"))
+        .join("\n"),
+    );
+    const run = spawnSync(process.execPath, [checker, calm], { encoding: "utf8" });
+    expect(run.stdout).not.toContain("IOS_E2E_TRUST_FLOOD");
+    expect(run.status).toBe(0);
+  });
+
+  it("每次在 GitHub 机器上开机的脚本，开机后都先暂停 apsd 再测", () => {
+    for (const name of ["e2e.sh", "ui-review.sh"]) {
+      const text = readFileSync(path.join(repositoryRoot, "clients/apple/scripts", name), "utf8");
+      const ready = text.indexOf("xcrun simctl bootstatus");
+      const pause = text.indexOf('pause-simulator-push-daemon.sh" "$udid"');
+      expect(ready, name).toBeGreaterThan(-1);
+      expect(pause, name).toBeGreaterThan(ready);
+    }
+    const pauser = readFileSync(
+      path.join(repositoryRoot, "clients/apple/scripts/pause-simulator-push-daemon.sh"),
+      "utf8",
+    );
+    expect(pauser).toContain("ApplePushService.framework/apsd");
+    expect(pauser).toContain("kill -STOP");
+    expect(pauser).toContain('pgrep -P "$launchd"');
+    const e2e = readFileSync(path.join(repositoryRoot, "clients/apple/scripts/e2e.sh"), "utf8");
+    const pausedAt = e2e.indexOf('paused_at="$(date');
+    expect(pausedAt).toBeGreaterThan(e2e.indexOf("pause-simulator-push-daemon.sh"));
+    expect(e2e).toMatch(
+      /log show --start "\$paused_at" .*\n.*trustd.*\n\s*>"\$work\/network\.log"/u,
+    );
+  });
+
+  it("Apple 工作流里每次等模拟器开机完成后都暂停 apsd", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
+    const waits = [
+      ...text.matchAll(
+        /xcrun simctl bootstatus "([^"]+)" -b\n\s*clients\/apple\/scripts\/pause-simulator-push-daemon\.sh "\1"/gu,
+      ),
+    ];
+    expect(waits.length).toBe(text.match(/xcrun simctl bootstatus/gu).length);
   });
 });

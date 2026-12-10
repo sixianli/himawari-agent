@@ -576,10 +576,15 @@ describe("TestFlight 工作流", () => {
   const workflow = parse(
     readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
   );
-  it("PR 上不打 Release 归档，只在 main 和手动触发时跑", () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
-    expect(workflow.on.push.branches).toEqual(["main"]);
-    expect(Object.keys(workflow.jobs)).toEqual(["upload", "claim"]);
+  it("每天 07:00 JST 定时出一次包，上一个包以来没改 App 就不出；Andy 要时手动出，合并不再触发", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(workflow.on.schedule).toEqual([{ cron: "0 22 * * *" }]);
+    expect(Object.keys(workflow.jobs)).toEqual(["changes", "upload", "installable", "claim"]);
+    expect(workflow.jobs.changes.if).toContain("github.ref == 'refs/heads/main'");
+    expect(workflow.jobs.changes.steps.at(-1).run).toContain("--changed-since-last-build");
+    expect(workflow.jobs.upload.needs).toBe("changes");
+    expect(workflow.jobs.upload.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(workflow.jobs.upload.if).toContain("needs.changes.outputs.client == 'true'");
   });
   it("读崩溃日志是单独的只读工作流，只能手动触发，不出包", () => {
     const crashes = parse(
@@ -609,11 +614,24 @@ describe("TestFlight 工作流", () => {
     expect(script).toMatch(/archive_and_upload\(\) \{[^}]*archive_app/su);
     expect(script).toMatch(/archive_app\(\) \{[^}]*check_entitlements/su);
   });
-  it("main 上失败时同样留言请改了苹果客户端的 PR 认领", () => {
-    expect(workflow.jobs.claim.needs).toEqual(["upload"]);
+  it("定时出包失败时同样留言请改了苹果客户端的 PR 认领", () => {
+    expect(workflow.jobs.claim.if).toContain("github.event_name == 'schedule'");
+    expect(workflow.jobs.claim.needs).toEqual(["changes", "upload", "installable"]);
     expect(workflow.jobs.claim.if).toContain("failure()");
     expect(workflow.jobs.claim.steps.at(-1).run).toBe(
-      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload",
+      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload testflight/installable",
+    );
+  });
+  it("上传成功后在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
+    const job = workflow.jobs.installable;
+    expect(job.needs).toEqual(["changes", "upload"]);
+    expect(job["runs-on"]).toMatch(/^ubuntu-/u);
+    expect(job.if).toContain("needs.upload.result == 'success'");
+    expect(job.steps.at(-1).run).toBe(
+      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
+    );
+    expect(job.steps.map((step) => step.run ?? "").join("\n")).toContain(
+      "clients/apple/scripts/testflight-notes.mjs",
     );
   });
 });
