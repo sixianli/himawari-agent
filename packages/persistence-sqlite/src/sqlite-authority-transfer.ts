@@ -663,7 +663,7 @@ export class SqliteAuthorityTransferAdapter implements AuthorityTransferPort {
         await restrictedDirectory(staging);
         await restrictedDirectory(path.join(staging, "data"));
         const snapshotPath = path.join(staging, "data", "product.sqlite");
-        await source.backup(snapshotPath);
+        await source.backup(snapshotPath, { progress: () => 0x7fffffff });
         await chmod(snapshotPath, 0o600);
         await this.#fault("export.after-snapshot", staging);
         const snapshot = new BetterSqlite3(snapshotPath);
