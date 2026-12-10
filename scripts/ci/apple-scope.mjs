@@ -226,6 +226,24 @@ export function changedFiles(base, head, git = execFileSync) {
   }
 }
 
+export async function pullRequestFiles({
+  repo = process.env.GITHUB_REPOSITORY,
+  number = process.env.PR_NUMBER,
+  getPages: readPages = getPages,
+} = {}) {
+  if (!repo || !number) return null;
+  try {
+    const listed = await readPages(
+      `repos/${repo}/pulls/${number}/files?per_page=100`,
+      (page) => page,
+    );
+    if (listed.length >= PULL_REQUEST_FILES_LIMIT) return null;
+    return listed.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+  } catch {
+    return null;
+  }
+}
+
 export async function sinceGreenBase({
   repo = process.env.GITHUB_REPOSITORY,
   runId = process.env.GITHUB_RUN_ID,
@@ -289,6 +307,7 @@ export async function sinceReleaseBase({
 export const TESTED_TITLE = "apple-tested";
 export const TESTED_MARK = /^APPLE_TESTED ([0-9a-f]{40})$/u;
 const PULL_REQUEST_RUNS_LOOKED_AT = 20;
+const PULL_REQUEST_FILES_LIMIT = 3000;
 
 export function pullRequestRunCovered(jobs) {
   const changes = jobs.filter((job) => job.name === "apple/changes");
@@ -370,8 +389,9 @@ export async function pullRequestScope({
   covered = sincePullRequestCovered,
   diff = changedFiles,
   scope = appleScope,
+  ownFiles,
 }) {
-  const files = diff(base, head);
+  const files = ownFiles ? await ownFiles() : diff(base, head);
   const own = await scope(files);
   if (!own.client && !own.e2e) return { ...own, files, since: null };
   const earlier = await covered();
@@ -399,7 +419,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [first, head = "HEAD"] = process.argv.slice(2);
   if (first === "--pull-request") {
     const [, base, tested = "HEAD"] = process.argv.slice(2);
-    const result = await pullRequestScope({ base, head: tested });
+    const result = await pullRequestScope({
+      base,
+      head: tested,
+      ownFiles: pullRequestFiles,
+    });
     process.stderr.write(
       `APPLE_SCOPE client=${result.client} e2e=${result.e2e} mac=${result.mac} scroll=${result.scroll} base=${base || "none"} files=${result.files === null ? "unknown" : result.files.length}${result.since ? ` covered_by_run=${result.since.runId} covered_commit=${result.since.tested} changed_since=${result.since.files}` : " covered_by_run=none"}\n`,
     );
