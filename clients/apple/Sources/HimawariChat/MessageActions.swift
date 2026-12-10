@@ -55,15 +55,15 @@ struct MessageMenuItems: View {
     @ViewBuilder
     private var items: some View {
         if let reply = actions.reply {
-            Button(action: reply) { Label(L.text("chat.menu.reply"), systemImage: "arrowshape.turn.up.left") }
+            Button(action: reply) { Label(L.text("chat.menu.reply"), systemImage: MenuGlyph.reply.rawValue) }
         }
-        Button(action: actions.copy) { Label(L.text("chat.menu.copy"), systemImage: "doc.on.doc") }
-        Button(action: actions.select) { Label(L.text("chat.menu.select"), systemImage: "text.cursor") }
+        Button(action: actions.copy) { Label(L.text("chat.menu.copy"), systemImage: MenuGlyph.copy.rawValue) }
+        Button(action: actions.select) { Label(L.text("chat.menu.select"), systemImage: MenuGlyph.select.rawValue) }
         if let why = actions.why {
-            Button(action: why) { Label(L.text("chat.menu.why"), systemImage: "questionmark.circle") }
+            Button(action: why) { Label(L.text("chat.menu.why"), systemImage: MenuGlyph.why.rawValue) }
         }
         if let steps = actions.steps {
-            Button(action: steps) { Label(L.text("chat.menu.steps"), systemImage: "list.bullet") }
+            Button(action: steps) { Label(L.text("chat.menu.steps"), systemImage: MenuGlyph.steps.rawValue) }
         }
     }
 }
@@ -72,15 +72,15 @@ extension MessageMenuItems {
     static func menu(_ actions: MessageMenuActions) -> UIMenu {
         var children: [UIMenuElement] = []
         if let reply = actions.reply {
-            children.append(UIAction(title: L.text("chat.menu.reply"), image: UIImage(systemName: "arrowshape.turn.up.left")) { _ in reply() })
+            children.append(UIAction(title: L.text("chat.menu.reply"), image: MenuGlyph.reply.image) { _ in reply() })
         }
-        children.append(UIAction(title: L.text("chat.menu.copy"), image: UIImage(systemName: "doc.on.doc")) { _ in actions.copy() })
-        children.append(UIAction(title: L.text("chat.menu.select"), image: UIImage(systemName: "text.cursor")) { _ in actions.select() })
+        children.append(UIAction(title: L.text("chat.menu.copy"), image: MenuGlyph.copy.image) { _ in actions.copy() })
+        children.append(UIAction(title: L.text("chat.menu.select"), image: MenuGlyph.select.image) { _ in actions.select() })
         if let why = actions.why {
-            children.append(UIAction(title: L.text("chat.menu.why"), image: UIImage(systemName: "questionmark.circle")) { _ in why() })
+            children.append(UIAction(title: L.text("chat.menu.why"), image: MenuGlyph.why.image) { _ in why() })
         }
         if let steps = actions.steps {
-            children.append(UIAction(title: L.text("chat.menu.steps"), image: UIImage(systemName: "list.bullet")) { _ in steps() })
+            children.append(UIAction(title: L.text("chat.menu.steps"), image: MenuGlyph.steps.image) { _ in steps() })
         }
         return UIMenu(title: actions.sentAt.map { BubbleTime.label($0, now: Date()) } ?? "", children: children)
     }

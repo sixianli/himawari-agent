@@ -359,7 +359,7 @@ final class AnswerCodeView: UIView, UIContextMenuInteractionDelegate {
         let side = DesignTokens.Size.minTapTarget
         button.frame = CGRect(x: box.frame.width - side - DesignTokens.Chat.codePadding + (side - DesignTokens.TypeScale.caption.size) / 2, y: 0, width: side, height: side)
         button.tintColor = UIColor(cgColor: palette.muted)
-        button.setImage(UIImage(systemName: "doc.on.doc", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+        button.setImage(MenuGlyph.copy.image(textStyle: .footnote), for: .normal)
         button.accessibilityLabel = L.text("chat.copyCode")
         button.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         addSubview(button)
@@ -386,12 +386,12 @@ final class AnswerCodeView: UIView, UIContextMenuInteractionDelegate {
     @objc private func copyTapped() {
         copy(box.source)
         Haptics.shared.report(.copied)
-        button.setImage(UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+        button.setImage(MenuGlyph.copied.image(textStyle: .footnote), for: .normal)
         copiedReset?.cancel()
         copiedReset = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled else { return }
-            self?.button.setImage(UIImage(systemName: "doc.on.doc", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+            self?.button.setImage(MenuGlyph.copy.image(textStyle: .footnote), for: .normal)
         }
     }
 

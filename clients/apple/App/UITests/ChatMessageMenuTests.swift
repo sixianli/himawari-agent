@@ -125,12 +125,13 @@ enum PixelSample {
         let scale = CGFloat(image.width) / frame.width
         let x = min(max(0, Int(((point.x - frame.minX) * scale).rounded())), image.width - 1)
         let y = min(max(0, Int(((point.y - frame.minY) * scale).rounded())), image.height - 1)
+        let onePixel = 1
         var pixel = [UInt8](repeating: 0, count: 4)
         let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(
                 data: buffer.baseAddress,
-                width: 1,
-                height: 1,
+                width: onePixel,
+                height: onePixel,
                 bitsPerComponent: 8,
                 bytesPerRow: 4,
                 space: CGColorSpaceCreateDeviceRGB(),
