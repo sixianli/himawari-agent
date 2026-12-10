@@ -27,6 +27,7 @@ describe("approval display facts", () => {
     expect(toolApprovalBodyText("bash", {})).toBeNull();
     expect(toolApprovalBodyText("bash", { command: "   " })).toBeNull();
     expect(toolApprovalBodyText("write", { content: 5 })).toBeNull();
+    expect(toolApprovalBodyText("move_directory", { path: "a", destination: "b" })).toBeNull();
     expect(
       toolApprovalBodyText("send_email", { to: "tanaka@example.com", body: "周五见", path: "x" }),
     ).toBeNull();
