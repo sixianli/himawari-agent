@@ -32,11 +32,17 @@ import Testing
     }
 
     @Test func aFinishedRunThatIsAlreadyLoadedIsNotFetchedAgainWhenItsRowReappears() {
-        #expect(!ExecutionRefresh.needed(loaded: true, runStatus: "completed"))
-        #expect(!ExecutionRefresh.needed(loaded: true, runStatus: "failed"))
-        #expect(!ExecutionRefresh.needed(loaded: true, runStatus: "cancelled"))
-        #expect(ExecutionRefresh.needed(loaded: true, runStatus: "running"))
-        #expect(ExecutionRefresh.needed(loaded: false, runStatus: "completed"))
-        #expect(ExecutionRefresh.needed(loaded: true, runStatus: nil))
+        #expect(!ExecutionRefresh.needed(loaded: true, loadedAfterEnd: true, runStatus: "completed"))
+        #expect(!ExecutionRefresh.needed(loaded: true, loadedAfterEnd: true, runStatus: "failed"))
+        #expect(!ExecutionRefresh.needed(loaded: true, loadedAfterEnd: true, runStatus: "cancelled"))
+        #expect(ExecutionRefresh.needed(loaded: true, loadedAfterEnd: false, runStatus: "running"))
+        #expect(ExecutionRefresh.needed(loaded: false, loadedAfterEnd: false, runStatus: "completed"))
+        #expect(ExecutionRefresh.needed(loaded: true, loadedAfterEnd: false, runStatus: nil))
+    }
+
+    @Test func stepsReadWhileTheRoundWasStillRunningAreReadAgainOnceItHasEnded() {
+        #expect(ExecutionRefresh.needed(loaded: true, loadedAfterEnd: false, runStatus: "completed"))
+        #expect(ExecutionRefresh.needed(loaded: true, loadedAfterEnd: false, runStatus: "failed"))
+        #expect(ExecutionRefresh.needed(loaded: true, loadedAfterEnd: false, runStatus: "cancelled"))
     }
 }
