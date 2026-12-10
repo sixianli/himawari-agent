@@ -141,14 +141,10 @@ final class AccessibilityAuditTests: XCTestCase {
     private static func heightScrollingTo(_ identity: ElementIdentity, in app: XCUIApplication) -> CGFloat? {
         let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
         let element = app.descendants(matching: identity.type).matching(predicate).firstMatch
-        var previous = app.windows.firstMatch.screenshot().pngRepresentation
-        for _ in 0...maxScrollPasses {
+        for _ in 0...maxScrollPasses * 2 {
             if element.exists, app.windows.firstMatch.frame.intersects(element.frame) { return element.frame.height }
             DemoApp.drag(app, contentUp: true)
             Thread.sleep(forTimeInterval: 0.6)
-            let current = app.windows.firstMatch.screenshot().pngRepresentation
-            if current == previous { break }
-            previous = current
         }
         return element.exists ? element.frame.height : nil
     }
