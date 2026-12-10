@@ -19,14 +19,22 @@ export function ascClient(env = process.env, missingCode = "ASC_MISSING") {
     });
     return `${header}.${payload}.${signature.toString("base64url")}`;
   };
-  return async function get(path) {
+  async function send(method, path, body) {
     const response = await fetch(`https://api.appstoreconnect.apple.com${path}`, {
-      headers: { authorization: `Bearer ${token()}` },
+      method,
+      headers: {
+        authorization: `Bearer ${token()}`,
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
     });
     const text = await response.text();
-    if (!response.ok) throw new Error(`${response.status} ${path} ${text.slice(0, 300)}`);
-    return JSON.parse(text);
-  };
+    if (!response.ok) throw new Error(`${response.status} ${method} ${path} ${text.slice(0, 300)}`);
+    return text ? JSON.parse(text) : {};
+  }
+  const get = (path) => send("GET", path);
+  get.send = send;
+  return get;
 }
 
 export async function findApp(get, bundleId) {

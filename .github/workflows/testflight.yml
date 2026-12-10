@@ -1,11 +1,7 @@
 name: TestFlight
 on:
-  push:
-    branches: [main]
-    paths:
-      - clients/apple/**
-      - test/ios-e2e/**
-      - .github/workflows/testflight.yml
+  schedule:
+    - cron: "0 22 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,9 +16,31 @@ env:
   HIMAWARI_BUILD_NUMBER: ${{ github.run_number }}
   HIMAWARI_SERVER_ORIGIN: ${{ vars.HIMAWARI_SERVER_ORIGIN }}
 jobs:
+  changes:
+    name: testflight/changes
+    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      client: ${{ steps.scope.outputs.client }}
+      previous: ${{ steps.scope.outputs.previous }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 看上一个成功出包以后有没有改 App，没改就不出包
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node clients/apple/scripts/testflight-notes.mjs --changed-since-last-build "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
   upload:
     name: testflight/upload
-    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.client == 'true' }}
     runs-on: macos-26
     timeout-minutes: 120
     environment: testflight
@@ -77,10 +95,40 @@ jobs:
       - name: 写运行摘要
         if: ${{ steps.keys.outputs.ready == 'true' }}
         run: echo "已上传 TestFlight，build 号 ${HIMAWARI_BUILD_NUMBER}（提交 ${GITHUB_SHA::8}）" >> "$GITHUB_STEP_SUMMARY"
+  installable:
+    name: testflight/installable
+    needs: [changes, upload]
+    if: ${{ needs.upload.result == 'success' && github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: testflight
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 写这次的测试内容（上一个成功出包以来改了 App 的 PR）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_BUILD_SHA: ${{ needs.changes.outputs.previous }}
+        run: |
+          node clients/apple/scripts/testflight-notes.mjs "$PREVIOUS_BUILD_SHA" "$GITHUB_SHA" "$HIMAWARI_BUILD_NUMBER" --json-out "$RUNNER_TEMP/changes.json" > "$RUNNER_TEMP/whats-new.txt"
+          cat "$RUNNER_TEMP/whats-new.txt"
+          { echo '```json'; cat "$RUNNER_TEMP/changes.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: 读回苹果那边这个 build 能不能装（处理完、没过期、出口合规齐），能装后写上测试内容
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40 --whats-new-file "$RUNNER_TEMP/whats-new.txt"
   claim:
     name: testflight/claim
-    needs: [upload]
-    if: ${{ failure() && github.event_name == 'push' }}
+    needs: [changes, upload, installable]
+    if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -94,4 +142,4 @@ jobs:
       - name: main 上失败时找出改了苹果客户端的 PR，在 PR 上留言请它的线程认领
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload
+        run: node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload testflight/installable

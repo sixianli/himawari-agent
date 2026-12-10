@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ascClient, findApp } from "./asc-api.mjs";
 
@@ -39,9 +40,31 @@ async function readBuilds(get, appId, filter) {
       .map((item) => [item.id, item.attributes.internalBuildState]),
   );
   return page.data.map((item) => ({
+    id: item.id,
     ...item.attributes,
     internalBuildState: details.get(item.relationships?.buildBetaDetail?.data?.id),
   }));
+}
+
+async function writeWhatsNew(get, buildId, whatsNew) {
+  const localizations = (await get(`/v1/builds/${buildId}/betaBuildLocalizations?limit=50`)).data;
+  if (localizations.length === 0) {
+    await get.send("POST", "/v1/betaBuildLocalizations", {
+      data: {
+        type: "betaBuildLocalizations",
+        attributes: { locale: "en-US", whatsNew },
+        relationships: { build: { data: { type: "builds", id: buildId } } },
+      },
+    });
+    console.log("ASC_WHATS_NEW created en-US");
+    return;
+  }
+  for (const item of localizations) {
+    await get.send("PATCH", `/v1/betaBuildLocalizations/${item.id}`, {
+      data: { type: "betaBuildLocalizations", id: item.id, attributes: { whatsNew } },
+    });
+    console.log(`ASC_WHATS_NEW updated ${item.attributes.locale}`);
+  }
 }
 
 function option(name) {
@@ -78,7 +101,11 @@ async function main() {
     );
     const verdict = judgeBuild(build);
     console.log(`${describeBuild(build)} -> ${verdict.state} ${verdict.reason}`);
-    if (verdict.state === "ready") return;
+    if (verdict.state === "ready") {
+      const notes = option("--whats-new-file");
+      if (notes) await writeWhatsNew(get, build.id, readFileSync(notes, "utf8"));
+      return;
+    }
     if (verdict.state === "failed") {
       console.error(`ASC_BUILD_NOT_INSTALLABLE ${version} ${verdict.reason}`);
       process.exit(1);
