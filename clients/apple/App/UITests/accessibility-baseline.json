@@ -5,11 +5,6 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
-    "key": "05-memory|light|contrast",
-    "count": 7,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
     "key": "06-memory-detail|dark|contrast",
     "count": 4,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
@@ -31,7 +26,7 @@
   },
   {
     "key": "15-sign-in-1-code|light|dynamicType",
-    "count": 3,
+    "count": 1,
     "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
   },
   {
@@ -71,7 +66,7 @@
   },
   {
     "key": "15-sign-in-4-server|light|contrast",
-    "count": 2,
+    "count": 1,
     "why": "系统表单、系统列表的分组标题和脚注用系统次要文字色，系统红色按钮在深色下也只是“接近通过”；照第 70 条用系统组件，不自己改色"
   },
   {
@@ -85,19 +80,9 @@
     "why": "系统表单里的网址输入框，审计认为最大字号下可能被截断；照第 70 条用系统 TextField，交 iPhone 编码线程复查"
   },
   {
-    "key": "16-chat-states-1-empty|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
-  },
-  {
     "key": "16-chat-states-3-sending|light|dynamicType",
     "count": 5,
     "why": "PR 1042 把 iPhone 聊天记录换成 UICollectionView 后多出来的“(no element)”项，审计拿不到对应元素；推测是系统列表提前备好的屏幕外格子里的文字也被数进来，同类项 main 上的 LazyVStack 版就有。下一步气泡排版改造时用界面测试核实聊天文字跟随系统字号并清掉"
-  },
-  {
-    "key": "16-chat-states-5-answering|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
   },
   {
     "key": "16-chat-states-6-steps|dark|contrast",
@@ -106,11 +91,6 @@
   },
   {
     "key": "17-today-more-1-approvals|dark|contrast",
-    "count": 7,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
-    "key": "17-today-more-1-approvals|light|contrast",
     "count": 7,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
@@ -145,11 +125,6 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
-    "key": "18-memory-more-2-rules|light|contrast",
-    "count": 2,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
     "key": "18-memory-more-3-rule-detail|dark|contrast",
     "count": 3,
     "why": "第一次真正在深色下量出来的（之前“深色”那一遍其实在浅色下跑，事故 I-121）：浅灰小字在深色底上对比度不够；协调者 2026-11-27 定按实测登记，PR 745 合并后在本线程把深色灰字调亮修掉"
@@ -166,7 +141,7 @@
   },
   {
     "key": "19-senses-1-overview|light|contrast",
-    "count": 11,
+    "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
@@ -211,11 +186,6 @@
   },
   {
     "key": "19-senses-6c-share-queued|dark|contrast",
-    "count": 1,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
-    "key": "19-senses-6c-share-queued|light|contrast",
     "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
@@ -275,13 +245,8 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
-    "key": "19-senses-share-entry|light|contrast",
-    "count": 2,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
     "key": "19-senses-share-entry|light|textClipped",
-    "count": 2,
+    "count": 1,
     "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
   },
   {
@@ -332,11 +297,6 @@
   {
     "key": "23-listen-1|dark|contrast",
     "count": 4,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
-    "key": "23-listen-1|light|contrast",
-    "count": 5,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
@@ -485,11 +445,6 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
-    "key": "next-2-chat-format-streaming|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
-  },
-  {
     "key": "next-2-chat-format|dark|contrast",
     "count": 6,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
@@ -508,16 +463,6 @@
     "key": "next-2-chat-options|light|contrast",
     "count": 3,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
-    "key": "next-2-chat-options|light|dynamicType",
-    "count": 6,
-    "why": "PR 1042 把 iPhone 聊天记录换成 UICollectionView、PR 1051 把长回答拆成多个格子后多出来的“(no element)”项，审计拿不到对应元素；推测是系统列表提前备好的屏幕外格子里的文字也被数进来，同类项 main 上的 LazyVStack 版就有。下一步气泡排版改造时用界面测试核实聊天文字跟随系统字号并清掉"
-  },
-  {
-    "key": "next-2-chat-options|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
   },
   {
     "key": "next-3-her-allowances|dark|contrast",
@@ -546,18 +491,13 @@
   },
   {
     "key": "next-3-her-devices|light|contrast",
-    "count": 4,
+    "count": 3,
     "why": "字和底色对比度不够 4.5:1（系统红色的“退出登录”、系统次要色的分组脚注，另有一条找不到元素的发现在同一页两次运行里时有时无）；交 iPhone 编码线程按第 74 条改"
   },
   {
     "key": "next-3-her-devices|light|dynamicType",
-    "count": 4,
-    "why": "文字不完全跟动态字体放大（系统列表、分组标题和按钮在最大无障碍字号下“部分不支持”）；交 iPhone 编码线程按第 73 条改"
-  },
-  {
-    "key": "next-3-her-devices|light|sufficientElementDescription",
     "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
+    "why": "文字不完全跟动态字体放大（系统列表、分组标题和按钮在最大无障碍字号下“部分不支持”）；交 iPhone 编码线程按第 73 条改"
   },
   {
     "key": "next-3-her-devices|light|textClipped",
@@ -586,7 +526,7 @@
   },
   {
     "key": "next-3-her|light|contrast",
-    "count": 8,
+    "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
@@ -601,11 +541,6 @@
   },
   {
     "key": "next-4-memory-trash|dark|contrast",
-    "count": 1,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
-    "key": "next-4-memory-trash|light|contrast",
     "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
@@ -626,18 +561,13 @@
   },
   {
     "key": "next-5-chat-copied|light|contrast",
-    "count": 6,
+    "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
     "key": "next-5-chat-copied|light|dynamicType",
-    "count": 7,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
-  },
-  {
-    "key": "next-5-chat-copied|light|sufficientElementDescription",
     "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
+    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
   },
   {
     "key": "next-5-chat-replied|light|dynamicType",
@@ -685,11 +615,6 @@
     "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
   },
   {
-    "key": "next-7-delete-perception-days|light|textClipped",
-    "count": 1,
-    "why": "去掉 RootView 的字号上限后，最大无障碍字号下这些文字被截断（之前被上限挡住没量到）；交 iPhone 编码线程按第 73 条改成能换行或改排版"
-  },
-  {
     "key": "next-7-delete-perception-episode|light|textClipped",
     "count": 3,
     "why": "去掉 RootView 的字号上限后，最大无障碍字号下这些文字被截断（之前被上限挡住没量到）；交 iPhone 编码线程按第 73 条改成能换行或改排版"
@@ -711,7 +636,7 @@
   },
   {
     "key": "next-8-background-exchanges|light|contrast",
-    "count": 12,
+    "count": 2,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
@@ -726,18 +651,8 @@
   },
   {
     "key": "next-8-background-exchanges|light|textClipped",
-    "count": 3,
+    "count": 2,
     "why": "去掉 RootView 的字号上限后，最大无障碍字号下这些文字被截断（之前被上限挡住没量到）；交 iPhone 编码线程按第 73 条改成能换行或改排版"
-  },
-  {
-    "key": "next-8-background-none|light|dynamicType",
-    "count": 3,
-    "why": "PR 1042 把 iPhone 聊天记录换成 UICollectionView 后多出来的“(no element)”项，审计拿不到对应元素；推测是系统列表提前备好的屏幕外格子里的文字也被数进来，同类项 main 上的 LazyVStack 版就有。下一步气泡排版改造时用界面测试核实聊天文字跟随系统字号并清掉"
-  },
-  {
-    "key": "next-8-background-none|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
   },
   {
     "key": "next-8-background-quiet|light|dynamicType",
@@ -831,11 +746,6 @@
   },
   {
     "key": "next-9-timer-reminder|dark|contrast",
-    "count": 4,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
-    "key": "next-9-timer-reminder|light|contrast",
     "count": 4,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
