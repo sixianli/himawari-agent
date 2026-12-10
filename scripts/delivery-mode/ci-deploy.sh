@@ -114,8 +114,11 @@ remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/l
 writeback_background="${HIMAWARI_DEPLOY_DIRTY_BACKGROUND_BYTES:-16777216}"
 writeback_ceiling="${HIMAWARI_DEPLOY_DIRTY_BYTES:-67108864}"
 
-echo "CI_DEPLOY_WRITEBACK"
-remote "printf 'vm.dirty_background_bytes = %s\\nvm.dirty_bytes = %s\\n' '$writeback_background' '$writeback_ceiling' > /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -p /etc/sysctl.d/60-himawari-writeback.conf && uid=\$(id -u himawari-build) && /usr/bin/systemctl set-property user-\${uid}.slice IOReadBandwidthMax= IOWriteBandwidthMax= CPUWeight=20 && /usr/sbin/sysctl vm.dirty_background_bytes vm.dirty_bytes && /usr/bin/systemctl show user-\${uid}.slice -p IOReadBandwidthMax -p IOWriteBandwidthMax -p CPUWeight" || echo "CI_DEPLOY_WRITEBACK_NOT_APPLIED: unwritten data on $host is not capped, so a large write can make the live database wait seconds for each commit" >&2
+echo "CI_DEPLOY_STALE_BACKUP"
+remote "for unit in \$(/usr/bin/systemctl list-units --type=service --state=active --plain --no-legend 'run-*' | cut -d' ' -f1); do /usr/bin/systemctl show -p ExecStart \"\$unit\" | grep -q 'himawari-backup run --reason pre-deploy' && echo \"CI_DEPLOY_STALE_BACKUP_STOPPED \$unit\" && /usr/bin/systemctl stop \"\$unit\"; done; true" || echo "CI_DEPLOY_STALE_BACKUP_UNCHECKED: a backup left by a cancelled deploy may still hold the backup lock on $host" >&2
+
+echo "CI_DEPLOY_WRITEBACK_DEFAULTS_FOR_BACKUP"
+remote "rm -f /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -w vm.dirty_background_ratio=10 vm.dirty_ratio=20" || echo "CI_DEPLOY_WRITEBACK_DEFAULTS_NOT_APPLIED: the serving release's backup copies the database in small steps and restarts whenever the service writes, so under the cap on unwritten data it may never finish on $host" >&2
 
 if remote "test -f /etc/himawari-backup/settings.json"; then
   remote "bash '$repo/scripts/operations/backup/install-backup.sh' refresh" || refuse BACKUP_REFRESH_FAILED "could not update /usr/local/sbin/himawari-backup and its timers on $host" 6
@@ -124,6 +127,9 @@ if remote "test -f /etc/himawari-backup/settings.json"; then
 else
   echo "CI_DEPLOY_BACKUP_NOT_INSTALLED: no /etc/himawari-backup/settings.json on $host; install it with scripts/operations/backup/install-backup.sh" >&2
 fi
+
+echo "CI_DEPLOY_WRITEBACK"
+remote "printf 'vm.dirty_background_bytes = %s\\nvm.dirty_bytes = %s\\n' '$writeback_background' '$writeback_ceiling' > /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -p /etc/sysctl.d/60-himawari-writeback.conf && uid=\$(id -u himawari-build) && /usr/bin/systemctl set-property user-\${uid}.slice IOReadBandwidthMax= IOWriteBandwidthMax= CPUWeight=20 && /usr/sbin/sysctl vm.dirty_background_bytes vm.dirty_bytes && /usr/bin/systemctl show user-\${uid}.slice -p IOReadBandwidthMax -p IOWriteBandwidthMax -p CPUWeight" || echo "CI_DEPLOY_WRITEBACK_NOT_APPLIED: unwritten data on $host is not capped, so a large write can make the live database wait seconds for each commit" >&2
 
 if remote "test -f /etc/himawari-heartbeat/healthcheck-url"; then
   echo "CI_DEPLOY_HEARTBEAT_REFRESH"
