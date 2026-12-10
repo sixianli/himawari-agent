@@ -545,8 +545,9 @@ async function recordComputerArtifacts(
     } else if (typeof args["path"] === "string") {
       candidates = [{ path: resolveHostFileReadPath(grant, args["path"]) }];
     } else candidates = [];
+    const artifacts = services.computerArtifacts(files.reader(ctx.ownerId, deadlineAt));
     if (candidates.length > 0)
-      await services.computerArtifacts(files.reader(ctx.ownerId, deadlineAt)).record({
+      await artifacts.record({
         ownerId: ctx.ownerId,
         agentId: ctx.agentId,
         threadId,
@@ -557,6 +558,13 @@ async function recordComputerArtifacts(
         candidates,
         overlapped: false,
         saveCopy: (key, bytes, mediaType) => saveCopy(key, bytes, mediaType),
+      });
+    if (tool === "bash")
+      await artifacts.reconcileDeleted({
+        ownerId: ctx.ownerId,
+        agentId: ctx.agentId,
+        threadId,
+        grant,
       });
     await ctx.save("computer-artifacts", { at: ctx.now() });
   } catch (error) {

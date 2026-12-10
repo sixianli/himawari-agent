@@ -743,7 +743,8 @@ describe("工具在主人自己的电脑里跑", () => {
                 throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.TARGET_MISSING);
               return new TextEncoder().encode(content);
             },
-            inspectEntry: async () => "file" as const,
+            inspectEntry: async ({ relativePath }: { relativePath: string }) =>
+              files[relativePath] === undefined ? null : ("file" as const),
           }),
         },
       },
@@ -783,6 +784,32 @@ describe("工具在主人自己的电脑里跑", () => {
     ]);
     expect(rows[0]?.copyRef).toMatch(/^copy:/);
     expect(copies.size).toBe(1);
+  });
+
+  it("[产物] 电脑里后一条 bash 删掉了早先登记的文件，那条记录标成已删除，还在的文件不动", async () => {
+    const files: Record<string, string> = { "report-v1.docx": "v1", "notes.md": "n" };
+    const changed = [
+      { path: "report-v1.docx", sizeBytes: 2 },
+      { path: "notes.md", sizeBytes: 1 },
+    ];
+    const { f, rows, services } = computerArtifactFixture(files, changed);
+    const first = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "make" } };
+    await executeProductionCodingRequest(first, "bash", services, f.ctx);
+    delete files["report-v1.docx"];
+    files["report.docx"] = "v2";
+    changed.splice(0, changed.length, { path: "report.docx", sizeBytes: 2 });
+    const second = fixture();
+    second.ctx.saveCopy = f.ctx.saveCopy;
+    const rename = {
+      ...f.call,
+      toolCallId: "call:rename",
+      capabilityRef: "coding.bash",
+      arguments: { command: "mv report-v1.docx report.docx" },
+    };
+    await executeProductionCodingRequest(rename, "bash", services, second.ctx);
+    expect(rows.find((row) => row.path === "report-v1.docx")?.deletedAt).toBe(now);
+    expect(rows.find((row) => row.path === "notes.md")?.deletedAt).toBeNull();
+    expect(rows.find((row) => row.path === "report.docx")?.deletedAt).toBeNull();
   });
 
   it("[产物] 电脑里 write 写出来的文件按路径登记，重放同一次调用不重复登记", async () => {
