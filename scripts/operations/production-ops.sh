@@ -1101,7 +1101,7 @@ run_timeline_report() {
     echo "OPS_TIMELINE unavailable node=$node_bin database=$database"
     return
   fi
-  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$timeline_at" <<'JS'
 const { DatabaseSync } = require("node:sqlite");
 const database = new DatabaseSync(process.argv[2], { readOnly: true });
 const all = (sql, ...values) => {
@@ -1111,8 +1111,20 @@ const all = (sql, ...values) => {
     return `ERROR ${error.message}`;
   }
 };
+const windowStart = process.argv[3] ? new Date(process.argv[3]).toISOString() : null;
+const windowEnd = windowStart ? new Date(Date.parse(windowStart) + 3 * 3600 * 1000).toISOString() : null;
 const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-const runs = all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at > ? ORDER BY created_at DESC LIMIT 3", since);
+const runs = windowStart
+  ? all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at >= ? AND created_at < ? ORDER BY created_at LIMIT 40", windowStart, windowEnd)
+  : all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at > ? ORDER BY created_at DESC LIMIT 3", since);
+if (windowStart) {
+  console.log(`OPS_TIMELINE_WINDOW ${JSON.stringify({ from: windowStart, to: windowEnd, runs: Array.isArray(runs) ? runs.length : runs })}`);
+  console.log(`OPS_TIMELINE_WINDOW_SUBTHREADS ${JSON.stringify(all("SELECT thread_id, parent_thread_id, opened_by_run_id, status, result_ref IS NOT NULL AS has_result, created_at, updated_at FROM subthreads WHERE created_at >= ? AND created_at < ? ORDER BY created_at", windowStart, windowEnd))}`);
+  console.log(`OPS_TIMELINE_WINDOW_EXCHANGES ${JSON.stringify(all("SELECT e.thread_id, e.direction, e.kind, e.created_at FROM subthread_exchanges e WHERE e.created_at >= ? AND e.created_at < ? ORDER BY e.created_at", windowStart, windowEnd))}`);
+  console.log(`OPS_TIMELINE_WINDOW_ATTENTION ${JSON.stringify(all("SELECT run_id, level, reason_code, decided_at FROM attention_decisions WHERE decided_at >= ? AND decided_at < ? ORDER BY decided_at", windowStart, windowEnd))}`);
+  console.log(`OPS_TIMELINE_WINDOW_INBOX ${JSON.stringify(all("SELECT run_id, status, created_at, updated_at FROM inbox_deliveries WHERE created_at >= ? AND created_at < ? ORDER BY created_at", windowStart, windowEnd))}`);
+  console.log(`OPS_TIMELINE_WINDOW_MESSAGES ${JSON.stringify(all("SELECT m.thread_id, m.sequence, m.role, m.classification, m.committed_at, length(p.ciphertext) AS bytes FROM thread_messages m LEFT JOIN payloads p ON p.ref = m.content_ref WHERE m.committed_at >= ? AND m.committed_at < ? ORDER BY m.committed_at", windowStart, windowEnd))}`);
+}
 if (!Array.isArray(runs)) {
   console.log(`OPS_TIMELINE_RUNS ${JSON.stringify(runs)}`);
   process.exit(0);
@@ -1132,7 +1144,7 @@ const shape = (start, rows) =>
     : rows;
 for (const run of runs) {
   const start = Date.parse(run.created_at);
-  console.log(`OPS_TIMELINE_RUN ${JSON.stringify({ id: run.id, status: run.status, created_at: run.created_at, total_ms: offset(start, run.updated_at) })}`);
+  console.log(`OPS_TIMELINE_RUN ${JSON.stringify({ id: run.id, thread_id: run.thread_id, status: run.status, created_at: run.created_at, total_ms: offset(start, run.updated_at) })}`);
   const events = all("SELECT event_type, occurred_at FROM trace_events WHERE run_id = ? ORDER BY sequence", run.id);
   if (!Array.isArray(events)) console.log(`OPS_TIMELINE_EVENTS ${JSON.stringify(events)}`);
   else {
@@ -1472,6 +1484,10 @@ if [[ "$action" == developer-numbers ]]; then
 fi
 
 if [[ "$action" == run-timeline ]]; then
+  timeline_at=""
+  IFS= read -r -t 2 timeline_at || true
+  timeline_at="${timeline_at//[[:space:]]/}"
+  [[ -z "$timeline_at" || "$timeline_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TIMELINE_AT_INVALID "the time to start from must look like 2026-12-07T00:00Z"
   run_timeline_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0

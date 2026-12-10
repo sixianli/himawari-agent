@@ -33,6 +33,11 @@ on:
         description: 只给 eval-record 用：scripts/evals/round-transport.mjs seal 打出的成绩
         required: false
         type: string
+      at:
+        description: 只给 run-timeline 用，可不填。填一个 UTC 时间（例如 2026-12-07T00:00Z），就改为列出从这一刻起 3 小时内的每一轮（最多 40 轮），以及这段时间里子线程的开启和交回、要不要告诉用户的判定、待送达的结果、主对话和子线程每条消息落库的时间和大小，都不含对话内容；不填就照旧列最近 24 小时最新 3 轮
+        required: false
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -72,6 +77,7 @@ jobs:
         env:
           PROD_HOST: ${{ vars.PROD_HOST }}
           ACTION: ${{ inputs.action }}
+          TIMELINE_AT: ${{ inputs.at }}
           HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
           PAYLOAD: ${{ inputs.payload }}
           OPS_BUSY_ATTEMPTS: 30
@@ -88,6 +94,9 @@ jobs:
               status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = heartbeat-install ]; then
               printf '%s\n' "$HEALTHCHECK_URL" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
+              status="${PIPESTATUS[1]}"
+            elif [ "$ACTION" = run-timeline ]; then
+              printf '%s\n' "$TIMELINE_AT" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
             else
               ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" < /dev/null 2>&1 | tee ops.log
