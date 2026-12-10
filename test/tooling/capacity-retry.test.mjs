@@ -139,12 +139,17 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     );
   });
 
-  it("main 上的推送（含 TestFlight）同样重跑，但手动触发的不动；重跑有上限", async () => {
+  it("main 上的推送和定时运行（含每天的 TestFlight）同样重跑，但手动触发的不动；重跑有上限", async () => {
     const { api } = fake();
     const push = run({ event: "push", head_branch: "main", pull_requests: [] });
     expect((await decide({ repo: "o/r", workflow: "testflight.yml", run: push, api })).action).toBe(
       "rerun",
     );
+    const nightly = run({ event: "schedule", head_branch: "main", pull_requests: [] });
+    expect(
+      (await decide({ repo: "o/r", workflow: "testflight.yml", run: nightly, api })).action,
+      "每天定时出包被排不到 Mac 取消时也重跑，不然那天没有包",
+    ).toBe("rerun");
     expect(
       (
         await decide({

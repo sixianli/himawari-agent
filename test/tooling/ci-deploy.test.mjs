@@ -336,7 +336,7 @@ describe("ci-deploy.sh", () => {
     expect(log).toContain("himawari-backup run --reason pre-deploy");
     expect(log).toContain(`bash '${repo}/scripts/operations/backup/install-backup.sh' refresh`);
     expect(log.indexOf("install-backup.sh' refresh")).toBeLessThan(
-      log.indexOf("himawari-backup run --reason pre-deploy"),
+      log.indexOf("python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy"),
     );
   });
 
@@ -350,11 +350,15 @@ describe("ci-deploy.sh", () => {
       FAKE_BACKUP_INSTALLED: "0",
     });
     const output = child.stdout;
-    expect(output.indexOf("CI_DEPLOY_WRITEBACK")).toBeGreaterThan(-1);
-    expect(output.indexOf("CI_DEPLOY_WRITEBACK")).toBeLessThan(
-      output.indexOf("CI_DEPLOY_BACKUP_START"),
-    );
-    expect(output.indexOf("CI_DEPLOY_WRITEBACK")).toBeLessThan(output.indexOf("CI_DEPLOY_PREPARE"));
+    const order = [
+      "CI_DEPLOY_STALE_BACKUP\n",
+      "CI_DEPLOY_WRITEBACK_DEFAULTS_FOR_BACKUP\n",
+      "CI_DEPLOY_BACKUP_START\n",
+      "CI_DEPLOY_WRITEBACK\n",
+      "CI_DEPLOY_PREPARE",
+    ].map((line) => output.indexOf(line));
+    expect(order.every((at) => at > -1)).toBe(true);
+    expect([...order].sort((left, right) => left - right)).toEqual(order);
     const log = readFileSync(`${repo}-remote.log`, "utf8");
     expect(log).toContain(
       "printf 'vm.dirty_background_bytes = %s\\nvm.dirty_bytes = %s\\n' '16777216' '67108864' > /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -p /etc/sysctl.d/60-himawari-writeback.conf",
@@ -363,6 +367,12 @@ describe("ci-deploy.sh", () => {
       /systemctl set-property user-\$\{uid\}\.slice IOReadBandwidthMax= IOWriteBandwidthMax= CPUWeight=20/,
     );
     expect(log).not.toMatch(/BandwidthMax='/);
+    expect(log).toContain(
+      "rm -f /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -w vm.dirty_background_ratio=10 vm.dirty_ratio=20",
+    );
+    expect(log).toMatch(
+      /systemctl list-units --type=service --state=active --plain --no-legend 'run-\*'.*grep -q 'himawari-backup run --reason pre-deploy'.*systemctl stop/,
+    );
     expect(log).toContain(
       "/usr/bin/systemd-run --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy",
     );

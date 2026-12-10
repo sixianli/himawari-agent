@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -134,6 +134,25 @@ const withFixture = (options, run) => {
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
+};
+
+const countGitProcesses = (run) => {
+  const dir = mkdtempSync(join(tmpdir(), "git-shim-"));
+  const log = join(dir, "count.log");
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(dir, "git"), `#!/bin/sh\necho x >> "${log}"\nexec "${real}" "$@"\n`, {
+    mode: 0o755,
+  });
+  const saved = process.env.PATH;
+  process.env.PATH = `${dir}:${saved}`;
+  try {
+    run();
+  } finally {
+    process.env.PATH = saved;
+  }
+  const count = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0;
+  rmSync(dir, { recursive: true, force: true });
+  return count;
 };
 
 const claimsOnly = (result) => result.problems.filter((problem) => problem.startsWith("claims-"));
@@ -640,6 +659,22 @@ describe("plan claims check: the merge gate", () => {
         answer: `${claimLine("1", "一致", `${REDACTION}:3@${f.main}`, "第一句", CODE_LINE)}\n`,
       });
       expect(claimsOnly(f.check())).toEqual([]);
+    }));
+
+  it("[claims gate] the check starts a fixed number of git processes however many files changed (400 files used to start about 800 and timed out on the busy merge-queue runner, run 48567159303)", () =>
+    withFixture({}, (f) => {
+      const bulk = {};
+      for (let i = 0; i < 399; i += 1) bulk[`bulk/f${i}.txt`] = `${i}\n`;
+      f.commit({ [REDACTION]: "export const removed = true;\n\n\n", ...bulk }, "bulk change");
+      f.writeClaims({
+        answer: `${claimLine("1", "一致", `${REDACTION}:3@${f.main}`, "第一句", CODE_LINE)}\n`,
+      });
+      let result;
+      const started = countGitProcesses(() => {
+        result = f.check();
+      });
+      expect(claimsOnly(result)).toEqual([]);
+      expect(started).toBeLessThan(60);
     }));
 
   it("[claims gate] more changed files than the scan limit cannot be checked, so the old-commit citation is refused", () =>

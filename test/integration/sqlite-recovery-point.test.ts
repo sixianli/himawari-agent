@@ -469,6 +469,40 @@ describe("encrypted same-host SQLite recovery points", () => {
     });
   });
 
+  it("[I-261210-stnr] finishes the snapshot while the service keeps writing to the database from another connection", async () => {
+    const source = await fixture();
+    const filler = openQualifiedDatabase(source.databasePath);
+    filler.exec("CREATE TABLE snapshot_filler (id INTEGER PRIMARY KEY, body BLOB NOT NULL)");
+    const insert = filler.prepare("INSERT INTO snapshot_filler (body) VALUES (?)");
+    filler.transaction(() => {
+      for (let index = 0; index < 3000; index += 1) insert.run(Buffer.alloc(4096, index % 251));
+    })();
+    const touch = filler.prepare("UPDATE snapshot_filler SET body = ? WHERE id = 1");
+    let writes = 0;
+    let writing = true;
+    const write = () => {
+      if (!writing) return;
+      touch.run(Buffer.alloc(4096, writes % 251));
+      writes += 1;
+      setImmediate(write);
+    };
+    setImmediate(write);
+    try {
+      const backupId = createBackupId("backup-under-writes");
+      const created = await Promise.race([
+        source.adapter.create(recoveryState(backupId)),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("snapshot never finished under writes")), 20_000),
+        ),
+      ]);
+      expect(created).toMatchObject({ backupId, fullIntegrityCheck: "ok" });
+      expect(writes).toBeGreaterThan(0);
+    } finally {
+      writing = false;
+      filler.close();
+    }
+  }, 30_000);
+
   it("creates, authenticates, verifies and atomically restores the allowlisted state", async () => {
     const source = await fixture();
     const backupId = createBackupId("backup-real-drill");

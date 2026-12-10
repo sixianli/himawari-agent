@@ -1122,6 +1122,18 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(JSON.stringify(workflow)).not.toContain("github.token");
   });
 
+  it("检出用 App 令牌：队列推候选分支和状态分支走检出时存下的凭据，默认的 GITHUB_TOKEN 永远没有 workflows 权限，候选里合出了和 main 都改过的工作流文件时推送会被 GitHub 拒绝（运行 48557511336、PR 1131）", () => {
+    const workflow = parse(readFileSync(".github/workflows/merge-queue.yml", "utf8"));
+    const steps = workflow.jobs.queue.steps;
+    const token = steps.find((step) =>
+      String(step.uses ?? "").startsWith("actions/create-github-app-token@"),
+    );
+    const checkout = steps.find((step) => String(step.uses ?? "").startsWith("actions/checkout@"));
+    expect(checkout.with.token).toBe(expression(`steps.${token.id}.outputs.token`));
+    expect(checkout.with["persist-credentials"]).not.toBe(false);
+    expect(checkout.with.ref).toBe("main");
+  });
+
   it("REVERSE: 没配 App 时队列不推进，并在运行摘要里写明缺什么", () => {
     const workflow = parse(readFileSync(".github/workflows/merge-queue.yml", "utf8"));
     const steps = workflow.jobs.queue.steps;

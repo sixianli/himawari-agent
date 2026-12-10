@@ -65,9 +65,13 @@ waited=0
 while ! flock -n 9; do
   holders="$(lock_holders "$lock_file" | tr '\n' ' ')"
   live=""
-  for holder in $holders; do
-    in_live_session "$holder" && live="$holder" && break
-  done
+  if [[ -z "${holders// /}" ]]; then
+    live=unseen
+  else
+    for holder in $holders; do
+      in_live_session "$holder" && live="$holder" && break
+    done
+  fi
   if [[ -z "$live" ]]; then
     echo "DEPLOY_ENTRY_ORPHAN_CLEARED pids=${holders:-none}: the deploy that held $lock_file lost its session (a cut-off GitHub job); stopping what it left running"
     [[ -z "$holders" ]] || kill -TERM $holders 2> /dev/null || true

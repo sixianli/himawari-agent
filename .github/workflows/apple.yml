@@ -135,7 +135,9 @@ jobs:
             exit 1
           fi
       - name: 等模拟器开机完成
-        run: xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+        run: |
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+          clients/apple/scripts/pause-simulator-push-daemon.sh "${{ steps.simulator.outputs.udid }}"
       - name: 后台盯着 App：主线程连续忙超过 15 秒就抓一次调用栈，留给事故排查
         if: ${{ env.CLIENT == 'true' }}
         run: |
@@ -313,7 +315,9 @@ jobs:
       - name: 先把模拟器开机并等它完全起来，再开始审计
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
-        run: xcrun simctl bootstatus "$UDID" -b
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          clients/apple/scripts/pause-simulator-push-daemon.sh "$UDID"
       - name: 每个示例场景跑苹果的无障碍审计（浅色全部审计项，深色对比度）
         env:
           TEST_RUNNER_HIMAWARI_AUDIT_SHARD: ${{ matrix.shard }}

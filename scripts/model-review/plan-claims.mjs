@@ -236,12 +236,47 @@ function changedFilesBetween(repo, commit, head) {
   return changedFileCache.get(key);
 }
 
+const textOfBlob = (blob) => (blob === null || blob.includes(0) ? null : blob.toString("utf8"));
+
+function blobsAt(repo, commit, paths) {
+  const asked = paths.filter((path) => !path.includes("\n"));
+  const result = new Map();
+  if (asked.length === 0) return result;
+  const batch = spawnSync("git", ["cat-file", "--batch"], {
+    cwd: repo,
+    input: asked.map((path) => `${commit}:${path}\n`).join(""),
+    maxBuffer: 1 << 28,
+  });
+  if (batch.status !== 0 || batch.error) return result;
+  const out = batch.stdout;
+  let at = 0;
+  for (const path of asked) {
+    const end = out.indexOf(10, at);
+    if (end < 0) return new Map();
+    const header = out.toString("utf8", at, end).split(" ");
+    at = end + 1;
+    if (header.length === 3 && header[1] === "blob") {
+      const size = Number.parseInt(header[2], 10);
+      result.set(path, out.subarray(at, at + size));
+      at += size + 1;
+    } else if (header.at(-1) === "missing") {
+      result.set(path, null);
+    } else {
+      return new Map();
+    }
+  }
+  return result;
+}
+
+function preloadHeadTexts(repo, head, paths) {
+  const wanted = paths.filter((path) => !headBlobCache.has(`${repo}\0${head}\0${path}`));
+  for (const [path, blob] of blobsAt(repo, head, wanted))
+    headBlobCache.set(`${repo}\0${head}\0${path}`, textOfBlob(blob));
+}
+
 function headTextOf(repo, head, path) {
   const key = `${repo}\0${head}\0${path}`;
-  if (!headBlobCache.has(key)) {
-    const blob = blobAt(repo, head, path);
-    headBlobCache.set(key, blob === null || blob.includes(0) ? null : blob.toString("utf8"));
-  }
+  if (!headBlobCache.has(key)) headBlobCache.set(key, textOfBlob(blobAt(repo, head, path)));
   return headBlobCache.get(key);
 }
 
@@ -252,6 +287,7 @@ function quoteInChangedFiles(repo, commit, head, quote, skipPaths) {
   if (listed === null) return "incomplete";
   const paths = listed.filter((path) => !skipPaths.has(path) && !isAdrPath(path));
   if (paths.length > MAX_MOVED_FILES) return "incomplete";
+  preloadHeadTexts(repo, head, paths);
   return paths.some((path) => {
     const text = headTextOf(repo, head, path);
     return text !== null && quoteInText(quote, text);

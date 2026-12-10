@@ -1,34 +1,7 @@
-import { createPrivateKey, sign } from "node:crypto";
+import { ascClient, findApp } from "./asc-api.mjs";
 
-const keyId = process.env.ASC_KEY_ID;
-const issuer = process.env.ASC_ISSUER_ID;
-const pem = process.env.ASC_KEY_P8;
 const bundleId = process.env.ASC_BUNDLE_ID ?? "win.siyi.himawari.app";
-if (!keyId || !issuer || !pem) {
-  console.error("ASC_CRASH_MISSING ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 are required");
-  process.exit(2);
-}
-
-const b64 = (value) => Buffer.from(value).toString("base64url");
-const header = b64(JSON.stringify({ alg: "ES256", kid: keyId, typ: "JWT" }));
-const now = Math.floor(Date.now() / 1000);
-const payload = b64(
-  JSON.stringify({ iss: issuer, iat: now, exp: now + 600, aud: "appstoreconnect-v1" }),
-);
-const signature = sign("sha256", Buffer.from(`${header}.${payload}`), {
-  key: createPrivateKey(pem),
-  dsaEncoding: "ieee-p1363",
-});
-const token = `${header}.${payload}.${signature.toString("base64url")}`;
-
-async function get(path) {
-  const response = await fetch(`https://api.appstoreconnect.apple.com${path}`, {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`${response.status} ${path} ${text.slice(0, 300)}`);
-  return JSON.parse(text);
-}
+const get = ascClient(process.env, "ASC_CRASH_MISSING");
 
 function crashedThread(log) {
   const lines = log.split("\n");
@@ -53,12 +26,11 @@ function crashedThread(log) {
   return [...head, "", ...frames].join("\n");
 }
 
-const apps = (await get(`/v1/apps?filter[bundleId]=${encodeURIComponent(bundleId)}&limit=5`)).data;
-if (apps.length === 0) {
+const app = await findApp(get, bundleId);
+if (!app) {
   console.log(`ASC_CRASH_NO_APP bundle ${bundleId}`);
   process.exit(0);
 }
-const app = apps[0];
 console.log(`ASC_CRASH_APP ${app.id} ${app.attributes.name}`);
 
 try {
