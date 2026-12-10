@@ -86,6 +86,9 @@ public final class SensesModel {
             authorizations[item] = await service.authorization(item)
             always[item] = service.alwaysAllowed(item)
         }
+        for item in items where switchStates[item]?.on == true && authorizations[item] == .notAsked {
+            authorizations[item] = await service.requestAuthorization(item)
+        }
         await reloadStatus()
         for item in items where item.isMirror {
             if let count = await service.mirrorCount(item) { mirrorCounts[item] = count }
