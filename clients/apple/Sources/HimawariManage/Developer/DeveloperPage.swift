@@ -307,17 +307,21 @@ struct DeveloperStackView: View {
                             .frame(width: DesignTokens.Size.stackLabelWidth, alignment: .leading)
                     }
                     GeometryReader { box in
-                        DeveloperSegments(segments: bar.segments, height: DesignTokens.Size.segmentBar)
-                            .frame(width: box.size.width * bar.scale)
+                        let room = max(0, box.size.width - DesignTokens.Size.stackTotalWidth - SL.rowGap)
+                        HStack(spacing: SL.rowGap) {
+                            DeveloperSegments(segments: bar.segments, height: DesignTokens.Size.segmentBar)
+                                .frame(width: room * bar.scale)
+                            if let total = bar.total {
+                                Text(total)
+                                    .font(.footnote)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.hmMuted)
+                                    .frame(width: DesignTokens.Size.stackTotalWidth, alignment: .trailing)
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
                     }
-                    .frame(height: DesignTokens.Size.segmentBar)
-                    if let total = bar.total {
-                        Text(total)
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.hmMuted)
-                            .frame(width: DesignTokens.Size.stackTotalWidth, alignment: .trailing)
-                    }
+                    .frame(minHeight: DesignTokens.Size.segmentBar)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -348,11 +352,16 @@ struct DeveloperScatterView: View {
     }
 
     var body: some View {
-        chart
-        if let picked {
-            selection(around: picked)
-        } else {
-            Text(M.developerScatterHint).font(.footnote).foregroundStyle(Color.hmMuted)
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            chart
+            if let picked {
+                summary(around: picked)
+            } else {
+                Text(M.developerScatterHint).font(.footnote).foregroundStyle(Color.hmMuted)
+            }
+        }
+        if picked != nil {
+            pickedRows
         }
     }
 
@@ -432,7 +441,7 @@ struct DeveloperScatterView: View {
     }
 
     @ViewBuilder
-    private func selection(around picked: Int64) -> some View {
+    private func summary(around picked: Int64) -> some View {
         let hits = hits
         HStack {
             Text(M.developerScatterSpan(
@@ -442,6 +451,7 @@ struct DeveloperScatterView: View {
             Spacer()
             Button(M.developerScatterClear) { self.picked = nil }
                 .buttonStyle(.pressable)
+                .foregroundStyle(Color.hmMuted)
         }
         .font(.subheadline)
         if let lead = leadLine(hits) {
@@ -450,6 +460,11 @@ struct DeveloperScatterView: View {
         if hits.isEmpty {
             Text(M.developerScatterEmpty).font(.footnote).foregroundStyle(Color.hmMuted)
         }
+    }
+
+    @ViewBuilder
+    private var pickedRows: some View {
+        let hits = hits
         ForEach(Array(hits.prefix(Self.shown).enumerated()), id: \.offset) { _, point in
             if let route = point.row.open {
                 Button { open(route) } label: { DeveloperPointRow(point: point, opens: true) }
