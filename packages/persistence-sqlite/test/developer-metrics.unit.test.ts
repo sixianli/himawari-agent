@@ -249,6 +249,8 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           toolFailures: 0,
           stopped: false,
           denied: 1,
+          failureCode: null,
+          questionRef: "p",
         },
         {
           id: "r-inbox",
@@ -261,6 +263,8 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           toolFailures: 0,
           stopped: false,
           denied: 0,
+          failureCode: null,
+          questionRef: "p",
         },
       ]);
       expect(facts.calls.map((call) => call.invocationId)).toEqual([

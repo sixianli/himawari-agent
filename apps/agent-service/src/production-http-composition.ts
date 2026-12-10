@@ -147,6 +147,7 @@ import {
 import {
   PRODUCTION_DEVELOPER_OPERATIONS,
   ProductionDeveloperControl,
+  payloadTextReader,
   releaseHistoryReader,
 } from "./production-developer-control.js";
 import { deviceChatModels } from "./production-device-chat-models.js";
@@ -1947,6 +1948,12 @@ export async function createProductionHttpComposition(
             ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
               ? {}
               : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),
+            question: payloadTextReader({
+              ownerId,
+              agentId,
+              payloads: memoryPayloads,
+              protector: payloadProtector,
+            }),
           }),
         }
       : {}),

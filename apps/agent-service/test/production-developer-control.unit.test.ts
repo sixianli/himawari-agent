@@ -11,9 +11,14 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import {
+  EnvelopePayloadProtector,
+  InMemoryDevelopmentSecretSource,
+} from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ProductionDeveloperControl,
+  payloadTextReader,
   releaseHistoryReader,
 } from "../src/production-developer-control.js";
 
@@ -168,7 +173,17 @@ function busyWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
   process("2026-12-04T00:00:00.000Z", "2026-12-08T02:59:00.000Z");
 }
 
-async function developer(seeder: Seeder | null, main: object | null = null) {
+interface StoredText {
+  readonly ref: string;
+  readonly text: string;
+  readonly classification: "private" | "restricted";
+}
+
+async function developer(
+  seeder: Seeder | null,
+  main: object | null = null,
+  texts: readonly StoredText[] = [],
+) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-screens-"));
   directories.push(stateRoot);
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
@@ -181,6 +196,23 @@ async function developer(seeder: Seeder | null, main: object | null = null) {
   } finally {
     database.close();
   }
+  const protector = new EnvelopePayloadProtector({
+    keys: new InMemoryDevelopmentSecretSource({ "developer-kek@v1": new Uint8Array(32).fill(5) }),
+    activeKey: { keyRef: "developer-kek", kekVersion: "v1", dekVersion: "dek-v1" },
+  });
+  const payloads = repository.payloadStore("o" as never, "a" as never);
+  for (const stored of texts)
+    await payloads.put(
+      await protector.protect({
+        ownerId: "o" as never,
+        agentId: "a" as never,
+        ref: stored.ref,
+        dataClassification: stored.classification,
+        contentType: "text/plain",
+        plaintext: new TextEncoder().encode(stored.text),
+        createdAt: NOW,
+      }),
+    );
   const releases = path.join(stateRoot, "releases");
   await mkdir(releases);
   if (main) await writeFile(path.join(releases, "main.json"), JSON.stringify(main));
@@ -191,10 +223,17 @@ async function developer(seeder: Seeder | null, main: object | null = null) {
     metrics: repository.developerMetrics(),
     releaseHistory: releaseHistoryReader(releases, "Asia/Tokyo"),
     clock: { now: () => NOW },
+    question: payloadTextReader({
+      ownerId: "o" as never,
+      agentId: "a" as never,
+      payloads,
+      protector,
+    }),
   });
   const read = async (
     screen: DeveloperScreenName,
     range: { from?: number; to?: number } = {},
+    target: string | null = null,
   ): Promise<DeveloperScreen> => {
     const snapshot = await control.query(
       gatewayV2MessageSchema.parse({
@@ -210,7 +249,7 @@ async function developer(seeder: Seeder | null, main: object | null = null) {
         scope: { ownerId: "o", agentId: "a" },
         authority: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 },
         actor: { actorType: "owner", actorId: "o" },
-        payload: { screen, target: null, from: range.from ?? null, to: range.to ?? null },
+        payload: { screen, target, from: range.from ?? null, to: range.to ?? null },
       }) as never,
     );
     expect(gatewayV2MessageSchema.parse(snapshot)).toEqual(snapshot);
@@ -275,6 +314,7 @@ describe("[ADR-0327] developer home screen", () => {
           rows: [
             row("失败", "1 / 4 轮", {
               valueTone: "red",
+              open: { screen: "failed", target: null },
               spark: { values: [0, 0, 0, 0, 1, 0, 0, 0], ticks: tick },
             }),
             row("对话 10 秒内出字", "50%", {
@@ -304,7 +344,15 @@ describe("[ADR-0327] developer home screen", () => {
           ],
         },
         { kind: "section", title: "轮次" },
-        { kind: "card", rows: [row("所有轮次", "4", { valueTone: "sub" })] },
+        {
+          kind: "card",
+          rows: [
+            row("所有轮次", "4", {
+              valueTone: "sub",
+              open: { screen: "runs", target: "all" },
+            }),
+          ],
+        },
       ]);
     } finally {
       await close();
@@ -328,7 +376,10 @@ describe("[ADR-0327] developer home screen", () => {
         {
           kind: "card",
           rows: [
-            row("失败", "0 / 0 轮", { spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] } }),
+            row("失败", "0 / 0 轮", {
+              spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] },
+              open: { screen: "failed", target: null },
+            }),
             row("对话 10 秒内出字", "—", {
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
             }),
@@ -343,7 +394,15 @@ describe("[ADR-0327] developer home screen", () => {
           ],
         },
         { kind: "section", title: "轮次" },
-        { kind: "card", rows: [row("所有轮次", "0", { valueTone: "sub" })] },
+        {
+          kind: "card",
+          rows: [
+            row("所有轮次", "0", {
+              valueTone: "sub",
+              open: { screen: "runs", target: "all" },
+            }),
+          ],
+        },
       ]);
     } finally {
       await close();
@@ -366,6 +425,265 @@ describe("[ADR-0327] developer home screen", () => {
         ContractValidationError,
       );
       await expect(read("step")).rejects.toThrow(ContractValidationError);
+    } finally {
+      await close();
+    }
+  });
+});
+
+function failures(database: ReturnType<typeof openQualifiedDatabase>): void {
+  const run = (
+    id: string,
+    source: string,
+    status: string,
+    createdAt: string,
+    updatedAt: string,
+    message: string | null,
+  ) => {
+    database
+      .prepare(
+        `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+           source_id, payload_ref, source_proof_ref, occurred_at)
+         VALUES (?, 'o', 'a', NULL, ?, ?, ?, 'trigger-payload', 'proof', ?)`,
+      )
+      .run(`t-${id}`, `key-${id}`, source, message ?? "source", createdAt);
+    database
+      .prepare(
+        `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+           status, created_at, updated_at)
+         VALUES (?, 'o', 'a', NULL, 'session', ?, 0, ?, ?, ?)`,
+      )
+      .run(id, `t-${id}`, status, createdAt, updatedAt);
+  };
+  const message = (id: string, ref: string) =>
+    database
+      .prepare(
+        `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+           content_ref, classification, committed_at)
+         VALUES (?, 'o', 'a', 'thread', 0, ?, 'owner', ?, 'private', '2026-12-01T00:00:00.000Z')`,
+      )
+      .run(id, Number(id.slice(-1)), ref);
+  const failedWith = (runId: string, code: string) =>
+    database
+      .prepare(
+        `INSERT INTO run_coordination_checkpoints (run_id, owner_id, agent_id, revision, phase,
+           terminal_status, runtime_event_count, diagnostic_code, updated_at)
+         VALUES (?, 'o', 'a', 1, 'failed', 'failed', 0, ?, '2026-12-07T00:00:00.000Z')`,
+      )
+      .run(runId, code);
+  run(
+    "asked",
+    "user_message",
+    "completed",
+    "2026-12-02T01:00:00.000Z",
+    "2026-12-02T01:00:12.000Z",
+    "m-1",
+  );
+  message("m-1", "ref-asked");
+  run(
+    "limited-inbox",
+    "schedule",
+    "failed",
+    "2026-12-05T00:00:00.000Z",
+    "2026-12-05T00:00:30.000Z",
+    null,
+  );
+  failedWith("limited-inbox", "PI_MODEL_RATE_LIMITED");
+  run(
+    "limited-chat",
+    "user_message",
+    "failed",
+    "2026-12-06T02:00:00.000Z",
+    "2026-12-06T02:01:30.000Z",
+    "m-2",
+  );
+  message("m-2", "ref-secret");
+  failedWith("limited-chat", "PI_MODEL_RATE_LIMITED");
+  run(
+    "unexplained",
+    "user_message",
+    "failed",
+    "2026-12-07T03:00:00.000Z",
+    "2026-12-07T03:00:05.000Z",
+    "m-3",
+  );
+  message("m-3", "ref-unexplained");
+  run(
+    "older",
+    "user_message",
+    "failed",
+    "2026-11-20T00:00:00.000Z",
+    "2026-11-20T00:00:01.000Z",
+    null,
+  );
+  failedWith("older", "PI_MODEL_RATE_LIMITED");
+  database
+    .prepare(
+      `INSERT INTO service_release_starts (owner_id, agent_id, release, started_at)
+       VALUES ('o', 'a', '2026-12-04-c333333333333', '2026-12-04T00:00:00.000Z')`,
+    )
+    .run();
+}
+
+const FAILURE_TEXTS: readonly StoredText[] = [
+  { ref: "ref-asked", text: "\n  明天东京天气怎么样？\n顺便提醒我带伞", classification: "private" },
+  { ref: "ref-secret", text: "我的银行密码是 1234", classification: "restricted" },
+  { ref: "ref-unexplained", text: "帮我把周报发给老板", classification: "private" },
+];
+
+describe("[ADR-0327] developer failure screens", () => {
+  it("counts failed runs per day and groups them by the code the run stopped with", async () => {
+    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
+    try {
+      const failed = await read("failed");
+      expect(failed.title).toBe("失败");
+      expect(failed.blocks).toEqual([
+        {
+          kind: "headline",
+          items: [
+            { value: "3 轮", valueTone: "red", label: "失败 · 共 4 轮", sub: null, subTone: "sub" },
+          ],
+        },
+        {
+          kind: "bars",
+          bars: [
+            { label: "12-01", value: 0 },
+            { label: "12-02", value: 0 },
+            { label: "12-03", value: 0 },
+            { label: "12-04", value: 0 },
+            { label: "12-05", value: 1 },
+            { label: "12-06", value: 1 },
+            { label: "12-07", value: 1 },
+            { label: "12-08", value: 0 },
+          ],
+          maximum: 3,
+          redFrom: 1,
+          format: "count",
+        },
+        { kind: "section", title: "按原因" },
+        {
+          kind: "card",
+          rows: [
+            row("模型服务限流（429）", "2 轮", {
+              detail: "模型调用",
+              valueTone: "red",
+              open: { screen: "cause", target: "PI_MODEL_RATE_LIMITED" },
+            }),
+            row("没记下原因", "1 轮", {
+              detail: "—",
+              valueTone: "red",
+              open: { screen: "cause", target: "none" },
+            }),
+          ],
+        },
+        { kind: "section", title: "这几轮" },
+        {
+          kind: "card",
+          rows: [
+            row("12-07 12:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
+            row("12-06 11:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
+            row("12-05 09:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
+          ],
+        },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows no red and no cause list when nothing failed", async () => {
+    const { read, close } = await developer(null);
+    try {
+      const failed = await read("failed");
+      expect(failed.blocks).toHaveLength(2);
+      expect(failed.blocks[0]).toEqual({
+        kind: "headline",
+        items: [
+          { value: "0 轮", valueTone: "ink", label: "失败 · 共 0 轮", sub: null, subTone: "sub" },
+        ],
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  it("lists the runs of one cause with the first line of what was asked, and withholds secret text", async () => {
+    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
+    try {
+      const cause = await read("cause", {}, "PI_MODEL_RATE_LIMITED");
+      expect(cause.blocks).toEqual([
+        {
+          kind: "pairs",
+          pairs: [
+            { key: "错误", value: "模型服务限流（429）", valueTone: "ink" },
+            { key: "出在", value: "模型调用", valueTone: "ink" },
+            { key: "次数", value: "2", valueTone: "ink" },
+            { key: "涉及版本", value: "2026-12-04-c333333333333", valueTone: "ink" },
+          ],
+        },
+        { kind: "section", title: "这几轮 · 点进去看是哪一步" },
+        {
+          kind: "card",
+          rows: [
+            row("对话", "失败", {
+              detail: "12-06 11:00 · 1.5 分钟 · 工具 0 次 · 2026-12-04-c333333333333",
+              valueTone: "red",
+            }),
+            row("收件箱", "失败", {
+              detail: "12-05 09:00 · 30.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
+              valueTone: "red",
+            }),
+          ],
+        },
+      ]);
+      const unexplained = await read("cause", {}, "none");
+      expect(unexplained.blocks[2]).toEqual({
+        kind: "card",
+        rows: [
+          row("帮我把周报发给老板", "失败", {
+            detail: "12-07 12:00 · 5.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
+            valueTone: "red",
+          }),
+        ],
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  it("lists every run with filters that count what each one keeps", async () => {
+    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
+    try {
+      const all = await read("runs", {}, "all");
+      expect(all.blocks[0]).toEqual({
+        kind: "picker",
+        options: [
+          { label: "全部 4", selected: true, open: { screen: "runs", target: "all" } },
+          { label: "失败 3", selected: false, open: { screen: "runs", target: "failed" } },
+          { label: "慢 0", selected: false, open: { screen: "runs", target: "slow" } },
+          { label: "叫停 0", selected: false, open: { screen: "runs", target: "halted" } },
+          { label: "工具出错 0", selected: false, open: { screen: "runs", target: "tool" } },
+        ],
+      });
+      expect(all.blocks[1]).toMatchObject({
+        kind: "card",
+        rows: [
+          { title: "帮我把周报发给老板", value: "失败", valueTone: "red" },
+          { title: "对话" },
+          { title: "收件箱", detail: "12-05 09:00 · 收件箱" },
+          {
+            title: "明天东京天气怎么样？",
+            detail: "12-02 10:00 · 对话",
+            value: null,
+            valueTone: "sub",
+          },
+        ],
+      });
+      const slow = await read("runs", {}, "slow");
+      expect(slow.blocks[1]).toEqual({
+        kind: "card",
+        rows: [row("这段时间没有", null, { titleTone: "sub" })],
+      });
     } finally {
       await close();
     }

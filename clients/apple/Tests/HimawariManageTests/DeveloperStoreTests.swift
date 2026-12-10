@@ -122,4 +122,30 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertFalse(developer.confirmed)
         XCTAssertEqual(developer.phase(.home), .failed)
     }
+
+    func testTheFailedScreenKeepsItsHeadlineAndDailyBarsInOneCardAndOpensFilters() throws {
+        let json = #"""
+        {"screen":"failed","target":null,"title":"失败","range":{"from":1,"to":2},"blocks":[
+         {"kind":"headline","items":[{"value":"3 轮","valueTone":"red","label":"失败 · 共 4 轮","sub":null,"subTone":"sub"}]},
+         {"kind":"bars","bars":[{"label":"12-05","value":1},{"label":"12-06","value":0}],"maximum":3,"redFrom":1,"format":"count"},
+         {"kind":"section","title":"按原因"},
+         {"kind":"pairs","pairs":[{"key":"出在","value":"模型调用","valueTone":"ink"}]},
+         {"kind":"picker","options":[{"label":"全部 4","selected":false,"open":{"screen":"runs","target":"all"}},
+                                     {"label":"失败 3","selected":true,"open":{"screen":"runs","target":"failed"}}]}]}
+        """#
+        let screen = try JSONDecoder().decode(DeveloperScreen.self, from: Data(json.utf8))
+        guard case .headline(let headline) = screen.blocks[0], case .bars(let bars) = screen.blocks[1],
+              case .picker(let options) = screen.blocks[4] else {
+            return XCTFail("expected a headline, bars and a picker")
+        }
+        XCTAssertEqual(headline.first?.value, "3 轮")
+        XCTAssertEqual(headline.first?.valueTone, .red)
+        XCTAssertEqual(bars.bars.map(\.value), [1, 0])
+        XCTAssertEqual(bars.redFrom, 1)
+        XCTAssertEqual(options.first(where: \.selected)?.open, DeveloperRoute(screen: "runs", target: "failed"))
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.items.count), [2, 1, 1])
+        XCTAssertEqual(groups.map(\.header), [nil, "按原因", nil])
+        XCTAssertEqual(DeveloperFormat.text(3, "count"), "3")
+    }
 }

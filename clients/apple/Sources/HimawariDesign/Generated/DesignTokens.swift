@@ -65,6 +65,8 @@ public enum DesignTokens {
 
     public enum Size {
         public static let badge: CGFloat = 18
+        public static let barChartHeight: CGFloat = 104
+        public static let barRadius: CGFloat = 2
         public static let bubbleMaxWidth: CGFloat = 290
         public static let cardPaddingX: CGFloat = 20
         public static let chartHeight: CGFloat = 160
