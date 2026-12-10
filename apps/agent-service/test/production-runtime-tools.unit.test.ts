@@ -1352,6 +1352,7 @@ function hostOptions(f: ReturnType<typeof fixture>, execute: HostExecute) {
           maxFrequency: { count: 1, intervalMs: null },
         },
       })),
+      commitDispatch: async () => undefined,
       issue: vi.fn(async () => {
         throw new Error("must not issue");
       }),

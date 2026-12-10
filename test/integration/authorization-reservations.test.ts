@@ -235,6 +235,48 @@ describe("durable authorization quota lifecycle", () => {
       await f.cleanup();
     }
   });
+  it("counts a use when a tool dispatches without a Handle, once per dispatch, and never refunds it", async () => {
+    const f = await fixture(true);
+    const commit = f.repository.authorizationStore().commitAuthorization;
+    if (!commit) throw new Error("Fixture requires the direct dispatch commit port");
+    try {
+      const request = { grantId: f.grant.id, intent: f.intent, now: T0 };
+      const reservation = await f.store.reserveAuthorization(request);
+      const input = { reservationId: reservation.id, dispatchRef: f.intent.id, now: T0 };
+      expect(await commit(input)).toMatchObject({ status: "committed", reasonCode: "dispatched" });
+      expect(await commit(input)).toMatchObject({ status: "committed" });
+      await expect(commit({ ...input, dispatchRef: "another-dispatch" })).rejects.toMatchObject({
+        code: PORT_ERROR_CODES.CONFLICT,
+      });
+      expect((await f.store.listGrants(OWNER_ID, AGENT_ID))[0]).toMatchObject({ uses: 1 });
+      await expect(
+        f.store.releaseAuthorization({ reservationId: reservation.id, now: T1, reasonCode: "x" }),
+      ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
+      await expect(
+        f.store.reserveAuthorization({
+          ...request,
+          intent: { ...f.intent, id: "next-operation" },
+          now: T1,
+        }),
+      ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
+    } finally {
+      await f.cleanup();
+    }
+  });
+  it("refuses to commit a Handle-bound reservation outside its invocation receipt", async () => {
+    const f = await fixture();
+    const commit = f.repository.authorizationStore().commitAuthorization;
+    if (!commit) throw new Error("Fixture requires the direct dispatch commit port");
+    try {
+      const { reservation } = await reserveAndBind(f);
+      await expect(
+        commit({ reservationId: reservation.id, dispatchRef: f.intent.id, now: T0 }),
+      ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
+      expect((await f.store.listGrants(OWNER_ID, AGENT_ID))[0]).toMatchObject({ uses: 0 });
+    } finally {
+      await f.cleanup();
+    }
+  });
   it("withdraws an unused Handle before refunding a not-dispatched reservation", async () => {
     const f = await fixture();
     try {

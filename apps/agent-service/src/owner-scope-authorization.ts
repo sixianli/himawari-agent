@@ -689,6 +689,7 @@ export class OwnerScopeAuthorization {
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };
+    await this.#policy.commitDispatch(permission, intent.id);
     const basis: DecisionBasis =
       standing && rule.hit
         ? { basis: "rule", ref: rule.hit.id }

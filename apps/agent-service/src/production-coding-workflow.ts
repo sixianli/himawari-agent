@@ -6,6 +6,7 @@ import {
   type GovernedActionIntent,
   type HostDirectoryGrant,
   isModelVisible,
+  type PermissionDecision,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type RuntimeToolSettledResult,
@@ -74,6 +75,19 @@ const failed = (code: string): RuntimeToolExecutionResult => ({
   externalActionId: null,
   modelContent: `工具未执行：${code}`,
 });
+
+async function commitDispatch(
+  services: ProductionFileReadServices,
+  permission: PermissionDecision,
+  dispatchRef: string,
+): Promise<boolean> {
+  try {
+    await services.commitDispatch(permission, dispatchRef);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function targetsGrantRoot(grant: HostDirectoryGrant, target: string): boolean {
   const root = grant.displayPath.replace(/\/+$/, "") || "/";
@@ -425,6 +439,8 @@ export async function executeProductionCodingRequest(
         return failed("CODING_PATH_OUTSIDE_SCOPE");
       }
     }
+    if (!(await commitDispatch(services, permission, intent.id)))
+      return failed("AUTHORIZATION_COMMIT_FAILED");
     await ctx.save("computer-dispatched", { at: ctx.now() });
     const startedAt = ctx.now();
     const executed = await services.computer.execute({
@@ -480,6 +496,8 @@ export async function executeProductionCodingRequest(
       await ctx.save("host-result", hit);
       return hit;
     }
+    if (!(await commitDispatch(services, permission, intent.id)))
+      return failed("AUTHORIZATION_COMMIT_FAILED");
     const startedAt = ctx.now();
     const executed = await services.hostWeb.execute({
       tool: tool as "web_search" | "web_fetch",

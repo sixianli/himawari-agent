@@ -886,6 +886,11 @@ export class SqliteDurableOperations {
         return this.authorizationReservations.release(
           (payload as { input: { reservationId: string; now: string; reasonCode: string } }).input,
         );
+      case "authorization.commit":
+        this.assertDiskHeadroom();
+        return this.authorizationReservations.commitDispatch(
+          (payload as { input: { reservationId: string; dispatchRef: string; now: string } }).input,
+        );
       case "authorization.consumeGrant":
         return this.consumeGrant((payload as { input: ConsumeGrantInput }).input);
       case "authorization.revokeGrant":

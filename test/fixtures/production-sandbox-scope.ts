@@ -528,6 +528,7 @@ export async function productionSandboxScope(
           authorize: async () => {
             throw new Error("not a file workflow");
           },
+          commitDispatch: async () => undefined,
           issue: async () => {
             throw new Error("unused");
           },
