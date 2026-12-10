@@ -32,6 +32,7 @@ fi
 echo "IOS_E2E_SIMULATOR $udid"
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b
+"$here/pause-simulator-push-daemon.sh"
 
 signing=(
   CODE_SIGN_STYLE=Manual

@@ -198,3 +198,48 @@ describe("找出一直缠着证书校验服务的那个进程（build 479 的 ne
     expect(busiestTrustPeer(healthy)).toBeNull();
   });
 });
+
+describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占满（I-261130-njes 第 12 次）", () => {
+  const flood = path.join(
+    repositoryRoot,
+    "test/fixtures/ios-e2e-trust/run-48430596030-trustd-2345.txt",
+  );
+  const checker = path.join(repositoryRoot, "clients/apple/scripts/trust-stalls.mjs");
+
+  it("build 479 那一分钟的真实日志（一个进程连了 378 次）会被拦下", () => {
+    const run = spawnSync(process.execPath, [checker, flood], { encoding: "utf8" });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("IOS_E2E_TRUST_FLOOD pid=1919 peak_per_minute=378");
+  });
+
+  it("同一分钟里去掉 apsd 那个进程，剩下的正常连接不拦", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "trust-flood-"));
+    const calm = path.join(dir, "network.log");
+    writeFileSync(
+      calm,
+      readFileSync(flood, "utf8")
+        .split("\n")
+        .filter((line) => !line.includes("peer[1919]"))
+        .join("\n"),
+    );
+    const run = spawnSync(process.execPath, [checker, calm], { encoding: "utf8" });
+    expect(run.stdout).not.toContain("IOS_E2E_TRUST_FLOOD");
+    expect(run.status).toBe(0);
+  });
+
+  it("每次在 GitHub 机器上开机的脚本，开机后都先暂停 apsd 再测", () => {
+    for (const name of ["e2e.sh", "scroll-bench.sh", "send-bench.sh"]) {
+      const text = readFileSync(path.join(repositoryRoot, "clients/apple/scripts", name), "utf8");
+      const ready = text.indexOf("xcrun simctl bootstatus");
+      const pause = text.indexOf("pause-simulator-push-daemon.sh");
+      expect(ready, name).toBeGreaterThan(-1);
+      expect(pause, name).toBeGreaterThan(ready);
+    }
+    const pauser = readFileSync(
+      path.join(repositoryRoot, "clients/apple/scripts/pause-simulator-push-daemon.sh"),
+      "utf8",
+    );
+    expect(pauser).toContain("ApplePushService.framework/apsd");
+    expect(pauser).toContain("kill -STOP");
+  });
+});

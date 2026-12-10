@@ -50,6 +50,7 @@ trap cleanup EXIT
 echo "SCROLL_BENCH_DEVICE $device_type $runtime $udid"
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b >/dev/null
+"$root/scripts/pause-simulator-push-daemon.sh"
 xcrun simctl install "$udid" "$app"
 sleep 20
 

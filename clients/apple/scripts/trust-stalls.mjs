@@ -64,6 +64,8 @@ export function trustStalls(text, limitSeconds = 5) {
 const trustPeer =
   /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2}):\d{2}\.\d+ .*trustd\[\d+:\w+\].* activating connection: .*name=com\.apple\.trustd\.peer\[(\d+)\]/u;
 
+export const trustFloodPerMinute = 300;
+
 export function busiestTrustPeer(text) {
   const peers = new Map();
   for (const line of text.split("\n")) {
@@ -100,6 +102,12 @@ function main(file) {
     console.log(
       `IOS_E2E_TRUST_STALL connection=${stall.connection} started=${stall.started} seconds=${stall.seconds ?? "never-returned"}`,
     );
+  }
+  if (busiest && busiest.peakPerMinute > trustFloodPerMinute) {
+    console.log(
+      `IOS_E2E_TRUST_FLOOD pid=${busiest.pid} peak_per_minute=${busiest.peakPerMinute} limit=${trustFloodPerMinute} one simulator process keeps the certificate service busy; see I-261130-njes`,
+    );
+    process.exitCode = 1;
   }
   if (downloads.length > 0 && process.env.GITHUB_ACTIONS === "true") {
     console.log(
