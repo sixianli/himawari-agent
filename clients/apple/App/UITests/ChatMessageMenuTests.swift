@@ -80,7 +80,12 @@ final class ChatMessageMenuTests: XCTestCase {
         let table = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "只剩靠过道")).firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 10), "the list in the answer is not on screen")
         XCTAssertTrue(table.waitForExistence(timeout: 10), "the table in the answer is not on screen")
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { table.isHittable }, "the table cannot be touched")
+        for _ in 0 ..< 6 where !(table.isHittable && list.isHittable) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: table.frame.minY > app.frame.midY ? 0.7 : 0.4))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: table.frame.minY > app.frame.midY ? 0.5 : 0.6)))
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { table.isHittable }, "the table cannot be touched: \(table.frame) in \(app.frame)")
         Thread.sleep(forTimeInterval: 1)
         let window = app.windows.firstMatch
         guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
