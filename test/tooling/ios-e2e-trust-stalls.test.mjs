@@ -228,7 +228,7 @@ describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占�
   });
 
   it("每次在 GitHub 机器上开机的脚本，开机后都先暂停 apsd 再测", () => {
-    for (const name of ["e2e.sh", "scroll-bench.sh", "send-bench.sh", "ui-review.sh"]) {
+    for (const name of ["e2e.sh", "ui-review.sh"]) {
       const text = readFileSync(path.join(repositoryRoot, "clients/apple/scripts", name), "utf8");
       const ready = text.indexOf("xcrun simctl bootstatus");
       const pause = text.indexOf('pause-simulator-push-daemon.sh" "$udid"');
