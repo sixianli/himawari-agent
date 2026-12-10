@@ -1304,14 +1304,16 @@ const all = (sql, ...values) => {
     return `ERROR ${error.message}`;
   }
 };
-const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+const since = new Date(Date.now() - 96 * 3600 * 1000).toISOString();
 console.log(`OPS_RUNSTEPS_SINCE ${since}`);
 const rows = all(`SELECT r.id, substr(r.thread_id, -6) AS thread, r.status, r.created_at,
   (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.tool_intent') AS intents,
   (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.tool_result') AS results,
   (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.message') AS messages,
   (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type IN ('runtime.tool_intent', 'runtime.tool_result', 'runtime.message') AND (t.payload_ref IS NULL OR NOT EXISTS (SELECT 1 FROM payloads p WHERE p.ref = t.payload_ref))) AS unreadable,
-  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id) AS events
+  (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id) AS events,
+  (SELECT max(length(t.id)) FROM trace_events t WHERE t.run_id = r.id) AS longest_event_id,
+  (SELECT length(p.ciphertext) FROM thread_messages m JOIN payloads p ON p.ref = m.content_ref WHERE m.run_id = r.id AND m.role = 'owner' ORDER BY m.sequence LIMIT 1) AS asked_bytes
   FROM runs r WHERE r.created_at > ? ORDER BY r.created_at`, since);
 if (!Array.isArray(rows)) console.log(`OPS_RUNSTEPS ${JSON.stringify(rows)}`);
 else for (let index = 0; index < rows.length; index += 20) console.log(`OPS_RUNSTEPS ${JSON.stringify(rows.slice(index, index + 20))}`);
