@@ -4,7 +4,6 @@ import {
   computeActionRisk,
   DEFAULT_WEB_PROVIDERS,
   type GovernedActionIntent,
-  type GovernedCapabilityExecutionHandle,
   type HostDirectoryGrant,
   isModelVisible,
   type RuntimeToolExecutionResult,
@@ -29,10 +28,6 @@ import {
 } from "./production-file-read-workflow.js";
 import { stageTiming } from "./production-stage-timing.js";
 import type { ThreadArtifactCandidate } from "./production-thread-artifacts.js";
-import type {
-  WorkspaceLedgerBaseline,
-  WorkspaceLedgerChange,
-} from "./production-workspace-ledger.js";
 
 type Tool =
   | "read"
@@ -388,6 +383,8 @@ export async function executeProductionCodingRequest(
     return result.outcome === "failed" ? { ...result, dispatchState: "not_sent" } : result;
   }
   await active();
+  if (!webTool(tool) && (!services.computer || grant === null || !isComputerTool(tool)))
+    return failed("CODING_COMPUTER_UNAVAILABLE");
   if (services.computer && grant !== null && isComputerTool(tool)) {
     const finished = (await ctx.load("computer-result")) as RuntimeToolSettledResult | undefined;
     if (finished) {
@@ -464,43 +461,6 @@ export async function executeProductionCodingRequest(
     );
     return settled;
   }
-  if (services.hostReadOnly && grant !== null && ["read", "ls", "find", "grep"].includes(tool)) {
-    const cached = (await ctx.load("host-result")) as RuntimeToolSettledResult | undefined;
-    if (cached) return cached;
-    const target = args["path"] ?? ".";
-    let relativePath: string;
-    try {
-      relativePath =
-        target === "." || target === grant.displayPath
-          ? ""
-          : resolveHostFileReadPath(grant, target as string);
-    } catch {
-      return failed("CODING_PATH_OUTSIDE_SCOPE");
-    }
-    const startedAt = ctx.now();
-    const executed = await services.hostReadOnly.execute({
-      tool: tool as "read" | "ls" | "find" | "grep",
-      toolCallId: call.toolCallId,
-      grant,
-      parameters: args,
-      relativePath,
-      readBytesLimit: 16 * 1024 * 1024,
-      maximumOutputBytes: binding.maximumBytes,
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
-    });
-    await active();
-    const settled: RuntimeToolSettledResult = {
-      dispatchState: "accepted",
-      executionTiming: { startedAt, endedAt: ctx.now() },
-      outcome: executed.isError ? "failed" : "succeeded",
-      resultRef: null,
-      errorCode: executed.errorCode,
-      externalActionId: null,
-      modelContent: executed.modelContent,
-    };
-    await ctx.save("host-result", settled);
-    return settled;
-  }
   const memory = webTool(tool) ? services.webMemory : undefined;
   const providers = binding.providers ?? DEFAULT_WEB_PROVIDERS;
   const memoryKey = memory?.key({
@@ -545,162 +505,7 @@ export async function executeProductionCodingRequest(
     await ctx.save("host-result", settled);
     return settled;
   }
-  let saved = (await ctx.load("handle")) as
-    | { handle: GovernedCapabilityExecutionHandle; inputRef: string }
-    | undefined;
-  if (!saved && memory && memoryKey) {
-    const previous = (await ctx.load("host-result")) as RuntimeToolSettledResult | undefined;
-    if (previous) return previous;
-    const hit = memory.cached(memoryKey);
-    if (hit) {
-      await active();
-      await ctx.save("host-result", hit);
-      return hit;
-    }
-  }
-  const providerSecrets = webTool(tool) ? (binding.providerSecrets ?? []) : [];
-  const secretNames = providerSecrets.length
-    ? {
-        secretRefs: Object.fromEntries(
-          providerSecrets.map(({ provider, secretRef }) => [provider, secretRef]),
-        ),
-      }
-    : {};
-  if (!saved) {
-    const ordered = memory ? memory.order(providers) : binding.providers;
-    const input = await ctx.save(
-      "input",
-      tool === "web_search"
-        ? { ...args, ...(ordered ? { providers: ordered } : {}), ...secretNames }
-        : tool === "web_fetch"
-          ? {
-              url: args["url"],
-              ...(args["offset"] === undefined ? {} : { offset: args["offset"] }),
-              maximumBytes: binding.maximumBytes,
-              ...(ordered ? { providers: ordered } : {}),
-              ...secretNames,
-            }
-          : args,
-    );
-    const handle = await services.issue({
-      ownerId: ctx.ownerId,
-      agentId: ctx.agentId,
-      runId: call.runId,
-      authorityFence: ctx.authorityFence(),
-      capabilityRef: binding.capabilityRef,
-      capabilityVersion: binding.capabilityVersion,
-      operation: tool,
-      permission,
-      inputRefs: [input.ref],
-      delegatedContextRefs: [],
-      secretRefs: providerSecrets.map(({ secretRef, secretVersion, purpose }) => ({
-        secretRef,
-        secretVersion,
-        purpose,
-      })),
-      maxUses: 1,
-      maxTotalCostMicros: 0,
-      expiresAt: frozen.expiresAt,
-    });
-    saved = (await ctx.save("handle", { handle, inputRef: input.ref })).value as typeof saved;
-  }
-  if (!saved) throw new Error("CODING_HANDLE_UNAVAILABLE");
-  await active();
-  timing.mark("handle");
-  const ledger = tool === "bash" && grant !== null ? services.workspaceLedger : undefined;
-  if (ledger && grant !== null) {
-    let baseline = (await ctx.load("workspace-before")) as WorkspaceLedgerBaseline | undefined;
-    if (!baseline) {
-      try {
-        baseline = await ledger.baseline(grant);
-      } catch {
-        return failed("WORKSPACE_LEDGER_UNAVAILABLE");
-      }
-      baseline = (await ctx.save("workspace-before", baseline)).value as WorkspaceLedgerBaseline;
-    }
-    timing.mark("ledger_before");
-    const finishOverlap = services.threadArtifacts?.begin(grant.id);
-    let overlapped = false;
-    let executed: RuntimeToolExecutionResult;
-    try {
-      executed = await ctx.phase(saved.handle, tool, saved.inputRef);
-    } finally {
-      overlapped = finishOverlap?.() ?? false;
-    }
-    timing.mark("phase");
-    if (executed.outcome === "awaiting_approval") return executed;
-    let changes = (await ctx.load("workspace-changes")) as { readonly summary: string } | undefined;
-    if (!changes) {
-      const identity = {
-        runId: call.runId,
-        toolCallId: call.toolCallId,
-        threadId: binding.threadId,
-        grantId: grant.id,
-        command: typeof args["command"] === "string" ? args["command"] : null,
-      };
-      let recorded: Record<string, unknown>;
-      try {
-        recorded = { ...identity, ...(await ledger.record(grant, baseline)) };
-      } catch (error) {
-        recorded = {
-          ...identity,
-          version: "workspace-changes.v1",
-          errorCode: error instanceof Error ? error.message : "WORKSPACE_LEDGER_FAILED",
-          summary: "工作目录改动：这次没能记录",
-        };
-      }
-      changes = (await ctx.save("workspace-changes", recorded)).value as { summary: string };
-      await recordThreadArtifacts(
-        services,
-        ctx,
-        call,
-        binding.threadId,
-        grant,
-        "bash",
-        overlapped,
-        [...ledgerCandidates(recorded)],
-      );
-      await services.threadArtifacts?.recordDeleted({
-        ownerId: ctx.ownerId,
-        agentId: ctx.agentId,
-        threadId: binding.threadId,
-        runId: call.runId,
-        toolCallId: call.toolCallId,
-        paths: ledgerDeletedPaths(recorded),
-        grant,
-        overlapped,
-      });
-    }
-    timing.finish("ledger_after");
-    return {
-      ...executed,
-      modelContent: executed.modelContent
-        ? `${executed.modelContent}\n\n${changes.summary}`
-        : changes.summary,
-    };
-  }
-  const result = await ctx.phase(saved.handle, tool, saved.inputRef);
-  timing.mark("phase");
-  if (
-    (tool === "write" || tool === "edit") &&
-    grant !== null &&
-    result.outcome === "succeeded" &&
-    typeof args["path"] === "string"
-  )
-    await recordThreadArtifacts(services, ctx, call, binding.threadId, grant, tool, false, [
-      {
-        path: resolveHostFileReadPath(grant, args["path"]),
-        ...(tool === "write" && typeof args["content"] === "string"
-          ? { sizeBytes: Buffer.byteLength(args["content"]) }
-          : {}),
-      },
-    ]);
-  if (memory && memoryKey) {
-    memory.observe(providers, result);
-    memory.remember(memoryKey, tool as "web_search" | "web_fetch", result);
-  }
-  timing.finish("artifacts");
-  return result;
+  return failed(tool === "web_search" ? "WEB_SEARCH_UNAVAILABLE" : "WEB_FETCH_UNAVAILABLE");
 }
 
 async function recordComputerArtifacts(
@@ -767,52 +572,3 @@ async function recordComputerArtifacts(
   }
 }
 
-function ledgerDeletedPaths(recorded: Record<string, unknown>): string[] {
-  const changes = recorded["changes"];
-  if (!Array.isArray(changes)) return [];
-  return changes.flatMap((change: WorkspaceLedgerChange) =>
-    change.kind === "file" && change.change === "deleted" ? [change.path] : [],
-  );
-}
-
-function ledgerCandidates(recorded: Record<string, unknown>): ThreadArtifactCandidate[] {
-  const changes = recorded["changes"];
-  if (!Array.isArray(changes)) return [];
-  return changes.flatMap((change: WorkspaceLedgerChange) =>
-    change.kind === "file" && change.change !== "deleted" && change.after
-      ? [
-          {
-            path: change.path,
-            sizeBytes: Number(change.after.size),
-            sha256: change.after.sha256 ?? null,
-          },
-        ]
-      : [],
-  );
-}
-
-async function recordThreadArtifacts(
-  services: ProductionFileReadServices,
-  ctx: FileReadExecutionContext,
-  call: RuntimeToolInvocation,
-  threadId: string,
-  grant: HostDirectoryGrant,
-  source: ThreadArtifactSource,
-  overlapped: boolean,
-  candidates: readonly ThreadArtifactCandidate[],
-): Promise<void> {
-  const saveCopy = ctx.saveCopy;
-  if (!services.threadArtifacts || !saveCopy || candidates.length === 0) return;
-  await services.threadArtifacts.record({
-    ownerId: ctx.ownerId,
-    agentId: ctx.agentId,
-    threadId,
-    runId: call.runId,
-    toolCallId: call.toolCallId,
-    source,
-    grant,
-    candidates,
-    overlapped,
-    saveCopy: (key, bytes, mediaType) => saveCopy(key, bytes, mediaType),
-  });
-}
