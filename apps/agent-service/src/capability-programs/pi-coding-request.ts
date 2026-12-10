@@ -130,7 +130,7 @@ export async function runPiCodingRequest(
       },
     });
   }
-  if (isPiHostPublication(input) || tool === "save_copy" || tool === "move_directory") {
+  if (isPiHostPublication(input)) {
     const { fitPiResultOutput } = await import("@himawari-agent/runtime-pi");
     const { output, exitCode } = await publishPreparedPiOperation({
       hostId,
@@ -172,9 +172,7 @@ export async function runPiCodingRequest(
       hostId,
       canonicalRootId: input.scope.directoryGrant.canonicalRootId,
       displayPath: input.workspace,
-      operations: input.scope.workspaceCopy
-        ? (["read", "create", "update", "move", "trash", "restore", "permanent_delete"] as const)
-        : input.scope.directoryGrant.operations,
+      operations: input.scope.directoryGrant.operations,
       authorizationRef: input.scope.directoryGrant.authorizationRef,
       expiresAt: input.scope.expiresAt,
       revokedAt: null,

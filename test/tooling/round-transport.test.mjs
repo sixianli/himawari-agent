@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  DEFAULT_PUBLIC_KEY,
   decodePayload,
   encodePayload,
   openPayload,
@@ -127,5 +128,13 @@ describe("评测成绩送到生产机", () => {
     expect(refused.status).toBe(2);
     expect(refused.stderr).toContain("EVAL_RECORD_INVALID");
     expect(refused.stdout).toBe("");
+  });
+
+  it("仓库里放的是生产机那把私钥对应的 3072 位公钥，能直接用来加密", () => {
+    const pem = readFileSync(join(import.meta.dirname, "../..", DEFAULT_PUBLIC_KEY), "utf8");
+    const key = createPublicKey(pem);
+    expect(key.asymmetricKeyType).toBe("rsa");
+    expect(key.asymmetricKeyDetails?.modulusLength).toBe(3072);
+    expect(sealRound(round({ private: true }), pem).sealed).toBeDefined();
   });
 });

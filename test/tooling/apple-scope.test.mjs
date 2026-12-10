@@ -13,6 +13,7 @@ import {
   endToEndPlan,
   findPullRequestCovered,
   mainCheckPrefixes,
+  pullRequestFiles,
   pullRequestRunCovered,
   pullRequestScope,
   sinceAuditBase,
@@ -451,5 +452,83 @@ describe("同一个 PR 上次通过的运行测过的提交之后没再碰 App �
       }),
     ).toMatchObject({ client: false, e2e: false });
     expect(looked).toBe(false);
+  });
+});
+
+describe("PR 的改动范围只算 PR 自己改的文件，不把 main 在这期间的新改动算进来", () => {
+  const sha = (letter) => letter.repeat(40);
+  const drifted = [
+    "clients/apple/App/ListenActivity/ListenActivityBundle.swift",
+    "packages/application/src/ports/rule-review.ts",
+    "scripts/ci/run.mjs",
+  ];
+  const own = ["scripts/ci/run.mjs", "docs/incidents-and-gates.md"];
+
+  it("2026-12-07 PR 1087 的复现：PR 只改 scripts/ci，base 和测试合并提交之间 main 又走了，旧算法把 main 的 App 改动算成 PR 的，白占 4 小时 Mac", async () => {
+    const stale = await pullRequestScope({
+      base: sha("b"),
+      head: sha("h"),
+      covered: async () => null,
+      diff: () => drifted,
+    });
+    expect(stale.client).toBe(true);
+    const fixed = await pullRequestScope({
+      base: sha("b"),
+      head: sha("h"),
+      covered: async () => null,
+      diff: () => drifted,
+      ownFiles: async () => own,
+    });
+    expect(fixed).toMatchObject({ client: false, e2e: false, mac: false, scroll: false });
+    expect(fixed.files).toEqual(own);
+  });
+
+  it("文件列表取自 GitHub 的 PR 文件接口，改名的文件新旧两个名字都算", async () => {
+    const asked = [];
+    const files = await pullRequestFiles({
+      repo: "o/r",
+      number: "7",
+      getPages: async (endpoint, pick) => {
+        asked.push(endpoint);
+        return pick([
+          { filename: "a.ts" },
+          { filename: "clients/apple/New.swift", previous_filename: "clients/apple/Old.swift" },
+        ]);
+      },
+    });
+    expect(asked).toEqual(["repos/o/r/pulls/7/files?per_page=100"]);
+    expect(files).toEqual(["a.ts", "clients/apple/New.swift", "clients/apple/Old.swift"]);
+  });
+
+  it("没有 PR 号、读不到接口、或文件多到接口截断（3000）时说不知道，让调用方按都碰到处理", async () => {
+    expect(await pullRequestFiles({ repo: "o/r", number: "" })).toBeNull();
+    expect(
+      await pullRequestFiles({
+        repo: "o/r",
+        number: "7",
+        getPages: async () => {
+          throw new Error("down");
+        },
+      }),
+    ).toBeNull();
+    expect(
+      await pullRequestFiles({
+        repo: "o/r",
+        number: "7",
+        getPages: async (_, pick) =>
+          pick(Array.from({ length: 3000 }, (_, index) => ({ filename: `f${index}` }))),
+      }),
+    ).toBeNull();
+    expect(
+      (await pullRequestScope({ base: sha("b"), head: sha("h"), ownFiles: async () => null }))
+        .client,
+    ).toBe(true);
+  });
+
+  it("工作流把 PR 号交给脚本，脚本的命令行入口用 PR 文件接口，不再拿 base 和测试合并提交直接 diff", () => {
+    const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
+    expect(workflow).toContain("PR_NUMBER: ${{ github.event.pull_request.number");
+    const script = readFileSync(path.join(repositoryRoot, "scripts/ci/apple-scope.mjs"), "utf8");
+    expect(script).toContain("ownFiles: pullRequestFiles");
   });
 });

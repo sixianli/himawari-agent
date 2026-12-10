@@ -360,27 +360,9 @@ export async function resolveSandboxWorkspaceRoot(input: {
   readonly scope: SandboxScope;
 }) {
   const { binding, scope } = input;
-  if (!scope.workspaceCopy)
-    return binding.roots.find(
-      (root) => root.canonicalRootId === scope.directoryGrant.canonicalRootId,
-    );
-  const root = scope.workspaceCopy;
-  const manager = path.dirname(root.canonicalPath);
-  if (
-    scope.operation !== "bash" ||
-    scope.directoryGrant.operations.join() !== "read" ||
-    !root.canonicalRootId.startsWith("workspace-copy:") ||
-    path.dirname(manager) !== path.join(binding.privateRoot, "workspace-copies") ||
-    path.basename(root.canonicalPath) !== "source" ||
-    !/^[A-Za-z0-9._:-]+-[A-Za-z0-9]+$/.test(path.basename(manager)) ||
-    !binding.roots.some((item) => item.canonicalRootId === scope.directoryGrant.canonicalRootId)
-  )
-    throw new Error("SANDBOX_COPY_ROOT_INVALID");
-  await checkedPath(manager, true);
-  const info = await checkedPath(root.canonicalPath, true);
-  if (String(info.dev) !== root.device || String(info.ino) !== root.inode)
-    throw new Error("SANDBOX_COPY_ROOT_CHANGED");
-  return root;
+  return binding.roots.find(
+    (root) => root.canonicalRootId === scope.directoryGrant.canonicalRootId,
+  );
 }
 
 export async function resolveSandboxWorkspaceClaim(input: {
@@ -429,11 +411,9 @@ export async function resolveSandboxWorkspaceClaim(input: {
       .digest("hex")}`,
     hostId: binding.hostId,
     canonicalRootId: root.canonicalRootId,
-    access:
-      !scope.workspaceCopy &&
-      scope.directoryGrant.operations.every((operation) => operation === "read")
-        ? "read"
-        : "write",
+    access: scope.directoryGrant.operations.every((operation) => operation === "read")
+      ? "read"
+      : "write",
     lineage: Object.freeze(
       metadata.map((info) => Object.freeze({ device: String(info.dev), inode: String(info.ino) })),
     ),

@@ -63,13 +63,7 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "修改文件", en: "Editing a file", ja: "ファイル編集" },
     file({ "zh-CN": "改 {}", en: "Editing {}", ja: "{} を直す" }),
   ),
-  move_directory: entry("stack-2", {
-    "zh-CN": "移动文件夹",
-    en: "Moving a folder",
-    ja: "フォルダ移動",
-  }),
   bash: entry("terminal-2", { "zh-CN": "运行命令", en: "Running a command", ja: "コマンド実行" }),
-  save_copy: entry("download", { "zh-CN": "保存改动", en: "Saving changes", ja: "変更の保存" }),
   web_search: entry(
     "world-search",
     { "zh-CN": "搜索网页", en: "Searching the web", ja: "ウェブ検索" },

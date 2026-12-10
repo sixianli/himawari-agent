@@ -20,11 +20,9 @@ import {
 } from "@himawari-agent/execution-contracts";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
-  ConstrainedHostFileSystem,
   digestSandboxRuntime,
   PayloadUdsClient,
   PayloadUdsServer,
-  WorkspaceCopyStore,
 } from "@himawari-agent/platform-node";
 import { createPiFilePreparationPool } from "@himawari-agent/runtime-pi";
 import { configuredModelDisclosureIdentity } from "../../apps/agent-service/src/production-model-disclosure.ts";
@@ -56,16 +54,9 @@ export async function productionSandboxScope(
   descriptor: SandboxOperationBinding,
   changeIntent: (intent: GovernedActionIntent) => GovernedActionIntent = (value) => value,
   options: {
-    readonly workspaceCopy?: boolean;
     readonly resourceCeiling?: ConsumeCapabilityInvocationInput["resourceCeiling"];
     readonly legacyFileRead?: boolean;
     readonly piParameters?: Readonly<Record<string, unknown>>;
-    readonly prepareParameters?: (input: {
-      repository: SqliteProductStateRepository;
-      grant: import("@himawari-agent/application").HostDirectoryGrant;
-      protect: (bytes: Uint8Array) => Promise<string>;
-      readBytes: (ref: string) => Promise<Uint8Array>;
-    }) => Promise<Readonly<Record<string, unknown>>>;
     readonly realFileIdentity?: boolean;
     readonly directoryOperations?: readonly HostFileOperationKind[];
     readonly fixedFileCompletionQualification?: boolean;
@@ -265,39 +256,6 @@ export async function productionSandboxScope(
     minimumFreeBytes: 0,
     now: () => T1,
   });
-  let workspaceCopy: Awaited<ReturnType<WorkspaceCopyStore["describeCopy"]>> | undefined;
-  if (options.workspaceCopy) {
-    await writeFile(`${directory.displayPath}/copy-input.txt`, "current dirty input");
-    const platform = new ConstrainedHostFileSystem();
-    const identity = await platform.inspect(directory, "copy-input.txt");
-    if (!identity) throw new Error("copy input missing");
-    const bytes = await platform.read(directory, "copy-input.txt", 4096, identity);
-    const copies = new WorkspaceCopyStore({
-      candidateRoot: `${entry.binding.value.privateRoot}/workspace-copies`,
-      protectPayload: async () => {
-        throw new Error("diff protection unused in scope fixture");
-      },
-    });
-    const ref = await copies.createFromSnapshot({
-      candidateId: "copy-fixture",
-      baseline: {
-        grantId: directory.id,
-        grantRevision: directory.revision,
-        canonicalRootId: directory.canonicalRootId,
-        files: [
-          {
-            path: "copy-input.txt",
-            identity,
-            digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
-          },
-        ],
-      },
-      files: [{ path: "copy-input.txt", bytes }],
-      allowedPaths: ["copy-input.txt"],
-      spaceBudgetBytes: 4096,
-    });
-    workspaceCopy = await copies.describeCopy(ref);
-  }
   const model: ProductConfiguration["modelDescriptors"][number] = {
     ref: "model-fixture",
     role: "primary",
@@ -327,9 +285,6 @@ export async function productionSandboxScope(
     targets: [
       { type: "directory-grant", ref: directory.id },
       { type: "host", ref: host.binding.hostId },
-      ...(workspaceCopy
-        ? [{ type: "workspace-copy", ref: workspaceCopy.root.canonicalRootId }]
-        : []),
       ...(descriptor.network === "grant_targets"
         ? [{ type: "network-domain", ref: "example.com:443" }]
         : []),
@@ -502,7 +457,6 @@ export async function productionSandboxScope(
       },
     });
   const fileBinding = {
-    ...(workspaceCopy ? { workspaceCopy: workspaceCopy.root } : {}),
     workerInstanceId: "worker-instance-capability-invocation",
     revision: 1,
     hostId: host.binding.hostId,
@@ -514,32 +468,8 @@ export async function productionSandboxScope(
     modelRef: model.ref,
     modelIdentity: configuredModelDisclosureIdentity(model),
   };
-  let fileBindingAvailable =
-    options.workspaceCopy || options.legacyFileRead || descriptor.scopeSource === "file_workflow";
-  const piParameters = options.prepareParameters
-    ? await options.prepareParameters({
-        repository,
-        grant: directory,
-        readBytes: async (ref) => {
-          const payload = await repository.payloadStore(OWNER_ID, AGENT_ID).get(ref);
-          if (!payload) throw new Error("missing copy payload");
-          return f.protector.unprotect({ ownerId: OWNER_ID, agentId: AGENT_ID, payload });
-        },
-        protect: async (bytes) => {
-          const payload = await f.protector.protect({
-            ownerId: OWNER_ID,
-            agentId: AGENT_ID,
-            ref: `copy-test:${hash(Array.from(bytes))}`,
-            plaintext: bytes,
-            contentType: "application/octet-stream",
-            dataClassification: "private",
-            createdAt: T1,
-          });
-          await repository.payloadStore(OWNER_ID, AGENT_ID).put(payload);
-          return payload.ref;
-        },
-      })
-    : options.piParameters;
+  let fileBindingAvailable = options.legacyFileRead || descriptor.scopeSource === "file_workflow";
+  const piParameters = options.piParameters;
   const parametersToWrite = [
     ...(piParameters ? [{ ref: "payload-pi-parameters", value: piParameters }] : []),
     ...(options.callParameters ?? []).map((value, index) => ({
@@ -696,7 +626,6 @@ export async function productionSandboxScope(
   return {
     preparationWarmupFailures,
     capabilityDeployment,
-    workspaceCopy,
     additionalHandles,
     connect,
     model,

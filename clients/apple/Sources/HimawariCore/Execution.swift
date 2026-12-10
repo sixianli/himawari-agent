@@ -392,9 +392,9 @@ public extension ProcessLine {
 }
 
 public enum ExecutionRefresh {
-    public static func needed(loaded: Bool, runStatus: String?) -> Bool {
-        guard loaded, let runStatus else { return true }
-        return !ProcessLine.terminalRunStatuses.contains(runStatus)
+    public static func needed(loaded: Bool, loadedAfterEnd: Bool, runStatus: String?) -> Bool {
+        guard loaded, let runStatus, ProcessLine.terminalRunStatuses.contains(runStatus) else { return true }
+        return !loadedAfterEnd
     }
 }
 

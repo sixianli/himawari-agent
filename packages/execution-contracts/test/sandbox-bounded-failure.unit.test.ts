@@ -134,7 +134,7 @@ describe("sandboxFileOperationFailureReason", () => {
       "FILE_VERSION_CONFLICT",
     );
     expect(
-      sandboxFileOperationFailureReason(plan("save_copy", { verifierRef: "copy-save" }), null),
+      sandboxFileOperationFailureReason(plan("write", { verifierRef: "other-verifier" }), null),
     ).toBe("SANDBOX_OPERATION_FAILED");
     expect(sandboxFileOperationFailureReason(plan("move"), null)).toBe("SANDBOX_OPERATION_FAILED");
   });

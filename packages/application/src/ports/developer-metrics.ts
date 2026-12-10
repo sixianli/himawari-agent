@@ -86,6 +86,8 @@ export interface DeveloperRunFact {
   readonly toolFailures: number;
   readonly stopped: boolean;
   readonly denied: number;
+  readonly failureCode: string | null;
+  readonly questionRef: string | null;
 }
 
 export interface DeveloperCallFact {

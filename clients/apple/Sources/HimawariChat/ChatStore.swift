@@ -72,6 +72,7 @@ public final class ChatStore {
     @ObservationIgnored private var pendingTextRefs: Set<String> = []
     @ObservationIgnored private var executionLoads = ReloadGate<String>()
     @ObservationIgnored private var executionShownThrough: [String: Int] = [:]
+    @ObservationIgnored private var executionsLoadedAfterEnd: Set<String> = []
     @ObservationIgnored private var backgroundLoads = ReloadGate<String>()
     @ObservationIgnored private var threadLoads = ReloadGate<String>()
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
@@ -358,7 +359,7 @@ public final class ChatStore {
     }
 
     public func showExecution(_ runId: String, in threadId: String) async {
-        guard ExecutionRefresh.needed(loaded: executions[runId] != nil, runStatus: run(runId, in: threadId)?.status) else { return }
+        guard ExecutionRefresh.needed(loaded: executions[runId] != nil, loadedAfterEnd: executionsLoadedAfterEnd.contains(runId), runStatus: run(runId, in: threadId)?.status) else { return }
         await loadExecution(runId, in: threadId)
     }
 
@@ -367,8 +368,10 @@ public final class ChatStore {
         guard executionLoads.begin(runId) else { return }
         while true {
             do {
+                let ended = run(runId, in: threadId).map { ProcessLine.terminalRunStatuses.contains($0.status) } ?? false
                 let records = try await api.executionRecords(threadId: threadId, runId: runId, known: executions[runId] ?? [])
                 if executions[runId] != records { executions[runId] = records }
+                if ended { executionsLoadedAfterEnd.insert(runId) }
             } catch {
                 executionLoads.cancel(runId)
                 await handle(error)

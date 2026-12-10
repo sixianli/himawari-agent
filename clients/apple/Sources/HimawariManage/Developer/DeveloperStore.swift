@@ -38,13 +38,49 @@ public struct DeveloperRow: Decodable, Sendable, Equatable {
     public let open: DeveloperRoute?
 }
 
+public struct DeveloperHeadline: Decodable, Sendable, Equatable {
+    public let value: String
+    public let valueTone: DeveloperTone
+    public let label: String
+    public let sub: String?
+    public let subTone: DeveloperTone
+}
+
+public struct DeveloperBar: Decodable, Sendable, Equatable {
+    public let label: String
+    public let value: Double
+}
+
+public struct DeveloperBars: Decodable, Sendable, Equatable {
+    public let bars: [DeveloperBar]
+    public let maximum: Double
+    public let redFrom: Double?
+    public let format: String
+}
+
+public struct DeveloperPair: Decodable, Sendable, Equatable {
+    public let key: String
+    public let value: String
+    public let valueTone: DeveloperTone
+}
+
+public struct DeveloperPickerOption: Decodable, Sendable, Equatable {
+    public let label: String
+    public let selected: Bool
+    public let open: DeveloperRoute
+}
+
 public enum DeveloperBlock: Decodable, Sendable, Equatable {
     case section(String)
     case card([DeveloperRow])
+    case headline([DeveloperHeadline])
+    case bars(DeveloperBars)
+    case pairs([DeveloperPair])
+    case picker([DeveloperPickerOption])
     case unknown(String)
 
     private enum Keys: String, CodingKey {
-        case kind, title, rows
+        case kind, title, rows, items, pairs, options
     }
 
     public init(from decoder: Decoder) throws {
@@ -53,6 +89,10 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
         switch kind {
         case "section": self = .section(try container.decode(String.self, forKey: .title))
         case "card": self = .card(try container.decode([DeveloperRow].self, forKey: .rows))
+        case "headline": self = .headline(try container.decode([DeveloperHeadline].self, forKey: .items))
+        case "bars": self = .bars(try DeveloperBars(from: decoder))
+        case "pairs": self = .pairs(try container.decode([DeveloperPair].self, forKey: .pairs))
+        case "picker": self = .picker(try container.decode([DeveloperPickerOption].self, forKey: .options))
         default: self = .unknown(kind)
         }
     }
