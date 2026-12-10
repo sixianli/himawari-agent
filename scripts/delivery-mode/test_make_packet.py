@@ -863,10 +863,32 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(packet_maker.added_column_backfills(name, sql + '\nDELETE FROM threads;', ['threads']), [])
         self.assertEqual(packet_maker.added_column_backfills('other.sql', sql, ['threads']), [])
         self.assertEqual(packet_maker.added_column_backfills(name, sql, ['messages']), [])
-        self.assertEqual(packet_maker.history_ignored_columns(), {'thread_origin': {'threads': ('origin',)}})
+        self.assertEqual(packet_maker.history_ignored_columns(), {'thread_origin': {'threads': ('origin',)}, 'run_answer_visible': {'runs': ('answer_visible',)}})
         with unittest.mock.patch.dict(packet_maker.ADDED_COLUMN_BACKFILLS, {'0099_old_style.sql': (hashlib.sha256(sql.strip().encode()).hexdigest(), {'threads': 'origin'})}):
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_ADDED_COLUMN_BACKFILL_NAME_INVALID'):
                 packet_maker.added_column_backfills('0099_old_style.sql', sql, ['threads'])
+
+    def test_I261210_2nm3_the_run_answer_visible_column_is_allowed_only_with_its_exact_text_and_the_ignored_history_column(self):
+        name = '20261210004401_run_answer_visible.sql'
+        sql = packet_maker.git('show', 'HEAD:' + packet_maker.MIGRATIONS + '/' + name)
+        self.assertEqual(packet_maker.added_column_backfills(name, sql, ['runs']), ['runs'])
+        self.assertEqual(packet_maker.added_column_backfills(name, sql + '\nUPDATE runs SET status = 1;', ['runs']), [])
+        self.assertEqual(packet_maker.added_column_backfills(name, sql, ['threads']), [])
+        position = packet_maker.target_migration_ids('HEAD').index('20261210004401') + 1
+        self.assertEqual(packet_maker.migration_ledger('HEAD', position - 1, position), [{'sequence': position, 'name': 'run_answer_visible', 'phase': 'expand'}])
+
+    def test_I261210_2nm3_every_migration_applied_after_the_preserved_table_check_existed_can_be_packed(self):
+        applied_before_the_check = {'0007', '0015', '0018', '0022', '0024', '0025', '0026', '0029', '0030', '0032', '0033', '0040', '0043', '0049', '0051', '20261124212416'}
+        identifiers = packet_maker.target_migration_ids('HEAD')
+        refused = []
+        for position, identifier in enumerate(identifiers, start=1):
+            if identifier in applied_before_the_check:
+                continue
+            try:
+                packet_maker.migration_ledger('HEAD', position - 1, position)
+            except packet_maker.PacketError as error:
+                refused.append(str(error))
+        self.assertEqual(refused, [])
 
     def test_history_fixtures_pass_in_a_packet_whose_ledger_applies_thread_origin(self):
         ledger = json.dumps([{'sequence': 57, 'id': '20261115045512', 'name': 'thread_origin', 'phase': 'expand'}], separators=(',', ':'))

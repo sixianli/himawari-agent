@@ -32,8 +32,11 @@ assert(typeof process.env.HIMAWARI_TEST_TEMP_ROOT === "string", "FIXTURE_OWNED_T
 const originRelease = historyIgnoredColumnsFor([{ sequence: 97, name: "other" }, { sequence: 98, name: "thread_origin", phase: "expand" }]);
 assert.deepEqual(originRelease, { threads: ["origin"] }, "HISTORY_ORIGIN_IGNORED_WHEN_THE_PACKET_LEDGER_HAS_THREAD_ORIGIN");
 assert.deepEqual(historyIgnoredColumnsFor([{ sequence: 97, name: "other" }]), {}, "HISTORY_ORIGIN_COMPARED_WHEN_THE_PACKET_LEDGER_LACKS_THREAD_ORIGIN");
-const packetAppliesThreadOrigin = migrationExpectedLedger.some((row) => row.name === "thread_origin");
-assert.deepEqual(historyIgnoredColumns, packetAppliesThreadOrigin ? { threads: ["origin"] } : {}, "HISTORY_IGNORED_COLUMNS_FOLLOW_THE_PACKET_LEDGER");
+const packetIgnores = {};
+if (migrationExpectedLedger.some((row) => row.name === "thread_origin")) packetIgnores.threads = ["origin"];
+if (migrationExpectedLedger.some((row) => row.name === "run_answer_visible")) packetIgnores.runs = ["answer_visible"];
+assert.deepEqual(historyIgnoredColumns, packetIgnores, "HISTORY_IGNORED_COLUMNS_FOLLOW_THE_PACKET_LEDGER");
+assert.deepEqual(historyIgnoredColumnsFor([{ sequence: 160, name: "run_answer_visible", phase: "expand" }]), { runs: ["answer_visible"] }, "HISTORY_ANSWER_VISIBLE_IGNORED_WHEN_THE_PACKET_LEDGER_HAS_RUN_ANSWER_VISIBLE");
 assert.deepEqual(historyIgnoredColumnsFor([{ sequence: 97, name: "thread_origin" }, { sequence: 98, name: "thread_origin" }]), { threads: ["origin"] }, "HISTORY_IGNORED_COLUMNS_MERGED_WITHOUT_DUPLICATES");
 assert.deepEqual(historyRow("threads", { __rowid: 1, id: "thread:1", origin: "think" }, originRelease), { __rowid: 1, id: "thread:1" }, "HISTORY_ROW_THREAD_ORIGIN_IGNORED");
 assert.deepEqual(historyRow("threads", { __rowid: 1, id: "thread:1", origin: "think" }), { __rowid: 1, id: "thread:1", origin: "think" }, "HISTORY_ROW_KEEPS_ORIGIN_BY_DEFAULT");
