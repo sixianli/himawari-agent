@@ -169,6 +169,11 @@ enum M {
         }
     }
     static var aboutTitle: String { text("关于", ja: "このアプリについて", en: "About") }
+    static var changelogTitle: String { text("更新内容", ja: "アップデート内容", en: "What's new") }
+    static var changelogEmpty: String { text("还没有更新记录", ja: "まだ記録がありません", en: "No updates yet") }
+    static func changelogDay(month: Int, day: Int) -> String {
+        text("\(month)月\(day)日", ja: "\(month)月\(day)日", en: "\(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][max(0, min(11, month - 1))]) \(day)")
+    }
     static var aboutVersion: String { text("版本", ja: "バージョン", en: "Version") }
     static var aboutServer: String { text("服务器", ja: "サーバー", en: "Server") }
     static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
