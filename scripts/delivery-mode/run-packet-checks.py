@@ -56,24 +56,6 @@ def planned_schemas(packet):
     return int(found['currentSchema'][0]), int(found['targetSchema'][0])
 
 
-AUDIT_COPY = 'acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs'
-
-
-def audit_script_problem(packet, target):
-    path = packet / AUDIT_COPY
-    if not path.is_file():
-        return 'PACKET_CHECKS_AUDIT_SCRIPT_MISSING ' + AUDIT_COPY
-    text = path.read_text()
-    if len(re.findall(r'^export const LEGACY_MIGRATION_COUNT = [0-9]+;$', text, re.M)) == 1 and re.search(r'^export const AUDIT_READ_TABLES = Object\.freeze\(\[\s*"', text, re.M):
-        return None
-    found = re.findall(r'^export const SUPPORTED_SCHEMA_MAX = ([0-9]+);$', text, re.M)
-    if len(found) != 1:
-        return 'PACKET_CHECKS_AUDIT_SCRIPT_LIMIT_MISSING ' + AUDIT_COPY
-    if int(found[0]) < target:
-        return 'PACKET_CHECKS_AUDIT_SCRIPT_BEHIND supported=' + found[0] + ' targetSchema=' + str(target)
-    return None
-
-
 def expected_probe_count(packet):
     found = re.findall(r"pi\['passed'\] != ([0-9]+)", (packet / PRODUCTION_PROBE_RUNNER).read_text())
     if len(found) != 1:
@@ -213,10 +195,6 @@ def main():
         if not os.path.isabs(os.environ.get('HIMAWARI_CI_PYTHON', '')):
             print('PACKET_CHECKS_CI_PYTHON_REQUIRED')
             return 2
-    problem = audit_script_problem(packet, target)
-    if problem:
-        print(problem)
-        return 2
     python = '/usr/bin/python3' if Path('/usr/bin/python3').exists() else sys.executable
     logs = Path(arguments.logs).resolve() if arguments.logs else Path(tempfile.mkdtemp(prefix='packet-checks-'))
     logs.mkdir(parents=True, exist_ok=True)

@@ -51,7 +51,7 @@ run=json.loads((source/'run-report.json').read_text())
 acceptance=json.loads((source/'acceptance-report.json').read_text())
 if run['passed'] is not True or run['profile']!='cloud-__PKT_LABEL__-change' or run['acceptanceUid']!=__PKT_SERVICE_UID__ or run['hostname']!='__PKT_HOSTNAME__' or run['scratchCleanupPending'] is not False or run['runnerErrors'] or acceptance['passed'] is not True or acceptance['productionQualificationIssued'] is not False:
     raise RuntimeError('COMPLETE_S6_INDEPENDENT_READBACK_FAILED')
-required=['pi-installed.json','composition-installed.json','network-installed.json','boundary-installed.json','worker-loss-installed.json','web-search-installed.json','r2l6-installed.json']
+required=['pi-installed.json','composition-installed.json','network-installed.json','boundary-installed.json','worker-loss-installed.json','web-search-installed.json']
 files=[]
 for name in required+['run-report.json','acceptance-report.json']:
     path=source/name

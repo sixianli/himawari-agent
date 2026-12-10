@@ -75,7 +75,7 @@ def copy_evidence(original, target):
             records.append({'path': str(target / item.name), 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
 
 copy_evidence(source, evidence)
-for name in ['pi-installed', 'composition-installed', 'network-installed', 'boundary-installed', 'worker-loss-installed', 'web-search-installed', 'r2l6-installed']:
+for name in ['pi-installed', 'composition-installed', 'network-installed', 'boundary-installed', 'worker-loss-installed', 'web-search-installed']:
     data = read_safe(source / (name + '.json'), account.pw_uid)
     publish(destination / (name + '.json'), data)
     if (evidence / (name + '.json')).read_bytes() != data:
@@ -84,7 +84,7 @@ if not operations.exists():
     operations.mkdir(mode=0o755, parents=True)
 for parent in [operations, *operations.parents]:
     safe_directory(parent, 0)
-for name in ['cloud-protected-prepare.mjs', 'validate-r2l6-installed.mjs', 'cloud-system-tool-bindings.mjs', 'cloud-capability-manifest.mjs']:
+for name in ['cloud-protected-prepare.mjs', 'cloud-system-tool-bindings.mjs', 'cloud-capability-manifest.mjs']:
     data = read_safe(packet / 'signing' / name, 0)
     target = operations / name
     if target.exists():
