@@ -37,9 +37,16 @@ public struct HimawariRootView: View {
             #endif
         }
         .dismissesKeyboardOnOutsideTap()
-        .preferredColorScheme(AppearancePreferences.shared.appearance.colorScheme)
+        .preferredColorScheme(Self.colorScheme)
         .tint(Color.hmSun)
         .environment(\.fileViewerMarkdown, { AnyView(FileMarkdownBody(text: $0)) })
+    }
+
+    private static var colorScheme: ColorScheme? {
+        #if DEBUG
+        if DemoScene.requested != nil { return DemoScene.requestedColorScheme }
+        #endif
+        return AppearancePreferences.shared.appearance.colorScheme
     }
 
     @State private var handoverEntry: HandoverEntryLink?
