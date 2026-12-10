@@ -58,7 +58,8 @@ final class ChatComposerTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         let window = app.windows.firstMatch
         var mostInk = 0.0
-        for _ in 0..<3 where mostInk <= 0.01 {
+        var mostInkUnderStatusBar = 0.0
+        for _ in 0..<3 where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
             Thread.sleep(forTimeInterval: 1.5)
@@ -69,9 +70,12 @@ final class ChatComposerTests: XCTestCase {
             let clear = mark.width / 2
             let sides = [(frame.minX + 12)...(mark.minX - clear), (mark.maxX + clear)...(frame.maxX - 12)]
             mostInk = max(mostInk, InkSample.share(of: image, in: frame, rows: lowerHalf, columns: sides))
+            let underStatusBar = (frame.minY + (mark.minY - frame.minY) * 0.8)...mark.minY
+            mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides))
         }
         attachScreenshot("chat-top-after-scrolling", app: app)
         XCTAssertGreaterThan(mostInk, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(mostInk) ink at three resting places")
+        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at three resting places")
     }
 
     func testDismissingTheMessageMenuLeavesTheBubbleWhereItWas() {

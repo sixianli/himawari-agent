@@ -48,7 +48,6 @@
 "attach.files" = "ファイル";
 "attach.location" = "いまいる場所";
 "attach.remove" = "%@ を外す";
-"attach.retry" = "再試行";
 "attach.problem.tooMany" = "最大 %d 個";
 "attach.problem.tooLarge" = "大きすぎて受け取れません";
 "attach.problem.fileTooLarge" = "このファイルは大きすぎます（最大 %d MB）";

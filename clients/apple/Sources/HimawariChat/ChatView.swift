@@ -13,8 +13,6 @@ public struct ChatView: View {
     private let openHerPage: (() -> Void)?
     private let threadId: String
     @State private var draft = ""
-    @State private var uploading = false
-    @State private var uploadTask: Task<Void, Never>?
     @FocusState private var inputFocused: Bool
     @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
     @Environment(\.chatVoice) private var voice
@@ -36,7 +34,6 @@ public struct ChatView: View {
     @State private var attachOpen = false
     @State private var aboveComposerHeight: CGFloat = 0
     @State private var attachProblem: String?
-    @State private var uploadFailed = false
     @State private var sendRequestId = OutgoingMessage.newId()
     @State private var dictating = false
     @State private var dictation = DictationDraft()
@@ -121,7 +118,7 @@ public struct ChatView: View {
         GeometryReader { proxy in
             let inset = proxy.safeAreaInsets.top
             let height = inset + DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize / 2
-            EdgeFade(.top, height: height, solid: inset / height)
+            EdgeFade(.top, height: height, solid: 0)
                 .offset(y: -inset)
         }
         .allowsHitTesting(false)
@@ -155,9 +152,8 @@ public struct ChatView: View {
             VStack(spacing: 0) {
                 #if os(iOS)
                 if !attachments.isEmpty {
-                    AttachmentChips(attachments: attachments, retry: uploadFailed ? { deliver(draft, clearDraft: true) } : nil) { id in
+                    AttachmentChips(attachments: attachments) { id in
                         attachments.removeAll { $0.id == id }
-                        uploadFailed = false
                     }
                         .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                 }
@@ -181,7 +177,7 @@ public struct ChatView: View {
         ChatInputBar(
             text: $draft,
             focused: $inputFocused,
-            sending: uploading,
+            sending: store.isPreparing(in: threadId),
             hasAttachments: !attachments.isEmpty,
             voice: voice != nil,
             dictating: dictating,
@@ -752,7 +748,7 @@ public struct ChatView: View {
     }
 
     private var stopAction: (() -> Void)? {
-        if uploading { return { uploadTask?.cancel() } }
+        if store.isPreparing(in: threadId) { return { [store, threadId] in store.withdrawPreparing(in: threadId) } }
         guard let stopRun, !stopping, let run = store.workingRun(in: threadId) else { return nil }
         return {
             Haptics.shared.report(.stopPressed)
@@ -786,44 +782,34 @@ public struct ChatView: View {
 
     private func deliver(_ text: String, clearDraft: Bool, messageId: String = OutgoingMessage.newId()) {
         let carried = attachments
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty, !uploading else { return }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty, !store.isPreparing(in: threadId) else { return }
         Haptics.shared.report(.messageSent)
+        let written = text
+        let replying = replyingTo
         let replyTo = clearDraft ? replyingTo?.messageId : nil
         if clearDraft { replyingTo = nil }
         let text = MessageReply.compose(replyingTo: replyTo, text: text)
+        if clearDraft { draft = "" }
         if carried.isEmpty {
-            if clearDraft { draft = "" }
             Task { await store.send(text, in: threadId, messageId: messageId) }
             return
         }
-        uploading = true
-        let watchdog = Task {
-            try? await Task.sleep(for: Self.uploadLimit)
-            uploadTask?.cancel()
-        }
-        uploadTask = Task {
-            defer {
-                watchdog.cancel()
-                uploading = false
-                uploadTask = nil
-            }
+        let requestId = sendRequestId
+        sendRequestId = OutgoingMessage.newId()
+        attachments.removeAll { item in carried.contains { $0.id == item.id } }
+        Task {
             do {
-                try await store.send(text, attachments: carried, requestId: sendRequestId, in: threadId, messageId: messageId)
-                attachments.removeAll { item in carried.contains { $0.id == item.id } }
-                sendRequestId = OutgoingMessage.newId()
-                uploadFailed = false
-                if clearDraft { draft = "" }
-            } catch let problem as ChatAttachmentProblem {
-                uploadFailed = problem == .uploadFailed
-                attachProblem = Self.describe(problem)
+                try await store.send(text, attachments: carried, requestId: requestId, in: threadId, messageId: messageId)
             } catch {
-                uploadFailed = true
-                attachProblem = L.text("attach.problem.upload")
+                attachments = carried + attachments.filter { item in !carried.contains { $0.id == item.id } }
+                if clearDraft, draft.isEmpty {
+                    draft = written
+                    if replyingTo == nil { replyingTo = replying }
+                }
+                if let problem = error as? ChatAttachmentProblem { attachProblem = Self.describe(problem) }
             }
         }
     }
-
-    static let uploadLimit: Duration = .seconds(90)
 
     static func describe(_ problem: ChatAttachmentProblem) -> String {
         switch problem {
