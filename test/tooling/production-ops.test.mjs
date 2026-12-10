@@ -1641,7 +1641,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const systemdRun = path.join(directory, "systemd-run");
     writeFileSync(
       systemdRun,
-      '#!/bin/bash\nwhile [[ "$1" == --* || "$1" == -p ]]; do [[ "$1" == -p ]] && shift; shift; done\nexec "$@"\n',
+      '#!/bin/bash\necho "$*" >> "$(dirname "$0")/systemd-run.log"\nwhile [[ "$1" == --* || "$1" == -p ]]; do [[ "$1" == -p ]] && shift; shift; done\nexec "$@"\n',
     );
     chmodSync(systemdRun, 0o755);
     return { settings, tool, calls, systemdRun };
@@ -1783,8 +1783,14 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.status, child.stderr).toBe(0);
     expect(existsSync(path.join(directory, ".ops-fsync-probe"))).toBe(false);
     expect(child.stdout).toMatch(
-      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB db_read=\d+ms fsync=\d+ms/,
+      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms/,
     );
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_WRITEBACK dirty_background_bytes=\S+ dirty_bytes=\S+ dirty_background_ratio=\S+ dirty_ratio=\S+/,
+    );
+    const launched = readFileSync(path.join(directory, "systemd-run.log"), "utf8");
+    expect(launched).toContain("-p Nice=19 -p CPUWeight=20 python3 -I");
+    expect(launched).not.toContain("BandwidthMax");
   }, 30000);
 
   it("reports a failed hand backup by its code only and fails the run", () => {
