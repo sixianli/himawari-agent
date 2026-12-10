@@ -253,17 +253,19 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       );
     return { status: response.status, data: text ? JSON.parse(text) : null };
   };
-  const get = async (route) => {
+  const transient = (error) => error.status === undefined || error.status >= 500;
+  const retrying = async (operation) => {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return (await call("GET", route)).data;
+        return await operation();
       } catch (error) {
-        const transient = error.status === undefined || error.status >= 500;
-        if (!transient || attempt >= getAttempts) throw error;
+        if (!transient(error) || attempt >= getAttempts) throw error;
         await wait(getRetryBaseMs * 2 ** (attempt - 1));
       }
     }
   };
+  const get = (route) => retrying(async () => (await call("GET", route)).data);
+  const send = (method, route, body, options) => retrying(() => call(method, route, body, options));
   return {
     repository,
     async listQueued() {
@@ -326,7 +328,7 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       return false;
     },
     async dispatch(branch, baseSha) {
-      await call("POST", `/actions/workflows/${workflowFile}/dispatches`, {
+      await send("POST", `/actions/workflows/${workflowFile}/dispatches`, {
         ref: branch,
         inputs: { base_sha: baseSha },
       });
@@ -358,33 +360,42 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       const jobs = (data.jobs ?? []).filter((job) => job.name === requiredJobName);
       return jobs.length === 1 && jobs[0].status === "completed" ? jobs[0].conclusion : null;
     },
-    cancel: (runId) => call("POST", `/actions/runs/${runId}/cancel`, undefined, { allow: [409] }),
+    cancel: (runId) => send("POST", `/actions/runs/${runId}/cancel`, undefined, { allow: [409] }),
     async merge(number, sha) {
       for (let attempt = 1; ; attempt += 1) {
-        const result = await call(
-          "PUT",
-          `/pulls/${number}/merge`,
-          { merge_method: "merge", sha },
-          { allow: [405, 409] },
-        );
+        let result;
+        try {
+          result = await call(
+            "PUT",
+            `/pulls/${number}/merge`,
+            { merge_method: "merge", sha },
+            { allow: [405, 409] },
+          );
+        } catch (error) {
+          if (!transient(error)) throw error;
+          if ((await get(`/pulls/${number}`)).merged) return { merged: true };
+          if (attempt >= 4) throw error;
+          await wait(5000 * attempt);
+          continue;
+        }
         if (result.status === 200) return { merged: true };
         if (attempt >= 4) return { merged: false, status: result.status };
         await wait(5000 * attempt);
       }
     },
     removeLabel: (number, label) =>
-      call("DELETE", `/issues/${number}/labels/${encodeURIComponent(label)}`, undefined, {
+      send("DELETE", `/issues/${number}/labels/${encodeURIComponent(label)}`, undefined, {
         allow: [404],
       }),
     async addLabel(number, label) {
       try {
-        await call("POST", "/labels", { name: label, color: "b60205" });
+        await send("POST", "/labels", { name: label, color: "b60205" });
       } catch (error) {
         if (!(error.status === 422 && labelExists(error.body))) throw error;
       }
-      await call("POST", `/issues/${number}/labels`, { labels: [label] });
+      await send("POST", `/issues/${number}/labels`, { labels: [label] });
     },
-    comment: (number, body) => call("POST", `/issues/${number}/comments`, { body }),
+    comment: (number, body) => send("POST", `/issues/${number}/comments`, { body }),
   };
 }
 
