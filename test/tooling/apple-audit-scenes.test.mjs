@@ -70,7 +70,7 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     expect(sampled(names.slice(0, 7))).toHaveLength(7);
   });
 
-  it("只改测试、文档、脚本不挑场景；改审计测试自己、工程文件、Package.swift 时全部场景都审", () => {
+  it("只改测试、文档、脚本不挑场景；改审计测试自己不挑场景（由每晚的全量审计验证），改工程文件、Package.swift 时全部场景都审", () => {
     expect(
       pick([
         "clients/apple/App/UITests/ChatComposerTests.swift",
@@ -79,9 +79,7 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     ).toEqual([]);
     const all = auditSceneNames(read(DEMO_SCENES));
     const sample = sampled(all);
-    expect(pick(["clients/apple/App/UITests/AccessibilityAuditTests.swift"]).scenes).toEqual(
-      sample,
-    );
+    expect(pick(["clients/apple/App/UITests/AccessibilityAuditTests.swift"]).scenes).toEqual([]);
     expect(pick(["clients/apple/App/Himawari.xcodeproj/project.pbxproj"]).scenes).toEqual(sample);
     expect(pick(["clients/apple/Package.swift"]).scenes).toEqual(sample);
   });

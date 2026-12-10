@@ -11,8 +11,6 @@ const PRIMARY = new Set(["struct", "class", "enum", "actor", "protocol"]);
 const DECLARATION =
   /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]+)*(?:(?:public|private|fileprivate|internal|package|final|open|indirect|nonisolated)[ \t]+)*(struct|class|enum|actor|protocol|extension)[ \t]+(\w+)/u;
 const ALL_SCENES_FILES = [
-  /^clients\/apple\/App\/UITests\/AccessibilityAuditTests\.swift$/u,
-  /^clients\/apple\/App\/UITests\/DemoSceneSupport\.swift$/u,
   /^clients\/apple\/App\/Himawari\.xcodeproj\//u,
   /Package\.(swift|resolved)$/u,
 ];
