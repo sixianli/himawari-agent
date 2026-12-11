@@ -8,13 +8,11 @@ struct AnswerText: View {
     var muted = false
     var copyCode: (String) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
-    var blockRange: Range<Int>?
 
     private static let voice = DesignTokens.TypeScale.answer
 
     var body: some View {
-        let all = AnswerMarkdown.blocks(text, streaming: streaming)
-        let blocks = blockRange.map { Array(all[$0.clamped(to: all.indices)]) } ?? all
+        let blocks = AnswerMarkdown.blocks(text, streaming: streaming)
         VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 view(for: block, trailingDot: streaming && index == blocks.count - 1)
@@ -56,6 +54,7 @@ struct AnswerText: View {
                     _ = inline(source)
                 }
             }
+            AnswerLayouts.shared.prepare(texts)
         }.value
     }
 
