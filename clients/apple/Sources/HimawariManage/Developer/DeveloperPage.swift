@@ -323,7 +323,6 @@ struct DeveloperStackRow: View {
                     .foregroundStyle(Color.hmMuted)
                     .frame(minWidth: DesignTokens.Size.stackLabelWidth, alignment: .leading)
                     .layoutPriority(1)
-                    .accessibilityHidden(true)
             }
             DeveloperBarLayout(scale: bar.scale, totalRoom: DesignTokens.Size.stackTotalWidth, gap: SL.rowGap) {
                 DeveloperSegments(segments: bar.segments, height: DesignTokens.Size.segmentBar)
@@ -333,11 +332,10 @@ struct DeveloperStackRow: View {
                         .monospacedDigit()
                         .foregroundStyle(Color.hmMuted)
                         .fixedSize()
-                        .accessibilityHidden(true)
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .combine)
         .accessibilityLabel(bar.spoken)
     }
 }
