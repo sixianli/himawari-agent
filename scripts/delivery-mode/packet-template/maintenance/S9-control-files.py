@@ -157,8 +157,9 @@ def command(argv, label, report, service_actor=False):
 
 
 def service():
-    output = subprocess.check_output(['/usr/bin/systemctl', 'show', 'himawari-prod.service', '--no-pager', '--property=ActiveState,MainPID,FragmentPath,User,Group,UMask,NoNewPrivileges,CapabilityBoundingSet,AmbientCapabilities,ExecStartPre,ExecStart,Environment'], env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, text=True, timeout=15)
-    result = dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
+    keys = ['ActiveState', 'MainPID', 'FragmentPath', 'User', 'Group', 'UMask', 'NoNewPrivileges', 'CapabilityBoundingSet', 'AmbientCapabilities', 'ExecStartPre', 'ExecStart', 'Environment']
+    output = subprocess.check_output(['/usr/bin/systemctl', 'show', 'himawari-prod.service', '--no-pager', '--property=' + ','.join(keys)], env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, text=True, timeout=15)
+    result = {key: '' for key in keys} | dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
     require(result['ActiveState'] == 'inactive' and result['MainPID'] == '0' and result['FragmentPath'] == str(UNIT), '__PKT_LABEL_UPPER___S9_SERVICE_NOT_STOPPED')
     require(result['User'] == 'himawari-prod' and result['Group'] == 'himawari-prod' and result['UMask'] == '0022' and result['NoNewPrivileges'] == 'yes' and result['CapabilityBoundingSet'] == '' and result['AmbientCapabilities'] == '', '__PKT_LABEL_UPPER___S9_SERVICE_BOUNDARY_CHANGED')
     return result

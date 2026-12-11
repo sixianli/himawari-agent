@@ -92,7 +92,7 @@ def json_file(filename, uid=0, mode=None):
 def show():
     keys = ['FragmentPath', 'ActiveState', 'SubState', 'MainPID', 'InvocationID', 'NRestarts', 'ExecMainStatus', 'Result', 'User', 'Group', 'UMask', 'WorkingDirectory', 'Environment', 'UnsetEnvironment', 'NoNewPrivileges', 'CapabilityBoundingSet', 'AmbientCapabilities', 'ExecStartPre', 'ExecStart', 'KillMode', 'KillSignal', 'TimeoutStopUSec', 'Restart', 'ControlGroup']
     result = subprocess.check_output(['/usr/bin/systemctl', 'show', unit, '--no-pager', '--property=' + ','.join(keys)], env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, text=True, timeout=15)
-    return dict(line.split('=', 1) for line in result.splitlines() if '=' in line)
+    return {key: '' for key in keys} | dict(line.split('=', 1) for line in result.splitlines() if '=' in line)
 
 def retain(filename, data, gid=0, mode=0o600):
     with filename.open('xb') as output:
@@ -327,7 +327,7 @@ try:
     orchestration['finalProperties'] = final
     orchestration['passed'] = True
 except Exception as error:
-    orchestration['errors'].append({'type': type(error).__name__, 'code': str(error) if isinstance(error, RuntimeError) else '__PKT_LABEL_UPPER___SWITCH_EXECUTION_FAILED'})
+    orchestration['errors'].append({'type': type(error).__name__, 'code': str(error) if isinstance(error, RuntimeError) else '__PKT_LABEL_UPPER___SWITCH_EXECUTION_FAILED', **({} if isinstance(error, RuntimeError) else {'detail': repr(error)[:300]})})
     if orchestration['startRequested']:
         stopped = subprocess.run(['/usr/bin/systemctl', 'stop', unit], capture_output=True, timeout=45)
         orchestration['stopOnFailure'] = {'exitCode': stopped.returncode, 'properties': show()}
