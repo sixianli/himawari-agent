@@ -708,7 +708,7 @@ db.exec("INSERT INTO command_results VALUES ('thread.create')");`,
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("db-size reports file size, the largest tables and payload bytes by purpose and day, without any conversation text", () => {
+  it("db-size reports file size, the largest tables, payload bytes by purpose, day, trace event type and operation kind, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const now = new Date().toISOString();
@@ -722,11 +722,14 @@ const [file, at] = [process.argv[1], process.argv[2]];
 const db = new DatabaseSync(file);
 db.exec("CREATE TABLE runs (id TEXT, created_at TEXT)");
 db.exec("CREATE TABLE payloads (ref TEXT, owner_id TEXT, agent_id TEXT, ciphertext BLOB, created_at TEXT)");
-db.exec("CREATE TABLE run_payload_artifacts (owner_id TEXT, agent_id TEXT, payload_ref TEXT, purpose TEXT)");
+db.exec("CREATE TABLE run_payload_artifacts (owner_id TEXT, agent_id TEXT, payload_ref TEXT, purpose TEXT, operation_key TEXT)");
+db.exec("CREATE TABLE trace_events (event_type TEXT, payload_ref TEXT, recorded_at TEXT)");
 db.prepare("INSERT INTO runs VALUES ('run:1', ?)").run(at);
 db.prepare("INSERT INTO payloads VALUES ('p1', 'o', 'a', zeroblob(2097152), ?)").run(at);
 db.prepare("INSERT INTO payloads VALUES ('p2', 'o', 'a', CAST('secret dinner' AS BLOB), ?)").run(at);
-db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p1', 'trace')");`,
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p1', 'trace', 'runtime:run:1:provider_request:runtime-payload-1')");
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p2', 'context', 'secret dinner')");
+db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);`,
         database,
         now,
       ],
@@ -741,9 +744,20 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p1', 'trace')");`,
     expect(child.stdout).toMatch(/OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+/);
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 2\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=1 2.0MB");
-    expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE unlinked rows=1 0.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=1 2.0MB`);
     expect(child.stdout).toContain(`OPS_DB_RUNS_DAY ${now.slice(0, 10)}=1`);
+    expect(child.stdout).toContain("OPS_DB_TRACE_TYPE all model.message rows=1 0.0MB largest=0KB");
+    expect(child.stdout).toContain("OPS_DB_TRACE_TYPE 7d model.message rows=1 0.0MB largest=0KB");
+    expect(child.stdout).toContain(
+      "OPS_DB_ARTIFACT_KIND all trace runtime:provider_request rows=1 2.0MB largest=2048KB",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_ARTIFACT_KIND 7d trace runtime:provider_request rows=1 2.0MB largest=2048KB",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_ARTIFACT_KIND all context other rows=1 0.0MB largest=0KB",
+    );
+    expect(child.stdout).toContain("OPS_DB_TRACE_ALSO_ARTIFACT rows=1");
     expect(child.stdout).not.toContain("secret dinner");
     expect(child.stdout).toContain("OPS_DONE");
   });

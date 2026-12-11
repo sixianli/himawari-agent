@@ -1428,6 +1428,36 @@ for (const row of days) console.log(`OPS_DB_PAYLOAD_DAY ${row.day} ${row.purpose
 const runs = database.prepare(`SELECT substr(created_at, 1, 10) AS day, count(*) AS n FROM runs
   WHERE created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-21 days') GROUP BY 1 ORDER BY 1`).all();
 console.log(`OPS_DB_RUNS_DAY ${runs.map((row) => `${row.day}=${row.n}`).join(" ")}`);
+const recent = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')";
+for (const [window, filter] of [["all", "1"], ["7d", `t.recorded_at >= ${recent}`]]) {
+  const types = database.prepare(`SELECT t.event_type AS kind, count(*) AS n, sum(length(p.ciphertext)) AS bytes, max(length(p.ciphertext)) AS largest
+    FROM trace_events t JOIN payloads p ON p.ref = t.payload_ref WHERE ${filter} GROUP BY 1 ORDER BY bytes DESC LIMIT 30`).all();
+  for (const row of types) console.log(`OPS_DB_TRACE_TYPE ${window} ${row.kind} rows=${row.n} ${mb(row.bytes)}MB largest=${(Number(row.largest ?? 0) / 1024).toFixed(0)}KB`);
+}
+const artifactKind = (key) => {
+  const parts = String(key ?? "").split(":");
+  if (parts[0] === "runtime" && parts.length >= 4 && /^[a-z_]+$/.test(parts.at(-2))) return `runtime:${parts.at(-2)}`;
+  return /^[a-z0-9_-]+$/.test(parts[0]) ? parts[0] : "other";
+};
+for (const [window, filter] of [["all", "1"], ["7d", `p.created_at >= ${recent}`]]) {
+  const groups = new Map();
+  for (const row of database.prepare(`SELECT a.purpose AS purpose, a.operation_key AS key, length(p.ciphertext) AS bytes
+    FROM run_payload_artifacts a JOIN payloads p ON p.owner_id = a.owner_id AND p.agent_id = a.agent_id AND p.ref = a.payload_ref
+    WHERE ${filter}`).iterate()) {
+    const name = `${row.purpose} ${artifactKind(row.key)}`;
+    const group = groups.get(name) ?? { n: 0, bytes: 0, largest: 0 };
+    const bytes = Number(row.bytes ?? 0);
+    group.n += 1;
+    group.bytes += bytes;
+    group.largest = Math.max(group.largest, bytes);
+    groups.set(name, group);
+  }
+  for (const [name, row] of [...groups].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 40)) {
+    console.log(`OPS_DB_ARTIFACT_KIND ${window} ${name} rows=${row.n} ${mb(row.bytes)}MB largest=${(row.largest / 1024).toFixed(0)}KB`);
+  }
+}
+const shared = one(`SELECT count(*) AS n FROM trace_events t JOIN run_payload_artifacts a ON a.payload_ref = t.payload_ref`);
+console.log(`OPS_DB_TRACE_ALSO_ARTIFACT rows=${shared.n}`);
 JS
   ) || echo "OPS_DB_SIZE failed"
 }
