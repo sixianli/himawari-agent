@@ -42,7 +42,6 @@ const MANIFEST_SCHEMA = "himawari.recovery-point.v1" as const;
 const ENCRYPTION_ALGORITHM = "aes-256-gcm-envelope-files-v1" as const;
 const MANIFEST_AUTHENTICATION = "hmac-sha256-v1" as const;
 const RETENTION_MILLISECONDS = 30 * 24 * 60 * 60 * 1000;
-const SNAPSHOT_IN_ONE_STEP = 0x7fffffff;
 
 export const RECOVERY_POINT_ERROR_CODES = Object.freeze({
   INVALID_INPUT: "RECOVERY_POINT_INVALID_INPUT",
@@ -619,7 +618,7 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
         await restrictedDirectory(temporaryDirectory);
         await restrictedDirectory(path.join(temporaryDirectory, "objects"));
         const snapshotPath = path.join(temporaryDirectory, "product.sqlite.plaintext.tmp");
-        await source.backup(snapshotPath, { progress: () => SNAPSHOT_IN_ONE_STEP });
+        await source.backup(snapshotPath, { progress: () => 0x7fffffff });
         await chmod(snapshotPath, 0o600);
         await this.#fault("create.after-sqlite-snapshot");
 

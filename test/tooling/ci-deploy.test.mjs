@@ -340,6 +340,19 @@ describe("ci-deploy.sh", () => {
     );
   });
 
+  it("[I-261210-n3jw] waits for a daily backup that holds the backup lock instead of refusing the deploy", () => {
+    const { repo, fakeSsh } = workspace();
+    const second = commitFile(repo, "src/app.ts", "changed");
+    run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      FAKE_BACKUP_INSTALLED: "0",
+    });
+    const log = readFileSync(`${repo}-remote.log`, "utf8");
+    expect(log).toContain("himawari-backup run --reason pre-deploy --wait-seconds 2700");
+  });
+
   it("caps unwritten data instead of rate limiting the packet builder and the backup, so their writes never queue in front of the live database", () => {
     const { repo, fakeSsh } = workspace();
     const second = commitFile(repo, "src/app.ts", "changed");

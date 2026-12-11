@@ -44,7 +44,7 @@ export async function copyCheck(settings) {
     const Database = settings.driver();
     const source = new Database(settings.database, { readonly: true, fileMustExist: true });
     try {
-      await source.backup(path.join(copyRoot, "data", "product.sqlite"));
+      await source.backup(path.join(copyRoot, "data", "product.sqlite"), { progress: () => 0x7fffffff });
     } finally {
       source.close();
     }

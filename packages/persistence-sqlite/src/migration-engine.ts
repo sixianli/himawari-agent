@@ -1334,7 +1334,7 @@ export async function createVerifiedMigrationSnapshot(
       "The pre-migration snapshot must not overwrite the source database",
     );
   }
-  await database.backup(absoluteSnapshotPath);
+  await database.backup(absoluteSnapshotPath, { progress: () => 0x7fffffff });
   const snapshotDatabase = new BetterSqlite3(absoluteSnapshotPath, {
     readonly: true,
     fileMustExist: true,

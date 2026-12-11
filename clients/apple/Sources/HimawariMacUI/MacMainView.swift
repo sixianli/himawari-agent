@@ -46,7 +46,7 @@ struct MacMainView: View {
                         row(.her(section))
                     }
                 } header: {
-                    if index == 0 { Text(L.text("sidebar.her")) }
+                    if index == 0 { Text(L.text("sidebar.her")).foregroundStyle(Color.hmMuted) }
                 }
             }
         }
