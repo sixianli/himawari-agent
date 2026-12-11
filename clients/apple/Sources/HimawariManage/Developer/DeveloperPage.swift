@@ -310,13 +310,9 @@ struct DeveloperStackView: View {
 
 struct DeveloperStackRow: View {
     let bar: DeveloperStackBar
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SL.rowTextGap))
-            : AnyLayout(HStackLayout(spacing: SL.rowGap))
-        layout {
+        HStack(spacing: SL.rowGap) {
             if let label = bar.label {
                 Text(label)
                     .font(.footnote)
