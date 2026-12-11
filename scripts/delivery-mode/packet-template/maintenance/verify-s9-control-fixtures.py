@@ -17,7 +17,7 @@ source_bytes = source_path.read_bytes()
 plan = {'decisionRef': 'G90', 'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos']}
 fourth_plan = {'decisionRef': 'G90', 'routeKey': 'coding', 'oldGrantId': 'directory:himawari-prod-workspace-20261012', 'oldCanonicalPath': '/var/lib/himawari/qualification-workspace', 'newGrantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos'], 'durationDays': 90}
 binding = {'identity': {'deploymentId': 'deployment:one', 'ownerId': 'owner:one', 'agentId': 'agent:one', 'hostId': 'host:one'}, 'maintenance': {'recoveryMethod': 'stopped-raw-copy-v1', 'recovery__PKT_CURRENT_SCHEMA__Id': 'raw51'}, 'workspace': plan, 'service': {'oldUnitSha256': 'e' * 64, 'oldConfigSha256': module.OLD_CONFIG_SHA}}
-approval = {'schemaVersion': 'himawari.__PKT_LABEL__-change-rollback-approval.v1', 'action': 'S9_RAW_RESTORE51', 'recoveryId': 'raw51', 'recoveryDigest': 'sha256:' + '1' * 64, 'targetStateRoot': str(module.STATE), 'targetPrefix': str(module.OLD_PREFIX), 'discardsPostRecoveryPointHistory': True, 'discardsCapabilityUpgrade': True, 'requiresIndependentAccountRecovery': True, 'controlFilesApproved': True, 'approvalRef': 'user:approved-specific-rollback', 'preservedCurrentRecoveryId': 'preserved51'}
+approval = {'schemaVersion': 'himawari.__PKT_LABEL__-change-rollback-approval.v1', 'action': 'S9_RAW_RESTORE51', 'recoveryId': 'raw51', 'recoveryDigest': 'sha256:' + '1' * 64, 'targetStateRoot': str(module.STATE), 'targetPrefix': str(module.OLD_PREFIX), 'discardsPostRecoveryPointHistory': True, 'requiresIndependentAccountRecovery': True, 'controlFilesApproved': True, 'approvalRef': 'user:approved-specific-rollback', 'preservedCurrentRecoveryId': 'preserved51'}
 identity3 = {key: binding['identity'][key] for key in ('deploymentId', 'ownerId', 'agentId')}
 report = {'schemaVersion': 'himawari.__PKT_LABEL__-change-maintenance.v1', 'action': 'S9_RAW_RESTORE51', 'passed': True, 'approvalSha256': '2' * 64, 'approvalRef': approval['approvalRef'], 'restoredResult': {'recoveryId': 'raw51', 'digest': approval['recoveryDigest'], 'schemaVersion': '__PKT_CURRENT_SCHEMA__', 'fullIntegrityCheck': 'ok', 'foreignKeys': 'ok', 'method': 'stopped-raw-copy-v1', **identity3}, 'preservedCurrent': {'recoveryId': 'preserved51', 'method': 'stopped-raw-copy-v1', 'schema': __PKT_CURRENT_SCHEMA__, 'verifiedResult': {'recoveryId': 'preserved51', 'digest': 'sha256:' + '3' * 64, 'schemaVersion': '__PKT_CURRENT_SCHEMA__', 'fullIntegrityCheck': 'ok', 'foreignKeys': 'ok', 'method': 'stopped-raw-copy-v1', **identity3}}, 'accountRecoveryRequired': True, 'serviceStartAuthorized': False}
 cases = []
@@ -63,8 +63,6 @@ for name, code, mutate in [
     ('restore onto new runtime', '__PKT_LABEL_UPPER___S9_APPROVED_TARGET_CHANGED', lambda value: value['approval'].update(targetPrefix='/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__')),
     ('other recovery point', '__PKT_LABEL_UPPER___S9_APPROVED_TARGET_CHANGED', lambda value: value['approval'].update(recoveryId='raw50')),
     ('control files not approved', '__PKT_LABEL_UPPER___S9_ROLLBACK_EFFECTS_NOT_APPROVED', lambda value: value['approval'].update(controlFilesApproved=False)),
-    ('capability upgrade loss not acknowledged', '__PKT_LABEL_UPPER___S9_ROLLBACK_EFFECTS_NOT_APPROVED', lambda value: value['approval'].update(discardsCapabilityUpgrade=False)),
-    ('fourth approval fields only', '__PKT_LABEL_UPPER___S9_ROLLBACK_EFFECTS_NOT_APPROVED', lambda value: (value['approval'].pop('discardsCapabilityUpgrade'), value['approval'].update(discardsWorkspaceGrant=True))),
     ('history loss not acknowledged', '__PKT_LABEL_UPPER___S9_ROLLBACK_EFFECTS_NOT_APPROVED', lambda value: value['approval'].update(discardsPostRecoveryPointHistory='yes')),
     ('maintenance not passed', '__PKT_LABEL_UPPER___S9_DATABASE_RESTORE_PROOF_CHANGED', lambda value: value['report'].update(passed=False)),
     ('approval bytes changed after restore', '__PKT_LABEL_UPPER___S9_DATABASE_RESTORE_PROOF_CHANGED', lambda value: value['report'].update(approvalSha256='5' * 64)),
@@ -104,26 +102,10 @@ def digest(text):
 grant_value = {'id': plan['grantId'], 'revision': 1, 'hostId': 'host:one', 'canonicalRootId': '2049:222', 'displayPath': plan['canonicalPath'], 'operations': ['read', 'create', 'update'], 'dataClassification': 'private', 'disclosure': 'model', 'pathPolicy': 'same_filesystem_no_links', 'mountPolicy': 'fixed_device', 'authorizationRef': 'owner-cli:' + plan['grantId'], 'expiresAt': '2027-01-13T00:00:00.000Z', 'revokedAt': None}
 grant_bytes = json.dumps(grant_value)
 grant_row = {'revision': 1, 'value_json': grant_bytes}
-records = {ref: json.dumps({'ref': ref, 'lifecycle': 'active', 'runner': 'eleventh'}) for ref in ('capability:pi', 'capability:exa')}
-capability_rows = {ref: {'id': ref, 'version': '1.0.0', 'status': 'active', 'revision': 3, 'integrity': 'sha256:' + ('a' if ref == 'capability:pi' else 'b') * 64, 'record_json': record} for ref, record in records.items()}
-frozen_authorization = {'directoryGrants': [{'routeKey': 'coding', 'grantId': plan['grantId'], 'stateRevision': 1, 'metadataSha256': digest(grant_bytes)}], 'capabilities': [{'capabilityRef': ref, 'version': row['version'], 'status': row['status'], 'revision': row['revision'], 'storedIntegrity': row['integrity'], 'registryRecordSha256': digest(row['record_json'])} for ref, row in capability_rows.items()]}
-check('restored point has the S0 catalog and the unchanged grant', equals({'capabilityUpgradeDiscarded': True, 'grantRecordUnchanged': True, 'accountRecoveryRequired': True, 'serviceStartAuthorized': False}, lambda: module.validate_restored_catalog(binding, frozen_authorization, grant_row, capability_rows)))
-
-def upgraded(value):
-    row = value['rows']['capability:pi']
-    row.update(revision=row['revision'] + 1, integrity='sha256:' + 'c' * 64, record_json=row['record_json'].replace('eleventh', '__PKT_LABEL__'))
+frozen_authorization = {'directoryGrants': [{'routeKey': 'coding', 'grantId': plan['grantId'], 'stateRevision': 1, 'metadataSha256': digest(grant_bytes)}]}
+check('restored point has the unchanged grant', equals({'grantRecordUnchanged': True, 'accountRecoveryRequired': True, 'serviceStartAuthorized': False}, lambda: module.validate_restored_grant(binding, frozen_authorization, grant_row)))
 
 for name, code, change in [
-    ('capability still upgraded', '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0', upgraded),
-    ('capability revision changed', '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0', lambda value: value['rows']['capability:exa'].update(revision=4)),
-    ('capability runner digest changed', '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0', lambda value: value['rows']['capability:exa'].update(integrity='sha256:' + 'd' * 64)),
-    ('capability record bytes changed', '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0', lambda value: value['rows']['capability:exa'].update(record_json=value['rows']['capability:exa']['record_json'] + ' ')),
-    ('capability disabled', '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0', lambda value: value['rows']['capability:exa'].update(status='disabled')),
-    ('capability missing', '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0', lambda value: value['rows'].pop('capability:exa')),
-    ('capability row for another ref', '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0', lambda value: value['rows']['capability:exa'].update(id='capability:other')),
-    ('extra capability', '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0', lambda value: value['rows'].update({'capability:other': dict(value['rows']['capability:exa'], id='capability:other')})),
-    ('frozen catalog empty', '__PKT_LABEL_UPPER___S9_FROZEN_CATALOG_INVALID', lambda value: value['frozen'].update(capabilities=[])),
-    ('frozen catalog digest malformed', '__PKT_LABEL_UPPER___S9_FROZEN_CATALOG_INVALID', lambda value: value['frozen']['capabilities'][0].update(registryRecordSha256='x')),
     ('changed grant bytes', '__PKT_LABEL_UPPER___S9_RESTORED_GRANT_CHANGED', lambda value: value.update(grant=dict(value['grant'], value_json=value['grant']['value_json'] + ' '))),
     ('changed grant state revision', '__PKT_LABEL_UPPER___S9_RESTORED_GRANT_CHANGED', lambda value: value.update(grant=dict(value['grant'], revision=2))),
     ('missing grant', '__PKT_LABEL_UPPER___S9_RESTORED_GRANT_CHANGED', lambda value: value.update(grant=None)),
@@ -132,9 +114,9 @@ for name, code, change in [
     ('frozen grant digest malformed', '__PKT_LABEL_UPPER___S9_FROZEN_GRANT_INVALID', lambda value: value['frozen']['directoryGrants'][0].update(metadataSha256='x')),
     ('binding plan changed', '__PKT_LABEL_UPPER___S9_WORKSPACE_PLAN_CHANGED', lambda value: value['binding']['workspace'].update(grantId='directory:other')),
 ]:
-    values = {'binding': copy.deepcopy(binding), 'frozen': copy.deepcopy(frozen_authorization), 'grant': copy.deepcopy(grant_row), 'rows': copy.deepcopy(capability_rows)}
+    values = {'binding': copy.deepcopy(binding), 'frozen': copy.deepcopy(frozen_authorization), 'grant': copy.deepcopy(grant_row)}
     change(values)
-    check('rejects ' + name, refuses(code, lambda values=values: module.validate_restored_catalog(values['binding'], values['frozen'], values['grant'], values['rows'])))
+    check('rejects ' + name, refuses(code, lambda values=values: module.validate_restored_grant(values['binding'], values['frozen'], values['grant'])))
 
 original_safe_file = module.safe_file
 original_evidence = module.EVIDENCE
@@ -247,5 +229,5 @@ with tempfile.TemporaryDirectory(dir=os.environ['HIMAWARI_TEST_TEMP_ROOT']) as d
         module.SNAPSHOT = original_snapshot
 
 
-print(json.dumps({'passed': all(item['passed'] for item in cases), 'scope': 'S9 concrete approval, restore proof, restored S0 capability catalog and unchanged G90 grant, bound original unit, S2 inspect-only stop proof and interrupted prepare temporary files', 'total': len(cases), 'failed': [item for item in cases if not item['passed']], 'sourceSha256': hashlib.sha256(source_bytes).hexdigest(), 'fixtureSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), 'stopProofOwnershipAdaptation': 'safe_file owners 0 and __PKT_SERVICE_UID__ mapped to the fixture account and fchown skipped; all other checks unchanged', 'productionExecutionProved': False}))
+print(json.dumps({'passed': all(item['passed'] for item in cases), 'scope': 'S9 concrete approval, restore proof, unchanged G90 grant, bound original unit, S2 inspect-only stop proof and interrupted prepare temporary files', 'total': len(cases), 'failed': [item for item in cases if not item['passed']], 'sourceSha256': hashlib.sha256(source_bytes).hexdigest(), 'fixtureSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), 'stopProofOwnershipAdaptation': 'safe_file owners 0 and __PKT_SERVICE_UID__ mapped to the fixture account and fchown skipped; all other checks unchanged', 'productionExecutionProved': False}))
 raise SystemExit(0 if all(item['passed'] for item in cases) else 1)

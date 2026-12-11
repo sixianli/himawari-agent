@@ -3,13 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-const HISTORICAL = [
-  ".agents/reviews/",
-  "docs/",
-  "test/qualification/evidence/",
-  "scripts/delivery-mode/packet-template/acceptance/cloud/basis-04/",
-  "scripts/delivery-mode/packet-template/acceptance/cloud/probe-source/",
-];
+const HISTORICAL = [".agents/reviews/", "docs/", "test/qualification/evidence/"];
 const VERSION = String.raw`(?<version>\d+\.\d+\.\d+)`;
 const PATTERNS = [
   new RegExp(String.raw`\bsrt:${VERSION}`, "g"),

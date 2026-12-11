@@ -24,10 +24,6 @@
       ]
     }
   },
-  "capabilityDeployment": {
-    "snapshotPath": "/var/lib/himawari/state/deployment/capability-deployment.json",
-    "sha256": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-  },
   "http": {
     "listenHost": "127.0.0.1",
     "listenPort": 8400,

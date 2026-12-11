@@ -72,10 +72,9 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 
 ### 上线前检查和步骤顺序
 
-- 根分区空间按实测算：预计安装占用 = 包大小 + 上一版 S1 实际占用 × 1.2（没有记录时按 3 倍包大小），要求装完还剩 10 GiB 加 1 GiB 余量，否则在任何上线步骤之前停下（`ROOT_FREE_FOR_ACCEPTANCE`），日志打印 `PREFLIGHT_SPACE`。`/opt` 和状态盘要有两倍包大小。
-- 清理之后 `/tmp` 里的验收现场目录（名字是 `h` 加 4 个字符）仍超过 1 个时，在停服前停下（`TMP_SCRATCH_WITHIN_LIMIT`），免得验收换了目录名或清理漏了而悄悄占满磁盘。
-- 生产机上的验收和签名都在停服之前：步骤顺序是 `S1_TRANSPORT S1_INSTALL S6_ACCEPTANCE S6_PUBLISH_MATERIALS S6_FINALIZE_BINDINGS S6_SIGN S6_RUNTIME_PROTECTION S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_CATALOG_UPGRADE S7_SWITCH_START`，验收或签名失败时旧版本照常服务。
-- 停服后只留必要的四步：备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、能力升级（`S7_CATALOG_UPGRADE`）、切换启动并检查健康（`S7_SWITCH_START`）。依据是 Andy 2026-11-30 的原话：“因为现在只有我一个用户，所以不用搞那么麻烦，只留下必要的步骤就行了，其他全部删掉。”必要指数据有备份、迁移成功、新版本健康、不健康能退回。原先停服后的服务环境读一次（S6_READ）、数据库状态（S7_DB_STATUS）和启动后读回（S8）删掉，前两步的读取并进 `S7_CONFIG_APPLY` 开头，恢复点校验本来就在 `S7_CATALOG_UPGRADE` 里做；出包时逐字比对旧服务 systemd 属性的检查也删掉。环境变量 `HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP=1` 只在新顺序本身出问题时临时恢复旧顺序。
+- 根分区空间按实测算：预计安装占用 = 包大小 + 上一版 S1 实际占用 × 1.2（没有记录时按 3 倍包大小），要求装完还剩 1 GiB 余量，否则在任何上线步骤之前停下（`ROOT_FREE_AFTER_INSTALL`），日志打印 `PREFLIGHT_SPACE`。`/opt` 和状态盘要有两倍包大小。
+- 生产机上的验收在停服之前：步骤顺序是 `S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START`，验收失败时旧版本照常服务。`S6_COMPUTER_CHECK`（`scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs`）经正在运行的每人一台电脑服务，用两台检查专用的电脑核对：能跑命令、跑在 gVisor 里、文件在两次调用之间保留、两台电脑互相看不到文件、没给可访问网站时上不了网，并把新版本目录挂进电脑、用新版本的编程工具程序写读一个文件。同一个脚本在合并前由 `.github/workflows/user-computer.yml` 在真 Docker 和 gVisor 上跑（`test/qualification/user-computer-qualification.ts`），不再有只在生产机上跑的验收。2026-12-12 起删掉了沙箱编程路线：原来的沙箱验收、签名、运行目录保护和能力清单（S6_ACCEPTANCE、S6_PUBLISH_MATERIALS、S6_FINALIZE_BINDINGS、S6_SIGN、S6_RUNTIME_PROTECTION、S7_CATALOG_UPGRADE）连同服务单元的启动前准备一起删除；切换配置时去掉旧配置里的 `capabilityDeployment`，回退到旧版本时照旧还原旧版本要的那几份文件。
+- 停服后只留必要的三步：备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、切换启动并检查健康（`S7_SWITCH_START`）。依据是 Andy 2026-11-30 的原话：“因为现在只有我一个用户，所以不用搞那么麻烦，只留下必要的步骤就行了，其他全部删掉。”必要指数据有备份、迁移成功、新版本健康、不健康能退回。原先停服后的服务环境读一次（S6_READ）、数据库状态（S7_DB_STATUS）和启动后读回（S8）删掉，前两步的读取并进 `S7_CONFIG_APPLY` 开头；出包时逐字比对旧服务 systemd 属性的检查也删掉。环境变量 `HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP=1` 只在新顺序本身出问题时临时把电脑检查挪到备份之后。
 
 <a id="transfer"></a>
 
@@ -95,7 +94,6 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 - 上一次上线没成功（失败或被取消）时，合并触发的自动上线不跑：工作流先用 `scripts/delivery-mode/deploy-brake.mjs` 向 GitHub 读上一次真正跑过上线步骤的运行，结论不是成功就在摘要里写明是哪次运行并跳过上线（`DEPLOY_BRAKE_ON`）。跳过的这次运行本身记为失败，标题写 `DEPLOY_BRAKED`：刹住时运行若显示成功，看的人会以为改动已上线（[I-261209-4it5](../incidents/I-261209-4it5.md)）；记为失败后它也进“main 上没认领的失败运行”清单，修好原因的那个提交要认领。手动上线（`workflow_dispatch`）不受影响，成功一次后自动上线恢复。
 - 上一次失败留下的东西不挡下一次：出包时自动选的版本名已被残留目录占用，就往后取下一个（`PACKET_LABEL_TAKEN`）；上线入口拿到上线锁后，清掉被取消的上线留下、还占着出包锁的进程（`DEPLOY_ENTRY_BUILDER_ORPHAN_CLEARED`）。
 - 自动上线（`scripts/delivery-mode/ci-deploy.sh`）在服务读回就绪后，以 root 运行 `scripts/operations/computers/install-computers.sh ensure`，装好或更新每人一台电脑的系统服务（见 [ADR 0298](0298-where-tools-run.md#user-computers)）。这一步失败不回退主服务，上线结果记为失败（`COMPUTERS_FAILED`）。这一步失败后，再跑一次同一个提交的上线就会补装：`ci-deploy.sh` 从服务器读到正在运行的已经是这个提交时，跳过出包和切换（`CI_DEPLOY_SKIPPED already-running`），但仍然执行这一步；调用方自己用 `since` 指明“已经在跑”时不执行。
-- 登记新工具那一步（`S7_CATALOG_UPGRADE`）在运行准备命令之前，先以服务账号建好两个目录（已存在就只检查属主和权限）：`/var/lib/himawari/state/deployment` 和存放每个任务私有文件的 `/var/lib/himawari/jobs`。东京机是第一次装带工具的版本，这两个目录从来没有建过；准备命令核对沙箱所在机器时要对后一个目录取真实路径，目录不存在就以 `ENOENT` 退出（2026-11-29 08:27 JST 那次上线停在这里，随后自动退回旧版）。
 - 被强制结束的旧版本来不及关数据库，会留下 `-wal`、`-shm` 两个临时文件（SQLite 先把改动写在旁边、之后再并回主文件）和一行没释放的占用标记（`authority_leases` 表里的租约，30 秒到期）。备份数据库那一步（`S3_COPY51`）因此先做 `settleDatabaseAfterStop`：确认服务已停、没有进程开着数据库，把临时文件并回主文件并核对内容没变，占用标记还没到期就等到它到期（超过 120 秒拒绝），结果留在 `s3-after-stop.json`，之后才照原样读库和备份。回退时 `rollback-remote.py` 也先等占用标记到期（最多 60 秒）再启动旧版本，否则旧版本会以 `PORT_CONFLICT` 启动失败。
 - `ci-deploy.sh` 把本次提交里的上线入口装到服务器之前，先用 `bash -n`（只检查语法、不执行）检查入口和两个转接脚本；有一个通不过就保留服务器上原来的入口（`CI_DEPLOY_ENTRY_UPDATE_FAILED`）。上线和运维命令都只能经这个入口进服务器，装进一个语法坏掉的入口会把所有人挡在外面。
 - `S2_STOP` 之前失败，旧版本继续服务。

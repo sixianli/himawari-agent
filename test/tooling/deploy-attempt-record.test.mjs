@@ -66,7 +66,7 @@ describe("deploy attempt record", () => {
 
   it.each([
     ["recovered", "S7_SWITCH_START", "restored"],
-    ["stopped-before-service-stop", "S6_ACCEPTANCE", "unchanged"],
+    ["stopped-before-service-stop", "S6_COMPUTER_CHECK", "unchanged"],
     ["failed-kept", "S7_CONFIG_APPLY", "unknown"],
     ["recovery-failed", "S7_SWITCH_START", "unknown"],
   ])("a deploy that ended %s at %s leaves production %s", (result, step, production) => {

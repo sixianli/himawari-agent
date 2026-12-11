@@ -17,8 +17,8 @@ ARTIFACT_SHA256 = 'a' * 64
 CONFIG_SHA256 = 'c' * 64
 UNIT_SHA256 = 'd' * 64
 COMMIT = 'b' * 40
-BINDING = {'host': {'address': '192.0.2.10', 'hostname': 'prod-host'}, 'service': {'unit': 'himawari-prod.service', 'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'oldConfigSha256': CONFIG_SHA256, 'oldUnitSha256': UNIT_SHA256, 'newQualificationEvidenceRoot': '/var/lib/himawari/qualification/fourteenth-20261027'}, 'paths': {'stateRoot': '/var/lib/himawari/state', 'config': '/etc/himawari/config.json'}, 'authority': {'authorityEpoch': 1, 'fencingToken': 31}, 'candidate': {'archiveSha256': ARTIFACT_SHA256, 'testedCommit': COMMIT}}
-GOOD_FACTS = 'hostname=prod-host\nactive=active\noptFree=999999999\nstateFree=999999999\nuid=0\nconfigSha256=' + CONFIG_SHA256 + '\nunitSha256=' + UNIT_SHA256 + '\nauthority=1 31\nrootFree=99999999999\ndocumentTools=ok\nsandboxLinks=ok\nscratchScenes=0\nrunningKernel=6.8.0-142-generic\nnextBootKernel=6.8.0-142-generic\nsavedBootKernel=6.8.0-142-generic\nqualifiedKernel=6.8.0-142-generic\ntargetPath.' + BINDING['service']['newQualificationEvidenceRoot'] + '=absent\n'
+BINDING = {'host': {'address': '192.0.2.10', 'hostname': 'prod-host'}, 'service': {'unit': 'himawari-prod.service', 'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'oldConfigSha256': CONFIG_SHA256, 'oldUnitSha256': UNIT_SHA256}, 'paths': {'stateRoot': '/var/lib/himawari/state', 'config': '/etc/himawari/config.json'}, 'authority': {'authorityEpoch': 1, 'fencingToken': 31}, 'candidate': {'archiveSha256': ARTIFACT_SHA256, 'testedCommit': COMMIT}}
+GOOD_FACTS = 'hostname=prod-host\nactive=active\noptFree=999999999\nstateFree=999999999\nuid=0\nconfigSha256=' + CONFIG_SHA256 + '\nunitSha256=' + UNIT_SHA256 + '\nauthority=1 31\nrootFree=99999999999\ndocumentTools=ok\nrunningKernel=6.8.0-142-generic\nnextBootKernel=6.8.0-142-generic\nsavedBootKernel=6.8.0-142-generic\n'
 
 
 def generated_records(commit=COMMIT, failed=()):
@@ -57,133 +57,32 @@ class PreflightChecksTest(unittest.TestCase):
         self.assertEqual(self.failed(self.facts(optFree='1500')), ['OPT_FREE'])
         self.assertEqual(self.failed(self.facts(uid='1001')), ['ROOT_LOGIN'])
 
-    def test_one_failure_scene_is_allowed_two_are_refused_before_anything_changes(self):
-        self.assertEqual(self.failed(self.facts(scratchScenes='1')), [])
-        self.assertEqual(self.failed(self.facts(scratchScenes='2')), ['TMP_SCRATCH_WITHIN_LIMIT'])
-        self.assertEqual(self.failed(self.facts(scratchScenes=' 23')), ['TMP_SCRATCH_WITHIN_LIMIT'])
-
-    def test_remote_script_counts_acceptance_scratch_directories_in_tmp(self):
-        script = preflight.remote_script(BINDING)
-        self.assertIn('scratchScenes=', script)
-        with tempfile.TemporaryDirectory() as root:
-            for name in ('hh3uq', 'hQLLK', 'hlong12', 'systemd-private-x'):
-                (Path(root) / name).mkdir()
-            (Path(root) / 'hfile').write_text('x')
-            command = preflight.SCRATCH_SCENE_COUNT.replace('/tmp', root)
-            counted = subprocess.run(['bash', '-c', command], capture_output=True, text=True, check=True).stdout.strip()
-        self.assertEqual(counted, '2')
-
-
 class LeftoverPreflightTest(unittest.TestCase):
-    UNIT = 'himawari-fourteenth-read-20261026.service'
     PATHS = ['/opt/himawari/releases/2026-10-27-fourteenth', '/var/tmp/himawari-fourteenth-20261027']
 
     def failed(self, **changes):
         facts = dict(line.split('=', 1) for line in GOOD_FACTS.splitlines())
-        facts.update({'probeUnit.' + self.UNIT: 'not-found', **{'targetPath.' + path: 'absent' for path in self.PATHS}})
+        facts.update({'targetPath.' + path: 'absent' for path in self.PATHS})
         facts.update(changes)
-        return [name for name, passed in preflight.checks(BINDING, facts, 1000, [self.UNIT], self.PATHS) if not passed]
+        return [name for name, passed in preflight.checks(BINDING, facts, 1000, self.PATHS) if not passed]
 
     def test_clean_server_passes(self):
         self.assertEqual(self.failed(), [])
 
-    def test_failed_probe_unit_from_an_earlier_attempt_is_refused_before_the_stop(self):
-        self.assertEqual(self.failed(**{'probeUnit.' + self.UNIT: 'loaded'}), ['PROBE_UNIT_UNUSED ' + self.UNIT])
-        self.assertEqual(self.failed(**{'probeUnit.' + self.UNIT: ''}), ['PROBE_UNIT_UNUSED ' + self.UNIT])
-
     def test_leftover_target_path_is_refused(self):
         self.assertEqual(self.failed(**{'targetPath.' + self.PATHS[1]: 'present'}), ['TARGET_PATH_ABSENT ' + self.PATHS[1]])
 
-    def test_root_without_room_for_acceptance_is_refused(self):
-        self.assertEqual(self.failed(rootFree=str(10 * 1024 ** 3)), ['ROOT_FREE_FOR_ACCEPTANCE'])
-
-    def test_probe_units_come_from_the_packet_measurement_scripts(self):
-        with tempfile.TemporaryDirectory() as directory:
-            packet = Path(directory)
-            (packet / 'measurement').mkdir()
-            (packet / 'measurement' / 'S6-service-read.py').write_text("import os\nunit = '" + self.UNIT + "'\n")
-            (packet / 'measurement' / 'other.py').write_text("unit = 'himawari-prod.service'\n")
-            self.assertEqual(preflight.probe_units(packet, BINDING), [self.UNIT])
+    def test_root_without_room_for_the_install_is_refused(self):
+        self.assertEqual(self.failed(rootFree=str(1024 ** 3 - 1)), ['ROOT_FREE_AFTER_INSTALL'])
 
     def test_target_paths_come_from_the_bindings(self):
         binding = {**BINDING, 'paths': {**BINDING['paths'], 'newPrefix': self.PATHS[0], 'newOperations': '/opt/himawari/operations/fourteenth-20261027', 'evidenceRoot': '/var/lib/himawari/fourteenth-20261027-evidence', 'transportRoot': self.PATHS[1] + '/input'}}
-        self.assertEqual(preflight.target_paths(binding), sorted([self.PATHS[0], self.PATHS[1], '/opt/himawari/operations/fourteenth-20261027', '/var/lib/himawari/fourteenth-20261027-evidence', '/var/lib/himawari/qualification/fourteenth-20261027']))
+        self.assertEqual(preflight.target_paths(binding), sorted([self.PATHS[0], self.PATHS[1], '/opt/himawari/operations/fourteenth-20261027', '/var/lib/himawari/fourteenth-20261027-evidence']))
 
     def test_remote_script_reads_unit_state_and_paths(self):
-        script = preflight.remote_script(BINDING, [self.UNIT], self.PATHS)
-        self.assertIn('/usr/bin/systemctl show -p LoadState --value ' + self.UNIT, script)
+        script = preflight.remote_script(BINDING, self.PATHS)
         self.assertIn("[ -e /var/tmp/himawari-fourteenth-20261027 ]", script)
         self.assertIn('df --output=avail -B1 /', script)
-
-
-sandbox_links = load('sandbox_command_links', 'sandbox-command-links.py')
-
-
-class SandboxCommandLinksPreflightTest(unittest.TestCase):
-    def failed(self, **changes):
-        facts = dict(line.split('=', 1) for line in GOOD_FACTS.splitlines())
-        facts.update(changes)
-        return [name for name, passed in preflight.checks(BINDING, facts, 1000) if not passed]
-
-    def test_host_with_commands_the_sandbox_cannot_follow_is_refused(self):
-        self.assertEqual(self.failed(sandboxLinks='broken:awk,which'), ['SANDBOX_COMMAND_LINKS_REACHABLE'])
-        self.assertEqual(self.failed(sandboxLinks='check-failed'), ['SANDBOX_COMMAND_LINKS_REACHABLE'])
-        self.assertEqual(self.failed(sandboxLinks=''), ['SANDBOX_COMMAND_LINKS_REACHABLE'])
-
-    def test_roots_come_from_the_packet_seal_script(self):
-        with tempfile.TemporaryDirectory() as directory:
-            packet = Path(directory)
-            (packet / 'signing').mkdir()
-            (packet / 'signing' / 'cloud-seal.mjs').write_text('x = { readOnlyToolchainPaths: [ runtime, "/usr/bin", "/etc/alternatives", ["/etc/magic"] ], protectedPaths: [ "/etc/himawari" ] }')
-            self.assertEqual(preflight.sandbox_read_roots(packet), ['/usr/bin', '/etc/alternatives', '/etc/magic'])
-
-    def test_real_seal_template_roots_let_ubuntu_alternative_links_resolve_and_refuse_links_out_of_them(self):
-        roots = preflight.sandbox_read_roots(HERE / 'packet-template')
-        self.assertIn('/etc/alternatives', roots)
-        with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
-            rebased = [str(base) + root for root in roots]
-            for folder in ('usr/bin', 'usr/lib/jvm/bin', 'usr/share/nodejs', 'etc/alternatives', 'opt/google/chrome', 'usr/local/bin'):
-                (base / folder).mkdir(parents=True)
-            for real in ('usr/bin/gawk', 'usr/bin/vim.basic', 'usr/bin/python3.12', 'usr/lib/jvm/bin/java', 'opt/google/chrome/chrome', 'usr/local/bin/go'):
-                (base / real).write_text('x')
-            links = {
-                'etc/alternatives/awk': 'usr/bin/gawk',
-                'etc/alternatives/vi': 'usr/bin/vim.basic',
-                'etc/alternatives/java': 'usr/lib/jvm/bin/java',
-                'etc/alternatives/x-www-browser': 'opt/google/chrome/chrome',
-                'usr/bin/awk': 'etc/alternatives/awk',
-                'usr/bin/vi': 'etc/alternatives/vi',
-                'usr/bin/java': 'etc/alternatives/java',
-                'usr/bin/x-www-browser': 'etc/alternatives/x-www-browser',
-                'usr/bin/go': 'usr/local/bin/go',
-            }
-            for link, target in links.items():
-                (base / link).symlink_to(base / target)
-            (base / 'usr/bin/python3').symlink_to('python3.12')
-            self.assertEqual(sandbox_links.unreachable_commands(rebased, str(base / 'usr/bin')), ['go', 'x-www-browser'])
-
-    def test_link_to_a_directory_outside_the_roots_is_reported_and_inside_is_not(self):
-        with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
-            (base / 'bin').mkdir()
-            (base / 'alt').mkdir()
-            (base / 'closed').mkdir()
-            (base / 'real').write_text('x')
-            (base / 'alt' / 'awk').symlink_to(base / 'real')
-            (base / 'closed' / 'vi').symlink_to(base / 'real')
-            (base / 'bin' / 'awk').symlink_to(base / 'alt' / 'awk')
-            (base / 'bin' / 'vi').symlink_to(base / 'closed' / 'vi')
-            (base / 'bin' / 'plain').write_text('x')
-            roots = [str(base / 'bin'), str(base / 'alt'), str(base / 'real')]
-            self.assertEqual(sandbox_links.unreachable_commands(roots, str(base / 'bin')), ['vi'])
-            self.assertEqual(sandbox_links.unreachable_commands(roots + [str(base / 'closed')], str(base / 'bin')), [])
-
-    def test_remote_script_runs_the_scan_with_the_roots_and_fails_closed(self):
-        script = preflight.remote_script(BINDING, roots=['/usr/bin', '/etc/alternatives'])
-        self.assertIn('unreachable_commands', script)
-        self.assertIn('/usr/bin /etc/alternatives', script)
-        self.assertIn('|| echo sandboxLinks=check-failed', script)
 
 
 embedding_artifact = load('embedding_artifact_check', 'embedding-artifact-check.py')
@@ -357,29 +256,14 @@ class KernelPreflightTest(unittest.TestCase):
 
     def test_production_state_of_november_7_passes(self):
         self.assertEqual(self.next_boot(saved_entry=self.ADVANCED + '>' + self.entry_id('6.8.0-142-generic')), ('6.8.0-142-generic',) * 2)
-        self.assertEqual(self.failed(runningKernel='6.8.0-142-generic', nextBootKernel='6.8.0-142-generic', savedBootKernel='6.8.0-142-generic', qualifiedKernel='6.8.0-142-generic'), [])
+        self.assertEqual(self.failed(runningKernel='6.8.0-142-generic', nextBootKernel='6.8.0-142-generic', savedBootKernel='6.8.0-142-generic'), [])
 
     def test_a_reboot_into_another_kernel_is_refused(self):
         self.assertEqual(self.failed(nextBootKernel='6.8.0-147-generic'), ['NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL'])
         self.assertEqual(self.failed(nextBootKernel=''), ['NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL'])
         self.assertEqual(self.failed(savedBootKernel='6.8.0-147-generic'), ['NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL'])
         self.assertEqual(self.failed(savedBootKernel=''), ['NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL'])
-        self.assertEqual(self.failed(runningKernel=''), ['NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL', 'RUNNING_KERNEL_MATCHES_QUALIFICATION'])
-
-    def first_failed(self, **changes):
-        facts = dict(line.split('=', 1) for line in GOOD_FACTS.splitlines())
-        facts.update(changes)
-        return [name for name, passed in preflight.checks(BINDING, facts, 1000, first=True) if not passed]
-
-    def test_a_first_tools_deployment_on_a_host_with_no_receipt_yet_qualifies_the_running_kernel(self):
-        self.assertEqual(self.first_failed(qualifiedKernel='none'), [])
-        self.assertEqual(self.failed(qualifiedKernel='none'), ['RUNNING_KERNEL_MATCHES_QUALIFICATION'])
-        self.assertEqual(self.first_failed(qualifiedKernel=''), ['RUNNING_KERNEL_MATCHES_QUALIFICATION'])
-        self.assertEqual(self.first_failed(qualifiedKernel='6.8.0-139-generic'), ['RUNNING_KERNEL_MATCHES_QUALIFICATION'])
-
-    def test_running_kernel_different_from_the_qualified_one_is_refused(self):
-        self.assertEqual(self.failed(qualifiedKernel='6.8.0-139-generic'), ['RUNNING_KERNEL_MATCHES_QUALIFICATION'])
-        self.assertEqual(self.failed(qualifiedKernel=''), ['RUNNING_KERNEL_MATCHES_QUALIFICATION'])
+        self.assertEqual(self.failed(runningKernel=''), ['NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL'])
 
     UUID = '9a3e62be-0000-4000-8000-000000000001'
     ADVANCED = 'gnulinux-advanced-' + UUID
@@ -501,50 +385,7 @@ class KernelPreflightTest(unittest.TestCase):
         facts = dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
         self.assertEqual((facts['nextBootKernel'], facts['savedBootKernel']), ('6.8.0-142-generic',) * 2)
         self.assertEqual(facts['runningKernel'], os.uname().release)
-        self.assertIn('qualifiedKernel', facts)
-        self.assertIn('/var/lib/himawari/qualification', preflight.remote_script(BINDING))
-
-    def test_qualified_kernel_comes_from_the_newest_receipt(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for index, (name, release) in enumerate([('old-20260901', '6.8.0-139-generic'), ('new-20261102', '6.8.0-142-generic')]):
-                (root / name).mkdir()
-                receipt = root / name / 'installation-receipt.json'
-                receipt.write_text(json.dumps({'osRelease': release}))
-                os.utime(receipt, (1000 + index, 1000 + index))
-            (root / 'broken').mkdir()
-            self.assertEqual(self.qualified(root), '6.8.0-142-generic')
-            (root / 'newest-broken').mkdir()
-            broken = root / 'newest-broken' / 'installation-receipt.json'
-            broken.write_text('not json')
-            os.utime(broken, (2000, 2000))
-            self.assertEqual(self.qualified(root), '')
-
-    def test_a_receipt_kernel_that_is_not_one_plain_word_gives_no_answer(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for release in ('6.8.0-142-generic\nuid=0', 'a=b', ['6.8.0-142-generic']):
-                (root / 'r').mkdir(exist_ok=True)
-                (root / 'r' / 'installation-receipt.json').write_text(json.dumps({'osRelease': release}))
-                self.assertEqual(self.qualified(root), '')
-
-    def qualified(self, root):
-        return subprocess.run(['python3', '-I', '-c', preflight.READ_QUALIFIED_KERNEL, str(root)], capture_output=True, text=True, check=True).stdout.strip()
-
-    def test_equal_receipt_times_are_broken_by_directory_name(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name, release in (('b-second', '6.8.0-142-generic'), ('a-first', '6.8.0-139-generic')):
-                (root / name).mkdir()
-                receipt = root / name / 'installation-receipt.json'
-                receipt.write_text(json.dumps({'osRelease': release}))
-                os.utime(receipt, (1000, 1000))
-            self.assertEqual(self.qualified(root), '6.8.0-142-generic')
-
-    def test_a_directory_without_receipts_says_none_were_recorded(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(self.qualified(Path(directory)), 'none')
-
+        self.assertNotIn('qualifiedKernel', facts)
 
 class HostSystemBootTest(unittest.TestCase):
     TAG = KernelPreflightTest.TAG
@@ -613,45 +454,15 @@ class LastFailureReportTest(unittest.TestCase):
             root = Path(directory)
             evidence = root / 'first-20261127-evidence.attempt-failed-20261127T073915Z'
             evidence.mkdir()
-            (evidence / 'step-s6_acceptance-1-result.json').write_text(json.dumps({'action': 'S6_ACCEPTANCE', 'passed': False, 'exitCode': 1}))
+            (evidence / 'step-s6_computer_check-1-result.json').write_text(json.dumps({'action': 'S6_COMPUTER_CHECK', 'passed': False, 'exitCode': 1}))
             (evidence / 'step-s1_install-1-result.json').write_text(json.dumps({'action': 'S1_INSTALL', 'passed': True, 'exitCode': 0}))
-            (evidence / 's6-npm-observation.stderr').write_text('Traceback\nRuntimeError: FIRST_NPM_FROZEN_OBSERVATION_CHANGED:npm\n')
+            (evidence / 'step-s6_computer_check-1.stderr').write_text('{"passed":false,"failure":"FIRST_COMPUTER_CHECK_FAILED:computer_runs_under_gvisor"}\n')
             (evidence / 'step-s1_install-1.stderr').write_text('')
             _, lines = self.report(root)
-        self.assertIn('LAST_FAILURE_TAIL s6-npm-observation.stderr RuntimeError: FIRST_NPM_FROZEN_OBSERVATION_CHANGED:npm', lines)
-        self.assertTrue(any(line.startswith('LAST_FAILURE_STEP ') and 'S6_ACCEPTANCE' in line for line in lines))
+        self.assertIn('LAST_FAILURE_TAIL step-s6_computer_check-1.stderr {"passed":false,"failure":"FIRST_COMPUTER_CHECK_FAILED:computer_runs_under_gvisor"}', lines)
+        self.assertTrue(any(line.startswith('LAST_FAILURE_STEP ') and 'S6_COMPUTER_CHECK' in line for line in lines))
         self.assertFalse(any('S1_INSTALL' in line for line in lines))
         self.assertFalse(any('step-s1_install-1.stderr' in line for line in lines))
-
-    def test_I120_the_report_reads_the_saved_cloud_acceptance_failure(self):
-        module = load('last_failure_report', 'last-failure-report.py')
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            module.STATE = root
-            older = root / 'release-cleanup/failed-acceptance/20261127T080000Z-himawari-first/run-01'
-            newest = root / 'release-cleanup/failed-acceptance/20261127T092948Z-himawari-first/run-01'
-            for run in (older, newest):
-                run.mkdir(parents=True)
-            (older / 'console.stderr').write_text('old failure\n')
-            (newest / 'run-report.json').write_text(json.dumps({'passed': False, 'exitCode': 1, 'runnerErrors': [{'type': 'RuntimeError', 'message': 'ACCEPTANCE_SUBCOMMAND_FAILED'}]}))
-            (newest / 'acceptance-report.json').write_text(json.dumps({'passed': False, 'commands': [{'name': 'scratch-guard', 'exitCode': 0}, {'name': 'r2l6-console', 'exitCode': 1}]}))
-            (newest / 'r2l6').mkdir()
-            (newest / 'r2l6/report.json').write_text(json.dumps({'passed': False, 'failure': {'reason': 'Error: R2_L6_CONTROLLER_FAILED_EXIT', 'phase': 'restart'}, 'assertions': [{'id': 'install', 'passed': True}, {'id': 'restart', 'passed': False}]}))
-            (newest / 'r2l6/passed.json').write_text(json.dumps({'passed': True, 'failure': 'ignored'}))
-            copied = newest / 'scratch-failure-files/source/test/qualification/evidence'
-            copied.mkdir(parents=True)
-            (copied / 'contracts-before.log').write_text('FAIL old committed evidence\n')
-            (newest / 'r2l6-console.stderr').write_text('Error: sandbox refused\n')
-            (newest / 'scratch-guard.stderr').write_text('')
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                module.report_failed_acceptance()
-        lines = output.getvalue().splitlines()
-        self.assertIn('LAST_FAILURE_REPORT run-01/run-report.json {"runnerErrors": [{"message": "ACCEPTANCE_SUBCOMMAND_FAILED", "type": "RuntimeError"}]}', lines)
-        self.assertIn('LAST_FAILURE_REPORT run-01/acceptance-report.json {"failedCommands": [{"exitCode": 1, "name": "r2l6-console"}]}', lines)
-        self.assertIn('LAST_FAILURE_REPORT run-01/r2l6/report.json {"failedAssertions": ["restart"], "failure": {"phase": "restart", "reason": "Error: R2_L6_CONTROLLER_FAILED_EXIT"}}', lines)
-        self.assertIn('LAST_FAILURE_TAIL r2l6-console.stderr Error: sandbox refused', lines)
-        self.assertFalse(any('scratch-guard' in line or 'old failure' in line or 'ignored' in line or 'old committed evidence' in line for line in lines))
 
     def test_npm_differences_name_the_exact_field_that_moved(self):
         module = load('last_failure_report', 'last-failure-report.py')
@@ -660,7 +471,7 @@ class LastFailureReportTest(unittest.TestCase):
         self.assertEqual(module.differences(expected, actual), ['npm.requestedPathChain[0].uid expected=0 actual=1000'])
         self.assertEqual(module.differences(expected, expected), [])
 
-    def test_tool_source_probe_flags_links_and_missing_tools_before_s6_copies_them(self):
+    def test_tool_source_probe_flags_links_and_missing_tools(self):
         module = load('last_failure_report', 'last-failure-report.py')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -677,40 +488,13 @@ class LastFailureReportTest(unittest.TestCase):
             'LAST_FAILURE_READY FAIL tool-source ' + str(root / 'bwrap') + ' missing',
         ])
 
-    def test_download_probe_checks_every_reference_url_the_packet_will_fetch(self):
-        module = load('last_failure_report', 'last-failure-report.py')
-        with tempfile.TemporaryDirectory() as directory:
-            packet = Path(directory)
-            script = packet / 'acceptance/cloud/download-question-12.py'
-            script.parent.mkdir(parents=True)
-            script.write_text((HERE / 'packet-template/acceptance/cloud/download-question-12.py').read_text().replace('__PKT_FD_TRIPLE__', 'aarch64-unknown-linux-gnu'))
-            asked = []
-
-            def answer(request, timeout):
-                asked.append((request.get_method(), request.full_url))
-                if 'registry.npmjs.org' in request.full_url:
-                    raise OSError('blocked')
-                response = mock.MagicMock()
-                response.status = 200
-                response.__enter__.return_value = response
-                return response
-
-            output = io.StringIO()
-            with mock.patch.object(module.urllib.request, 'urlopen', answer), contextlib.redirect_stdout(output):
-                module.probe_downloads(packet)
-        self.assertEqual([method for method, _ in asked], ['HEAD', 'HEAD'])
-        lines = output.getvalue().splitlines()
-        self.assertIn('LAST_FAILURE_READY ok download 200 https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-aarch64-unknown-linux-gnu.tar.gz', lines)
-        self.assertIn('LAST_FAILURE_READY FAIL download OSError blocked https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz', lines)
-
-
 class DeployHarness(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         root = Path(self.directory.name)
         self.scripts = root / 'scripts'
         self.scripts.mkdir()
-        for name in ('deploy.sh', 'deploy-preflight.py', 'deploy-target-paths.py', 'generated-packet-gate.py', 'run-packet-checks.py', 'script-checkout-gate.py', 'sandbox-command-links.py', 'embedding-artifact-check.py'):
+        for name in ('deploy.sh', 'deploy-preflight.py', 'deploy-target-paths.py', 'generated-packet-gate.py', 'run-packet-checks.py', 'script-checkout-gate.py', 'embedding-artifact-check.py'):
             shutil.copy(HERE / name, self.scripts / name)
         self.calls = root / 'calls'
         (self.scripts / 'release-cleanup.py').write_text('import os, sys\nfrom pathlib import Path\ncalls = Path(' + repr(str(root / 'calls')) + ')\nfirst = not calls.exists() or "cleanup-" not in calls.read_text()\nopen(calls, "a").write("cleanup-" + sys.argv[2] + "\\n")\nopen(' + repr(str(root / 'keeps')) + ', "a").write(" ".join(sys.argv[3:]) + "\\n")\nsys.exit(int(os.environ.get("FAKE_CLEANUP_BEFORE_EXIT" if first else "FAKE_CLEANUP_AFTER_EXIT", "0")))\n')
@@ -730,8 +514,6 @@ class DeployHarness(unittest.TestCase):
         (self.packet / 'inputs').mkdir(parents=True)
         (self.packet / 'steps').mkdir()
         (self.packet / 'inputs' / 'bindings.json').write_text(json.dumps(BINDING))
-        (self.packet / 'signing').mkdir()
-        shutil.copy(HERE / 'packet-template' / 'signing' / 'cloud-seal.mjs', self.packet / 'signing' / 'cloud-seal.mjs')
         parameters, record = generated_records()
         (self.packet / 'packet-parameters.json').write_text(json.dumps(parameters))
         (self.packet / 'packet-checks.json').write_text(json.dumps(record))
@@ -829,7 +611,7 @@ class DeployFlowTest(DeployHarness):
     def test_full_run_passes_and_keeps_a_log(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S1_COPY_CHECK', 'S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_CATALOG_UPGRADE', 'S7_SWITCH_START'])
+        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S1_COPY_CHECK', 'S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_SWITCH_START'])
         self.assertIn('DEPLOY_PASSED', Path(result['log']).read_text())
 
     def test_successful_deploy_prunes_rebuildable_files_of_old_packets(self):
@@ -991,13 +773,13 @@ class RootSpacePreflightTest(unittest.TestCase):
 
     def test_measured_install_of_the_last_release_decides_the_room_needed(self):
         size = 1 * self.GIB
-        self.assertEqual(self.failed(size, rootFree=str(17 * self.GIB), lastInstallUsed=str(4 * self.GIB)), [])
-        self.assertEqual(self.failed(size, rootFree=str(16 * self.GIB), lastInstallUsed=str(4 * self.GIB)), ['ROOT_FREE_FOR_ACCEPTANCE'])
+        self.assertEqual(self.failed(size, rootFree=str(7 * self.GIB), lastInstallUsed=str(4 * self.GIB)), [])
+        self.assertEqual(self.failed(size, rootFree=str(6 * self.GIB), lastInstallUsed=str(4 * self.GIB)), ['ROOT_FREE_AFTER_INSTALL'])
 
     def test_without_a_measurement_three_packet_sizes_are_assumed(self):
         size = 1 * self.GIB
-        self.assertEqual(self.failed(size, rootFree=str(14 * self.GIB)), [])
-        self.assertEqual(self.failed(size, rootFree=str(int(13.9 * self.GIB))), ['ROOT_FREE_FOR_ACCEPTANCE'])
+        self.assertEqual(self.failed(size, rootFree=str(4 * self.GIB)), [])
+        self.assertEqual(self.failed(size, rootFree=str(int(3.9 * self.GIB))), ['ROOT_FREE_AFTER_INSTALL'])
 
     def test_space_line_reports_what_is_left_after_the_install(self):
         facts = {'rootFree': str(20 * self.GIB), 'lastInstallUsed': str(5 * self.GIB)}
@@ -1067,9 +849,9 @@ class GeneratedPacketGateTest(DeployHarness):
             code, result, calls = self.deploy()
             self.assertEqual((code, result['result'], calls), (6, 'not-generated', []))
 
-    def test_a_packet_checked_before_the_installed_probe_existed_changes_nothing(self):
+    def test_a_packet_checked_without_a_hermes_only_check_changes_nothing(self):
         gate = load('generated_packet_gate', 'generated-packet-gate.py')
-        installed_probe = load('run_packet_checks_names', 'run-packet-checks.py').INSTALLED_PROBE
+        installed_probe = load('run_packet_checks_names', 'run-packet-checks.py').HERMES_ONLY[0]
         path = self.packet / 'packet-checks.json'
         record = json.loads(path.read_text())
         self.assertEqual(gate.problems(self.packet), [])
@@ -1091,38 +873,30 @@ class GeneratedPacketGateTest(DeployHarness):
 class DeployOrderTest(DeployHarness):
     TAG = '[PG-4]'
 
-    def test_acceptance_runs_while_the_old_release_still_serves(self):
+    def test_the_computer_check_runs_while_the_old_release_still_serves(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertLess(calls.index('S6_ACCEPTANCE'), calls.index('S2_STOP'))
-        self.assertEqual(calls[:9], ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S1_COPY_CHECK', 'S2_STOP'])
+        self.assertLess(calls.index('S6_COMPUTER_CHECK'), calls.index('S2_STOP'))
+        self.assertEqual(calls[:5], ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S1_COPY_CHECK', 'S2_STOP'])
 
-    def test_failed_acceptance_leaves_the_old_release_running(self):
-        code, result, calls = self.deploy(FAKE_FAIL_AT='S6_ACCEPTANCE')
-        self.assertEqual((result['result'], result['stoppedAt']), ('stopped-before-service-stop', 'S6_ACCEPTANCE'))
+    def test_a_failed_computer_check_leaves_the_old_release_running(self):
+        code, result, calls = self.deploy(FAKE_FAIL_AT='S6_COMPUTER_CHECK')
+        self.assertEqual((result['result'], result['stoppedAt']), ('stopped-before-service-stop', 'S6_COMPUTER_CHECK'))
         self.assertNotIn('S2_STOP', calls)
         self.assertNotIn('rollback', calls)
         self.assertNotEqual(code, 0)
 
-    def test_signing_runs_while_the_old_release_still_serves_and_a_signing_failure_leaves_it_running(self):
-        for action in ('S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION'):
-            code, result, calls = self.deploy(FAKE_FAIL_AT=action)
-            self.assertEqual((result['result'], result['stoppedAt']), ('stopped-before-service-stop', action))
-            self.assertNotIn('S2_STOP', calls)
-            self.assertNotIn('rollback', calls)
-            self.assertNotEqual(code, 0)
-
     def test_only_the_necessary_steps_run_after_the_stop(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls[calls.index('S2_STOP'):], ['S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_CATALOG_UPGRADE', 'S7_SWITCH_START'])
-        for removed in ('S6_READ', 'S7_DB_STATUS', 'S8_READBACK'):
+        self.assertEqual(calls[calls.index('S2_STOP'):], ['S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_SWITCH_START'])
+        for removed in ('S6_READ', 'S7_DB_STATUS', 'S8_READBACK', 'S6_ACCEPTANCE', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S7_CATALOG_UPGRADE'):
             self.assertNotIn(removed, calls)
 
     def test_old_order_stays_available_as_a_fallback(self):
         code, result, calls = self.deploy(HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP='1')
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls[1:6], ['S1_INSTALL', 'S1_COPY_CHECK', 'S2_STOP', 'S3_COPY51', 'S6_ACCEPTANCE'])
+        self.assertEqual(calls[1:6], ['S1_INSTALL', 'S1_COPY_CHECK', 'S2_STOP', 'S3_COPY51', 'S6_COMPUTER_CHECK'])
 
     def test_restart_after_freeze_stops_deploy_with_a_refreeze_hint(self):
         code, result, calls = self.deploy(FAKE_FACTS=GOOD_FACTS.replace('authority=1 31', 'authority=1 32'))
@@ -1137,13 +911,13 @@ class CopyCheckStepTest(DeployHarness):
         code, result, calls = self.deploy(FAKE_FAIL_AT='S1_COPY_CHECK')
         self.assertEqual((result['result'], result['stoppedAt']), ('stopped-before-service-stop', 'S1_COPY_CHECK'))
         self.assertNotEqual(code, 0)
-        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S1_COPY_CHECK'])
+        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S1_COPY_CHECK'])
         self.assertIn('DEPLOY_SERVICE_UNTOUCHED', Path(result['log']).read_text())
 
     def test_the_copy_check_runs_on_every_deploy_right_before_the_stop(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls[6:9], ['S6_RUNTIME_PROTECTION', 'S1_COPY_CHECK', 'S2_STOP'])
+        self.assertEqual(calls[2:5], ['S6_COMPUTER_CHECK', 'S1_COPY_CHECK', 'S2_STOP'])
 
     def test_no_shadow_or_rehearsal_switch_changes_the_steps(self):
         code, result, calls = self.deploy(HIMAWARI_DEPLOY_SHADOW_REHEARSAL='1', HIMAWARI_DEPLOY_REHEARSE_ONLY='1')
@@ -1155,7 +929,7 @@ class CopyCheckStepTest(DeployHarness):
         code, result, calls = self.deploy_with_cleanup(HIMAWARI_DEPLOY_FROM_STEP='S2_STOP', FAKE_FACTS=GOOD_FACTS.replace('authority=1 31', 'authority=1 32'))
         self.assertEqual((code, result['result']), (0, 'passed'), Path(result['log']).read_text())
         self.assertEqual(calls[0], 'S2_STOP')
-        self.assertNotIn('S6_ACCEPTANCE', calls)
+        self.assertNotIn('S6_COMPUTER_CHECK', calls)
         self.assertNotIn('S1_COPY_CHECK', calls)
         self.assertEqual(calls[-2:], ['S7_SWITCH_START', 'cleanup-apply'])
         self.assertEqual(calls.count('cleanup-apply'), 1)
@@ -1188,19 +962,6 @@ class KernelPreflightHintTest(DeployHarness):
         code, result, calls = self.deploy(FAKE_FACTS=GOOD_FACTS.replace('nextBootKernel=6.8.0-142-generic', 'nextBootKernel='))
         self.assertEqual((code, result['result']), (4, 'preflight-failed'))
         self.assertIn('could not be read or parsed', Path(result['log']).read_text())
-
-    def test_qualified_kernel_hint_asks_for_approval_and_keeps_a_fallback(self):
-        code, result, calls = self.deploy(FAKE_FACTS=GOOD_FACTS.replace('qualifiedKernel=6.8.0-142-generic', 'qualifiedKernel=6.8.0-139-generic'))
-        self.assertEqual((code, result['result']), (4, 'preflight-failed'))
-        log = Path(result['log']).read_text()
-        self.assertIn('PREFLIGHT_QUALIFIED_KERNEL', log)
-        self.assertIn("owner's approval", log)
-        self.assertIn('grub-reboot', log)
-        self.assertNotIn('docs/runbooks/', log)
-        self.assertNotIn('PREFLIGHT_NEXT_BOOT_KERNEL', log)
-        code, result, calls = self.deploy(FAKE_FACTS=GOOD_FACTS.replace('qualifiedKernel=6.8.0-142-generic', 'qualifiedKernel=6.8.0-139-generic').replace('savedBootKernel=6.8.0-142-generic', 'savedBootKernel=6.8.0-147-generic'))
-        self.assertIn('PREFLIGHT_NEXT_BOOT_KERNEL first resolve PREFLIGHT_QUALIFIED_KERNEL below', Path(result['log']).read_text())
-
 
 class SourceCachePreflightTest(unittest.TestCase):
     BASE = 'a' * 40

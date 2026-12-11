@@ -339,6 +339,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
   const owner = `tools-a-${run}`;
   const stranger = `tools-b-${run}`;
   let root = "";
+  let socketPath = "";
   let manager: UserComputerManager;
   let closeServer = async () => {};
   let tools: ProductionComputerTools;
@@ -388,7 +389,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
 
   beforeAll(async () => {
     root = await mkdtemp(path.join(tmpdir(), "himawari-computer-tools-"));
-    const socketPath = path.join(root, "computers.sock");
+    socketPath = path.join(root, "computers.sock");
     const projectA = path.join(root, "seeds", "project-a");
     const projectB = path.join(root, "seeds", "project-b");
     await mkdir(path.join(projectA, "docs"), { recursive: true });
@@ -423,7 +424,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
   }, 120_000);
 
   afterAll(async () => {
-    for (const ownerId of [owner, stranger])
+    for (const ownerId of [owner, stranger, "deploy-check-a", "deploy-check-b"])
       await manager.deleteComputer(ownerId).catch(() => undefined);
     await closeServer();
     await manager.close();
@@ -459,6 +460,67 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       readFile(path.join(grantA.displayPath, "notes", "today.md"), "utf8"),
     ).rejects.toThrow();
   }, 300_000);
+
+  const deployCheck = async (runtimeRoot: string) => {
+    const template = await readFile(
+      path.resolve("scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs"),
+      "utf8",
+    );
+    const script = path.join(root, "S6-computer-check.mjs");
+    await writeFile(
+      script,
+      template
+        .replaceAll("__PKT_LABEL_UPPER__", "QUALIFICATION")
+        .replaceAll("__PKT_LABEL__", `qualification${run}`)
+        .replaceAll("__PKT_DATE__", "2026-12-12"),
+    );
+    const configPath = path.join(root, "config.json");
+    await writeFile(configPath, JSON.stringify({ runPolicy: { userComputers: { socketPath } } }));
+    const { spawn } = await import("node:child_process");
+    const child = spawn(process.execPath, [script, configPath, runtimeRoot], { timeout: 600_000 });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const status = await new Promise<number | null>((resolve) => child.once("close", resolve));
+    const last = stdout.trim().split("\n").at(-1);
+    if (!last) throw new Error(`S6 电脑检查没有输出报告，退出码 ${status}：${stderr.slice(-2000)}`);
+    const report = JSON.parse(last) as {
+      readonly passed?: boolean;
+      readonly failure?: string;
+      readonly checks?: readonly { readonly name: string; readonly passed: boolean }[];
+    };
+    return { status, report };
+  };
+
+  it("上线的电脑检查脚本在真实电脑上用新版本的编程工具读写，全部通过", async () => {
+    const { status, report } = await deployCheck(RUNTIME_ROOT);
+    expect(report.checks?.filter((item) => !item.passed)).toEqual([]);
+    expect(report.checks?.map((item) => item.name)).toEqual([
+      "computer_runs_commands",
+      "computer_runs_under_gvisor",
+      "computer_keeps_files_between_calls",
+      "other_user_cannot_see_files",
+      "network_closed_without_allowed_sites",
+      "new_release_coding_tool_writes",
+      "new_release_coding_tool_reads",
+      "coding_tool_file_lands_in_workspace",
+    ]);
+    expect(report.passed).toBe(true);
+    expect(status).toBe(0);
+  }, 900_000);
+
+  it("反向：新版本目录里没有编程工具时，电脑检查失败，不放行上线", async () => {
+    const empty = path.join(root, "seeds", "empty-release");
+    await mkdir(empty, { recursive: true });
+    const { status, report } = await deployCheck(empty);
+    expect(status).toBe(1);
+    expect(report.failure).toBe("QUALIFICATION_COMPUTER_CHECK_NEW_RUNNER_MISSING");
+  }, 120_000);
 
   it("反向：另一个主人的电脑里读不到这个主人的文件", async () => {
     const own = await call(grantB, "read", { path: "readme.txt" }, stranger);

@@ -6,12 +6,6 @@ import sys
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / 'packet-template'
 BUILDER = HERE / 'hermes'
-REHEARSAL_ONLY = (
-    'acceptance/cloud/',
-    'acceptance/helpers/test-composition-source-copy.py',
-    'acceptance/helpers/test-resource-retention.py',
-    'acceptance/helpers/run-hermes-rehearsal.py',
-)
 BUILDER_FILES = ('build-candidate.sh', 'capture-build-source-inputs.template.mjs')
 RULES = (
     ('service account number', re.compile(r'(?<![\w.])(999|988)(?![\w.])')),
@@ -31,7 +25,7 @@ RULES = (
 def violations(template=TEMPLATE, builder=BUILDER):
     found = []
     files = [(path, path.relative_to(template).as_posix()) for path in sorted(template.rglob('*')) if path.is_file()]
-    files = [(path, relative) for path, relative in files if not relative.endswith('OWNED-SHA256SUMS') and not any(relative == entry or (entry.endswith('/') and relative.startswith(entry)) for entry in REHEARSAL_ONLY)]
+    files = [(path, relative) for path, relative in files if not relative.endswith('OWNED-SHA256SUMS')]
     files += [(builder / name, 'hermes/' + name) for name in BUILDER_FILES if (builder / name).is_file()]
     for path, relative in files:
         for number, line in enumerate(path.read_text().splitlines(), 1):
