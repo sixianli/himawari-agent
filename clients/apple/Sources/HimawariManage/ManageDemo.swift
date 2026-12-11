@@ -176,6 +176,10 @@ public enum ManageBench {
     }
 
     public static func modelPage(count: Int) -> some View {
+        NavigationStack { ModelPage(store: benchModelStore(count: count)) {} }
+    }
+
+    private static func benchModelStore(count: Int) -> PersonalStore {
         let tiers: [ChatModel.PriceTier] = [.low, .mid, .high]
         let options = (0..<count).map { index in
             ChatModel(
@@ -183,12 +187,11 @@ public enum ManageBench {
                 price: .init(input: 0.15, output: 0.6), priceTier: tiers[index % tiers.count]
             )
         }
-        let store = PersonalStore(
+        return PersonalStore(
             gateway: ManageDemo.gateway(),
             preferences: OwnerPreferences(name: "Andy", modelRef: "bench-0", thinkingLevel: "high", revision: 1),
             models: ChatModels(defaultRef: "bench-0", options: options)
         )
-        return NavigationStack { ModelPage(store: store) {} }
     }
 
     public static func herPage() -> some View {

@@ -345,6 +345,8 @@ describe("iPhone 工作流", () => {
     expect(gate).toContain("--baseline baseline");
     expect(gate).toMatch(/--loads baseline,/);
     expect(gate).toMatch(/--max-over-baseline realistic=\d+/);
+    expect(gate).toMatch(/--loads [^\n]*sheet-models-still/);
+    expect(gate).toMatch(/--max-over-baseline [^\n]*sheet-models-still=\d+/);
     expect(gate).toMatch(/--max-main-cpu idle-realistic-still=\d+/);
   });
   it("跑 HimawariCore 单元测试，用本机临时签名、不用苹果证书编译 iPhone 的 Himawari scheme", () => {
