@@ -67,18 +67,25 @@ final class AvatarScene {
         scene.rootNode.addChildNode(camera)
     }
 
+    static let lumensPerThreeUnit = 1000 / Double.pi
+
     private func buildLights() {
+        let ground = SCNLight()
+        ground.type = .ambient
+        ground.color = AvatarRGB(0x6A4424).cg()
+        ground.intensity = 0.75 * Self.lumensPerThreeUnit
+        let groundNode = SCNNode()
+        groundNode.light = ground
+        scene.rootNode.addChildNode(groundNode)
         let sky = SCNLight()
-        sky.type = .ambient
-        sky.color = AvatarRGB(0xFFF1DC).cg()
-        sky.intensity = 520
-        let skyNode = SCNNode()
-        skyNode.light = sky
-        scene.rootNode.addChildNode(skyNode)
+        sky.type = .directional
+        sky.color = AvatarRGB(0xFFF6E6).cg()
+        sky.intensity = 0.75 * Self.lumensPerThreeUnit
+        scene.rootNode.addChildNode(Self.aimed(sky, from: SIMD3(0, 1, 0.2)))
         let key = SCNLight()
         key.type = .directional
         key.color = AvatarRGB(0xFFF3DF).cg()
-        key.intensity = 2400
+        key.intensity = 2.4 * Self.lumensPerThreeUnit
         key.castsShadow = true
         key.shadowMode = .forward
         key.shadowRadius = 5
@@ -91,12 +98,12 @@ final class AvatarScene {
         let rim = SCNLight()
         rim.type = .directional
         rim.color = AvatarRGB(0xFFD9A0).cg()
-        rim.intensity = 1600
+        rim.intensity = 1.6 * Self.lumensPerThreeUnit
         scene.rootNode.addChildNode(Self.aimed(rim, from: SIMD3(3.2, 1.6, -2.4)))
         let fill = SCNLight()
         fill.type = .directional
         fill.color = AvatarRGB(0xFFE9CF).cg()
-        fill.intensity = 500
+        fill.intensity = 0.5 * Self.lumensPerThreeUnit
         scene.rootNode.addChildNode(Self.aimed(fill, from: SIMD3(2.5, -1.5, 4)))
     }
 

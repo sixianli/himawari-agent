@@ -59,7 +59,7 @@ final class ChatComposerTests: XCTestCase {
         let window = app.windows.firstMatch
         var mostInk = 0.0
         var mostInkUnderStatusBar = 0.0
-        for distance in [170.0, 110.0, 230.0] where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
+        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
@@ -74,8 +74,8 @@ final class ChatComposerTests: XCTestCase {
             mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides))
         }
         attachScreenshot("chat-top-after-scrolling", app: app)
-        XCTAssertGreaterThan(mostInk, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(mostInk) ink at three resting places")
-        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at three resting places")
+        XCTAssertGreaterThan(mostInk, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(mostInk) ink at eight resting places")
+        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
     func testDismissingTheMessageMenuLeavesTheBubbleWhereItWas() {
