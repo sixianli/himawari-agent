@@ -49,7 +49,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, sandbox-operations, developer-numbers, eval-record, eval-record-key, release-record"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -1399,6 +1399,39 @@ JS
   ) 2>&1 | cut -c1-12000
 }
 
+db_size_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_DB_SIZE unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const one = (sql) => database.prepare(sql).get();
+const mb = (bytes) => (Number(bytes ?? 0) / 1048576).toFixed(1);
+const pageSize = Number(one("PRAGMA page_size").page_size);
+const pageCount = Number(one("PRAGMA page_count").page_count);
+const freePages = Number(one("PRAGMA freelist_count").freelist_count);
+console.log(`OPS_DB_SIZE file=${mb(pageSize * pageCount)}MB free=${mb(pageSize * freePages)}MB page=${pageSize}`);
+for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
+  console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
+}
+const linked = database.prepare(`SELECT coalesce(a.purpose, 'unlinked') AS purpose, count(*) AS n, sum(length(p.ciphertext)) AS bytes
+  FROM payloads p LEFT JOIN run_payload_artifacts a ON a.owner_id = p.owner_id AND a.agent_id = p.agent_id AND a.payload_ref = p.ref
+  GROUP BY 1 ORDER BY bytes DESC`).all();
+for (const row of linked) console.log(`OPS_DB_PAYLOAD_PURPOSE ${row.purpose} rows=${row.n} ${mb(row.bytes)}MB`);
+const days = database.prepare(`SELECT substr(p.created_at, 1, 10) AS day, coalesce(a.purpose, 'unlinked') AS purpose, count(*) AS n, sum(length(p.ciphertext)) AS bytes
+  FROM payloads p LEFT JOIN run_payload_artifacts a ON a.owner_id = p.owner_id AND a.agent_id = p.agent_id AND a.payload_ref = p.ref
+  WHERE p.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-21 days')
+  GROUP BY 1, 2 ORDER BY 1, 2`).all();
+for (const row of days) console.log(`OPS_DB_PAYLOAD_DAY ${row.day} ${row.purpose} rows=${row.n} ${mb(row.bytes)}MB`);
+const runs = database.prepare(`SELECT substr(created_at, 1, 10) AS day, count(*) AS n FROM runs
+  WHERE created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-21 days') GROUP BY 1 ORDER BY 1`).all();
+console.log(`OPS_DB_RUNS_DAY ${runs.map((row) => `${row.day}=${row.n}`).join(" ")}`);
+JS
+  ) || echo "OPS_DB_SIZE failed"
+}
+
 developer_numbers_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_DEVELOPER unavailable node=$node_bin database=$database"
@@ -1569,6 +1602,12 @@ fi
 
 if [[ "$action" == sandbox-operations ]]; then
   sandbox_operations_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == db-size ]]; then
+  db_size_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
