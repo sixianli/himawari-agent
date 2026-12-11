@@ -69,11 +69,11 @@ final class AccessibilityAuditTests: XCTestCase {
                     found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
                     return true
                 }
+                let treeBeforeReverify = app.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ ")
                 found = try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app)
                 if mode.name == "light" { found = Self.reverifiedAtLargestText(found, scene: scene) }
                 if found.contains(where: { $0.element == "(no element)" }) {
-                    let tree = app.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ ")
-                    print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(tree.prefix(6000))")
+                    print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(treeBeforeReverify.prefix(6000))")
                 }
                 return (found, brightness)
             } catch {
