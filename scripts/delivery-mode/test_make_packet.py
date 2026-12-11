@@ -2263,3 +2263,30 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         self.assertEqual([(case['name'], case.get('error')) for case in report['cases'] if not case['passed']], [], result.stderr[-2000:])
         self.assertEqual(result.returncode, 0, str(report.get('fatal')) + result.stderr[-2000:])
         self.assertEqual(sorted(case['name'].split(' ')[0] for case in report['cases'] if case['name'].startswith('G')), ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'])
+
+
+class SystemdShowWithoutStartPreTest(RenderedPacket):
+    TAG = '[I-261212-tkzw]'
+    OUTPUT = 'ActiveState=inactive\nMainPID=0\nFragmentPath=/etc/systemd/system/himawari-prod.service\nUser=himawari-prod\nGroup=himawari-prod\nUMask=0022\nNoNewPrivileges=yes\nCapabilityBoundingSet=\nAmbientCapabilities=\nExecStart={ path=/opt/himawari/node/bin/node ; argv[]=/opt/himawari/node/bin/node x ; ignore_errors=no }\nEnvironment=PATH=/usr/bin\n'
+
+    def function(self, path, name, namespace):
+        tree = ast.parse(path.read_text())
+        node = next(item for item in tree.body if isinstance(item, ast.FunctionDef) and item.name == name)
+        fake = unittest.mock.Mock()
+        fake.check_output.return_value = self.OUTPUT
+        scope = {'subprocess': fake, **namespace}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), scope)
+        return scope[name]
+
+    def test_I261212_a_unit_without_exec_start_pre_reads_as_an_empty_start_pre(self):
+        packet = self.render()
+        switch = self.function(packet / 'systemd' / 'S7-switch-start-readback.py', 'show', {'unit': 'himawari-prod.service'})()
+        self.assertEqual(switch['ExecStartPre'], '')
+        self.assertEqual(switch['UnsetEnvironment'], '')
+        self.assertIn('node x', switch['ExecStart'])
+        restore = self.function(packet / 'maintenance' / 'S9-control-files.py', 'service', {'require': lambda condition, code: None, 'UNIT': Path('/etc/systemd/system/himawari-prod.service')})()
+        self.assertEqual(restore['ExecStartPre'], '')
+
+    def test_I261212_a_switch_failure_that_is_not_a_named_refusal_keeps_what_was_missing(self):
+        source = (PACKET_TEMPLATE / 'systemd' / 'S7-switch-start-readback.py').read_text()
+        self.assertIn("'detail': repr(error)[:300]", source)
