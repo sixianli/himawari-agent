@@ -10,6 +10,7 @@ import {
   candidateTimeoutMs,
   createGithub,
   createRepo,
+  describeRefusal,
   emptyState,
   failedLabel,
   holdLabel,
@@ -194,7 +195,10 @@ class FakeGithub {
   async merge(number, sha) {
     this.calls.push(["merge", number, sha]);
     const pr = this.prs.get(number);
-    if (pr.head.sha !== sha) return { merged: false, status: 409 };
+    if (pr.head.sha !== sha)
+      return { merged: false, status: 409, message: "Head branch was modified." };
+    const refused = this.refusals?.get(number);
+    if (refused) return { merged: false, ...refused };
     git(this.scratch, ["fetch", "--quiet", "origin", "main", `refs/pull/${number}/head`]);
     git(this.scratch, ["checkout", "--quiet", "-B", "merge-work", "origin/main"]);
     git(this.scratch, ["merge", "--quiet", "--no-ff", "-m", `Merge pull request #${number}`, sha]);
@@ -206,6 +210,18 @@ class FakeGithub {
     git(this.scratch, ["push", "--quiet", "origin", "HEAD:main"]);
     pr.state = "closed";
     return { merged: true };
+  }
+  async refusalEvidence(number, head) {
+    this.calls.push(["refusalEvidence", number, head]);
+    return {
+      mergeableState: "blocked",
+      mergeable: true,
+      runs: [
+        { name: "ci/required", id: 20, status: "completed", conclusion: "success", suite: 2 },
+        { name: "ci/required", id: 10, status: "completed", conclusion: "failure", suite: 1 },
+      ],
+      statuses: [{ context: "eval-integrity", state: "success" }],
+    };
   }
   async removeLabel(number, label) {
     this.calls.push(["removeLabel", number, label]);
@@ -892,6 +908,103 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     await expect(github.addLabel(7, failedLabel)).rejects.toThrow(/^MQ_GITHUB_422/u);
   });
 
+  it("合并被 GitHub 回 405 时，把 GitHub 的原话和它眼里的检查记录写给 PR，只把被拒的那个移出队列，同批其余的 PR 马上在新候选里继续", async () => {
+    const env = setup();
+    env.fake.refusals = new Map([
+      [1, { status: 405, message: 'Required status check "apple/iphone" is failing.' }],
+    ]);
+    env.fake.addPr(1, { "c.txt": "c\n" });
+    env.fake.addPr(2, { "d.txt": "d\n" });
+    const lines = [];
+    await step(env, { log: (line) => lines.push(line) });
+    env.fake.finish("success");
+    const state = await step(env, { log: (line) => lines.push(line) });
+    expect(env.fake.calls.filter((c) => c[0] === "merge").map((c) => c[1])).toEqual([1]);
+    expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
+    const comment = commentsFor(env.fake, 1).at(-1);
+    expect(comment).toContain('Required status check "apple/iphone" is failing.');
+    expect(comment).toContain("mergeable_state=blocked");
+    expect(comment).toContain("#10 failure");
+    expect(comment).toContain("#20 success");
+    expect(
+      lines.some((line) =>
+        /^MQ_MERGE_REFUSED #1 status=405 message=Required status check/u.test(line),
+      ),
+    ).toBe(true);
+    expect(env.fake.prs.get(2).labels.map((l) => l.name)).toEqual([queueLabel]);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([2]);
+    expect(state.stopped).toBeNull();
+  });
+
+  it("合并回 409（PR 的头在检查之后动过）不算被拒：不移出队列，只丢掉候选重来，GitHub 的原话也记进日志", async () => {
+    const env = setup();
+    env.fake.refusals = new Map([[1, { status: 409, message: "Head branch was modified." }]]);
+    env.fake.addPr(1, { "c.txt": "c\n" });
+    const lines = [];
+    await step(env, { log: (line) => lines.push(line) });
+    env.fake.finish("success");
+    const state = await step(env, { log: (line) => lines.push(line) });
+    expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([queueLabel]);
+    expect(env.fake.calls.some((c) => c[0] === "refusalEvidence")).toBe(false);
+    expect(
+      lines.some((line) => line.includes("MQ_DROP") && line.includes("Head branch was modified.")),
+    ).toBe(true);
+    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1]);
+  });
+
+  it("GitHub 接口：405 的原话原样带回，refusalEvidence 把必需检查在这个提交上的每一条记录都读出来（PR 1187 提交 cd1f454e3 的真实记录）", async () => {
+    const head = "cd1f454e395d319fc574333ae2d5eff7a1133f6a";
+    const run = (id, name, status, conclusion, suite) => ({
+      id,
+      name,
+      status,
+      conclusion,
+      head_sha: head,
+      check_suite: { id: suite },
+      started_at: "2026-12-10T23:48:51Z",
+      completed_at: "2026-12-10T23:48:58Z",
+      html_url: `run-${id}`,
+    });
+    const request = async (url, init) => {
+      const respond = (data, status = 200) => ({
+        ok: status < 400,
+        status,
+        text: async () => JSON.stringify(data),
+      });
+      if (init.method === "PUT")
+        return respond({ message: "Pull Request is not mergeable", status: "405" }, 405);
+      if (url.includes("/check-runs"))
+        return respond({
+          check_runs: [
+            run(149613812389, "ci/required", "completed", "failure", 131589619249),
+            run(149627674597, "ci/required", "completed", "success", 131589618423),
+            run(149613812325, "apple/iphone", "completed", "cancelled", 131589618002),
+            run(149613884844, "apple/iphone", "completed", "skipped", 131589619226),
+            run(1, "policy", "completed", "success", 131589618423),
+          ],
+        });
+      if (url.includes("/status"))
+        return respond({ statuses: [{ context: "eval-integrity", state: "success" }] });
+      return respond({ mergeable_state: "blocked", mergeable: true });
+    };
+    const github = createGithub({ token: "t", repository, request, sleep: async () => {} });
+    const refused = await github.merge(1187, head);
+    expect(refused).toEqual({
+      merged: false,
+      status: 405,
+      message: "Pull Request is not mergeable",
+    });
+    const text = describeRefusal(refused, await github.refusalEvidence(1187, head));
+    expect(text).toContain("Pull Request is not mergeable");
+    expect(text).toContain("mergeable_state=blocked");
+    expect(text).toContain("#149613812389 failure（检查套件 131589619249）、#149627674597 success");
+    expect(text).toContain(
+      "#149613812325 cancelled（检查套件 131589618002）、#149613884844 skipped",
+    );
+    expect(text).toContain("eval-integrity=success");
+    expect(text).not.toContain("policy");
+  });
+
   it("GitHub 接口：合并遇到 405 时重试，四次都失败返回未合并；找运行只认同分支同提交的 ci.yml 手动触发", async () => {
     const seen = [];
     const responses = [405, 405, 200];
@@ -947,7 +1060,11 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     const github = createGithub({ token: "t", repository, request, sleep: async () => {} });
     expect(await github.merge(4, "a".repeat(40))).toEqual({ merged: true });
     expect(JSON.parse(seen[0][2])).toEqual({ merge_method: "merge", sha: "a".repeat(40) });
-    expect(await github.merge(4, "a".repeat(40))).toEqual({ merged: false, status: 405 });
+    expect(await github.merge(4, "a".repeat(40))).toEqual({
+      merged: false,
+      status: 405,
+      message: "",
+    });
     const run = await github.findRun("mq/1", "a".repeat(40));
     expect(run).toMatchObject({ id: 7, attempt: 2, status: "in_progress" });
   });
