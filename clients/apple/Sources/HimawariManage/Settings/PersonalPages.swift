@@ -94,26 +94,26 @@ struct ModelPage: View {
         Form {
             if let models = store.models {
                 Section {
-                    Picker(M.modelTitle, selection: $modelRef) {
-                        ForEach(models.options) { model in
-                            ModelChoiceLabel(model: model).tag(model.ref)
+                    ForEach(models.options) { model in
+                        CheckmarkRow(selected: model.ref == modelRef) {
+                            modelRef = model.ref
+                        } label: {
+                            ModelChoiceLabel(model: model)
                         }
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
                 } footer: {
                     Text(models.options.contains { $0.priceTier != nil || $0.price != nil } ? M.modelFooter + "\n\n" + M.priceNote : M.modelFooter)
                         .foregroundStyle(Color.hmText)
                 }
                 if let model = selected, model.thinkingLevels.count > 1 {
                     Section {
-                        Picker(M.thinkingTitle, selection: $thinkingLevel) {
-                            ForEach(model.thinkingLevels, id: \.self) { level in
-                                Text(M.thinkingLevel(level)).tag(level)
+                        ForEach(model.thinkingLevels, id: \.self) { level in
+                            CheckmarkRow(selected: level == thinkingLevel) {
+                                thinkingLevel = level
+                            } label: {
+                                Text(M.thinkingLevel(level))
                             }
                         }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
                     } header: {
                         Text(M.thinkingTitle).foregroundStyle(Color.hmText)
                     } footer: {
@@ -168,6 +168,27 @@ struct ModelPage: View {
                 failed = true
             }
         }
+    }
+}
+
+struct CheckmarkRow<Label: View>: View {
+    let selected: Bool
+    let choose: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button(action: choose) {
+            HStack {
+                label()
+                Spacer(minLength: 8)
+                if selected {
+                    RowIcon(.check, statusColor: .accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
