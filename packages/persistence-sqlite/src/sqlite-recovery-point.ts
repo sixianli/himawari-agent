@@ -270,6 +270,118 @@ function decrypt(
   }
 }
 
+const STREAM_CHUNK_BYTES = 8 * 1024 * 1024;
+
+async function encryptFileStreaming(
+  sourcePath: string,
+  targetPath: string,
+  key: Uint8Array,
+  nonce: Uint8Array,
+  aad: Uint8Array,
+): Promise<{
+  readonly sizeBytes: number;
+  readonly plaintextDigest: string;
+  readonly ciphertextDigest: string;
+  readonly authenticationTag: Uint8Array;
+}> {
+  const cipher = createCipheriv("aes-256-gcm", key, nonce, { authTagLength: 16 });
+  cipher.setAAD(aad);
+  const plaintextHash = createHash("sha256");
+  const ciphertextHash = createHash("sha256");
+  const source = await open(sourcePath, "r");
+  const target = await open(targetPath, "wx", 0o600);
+  let sizeBytes = 0;
+  try {
+    const buffer = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
+    for (;;) {
+      const { bytesRead } = await source.read(buffer, 0, buffer.byteLength, null);
+      if (bytesRead === 0) break;
+      const plain = buffer.subarray(0, bytesRead);
+      plaintextHash.update(plain);
+      sizeBytes += bytesRead;
+      const sealed = cipher.update(plain);
+      ciphertextHash.update(sealed);
+      await target.write(sealed);
+    }
+    const last = cipher.final();
+    ciphertextHash.update(last);
+    if (last.byteLength > 0) await target.write(last);
+  } finally {
+    await source.close();
+    await target.close();
+  }
+  return Object.freeze({
+    sizeBytes,
+    plaintextDigest: `sha256:${plaintextHash.digest("hex")}`,
+    ciphertextDigest: `sha256:${ciphertextHash.digest("hex")}`,
+    authenticationTag: new Uint8Array(cipher.getAuthTag()),
+  });
+}
+
+async function decryptFileStreaming(
+  objectPath: string,
+  targetPath: string,
+  key: Uint8Array,
+  file: ManifestFile,
+  aad: Uint8Array,
+): Promise<void> {
+  const decipher = createDecipheriv("aes-256-gcm", key, decode(file.nonce), {
+    authTagLength: 16,
+  });
+  decipher.setAAD(aad);
+  decipher.setAuthTag(decode(file.authenticationTag));
+  const plaintextHash = createHash("sha256");
+  const ciphertextHash = createHash("sha256");
+  const source = await open(objectPath, "r");
+  const target = await open(targetPath, "w", 0o600);
+  let sizeBytes = 0;
+  try {
+    const buffer = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
+    for (;;) {
+      const { bytesRead } = await source.read(buffer, 0, buffer.byteLength, null);
+      if (bytesRead === 0) break;
+      const sealed = buffer.subarray(0, bytesRead);
+      ciphertextHash.update(sealed);
+      const plain = decipher.update(sealed);
+      plaintextHash.update(plain);
+      sizeBytes += plain.byteLength;
+      await target.write(plain);
+    }
+    if (`sha256:${ciphertextHash.digest("hex")}` !== file.ciphertextDigest) {
+      throw new RecoveryPointError(
+        RECOVERY_POINT_ERROR_CODES.DIGEST_MISMATCH,
+        "Recovery-point encrypted object digest does not match",
+        { logicalPath: file.logicalPath },
+      );
+    }
+    let last: Buffer;
+    try {
+      last = decipher.final();
+    } catch {
+      throw new RecoveryPointError(
+        RECOVERY_POINT_ERROR_CODES.AUTHENTICATION_FAILED,
+        "Recovery-point ciphertext authentication failed",
+      );
+    }
+    plaintextHash.update(last);
+    sizeBytes += last.byteLength;
+    if (last.byteLength > 0) await target.write(last);
+  } finally {
+    await source.close();
+    await target.close();
+  }
+  if (
+    sizeBytes !== file.sizeBytes ||
+    `sha256:${plaintextHash.digest("hex")}` !== file.plaintextDigest
+  ) {
+    throw new RecoveryPointError(
+      RECOVERY_POINT_ERROR_CODES.DIGEST_MISMATCH,
+      "Recovery-point plaintext digest does not match",
+      { logicalPath: file.logicalPath },
+    );
+  }
+}
+
 function safeBackupId(value: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)) {
     throw new RecoveryPointError(
@@ -996,31 +1108,15 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
       );
       for (const file of manifest.files) {
         const objectPath = path.join(this.#backupDirectory(backupId), "objects", file.objectName);
-        const encrypted = new Uint8Array(await readFile(objectPath));
-        if (digest(encrypted) !== file.ciphertextDigest) {
-          throw new RecoveryPointError(
-            RECOVERY_POINT_ERROR_CODES.DIGEST_MISMATCH,
-            "Recovery-point encrypted object digest does not match",
-            { logicalPath: file.logicalPath },
-          );
-        }
-        const plaintext = decrypt(
-          encrypted,
-          dek,
-          decode(file.nonce),
-          decode(file.authenticationTag),
-          fileAad(backupId, file.logicalPath),
-        );
-        if (plaintext.byteLength !== file.sizeBytes || digest(plaintext) !== file.plaintextDigest) {
-          throw new RecoveryPointError(
-            RECOVERY_POINT_ERROR_CODES.DIGEST_MISMATCH,
-            "Recovery-point plaintext digest does not match",
-            { logicalPath: file.logicalPath },
-          );
-        }
         const targetPath = path.join(target, safeLogicalPath(file.logicalPath));
         await restrictedDirectory(path.dirname(targetPath));
-        await writeFile(targetPath, plaintext, { mode: 0o600 });
+        await decryptFileStreaming(
+          objectPath,
+          targetPath,
+          dek,
+          file,
+          fileAad(backupId, file.logicalPath),
+        );
       }
       await this.#fault("verify.after-decryption", target);
       const databasePath = path.join(target, "data", "product.sqlite");
@@ -1172,29 +1268,24 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
           { logicalPath: source.logicalPath },
         );
       }
-      const plaintext = new Uint8Array(await readFile(source.absolutePath));
       const nonce = this.#randomBytes(12);
-      const encrypted = encrypt(
-        plaintext,
+      const objectName = `file-${String(index + 1).padStart(6, "0")}.bin`;
+      const sealed = await encryptFileStreaming(
+        source.absolutePath,
+        path.join(input.temporaryDirectory, "objects", objectName),
         input.dek,
         nonce,
         fileAad(input.backupId, source.logicalPath),
-      );
-      const objectName = `file-${String(index + 1).padStart(6, "0")}.bin`;
-      await writeFile(
-        path.join(input.temporaryDirectory, "objects", objectName),
-        encrypted.ciphertext,
-        { mode: 0o600 },
       );
       results.push(
         Object.freeze({
           logicalPath: source.logicalPath,
           objectName,
-          sizeBytes: plaintext.byteLength,
-          plaintextDigest: digest(plaintext),
-          ciphertextDigest: digest(encrypted.ciphertext),
+          sizeBytes: sealed.sizeBytes,
+          plaintextDigest: sealed.plaintextDigest,
+          ciphertextDigest: sealed.ciphertextDigest,
           nonce: encode(nonce),
-          authenticationTag: encode(encrypted.authenticationTag),
+          authenticationTag: encode(sealed.authenticationTag),
         }),
       );
     }
