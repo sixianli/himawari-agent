@@ -476,17 +476,25 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     );
     const configPath = path.join(root, "config.json");
     await writeFile(configPath, JSON.stringify({ runPolicy: { userComputers: { socketPath } } }));
-    const { spawnSync } = await import("node:child_process");
-    const result = spawnSync(process.execPath, [script, configPath, runtimeRoot], {
-      encoding: "utf8",
-      timeout: 600_000,
+    const { spawn } = await import("node:child_process");
+    const child = spawn(process.execPath, [script, configPath, runtimeRoot], { timeout: 600_000 });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
     });
-    const report = JSON.parse(result.stdout.trim().split("\n").at(-1) ?? "{}") as {
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const status = await new Promise<number | null>((resolve) => child.once("close", resolve));
+    const last = stdout.trim().split("\n").at(-1);
+    if (!last) throw new Error(`S6 电脑检查没有输出报告，退出码 ${status}：${stderr.slice(-2000)}`);
+    const report = JSON.parse(last) as {
       readonly passed?: boolean;
       readonly failure?: string;
       readonly checks?: readonly { readonly name: string; readonly passed: boolean }[];
     };
-    return { status: result.status, report };
+    return { status, report };
   };
 
   it("上线的电脑检查脚本在真实电脑上用新版本的编程工具读写，全部通过", async () => {

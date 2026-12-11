@@ -52,7 +52,7 @@ async function exec(ownerId, argv, { withRuntime = false } = {}) {
       deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
       maxOutputBytes: 1048576,
     },
-  });
+  }).catch((error) => ({ ok: false, error: { code: "COMPUTER_SOCKET_FAILED", detail: error instanceof Error ? error.message : String(error) } }));
   const milliseconds = Date.now() - started;
   if (!reply.ok) return { error: reply.error?.code ?? "COMPUTER_REPLY_INVALID", detail: String(reply.error?.detail ?? "").slice(0, 300), milliseconds };
   return {
