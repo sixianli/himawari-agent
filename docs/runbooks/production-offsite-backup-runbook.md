@@ -41,7 +41,7 @@ date: "2026-11-26"
 | --- | --- | --- |
 | `himawari-backup.timer` | 每天 03:30 左右 | 拍恢复点、上传、按保留规则删旧快照、本机只留最近 3 个恢复点 |
 | `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新拍一份并上传，再从对象存储下载回来，在临时目录用当前版本的 `himawari backup verify` 解密核对，最后抽查 10% 的仓库数据 |
-| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 拍一份 `pre-deploy` 快照；失败就不上线。碰到每天的定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本改为限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf` 的 `vm.dirty_background_bytes`、`vm.dirty_bytes`），大写入边写边落盘 |
+| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 拍一份 `pre-deploy` 快照；失败就不上线。碰到每天的定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本在备份之前限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf`：`vm.dirty_background_bytes` 4 MB 起开始后台写，`vm.dirty_bytes` 最多积压 16 MB），大写入边写边落盘；按约 94 MB/s 的磁盘，线上库一次落盘最多排在约 16 MB 后面，约 0.2 秒 |
 
 保留规则（`scripts/operations/backup/pins.json`）：日备 7 天、周备 4 周、上线前 5 份、演练 2 份。
 
