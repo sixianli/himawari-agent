@@ -302,86 +302,7 @@ struct DeveloperStackView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {
             ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
-                DeveloperStackRow(bar: bar.tagged("A"))
-                DeveloperStackRow(bar: bar.tagged("B"), plain: true)
-                DeveloperStackPlainRow(bar: bar.tagged("C"))
-                DeveloperStackOldRow(bar: bar.tagged("D"))
-                DeveloperStackFixedRow(bar: bar.tagged("E"))
-            }
-        }
-    }
-}
-
-extension DeveloperStackBar {
-    func tagged(_ tag: String) -> DeveloperStackBar {
-        DeveloperStackBar(label: label.map { tag + $0 }, total: total.map { tag + $0 }, spoken: tag + spoken, scale: scale, segments: segments)
-    }
-}
-
-struct DeveloperStackPlainRow: View {
-    let bar: DeveloperStackBar
-
-    var body: some View {
-        HStack(spacing: SL.rowGap) {
-            Text(bar.label ?? "").font(.footnote).foregroundStyle(Color.hmMuted)
-            Spacer()
-            Text(bar.total ?? "").font(.footnote).monospacedDigit().foregroundStyle(Color.hmMuted)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(bar.spoken))
-    }
-}
-
-struct DeveloperStackOldRow: View {
-    let bar: DeveloperStackBar
-
-    var body: some View {
-        HStack(spacing: SL.rowGap) {
-            if let label = bar.label {
-                Text(label)
-                    .font(.footnote)
-                    .foregroundStyle(Color.hmMuted)
-                    .frame(width: DesignTokens.Size.stackLabelWidth, alignment: .leading)
-            }
-            GeometryReader { box in
-                let room = max(0, box.size.width - DesignTokens.Size.stackTotalWidth - SL.rowGap)
-                HStack(spacing: SL.rowGap) {
-                    DeveloperSegments(segments: bar.segments, height: DesignTokens.Size.segmentBar)
-                        .frame(width: room * bar.scale)
-                    if let total = bar.total {
-                        Text(total)
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.hmMuted)
-                            .frame(width: DesignTokens.Size.stackTotalWidth, alignment: .trailing)
-                    }
-                }
-                .frame(maxHeight: .infinity)
-            }
-            .frame(minHeight: DesignTokens.Size.segmentBar)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct DeveloperStackFixedRow: View {
-    let bar: DeveloperStackBar
-
-    var body: some View {
-        HStack(spacing: SL.rowGap) {
-            if let label = bar.label {
-                Text(label)
-                    .font(.footnote)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            DeveloperBarLayout(scale: bar.scale, totalRoom: DesignTokens.Size.stackTotalWidth, gap: SL.rowGap) {
-                DeveloperSegments(segments: bar.segments, height: DesignTokens.Size.segmentBar)
-                if let total = bar.total {
-                    Text(total)
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(Color.hmMuted)
-                }
+                DeveloperStackRow(bar: bar)
             }
         }
     }
@@ -389,19 +310,8 @@ struct DeveloperStackFixedRow: View {
 
 struct DeveloperStackRow: View {
     let bar: DeveloperStackBar
-    var plain = false
 
     var body: some View {
-        if plain {
-            content
-        } else {
-            content
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(Text(bar.spoken))
-        }
-    }
-
-    private var content: some View {
         HStack(spacing: SL.rowGap) {
             if let label = bar.label {
                 Text(label)
@@ -421,6 +331,8 @@ struct DeveloperStackRow: View {
                 }
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(bar.spoken))
     }
 }
 
