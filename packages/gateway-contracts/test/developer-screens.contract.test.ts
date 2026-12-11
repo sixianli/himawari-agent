@@ -88,7 +88,15 @@ describe("developer screen contract", () => {
       {
         kind: "stack",
         head: { left: "用时 9.2 秒", right: "花费 $0.0018" },
-        bars: [{ label: null, total: null, scale: 1, segments: [{ swatch: "model", share: 0.7 }] }],
+        bars: [
+          {
+            label: null,
+            total: null,
+            spoken: "用时 9.2 秒，其中模型 6.4 秒",
+            scale: 1,
+            segments: [{ swatch: "model", share: 0.7 }],
+          },
+        ],
         legend: [{ swatch: "model", label: "模型 6.4 秒" }],
         caption: "另外等你批准 12.0 秒，不算进用时",
       },
@@ -188,6 +196,16 @@ describe("developer screen contract", () => {
     [
       "a link to a screen that does not exist",
       { kind: "card", rows: [{ ...row, open: { screen: "settings", target: null } }] },
+    ],
+    [
+      "a stacked bar that VoiceOver would have no sentence for",
+      {
+        kind: "stack",
+        head: null,
+        bars: [{ label: "全部轮次", total: "24.9s", scale: 1, segments: [] }],
+        legend: [],
+        caption: null,
+      },
     ],
   ])("refuses %s", (_, block) => {
     expect(() => developerScreenSnapshotPayloadSchema.parse(screen([block]))).toThrow(

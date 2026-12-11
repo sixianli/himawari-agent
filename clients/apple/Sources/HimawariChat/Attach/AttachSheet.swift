@@ -40,7 +40,7 @@ struct AttachSheet: View {
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     } footer: {
-                        if full { Text(L.format("attach.problem.tooMany", limits.perMessage)) }
+                        if full { Text(L.format("attach.problem.tooMany", limits.perMessage)).foregroundStyle(Color.hmMuted) }
                     }
                 }
                 Section {
@@ -62,7 +62,7 @@ struct AttachSheet: View {
                     }
                     .disabled(full || locating)
                 } footer: {
-                    if full, !allowsImages { Text(L.format("attach.problem.tooMany", limits.perMessage)) }
+                    if full, !allowsImages { Text(L.format("attach.problem.tooMany", limits.perMessage)).foregroundStyle(Color.hmMuted) }
                 }
             }
             .listStyle(.insetGrouped)

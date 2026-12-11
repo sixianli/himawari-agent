@@ -196,6 +196,7 @@ const blockSchemas = {
       object({
         label: optionalText,
         total: optionalText,
+        spoken: text,
         scale: fraction,
         segments: limited(object({ swatch, share: fraction }), 20),
       }),
