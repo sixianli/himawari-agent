@@ -11,16 +11,34 @@
     "aptPackage": "restic",
     "minimumVersion": "0.16.0"
   },
+  "sqliteRsync": {
+    "version": "3.55.0",
+    "sourceId": "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985",
+    "source": {
+      "url": "https://www.sqlite.org/2026/sqlite-src-3550000.zip",
+      "sha256": "253298b330bb5c78035db3334610b7aad3f03f92f6079a667ab22d58e3c91a8f",
+      "member": "sqlite-src-3550000/tool/sqlite3_rsync.c"
+    },
+    "amalgamation": {
+      "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+      "sha256": "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782",
+      "directory": "sqlite-amalgamation-3550000"
+    },
+    "compilerPackages": "gcc libc6-dev"
+  },
   "retention": {
+    "hourly": 24,
     "daily": 7,
     "weekly": 4,
     "preDeploy": 5,
-    "drill": 2,
-    "keepLocal": 3
+    "manual": 5,
+    "drill": 2
   },
   "schedule": {
-    "backup": "*-*-* 03:30:00 Asia/Tokyo",
+    "backup": "*-*-* *:20:00 Asia/Tokyo",
+    "maintain": "*-*-* 04:40:00 Asia/Tokyo",
     "drill": "Sun *-*-* 04:30:00 Asia/Tokyo",
-    "check": "*-*-* 12:00:00 Asia/Tokyo"
+    "check": "*-*-* 00/3:50:00 Asia/Tokyo",
+    "checkMaxAgeHours": 3
   }
 }

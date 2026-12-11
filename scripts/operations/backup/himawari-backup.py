@@ -7,16 +7,19 @@ import os
 import pwd
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 DEFAULT_SETTINGS = "/etc/himawari-backup/settings.json"
-BACKUP_ID = re.compile(r"^auto-(daily|pre-deploy|drill|manual)-\d{8}T\d{9}Z$")
+SCHEDULED_TAGS = ("hourly", "daily", "pre-deploy", "manual")
+REPLICA_DATABASE = Path("state") / "data" / "product.sqlite"
 PING_URL = re.compile(r"https://hc-ping\.com/[A-Za-z0-9_-]{1,64}(?:/[A-Za-z0-9_-]{1,64})?")
 
 
@@ -32,7 +35,7 @@ def load_settings(path):
             settings = json.load(handle)
     except (OSError, ValueError) as error:
         raise BackupError("BACKUP_SETTINGS_UNREADABLE", path) from error
-    required = ("repository", "serviceAccount", "config", "stateRoot", "unitPath", "releasesRoot", "workRoot", "passwordFile", "rcloneConfig", "retention", "keepLocal")
+    required = ("repository", "serviceAccount", "config", "stateRoot", "unitPath", "releasesRoot", "workRoot", "passwordFile", "rcloneConfig", "retention")
     missing = [key for key in required if key not in settings]
     if missing:
         raise BackupError("BACKUP_SETTINGS_INCOMPLETE", ",".join(missing))
@@ -108,16 +111,66 @@ def now_compact(clock):
     return moment.strftime("%Y%m%dT%H%M%S") + "%03dZ" % (moment.microsecond // 1000)
 
 
-def create_recovery_point(settings, cli, reason, clock):
-    backup_id = "auto-" + reason + "-" + now_compact(clock)
-    result = run(as_service(settings, [str(cli), "backup", "create", "--config", settings["config"], "--secret-dir", secret_directory(settings), "--backup-id", backup_id]), service_environment(settings))
+def release_name(settings):
     try:
-        report = json.loads(result.stdout)
-    except ValueError as error:
-        raise BackupError("BACKUP_CREATE_OUTPUT_INVALID") from error
-    if report.get("fullIntegrityCheck") != "ok" or report.get("backupId") != backup_id:
-        raise BackupError("BACKUP_CREATE_NOT_VERIFIED", backup_id)
-    return backup_id, report
+        return serving_release(settings)[0].name
+    except BackupError:
+        return "unknown"
+
+
+def database_path(settings):
+    return Path(settings.get("database") or Path(settings["stateRoot"]) / "data" / "product.sqlite")
+
+
+def replica_root(settings):
+    return Path(settings["workRoot"]) / "replica"
+
+
+def sqlite_rsync_path(settings):
+    return settings.get("sqliteRsyncPath", "/usr/local/bin/sqlite3_rsync")
+
+
+def prepare_replica(settings):
+    work = Path(settings["workRoot"])
+    root = replica_root(settings)
+    data = root / REPLICA_DATABASE.parent
+    data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(work, 0o711)
+    os.chmod(root, 0o711)
+    os.chmod(root / "state", 0o711)
+    account = pwd.getpwnam(settings["serviceAccount"])
+    if os.getuid() == 0:
+        os.chown(data, account.pw_uid, account.pw_gid)
+    return root
+
+
+def refresh_replica(settings):
+    root = prepare_replica(settings)
+    replica = root / REPLICA_DATABASE
+    run(as_service(settings, [sqlite_rsync_path(settings), str(database_path(settings)), str(replica)]))
+    for leftover in (Path(str(replica) + "-wal"), Path(str(replica) + "-journal")):
+        if leftover.exists() and leftover.stat().st_size > 0:
+            raise BackupError("BACKUP_REPLICA_NOT_SETTLED", leftover.name)
+    return replica
+
+
+def read_only(database):
+    return sqlite3.connect("file:" + urllib.parse.quote(str(database)) + "?immutable=1", uri=True)
+
+
+def inspect_database(database, check):
+    connection = read_only(database)
+    try:
+        verdict = connection.execute("PRAGMA " + check).fetchall()
+        if [row[0] for row in verdict] != ["ok"]:
+            raise BackupError("BACKUP_REPLICA_DAMAGED", check)
+        tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        counts = {name: connection.execute('SELECT count(*) FROM "' + name.replace('"', '""') + '"').fetchone()[0] for name in tables}
+        page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+        pages = connection.execute("PRAGMA page_count").fetchone()[0]
+        return {"rowCounts": counts, "sizeBytes": page_size * pages}
+    finally:
+        connection.close()
 
 
 def copy_tree(source, destination):
@@ -131,77 +184,80 @@ def copy_tree(source, destination):
     return True
 
 
-def link_tree(source, destination):
-    shutil.copytree(source, destination, symlinks=True, copy_function=os.link)
+def link_or_copy(source, destination):
+    try:
+        os.link(source, destination)
+    except OSError:
+        shutil.copy2(source, destination)
 
 
-def stage_bundle(settings, backup_id, report, reason, release, clock):
-    work = Path(settings["workRoot"])
-    bundle = work / "bundle"
-    if bundle.exists():
-        shutil.rmtree(bundle)
-    bundle.mkdir(mode=0o700, parents=True)
+def refresh_files(settings, root):
     state = Path(settings["stateRoot"])
-    link_tree(state / "recovery-points" / backup_id, bundle / "state" / "recovery-points" / backup_id)
-    copy_tree(state / "authority.json", bundle / "state" / "authority.json")
-    copy_tree(state / "configuration.json", bundle / "state" / "configuration.json")
-    copy_tree(Path(secret_directory(settings)), bundle / "state" / "secrets")
-    copy_tree(Path(settings["config"]), bundle / "config" / "config.json")
+    ciphertext = root / "state" / "data" / "payload-ciphertext"
+    for leftover in (ciphertext, root / "state" / "authority.json", root / "state" / "configuration.json", root / "state" / "secrets", root / "config", root / "extra"):
+        if leftover.is_dir():
+            shutil.rmtree(leftover)
+        elif leftover.exists():
+            leftover.unlink()
+    if (state / "data" / "payload-ciphertext").is_dir():
+        shutil.copytree(state / "data" / "payload-ciphertext", ciphertext, symlinks=True, copy_function=link_or_copy)
+    copy_tree(state / "authority.json", root / "state" / "authority.json")
+    copy_tree(state / "configuration.json", root / "state" / "configuration.json")
+    copy_tree(Path(secret_directory(settings)), root / "state" / "secrets")
+    copy_tree(Path(settings["config"]), root / "config" / "config.json")
     extras = []
     for index, extra in enumerate(settings.get("extraPaths", [])):
-        if copy_tree(Path(extra), bundle / "extra" / str(index) / Path(extra).name):
+        if copy_tree(Path(extra), root / "extra" / str(index) / Path(extra).name):
             extras.append(extra)
-    manifest = json.loads((bundle / "state" / "recovery-points" / backup_id / "manifest.json").read_text(encoding="utf-8"))
+    return extras
+
+
+def stage_bundle(settings, reason, clock):
+    backup_id = "auto-" + reason + "-" + now_compact(clock)
+    replica = refresh_replica(settings)
+    inspected = inspect_database(replica, "quick_check")
+    root = replica_root(settings)
+    extras = refresh_files(settings, root)
     info = {
-        "schema": "himawari.offsite-backup.v1",
+        "schema": "himawari.offsite-backup.v2",
         "backupId": backup_id,
         "reason": reason,
         "createdAt": clock().isoformat(),
-        "release": release.name,
+        "release": release_name(settings),
         "stateRoot": settings["stateRoot"],
         "config": settings["config"],
         "serviceAccount": settings["serviceAccount"],
         "extraPaths": extras,
-        "schemaSequence": manifest.get("schemaSequence"),
-        "rowCounts": manifest.get("rowCounts", {}),
-        "fileCount": report.get("fileCount"),
+        "databaseBytes": inspected["sizeBytes"],
+        "rowCounts": inspected["rowCounts"],
     }
-    (bundle / "backup-info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return bundle, info
+    (root / "backup-info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return root, info
 
 
 def upload(settings, bundle, reason, backup_id):
     result = restic(settings, ["backup", "--json", "--host", settings.get("host", "himawari-production"), "--tag", reason, "--tag", backup_id, str(bundle)])
-    snapshot = None
+    summary = None
     for line in result.stdout.splitlines():
         try:
             item = json.loads(line)
         except ValueError:
             continue
         if item.get("message_type") == "summary":
-            snapshot = item.get("snapshot_id")
-    if not snapshot:
+            summary = item
+    if not summary or not summary.get("snapshot_id"):
         raise BackupError("BACKUP_UPLOAD_NO_SNAPSHOT")
-    return snapshot
+    return summary["snapshot_id"], summary.get("data_added")
 
 
 def apply_retention(settings):
     retention = settings["retention"]
-    restic(settings, ["forget", "--tag", "daily", "--group-by", "host", "--keep-daily", str(retention["daily"]), "--keep-weekly", str(retention["weekly"])])
+    scheduled = ["--tag", "hourly", "--tag", "daily", "--group-by", "host", "--keep-hourly", str(retention["hourly"]), "--keep-daily", str(retention["daily"]), "--keep-weekly", str(retention["weekly"])]
+    restic(settings, ["forget", *scheduled])
     restic(settings, ["forget", "--tag", "pre-deploy", "--group-by", "host", "--keep-last", str(retention["preDeploy"])])
-    restic(settings, ["forget", "--tag", "drill", "--group-by", "host", "--keep-last", str(retention.get("drill", 2))])
+    restic(settings, ["forget", "--tag", "manual", "--group-by", "host", "--keep-last", str(retention["manual"])])
+    restic(settings, ["forget", "--tag", "drill", "--group-by", "host", "--keep-last", str(retention["drill"])])
     restic(settings, ["prune"])
-
-
-def prune_local(settings):
-    root = Path(settings["stateRoot"]) / "recovery-points"
-    if not root.is_dir():
-        return []
-    automatic = sorted((entry for entry in root.iterdir() if entry.is_dir() and BACKUP_ID.match(entry.name)), key=lambda entry: entry.name.rsplit("-", 1)[1])
-    removed = automatic[: max(0, len(automatic) - int(settings["keepLocal"]))]
-    for entry in removed:
-        shutil.rmtree(entry)
-    return [entry.name for entry in removed]
 
 
 def ensure_repository(settings):
@@ -247,6 +303,8 @@ def error_code(error):
 
 
 def alert(settings, event, errors, runner=run):
+    if event.get("job") == "backup" and event.get("reason") == "hourly":
+        return False
     folder = None
     try:
         _, cli = serving_release(settings)
@@ -273,18 +331,18 @@ def alert(settings, event, errors, runner=run):
 def check(settings, max_age_hours, clock, output, errors):
     now = clock().astimezone(datetime.timezone.utc)
     try:
-        result = restic(settings, ["snapshots", "--json", "--tag", "daily"])
-        times = [datetime.datetime.fromisoformat(item["time"].replace("Z", "+00:00")) for item in json.loads(result.stdout or "[]") if "daily" in (item.get("tags") or [])]
+        result = restic(settings, ["snapshots", "--json"])
+        times = [datetime.datetime.fromisoformat(item["time"].replace("Z", "+00:00")) for item in json.loads(result.stdout or "[]") if set(SCHEDULED_TAGS) & set(item.get("tags") or [])]
     except (BackupError, ValueError, KeyError, TypeError, AttributeError) as error:
         print("BACKUP_CHECK_FAILED " + error_code(error), file=errors)
         alert(settings, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock)}, errors)
         return 1
     latest = max(times) if times else None
     if latest is not None and now - latest <= datetime.timedelta(hours=max_age_hours):
-        print("BACKUP_CHECK_OK " + json.dumps({"lastDaily": iso_time(latest.isoformat()), "maxAgeHours": max_age_hours}, sort_keys=True), file=output)
+        print("BACKUP_CHECK_OK " + json.dumps({"lastSuccess": iso_time(latest.isoformat()), "maxAgeHours": max_age_hours}, sort_keys=True), file=output)
         return 0
     last = iso_time(latest.isoformat()) if latest is not None else None
-    print("BACKUP_CHECK_STALE " + json.dumps({"lastDaily": last, "maxAgeHours": max_age_hours}, sort_keys=True), file=output)
+    print("BACKUP_CHECK_STALE " + json.dumps({"lastSuccess": last, "maxAgeHours": max_age_hours}, sort_keys=True), file=output)
     alert(settings, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock)}, errors)
     return 1
 
@@ -295,40 +353,22 @@ def largest_tables(row_counts, limit=8):
 
 
 def backup(settings, reason, clock, output):
-    release, cli = serving_release(settings)
     ensure_repository(settings)
-    backup_id, report = create_recovery_point(settings, cli, reason, clock)
-    bundle, info = stage_bundle(settings, backup_id, report, reason, release, clock)
-    try:
-        snapshot = upload(settings, bundle, reason, backup_id)
-    finally:
-        shutil.rmtree(bundle, ignore_errors=True)
-    apply_retention(settings)
-    removed = prune_local(settings)
-    summary = {"result": "passed", "reason": reason, "backupId": backup_id, "snapshot": snapshot, "release": release.name, "rows": largest_tables(info["rowCounts"]), "localRemoved": removed}
+    started = time.monotonic()
+    bundle, info = stage_bundle(settings, reason, clock)
+    snapshot, added = upload(settings, bundle, reason, info["backupId"])
+    summary = {"result": "passed", "reason": reason, "backupId": info["backupId"], "snapshot": snapshot, "release": info["release"], "databaseBytes": info["databaseBytes"], "uploadedBytes": added, "seconds": round(time.monotonic() - started, 1), "rows": largest_tables(info["rowCounts"])}
     print("BACKUP_PASSED " + json.dumps(summary, sort_keys=True), file=output)
     return summary
 
 
-def relocate(value, original, replacement):
-    if isinstance(value, dict):
-        return {key: relocate(item, original, replacement) for key, item in value.items()}
-    if isinstance(value, list):
-        return [relocate(item, original, replacement) for item in value]
-    if isinstance(value, str) and (value == original or value.startswith(original + "/")):
-        return replacement + value[len(original):]
-    return value
-
-
-def rewrite_config(source, destination, state_root):
-    configuration = json.loads(Path(source).read_text(encoding="utf-8"))
-    relocated = relocate(configuration, configuration["stateRoot"].rstrip("/"), state_root)
-    Path(destination).write_text(json.dumps(relocated, indent=2) + "\n", encoding="utf-8")
-    os.chmod(destination, 0o600)
+def maintain(settings, output):
+    apply_retention(settings)
+    print("BACKUP_MAINTAINED " + json.dumps({"retention": settings["retention"]}, sort_keys=True), file=output)
+    return 0
 
 
 def drill(settings, clock, output):
-    release, cli = serving_release(settings)
     summary = backup(settings, "drill", clock, output)
     work = Path(settings["workRoot"])
     target = work / ("drill-" + now_compact(clock))
@@ -342,20 +382,20 @@ def drill(settings, clock, output):
         info = json.loads((bundle / "backup-info.json").read_text(encoding="utf-8"))
         if info["backupId"] != summary["backupId"]:
             raise BackupError("DRILL_WRONG_SNAPSHOT", info["backupId"])
-        state = bundle / "state"
-        for directory in (state / "data", state / "runtime", state / "cache"):
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        rewrite_config(bundle / "config" / "config.json", str(bundle / "drill-config.json"), str(state))
-        run(["/usr/bin/chown", "-R", settings["serviceAccount"] + ":" + settings["serviceAccount"], str(target)])
-        run(["/usr/bin/chmod", "711", str(work), str(target)])
-        result = run(as_service(settings, [str(cli), "backup", "verify", "--config", str(bundle / "drill-config.json"), "--secret-dir", str(state / "secrets"), "--backup", info["backupId"]]), service_environment(settings))
-        report = json.loads(result.stdout)
-        if report.get("fullIntegrityCheck") != "ok" or report.get("quickIntegrityCheck") != "ok":
-            raise BackupError("DRILL_VERIFY_FAILED", info["backupId"])
-        if sum(info["rowCounts"].values()) == 0:
+        database = bundle / REPLICA_DATABASE
+        if not database.is_file():
+            raise BackupError("DRILL_DATABASE_MISSING", str(REPLICA_DATABASE))
+        restored = inspect_database(database, "integrity_check")
+        if restored["rowCounts"] != info["rowCounts"]:
+            raise BackupError("DRILL_ROW_COUNTS_DIFFER", info["backupId"])
+        if sum(restored["rowCounts"].values()) == 0:
             raise BackupError("DRILL_EMPTY_DATABASE")
+        for required in (bundle / "state" / "secrets", bundle / "config" / "config.json"):
+            if not required.exists():
+                raise BackupError("DRILL_FILE_MISSING", str(required.relative_to(bundle)))
+        json.loads((bundle / "config" / "config.json").read_text(encoding="utf-8"))
         restic(settings, ["check", "--read-data-subset", settings.get("checkSubset", "10%")])
-        result_summary = {"result": "passed", "backupId": info["backupId"], "snapshot": summary["snapshot"], "release": release.name, "rows": largest_tables(info["rowCounts"]), "payloadCount": report.get("payloadCount"), "fileCount": report.get("fileCount")}
+        result_summary = {"result": "passed", "backupId": info["backupId"], "snapshot": summary["snapshot"], "release": info["release"], "rows": largest_tables(restored["rowCounts"])}
         print("DRILL_PASSED " + json.dumps(result_summary, sort_keys=True), file=output)
         return result_summary
     finally:
@@ -391,9 +431,10 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     parser.add_argument("--settings", default=DEFAULT_SETTINGS)
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run")
-    run_parser.add_argument("--reason", choices=("daily", "pre-deploy", "manual"), default="daily")
+    run_parser.add_argument("--reason", choices=("hourly", "pre-deploy", "manual"), default="hourly")
     run_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("drill")
+    commands.add_parser("maintain")
     commands.add_parser("status")
     check_parser = commands.add_parser("check")
     check_parser.add_argument("--max-age-hours", type=int, default=26)
@@ -418,6 +459,12 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
                 return 1
         if arguments.command == "check":
             return check(settings, arguments.max_age_hours, clock, output, errors)
+        if arguments.command == "maintain":
+            try:
+                return maintain(settings, output)
+            except BackupError as error:
+                print("BACKUP_MAINTAIN_FAILED " + str(error), file=errors)
+                return 1
         ping(settings, "/start", opener=opener)
         try:
             if arguments.command == "run":

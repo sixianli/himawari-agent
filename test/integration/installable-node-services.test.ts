@@ -674,6 +674,19 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       unitPath,
       `Environment=PATH=${path.dirname(process.execPath)}:/usr/bin:/bin\nEnvironment=HOME=${work}\nEnvironment=LANG=C.UTF-8\nExecStart=/bin/true --prefix ${release} --config x\n`,
     );
+    const pins = JSON.parse(
+      await readFile(path.join(repositoryRoot, "scripts/operations/backup/pins.json"), "utf8"),
+    );
+    const sqliteRsyncRoot = path.join(
+      os.tmpdir(),
+      `himawari-sqlite-rsync-${pins.sqliteRsync.version}`,
+    );
+    const built = spawnSync(
+      "bash",
+      [path.join(repositoryRoot, "scripts/operations/backup/install-backup.sh"), "sqlite-rsync"],
+      { encoding: "utf8", env: { ...process.env, BACKUP_ROOT: sqliteRsyncRoot } },
+    );
+    expect(built.status, built.stderr).toBe(0);
     const passwordFile = path.join(work, "restic-password");
     await writeFile(passwordFile, "offsite-backup-test-password", { mode: 0o600 });
     const settings = {
@@ -687,12 +700,13 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       workRoot: path.join(work, "state"),
       passwordFile,
       rcloneConfig: path.join(work, "rclone.conf"),
-      retention: { daily: 7, weekly: 4, preDeploy: 5, drill: 2 },
-      keepLocal: 2,
+      retention: pins.retention,
+      sqliteRsyncPath: path.join(sqliteRsyncRoot, "usr/local/bin/sqlite3_rsync"),
     };
     const settingsPath = path.join(work, "settings.json");
     await writeFile(settingsPath, JSON.stringify(settings), { mode: 0o600 });
-    const backupTool = path.join(repositoryRoot, "scripts/operations/backup/himawari-backup.py");
+    const backupDirectory = path.join(repositoryRoot, "scripts/operations/backup");
+    const backupTool = path.join(backupDirectory, "himawari-backup.py");
     const runBackup = (...arguments_: string[]) =>
       spawnSync(
         process.env["HIMAWARI_CI_PYTHON"] ?? "python3",
@@ -704,14 +718,17 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
         },
       );
 
-    const daily = runBackup("run", "--reason", "daily");
-    expect(daily.status, daily.stderr).toBe(0);
-    const dailySummary = JSON.parse(daily.stdout.split("BACKUP_PASSED ")[1] ?? "{}");
-    expect(dailySummary).toMatchObject({ result: "passed", reason: "daily" });
-    expect(dailySummary.snapshot).toMatch(/^[0-9a-f]{64}$/);
+    const hourly = runBackup("run", "--reason", "hourly");
+    expect(hourly.status, hourly.stderr).toBe(0);
+    const hourlySummary = JSON.parse(hourly.stdout.split("BACKUP_PASSED ")[1] ?? "{}");
+    expect(hourlySummary).toMatchObject({ result: "passed", reason: "hourly" });
+    expect(hourlySummary.snapshot).toMatch(/^[0-9a-f]{64}$/);
+    expect(hourlySummary.uploadedBytes).toBeGreaterThan(0);
 
     const preDeploy = runBackup("run", "--reason", "pre-deploy");
     expect(preDeploy.status, preDeploy.stderr).toBe(0);
+    const preDeploySummary = JSON.parse(preDeploy.stdout.split("BACKUP_PASSED ")[1] ?? "{}");
+    expect(preDeploySummary.uploadedBytes).toBeLessThan(hourlySummary.uploadedBytes);
 
     const drill = runBackup("drill");
     expect(drill.status, drill.stderr).toBe(0);
@@ -724,15 +741,13 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     const status = JSON.parse(listed.stdout.split("BACKUP_STATUS ")[1] ?? "{}");
     expect(status.count).toBe(3);
     expect(status.snapshots.map((item: { tags: string[] }) => item.tags[0]).sort()).toEqual([
-      "daily",
       "drill",
+      "hourly",
       "pre-deploy",
     ]);
 
-    const local = (await readdir(path.join(stateRoot, "recovery-points"))).filter((name) =>
-      name.startsWith("auto-"),
-    );
-    expect(local).toHaveLength(2);
+    const local = await readdir(path.join(stateRoot, "recovery-points")).catch(() => []);
+    expect(local.filter((name) => name.startsWith("auto-"))).toEqual([]);
 
     await writeFile(passwordFile, "a-different-password", { mode: 0o600 });
     const wrongKey = runBackup("drill");

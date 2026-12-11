@@ -858,14 +858,14 @@ backup_code() {
 
 backup_report() {
   local timer service
-  for timer in himawari-backup.timer himawari-backup-drill.timer himawari-backup-check.timer; do
+  for timer in himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer; do
     echo "OPS_BACKUP_TIMER $timer $("$systemctl_bin" show "$timer" --no-pager -p ActiveState -p LastTriggerUSec -p NextElapseUSecRealtime 2>&1 | tr '\n' ' ')"
   done
-  for service in himawari-backup.service himawari-backup-drill.service himawari-backup-check.service; do
+  for service in himawari-backup.service himawari-backup-maintain.service himawari-backup-drill.service himawari-backup-check.service; do
     echo "OPS_BACKUP_SERVICE $service $("$systemctl_bin" show "$service" --no-pager -p ActiveState -p Result -p ExecMainStatus -p ExecMainExitTimestamp 2>&1 | tr '\n' ' ')"
   done
   local names
-  names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
+  names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
   local work status
   work="$(mktemp -d)"
@@ -886,7 +886,7 @@ try:
 except (TypeError, ValueError, KeyError):
     print("OPS_BACKUP_LATEST unavailable code=STATUS_OUTPUT_INVALID")
     sys.exit(1)
-kinds = ("daily", "pre-deploy", "manual", "drill")
+kinds = ("hourly", "daily", "pre-deploy", "manual", "drill")
 safe = lambda value: re.sub(r"[^A-Za-z0-9:._-]", "", str(value))[:64]
 latest = {}
 for row in rows:
@@ -965,7 +965,7 @@ const phase = () => {
   try {
     listing = execFileSync("ps", ["-eo", "args"], { encoding: "utf8" });
   } catch {}
-  if (/backup create/.test(listing)) return "create";
+  if (/sqlite3_rsync/.test(listing)) return "replica";
   if (/restic.*\bbackup\b/.test(listing)) return "upload";
   if (/restic.*\b(forget|prune)\b/.test(listing)) return "retention";
   if (/himawari-backup/.test(listing)) return "other";
@@ -1025,7 +1025,7 @@ except (TypeError, ValueError):
     print("OPS_BACKUP_RUN passed code=SUMMARY_UNREADABLE")
     sys.exit(0)
 safe = lambda value: re.sub(r"[^A-Za-z0-9:._-]", "", str(value))[:64]
-print("OPS_BACKUP_RUN passed reason=%s snapshot=%s release=%s backupId=%s localRemoved=%d" % (safe(summary.get("reason")), safe(summary.get("snapshot")), safe(summary.get("release")), safe(summary.get("backupId")), len(summary.get("localRemoved") or [])))
+print("OPS_BACKUP_RUN passed reason=%s snapshot=%s release=%s backupId=%s databaseBytes=%s uploadedBytes=%s seconds=%s" % (safe(summary.get("reason")), safe(summary.get("snapshot")), safe(summary.get("release")), safe(summary.get("backupId")), safe(summary.get("databaseBytes")), safe(summary.get("uploadedBytes")), safe(summary.get("seconds"))))
 PY
   backup_report || true
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"

@@ -405,7 +405,7 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
     schemaVersion: 1,
     state: "failed",
     job: "backup",
-    reason: "daily",
+    reason: "pre-deploy",
     code: "BACKUP_REPOSITORY_UNREACHABLE",
     at,
   });
@@ -427,7 +427,7 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
     aps: {
       alert: {
         title: "Himawari 备份没有成功",
-        body: "每日备份失败（BACKUP_REPOSITORY_UNREACHABLE）。服务器上的数据不受影响，下一次备份会再试",
+        body: "上线前备份失败（BACKUP_REPOSITORY_UNREACHABLE）。服务器上的数据不受影响，下一次备份会再试",
       },
       "interruption-level": "active",
     },
@@ -457,7 +457,7 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
   });
   await runBackupPush(backupArguments(paths, stale), { origins: apns.origins });
   expect(apns.ofType("alert")[4]?.json).toMatchObject({
-    aps: { alert: { title: "Himawari 很久没有备份了", body: "已经 23 小时没有成功的每日备份" } },
+    aps: { alert: { title: "Himawari 很久没有备份了", body: "已经 23 小时没有成功的备份" } },
     himawari: { state: "stale" },
   });
 
@@ -469,7 +469,7 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
   });
   await runBackupPush(backupArguments(paths, never), { origins: apns.origins });
   expect(apns.ofType("alert")[6]?.json).toMatchObject({
-    aps: { alert: { body: "还没有一次成功的每日备份" } },
+    aps: { alert: { body: "还没有一次成功的备份" } },
   });
 });
 
