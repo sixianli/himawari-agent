@@ -227,14 +227,12 @@ describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占�
     expect(run.status).toBe(0);
   });
 
-  it("每次在 GitHub 机器上开机的脚本，开机后都先暂停 apsd 再测", () => {
-    for (const name of ["e2e.sh", "ui-review.sh"]) {
-      const text = readFileSync(path.join(repositoryRoot, "clients/apple/scripts", name), "utf8");
-      const ready = text.indexOf("xcrun simctl bootstatus");
-      const pause = text.indexOf('pause-simulator-push-daemon.sh" "$udid"');
-      expect(ready, name).toBeGreaterThan(-1);
-      expect(pause, name).toBeGreaterThan(ready);
-    }
+  it("端到端脚本开机后先暂停 apsd 再测", () => {
+    const text = readFileSync(path.join(repositoryRoot, "clients/apple/scripts/e2e.sh"), "utf8");
+    const ready = text.indexOf("xcrun simctl bootstatus");
+    const pause = text.indexOf('pause-simulator-push-daemon.sh" "$udid"');
+    expect(ready).toBeGreaterThan(-1);
+    expect(pause).toBeGreaterThan(ready);
     const pauser = readFileSync(
       path.join(repositoryRoot, "clients/apple/scripts/pause-simulator-push-daemon.sh"),
       "utf8",
@@ -248,6 +246,23 @@ describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占�
     expect(e2e).toMatch(
       /log show --start "\$paused_at" .*\n.*trustd.*\n\s*>"\$work\/network\.log"/u,
     );
+  });
+
+  it("[I-261212-46ra] 截图和测速脚本自己开的模拟器不暂停 apsd", () => {
+    const scripts = path.join(repositoryRoot, "clients/apple/scripts");
+    const booting = readdirSync(scripts)
+      .filter((name) => name.endsWith(".sh"))
+      .filter((name) =>
+        readFileSync(path.join(scripts, name), "utf8").includes("xcrun simctl boot"),
+      );
+    expect(booting).toEqual(
+      expect.arrayContaining(["e2e.sh", "ui-review.sh", "scroll-bench.sh", "send-bench.sh"]),
+    );
+    for (const name of booting.filter((name) => name !== "e2e.sh")) {
+      expect(readFileSync(path.join(scripts, name), "utf8"), name).not.toContain(
+        "pause-simulator-push-daemon",
+      );
+    }
   });
 
   it("Apple 工作流里每次等模拟器开机完成后都暂停 apsd", () => {

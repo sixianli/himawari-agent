@@ -129,7 +129,6 @@ boot_device() {
   xcrun simctl bootstatus "$udid" -b >/dev/null
   simulator_launchd="$(pgrep -f "launchd_sim .*$udid" | head -1 || true)"
   [ -n "$simulator_launchd" ] || { echo "UI_REVIEW_FAILED cannot find the simulator's launchd_sim process for $udid" >&2; exit 1; }
-  "$root/scripts/pause-simulator-push-daemon.sh" "$udid"
 }
 boot_device
 if [ "$(xcrun simctl spawn "$udid" defaults read -g AppleLanguages 2>/dev/null | tr -d ' \n()"' | cut -d, -f1)" != "zh-Hans" ] \
