@@ -63,7 +63,7 @@ bench() {
   pid="${launched##*: }"
   if [ -n "$trace" ]; then
     rm -f "$trace"
-    /usr/bin/sample "$pid" 30 1 -mayDie -file "$trace" >"$out/sample.log" 2>&1 &
+    /usr/bin/sample "$pid" 70 1 -mayDie -file "$trace" >"$out/sample.log" 2>&1 &
     recorder=$!
   fi
   local waited=0

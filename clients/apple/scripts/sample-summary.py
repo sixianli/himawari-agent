@@ -6,7 +6,7 @@ LINE = re.compile(r"^(\s*[+!:| ]*?)(\d+)\s+(\S.*)$")
 
 
 def frame_name(text):
-    text = re.sub(r"\s+\[0x[0-9a-f,]+\]\s*$", "", text)
+    text = re.sub(r"\s+\[0x[0-9a-f,]+\].*$", "", text)
     text = re.sub(r"\s+\+\s+\d+\s*$", "", text)
     return text.strip()
 
@@ -30,7 +30,7 @@ def main_thread_nodes(lines):
         count = int(match.group(2))
         name = frame_name(match.group(3))
         if name.startswith("Thread_"):
-            thread_depth = depth if "com.apple.main-thread" in name else None
+            thread_depth = depth if "Main Thread" in name or "com.apple.main-thread" in name else None
             continue
         if thread_depth is not None and depth > thread_depth:
             nodes.append((depth, count, name))

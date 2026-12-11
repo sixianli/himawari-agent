@@ -1,8 +1,8 @@
 Analysis of sampling Himawari (pid 1234) every 1 millisecond
 Call graph:
-    100 Thread_1   DispatchQueue_1: com.apple.main-thread  (serial)
+    100 Thread_140733: Main Thread   DispatchQueue_<multiple>
     + 100 start  (in dyld) + 6076  [0x18a2b]
-    +   100 main  (in Himawari) + 12  [0x10]
+    +   100 main  (in Himawari) + 12  [0x10]  HimawariApp.swift:0
     +     60 TranscriptCoordinator.update(_:)  (in Himawari) + 40  [0x20]
     +     ! 50 UIHostingController.sizeThatFits(in:)  (in SwiftUI) + 4  [0x30]
     +     ! : 50 layout  (in SwiftUI) + 1  [0x31]
