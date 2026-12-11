@@ -1721,7 +1721,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       /OPS_BACKUP_SERVICE himawari-backup-drill\.service ActiveState=active/,
     );
     expect(child.stdout).toContain(
-      "OPS_BACKUP_LATEST count=4 daily=2026-11-29T18:39:40Z pre-deploy=2026-11-29T07:58:11Z manual=none drill=2026-11-29T19:20:00Z",
+      "OPS_BACKUP_LATEST count=4 hourly=none daily=2026-11-29T18:39:40Z pre-deploy=2026-11-29T07:58:11Z manual=none drill=2026-11-29T19:20:00Z",
     );
     expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
@@ -1772,8 +1772,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       backupId: "auto-manual-20261129T090000000Z",
       snapshot: "e5f6a7b8",
       release: "2026-11-29-first",
+      databaseBytes: 2206203904,
+      uploadedBytes: 1048576,
+      seconds: 41.2,
       rows: { totalRows: 12345, tables: 40, largest: { owner_secret_table: 9000 } },
-      localRemoved: ["auto-daily-20261120T183900000Z"],
     };
     const { settings, tool, calls, systemdRun } = backupTool(
       directory,
@@ -1789,7 +1791,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toContain(
-      "OPS_BACKUP_RUN passed reason=manual snapshot=e5f6a7b8 release=2026-11-29-first backupId=auto-manual-20261129T090000000Z localRemoved=1",
+      "OPS_BACKUP_RUN passed reason=manual snapshot=e5f6a7b8 release=2026-11-29-first backupId=auto-manual-20261129T090000000Z databaseBytes=2206203904 uploadedBytes=1048576 seconds=41.2",
     );
     expect(child.stdout).not.toContain("owner_secret_table");
     expect(child.stdout).not.toContain("12345");

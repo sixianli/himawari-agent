@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-10-29"
-covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, scripts/delivery-mode/deploy-preflight.py, scripts/delivery-mode/packet-template/signing/cloud-seal.mjs"
+covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, scripts/delivery-mode/deploy-preflight.py"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -30,7 +30,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 写一份 Word 版新闻整理，一轮用了 50.4 秒。按这一轮的步骤时间线拆开（运行 `fee9ac00`，只读诊断脚本的结果存在项目共享目录 `result-20261029.txt`）：模型约 23 秒，工具约 23 秒，前后准备约 4 秒。其中约 30 秒、约 3,300 个输出 token 花在三轮多余的步骤上：先探测有没有 python-docx，发现没有，再手写一段 7.5 KB 的脚本拼 Word 的内部 XML，最后补字体。
 - 让它做一份骑行 PDF，它在沙箱里“找不到任何字体”，只能手写 PDF 坐标，用的字体也没有嵌进文件，做出来很难看。
 
-查生产机确认：Ubuntu 24.04 上 pandoc、LibreOffice、python-docx、openpyxl、python-pptx、pypdf、reportlab 都没有装。另外，模型的命令沙箱只允许读 `/usr/bin`、`/usr/lib` 等几个目录（出包脚本 `scripts/delivery-mode/packet-template/signing/cloud-seal.mjs` 的 `readOnlyToolchainPaths`），字体所在的 `/usr/share/fonts` 和字体配置 `/etc/fonts` 都读不到。所以就算装了字体，沙箱里的命令也看不见。
+查生产机确认：Ubuntu 24.04 上 pandoc、LibreOffice、python-docx、openpyxl、python-pptx、pypdf、reportlab 都没有装。另外，模型的命令沙箱只允许读 `/usr/bin`、`/usr/lib` 等几个目录（出包脚本 scripts/delivery-mode/packet-template/signing/cloud-seal.mjs（已删） 的 `readOnlyToolchainPaths`），字体所在的 `/usr/share/fonts` 和字体配置 `/etc/fonts` 都读不到。所以就算装了字体，沙箱里的命令也看不见。
 
 模型也不知道服务器上有什么。它只能先跑命令试探，每试一次就多一轮模型调用。
 
@@ -41,7 +41,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ## 决定
 
 1. **在生产机上用 apt 预装文档工具**（Andy 2026-10-29 17:00 同意装库，17:25 在 Mac 线程确认“同意装文档库”，17:28 同意加装霞鹜文楷）。只用 Ubuntu 官方源：`python3-docx`、`python3-openpyxl`、`python3-pypdf`、`python3-pdfminer`、`weasyprint`（把 HTML 排成 PDF 的库）、`fonts-noto-cjk`（Noto 中日文字体）、`pandoc`（文档格式转换工具）、`python3-markdown`、`libharfbuzz-subset0`（字体裁剪库）、`fonts-lxgw-wenkai`（霞鹜文楷）。生产机上模拟安装：前 8 个包连依赖共 51 个，下载 125.4 MB，装完占 467.1 MB。python-pptx 不在 Ubuntu 官方源里，这次先不装。
-2. **沙箱放开三个只读目录**：`/usr/share`、`/etc/fonts`、`/var/cache/fontconfig`，让命令能读到字体、字体配置和字体缓存。只能读，不能写。这三个目录必须在主机上存在，因为出包时会取它们的真实路径。改动在 `cloud-seal.mjs`，随下一次出包生效。
+2. **沙箱放开三个只读目录**：`/usr/share`、`/etc/fonts`、`/var/cache/fontconfig`，让命令能读到字体、字体配置和字体缓存。只能读，不能写。这三个目录必须在主机上存在，因为出包时会取它们的真实路径。改动在 `cloud-seal.mjs`，随下一次出包生效。（2026-12-12 删沙箱编程路线时，命令沙箱和 cloud-seal.mjs 一起删除，编程命令改在每人一台的电脑里运行，这一条随之作废。）
 3. **用“文档技能”告诉模型怎么做**，格式和 Anthropic Agent Skills、OpenAI Skills 相同：
    - 系统提示里只加一行，写明做 Word、Excel、PDF 时先读哪个 `SKILL.md`。这一行每轮都一样，不随问题增减，所以不影响缓存命中。
    - 完整做法放在 `apps/agent-service/src/skills/documents/`（原来在 `document-skill/`，[ADR 0323](0323-one-skill-tool-reads-skills-written-per-kind-of-task.md) 搬进通用技能目录，改由 `skill` 工具读），随程序一起打包。目录里有 `SKILL.md`（第一句写明“库和字体都已装好，不要探测或安装，也不要手写文件格式”）、A4 模板 `a4.css`、Word 样式 `reference.docx`，以及 `make_pdf.py`。`make_pdf.py` 把 HTML 排成 PDF，再检查字体是否已嵌入、文字能否提取、中日文是否用了中日文字体，结果打印成一行 JSON。

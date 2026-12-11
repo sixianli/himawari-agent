@@ -16,6 +16,7 @@ const installer = path.resolve(
   import.meta.dirname,
   "../../scripts/operations/backup/install-backup.sh",
 );
+const pins = JSON.parse(readFileSync(path.resolve(path.dirname(installer), "pins.json"), "utf8"));
 const directories = [];
 
 afterEach(() => {
@@ -46,6 +47,9 @@ function productionShape() {
   mkdirSync(path.dirname(rclone), { recursive: true });
   writeFileSync(rclone, "#!/bin/sh\necho rclone v1.71.2\n");
   chmodSync(rclone, 0o755);
+  const sqliteRsync = path.join(root, "usr/local/bin/sqlite3_rsync");
+  writeFileSync(sqliteRsync, `#!/bin/sh\necho '${pins.sqliteRsync.sourceId}'\n`);
+  chmodSync(sqliteRsync, 0o755);
   const metadata = path.join(root, "metadata.json");
   writeFileSync(
     metadata,
@@ -110,12 +114,14 @@ describe("install-backup.sh", () => {
     expect(result.stderr).toContain("BACKUP_INSTALL_REFUSED PAYLOAD_KEY_UNKNOWN");
   });
 
-  it("refresh puts the deployed backup tool in place and adds the daily check timer without touching settings or secrets", () => {
+  it("refresh puts the deployed backup tool in place, runs it every hour and takes the retention policy from the pins without touching anything else", () => {
     const shape = productionShape();
     const settingsDirectory = path.join(shape.root, "etc/himawari-backup");
     mkdirSync(settingsDirectory, { recursive: true });
     const settings = path.join(settingsDirectory, "settings.json");
-    writeFileSync(settings, '{"repository":"kept"}\n', { mode: 0o600 });
+    writeFileSync(settings, '{"repository":"kept","keepLocal":3,"retention":{"daily":7}}\n', {
+      mode: 0o600,
+    });
     writeFileSync(path.join(settingsDirectory, "restic-password"), "kept", { mode: 0o600 });
     const calls = path.join(shape.root, "systemctl-calls");
     const systemctl = path.join(shape.root, "systemctl");
@@ -133,19 +139,29 @@ describe("install-backup.sh", () => {
     );
     const units = path.join(shape.root, "etc/systemd/system");
     expect(readFileSync(path.join(units, "himawari-backup-check.service"), "utf8")).toContain(
-      "ExecStart=/usr/bin/python3 -I /usr/local/sbin/himawari-backup check --max-age-hours 26",
+      `ExecStart=/usr/bin/python3 -I /usr/local/sbin/himawari-backup check --max-age-hours ${pins.schedule.checkMaxAgeHours}`,
     );
     expect(readFileSync(path.join(units, "himawari-backup-check.timer"), "utf8")).toContain(
-      "OnCalendar=*-*-* 12:00:00 Asia/Tokyo",
+      `OnCalendar=${pins.schedule.check}`,
     );
     expect(readFileSync(path.join(units, "himawari-backup.service"), "utf8")).toContain(
-      "himawari-backup run --reason daily",
+      "himawari-backup run --reason hourly",
+    );
+    expect(readFileSync(path.join(units, "himawari-backup.timer"), "utf8")).toContain(
+      `OnCalendar=${pins.schedule.backup}`,
+    );
+    expect(readFileSync(path.join(units, "himawari-backup-maintain.service"), "utf8")).toContain(
+      "himawari-backup maintain",
     );
     expect(statSync(path.join(units, "himawari-backup-check.timer")).mode & 0o777).toBe(0o644);
     expect(readFileSync(calls, "utf8")).toContain(
-      "enable --now himawari-backup.timer himawari-backup-drill.timer himawari-backup-check.timer",
+      "enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer",
     );
-    expect(readFileSync(settings, "utf8")).toBe('{"repository":"kept"}\n');
+    expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({
+      repository: "kept",
+      retention: pins.retention,
+    });
+    expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect(readFileSync(path.join(settingsDirectory, "restic-password"), "utf8")).toBe("kept");
   });
 });

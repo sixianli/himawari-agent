@@ -57,7 +57,6 @@ function workspace() {
     "ci-deploy.sh",
     "host-system.py",
     "deploy-preflight.py",
-    "sandbox-command-links.py",
     "embedding-artifact-check.py",
     "deploy-target-paths.py",
   ])

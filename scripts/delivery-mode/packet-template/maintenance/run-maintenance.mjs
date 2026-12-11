@@ -5,20 +5,19 @@ import { pathToFileURL } from "node:url";
 import {
   loadBinding, withAuthorityAtStop, retainedJson, jsonFile, requireStopped, requireStateUnlocked,
   persistence, cli, readMaintenanceState, verifyHistoryUnchanged, diskSpace, openRecoveryReadonly,
-  openLenientReadonly, openImmutableReadonly, openReadWriteDatabase, collectTidyState, tidyDatabaseSidecars, settleDatabaseAfterStop, unreleasedLeaseExpiry, postUpgradeState,
+  openLenientReadonly, openImmutableReadonly, openReadWriteDatabase, collectTidyState, tidyDatabaseSidecars, settleDatabaseAfterStop, unreleasedLeaseExpiry,
   recoveryIdForSchema,
   readRollbackApproval, requireFreshInspection,
-  readPreUpgradeAuthorization, readCatalogState, runPrepare, verifyUpgradePlan, verifyUpgradedCatalog, verifyCatalogRecordsAtS0, readCatalogResume,
-  readRestoredCatalog, evidenceRoot, oldPrefix, newPrefix, operations, sha,
-  currentConfigurationStage, readOriginalConfiguration, staticRootConfiguration, staticRootConfigurationBytes, configurationStage, requireAppliedConfigurationStage, staticRootConfigurationSha256, verifyPendingCapabilities, verifyPreparedCapabilities, upgradeResultExpectation,
+  readPreUpgradeAuthorization, evidenceRoot, oldPrefix, newPrefix, operations, sha,
+  readOriginalConfiguration, staticRootConfiguration, staticRootConfigurationBytes, configurationStage, requireAppliedConfigurationStage, staticRootConfigurationSha256,
   approvedModelRef, approvedModelLimits, approvedPublicFetchBytes, approvedEmbeddingDescriptor, approvedSpeech, currentSchema, targetSchema,
   migrateDatabase, readMigrationContent, describeMigrationSnapshot,
 } from "./maintenance-common.mjs";
 import { fixed } from "../s0-db/read-s0-db.mjs";
 import { createRawRecoveryPoint, verifyRawRecoveryPoint, restoreRawRecoveryPoint, recoveryMethod } from "./raw-copy-recovery.mjs";
 
-const actions = new Set(["S3_COPY51", "S7_CONFIG_APPLY", "S7_CATALOG_UPGRADE", "S9_SIDECAR_TIDY", "S9_RAW_RESTORE51"]);
-const afterStop = new Set(["S7_CONFIG_APPLY", "S7_CATALOG_UPGRADE"]);
+const actions = new Set(["S3_COPY51", "S7_CONFIG_APPLY", "S9_SIDECAR_TIDY", "S9_RAW_RESTORE51"]);
+const afterStop = new Set(["S7_CONFIG_APPLY"]);
 
 function requireSchemaGate(state, schema) {
   assert.equal(state.schema.current, schema, "__PKT_LABEL_UPPER___MAINTENANCE_EXPECTED" + schema);
@@ -101,7 +100,7 @@ async function applyStaticRootConfiguration(binding) {
 }
 
 async function main(action) {
-  const frozen = loadBinding(!action.startsWith("S9_") && action !== "S7_CATALOG_UPGRADE");
+  const frozen = loadBinding();
   const binding = afterStop.has(action) ? withAuthorityAtStop(frozen) : frozen;
   const report = { schemaVersion: "himawari.__PKT_LABEL__-change-maintenance.v1", action, startedAt: new Date().toISOString(), actor: { uid: process.getuid(), account: "himawari-prod", hostname: hostname() }, bindingSha256: sha(readFileSync("/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/inputs/bindings.json")), passed: false };
   const retain = (name, value) => retainedJson(name, value, { supersede: action.startsWith("S9_") });
@@ -161,57 +160,6 @@ async function main(action) {
       requireSchemaGate(applied, targetSchema);
       verifyHistoryUnchanged(preswitch, applied);
       report.after = retain("s7-config-apply-after__PKT_TARGET_SCHEMA__.json", applied);
-    } else if (action === "S7_CATALOG_UPGRADE" && currentConfigurationStage(binding) === "prepared") {
-      requirePassedStep("S7_CONFIG_APPLY");
-      report.recoveryReadback = (await verifyRetainedRecovery(binding, undefined, true)).proof;
-      const resumed = readCatalogResume(binding);
-      report.resume = resumed.approval;
-      Object.assign(report, resumed.retained);
-      const after = await readMaintenanceState(binding, newPrefix);
-      requireSchemaGate(after, targetSchema);
-      verifyHistoryUnchanged(jsonFile(`${evidenceRoot}/s7-preswitch-state.json`), after);
-      const upgradedState = readCatalogState(binding, { prepared: true, upgraded: true });
-      assert.equal(upgradedState.snapshotSha256, resumed.snapshotSha256, "__PKT_LABEL_UPPER___MAINTENANCE_PREPARED_SNAPSHOT_CHANGED");
-      const planDigest = verifyUpgradePlan(resumed.plan, { frozen: upgradedState.frozen, snapshotSha256: resumed.snapshotSha256, authorization: upgradedState.authorization });
-      assert.deepEqual(upgradeResultExpectation(resumed.upgrade), upgradeResultExpectation({ snapshotDigest: resumed.plan.snapshotDigest, planDigest, frozen: upgradedState.frozen }), "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_RESULT_CHANGED");
-      const upgraded = verifyUpgradedCatalog(upgradedState, resumed.original.records.upgradeAudit);
-      report.catalogAfter = retain("s7-catalog-after.json", { authorization: upgradedState.authorization, records: upgradedState.records, strict: upgradedState.strict, workspace: upgradedState.workspace });
-      report.catalog = { preparedConfigurationSha256: upgradedState.configurationSha256, snapshotSha256: resumed.snapshotSha256, planDigest, upgraded, upgradeAuditBefore: resumed.original.records.upgradeAudit, upgradeAudit: upgradedState.records.upgradeAudit };
-      report.after = retain("s7-catalog-after__PKT_TARGET_SCHEMA__.json", after);
-      report.postUpgradeState = retain("s7-post-upgrade-state.json", postUpgradeState(binding, after));
-    } else if (action === "S7_CATALOG_UPGRADE") {
-      requirePassedStep("S7_CONFIG_APPLY");
-      report.recoveryReadback = (await verifyRetainedRecovery(binding, undefined, true)).proof;
-      const before = await readMaintenanceState(binding, newPrefix);
-      requireSchemaGate(before, targetSchema);
-      verifyHistoryUnchanged(jsonFile(`${evidenceRoot}/s7-preswitch-state.json`), before);
-      const original = readPreUpgradeAuthorization(binding);
-      report.catalogBefore = retain("s7-catalog-before.json", original);
-      const prepared = runPrepare(binding);
-      report.prepare = prepared.retained;
-      loadBinding(false);
-      const afterPrepare = readCatalogState(binding, { prepared: true });
-      assert.equal(afterPrepare.configurationSha256, prepared.configurationSha256, "__PKT_LABEL_UPPER___MAINTENANCE_PREPARED_CONFIG_CHANGED");
-      assert.equal(afterPrepare.snapshotSha256, prepared.snapshotSha256, "__PKT_LABEL_UPPER___MAINTENANCE_PREPARED_SNAPSHOT_CHANGED");
-      verifyCatalogRecordsAtS0(afterPrepare.records, afterPrepare.frozen);
-      assert.deepEqual(afterPrepare.records.upgradeAudit, original.records.upgradeAudit, "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_AUDIT_CHANGED");
-      verifyPreparedCapabilities(afterPrepare);
-      verifyPendingCapabilities(afterPrepare.pending, afterPrepare.frozen);
-      const planned = await cli(newPrefix, ["capabilities", "upgrade-plan", "--config", binding.paths.config, "--reviewed"], "s7-catalog-plan");
-      report.plan = planned.retained;
-      const planDigest = verifyUpgradePlan(planned.result, afterPrepare);
-      const applied = await cli(newPrefix, ["capabilities", "upgrade", "--config", binding.paths.config, "--confirm", planDigest, "--reviewed"], "s7-catalog-upgrade");
-      report.upgrade = applied.retained;
-      assert.deepEqual(upgradeResultExpectation(applied.result), upgradeResultExpectation({ snapshotDigest: planned.result.snapshotDigest, planDigest, frozen: afterPrepare.frozen }), "__PKT_LABEL_UPPER___MAINTENANCE_UPGRADE_RESULT_CHANGED");
-      const after = await readMaintenanceState(binding, newPrefix);
-      verifyHistoryUnchanged(before, after);
-      const upgradedState = readCatalogState(binding, { prepared: true, upgraded: true });
-      assert.equal(upgradedState.configurationSha256, prepared.configurationSha256, "__PKT_LABEL_UPPER___MAINTENANCE_PREPARED_CONFIG_CHANGED");
-      const upgraded = verifyUpgradedCatalog(upgradedState, original.records.upgradeAudit);
-      report.catalogAfter = retain("s7-catalog-after.json", { authorization: upgradedState.authorization, records: upgradedState.records, strict: upgradedState.strict, workspace: upgradedState.workspace });
-      report.catalog = { preparedConfigurationSha256: prepared.configurationSha256, snapshotSha256: prepared.snapshotSha256, planDigest, upgraded, upgradeAuditBefore: original.records.upgradeAudit, upgradeAudit: upgradedState.records.upgradeAudit };
-      report.after = retain("s7-catalog-after__PKT_TARGET_SCHEMA__.json", after);
-      report.postUpgradeState = retain("s7-post-upgrade-state.json", postUpgradeState(binding, after));
     } else if (action === "S9_SIDECAR_TIDY") {
       const approval = readRollbackApproval(binding, "S9_RAW_RESTORE51");
       report.approvalSha256 = approval.sha256;
@@ -261,7 +209,6 @@ async function main(action) {
       verifyHistoryUnchanged(reference, state);
       assert.deepEqual(state.gate, reference.gate, "__PKT_LABEL_UPPER___MAINTENANCE_RESTORED_GATE_CHANGED");
       report.after = retain(`${action.toLowerCase()}-after.json`, state);
-      report.catalog = readRestoredCatalog(binding);
       report.accountRecoveryRequired = true;
       report.serviceStartAuthorized = false;
       const authorityPath = `${binding.paths.stateRoot}/authority.json`;

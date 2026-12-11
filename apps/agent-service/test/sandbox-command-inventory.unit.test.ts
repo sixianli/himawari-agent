@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCapabilityNotice, runtimeEnvironmentNotice } from "../src/production-run-policy.js";
 import {
@@ -63,21 +61,6 @@ describe("sandbox command inventory", () => {
     expect(sandboxCanRead("/etc/alternatives/awk", ["/usr/bin"])).toBe(false);
     for (const secret of ["/etc/shadow", "/etc/passwd", "/etc/himawari/config.json", "/root/x"])
       expect(sandboxCanRead(secret, SANDBOX_READ_ROOTS)).toBe(false);
-  });
-
-  it("keeps the readable roots equal to the ones the release packet seals", () => {
-    const seal = readFileSync(
-      path.join(
-        path.dirname(fileURLToPath(import.meta.url)),
-        "../../../scripts/delivery-mode/packet-template/signing/cloud-seal.mjs",
-      ),
-      "utf8",
-    );
-    const block = seal.split("readOnlyToolchainPaths: [")[1]?.split("protectedPaths: [")[0] ?? "";
-    expect([...block.matchAll(/"(\/[^"]*)"/g)].map((match) => match[1])).toEqual(
-      expect.arrayContaining([...SANDBOX_READ_ROOTS]),
-    );
-    expect([...block.matchAll(/"(\/[^"]*)"/g)].length).toBe(SANDBOX_READ_ROOTS.length);
   });
 
   it("tells the model which commands exist and which do not", () => {

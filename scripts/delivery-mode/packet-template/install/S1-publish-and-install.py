@@ -73,7 +73,7 @@ for parent,dirs,files in os.walk(stage/'packet'):
     for name in files:
         filename=Path(parent)/name;os.chown(filename,0,__PKT_SERVICE_GID__);os.chmod(filename,0o640)
 operations.mkdir(mode=0o750);os.chown(operations,0,__PKT_SERVICE_GID__)
-for name in ['install','systemd','maintenance','s0-db','inputs','signing','measurement','acceptance','steps']:
+for name in ['install','systemd','maintenance','s0-db','inputs','acceptance','steps']:
     shutil.copytree(stage/'packet'/name,operations/name)
 (operations/'materials').mkdir(mode=0o750)
 shutil.copyfile(stage/'packet/materials/source-build-inputs.json',operations/'materials/source-build-inputs.json')

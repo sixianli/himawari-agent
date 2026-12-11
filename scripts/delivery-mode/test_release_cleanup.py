@@ -603,15 +603,6 @@ class CleanupPlanTest(unittest.TestCase):
         self.assertEqual((plan['scratchRoot'], plan['keepFailureScenes']), ('/tmp', 1))
         self.assertEqual(local.cleanup_plan(self.binding(), 0)['keepFailureScenes'], 0)
 
-    def test_scratch_name_rule_matches_what_the_acceptance_creates(self):
-        creator = (HERE / 'packet-template/acceptance/helpers/check-p5-scratch-cleanup.py').read_text()
-        checker = (HERE / 'packet-template/acceptance/cloud/run-stage-03.py').read_text()
-        self.assertIn('pathlib.Path("/tmp/h" + "".join(secrets.choice(', creator)
-        self.assertIn("re.fullmatch('/tmp/" + remote.SCRATCH_NAME.pattern + "'", checker)
-        alphabet = re.search(r'secrets\.choice\("([a-z0-9]+)"\) for index in range\((\d+)\)', creator)
-        self.assertEqual(int(alphabet.group(2)), 4)
-        self.assertTrue(remote.SCRATCH_NAME.fullmatch('h' + alphabet.group(1)[:2] + alphabet.group(1)[-2:]))
-
     def binding(self):
         return {'host': {'hostname': 'vmi1'}, 'service': {'unit': 'himawari-prod.service', 'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'newQualificationEvidenceRoot': '/var/lib/himawari/qualification/twentieth-20261030'}, 'paths': {'newPrefix': '/opt/himawari/releases/2026-10-30-twentieth', 'oldPrefix': '/opt/himawari/releases/2026-10-29-nineteenth', 'newOperations': '/opt/himawari/operations/twentieth-20261030', 'evidenceRoot': '/var/lib/himawari/twentieth-20261030-evidence', 'transportRoot': '/var/tmp/himawari-twentieth-20261030/input', 'config': '/etc/himawari/config.json', 'database': '/var/lib/himawari/state/data/product.sqlite'}}
 

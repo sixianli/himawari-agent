@@ -84,7 +84,7 @@ verified_at: ""
   - 验证（Hermes `/data/hermes/himawari/tool-audit-round2/r2-l13/install-resume-rehearsal-01/work-02/`，脚本 rehearsal/rehearse-install-resume.sh）：G163 版模板以 `TEMPLATE_INSTALL_OUTPUTS_MISSING:python-extract.stdout,python-extract.stderr` 被拒，多列一个名字的模板以 TEMPLATE_INSTALL_OUTPUTS_EXTRA 被拒，用 `` `${evidence}/...` `` 写文件的安装程序以 INSTALLER_EVIDENCE_USES_UNRECOGNIZED 被拒，补好的模板通过；去掉 `python-extract.stdout` 的现场以 `STAGE_DIFFERS_FROM_PRODUCTION:EVIDENCE:MISSING:python-extract.stdout` 被拒，按生产清单搭的现场通过；用去掉这两项的工具在按生产清单搭的现场上运行，复现了生产的 `REVISION_INSTALL_FAILED:EXIT:1`，失败后的现场与诊断 03 一致；只补做安装的工具 install-resume/resume-install.py 在这个现场上退出 0（9 次移动，安装检查通过），服务运行中、多一个残留文件、失败原因不是 `python-extract.stdout` 的 EEXIST、重复运行四种情况都被拒绝，现场不变。工具的审核由 CodeBuddy 逐行做（opencode 免费模型当时都返回 429），采纳了其中三条（名单改为恰好相等、`evidence` 用法计数、补装核对失败原因）后重跑演练。
   - 限制：比对只看名字、类型和权限，不看属主（演练里都是 0）和内容；属主仍要在审核时对照诊断逐个核对。以后再写包外工具时，把生产只读诊断的列表作为演练现场的唯一来源。
 - 第六次变更第五次 S6 又发生两次（2026-10-24，R2-D29）：
-  - `S6_FINALIZE_BINDINGS` 失败：`signing/finalize-binding-inputs.py` 第 99 行要求旧能力的两个摘要比较结果为 `False`，真实 S0 读回里都是 `true`。夹具用的是手写的 S0，期望值跟着写反的条件走，没有用操作包里真实的 inputs/s0-db-readback.json。
+  - S6_FINALIZE_BINDINGS 失败：`signing/finalize-binding-inputs.py` 第 99 行要求旧能力的两个摘要比较结果为 `False`，真实 S0 读回里都是 `true`。夹具用的是手写的 S0，期望值跟着写反的条件走，没有用操作包里真实的 inputs/s0-db-readback.json。
   - 只读核对后面各步时发现 `S7_CATALOG_UPGRADE` 必然失败：生产上公开搜索的运行程序摘要在新构件里没变，Pi 的变了；维护脚本要求每个能力的运行程序都变。形状演练只登记 Pi 一个能力，而 Pi 每次都变，生产上“有的变、有的不变”被合成了“全部都变”。包里的说明文件原本就写着“exa 的升级由生产 S7 逐项检查”，这个缺口是明知的。
 - 这两次的根因：前面几次的硬约束都是逐项列出的实体，“同一步里不同能力的运行程序有的变有的不变”不在清单上；签署夹具也没用真实 S0。
 - 新增硬约束（2026-10-24，G176，在 maintenance/verify-production-shape-chain.mjs，演练入口 run-sixth-rehearsal.sh 的形状阶段冻结前必须通过）：
@@ -126,7 +126,7 @@ verified_at: ""
   - 冻结前检查材料里记录的文件权限，不能有同组或其他人可写的位。
 - 再次发生的证据：
   - 2026-10-01 约 100 个测试因 `SANDBOX_HOST_PATH_UNSAFE` 失败，原因是测试目录同组可写（AGENTS.md 已写入 `umask 022` 规则）。
-  - 2026-10-13 第三次部署 S6 以 `PUBLIC_FILE_UNSAFE` 失败：第三次候选包的构建源码记录 619 个文件全是 `664`。
+  - 2026-10-13 第三次部署 S6 以 PUBLIC_FILE_UNSAFE 失败：第三次候选包的构建源码记录 619 个文件全是 `664`。
   - 2026-10-15 第 29 批两次：在 Hermes 检出上用 `git apply` 重写文件后，权限变成 `664`，而源码树摘要包含权限位，安装候选包时以 `ARTIFACT_BUILD_INPUT_MISMATCH` 失败（停止文件 29a 第 5 节、29d 第 5 节；证据 `/data/hermes/himawari/tool-audit-round2/r2fix29/evidence/run-20-layer2-product-path`）。
 - 第三次以后的根因：`umask 022` 只管新建的文件；SSH 会话里改写已有文件、或忘了在交互命令里设 umask，权限照样漂移，靠记住设置拦不住。
 - 硬约束（2026-10-15）：`.ci-output/handoff/scripts/require-git-modes.sh <检出>` 把 git 登记的文件权限恢复成 644/755 并复查，仍不一致就以退出码 3 结束。第 3 层脚本 run-l3.sh（完整测试，同时构建候选包）和不过滤第 4 层脚本 run-l4f2.sh（安装候选包）开跑前都调用它，失败就不运行（Hermes 上的副本在 `~/himawari-tests/r2-u1/`）。验证：临时仓库里把两个文件改成 `664`/`775`，脚本输出 `GIT_MODES_OK fixed=2`，权限回到 `644`/`755`，再跑一次输出 `fixed=0`；未加约束时的失败见上面的 run-20。
@@ -327,7 +327,7 @@ verified_at: ""
   - 生产入口 `.ci-output/production/run-fourth-step.sh` 在执行每个生产步骤（包括第一步上传）前先运行它，不通过就打印 FOURTH_PACKET_INCONSISTENT，以退出码 3 结束，不连接生产服务器。安装演练脚本 run-fourth-rehearsal.sh 的第一阶段也先运行它。下一次起草操作包时，入口脚本和检查脚本随包一起复制，检查跟着生效。
   - 验证：直接对第三次的操作包 `2026-10-12-third-deploy-packet-03` 运行，检查指出了当年导致 S6 失败的三个过期摘要和三处锚点不符，以及 `raw-copy-recovery.mjs` 漏登记；修正后的第四次操作包通过。夹具 `inputs/verify-packet-consistency.py` 在副本上重现过期探针摘要、漏登记的载入文件、过期的目录摘要、漏登记的被载入模块和改过的已登记脚本五种情况，都以退出码 1 拒绝，未改动的副本通过。在临时副本上弄坏一条摘要后运行入口脚本，以退出码 3 停下，放在 `PATH` 里的假 `ssh` 一次也没被调用。
   - 补充（2026-10-16）：run-cand.sh 生成记录工具后，先确认工具里不再残留 `fourth-source-inputs-01`，并且工具里写死的位置正好是它实际存放的位置，否则打印 CAPTURE_PATH_LEFT 或 `CAPTURE_TOOL_PATH_MISMATCH` 并以退出码 2 结束，不再运行记录步骤。验证：按 run-cand.sh 的方式只替换版本号、不替换目录名时，检查打印 CAPTURE_PATH_LEFT 并以退出码 2 结束；两处都替换后通过。
-  - 补充（2026-10-16，第五次之后）：前面的检查只核对“清单记的摘要”和“文件实际内容”，没核对清单自己的身份字段是不是这一次的。`check-packet-consistency.py` 现在从验收输入清单的真实使用者 `finalize-cloud-inputs.py` 读出这一次的工作目录、发布目录、`schema` 和 `profile`，要求清单的 `schema`、`profile`、`runtime`、`sourceRoot`、`evidenceRoot` 与之相等，并且清单里其余以 `/var/tmp/` 或 `/opt/himawari/releases/` 开头的路径都在这一次的目录下，否则打印 `CLOUD_INPUT_IDENTITY_STALE` 并以退出码 1 结束；读不到这些值时打印 `CLOUD_INPUT_CONSUMER_IDENTITY_NOT_FOUND`。期望值取自使用者脚本，不由检查自己另写一份。验证：夹具 `verify-packet-consistency.py` 新增旧 `schema`、旧 `profile`、旧工作目录下的路径、旧发布目录下的 `runtime` 四种情况，加检查前四种都以退出码 0 漏过，加检查后都以退出码 1 拒绝，10 个夹具全部通过；对修正前的操作包，旧检查判通过，新检查报 11 处。
+  - 补充（2026-10-16，第五次之后）：前面的检查只核对“清单记的摘要”和“文件实际内容”，没核对清单自己的身份字段是不是这一次的。`check-packet-consistency.py` 现在从验收输入清单的真实使用者 `finalize-cloud-inputs.py` 读出这一次的工作目录、发布目录、`schema` 和 `profile`，要求清单的 `schema`、`profile`、`runtime`、`sourceRoot`、`evidenceRoot` 与之相等，并且清单里其余以 `/var/tmp/` 或 `/opt/himawari/releases/` 开头的路径都在这一次的目录下，否则打印 CLOUD_INPUT_IDENTITY_STALE 并以退出码 1 结束；读不到这些值时打印 CLOUD_INPUT_CONSUMER_IDENTITY_NOT_FOUND。期望值取自使用者脚本，不由检查自己另写一份。验证：夹具 `verify-packet-consistency.py` 新增旧 `schema`、旧 `profile`、旧工作目录下的路径、旧发布目录下的 `runtime` 四种情况，加检查前四种都以退出码 0 漏过，加检查后都以退出码 1 拒绝，10 个夹具全部通过；对修正前的操作包，旧检查判通过，新检查报 11 处。
   - 限制：只能发现“被已登记文件按名字引用”的漏登记；按拼接出来的路径载入的文件发现不了。身份字段只检查验收输入清单，期望值只取 `finalize-cloud-inputs.py` 一处，`run-cloud-acceptance.sh`、`run-network-preparation.py` 等其他使用者里写死的同一组值不比对；路径只看 `/var/tmp/` 和 `/opt/himawari/releases/` 两个前缀。其他清单里的格式名（例如 `composition-source-contract.json` 的 `schema`）没有脚本校验，仍可能留着上一次的名字。
 - 第六次变更第六次 S6 在 `S6_READ` 失败（2026-10-24，R2-D30），同样出在 `bootstrap.mjs`，但不是摘要过期：
   - `bootstrap.mjs` 用两处正则在作业宿主 `job-host-main.js` 的 `phase = "x";` 后面插入 `__probeStage("x");`（记录探针阶段的调用）。候选从 `5bab4de1`（2026-10-18）起有一处不带花括号的 `if (...) phase = "ready"; else stop("host_failure");`，插入后 `else` 前多了一句，改写出来的模块有语法错误，宿主一加载就以退出码 1 结束，生产报 SERVICE_ENVIRONMENT_REAL_READ_FAILED，临时读服务留在 failed 状态。
@@ -335,8 +335,8 @@ verified_at: ""
 - 这一次的根因：探针对候选源码做文本改写，检查只核对改写前的锚点，不核对改写后的结果能不能运行；演练覆盖的阶段里又没有 S6_READ。
 - 硬约束（2026-10-24，G176，revision-06）：
   - 修法：两处插入改成逗号表达式 `phase = "x", __probeStage("x");`，在不带花括号的分支里仍是一句。
-  - 演练入口 run-sixth-rehearsal.sh 加 `probe` 阶段，用真实的 `measurement/probe/run-service-probe.py --hermes-rehearsal` 在装好的候选上跑一次 S6_READ 的探针。最终演练 final-rehearsal.sh 要求它退出 0、`probe-run.json` 和 `read-report.json` 都通过、宿主 12 项和沙箱线程 6 项计时齐全（打印 PROBE_NEW_PASSED），否则判定 `FAIL`。
-  - 同一次最终演练再用 revision-05 的旧 `bootstrap.mjs`（摘要 `418b9592…`，开头核对摘要，不符时以 OLD_BOOTSTRAP_PROOF_CHANGED 停下）跑一遍，必须以生产上的同样特征失败：`REAL_SANDBOX_READ_FAILED`、`host_failure`、`taskStarted: false`、宿主只记下载入事件、宿主退出码 1（打印 PROBE_OLD_FAILED_AS_PRODUCTION），否则也判定 `FAIL`。这证明新阶段确实跑到了宿主加载这一步，不是在更早的地方通过或失败。
+  - 演练入口 run-sixth-rehearsal.sh 加 `probe` 阶段，用真实的 `measurement/probe/run-service-probe.py --hermes-rehearsal` 在装好的候选上跑一次 S6_READ 的探针。最终演练 final-rehearsal.sh 要求它退出 0、probe-run.json 和 read-report.json 都通过、宿主 12 项和沙箱线程 6 项计时齐全（打印 PROBE_NEW_PASSED），否则判定 `FAIL`。
+  - 同一次最终演练再用 revision-05 的旧 `bootstrap.mjs`（摘要 `418b9592…`，开头核对摘要，不符时以 OLD_BOOTSTRAP_PROOF_CHANGED 停下）跑一遍，必须以生产上的同样特征失败：REAL_SANDBOX_READ_FAILED、`host_failure`、`taskStarted: false`、宿主只记下载入事件、宿主退出码 1（打印 PROBE_OLD_FAILED_AS_PRODUCTION），否则也判定 `FAIL`。这证明新阶段确实跑到了宿主加载这一步，不是在更早的地方通过或失败。
   - 验证（Hermes `rehearsal-87c2e3ec-r06/`，输出存于 `.ci-output/handoff/rev05/r06-rehearsal-output.txt`）：新 `bootstrap.mjs` 通过，旧的按生产上的方式失败，`REHEARSAL_VERDICT=PASS`。
   - 限制：演练用 `--hermes-rehearsal` 在普通账号下运行，不经过生产的 `systemd-run` 和服务账号，只证明改写结果能加载并完成一次读取。以后再对候选源码做文本改写时，检查要加载改写后的结果，不能只数锚点。
 

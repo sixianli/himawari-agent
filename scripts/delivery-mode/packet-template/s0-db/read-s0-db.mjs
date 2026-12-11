@@ -17,8 +17,6 @@ export const fixed = Object.freeze({
   hostId: "himawari-prod-host",
 });
 
-export const catalogRegistrationPrefix = "__PKT_OLD_PREFIX__";
-
 export const historyTables = Object.freeze([
   "runs",
   "threads",
@@ -119,67 +117,13 @@ export function openReadonly(runtimeRoot, filename) {
   return database;
 }
 
-export function readRouteAuthorization(database, configuration, snapshot, runnerDigest, catalogRuntimeRoot) {
-  assert.equal(snapshot.schemaVersion, "capability-deployment.v1", "__PKT_LABEL_UPPER___DB_CAPABILITY_SNAPSHOT_INVALID");
-  assert(Array.isArray(snapshot.capabilities), "__PKT_LABEL_UPPER___DB_CAPABILITY_SNAPSHOT_INVALID");
-  const routes = Object.entries(configuration.runPolicy).filter(([, value]) => value && typeof value === "object" && typeof value.capabilityRef === "string");
-  const directoryGrants = [];
-  for (const [routeKey, route] of routes) {
-    if (typeof route.grantId !== "string") continue;
-    assert(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(route.grantId), "__PKT_LABEL_UPPER___DB_GRANT_ID_INVALID");
-    const stored = one(database, "SELECT revision,value_json FROM product_state_records WHERE key=? AND owner_id=? AND agent_id=?", [`host-workspace:directory-grant:${route.grantId}`, configuration.ownerId, configuration.agentId]);
-    const grant = JSON.parse(stored.value_json);
-    assert.equal(grant.id, route.grantId, "__PKT_LABEL_UPPER___DB_GRANT_ID_MISMATCH");
-    const matches = snapshot.capabilities.filter((entry) => entry.manifest?.ref === route.capabilityRef && entry.manifest?.version === route.capabilityVersion);
-    assert.equal(matches.length, 1, "__PKT_LABEL_UPPER___DB_ROUTE_CAPABILITY_AMBIGUOUS");
-    const roots = matches[0].binding?.value?.roots;
-    assert(Array.isArray(roots), "__PKT_LABEL_UPPER___DB_ROUTE_ROOTS_INVALID");
-    const matchingRoots = roots.filter((root) => root.canonicalRootId === grant.canonicalRootId);
-    assert.equal(matchingRoots.length, 1, "__PKT_LABEL_UPPER___DB_GRANT_ROOT_NOT_BOUND");
-    const root = matchingRoots[0];
-    directoryGrants.push({ routeKey, grantId: grant.id, capabilityRef: route.capabilityRef, capabilityVersion: route.capabilityVersion, revision: grant.revision, stateRevision: stored.revision, hostId: grant.hostId, canonicalRootId: grant.canonicalRootId, displayPath: grant.displayPath, device: root.device, inode: root.inode, pathPolicy: grant.pathPolicy, mountPolicy: grant.mountPolicy, expiresAt: grant.expiresAt, revokedAt: grant.revokedAt, readAllowed: Array.isArray(grant.operations) && grant.operations.includes("read"), hostMatchesRoute: grant.hostId === route.hostId, rootMatchesSnapshot: root.canonicalPath === grant.displayPath, currentlyUsable: grant.revokedAt === null && Date.parse(grant.expiresAt) > Date.now(), metadataSha256: createHash("sha256").update(stored.value_json).digest("hex") });
-  }
-  const capabilities = snapshot.capabilities.map((entry) => {
-    const manifest = entry.manifest;
-    assert(typeof manifest?.ref === "string" && typeof manifest.version === "string", "__PKT_LABEL_UPPER___DB_CAPABILITY_MANIFEST_INVALID");
-    const stored = one(database, "SELECT id,version,status,revision,integrity,record_json FROM capability_declarations WHERE id=? AND owner_id=? AND agent_id=?", [manifest.ref, configuration.ownerId, configuration.agentId]);
-    const registry = JSON.parse(stored.record_json);
-    const declaration = registry.declaration;
-    const equal = isDeepStrictEqual;
-    const runner = entry.binding?.value?.runner;
-    assert(typeof runner?.path === "string" && /^[a-f0-9]{64}$/.test(runner.sha256), "__PKT_LABEL_UPPER___DB_RUNNER_BINDING_INVALID");
-    assert(typeof entry.binding.value.hostId === "string" && Array.isArray(manifest.runtime?.argv) && manifest.runtime.argv.length === 4 && manifest.runtime.argv.every((value) => typeof value === "string"), "__PKT_LABEL_UPPER___DB_MANIFEST_RUNTIME_IDENTITY_INVALID");
-    const actualRunnerSha256 = runnerDigest(runner.path);
-    const invariant = capabilityManifestInvariant(manifest, entry.binding.value.runtimeRoot);
-    return { capabilityRef: stored.id, version: stored.version, status: stored.status, revision: stored.revision, hostId: entry.binding.value.hostId, workerInstanceId: manifest.runtime.argv[3], runtimeRoot: entry.binding.value.runtimeRoot, activeHealthy: stored.status === "active" && registry.lifecycle === "active" && declaration?.health?.status === "healthy", versionMatchesSnapshot: stored.version === manifest.version, operationsMatchSnapshot: equal(declaration?.operations, manifest.operations), scopesMatchSnapshot: equal(declaration?.scopes, manifest.scopes), costMatchesSnapshot: equal(declaration?.cost, manifest.cost), secretRefsMatchSnapshot: equal(declaration?.scopes?.secrets, manifest.scopes?.secrets), permissionRefsMatchSnapshot: equal(declaration?.permissionRefs, manifest.permissionRefs), integrityMatchesSnapshot: stored.integrity === manifest.integrity && declaration?.integrity === manifest.integrity, declarationInvariantMatchesSnapshot: canonicalJson(capabilityManifestInvariant(declaration, catalogRuntimeRoot ?? entry.binding.value.runtimeRoot)) === canonicalJson(invariant), runnerSha256: runner.sha256, actualRunnerSha256, runnerMatchesRecorded: actualRunnerSha256 === runner.sha256, declarationMatchesSnapshotExceptArtifact: canonicalJson(withoutArtifactDigest(capabilityManifestInvariant(declaration, catalogRuntimeRoot ?? entry.binding.value.runtimeRoot))) === canonicalJson(withoutArtifactDigest(invariant)), snapshotIntegrityMatchesRunner: manifest.integrity === "sha256:" + runner.sha256 && manifest.artifact?.digest === manifest.integrity, storedIntegrity: stored.integrity, storedIntegrityMatchesDeclaration: stored.integrity === declaration?.integrity,manifestInvariantDigest: createHash("sha256").update(canonicalJson(invariant)).digest("hex"), registryRecordSha256: createHash("sha256").update(stored.record_json).digest("hex") };
-  });
-  return { directoryGrants, capabilities };
-}
-
 export function canonicalJson(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (value !== null && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
   return JSON.stringify(value);
 }
 
-export function withoutArtifactDigest(invariant) {
-  const copy = structuredClone(invariant);
-  delete copy.integrity;
-  if (copy.artifact) delete copy.artifact.digest;
-  return copy;
-}
-
-export function capabilityManifestInvariant(manifest, runtimeRoot) {
-  assert(typeof runtimeRoot === "string" && runtimeRoot.startsWith("/"), "__PKT_LABEL_UPPER___DB_MANIFEST_RUNTIME_ROOT_INVALID");
-  const invariant = structuredClone(manifest);
-  if (invariant.source) delete invariant.source.locator;
-  if (invariant.health) delete invariant.health.checkedAt;
-  delete invariant.reviewedAt;
-  if (Array.isArray(invariant.runtime?.argv)) invariant.runtime.argv = invariant.runtime.argv.map((value, index) => index < 2 && typeof value === "string" && (value === runtimeRoot || value.startsWith(`${runtimeRoot}/`)) ? `<runtime>${value.slice(runtimeRoot.length)}` : value);
-  return invariant;
-}
-
-export function readGrantsWithoutSnapshot(database, configuration, workspace) {
+export function readDirectoryGrants(database, configuration, workspace) {
   const directoryGrants = [];
   for (const [routeKey, route] of Object.entries(configuration.runPolicy ?? {})) {
     if (!route || typeof route !== "object" || typeof route.capabilityRef !== "string" || typeof route.grantId !== "string") continue;
@@ -210,23 +154,7 @@ export function productionS0() {
     database.exec("BEGIN");
     const result = readS0State(database, fixed);
     assert.equal(result.authority.deploymentId, configuration.deploymentId, "__PKT_LABEL_UPPER___DB_CONFIG_DEPLOYMENT_MISMATCH");
-    const firstTools = configuration.capabilityDeployment === undefined;
-    if (firstTools) {
-      assert.equal(one(database, "SELECT count(*) AS count FROM capability_declarations WHERE owner_id=? AND agent_id=?", [configuration.ownerId, configuration.agentId]).count, 0, "__PKT_LABEL_UPPER___DB_CAPABILITIES_REGISTERED_WITHOUT_SNAPSHOT");
-      result.authorization = { directoryGrants: readGrantsWithoutSnapshot(database, configuration, readExistingWorkspace()), capabilities: [] };
-    } else {
-      const snapshotPath = configuration.capabilityDeployment?.snapshotPath;
-      assert.equal(snapshotPath, `${fixed.stateRoot}/deployment/capability-deployment.json`, "__PKT_LABEL_UPPER___DB_SNAPSHOT_PATH_CHANGED");
-      const snapshotBytes = readFileSync(snapshotPath);
-      assert.equal(configuration.capabilityDeployment.sha256, `sha256:${createHash("sha256").update(snapshotBytes).digest("hex")}`, "__PKT_LABEL_UPPER___DB_SNAPSHOT_DIGEST_CHANGED");
-      result.authorization = readRouteAuthorization(database, configuration, JSON.parse(snapshotBytes), (filename) => {
-        assert(filename.startsWith(`${fixed.runtimeRoot}/`), "__PKT_LABEL_UPPER___DB_RUNNER_PATH_UNAPPROVED");
-        assert.equal(realpathSync(filename), filename, "__PKT_LABEL_UPPER___DB_RUNNER_PATH_UNSAFE");
-        const info = lstatSync(filename);
-        assert(info.isFile() && info.uid === 0 && !(info.mode & 0o022), "__PKT_LABEL_UPPER___DB_RUNNER_PATH_UNSAFE");
-        return createHash("sha256").update(readFileSync(filename)).digest("hex");
-      }, `${catalogRegistrationPrefix}/lib/himawari-agent`);
-    }
+    result.authorization = { directoryGrants: readDirectoryGrants(database, configuration, readExistingWorkspace()) };
     database.exec("COMMIT");
     result.service = readServiceFiles(bytes);
     result.workspace = readExistingWorkspace();

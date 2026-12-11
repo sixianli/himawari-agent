@@ -1,15 +1,13 @@
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-import urllib.request
 
 TAIL_LINES = 20
 WIDTH = 300
 STATE = Path('/var/lib/himawari')
-TOOL_SOURCES = ['/usr/bin/bash', '/usr/bin/rg', '/usr/bin/bwrap', '/opt/himawari/node/bin/node']
+TOOL_SOURCES = ['/opt/himawari/node/bin/node']
 
 
 def say(kind, text):
@@ -46,61 +44,6 @@ def report_evidence(directory):
             continue
         say('FILE', str(error_file))
         for line in tail(error_file):
-            say('TAIL', error_file.name + ' ' + line)
-
-
-SKIPPED_DIRECTORIES = {'node_modules', '.git', 'source', 'scratch-failure-files'}
-REPORT_KEYS = ('failure', 'failureCode', 'failedCondition', 'failureDetail', 'error', 'errors', 'reason', 'runnerErrors', 'readbackErrors', 'runtimeIntegrityFailure', 'fault')
-
-
-def files_under(root):
-    found = []
-    for parent, directories, files in os.walk(root):
-        directories[:] = sorted(name for name in directories if name not in SKIPPED_DIRECTORIES)
-        for filename in sorted(files):
-            path = Path(parent) / filename
-            if path.is_file() and not path.is_symlink() and path.stat().st_size > 0:
-                found.append(path)
-    return found
-
-
-def failed_report_details(path):
-    try:
-        if path.stat().st_size > 4 * 1024 * 1024:
-            return None
-        value = json.loads(path.read_bytes())
-    except (OSError, ValueError):
-        return None
-    if not isinstance(value, dict) or value.get('passed') is not False:
-        return None
-    details = {key: value[key] for key in REPORT_KEYS if value.get(key)}
-    failed = [entry.get('id') or entry.get('name') for entry in value.get('assertions', []) if isinstance(entry, dict) and entry.get('passed') is False]
-    if failed:
-        details['failedAssertions'] = failed[:20]
-    commands = [{'name': entry.get('name'), 'exitCode': entry.get('exitCode')} for entry in value.get('commands', []) if isinstance(entry, dict) and entry.get('exitCode') not in (0, None)]
-    if commands:
-        details['failedCommands'] = commands[:20]
-    return json.dumps(details, ensure_ascii=False, sort_keys=True)[:1500] if details else None
-
-
-def report_failed_acceptance():
-    root = STATE / 'release-cleanup' / 'failed-acceptance'
-    if not root.is_dir() or root.is_symlink():
-        return
-    found = sorted(path for path in root.iterdir() if path.is_dir() and not path.is_symlink())
-    if not found:
-        return
-    newest = found[-1]
-    say('ACCEPTANCE', str(newest))
-    files = files_under(newest)
-    for path in [path for path in files if path.suffix == '.json']:
-        details = failed_report_details(path)
-        if details:
-            for start in range(0, len(details), WIDTH):
-                say('REPORT', str(path.relative_to(newest)) + ' ' + details[start:start + WIDTH])
-    for error_file in [path for path in files if path.suffix in ('.stderr', '.err', '.log')][:16]:
-        say('FILE', str(error_file))
-        for line in tail(error_file)[-10:]:
             say('TAIL', error_file.name + ' ' + line)
 
 
@@ -153,20 +96,6 @@ def probe(name, passed, detail):
     say('READY', ('ok ' if passed else 'FAIL ') + name + ' ' + detail)
 
 
-def probe_downloads(packet):
-    source = packet / 'acceptance/cloud/download-question-12.py'
-    if not source.is_file():
-        probe('downloads', False, 'no download script in ' + str(packet))
-        return
-    for url in re.findall(r"_url = '(https://[^']+)'", source.read_text()):
-        try:
-            request = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'himawari-deploy-readiness'})
-            with urllib.request.urlopen(request, timeout=20) as response:
-                probe('download', response.status == 200, str(response.status) + ' ' + url)
-        except Exception as error:
-            probe('download', False, type(error).__name__ + ' ' + str(error)[:120] + ' ' + url)
-
-
 def probe_tool_sources():
     for path in TOOL_SOURCES:
         target = Path(path)
@@ -178,29 +107,13 @@ def probe_tool_sources():
             probe('tool-source', False, path + ' missing')
 
 
-def probe_sandbox():
-    for key in ['kernel/apparmor_restrict_unprivileged_userns', 'kernel/unprivileged_userns_clone', 'user/max_user_namespaces']:
-        path = Path('/proc/sys') / key
-        say('READY', 'sysctl ' + key.replace('/', '.') + '=' + (path.read_text().strip() if path.exists() else 'absent'))
-    command = ['/usr/bin/setpriv', '--reuid=himawari-prod', '--regid=himawari-prod', '--init-groups', '--no-new-privs', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', '/usr/bin/bwrap', '--unshare-all', '--die-with-parent', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '/usr/bin/true']
-    try:
-        run = subprocess.run(command, capture_output=True, timeout=30)
-        error = run.stderr.decode('utf-8', 'replace').strip().splitlines()
-        probe('sandbox', run.returncode == 0, 'bwrap as himawari-prod exit=' + str(run.returncode) + (' ' + error[-1][:200] if error else ''))
-    except Exception as error:
-        probe('sandbox', False, type(error).__name__ + ' ' + str(error)[:160])
-
-
 def main():
     packet = Path(sys.argv[1]) if len(sys.argv) == 2 else None
     for directory in evidence_directories():
         report_evidence(directory)
-    report_failed_acceptance()
     if packet is not None:
         report_npm(packet)
-        probe_downloads(packet)
     probe_tool_sources()
-    probe_sandbox()
 
 
 if __name__ == '__main__':

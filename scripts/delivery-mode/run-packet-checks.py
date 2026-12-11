@@ -16,23 +16,15 @@ NODE_FIXTURES = (
     'maintenance/verify-fixtures.mjs',
     'maintenance/verify-raw-copy-fixtures.mjs',
     'maintenance/verify-sidecar-tidy-fixtures.mjs',
-    's0-db/verify-catalog-runtime-switch.mjs',
-    'signing/verify-capability-manifest.mjs',
     'systemd/verify-startup-readiness-fixtures.mjs',
 )
 PYTHON_FIXTURES = (
     'maintenance/verify-s9-control-fixtures.py',
     'maintenance/verify-s9-raw-tree-fixtures.py',
-    'acceptance/cloud/verify-failure-scene-fixtures.py',
-    'signing/verify-finalize-capability-check.py',
 )
 HERMES_ONLY = ('steps/verify-steps.py',)
 SRT_BOUNDARY = 'packages/runtime-sandbox/scripts/check-srt-boundary.mjs'
 MIGRATE_FIXTURE = 'maintenance/verify-migrate-fixtures.mjs'
-INSTALLED_PROBE = 'acceptance/cloud/adapters/probe-foreground.mjs'
-PRODUCTION_PROBE_RUNNER = 'acceptance/cloud/run-network-preparation.py'
-PI_TOOLS_VARIABLE = 'HIMAWARI_PACKET_PI_TOOLS'
-INSTALLED_PROBE_TIMEOUT_SECONDS = 900
 OLD_CONFIG_PENDING = "OLD_CONFIG_SHA = 'PENDING:s0.service.configurationSha256'\n"
 OLD_CONFIG_HOLDERS = ('systemd/S2-stop-and-inspect.py', 'maintenance/S9-control-files.py')
 
@@ -56,73 +48,9 @@ def planned_schemas(packet):
     return int(found['currentSchema'][0]), int(found['targetSchema'][0])
 
 
-def expected_probe_count(packet):
-    found = re.findall(r"pi\['passed'\] != ([0-9]+)", (packet / PRODUCTION_PROBE_RUNNER).read_text())
-    if len(found) != 1:
-        raise SystemExit('PACKET_CHECKS_PROBE_COUNT_MISSING ' + PRODUCTION_PROBE_RUNNER)
-    return int(found[0])
-
-
-def installed_probe_problem(packet, stdout):
-    lines = stdout.decode(errors='replace').strip().splitlines()
-    try:
-        report = json.loads(lines[-1])
-    except (IndexError, ValueError):
-        return 'INSTALLED_PROBE_REPORT_MISSING'
-    expected = expected_probe_count(packet)
-    if report.get('passed') != expected:
-        return 'INSTALLED_PROBE_COUNT passed=' + json.dumps(report.get('passed')) + ' expected=' + str(expected)
-    if report.get('qualification') is not False:
-        return 'INSTALLED_PROBE_QUALIFICATION_ISSUED'
-    rows = report.get('reports')
-    if not isinstance(rows, list) or len(rows) != expected:
-        return 'INSTALLED_PROBE_REPORT_ROWS expected=' + str(expected)
-    if not all(isinstance(row, dict) and row.get('namespaceState') == 'released' for row in rows):
-        return 'INSTALLED_PROBE_NAMESPACE_NOT_RELEASED'
-    return None
-
-
-def pi_tools(environment):
-    directory = environment.get(PI_TOOLS_VARIABLE)
-    if not directory or not Path(directory).is_dir():
-        return None
-    found = {'bash': shutil.which('bash', path='/usr/bin:/bin'), 'rg': shutil.which('rg', path='/usr/bin:/bin'), 'fd': shutil.which('fd', path=directory)}
-    return found if all(found.values()) else None
-
-
 def install_candidate(command, packet, source, environment, output, prefix):
     install = [command[0], str(source / 'scripts/install-node-runtime.mjs'), '--prefix', str(prefix), '--artifact', str(candidate_archive(packet)), '--context', str(packet / 'materials/context.json')]
     return subprocess.run(install, cwd=source, env=environment, stdout=output, stderr=subprocess.STDOUT, check=False, umask=0o022).returncode
-
-
-def run_installed_probe(command, packet, source, environment, output, scratch):
-    tools = pi_tools(environment)
-    if tools is None:
-        output.write(b'INSTALLED_PROBE_PI_TOOLS_MISSING ' + PI_TOOLS_VARIABLE.encode() + b'\n')
-        return 1
-    prefix = scratch / 'prefix'
-    code = install_candidate(command, packet, source, environment, output, prefix)
-    if code != 0:
-        return code
-    runtime = prefix / 'lib/himawari-agent'
-    binaries = runtime / 'pi-tools/bin'
-    binaries.mkdir(parents=True)
-    for name, found in tools.items():
-        shutil.copy(found, binaries / name)
-    probe_environment = {**environment, 'HOME': str(scratch), 'TMPDIR': str(scratch), 'HIMAWARI_TEST_TEMP_ROOT': str(scratch), 'HIMAWARI_LIVE_SANDBOX_PROBE': '1', 'HIMAWARI_PROBE_SCRATCH': str(scratch), 'HIMAWARI_PROBE_RUNTIME': str(runtime), 'NODE_PATH': '', 'NODE_OPTIONS': ''}
-    try:
-        result = subprocess.run(command, cwd=scratch, env=probe_environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=output, check=False, umask=0o022, timeout=INSTALLED_PROBE_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        output.write(b'INSTALLED_PROBE_TIMEOUT ' + str(INSTALLED_PROBE_TIMEOUT_SECONDS).encode() + b'\n')
-        return 1
-    output.write(result.stdout)
-    if result.returncode != 0:
-        return result.returncode
-    problem = installed_probe_problem(packet, result.stdout)
-    if problem:
-        output.write(problem.encode() + b'\n')
-        return 1
-    return 0
 
 
 def plan(packet, node, python, include_hermes_only, migrating):
@@ -138,7 +66,6 @@ def plan(packet, node, python, include_hermes_only, migrating):
     if include_hermes_only:
         checks += [(name, [python, '-I', str(packet / name), 'SCRATCH'], None) for name in HERMES_ONLY]
         checks.append((SRT_BOUNDARY, [str(node), SRT_BOUNDARY], 'source'))
-        checks.append((INSTALLED_PROBE, [str(node), str(packet / INSTALLED_PROBE)], 'installed-probe'))
     return checks
 
 
@@ -151,15 +78,13 @@ def candidate_archive(packet):
 
 def run_check(check, packet, source, environment, logs):
     name, command, directory = check
-    scratch = short_scratch() if 'SCRATCH' in command or directory in ('migrate', 'installed-probe') else None
+    scratch = short_scratch() if 'SCRATCH' in command or directory == 'migrate' else None
     command = [str(scratch) if part == 'SCRATCH' else part for part in command]
     log = logs / (name.replace('/', '_') + '.log')
     started = time.monotonic()
     try:
         with log.open('wb') as output:
-            if directory == 'installed-probe':
-                code = run_installed_probe(command, packet, source, environment, output, scratch)
-            elif directory == 'migrate':
+            if directory == 'migrate':
                 prefix = scratch / 'prefix'
                 code = install_candidate(command, packet, source, environment, output, prefix)
                 if code == 0:
@@ -180,7 +105,6 @@ def main():
     parser.add_argument('--logs')
     parser.add_argument('--skip-hermes-only', action='store_true')
     parser.add_argument('--record')
-    parser.add_argument('--pi-tools')
     arguments = parser.parse_args()
     packet = Path(arguments.packet).resolve()
     node = Path(arguments.node).resolve()
@@ -200,8 +124,6 @@ def main():
     logs.mkdir(parents=True, exist_ok=True)
     temp_root = short_scratch()
     environment = {**os.environ, 'PATH': str(node.parent) + ':/usr/bin:/bin', 'HIMAWARI_TEST_TEMP_ROOT': str(temp_root), 'PYTHONDONTWRITEBYTECODE': '1'}
-    if arguments.pi_tools:
-        environment[PI_TOOLS_VARIABLE] = arguments.pi_tools
     checks = plan(packet, node, python, not arguments.skip_hermes_only, target != current)
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(checks)) as pool:

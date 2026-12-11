@@ -1,5 +1,4 @@
 import argparse
-import ast
 import base64
 from collections import Counter
 import concurrent.futures
@@ -28,21 +27,18 @@ PLACEHOLDER = re.compile(r'__PKT_[A-Z0-9_]+?__')
 SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
 FIRST_INSTALL_LABEL = 'firstinstall'
 LABEL_SHAPE = re.compile(r'[a-z][a-z0-9]{2,39}')
-FIRST_TOOLS_CAPABILITY_REFS = ('himawari.pi-coding', 'himawari.public-search', 'himawari.public-fetch')
 RETIRED_CONFIGURATION = {'runPolicy': ['museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
 MIGRATION_COMPARED_TABLES = ('capability_declarations', 'product_state_records', 'execution_environment_release_receipts')
 WORKER_SERVICE_MAIN = 'apps/execution-worker/src/service-main.ts'
-S0_SCRIPTS = ('s0-db/read-s0-db.mjs', 'signing/collect-system-tools.mjs', 'signing/cloud-system-tool-bindings.mjs', 'acceptance/helpers/observe-production-npm.py')
-S0_OUTPUTS = ('s0-db-readback', 'system-tools-observed', 'npm-observed')
+S0_SCRIPTS = ('s0-db/read-s0-db.mjs', 'acceptance/helpers/observe-production-npm.py')
+S0_OUTPUTS = ('s0-db-readback', 'npm-observed')
 FREEZE_OUTPUTS = ('inputs/bindings.json', 'inputs/bindings.reviewed.json', 'freeze-manifest.json')
 OLD_CONFIG_HOLDERS = ('systemd/S2-stop-and-inspect.py', 'maintenance/S9-control-files.py')
 OLD_CONFIG_PENDING = "OLD_CONFIG_SHA = 'PENDING:s0.service.configurationSha256'"
 OLD_CONFIG_LINE = re.compile(r"^OLD_CONFIG_SHA = '[^'\n]*'$", re.M)
-OWNED_SUMS = {'measurement/OWNED-SHA256SUMS': 'measurement', 'systemd/OWNED-SHA256SUMS': 'systemd', 'acceptance/OWNED-SHA256SUMS': 'acceptance', 'maintenance/OWNED-SHA256SUMS': ''}
-CLOUD_INPUTS = 'acceptance/cloud/cloud-inputs.draft.json'
-ADAPTATION_MANIFEST = 'acceptance/cloud/adaptation-manifest.json'
+OWNED_SUMS = {'systemd/OWNED-SHA256SUMS': 'systemd', 'acceptance/OWNED-SHA256SUMS': 'acceptance', 'maintenance/OWNED-SHA256SUMS': ''}
 SOURCE_CACHE_NAME = 'source-cache.git'
 PARAMETERS = 'packet-parameters.json'
 CHECKS_RECORD = 'packet-checks.json'
@@ -50,7 +46,7 @@ TOOLCHAIN_LOCK = 'ci/toolchain-lock.json'
 NODE_ARCHITECTURES = {'x86_64': 'x64', 'aarch64': 'arm64'}
 MATERIAL_FILES = ('context.json', 'source-build-inputs.json', 'node-modules.tar.gz', 'node-modules.json', 'npm-ls.json')
 EXECUTION_NOTE = 'G180'
-DISCOVERED_KEYS = ('OLD_PREFIX', 'OLD_OPERATIONS', 'OLD_QUALIFICATION', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES', 'HOSTNAME', 'SERVICE_UID', 'SERVICE_GID', 'NODE_SHA256', 'SYSTEM_BWRAP_SHA256', 'NODE_ARCH', 'FIRST_SIGNER_KEY_PATH')
+DISCOVERED_KEYS = ('OLD_PREFIX', 'OLD_OPERATIONS', 'OLD_QUALIFICATION', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES', 'HOSTNAME', 'SERVICE_UID', 'SERVICE_GID', 'NODE_SHA256', 'NODE_ARCH')
 FAST_MODE_NOTE = 'skipped in fast delivery mode (DELIVERY_MODE=fast, ADR 0073, approved by Andy 2026-10-25T10:07Z; G180)'
 
 
@@ -288,9 +284,8 @@ def migration_ledger(commit, current, target, applied_ids=None):
 def discovery_script():
     return '\n'.join([
         'import hashlib, json, os, pathlib, platform, pwd, socket, subprocess, sys',
-        'unit_name, unit_path, config_path, model_ref, prefix_new, operations_new, source_cache, account, node_path, qualification_root = sys.argv[1:11]',
+        'unit_name, unit_path, config_path, model_ref, prefix_new, operations_new, source_cache, account, node_path = sys.argv[1:10]',
         'service = pwd.getpwnam(account)',
-        "keys = sorted((key.stat().st_mtime, str(key)) for key in pathlib.Path(qualification_root).glob('*/host-qualification-public-key.pem') if key.is_file() and not key.is_symlink())",
         'unit = pathlib.Path(unit_path).read_bytes()',
         'config_bytes = pathlib.Path(config_path).read_bytes()',
         'config = json.loads(config_bytes)',
@@ -302,8 +297,6 @@ def discovery_script():
         "    'serviceUid': service.pw_uid,",
         "    'serviceGid': service.pw_gid,",
         "    'nodeSha256': hashlib.sha256(pathlib.Path(node_path).read_bytes()).hexdigest(),",
-        "    'systemBwrapSha256': hashlib.sha256(pathlib.Path(os.path.realpath('/usr/bin/bwrap')).read_bytes()).hexdigest() if os.path.isfile('/usr/bin/bwrap') else None,",
-        "    'signerKeys': [path for mtime, path in keys],",
         "    'active': subprocess.run(['/usr/bin/systemctl', 'is-active', unit_name], capture_output=True, text=True).stdout.strip(),",
         "    'execStart': [line for line in unit.decode().splitlines() if line.startswith('ExecStart=')],",
         "    'staticRoot': config.get('http', {}).get('staticRoot'),",
@@ -311,7 +304,6 @@ def discovery_script():
         "    'model': {key: models[0].get(key) for key in ('contextWindow', 'maxTokens')} if len(models) == 1 else None,",
         "    'publicFetchMaximumBytes': fetch.get('maximumBytes') if isinstance(fetch, dict) else None,",
         "    'budgetsPresent': 'budgets' in config,",
-        "    'capabilityDeploymentPresent': isinstance(config.get('capabilityDeployment'), dict),",
         "    'configSha256': hashlib.sha256(config_bytes).hexdigest(),",
         "    'unitSha256': hashlib.sha256(unit).hexdigest(),",
         "    'newPathsExist': [path for path in (prefix_new, operations_new) if os.path.lexists(path)],",
@@ -338,7 +330,7 @@ def source_cache(instance):
 def discover(instance, label, date):
     fixed = instance['fixedByTemplate']
     compact = date.replace('-', '')
-    arguments = [fixed['unit'], fixed['unitPath'], fixed['config'], instance['configTargets']['modelRef'], fixed['releasesRoot'] + '/' + date + '-' + (label or 'unknown'), fixed['operationsRoot'] + '/' + (label or 'unknown') + '-' + compact, source_cache(instance), fixed['serviceAccount'], fixed['nodePath'], fixed['qualificationRoot']]
+    arguments = [fixed['unit'], fixed['unitPath'], fixed['config'], instance['configTargets']['modelRef'], fixed['releasesRoot'] + '/' + date + '-' + (label or 'unknown'), fixed['operationsRoot'] + '/' + (label or 'unknown') + '-' + compact, source_cache(instance), fixed['serviceAccount'], fixed['nodePath']]
     remote = '/usr/bin/python3 -I - ' + ' '.join(shlex.quote(argument) for argument in arguments)
     return json.loads(run_remote(instance, remote, discovery_script().encode(), timeout=60))
 
@@ -368,11 +360,6 @@ def interpret_discovery(facts, instance, label=None):
             refuse('PACKET_SERVICE_ACCOUNT_NOT_READABLE', key + '=' + str(facts.get(key)))
     if not isinstance(facts.get('nodeSha256'), str) or re.fullmatch(r'[0-9a-f]{64}', facts['nodeSha256']) is None:
         refuse('PACKET_NODE_DIGEST_NOT_READABLE', facts.get('nodeSha256'))
-    if not isinstance(facts.get('systemBwrapSha256'), str) or re.fullmatch(r'[0-9a-f]{64}', facts['systemBwrapSha256']) is None:
-        refuse('PACKET_SYSTEM_BWRAP_NOT_READABLE', facts.get('systemBwrapSha256'))
-    signer_keys = facts.get('signerKeys')
-    if not isinstance(signer_keys, list) or not signer_keys or not all(isinstance(key, str) and re.fullmatch(r'/[A-Za-z0-9._/-]+', key) for key in signer_keys):
-        refuse('PACKET_FIRST_SIGNER_KEY_NOT_FOUND', signer_keys)
     if facts.get('active') != 'active':
         refuse('PACKET_SERVICE_NOT_ACTIVE', facts.get('active'))
     pattern = r'ExecStart=\S+ --no-global-search-paths (?P<operations>' + re.escape(fixed['operationsRoot']) + r'/(?:(?P<label>[a-z][a-z0-9]*)-[0-9]{8}|(?P<first>first-install)))/pair-supervisor\.mjs --prefix (?P<prefix>' + re.escape(fixed['releasesRoot']) + r'/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+) --config ' + re.escape(fixed['config']) + r' '
@@ -400,9 +387,7 @@ def interpret_discovery(facts, instance, label=None):
         'SERVICE_UID': facts['serviceUid'],
         'SERVICE_GID': facts['serviceGid'],
         'NODE_SHA256': facts['nodeSha256'],
-        'SYSTEM_BWRAP_SHA256': facts['systemBwrapSha256'],
         'NODE_ARCH': machine,
-        'FIRST_SIGNER_KEY_PATH': signer_keys[0],
         'LABEL': chosen,
         'OLD_LABEL': running_label,
         'OLD_PREFIX': prefix,
@@ -411,8 +396,6 @@ def interpret_discovery(facts, instance, label=None):
         'ORIGINAL_CONTEXT_WINDOW': model['contextWindow'],
         'ORIGINAL_MAX_TOKENS': model['maxTokens'],
         'ORIGINAL_PUBLIC_FETCH_BYTES': fetch_bytes,
-        'FIRST_TOOLS': '0' if facts.get('capabilityDeploymentPresent', True) else '1',
-        'NEW_CAPABILITY_REFS_JSON': json.dumps([] if facts.get('capabilityDeploymentPresent', True) else list(FIRST_TOOLS_CAPABILITY_REFS), separators=(',', ':')),
         'DISCOVERED_CONFIG_SHA256': facts.get('configSha256'),
         'DISCOVERED_UNIT_SHA256': facts.get('unitSha256'),
         'SOURCE_CACHE_COMMITS': sorted(commit for commit in facts.get('sourceCacheCommits', []) if re.fullmatch(r'[0-9a-f]{40}', commit)),
@@ -616,45 +599,6 @@ def material_cache(instance):
     return json.dumps(setting, sort_keys=True, separators=(',', ':'))
 
 
-COMPOSITION_DIRECTORY = TEMPLATE / 'acceptance' / 'cloud'
-
-
-def composition_replacements():
-    script = ast.parse((COMPOSITION_DIRECTORY / 'prepare-composition-source.py').read_text())
-    found = [node.value for node in ast.walk(script) if isinstance(node, ast.Assign) and [getattr(target, 'id', None) for target in node.targets] == ['replacements']]
-    if len(found) != 1:
-        refuse('PACKET_COMPOSITION_REPLACEMENTS_UNREADABLE')
-    return ast.literal_eval(found[0])
-
-
-def composition_contract(commit):
-    contract = json.loads((COMPOSITION_DIRECTORY / 'composition-source-contract.json').read_text())
-    replacements = composition_replacements()
-    fixture, entry = contract['fixture'], contract['entry']
-    original = git('show', commit + ':' + fixture, binary=True)
-    text = original.decode()
-    for before, after in replacements.items():
-        if text.count(before) != 1:
-            refuse('PACKET_COMPOSITION_SCRATCH_PATH_CHANGED', before)
-        text = text.replace(before, after)
-    adapted = text.encode()
-    with tempfile.TemporaryDirectory() as scratch:
-        worktree = Path(scratch) / 'source'
-        git('worktree', 'add', '--quiet', '--detach', '--no-checkout', str(worktree), commit)
-        try:
-            subprocess.run(['git', '-C', str(worktree), 'checkout', '--quiet', commit, '--', fixture], capture_output=True, check=True)
-            (worktree / fixture).write_bytes(adapted)
-            patch = subprocess.run(['git', '-C', str(worktree), 'diff', '--no-ext-diff', '--full-index', 'HEAD', '--', fixture], capture_output=True, check=True).stdout
-        finally:
-            git('worktree', 'remove', '--force', str(worktree))
-    return {
-        'COMPOSITION_ORIGINAL_FIXTURE_SHA256': sha(original),
-        'COMPOSITION_ADAPTED_FIXTURE_SHA256': sha(adapted),
-        'COMPOSITION_PATCH_SHA256': sha(patch),
-        'COMPOSITION_ENTRY_SHA256': sha(git('show', commit + ':' + entry, binary=True)),
-    }
-
-
 def base_parameters(instance, commit, date, discovered):
     targets = instance['configTargets']
     label = discovered['LABEL']
@@ -684,7 +628,6 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush')),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),
         'STARTUP_PHASE_BASELINE_MS': startup_phase_baseline(instance),
-        **composition_contract(commit),
     }
 
 
@@ -710,41 +653,7 @@ def schema_parameters(parameters, s0):
     return {'CURRENT_SCHEMA': current, 'PREVIOUS_SCHEMA': current - 1, 'MIGRATION_LEDGER': json.dumps(ledger, separators=(',', ':'))}
 
 
-CONDITION_LINE = re.compile(r'^__PKT_(WHEN_[A-Z0-9_]+|OTHERWISE|END_WHEN)__[ \t]*$')
-
-
-def select_conditional_blocks(text, parameters, where):
-    kept, state = [], None
-    for line in text.splitlines(keepends=True):
-        match = CONDITION_LINE.match(line.rstrip('\r\n'))
-        if match is None:
-            if state is None or state['active']:
-                kept.append(line)
-            continue
-        word = match.group(1)
-        if word.startswith('WHEN_'):
-            if state is not None:
-                refuse('PACKET_CONDITION_NESTED', where)
-            key = word[5:]
-            if key not in parameters:
-                refuse('PACKET_PARAMETER_MISSING', key + ' in ' + where)
-            state = {'condition': str(parameters[key]) == '1', 'active': str(parameters[key]) == '1', 'otherwise': False}
-        elif word == 'OTHERWISE':
-            if state is None or state['otherwise']:
-                refuse('PACKET_CONDITION_UNBALANCED', where)
-            state['otherwise'] = True
-            state['active'] = not state['condition']
-        else:
-            if state is None:
-                refuse('PACKET_CONDITION_UNBALANCED', where)
-            state = None
-    if state is not None:
-        refuse('PACKET_CONDITION_UNBALANCED', where)
-    return ''.join(kept)
-
-
 def substitute(text, parameters, where):
-    text = select_conditional_blocks(text, parameters, where)
     def value(match):
         key = match.group(0)[6:-2]
         if key not in parameters:
@@ -883,30 +792,7 @@ def fill_draft(packet, values):
     draft_path.write_text(json.dumps(filled, ensure_ascii=False, indent=2) + '\n')
 
 
-def adapter_drift(packet, commit):
-    manifest = json.loads((packet / ADAPTATION_MANIFEST).read_text())
-    drifted = []
-    for adapter in manifest['adapters']:
-        if sha(git('show', commit + ':' + adapter['source'], binary=True)) != adapter['sourceSha256']:
-            drifted.append(adapter['source'])
-    return drifted
-
-
-def packet_member(staged_path):
-    marker = '/packet/'
-    member = staged_path.split(marker, 1)[-1]
-    if staged_path.count(marker) != 1 or member.startswith('/') or '..' in member.split('/'):
-        refuse('PACKET_STAGED_PATH_OUTSIDE_PACKET', staged_path)
-    return member
-
-
 def regenerate_hashes(packet):
-    draft_path = packet / CLOUD_INPUTS
-    manifest = json.loads(draft_path.read_text())
-    for relative in manifest['files']:
-        manifest['files'][relative] = file_sha(packet / 'acceptance/cloud' / relative)
-    manifest['cleanupHelper']['sha256'] = file_sha(packet / packet_member(manifest['cleanupHelper']['path']))
-    draft_path.write_text(json.dumps(manifest, indent=2) + '\n')
     for name, root in OWNED_SUMS.items():
         lines = []
         for line in (packet / name).read_text().splitlines():
@@ -929,15 +815,10 @@ def set_old_config(packet, value):
 
 
 def read_s0(instance, scripts, output, hostname):
-    collector = (scripts / 'signing/collect-system-tools.mjs').read_bytes()
-    pinned = re.findall(rb'verifierSha256: "([0-9a-f]{64})"', collector)
-    if len(pinned) != 1 or pinned[0].decode() != file_sha(scripts / 'signing/cloud-system-tool-bindings.mjs'):
-        refuse('PACKET_S0_VERIFIER_CHANGED')
     hostname = shlex.quote(hostname)
     fixed = instance['fixedByTemplate']
     commands = {
         's0-db-readback': ('s0-db/read-s0-db.mjs', 'test "$(hostname)" = ' + hostname + ' && umask 022 && /usr/sbin/runuser -u ' + shlex.quote(fixed['serviceAccount']) + ' -- env -i HOME=' + shlex.quote(fixed['stateRoot']) + ' PATH=/opt/himawari/node/bin:/usr/bin:/bin LANG=C.UTF-8 /opt/himawari/node/bin/node --no-global-search-paths --input-type=module -'),
-        'system-tools-observed': ('signing/collect-system-tools.mjs', 'test "$(hostname)" = ' + hostname + ' && /opt/himawari/node/bin/node --no-global-search-paths --input-type=module -'),
         'npm-observed': ('acceptance/helpers/observe-production-npm.py', 'test "$(hostname)" = ' + hostname + ' && /usr/bin/python3 -I - --approved-' + npm_observer_label(scripts) + '-production-npm-readonly-observation'),
     }
     output.mkdir(parents=True, exist_ok=True)
@@ -1135,7 +1016,7 @@ class Hermes:
             'tar -xzf ' + shlex.quote(remote) + ' -C ' + shlex.quote(checks),
             'rmdir ' + shlex.quote(checks + '/packet/materials'),
             'ln -s ' + shlex.quote(self.work + '/materials') + ' ' + shlex.quote(checks + '/packet/materials'),
-            'HIMAWARI_CI_PYTHON=' + shlex.quote(self.settings['tools'] + '/python/python/bin/python3') + ' /usr/bin/python3 -I ' + shlex.quote(self.scripts + '/run-packet-checks.py') + ' ' + shlex.quote(checks + '/packet') + ' --node ' + shlex.quote(self.settings['tools'] + '/bin/node') + ' --source ' + shlex.quote(self.settings['source']) + ' --logs ' + shlex.quote(checks + '/logs') + ' --record ' + shlex.quote(checks + '/record.json') + ' --pi-tools ' + shlex.quote(self.settings['piToolBin']),
+            'HIMAWARI_CI_PYTHON=' + shlex.quote(self.settings['tools'] + '/python/python/bin/python3') + ' /usr/bin/python3 -I ' + shlex.quote(self.scripts + '/run-packet-checks.py') + ' ' + shlex.quote(checks + '/packet') + ' --node ' + shlex.quote(self.settings['tools'] + '/bin/node') + ' --source ' + shlex.quote(self.settings['source']) + ' --logs ' + shlex.quote(checks + '/logs') + ' --record ' + shlex.quote(checks + '/record.json'),
         ]))
 
     def cleanup(self):
@@ -1238,9 +1119,6 @@ def reuse_materials(previous, commit, materials, parameters):
 
 def assemble(packet, parameters, materials):
     render(packet, parameters)
-    drifted = adapter_drift(packet, parameters['COMMIT'])
-    if drifted:
-        refuse('PACKET_ADAPTER_SOURCE_CHANGED', drifted)
     fill_draft(packet, candidate_values(packet, parameters['COMMIT'], materials))
     regenerate_hashes(packet)
     (packet / PARAMETERS).write_text(json.dumps(dict(sorted(parameters.items())), indent=2) + '\n')
@@ -1258,7 +1136,7 @@ module = types.ModuleType('workspace_grant_binding')
 exec(compile(payload['module'], 'workspace-grant-binding.py', 'exec'), module.__dict__)
 account = pwd.getpwnam(payload['serviceAccount'])
 try:
-    checked, problems = module.check_production_authorization(payload['frozen'], payload['s0'], new_capability_refs=payload['newCapabilityRefs'], configuration_path=payload['configuration'], service_uid=account.pw_uid, service_gid=account.pw_gid)
+    checked, problems = module.check_production_authorization(payload['frozen'], payload['s0'], configuration_path=payload['configuration'], service_uid=account.pw_uid, service_gid=account.pw_gid)
 except Exception as error:
     problems = [module.problem_code(error)]
 with open(payload['unitPath'], 'rb') as source:
@@ -1273,7 +1151,6 @@ const problems = [];
 const original = JSON.parse(readFileSync(payload.configuration, 'utf8'));
 const common = await import(payload.module);
 const steps = [['staticRootConfiguration', () => common.staticRootConfiguration(original)]];
-if (payload.firstTools) steps.push(['routeIdentity', () => common.routeIdentity(original, payload.plan)]);
 for (const [name, run] of steps) {
   try { run(); } catch (error) { problems.push(name + ':' + String(error.code === 'ERR_ASSERTION' ? error.message : error).split('\\n')[0]); }
 }
@@ -1292,13 +1169,11 @@ def remote_json(instance, remote, payload, code):
 def rehearse_production_data(packet, instance, parameters):
     fixed = instance['fixedByTemplate']
     frozen = json.loads((packet / 'inputs/bindings.json').read_text())
-    new_refs = json.loads(parameters['NEW_CAPABILITY_REFS_JSON'])
     host = 'test "$(hostname)" = ' + shlex.quote(parameters['HOSTNAME']) + ' && '
-    signing = remote_json(instance, host + '/usr/bin/python3 -I -c ' + shlex.quote(REHEARSAL_DRIVER), {
-        'module': (packet / 'signing/workspace-grant-binding.py').read_text(),
+    authorization = remote_json(instance, host + '/usr/bin/python3 -I -c ' + shlex.quote(REHEARSAL_DRIVER), {
+        'module': (packet / 'inputs/workspace-grant-binding.py').read_text(),
         'frozen': frozen,
         's0': json.loads((packet / 'inputs/s0-db-readback.json').read_text()),
-        'newCapabilityRefs': new_refs,
         'serviceAccount': fixed['serviceAccount'],
         'configuration': fixed['config'],
         'unitPath': fixed['unitPath'],
@@ -1306,13 +1181,11 @@ def rehearse_production_data(packet, instance, parameters):
     maintenance = remote_json(instance, host + shlex.quote(fixed['nodePath']) + ' --no-global-search-paths --input-type=module -e ' + shlex.quote(MAINTENANCE_REHEARSAL_DRIVER), {
         'module': (packet / 'maintenance/maintenance-common.mjs').resolve().as_uri(),
         'configuration': fixed['config'],
-        'firstTools': bool(new_refs),
-        'plan': frozen['workspace'],
     }, 'PACKET_PRODUCTION_REHEARSAL_OUTPUT_INVALID')
-    problems = (signing.get('problems') or []) + (maintenance.get('problems') or [])
-    if problems or signing.get('passed') is not True or maintenance.get('passed') is not True:
+    problems = (authorization.get('problems') or []) + (maintenance.get('problems') or [])
+    if problems or authorization.get('passed') is not True or maintenance.get('passed') is not True:
         refuse('PACKET_PRODUCTION_REHEARSAL_FAILED', ' '.join(problems or ['unknown']))
-    return {'signing': signing, 'maintenance': maintenance}
+    return {'authorization': authorization, 'maintenance': maintenance}
 
 
 def freeze(packet, instance):

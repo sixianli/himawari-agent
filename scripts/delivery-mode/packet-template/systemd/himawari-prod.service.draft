@@ -13,12 +13,10 @@ WorkingDirectory=/var/lib/himawari/state
 Environment=PATH=/opt/himawari/node/bin:/usr/bin:/bin
 Environment=HOME=/var/lib/himawari/state
 Environment=LANG=C.UTF-8
-Environment=HIMAWARI_RUNTIME_PROTECTION_FILE=/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/runtime-protection.json
 UnsetEnvironment=TMPDIR
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
-ExecStartPre=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/cloud-protected-prepare.mjs --prepare /etc/himawari/config.json
 ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/pair-supervisor.mjs --prefix /opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__ --config /etc/himawari/config.json --worker-token-file /var/lib/himawari/state/secrets/worker-token.json
 Restart=on-failure
 RestartSec=10s
