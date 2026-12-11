@@ -424,7 +424,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
   }, 120_000);
 
   afterAll(async () => {
-    for (const ownerId of [owner, stranger])
+    for (const ownerId of [owner, stranger, "deploy-check-a", "deploy-check-b"])
       await manager.deleteComputer(ownerId).catch(() => undefined);
     await closeServer();
     await manager.close();

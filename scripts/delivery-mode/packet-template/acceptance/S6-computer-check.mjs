@@ -6,7 +6,7 @@ const [configPath = "/etc/himawari/config.json", runtime = "/opt/himawari/releas
 const runner = "/opt/himawari/node_modules/@himawari-agent/agent-service/dist/capability-programs/container-pi-main.js";
 const workspace = "/home/himawari/workspace";
 const deadlineMs = 240000;
-const owners = { a: "deploy-check-__PKT_LABEL__-a", b: "deploy-check-__PKT_LABEL__-b" };
+const owners = { a: "deploy-check-a", b: "deploy-check-b" };
 const mark = `deploy-check-${randomBytes(8).toString("hex")}`;
 
 function fail(code, detail) {
