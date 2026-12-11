@@ -8,6 +8,7 @@ import UIKit
 enum ScrollBench {
     static let argument = "-HimawariScrollBench"
     static let resultFile = "himawari-scroll-bench.json"
+    static let startedFile = "himawari-scroll-bench.started"
     static let speed: CGFloat = 2400
     static let settleSeconds = 3.0
 
@@ -90,6 +91,11 @@ enum ScrollBench {
 
     static var requested: Target? {
         requestedLabel.flatMap(Target.init(rawValue:))
+    }
+
+    static func markStarted() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(startedFile)
+        try? Data().write(to: file, options: .atomic)
     }
 
     static func write(_ report: ScrollReport, load: String) {
@@ -411,6 +417,7 @@ final class ScrollDriver: NSObject {
             finish = continuation
             started = CACurrentMediaTime()
             report.cpu.start()
+            ScrollBench.markStarted()
             scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
             link.add(to: .main, forMode: .common)
@@ -504,6 +511,7 @@ final class IdleDriver: NSObject {
         await withCheckedContinuation { continuation in
             finish = continuation
             report.cpu.start()
+            ScrollBench.markStarted()
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
             link.add(to: .main, forMode: .common)
             self.link = link
