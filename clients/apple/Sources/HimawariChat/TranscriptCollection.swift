@@ -94,6 +94,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var threadId: String?
     private var look: Look?
     private let heights = TranscriptHeights()
+    private var restyles = 0
 
     private struct Look: Equatable {
         let colorScheme: ColorScheme
@@ -132,7 +133,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         view.sizeChanged = { [weak self] in self?.contentSizeChanged() }
         view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (_: TranscriptCollectionView, _: UITraitCollection) in
-            self?.redrawAll()
+            self?.restyle()
         }
         sizeWatch = view.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.contentSizeChanged() }
@@ -175,7 +176,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
-        if lookChanged { heights.removeAll() }
         self.look = look
         self.environment = environment
         actions = transcript.actions
@@ -190,15 +190,16 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             view.verticalScrollIndicatorInsets = insets
         }
 
-        let expanded = transcript.models.flatMap(AnswerParts.split)
-        let newOrder = expanded.map(\.itemId)
+        let newOrder = transcript.models.map(\.row.id)
         var newModels: [String: ChatRowModel] = [:]
-        for model in expanded { newModels[model.itemId] = model }
-        let changed = newOrder.filter { id in lookChanged ? models[id] != nil : models[id].map { $0 != newModels[id] } ?? false }
+        for model in transcript.models { newModels[model.row.id] = model }
+        let changed = newOrder.filter { id in models[id].map { $0 != newModels[id] } ?? false }
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
         let keepFromBottom = prepended ? view.contentSize.height - view.contentOffset.y : nil
         let stayPinned = pinned || !landed
         models = newModels
+        useAnswerStyle(transcript.models, environment: environment)
+        if lookChanged { restyle() }
 
         if newOrder != order {
             let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
@@ -262,6 +263,35 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
 
+    private static func answerText(_ model: ChatRowModel) -> String? {
+        guard case let .message(message) = model.row, message.role == .agent else { return nil }
+        return model.text
+    }
+
+    private func useAnswerStyle(_ rows: [ChatRowModel], environment: EnvironmentValues) {
+        guard let herWidth = rows.first?.herWidth else { return }
+        let style = AnswerStyle.make(width: AnswerStyle.contentWidth(herWidth: herWidth, dynamicType: environment.dynamicTypeSize), environment: environment, muted: false)
+        guard AnswerLayouts.shared.use(style) else { return }
+        let texts = rows.compactMap(Self.answerText)
+        Task.detached(priority: .userInitiated) {
+            AnswerLayouts.shared.prepare(texts, style: style)
+        }
+    }
+
+    private func restyle() {
+        let texts = order.compactMap { models[$0] }.compactMap(Self.answerText)
+        let style = AnswerLayouts.shared.current
+        restyles += 1
+        let wanted = restyles
+        Task { [weak self] in
+            await Task.detached(priority: .userInitiated) {
+                AnswerLayouts.shared.prepare(texts, style: style)
+            }.value
+            guard let self, self.restyles == wanted else { return }
+            self.redrawAll()
+        }
+    }
+
     private func redrawAll() {
         guard let view, let source, !order.isEmpty else { return }
         heights.removeAll()
@@ -300,6 +330,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        AnswerPainter.moving = true
         userMoving = true
         userHasScrolled = true
         userScrolled()
@@ -322,6 +353,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        AnswerPainter.moving = false
         userMoving = false
         guard let view else { return }
         pinned = latestOffset(in: view) - view.contentOffset.y <= 1
@@ -329,6 +361,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         guard let view, !decelerate else { return }
+        AnswerPainter.moving = false
         userMoving = false
         pinned = latestOffset(in: view) - view.contentOffset.y <= 1
     }
@@ -358,6 +391,10 @@ public final class TranscriptCost {
         let spent = CACurrentMediaTime() - started
         layoutSeconds += spent
         longestLayoutSeconds = max(longestLayoutSeconds, spent)
+    }
+
+    public var answerLayoutsBuiltWhileShowing: Int {
+        AnswerLayouts.shared.builtWhileShowing
     }
 
     public func resetLongest() {
@@ -437,67 +474,6 @@ final class TranscriptCell: UICollectionViewCell {
             heights.remember(attributes.size.height, of: key, model: model, width: width)
         }
         return attributes
-    }
-}
-enum AnswerParts {
-    static let partCharacters = 360
-
-    static func split(_ model: ChatRowModel) -> [ChatRowModel] {
-        guard case let .message(message) = model.row, message.role == .agent, !model.selecting, let text = model.text else { return [model] }
-        let ranges = chunks(AnswerMarkdown.blocks(text))
-        guard ranges.count > 1 else { return [model] }
-        return ranges.enumerated().map { index, range in
-            var part = model
-            part.part = AnswerPart(blocks: range, first: index == 0, last: index == ranges.count - 1)
-            if index > 0 {
-                part.placement = BubblePlacement(timeAbove: nil, gapAbove: .none)
-            }
-            return part
-        }
-    }
-
-    static func chunks(_ blocks: [AnswerBlock]) -> [Range<Int>] {
-        var ranges: [Range<Int>] = []
-        var start = 0
-        var size = 0
-        for (index, block) in blocks.enumerated() {
-            let weight = characters(of: block)
-            let alone = isHeavy(block)
-            if index > start, alone || size + weight > partCharacters {
-                ranges.append(start..<index)
-                start = index
-                size = 0
-            }
-            size += weight
-            if alone {
-                ranges.append(start..<(index + 1))
-                start = index + 1
-                size = 0
-            }
-        }
-        if start < blocks.count { ranges.append(start..<blocks.count) }
-        return ranges
-    }
-
-    private static func isHeavy(_ block: AnswerBlock) -> Bool {
-        switch block {
-        case .code, .table: true
-        default: false
-        }
-    }
-
-    private static func characters(of block: AnswerBlock) -> Int {
-        AnswerText.inlineSources(of: [block]).reduce(0) { $0 + $1.count } + {
-            if case let .code(_, text) = block { return text.count }
-            return 0
-        }()
-    }
-}
-
-extension ChatRowModel {
-    var itemId: String {
-        guard let part, !part.first else { return row.id }
-        return "\(row.id)#\(part.blocks.lowerBound)"
     }
 }
 

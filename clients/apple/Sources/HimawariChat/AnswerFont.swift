@@ -20,14 +20,14 @@ enum AnswerFont {
         return urls.count == 2 && urls.allSatisfy { CTFontManagerRegisterFontsForURL($0 as CFURL, .process, nil) }
     }()
 
-    @MainActor private static var made: [String: CTFont] = [:]
+    private static let madeLock = NSLock()
+    nonisolated(unsafe) private static var made: [String: CTFont] = [:]
 
-    @MainActor
     static func make(size: CGFloat, semibold: Bool) -> CTFont {
         let key = "\(size)-\(semibold)"
-        if let font = made[key] { return font }
+        if let font = madeLock.withLock({ made[key] }) { return font }
         let font = build(size: size, semibold: semibold)
-        made[key] = font
+        madeLock.withLock { made[key] = font }
         return font
     }
 

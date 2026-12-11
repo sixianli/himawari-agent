@@ -1,5 +1,8 @@
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public enum IconName: String, CaseIterable, Sendable {
     case addressBook = "address-book"
@@ -368,3 +371,22 @@ public struct ThirdPartyLicense: Identifiable, Sendable {
         return ThirdPartyLicense(id: id, name: name, version: version, text: text)
     }
 }
+
+public enum MenuGlyph: String, CaseIterable, Sendable {
+    case reply = "arrowshape.turn.up.left"
+    case copy = "doc.on.doc"
+    case copied = "checkmark"
+    case select = "text.cursor"
+    case why = "questionmark.circle"
+    case steps = "list.bullet"
+}
+
+#if canImport(UIKit)
+extension MenuGlyph {
+    public var image: UIImage? { UIImage(systemName: rawValue) }
+
+    public func image(textStyle: UIFont.TextStyle) -> UIImage? {
+        UIImage(systemName: rawValue, withConfiguration: UIImage.SymbolConfiguration(textStyle: textStyle))
+    }
+}
+#endif

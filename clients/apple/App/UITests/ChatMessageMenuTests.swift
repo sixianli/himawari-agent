@@ -74,6 +74,37 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertLessThan(copied.count, whole.count / 2, "select text still selects the whole answer instead of the word under the finger, it copied \(copied)")
     }
 
+    func testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu() {
+        let app = DemoApp.launch("next-2-chat-format")
+        let list = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "太赶")).firstMatch
+        let table = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "只剩靠过道")).firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the list in the answer is not on screen")
+        XCTAssertTrue(table.waitForExistence(timeout: 10), "the table in the answer is not on screen")
+        for _ in 0 ..< 6 where !(table.isHittable && list.isHittable) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: table.frame.minY > app.frame.midY ? 0.7 : 0.4))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: table.frame.minY > app.frame.midY ? 0.5 : 0.6)))
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { table.isHittable }, "the table cannot be touched: \(table.frame) in \(app.frame)")
+        Thread.sleep(forTimeInterval: 1)
+        let window = app.windows.firstMatch
+        guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
+        let frame = window.frame
+        let page = PixelSample.color(of: image, in: frame, at: CGPoint(x: frame.minX + 2, y: list.frame.maxY))
+        let inside = list.frame.minX - 4
+        let seam = stride(from: list.frame.maxY + 1, to: table.frame.minY - 1, by: 1).filter { y in
+            PixelSample.color(of: image, in: frame, at: CGPoint(x: inside, y: y)).close(to: page)
+        }
+        attachScreenshot("long-answer-one-bubble", app: app)
+        XCTAssertTrue(list.frame.maxY < table.frame.minY, "the list is not above the table: \(list.frame) \(table.frame)")
+        XCTAssertFalse(PixelSample.color(of: image, in: frame, at: CGPoint(x: inside, y: list.frame.midY)).close(to: page), "the answer has no bubble behind it")
+        XCTAssertTrue(seam.isEmpty, "the answer is split into separate bubbles: the page shows through between the list and the table at \(seam.count) rows")
+        let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
+        XCTAssertTrue(DemoApp.longPress(table, for: 1.5, until: copy), "long-pressing the table did not open the answer's menu")
+        Thread.sleep(forTimeInterval: 0.8)
+        attachScreenshot("long-answer-lifted-whole", app: app)
+    }
+
     private func choose(_ key: String, fromTheMenuOf text: String, in app: XCUIApplication) {
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer \(text) is not on screen")
@@ -81,5 +112,40 @@ final class ChatMessageMenuTests: XCTestCase {
         let item = app.buttons[SourceText.zh(module, key)].firstMatch
         XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: item), "long-pressing the answer did not offer \(SourceText.zh(module, key))")
         item.tap()
+    }
+}
+
+enum PixelSample {
+    struct RGB {
+        let red: Int
+        let green: Int
+        let blue: Int
+
+        func close(to other: RGB) -> Bool {
+            abs(red - other.red) <= 2 && abs(green - other.green) <= 2 && abs(blue - other.blue) <= 2
+        }
+    }
+
+    static func color(of image: CGImage, in frame: CGRect, at point: CGPoint) -> RGB {
+        let scale = CGFloat(image.width) / frame.width
+        let x = min(max(0, Int(((point.x - frame.minX) * scale).rounded())), image.width - 1)
+        let y = min(max(0, Int(((point.y - frame.minY) * scale).rounded())), image.height - 1)
+        let onePixel = 1
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: onePixel,
+                height: onePixel,
+                bitsPerComponent: 8,
+                bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+            return true
+        }
+        guard drawn else { return RGB(red: -100, green: -100, blue: -100) }
+        return RGB(red: Int(pixel[0]), green: Int(pixel[1]), blue: Int(pixel[2]))
     }
 }

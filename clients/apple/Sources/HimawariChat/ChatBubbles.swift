@@ -20,7 +20,10 @@ struct BubbleBackground: ViewModifier {
         switch side {
         case .her:
             content
-                .contentShape(Rectangle())
+                .padding(.horizontal, paddingX)
+                .padding(.vertical, paddingY)
+                .background(Color.hmBubble, in: shape)
+                .contentShape(shape)
                 .menuPreviewShape(shape)
                 .messageMenu(menu)
                 .recordsPressPoint()

@@ -872,13 +872,6 @@ struct ChatRowModel: Equatable {
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
-    var part: AnswerPart?
-}
-
-struct AnswerPart: Equatable {
-    let blocks: Range<Int>
-    let first: Bool
-    let last: Bool
 }
 
 struct ChatRowActions {
@@ -915,7 +908,7 @@ struct ChatRowView: View, @MainActor Equatable {
             }
             content
         }
-        .padding(.top, model.part.map { $0.first ? Self.gap(model.placement.gapAbove) : DesignTokens.Chat.answerBlockGap } ?? Self.gap(model.placement.gapAbove))
+        .padding(.top, Self.gap(model.placement.gapAbove))
     }
 
     private static func gap(_ gap: BubbleGap) -> CGFloat {
@@ -938,7 +931,7 @@ struct ChatRowView: View, @MainActor Equatable {
                         .padding(-DesignTokens.Chat.replyQuoteGap)
                 }
                 .task(id: message.messageId) {
-                    if message.role == .agent, model.part?.first ?? true, let runId = message.runId { await actions.showExecution(runId) }
+                    if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
         case let .process(runId, line, failed, since, resendable):
             if resendable {
@@ -995,19 +988,16 @@ struct ChatRowView: View, @MainActor Equatable {
         let text = model.text ?? ""
         switch message.role {
         case .agent:
-            let last = model.part?.last ?? true
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
-                HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: last ? BubbleDates.date(message.committedAt) : nil, blockRange: model.part?.blocks)
-                if last, !message.files.isEmpty {
+                HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                if !message.files.isEmpty {
                     MessageFilesView(files: message.files, open: actions.openFile)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
-                if last {
-                    ForEach(message.memoryNotices) { notice in
-                        MemoryNoticeLine(notice: notice)
-                    }
+                ForEach(message.memoryNotices) { notice in
+                    MemoryNoticeLine(notice: notice)
                 }
-                if last, let options = message.options, !model.optionsAnswered {
+                if let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
@@ -1119,7 +1109,9 @@ struct HerBubble: View {
     var selecting = false
     var endSelect: () -> Void = {}
     var sentAt: Date?
-    var blockRange: Range<Int>?
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #endif
 
     var body: some View {
         content
@@ -1145,8 +1137,13 @@ struct HerBubble: View {
     }
 
     private var answer: some View {
-        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu, blockRange: blockRange)
+        #if os(iOS)
+        AnswerBody(text: text, streaming: streaming, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), copyCode: copyCode, codeMenu: codeMenu)
             .bubble(.her, menu: menu)
+        #else
+        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu)
+            .bubble(.her, menu: menu)
+        #endif
     }
 }
 
