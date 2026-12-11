@@ -17,6 +17,18 @@ on:
         type: choice
         default: all
         options: [all, iphone-e2e, scroll]
+      app_ref:
+        description: 只跑滚动时，被测的 App 用哪个提交编（空着就用这次运行的分支）
+        type: string
+        default: ""
+      compare_to:
+        description: 只跑滚动时，同一台机器上拿哪个提交做对照
+        type: string
+        default: origin/main
+      loads:
+        description: 只跑滚动时，跑哪些场景（逗号分隔，空着跑全部；老提交里没有的场景别填）
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -364,40 +376,43 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: 分支上手动跑时，同一台机器再编一份 main 做对照
+      - name: 分支上手动跑时，同一台机器再编一份对照版（默认 main）
         if: ${{ github.ref != 'refs/heads/main' }}
+        env:
+          COMPARE_TO: ${{ inputs.compare_to || 'origin/main' }}
         run: |
-          git worktree add "$RUNNER_TEMP/main-src" origin/main
+          git worktree add "$RUNNER_TEMP/main-src" "$(git rev-parse --verify "$COMPARE_TO^{commit}")"
           xcodebuild build -project "$RUNNER_TEMP/main-src/clients/apple/App/Himawari.xcodeproj" -scheme Himawari -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-main" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SWIFT_OPTIMIZATION_LEVEL=-O COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO -quiet
       - name: 编译开了优化的调试版 iPhone App（模拟器）
-        run: >-
-          xcodebuild build
-          -project clients/apple/App/Himawari.xcodeproj
-          -scheme Himawari
-          -configuration Debug
-          -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath "$RUNNER_TEMP/dd"
-          ARCHS=arm64
-          ONLY_ACTIVE_ARCH=YES
-          SWIFT_OPTIMIZATION_LEVEL=-O
-          COMPILER_INDEX_STORE_ENABLE=NO
-          CODE_SIGNING_ALLOWED=NO
-          -quiet
+        env:
+          APP_REF: ${{ inputs.app_ref }}
+        run: |
+          project=clients/apple/App/Himawari.xcodeproj
+          if [ -n "$APP_REF" ]; then
+            git worktree add "$RUNNER_TEMP/app-src" "$(git rev-parse --verify "$APP_REF^{commit}")"
+            project="$RUNNER_TEMP/app-src/$project"
+          fi
+          xcodebuild build -project "$project" -scheme Himawari -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SWIFT_OPTIMIZATION_LEVEL=-O COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO -quiet
       - name: 长对话上下滚动，量掉帧
+        env:
+          LOADS: ${{ inputs.loads || 'baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background
+          --loads "$LOADS"
           --runs 2
           --max-worst-ms 2000
           --profile realistic
           --out "$RUNNER_TEMP/scroll-bench"
-      - name: 同一台机器上 main 版跑同样的滚动，做改前对照
+      - name: 同一台机器上对照版跑同样的滚动，做改前对照
         if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+        env:
+          LOADS: ${{ inputs.loads || 'baseline,realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,idle-realistic,idle-realistic-still,idle-answering,idle-background' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd-main/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads baseline,realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,idle-realistic,idle-realistic-still,idle-answering,idle-background
+          --loads "$LOADS"
+          --profile realistic
           --runs 2
           --max-worst-ms 100000
           --out "$RUNNER_TEMP/scroll-bench/main"
@@ -409,6 +424,7 @@ jobs:
             ${{ runner.temp }}/scroll-bench/*.json
             ${{ runner.temp }}/scroll-bench/*.txt
             ${{ runner.temp }}/scroll-bench/main/*.json
+            ${{ runner.temp }}/scroll-bench/main/*.txt
           if-no-files-found: ignore
   claim:
     name: apple/claim

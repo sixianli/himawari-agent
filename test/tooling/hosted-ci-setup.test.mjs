@@ -310,17 +310,32 @@ describe("iPhone 工作流", () => {
   });
   it("滚动测速作业用开了优化的调试版跑长对话滚动脚本，并上传结果", () => {
     const steps = workflow.jobs.scroll.steps;
-    const build = steps.find((step) => step.run?.startsWith("xcodebuild build"))?.run ?? "";
+    const build =
+      steps.find((step) => step.run?.includes("xcodebuild build") && !step.if)?.run ?? "";
     expect(build).toContain("-scheme Himawari ");
     expect(build).toContain("SWIFT_OPTIMIZATION_LEVEL=-O");
     expect(build).toContain("CODE_SIGNING_ALLOWED=NO");
-    const bench =
-      steps.find((step) => step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"))
-        ?.run ?? "";
-    expect(bench).toContain("--loads baseline,realistic,");
-    expect(bench).toContain(",plain,");
-    expect(bench).toContain("idle-realistic-still");
+    const bench = steps.find((step) =>
+      step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"),
+    );
+    expect(bench?.run).toContain('--loads "$LOADS"');
+    expect(bench?.run).toContain("--profile realistic");
+    expect(bench?.env.LOADS).toContain("'baseline,realistic,");
+    expect(bench?.env.LOADS).toContain(",plain,");
+    expect(bench?.env.LOADS).toContain("idle-realistic-still");
     expect(steps.some((step) => step.with?.name === "scroll-bench")).toBe(true);
+  });
+  it("手动只跑滚动时可以指定被测提交和对照提交，在同一台机器上对照", () => {
+    const inputs = workflow.on.workflow_dispatch.inputs;
+    expect(Object.keys(inputs)).toEqual(expect.arrayContaining(["app_ref", "compare_to", "loads"]));
+    expect(inputs.compare_to.default).toBe("origin/main");
+    const steps = workflow.jobs.scroll.steps;
+    const compare = steps.find((step) => step.env?.COMPARE_TO);
+    expect(compare?.run).toContain('git worktree add "$RUNNER_TEMP/main-src"');
+    expect(compare?.run).toContain('"$COMPARE_TO^{commit}"');
+    const build = steps.find((step) => step.env?.APP_REF !== undefined);
+    expect(build?.run).toContain('"$APP_REF^{commit}"');
+    expect(build?.run).toContain('-derivedDataPath "$RUNNER_TEMP/dd"');
   });
   it("iPhone 作业的滚动门槛对照同机简单列表看掉帧，并给静止场景的主线程 CPU 设上限", () => {
     const gate =
