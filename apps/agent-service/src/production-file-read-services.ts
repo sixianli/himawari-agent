@@ -24,6 +24,7 @@ import type {
 import type { ProductionHostWeb } from "./production-host-web.js";
 import { configuredModelDisclosureIdentity } from "./production-model-disclosure.js";
 import { ProductionThreadArtifacts } from "./production-thread-artifacts.js";
+import { configuredRouteCapabilityFacts } from "./production-tool-actions.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 import { WebToolMemory } from "./web-tool-memory.js";
 import type { WorkspaceAutoAuthorization } from "./workspace-auto-authorization.js";
@@ -63,6 +64,8 @@ export function createProductionFileReadServices(options: {
     store: repository.authorizationStore(),
     capabilities: {
       inspect: async (ref) => {
+        const configured = configuredRouteCapabilityFacts(configuration.runPolicy, ref);
+        if (configured) return configured;
         const record = await capabilities.get(ref);
         const manifest = record?.declaration as CapabilityManifest | undefined;
         return record && manifest?.manifestVersion === "capability.v2"

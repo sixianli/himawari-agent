@@ -365,24 +365,21 @@ describe("ci-deploy.sh", () => {
     const output = child.stdout;
     const order = [
       "CI_DEPLOY_STALE_BACKUP\n",
-      "CI_DEPLOY_WRITEBACK_DEFAULTS_FOR_BACKUP\n",
-      "CI_DEPLOY_BACKUP_START\n",
       "CI_DEPLOY_WRITEBACK\n",
+      "CI_DEPLOY_BACKUP_START\n",
       "CI_DEPLOY_PREPARE",
     ].map((line) => output.indexOf(line));
     expect(order.every((at) => at > -1)).toBe(true);
     expect([...order].sort((left, right) => left - right)).toEqual(order);
     const log = readFileSync(`${repo}-remote.log`, "utf8");
     expect(log).toContain(
-      "printf 'vm.dirty_background_bytes = %s\\nvm.dirty_bytes = %s\\n' '16777216' '67108864' > /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -p /etc/sysctl.d/60-himawari-writeback.conf",
+      "printf 'vm.dirty_background_bytes = %s\\nvm.dirty_bytes = %s\\n' '4194304' '16777216' > /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -p /etc/sysctl.d/60-himawari-writeback.conf",
     );
     expect(log).toMatch(
       /systemctl set-property user-\$\{uid\}\.slice IOReadBandwidthMax= IOWriteBandwidthMax= CPUWeight=20/,
     );
     expect(log).not.toMatch(/BandwidthMax='/);
-    expect(log).toContain(
-      "rm -f /etc/sysctl.d/60-himawari-writeback.conf && /usr/sbin/sysctl -q -w vm.dirty_background_ratio=10 vm.dirty_ratio=20",
-    );
+    expect(log).not.toContain("vm.dirty_ratio");
     expect(log).toMatch(
       /systemctl list-units --type=service --state=active --plain --no-legend 'run-\*'.*grep -q 'himawari-backup run --reason pre-deploy'.*systemctl stop/,
     );

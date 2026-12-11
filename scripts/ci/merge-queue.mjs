@@ -244,8 +244,16 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (allow.includes(response.status)) return { status: response.status, data: null };
     const text = await response.text();
+    if (allow.includes(response.status)) {
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = { message: text.slice(0, 300) };
+      }
+      return { status: response.status, data };
+    }
     if (!response.ok)
       throw Object.assign(
         new Error(`MQ_GITHUB_${response.status} ${method} ${route} ${text.slice(0, 300)}`),
@@ -360,6 +368,40 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       const jobs = (data.jobs ?? []).filter((job) => job.name === requiredJobName);
       return jobs.length === 1 && jobs[0].status === "completed" ? jobs[0].conclusion : null;
     },
+    async refusalEvidence(number, head) {
+      const pull = await get(`/pulls/${number}`);
+      const names = requiredContexts.filter((entry) => entry.kind !== "status").map((e) => e.name);
+      const runs = [];
+      for (let page = 1; page <= 5; page += 1) {
+        const data = await get(`/commits/${head}/check-runs?per_page=100&page=${page}`);
+        const batch = data.check_runs ?? [];
+        runs.push(
+          ...batch
+            .filter((run) => run.head_sha === head && names.includes(run.name))
+            .map((run) => ({
+              name: run.name,
+              id: run.id,
+              status: run.status,
+              conclusion: run.conclusion,
+              startedAt: run.started_at,
+              completedAt: run.completed_at,
+              suite: run.check_suite?.id ?? null,
+              url: run.html_url,
+            })),
+        );
+        if (batch.length < 100) break;
+      }
+      const combined = await get(`/commits/${head}/status?per_page=100`);
+      return {
+        mergeableState: pull.mergeable_state ?? null,
+        mergeable: pull.mergeable ?? null,
+        runs,
+        statuses: (combined.statuses ?? []).map((entry) => ({
+          context: entry.context,
+          state: entry.state,
+        })),
+      };
+    },
     cancel: (runId) => send("POST", `/actions/runs/${runId}/cancel`, undefined, { allow: [409] }),
     async merge(number, sha) {
       for (let attempt = 1; ; attempt += 1) {
@@ -379,7 +421,8 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
           continue;
         }
         if (result.status === 200) return { merged: true };
-        if (attempt >= 4) return { merged: false, status: result.status };
+        if (attempt >= 4)
+          return { merged: false, status: result.status, message: result.data?.message ?? "" };
         await wait(5000 * attempt);
       }
     },
@@ -447,6 +490,29 @@ export function blockingChecks(states) {
 export const describeChecks = (states) =>
   states.map((entry) => `${entry.name}=${entry.state}`).join(",");
 
+export function describeRefusal({ status, message }, evidence) {
+  const lines = [`GitHub 回的原话（HTTP ${status}）：${message || "（没有内容）"}`];
+  lines.push(
+    `GitHub 眼里这个 PR 的状态：mergeable_state=${evidence.mergeableState}，mergeable=${evidence.mergeable}`,
+  );
+  const byName = new Map();
+  for (const run of evidence.runs) byName.set(run.name, [...(byName.get(run.name) ?? []), run]);
+  for (const { name } of requiredContexts) {
+    const runs = (byName.get(name) ?? []).sort((a, b) => a.id - b.id);
+    if (runs.length > 0)
+      lines.push(
+        `\`${name}\` 在这个提交上的全部记录（按编号从旧到新）：${runs
+          .map((run) => `#${run.id} ${run.conclusion ?? run.status}（检查套件 ${run.suite}）`)
+          .join("、")}`,
+      );
+  }
+  if (evidence.statuses.length > 0)
+    lines.push(
+      `提交状态：${evidence.statuses.map((entry) => `${entry.context}=${entry.state}`).join("、")}`,
+    );
+  return lines.join("\n");
+}
+
 export async function processQueue({
   github,
   repo,
@@ -508,7 +574,20 @@ export async function processQueue({
       const current = repo.fetchMain();
       if (current !== expected) return drop(`main-moved-during-merge after ${merged.join(",")}`);
       const result = await github.merge(pr.number, pr.head);
-      if (!result.merged) return drop(`merge-refused #${pr.number} status=${result.status}`);
+      if (!result.merged) {
+        const message = String(result.message ?? "")
+          .replace(/\s+/gu, " ")
+          .slice(0, 300);
+        log(`MQ_MERGE_REFUSED #${pr.number} status=${result.status} message=${message}`);
+        if (result.status === 405) {
+          const evidence = await github.refusalEvidence(pr.number, pr.head);
+          await eject(
+            pr.number,
+            `GitHub 在候选的完整 CI 通过后仍拒绝合并这个 PR，队列不会再自己重试（重试只会再被拒一次）。\n\n${describeRefusal(result, evidence)}`,
+          );
+        }
+        return drop(`merge-refused #${pr.number} status=${result.status} message=${message}`);
+      }
       const after = repo.fetchMain();
       const parents = repo.parents(after);
       if (

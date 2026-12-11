@@ -419,7 +419,6 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     tools = createProductionComputerTools({
       computers: new UserComputerClient(socketPath),
       runtimeRoot: () => RUNTIME_ROOT,
-      networkDomains: () => [],
     });
   }, 120_000);
 
