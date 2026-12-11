@@ -22,10 +22,20 @@ final class AvatarScene {
     private var stars: [(node: SCNNode, material: SCNMaterial, delay: Double)] = []
     private let faceSide: Int
     private let symbolSide: Int
+    private let shadowSide: Int
+    private var faces: [AvatarFeatures: CGImage] = [:]
+    private var shownFace: AvatarFeatures?
+    private var shownSymbol: (mood: AvatarMood, frame: Int)?
+    private(set) var facePaints = 0
+    private(set) var faceChanges = 0
+    static let faceSteps = 24.0
+    static let symbolFramesPerSecond = 15.0
+    static let keptFaces = 96
 
     init(pixels: Int) {
-        faceSide = max(128, min(512, pixels * 2))
+        faceSide = max(128, min(256, pixels * 3 / 2))
         symbolSide = max(64, min(256, pixels))
+        shadowSide = max(256, min(512, pixels * 4))
         scene.background.contents = nil
         scene.lightingEnvironment.contents = Self.environment()
         scene.lightingEnvironment.intensity = 0.35
@@ -70,10 +80,10 @@ final class AvatarScene {
         key.color = AvatarRGB(0xFFF3DF).cg()
         key.intensity = 2400
         key.castsShadow = true
-        key.shadowMode = .deferred
+        key.shadowMode = .forward
         key.shadowRadius = 5
-        key.shadowSampleCount = 16
-        key.shadowMapSize = CGSize(width: 1024, height: 1024)
+        key.shadowSampleCount = 4
+        key.shadowMapSize = CGSize(width: shadowSide, height: shadowSide)
         key.orthographicScale = 3
         key.shadowColor = AvatarRGB(0x3A1E08).cg(0.38)
         key.shadowBias = 0.02
@@ -360,11 +370,17 @@ final class AvatarScene {
             eye.scaler.simdScale = SIMD3(size, size * Float(pose.eyeOpenness), size)
             eye.holder.isHidden = pose.eyeOpenness <= 0.05
         }
-        faceMaterial.diffuse.contents = AvatarPainter.face(pose.face, side: faceSide)
+        showFace(pose.face.snapped(steps: Self.faceSteps))
         symbol.isHidden = !pose.mood.showsSymbol
         if pose.mood.showsSymbol {
-            symbolMaterial.diffuse.contents = AvatarPainter.symbol(for: pose.mood, time: pose.time, moodTime: pose.moodTime, side: symbolSide)
+            let frame = Int((pose.time * Self.symbolFramesPerSecond).rounded(.down))
+            if shownSymbol?.mood != pose.mood || shownSymbol?.frame != frame {
+                shownSymbol = (pose.mood, frame)
+                symbolMaterial.diffuse.contents = AvatarPainter.symbol(for: pose.mood, time: pose.time, moodTime: pose.moodTime, side: symbolSide)
+            }
             symbol.simdPosition = SIMD3(0, Float(pose.symbolY - 1.28), 0)
+        } else {
+            shownSymbol = nil
         }
         for (star, size) in zip(stars, pose.stars) {
             star.node.isHidden = size <= 0.01
@@ -372,6 +388,21 @@ final class AvatarScene {
             let turn = Float(pose.time * 0.8 + star.delay)
             star.material.diffuse.contentsTransform = Self.turn(turn)
         }
+    }
+
+    private func showFace(_ features: AvatarFeatures) {
+        guard features != shownFace else { return }
+        shownFace = features
+        faceChanges += 1
+        if let image = faces[features] {
+            faceMaterial.diffuse.contents = image
+            return
+        }
+        guard let image = AvatarPainter.face(features, side: faceSide) else { return }
+        facePaints += 1
+        if faces.count >= Self.keptFaces { faces.removeAll(keepingCapacity: true) }
+        faces[features] = image
+        faceMaterial.diffuse.contents = image
     }
 
     private static func turn(_ angle: Float) -> SCNMatrix4 {

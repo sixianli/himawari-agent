@@ -32,6 +32,17 @@ struct AvatarTests {
         #expect(poses.last.map { $0.face.smile < -0.5 } == true)
     }
 
+    @Test func theFaceIsRepaintedOnlyWhenItVisiblyChanges() {
+        let scene = AvatarScene(pixels: 108)
+        let motion = AvatarMotion(mood: .idle, seed: 7)
+        let frames = 20 * AvatarMotion.framesPerSecond
+        for _ in 0 ..< frames {
+            scene.apply(motion.step(1.0 / Double(AvatarMotion.framesPerSecond)))
+        }
+        #expect(scene.facePaints <= scene.faceChanges)
+        #expect(scene.facePaints < frames / 3, "idle repainted the face \(scene.facePaints) times in \(frames) frames")
+    }
+
     @Test func idleIsNeverFrozen() {
         let poses = run(.idle, seconds: 20)
         #expect(poses.contains { $0.face.open > 0.1 || abs($0.face.side) > 0.3 || $0.face.browA > 0.3 }, "no small action in 20 seconds of idle")

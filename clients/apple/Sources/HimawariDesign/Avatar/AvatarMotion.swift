@@ -61,7 +61,7 @@ struct AvatarRandom: Sendable {
     }
 }
 
-public struct AvatarFeatures: Sendable, Equatable {
+public struct AvatarFeatures: Sendable, Hashable {
     public var open: Double
     public var wide: Double
     public var smile: Double
@@ -77,6 +77,15 @@ public struct AvatarFeatures: Sendable, Equatable {
     public var blush: Double
     public var arc: Double
     public var arcDown: Double
+
+    public func snapped(steps: Double) -> AvatarFeatures {
+        let snap: (Double) -> Double = { ($0 * steps).rounded() / steps }
+        return AvatarFeatures(
+            open: snap(open), wide: snap(wide), smile: snap(smile), round: snap(round), tongue: snap(tongue),
+            cat: snap(cat), side: snap(side), poke: snap(poke), browA: snap(browA), browUp: snap(browUp),
+            browTilt: snap(browTilt), browSkew: snap(browSkew), blush: snap(blush), arc: snap(arc), arcDown: snap(arcDown)
+        )
+    }
 }
 
 public struct AvatarPetal: Sendable, Equatable {
@@ -108,6 +117,7 @@ public struct AvatarPose: Sendable {
 
 public final class AvatarMotion {
     public static let petalCount = 14
+    public static let framesPerSecond = 30
     static let starSizes: [(size: Double, delay: Double)] = [(0.5, 0), (0.36, 0.3), (0.3, 0.55), (0.26, 0.8)]
 
     public private(set) var mood: AvatarMood

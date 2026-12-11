@@ -65,16 +65,16 @@ enum AvatarPlayback {
         view.pointOfView = driver.scene.camera
         view.delegate = driver
         view.antialiasingMode = .multisampling4X
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = AvatarMotion.framesPerSecond
         view.allowsCameraControl = false
     }
 
     static func run(_ view: SCNView, driver: AvatarDriver, still: Bool, shown: Bool) {
         let playing = shown && !still
-        if still { driver.holdStill() }
-        if !playing { driver.paused() }
         view.rendersContinuously = playing
         view.isPlaying = playing
+        if !playing { driver.paused() }
+        if still { driver.holdStill() }
     }
 }
 
