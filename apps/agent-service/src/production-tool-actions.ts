@@ -913,8 +913,6 @@ export function builtInCapabilityFacts(
   });
 }
 
-const ROUTE_CLASSIFICATIONS: readonly DataClassification[] = Object.freeze(["public", "private"]);
-
 export function configuredRouteCapabilityFacts(
   runPolicy: RunPolicyConfiguration | undefined,
   capabilityRef: string,
@@ -934,7 +932,7 @@ export function configuredRouteCapabilityFacts(
       version: found.route.capabilityVersion,
       operations: Object.freeze([...found.operations]),
       health: Object.freeze({ status: "healthy", checkedAt: null }),
-      scopes: Object.freeze({ dataClassifications: ROUTE_CLASSIFICATIONS }),
+      scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
     }),
   });
 }
