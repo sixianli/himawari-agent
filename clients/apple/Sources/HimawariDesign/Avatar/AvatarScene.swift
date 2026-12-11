@@ -62,7 +62,9 @@ final class AvatarScene {
         sky.type = .ambient
         sky.color = AvatarRGB(0xFFF1DC).cg()
         sky.intensity = 520
-        scene.rootNode.addChildNode(SCNNode(light: sky))
+        let skyNode = SCNNode()
+        skyNode.light = sky
+        scene.rootNode.addChildNode(skyNode)
         let key = SCNLight()
         key.type = .directional
         key.color = AvatarRGB(0xFFF3DF).cg()
@@ -89,7 +91,8 @@ final class AvatarScene {
     }
 
     private static func aimed(_ light: SCNLight, from position: SIMD3<Float>) -> SCNNode {
-        let node = SCNNode(light: light)
+        let node = SCNNode()
+        node.light = light
         node.simdPosition = position
         node.simdLook(at: .zero)
         return node
