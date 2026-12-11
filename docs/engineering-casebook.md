@@ -2282,7 +2282,7 @@ Andy 定后台命令最长 30 分钟（原话“30 分钟”），随后要求�
 
 **根因**
 
-代码确认：沙箱里工作目录能不能写，取决于部署时封存的能力配置给每个工具开了哪些目录操作。`scripts/delivery-mode/packet-template/signing/cloud-seal.mjs` 给 `bash` 只封了 `["read"]`，沙箱据此把工作目录挂成只读（`packages/runtime-sandbox/src/policy.ts` 里“有任何非 read 操作才可写”）。而 [ADR 0053](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0053-workspace-auto-approval-like-codex.md) 当初的决定是参照 Codex `Auto` 模式，工作目录内读写和执行命令都默认允许。也就是说，封存配置比决定更严，两者从一开始就不一致，没有测试发现。
+代码确认：沙箱里工作目录能不能写，取决于部署时封存的能力配置给每个工具开了哪些目录操作。scripts/delivery-mode/packet-template/signing/cloud-seal.mjs（已删） 给 `bash` 只封了 `["read"]`，沙箱据此把工作目录挂成只读（`packages/runtime-sandbox/src/policy.ts` 里“有任何非 read 操作才可写”）。而 [ADR 0053](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0053-workspace-auto-approval-like-codex.md) 当初的决定是参照 Codex `Auto` 模式，工作目录内读写和执行命令都默认允许。也就是说，封存配置比决定更严，两者从一开始就不一致，没有测试发现。
 
 **我们的方案**
 
