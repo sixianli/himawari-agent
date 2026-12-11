@@ -267,7 +267,7 @@ import {
   type SandboxCommandInventory,
 } from "./sandbox-command-inventory.js";
 import {
-  resolveCodingNetworkFacts,
+  OFFLINE_CODING_NETWORK,
   WorkspaceAutoAuthorization,
 } from "./workspace-auto-authorization.js";
 
@@ -1285,7 +1285,7 @@ export async function startTenantRuntime(
       now: () => clock.now(),
     });
     writeStartupStep(output, "sandbox-recovered");
-    const workspaceNetwork = await resolveCodingNetworkFacts(configuration, clock);
+    const workspaceNetwork = configuration.runPolicy?.coding ? OFFLINE_CODING_NETWORK : undefined;
     writeStartupStep(output, "coding-network-resolved");
     const workspaceAuto =
       workspaceNetwork && configuration.runPolicy?.coding
@@ -1305,7 +1305,7 @@ export async function startTenantRuntime(
       onReadFailed: (failure) =>
         writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
     });
-    const computer = await createConfiguredComputerTools(configuration, clock);
+    const computer = createConfiguredComputerTools(configuration);
     const skillCatalog = loadSkillCatalog();
     const skillTools = new ProductionSkillTools({
       catalog: skillCatalog,
