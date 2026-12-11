@@ -2,8 +2,8 @@
   "version": 1,
   "stopped": null,
   "candidate": {
-    "branch": "mq/48728976865-1",
-    "sha": "eb0055a4395fdb36b6ec5087618b0fbc11a5fc3d",
+    "branch": "mq/48732892864-1",
+    "sha": "80a9f44eac6a8f403cf2a71d6e93f08e44e8a91e",
     "base": "927cfb89983df18966471a7782cb7add9edffaf6",
     "prs": [
       {
@@ -17,7 +17,7 @@
         "tree": "ea8a6112aca7ce5f641f6260150a486456fca38e"
       }
     ],
-    "createdAt": "2026-12-11T06:32:46.065Z",
+    "createdAt": "2026-12-11T07:02:43.783Z",
     "runId": null,
     "fromGroup": false
   },
