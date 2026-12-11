@@ -31,6 +31,10 @@ describe("scroll bench profile", () => {
   it("samples the app with the system sampler instead of an Instruments trace", () => {
     const script = readFileSync(bench, "utf8");
     expect(script).toContain('/usr/bin/sample "$pid"');
+    expect(script).toContain("himawari-scroll-bench.started");
+    const app = readFileSync("clients/apple/Sources/HimawariShell/ScrollBench.swift", "utf8");
+    expect(app).toContain('"himawari-scroll-bench.started"');
+    expect(app.match(/ScrollBench\.markStarted\(\)/g)).toHaveLength(2);
     expect(script).toContain("sample-summary.py");
     expect(script).not.toContain("xctrace");
   });

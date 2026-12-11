@@ -319,7 +319,8 @@ describe("iPhone 工作流", () => {
       step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"),
     );
     expect(bench?.run).toContain('--loads "$LOADS"');
-    expect(bench?.run).toContain("--profile realistic");
+    expect(bench?.run).toContain(`--profile "$PROFILE"`);
+    expect(bench?.env.PROFILE).toContain("realistic");
     expect(bench?.env.LOADS).toContain("'baseline,realistic,");
     expect(bench?.env.LOADS).toContain(",plain,");
     expect(bench?.env.LOADS).toContain("idle-realistic-still");

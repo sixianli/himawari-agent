@@ -54,16 +54,19 @@ xcrun simctl install "$udid" "$app"
 sleep 20
 
 result="$(xcrun simctl get_app_container "$udid" "$bundle" data)/tmp/himawari-scroll-bench.json"
+started="$(dirname "$result")/himawari-scroll-bench.started"
 
 bench() {
   local load="$1" label="$2" trace="$3"
-  rm -f "$result"
+  rm -f "$result" "$started"
   local launched pid recorder=""
   launched="$(xcrun simctl launch --terminate-running-process "$udid" "$bundle" -HimawariScrollBench "$load" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN)"
   pid="${launched##*: }"
   if [ -n "$trace" ]; then
     rm -f "$trace"
-    /usr/bin/sample "$pid" 70 1 -mayDie -file "$trace" >"$out/sample.log" 2>&1 &
+    local until=$((SECONDS + 180))
+    while [ ! -f "$started" ] && [ ! -f "$result" ] && [ "$SECONDS" -lt "$until" ]; do sleep 0.2; done
+    /usr/bin/sample "$pid" 20 1 -mayDie -file "$trace" >"$out/sample.log" 2>&1 &
     recorder=$!
   fi
   local waited=0
