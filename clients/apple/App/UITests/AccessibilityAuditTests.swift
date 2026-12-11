@@ -69,9 +69,11 @@ final class AccessibilityAuditTests: XCTestCase {
                     found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
                     return true
                 }
+                let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
                 let treeBeforeReverify = app.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ ")
                 found = try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app)
                 if mode.name == "light" { found = Self.reverifiedAtLargestText(found, scene: scene) }
+                if let standardHeights { Self.reportFixedSizes(standardHeights, scene: scene) }
                 if found.contains(where: { $0.element == "(no element)" }) {
                     print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(treeBeforeReverify.suffix(9000))")
                 }
@@ -137,6 +139,27 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static let largestTextGrowth: CGFloat = 1.3
+
+    private static func heights(in app: XCUIApplication) -> [String: CGFloat] {
+        var result: [String: CGFloat] = [:]
+        for type in [XCUIElement.ElementType.staticText, .button, .textField, .textView] {
+            for element in app.descendants(matching: type).allElementsBoundByIndex where element.exists && !element.label.isEmpty {
+                result["\(type.rawValue):\(element.label)"] = element.frame.height
+            }
+        }
+        return result
+    }
+
+    private static func reportFixedSizes(_ standard: [String: CGFloat], scene: String) {
+        let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
+        defer { app.terminate() }
+        Thread.sleep(forTimeInterval: 1)
+        let largest = heights(in: app)
+        for (key, before) in standard.sorted(by: { $0.key < $1.key }) {
+            guard let after = largest[key] else { print("A11Y_AUDIT_SIZES \(scene) \(key) \(Int(before)) -> (gone)"); continue }
+            print("A11Y_AUDIT_SIZES \(scene) \(key) \(Int(before)) -> \(Int(after))\(after < before * 1.15 ? " FIXED" : "")")
+        }
+    }
 
     private static func heightScrollingTo(_ identity: ElementIdentity, in app: XCUIApplication) -> CGFloat? {
         let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
