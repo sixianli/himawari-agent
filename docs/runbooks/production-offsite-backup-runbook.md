@@ -5,8 +5,8 @@ execution_risk: critical
 supersedes: ""
 superseded_by: ""
 covers: "scripts/operations/backup/**, scripts/delivery-mode/ci-deploy.sh, apps/admin-cli/src/index.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
-date: "2026-11-26"
+verified_at: "550778a3778e610b16165fe405e9b623cccd938e"
+date: "2026-12-12"
 ---
 
 # 生产数据机外备份与恢复 Runbook
@@ -29,31 +29,36 @@ date: "2026-11-26"
 
 备份内容（一次备份叫一个“快照”）：
 
-- 产品库恢复点：`himawari backup create` 用 SQLite 在线备份接口拍下的 `product.sqlite`（记忆、聊天记录、对话、任务、保险箱密文等都在里面）加上它引用的附件密文文件，用服务器上的备份钥匙加密，并当场解密核对过行数和完整性（代码见 `packages/persistence-sqlite/src/sqlite-recovery-point.ts`）。
+- 产品库副本：备份目录里常驻一份 `product.sqlite`（记忆、聊天记录、对话、任务、保险箱密文等都在里面）的副本，路径 `/var/lib/himawari-backup/replica/state/data/product.sqlite`。每次备份用 SQLite 官方的 `sqlite3_rsync`（把一个正在被写的库同步成某一刻的一致副本、只写变了的页的小程序，[官方说明](https://www.sqlite.org/rsync.html)）以服务账号更新它，再对副本跑 `PRAGMA quick_check`（SQLite 的快速完整性检查）并数每张表的行数。备份不调用正在服务的 Himawari 程序，所以线上版本的代码坏了也不会拦住备份和上线（事故 I-261211-ba0u）。
+- 附件密文：`<stateRoot>/data/payload-ciphertext/` 在副本更新之后硬链接进副本目录（不多写一份数据）。
 - 恢复所需的其余文件：状态目录下的 `authority.json` 和 `configuration.json`、密钥目录（`<stateRoot>/secrets`，含备份钥匙、附件钥匙、模型密钥）、`/etc/himawari/config.json`，以及安装时用 `--extra-path` 加进来的目录。
 - 不含保险箱总钥匙：它只在 Andy 的 iPhone 和 iCloud 钥匙串里（ADR 0288 第 2 条），服务器和备份里都没有。
 
-整份快照再用 restic（一个成熟的开源备份程序，自带加密、去重和按日/周保留）加密后，经 rclone（一个对接各家对象存储的开源程序）上传到 Oracle 对象存储的一个桶里。东京机用“实例主体”身份（Oracle 给云主机的免密钥身份）写这个桶，服务器上不放 Oracle 密码。
+副本目录（`/var/lib/himawari-backup/replica`，路径每次相同）再用 restic（一个成熟的开源备份程序，自带加密、去重和按小时/日/周保留）加密后，经 rclone（一个对接各家对象存储的开源程序）上传到 Oracle 对象存储的一个桶里。restic 按内容切块，没变的块不再上传，所以每次只传两次备份之间真正变了的数据（本机 300 MB 的库改几十行后一次备份上传约 2 MB、用时 1.6 秒）。东京机用“实例主体”身份（Oracle 给云主机的免密钥身份）写这个桶，服务器上不放 Oracle 密码。
 
 定时：
 
 | 任务 | 时间（JST） | 做什么 |
 | --- | --- | --- |
-| `himawari-backup.timer` | 每天 03:30 左右 | 拍恢复点、上传、按保留规则删旧快照、本机只留最近 3 个恢复点 |
-| `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新拍一份并上传，再从对象存储下载回来，在临时目录用当前版本的 `himawari backup verify` 解密核对，最后抽查 10% 的仓库数据 |
-| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 拍一份 `pre-deploy` 快照；失败就不上线。碰到每天的定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本在备份之前限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf`：`vm.dirty_background_bytes` 4 MB 起开始后台写，`vm.dirty_bytes` 最多积压 16 MB），大写入边写边落盘；按约 94 MB/s 的磁盘，线上库一次落盘最多排在约 16 MB 后面，约 0.2 秒 |
+| `himawari-backup.timer` | 每小时 20 分左右 | 更新副本、核对、上传（`hourly` 快照）；一次失败不推送，由检查定时器在连续失败时推送 |
+| `himawari-backup-maintain.timer` | 每天 04:40 左右 | 按保留规则删旧快照并 `restic prune` 清掉没人用的数据块 |
+| `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新备份一份并上传，再从对象存储下载回来，对下载的库跑 `PRAGMA integrity_check`（完整检查）、逐表核对行数和备份时记下的一致，确认密钥目录和配置都在，最后抽查 10% 的仓库数据 |
+| `himawari-backup-check.timer` | 每 3 小时 | 超过 `pins.json` 的 `checkMaxAgeHours`（3 小时）没有一次成功的定时、上线前或手动备份，就推送到 Andy 的 iPhone |
+| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 备份一份 `pre-deploy` 快照；失败就不上线。碰到定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本在备份之前限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf`：`vm.dirty_background_bytes` 4 MB 起开始后台写，`vm.dirty_bytes` 最多积压 16 MB），大写入边写边落盘；按约 94 MB/s 的磁盘，线上库一次落盘最多排在约 16 MB 后面，约 0.2 秒 |
 
-保留规则（`scripts/operations/backup/pins.json`）：日备 7 天、周备 4 周、上线前 5 份、演练 2 份。
+保留规则（`scripts/operations/backup/pins.json` 的 `retention`）：每小时一份留 24 份、每天一份留 7 天、每周一份留 4 周（每小时快照和 2026-12 之前的每日快照合在一起算）；上线前、手动各留最近 5 份，演练 2 份。
+
+2026-12-12 之前的快照是旧格式（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v1`）：里面是加密的同机恢复点，不是副本，按[旧格式恢复](#restore-v1)恢复。它们按上面的保留规则在约 4 周内自然删掉。
 
 <a id="authoritative-sources"></a>
 ## Authoritative Sources
 
 - `scripts/operations/backup/himawari-backup.py`：备份、演练、查看。
 - `scripts/operations/backup/install-backup.sh`：安装和更新。
-- `scripts/operations/backup/pins.json`：rclone 版本和摘要、保留规则、定时。
+- `scripts/operations/backup/pins.json`：rclone 版本和摘要、`sqlite3_rsync` 的 SQLite 源码版本和摘要、保留规则、定时。
 - `scripts/delivery-mode/ci-deploy.sh`：上线前备份。
 - `scripts/delivery-mode/instances/andy-production.json`：服务账号、配置、状态目录等路径。
-- `apps/admin-cli/src/index.ts` 和 `packages/persistence-sqlite/src/sqlite-recovery-point.ts`：恢复点的建立、核对和恢复。
+- `apps/admin-cli/src/index.ts` 和 `packages/persistence-sqlite/src/sqlite-recovery-point.ts`：同机恢复点和旧格式快照的恢复。
 
 <a id="safety-and-preconditions"></a>
 ## Safety and Preconditions
@@ -61,6 +66,7 @@ date: "2026-11-26"
 - restic 密码在服务器 `/etc/himawari-backup/restic-password`（只有 root 能读）。另一份必须存在服务器之外（Andy 的密码管理器）：机器整台丢了时，没有这份密码，对象存储里的备份打不开。
 - 恢复到生产会覆盖当前数据，恢复点之后写入的一切都会丢，必须先问 Andy。演练只写临时目录，不碰生产数据。
 - 都在 Oracle 永久免费额度内（对象存储共 20 GB）。用量接近 15 GB 时先报告再处理。
+- 副本多占一份数据库大小的本机磁盘（2026-12 约 2.1 GB）。
 
 <a id="live-state-preflight"></a>
 ## Live-State Preflight
@@ -70,7 +76,7 @@ date: "2026-11-26"
 ```bash
 systemctl list-timers 'himawari-backup*' --no-pager
 python3 -I /usr/local/sbin/himawari-backup status
-journalctl -t himawari-backup -t himawari-backup-drill -n 50 --no-pager
+journalctl -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -n 50 --no-pager
 ```
 
 <a id="procedure"></a>
@@ -99,22 +105,32 @@ python3 -I /usr/local/sbin/himawari-backup drill
 <a id="update"></a>
 ### 更新
 
-每次上线时 `ci-deploy.sh` 运行新提交里的 `install-backup.sh refresh`：把 `himawari-backup.py` 装到 `/usr/local/sbin/himawari-backup`，并按 `pins.json` 的定时重写三个定时器（每日备份、每周演练、每天 12:00 的检查），不碰设置、密码和密钥。改了保留规则或 rclone 版本时，重新运行上面的 `install` 命令（不会换密码）。
+每次上线时 `ci-deploy.sh` 先运行新提交里的 `install-backup.sh refresh`，再做上线前备份。`refresh` 做这几件事：
+- 没有 `pins.json` 指定版本的 `/usr/local/bin/sqlite3_rsync` 时，下载 SQLite 官方源码包、核对 SHA-256 摘要后在本机编译（第一次约 30 秒；没有 C 编译器时先 `apt-get install gcc libc6-dev`）。
+- 把 `himawari-backup.py` 装到 `/usr/local/sbin/himawari-backup`。
+- 把 `pins.json` 的保留规则写进 `/etc/himawari-backup/settings.json`，其余设置、密码和密钥不动。
+- 按 `pins.json` 的定时重写四个定时器。
+
+只单独编译 `sqlite3_rsync`：`bash scripts/operations/backup/install-backup.sh sqlite-rsync`。改 rclone 版本时重新运行上面的 `install` 命令（不会换密码）。
 
 <a id="restore-to-production"></a>
 ### 从机外备份恢复到生产（要 Andy 同意）
 
 1. 在生产机（原机或新装的机器，已装好同一版本的 Himawari）上停服务：`systemctl stop himawari-prod.service`。
 2. 列快照，选一个：`python3 -I /usr/local/sbin/himawari-backup status`。新机器先按[安装](#install)装好，并把 Andy 保存的 restic 密码写进 `/etc/himawari-backup/restic-password`。
-3. 下载：`RCLONE_CONFIG=/etc/himawari-backup/rclone.conf RESTIC_PASSWORD_FILE=/etc/himawari-backup/restic-password RESTIC_REPOSITORY=$(python3 -c 'import json;print(json.load(open("/etc/himawari-backup/settings.json"))["repository"])') restic restore <快照号> --target /var/lib/himawari-restore`。
+3. 下载（快照号从第 2 步取，选 `hourly`、`pre-deploy` 或 `manual` 中想要的时间点）：`RCLONE_CONFIG=/etc/himawari-backup/rclone.conf RESTIC_PASSWORD_FILE=/etc/himawari-backup/restic-password RESTIC_REPOSITORY=$(python3 -c 'import json;print(json.load(open("/etc/himawari-backup/settings.json"))["repository"])') restic restore <快照号> --target /var/lib/himawari-restore`。
 4. 新机器时：把下载目录里的 config/config.json 放回 `/etc/himawari/config.json`，state/authority.json、state/configuration.json 和 state/secrets/ 放回状态目录，属主改成服务账号、权限 600/700。
-5. 把 state/recovery-points/<恢复点号> 复制进 `<stateRoot>/recovery-points/`，属主改成服务账号，然后以服务账号运行：`himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRoot>/secrets --backup <恢复点号> --target <stateRoot> --confirm RESTORE_<恢复点号>`。恢复后内置账号要重新登录。
-6. 启动服务，读回 `/health/ready`，再跑一次 `himawari-backup drill`。
+5. 先核对下载的库：`python3 -c 'import sqlite3;c=sqlite3.connect("file:<下载目录>/state/data/product.sqlite?immutable=1",uri=True);print(c.execute("PRAGMA integrity_check").fetchone())'` 打印 `('ok',)` 才继续。
+6. 把当前数据挪开（不删）：`mv <stateRoot>/data <stateRoot>/data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)`，再把下载目录里的 `state/data` 整个复制成 `<stateRoot>/data`，属主改成服务账号（`chown -R <服务账号>: <stateRoot>/data`），目录 700、文件 600。
+7. 启动服务，读回 `/health/ready`，再跑一次 `himawari-backup drill`。确认无误、Andy 同意后再删第 6 步挪开的旧目录。
+
+<a id="restore-v1"></a>
+旧格式快照（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v1`）的第 5、6 步换成：把 state/recovery-points/<恢复点号> 复制进 `<stateRoot>/recovery-points/`，属主改成服务账号，然后以服务账号运行 `himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRoot>/secrets --backup <恢复点号> --target <stateRoot> --confirm RESTORE_<恢复点号>`。恢复后内置账号要重新登录。
 
 <a id="same-host-recovery-point"></a>
 ### 同机恢复点（`himawari backup`）
 
-上面的定时任务和上线前备份内部都调用这组命令；只有需要在本机单独拍一份或退回某份恢复点时才手动用。命令以服务账号运行，`<stateRoot>` 和密钥目录取自 `/etc/himawari/config.json`：
+机外备份不用这组命令；只有需要在本机单独拍一份或退回某份恢复点、或者恢复旧格式快照时才手动用。命令以服务账号运行，`<stateRoot>` 和密钥目录取自 `/etc/himawari/config.json`：
 
 ```bash
 himawari backup create --config /etc/himawari/config.json --secret-dir <stateRoot>/secrets --backup-id <恢复点号>
@@ -130,23 +146,23 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 <a id="verification"></a>
 ## Verification
 
-- `himawari-backup run` 打印 `BACKUP_PASSED`，带快照号和记忆、消息等表的行数。
-- `himawari-backup drill` 打印 `DRILL_PASSED`，说明从对象存储下载回来的那份能用当前版本解密并通过完整性和行数核对。
-- `himawari-backup status` 里能看到 daily、pre-deploy、drill 三类快照。
-- 不登录服务器也能查：在 GitHub 上手动运行 `Production ops` 工作流（`.github/workflows/production-ops.yml`，对应服务器上的 `scripts/operations/production-ops.sh`），选 `backup-status` 只读查看两个定时器、上一次备份和演练的结果，以及每种备份最近一次成功的时间（`OPS_BACKUP_LATEST` 一行，例如 `daily=2026-11-29T18:39:40Z`）；选 `backup-run` 手动备份一次（上线进行中时拒绝），再给出同样的状态。运维入口每次都从 `main` 取最新的脚本，合并后马上能用，不用等上线。公开的运行日志里只有快照号、时间、版本目录名和错误码，没有桶名、表名、行数或报错原文。
+- `himawari-backup run` 打印 `BACKUP_PASSED`，带快照号、库大小（`databaseBytes`）、这次上传的字节数（`uploadedBytes`）、用时（`seconds`）和行数最多的几张表。
+- `himawari-backup drill` 打印 `DRILL_PASSED`，说明从对象存储下载回来的那份库通过完整检查，每张表的行数和备份时记下的一致。
+- `himawari-backup status` 里能看到 hourly、pre-deploy、drill 等快照。
+- 不登录服务器也能查：在 GitHub 上手动运行 `Production ops` 工作流（`.github/workflows/production-ops.yml`，对应服务器上的 `scripts/operations/production-ops.sh`），选 `backup-status` 只读查看两个定时器、上一次备份和演练的结果，以及每种备份最近一次成功的时间（`OPS_BACKUP_LATEST` 一行，例如 `hourly=2026-12-12T03:20:40Z`）；选 `backup-run` 手动备份一次（上线进行中时拒绝），每 3 秒采样一次磁盘、压力和线上库落盘等待（`OPS_BACKUP_SAMPLE`，`phase=replica` 是更新副本、`phase=upload` 是上传），结尾 `OPS_BACKUP_RUN` 给出上传字节数和用时。运维入口每次都从 `main` 取最新的脚本，合并后马上能用，不用等上线。公开的运行日志里只有快照号、时间、版本目录名和错误码，没有桶名、表名、行数或报错原文。
 
 <a id="evidence"></a>
 ## Evidence
 
-结果在 systemd 日志（`journalctl -t himawari-backup -t himawari-backup-drill -t himawari-backup-check`）里。日志里只有快照号、恢复点号和行数，没有密码或数据内容。
+结果在 systemd 日志（`journalctl -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-backup-check`）里。日志里只有快照号、字节数和行数，没有密码或数据内容。
 
-出问题时推送到 Andy 的 iPhone，走和服务器宕机提醒同一条推送路（`apps/admin-cli/src/backup-push-command.ts`，命令 `himawari push backup`，用正在服务的版本以服务账号运行）：备份失败（`BACKUP_FAILED`）、恢复演练失败（`DRILL_FAILED`）、读不到快照列表，以及每天 12:00 JST 的检查（`himawari-backup check --max-age-hours 26`，定时器 `himawari-backup-check.timer`）发现超过 26 小时没有成功的每日备份。推送里只有错误码，例如 `BACKUP_REPOSITORY_UNREACHABLE`，不含报错原文。推送本身失败时日志打印 `BACKUP_ALERT_FAILED`，备份的退出码不变。服务器整个停了的情况由心跳的宕机推送负责，这里不管。每次上线前 `ci-deploy.sh` 运行 `install-backup.sh refresh`，把备份程序和三个定时器换成这次上线的版本。安装时给了 Healthchecks.io（一个“定时没收到报平安就发邮件”的网站）地址的，失败时也推到那里。
+出问题时推送到 Andy 的 iPhone，走和服务器宕机提醒同一条推送路（`apps/admin-cli/src/backup-push-command.ts`，命令 `himawari push backup`，用正在服务的版本以服务账号运行）：上线前或手动备份失败（`BACKUP_FAILED`）、恢复演练失败（`DRILL_FAILED`）、读不到快照列表，以及每 3 小时的检查（`himawari-backup check --max-age-hours 3`，定时器 `himawari-backup-check.timer`）发现超过 3 小时没有成功的备份。每小时的定时备份失败一次不推送，免得偶发的网络抖动每小时吵一次；连续失败超过 3 小时由检查推送。推送里只有错误码，例如 `BACKUP_REPOSITORY_UNREACHABLE`，不含报错原文。推送本身失败时日志打印 `BACKUP_ALERT_FAILED`，备份的退出码不变。服务器整个停了的情况由心跳的宕机推送负责，这里不管。每次上线前 `ci-deploy.sh` 运行 `install-backup.sh refresh`，把备份程序和四个定时器换成这次上线的版本。安装时给了 Healthchecks.io（一个“定时没收到报平安就发邮件”的网站）地址的，失败时也推到那里。
 
 <a id="rollback"></a>
 ## Rollback
 
-- 安装出错：`systemctl disable --now himawari-backup.timer himawari-backup-drill.timer`，删掉 `/etc/systemd/system/himawari-backup*` 和 `/usr/local/sbin/himawari-backup`。不删 `/etc/himawari-backup/restic-password`，否则已有快照打不开。
-- 恢复到生产出错：`himawari backup restore` 失败时会把原 `data` 目录换回去（`sqlite-recovery-point.ts` 的 `restore`）；再启动服务即可。
+- 安装出错：`systemctl disable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer`，删掉 `/etc/systemd/system/himawari-backup*` 和 `/usr/local/sbin/himawari-backup`。不删 `/etc/himawari-backup/restic-password`，否则已有快照打不开。
+- 恢复到生产出错：停服务，删掉换上的 `<stateRoot>/data`，把第 6 步挪开的 `data.before-restore-*` 改名回 `data`，再启动服务。旧格式恢复时 `himawari backup restore` 失败会自己把原 `data` 目录换回去（`sqlite-recovery-point.ts` 的 `restore`）。
 
 <a id="stop-conditions"></a>
 ## Stop Conditions
@@ -161,7 +177,10 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 | 现象 | 只读排查 | 处理 |
 | --- | --- | --- |
 | `BACKUP_REPOSITORY_UNREACHABLE` | `RCLONE_CONFIG=/etc/himawari-backup/rclone.conf rclone lsd himawari-oci:` | 多半是 Oracle 策略或动态组没包含这台机器；在控制台核对后重试 |
-| `BACKUP_CLI_MISSING` / `BACKUP_RELEASE_UNKNOWN` | `grep -o '/opt/himawari/releases/[^ ]*' /etc/systemd/system/himawari-prod.service` | 服务单元里没有在用版本，先修好上线再备份 |
+| `BACKUP_REPLICA_DAMAGED` | `ls -l /var/lib/himawari-backup/replica/state/data/` | 副本没通过完整检查；把副本目录挪开（`mv` 成带时间的名字），下次备份会重新整份同步；线上库本身用 `himawari db status` 查 |
+| `BACKUP_REPLICA_NOT_SETTLED` | 同上，看有没有非空的 `product.sqlite-wal` | `sqlite3_rsync` 中途被打断留下了日志；同上挪开副本目录 |
+| 推送失败日志 `BACKUP_ALERT_FAILED BACKUP_CLI_MISSING` | `grep -o '/opt/himawari/releases/[^ ]*' /etc/systemd/system/himawari-prod.service` | 服务单元里没有在用版本，推送发不出；备份本身不受影响 |
+| 上线报 `BACKUP_REFRESH_FAILED`，日志有 `SQLITE_DOWNLOAD_FAILED` / `SQLITE_DIGEST_MISMATCH` / `SQLITE_RSYNC_BUILD_FAILED` | `curl -sI <pins.json 里的 url>` | 下载不到或摘要对不上时不要改摘要绕过；核对 sqlite.org 公布的版本后改 `pins.json` 再上线 |
 | `BACKUP_ALREADY_RUNNING` | `systemctl status himawari-backup.service` | 等前一次跑完；上线前备份已经自己等过 45 分钟，仍出现说明前一次卡住了，查它的日志 |
 | 上线报 `CI_DEPLOY_REFUSED BACKUP_FAILED` | 同上几条 | 先修好备份再上线；不要跳过 |
 | `RECOVERY_POINT_TARGET_NOT_STOPPED` | `systemctl is-active himawari-prod.service` | 先停服务再恢复；不要删状态目录里的锁 |

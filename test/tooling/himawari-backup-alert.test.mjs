@@ -62,8 +62,7 @@ function host({ restic, pushExit = 0 }) {
       passwordFile: path.join(root, "password"),
       rcloneConfig: path.join(root, "rclone.conf"),
       resticPath: path.join(root, "restic"),
-      retention: { daily: 7, weekly: 4, preDeploy: 5, drill: 2 },
-      keepLocal: 3,
+      retention: { hourly: 24, daily: 7, weekly: 4, preDeploy: 5, manual: 5, drill: 2 },
     }),
   );
   return { root, record, settings };
@@ -98,9 +97,9 @@ function snapshotsAgo(...hoursAgo) {
 }
 
 describe("himawari-backup tells the owner's iPhone", () => {
-  it("when a daily backup fails, with only the error code", () => {
+  it("when a pre-deploy backup fails, with only the error code", () => {
     const fixture = host({ restic: wrongPassword });
-    const child = backupCommand(fixture, "run", "--reason", "daily");
+    const child = backupCommand(fixture, "run", "--reason", "pre-deploy");
     expect(child.status).toBe(1);
     expect(child.stderr).toContain("BACKUP_FAILED BACKUP_PASSWORD_WRONG");
     expect(child.stderr).toContain("BACKUP_ALERT_SENT");
@@ -112,7 +111,7 @@ describe("himawari-backup tells the owner's iPhone", () => {
       schemaVersion: 1,
       state: "failed",
       job: "backup",
-      reason: "daily",
+      reason: "pre-deploy",
       code: "BACKUP_PASSWORD_WRONG",
     });
     expect(new Date(event.at).toISOString()).toBe(event.at);
@@ -140,20 +139,28 @@ describe("himawari-backup tells the owner's iPhone", () => {
     expect(pushed(fixture).event.reason).toBe("manual");
   });
 
-  it("when no daily backup succeeded within the allowed hours", () => {
-    const fixture = host({ restic: snapshotsAgo(["daily", 31], ["pre-deploy", 2], ["drill", 1]) });
-    const child = backupCommand(fixture, "check", "--max-age-hours", "26");
+  it("stays quiet when one hourly backup fails, leaving the check to speak if failures keep up", () => {
+    const fixture = host({ restic: wrongPassword });
+    const child = backupCommand(fixture, "run", "--reason", "hourly");
+    expect(child.status).toBe(1);
+    expect(child.stderr).toContain("BACKUP_FAILED BACKUP_PASSWORD_WRONG");
+    expect(existsSync(path.join(fixture.record, "0.args"))).toBe(false);
+  });
+
+  it("when no backup succeeded within the allowed hours, not counting drills", () => {
+    const fixture = host({ restic: snapshotsAgo(["hourly", 4], ["daily", 31], ["drill", 1]) });
+    const child = backupCommand(fixture, "check", "--max-age-hours", "3");
     expect(child.status).toBe(1);
     expect(child.stdout).toContain("BACKUP_CHECK_STALE");
     const { event } = pushed(fixture);
     expect(event).toMatchObject({ schemaVersion: 1, state: "stale" });
     expect(Date.parse(event.at) - Date.parse(event.lastSuccessAt)).toBeGreaterThan(
-      31 * 3_600_000 - 60_000,
+      4 * 3_600_000 - 60_000,
     );
   });
 
-  it("when there has never been a daily backup", () => {
-    const fixture = host({ restic: snapshotsAgo(["pre-deploy", 2]) });
+  it("when there has never been a backup", () => {
+    const fixture = host({ restic: snapshotsAgo(["drill", 2]) });
     expect(backupCommand(fixture, "check").status).toBe(1);
     expect(pushed(fixture).event).toMatchObject({ state: "stale", lastSuccessAt: null });
   });
@@ -169,9 +176,9 @@ describe("himawari-backup tells the owner's iPhone", () => {
     });
   });
 
-  it("and stays quiet while the daily backups are fresh", () => {
-    const fixture = host({ restic: snapshotsAgo(["daily", 30], ["daily", 9]) });
-    const child = backupCommand(fixture, "check", "--max-age-hours", "26");
+  it("and stays quiet while a recent backup of any scheduled kind exists", () => {
+    const fixture = host({ restic: snapshotsAgo(["daily", 30], ["pre-deploy", 1]) });
+    const child = backupCommand(fixture, "check", "--max-age-hours", "3");
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("BACKUP_CHECK_OK");

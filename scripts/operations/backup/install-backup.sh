@@ -4,6 +4,7 @@ usage() {
   cat >&2 <<'TEXT'
 usage: bash install-backup.sh install --namespace <object storage namespace> --bucket <bucket> [--instance andy-production] [--healthcheck-url-file <file>] [--extra-path <path>]...
        bash install-backup.sh refresh
+       bash install-backup.sh sqlite-rsync
        bash install-backup.sh status
 TEXT
   exit 64
@@ -24,6 +25,7 @@ rclone_config="$settings_directory/rclone.conf"
 work_root="$prefix/var/lib/himawari-backup"
 unit_directory="$prefix/etc/systemd/system"
 rclone_path="$prefix/usr/local/bin/rclone"
+sqlite_rsync_path="$prefix/usr/local/bin/sqlite3_rsync"
 pins="$here/pins.json"
 
 refuse() { echo "BACKUP_INSTALL_REFUSED $1: ${2:-}" >&2; exit "${3:-2}"; }
@@ -32,6 +34,49 @@ pin() { /usr/bin/python3 -I -c 'import json,sys
 value=json.load(open(sys.argv[1]))
 for key in sys.argv[2].split("."): value=value[key]
 print(value)' "$pins" "$1"; }
+
+ensure_sqlite_rsync() {
+  local source_id
+  source_id="$(pin sqliteRsync.sourceId)"
+  if [[ -x "$sqlite_rsync_path" ]] && [[ "$("$sqlite_rsync_path" --version 2>/dev/null)" == "$source_id" ]]; then
+    return 0
+  fi
+  if [[ -z "$prefix" ]] && ! command -v cc >/dev/null; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $(pin sqliteRsync.compilerPackages) >/dev/null || refuse COMPILER_INSTALL_FAILED "could not install a C compiler to build sqlite3_rsync"
+  fi
+  local build url part amalgamation
+  build="$(mktemp -d)"
+  for part in source amalgamation; do
+    url="$(pin "sqliteRsync.$part.url")"
+    curl -fsSL --max-time 300 -o "$build/$part.zip" "$url" || { rm -rf "$build"; refuse SQLITE_DOWNLOAD_FAILED "$url"; }
+    echo "$(pin "sqliteRsync.$part.sha256")  $build/$part.zip" | sha256sum -c --quiet - || { rm -rf "$build"; refuse SQLITE_DIGEST_MISMATCH "$url"; }
+  done
+  amalgamation="$(pin sqliteRsync.amalgamation.directory)"
+  unzip -q -j "$build/source.zip" "$(pin sqliteRsync.source.member)" -d "$build" &&
+    unzip -q "$build/amalgamation.zip" "$amalgamation/sqlite3.c" "$amalgamation/sqlite3.h" -d "$build" &&
+    cc -O2 -o "$build/sqlite3_rsync" -DSQLITE_ENABLE_DBPAGE_VTAB -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -I"$build/$amalgamation" "$build/sqlite3_rsync.c" "$build/$amalgamation/sqlite3.c" ||
+    { rm -rf "$build"; refuse SQLITE_RSYNC_BUILD_FAILED "see the compiler output above"; }
+  [[ "$("$build/sqlite3_rsync" --version)" == "$source_id" ]] || { rm -rf "$build"; refuse SQLITE_RSYNC_VERSION_MISMATCH "the built program does not report $source_id"; }
+  mkdir -p "$(dirname "$sqlite_rsync_path")"
+  install -m 0755 "$build/sqlite3_rsync" "$sqlite_rsync_path"
+  rm -rf "$build"
+  echo "BACKUP_SQLITE_RSYNC_INSTALLED $(pin sqliteRsync.version)"
+}
+
+sync_policy() {
+  /usr/bin/python3 -I -c 'import json, os, sys
+settings_path, pins = sys.argv[1:]
+with open(settings_path, encoding="utf-8") as handle:
+    settings = json.load(handle)
+with open(pins, encoding="utf-8") as handle:
+    settings["retention"] = json.load(handle)["retention"]
+settings.pop("keepLocal", None)
+staged = settings_path + ".new"
+with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
+    json.dump(settings, handle, indent=2, sort_keys=True)
+    handle.write("\n")
+os.replace(staged, settings_path)' "$settings_path" "$pins"
+}
 
 install_script() {
   mkdir -p "$(dirname "$script_path")"
@@ -69,20 +114,23 @@ UNIT
   chmod 0644 "$unit_directory/$name.service" "$unit_directory/$name.timer"
 }
 install_units() {
-  local backup_schedule drill_schedule check_schedule
+  local backup_schedule maintain_schedule drill_schedule check_schedule check_hours
   backup_schedule="$(pin schedule.backup)"
+  maintain_schedule="$(pin schedule.maintain)"
   drill_schedule="$(pin schedule.drill)"
   check_schedule="$(pin schedule.check)"
+  check_hours="$(pin schedule.checkMaxAgeHours)"
   mkdir -p "$unit_directory"
   local previous_umask
   previous_umask="$(umask)"
   umask 022
-  write_unit himawari-backup "Himawari daily encrypted off-site backup" "run --reason daily" "$backup_schedule"
+  write_unit himawari-backup "Himawari hourly incremental off-site backup" "run --reason hourly" "$backup_schedule"
+  write_unit himawari-backup-maintain "Himawari daily backup retention and prune" "maintain" "$maintain_schedule"
   write_unit himawari-backup-drill "Himawari weekly restore drill" "drill" "$drill_schedule"
-  write_unit himawari-backup-check "Tell the owner's iPhone when no daily backup has succeeded for 26 hours" "check --max-age-hours 26" "$check_schedule"
+  write_unit himawari-backup-check "Tell the owner's iPhone when no backup has succeeded for $check_hours hours" "check --max-age-hours $check_hours" "$check_schedule"
   umask "$previous_umask"
   "$systemctl_command" daemon-reload
-  "$systemctl_command" enable --now himawari-backup.timer himawari-backup-drill.timer himawari-backup-check.timer
+  "$systemctl_command" enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer
 }
 
 case "$mode" in
@@ -93,9 +141,15 @@ case "$mode" in
     ;;
   refresh)
     [[ -f "$settings_path" ]] || refuse NOT_INSTALLED "run install first"
+    ensure_sqlite_rsync
+    sync_policy
     install_script
     install_units
     echo "BACKUP_REFRESHED"
+    exit 0
+    ;;
+  sqlite-rsync)
+    ensure_sqlite_rsync
     exit 0
     ;;
   install) ;;
@@ -194,8 +248,7 @@ settings = {
     "workRoot": work_root,
     "passwordFile": password,
     "rcloneConfig": rclone_config,
-    "retention": {key: retention[key] for key in ("daily", "weekly", "preDeploy", "drill")},
-    "keepLocal": retention["keepLocal"],
+    "retention": retention,
     "extraPaths": extras,
 }
 if healthcheck:
@@ -250,6 +303,7 @@ os.chown(staged, config_stat.st_uid, config_stat.st_gid)
 os.replace(staged, config_path)
 print("BACKUP_KEY_CREATED " + ref + ".v1 in " + secret_dir.removeprefix(prefix) + " (owner " + pwd.getpwuid(payload_stat.st_uid).pw_name + ")")
 PY
+ensure_sqlite_rsync
 install_script
 
 install_units
