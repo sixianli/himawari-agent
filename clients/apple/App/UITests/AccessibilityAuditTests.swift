@@ -283,7 +283,7 @@ struct AuditFinding {
             return "\(element.elementType.rawValue):\(name) @(\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height)))"
         } ?? "(no element)"
         key = AuditKey(scene: scene, mode: mode, type: Self.name(issue.auditType))
-        detail = "\(issue.compactDescription) — \(issue.detailedDescription)"
+        detail = "\(issue.compactDescription) — \(issue.detailedDescription)" + (issue.element == nil ? " | \(String(reflecting: issue))" : "")
     }
 
     init(scene: String, mode: String, failure: Error) {
