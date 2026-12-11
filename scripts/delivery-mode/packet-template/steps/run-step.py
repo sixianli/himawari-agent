@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location('packet_common', base / 'packet-co
 common = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(common)
 ENTRY = common.OPERATIONS / 'steps' / 'run-step.py'
-MAINTENANCE_ACTIONS = {'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_CATALOG_UPGRADE', 'S9_SIDECAR_TIDY', 'S9_RAW_RESTORE51'}
+MAINTENANCE_ACTIONS = {'S3_COPY51', 'S7_CONFIG_APPLY', 'S9_SIDECAR_TIDY', 'S9_RAW_RESTORE51'}
 
 
 def command_for(action, stage=common.STAGE, operations=common.OPERATIONS):
@@ -28,11 +28,7 @@ def command_for(action, stage=common.STAGE, operations=common.OPERATIONS):
         'S1_COPY_CHECK': [node, '--no-global-search-paths', str(operations / 'maintenance/copy-check.mjs')],
         'S2_STOP': ['/usr/bin/python3', '-I', str(operations / 'systemd/S2-stop-and-inspect.py')],
         'S2_INSPECT': ['/usr/bin/python3', '-I', str(operations / 'systemd/S2-stop-and-inspect.py'), '--inspect-only'],
-        'S6_ACCEPTANCE': ['/bin/bash', str(stage / 'acceptance/S6-limited-host-acceptance.sh'), '--approved-r2l13-__PKT_LABEL__-deployment-qualification'],
-        'S6_PUBLISH_MATERIALS': ['/usr/bin/python3', '-I', str(stage / 'signing/publish-signing-materials.py'), '--approved-s6-material-publication'],
-        'S6_FINALIZE_BINDINGS': ['/usr/bin/python3', '-I', str(stage / 'signing/finalize-binding-inputs.py'), '--approved-s6-binding-publication'],
-        'S6_SIGN': ['/bin/bash', str(stage / 'signing/sign-__PKT_LABEL__.sh'), '--approved-s6-signing'],
-        'S6_RUNTIME_PROTECTION': [node, '--no-global-search-paths', str(stage / 'signing/publish-runtime-protection.mjs')],
+        'S6_COMPUTER_CHECK': [node, '--no-global-search-paths', str(stage / 'acceptance/S6-computer-check.mjs')],
         'S7_SWITCH_START': ['/usr/bin/python3', '-I', str(stage / 'systemd/S7-switch-start-readback.py'), '--approved-r2l13-__PKT_LABEL__-deployment-switch-start'],
         'S9_RAW_CONTROL51': ['/usr/bin/python3', '-I', str(operations / 'maintenance/S9-control-files.py'), 'S9_RAW_RESTORE51'],
     }
@@ -43,11 +39,6 @@ def command_for(action, stage=common.STAGE, operations=common.OPERATIONS):
 def verify_operations(frozen):
     for name, entry in common.operations_members(frozen['members']).items():
         common.require(common.record(common.OPERATIONS / name, 0) == {key: entry[key] for key in ('bytes', 'sha256')}, '__PKT_LABEL_UPPER___STEP_OPERATIONS_CHANGED:' + name)
-    for name in common.FLAT_HELPERS:
-        target = common.OPERATIONS / name
-        if os.path.lexists(target):
-            expected = frozen['members']['signing/' + name]
-            common.require(common.record(target, 0) == {key: expected[key] for key in ('bytes', 'sha256')}, '__PKT_LABEL_UPPER___STEP_FLAT_HELPER_CHANGED:' + name)
 
 
 def failure_tail(path, lines=40, width=300):
@@ -124,7 +115,7 @@ def main():
     result_bytes = common.read(common.EVIDENCE / 's1-result.json', __PKT_SERVICE_UID__)
     result = json.loads(result_bytes)
     common.require(result.get('passed') is True, '__PKT_LABEL_UPPER___STEP_SUCCESSFUL_S1_REQUIRED')
-    if action not in {'S1_COPY_CHECK', 'S2_STOP', 'S6_ACCEPTANCE', 'S6_PUBLISH_MATERIALS', 'S6_FINALIZE_BINDINGS', 'S6_SIGN', 'S6_RUNTIME_PROTECTION'}:
+    if action not in {'S1_COPY_CHECK', 'S2_STOP', 'S6_COMPUTER_CHECK'}:
         common.service_state()
     started_ns = time.time_ns()
     suffix = str(started_ns)

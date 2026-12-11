@@ -114,7 +114,6 @@ def approval_document(plan, digest, suffix):
         'targetStateRoot': plan['stateRoot'],
         'targetPrefix': plan['oldPrefix'],
         'discardsPostRecoveryPointHistory': True,
-        'discardsCapabilityUpgrade': True,
         'requiresIndependentAccountRecovery': True,
         'controlFilesApproved': True,
         'preservedCurrentRecoveryId': plan['recoveryId'] + '-before-rollback-' + suffix,

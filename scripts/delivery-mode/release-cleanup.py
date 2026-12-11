@@ -55,7 +55,7 @@ def cleanup_plan(binding, keep_failure_scenes=KEEP_FAILURE_SCENES, freeze_sha256
         'scratchRoot': SCRATCH_ROOT,
         'keepFailureScenes': keep_failure_scenes,
         'freezeSha256': freeze_sha256,
-        'qualificationTarget': binding['service']['newQualificationEvidenceRoot'],
+        'qualificationTarget': binding['service'].get('newQualificationEvidenceRoot'),
         'keepFailedAcceptance': KEEP_FAILED_ACCEPTANCE,
         'targetPaths': owned.target_paths(binding),
         'targetParents': owned.allowed_parents(binding),

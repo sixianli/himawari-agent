@@ -1,22 +1,18 @@
 import assert from "node:assert/strict";
-import { createHash, createPublicKey, verify } from "node:crypto";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, lstatSync, realpathSync, readdirSync, readlinkSync } from "node:fs";
-import { hostname, release } from "node:os";
+import { hostname } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { validateSystemToolBindings } from "./cloud-system-tool-bindings.mjs";
 
 const operations = "/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__";
 const runtime = "/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__/lib/himawari-agent";
-const qualification = "/var/lib/himawari/qualification/__PKT_LABEL__-__PKT_DATE_COMPACT__";
 const stateRoot = "/var/lib/himawari/state";
 const evidenceRoot = "/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence";
 const configurationPath = "/etc/himawari/config.json";
-const protectionPath = operations + "/runtime-protection.json";
 const node = "/opt/himawari/node/bin/node";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const artifactNames = ["pi-installed", "composition-installed", "network-installed", "boundary-installed", "worker-loss-installed", "web-search-installed"];
 
 function file(filename, uid, mode) {
   const info = lstatSync(filename);
@@ -24,11 +20,6 @@ function file(filename, uid, mode) {
   assert.equal(realpathSync(filename), filename, "__PKT_LABEL_UPPER___STARTUP_FILE_NOT_CANONICAL");
   if (mode !== undefined) assert.equal(info.mode & 0o7777, mode, "__PKT_LABEL_UPPER___STARTUP_FILE_MODE_CHANGED");
   return readFileSync(filename);
-}
-
-function qualifiedFile(relative) {
-  assert(!path.isAbsolute(relative) && !relative.split("/").includes(".."), "__PKT_LABEL_UPPER___STARTUP_QUALIFICATION_PATH_UNSAFE");
-  return file(qualification + "/" + relative, 0);
 }
 
 function processRecord(pid, name) {
@@ -84,7 +75,7 @@ async function inspect(mode, invocationId) {
   assert.equal(process.umask(), 0o022, "__PKT_LABEL_UPPER___STARTUP_UMASK_CHANGED");
   assert.equal(process.env.HOME, stateRoot, "__PKT_LABEL_UPPER___STARTUP_HOME_CHANGED");
   assert.equal(process.env.PATH, "/opt/himawari/node/bin:/usr/bin:/bin", "__PKT_LABEL_UPPER___STARTUP_PATH_CHANGED");
-  assert.equal(process.env.HIMAWARI_RUNTIME_PROTECTION_FILE, protectionPath, "__PKT_LABEL_UPPER___STARTUP_PROTECTION_ENV_CHANGED");
+  assert(!Object.hasOwn(process.env, "HIMAWARI_RUNTIME_PROTECTION_FILE"), "__PKT_LABEL_UPPER___STARTUP_PROTECTION_ENV_PRESENT");
   assert(!Object.hasOwn(process.env, "TMPDIR"), "__PKT_LABEL_UPPER___STARTUP_TMPDIR_PRESENT");
   assert.equal(realpathSync(process.execPath), node, "__PKT_LABEL_UPPER___STARTUP_NODE_CHANGED");
   assert.equal(hash(file(node, 0)), "__PKT_NODE_SHA256__", "__PKT_LABEL_UPPER___STARTUP_NODE_BYTES_CHANGED");
@@ -106,105 +97,27 @@ async function inspect(mode, invocationId) {
   const configurationBytes = file(configurationPath, __PKT_SERVICE_UID__, 0o600);
   const original = JSON.parse(originalBytes);
   const current = JSON.parse(configurationBytes);
-  const currentDeployment = current.capabilityDeployment;
-  const receiptBytes = qualifiedFile("installation-receipt.json");
-  const receipt = JSON.parse(receiptBytes);
-  const publicKey = createPublicKey(qualifiedFile("host-qualification-public-key.pem"));
-  assert(verify(null, receiptBytes, publicKey, qualifiedFile("installation-receipt.sig")), "__PKT_LABEL_UPPER___STARTUP_RECEIPT_SIGNATURE_INVALID");
-  assert.equal(hash(publicKey.export({ type: "spki", format: "der" })), hash(createPublicKey(file("__PKT_FIRST_SIGNER_KEY_PATH__", 0)).export({ type: "spki", format: "der" })), "__PKT_LABEL_UPPER___STARTUP_SIGNER_CHANGED");
-  assert.equal(receipt.schema, "himawari-installed-foreground-receipt.v2", "__PKT_LABEL_UPPER___STARTUP_RECEIPT_SCHEMA_CHANGED");
-  assert.equal(receipt.host, hostname(), "__PKT_LABEL_UPPER___STARTUP_RECEIPT_HOST_CHANGED");
-  assert.equal(receipt.platform, process.platform, "__PKT_LABEL_UPPER___STARTUP_RECEIPT_PLATFORM_CHANGED");
-  assert.equal(receipt.architecture, process.arch, "__PKT_LABEL_UPPER___STARTUP_RECEIPT_ARCH_CHANGED");
-  assert.equal(receipt.osRelease, release(), "__PKT_LABEL_UPPER___STARTUP_RECEIPT_KERNEL_CHANGED");
-  assert.equal(receipt.runtime, runtime, "__PKT_LABEL_UPPER___STARTUP_RECEIPT_RUNTIME_CHANGED");
-  assert.equal(receipt.source.revision, "__PKT_COMMIT__", "__PKT_LABEL_UPPER___STARTUP_RECEIPT_REVISION_CHANGED");
-  assert.equal(receipt.source.artifactSha256, binding.candidate.archiveSha256, "__PKT_LABEL_UPPER___STARTUP_RECEIPT_ARTIFACT_CHANGED");
-  assert.equal(receipt.bindingInputs.acceptanceUid, __PKT_SERVICE_UID__, "__PKT_LABEL_UPPER___STARTUP_ACCEPTANCE_UID_CHANGED");
-  assert.equal(receipt.bindingInputs.deploymentId, binding.identity.deploymentId, "__PKT_LABEL_UPPER___STARTUP_RECEIPT_DEPLOYMENT_CHANGED");
   assert(!Object.hasOwn(binding, "configurationChange"), "__PKT_LABEL_UPPER___STARTUP_CONFIGURATION_CHANGE_NOT_ALLOWED");
-  for (const key of ["configurationChange", "grantAuthority"]) assert(!Object.hasOwn(receipt.bindingInputs, key), "__PKT_LABEL_UPPER___STARTUP_FOURTH_ONLY_INPUT_PRESENT:" + key);
-  assert.deepEqual(receipt.bindingInputs.workspaceGrant, binding.workspace, "__PKT_LABEL_UPPER___STARTUP_WORKSPACE_PLAN_CHANGED");
-  assert.equal(receipt.bindingInputs.originalConfigurationSha256, binding.service.oldConfigSha256, "__PKT_LABEL_UPPER___STARTUP_ORIGINAL_CONFIGURATION_BINDING_CHANGED");
   const catalogReader = await loadCatalogReader();
   const authorityAtStop = catalogReader.withAuthorityAtStop(binding).authority;
-  assert.equal(catalogReader.configurationStage(original, current), "prepared", "__PKT_LABEL_UPPER___STARTUP_NEW_SNAPSHOT_REQUIRED");
-__PKT_WHEN_FIRST_TOOLS__
-  assert(!Object.hasOwn(original, "capabilityDeployment"), "__PKT_LABEL_UPPER___STARTUP_FIRST_TOOLS_ORIGINAL_HAS_TOOLS");
-  assert.deepEqual(receipt.bindingInputs.persistentCapabilityObservations, [], "__PKT_LABEL_UPPER___STARTUP_FIRST_TOOLS_OBSERVATIONS_NOT_EMPTY");
-__PKT_END_WHEN__
+  catalogReader.requireAppliedConfigurationStage(original, catalogReader.staticRootConfiguration(original), current);
+  assert(!Object.hasOwn(current, "capabilityDeployment"), "__PKT_LABEL_UPPER___STARTUP_CAPABILITY_MANIFEST_PRESENT");
   const staticRootAuthorization = JSON.parse(file(evidenceRoot + "/s7-static-root-authorization.json", __PKT_SERVICE_UID__, 0o600));
   assert(staticRootAuthorization.passed === true && staticRootAuthorization.configurationSha256 === catalogReader.staticRootConfigurationSha256(binding), "__PKT_LABEL_UPPER___STARTUP_STATIC_ROOT_CONFIGURATION_NOT_VERIFIED");
   assert.equal(original.runPolicy.coding.grantId, binding.workspace.grantId, "__PKT_LABEL_UPPER___STARTUP_ORIGINAL_GRANT_ID_CHANGED");
+  const frozen = catalogReader.readFrozenS0();
   const preupgrade = JSON.parse(file(evidenceRoot + "/s7-preupgrade-authorization.json", __PKT_SERVICE_UID__, 0o600));
   assert.equal(preupgrade.schemaVersion, "himawari.__PKT_LABEL__-change-preupgrade-authorization.v1", "__PKT_LABEL_UPPER___STARTUP_PREUPGRADE_AUTHORIZATION_SCHEMA_CHANGED");
   assert.equal(preupgrade.passed, true, "__PKT_LABEL_UPPER___STARTUP_PREUPGRADE_AUTHORIZATION_FAILED");
   assert.equal(preupgrade.configurationSha256, hash(originalBytes), "__PKT_LABEL_UPPER___STARTUP_PREUPGRADE_CONFIGURATION_CHANGED");
-  assert.equal(preupgrade.s0ReadbackSha256, receipt.bindingInputs.authorizationObservationSha256, "__PKT_LABEL_UPPER___STARTUP_PREUPGRADE_S0_CHANGED");
-  assert.deepEqual(preupgrade.authorization, { directoryGrants: receipt.bindingInputs.authorizedDirectoryGrants, capabilities: receipt.bindingInputs.persistentCapabilityObservations }, "__PKT_LABEL_UPPER___STARTUP_PREUPGRADE_AUTHORIZATION_CHANGED");
-  const upgrade = catalogReader.readCatalogUpgradeResult(binding);
-  assert.deepEqual(Object.keys(receipt.artifacts).sort(), [...artifactNames].sort(), "__PKT_LABEL_UPPER___STARTUP_SEVEN_REPORTS_REQUIRED");
-  const reports = {};
-  for (const [name, digest] of Object.entries(receipt.artifacts)) {
-    const bytes = qualifiedFile(name + ".json");
-    assert.equal(hash(bytes), digest, "__PKT_LABEL_UPPER___STARTUP_QUALIFICATION_REPORT_CHANGED");
-    reports[name] = JSON.parse(bytes);
-  }
-  assert.equal(reports["pi-installed"].passed, 22, "__PKT_LABEL_UPPER___STARTUP_PI_REPORT_FAILED");
-  assert.equal(reports["composition-installed"].productionSandboxProbePassed, true, "__PKT_LABEL_UPPER___STARTUP_COMPOSITION_REPORT_FAILED");
-  assert.equal(reports["composition-installed"].cleanup, "confirmed", "__PKT_LABEL_UPPER___STARTUP_COMPOSITION_CLEANUP_FAILED");
-  assert.equal(reports["composition-installed"].replayExecuted, false, "__PKT_LABEL_UPPER___STARTUP_COMPOSITION_REPLAYED");
-  for (const name of ["network-installed", "worker-loss-installed", "web-search-installed"])
-    assert.equal(reports[name].passed, true, "__PKT_LABEL_UPPER___STARTUP_REPORT_FAILED:" + name);
-  assert.equal(reports["network-installed"].evidence.length, 10, "__PKT_LABEL_UPPER___STARTUP_NETWORK_CASES_CHANGED");
-  assert(reports["network-installed"].evidence.every((value) => value.passed && value.namespaceState === "released" && value.network.closed), "__PKT_LABEL_UPPER___STARTUP_NETWORK_RELEASE_FAILED");
-  assert.equal(reports["boundary-installed"].evidence.length, 7, "__PKT_LABEL_UPPER___STARTUP_BOUNDARY_CASES_CHANGED");
-  assert(reports["boundary-installed"].evidence.every((value) => value.denialObserved && value.namespaceState === "released" && value.network.closed), "__PKT_LABEL_UPPER___STARTUP_BOUNDARY_RELEASE_FAILED");
-  assert.equal(reports["web-search-installed"].evidence.length, 3, "__PKT_LABEL_UPPER___STARTUP_SEARCH_CASES_CHANGED");
-  assert(reports["web-search-installed"].evidence.every((value) => value.passed && value.namespaceState === "released" && value.network.closed), "__PKT_LABEL_UPPER___STARTUP_SEARCH_RELEASE_FAILED");
-  for (const [name, digest] of Object.entries(receipt.acceptanceEvidence))
-    assert.equal(hash(qualifiedFile("acceptance-evidence/" + name)), digest, "__PKT_LABEL_UPPER___STARTUP_ACCEPTANCE_EVIDENCE_CHANGED");
-  for (const { key, binding: value } of receipt.bindings)
-    assert(verify(null, file(value.runner.path, 0), publicKey, qualifiedFile(key + "-runner.sig")), "__PKT_LABEL_UPPER___STARTUP_RUNNER_SIGNATURE_INVALID");
-  await validateSystemToolBindings(receipt.bindingInputs.systemToolPaths, receipt.systemToolBindings);
-  for (const value of Object.values(receipt.bwrapBindings)) {
-    assert.equal(realpathSync(value.requestedPath), value.realpath, "__PKT_LABEL_UPPER___STARTUP_BWRAP_PATH_CHANGED");
-    assert.equal(hash(file(value.realpath, 0)), value.sha256, "__PKT_LABEL_UPPER___STARTUP_BWRAP_CHANGED");
-    assert.equal(hash(file(value.apparmorProfile.path, 0)), value.apparmorProfile.sha256, "__PKT_LABEL_UPPER___STARTUP_APPARMOR_CHANGED");
-  }
-  const protection = JSON.parse(file(protectionPath, 0, 0o644));
-  assert.deepEqual(protection, { schemaVersion: "protected-runtime.v1", runtimeRoot: runtime, runtimeDigest: receipt.runtimeDigest, runtimeUid: __PKT_SERVICE_UID__, deploymentUid: 0 }, "__PKT_LABEL_UPPER___STARTUP_RUNTIME_PROTECTION_CHANGED");
+  assert.equal(preupgrade.s0ReadbackSha256, frozen.sha256, "__PKT_LABEL_UPPER___STARTUP_PREUPGRADE_S0_CHANGED");
+  assert.deepEqual(preupgrade.authorization, frozen.s0.authorization, "__PKT_LABEL_UPPER___STARTUP_PREUPGRADE_AUTHORIZATION_CHANGED");
   const platform = await import(pathToFileURL(runtime + "/node_modules/@himawari-agent/platform-node/dist/index.js").href);
-  assert.equal(await platform.digestSandboxRuntime(runtime), receipt.runtimeDigest, "__PKT_LABEL_UPPER___STARTUP_LIVE_RUNTIME_DIGEST_CHANGED");
-  for (const { binding: value } of receipt.bindings) {
-    await platform.verifySandboxHost({ binding: value, hostId: value.hostId, qualification: {
-      schemaVersion: "sandbox-runtime-qualification.v1", qualificationRef: "__PKT_LABEL__-cloud-foreground:preflight:" + hash(receiptBytes),
-      hostId: value.hostId, profileRef: value.profileRef, srtVersion: "0.0.81", platform: process.platform,
-      architecture: process.arch, osRelease: release(), runtimeDigest: value.runtimeDigest, runnerDigest: value.runner.sha256,
-      evidenceDigest: hash(receiptBytes), resourceMode: "observe_and_stop", terminationMode: "verified_tree",
-      guarantees: ["filesystem_default_deny", "network_allowlist", "clean_environment", "bounded_output", "wall_clock_stop", "resource_observation", "durable_start_admission", "unknown_quarantine", "restart_reconciliation", "task_tree_termination", "worker_crash_cleanup"],
-      limitations: [], supportedExecutions: value.supportedExecutions,
-    } });
-  }
-  const snapshotPath = stateRoot + "/deployment/capability-deployment.json";
-  const snapshotBytes = file(snapshotPath, __PKT_SERVICE_UID__, 0o600);
-  assert.deepEqual(currentDeployment, { snapshotPath, sha256: "sha256:" + hash(snapshotBytes) }, "__PKT_LABEL_UPPER___STARTUP_SNAPSHOT_CONFIG_CHANGED");
   const catalog = catalogReader.readPostSwitchAuthorization(binding);
   assert.equal(catalog.configurationSha256, hash(configurationBytes), "__PKT_LABEL_UPPER___STARTUP_CATALOG_CONFIG_CHANGED");
-  assert.equal(catalog.snapshotSha256, hash(snapshotBytes), "__PKT_LABEL_UPPER___STARTUP_CATALOG_SNAPSHOT_CHANGED");
-  assert.equal(catalog.catalogUpgradeSha256, upgrade.sha256, "__PKT_LABEL_UPPER___STARTUP_CATALOG_UPGRADE_REPORT_CHANGED");
-  assert.equal(catalog.authorization.capabilities.length, receipt.bindings.length, "__PKT_LABEL_UPPER___STARTUP_CATALOG_SET_CHANGED");
-  for (const capability of catalog.authorization.capabilities) {
-    const signed = receipt.bindings.filter((value) => value.binding.capabilityRef === capability.capabilityRef);
-    assert.equal(signed.length, 1, "__PKT_LABEL_UPPER___STARTUP_CATALOG_CAPABILITY_UNSIGNED");
-    assert.equal(capability.runnerSha256, signed[0].binding.runner.sha256, "__PKT_LABEL_UPPER___STARTUP_CATALOG_RUNNER_NOT_SIGNED");
-    assert.equal(capability.runtimeRoot, runtime, "__PKT_LABEL_UPPER___STARTUP_CATALOG_RUNTIME_CHANGED");
-  }
-  assert.deepEqual(catalog.authorization.directoryGrants, receipt.bindingInputs.authorizedDirectoryGrants, "__PKT_LABEL_UPPER___STARTUP_DIRECTORY_GRANTS_CHANGED");
-  const preflight = { schemaVersion: "himawari.__PKT_LABEL__-change-startup-preflight.v1", passed: true, checkedAt: new Date().toISOString(), configurationSha256: hash(configurationBytes), receiptSha256: hash(receiptBytes), runtimeDigest: receipt.runtimeDigest, signatureVerified: true, liveHostVerified: true, runtimeProtectionVerified: true, catalogUpgradeSha256: upgrade.sha256, catalog };
+  assert.deepEqual(catalog.authorization.directoryGrants, frozen.s0.authorization.directoryGrants, "__PKT_LABEL_UPPER___STARTUP_DIRECTORY_GRANTS_CHANGED");
+  const preflight = { schemaVersion: "himawari.__PKT_LABEL__-change-startup-preflight.v1", passed: true, checkedAt: new Date().toISOString(), configurationSha256: hash(configurationBytes), catalog };
   if (mode === "--preflight") {
-    assert.equal(hash(configurationBytes), upgrade.report.catalog.preparedConfigurationSha256, "__PKT_LABEL_UPPER___STARTUP_PREPARED_CONFIG_CHANGED");
-    assert.equal(hash(snapshotBytes), upgrade.report.catalog.snapshotSha256, "__PKT_LABEL_UPPER___STARTUP_PREPARED_SNAPSHOT_CHANGED");
     assert.deepEqual(catalog.authority, authorityAtStop, "__PKT_LABEL_UPPER___STARTUP_PRESWITCH_DB_AUTHORITY_CHANGED");
     return preflight;
   }
@@ -214,29 +127,6 @@ __PKT_END_WHEN__
   const readiness = startupReadiness(journal, startupReadyBudgetMs);
   const records = journal.map((item) => { try { return JSON.parse(item.MESSAGE); } catch { return null; } }).filter((item) => item && typeof item === "object");
   assert.deepEqual(startupFailureEvents(records), [], "__PKT_LABEL_UPPER___STARTUP_FAILURE_EVENT_OBSERVED");
-  const prepared = records.filter((item) => item.event === "installation-verified");
-  assert.equal(prepared.length, 1, "__PKT_LABEL_UPPER___STARTUP_PREPARE_EVENT_MISSING_OR_REPEATED");
-  const loaded = await new platform.CapabilityDeploymentSnapshotLoader(currentDeployment).load();
-  const snapshot = loaded.snapshot;
-  assert.equal(snapshot.capabilities.length, receipt.bindings.length, "__PKT_LABEL_UPPER___STARTUP_SNAPSHOT_CAPABILITY_SET_CHANGED");
-__PKT_WHEN_FIRST_TOOLS__
-  assert.deepEqual(snapshot.capabilities.map((item) => item.manifest.ref).sort(), [...__PKT_NEW_CAPABILITY_REFS_JSON__].sort(), "__PKT_LABEL_UPPER___STARTUP_FIRST_TOOLS_SET_CHANGED");
-__PKT_END_WHEN__
-  for (const item of snapshot.capabilities) {
-    const signed = receipt.bindings.find((value) => value.binding.capabilityRef === item.manifest.ref);
-    assert(signed, "__PKT_LABEL_UPPER___STARTUP_UNSIGNED_CAPABILITY");
-    assert.deepEqual(item.binding, { kind: "sandbox", value: signed.binding }, "__PKT_LABEL_UPPER___STARTUP_SNAPSHOT_BINDING_CHANGED");
-    assert.equal(item.qualification.sandbox.evidenceDigest, hash(receiptBytes), "__PKT_LABEL_UPPER___STARTUP_SNAPSHOT_RECEIPT_CHANGED");
-    await platform.verifySandboxHost({ binding: signed.binding, qualification: item.qualification.sandbox, hostId: signed.binding.hostId });
-  }
-  const attestation = JSON.parse(file(stateRoot + "/deployment/startup-attestation.json", __PKT_SERVICE_UID__, 0o600));
-  for (const [key, expected] of Object.entries({ receiptDigest: hash(receiptBytes), runtimeDigest: receipt.runtimeDigest, snapshotDigest: hash(snapshotBytes), signatureVerified: true, liveHostVerified: true }))
-    assert.equal(attestation[key], expected, "__PKT_LABEL_UPPER___STARTUP_ATTESTATION_CHANGED:" + key);
-  assert.deepEqual(attestation.dependencies.errors, [], "__PKT_LABEL_UPPER___STARTUP_SRT_DEPENDENCIES_FAILED");
-  assert.equal(prepared[0].at, attestation.at, "__PKT_LABEL_UPPER___STARTUP_ATTESTATION_NOT_CURRENT_INVOCATION");
-  assert.equal(prepared[0].preparing, true, "__PKT_LABEL_UPPER___STARTUP_PREPARE_NOT_EXECUTED");
-  assert.equal(prepared[0].runtimeDigest, receipt.runtimeDigest, "__PKT_LABEL_UPPER___STARTUP_PREPARE_RUNTIME_CHANGED");
-  assert.equal(prepared[0].snapshotDigest, hash(snapshotBytes), "__PKT_LABEL_UPPER___STARTUP_PREPARE_SNAPSHOT_CHANGED");
   const configuration = await new platform.JsonFileConfigurationPort(configurationPath).load();
   assert.equal(configuration.stateRoot, stateRoot, "__PKT_LABEL_UPPER___STARTUP_LOADED_STATE_ROOT_CHANGED");
   const layout = { root: stateRoot, data: stateRoot + "/data", runtime: stateRoot + "/runtime", cache: stateRoot + "/cache", payloadCiphertext: stateRoot + "/data/payload-ciphertext", authorityFile: stateRoot + "/authority.json", agentServiceBootBindingFile: stateRoot + "/runtime/agent-service.boot.json" };
@@ -267,7 +157,7 @@ __PKT_END_WHEN__
   }
   assert.equal(agentReady[0].workerSchemaVersion, "execution.v2", "__PKT_LABEL_UPPER___STARTUP_HANDSHAKE_SCHEMA_CHANGED");
   assert.equal(workerReady[0].schemaVersion, "execution.v2", "__PKT_LABEL_UPPER___STARTUP_WORKER_SCHEMA_CHANGED");
-  assert.equal(workerReady[0].adapterRegistry, "snapshot-qualified", "__PKT_LABEL_UPPER___STARTUP_WORKER_REGISTRY_UNQUALIFIED");
+  assert.equal(workerReady[0].adapterRegistry, "tools-disabled", "__PKT_LABEL_UPPER___STARTUP_WORKER_REGISTRY_CHANGED");
   assert.equal(agentReady[0].publicMode, configuration.publicMode, "__PKT_LABEL_UPPER___STARTUP_PUBLIC_MODE_CHANGED");
   assert.equal(agentReady[0].modelPath, "pi-production", "__PKT_LABEL_UPPER___STARTUP_MODEL_PATH_CHANGED");
   assert.equal(agentReady[0].memoryPath, "memory-engine-production", "__PKT_LABEL_UPPER___STARTUP_MEMORY_PATH_CHANGED");
@@ -295,7 +185,7 @@ __PKT_END_WHEN__
   assert(listeners.length > 0 && listeners.every((item) => ["0100007F", "00000000000000000000000001000000"].includes(item.address) && item.uid === __PKT_SERVICE_UID__ && socketInodes.has(item.inode)), "__PKT_LABEL_UPPER___STARTUP_LISTENER_NOT_OWNED_LOOPBACK");
   const socket = lstatSync(stateRoot + "/runtime/execution.sock");
   assert(socket.isSocket() && socket.uid === __PKT_SERVICE_UID__ && socket.gid === __PKT_SERVICE_GID__ && (socket.mode & 0o7777) === 0o600, "__PKT_LABEL_UPPER___STARTUP_EXECUTION_SOCKET_CHANGED");
-  return { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, checkedAt: new Date().toISOString(), scope: "startup-readback-only-no-paid-request", configurationSha256: hash(configurationBytes), snapshotSha256: hash(snapshotBytes), receiptSha256: hash(receiptBytes), runtimeDigest: receipt.runtimeDigest, signatureVerified: true, liveHostVerified: true, runtimeProtectionVerified: true, invocationId, pairRunId: spawned[0].pairRunId, mainPid, processes, authority: { ...authority, deploymentId: authority.id }, currentEpoch: authority.authorityEpoch, currentFencingToken: authority.fencingToken, agentBinding: agent, workerBinding: worker, agentReady: agentReady[0], workerReady: workerReady[0], ...readiness, listeners, catalogUpgradeSha256: upgrade.sha256, catalog, actualSystemdCrashRestartVerified: false };
+  return { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, checkedAt: new Date().toISOString(), scope: "startup-readback-only-no-paid-request", configurationSha256: hash(configurationBytes), invocationId, pairRunId: spawned[0].pairRunId, mainPid, processes, authority: { ...authority, deploymentId: authority.id }, currentEpoch: authority.authorityEpoch, currentFencingToken: authority.fencingToken, agentBinding: agent, workerBinding: worker, agentReady: agentReady[0], workerReady: workerReady[0], ...readiness, listeners, catalog, actualSystemdCrashRestartVerified: false };
 }
 
 try {
@@ -304,7 +194,7 @@ try {
   process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3])) + "\n");
 } catch (error) {
   const first = typeof error?.message === "string" ? error.message.split("\n")[0] : "__PKT_LABEL_UPPER___STARTUP_INSPECTION_FAILED";
-  const named = /^(?:__PKT_LABEL_UPPER___|RECEIPT_|RUNNER_|SANDBOX_|SRT_)[A-Z0-9_]+(?::[A-Za-z0-9._-]+)?$/.test(first);
+  const named = /^__PKT_LABEL_UPPER___[A-Z0-9_]+(?::[A-Za-z0-9._-]+)?$/.test(first);
   const code = named ? first : "__PKT_LABEL_UPPER___STARTUP_INSPECTION_FAILED";
   const frames = typeof error?.stack === "string" ? error.stack.split("\n").filter((line) => line.trimStart().startsWith("at ")).slice(0, 3).map((line) => line.trim().slice(0, 200)) : [];
   const detail = named ? {} : { errorName: String(error?.name ?? typeof error).slice(0, 80), errorCode: typeof error?.code === "string" ? error.code.slice(0, 80) : undefined, errorMessage: first.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>").replace(/[A-Za-z0-9_+\/=-]{24,}/g, (token) => (token.startsWith("/") ? token : "<redacted>")).slice(0, 300), frames };

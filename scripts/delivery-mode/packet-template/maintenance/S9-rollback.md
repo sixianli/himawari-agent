@@ -2,7 +2,7 @@
 
 第十二次变更由 `scripts/delivery-mode/deploy.sh` 运行。从 `S2_STOP` 起任何一步失败，`deploy.sh` 会自动运行 `scripts/delivery-mode/rollback.sh`，按下面的步骤恢复；其他时候只有 Andy（执行生产命令的用户）决定回退时才手动运行。第十二次的数据库结构版本（Schema，数据库表结构的编号）从头到尾都是 56，没有迁移，所以恢复只有一条路线：把 S3（停服后原样复制数据库的步骤）保存的 Schema 56 数据库（恢复点编号 `__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema56`）放回原位，再让服务的配置、systemd unit（系统服务定义文件）、能力快照和启动证明回到旧版本 `/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__` 的原件。放回之前，程序会先把当时的 Schema 56 数据原样另存一份（不做反向迁移）。
 
-恢复会丢掉恢复点之后写入的全部历史，包括 `S7_CATALOG_UPGRADE` 用 `himawari capabilities upgrade --reviewed` 写入的变更：`himawari.pi-coding`、`himawari.public-search`、`himawari.public-fetch` 三条登记的升级（能力登记：数据库里记录每个能力版本和声明摘要的行）。恢复后三条登记回到 S0（上线前在生产机上做的只读读取）读回时第十一次的样子，与恢复后的旧配置、旧快照一致。工作目录 `/var/lib/himawari/workspace` 和它的授权 `directory:himawari-prod-workspace-20261015` 在第十二次没有改动，恢复后授权仍是 S0 读回的版本和内容，目录和里面的文件不动。恢复不会自动撤销账号、会话或设备。恢复成功后服务仍保持停止，重新启动需要另行批准。新旧正式安装、恢复前的当前数据副本、原 control 目录、秘密（包括已在生产机上的 `deepseek-web` 密钥文件）和全部报告都保留。
+恢复会丢掉恢复点之后写入的全部历史。上线不再改能力登记（数据库里记录每个能力版本和声明摘要的行；2026-12-12 起编程和网页工具改成内置，能力升级那一步已删除），所以恢复前后登记一样。工作目录 `/var/lib/himawari/workspace` 和它的授权 `directory:himawari-prod-workspace-20261015` 在第十二次没有改动，恢复后授权仍是 S0 读回的版本和内容，目录和里面的文件不动。恢复不会自动撤销账号、会话或设备。恢复成功后服务仍保持停止，重新启动需要另行批准。新旧正式安装、恢复前的当前数据副本、原 control 目录、秘密（包括已在生产机上的 `deepseek-web` 密钥文件）和全部报告都保留。
 
 导航：[批准文件](#批准文件) · [数据库恢复](#数据库恢复) · [附属文件整理](#附属文件整理) · [控制文件恢复](#控制文件恢复) · [恢复后停服](#恢复后停服)
 
@@ -19,7 +19,6 @@ Claude 根据用户的具体批准，在证据根 `/var/lib/himawari/__PKT_LABEL
   "targetStateRoot": "/var/lib/himawari/state",
   "targetPrefix": "/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__",
   "discardsPostRecoveryPointHistory": true,
-  "discardsCapabilityUpgrade": true,
   "requiresIndependentAccountRecovery": true,
   "controlFilesApproved": true,
   "preservedCurrentRecoveryId": "__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-before-rollback51",
@@ -35,7 +34,6 @@ Claude 根据用户的具体批准，在证据根 `/var/lib/himawari/__PKT_LABEL
 | `targetStateRoot` | 两者 | 只能是原 stateRoot `/var/lib/himawari/state`。 |
 | `targetPrefix` | 两者 | 必须是旧版本路径，其他路径都会被拒绝。 |
 | `discardsPostRecoveryPointHistory` | 两者 | 承认恢复点之后的历史会丢失。 |
-| `discardsCapabilityUpgrade` | 两者 | 承认 `S7_CATALOG_UPGRADE` 写入的能力登记变更会随之消失：三个能力回到 S0 读回的登记。 |
 | `requiresIndependentAccountRecovery` | 两者 | 承认账号凭据是否轮换要另行决定。 |
 | `controlFilesApproved` | 两者 | 同时批准恢复控制文件。 |
 | `preservedCurrentRecoveryId` | 数据库动作 | 恢复前先把当时的数据再存一份，编号不能与 S3 恢复点相同。 |
@@ -55,7 +53,7 @@ Claude 根据用户的具体批准，在证据根 `/var/lib/himawari/__PKT_LABEL
 
 原样复制不包含 `authority.json` 镜像（部署身份文件的副本）。恢复数据库后，程序以只读方式核对镜像里的部署身份、revision、status、epoch、fence 和 transferId 是否与恢复后的数据库一致。S7 的启动会推进 fence（防止旧进程继续写的递增编号），所以恢复点里的值可能比镜像旧；不兼容时报告 `__PKT_LABEL_UPPER___MAINTENANCE_RESTORED_AUTHORITY_MIRROR_INCOMPATIBLE`，服务继续停止。这时数据可能已经恢复，但不能继续恢复控制文件或启动；要根据失败报告另行批准处理办法，不能手改镜像绕过。Hermes 上的生产形状演练专门造了这种不一致，确认它以这个错误码停止。
 
-当前状态读回和原样复制都要求数据库旁边没有 `-wal` 和 `-shm`（SQLite 的预写日志和共享内存附属文件）。如果在 `S7_DB_STATUS` 之后、服务真正启动之前就需要恢复，这一步打开过数据库，可能留下这两个文件。`S7_CATALOG_UPGRADE` 本身不运行末尾的 `db status`，正常不会留下附属文件。历史上（第五次）的 `S7_CATALOG_UPGRADE` 结尾运行过 `db status`，留下了 `-wal` 0 字节、`-shm` 32768 字节，登记为 [BL-20261017-007](../../../../docs/backlog/BL-20261017-007-s9-回-滚-前-处-理-数-据.md)，后来已删除该步，见 [S7 说明](../systemd/P9-switch-start-readback.md#能力升级与配置切换)。这时 `S9_RAW_RESTORE51` 会在动任何数据之前以 `__PKT_LABEL_UPPER___RAW_COPY_DATABASE_SIDECAR_PRESENT` 停止。这是预期的安全停止：不要手动删除这两个文件；先按[附属文件整理](#附属文件整理)运行 `S9_SIDECAR_TIDY` 整理，再重试恢复，或根据失败报告另行批准处理办法。服务正常启动过再正常停止之后，最后关闭数据库的服务进程会自行清掉这两个文件。同样的原因，`S9_RAW_RESTORE51` 结束时不运行 `db status`，否则下一步 `S9_RAW_CONTROL51` 会以 `__PKT_LABEL_UPPER___S9_DATABASE_SIDECAR_PRESENT` 拒绝。
+当前状态读回和原样复制都要求数据库旁边没有 `-wal` 和 `-shm`（SQLite 的预写日志和共享内存附属文件）。如果在 `S7_DB_STATUS` 之后、服务真正启动之前就需要恢复，这一步打开过数据库，可能留下这两个文件。历史上（第五次）的能力升级步骤结尾运行过 `db status`，留下了 `-wal` 0 字节、`-shm` 32768 字节，登记为 [BL-20261017-007](../../../../docs/backlog/BL-20261017-007-s9-回-滚-前-处-理-数-据.md)；能力升级这一步 2026-12-12 已整个删除。这时 `S9_RAW_RESTORE51` 会在动任何数据之前以 `__PKT_LABEL_UPPER___RAW_COPY_DATABASE_SIDECAR_PRESENT` 停止。这是预期的安全停止：不要手动删除这两个文件；先按[附属文件整理](#附属文件整理)运行 `S9_SIDECAR_TIDY` 整理，再重试恢复，或根据失败报告另行批准处理办法。服务正常启动过再正常停止之后，最后关闭数据库的服务进程会自行清掉这两个文件。同样的原因，`S9_RAW_RESTORE51` 结束时不运行 `db status`，否则下一步 `S9_RAW_CONTROL51` 会以 `__PKT_LABEL_UPPER___S9_DATABASE_SIDECAR_PRESENT` 拒绝。
 
 [返回导航](#s9明确批准后恢复原样数据与旧版本控制文件)
 

@@ -26,7 +26,7 @@ EVIDENCE_NAME = re.compile(r'[a-z][a-z0-9]*-[0-9]{8}-evidence(\..+)?')
 SERVING_UNIT = re.compile(r'ExecStart=\S+ --no-global-search-paths (/\S+)/pair-supervisor\.mjs --prefix (/\S+) ')
 REBUILDABLE_SUBTREES = {'packet', 'validation', 'input', 'materials', 'runtime-tools', 'question-12-downloads', 'node_modules'}
 KEPT_SUFFIXES = {'.json', '.log', '.txt', '.stdout', '.stderr', '.md', '.diff', '.csv'}
-BUSY_MARKERS = ('/steps/run-step.py', 'transport-packet', 'S1-publish-and-install', 'run-maintenance.mjs', 'S6-limited-host-acceptance')
+BUSY_MARKERS = ('/steps/run-step.py', 'transport-packet', 'S1-publish-and-install', 'run-maintenance.mjs', 'S6-computer-check')
 TRANSPORT_ARGUMENT = re.compile(r'--approved-r2l13-[a-z][a-z0-9]*-transport')
 TERMINATE_WAIT_SECONDS = 10
 SYSTEM_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
@@ -260,15 +260,16 @@ def cleanup(plan, apply, references, stamp):
             remove(path, 'failure-scene')
 
     target = plan['qualificationTarget']
-    if Path(target).parent != Path(plan['evidenceParent']) / 'qualification' or Path(target).name in ('', '.', '..'):
-        fail('CLEANUP_QUALIFICATION_PATH_INVALID')
-    if os.path.lexists(target):
-        if os.path.islink(target) or not os.path.isdir(target):
-            keep(target, 'not-a-directory')
-        elif in_use(target):
-            keep(target, in_use(target))
-        elif not os.listdir(target):
-            remove(target, 'empty-qualification-leftover')
+    if target is not None:
+        if Path(target).parent != Path(plan['evidenceParent']) / 'qualification' or Path(target).name in ('', '.', '..'):
+            fail('CLEANUP_QUALIFICATION_PATH_INVALID')
+        if os.path.lexists(target):
+            if os.path.islink(target) or not os.path.isdir(target):
+                keep(target, 'not-a-directory')
+            elif in_use(target):
+                keep(target, in_use(target))
+            elif not os.listdir(target):
+                remove(target, 'empty-qualification-leftover')
     preserved_root = Path(plan['archiveRoot']) / 'failed-acceptance'
     for path in children(preserved_root)[:-plan.get('keepFailedAcceptance', 2)]:
         remove(path, 'old-failed-acceptance')

@@ -20,11 +20,7 @@ if scratch.resolve() != scratch or not scratch.is_dir() or info.st_uid != os.get
     raise RuntimeError('HERMES_FIXTURE_SCRATCH_UNSAFE')
 packet = Path(__file__).resolve().parents[1]
 source = packet / 'inputs/finalize-bindings.py'
-verifier = packet / 'signing/cloud-system-tool-bindings.mjs'
 digest = lambda value: hashlib.sha256(value).hexdigest()
-observed_result = subprocess.run([str(node), '--no-global-search-paths', '--input-type=module', '-'], input='import { collectSystemToolBindings } from ' + json.dumps(verifier.as_uri()) + '; const result = await collectSystemToolBindings({bwrap:"/usr/bin/bwrap",socat:"/usr/bin/socat",bash:"/usr/bin/bash",rg:"/usr/bin/rg"}); process.stdout.write(JSON.stringify(result));', text=True, capture_output=True, check=True)
-tools = json.loads(observed_result.stdout)
-observed = {'schema': 'himawari-cloud-system-tools-observation.v1', 'hostname': '__PKT_HOSTNAME__', 'platform': 'linux', 'verifierSha256': digest(verifier.read_bytes()), 'systemToolPaths': {key: '/usr/bin/' + key for key in ['bwrap', 'socat', 'bash', 'rg']}, 'systemToolIdentities': tools['systemToolBindings']}
 fixture_head = 'f1c7e0d2a3b4c5d6e7f8091a2b3c4d5e6f708192'
 bundle_name = 'source-' + fixture_head[:7] + '.bundle'
 identity = {'ownerId': 'owner:first-production', 'agentId': 'agent:first-production', 'deploymentId': 'himawari-prod-deployment', 'hostId': 'himawari-prod-host'}
@@ -33,12 +29,8 @@ old_config_sha = '621bfd1aa7fd763f76ff771be4f8681a42ddcc71bbf37bd28a63b97c436434
 anchor_holders = ['systemd/S2-stop-and-inspect.py', 'maintenance/S9-control-files.py']
 history_tables = ['runs', 'threads', 'thread_gateway_events', 'run_coordination_checkpoints', 'model_budget_accounts', 'model_budget_allocations', 'model_invocation_identities', 'run_payload_artifacts', 'capability_invocation_receipts', 'sandbox_execution_records', 'sandbox_release_receipts', 'sandbox_reservation_release_receipts']
 authority = {'authorityEpoch': 7, 'fencingToken': 9, 'ownerId': identity['ownerId'], 'agentId': identity['agentId'], 'deploymentId': identity['deploymentId'], 'status': 'active'}
-checks = ['activeHealthy', 'versionMatchesSnapshot', 'operationsMatchSnapshot', 'scopesMatchSnapshot', 'costMatchesSnapshot', 'secretRefsMatchSnapshot', 'permissionRefsMatchSnapshot', 'declarationMatchesSnapshotExceptArtifact', 'snapshotIntegrityMatchesRunner', 'storedIntegrityMatchesDeclaration', 'runnerMatchesRecorded', 'integrityMatchesSnapshot', 'declarationInvariantMatchesSnapshot']
-upgrade_capabilities = [{'capabilityRef': 'fixture:' + key, 'version': '1.0.0', 'status': 'active', 'revision': 2, 'hostId': identity['hostId'], 'workerInstanceId': 'fixture:worker', 'runtimeRoot': '__PKT_OLD_PREFIX__/lib/himawari-agent', **{name: True for name in checks}, 'runnerSha256': digest(key.encode()), 'actualRunnerSha256': digest(key.encode()), 'manifestInvariantDigest': digest((key + ':manifest').encode()), 'registryRecordSha256': digest((key + ':registry').encode())} for key in ['pi', 'exa']]
-first_tools = len(__PKT_NEW_CAPABILITY_REFS_JSON__) > 0
-capabilities = [] if first_tools else upgrade_capabilities
-grant = {'routeKey': 'coding', 'grantId': workspace_plan['grantId'], 'capabilityRef': 'himawari.pi-coding' if first_tools else capabilities[0]['capabilityRef'], 'capabilityVersion': '1.0.0' if first_tools else capabilities[0]['version'], 'revision': 1, 'stateRevision': 1, 'hostId': identity['hostId'], 'canonicalRootId': '1:2', 'displayPath': workspace_plan['canonicalPath'], 'device': '1', 'inode': '2', 'pathPolicy': 'same_filesystem_no_links', 'mountPolicy': 'fixed_device', 'expiresAt': '9999-01-01T00:00:00.000Z', 'revokedAt': None, 'readAllowed': True, 'hostMatchesRoute': True, 'rootMatchesSnapshot': True, 'currentlyUsable': True, 'metadataSha256': digest(b'fixture:grant')}
-s0 = {'schemaVersion': 'himawari.__PKT_LABEL__-change-s0-db.v1', 'identity': identity, 'authority': authority, 'schema': {'current': __PKT_CURRENT_SCHEMA__, 'minimumWriter': __PKT_CURRENT_SCHEMA__, 'ledgerCount': __PKT_CURRENT_SCHEMA__, 'ledgerMax': __PKT_CURRENT_SCHEMA__}, 'gate': {'oldReservedCount': 1, 'unresolvedReservedCount': 0, 'nonTerminalRunCount': 1}, 'authorization': {'directoryGrants': [grant], 'capabilities': capabilities}, 'service': {'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'unitFragmentSha256': digest(b'fixture third unit'), 'configurationSha256': old_config_sha, 'pairSupervisor': '__PKT_OLD_OPERATIONS__/pair-supervisor.mjs', 'pairSupervisorSha256': digest(b'fixture supervisor')}, 'workspace': {'path': workspace_plan['canonicalPath'], 'device': '1', 'inode': '2', 'uid': __PKT_SERVICE_UID__, 'gid': __PKT_SERVICE_GID__, 'mode': '0700', 'subdirectories': [{'name': name, 'device': '1', 'inode': str(index + 3), 'uid': __PKT_SERVICE_UID__, 'gid': __PKT_SERVICE_GID__, 'mode': '0700'} for index, name in enumerate(workspace_plan['subdirectories'])]}, 'history': {table: {'rows': index, 'sha256': digest(table.encode())} for index, table in enumerate(history_tables)}}
+grant = {'routeKey': 'coding', 'grantId': workspace_plan['grantId'], 'capabilityRef': 'himawari.pi-coding', 'capabilityVersion': '1.0.0', 'revision': 1, 'stateRevision': 1, 'hostId': identity['hostId'], 'canonicalRootId': '1:2', 'displayPath': workspace_plan['canonicalPath'], 'device': '1', 'inode': '2', 'pathPolicy': 'same_filesystem_no_links', 'mountPolicy': 'fixed_device', 'expiresAt': '9999-01-01T00:00:00.000Z', 'revokedAt': None, 'readAllowed': True, 'hostMatchesRoute': True, 'rootMatchesSnapshot': True, 'currentlyUsable': True, 'metadataSha256': digest(b'fixture:grant')}
+s0 = {'schemaVersion': 'himawari.__PKT_LABEL__-change-s0-db.v1', 'identity': identity, 'authority': authority, 'schema': {'current': __PKT_CURRENT_SCHEMA__, 'minimumWriter': __PKT_CURRENT_SCHEMA__, 'ledgerCount': __PKT_CURRENT_SCHEMA__, 'ledgerMax': __PKT_CURRENT_SCHEMA__}, 'gate': {'oldReservedCount': 1, 'unresolvedReservedCount': 0, 'nonTerminalRunCount': 1}, 'authorization': {'directoryGrants': [grant]}, 'service': {'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'unitFragmentSha256': digest(b'fixture third unit'), 'configurationSha256': old_config_sha, 'pairSupervisor': '__PKT_OLD_OPERATIONS__/pair-supervisor.mjs', 'pairSupervisorSha256': digest(b'fixture supervisor')}, 'workspace': {'path': workspace_plan['canonicalPath'], 'device': '1', 'inode': '2', 'uid': __PKT_SERVICE_UID__, 'gid': __PKT_SERVICE_GID__, 'mode': '0700', 'subdirectories': [{'name': name, 'device': '1', 'inode': str(index + 3), 'uid': __PKT_SERVICE_UID__, 'gid': __PKT_SERVICE_GID__, 'mode': '0700'} for index, name in enumerate(workspace_plan['subdirectories'])]}, 'history': {table: {'rows': index, 'sha256': digest(table.encode())} for index, table in enumerate(history_tables)}}
 draft = json.loads((packet / 'inputs/bindings.draft.json').read_text())
 node_prefix = '/opt/himawari/node'
 npm_root = node_prefix + '/lib/node_modules/npm'
@@ -56,7 +48,6 @@ def write_json(path, value):
 
 def fixture(root):
     (root / 'inputs').mkdir()
-    (root / 'signing').mkdir()
     (root / 'materials').mkdir()
     (root / 'install').mkdir()
     (root / 'systemd').mkdir()
@@ -69,7 +60,6 @@ def fixture(root):
     script = source.read_text()
     assert len(re.findall(r"^head = '[^']*'\n", script, re.M)) == 1
     (root / 'inputs/finalize-bindings.py').write_text(re.sub(r"^head = '[^']*'\n", "head = '" + fixture_head + "'\n", script, flags=re.M))
-    shutil.copyfile(verifier, root / 'signing/cloud-system-tool-bindings.mjs')
     current = copy.deepcopy(draft)
     current['d1Commit'] = current['gateCommit'] = fixture_head
     current['candidate'] = {key: 'fixture:' + key for key in current['candidate']}
@@ -79,8 +69,6 @@ def fixture(root):
     current.pop('revision', None)
     current['maintenance'].pop('recovery49Id', None)
     current['maintenance'].update(recovery_contract)
-    current['host']['systemBwrap']['sha256'] = observed['systemToolIdentities']['bwrap']['sha256']
-    current['host']['systemBwrapIdentity']['sha256'] = observed['systemToolIdentities']['bwrap']['sha256']
     files = []
     for name in [bundle_name, 'candidate.tar.gz', 'context.json', '__PKT_PYTHON_ARCHIVE_NAME__', 'node-modules.tar.gz', 'node-modules.json', 'npm-ls.json', 'source-build-inputs.json']:
         data = json.dumps({'testedSha': current['d1Commit'], 'headSha': current['d1Commit'], 'baseSha': current['d1Commit']}).encode() if name == 'context.json' else ('fictitious material ' + name).encode()
@@ -95,7 +83,6 @@ def fixture(root):
     write_json(root / 'install/p5-materials.json', {'schemaVersion': 2, 'purpose': 'cloud-__PKT_LABEL__-install', 'nonProduction': False, 'nodeAlreadyInstalled': True, 'nodeSha256': current['host']['nodeSha256'], 'sourceHead': current['d1Commit'], 'files': files[:-1]})
     write_json(root / 'inputs/bindings.draft.json', current)
     write_json(root / 'inputs/s0-db-readback.json', copy.deepcopy(s0))
-    write_json(root / 'inputs/system-tools-observed.json', copy.deepcopy(observed))
     write_json(root / 'inputs/npm-observed.json', copy.deepcopy(npm_observed))
     return current
 
@@ -137,7 +124,7 @@ def reviewed(root, report):
     assert report['status'] == result['status'] == 'ready-for-Claude-review'
     assert result['identity'] == identity and result['authority'] == authority
     assert not (root / 'inputs/bindings.json').exists() and not (root / 'freeze-manifest.json').exists()
-    for name in ['inputs/s0-db-readback.json', 'inputs/system-tools-observed.json', 'inputs/npm-observed.json']:
+    for name in ['inputs/s0-db-readback.json', 'inputs/npm-observed.json']:
         assert result['inputReadbacks'][name] == digest((root / name).read_bytes())
 
 def frozen(root, report):
@@ -263,7 +250,7 @@ def add_deploy_logs(root):
     (root / 'run-logs/deploy-20261027T010201Z.log').write_text('fictitious earlier deploy log')
 
 test('deploy logs from an earlier attempt stay out of the freeze', mutate=add_deploy_logs, args=['--freeze-reviewed-packet', reviewed_ref], verify=leaves_deploy_logs_unfrozen)
-test('nested freeze-manifest.json is retained as an ordinary member', mutate=lambda root: (root / 'signing/freeze-manifest.json').write_text('fictitious nested input'), args=['--freeze-reviewed-packet', 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'], verify=frozen)
+test('nested freeze-manifest.json is retained as an ordinary member', mutate=lambda root: (root / 'install/freeze-manifest.json').write_text('fictitious nested input'), args=['--freeze-reviewed-packet', 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'], verify=frozen)
 for args in [[], ['--freeze-reviewed-packet'], ['--freeze-reviewed-packet', 'PENDING/approval'], ['--freeze-reviewed-packet', 'REPLACE_approval'], ['--freeze-reviewed-packet', 'short'], ['--candidate-from-s0', 'unapproved']]:
     test('rejects missing or invalid explicit operation ' + json.dumps(args), args=args, rejected=True)
 for field in identity:
@@ -284,34 +271,15 @@ test('rejects absent old historical gate count', edit('inputs/s0-db-readback.jso
 test('rejects missing old directory grants', edit('inputs/s0-db-readback.json', lambda value: value['authorization'].__setitem__('directoryGrants', [])), rejected=True)
 for field in ['readAllowed', 'hostMatchesRoute', 'rootMatchesSnapshot', 'currentlyUsable']:
     test('rejects unusable old directory grant ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field: value['authorization']['directoryGrants'][0].__setitem__(key, False)), rejected=True)
-for field, invalid in [('expiresAt', '2000-01-01T00:00:00.000Z'), ('revokedAt', '2026-10-08T00:00:00.000Z'), ('capabilityRef', 'fixture:unknown'), *([] if first_tools else [('capabilityVersion', 'wrong')]), ('hostId', 'fixture:other-host'), ('metadataSha256', 'wrong')]:
+for field, invalid in [('expiresAt', '2000-01-01T00:00:00.000Z'), ('revokedAt', '2026-10-08T00:00:00.000Z'), ('capabilityRef', 'fixture:unknown'), ('capabilityVersion', 'wrong'), ('hostId', 'fixture:other-host'), ('metadataSha256', 'wrong')]:
     test('rejects changed old directory grant ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field, item=invalid: value['authorization']['directoryGrants'][0].__setitem__(key, item)), rejected=True)
-if first_tools:
-    test('rejects capability observations on a first-tools deployment', edit('inputs/s0-db-readback.json', lambda value: value['authorization'].__setitem__('capabilities', copy.deepcopy(upgrade_capabilities))), rejected=True)
-    test('rejects a first-tools grant for a tool not being installed', edit('inputs/s0-db-readback.json', lambda value: value['authorization']['directoryGrants'][0].__setitem__('capabilityRef', 'himawari.unknown')), rejected=True)
-else:
-    test('rejects absent capability observations', edit('inputs/s0-db-readback.json', lambda value: value['authorization'].__setitem__('capabilities', [])), rejected=True)
-    for field in checks:
-        test('rejects old capability incompatibility ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field: value['authorization']['capabilities'][0].__setitem__(key, False)), rejected=True)
-        test('rejects missing old capability check ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field: value['authorization']['capabilities'][0].pop(key)), rejected=True)
-    for field, invalid in [('status', 'inactive'), ('actualRunnerSha256', digest(b'wrong runner')), ('manifestInvariantDigest', 'wrong'), ('registryRecordSha256', 'wrong'), ('hostId', 'fixture:other-host'), ('workerInstanceId', ''), ('runtimeRoot', '/fixture/other-runtime')]:
-        test('rejects old capability changed ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field, item=invalid: value['authorization']['capabilities'][0].__setitem__(key, item)), rejected=True)
-for field in ['schema', 'hostname', 'verifierSha256']:
-    test('rejects wrong system observation ' + field, edit('inputs/system-tools-observed.json', lambda value, key=field: value.__setitem__(key, 'wrong')), rejected=True)
-for field in ['systemToolPaths', 'systemToolIdentities']:
-    test('rejects missing tool entry ' + field, edit('inputs/system-tools-observed.json', lambda value, key=field: value[key].pop('socat')), rejected=True)
-test('rejects malformed observed target SHA', edit('inputs/system-tools-observed.json', lambda value: value['systemToolIdentities']['socat'].__setitem__('sha256', 'invalid')), rejected=True)
-test('rejects unapproved requested system path', edit('inputs/system-tools-observed.json', lambda value: value['systemToolPaths'].__setitem__('socat', '/usr/bin/bash')), rejected=True)
-test('rejects non-root tool identity', edit('inputs/system-tools-observed.json', lambda value: value['systemToolIdentities']['bash']['identity'].__setitem__('uid', 1)), rejected=True)
-test('rejects writable observed tool', edit('inputs/system-tools-observed.json', lambda value: value['systemToolIdentities']['bash']['identity'].__setitem__('mode', '0777')), rejected=True)
-test('rejects nonabsolute canonical target', edit('inputs/system-tools-observed.json', lambda value: value['systemToolIdentities']['bash'].__setitem__('realpath', 'relative')), rejected=True)
+test('rejects capability observations left in the S0 readback', edit('inputs/s0-db-readback.json', lambda value: value['authorization'].__setitem__('capabilities', [])), rejected=True)
 for name in ['candidate.tar.gz', 'context.json', bundle_name, 'source-build-inputs.json', '__PKT_PYTHON_ARCHIVE_NAME__', 'node-modules.tar.gz', 'node-modules.json', 'npm-ls.json']:
     test('rejects changed material bytes ' + name, mutate=lambda root, filename=name: (root / 'materials' / filename).write_bytes(b'changed fictitious material'), rejected=True)
 test('rejects duplicate material manifest entry', edit('install/p5-materials.json', lambda value: value['files'].append(copy.deepcopy(value['files'][0]))), rejected=True)
 test('rejects wrong material source revision', edit('install/p5-materials.json', lambda value: value.__setitem__('sourceHead', 'wrong')), rejected=True)
-test('rejects frozen member symlink before publishing', mutate=lambda root: (root / 'signing/link').symlink_to('cloud-system-tool-bindings.mjs'), args=['--freeze-reviewed-packet', 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'], rejected=True)
+test('rejects frozen member symlink before publishing', mutate=lambda root: (root / 'install/link').symlink_to('p5-materials.json'), args=['--freeze-reviewed-packet', 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'], rejected=True)
 test('rejects missing actual S0 input', mutate=lambda root: (root / 'inputs/s0-db-readback.json').unlink(), rejected=True)
-test('rejects missing actual system tools input', mutate=lambda root: (root / 'inputs/system-tools-observed.json').unlink(), rejected=True)
 test('rejects missing actual npm input', mutate=lambda root: (root / 'inputs/npm-observed.json').unlink(), rejected=True)
 for field, invalid in [('schemaVersion', 'wrong'), ('passed', False), ('hostname', 'wrong'), ('actorUid', 1), ('readOnly', False), ('networkCommandsIssued', True)]:
     test('rejects npm observation ' + field, edit('inputs/npm-observed.json', lambda value, key=field, item=invalid: value.__setitem__(key, item)), rejected=True)

@@ -64,13 +64,11 @@ function build(name, schema, createDatabase = true) {
 function writeConfiguration(value) {
   const configurationPath = path.join(value.stateRoot, "config.json");
   const template = JSON.parse(readFileSync(new URL("./production-shape-config-template.json", import.meta.url), "utf8"));
-  const deployment = path.join(value.stateRoot, "deployment");
   template.stateRoot = value.stateRoot;
   template.runtimeDirectory = path.join(value.stateRoot, "runtime");
   template.cacheDirectory = path.join(value.stateRoot, "cache");
   template.memory.storagePath = path.join(value.stateRoot, "data/memory");
   template.runPolicy.coding.grantId = "directory:fixture-migrate";
-  template.capabilityDeployment = { snapshotPath: path.join(deployment, "capability-deployment.json"), sha256: "sha256:" + "a".repeat(64) };
   writeFileSync(configurationPath, JSON.stringify(template, null, 2) + "\n", { mode: 0o600 });
   chmodSync(configurationPath, 0o600);
   return configurationPath;
