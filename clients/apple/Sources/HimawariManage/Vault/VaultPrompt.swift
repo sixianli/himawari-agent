@@ -29,7 +29,7 @@ struct VaultCodeSheet: View {
                         .submitLabel(.done)
                         .onSubmit(send)
                 } footer: {
-                    Text(M.vaultCodeSite(VaultAssembly.host(request.origin)))
+                    Text(M.vaultCodeSite(VaultAssembly.host(request.origin))).foregroundStyle(Color.hmMuted)
                 }
                 if let failure {
                     Section {

@@ -130,7 +130,7 @@ struct VaultListPage: View {
                         }
                     }
                 } footer: {
-                    Text(M.vaultIntro)
+                    Text(M.vaultIntro).foregroundStyle(Color.hmMuted)
                 }
             }
             if model.phase != .loading && model.phase != .failed {

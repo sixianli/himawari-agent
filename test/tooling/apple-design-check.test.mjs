@@ -86,6 +86,24 @@ it("rejects the system secondary text colours, which nearly fail contrast on the
   expect(findViolations(".foregroundStyle(.secondaryAccent)", "X.swift")).toEqual([]);
 });
 
+it("rejects a list section header or footer left in the system grey, which fails contrast on the app's own backgrounds", () => {
+  for (const source of [
+    "Section {\n    rows\n} header: {\n    if let header = group.header { Text(header) }\n}\n",
+    "Section {\n    rows\n} footer: {\n    Text(M.nameFooter)\n}\n",
+    "} header: { Text(M.passkeyTitle) }\n",
+  ]) {
+    expect(findViolations(source, "X.swift").map((v) => v.code)).toEqual(["section-caption-color"]);
+  }
+  for (const source of [
+    "} header: {\n    if let header = group.header { Text(header).foregroundStyle(Color.hmMuted) }\n}\n",
+    "} footer: {\n    VStack {\n        Text(a)\n        Text(b)\n    }\n    .foregroundStyle(Color.hmMuted)\n}\n",
+    "} header: {\n    Label(M.title, systemImage: icon)\n}\n",
+    "VStack { Text(title) }\n",
+  ]) {
+    expect(findViolations(source, "X.swift")).toEqual([]);
+  }
+});
+
 it("rejects shadows on whole views, which also draw a halo around every word inside a card", () => {
   for (const line of [
     ".shadow(color: .black, radius: 4)",

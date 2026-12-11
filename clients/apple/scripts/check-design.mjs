@@ -114,6 +114,34 @@ const RULES = [
   },
 ];
 
+const SECTION_CAPTION = /\b(?:header|footer)\s*:\s*\{/u;
+const CAPTION_COLOR = /\.(?:foregroundStyle|foregroundColor)\(/u;
+
+function closure(lines, start) {
+  let depth = 0;
+  let opened = false;
+  let text = "";
+  for (let index = start; index < lines.length; index += 1) {
+    const line =
+      index === start ? lines[index].slice(lines[index].search(SECTION_CAPTION)) : lines[index];
+    for (const character of line) {
+      text += character;
+      if (character === "{") {
+        depth += 1;
+        opened = true;
+      }
+      if (character === "}") depth -= 1;
+      if (opened && depth === 0) {
+        const after = lines.slice(index + 1).findIndex((next) => !next.trim().startsWith("."));
+        const chain = lines.slice(index + 1, after === -1 ? undefined : index + 1 + after);
+        return `${text}\n${chain.join("\n")}`;
+      }
+    }
+    text += "\n";
+  }
+  return text;
+}
+
 const GESTURE = /\.on(?:Tap|LongPress)Gesture\b/u;
 const GESTURE_ALTERNATIVE =
   /\.accessibilityAction\b|\.accessibilityAddTraits\(\s*\.(?:isButton|isLink)\b|\.accessibilityHidden\(\s*true\s*\)/u;
@@ -183,6 +211,16 @@ export function findViolations(source, file) {
     for (const rule of RULES) {
       if (rule.pattern.test(line))
         violations.push({ file, line: index + 1, code: rule.code, text: line.trim() });
+    }
+    if (SECTION_CAPTION.test(line)) {
+      const caption = closure(lines, index);
+      if (/\bText\(/u.test(caption) && !CAPTION_COLOR.test(caption))
+        violations.push({
+          file,
+          line: index + 1,
+          code: "section-caption-color",
+          text: line.trim(),
+        });
     }
     if (GESTURE.test(line) && !GESTURE_ALTERNATIVE.test(modifierChain(lines, index)))
       violations.push({ file, line: index + 1, code: "gesture-without-button", text: line.trim() });

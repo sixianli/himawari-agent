@@ -31,7 +31,7 @@ struct AgentsPage: View {
                         .buttonStyle(.pressable)
                     }
                 } footer: {
-                    Text(M.agentsLead)
+                    Text(M.agentsLead).foregroundStyle(Color.hmMuted)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -77,6 +77,7 @@ struct AgentPage: View {
                             agent.lastSeenAt.flatMap(Timestamp.parse).map { M.agentLastSeen(M.relative($0)) } ?? M.agentNeverSeen,
                             M.agentPushes(agent.usage.memoryPushes),
                         ].compactMap { $0 }.joined(separator: " · "))
+                        .foregroundStyle(Color.hmMuted)
                     }
                     .disabled(store.working)
                     Section {

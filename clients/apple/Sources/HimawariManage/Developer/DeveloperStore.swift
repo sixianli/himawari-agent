@@ -91,6 +91,7 @@ public struct DeveloperScatter: Decodable, Sendable, Equatable {
 public struct DeveloperStackBar: Decodable, Sendable, Equatable {
     public let label: String?
     public let total: String?
+    public let spoken: String
     public let scale: Double
     public let segments: [DeveloperShare]
 }

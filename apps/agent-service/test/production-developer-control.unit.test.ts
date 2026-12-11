@@ -779,6 +779,8 @@ describe("[ADR-0327] developer first-text screen", () => {
             {
               label: "全部轮次",
               total: "15.0s",
+              spoken:
+                "全部轮次平均 15.0 秒出第一个字：准备上下文 4.0 秒，先调工具 6.0 秒，模型出第一个字前 5.0 秒",
               scale: 1,
               segments: [
                 { swatch: "prep", share: 4 / 15 },
@@ -789,6 +791,8 @@ describe("[ADR-0327] developer first-text screen", () => {
             {
               label: "最慢 10%",
               total: "15.0s",
+              spoken:
+                "最慢 10% 的轮次平均 15.0 秒出第一个字：准备上下文 4.0 秒，先调工具 6.0 秒，模型出第一个字前 5.0 秒",
               scale: 1,
               segments: [
                 { swatch: "prep", share: 4 / 15 },

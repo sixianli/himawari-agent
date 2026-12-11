@@ -158,7 +158,7 @@ final class DeveloperStoreTests: XCTestCase {
           "legend":[{"swatch":"tool","label":"先调工具"}],
           "points":[{"t":7200000,"ms":41500,"scale":1,"lead":"tool","parts":[{"swatch":"prep","share":0.05},{"swatch":"tool","share":0.85},{"swatch":"model","share":0.1}],"row":\#(row)}]},
          {"kind":"section","title":"慢在哪"},
-         {"kind":"stack","head":null,"bars":[{"label":"全部轮次","total":"15.5s","scale":0.3,"segments":[{"swatch":"tool","share":0.4}]}],"legend":[],"caption":null},
+         {"kind":"stack","head":null,"bars":[{"label":"全部轮次","total":"15.5s","spoken":"全部轮次平均 15.5 秒出第一个字：先调工具 6.2 秒","scale":0.3,"segments":[{"swatch":"tool","share":0.4}]}],"legend":[],"caption":null},
          {"kind":"card","rows":[\#(row),\#(row)]}]}
         """#
         let screen = try JSONDecoder().decode(DeveloperScreen.self, from: Data(json.utf8))
@@ -170,6 +170,7 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(scatter.points.first?.parts.map(\.swatch), ["prep", "tool", "model"])
         XCTAssertEqual(scatter.thresholdMs, 10_000)
         XCTAssertEqual(bars.first?.total, "15.5s")
+        XCTAssertEqual(bars.first?.spoken, "全部轮次平均 15.5 秒出第一个字：先调工具 6.2 秒")
         XCTAssertEqual(rows.first?.compare, "→ 41.5s")
         XCTAssertEqual(rows.first?.swatch, "tool")
         let groups = DeveloperBlocks.groups(screen.blocks)

@@ -1,4 +1,5 @@
 import HimawariCore
+import HimawariDesign
 import Observation
 import SwiftUI
 
@@ -68,9 +69,9 @@ public struct PasskeySection: View {
                 .disabled(store.state == .creating)
                 .accessibilityIdentifier("passkey.create")
             } header: {
-                Text(M.passkeyTitle)
+                Text(M.passkeyTitle).foregroundStyle(Color.hmMuted)
             } footer: {
-                Text(M.passkeyExplain)
+                Text(M.passkeyExplain).foregroundStyle(Color.hmMuted)
             }
             .alert(M.passkeyFailed, isPresented: Binding(get: { store.failed }, set: { if !$0 { store.dismissFailure() } })) {
                 Button(M.ok) {}
