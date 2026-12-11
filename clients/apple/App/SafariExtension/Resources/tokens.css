@@ -6,6 +6,7 @@
   --color-chart-prep: rgba(142, 139, 132, 1);
   --color-chart-tool: rgba(201, 162, 39, 1);
   --color-danger: rgba(167, 60, 48, 1);
+  --color-done-fill: rgba(122, 75, 0, 1);
   --color-fill: rgba(37, 41, 33, 0.06);
   --color-fill-2: rgba(37, 41, 33, 0.11);
   --color-glass: rgba(255, 255, 255, 0.74);
@@ -246,6 +247,7 @@
     --color-chart-prep: rgba(142, 139, 132, 1);
     --color-chart-tool: rgba(212, 176, 60, 1);
     --color-danger: rgba(239, 160, 149, 1);
+    --color-done-fill: rgba(242, 187, 79, 1);
     --color-fill: rgba(228, 228, 225, 0.08);
     --color-fill-2: rgba(228, 228, 225, 0.15);
     --color-glass: rgba(56, 56, 56, 0.74);

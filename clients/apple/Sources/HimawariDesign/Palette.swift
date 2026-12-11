@@ -214,6 +214,7 @@ extension Color {
     public static var hmDanger: Color { DesignTokens.Colors.danger.color }
     public static var hmSeparator: Color { DesignTokens.Colors.separator.color }
     public static var hmGlow: Color { DesignTokens.Colors.glow.color }
+    public static var hmDoneFill: Color { DesignTokens.Colors.doneFill.color }
     public static var hmOnText: Color { DesignTokens.Colors.onText.color }
     public static var hmSpeak: Color { DesignTokens.Colors.speak.color }
     public static var hmTile: Color { DesignTokens.Colors.iconTile.color }
@@ -230,5 +231,27 @@ extension Text {
     @MainActor
     public func hmText(_ token: TypeToken) -> Text {
         font(token.font).tracking(token.tracking)
+    }
+}
+
+public struct HimawariDoneButtonStyle: ButtonStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.hmOnText)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Color.hmDoneFill, in: Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+extension View {
+    public func hmDoneButton(_ title: String) -> some View {
+        buttonStyle(HimawariDoneButtonStyle())
+            .accessibilityShowsLargeContentViewer { Text(title) }
     }
 }

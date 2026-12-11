@@ -214,7 +214,7 @@ public struct HerPage: View {
             .herList(M.herPage)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(M.done, action: close)
+                    Button(M.done, action: close).hmDoneButton(M.done)
                 }
             }
             .navigationDestination(for: Page.self) { page in
