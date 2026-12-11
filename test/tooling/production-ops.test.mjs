@@ -708,6 +708,46 @@ db.exec("INSERT INTO command_results VALUES ('thread.create')");`,
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("db-size reports file size, the largest tables and payload bytes by purpose and day, without any conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const now = new Date().toISOString();
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, at] = [process.argv[1], process.argv[2]];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE runs (id TEXT, created_at TEXT)");
+db.exec("CREATE TABLE payloads (ref TEXT, owner_id TEXT, agent_id TEXT, ciphertext BLOB, created_at TEXT)");
+db.exec("CREATE TABLE run_payload_artifacts (owner_id TEXT, agent_id TEXT, payload_ref TEXT, purpose TEXT)");
+db.prepare("INSERT INTO runs VALUES ('run:1', ?)").run(at);
+db.prepare("INSERT INTO payloads VALUES ('p1', 'o', 'a', zeroblob(2097152), ?)").run(at);
+db.prepare("INSERT INTO payloads VALUES ('p2', 'o', 'a', CAST('secret dinner' AS BLOB), ?)").run(at);
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p1', 'trace')");`,
+        database,
+        now,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status, seeded.stderr).toBe(0);
+    const { child } = run("db-size", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toMatch(/OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+/);
+    expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 2\.\dMB/);
+    expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=1 2.0MB");
+    expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE unlinked rows=1 0.0MB");
+    expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=1 2.0MB`);
+    expect(child.stdout).toContain(`OPS_DB_RUNS_DAY ${now.slice(0, 10)}=1`);
+    expect(child.stdout).not.toContain("secret dinner");
+    expect(child.stdout).toContain("OPS_DONE");
+  });
+
   it("developer-numbers sums each release's tasks, speed and cache and lists the runs worth a look, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");

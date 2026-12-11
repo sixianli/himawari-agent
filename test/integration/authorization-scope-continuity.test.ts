@@ -180,6 +180,19 @@ async function fixture(operation: "read" | "write" = "read") {
   return { ...f, services, store, approve, action, consume, db, executed };
 }
 
+it("authorizes configured coding tools from the configuration, not from a stored capability record", async () => {
+  const f = await fixture();
+  f.db.exec("PRAGMA foreign_keys=OFF");
+  f.db.prepare("DELETE FROM capability_declarations WHERE id=?").run(f.input.capabilityRef);
+  f.db.exec("PRAGMA foreign_keys=ON");
+  expect(await f.services.authorize(f.action("configured-only"))).toMatchObject({
+    decision: "ASK",
+  });
+  expect(
+    await f.services.authorize(f.action("undeclared-operation", { operation: "bash" })),
+  ).toMatchObject({ decision: "DENY", reasonCode: "operation_not_declared" });
+});
+
 it("reuses a safe read scope for a new intent but asks again when risk rises", async () => {
   const f = await fixture();
   const source = f.action("safe-source");

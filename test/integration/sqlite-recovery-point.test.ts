@@ -469,6 +469,29 @@ describe("encrypted same-host SQLite recovery points", () => {
     });
   });
 
+  it("[I-261211-ba0u] encrypts and verifies the database a piece at a time, so memory does not grow with its size", async () => {
+    const source = await fixture();
+    const filler = openQualifiedDatabase(source.databasePath);
+    filler.exec("CREATE TABLE size_filler (id INTEGER PRIMARY KEY, body BLOB NOT NULL)");
+    const insert = filler.prepare("INSERT INTO size_filler (body) VALUES (zeroblob(1048576))");
+    filler.transaction(() => {
+      for (let index = 0; index < 96; index += 1) insert.run();
+    })();
+    filler.close();
+    const baseline = process.memoryUsage().arrayBuffers;
+    let peak = baseline;
+    const sampler = setInterval(() => {
+      peak = Math.max(peak, process.memoryUsage().arrayBuffers);
+    }, 2);
+    try {
+      const created = await source.adapter.create(recoveryState(createBackupId("backup-large")));
+      expect(created).toMatchObject({ fullIntegrityCheck: "ok" });
+    } finally {
+      clearInterval(sampler);
+    }
+    expect(peak - baseline).toBeLessThan(48 * 1024 * 1024);
+  }, 60_000);
+
   it("[I-261210-stnr] finishes the snapshot while the service keeps writing to the database from another connection", async () => {
     const source = await fixture();
     const filler = openQualifiedDatabase(source.databasePath);

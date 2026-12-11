@@ -2,6 +2,7 @@ import {
   type CapabilityAuthorizationFacts,
   type DataClassification,
   type JsonObject,
+  type RunPolicyConfiguration,
   type ToolActionLocale,
   ToolActionRegistry,
   type ToolActionRow,
@@ -906,6 +907,30 @@ export function builtInCapabilityFacts(
     manifest: Object.freeze({
       version: BUILT_IN_CAPABILITY_VERSION,
       operations: Object.freeze([row.operation]),
+      health: Object.freeze({ status: "healthy", checkedAt: null }),
+      scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
+    }),
+  });
+}
+
+export function configuredRouteCapabilityFacts(
+  runPolicy: RunPolicyConfiguration | undefined,
+  capabilityRef: string,
+): CapabilityAuthorizationFacts | undefined {
+  const routes = [
+    runPolicy?.coding
+      ? { route: runPolicy.coding, operations: runPolicy.coding.enabledTools }
+      : null,
+    runPolicy?.publicSearch ? { route: runPolicy.publicSearch, operations: ["web_search"] } : null,
+    runPolicy?.publicFetch ? { route: runPolicy.publicFetch, operations: ["web_fetch"] } : null,
+  ];
+  const found = routes.find((entry) => entry?.route.capabilityRef === capabilityRef);
+  if (!found) return undefined;
+  return Object.freeze({
+    lifecycle: "active",
+    manifest: Object.freeze({
+      version: found.route.capabilityVersion,
+      operations: Object.freeze([...found.operations]),
       health: Object.freeze({ status: "healthy", checkedAt: null }),
       scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
     }),
