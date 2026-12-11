@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
-  type ClockPort,
   HOST_READ_ONLY_ERROR_CODES,
   type HostDirectoryGrant,
   HostReadOnlyError,
@@ -12,7 +12,6 @@ import {
   PI_CONTAINER_RUNNER_PATH,
   piContainerRunnerInputSchema,
 } from "@himawari-agent/execution-contracts";
-import { CapabilityDeploymentSnapshotLoader } from "@himawari-agent/platform-node";
 import {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
@@ -211,7 +210,6 @@ export function computerRuntimePath(runtimeRoot: string, hostPath: string): stri
 export function createProductionComputerTools(options: {
   readonly computers: UserComputers & UserComputerWorkspaces;
   readonly runtimeRoot: () => string;
-  readonly networkDomains: (tool: ComputerToolName) => readonly string[];
 }): ProductionComputerTools {
   const files = createProductionComputerFiles({ computers: options.computers });
   const seeded = new Map<string, Promise<void>>();
@@ -283,7 +281,7 @@ export function createProductionComputerTools(options: {
           ownerId: input.ownerId,
           argv,
           cwd: COMPUTER_WORKSPACE,
-          allowedDomains: options.networkDomains(input.tool),
+          allowedDomains: [],
           deadlineAt: input.deadlineAt,
           maxOutputBytes: input.maximumOutputBytes,
           runtime: options.runtimeRoot(),
@@ -320,33 +318,22 @@ export function createProductionComputerTools(options: {
   };
 }
 
-export async function createConfiguredComputerTools(
-  configuration: Pick<ProductConfiguration, "capabilityDeployment" | "runPolicy">,
-  clock: ClockPort,
-): Promise<ProductionComputerTools | undefined> {
+export function installedRuntimeRoot(file: string): string | null {
+  const parts = path.resolve(file).split(path.sep);
+  const index = parts.lastIndexOf("node_modules");
+  return index > 0 ? parts.slice(0, index).join(path.sep) || path.sep : null;
+}
+
+export function createConfiguredComputerTools(
+  configuration: Pick<ProductConfiguration, "runPolicy">,
+  moduleFile: string = fileURLToPath(import.meta.url),
+): ProductionComputerTools | undefined {
   const computers = configuration.runPolicy?.userComputers;
-  const coding = configuration.runPolicy?.coding;
-  if (!computers || !coding) return undefined;
-  if (!configuration.capabilityDeployment) throw new Error("COMPUTER_RUNTIME_UNAVAILABLE");
-  const loaded = await new CapabilityDeploymentSnapshotLoader({
-    ...configuration.capabilityDeployment,
-    now: () => clock.now(),
-  }).load();
-  const entry = loaded.snapshot.capabilities.find(
-    (candidate) =>
-      candidate.binding.kind === "sandbox" &&
-      candidate.manifest.ref === coding.capabilityRef &&
-      candidate.manifest.version === coding.capabilityVersion,
-  );
-  if (!entry || entry.binding.kind !== "sandbox") throw new Error("COMPUTER_RUNTIME_UNAVAILABLE");
-  const binding = entry.binding.value;
-  const network = new Map(
-    (binding.operationBindings ?? []).map((item) => [item.operation, item.network]),
-  );
+  if (!computers || !configuration.runPolicy?.coding) return undefined;
+  const runtimeRoot = installedRuntimeRoot(moduleFile);
+  if (!runtimeRoot) throw new Error("COMPUTER_RUNTIME_UNAVAILABLE");
   return createProductionComputerTools({
     computers: new UserComputerClient(computers.socketPath),
-    runtimeRoot: () => binding.runtimeRoot,
-    networkDomains: (tool) =>
-      network.get(tool) === "grant_targets" ? [...binding.allowedDomains] : [],
+    runtimeRoot: () => runtimeRoot,
   });
 }

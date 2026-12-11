@@ -12,7 +12,6 @@ import {
   type ProductConfiguration,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { CapabilityDeploymentSnapshotLoader } from "@himawari-agent/platform-node";
 import { appendAuditRecord, applyOwnerPolicyAuthorization } from "./owner-policy-authorization.js";
 import { configuredModelDisclosureIdentity } from "./production-model-disclosure.js";
 
@@ -38,35 +37,12 @@ export interface CodingNetworkFacts {
   readonly operationNetwork: Readonly<Record<string, "disabled" | "grant_targets">>;
 }
 
-export async function resolveCodingNetworkFacts(
-  configuration: Pick<ProductConfiguration, "capabilityDeployment" | "runPolicy">,
-  clock: ClockPort,
-): Promise<CodingNetworkFacts | undefined> {
-  const coding = configuration.runPolicy?.coding;
-  if (!configuration.capabilityDeployment || !coding) return undefined;
-  const loaded = await new CapabilityDeploymentSnapshotLoader({
-    ...configuration.capabilityDeployment,
-    now: () => clock.now(),
-  }).load();
-  const entry = loaded.snapshot.capabilities.find(
-    (candidate) =>
-      candidate.binding.kind === "sandbox" &&
-      candidate.manifest.ref === coding.capabilityRef &&
-      candidate.manifest.version === coding.capabilityVersion,
-  );
-  if (!entry || entry.binding.kind !== "sandbox") return undefined;
-  return Object.freeze({
-    allowedDomains: Object.freeze([...entry.binding.value.allowedDomains]),
-    operationNetwork: Object.freeze(
-      Object.fromEntries(
-        (entry.binding.value.operationBindings ?? []).map((binding) => [
-          binding.operation,
-          binding.network,
-        ]),
-      ),
-    ),
-  });
-}
+export const OFFLINE_CODING_NETWORK: CodingNetworkFacts = Object.freeze({
+  allowedDomains: Object.freeze([]),
+  operationNetwork: Object.freeze(
+    Object.fromEntries(WORKSPACE_OPERATIONS.map((operation) => [operation, "disabled" as const])),
+  ),
+});
 
 export class WorkspaceAutoAuthorization {
   private readonly key: string;
