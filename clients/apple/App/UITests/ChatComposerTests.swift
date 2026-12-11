@@ -59,9 +59,9 @@ final class ChatComposerTests: XCTestCase {
         let window = app.windows.firstMatch
         var mostInk = 0.0
         var mostInkUnderStatusBar = 0.0
-        for _ in 0..<3 where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
+        for distance in [170.0, 110.0, 230.0] where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
             guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
             let frame = window.frame
