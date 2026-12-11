@@ -7,6 +7,7 @@ public struct AvatarView: View {
     private let mood: AvatarMood
     private let side: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.stillFrames) private var stillFrames
     @Environment(\.displayScale) private var displayScale
 
     public init(mood: AvatarMood, side: CGFloat) {
@@ -15,7 +16,7 @@ public struct AvatarView: View {
     }
 
     public var body: some View {
-        AvatarCanvas(mood: mood, still: reduceMotion, pixels: Int((side * displayScale).rounded()))
+        AvatarCanvas(mood: mood, still: reduceMotion || stillFrames, pixels: Int((side * displayScale).rounded()))
             .frame(width: side, height: side)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
