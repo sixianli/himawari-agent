@@ -60,7 +60,7 @@ jobs:
           echo "new=$new" >> "$GITHUB_OUTPUT"
           echo "replay=$replay" >> "$GITHUB_OUTPUT"
           echo "model=$model_sha" >> "$GITHUB_OUTPUT"
-          echo "旧版本 $old → 新版本 $new，重放真实失败：$replay" >> "$GITHUB_STEP_SUMMARY"
+          echo "旧版本 ${old} → 新版本 ${new}，重放真实失败：${replay}" >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$REHEARSAL_LOGS"
           df -h / | tee -a "$REHEARSAL_LOGS/disk.txt"
       - name: 取回缓存的本机向量模型
@@ -95,7 +95,7 @@ jobs:
             code=$?
             tail -n 40 "$log"
             if python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" "$stopped" "$evidence"; then
-              echo "- $commit 停在 $stopped，和生产那次一样" >> "$GITHUB_STEP_SUMMARY"
+              echo "- ${commit} 停在 ${stopped}，和生产那次一样" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "- $commit 没有像生产那次一样停在 $stopped" >> "$GITHUB_STEP_SUMMARY"
               failed=1
