@@ -245,6 +245,27 @@ sealed() {
   rm -rf "$work"
 }
 
+window_failures_report() {
+  local start end work
+  start="$(date -u -d "$timeline_at" +%s)"
+  end=$(( start + 3 * 3600 ))
+  work="$(mktemp -d)"
+  "$journalctl_bin" -u "$unit" --since "@$start" --until "@$end" --no-pager -q -o cat 2>/dev/null \
+    | grep -E '"event":"[a-z_.-]*(failed|rejected|error)[a-z_.-]*"|"terminalStatus":"failed"' > "$work/service" || true
+  for side in $side_units; do
+    "$journalctl_bin" -u "$side" --since "@$start" --until "@$end" --no-pager -q -o cat 2>/dev/null \
+      | grep -E ' (answered|failed|error|refused|timeout|reset)' >> "$work/side" || true
+  done
+  touch "$work/side"
+  head -400 "$work/service" | while IFS= read -r line; do
+    echo "OPS_TIMELINE_WINDOW_FAILURE $(grep -oE '"(timestamp|event|runId|code|diagnosticCode|reasonCode|terminalStatus|status)":"?[A-Za-z0-9_.:+-]*"?|"message":"provider_status_[0-9]+"' <<< "$line" | tr '\n' ' ')"
+  done
+  head -400 "$work/side" | grep -oE '^[0-9/]+ [0-9:]+ [a-z-]+: .* (answered|failed: ?) ?[0-9]{3}' \
+    | sed -E 's#^([0-9/]+ [0-9:]+) ([a-z-]+): .*(answered|failed:) ?([0-9]{3})$#OPS_TIMELINE_WINDOW_GATEWAY at=\1 part=\2 status=\4#' || true
+  echo "OPS_TIMELINE_WINDOW_FAILURE_LINES service=$(wc -l < "$work/service") side=$(wc -l < "$work/side")"
+  rm -rf "$work"
+}
+
 take_lock() {
   if [[ -n "$lock_file" ]]; then
     exec 9> "$lock_file"
@@ -1288,6 +1309,46 @@ const parsed = (text) => {
     return null;
   }
 };
+const contextCalls = all(
+  "SELECT u.run_id, u.input_tokens, u.cache_read_tokens, u.occurred_at, q.parts FROM model_request_parts q JOIN model_usage_observations u ON u.run_id = q.run_id AND u.invocation_id = q.invocation_id WHERE u.purpose = 'chat' AND q.parts IS NOT NULL AND u.occurred_at > ? ORDER BY u.occurred_at",
+  new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+);
+if (!Array.isArray(contextCalls)) console.log(`OPS_CONTEXT_PARTS ${JSON.stringify(contextCalls)}`);
+else {
+  const firstPerRun = new Map();
+  for (const call of contextCalls) if (!firstPerRun.has(call.run_id)) firstPerRun.set(call.run_id, call);
+  const calls = [...firstPerRun.values()];
+  const middle = (values) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  };
+  const sums = new Map();
+  const add = (key, run, weight) => {
+    const entry = sums.get(key) ?? new Map();
+    entry.set(run, (entry.get(run) ?? 0) + weight);
+    sums.set(key, entry);
+  };
+  const label = (value) => (/^[\p{L}\p{N} ._:-]{1,60}$/u.test(String(value)) ? String(value) : "other");
+  const totals = [];
+  for (const call of calls) {
+    const parts = parsed(call.parts) ?? [];
+    let total = 0;
+    for (const part of parts) {
+      const weight = Number(part.weight) || 0;
+      total += weight;
+      add(`section ${label(part.section)}`, call.run_id, weight);
+      add(`kind ${label(part.section)} ${label(part.kind)}`, call.run_id, weight);
+      if (part.kind === "tool_result" || part.kind === "tool_call" || part.section === "material" || part.section === "system") add(`name ${label(part.section)} ${label(part.kind)} ${label(part.name)}`, call.run_id, weight);
+    }
+    totals.push(total);
+  }
+  console.log(`OPS_CONTEXT_CALLS ${JSON.stringify({ runs: calls.length, estimated_median: middle(totals), input_tokens_median: middle(calls.map((call) => call.input_tokens)), cache_read_median: middle(calls.map((call) => call.cache_read_tokens)) })}`);
+  const rows = [...sums].map(([key, perRun]) => {
+    const values = calls.map((call) => perRun.get(call.run_id) ?? 0);
+    return { key, mean: Math.round(values.reduce((a, b) => a + b, 0) / Math.max(calls.length, 1)), median: middle(values) };
+  });
+  for (const row of rows.sort((a, b) => b.mean - a.mean).slice(0, 80)) console.log(`OPS_CONTEXT_PART ${row.key} mean=${row.mean} median=${row.median}`);
+}
 const jobs = all(
   "SELECT s.job_id, s.run_id, s.started_at, s.facts_json, (SELECT json_group_array(o.facts_json) FROM sandbox_execution_observations o WHERE o.job_id = s.job_id) AS observations, c.requested_at, t.tool, t.duration_ms, t.occurred_at FROM sandbox_execution_records s JOIN runs r ON r.id = s.run_id LEFT JOIN capability_invocation_receipts c ON c.receipt_ref = s.receipt_ref LEFT JOIN tool_call_observations t ON t.run_id = s.run_id AND t.tool_call_id = json_extract(s.plan_json, '$.identity.toolCallId') WHERE r.created_at > ? ORDER BY coalesce(c.requested_at, s.started_at) DESC LIMIT 40",
   new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
@@ -1654,6 +1715,7 @@ if [[ "$action" == run-timeline ]]; then
   timeline_at="${timeline_at//[[:space:]]/}"
   [[ -z "$timeline_at" || "$timeline_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TIMELINE_AT_INVALID "the time to start from must look like 2026-12-07T00:00Z"
   run_timeline_report
+  [[ -z "$timeline_at" ]] || window_failures_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

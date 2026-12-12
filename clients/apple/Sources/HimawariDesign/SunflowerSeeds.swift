@@ -87,10 +87,6 @@ public enum SunflowerSeeds {
         resting(seeds: seeds) + max(0, seconds) * growthPerSecond(seeds: seeds) * idleShareOfGrowth
     }
 
-    public static func flowing(seconds: Double, seeds: Int, speed: Double) -> Double {
-        resting(seeds: seeds) + max(0, seconds) * growthPerSecond(seeds: seeds) * speed
-    }
-
     public static func growingOnce(seconds: Double, seeds: Int) -> Double {
         min(resting(seeds: seeds), max(0, seconds) * growthPerSecond(seeds: seeds))
     }
