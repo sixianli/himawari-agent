@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import secrets
@@ -32,13 +33,27 @@ def with_public_fetch(config, targets):
     }
 
 
+def with_earlier_deploy_targets(config, targets, make_packet):
+    spec = importlib.util.spec_from_file_location('earlier_make_packet', make_packet)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    additions = json.loads(module.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator')))
+    config.setdefault('runPolicy', {}).update(additions)
+    references = json.loads(module.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
+    for reference in references:
+        config['secretReferences'] = [*(entry for entry in config.get('secretReferences', []) if entry.get('ref') != reference['ref']), reference]
+    return sorted(additions)
+
+
 def main():
-    if len(sys.argv) != 4:
-        raise SystemExit('usage: make-seed.py <config template> <deploy instance> <seed directory>')
+    if len(sys.argv) not in (4, 5):
+        raise SystemExit('usage: make-seed.py <config template> <deploy instance> <seed directory> [make-packet.py of the installed commit]')
     template, instance, seed = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     config = json.loads(template.read_text())
     targets = json.loads(instance.read_text()).get('configTargets', {})
     with_public_fetch(config, targets)
+    if len(sys.argv) == 5:
+        print('REHEARSAL_SEED_RUN_POLICY ' + ','.join(with_earlier_deploy_targets(config, targets, Path(sys.argv[4]))))
     config_path = seed / 'etc/himawari/config.json'
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')

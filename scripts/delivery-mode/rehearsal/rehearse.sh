@@ -170,7 +170,7 @@ case "$mode" in
     step seed
     seed="$base/seed"
     rm -rf "$seed"
-    python3 -I "$here/make-seed.py" "$scripts/scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json" "$scripts/scripts/delivery-mode/instances/andy-production.json" "$seed" || refuse SEED_FAILED "$seed"
+    python3 -I "$here/make-seed.py" "$scripts/scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json" "$scripts/scripts/delivery-mode/instances/andy-production.json" "$seed" "$scripts/scripts/delivery-mode/make-packet.py" || refuse SEED_FAILED "$seed"
     step first-install
     if command -v setfacl > /dev/null; then setfacl --remove-all --remove-default /opt; fi
     chmod 755 /opt

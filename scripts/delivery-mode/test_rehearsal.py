@@ -67,6 +67,16 @@ class ExpectTest(unittest.TestCase):
             self.assertEqual(route['scopeSource'], 'private_temp')
             self.assertEqual(route['hostId'], 'himawari-prod-host')
 
+    def test_the_seed_carries_what_earlier_deploys_added_to_the_run_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            seed = Path(directory) / 'seed'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertTrue(config['runPolicy']['userComputers']['socketPath'].startswith('/'))
+            names = {path.name for path in (seed / config['stateRoot'].lstrip('/') / 'secrets').iterdir()}
+            for reference in config['secretReferences']:
+                self.assertIn(reference['ref'] + '.' + reference['version'], names)
+
     def test_a_replayed_failure_must_stop_at_the_same_step_with_the_same_error(self):
         text = '\n'.join(['DEPLOY_STEP_START S7_SWITCH_START', "KeyError: 'ExecStartPre'", result_line('S7_SWITCH_START', 1)])
         self.assertIsNone(expect.verdict(text, 4, 'S7_SWITCH_START', 'KeyError'))
