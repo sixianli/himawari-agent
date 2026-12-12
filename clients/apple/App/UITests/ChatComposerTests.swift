@@ -104,6 +104,20 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(avatar("idle", in: offline).exists, "the chat without a connection shows the idle avatar")
     }
 
+    func testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat() {
+        let usual = DemoApp.launch("04-chat")
+        let usualAvatar = avatar("idle", in: usual)
+        XCTAssertTrue(usualAvatar.waitForExistence(timeout: 10), "the quiet chat does not show the idle avatar")
+        let usualSide = usualAvatar.frame.width
+        usual.terminate()
+        let largest = DemoApp.launch("04-chat", textSize: DemoApp.largestText)
+        let largestAvatar = avatar("idle", in: largest)
+        XCTAssertTrue(largestAvatar.waitForExistence(timeout: 10), "the quiet chat at the largest text size does not show the idle avatar")
+        let largestSide = largestAvatar.frame.width
+        XCTAssertGreaterThan(largestSide, usualSide + 1, "the avatar stays \(usualSide) points at the largest text size, so Dynamic Type does not reach it")
+        XCTAssertLessThanOrEqual(largestSide, usualSide * 1.5 + 1, "the avatar grows to \(largestSide) points from \(usualSide) and crowds the chat")
+    }
+
     private func avatar(_ mood: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["chat.avatar.\(mood)"]
     }
