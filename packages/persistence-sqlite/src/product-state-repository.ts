@@ -50,6 +50,7 @@ import type {
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
+  ModelRouteAlertPort,
   ModelUsageStorePort,
   OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
@@ -786,6 +787,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   runObservations(): RunObservationStorePort {
     return this.durable.runObservations();
+  }
+
+  modelRouteAlerts(): ModelRouteAlertPort {
+    return this.durable.modelRouteAlerts();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {

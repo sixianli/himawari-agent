@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type ActionUndoResult,
   ApplicationPortError,
   type ClockPort,
   type DurableMemoryService,
@@ -256,6 +257,10 @@ function canonicalJson(value: unknown): string {
       )
       .join(",")}}`;
   return JSON.stringify(value) ?? "null";
+}
+
+export function ruleKeyFor(runId: string, toolCallId: string): string {
+  return hash(`${runId}\n${toolCallId}`).slice(0, 32);
 }
 
 function hash(value: string): string {
@@ -982,6 +987,55 @@ export class ProductionOwnerRuleWriter {
     return this.quietHours();
   }
 
+  async undoCreate(key: string, settledAt: string): Promise<ActionUndoResult> {
+    const ruleId = `${OWNER_RULE_ID_PREFIX}${hash(key).slice(0, 24)}`;
+    const rule = await this.#options.rules.read({ ...this.#scope(), ruleId });
+    if (rule) {
+      if (rule.status === "retired") return "gone";
+      if (rule.updatedAt > settledAt) return "changed";
+      await this.undo(ruleId);
+      return "undone";
+    }
+    const memoryId = `memory:rule:${key}` as MemoryId;
+    const memory = await this.#options.memories.read(memoryId);
+    if (memory?.status !== "active") return "gone";
+    if (memory.updatedAt > settledAt) return "changed";
+    await this.#archiveMemory(memoryId);
+    return "undone";
+  }
+
+  async undoRevoke(ruleId: string, settledAt: string): Promise<ActionUndoResult> {
+    if (!ruleId.startsWith(OWNER_RULE_ID_PREFIX) || ruleId.length > 64) return "gone";
+    const current = await this.#options.rules.read({ ...this.#scope(), ruleId });
+    if (!current) return "gone";
+    if (current.status !== "retired" || current.updatedAt > settledAt) return "changed";
+    if (enforceableOwnerRule({ ...current, status: "active" }) === undefined) return "gone";
+    const live = await this.#options.rules.list({ ...this.#scope(), includeRetired: false });
+    if (live.length >= ACTIVE_RULE_LIMIT)
+      throw new OwnerRuleError("RULE_LIMIT_REACHED", String(ACTIVE_RULE_LIMIT));
+    const memoryId = current.sourceMemoryId as MemoryId | null;
+    const source = memoryId ? await this.#options.memories.read(memoryId) : undefined;
+    if (
+      memoryId &&
+      source?.status !== "active" &&
+      source?.status !== "archived" &&
+      source?.status !== "trashed"
+    )
+      return "gone";
+    const revived = memoryId ? await this.#reviveMemory(memoryId) : false;
+    const restored = await this.#options.rules.setStatus({
+      ...this.#scope(),
+      ruleId,
+      status: "active",
+      expectedRevision: current.revision,
+      reason: "owner_confirmed",
+      now: this.#options.clock.now(),
+    });
+    if (restored) return "undone";
+    if (revived && memoryId) await this.#archiveMemory(memoryId);
+    return "changed";
+  }
+
   async undo(ruleId: string): Promise<ListedOwnerRule> {
     if (!ruleId.startsWith(OWNER_RULE_ID_PREFIX) || ruleId.length > 64)
       throw new OwnerRuleError("RULE_NOT_FOUND");
@@ -1062,7 +1116,7 @@ export class ProductionOwnerRuleTools {
     )
       throw new OwnerRuleError("RULE_INPUT_INVALID");
     const receipt = await this.#writer.create({
-      key: hash(`${invocation.runId}\n${invocation.toolCallId}`).slice(0, 32),
+      key: ruleKeyFor(invocation.runId, invocation.toolCallId),
       quote,
       inferred,
       standing,

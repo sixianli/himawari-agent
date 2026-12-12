@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 import type {
+  ActionLedgerEntry,
+  ActionLedgerStorePort,
+  ActionUndoResult,
   AuthorizationStorePort,
   CancelCoordinatedRunInput,
   ClockPort,
@@ -26,6 +29,7 @@ import type {
   TraceStorePort,
 } from "@himawari-agent/application";
 import {
+  ACTION_WITHDRAWN_ERROR_CODE,
   ApplicationPortError,
   classificationRank,
   type DurableSchedule,
@@ -595,6 +599,7 @@ export interface ProductionSubthreadsOptions {
   readonly onOrphans?: (threadIds: readonly string[]) => void;
   readonly approvals?: Pick<AuthorizationStorePort, "listApprovals" | "resolveApproval">;
   readonly traces?: Pick<TraceStorePort, "readRun">;
+  readonly ledger?: Pick<ActionLedgerStorePort, "list" | "withdraw">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
   readonly timeZone?: string;
   readonly timerTickMs?: number;
@@ -607,7 +612,8 @@ export interface SubthreadStopAction {
   readonly subthread: string;
   readonly tool: string;
   readonly detail: string | null;
-  readonly state: "done" | "failed" | "running";
+  readonly state: "done" | "failed" | "running" | "withdrawn";
+  readonly undo?: ActionLedgerEntry["undo"];
 }
 
 export interface SubthreadStopReport {
@@ -620,6 +626,7 @@ export interface SubthreadStopReport {
 const STOP_REPORT_ACTIONS = 50;
 const STOP_TRACE_PAGE = 1000;
 const STOP_TRACE_PAGES = 20;
+const STOP_LEDGER_PAGE = 100;
 const STOP_DETAIL_LIMIT = 300;
 const LAST_STEPS_KEPT = 200;
 
@@ -678,10 +685,14 @@ export class ProductionSubthreads {
         return { subthread: scheduled.subthread, timer: scheduled.timer };
       },
       cancelTimer: (id) => this.cancelTimer(id),
+      restoreTimer: (id) => this.restoreTimer(id),
     });
   }
 
-  get conditions(): Pick<ProductionConditionTasks, "list" | "stopByOwner"> {
+  get conditions(): Pick<
+    ProductionConditionTasks,
+    "list" | "stopByOwner" | "undoCreate" | "undoUpdate" | "undoCancel"
+  > {
     return this.#conditions;
   }
 
@@ -1605,21 +1616,22 @@ export class ProductionSubthreads {
     const nodes = await this.#options.store.stopTree({ ...this.#scope, threadId, now });
     await this.drainNotices();
     const runs = new Map<string, string>();
-    for (const node of nodes) {
+    for (const node of nodes)
       for (const run of await this.#options.threads.listRuns(
         this.#scope.ownerId as Parameters<ThreadRepositoryPort["listRuns"]>[0],
         this.#scope.agentId as Parameters<ThreadRepositoryPort["listRuns"]>[1],
         node.threadId as Parameters<ThreadRepositoryPort["listRuns"]>[2],
       ))
         runs.set(run.runId, node.threadId);
+    const ledger = await this.#withdrawHeld(runs, now);
+    for (const node of nodes)
       await this.#attached?.cancelThreadRuns?.(node.threadId, node.briefRef);
-    }
     const withdrawnApprovals = await this.#withdrawApprovals(runs, now);
     for (const node of nodes) {
       if (node.approvalRunId !== null) await this.approvalSettled(node.threadId);
       await this.#cancelTimersOf(node.threadId);
     }
-    const actions = await this.#stopActions(runs);
+    const actions = await this.#stopActions(runs, ledger);
     return {
       stopped: nodes.filter((node) => node.status === "stopped").map((node) => node.threadId),
       withdrawnApprovals,
@@ -1665,6 +1677,39 @@ export class ProductionSubthreads {
       });
     }
     return stopped;
+  }
+
+  async #withdrawHeld(
+    runs: ReadonlyMap<string, string>,
+    now: string,
+  ): Promise<ReadonlyMap<string, ActionLedgerEntry>> {
+    const ledger = this.#options.ledger;
+    const direct = new Map<string, ActionLedgerEntry>();
+    if (!ledger) return direct;
+    for (const runId of runs.keys()) {
+      let before: { readonly createdAt: string; readonly id: string } | undefined;
+      for (let page = 0; page < STOP_TRACE_PAGES; page += 1) {
+        const entries = await ledger.list({
+          ...this.#scope,
+          runId,
+          limit: STOP_LEDGER_PAGE,
+          ...(before ? { before } : {}),
+        });
+        for (const listed of entries) {
+          const held =
+            listed.state === "started" && listed.holdUntil !== null && listed.holdUntil > now;
+          const entry = held
+            ? ((await ledger.withdraw({ ...this.#scope, id: listed.id, at: now })) ?? listed)
+            : listed;
+          if (entry.undoOf === null && entry.step === null)
+            direct.set(`${entry.runId}\n${entry.toolCallId}`, entry);
+        }
+        const last = entries.at(-1);
+        if (entries.length < STOP_LEDGER_PAGE || !last) break;
+        before = { createdAt: last.createdAt, id: last.id };
+      }
+    }
+    return direct;
   }
 
   async #withdrawApprovals(runs: ReadonlyMap<string, string>, now: string): Promise<number> {
@@ -1732,7 +1777,10 @@ export class ProductionSubthreads {
     return found;
   }
 
-  async #stopActions(runs: ReadonlyMap<string, string>): Promise<SubthreadStopAction[]> {
+  async #stopActions(
+    runs: ReadonlyMap<string, string>,
+    ledger: ReadonlyMap<string, ActionLedgerEntry>,
+  ): Promise<SubthreadStopAction[]> {
     const traces = this.#options.traces;
     if (!traces) return [];
     const actions: SubthreadStopAction[] = [];
@@ -1780,13 +1828,24 @@ export class ProductionSubthreads {
         if (events.length < STOP_TRACE_PAGE || !last) break;
         after = last.sequence;
       }
-      for (const call of calls.values())
+      for (const [callId, call] of calls) {
+        const entry = ledger.get(`${runId}\n${callId}`);
+        const withdrawn =
+          entry?.state === "not_done" && entry.errorCode === ACTION_WITHDRAWN_ERROR_CODE;
         actions.push({
           subthread,
           tool: call.tool,
           detail: call.detail,
-          state: call.ended === undefined ? "running" : call.ended ? "failed" : "done",
+          state: withdrawn
+            ? "withdrawn"
+            : call.ended === undefined
+              ? "running"
+              : call.ended
+                ? "failed"
+                : "done",
+          ...(entry && !withdrawn ? { undo: entry.undo } : {}),
         });
+      }
     }
     return actions;
   }
@@ -2096,6 +2155,33 @@ export class ProductionSubthreads {
       ["paused"],
       "active",
       nextFrom(storedSchedule(timer.schedule), this.#options.clock.now()),
+    );
+  }
+
+  async undoSchedule(runId: string, toolCallId: string): Promise<ActionUndoResult> {
+    const timer = await this.#options.store.readTimer({
+      ...this.#scope,
+      id: `timer:${digest([runId, toolCallId])}`,
+    });
+    if (!timer || (timer.status !== "active" && timer.status !== "paused")) return "gone";
+    return (await this.cancelTimer(timer.id))?.status === "cancelled" ? "undone" : "changed";
+  }
+
+  async restoreTimer(id: string): Promise<SubthreadTimerRecord | undefined> {
+    const timer = await this.#options.store.readTimer({ ...this.#scope, id });
+    if (!timer || timer.status !== "cancelled") return timer;
+    const now = this.#options.clock.now();
+    const subthread = await this.#options.store.reopen({
+      ...this.#scope,
+      threadId: timer.threadId,
+      now,
+    });
+    if (subthread?.status !== "open") return timer;
+    return this.#setTimer(
+      id,
+      ["cancelled"],
+      "active",
+      nextFrom(storedSchedule(timer.schedule), now),
     );
   }
 

@@ -41,6 +41,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
+    case herServerStatusModelDown = "next-10-her-server-status-model-down"
     case herDeveloper = "next-14-her-developer"
     case herNoDeveloper = "next-14-her-no-developer"
     case herDeveloperFailed = "next-14-her-developer-failed"
@@ -48,6 +49,12 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
+    case herDoneActions = "next-16-done-actions"
+    case herDoneActionsEmpty = "next-16-done-actions-empty"
+    case herDoneActionUndo = "next-16-done-action-undo"
+    case herDoneActionTry = "next-16-done-action-try"
+    case herDoneActionSent = "next-16-done-action-sent"
+    case herDoneActionChanged = "next-16-done-action-changed"
 }
 
 public struct ManageDemoView: View {
@@ -131,6 +138,8 @@ public struct ManageDemoView: View {
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
             her([.developer, .serverStatus])
+        case .herServerStatusModelDown:
+            her([.developer, .serverStatus], modelDown: true)
         case .herDeveloper:
             her([.developer])
         case .herNoDeveloper:
@@ -145,6 +154,18 @@ public struct ManageDemoView: View {
             her([.personalization, .bubbleColor], personal: true)
         case .herFiles:
             her([.files], files: ManageDemo.latestFiles())
+        case .herDoneActions:
+            her([.doneActions])
+        case .herDoneActionsEmpty:
+            her([.doneActions], doneActions: .demo([]))
+        case .herDoneActionUndo:
+            her([.doneActions, .doneAction(DoneActionsStore.demoCalendarId)])
+        case .herDoneActionTry:
+            her([.doneActions, .doneAction(DoneActionsStore.demoIssueId)])
+        case .herDoneActionSent:
+            her([.doneActions, .doneAction(DoneActionsStore.demoMailId)])
+        case .herDoneActionChanged:
+            her([.doneActions, .doneAction(DoneActionsStore.demoRuleId)])
         case .herAllowanceDays:
             AllowanceDaysSheet(days: 7) { _ in }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -152,15 +173,16 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = []) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], modelDown: Bool = false) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
+            doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore() : nil,
             files: OwnerFilesStore(files: files),
-            gateway: ManageDemo.gateway(developer: developer),
+            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown),
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: .demo(),
@@ -205,6 +227,48 @@ final class DemoListening: HerListening {
     let isListening = false
     func deleteVoiceprint() {}
     func stop() {}
+}
+
+extension DoneActionsStore {
+    static let demoCalendarId = "action-calendar"
+    static let demoIssueId = "action-issue"
+    static let demoMailId = "action-mail"
+    static let demoRuleId = "action-rule"
+
+    static func demo(_ entries: [DoneAction] = demoEntries()) -> DoneActionsStore {
+        let snapshot = DoneActionsSnapshot(entries: entries, holdSeconds: 10, holdChoices: [0, 5, 10, 20, 30], generatedAt: Date())
+        return DoneActionsStore(snapshot: snapshot) { ids, change in
+            let changed = snapshot.entries.map { entry -> DoneAction in
+                guard ids.contains(entry.entryId) else { return entry }
+                var next = entry
+                switch change {
+                case .undo: next.undo = .undone
+                case .withdraw:
+                    next.undo = .none
+                    next.state = .withdrawn
+                case .tryUndo: break
+                }
+                return next
+            }
+            return DoneActionsSnapshot(entries: changed, holdSeconds: snapshot.holdSeconds, holdChoices: snapshot.holdChoices, generatedAt: Date())
+        }
+    }
+
+    static func demoEntries(now: Date = Date(), calendar: Calendar = .current) -> [DoneAction] {
+        func at(days: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) ?? now
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+        }
+        func detail(_ zh: String, _ en: String, _ ja: String) -> DoneAction.Detail { DoneAction.Detail(zh: zh, en: en, ja: ja) }
+        return [
+            DoneAction(entryId: demoCalendarId, threadId: "thread-dinner", threadTitle: "帮我约山田周五吃饭", tool: "device_action", detail: detail("在日历加日程", "Add a calendar event", "カレンダーに予定を追加"), title: "在日历加了“和山田吃饭”", state: .done, undo: .available, basis: .approved, createdAt: at(days: 0, 10, 42), settledAt: at(days: 0, 10, 42)),
+            DoneAction(entryId: demoIssueId, threadId: "thread-crash", threadTitle: "把今天的崩溃记下来", tool: "connector_call", detail: detail("用连接的应用做事", "Use a connected app", "連携したアプリを使う"), title: "在 GitHub 建了 issue #214“登录页白屏”", state: .done, undo: .attempt, basis: .allowance, createdAt: at(days: 0, 9, 15), settledAt: at(days: 0, 9, 15)),
+            DoneAction(entryId: "action-memory", threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_write", detail: detail("记住一件事", "Remember something", "ひとつ覚える"), title: "记住了“12 月搬到东京”", state: .done, undo: .available, basis: .policy, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30)),
+            DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7)),
+            DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25)),
+            DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2)),
+        ]
+    }
 }
 
 extension TimersStore {
@@ -285,8 +349,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -385,6 +449,7 @@ enum ManageDemo {
     }
 
     private static let serverStatus = #"{"payload":{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
+    static let serverStatusModelDown = #"{"payload":{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-26T07:27:00.000Z","alertedAt":"2026-11-26T07:32:00.000Z"},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
 
     private static let importPreview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":4}],"found":4,"items":[{"contentRef":"demo-a","text":"每天早上跑步","from":"MEMORY.md · User Profile","category":"preference","subCategory":null,"topic":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"demo-b","text":"对花生过敏","from":"MEMORY.md · User Profile","category":"health","subCategory":null,"topic":"health","flag":"duplicate","selectable":false,"checked":false},{"contentRef":"demo-c","text":"周五下午和田中开会","from":"MEMORY.md · User Profile","category":"event","subCategory":null,"topic":null,"flag":"similar","selectable":true,"checked":false},{"contentRef":"demo-d","text":"用 pnpm 而不是 npm","from":"MEMORY.md · General Tips","category":"project","subCategory":"Codex","topic":null,"flag":"coding","selectable":true,"checked":false}]}}"#
 
@@ -454,12 +519,14 @@ private actor DemoTransport: DeviceTransport {
     let memoryCount: Int?
     let batches: Bool
     let developer: Bool
+    let modelDown: Bool
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
         self.developer = developer
+        self.modelDown = modelDown
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -473,6 +540,9 @@ private actor DemoTransport: DeviceTransport {
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
         if type == "developer.screen.read", !developer {
             return DeviceResponse(status: 501, body: Data(#"{"error":{"code":"PORT_OPERATION_NOT_INSTALLED"}}"#.utf8))
+        }
+        if type == "server.status.read", modelDown {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatusModelDown.utf8))
         }
         if type == "memory.overview.read", let memoryCount {
             return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))

@@ -39,6 +39,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
+import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   PerceptionToolError,
@@ -409,6 +410,23 @@ describe("[iOS-9A] device_action describe is computed from the registry, the dev
       detail: { en: "Echo: 你好" },
     });
     expect(JSON.stringify(perceptionToolDescriptors())).toBe(plain);
+    await device.close();
+    await h.repository.close();
+  });
+});
+
+describe("[ADR-0322] the device stream says when an action starts waiting so the chat can offer to take it back", () => {
+  it("sends actions.held with the thread to every open device stream, and nothing when no action waits", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const device = await connectDevice(h, client);
+    const heldFrames = () => device.frames.filter((frame) => frame.includes("event: actions.held"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(heldFrames()).toEqual([]);
+    expect(h.holds.held("thread-quote")).toBe(1);
+    for (let tries = 0; tries < 50 && heldFrames().length === 0; tries += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(heldFrames()).toEqual(['event: actions.held\ndata: {"threadId":"thread-quote"}']);
     await device.close();
     await h.repository.close();
   });
@@ -1148,6 +1166,107 @@ describe("[iOS-9A] actions that need the owner in person", () => {
       evidence: {},
     });
     expect((await views()).find(({ id }) => id === changed)?.undo).toBe("done");
+    await h.repository.close();
+  });
+
+  it("[ADR-0322] one tap in the list undoes a device change: the undo stays in progress until the device reports the reverse action, and a change with no before-image is not undone", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await supports(h, client, ["calendar.update", "device_reminder.create"]);
+    await mirror(h, client, "calendar_event", [DENTIST]);
+    const { act } = setup(h);
+    await addRun(h, "run-1");
+    h.actions.authorization.current = ownerAllows(true);
+    const scope = { ownerId, agentId };
+    const ledger = h.repository.actionLedger();
+    const undo = new ActionUndoService({
+      scope,
+      ledger,
+      handlers: actionUndoHandlers({ devices: h.actions.service }),
+      output: async () => undefined,
+      clock: h.clock,
+    });
+    const finish = async (evidence: Record<string, unknown>) => {
+      const claimed = (await devicePost(h, client, "actions/claim", {})).body["actions"] as {
+        id: string;
+      }[];
+      await devicePost(h, client, "actions/result", {
+        id: claimed[0]?.id,
+        outcome: "succeeded",
+        readBack: true,
+        evidence,
+      });
+    };
+    const done = async (toolCallId: string) => {
+      const entry = await ledger.record({
+        ...scope,
+        id: `ledger:${toolCallId}`,
+        runId: "run-1",
+        toolCallId,
+        step: null,
+        threadId: "thread-device",
+        tool: "device_action",
+        capabilityRef: "device.action",
+        detail: { zh: "在设备上做事", en: "Act on a device", ja: "デバイスで操作する" },
+        title: null,
+        preview: null,
+        undo: "program",
+        createdAt: h.clock.now(),
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil: null,
+      });
+      await ledger.settle({
+        ...scope,
+        runId: "run-1",
+        toolCallId,
+        state: "done",
+        errorCode: null,
+        at: h.clock.now(),
+      });
+      return entry.id;
+    };
+    await act(
+      "run-1",
+      { action: "calendar.update", arguments: { eventId: "evt-1", title: "新标题" } },
+      "call:update",
+    );
+    await finish({ before: { title: "牙医复诊" } });
+    const changed = await done("call:update");
+    const first = await undo.undo(changed);
+    expect(first).toMatchObject({ kind: "pending", entry: { undoOf: changed, state: "started" } });
+    expect(await undo.undo(changed)).toMatchObject({ kind: "pending" });
+    const reverse = (await devicePost(h, client, "actions/claim", {})).body["actions"] as {
+      id: string;
+      arguments: Record<string, unknown>;
+    }[];
+    expect(reverse).toMatchObject([{ arguments: { eventId: "evt-1", title: "牙医复诊" } }]);
+    await devicePost(h, client, "actions/result", {
+      id: reverse[0]?.id,
+      outcome: "succeeded",
+      readBack: true,
+      evidence: {},
+    });
+    expect(await undo.undo(changed)).toMatchObject({
+      kind: "settled",
+      entry: { undoOf: changed, state: "done", errorCode: null },
+    });
+    expect((await devicePost(h, client, "actions/claim", {})).body["actions"]).toEqual([]);
+
+    h.clock.advance(1000);
+    await act(
+      "run-1",
+      { action: "device_reminder.create", arguments: { title: "买牛奶" } },
+      "call:reminder",
+    );
+    await finish({ reminderId: "r-1" });
+    const reminder = await done("call:reminder");
+    expect(await undo.undo(reminder)).toMatchObject({
+      kind: "settled",
+      entry: { undoOf: reminder, state: "not_done", errorCode: "UNDO_TARGET_GONE" },
+    });
+    expect((await devicePost(h, client, "actions/claim", {})).body["actions"]).toEqual([]);
     await h.repository.close();
   });
 

@@ -34,6 +34,7 @@ enum DemoScene: String, CaseIterable {
     case memoryTidyUps = "next-13-memory-tidy-ups"
     case memoryBatch = "next-13-memory-batch"
     case chatMemoryNotice = "next-13-chat-memory-notice"
+    case chatHeld = "next-16-chat-held"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -49,9 +50,16 @@ enum DemoScene: String, CaseIterable {
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
+    case herDoneActions = "next-16-done-actions"
+    case herDoneActionsEmpty = "next-16-done-actions-empty"
+    case herDoneActionUndo = "next-16-done-action-undo"
+    case herDoneActionTry = "next-16-done-action-try"
+    case herDoneActionSent = "next-16-done-action-sent"
+    case herDoneActionChanged = "next-16-done-action-changed"
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
+    case herServerStatusModelDown = "next-10-her-server-status-model-down"
     case herDeveloper = "next-14-her-developer"
     case herNoDeveloper = "next-14-her-no-developer"
     case herDeveloperFailed = "next-14-her-developer-failed"
@@ -102,6 +110,7 @@ enum DemoScene: String, CaseIterable {
     case sensesCalendarOff = "19-senses-7-calendar-off"
     case sensesHealth = "19-senses-8-health"
     case sensesHealthSleepMissing = "19-senses-9-health-sleep-missing"
+    case sensesHealthUsed = "19-senses-10-health-used"
     case actionsDetail = "17-today-more-2-detail"
     case actionsDetailFace = "17-today-more-3-detail-face-id"
     case actionsApprovals = "17-today-more-1-approvals"
@@ -207,6 +216,8 @@ struct DemoSceneView: View {
         case .chatMemoryNotice:
             chat(DemoChatFixtures.memoryNoticed())
                 .environment(\.chatOpensMemoryBatch, { _ in })
+        case .chatHeld:
+            chat(DemoChatFixtures.held())
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -327,6 +338,8 @@ struct DemoSceneView: View {
             DemoSensesHost(scene: .health)
         case .sensesHealthSleepMissing:
             DemoSensesHost(scene: .healthSleepMissing)
+        case .sensesHealthUsed:
+            DemoHealthUsedHost()
         case .deletePerception:
             DemoPerceptionDeletionHost(segment: .episodes, episode: nil)
         case .deletePerceptionDays:
@@ -335,7 +348,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor:
+        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged:
             EmptyView()
         }
     }
@@ -369,6 +382,23 @@ struct DemoSensesHost: View {
             HandoverEntryRows()
         }
         .environment(\.senseOpensAutomatically, demo.opensAutomatically)
+    }
+}
+
+struct DemoHealthUsedHost: View {
+    @State private var model: AppModel
+    @State private var chat: ChatStore
+
+    init() {
+        let model = AppModel.demo(.active)
+        let chat = ChatStore.demo(DemoChatFixtures.longConversation())
+        model.useDemoSenses(DemoSensesService.scene(.health, now: DemoChatFixtures.now).model, chat: chat)
+        _model = State(initialValue: model)
+        _chat = State(initialValue: chat)
+    }
+
+    var body: some View {
+        MainShell(model: model, chat: chat, actions: .demo(), threadId: DemoChatFixtures.osakaThreadId, herOpen: true)
     }
 }
 

@@ -172,6 +172,10 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "timers.read",
   "timers.snapshot",
   "timers.change",
+  "actions.read",
+  "actions.snapshot",
+  "actions.change",
+  "actions.hold.set",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -872,6 +876,15 @@ const perceptionHealthSnapshotSchema = object({
     shownDays: integer(1),
     latestDay: nullable(perceptionDaySchema),
     sleepMissingDays: nullable(integer(1)),
+    uses: array(
+      object({
+        runId: machineString,
+        threadId: machineString,
+        messageId: nullable(machineString),
+        words: nullable(boundedString(32 * 1024)),
+        usedAt: timestamp,
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -996,6 +1009,76 @@ const timersChangeCommandSchema = object({
     timerId: machineString,
     action: enumeration(["pause", "resume", "cancel"]),
   }),
+});
+export const ACTION_LIST_LIMIT = 50;
+export const ACTION_ENTRY_STATES = [
+  "waiting",
+  "running",
+  "done",
+  "not_done",
+  "unknown",
+  "withdrawn",
+] as const;
+export const ACTION_ENTRY_UNDO = [
+  "withdrawable",
+  "available",
+  "try",
+  "none",
+  "undoing",
+  "undone",
+  "changed",
+  "gone",
+  "failed",
+] as const;
+export const ACTION_ENTRY_BASES = ["approved", "rule", "allowance", "option", "policy"] as const;
+const actionEntrySchema = object({
+  entryId: machineString,
+  threadId: machineString,
+  threadTitle: nullable(codePointString(200)),
+  tool: machineString,
+  detail: object({
+    zh: codePointString(600),
+    en: codePointString(600),
+    ja: codePointString(600),
+  }),
+  title: nullable(codePointString(300)),
+  preview: nullable(codePointString(2000, { allowLineBreaks: true })),
+  state: enumeration(ACTION_ENTRY_STATES),
+  undo: enumeration(ACTION_ENTRY_UNDO),
+  basis: nullable(enumeration(ACTION_ENTRY_BASES)),
+  errorCode: nullable(machineString),
+  createdAt: timestamp,
+  settledAt: nullable(timestamp),
+  holdUntil: nullable(timestamp),
+  undoneAt: nullable(timestamp),
+});
+const actionsQuerySchema = object({
+  ...envelope("query", "actions.read"),
+  payload: object({
+    threadId: nullable(machineString),
+    before: nullable(object({ createdAt: timestamp, entryId: machineString })),
+  }),
+});
+const actionsSnapshotSchema = object({
+  ...envelope("snapshot", "actions.snapshot"),
+  payload: object({
+    entries: array(actionEntrySchema),
+    more: booleanValue,
+    holdSeconds: integer(0),
+    holdChoices: array(integer(0)),
+    generatedAt: timestamp,
+  }),
+});
+const actionsChangeCommandSchema = object({
+  ...commandEnvelope("actions.change"),
+  payload: object({
+    entryIds: array(machineString),
+    action: enumeration(["undo", "withdraw", "try_undo"]),
+  }),
+});
+const actionsHoldSetCommandSchema = object({
+  ...commandEnvelope("actions.hold.set"),
+  payload: object({ seconds: integer(0) }),
 });
 export const SERVER_STATUS_OVERALL = ["healthy", "degraded", "not_ready", "not_live"] as const;
 export const SERVER_STATUS_DEPENDENCY = ["healthy", "degraded", "blocked", "unavailable"] as const;
@@ -1164,6 +1247,8 @@ const serverStatusSnapshotSchema = object({
         required: booleanValue,
         status: enumeration(SERVER_STATUS_DEPENDENCY),
         reasonCode: nullable(machineString),
+        since: nullable(timestamp),
+        alertedAt: nullable(timestamp),
       }),
     ),
     deployment: nullable(
@@ -3853,6 +3938,10 @@ const schemasByType = {
   "timers.read": timersQuerySchema,
   "timers.snapshot": timersSnapshotSchema,
   "timers.change": timersChangeCommandSchema,
+  "actions.read": actionsQuerySchema,
+  "actions.snapshot": actionsSnapshotSchema,
+  "actions.change": actionsChangeCommandSchema,
+  "actions.hold.set": actionsHoldSetCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,

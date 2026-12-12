@@ -62,6 +62,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import {
   CloudflareAccessJwtVerifier as AccessJwtVerifier,
+  type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
   assertProductionSecretSource,
@@ -121,8 +122,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
+import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
+import {
+  PRODUCTION_ACTION_OPERATIONS,
+  type ProductionActionControl,
+  type ProductionActionTryUndo,
+} from "./production-action-control.js";
 import {
   PRODUCTION_APP_REPORT_OPERATIONS,
   ProductionAppReportControl,
@@ -321,6 +328,9 @@ export interface ProductionHttpCompositionOptions {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
   };
+  readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly actionHolds?: ActionHoldHub;
+  readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
@@ -332,6 +342,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onHomeDiagnostic?: (event: Record<string, string>) => void;
   readonly onPerceptionLimitWarning?: (warning: PerceptionLimitWarning) => void;
   readonly health?: RuntimeHealthModel;
+  readonly modelRoute?: Pick<ModelRouteMonitor, "probe">;
   readonly executionEnvironment?: {
     readonly mode: ThreadExecutionEnvironment["mode"];
     readonly unavailableTools: () => Promise<ThreadExecutionEnvironment["unavailableTools"]>;
@@ -884,6 +895,7 @@ function routeOptions(
   searchAvailable: boolean,
   capabilityReactivationAvailable: boolean,
   timersAvailable: boolean,
+  actionsAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
   const operatorInstance = configuration.runPolicy?.operator === true;
@@ -934,6 +946,7 @@ function routeOptions(
         ...(mcpConnectionsAvailable ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
         ...PRODUCTION_PERCEPTION_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
+        ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
       deploymentId: configuration.deploymentId,
@@ -1437,6 +1450,10 @@ export async function createProductionHttpComposition(
     approvalAnswers.registerSource(inbox.inbox.sources);
     approvalAnswers.attach(inbox.inbox);
   }
+  if (mainThreadInbox && options.actionTryUndo) {
+    options.actionTryUndo.registerSource(inbox.inbox.sources);
+    options.actionTryUndo.attach(inbox.inbox);
+  }
   const memoryInbox = mainThreadInbox
     ? new ProductionMemoryInbox({
         ownerId,
@@ -1867,6 +1884,7 @@ export async function createProductionHttpComposition(
       deviceConfiguration: () => deviceConfiguration,
       clock: { now: clock },
     }),
+    ...(options.actionControl ? { actionControl: options.actionControl } : {}),
     ...(options.inbox?.mainThread?.subthreads
       ? {
           timerControl: new ProductionTimerControl({
@@ -1916,12 +1934,12 @@ export async function createProductionHttpComposition(
       disk: () => readServerDisk(configuration.stateRoot),
       host: () => readServerHost(),
       checkDependencies: async () => {
-        health.observe(
-          await probeModelRoute({
-            configuration,
-            resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
-          }),
-        );
+        const probed = await probeModelRoute({
+          configuration,
+          resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
+        });
+        if (options.modelRoute) options.modelRoute.probe(probed);
+        else health.observe(probed);
       },
     }),
     appReportControl: new ProductionAppReportControl({
@@ -2023,6 +2041,7 @@ export async function createProductionHttpComposition(
       Boolean(searchControl),
       options.capabilityReactivation !== undefined,
       Boolean(options.inbox?.mainThread?.subthreads),
+      Boolean(options.actionControl),
     ),
     gatewayV2,
     threadSearch,
@@ -2066,6 +2085,7 @@ export async function createProductionHttpComposition(
             },
           }
         : {}),
+      ...(options.actionHolds ? { holds: options.actionHolds } : {}),
       ...(options.deviceActions
         ? {
             actions: {

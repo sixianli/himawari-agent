@@ -537,6 +537,8 @@ export interface DependencyHealth {
   readonly required: boolean;
   readonly status: DependencyHealthStatus;
   readonly reasonCode: string | null;
+  readonly since?: string | null;
+  readonly alertedAt?: string | null;
 }
 
 export interface DeploymentHealthSnapshot {

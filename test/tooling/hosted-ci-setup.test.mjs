@@ -594,14 +594,13 @@ describe("TestFlight 工作流", () => {
   const workflow = parse(
     readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
   );
-  it("每天 07:00 JST 定时出一次包，上一个包以来没改 App 就不出；Andy 要时手动出，合并不再触发", () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
-    expect(workflow.on.schedule).toEqual([{ cron: "0 22 * * *" }]);
+  it("每天由生产机定时器触发一次（带 daily），上一个包以来没改 App 就不出；Andy 要时手动出（不带 daily 总是出），合并不再触发", () => {
+    expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
     expect(Object.keys(workflow.jobs)).toEqual(["changes", "upload", "installable", "claim"]);
     expect(workflow.jobs.changes.if).toContain("github.ref == 'refs/heads/main'");
     expect(workflow.jobs.changes.steps.at(-1).run).toContain("--changed-since-last-build");
     expect(workflow.jobs.upload.needs).toBe("changes");
-    expect(workflow.jobs.upload.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(workflow.jobs.upload.if).toContain("!inputs.daily");
     expect(workflow.jobs.upload.if).toContain("needs.changes.outputs.client == 'true'");
   });
   it("读崩溃日志是单独的只读工作流，只能手动触发，不出包", () => {
@@ -633,7 +632,7 @@ describe("TestFlight 工作流", () => {
     expect(script).toMatch(/archive_app\(\) \{[^}]*check_entitlements/su);
   });
   it("定时出包失败时同样留言请改了苹果客户端的 PR 认领", () => {
-    expect(workflow.jobs.claim.if).toContain("github.event_name == 'schedule'");
+    expect(workflow.jobs.claim.if).toContain("inputs.daily");
     expect(workflow.jobs.claim.needs).toEqual(["changes", "upload", "installable"]);
     expect(workflow.jobs.claim.if).toContain("failure()");
     expect(workflow.jobs.claim.steps.at(-1).run).toBe(

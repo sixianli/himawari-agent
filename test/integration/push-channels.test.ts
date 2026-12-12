@@ -20,6 +20,7 @@ import {
   createOwnerId,
   createSessionId,
 } from "@himawari-agent/domain";
+import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import {
   applyMigrations,
   loadBundledMigrations,
@@ -34,7 +35,6 @@ import {
   DevicePresence,
   notificationActionHash,
 } from "@himawari-agent/platform-node";
-import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAC_PLACEMENT_LIMIT, MacPlacement } from "../../apps/agent-service/src/mac-placement.ts";
@@ -422,6 +422,48 @@ describe("[IOS-4] push channels", () => {
       kind: "gone",
       code: "WEB_PUSH_NOT_CONFIGURED",
     });
+  });
+
+  it("tells the iPhone once when the model service starts refusing and once when it is back", async () => {
+    const context = await setup({}, {}, {}, false);
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.applePush.announceModelRoute({ state: "down", since: T0, httpStatus: 403 });
+    await context.applePush.announceModelRoute({
+      state: "up",
+      since: T0,
+      recoveredAt: at(T0, 28 * 3_600),
+    });
+
+    const alerts = context.apns.ofType("alert");
+    expect(alerts.map((alert) => alert.headers["apns-collapse-id"])).toEqual([
+      "model-route",
+      "model-route",
+    ]);
+    expect(
+      alerts.map((alert) => {
+        const json = alert.json as {
+          aps: { alert: { title: string; body: string } };
+          himawari: { kind: string; state: string };
+        };
+        return { ...json.aps.alert, kind: json.himawari.kind, state: json.himawari.state };
+      }),
+    ).toEqual([
+      {
+        title: "Himawari 调不通模型了",
+        body: "模型服务拒绝了请求（HTTP 403），多半是密钥失效或套餐到期，对话和记忆整理都会失败。恢复后会再通知你",
+        kind: "model_route",
+        state: "down",
+      },
+      {
+        title: "Himawari 的模型已恢复",
+        body: "从第一次被拒到恢复，约 28 小时",
+        kind: "model_route",
+        state: "up",
+      },
+    ]);
+    expect(context.failures).toEqual([]);
   });
 
   it("[IOS-4] sends a reminder to the iPhone through APNs with a valid provider token, and not through web push", async () => {

@@ -160,13 +160,37 @@ extension M {
         case "MODEL_ROUTE_TIMEOUT": return text("模型路由 3 秒内没回应", ja: "モデルのルーターが 3 秒以内に応答しません", en: "The model router didn't answer within 3 seconds")
         case "MODEL_ROUTE_KEY_NOT_CONFIGURED", "MODEL_ROUTE_KEY_EMPTY": return text("没配模型路由的密钥", ja: "モデルのルーターの鍵が設定されていません", en: "No key set for the model router")
         case "MODEL_ROUTE_NOT_CONFIGURED": return text("没配模型路由", ja: "モデルのルーターが設定されていません", en: "No model router set up")
+        case "MODEL_SERVICE_REFUSED": return text("模型服务拒绝了请求", ja: "モデルサービスがリクエストを拒否しました", en: "The model service refused the request")
         default:
+            if code.hasPrefix("MODEL_SERVICE_REFUSED_"), let status = Int(code.dropFirst("MODEL_SERVICE_REFUSED_".count)) {
+                return statusModelRefused(status)
+            }
             if code.hasPrefix("MODEL_ROUTE_HTTP_") {
                 let status = code.dropFirst("MODEL_ROUTE_HTTP_".count)
                 return text("模型路由回了错误 \(status)", ja: "モデルのルーターがエラー \(status) を返しました", en: "The model router returned error \(status)")
             }
             return code
         }
+    }
+    static func statusModelRefused(_ status: Int) -> String {
+        switch status {
+        case 401, 402, 403:
+            text("模型服务拒绝了请求（HTTP \(status)），多半是密钥失效或套餐到期", ja: "モデルサービスがリクエストを拒否しました（HTTP \(status)）。キーの失効かプランの期限切れの可能性が高いです", en: "The model service refused the request (HTTP \(status)), most likely an invalid key or an ended plan")
+        case 429:
+            text("模型服务在限流（HTTP 429）", ja: "モデルサービスがレート制限中です（HTTP 429）", en: "The model service is rate limiting (HTTP 429)")
+        case 500...599:
+            text("模型服务出错（HTTP \(status)）", ja: "モデルサービスでエラーが起きています（HTTP \(status)）", en: "The model service is failing (HTTP \(status))")
+        default:
+            text("模型服务拒绝了请求（HTTP \(status)）", ja: "モデルサービスがリクエストを拒否しました（HTTP \(status)）", en: "The model service refused the request (HTTP \(status))")
+        }
+    }
+    static func statusReasonSince(_ reason: String, since: String, alerted: Bool) -> String {
+        alerted
+            ? text("\(reason) · 从 \(since) 起，已推送提醒", ja: "\(reason) · \(since) から。通知済み", en: "\(reason) · since \(since), alert sent")
+            : text("\(reason) · 从 \(since) 起", ja: "\(reason) · \(since) から", en: "\(reason) · since \(since)")
+    }
+    static var statusChatsFailUntilBack: String {
+        text("对话和记忆整理会失败，恢复后自动继续", ja: "会話と記憶の整理は失敗します。復旧すると自動で再開します", en: "Chats and memory upkeep will fail until it's back, then pick up on their own")
     }
     static func statusRunningFor(_ seconds: TimeInterval) -> String {
         let duration = statusDuration(seconds)

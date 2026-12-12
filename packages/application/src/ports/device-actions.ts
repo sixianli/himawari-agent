@@ -207,6 +207,7 @@ export interface DeviceActionIntent extends PairedDeviceScope {
   readonly risk: ActionRiskLevel;
   readonly target: { readonly type: string; readonly ref: string } | null;
   readonly reversible: boolean;
+  readonly undoable: boolean;
   readonly ownerPresence: boolean;
   readonly title: Readonly<Record<string, string>>;
   readonly detail: Readonly<Record<string, string>>;

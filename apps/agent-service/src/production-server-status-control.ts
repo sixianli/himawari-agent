@@ -16,6 +16,8 @@ export interface ServerStatusHealthPort {
       readonly required: boolean;
       readonly status: "healthy" | "degraded" | "blocked" | "unavailable";
       readonly reasonCode: string | null;
+      readonly since?: string | null;
+      readonly alertedAt?: string | null;
     }[];
   };
 }
@@ -141,6 +143,8 @@ export class ProductionServerStatusControl {
           required: dependency.required,
           status: dependency.status,
           reasonCode: dependency.reasonCode,
+          since: dependency.since ?? null,
+          alertedAt: dependency.alertedAt ?? null,
         })),
         deployment,
         disk,

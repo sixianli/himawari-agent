@@ -802,6 +802,11 @@ function web() {
     "actionLedger",
   ])
     repository[key] = vi.fn(() => port);
+  repository["modelRouteAlerts"] = vi.fn(() => ({
+    read: vi.fn(async () => ({ lastSuccessAt: null, outage: null })),
+    alert: vi.fn(async () => null),
+    recordAlert: vi.fn(),
+  }));
   repository["pendingAuthorizations"] = vi.fn(() => ({
     ...port,
     removeExpired: vi.fn(async () => []),

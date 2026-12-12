@@ -243,6 +243,7 @@
         "next-14-her-developer",
         "next-14-her-no-developer",
         "next-10-her-server-status",
+        "next-10-her-server-status-model-down",
         "next-14-her-developer-failed",
         "next-14-her-developer-ttft"
       ],
@@ -284,6 +285,30 @@
       "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",
       "tests": [
         "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps"
+      ]
+    },
+    {
+      "feature": "对话底部发出前的倒计时和撤回",
+      "scenes": ["next-16-chat-held"],
+      "checks": "三封在等的信在输入框上面显示“N 秒后发出 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap"
+      ]
+    },
+    {
+      "feature": "做过的事：清单、撤回、试着撤回、发出前等几秒",
+      "scenes": [
+        "next-16-done-actions",
+        "next-16-done-actions-empty",
+        "next-16-done-action-undo",
+        "next-16-done-action-try",
+        "next-16-done-action-sent",
+        "next-16-done-action-changed"
+      ],
+      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮（改等待秒数要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt",
+        "HimawariUITests/SettingsPagesTests/testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari"
       ]
     },
     {
@@ -364,6 +389,14 @@
       "tests": [
         "HimawariUITests/SensesPageTests/testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity",
         "HimawariUITests/SensesPageTests/testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings"
+      ]
+    },
+    {
+      "feature": "感知：健康页“用在了哪里”列出读过健康数据的那几轮，点一行关掉设置、主对话滚到那一条",
+      "scenes": ["19-senses-10-health-used"],
+      "checks": "从 Himawari 页进数据和应用、健康，“用在了哪里”一行引用当时问的话、下面小字是时间；对话里还在的那一轮能点，点了设置关掉、主对话滚到那句话；对话里已经没有的那一轮和没留下对话的那一轮照样列出但点不了",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheHealthPageListsTheRoundsThatUsedHealthAndOnlyOpensOnesStillInTheConversation"
       ]
     },
     {

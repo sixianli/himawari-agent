@@ -178,6 +178,7 @@ function intent(overrides: Partial<DeviceActionIntent> = {}): DeviceActionIntent
     risk: "MEDIUM",
     target: { type: "calendar", ref: "calendar:default" },
     reversible: true,
+    undoable: true,
     ownerPresence: false,
     title: { "zh-CN": "添加日程", en: "Add event", ja: "予定を追加" },
     detail: { "zh-CN": "交周报", en: "Weekly report", ja: "週報" },
@@ -412,6 +413,19 @@ it("[ADR-0322] a device action approved later is written down as asked, then sta
       basis: "approved",
       basisRef: reversible.id,
     });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] a device action the device can reverse but the program cannot is written down as one to try to undo, not a one-tap undo", async () => {
+  const s = await setup();
+  try {
+    await s.externalContent.mark(RUN_ID, "perception_read");
+    await s.authorization.authorize(intent({ ...ASKED, undoable: false }));
+    const [pending] = await s.approvals();
+    if (!pending) throw new Error("approval expected");
+    expect(await s.ledger(pending.intentId)).toMatchObject({ state: "asked", undo: "assisted" });
   } finally {
     await s.close();
   }

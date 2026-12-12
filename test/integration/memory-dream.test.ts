@@ -13,6 +13,7 @@ import {
 import { MEMORY_DREAM } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { MemoryModelNotChargedError } from "../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   DEFAULT_DREAM_SETTINGS,
   type DreamSettings,
@@ -137,6 +138,8 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     const prompts: string[] = [];
     let answer = '{"changes":[]}';
     let failures = 0;
+    let refusals = 0;
+    let breaks: ((prompt: string) => boolean) | undefined;
     let related: ((query: string) => readonly string[]) | undefined;
     const dream = new ProductionMemoryDream({
       settings: () => ({ ...DEFAULT_DREAM_SETTINGS, ...settings }),
@@ -161,9 +164,13 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
       generate: async (_request, prompt, onAdmitted) => {
         prompts.push(prompt);
+        if (refusals > 0) {
+          refusals -= 1;
+          throw new MemoryModelNotChargedError(new Error("AI_GATEWAY_AUTH_REJECTED"));
+        }
         onAdmitted();
-        if (failures > 0) {
-          failures -= 1;
+        if (failures > 0 || breaks?.(prompt)) {
+          failures = Math.max(0, failures - 1);
           throw new Error("MODEL_REQUEST_FAILED");
         }
         return answer;
@@ -211,6 +218,12 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       failNext: (count: number) => {
         failures = count;
       },
+      refuseNext: (count: number) => {
+        refusals = count;
+      },
+      breakOn: (pick: (prompt: string) => boolean) => {
+        breaks = pick;
+      },
       setNow: (value: string) => {
         now = value;
       },
@@ -221,6 +234,33 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       batches: repository.memoryChangeBatches(),
       book: repository.memoryBook(),
       memory,
+      allBatches: () => {
+        const direct = openQualifiedDatabase(databasePath);
+        const rows = direct
+          .prepare(
+            `SELECT status, attempts, charged_attempts AS chargedAttempts,
+              source_through_message_id AS throughMessageId
+            FROM memory_change_batches WHERE kind = 'dream'
+            ORDER BY source_through_at, source_through_message_id`,
+          )
+          .all() as {
+          status: string;
+          attempts: number;
+          chargedAttempts: number;
+          throughMessageId: string | null;
+        }[];
+        direct.close();
+        return rows;
+      },
+      reopenGivenUp: () => {
+        const direct = openQualifiedDatabase(databasePath);
+        direct
+          .prepare(
+            "UPDATE memory_change_batches SET status = 'failed', charged_attempts = 0 WHERE status = 'gave_up'",
+          )
+          .run();
+        direct.close();
+      },
     };
   }
 
@@ -475,6 +515,70 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       world.prompts.filter((prompt) => prompt.includes(NEW_WORDS) && prompt.includes(later)),
     ).toEqual([]);
     expect(world.prompts.at(-1)).toContain(later);
+  });
+
+  it("keeps a dream waiting through a long outage of refused model calls, then dreams the same messages once the model answers", async () => {
+    const world = await withOldMemories();
+    world.refuseNext(20);
+    for (let attempt = 0; attempt < 20; attempt += 1)
+      await expect(world.dream.runDue(world.request)).rejects.toThrow("AI_GATEWAY_AUTH_REJECTED");
+    expect(world.allBatches()).toEqual([
+      expect.objectContaining({ status: "failed", attempts: 1, chargedAttempts: 0 }),
+    ]);
+    expect(await world.batches.position({ ...scope, kind: "dream" })).toBeNull();
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(21);
+    expect(world.prompts.at(-1)).toContain(NEW_WORDS);
+    expect(world.allBatches().map(({ status }) => status)).toEqual(["completed"]);
+  });
+
+  it("halves a dream that keeps failing after the model was paid, and gives up only the one owner message that breaks it", async () => {
+    const world = await fixture();
+    const words = [
+      "我周一去了京都看红叶",
+      "我周二开始学钢琴",
+      "这条会让模型一直出错",
+      "我周四约了牙医",
+    ];
+    const ids: string[] = [];
+    for (const [index, text] of words.entries())
+      ids.push(await world.addMessage("owner", text, `2026-12-02T0${index + 1}:00:00.000Z`));
+    world.breakOn((prompt) => prompt.includes("这条会让模型一直出错"));
+    for (let attempt = 0; attempt < 30; attempt += 1)
+      await world.dream.runDue(world.request).catch(() => undefined);
+    const succeeded = world.prompts.filter((prompt) => !prompt.includes("这条会让模型一直出错"));
+    for (const text of [words[0], words[1], words[3]])
+      expect(succeeded.some((prompt) => prompt.includes(text as string))).toBe(true);
+    expect(world.prompts).toHaveLength(11);
+    expect(
+      world.allBatches().map(({ status, throughMessageId }) => [status, throughMessageId]),
+    ).toEqual([
+      ["completed", ids[1]],
+      ["gave_up", ids[2]],
+      ["completed", ids[3]],
+    ]);
+    expect((await world.batches.position({ ...scope, kind: "dream" }))?.messageId).toBe(ids[3]);
+  });
+
+  it("dreams a reopened stretch over its own messages even after later dreams completed", async () => {
+    const world = await fixture();
+    await world.addMessage("owner", NEW_WORDS, LAST_NIGHT);
+    world.failNext(3);
+    for (let attempt = 0; attempt < 3; attempt += 1)
+      await world.dream.runDue(world.request).catch(() => undefined);
+    const later = "我昨晚把车也卖了";
+    await world.addMessage("owner", later, "2026-12-02T12:30:00.000Z");
+    await world.dream.runDue(world.request);
+    expect(world.prompts.at(-1)).toContain(later);
+    expect(world.prompts.at(-1)).not.toContain(NEW_WORDS);
+    world.reopenGivenUp();
+    await world.dream.runDue(world.request);
+    expect(world.prompts.at(-1)).toContain(NEW_WORDS);
+    expect(world.prompts.at(-1)).not.toContain(later);
+    const count = world.prompts.length;
+    await world.dream.runDue(world.request);
+    expect(world.prompts).toHaveLength(count);
+    expect(world.allBatches().map(({ status }) => status)).toEqual(["completed", "completed"]);
   });
 
   it("sends only memories related to the new conversation, checks what was written since, and marks only what the owner's words back as confirmed", async () => {

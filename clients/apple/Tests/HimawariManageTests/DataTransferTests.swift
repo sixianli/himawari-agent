@@ -248,10 +248,11 @@ final class DataTransferTests: XCTestCase {
             + statusHost
             + #","disk":{"availableBytes":141120000000,"totalBytes":206900000000},"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let report = ServerStatusReport(status, now: Date(timeIntervalSince1970: 1_795_237_200))
-        XCTAssertEqual(report.summary.level, .warning)
+        XCTAssertEqual(report.summary.level, .bad)
         XCTAssertEqual(report.summary.title, M.statusPartsDown([M.statusPartName("model-provider")]))
+        XCTAssertEqual(report.summary.detail, M.statusChatsFailUntilBack)
         XCTAssertEqual(report.services.map(\.title), ["service", "model-provider", "worker", "sqlite"].map(M.statusPartName))
-        XCTAssertEqual(report.services.map(\.level), [.good, .warning, .good, .good])
+        XCTAssertEqual(report.services.map(\.level), [.good, .bad, .good, .good])
         XCTAssertEqual(report.services[1].detail, M.statusReason("MODEL_ROUTE_UNREACHABLE"))
         XCTAssertNotEqual(report.services[1].detail, "MODEL_ROUTE_UNREACHABLE")
         XCTAssertEqual(report.hardware.map(\.title), [M.statusProcessor, M.statusMemory, M.statusDisk, M.statusUptime])
@@ -275,6 +276,26 @@ final class DataTransferTests: XCTestCase {
         XCTAssertEqual(bad.summary.detail, M.statusPartsDown([M.statusPartName("worker")]))
         XCTAssertEqual(bad.services.first?.level, .bad)
         XCTAssertEqual(ServerStatusLevel.bad.color, .red)
+    }
+
+    func testServerStatusShowsARefusedModelCallInRedWithItsCauseSinceWhenAndWhetherAnAlertWent() throws {
+        let now = Date(timeIntervalSince1970: 1_795_237_200)
+        let since = "2026-11-30T03:27:00.000Z"
+        let refused = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":null},{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let report = ServerStatusReport(refused, now: now)
+        let moment = M.statusMoment(try XCTUnwrap(Timestamp.parse(since)), now: now)
+        XCTAssertEqual(report.summary.level, .bad)
+        XCTAssertEqual(report.services.first?.level, .bad)
+        XCTAssertEqual(report.services.first?.detail, M.statusReasonSince(M.statusModelRefused(403), since: moment, alerted: false))
+        XCTAssertTrue(M.statusModelRefused(403).contains("403"))
+
+        let alerted = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":"2026-11-30T03:32:00.000Z"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        XCTAssertEqual(ServerStatusReport(alerted, now: now).services.first?.detail, M.statusReasonSince(M.statusModelRefused(403), since: moment, alerted: true))
+
+        let back = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"model-provider","required":false,"status":"healthy","reasonCode":null,"since":null,"alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let good = ServerStatusReport(back, now: now)
+        XCTAssertEqual(good.summary.level, .good)
+        XCTAssertNil(good.services.first?.detail)
     }
 
     func testServerStatusDoesNotCallAPartBrokenWhenNothingCheckedIt() throws {

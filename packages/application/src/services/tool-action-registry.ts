@@ -65,7 +65,11 @@ export class ToolActionRegistryError extends Error {
   }
 }
 
-function assertRow(row: ToolActionRow): void {
+export interface ToolActionRegistryOptions {
+  readonly oneTapUndo?: ReadonlySet<string>;
+}
+
+function assertRow(row: ToolActionRow, options: ToolActionRegistryOptions): void {
   const fail = (reason: string): never => {
     throw new ToolActionRegistryError(`工具动作登记表的 ${row.tool || "（无名）"} 这一行${reason}`);
   };
@@ -87,6 +91,12 @@ function assertRow(row: ToolActionRow): void {
     fail("有后果却没写撤回方式");
   if (row.sideEffect === "irreversible" && row.undo === "program")
     fail("撤不回的动作不能登记成一键撤回");
+  if (
+    row.undo === "program" &&
+    options.oneTapUndo &&
+    (row.capabilityRef === null || !options.oneTapUndo.has(row.capabilityRef))
+  )
+    fail("登记成一键撤回，却没有对应的撤回处理");
   if (
     row.himawariSideOnly &&
     (row.authorization !== "owner_scope" ||
@@ -117,9 +127,9 @@ export class ToolActionRegistry {
   readonly #prefixes: readonly ToolActionRow[];
   readonly #byCapability = new Map<string, ToolActionRow>();
 
-  constructor(rows: readonly ToolActionRow[]) {
+  constructor(rows: readonly ToolActionRow[], options: ToolActionRegistryOptions = {}) {
     for (const row of rows) {
-      assertRow(row);
+      assertRow(row, options);
       if (!row.toolIsPrefix) {
         if (this.#exact.has(row.tool))
           throw new ToolActionRegistryError(`工具动作登记表里 ${row.tool} 重复`);

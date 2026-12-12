@@ -15,6 +15,7 @@ import {
   type RunExecutionSourcePort,
   type RuntimeToolInvocation,
   ToolActionRegistry,
+  ToolActionRegistryError,
 } from "@himawari-agent/application";
 import {
   openQualifiedDatabase,
@@ -22,6 +23,10 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { expect, it, vi } from "vitest";
 import { BuiltInActionRuleSwitches } from "../../apps/agent-service/src/action-rule-switches.js";
+import {
+  actionUndoHandlers,
+  ONE_TAP_UNDO_CAPABILITY_REFS,
+} from "../../apps/agent-service/src/action-undo.js";
 import {
   ContextExternalContent,
   externalContentKey,
@@ -2164,4 +2169,31 @@ it("[ADR-0322] the list cannot be deleted or rewritten, only moved forward", asy
   } finally {
     await s.close();
   }
+});
+
+it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row claiming one without a handler stops the service from starting", () => {
+  const handlers = actionUndoHandlers({
+    memory: {} as never,
+    reminders: {} as never,
+    rules: {} as never,
+    tasks: { conditions: {} } as never,
+    devices: {} as never,
+    settings: {} as never,
+  });
+  expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
+  const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");
+  expect(oneTap.length).toBeGreaterThan(0);
+  for (const row of oneTap) expect(handlers.has(row.capabilityRef ?? ""), row.tool).toBe(true);
+  const reminder = PRODUCTION_TOOL_ACTION_ROWS.find(({ tool }) => tool === "reminder_create");
+  if (!reminder) throw new Error("reminder_create row expected");
+  expect(() =>
+    productionToolActionRegistry([
+      { ...reminder, tool: "note_pin", capabilityRef: "note.pin", undo: "program" },
+    ]),
+  ).toThrow(ToolActionRegistryError);
+  expect(() =>
+    productionToolActionRegistry([
+      { ...reminder, tool: "note_pin", capabilityRef: "note.pin", undo: "assisted" },
+    ]),
+  ).not.toThrow();
 });
