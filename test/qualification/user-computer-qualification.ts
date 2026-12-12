@@ -311,6 +311,29 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     expect((rejected as UserComputerError).code).toBe("COMPUTER_REQUEST_INVALID");
   }, 300_000);
 
+  it("挂进电脑的程序目录被删掉后，不带程序目录的调用重建电脑，家目录还在", async () => {
+    await mkdir(path.join(root, "runtimes", "v3"), { recursive: true });
+    await writeFile(path.join(root, "runtimes", "v3", "marker"), "v3\n");
+    const mounted = await client.exec({
+      ownerId: userA,
+      argv: ["cat", "/opt/himawari/marker"],
+      allowedDomains: [],
+      deadlineAt: deadline(),
+      maxOutputBytes: 64,
+      runtime: path.join(root, "runtimes", "v3"),
+    });
+    expect(decode(mounted.stdout)).toBe("v3\n");
+    clock += 20 * 60 * 1000;
+    await manager.stopIdle();
+    await rm(path.join(root, "runtimes", "v3"), { recursive: true, force: true });
+    const after = await shell(
+      userA,
+      "test -e /opt/himawari/marker && echo stale || echo none; cat /home/himawari/workspace/notes/hello.txt",
+    );
+    expect(after.exitCode).toBe(0);
+    expect(decode(after.stdout)).toBe("none\noriginal\n");
+  }, 300_000);
+
   it("内存不够时先关最久没用的空闲电脑，还不够就报在等什么", async () => {
     clock += 20 * 60 * 1000;
     await manager.stopIdle();
