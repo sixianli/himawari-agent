@@ -61,13 +61,19 @@ struct DoneActionsPage: View {
         .accessibilityIdentifier("done-action-\(entry.entryId)")
     }
 
+    private func chooseHold(_ seconds: Int) {
+        Task { @MainActor in
+            await store.setHold(seconds)
+        }
+    }
+
     private var hold: some View {
         Section {
             LabeledContent(M.doneActionsHoldLabel) {
                 Text(M.doneActionsSeconds(store.holdSeconds)).foregroundStyle(Color.hmMuted)
             }
             SegmentPicker(
-                selection: Binding(get: { store.holdSeconds }, set: { seconds in Task { await store.setHold(seconds) } }),
+                selection: Binding<Int>(get: { store.holdSeconds }, set: { chooseHold($0) }),
                 options: store.holdChoices.map { ($0, M.doneActionsSeconds($0)) }
             )
             .disabled(store.savingHold)
