@@ -91,9 +91,11 @@ async function beforeMigration() {
   directories.push(directory);
   const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
   const migrations = await loadBundledMigrations();
+  const target = migrations.find(({ id }) => id === MIGRATION);
+  if (!target) throw new Error("MIGRATION_MISSING");
   applyMigrations(
     database,
-    migrations.filter((migration) => migration.id !== MIGRATION),
+    migrations.filter((migration) => migration.sequence < target.sequence),
   );
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
