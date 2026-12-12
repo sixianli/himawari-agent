@@ -12,18 +12,22 @@
       "incident": "I-261212-drea",
       "stoppedAt": "S6_COMPUTER_CHECK",
       "evidence": "invalid mount"
-    },
+    }
+  ],
+  "notReplayed": [
     {
       "commit": "d5844b9e3",
       "incident": "I-261212-drea",
       "stoppedAt": "S6_COMPUTER_CHECK",
-      "evidence": "invalid mount"
+      "evidence": "invalid mount",
+      "notReplayedBecause": "演练机上这个版本的电脑检查通过了（生产 48912569863 停在这一步），原因还没查清；过了电脑检查以后又在切换时撞上 ce385553c 那条 GitHub 机器才有的问题"
     },
     {
       "commit": "ce385553c",
       "incident": "I-261212-5e7x",
       "stoppedAt": "S7_SWITCH_START",
-      "evidence": "CONTENT_AUDITS_NOT_COMPLETED"
+      "evidence": "CONTENT_AUDITS_NOT_COMPLETED",
+      "notReplayedBecause": "这个版本的切换检查读 journal 时不接字节数组行，GitHub 机器（Azure）上 onnxruntime 打出一行带控制字符的警告，切换在等内容审计之前就因 TypeError 退回；生产机（Oracle A1）没有这行"
     }
   ]
 }
