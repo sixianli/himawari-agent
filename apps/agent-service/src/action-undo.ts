@@ -19,6 +19,7 @@ import {
   RULE_UNDO_CAPABILITY_REF,
   ruleKeyFor,
 } from "./production-owner-rules.js";
+import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
   REMINDER_SET_CAPABILITY_REF,
@@ -35,7 +36,7 @@ export type ActionUndoHandler = (target: ActionUndoTarget) => Promise<ActionUndo
 export type ActionUndoOutcome =
   | { readonly kind: "not_found" }
   | { readonly kind: "not_undoable" }
-  | { readonly kind: "settled"; readonly entry: ActionLedgerEntry };
+  | { readonly kind: "pending" | "settled"; readonly entry: ActionLedgerEntry };
 
 export interface ActionUndoServiceOptions {
   readonly scope: ActionLedgerScope;
@@ -49,11 +50,12 @@ export function undoEntryId(id: string): string {
   return `action-undo:${createHash("sha256").update(id).digest("hex")}`;
 }
 
-const SETTLED: Readonly<Record<ActionUndoResult, string | null>> = Object.freeze({
-  undone: null,
-  changed: ACTION_UNDO_CHANGED_ERROR_CODE,
-  gone: ACTION_UNDO_GONE_ERROR_CODE,
-});
+const SETTLED: Readonly<Record<Exclude<ActionUndoResult, "pending">, string | null>> =
+  Object.freeze({
+    undone: null,
+    changed: ACTION_UNDO_CHANGED_ERROR_CODE,
+    gone: ACTION_UNDO_GONE_ERROR_CODE,
+  });
 
 export class ActionUndoService {
   readonly #options: ActionUndoServiceOptions;
@@ -113,6 +115,7 @@ export class ActionUndoService {
     } catch {
       result = undefined;
     }
+    if (result === "pending") return { kind: "pending", entry: recorded };
     const [settled] = await ledger.settle({
       ...scope,
       runId: recorded.runId,
@@ -158,9 +161,15 @@ export function actionUndoHandlers(options: {
       undoCreate(runId: string, toolCallId: string): Promise<ActionUndoResult>;
     };
   };
+  readonly devices?: {
+    undoInvocation(input: {
+      readonly runId: string;
+      readonly toolCallId: string;
+    }): Promise<ActionUndoResult>;
+  };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, rules, tasks } = options;
+  const { memory, reminders, rules, tasks, devices } = options;
   if (memory) {
     handlers.set(MEMORY_SAVE_CAPABILITY_REF, async ({ entry }) =>
       memory.undoSave(`${entry.runId}:${entry.toolCallId}`),
@@ -213,6 +222,11 @@ export function actionUndoHandlers(options: {
     );
     handlers.set(`${SUBTHREAD_CAPABILITY_PREFIX}condition_task_create`, async ({ entry }) =>
       tasks.conditions.undoCreate(entry.runId, entry.toolCallId),
+    );
+  }
+  if (devices) {
+    handlers.set(DEVICE_ACTION_CAPABILITY_REF, async ({ entry }) =>
+      devices.undoInvocation({ runId: entry.runId, toolCallId: entry.toolCallId }),
     );
   }
   return handlers;
