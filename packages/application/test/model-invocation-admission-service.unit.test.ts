@@ -187,6 +187,7 @@ class IdentityStub implements ModelInvocationIdentityPort {
     [];
   readonly settleCalls: Parameters<ModelInvocationIdentityPort["settle"]>[0][] = [];
   readonly unknownCalls: Parameters<ModelInvocationIdentityPort["markUnknown"]>[0][] = [];
+  readonly rejectedCalls: Parameters<ModelInvocationIdentityPort["settleRejected"]>[0][] = [];
   beginResult: ModelInvocationIdentityBeginResult = {
     disposition: "fresh",
     identity: IDENTITY,
@@ -226,6 +227,13 @@ class IdentityStub implements ModelInvocationIdentityPort {
       actualCostMicros: input.actualCostMicros,
       settledAt: input.at,
     });
+  }
+
+  async settleRejected(
+    input: Parameters<ModelInvocationIdentityPort["settleRejected"]>[0],
+  ): Promise<ModelInvocationIdentity> {
+    this.rejectedCalls.push(input);
+    return identityWith({ status: "settled", actualCostMicros: 0, settledAt: input.at });
   }
 
   async markUnknown(

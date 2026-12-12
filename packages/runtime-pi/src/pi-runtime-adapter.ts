@@ -66,6 +66,7 @@ import type {
 import {
   highestClassification,
   isModelVisible,
+  ModelEgressRefusedError,
   memoryDateNote,
 } from "@himawari-agent/application/runtime-port";
 import {
@@ -122,7 +123,9 @@ import {
 } from "./pi-tool-progress-guard.js";
 import { promptCatalogVersion } from "./prompt-catalog-version.js";
 import {
+  observeProviderAcceptance,
   observeProviderRejections,
+  type ProviderAcceptance,
   type ProviderRejection,
 } from "./provider-rejection-observation.js";
 import { observeRequestShape } from "./request-shape-observation.js";
@@ -1040,6 +1043,7 @@ function relayAdmittedPiStream(
   cacheReported: () => Promise<boolean>,
   transcript: TranscriptContext,
   runCancelled: () => boolean,
+  rejectedBeforeOutput: ProviderAcceptance["rejectedBeforeOutput"],
 ): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
   let accounted = false;
@@ -1060,6 +1064,14 @@ function relayAdmittedPiStream(
   ): Promise<boolean> => {
     if (accounted) return true;
     if (reasonCode === "cancel_unresolved" && (await settleCancelled())) return true;
+    const rejection = reasonCode === "cancel_unresolved" ? undefined : rejectedBeforeOutput();
+    if (rejection !== undefined) {
+      try {
+        await permit.settleRejected(rejection);
+        accounted = true;
+        return true;
+      } catch {}
+    }
     try {
       await permit.markUnknown(reasonCode);
       accounted = true;
@@ -1187,6 +1199,7 @@ async function admitPiStream(
   let started = false;
   let releaseAttempted = false;
   let reservationReleased = false;
+  let acceptance: ProviderAcceptance | undefined;
   const releaseBeforeStart = async (): Promise<boolean> => {
     if (started || permit === undefined) return true;
     if (releaseAttempted) return reservationReleased;
@@ -1284,9 +1297,13 @@ async function admitPiStream(
       ...(redactionRuleset === undefined ? {} : { redactionRuleset }),
     });
     const requestShape = observeRequestShape(options?.fetch ?? globalThis.fetch);
+    acceptance = observeProviderAcceptance(
+      exchange.wrapFetch(requestShape.fetch),
+      (error) => error instanceof ModelEgressRefusedError,
+    );
     const cacheFields = observeCacheFields(
       observeProviderRejections(
-        exchange.wrapFetch(requestShape.fetch),
+        acceptance.fetch,
         onRequestRejected === undefined
           ? undefined
           : (rejection) => onRequestRejected(request, rejection),
@@ -1390,11 +1407,19 @@ async function admitPiStream(
       cacheFields.reported,
       transcript,
       runCancelled,
+      acceptance.rejectedBeforeOutput,
     );
   } catch (error) {
     onAdmissionFailed?.(request, admissionFailure(error));
     if (started && permit !== undefined) {
-      await permit.markUnknown("transport_unresolved").catch(() => undefined);
+      const startedPermit = permit;
+      const rejection = options?.signal?.aborted ? undefined : acceptance?.rejectedBeforeOutput();
+      await (rejection === undefined
+        ? startedPermit.markUnknown("transport_unresolved")
+        : startedPermit
+            .settleRejected(rejection)
+            .catch(() => startedPermit.markUnknown("transport_unresolved"))
+      ).catch(() => undefined);
     } else {
       const released = await releaseBeforeStart();
       if (!released) return failedPiStream(model, "Model budget accounting is unavailable");

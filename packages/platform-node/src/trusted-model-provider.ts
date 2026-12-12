@@ -271,7 +271,13 @@ export class TrustedModelProviderAdapter implements ModelPort {
             await this.recordUsage(request, descriptor, gate.context, event);
           }
         } else if (event.type === "model.failed") {
-          await markUnknown(request.signal?.aborted ? "cancel_unresolved" : "provider_unresolved");
+          if (event.rejection !== undefined && !request.signal?.aborted) {
+            await activePermit.settleRejected(event.rejection);
+            settled = true;
+          } else
+            await markUnknown(
+              request.signal?.aborted ? "cancel_unresolved" : "provider_unresolved",
+            );
         }
         yield Object.freeze({ ...event, invocationId: request.invocationId });
         if (event.type === "model.completed" || event.type === "model.failed") break;

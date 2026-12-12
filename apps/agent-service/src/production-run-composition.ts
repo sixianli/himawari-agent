@@ -569,6 +569,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
                   assertActive: () => permit.assertActive(),
                   releaseReserved: () => permit.releaseReserved(),
                   settle: (usage) => permit.settle(usage),
+                  settleRejected: (rejection) => permit.settleRejected(rejection),
                   markUnknown: (reason) => permit.markUnknown(reason),
                   markStarted: async () => {
                     await permit.markStarted();
@@ -667,6 +668,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
               assertActive: () => permit.assertActive(),
               releaseReserved: () => permit.releaseReserved(),
               settle: (usage) => permit.settle(usage),
+              settleRejected: (rejection) => permit.settleRejected(rejection),
               markUnknown: (reason) => permit.markUnknown(reason),
               markStarted: async () => {
                 await permit.markStarted();
