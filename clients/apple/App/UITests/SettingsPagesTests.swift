@@ -101,8 +101,12 @@ final class SettingsPagesTests: XCTestCase {
         let mail = page.buttons["done-action-action-mail"]
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(mail, in: app, swipes: 6), "the sent mail has no row")
         XCTAssertTrue(mail.label.contains("撤不回"), "the sent mail row does not say it can't be undone: \(mail.label)")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["发出前等几秒"], in: app, swipes: 6), "the page has no wait-before-sending row at the bottom")
-        XCTAssertTrue(app.segmentedControls["done-actions-hold"].buttons["10 秒"].isSelected, "the wait does not show the current 10 seconds")
+        let longer = app.buttons["20 秒"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(longer, in: app, swipes: 10), "the page has no wait-before-sending choice at the bottom")
+        let holdLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch
+        XCTAssertTrue(holdLabel.exists, "the wait-before-sending choice has no label")
+        XCTAssertTrue(app.buttons["10 秒"].isSelected, "the wait does not show the current 10 seconds")
+        XCTAssertFalse(longer.isSelected, "a wait that was not chosen shows as chosen")
 
         let undo = DemoApp.launch("next-16-done-action-undo")
         let button = undo.buttons["done-action-undo"]
