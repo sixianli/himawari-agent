@@ -425,7 +425,15 @@ db.prepare("INSERT INTO sandbox_execution_observations VALUES ('job:1', 1, ?)").
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:a', ?)").run(times[3]);
 db.prepare("INSERT INTO capability_invocation_receipts VALUES ('run:a', 'web.search', 'search', 'payload:dinner query', ?, 'receipt:1')").run(times[2]);
 db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?, 'job:1', 'receipt:1', ?)").run(JSON.stringify({ identity: { toolCallId: "call_1" }, command: "cat dinner.txt" }), times[2], JSON.stringify({ result: { endedAt: times[3], text: "dinner" } }));
-db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
+db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);
+db.exec("CREATE TABLE model_request_parts (run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(JSON.stringify([
+  { section: "tools", kind: "tool", name: "bash", weight: 1500, digest: "d1" },
+  { section: "system", kind: "section", name: "本轮能力", weight: 1800, digest: "d2" },
+  { section: "history", kind: "tool_result", name: "web_fetch", weight: 90000, digest: "d3" },
+  { section: "history", kind: "owner", name: "owner-message", weight: 300, digest: "d4" },
+  { section: "material", kind: "memory-snapshot", name: "dinner?", weight: 4000, digest: "d5" },
+]));`,
         database,
         JSON.stringify([at(0), at(1500), at(2500), at(4000)]),
       ],
@@ -470,6 +478,19 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
       'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
         at(0) +
         '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_CONTEXT_CALLS {"runs":1,"estimated_median":97600,"input_tokens_median":143295,"cache_read_median":0}',
+    );
+    expect(child.stdout).toContain("OPS_CONTEXT_PART section history mean=90300 median=90300");
+    expect(child.stdout).toContain(
+      "OPS_CONTEXT_PART name history tool_result web_fetch mean=90000 median=90000",
+    );
+    expect(child.stdout).toContain(
+      "OPS_CONTEXT_PART name system section 本轮能力 mean=1800 median=1800",
+    );
+    expect(child.stdout).toContain(
+      "OPS_CONTEXT_PART name material memory-snapshot other mean=4000 median=4000",
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_SANDBOX_PHASE {"run":"run:a","tool":"bash","duration_ms":1000,"requested_ms":-500,"started_ms":-500,"facts":{"result.endedAt":1000,"o1.reservation.reservedAt":-500}}',
