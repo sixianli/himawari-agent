@@ -196,6 +196,7 @@ describe("subthreads opened by the main conversation", () => {
       clock: { now },
       approvals: repository.authorizationStore(),
       traces: repository.traceStore(),
+      ledger: repository.actionLedger(),
       toolActions: productionToolActionRegistry(),
       ...(options.layers === undefined ? {} : { layers: async () => options.layers?.current }),
       ...(options.treeBudgetDollars === undefined
@@ -2640,6 +2641,99 @@ describe("subthreads opened by the main conversation", () => {
     await expect(
       f.call(childRun.runId, "subthread_open", { ...nestedBrief, title: "又一个" }),
     ).rejects.toMatchObject({ code: "SUBTHREAD_CLOSED" });
+  });
+
+  it("[ADR-0322] stopping a task tree cancels what is still waiting to be sent and says which done actions can be undone", async () => {
+    const { f, upper, child, childRun } = await threeLayers();
+    const ledger = f.repository.actionLedger();
+    const now = Date.parse(
+      f.query<{ now: string }>("SELECT max(created_at) AS now FROM runs")[0]?.now ?? "",
+    );
+    const at = (offset: number) => new Date(now + offset).toISOString();
+    f.setNow(at(1_000));
+    const record = async (
+      toolCallId: string,
+      tool: string,
+      capabilityRef: string,
+      undo: "program" | "assisted" | "none",
+      holdUntil: string | null,
+    ) => {
+      await ledger.record({
+        ...scope,
+        id: `owner-scope:${toolCallId}`,
+        runId: childRun.runId,
+        toolCallId,
+        step: null,
+        threadId: child,
+        tool,
+        capabilityRef,
+        detail: { zh: tool, en: tool, ja: tool },
+        title: null,
+        preview: null,
+        undo,
+        createdAt: at(1_000),
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil,
+      });
+    };
+    for (const [callId, tool, args] of [
+      ["mail-sent", "mail_send", { subject: "预约周五的牙医" }],
+      ["mail-held", "mail_send", { subject: "取消周六的牙医" }],
+    ] as const) {
+      await f.traceTool(childRun.runId, "runtime.tool_intent", {
+        toolCallId: callId,
+        toolName: tool,
+        arguments: args,
+      });
+    }
+    await f.traceTool(childRun.runId, "runtime.tool_result", {
+      toolCallId: "mail-sent",
+      toolName: "mail_send",
+      isError: false,
+    });
+    await record("mail-sent", "mail_send", "mail.send", "none", null);
+    await ledger.settle({
+      ...scope,
+      runId: childRun.runId,
+      toolCallId: "mail-sent",
+      state: "done",
+      errorCode: null,
+      at: at(1_000),
+    });
+    await record("mail-held", "mail_send", "mail.send", "none", at(30_000));
+    f.setNow(at(5_000));
+    const ownerRun = f.query<{ id: string }>(
+      "SELECT id FROM runs WHERE thread_id = ? ORDER BY created_at LIMIT 1",
+      await f.mainThread.ensure(),
+    )[0]?.id as string;
+    const stopped = (await f.call(ownerRun, "subthread_stop", {
+      subthread: upper,
+      reason: "主人不找牙医了",
+    })) as { value: { actions: Record<string, unknown>[] } };
+    expect(stopped.value.actions).toEqual([
+      {
+        subthread: child,
+        tool: "mail_send",
+        detail: expect.stringContaining("预约周五的牙医"),
+        state: "done",
+        undo: "none",
+      },
+      {
+        subthread: child,
+        tool: "mail_send",
+        detail: expect.stringContaining("取消周六的牙医"),
+        state: "withdrawn",
+      },
+    ]);
+    expect(await ledger.get({ ...scope, id: "owner-scope:mail-held" })).toMatchObject({
+      state: "not_done",
+      errorCode: "OWNER_WITHDREW",
+    });
+    expect(await ledger.get({ ...scope, id: "owner-scope:mail-sent" })).toMatchObject({
+      state: "done",
+    });
   });
 
   it("[ADR-0320] the owner stops one subthread from the App: everything below it stops, its parent is told and carries on", async () => {
