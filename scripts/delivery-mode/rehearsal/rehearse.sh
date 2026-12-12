@@ -29,6 +29,44 @@ refuse() {
 }
 step() { echo "REHEARSAL_STEP $1 $(date -u +%Y-%m-%dT%H:%M:%SZ)"; }
 
+config_value() {
+  python3 -I -c 'import json,sys; value=json.load(open(sys.argv[1])); [value := value[key] for key in sys.argv[2:]]; print(value)' /etc/himawari/config.json "$@"
+}
+
+wait_ready() {
+  local origin host port code attempt
+  origin="$(config_value publicOrigin)"
+  host="${origin#*://}"
+  host="${host%%/*}"
+  port="$(config_value http listenPort)"
+  for attempt in $(seq 1 60); do
+    code="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$port/health/ready" || true)"
+    [[ "$code" == 200 ]] && return 0
+    sleep 2
+  done
+  echo "REHEARSAL_NOT_READY last_http=$code" >&2
+  journalctl -u himawari-prod.service --no-pager -n 40 >&2 || true
+  return 1
+}
+
+create_owner_account() {
+  step owner-account
+  local state_root release work
+  state_root="$(config_value stateRoot)"
+  release="$(systemctl show -p ExecStart --value himawari-prod.service | grep -oE "$release_pattern" | head -n 1)"
+  [[ -x "$release/bin/himawari" ]] || refuse OWNER_ACCOUNT_FAILED "no installed release under $release_pattern"
+  systemctl stop himawari-prod.service
+  work="$(runuser -u himawari-prod -- mktemp -d "$state_root/rehearsal-account-XXXXXX")"
+  runuser -u himawari-prod -- python3 -I -c 'import json,os,secrets,sys; fd=os.open(sys.argv[1], os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o600); os.write(fd, json.dumps({"username": "rehearsal-owner", "password": secrets.token_urlsafe(24)}).encode()); os.close(fd)' "$work/input.json"
+  runuser -u himawari-prod -- env -i HOME="$state_root" PATH="/opt/himawari/node/bin:/usr/bin:/bin" LANG=C.UTF-8 \
+    "$release/bin/himawari" account create --config /etc/himawari/config.json --input "$work/input.json" --output "$work/output.json" --secret-dir "$state_root/secrets" > /dev/null \
+    || refuse OWNER_ACCOUNT_FAILED "himawari account create"
+  rm -rf "$work"
+  echo "REHEARSAL_OWNER_ACCOUNT created release=$release"
+  systemctl start himawari-prod.service
+  wait_ready || refuse OWNER_ACCOUNT_FAILED "the old release did not become ready after the owner account was created"
+}
+
 [[ "$(id -u)" -eq 0 ]] || refuse NEEDS_ROOT "run as root" 77
 cd / || exit 70
 [[ "$#" -ge 1 ]] || usage
@@ -108,9 +146,15 @@ case "$mode" in
     if command -v setfacl > /dev/null; then setfacl --remove-all --remove-default /opt; fi
     chmod 755 /opt
     stat -c 'REHEARSAL_PATH %n %U:%G %a' / /opt /opt/himawari 2>/dev/null
-    if ! HIMAWARI_REPO_URL="file://$origin" bash "$scripts/scripts/install/first-install.sh" "$old" "$seed"; then
+    install_log="$base/first-install.log"
+    HIMAWARI_REPO_URL="file://$origin" bash "$scripts/scripts/install/first-install.sh" "$old" "$seed" 2>&1 | tee "$install_log"
+    if [[ "${PIPESTATUS[0]}" -ne 0 ]]; then
       find /opt/himawari/node -maxdepth 2 \( ! -user root -o ! -group root -o -perm /022 \) ! -type l -printf 'REHEARSAL_NOT_ROOT_ONLY %u:%g %m %p\n' 2>/dev/null | head -n 20
-      refuse FIRST_INSTALL_FAILED "$old"
+      if grep -q '^FIRST_INSTALL_HEALTH_FAILED' "$install_log" && grep -q '"code":"IDENTITY_LOGIN_REJECTED"' "$install_log"; then
+        create_owner_account
+      else
+        refuse FIRST_INSTALL_FAILED "$old"
+      fi
     fi
     step host-tools
     bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
