@@ -152,6 +152,7 @@ function failed(
   retryable: boolean,
   latencyMs: number,
   occurredAt: string,
+  rejection?: { readonly httpStatus: number | null },
 ): ModelInvocationEvent {
   return Object.freeze({
     type: "model.failed" as const,
@@ -160,8 +161,11 @@ function failed(
     retryable,
     latencyMs,
     occurredAt,
+    ...(rejection === undefined ? {} : { rejection: Object.freeze({ ...rejection }) }),
   });
 }
+
+const NOT_SENT = Object.freeze({ httpStatus: null });
 
 function textOf(message: AssistantMessage): string {
   return message.content
@@ -278,12 +282,26 @@ export class PiModelTransport {
     });
     const gatewayed = descriptor.provider === "vercel-ai-gateway";
     if ((!gatewayed && descriptor.provider !== "magpie") || request.modelRef !== descriptor.ref) {
-      yield failed(request, "AI_GATEWAY_PROVIDER_MISMATCH", false, Date.now() - startedAt, now());
+      yield failed(
+        request,
+        "AI_GATEWAY_PROVIDER_MISMATCH",
+        false,
+        Date.now() - startedAt,
+        now(),
+        NOT_SENT,
+      );
       return;
     }
     const secret = secretValues[0];
     if (secret === undefined || secret.length === 0 || secretValues.length !== 1) {
-      yield failed(request, "AI_GATEWAY_CREDENTIAL_MISSING", false, Date.now() - startedAt, now());
+      yield failed(
+        request,
+        "AI_GATEWAY_CREDENTIAL_MISSING",
+        false,
+        Date.now() - startedAt,
+        now(),
+        NOT_SENT,
+      );
       return;
     }
 
@@ -291,7 +309,14 @@ export class PiModelTransport {
     try {
       prompt = await this.#payloads.readText(request.inputRef);
     } catch {
-      yield failed(request, "AI_GATEWAY_INPUT_REJECTED", false, Date.now() - startedAt, now());
+      yield failed(
+        request,
+        "AI_GATEWAY_INPUT_REJECTED",
+        false,
+        Date.now() - startedAt,
+        now(),
+        NOT_SENT,
+      );
       return;
     }
 
@@ -299,15 +324,30 @@ export class PiModelTransport {
     try {
       binding = await this.#models.resolve(descriptor.ref);
     } catch {
-      yield failed(request, "PI_MODEL_BINDING_FAILED", false, Date.now() - startedAt, now());
+      yield failed(
+        request,
+        "PI_MODEL_BINDING_FAILED",
+        false,
+        Date.now() - startedAt,
+        now(),
+        NOT_SENT,
+      );
       return;
     }
     if (binding.model.provider !== descriptor.provider || binding.model.id !== descriptor.model) {
-      yield failed(request, "PI_MODEL_BINDING_MISMATCH", false, Date.now() - startedAt, now());
+      yield failed(
+        request,
+        "PI_MODEL_BINDING_MISMATCH",
+        false,
+        Date.now() - startedAt,
+        now(),
+        NOT_SENT,
+      );
       return;
     }
     const context: Context = backgroundModelContext(prompt, Date.now());
     let responseStatus = 0;
+    let responseAccepted = false;
     let egressRefused = false;
     const exchange = this.#egress.exchange(await this.#egressContextFor(request));
     const redactingFetch = exchange.wrapFetch(this.#fetch);
@@ -321,6 +361,7 @@ export class PiModelTransport {
         throw error;
       }
       responseStatus = response.status;
+      if (response.ok) responseAccepted = true;
       for (const name of ["x-magpie-model", "x-magpie-provider"]) {
         const value = response.headers.get(name);
         if (value) upstreamHeaders[name] = value.slice(0, 128);
@@ -332,6 +373,10 @@ export class PiModelTransport {
       ? observeGatewayFetch(cacheFields.fetch, descriptor.model)
       : undefined;
 
+    const rejectedBeforeOutput = () =>
+      !responseAccepted && !request.signal?.aborted && isFailureStatus(responseStatus)
+        ? Object.freeze({ httpStatus: responseStatus })
+        : undefined;
     let sequence = 0;
     let sawTextDelta = false;
     let terminalMessage: AssistantMessage | undefined;
@@ -405,7 +450,14 @@ export class PiModelTransport {
       }
     } catch {
       if (egressRefused) {
-        yield failed(request, "AI_GATEWAY_INPUT_REJECTED", false, Date.now() - startedAt, now());
+        yield failed(
+          request,
+          "AI_GATEWAY_INPUT_REJECTED",
+          false,
+          Date.now() - startedAt,
+          now(),
+          NOT_SENT,
+        );
         return;
       }
       const failure = request.signal?.aborted
@@ -413,13 +465,27 @@ export class PiModelTransport {
         : isFailureStatus(responseStatus)
           ? statusFailure(responseStatus)
           : { code: "PI_MODEL_STREAM_ERROR", retryable: true };
-      yield failed(request, failure.code, failure.retryable, Date.now() - startedAt, now());
+      yield failed(
+        request,
+        failure.code,
+        failure.retryable,
+        Date.now() - startedAt,
+        now(),
+        rejectedBeforeOutput(),
+      );
       return;
     }
 
     if (terminalError || terminalMessage === undefined) {
       if (egressRefused) {
-        yield failed(request, "AI_GATEWAY_INPUT_REJECTED", false, Date.now() - startedAt, now());
+        yield failed(
+          request,
+          "AI_GATEWAY_INPUT_REJECTED",
+          false,
+          Date.now() - startedAt,
+          now(),
+          NOT_SENT,
+        );
         return;
       }
       const failure = request.signal?.aborted
@@ -427,7 +493,14 @@ export class PiModelTransport {
         : isFailureStatus(responseStatus)
           ? statusFailure(responseStatus)
           : { code: "AI_GATEWAY_RESPONSE_ERROR", retryable: false };
-      yield failed(request, failure.code, failure.retryable, Date.now() - startedAt, now());
+      yield failed(
+        request,
+        failure.code,
+        failure.retryable,
+        Date.now() - startedAt,
+        now(),
+        rejectedBeforeOutput(),
+      );
       return;
     }
     const rejected = (code: string) =>

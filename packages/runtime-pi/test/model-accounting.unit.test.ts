@@ -87,6 +87,7 @@ function fixture(chosenModel = model) {
     markStarted: vi.fn(async () => {}),
     releaseReserved: vi.fn(async () => {}),
     settle: vi.fn<ModelInvocationPermit["settle"]>(async () => {}),
+    settleRejected: vi.fn<ModelInvocationPermit["settleRejected"]>(async () => {}),
     markUnknown: vi.fn<ModelInvocationPermit["markUnknown"]>(async () => {}),
   };
   const begin = vi.fn<ModelInvocationAdmissionPort["begin"]>(async () => ({
