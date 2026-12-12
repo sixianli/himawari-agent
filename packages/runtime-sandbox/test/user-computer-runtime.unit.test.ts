@@ -1,0 +1,153 @@
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { parseUserComputerConfig } from "../src/user-computer/config.ts";
+import { UserComputerManager } from "../src/user-computer/manager.ts";
+
+const MIB = 1024 * 1024;
+
+function fakeDocker(directory: string): string {
+  return `#!/usr/bin/env node
+const fs = require("node:fs");
+const directory = ${JSON.stringify(directory)};
+const args = process.argv.slice(2);
+const file = directory + "/container.json";
+const read = () => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+const [group, verb] = args;
+if (group === "network" && verb === "inspect") {
+  process.stdout.write(JSON.stringify({ Internal: true, IPAM: { Config: [{ Gateway: "127.0.0.1", Subnet: "127.0.0.0/8" }] } }));
+  process.exit(0);
+}
+if (group === "image") process.exit(0);
+if (group === "container" && verb === "inspect") {
+  const current = read();
+  if (!current) process.exit(1);
+  process.stdout.write(JSON.stringify(current));
+  process.exit(0);
+}
+if (group === "container" && verb === "create") {
+  const labels = {};
+  const binds = [];
+  args.forEach((value, index) => {
+    if (value === "--label") {
+      const [name, ...rest] = args[index + 1].split("=");
+      labels[name] = rest.join("=");
+    }
+    if (value === "--mount") {
+      const source = args[index + 1].split(",").find((part) => part.startsWith("source="));
+      if (source) binds.push(source.slice("source=".length));
+    }
+  });
+  fs.writeFileSync(file, JSON.stringify({ Id: "computer-1", State: { Running: false }, Config: { Labels: labels }, Binds: binds }));
+  process.exit(0);
+}
+if (group === "container" && verb === "rm") {
+  fs.rmSync(file, { force: true });
+  process.exit(0);
+}
+if (group === "container" && verb === "ls") {
+  const current = read();
+  if (current) process.stdout.write(current.Id + "\\n");
+  process.exit(0);
+}
+if (group === "container" && verb === "start") {
+  const current = read();
+  const missing = current.Binds.find((source) => !fs.existsSync(source));
+  if (missing) {
+    process.stderr.write('Error response from daemon: invalid mount config for type "bind": bind source path does not exist: ' + missing + "\\n");
+    process.exit(1);
+  }
+  current.State.Running = true;
+  fs.writeFileSync(file, JSON.stringify(current));
+  process.exit(0);
+}
+if (group === "exec" && verb === "--interactive") {
+  process.stdout.write("ran");
+  process.exit(0);
+}
+process.exit(0);
+`;
+}
+
+const cleanups: (() => Promise<void>)[] = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+async function setup() {
+  const directory = await mkdtemp(path.join(tmpdir(), "computer-runtime-"));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const executable = path.join(directory, "docker");
+  await writeFile(executable, fakeDocker(directory));
+  await chmod(executable, 0o755);
+  const releases = path.join(directory, "releases");
+  await mkdir(path.join(releases, "old"), { recursive: true });
+  const config = parseUserComputerConfig({
+    schemaVersion: "user-computers.v1",
+    docker: { executable, host: null },
+    runtime: "runc",
+    image: { reference: null, digest: `sha256:${"a".repeat(64)}` },
+    stateDirectory: path.join(directory, "state"),
+    socket: { path: path.join(directory, "computers.sock"), groupId: 0 },
+    disk: { mode: "directory", sizeBytes: 64 * MIB },
+    resources: { memoryBytes: 256 * MIB, cpus: 1, maxProcesses: 64 },
+    admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 1000, pollMs: 100 },
+    idle: { stopAfterMs: 900_000, checkIntervalMs: 60_000, staleAfterMs: 2_592_000_000 },
+    commandTimeoutMs: 10_000,
+    stopGraceSeconds: 1,
+    beforeStop: null,
+    hostPaths: { runtimeRoots: [releases], seedRoots: [] },
+  });
+  const manager = new UserComputerManager(config, {
+    availableMemoryBytes: async () => 64 * 1024 * MIB,
+  });
+  cleanups.push(() => manager.close());
+  const container = path.join(directory, "container.json");
+  const readContainer = async () =>
+    JSON.parse(await readFile(container, "utf8")) as {
+      State: { Running: boolean };
+      Binds: string[];
+    };
+  const powerOff = async () => {
+    const current = await readContainer();
+    current.State.Running = false;
+    await writeFile(container, JSON.stringify(current));
+  };
+  return { manager, releases, readContainer, powerOff };
+}
+
+const call = (runtime?: string) => ({
+  ownerId: "owner-1",
+  argv: ["true"],
+  allowedDomains: [],
+  deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+  maxOutputBytes: 4096,
+  ...(runtime ? { runtime } : {}),
+});
+
+describe("电脑挂的程序目录被删掉后", () => {
+  it("不带程序目录的调用重建电脑，不再挂已删的目录 [I-261212-drea]", async () => {
+    const { manager, releases, readContainer, powerOff } = await setup();
+    const old = path.join(releases, "old");
+    await manager.exec(call(old));
+    expect((await readContainer()).Binds).toContain(old);
+    await powerOff();
+    await rm(old, { recursive: true, force: true });
+    const result = await manager.exec(call());
+    expect(new TextDecoder().decode(result.stdout)).toBe("ran");
+    const rebuilt = await readContainer();
+    expect(rebuilt.State.Running).toBe(true);
+    expect(rebuilt.Binds).not.toContain(old);
+  }, 20_000);
+
+  it("反向：程序目录还在时，不带程序目录的调用照旧挂着它", async () => {
+    const { manager, releases, readContainer, powerOff } = await setup();
+    const old = path.join(releases, "old");
+    await manager.exec(call(old));
+    await powerOff();
+    await manager.exec(call());
+    expect((await readContainer()).Binds).toContain(old);
+  }, 20_000);
+});

@@ -402,8 +402,17 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
     const { gateway, subnet } = await this.ensureNetwork(ownerKey, names.network);
     let container = await this.inspect(names.container);
     const labels = container?.Config.Labels ?? {};
-    const runtimeChanged = runtime !== null && labels[RUNTIME_LABEL] !== runtime;
-    if (container && (labels[POLICY_LABEL] !== this.policyDigest || runtimeChanged)) {
+    const mountedRuntime = labels[RUNTIME_LABEL] ?? null;
+    const keptRuntime =
+      mountedRuntime === null
+        ? null
+        : await resolveUnder(this.config.hostPaths.runtimeRoots, mountedRuntime);
+    const runtimeGone = mountedRuntime !== null && keptRuntime !== mountedRuntime;
+    const runtimeChanged = runtime !== null && mountedRuntime !== runtime;
+    if (
+      container &&
+      (labels[POLICY_LABEL] !== this.policyDigest || runtimeChanged || runtimeGone)
+    ) {
       if (container.State.Running && entry.activeCalls > 1) {
         if (runtimeChanged)
           throw new UserComputerError(
@@ -421,12 +430,7 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
       const created = await this.command([
         "container",
         "create",
-        ...this.createArguments(
-          ownerKey,
-          names,
-          disk.home,
-          runtime ?? labels[RUNTIME_LABEL] ?? null,
-        ),
+        ...this.createArguments(ownerKey, names, disk.home, runtime ?? keptRuntime),
       ]);
       if (created.exitCode !== 0)
         throw new UserComputerError("COMPUTER_START_FAILED", created.stderr.trim().slice(0, 500));
