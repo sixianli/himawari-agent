@@ -342,6 +342,12 @@ final class AppReporterTests: XCTestCase {
         XCTAssertEqual(threads.count, 1)
         XCTAssertEqual(threads.first?["threadAttributed"] as? Bool, true)
 
+        let wrapped = Data(#"{"callStackTree":{"callStackPerThread":true,"callStacks":[{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Himawari"}]}]}}"#.utf8)
+        let unwrapped = try XCTUnwrap(AppReporter.blamedStack(wrapped))
+        let inner = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(unwrapped.utf8)) as? [String: Any])
+        XCTAssertNil(inner["callStackTree"])
+        XCTAssertEqual((inner["callStacks"] as? [[String: Any]])?.count, 1)
+
         let huge = Data(#"{"callStacks":[{"threadAttributed":true,"name":"\#(String(repeating: "x", count: AppReporter.callStackLimit))"}]}"#.utf8)
         XCTAssertNil(AppReporter.blamedStack(huge))
         XCTAssertNil(AppReporter.blamedStack(Data("not json".utf8)))

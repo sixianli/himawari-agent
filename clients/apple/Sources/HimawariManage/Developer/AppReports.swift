@@ -332,9 +332,9 @@ public final class AppReporter {
     }
 
     nonisolated static func blamedStack(_ tree: Data) -> String? {
-        guard var root = (try? JSONSerialization.jsonObject(with: tree)) as? [String: Any],
-              let threads = root["callStacks"] as? [[String: Any]], !threads.isEmpty
-        else { return nil }
+        guard let parsed = (try? JSONSerialization.jsonObject(with: tree)) as? [String: Any] else { return nil }
+        var root = (parsed["callStackTree"] as? [String: Any]) ?? parsed
+        guard let threads = root["callStacks"] as? [[String: Any]], !threads.isEmpty else { return nil }
         let blamed = threads.filter { ($0["threadAttributed"] as? Bool) == true }
         root["callStacks"] = blamed.isEmpty ? [threads[0]] : blamed
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]),
