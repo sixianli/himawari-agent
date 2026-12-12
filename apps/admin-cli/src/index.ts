@@ -40,6 +40,7 @@ import { runWorkspaceCommand } from "./workspace-command.js";
 
 export { runBackupPush } from "./backup-push-command.js";
 export { runOutagePush, runTestPush } from "./outage-push-command.js";
+export { runTestflightPush } from "./testflight-push-command.js";
 
 export const adminCliWorkspace = {
   applicationKind: "offline-admin",

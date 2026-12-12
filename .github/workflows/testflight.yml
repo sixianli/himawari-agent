@@ -1,8 +1,12 @@
 name: TestFlight
 on:
-  schedule:
-    - cron: "0 22 * * *"
   workflow_dispatch:
+    inputs:
+      daily:
+        description: 每天定时出包用：上一个成功出包以来没改 App 就不出
+        type: boolean
+        default: false
+run-name: ${{ inputs.daily && 'TestFlight（每日）' || 'TestFlight' }}
 permissions:
   contents: read
 concurrency:
@@ -40,7 +44,7 @@ jobs:
   upload:
     name: testflight/upload
     needs: changes
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.client == 'true' }}
+    if: ${{ !inputs.daily || needs.changes.outputs.client == 'true' }}
     runs-on: macos-26
     timeout-minutes: 120
     environment: testflight
@@ -128,7 +132,7 @@ jobs:
   claim:
     name: testflight/claim
     needs: [changes, upload, installable]
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    if: ${{ failure() && inputs.daily }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

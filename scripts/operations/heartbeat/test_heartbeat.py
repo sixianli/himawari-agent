@@ -298,6 +298,10 @@ class OutagePushScriptTest(unittest.TestCase):
         self.assertEqual(outage_push.main(self.arguments()), 3)
         self.assertEqual(self.record.read_text().splitlines(), ["/opt/himawari/node/bin:/usr/bin:/bin", "push", "outage", "--config", "/etc/himawari/config.json", "--secret-dir", "/var/lib/himawari/state/secrets", "--event-file", "/var/lib/himawari-heartbeat/outage.json"])
 
+    def test_the_testflight_alert_uses_the_same_runner_with_its_own_push_kind(self):
+        self.assertEqual(outage_push.main(self.arguments() + ["--kind", "testflight"]), 3)
+        self.assertEqual(self.record.read_text().splitlines()[1:3], ["push", "testflight"])
+
     def test_I120_it_finds_a_release_that_a_packet_deploy_named_by_date_and_label(self):
         labelled = self.releases / "2026-11-29-first"
         self.release.rename(labelled)
