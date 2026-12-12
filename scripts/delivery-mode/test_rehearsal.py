@@ -73,6 +73,11 @@ class ExpectTest(unittest.TestCase):
             subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
             config = json.loads((seed / 'etc/himawari/config.json').read_text())
             self.assertTrue(config['runPolicy']['userComputers']['socketPath'].startswith('/'))
+            speech_model = json.loads(INSTANCE.read_text())['configTargets']['speech']['magpieModelRef']
+            primary = next(descriptor for descriptor in config['modelDescriptors'] if descriptor['ref'] == speech_model)
+            self.assertEqual(primary['provider'], 'magpie')
+            self.assertTrue(primary['baseUrl'].startswith('http://127.0.0.1:'))
+            self.assertNotIn('providerRouting', primary)
             names = {path.name for path in (seed / config['stateRoot'].lstrip('/') / 'secrets').iterdir()}
             for reference in config['secretReferences']:
                 self.assertIn(reference['ref'] + '.' + reference['version'], names)

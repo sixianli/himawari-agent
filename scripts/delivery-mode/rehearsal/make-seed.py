@@ -43,6 +43,23 @@ def with_public_fetch(config, targets):
     }
 
 
+MAGPIE_LOOPBACK_URL = 'http://127.0.0.1:8317/v1'
+
+
+def with_magpie_primary(config, targets):
+    speech = targets.get('speech') or {}
+    reference = speech.get('magpieModelRef')
+    if not reference:
+        return None
+    for descriptor in config.get('modelDescriptors', []):
+        if descriptor.get('ref') == reference and descriptor.get('role') == 'primary':
+            descriptor.pop('providerRouting', None)
+            descriptor['provider'] = 'magpie'
+            descriptor['baseUrl'] = MAGPIE_LOOPBACK_URL
+            return reference
+    return None
+
+
 def with_earlier_deploy_targets(config, targets, make_packet):
     spec = importlib.util.spec_from_file_location('earlier_make_packet', make_packet)
     module = importlib.util.module_from_spec(spec)
@@ -62,6 +79,9 @@ def main():
     config = json.loads(template.read_text())
     targets = json.loads(instance.read_text()).get('configTargets', {})
     with_public_fetch(config, targets)
+    magpie = with_magpie_primary(config, targets)
+    if magpie:
+        print('REHEARSAL_SEED_MAGPIE ' + magpie)
     if len(sys.argv) == 5:
         print('REHEARSAL_SEED_RUN_POLICY ' + ','.join(with_earlier_deploy_targets(config, targets, Path(sys.argv[4]))))
     config_path = seed / 'etc/himawari/config.json'
