@@ -1,0 +1,11 @@
+{
+  "note": "GitHub 的定时触发在本仓库实测会晚 10 个小时以上甚至整段不跑（I-261205-eiit、I-261205-eiit）。只有晚几个小时也无所谓的工作才能用 schedule，并在这里登记；有准点要求的（比如每天某个钟点前必须做完）不得用 schedule，改由生产机定时器触发（scripts/operations/testflight-daily/）。",
+  "lateOk": {
+    "apple.yml": "每晚无障碍审计和滚动测速，晚几小时只是报告晚到",
+    "capacity-retry.yml": "每 20 分钟兜底重试，另有事件触发",
+    "eval-integrity.yml": "评测保护的兜底扫描，另有 PR 事件触发",
+    "incident-runs-report.yml": "每天的事故报告，晚到无妨",
+    "mac-release.yml": "每天出一次 Mac 安装包，Andy 还没给过准点要求",
+    "merge-queue.yml": "合并队列的兜底，主要靠 CI 跑完、推送和标签事件叫醒"
+  }
+}
