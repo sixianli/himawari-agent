@@ -12,7 +12,7 @@ import type {
   RuntimeRequest,
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
-import { pausedDeadline } from "@himawari-agent/application";
+import { pausedDeadline, runLogTool } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import { isSandboxReservationNeverStarted } from "@himawari-agent/application/sandbox-execution-projection";
 import {
@@ -129,10 +129,13 @@ export function createProductionToolResultRecovery(options: {
     if (!lastTool?.payloadRef || lastTool.ownerId !== ownerId || lastTool.agentId !== agentId)
       return undefined;
     const event = await read(lastTool.payloadRef);
-    const waiting =
-      event["type"] === "runtime.tool_intent" && typeof event["payloadRef"] === "string"
-        ? { ...(await read(event["payloadRef"])), capabilityRef: event["capabilityRef"] }
-        : event;
+    const intent =
+      event["type"] === "runtime.tool_intent"
+        ? await runLogTool(event, read, { ended: false, arguments: false })
+        : undefined;
+    const waiting: Record<string, unknown> = intent
+      ? { toolCallId: intent.toolCallId, capabilityRef: event["capabilityRef"] }
+      : event;
     if (
       event["runId"] !== candidate.runId ||
       typeof waiting["toolCallId"] !== "string" ||
@@ -251,15 +254,14 @@ export function createProductionToolResultRecovery(options: {
           newerTool = true;
           break;
         }
-        const detail = await read(event.payloadRef);
-        if (typeof detail["payloadRef"] !== "string") {
-          newerTool = true;
-          break;
-        }
-        const tool = await read(detail["payloadRef"]);
+        const tool = await runLogTool(await read(event.payloadRef), read, {
+          ended: false,
+          arguments: false,
+        });
         if (
-          tool["toolCallId"] !== batch.waitingToolCallId &&
-          !batch.completedToolCallIds.includes(String(tool["toolCallId"]))
+          !tool ||
+          (tool.toolCallId !== batch.waitingToolCallId &&
+            !batch.completedToolCallIds.includes(tool.toolCallId))
         ) {
           newerTool = true;
           break;

@@ -3640,7 +3640,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     );
     expect(pendingCall).toMatchObject({ phase: "updated" });
     expect(pendingCall?.input).toContain("Tokyo");
-    expect(pendingCall?.input).toContain("PRIVATE_CREDENTIAL");
+    expect(pendingCall?.input).toContain("[REDACTED]");
+    expect(pendingCall?.input).not.toContain("PRIVATE_CREDENTIAL");
     const intentRef = await capture("new-call-intent", {
       toolCallId: "new-call",
       toolName: "web_search",
@@ -4242,9 +4243,13 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         throw new Error("D3_PROTECTED_INTENT_OR_UNKNOWN_MISSING");
       expect(intent.sequence).toBeLessThan(unknown.sequence);
       const envelope = await decode(intent.payloadRef);
-      expect(await decode(envelope.payloadRef)).toMatchObject({
+      expect(envelope).toMatchObject({
         toolCallId: `d3-call-${index}`,
         toolName: "uncertain_tool",
+      });
+      expect(await decode(envelope.payloadRef)).toMatchObject({
+        role: "assistant",
+        content: [{ type: "toolCall", id: `d3-call-${index}`, name: "uncertain_tool" }],
       });
       const artifact = await artifacts.lookup({
         runId,

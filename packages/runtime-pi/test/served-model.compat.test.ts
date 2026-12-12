@@ -58,8 +58,6 @@ async function loopback(servedModels: readonly (string | undefined)[]) {
 }
 
 class CapturingProjection implements RuntimeProjectionPort {
-  readonly lastMessageByRun = new Map<string, Record<string, unknown>>();
-
   async resolveProjection(): Promise<RuntimeProjection> {
     return {
       systemInstruction: "你是 Himawari，主人的个人助手。",
@@ -76,16 +74,6 @@ class CapturingProjection implements RuntimeProjectionPort {
       payloadRef: `native-${input.runId}`,
       dataClassification: "private" as const,
     };
-  }
-
-  async capture(input: {
-    readonly runId: string;
-    readonly kind: string;
-    readonly value: unknown;
-  }): Promise<string> {
-    if (input.kind === "message")
-      this.lastMessageByRun.set(input.runId, input.value as Record<string, unknown>);
-    return "captured";
   }
 
   async captureFinalAnswer(): Promise<string> {
@@ -149,6 +137,7 @@ async function answers(servedModels: readonly (string | undefined)[]) {
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (run, ordinal) => `${run.runId}:served:${ordinal}`,
   });
+  const answered: Record<string, unknown>[] = [];
   for (const [index] of servedModels.entries()) {
     const events: RuntimeEvent[] = [];
     for await (const event of adapter.run({
@@ -169,11 +158,16 @@ async function answers(servedModels: readonly (string | undefined)[]) {
     } as unknown as RuntimeRequest))
       events.push(event);
     expect(events.at(-1)?.type, JSON.stringify(events.at(-1))).toBe("runtime.completed");
+    const ended = events.findLast(
+      (event) =>
+        event.type === "runtime.message" && event.role === "assistant" && event.phase === "ended",
+    );
+    if (ended) answered.push({ ...ended });
   }
-  return [...projection.lastMessageByRun.values()];
+  return answered;
 }
 
-describe("served model header reaches the saved assistant message through real Pi", () => {
+describe("served model header reaches the run log of each answer through real Pi", () => {
   it("records the model named by x-magpie-model on each answer", async () => {
     const answered = await answers([
       "workbuddy-ai/deepseek-v4.1-flash-sg",

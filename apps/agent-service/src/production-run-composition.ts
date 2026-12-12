@@ -77,7 +77,7 @@ import {
 } from "./production-run-dispatch-loop.js";
 import { ProductionRunDispatcher } from "./production-run-dispatcher.js";
 import { createProductionRunExpiry } from "./production-run-expiry.js";
-import { observeRunCaptures, type RunObservationRecording } from "./production-run-observations.js";
+import { observeRunEvents, type RunObservationRecording } from "./production-run-observations.js";
 import { createProductionRunReconciler } from "./production-run-reconciler.js";
 import {
   currentRunId,
@@ -364,7 +364,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     }),
     {
       resolveProjection: "pi.resolve_projection",
-      capture: "pi.capture",
+      historyMessageRef: "pi.history_message",
       captureHistory: "pi.history_write",
       loadHistory: "pi.history_read",
       captureFinalAnswer: "pi.final_answer",
@@ -392,14 +392,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         : {}),
     },
   );
-  const projection = options.runObservations
-    ? observeRunCaptures(contentProjection, {
-        ownerId,
-        agentId,
-        recording: options.runObservations,
-        now: () => clock.now(),
-      })
-    : contentProjection;
+  const projection = contentProjection;
   const toolResultRecoveryParts = {
     ...(options.recoverMissingToolResult
       ? { recoverMissingResult: options.recoverMissingToolResult }
@@ -490,6 +483,15 @@ export function createProductionRunComposition(options: ProductionRunComposition
         );
   const runtime = new PiAgentRuntimeAdapter({
     egress: options.egress,
+    ...(options.runObservations
+      ? {
+          onRunEvent: observeRunEvents({
+            ownerId,
+            agentId,
+            recording: options.runObservations,
+          }),
+        }
+      : {}),
     ...(options.toolRefusalLimits ? { toolRefusalLimits: options.toolRefusalLimits } : {}),
     continuations,
     projection,

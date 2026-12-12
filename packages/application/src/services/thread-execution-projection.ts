@@ -13,6 +13,7 @@ import {
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
+import { redactObservation } from "@himawari-agent/sensitive-capture";
 import {
   ApplicationPortError,
   type DataClassification,
@@ -27,6 +28,7 @@ import type {
 } from "../ports/observability.js";
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import { toolResultOutcome } from "../ports/run-observations.js";
+import { runLogTool } from "./run-log-tool.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
@@ -343,8 +345,56 @@ export class ThreadExecutionProjection {
           ].includes(event.eventType)
         ) {
           records.push({ ...base, phase: "updated" });
+        } else if (
+          event.eventType === "runtime.message" &&
+          envelope["role"] === "toolResult" &&
+          envelope["phase"] === "ended" &&
+          typeof envelope["toolCallId"] === "string"
+        ) {
+          const result = object(
+            redactObservation(await this.readRunPayload(event, envelope["payloadRef"])),
+          );
+          const judged = toolResultOutcome({
+            result: { details: result["details"] },
+            isError: result["isError"],
+          });
+          const itemId = identifier(envelope["toolCallId"], event.id);
+          if (judged.outcome === "unresolved" || judged.outcome === "not_dispatched")
+            records.push({
+              ...base,
+              id: `${event.id}:outcome`,
+              itemId,
+              kind: "status",
+              phase: "updated",
+              name: `runtime.tool_outcome.${judged.outcome}`,
+            });
+          if (judged.productOutcome === "failed" && SAFE_TOOL_REASON_CODES.has(judged.errorCode))
+            records.push({
+              ...base,
+              id: `${event.id}:reason`,
+              itemId,
+              kind: "status",
+              phase: "updated",
+              name: `runtime.tool_reason.${judged.errorCode}`,
+            });
+          records.push({
+            ...base,
+            itemId,
+            kind: "tool",
+            phase: judged.outcome === "succeeded" ? "completed" : "failed",
+            name: text(result["toolName"]),
+            output: text(visibleText(result["content"])),
+            occurredAt: text(envelope["toolEndedAt"]) || base.occurredAt,
+          });
         } else if (event.eventType === "runtime.message" && envelope["role"] === "assistant") {
-          const message = object(await this.readRunPayload(event, envelope["payloadRef"]));
+          const stored =
+            envelope["progress"] !== undefined
+              ? object(envelope["progress"])
+              : object(redactObservation(await this.readRunPayload(event, envelope["payloadRef"])));
+          const message =
+            typeof envelope["servedModel"] === "string"
+              ? { ...stored, servedModel: envelope["servedModel"] }
+              : stored;
           records.push({
             ...base,
             itemId: executionMessageItemId(runId, message["timestamp"]),
@@ -492,9 +542,13 @@ export class ThreadExecutionProjection {
           event.eventType === "runtime.tool_intent" ||
           event.eventType === "runtime.tool_result"
         ) {
-          const tool = object(await this.readRunPayload(event, envelope["payloadRef"]));
           const ended = event.eventType === "runtime.tool_result";
-          const judged = toolResultOutcome(tool);
+          const tool = await runLogTool(envelope, (ref) => this.readRunPayload(event, ref), {
+            ended,
+            arguments: !ended,
+          });
+          if (!tool) throw new Error("DISPLAY_PAYLOAD_UNAVAILABLE");
+          const judged = tool.outcome ?? toolResultOutcome({});
           const productError = judged.errorCode;
           const productOutcome = judged.productOutcome;
           const failed = judged.outcome !== "succeeded";
@@ -507,7 +561,7 @@ export class ThreadExecutionProjection {
             records.push({
               ...base,
               id: `${event.id}:outcome`,
-              itemId: identifier(tool["toolCallId"], event.id),
+              itemId: identifier(tool.toolCallId, event.id),
               kind: "status",
               phase: "updated",
               name: `runtime.tool_outcome.${lifecycle}`,
@@ -516,7 +570,7 @@ export class ThreadExecutionProjection {
             records.push({
               ...base,
               id: `${event.id}:reason`,
-              itemId: identifier(tool["toolCallId"], event.id),
+              itemId: identifier(tool.toolCallId, event.id),
               kind: "status",
               phase: "updated",
               name: `runtime.tool_reason.${productError}`,
@@ -529,7 +583,7 @@ export class ThreadExecutionProjection {
               records.push({
                 ...base,
                 id: `${event.id}:execution:${phase}`,
-                itemId: identifier(tool["toolCallId"], event.id),
+                itemId: identifier(tool.toolCallId, event.id),
                 phase: "updated",
                 name: `runtime.tool_execution.${phase}`,
                 occurredAt: at,
@@ -537,19 +591,18 @@ export class ThreadExecutionProjection {
           }
           records.push({
             ...base,
-            itemId: identifier(tool["toolCallId"], event.id),
+            itemId: identifier(tool.toolCallId, event.id),
             kind: "tool",
-            text: text(tool["description"]),
             phase: ended ? (failed ? "failed" : "completed") : "started",
-            name: text(tool["toolName"]) || text(envelope["capabilityRef"]),
+            name: tool.toolName || text(envelope["capabilityRef"]),
             ...(ended
               ? {}
               : toolActivity(
-                  tool["arguments"],
-                  text(tool["toolName"]) || text(envelope["capabilityRef"]),
+                  tool.arguments,
+                  tool.toolName || text(envelope["capabilityRef"]),
                   thread.answerLocale,
                 )),
-            output: ended ? text(visibleText(object(tool["result"])["content"])) : "",
+            output: ended ? text(visibleText(object(tool.result)["content"])) : "",
           });
         } else if (
           [

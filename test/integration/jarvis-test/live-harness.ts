@@ -468,18 +468,30 @@ function recordingProjection(
   return {
     resolveProjection: (input) => inner.resolveProjection(input),
     proposeCompaction: (input) => inner.proposeCompaction(input),
-    capture: async (input) => {
-      const value = input.value as { role?: unknown; content?: unknown } | null;
-      if (input.kind === "message" && value?.role === "assistant" && Array.isArray(value.content)) {
-        const text = value.content
-          .flatMap((part: { type?: unknown; text?: unknown }) =>
-            part.type === "text" && typeof part.text === "string" ? [part.text] : [],
-          )
-          .join("");
-        if (text.trim().length > 0) recordAssistant(steps, text);
-      }
-      return inner.capture(input);
-    },
+    ...(inner.captureHistory
+      ? {
+          captureHistory: async (input) => {
+            const last = input.messages.at(-1) as { role?: unknown; content?: unknown } | undefined;
+            if (last?.role === "assistant" && Array.isArray(last.content)) {
+              const text = last.content
+                .flatMap((part: { type?: unknown; text?: unknown }) =>
+                  part.type === "text" && typeof part.text === "string" ? [part.text] : [],
+                )
+                .join("");
+              if (text.trim().length > 0) recordAssistant(steps, text);
+            }
+            return inner.captureHistory?.(input) as ReturnType<
+              NonNullable<RuntimeProjectionPort["captureHistory"]>
+            >;
+          },
+        }
+      : {}),
+    ...(inner.loadHistory
+      ? { loadHistory: (...input) => inner.loadHistory?.(...input) as never }
+      : {}),
+    ...(inner.historyMessageRef
+      ? { historyMessageRef: (head) => inner.historyMessageRef?.(head) as never }
+      : {}),
     captureFinalAnswer: async (input) => {
       recordAssistant(steps, input.text);
       return inner.captureFinalAnswer(input);
