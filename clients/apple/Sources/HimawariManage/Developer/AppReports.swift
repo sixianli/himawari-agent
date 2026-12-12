@@ -206,7 +206,10 @@ public final class AppReporter {
     }
 
     public func flush() async {
-        while let running = flushing { await running.value }
+        if let running = flushing {
+            await running.value
+            return
+        }
         guard !pending.isEmpty || !scrolls.isEmpty else { return }
         let sending = Task {
             await send()
