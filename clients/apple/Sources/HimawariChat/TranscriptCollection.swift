@@ -69,6 +69,7 @@ final class RisingLayout: UICollectionViewCompositionalLayout {
 
 @MainActor
 final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
+    static let screen = "chat"
     private var view: TranscriptCollectionView?
     private var source: UICollectionViewDiffableDataSource<Int, String>?
     private var models: [String: ChatRowModel] = [:]
@@ -330,6 +331,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        ScrollHitchMeter.shared.began(Self.screen)
         AnswerPainter.moving = true
         userMoving = true
         userHasScrolled = true
@@ -353,6 +355,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        ScrollHitchMeter.shared.ended(Self.screen)
         AnswerPainter.moving = false
         userMoving = false
         guard let view else { return }
@@ -360,6 +363,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { ScrollHitchMeter.shared.ended(Self.screen) }
         guard let view, !decelerate else { return }
         AnswerPainter.moving = false
         userMoving = false

@@ -17,6 +17,8 @@ public enum HerVaultCount: Equatable, Sendable {
 }
 
 public struct HerPage: View {
+    static let screen = "her"
+
     enum Page: Hashable {
         case memory
         case rules
@@ -53,6 +55,46 @@ public struct HerPage: View {
         case tasks
         case vault(VaultRoute)
         case permission(String)
+
+        var screen: String {
+            switch self {
+            case .memory: "memory"
+            case .rules: "rules"
+            case .personalization: "personalization"
+            case .notifications: "notifications"
+            case .voice: "voice"
+            case .dataAndApps: "data-and-apps"
+            case .sense: "sense"
+            case .agent: "agent"
+            case .gmail: "gmail"
+            case .app: "app"
+            case .addApp: "add-app"
+            case .devices: "devices"
+            case .device: "device"
+            case .approvals: "approvals"
+            case .allowances: "allowances"
+            case .timers: "timers"
+            case .timer: "timer"
+            case .about: "about"
+            case .changelog: "changelog"
+            case .name: "name"
+            case .model: "model"
+            case .appearance: "appearance"
+            case .bubbleColor: "bubble-color"
+            case .serverStatus: "server-status"
+            case .developer: "developer"
+            case .developerScreen: "developer-screen"
+            case .yourData: "your-data"
+            case .exportData: "export-data"
+            case .importData: "import-data"
+            case .importPaste: "import-paste"
+            case .importPreview: "import-preview"
+            case .files: "files"
+            case .tasks: "tasks"
+            case .vault: "vault"
+            case .permission: "permission"
+            }
+        }
     }
 
     @State private var settings: SettingsStore
@@ -217,8 +259,10 @@ public struct HerPage: View {
                     Button(M.done, action: close)
                 }
             }
+            .measuresScrollHitches(Self.screen)
             .navigationDestination(for: Page.self) { page in
                 destination(page)
+                    .measuresScrollHitches(page.screen)
             }
         }
         .task { await load() }

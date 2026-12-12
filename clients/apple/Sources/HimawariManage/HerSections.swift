@@ -144,6 +144,7 @@ public struct HerSectionView: View {
             root
                 .navigationDestination(for: HerPage.Page.self) { page in
                     destination(page)
+                        .measuresScrollHitches(page.screen)
                 }
         }
         .environment(\.herInSidebar, true)

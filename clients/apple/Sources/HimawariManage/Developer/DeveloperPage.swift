@@ -332,7 +332,7 @@ struct DeveloperStackRow: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(bar.spoken)
+        .accessibilityLabel(Text(bar.spoken))
     }
 }
 

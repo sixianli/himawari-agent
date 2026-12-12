@@ -1605,6 +1605,50 @@ export const governanceMessages = [
       },
     ],
   }),
+  fixture("command", "app.diagnostic.submit", {
+    platform: "ios",
+    appVersion: "2026.1212.1",
+    appBuild: "490",
+    osVersion: "26.1",
+    entries: [
+      {
+        entryId: "hang-1796716800-1796803200-0",
+        kind: "hang",
+        occurredAt: "2026-12-12T00:00:00.000Z",
+        durationMs: 1800,
+        callStack:
+          '{"callStackPerThread":true,"callStacks":[{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Himawari","binaryUUID":"6C1F0B7E-0000-4000-8000-000000000001","offsetIntoBinaryTextSegment":123456,"address":4295090000,"sampleCount":9}]}]}',
+      },
+    ],
+  }),
+  fixture("command", "app.scroll.submit", {
+    platform: "ios",
+    appVersion: "2026.1212.1",
+    appBuild: "490",
+    osVersion: "26.1",
+    entries: [
+      {
+        entryId: "scroll-app-chat-01",
+        source: "app",
+        screen: "chat",
+        periodStart: "2026-12-12T08:00:00.000Z",
+        periodEnd: "2026-12-12T08:00:04.000Z",
+        scrollMs: 4000,
+        hitchMs: 18,
+        hitchRatioMsPerS: 4.5,
+      },
+      {
+        entryId: "scroll-metrickit-01",
+        source: "metrickit",
+        screen: null,
+        periodStart: "2026-12-11T00:00:00.000Z",
+        periodEnd: "2026-12-12T00:00:00.000Z",
+        scrollMs: null,
+        hitchMs: null,
+        hitchRatioMsPerS: 6.2,
+      },
+    ],
+  }),
   fixture("command", "memory.person.respond", {
     suggestionId: "person-suggestion-01",
     merge: true,

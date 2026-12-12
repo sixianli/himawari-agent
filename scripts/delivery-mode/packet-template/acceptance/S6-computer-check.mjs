@@ -40,7 +40,7 @@ function call(request) {
   });
 }
 
-async function exec(ownerId, argv, { withRuntime = false } = {}) {
+async function exec(ownerId, argv) {
   const started = Date.now();
   const reply = await call({
     method: "exec",
@@ -48,7 +48,7 @@ async function exec(ownerId, argv, { withRuntime = false } = {}) {
       ownerId,
       argv,
       allowedDomains: [],
-      ...(withRuntime ? { runtime } : {}),
+      runtime,
       deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
       maxOutputBytes: 1048576,
     },
@@ -104,13 +104,13 @@ const other = await exec(owners.b, ["sh", "-c", 'test ! -e "$HOME/deploy-check.t
 check("other_user_cannot_see_files", other.exitCode === 0 && !String(other.stdout ?? "").includes(mark), { exitCode: other.exitCode, error: other.error });
 const direct = await exec(owners.a, ["sh", "-c", "curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/ 2>&1; echo; curl -sS -m 15 --noproxy '*' -o /dev/null -w '%{http_code}' https://example.com/ 2>&1"]);
 check("network_closed_without_allowed_sites", direct.error === undefined && !/(^|\n)200/.test(direct.stdout), { output: String(direct.stdout ?? "").replace(/\s+/g, " ").slice(0, 200), error: direct.error });
-const written = await exec(owners.a, ["node", runner, runnerInput("write", "write", { path: "deploy-check.txt", content: mark })], { withRuntime: true });
+const written = await exec(owners.a, ["node", runner, runnerInput("write", "write", { path: "deploy-check.txt", content: mark })]);
 const writtenResult = runnerResult(written);
 check("new_release_coding_tool_writes", written.exitCode === 0 && writtenResult?.isError === false, { exitCode: written.exitCode, error: written.error, detail: written.detail, stderr: written.stderr, output: String(written.stdout ?? "").slice(0, 300) });
-const read = await exec(owners.a, ["node", runner, runnerInput("read", "read", { path: "deploy-check.txt" })], { withRuntime: true });
+const read = await exec(owners.a, ["node", runner, runnerInput("read", "read", { path: "deploy-check.txt" })]);
 const readResult = runnerResult(read);
 check("new_release_coding_tool_reads", read.exitCode === 0 && readResult?.isError === false && JSON.stringify(readResult).includes(mark), { exitCode: read.exitCode, error: read.error, detail: read.detail, stderr: read.stderr, output: String(read.stdout ?? "").slice(0, 300) });
-const mounted = await exec(owners.a, ["sh", "-c", 'cat "$1/deploy-check.txt"', "sh", workspace], { withRuntime: true });
+const mounted = await exec(owners.a, ["sh", "-c", 'cat "$1/deploy-check.txt"', "sh", workspace]);
 check("coding_tool_file_lands_in_workspace", mounted.exitCode === 0 && mounted.stdout === mark, { exitCode: mounted.exitCode, error: mounted.error });
 
 const failed = checks.filter((item) => !item.passed).map((item) => item.name);

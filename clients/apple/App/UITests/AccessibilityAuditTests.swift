@@ -190,7 +190,8 @@ struct AuditFinding {
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
         element = issue.element.map { element -> String in
             let name = [element.identifier, element.label].first { !$0.isEmpty } ?? "(unnamed)"
-            return "\(element.elementType.rawValue):\(name)"
+            let box = element.frame
+            return "\(element.elementType.rawValue):\(name) @(\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height)))"
         } ?? "(no element)"
         key = AuditKey(scene: scene, mode: mode, type: Self.name(issue.auditType))
         detail = "\(issue.compactDescription) — \(issue.detailedDescription)"

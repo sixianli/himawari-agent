@@ -177,6 +177,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "developer.screen.read",
   "developer.screen.snapshot",
   "app.report.submit",
+  "app.diagnostic.submit",
+  "app.scroll.submit",
   "home.read",
   "home.snapshot",
   "search.ask.read",
@@ -1217,6 +1219,51 @@ const appReportSubmitCommandSchema = object({
         kind: enumeration(APP_REPORT_KINDS),
         occurredAt: timestamp,
         durationMs: nullable(integer(0)),
+      }),
+    ),
+  }),
+});
+export const APP_DIAGNOSTIC_KINDS = ["crash", "hang"] as const;
+export const APP_DIAGNOSTIC_MAXIMUM_ENTRIES = 10;
+export const APP_CALL_STACK_MAXIMUM_LENGTH = 65536;
+const appDiagnosticSubmitCommandSchema = object({
+  ...commandEnvelope("app.diagnostic.submit"),
+  payload: object({
+    platform: enumeration(["ios", "macos"]),
+    appVersion: boundedString(40),
+    appBuild: boundedString(40),
+    osVersion: boundedString(40),
+    entries: array(
+      object({
+        entryId: machineString,
+        kind: enumeration(APP_DIAGNOSTIC_KINDS),
+        occurredAt: timestamp,
+        durationMs: nullable(integer(0)),
+        callStack: boundedString(APP_CALL_STACK_MAXIMUM_LENGTH),
+      }),
+    ),
+  }),
+});
+export const APP_SCROLL_SOURCES = ["metrickit", "app"] as const;
+export const APP_SCROLL_MAXIMUM_ENTRIES = 100;
+export const APP_SCROLL_MAXIMUM_HITCH_RATIO = 1000;
+const appScrollSubmitCommandSchema = object({
+  ...commandEnvelope("app.scroll.submit"),
+  payload: object({
+    platform: enumeration(["ios", "macos"]),
+    appVersion: boundedString(40),
+    appBuild: boundedString(40),
+    osVersion: boundedString(40),
+    entries: array(
+      object({
+        entryId: machineString,
+        source: enumeration(APP_SCROLL_SOURCES),
+        screen: nullable(machineString),
+        periodStart: timestamp,
+        periodEnd: timestamp,
+        scrollMs: nullable(integer(0)),
+        hitchMs: nullable(integer(0)),
+        hitchRatioMsPerS: numberInRange(0, APP_SCROLL_MAXIMUM_HITCH_RATIO),
       }),
     ),
   }),
@@ -3810,6 +3857,8 @@ const schemasByType = {
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,
   "app.report.submit": appReportSubmitCommandSchema,
+  "app.scroll.submit": appScrollSubmitCommandSchema,
+  "app.diagnostic.submit": appDiagnosticSubmitCommandSchema,
   "developer.screen.snapshot": developerScreenSnapshotSchema,
   "home.read": homeQuerySchema,
   "home.snapshot": homeSnapshotSchema,
