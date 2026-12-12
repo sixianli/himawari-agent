@@ -1,0 +1,92 @@
+---
+status: active
+document_type: adr
+decision_status: accepted
+implementation: in_progress
+supersedes: ""
+superseded_by: ""
+date: "2026-12-12"
+covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-tool-batch-continuation.ts, packages/application/src/services/runtime-history-service.ts, packages/application/src/services/context-projection-service.ts, packages/platform-node/src/payload-protector.ts, packages/persistence-sqlite/src/sqlite-durable-operations.ts, scripts/operations/production-ops.sh"
+verified_at: "1dff7a347b82464e9cecc0fbf58954e87bd21bc2"
+---
+
+# ADR 0329：对话只追加存一份，运行日志到期删除
+
+<a id="contents"></a>
+
+## 阅读导航
+
+- [两个问题的回答](#answers)
+- [前提](#premises)
+- [决定](#decision)
+- [上线顺序](#delivery-order)
+- [放弃的做法](#options)
+- [后果](#consequences)
+
+<a id="answers"></a>
+
+## 两个问题的回答
+
+**大厂怎么做。** Claude Code 把每条消息、工具调用和结果按顺序只追加一次写进一个 JSONL 文件（每行一条 JSON），恢复对话就是把这个文件读回来，30 天后删。Temporal（长任务编排引擎）每一步只追加一条事件，崩溃后按事件历史重放到断点。OpenAI 的对话接口把每个对话条目存一次，后面只引用编号。LangGraph（LangChain 的 Agent 框架）默认每一步存全量状态，文档自己提醒会越积越大，新出了只存增量的方式。Himawari 用的 Pi 运行时（`@earendil-works/pi-coding-agent` 1.5.0）自己的会话文件也是只追加的条目。共同点：对话本身就是检查点，每条只存一次。
+
+**这是不是根因。** 是。2.1 GB 的产品库里，同一段对话被三处代码各自反复整份复制：每调一次模型存整份请求、每调一批工具存整段对话、每条消息结束存一份整段历史清单。这三处分别是 2026-08-25、09-07、09-13 加的，每次都想“多存一份保险”，没人看全系统已经存了几份、谁在读、什么时候删。这次把对话收成一份只追加的记录，其余副本不再写，并加两道门槛防止再加回来。
+
+<a id="premises"></a>
+
+## 前提
+
+1. Andy 2026-12-12 13:21 JST 在决策卡“同意按方案（12-12 13:20 版）清理产品库吗？”上选“同意，并删掉约 1.1 GB 旧记录”，13:30 JST 在线程里说“要我定的那两条，我都同意”（保留期正常 14 天、出问题的 90 天；一次删掉约 1.1 GB 旧过程记录）。方案：[产品库 2 GB 的原因和清理方案](https://claude.ai/artifact/Nx9cAVYKTJ8Zce6CEJrk4a)。
+2. 生产只读实测（运维动作 `db-size`，Actions 运行 48885167452）：库 2104 MB；工具恢复检查点 `runtime-continuation` 556 MB / 694 条，单条最大 2.3 MB；`runtime:` 键（整份请求和逐条消息副本）665 MB / 75,357 条；`runtime_history` 快照 91.8 MB、逐条消息 26.9 MB；`context.formed` 57.5 MB；最终回答 0.2 MB。
+3. 整份请求没有读取方：`pi-runtime-adapter.ts` 的 `before_provider_request` 是唯一写入点，全仓库 grep `provider_request` 没有读的地方（2026-12-12 提交 75aae8c6d 已停写）。
+4. 检查点只在一轮没跑完时有人读：`packages/persistence-sqlite/src/sqlite-queued-tool-batch.ts` 只查 `r.status='running'` 且 `c.terminal_status IS NULL` 的轮次；它存的是 `capturePiToolBatch`（`pi-tool-batch-continuation.ts`）给的整段会话条目加系统提示。
+5. 历史快照在每条消息结束时整份重写：`pi-runtime-adapter.ts` 在每个 `message_end`、`compaction_end` 调 `captureHistory`，`runtime-history-service.ts` 的 `save` 每次写一份列出全部消息引用的 `snapshot`。
+6. Pi 的会话本来就是只追加的条目：`SessionManager._appendEntry` 只往 `fileEntries` 末尾加，`appendCompaction` 记 `firstKeptEntryId`（`node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js`）。Himawari 每轮新建会话时按消息重建历史（`pi-runtime-adapter.ts` 的 `prehydrateSession` 对 `nativeHistory.messages` 逐条 `appendMessage`），检查点截取时也核对按条目重建和按消息看到的模型内容一致（`pi-tool-batch-continuation.ts` 的 `PI_CONTINUATION_PREFIX_INVALID`）。所以按消息只追加，和现在模型看到的内容完全一致。
+7. 记忆每次修改都留旧版本：`memory_history_events` 表每行记 `memory_id`、`kind`（created、updated、edited、restored 等）和那一版内容的 `content_ref`（`packages/persistence-sqlite/src/migrations/0065_memory_history.sql`）。
+8. 载荷加密不压缩：`payload-protector.ts` 的 `protect` 直接对明文做 AES-256-GCM（2026-12-12 提交 10f532f49 起能读压缩格式）。
+9. 业界来源：<https://code.claude.com/docs/en/claude-directory>（会话存成 JSONL，`cleanupPeriodDays` 默认 30 天）、<https://docs.temporal.io/workflow-execution/event>（事件历史只追加，按历史重放）、<https://developers.openai.com/api/docs/guides/conversation-state>（对话条目存一次，响应默认留 30 天）、<https://docs.langchain.com/oss/python/langgraph/checkpointers>（默认每步存全量）、<https://docs.langchain.com/langsmith/usage-and-billing>（运行记录基础保留 14 天）。
+
+<a id="decision"></a>
+
+## 决定
+
+依据产品愿景的“记忆可靠性”：对话、回答和记忆永久可靠地留着；只为查问题用的记录按价值保留，不让它们拖慢和撑大产品。
+
+1. **对话记录只有一份，只追加。** 模型看到的每条消息（Andy 的话、回答、工具调用、工具结果、压缩摘要）内容加密存一次（沿用 `runtime_history` 按内容摘要存的 `message:` 条目）；顺序用一张只追加的表记：每条消息结束时只追加一行“第几条是哪条消息”，不再重写整份清单。正常情况下新的一轮接着上一轮往后追加；压缩后模型看到的开头变了，就新起一段，只写摘要和保留下来的那几条的引用（几十字节一行，不复制内容），旧的段原样留着供回看。每一轮记下“读到哪一段的第几条为止”；下一轮带历史、宕机后接着做、回头查看都按这个位置读。`runtime_history` 的整份快照不再写；从旧对话分出来的新对话只钉住这个位置。
+2. **工具检查点只存几百字节。** 等工具时只记“对话记录读到哪个位置、在等哪个工具调用、几个计数器和工具进度”；那次回答和已完成的工具结果本来就在对话记录里，系统提示由检查点里已有的身份摘要保证没变。挂起前先等对话记录写到那次回答。续跑时按位置读出消息，用和下一轮带历史同一条路径重建会话。
+3. **运行日志只记发生了什么。** 过程记录里的消息结束、工具意图、工具结果只记事件和指向对话记录那一条的编号，不再另存全文；输出中的边界本来就不带文字（ADR 0325）。调模型只记请求和响应的时刻、HTTP 状态码。
+4. **组上下文只记编号。** `context.formed` 记“用了哪条记忆的哪一版（`memory_history_events` 那一行）”和系统提示的版本号；时间、设备状态这类几十字的小块照原文记。组上下文时记忆一直是现查记忆表，不读这份日志。
+5. **先压缩再加密。** 新写的载荷先用 zstd 压缩再加密（`zstd-aes-256-gcm-envelope-v2`，格式名写进认证数据），旧的 v1 照常能读。
+6. **追加过程记录不再全读。** 序号用 `max(sequence)`，范围只读第一条，父事件按主键查（已在提交 16a327a93 完成）。
+7. **运行日志按价值保留。** 过程记录及其载荷、组上下文记录、记忆检索记录：正常轮次留 14 天，失败、超时、Andy 标过的轮次留 90 天，每天定时删。对话记录、最终回答、记忆不在其中，永久保留。保留期从这份 ADR 的登记表读，不写死在删除代码里。
+8. **一次清掉旧数据。** 上线停服的几分钟里：把每个线程最新的历史快照转成对话记录条目，删掉旧快照、逐条副本、检查点全文、整份请求副本和已过期的过程记录（约 1.1 GB），重写一次库文件并打开增量整理（`auto_vacuum=INCREMENTAL`）。删掉的数据在异地备份里按备份保留规则还留约 4 周。
+9. **两道门槛。** 写入量：测试跑一轮调 5 次工具的回答，除新内容外写进库的字节不超过几 KB，谁把全文副本加回来 CI 就红。登记：每种写进 `run_payload_artifacts` 和过程记录载荷的数据都要在登记表里写明谁读它、留多久；代码里出现登记表没有的写入，CI 报错。
+
+<a id="delivery-order"></a>
+
+## 上线顺序
+
+每步一个 PR，前一步上线后再合下一步，保证上线失败自动退回旧版本时旧代码仍能读新数据。
+
+1. 追加过程记录不再全读；停存整份请求；能读压缩格式（本 ADR 同一个 PR）。
+2. 生产写入切到压缩格式。
+3. 对话记录表和写入（与旧快照并写一个版本），读取切到对话记录，检查点改成只记位置；登记门槛和写入量门槛。
+4. 运行日志和组上下文只记编号；停写旧快照和逐条副本。
+5. 每天定时删到期运行日志；一次性转换、删除和重写库文件（上线脚本里执行），生产读回验证库大小和对话可读。
+
+<a id="options"></a>
+
+## 放弃的做法
+
+- 跑完就删检查点、其余照旧：库会变小，但每次调工具仍要写几百 KB 到 2 MB，宕机恢复也还靠副本。
+- 大块内容按指纹去重：实测文件读取总共 11 MB，换来的复杂度不值。
+- 不加密运行日志：网页和工具结果里常有 Andy 的私人内容，和对话同等对待。
+- 运行日志永久保留：查问题主要看最近几天，出问题的留 90 天足够；对标 LangSmith 基础 14 天。
+
+<a id="consequences"></a>
+
+## 后果
+
+- 库从 2.1 GB 预计降到 0.5~0.8 GB，之后每天只涨几 MB；每轮省掉发请求前存档的约 0.2 秒和每次调工具前的大块写入。
+- 14 天以前的正常轮次查不到过程细节，对话和回答不受影响。
+- 一次性转换只保留每个线程最新的模型视角历史；之前被压缩掉的中间版本不再单独存在，最终回答和手机上的聊天记录不受影响。
+- [ADR 0294](0294-building-on-pi.md#continuation) 里“审批挂起时存 `pi-tool-batch.v3` 快照”那一句由本 ADR 第 2 条取代，在第 3 步的 PR 里改。
