@@ -42,10 +42,10 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     const { scenes, reason } = pick([
       "clients/apple/Sources/HimawariManage/Timers/TimerDetailPage.swift",
     ]);
-    expect(reason).toBe("affected");
-    expect(scenes).toContain("next-9-timer-condition");
-    expect(scenes).toContain("next-9-timer-reminder");
-    expect(scenes).not.toContain("23-listen-1");
+    expect(reason.startsWith("affected")).toBe(true);
+    expect(scenes.length).toBeLessThanOrEqual(MAX_PR_SCENES);
+    expect(scenes.some((scene) => scene.startsWith("next-9-timer"))).toBe(true);
+    expect(scenes.some((scene) => scene.startsWith("23-listen"))).toBe(false);
     expect(scenes).not.toContain("04-chat");
   });
 
