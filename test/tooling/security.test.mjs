@@ -803,7 +803,7 @@ describe("scanner报告失败语义", () => {
       gitleaksHistoryScope({ root, context: { event: "pull_request", headSha: "--all" } }),
     ).toThrow("GITLEAKS_HEAD_INVALID");
   });
-  it("PR 覆盖已接受例外的祖先历史，但不扫描无关分支", () => {
+  it("PR 和推送到 main 都只扫自己的祖先历史，不扫没合并的无关分支", () => {
     const directory = temporary();
     const run = (...args) =>
       execFileSync("git", ["-C", directory, ...args], { encoding: "utf8" }).trim();
@@ -832,6 +832,13 @@ describe("scanner报告失败语义", () => {
     expect(scanned).toContain(headSha);
     expect(scanned).not.toContain(unrelated);
     expect(scope.commits).toBe(scanned.length);
+    const pushed = gitleaksHistoryScope({
+      root: directory,
+      context: { event: "push", baseSha, headSha },
+    });
+    const pushedCommits = run("rev-list", pushed.range).split("\n");
+    expect(pushedCommits).toContain(headSha);
+    expect(pushedCommits).not.toContain(unrelated);
     const full = gitleaksHistoryScope({
       root: directory,
       context: { event: "workflow_dispatch", baseSha, headSha },
