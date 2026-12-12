@@ -227,8 +227,9 @@ case "$mode" in
     ;;
   rollback)
     [[ "$#" -eq 0 ]] || usage
-    packet="$(find "$deploy_base/production" -mindepth 1 -maxdepth 1 -type d -name '*-change-packet-*' | sort | tail -1)"
-    [[ -d "$packet" ]] || refuse PACKET_MISSING "no packet under $deploy_base/production"
+    running="$(running_release)"
+    packet="$(find "$deploy_base/production" -mindepth 1 -maxdepth 1 -type d -name "${running##*/}-change-packet-*" | sort | tail -1)"
+    [[ -d "$packet" ]] || refuse PACKET_MISSING "no packet under $deploy_base/production deployed the running release $running"
     step "rollback $packet"
     before="$(running_release)"
     PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet"
