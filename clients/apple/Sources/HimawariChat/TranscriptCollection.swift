@@ -3,13 +3,6 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 import UIKit
-import os
-
-enum A11yExp {
-    static let variant = UserDefaults.standard.string(forKey: "HimawariA11yExp") ?? ""
-    static let log = Logger(subsystem: "himawari.a11yexp", category: "exp")
-    static func has(_ flag: String) -> Bool { variant.split(separator: "+").contains(Substring(flag)) }
-}
 
 struct TranscriptJump: Equatable {
     let rowId: String
@@ -74,49 +67,6 @@ final class RisingLayout: UICollectionViewCompositionalLayout {
     }
 }
 
-struct A11yProbeList: UIViewRepresentable {
-    let texts: [String]
-    let hosting: Bool
-
-    func makeCoordinator() -> Probe { Probe(texts: texts, hosting: hosting) }
-
-    func makeUIView(context: Context) -> UICollectionView {
-        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
-        let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
-        let view = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group)))
-        view.backgroundColor = .clear
-        view.dataSource = context.coordinator
-        view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "c")
-        return view
-    }
-
-    func updateUIView(_ view: UICollectionView, context: Context) {}
-
-    final class Probe: NSObject, UICollectionViewDataSource {
-        let texts: [String]
-        let hosting: Bool
-        init(texts: [String], hosting: Bool) {
-            self.texts = texts
-            self.hosting = hosting
-        }
-
-        func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { texts.count }
-
-        func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "c", for: indexPath)
-            let text = texts[indexPath.item]
-            if hosting {
-                cell.contentConfiguration = UIHostingConfiguration { Text(text).font(.body) }
-            } else {
-                var content = UIListContentConfiguration.cell()
-                content.text = text
-                cell.contentConfiguration = content
-            }
-            return cell
-        }
-    }
-}
-
 @MainActor
 final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     static let screen = "chat"
@@ -145,8 +95,11 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var threadId: String?
     private var look: Look?
     private let heights = TranscriptHeights()
+    private var restyles = 0
 
     private struct Look: Equatable {
+        let colorScheme: ColorScheme
+        let dynamicType: DynamicTypeSize
         let timeRevealWidth: CGFloat
         let offline: Bool
         let still: Bool
@@ -170,11 +123,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.accessibilityIdentifier = "chat.transcript"
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
-            if A11yExp.has("stable"), cell.key == id, cell.model == self?.models[id], cell.contentConfiguration != nil {
-                A11yExp.log.notice("EXP keep \(id, privacy: .public) stack=\(Thread.callStackSymbols.prefix(40).joined(separator: " || "), privacy: .public)")
-                return
-            }
-            A11yExp.log.notice("EXP configure \(id, privacy: .public) cell=\(UInt(bitPattern: ObjectIdentifier(cell).hashValue), privacy: .public) t=\(started, privacy: .public)")
             cell.heights = self?.heights
             cell.key = id
             cell.model = self?.models[id]
@@ -185,6 +133,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             collection.dequeueConfiguredReusableCell(using: registration, for: path, item: id)
         }
         view.sizeChanged = { [weak self] in self?.contentSizeChanged() }
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (_: TranscriptCollectionView, _: UITraitCollection) in
+            self?.restyle()
+        }
         sizeWatch = view.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.contentSizeChanged() }
         }
@@ -213,7 +164,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         .margins(.all, 0)
         .minSize(height: .zero)
-        A11yExp.log.notice("EXP content \(id, privacy: .public) view=\(UInt(bitPattern: ObjectIdentifier(cell.contentView).hashValue), privacy: .public)")
     }
 
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
@@ -225,7 +175,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             userHasScrolled = false
             nearTopHeight = nil
         }
-        let look = Look(timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
+        let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
         self.look = look
         self.environment = environment
@@ -236,7 +186,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         nearTop = transcript.nearTop
         userScrolled = transcript.userScrolled
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
-        if view.contentInset != insets, !(A11yExp.has("fixedinset") && view.contentInset.top > 0) {
+        if view.contentInset != insets {
             view.contentInset = insets
             view.verticalScrollIndicatorInsets = insets
         }
@@ -245,13 +195,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         var newModels: [String: ChatRowModel] = [:]
         for model in transcript.models { newModels[model.row.id] = model }
         let changed = newOrder.filter { id in models[id].map { $0 != newModels[id] } ?? false }
-        A11yExp.log.notice("EXP update size=\(String(describing: environment.dynamicTypeSize), privacy: .public) changed=\(changed.joined(separator: ","), privacy: .public) order=\(newOrder == self.order, privacy: .public) look=\(lookChanged, privacy: .public) offset=\(view.contentOffset.y, privacy: .public)")
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
         let keepFromBottom = prepended ? view.contentSize.height - view.contentOffset.y : nil
         let stayPinned = pinned || !landed
         models = newModels
         useAnswerStyle(transcript.models, environment: environment)
-        if lookChanged, !A11yExp.has("stable") { redrawAll() }
+        if lookChanged { restyle() }
 
         if newOrder != order {
             let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
@@ -284,7 +233,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if let keepFromBottom {
             view.layoutIfNeeded()
             view.contentOffset.y = view.contentSize.height - keepFromBottom
-        } else if stayPinned, !settling, !(A11yExp.has("noscroll") && landed) {
+        } else if stayPinned, !settling {
             scrollToLatest(animated: false)
         }
         finishUpdate(transcript)
@@ -330,6 +279,20 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
 
+    private func restyle() {
+        let texts = order.compactMap { models[$0] }.compactMap(Self.answerText)
+        let style = AnswerLayouts.shared.current
+        restyles += 1
+        let wanted = restyles
+        Task { [weak self] in
+            await Task.detached(priority: .userInitiated) {
+                AnswerLayouts.shared.prepare(texts, style: style)
+            }.value
+            guard let self, self.restyles == wanted else { return }
+            self.redrawAll()
+        }
+    }
+
     private func redrawAll() {
         guard let view, let source, !order.isEmpty else { return }
         heights.removeAll()
@@ -364,8 +327,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     private func contentSizeChanged() {
         guard let view, !userMoving, !settling else { return }
-        A11yExp.log.notice("EXP contentSize h=\(view.contentSize.height, privacy: .public) offset=\(view.contentOffset.y, privacy: .public)")
-        if A11yExp.has("noscroll"), landed { return }
         if pinned || !landed { scrollToLatest(animated: false) }
     }
 
@@ -518,7 +479,6 @@ final class TranscriptCell: UICollectionViewCell {
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
         let fit = TranscriptHeights.Fit(width: layoutAttributes.size.width, traits: traitCollection)
         if let heights, let key, let model, let height = heights.height(of: key, model: model, fit: fit) {
-            A11yExp.log.notice("EXP cached \(key, privacy: .public) h=\(height, privacy: .public) cat=\(self.traitCollection.preferredContentSizeCategory.rawValue, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
             let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
             attributes.size.height = height
             return attributes
@@ -526,7 +486,6 @@ final class TranscriptCell: UICollectionViewCell {
         let started = CACurrentMediaTime()
         let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
         TranscriptCost.shared.sized(since: started)
-        A11yExp.log.notice("EXP measured \(self.key ?? "-", privacy: .public) h=\(attributes.size.height, privacy: .public) cat=\(self.traitCollection.preferredContentSizeCategory.rawValue, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
         if let heights, let key, let model {
             heights.remember(attributes.size.height, of: key, model: model, fit: fit)
         }

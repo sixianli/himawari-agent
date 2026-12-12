@@ -41,11 +41,11 @@ struct TranscriptHeightsTests {
 
     @Test func aRememberedHeightIsNotReusedOnceTheTextSizeOrBoldTextChanges() {
         let heights = TranscriptHeights()
-        let bubble = model(.process(runId: "run-3", line: .finished(steps: [], seconds: 3), failed: false, since: nil, resendable: false))
-        heights.remember(48, of: "row", model: bubble, fit: fit(390))
-        #expect(heights.height(of: "row", model: bubble, fit: fit(390)) == 48)
-        #expect(heights.height(of: "row", model: bubble, fit: fit(390, .accessibilityExtraExtraExtraLarge)) == nil)
-        #expect(heights.height(of: "row", model: bubble, fit: fit(390, bold: .bold)) == nil)
+        let finished = model(.process(runId: "run-3", line: .finished(steps: [], seconds: 3), failed: false, since: nil, resendable: false))
+        heights.remember(48, of: "row", model: finished, fit: fit(390))
+        #expect(heights.height(of: "row", model: finished, fit: fit(390)) == 48)
+        #expect(heights.height(of: "row", model: finished, fit: fit(390, .accessibilityExtraExtraExtraLarge)) == nil)
+        #expect(heights.height(of: "row", model: finished, fit: fit(390, bold: .bold)) == nil)
     }
 }
 #endif
