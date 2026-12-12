@@ -231,7 +231,7 @@ async function developer(
       payloads,
       protector,
     }),
-    ...(resolveFrame ? { resolveFrame } : {}),
+    ...(resolveFrame ? { symbols: async () => resolveFrame } : {}),
   });
   const read = async (
     screen: DeveloperScreenName,

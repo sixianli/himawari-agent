@@ -350,6 +350,19 @@ describe("iPhone 工作流", () => {
     expect(gate).toMatch(/--max-over-baseline [^\n]*sheet-models-still=\d+/);
     expect(gate).toMatch(/--max-main-cpu idle-realistic-still=\d+/);
   });
+  it("编完 iPhone App 就拿它生成一份函数名和行号表，并和苹果的 dwarfdump 抽样对照，TestFlight 送服务器的表用的是同一个脚本", () => {
+    const steps = workflow.jobs.iphone.steps;
+    const build = steps.findIndex((step) => step.id === "build");
+    const index = steps.findIndex((step) => step.run?.includes("app-symbols.py check"));
+    expect(index).toBeGreaterThan(build);
+    const run = steps[index].run;
+    expect(steps[index].if).toContain("env.CLIENT == 'true'");
+    expect(run).toContain('xcrun dsymutil "$binary" -o "$archive/dSYMs/Himawari.app.dSYM"');
+    expect(run.indexOf('app-symbols.py "$archive"')).toBeGreaterThan(-1);
+    expect(run.indexOf('app-symbols.py "$archive"')).toBeLessThan(
+      run.indexOf("app-symbols.py check"),
+    );
+  });
   it("跑 HimawariCore 单元测试，用本机临时签名、不用苹果证书编译 iPhone 的 Himawari scheme", () => {
     const steps = workflow.jobs.iphone.steps;
     expect(steps.find((step) => step.run === "swift test")?.["working-directory"]).toBe(
@@ -597,7 +610,13 @@ describe("TestFlight 工作流", () => {
   it("每天 07:00 JST 定时出一次包，上一个包以来没改 App 就不出；Andy 要时手动出，合并不再触发", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
     expect(workflow.on.schedule).toEqual([{ cron: "0 22 * * *" }]);
-    expect(Object.keys(workflow.jobs)).toEqual(["changes", "upload", "installable", "claim"]);
+    expect(Object.keys(workflow.jobs)).toEqual([
+      "changes",
+      "upload",
+      "symbols",
+      "installable",
+      "claim",
+    ]);
     expect(workflow.jobs.changes.if).toContain("github.ref == 'refs/heads/main'");
     expect(workflow.jobs.changes.steps.at(-1).run).toContain("--changed-since-last-build");
     expect(workflow.jobs.upload.needs).toBe("changes");
@@ -634,11 +653,35 @@ describe("TestFlight 工作流", () => {
   });
   it("定时出包失败时同样留言请改了苹果客户端的 PR 认领", () => {
     expect(workflow.jobs.claim.if).toContain("github.event_name == 'schedule'");
-    expect(workflow.jobs.claim.needs).toEqual(["changes", "upload", "installable"]);
+    expect(workflow.jobs.claim.needs).toEqual(["changes", "upload", "installable", "symbols"]);
     expect(workflow.jobs.claim.if).toContain("failure()");
     expect(workflow.jobs.claim.steps.at(-1).run).toBe(
-      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload testflight/installable",
+      "node scripts/ci/main-claim.mjs testflight.yml apple testflight/upload testflight/installable testflight/symbols",
     );
+  });
+  it("上传后从这次归档的符号文件生成函数名和行号表，在 Linux 机器上经部署钥匙送到生产机", () => {
+    const steps = workflow.jobs.upload.steps;
+    const generate = steps.find((step) => step.id === "symbols");
+    expect(generate.if).toContain("steps.keys.outputs.ready == 'true'");
+    expect(generate.run).toContain(
+      'python3 -I clients/apple/scripts/app-symbols.py "$RUNNER_TEMP/Himawari.xcarchive" "$RUNNER_TEMP/app-symbols"',
+    );
+    expect(generate.run).toContain(
+      'python3 -I clients/apple/scripts/app-symbols.py check "$RUNNER_TEMP/Himawari.xcarchive" "$RUNNER_TEMP/app-symbols"',
+    );
+    expect(steps.indexOf(generate)).toBeGreaterThan(
+      steps.findIndex((step) => step.run === "clients/apple/scripts/testflight.sh upload"),
+    );
+    expect(workflow.jobs.upload.outputs.symbols).toContain("steps.symbols.outputs.ready");
+    const job = workflow.jobs.symbols;
+    expect(job.needs).toBe("upload");
+    expect(job.if).toContain("needs.upload.outputs.symbols == 'true'");
+    expect(job["runs-on"]).toMatch(/^ubuntu-/u);
+    expect(job.environment).toBe("production");
+    const send = job.steps.map((step) => step.run ?? "").join("\n");
+    expect(send).toContain('"ops app-symbols" < "$table"');
+    expect(job.steps.at(-1).run).toBe("rm -rf ~/.ssh");
+    expect(job.steps.at(-1).if).toContain("always()");
   });
   it("上传成功后在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
     const job = workflow.jobs.installable;

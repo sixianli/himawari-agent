@@ -55,8 +55,8 @@ describe("developer app screens", () => {
       callStackTree: { callStackPerThread: true, callStacks: [thread] },
     });
     const expected = [
-      { binary: "Himawari", uuid: "APP", offset: 165304 },
-      { binary: "libdyld.dylib", uuid: null, offset: 6948 },
+      { binary: "Himawari", uuid: "APP", offset: 165304, top: true },
+      { binary: "libdyld.dylib", uuid: null, offset: 6948, top: false },
     ];
     expect(mainThreadFrames(bare)).toEqual(expected);
     expect(mainThreadFrames(wrapped)).toEqual(expected);

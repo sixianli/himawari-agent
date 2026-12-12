@@ -145,6 +145,7 @@ import {
   registerDataExportRoute,
 } from "./production-data-export.js";
 import {
+  appSymbolsReader,
   PRODUCTION_DEVELOPER_OPERATIONS,
   ProductionDeveloperControl,
   payloadTextReader,
@@ -1954,6 +1955,7 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
+            symbols: appSymbolsReader(path.join(configuration.stateRoot, "app-symbols")),
           }),
         }
       : {}),

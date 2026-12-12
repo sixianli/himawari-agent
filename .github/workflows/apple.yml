@@ -150,6 +150,17 @@ jobs:
             echo "VIRTUAL_PASSKEYS_CHECK_BLIND the Debug build contains the virtual authenticator but the release check returned $status" >&2
             exit 1
           fi
+      - name: 用这次编好的 App 生成一份函数名和行号表，抽样地址和苹果的 dwarfdump 逐个对照，TestFlight 出包送服务器的表靠同一个脚本
+        if: ${{ env.CLIENT == 'true' }}
+        run: |
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          binary="$app/Himawari.debug.dylib"
+          [ -f "$binary" ] || binary="$app/Himawari"
+          archive="$RUNNER_TEMP/app-symbols-check/Himawari.xcarchive"
+          mkdir -p "$archive/dSYMs"
+          xcrun dsymutil "$binary" -o "$archive/dSYMs/Himawari.app.dSYM"
+          python3 -I clients/apple/scripts/app-symbols.py "$archive" "$RUNNER_TEMP/app-symbols-check/out"
+          python3 -I clients/apple/scripts/app-symbols.py check "$archive" "$RUNNER_TEMP/app-symbols-check/out"
       - name: 等模拟器开机完成
         run: |
           xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b

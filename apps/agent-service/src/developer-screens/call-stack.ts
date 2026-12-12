@@ -4,6 +4,7 @@ export interface StackFrame {
   readonly binary: string;
   readonly uuid: string | null;
   readonly offset: number | null;
+  readonly top: boolean;
 }
 
 export interface ResolvedFrame {
@@ -59,6 +60,7 @@ export function mainThreadFrames(callStack: string | null): StackFrame[] {
       binary: typeof binary === "string" && binary.length > 0 ? binary : "?",
       uuid: typeof uuid === "string" && uuid.length > 0 ? uuid : null,
       offset: typeof offset === "number" && Number.isSafeInteger(offset) ? offset : null,
+      top: frames.length === 0,
     });
     frame = heaviest(records(frame["subFrames"]));
   }
