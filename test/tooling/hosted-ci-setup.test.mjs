@@ -614,7 +614,13 @@ describe("TestFlight 工作流", () => {
   );
   it("每天由生产机定时器触发一次（带 daily），上一个包以来没改 App 就不出；Andy 要时手动出（不带 daily 总是出），合并不再触发", () => {
     expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
-    expect(Object.keys(workflow.jobs)).toEqual(["changes", "upload", "symbols", "installable", "claim"]);
+    expect(Object.keys(workflow.jobs)).toEqual([
+      "changes",
+      "upload",
+      "symbols",
+      "installable",
+      "claim",
+    ]);
     expect(workflow.jobs.changes.if).toContain("github.ref == 'refs/heads/main'");
     expect(workflow.jobs.changes.steps.at(-1).run).toContain("--changed-since-last-build");
     expect(workflow.jobs.upload.needs).toBe("changes");
