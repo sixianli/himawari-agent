@@ -160,31 +160,6 @@
     {
       "kind": "synthetic-secret",
       "id": "generic-api-key",
-      "path": "packages/platform-node/test/payload-protector.unit.test.ts",
-      "digest": "518760f4878cb71fcf7476e01e57e1699a1464a571bf4b81c36b53ea1037f8fd",
-      "count": 2,
-      "reason": "确定性加密测试的公开 wrapAuthenticationTag，属于认证标签而非私密密钥。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/commit/8f3cddb335dfd721bff9c27a9cb303d38fa8dd6e",
-      "provenance": {
-        "classification": "public-authentication-tag",
-        "current": {
-          "sourceCommit": "3f865d2860301d86f33978e6534cfbba02c37a89",
-          "lines": [102],
-          "count": 1
-        },
-        "history": [
-          {
-            "sourceCommit": "8f3cddb335dfd721bff9c27a9cb303d38fa8dd6e",
-            "lines": [101],
-            "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "kind": "synthetic-secret",
-      "id": "generic-api-key",
       "path": "test/integration/external-action-reconciliation.test.ts",
       "digest": "b06de656d6144330215fc64a2d86c40087b92d7b0bedeeffaeaa00b6830f1c6a",
       "count": 2,
