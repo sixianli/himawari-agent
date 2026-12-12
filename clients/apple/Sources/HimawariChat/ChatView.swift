@@ -955,6 +955,7 @@ struct ChatRowView: View, @MainActor Equatable {
                     processRow(runId: runId, line: line, failed: failed, since: since)
                     Button(L.text("process.retry")) { actions.resend(runId) }
                         .buttonStyle(.bordered)
+                        .tint(Color.hmText)
                         .accessibilityIdentifier("process.retry")
                 }
             } else {

@@ -76,7 +76,7 @@ struct AttachSheet: View {
                 }
                 if pending > 0 {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(L.format("attach.done", pending), action: close)
+                        Button(L.format("attach.done", pending), action: close).hmDoneButton(L.format("attach.done", pending))
                             .disabled(!loading.subtracting(dropped).isEmpty)
                             .accessibilityIdentifier("attach.done")
                     }

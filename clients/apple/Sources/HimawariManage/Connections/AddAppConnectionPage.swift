@@ -56,7 +56,7 @@ struct AddAppConnectionPage: View {
                 if store.adding {
                     ProgressView()
                 } else {
-                    Button(M.connectionAddButton, action: add)
+                    Button(M.connectionAddButton, action: add).hmDoneButton(M.connectionAddButton)
                         .disabled(!app.ready)
                 }
             }

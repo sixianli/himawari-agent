@@ -252,7 +252,7 @@ struct SetupCodePage: View {
                 if busy {
                     ProgressView()
                 } else {
-                    Button(L.text("signIn.code.continue"), action: submit)
+                    Button(L.text("signIn.code.continue"), action: submit).hmDoneButton(L.text("signIn.code.continue"))
                         .disabled(!ready)
                 }
             }
@@ -337,7 +337,7 @@ struct ServerSheet: View {
                     if checking {
                         ProgressView()
                     } else {
-                        Button(L.text("signIn.done"), action: save)
+                        Button(L.text("signIn.done"), action: save).hmDoneButton(L.text("signIn.done"))
                             .disabled(ServerOrigin.parse(address) == nil)
                     }
                 }
