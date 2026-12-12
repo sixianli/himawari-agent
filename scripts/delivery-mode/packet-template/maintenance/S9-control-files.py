@@ -64,7 +64,7 @@ def validate_restore_proof(action, binding, approval, approval_sha, restored):
     require(binding['maintenance']['recoveryMethod'] == 'stopped-raw-copy-v1', '__PKT_LABEL_UPPER___S9_RECOVERY_METHOD_CHANGED')
     require(action == 'S9_RAW_RESTORE51' and approval['schemaVersion'] == 'himawari.__PKT_LABEL__-change-rollback-approval.v1' and approval['action'] == action, '__PKT_LABEL_UPPER___S9_EXPLICIT_ROUTE_REQUIRED')
     require(approval['recoveryId'] == recovery_id and re.fullmatch('sha256:[a-f0-9]{64}', approval['recoveryDigest']) and approval['targetStateRoot'] == str(STATE) and approval['targetPrefix'] == str(prefix), '__PKT_LABEL_UPPER___S9_APPROVED_TARGET_CHANGED')
-    require(all(approval.get(key) is True for key in ('discardsPostRecoveryPointHistory', 'discardsCapabilityUpgrade', 'requiresIndependentAccountRecovery', 'controlFilesApproved')), '__PKT_LABEL_UPPER___S9_ROLLBACK_EFFECTS_NOT_APPROVED')
+    require(all(approval.get(key) is True for key in ('discardsPostRecoveryPointHistory', 'requiresIndependentAccountRecovery', 'controlFilesApproved')), '__PKT_LABEL_UPPER___S9_ROLLBACK_EFFECTS_NOT_APPROVED')
     require(isinstance(approval['approvalRef'], str) and approval['approvalRef'] and not approval['approvalRef'].startswith(('PENDING:', 'S0_DB:', 'EXECUTION_OUTPUT:')), '__PKT_LABEL_UPPER___S9_CONCRETE_APPROVAL_REQUIRED')
     require(restored['schemaVersion'] == 'himawari.__PKT_LABEL__-change-maintenance.v1' and restored['action'] == action and restored['passed'] is True and restored['approvalSha256'] == approval_sha and restored['approvalRef'] == approval['approvalRef'], '__PKT_LABEL_UPPER___S9_DATABASE_RESTORE_PROOF_CHANGED')
     result = restored['restoredResult']
@@ -93,41 +93,30 @@ def old_unit_sha(binding):
     return value
 
 
-def validate_restored_catalog(binding, frozen_authorization, grant_row, capability_rows, first_tools=False, registered_count=None):
+def validate_restored_grant(binding, frozen_authorization, grant_row):
     plan = workspace_plan(binding)
     grants = [grant for grant in frozen_authorization.get('directoryGrants', []) if grant.get('routeKey') == plan['routeKey']]
     require(len(grants) == 1 and grants[0].get('grantId') == plan['grantId'] and type(grants[0].get('stateRevision')) is int and grants[0]['stateRevision'] > 0 and re.fullmatch('[a-f0-9]{64}', grants[0].get('metadataSha256', '')) is not None, '__PKT_LABEL_UPPER___S9_FROZEN_GRANT_INVALID')
     require(isinstance(grant_row, dict) and type(grant_row.get('revision')) is int and grant_row['revision'] == grants[0]['stateRevision'] and isinstance(grant_row.get('value_json'), str) and sha(grant_row['value_json'].encode()) == grants[0]['metadataSha256'], '__PKT_LABEL_UPPER___S9_RESTORED_GRANT_CHANGED')
-    capabilities = frozen_authorization.get('capabilities')
-    if first_tools:
-        require(capabilities == [] and capability_rows == {} and registered_count == 0, '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0')
-        return {'capabilityUpgradeDiscarded': True, 'grantRecordUnchanged': True, 'accountRecoveryRequired': True, 'serviceStartAuthorized': False}
-    require(isinstance(capabilities, list) and len(capabilities) > 0 and len({capability.get('capabilityRef') for capability in capabilities}) == len(capabilities) and all(re.fullmatch('[a-f0-9]{64}', capability.get('registryRecordSha256', '')) is not None and type(capability.get('revision')) is int for capability in capabilities), '__PKT_LABEL_UPPER___S9_FROZEN_CATALOG_INVALID')
-    require(isinstance(capability_rows, dict) and sorted(capability_rows) == sorted(capability['capabilityRef'] for capability in capabilities), '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0')
-    for capability in capabilities:
-        row = capability_rows[capability['capabilityRef']]
-        require(isinstance(row, dict) and row.get('id') == capability['capabilityRef'] and row.get('version') == capability['version'] and row.get('status') == capability['status'] and row.get('revision') == capability['revision'] and row.get('integrity') == capability['storedIntegrity'] and isinstance(row.get('record_json'), str) and sha(row['record_json'].encode()) == capability['registryRecordSha256'], '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0')
-    return {'capabilityUpgradeDiscarded': True, 'grantRecordUnchanged': True, 'accountRecoveryRequired': True, 'serviceStartAuthorized': False}
+    return {'grantRecordUnchanged': True, 'accountRecoveryRequired': True, 'serviceStartAuthorized': False}
 
 
-def first_tools_restore(frozen_authorization):
+def original_without_manifest():
     original = safe_file(EVIDENCE / 'original-config.json', __PKT_SERVICE_UID__, 0o600)
     require(sha(original) == OLD_CONFIG_SHA, '__PKT_LABEL_UPPER___S9_ORIGINAL_CONTROL_BYTES_CHANGED')
-    first = 'capabilityDeployment' not in json.loads(original)
-    require(first == (len(frozen_authorization.get('capabilities', [])) == 0), '__PKT_LABEL_UPPER___S9_FIRST_TOOLS_STATE_INCONSISTENT')
-    return first
+    return 'capabilityDeployment' not in json.loads(original)
 
 
-def old_root_files(first_tools):
+def old_root_files(without_manifest):
     supervisor = Path('__PKT_OLD_OPERATIONS__/pair-supervisor.mjs')
-    if first_tools:
+    if without_manifest:
         return [supervisor]
     return [Path('__PKT_OLD_OPERATIONS__/runtime-protection.json'), Path('__PKT_OLD_OPERATIONS__/cloud-protected-prepare.mjs'), supervisor]
 
 
-def control_files(first_tools):
+def control_files(without_manifest):
     entries = [(CONFIG, 'config.json', __PKT_SERVICE_UID__), (UNIT, 'unit.service', 0), (SNAPSHOT, 'capability-deployment.json', __PKT_SERVICE_UID__), (ATTESTATION, 'startup-attestation.json', __PKT_SERVICE_UID__)]
-    return [entry for entry in entries if not first_tools or os.path.lexists(entry[0])]
+    return [entry for entry in entries if not without_manifest or os.path.lexists(entry[0])]
 
 
 def remove_exact(filename, uid):
@@ -168,8 +157,9 @@ def command(argv, label, report, service_actor=False):
 
 
 def service():
-    output = subprocess.check_output(['/usr/bin/systemctl', 'show', 'himawari-prod.service', '--no-pager', '--property=ActiveState,MainPID,FragmentPath,User,Group,UMask,NoNewPrivileges,CapabilityBoundingSet,AmbientCapabilities,ExecStartPre,ExecStart,Environment'], env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, text=True, timeout=15)
-    result = dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
+    keys = ['ActiveState', 'MainPID', 'FragmentPath', 'User', 'Group', 'UMask', 'NoNewPrivileges', 'CapabilityBoundingSet', 'AmbientCapabilities', 'ExecStartPre', 'ExecStart', 'Environment']
+    output = subprocess.check_output(['/usr/bin/systemctl', 'show', 'himawari-prod.service', '--no-pager', '--property=' + ','.join(keys)], env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, text=True, timeout=15)
+    result = {key: '' for key in keys} | dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
     require(result['ActiveState'] == 'inactive' and result['MainPID'] == '0' and result['FragmentPath'] == str(UNIT), '__PKT_LABEL_UPPER___S9_SERVICE_NOT_STOPPED')
     require(result['User'] == 'himawari-prod' and result['Group'] == 'himawari-prod' and result['UMask'] == '0022' and result['NoNewPrivileges'] == 'yes' and result['CapabilityBoundingSet'] == '' and result['AmbientCapabilities'] == '', '__PKT_LABEL_UPPER___S9_SERVICE_BOUNDARY_CHANGED')
     return result
@@ -259,7 +249,7 @@ def independent_database(binding, schema, restored):
     s0_bytes = safe_file(OPS / 'inputs/s0-db-readback.json')
     require(sha(s0_bytes) == binding['inputReadbacks']['inputs/s0-db-readback.json'], '__PKT_LABEL_UPPER___S9_S0_AUTHORIZATION_CHANGED')
     frozen_authorization = json.loads(s0_bytes)['authorization']
-    first_tools = first_tools_restore(frozen_authorization)
+    original_without_manifest()
     safe_path(STATE / 'data/product.sqlite', __PKT_SERVICE_UID__, 0o600)
     tree_proof = independent_data_tree(binding, restored)
     db = sqlite3.connect('file:' + str(STATE / 'data/product.sqlite') + '?mode=ro&immutable=1', uri=True)
@@ -277,13 +267,7 @@ def independent_database(binding, schema, restored):
         require(unresolved == 0, '__PKT_LABEL_UPPER___S9_RESTORED_UNRESOLVED_RESERVATION')
         grant_rows = db.execute('SELECT revision,value_json FROM product_state_records WHERE key=? AND owner_id=? AND agent_id=?', ['host-workspace:directory-grant:' + plan['grantId'], identity['ownerId'], identity['agentId']]).fetchall()
         require(len(grant_rows) == 1, '__PKT_LABEL_UPPER___S9_RESTORED_GRANT_CHANGED')
-        capability_rows = {}
-        for capability in frozen_authorization['capabilities']:
-            for row in db.execute('SELECT id,version,status,revision,integrity,record_json FROM capability_declarations WHERE id=? AND owner_id=? AND agent_id=?', [capability['capabilityRef'], identity['ownerId'], identity['agentId']]).fetchall():
-                require(row[0] not in capability_rows, '__PKT_LABEL_UPPER___S9_RESTORED_CATALOG_NOT_AT_S0')
-                capability_rows[row[0]] = dict(zip(('id', 'version', 'status', 'revision', 'integrity', 'record_json'), row))
-        registered_count = db.execute('SELECT count(*) FROM capability_declarations WHERE owner_id=? AND agent_id=?', [identity['ownerId'], identity['agentId']]).fetchone()[0]
-        grant_boundary = validate_restored_catalog(binding, frozen_authorization, dict(zip(('revision', 'value_json'), grant_rows[0])), capability_rows, first_tools, registered_count)
+        grant_boundary = validate_restored_grant(binding, frozen_authorization, dict(zip(('revision', 'value_json'), grant_rows[0])))
         db.execute('COMMIT')
         mirror = load(STATE / 'authority.json', __PKT_SERVICE_UID__, 0o600)
         authority_rows = db.execute('SELECT id,owner_id,agent_id,revision,status,authority_epoch,fencing_token,transfer_id FROM deployments WHERE id=?', [identity['deploymentId']]).fetchall()
@@ -382,8 +366,8 @@ def main():
         for entry in original['preserved'] + original['preservedQualification']:
             data = safe_file(entry['path'], entry.get('ownerUid', 0), 0o600)
             require(sha(data) == entry['sha256'], '__PKT_LABEL_UPPER___S9_ORIGINAL_BACKUP_CHANGED')
-        first_tools = first_tools_restore(json.loads(safe_file(OPS / 'inputs/s0-db-readback.json'))['authorization'])
-        for filename in old_root_files(first_tools):
+        without_manifest = original_without_manifest()
+        for filename in old_root_files(without_manifest):
             require(sha(safe_file(filename)) == preserved[str(filename)]['sha256'], '__PKT_LABEL_UPPER___S9_SECOND_ROOT_PROTECTION_CHANGED')
         for entry in original['preservedQualification']:
             require(sha(safe_file(entry['source'])) == entry['sha256'], '__PKT_LABEL_UPPER___S9_SECOND_QUALIFICATION_CHANGED')
@@ -391,10 +375,10 @@ def main():
         original_unit = safe_file(EVIDENCE / 'original-unit.service', 0, 0o600)
         require(sha(original_config) == OLD_CONFIG_SHA and sha(original_unit) == original_unit_sha, '__PKT_LABEL_UPPER___S9_ORIGINAL_CONTROL_BYTES_CHANGED')
         require(json.loads(original_config).get('runPolicy', {}).get('coding', {}).get('grantId') == workspace_plan(binding)['grantId'], '__PKT_LABEL_UPPER___S9_ORIGINAL_GRANT_CHANGED')
-        report['preservedCurrentControlFiles'] = [retain('s9-control-current-' + suffix + '-' + name, safe_file(filename, uid), uid) for filename, name, uid in control_files(first_tools)]
+        report['preservedCurrentControlFiles'] = [retain('s9-control-current-' + suffix + '-' + name, safe_file(filename, uid), uid) for filename, name, uid in control_files(without_manifest)]
         retain_json('s9-control-before-change-' + suffix + '.json', report)
         service()
-        if first_tools:
+        if without_manifest:
             for filename in (SNAPSHOT, ATTESTATION):
                 if os.path.lexists(filename):
                     remove_exact(filename, __PKT_SERVICE_UID__)
@@ -410,19 +394,18 @@ def main():
         command(['/usr/bin/systemctl', 'daemon-reload'], 's9-control-daemon-reload-' + suffix, report)
         after_service = service()
         require(report['targetPrefix'] in after_service['ExecStart'] and str(CONFIG) in after_service['ExecStart'], '__PKT_LABEL_UPPER___S9_RELOADED_PREFIX_CHANGED')
-        if not first_tools:
+        if not without_manifest:
             require('__PKT_OLD_OPERATIONS__/cloud-protected-prepare.mjs' in after_service['ExecStartPre'], '__PKT_LABEL_UPPER___S9_RELOADED_PREPARE_CHANGED')
             require('HIMAWARI_RUNTIME_PROTECTION_FILE=__PKT_OLD_OPERATIONS__/runtime-protection.json' in after_service['Environment'], '__PKT_LABEL_UPPER___S9_RELOADED_PROTECTION_CHANGED')
         report['serviceAfter'] = after_service
         report['databaseAfterControlRestore'] = independent_database(binding, schema, restored)
-        report['capabilityUpgradeDiscarded'] = report['databaseAfterControlRestore']['capabilityUpgradeDiscarded']
         report['grantRecordUnchanged'] = report['databaseAfterControlRestore']['grantRecordUnchanged']
-        require(not first_tools or not any(os.path.lexists(filename) for filename in (SNAPSHOT, ATTESTATION)), '__PKT_LABEL_UPPER___S9_REMOVED_FILE_REMAINS')
-        report['controlReadback'] = [{'path': str(filename), 'sha256': sha(safe_file(filename, uid))} for filename, name, uid in control_files(False) if not first_tools or filename in (CONFIG, UNIT)]
+        require(not without_manifest or not any(os.path.lexists(filename) for filename in (SNAPSHOT, ATTESTATION)), '__PKT_LABEL_UPPER___S9_REMOVED_FILE_REMAINS')
+        report['controlReadback'] = [{'path': str(filename), 'sha256': sha(safe_file(filename, uid))} for filename, name, uid in control_files(False) if not without_manifest or filename in (CONFIG, UNIT)]
         report['passed'] = True
         report['finishedAt'] = utc()
         retained = retain_json('s9-control-result-' + suffix + '.json', report)
-        print(json.dumps({'passed': True, 'action': action, 'report': retained, 'serviceStopped': True, 'capabilityUpgradeDiscarded': True, 'grantRecordUnchanged': True, 'serviceStartAuthorized': False, 'accountRecoveryRequired': True}))
+        print(json.dumps({'passed': True, 'action': action, 'report': retained, 'serviceStopped': True, 'grantRecordUnchanged': True, 'serviceStartAuthorized': False, 'accountRecoveryRequired': True}))
         return 0
     except Exception as error:
         report['finishedAt'] = utc()

@@ -17,7 +17,6 @@ packet = Path('/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/packet')
 base = packet / 'systemd'
 operations = Path('/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__')
 evidence = Path('/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence')
-qualification = Path('/var/lib/himawari/qualification/__PKT_LABEL__-__PKT_DATE_COMPACT__')
 configuration = Path('/etc/himawari/config.json')
 fragment = Path('/etc/systemd/system/himawari-prod.service')
 node = Path('/opt/himawari/node/bin/node')
@@ -93,7 +92,7 @@ def json_file(filename, uid=0, mode=None):
 def show():
     keys = ['FragmentPath', 'ActiveState', 'SubState', 'MainPID', 'InvocationID', 'NRestarts', 'ExecMainStatus', 'Result', 'User', 'Group', 'UMask', 'WorkingDirectory', 'Environment', 'UnsetEnvironment', 'NoNewPrivileges', 'CapabilityBoundingSet', 'AmbientCapabilities', 'ExecStartPre', 'ExecStart', 'KillMode', 'KillSignal', 'TimeoutStopUSec', 'Restart', 'ControlGroup']
     result = subprocess.check_output(['/usr/bin/systemctl', 'show', unit, '--no-pager', '--property=' + ','.join(keys)], env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, text=True, timeout=15)
-    return dict(line.split('=', 1) for line in result.splitlines() if '=' in line)
+    return {key: '' for key in keys} | dict(line.split('=', 1) for line in result.splitlines() if '=' in line)
 
 def retain(filename, data, gid=0, mode=0o600):
     with filename.open('xb') as output:
@@ -112,7 +111,7 @@ def retain_json(filename, value, gid=0, mode=0o600):
 def run(argv, name, service=False, stdin=None, timeout=1200):
     environment = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
     if service:
-        argv = ['/usr/bin/setpriv', '--reuid=__PKT_SERVICE_UID__', '--regid=__PKT_SERVICE_GID__', '--init-groups', '--no-new-privs', '--bounding-set=-all', '--inh-caps=-all', '--ambient-caps=-all', '/usr/bin/env', '-i', 'HOME=/var/lib/himawari/state', 'PATH=/opt/himawari/node/bin:/usr/bin:/bin', 'LANG=C.UTF-8', 'HIMAWARI_RUNTIME_PROTECTION_FILE=' + str(operations / 'runtime-protection.json'), *map(str, argv)]
+        argv = ['/usr/bin/setpriv', '--reuid=__PKT_SERVICE_UID__', '--regid=__PKT_SERVICE_GID__', '--init-groups', '--no-new-privs', '--bounding-set=-all', '--inh-caps=-all', '--ambient-caps=-all', '/usr/bin/env', '-i', 'HOME=/var/lib/himawari/state', 'PATH=/opt/himawari/node/bin:/usr/bin:/bin', 'LANG=C.UTF-8', *map(str, argv)]
     result = subprocess.run(list(map(str, argv)), input=stdin, capture_output=True, env=environment, cwd='/var/lib/himawari/state' if service else operations, timeout=timeout, preexec_fn=lambda: os.umask(0o022 if service else 0o077))
     output = retain(evidence / (name + '.stdout'), result.stdout)
     error = retain(evidence / (name + '.stderr'), result.stderr)
@@ -128,7 +127,7 @@ def verify_manifest(manifest, root):
         if not len(expected) == 64 or Path(relative).is_absolute() or '..' in Path(relative).parts or sha(regular(root / relative)) != expected:
             raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_PACKET_SHA_CHANGED:' + relative)
 
-for filename, uid, mode in [(packet, 0, None), (base, 0, None), (operations, 0, None), (evidence, __PKT_SERVICE_UID__, 0o700), (qualification, 0, 0o750)]:
+for filename, uid, mode in [(packet, 0, None), (base, 0, None), (operations, 0, None), (evidence, __PKT_SERVICE_UID__, 0o700)]:
     directory(filename, uid, mode)
 frozen_packet = json.loads(subprocess.check_output(['/usr/bin/python3', '-I', str(packet / 'acceptance/helpers/verify-frozen-packet.py'), '--approved-__PKT_LABEL__-frozen-packet-readback'], env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, timeout=120))
 verify_manifest(base / 'OWNED-SHA256SUMS', base)
@@ -139,14 +138,14 @@ frozen_s0 = json.loads(frozen_s0_bytes)
 if binding['schemaVersion'] != 'himawari.__PKT_LABEL__-change-bindings.v1' or binding['status'] != 'frozen-approved' or not binding['approvals']['packageRef'] or any(value is None or isinstance(value, str) and value.startswith(('S0_DB:', 'PENDING:', 'EXECUTION_OUTPUT:', 'REPLACE_')) for value in binding['identity'].values()):
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_FROZEN_BINDING_REQUIRED')
 fixed_paths = {'oldPrefix': '__PKT_OLD_PREFIX__', 'newPrefix': '/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__', 'config': str(configuration), 'stateRoot': '/var/lib/himawari/state', 'database': '/var/lib/himawari/state/data/product.sqlite', 'evidenceRoot': str(evidence), 'newOperations': str(operations)}
-if any(binding['paths'][key] != value for key, value in fixed_paths.items()) or binding['service']['pairSupervisor'] != old_pair_supervisor or binding['service']['newPrepareHelper'] != str(operations / 'cloud-protected-prepare.mjs') or binding['service']['newRuntimeProtectionFile'] != str(operations / 'runtime-protection.json') or binding['service']['workerTokenFile'] != '/var/lib/himawari/state/secrets/worker-token.json':
+if any(binding['paths'][key] != value for key, value in fixed_paths.items()) or binding['service']['pairSupervisor'] != old_pair_supervisor or binding['service']['workerTokenFile'] != '/var/lib/himawari/state/secrets/worker-token.json':
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_FROZEN_PATH_CHANGED')
 if sha(regular(node)) != '__PKT_NODE_SHA256__' or sha(regular(fragment)) != binding['service']['oldUnitSha256'] or binding['service']['oldUnitSha256'] != frozen_s0['service']['unitFragmentSha256']:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_LOCKED_NODE_OR_ORIGINAL_UNIT_CHANGED')
 configuration_bytes = regular(configuration, __PKT_SERVICE_UID__, 0o600)
 original_configuration_bytes = regular(evidence / 'original-config.json', __PKT_SERVICE_UID__, 0o600)
-if 'configurationChange' in binding or sha(original_configuration_bytes) != binding['service']['oldConfigSha256'] or binding['service']['oldConfigSha256'] != frozen_s0['service']['configurationSha256'] or configuration_bytes == original_configuration_bytes:
-    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_PREPARED_CONFIG_REQUIRED_BEFORE_EXECSTARTPRE')
+if 'configurationChange' in binding or sha(original_configuration_bytes) != binding['service']['oldConfigSha256'] or binding['service']['oldConfigSha256'] != frozen_s0['service']['configurationSha256']:
+    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_CONFIG_CHANGED')
 original_configuration = json.loads(original_configuration_bytes)
 current_configuration = json.loads(configuration_bytes)
 def static_root_configuration(original):
@@ -162,6 +161,7 @@ def static_root_configuration(original):
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED')
     expected = copy.deepcopy(original)
     expected['http'].pop('staticRoot', None)
+    expected.pop('capabilityDeployment', None)
     for path, keys in json.loads('__PKT_RETIRED_CONFIGURATION_JSON__').items():
         section = expected
         for part in path.split('.'):
@@ -190,31 +190,26 @@ def static_root_configuration(original):
 static_root_config = static_root_configuration(original_configuration)
 static_root_config_bytes = (json.dumps(static_root_config, indent=2, ensure_ascii=False) + '\n').encode()
 static_root_config_sha = sha(static_root_config_bytes)
-__PKT_WHEN_FIRST_TOOLS__
-if {key: value for key, value in current_configuration.items() if key != 'capabilityDeployment'} != {key: value for key, value in static_root_config.items() if key != 'capabilityDeployment'} or 'capabilityDeployment' in original_configuration or not isinstance(current_configuration.get('capabilityDeployment'), dict):
-__PKT_OTHERWISE__
-if {key: value for key, value in current_configuration.items() if key != 'capabilityDeployment'} != {key: value for key, value in static_root_config.items() if key != 'capabilityDeployment'} or current_configuration['capabilityDeployment'] == original_configuration['capabilityDeployment']:
-__PKT_END_WHEN__
+if current_configuration != static_root_config or configuration_bytes != static_root_config_bytes:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_UNAPPROVED_CONFIG_FIELD_CHANGED')
 original_properties = show()
 if original_properties['ActiveState'] != 'inactive' or original_properties['MainPID'] != '0' or original_properties['FragmentPath'] != str(fragment):
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_SERVICE_NOT_STOPPED')
 maintenance_reports = {}
-for name, action in [('s3_copy51-result.json', 'S3_COPY51'), ('s7_config_apply-result.json', 'S7_CONFIG_APPLY'), ('s7_catalog_upgrade-result.json', 'S7_CATALOG_UPGRADE')]:
+for name, action in [('s3_copy51-result.json', 'S3_COPY51'), ('s7_config_apply-result.json', 'S7_CONFIG_APPLY')]:
     report_bytes = regular(evidence / name, __PKT_SERVICE_UID__, 0o600)
     report = json.loads(report_bytes)
     if report['passed'] is not True or report['action'] != action or report['bindingSha256'] != sha(binding_bytes):
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_MAINTENANCE_NOT_VERIFIED:' + action)
     maintenance_reports[action] = (report, sha(report_bytes))
-upgrade_report, upgrade_report_sha256 = maintenance_reports['S7_CATALOG_UPGRADE']
 config_apply_report = maintenance_reports['S7_CONFIG_APPLY'][0]
-for report, key, filename in [(maintenance_reports['S3_COPY51'][0], 'before', 's3-copy-before__PKT_CURRENT_SCHEMA__.json'), (config_apply_report, 'state', 's7-preswitch-state.json'), (config_apply_report, 'preupgradeAuthorization', 's7-preupgrade-authorization.json'), (config_apply_report, 'configuration', 's7-config-apply.json'), (config_apply_report, 'authorization', 's7-static-root-authorization.json'), (upgrade_report, 'catalogBefore', 's7-catalog-before.json'), (upgrade_report, 'prepare', 's7-catalog-prepare-command.json'), (upgrade_report, 'plan', 's7-catalog-plan-command.json'), (upgrade_report, 'upgrade', 's7-catalog-upgrade-command.json'), (upgrade_report, 'catalogAfter', 's7-catalog-after.json'), (upgrade_report, 'after', 's7-catalog-after__PKT_TARGET_SCHEMA__.json'), (upgrade_report, 'postUpgradeState', 's7-post-upgrade-state.json')]:
+for report, key, filename in [(maintenance_reports['S3_COPY51'][0], 'before', 's3-copy-before__PKT_CURRENT_SCHEMA__.json'), (config_apply_report, 'state', 's7-preswitch-state.json'), (config_apply_report, 'preupgradeAuthorization', 's7-preupgrade-authorization.json'), (config_apply_report, 'configuration', 's7-config-apply.json'), (config_apply_report, 'authorization', 's7-static-root-authorization.json'), (config_apply_report, 'after', 's7-config-apply-after__PKT_TARGET_SCHEMA__.json')]:
     if report[key]['path'] != str(evidence / filename) or report[key]['sha256'] != sha(regular(evidence / filename, __PKT_SERVICE_UID__, 0o600)):
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_MAINTENANCE_EVIDENCE_CHANGED:' + filename)
 original_sha = binding['service']['oldConfigSha256']
 config_apply = json_file(evidence / 's7-config-apply.json', __PKT_SERVICE_UID__, 0o600)
 static_root_authorization = json_file(evidence / 's7-static-root-authorization.json', __PKT_SERVICE_UID__, 0o600)
-if config_apply != {'path': str(configuration), 'beforeSha256': original_sha, 'afterSha256': static_root_config_sha, 'bytes': len(static_root_config_bytes)} or static_root_authorization['passed'] is not True or static_root_authorization['configurationSha256'] != static_root_config_sha or static_root_authorization['authorization'] != frozen_s0['authorization'] or upgrade_report['catalogBefore']['sha256'] == '':
+if config_apply != {'path': str(configuration), 'beforeSha256': original_sha, 'afterSha256': static_root_config_sha, 'bytes': len(static_root_config_bytes)} or static_root_authorization['passed'] is not True or static_root_authorization['configurationSha256'] != static_root_config_sha or static_root_authorization['authorization'] != frozen_s0['authorization']:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_STATIC_ROOT_CONFIGURATION_NOT_VERIFIED')
 authorization = json_file(evidence / 's7-preupgrade-authorization.json', __PKT_SERVICE_UID__, 0o600)
 verification = config_apply_report['authorizationVerification']
@@ -235,46 +230,9 @@ def authority_at_stop(frozen, observed):
     if not isinstance(observed, dict) or 'fencingToken' not in observed or {**observed, 'fencingToken': frozen['fencingToken']} != frozen or type(observed['fencingToken']) is not int or observed['fencingToken'] < frozen['fencingToken']:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_STOPPED_AUTHORITY_CHANGED')
     return observed
-def catalog_report_changed(catalog, refs, new_refs, configuration_sha256):
-    if set(catalog) != {'preparedConfigurationSha256', 'snapshotSha256', 'planDigest', 'upgraded', 'upgradeAuditBefore', 'upgradeAudit'}:
-        return True
-    audit_before = catalog['upgradeAuditBefore']
-    expected_audit = sorted(('owner.capability.register:' if ref in new_refs else 'owner.capability.upgrade:') + ref + ':completed' for ref in refs)
-    return catalog['preparedConfigurationSha256'] != configuration_sha256 or sorted(entry['capabilityRef'] for entry in catalog['upgraded']) != refs or catalog['upgradeAudit'][:len(audit_before)] != audit_before or sorted(entry['action'] + ':' + entry['targetRef'] + ':' + entry['outcome'] for entry in catalog['upgradeAudit'][len(audit_before):]) != expected_audit
-def catalog_not_strict(strict, refs, new_refs):
-    if sorted(item['capabilityRef'] for item in strict) != refs:
-        return True
-    for item in strict:
-        registered_now = item['capabilityRef'] in new_refs
-        if item['lifecycle'] != 'active' or item['pendingDeclaration'] is not None or item['declarationEqualsSnapshot'] is not True or item['qualificationEqualsSnapshot'] is not True or item['unrevokedHandles'] != 0:
-            return True
-        if item['transitionOutcome'] != (None if registered_now else 'activated') or (registered_now and item['rollbackIntegrity'] is not None):
-            return True
-    return False
-catalog = upgrade_report['catalog']
-existing_refs = sorted(capability['capabilityRef'] for capability in frozen_s0['authorization']['capabilities'])
-__PKT_WHEN_FIRST_TOOLS__
-new_refs = sorted(__PKT_NEW_CAPABILITY_REFS_JSON__)
-refs = sorted(existing_refs + new_refs)
-if existing_refs or not new_refs or len(set(new_refs)) != len(new_refs) or refs != new_refs:
-__PKT_OTHERWISE__
-new_refs = []
-refs = existing_refs
-if refs != ['himawari.pi-coding', 'himawari.public-fetch', 'himawari.public-search']:
-__PKT_END_WHEN__
-    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_CAPABILITY_SET_CHANGED')
-if catalog_report_changed(catalog, refs, new_refs, sha(configuration_bytes)):
-    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_CATALOG_UPGRADE_NOT_VERIFIED')
-snapshot_path = '/var/lib/himawari/state/deployment/capability-deployment.json'
-snapshot_bytes = regular(Path(snapshot_path), __PKT_SERVICE_UID__, 0o600)
-if current_configuration['capabilityDeployment'] != {'snapshotPath': snapshot_path, 'sha256': 'sha256:' + sha(snapshot_bytes)} or catalog['snapshotSha256'] != sha(snapshot_bytes):
-    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_PREPARED_SNAPSHOT_CHANGED')
-catalog_after = json_file(evidence / 's7-catalog-after.json', __PKT_SERVICE_UID__, 0o600)
-if catalog_after['authorization']['directoryGrants'] != frozen_s0['authorization']['directoryGrants'] or catalog_after['workspace'] != frozen_s0['workspace'] or catalog_not_strict(catalog_after['strict'], refs, new_refs):
-    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_UPGRADED_CATALOG_NOT_STRICT')
 stopped_authority = authority_at_stop(binding['authority'], json_file(evidence / 's3-copy-before__PKT_CURRENT_SCHEMA__.json', __PKT_SERVICE_UID__, 0o600).get('authority'))
 state = json_file(evidence / 's7-preswitch-state.json', __PKT_SERVICE_UID__, 0o600)
-upgraded_state = json_file(evidence / 's7-catalog-after__PKT_TARGET_SCHEMA__.json', __PKT_SERVICE_UID__, 0o600)
+upgraded_state = json_file(evidence / 's7-config-apply-after__PKT_TARGET_SCHEMA__.json', __PKT_SERVICE_UID__, 0o600)
 for value, schema in [(state, __PKT_CURRENT_SCHEMA__), (upgraded_state, __PKT_TARGET_SCHEMA__)]:
     if value['schema']['current'] != schema or value['schema']['minimumWriter'] != schema or value['gate']['unresolvedReservedCount'] != 0 or value['gate']['nonTerminalRunCount'] != 0 or value['authority'] != stopped_authority:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_SCHEMA_GATE_OR_AUTHORITY_CHANGED')
@@ -283,12 +241,6 @@ if upgraded_state['history'] != state['history']:
 for key, expected in binding['identity'].items():
     if upgraded_state['identity'].get(key, upgraded_state['authority'].get(key)) != expected:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_PRESWITCH_IDENTITY_CHANGED:' + key)
-post_upgrade_state = json_file(evidence / 's7-post-upgrade-state.json', __PKT_SERVICE_UID__, 0o600)
-if post_upgrade_state['schemaVersion'] != 'himawari.__PKT_LABEL__-change-post-upgrade-state.v1' or post_upgrade_state['action'] != 'S7_CATALOG_UPGRADE' or post_upgrade_state['deploymentId'] != binding['identity']['deploymentId'] or post_upgrade_state['schemaSequence'] != __PKT_TARGET_SCHEMA__ or post_upgrade_state['schemaMinimumWriter'] != __PKT_TARGET_SCHEMA__ or post_upgrade_state['migrationCount'] != __PKT_TARGET_SCHEMA__ or post_upgrade_state['integrityCheck'] != 'ok' or post_upgrade_state['foreignKeys'] != 'ok':
-    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_POST_UPGRADE_STATE_FAILED')
-qualification_run = json_file(qualification / 'acceptance-evidence/run-report.json')
-if qualification_run['passed'] is not True or qualification_run['profile'] != 'cloud-__PKT_LABEL__-change' or qualification_run['scratchDeleted'] is not True or qualification_run['scratchCleanupPending'] is not False or qualification_run['acceptanceUid'] != __PKT_SERVICE_UID__ or qualification_run['runnerErrors']:
-    raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_COMPLETE_S6_REQUIRED')
 for filename in ['s7-orchestration.started.json', 's7-startup-preflight.json', 's7-startup-verification.json', 's7-orchestration-result.json', 's7-original-unit.service']:
     if (evidence / filename).exists() or (evidence / filename).is_symlink():
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_UNIQUE_NEW_ATTEMPT_REQUIRED')
@@ -297,11 +249,9 @@ if b'REPLACE_' in new_fragment or b'S0_DB:' in new_fragment:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_FINAL_UNIT_REQUIRED')
 if sha(new_fragment) != binding['service']['newUnitSha256']:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_UNIT_NOT_BOUND')
-for filename in ['cloud-protected-prepare.mjs', 'cloud-system-tool-bindings.mjs', 'cloud-capability-manifest.mjs', 'runtime-protection.json']:
-    regular(operations / filename)
 regular(Path(binding['service']['workerTokenFile']), __PKT_SERVICE_UID__, 0o600)
 initial_enabled = subprocess.run(['/usr/bin/systemctl', 'is-enabled', unit], capture_output=True, text=True, timeout=15).stdout.strip()
-orchestration = {'schemaVersion': 'himawari.__PKT_LABEL__-change-switch-orchestration.v1', 'passed': False, 'bindingSha256': sha(binding_bytes), 'frozenPacketReadback': frozen_packet, 'catalogUpgrade': {'reportSha256': upgrade_report_sha256, 'preparedConfigurationSha256': catalog['preparedConfigurationSha256'], 'snapshotSha256': catalog['snapshotSha256'], 'planDigest': catalog['planDigest'], 'upgraded': catalog['upgraded']}, 'startedAt': time.time(), 'commands': [], 'errors': [], 'oldProperties': original_properties, 'oldEnabledState': initial_enabled, 'unitSwitched': False, 'startRequested': False, 'rollbackPerformed': False, 'rootFreeBeforeBytes': os.statvfs('/').f_bavail * os.statvfs('/').f_frsize}
+orchestration = {'schemaVersion': 'himawari.__PKT_LABEL__-change-switch-orchestration.v1', 'passed': False, 'bindingSha256': sha(binding_bytes), 'frozenPacketReadback': frozen_packet, 'startedAt': time.time(), 'commands': [], 'errors': [], 'oldProperties': original_properties, 'oldEnabledState': initial_enabled, 'unitSwitched': False, 'startRequested': False, 'rollbackPerformed': False, 'rootFreeBeforeBytes': os.statvfs('/').f_bavail * os.statvfs('/').f_frsize}
 retain_json(evidence / 's7-orchestration.started.json', {'bindingSha256': sha(binding_bytes), 'startedAt': orchestration['startedAt']})
 try:
     published = []
@@ -312,8 +262,8 @@ try:
         published.append(retain(destination, regular(base / filename), __PKT_SERVICE_GID__, 0o640))
     orchestration['publishedHelpers'] = published
     preflight = json.loads(run([node, '--no-global-search-paths', operations / 'S7-startup-readback.mjs', '--preflight'], 's7-preflight', service=True))
-    if preflight['passed'] is not True or preflight['signatureVerified'] is not True or preflight['liveHostVerified'] is not True or preflight['runtimeProtectionVerified'] is not True or preflight['configurationSha256'] != sha(configuration_bytes) or preflight['catalogUpgradeSha256'] != upgrade_report_sha256 or preflight['catalog']['authority'] != stopped_authority or preflight['catalog']['upgraded'] != catalog['upgraded'] or preflight['catalog']['authorization']['directoryGrants'] != frozen_s0['authorization']['directoryGrants'] or preflight['catalog']['workspace'] != frozen_s0['workspace']:
-        raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_SIGNED_RUNTIME_PREFLIGHT_FAILED')
+    if preflight['passed'] is not True or preflight['configurationSha256'] != sha(configuration_bytes) or preflight['catalog']['authority'] != stopped_authority or preflight['catalog']['authorization']['directoryGrants'] != frozen_s0['authorization']['directoryGrants'] or preflight['catalog']['workspace'] != frozen_s0['workspace']:
+        raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_RUNTIME_PREFLIGHT_FAILED')
     retain_json(evidence / 's7-startup-preflight.json', preflight, __PKT_SERVICE_GID__, 0o640)
     orchestration['originalUnit'] = retain(evidence / 's7-original-unit.service', regular(fragment))
     destination = Path(str(fragment) + '.__PKT_LABEL__-__PKT_DATE_COMPACT__.next')
@@ -326,8 +276,8 @@ try:
     switched = show()
     expected_properties = {'FragmentPath': str(fragment), 'User': 'himawari-prod', 'Group': 'himawari-prod', 'UMask': '0022', 'WorkingDirectory': '/var/lib/himawari/state', 'NoNewPrivileges': 'yes', 'CapabilityBoundingSet': '', 'AmbientCapabilities': '', 'KillMode': 'mixed', 'TimeoutStopUSec': '35s', 'Restart': 'on-failure', 'UnsetEnvironment': 'TMPDIR'}
     environment = dict(value.split('=', 1) for value in shlex.split(switched['Environment']) if '=' in value)
-    expected_environment = {'PATH': '/opt/himawari/node/bin:/usr/bin:/bin', 'HOME': '/var/lib/himawari/state', 'LANG': 'C.UTF-8', 'HIMAWARI_RUNTIME_PROTECTION_FILE': str(operations / 'runtime-protection.json')}
-    if any(switched[key] != value for key, value in expected_properties.items()) or environment != expected_environment or switched['ActiveState'] != 'inactive' or switched['MainPID'] != '0' or str(operations / 'cloud-protected-prepare.mjs') not in switched['ExecStartPre'] or str(operations / 'pair-supervisor.mjs') not in switched['ExecStart'] or binding['paths']['newPrefix'] not in switched['ExecStart']:
+    expected_environment = {'PATH': '/opt/himawari/node/bin:/usr/bin:/bin', 'HOME': '/var/lib/himawari/state', 'LANG': 'C.UTF-8'}
+    if any(switched[key] != value for key, value in expected_properties.items()) or environment != expected_environment or switched['ActiveState'] != 'inactive' or switched['MainPID'] != '0' or switched['ExecStartPre'] or str(operations / 'pair-supervisor.mjs') not in switched['ExecStart'] or binding['paths']['newPrefix'] not in switched['ExecStart']:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_EFFECTIVE_UNIT_CHANGED')
     orchestration['switchedProperties'] = switched
     orchestration['newUnitSha256'] = sha(new_fragment)
@@ -360,7 +310,7 @@ try:
     orchestration['invocationId'] = invocation
     orchestration['journal'] = retain(evidence / 's7-invocation-journal.jsonl', journal)
     startup = json.loads(run([node, '--no-global-search-paths', operations / 'S7-startup-readback.mjs', '--startup', invocation], 's7-startup-readback', service=True, stdin=journal))
-    if startup['schemaVersion'] != 'himawari.__PKT_LABEL__-change-startup-verification.v1' or startup['passed'] is not True or startup['signatureVerified'] is not True or startup['liveHostVerified'] is not True or startup['currentEpoch'] != stopped_authority['authorityEpoch'] or startup['currentFencingToken'] <= stopped_authority['fencingToken'] or startup['catalogUpgradeSha256'] != upgrade_report_sha256 or startup['catalog']['authority']['fencingToken'] != startup['currentFencingToken'] or startup['catalog']['upgraded'] != catalog['upgraded'] or startup['catalog']['authorization']['directoryGrants'] != frozen_s0['authorization']['directoryGrants'] or startup['catalog']['workspace'] != frozen_s0['workspace']:
+    if startup['schemaVersion'] != 'himawari.__PKT_LABEL__-change-startup-verification.v1' or startup['passed'] is not True or startup['currentEpoch'] != stopped_authority['authorityEpoch'] or startup['currentFencingToken'] <= stopped_authority['fencingToken'] or startup['catalog']['authority']['fencingToken'] != startup['currentFencingToken'] or startup['catalog']['authorization']['directoryGrants'] != frozen_s0['authorization']['directoryGrants'] or startup['catalog']['workspace'] != frozen_s0['workspace']:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_INDEPENDENT_STARTUP_READBACK_FAILED')
     doctor = run([Path(binding['paths']['newPrefix']) / 'bin/himawari', 'doctor', '--config', configuration], 's7-doctor', service=True)
     verified_doctor = json.loads(run([node, '--no-global-search-paths', operations / 'verify-doctor.mjs', '-', binding['identity']['deploymentId']], 's7-doctor-verify', service=True, stdin=doctor))
@@ -377,7 +327,7 @@ try:
     orchestration['finalProperties'] = final
     orchestration['passed'] = True
 except Exception as error:
-    orchestration['errors'].append({'type': type(error).__name__, 'code': str(error) if isinstance(error, RuntimeError) else '__PKT_LABEL_UPPER___SWITCH_EXECUTION_FAILED'})
+    orchestration['errors'].append({'type': type(error).__name__, 'code': str(error) if isinstance(error, RuntimeError) else '__PKT_LABEL_UPPER___SWITCH_EXECUTION_FAILED', **({} if isinstance(error, RuntimeError) else {'detail': repr(error)[:300]})})
     if orchestration['startRequested']:
         stopped = subprocess.run(['/usr/bin/systemctl', 'stop', unit], capture_output=True, timeout=45)
         orchestration['stopOnFailure'] = {'exitCode': stopped.returncode, 'properties': show()}

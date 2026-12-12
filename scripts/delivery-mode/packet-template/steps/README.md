@@ -10,9 +10,9 @@
 
 整套自动流程由 Andy 在 Mac 的仓库根目录运行 `bash scripts/delivery-mode/deploy.sh <操作包目录>`，它依次运行下面各步，遇到第一个失败就停，并打印 `DEPLOY_STOPPED_AT <步骤名> exit=<退出码>`：
 
-`S1_TRANSPORT` → `S1_INSTALL` → `S6_ACCEPTANCE` → `S6_PUBLISH_MATERIALS` → `S6_FINALIZE_BINDINGS` → `S6_SIGN` → `S6_RUNTIME_PROTECTION` → `S1_COPY_CHECK` → `S2_STOP` → `S3_COPY51` → `S7_CONFIG_APPLY` → `S7_CATALOG_UPGRADE` → `S7_SWITCH_START`
+`S1_TRANSPORT` → `S1_INSTALL` → `S6_COMPUTER_CHECK` → `S1_COPY_CHECK` → `S2_STOP` → `S3_COPY51` → `S7_CONFIG_APPLY` → `S7_SWITCH_START`
 
-验收和签名都在停服前做，旧版本照常服务；停服后只剩备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、能力升级（`S7_CATALOG_UPGRADE`）、切换启动并检查健康（`S7_SWITCH_START`）四步。原先停服后的服务环境读一次（`S6_READ`）、数据库状态（`S7_DB_STATUS`）和启动后读回（`S8_READBACK`）已删掉：前两步的读取并进 `S7_CONFIG_APPLY`，恢复点校验本来就在 `S7_CATALOG_UPGRADE` 里做。
+电脑检查在停服前做，旧版本照常服务；停服后只剩备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、切换启动并检查健康（`S7_SWITCH_START`）三步。原先停服后的服务环境读一次（S6_READ）、数据库状态（S7_DB_STATUS）和启动后读回（S8_READBACK）已删掉，前两步的读取并进 `S7_CONFIG_APPLY`；2026-12-12 删沙箱编程路线时，沙箱验收、签名、运行目录保护和能力升级（S6_ACCEPTANCE、S6_PUBLISH_MATERIALS、S6_FINALIZE_BINDINGS、S6_SIGN、S6_RUNTIME_PROTECTION、S7_CATALOG_UPGRADE）也一起删掉。
 
 需要单独运行一步时（例如某一步被拒绝后重试），在仓库根目录逐步运行，每次一个动作：
 
@@ -20,7 +20,7 @@
 bash <操作包目录>/steps/run-user-step.sh <动作>
 ```
 
-`deploy.sh` 也是对每一步调用这个逐步脚本。`deploy.sh` 先在本地运行 `inputs/check-packet-consistency.py`（包自带的一致性检查脚本）核对包内的清单、摘要和身份字段（云端验收输入清单、各目录的 `OWNED-SHA256SUMS`、探针脚本写死的摘要等），不通过就不连接服务器。随后本地转交 [run-user-step.sh](run-user-step.sh) 和 [run-local-step.py](run-local-step.py)；`run-local-step.py` 调用 [packet-common.py](packet-common.py) 的 `verify_frozen` 核对冻结清单：读取 `freeze-manifest.json` 和 `inputs/bindings.json`，要求批准引用一致，清单列出的每个文件的字节数和 SHA-256（由文件内容算出的固定长度指纹，内容变一个字节指纹就变）都必须一致，且包内不能多出文件（例如 macOS 生成的 `._*` 或 `.DS_Store`），不一致就不连接服务器。唯一不算包内容的是包根目录下的 `run-logs/`：`deploy.sh` 在冻结之后把终端输出写进这里，S1 传输也只发送冻结清单列出的文件。然后它经 SSH（加密的远程登录）连接 `root@__PKT_ADDRESS__`，在远端先核对主机名是 `__PKT_HOSTNAME__`、用户是 root、远端冻结清单 SHA 和入口脚本 SHA，再执行。
+`deploy.sh` 也是对每一步调用这个逐步脚本。`deploy.sh` 先在本地运行 `inputs/check-packet-consistency.py`（包自带的一致性检查脚本）核对包内的清单、摘要和身份字段（各目录的 `OWNED-SHA256SUMS` 等），不通过就不连接服务器。随后本地转交 [run-user-step.sh](run-user-step.sh) 和 [run-local-step.py](run-local-step.py)；`run-local-step.py` 调用 [packet-common.py](packet-common.py) 的 `verify_frozen` 核对冻结清单：读取 `freeze-manifest.json` 和 `inputs/bindings.json`，要求批准引用一致，清单列出的每个文件的字节数和 SHA-256（由文件内容算出的固定长度指纹，内容变一个字节指纹就变）都必须一致，且包内不能多出文件（例如 macOS 生成的 `._*` 或 `.DS_Store`），不一致就不连接服务器。唯一不算包内容的是包根目录下的 `run-logs/`：`deploy.sh` 在冻结之后把终端输出写进这里，S1 传输也只发送冻结清单列出的文件。然后它经 SSH（加密的远程登录）连接 `root@__PKT_ADDRESS__`，在远端先核对主机名是 `__PKT_HOSTNAME__`、用户是 root、远端冻结清单 SHA 和入口脚本 SHA，再执行。
 
 每次运行在 `.ci-output/production/__PKT_DATE__-__PKT_LABEL__-change-execution-01/` 留下完整终端输出（`<动作>.<时间>.console.txt`）和回执（`<动作>.<时间>.json`，记录命令、退出码、本地冻结 SHA 和入口 SHA）。包装原样返回远端退出码；非零就停下，不运行下一步。
 
@@ -34,9 +34,9 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 - 运输目录 `/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/packet` 的冻结清单 SHA 与参数相同，清单内每个文件字节不变，批准引用是 `round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed`。
 - 操作目录 `/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__` 里由 S1 发布的每个文件仍与冻结包一致。
 - S1 报告 `s1-result.json` 存在且 passed。
-- 除 `S1_COPY_CHECK`、`S2_STOP`、`S6_ACCEPTANCE` 和四个签名步骤外，服务必须是 inactive（systemd 报告的“未运行”状态）、MainPID 0（主进程号为 0，即没有主进程）。
+- 除 `S1_COPY_CHECK`、`S2_STOP` 和 `S6_COMPUTER_CHECK` 外，服务必须是 inactive（systemd 报告的“未运行”状态）、MainPID 0（主进程号为 0，即没有主进程）。
 
-每次执行在证据根 `/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence` 独占写入 `step-<动作>-<时间>-started.json`、标准输出、标准错误和 `-result.json`。共用的文件检查函数在 [packet-common.py](packet-common.py)。维护类动作（`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_CATALOG_UPGRADE`、`S9_SIDECAR_TIDY`、`S9_RAW_RESTORE51`）以生产账号 `himawari-prod` 运行 `maintenance/run-maintenance.mjs`。
+每次执行在证据根 `/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence` 独占写入 `step-<动作>-<时间>-started.json`、标准输出、标准错误和 `-result.json`。共用的文件检查函数在 [packet-common.py](packet-common.py)。维护类动作（`S3_COPY51`、`S7_CONFIG_APPLY`、`S9_SIDECAR_TIDY`、`S9_RAW_RESTORE51`）以生产账号 `himawari-prod` 运行 `maintenance/run-maintenance.mjs`。
 
 [返回导航](#第十二次变更的逐步执行入口)
 
@@ -67,17 +67,12 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 | `S1_INSTALL` | 发布运输目录、操作目录和证据根，安装新版本。 |
 | `S2_STOP` | 保存原配置、unit（systemd 系统服务定义文件）、快照和启动证明，停止第十一次部署的服务，确认没有残留的服务进程。 |
 | `S3_COPY51` | 以生产账号持锁原样复制 Schema 56 数据库和加密 Payload（加密保存的对话内容文件），作为唯一恢复点 `__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema56`；证据是 `s3-copy-before56.json` 和 `s3-copy-after56.json`。 |
-| `S6_ACCEPTANCE` | 有限主机验收：专用普通账号、新虚构工作区、临时数据；范围和限制同前几次，覆盖三个能力（Pi、搜索、读网页）。需要用户对第十二次的批准（G180）。 |
-| `S6_PUBLISH_MATERIALS` | 发布验收材料和签署辅助文件。 |
-| `S6_FINALIZE_BINDINGS` | 按实际验收读回生成签署输入。 |
-| `S6_SIGN` | 用首次部署的同一签署身份签新版本。 |
-| `S6_RUNTIME_PROTECTION` | 发布新的运行保护文件和运行时指纹缓存（`runtime-fingerprints.json`，root 属主、权限 0644，没产出就失败）。 |
+| `S6_COMPUTER_CHECK` | 以 root 运行 [S6-computer-check.mjs](../acceptance/S6-computer-check.mjs)：经正在运行的每人一台电脑服务，用两台检查专用的电脑核对能跑命令、跑在 gVisor 里、文件在两次调用之间保留、两台电脑互相看不到文件、没给可访问网站时上不了网，再把新版本目录挂进电脑，用新版本的编程工具程序写读一个文件。合并前 `.github/workflows/user-computer.yml` 在真 Docker 和 gVisor 上跑同一个脚本。 |
 | `S7_CONFIG_APPLY` | 服务停着时：要求 `S3_COPY51` 已通过、当前配置等于原配置；先用新版本的维护程序读一次数据库（Schema 56、没有未结束的 Run，存为 `s7-preswitch-state.json`）和升级前的授权（`s7-preupgrade-authorization.json`），再在 `/etc/himawari/config.json.next`（权限 0600）写出只去掉了 `http.staticRoot` 的新配置，先用新版本的配置解析器检查（静态目录是新值、文件和解析结果里都没有 `budgets`），通过后改名替换，再读回核对；数据库不升级，换配置后再读一次，要求 Schema 56、历史表与换配置前完全一样（`s7-config-apply-after56.json`）。见 [S7 说明](../systemd/P9-switch-start-readback.md)。 |
-| `S7_CATALOG_UPGRADE` | 服务停着时：要求 `S7_CONFIG_APPLY` 已通过；运行准备脚本（写第十二次快照、启动证明、最后切换配置里的 `capabilityDeployment`），再运行 `himawari capabilities upgrade-plan --reviewed` 和 `upgrade --confirm <计划摘要> --reviewed`：三个能力都只换运行程序，审计动作都是 `owner.capability.upgrade`。读回核对并写入 `s7-post-upgrade-state.json`（Schema 56，升级后读回 `s7-catalog-after56.json`）；不运行末尾的 `db status`，因此不会留下 `-wal`/`-shm` 附属文件。见 [S7 说明](../systemd/P9-switch-start-readback.md#能力升级与配置切换)。配置已准备过时改走续做分支，只读回、不重复升级，见 [从升级后的失败现场续做](../systemd/P9-switch-start-readback.md#从升级后的失败现场续做)。 |
-| `S7_SWITCH_START` | 核对 S6、`S7_CONFIG_APPLY` 和 `S7_CATALOG_UPGRADE` 的报告后，切换 unit 并启动；要求配置只比原配置改了 `S7_CONFIG_APPLY` 的那些字段和 `capabilityDeployment`。启动前的准备脚本再按严格检查读回启动绑定。 |
+| `S7_SWITCH_START` | 核对 S6 和 `S7_CONFIG_APPLY` 的报告后，切换 unit 并启动；要求配置只比原配置改了 `S7_CONFIG_APPLY` 的那些字段，并去掉了旧配置里的 `capabilityDeployment`；新 unit 没有启动前准备步骤。 |
 | `S2_INSPECT` | 只检查服务和进程是否都已停止，不停服、不删锁。S9 恢复控制文件前会自动调用。 |
 | `S9_SIDECAR_TIDY` | 仅在需要回退且数据库旁边留有 `-wal`/`-shm`（SQLite 的预写日志和共享内存文件）时，在 S9 回滚前以生产账号整理这两个附属文件；不删文件、不改数据，见 [附属文件整理](../maintenance/S9-rollback.md#附属文件整理)。 |
-| `S9_RAW_RESTORE51` | 仅在 Andy 具体批准后：先把当前数据（Schema 56）另存一份，再放回 S3 原样数据，能力登记随之回到 S0 的样子，见 [S9 恢复](../maintenance/S9-rollback.md)。 |
+| `S9_RAW_RESTORE51` | 仅在 Andy 具体批准后：先把当前数据（Schema 56）另存一份，再放回 S3 原样数据，见 [S9 恢复](../maintenance/S9-rollback.md)。 |
 | `S9_RAW_CONTROL51` | 仅在数据库恢复成功后：恢复第十一次部署的配置、unit、快照和启动证明，删除 `S7_CONFIG_APPLY` 或准备脚本中断时留下的 `.next` 临时文件；工作目录和授权不动。 |
 | `S9_TRANSPORT_PREFLIGHT`、`S9_TRANSPORT_APPLY` | 部署成功后清理临时传输材料，先预检再执行。 |
 

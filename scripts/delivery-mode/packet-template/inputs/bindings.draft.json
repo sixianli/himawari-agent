@@ -60,24 +60,7 @@
     "node": "/opt/himawari/node/bin/node",
     "nodeVersion": "v22.22.3",
     "nodeSha256": "__PKT_NODE_SHA256__",
-    "systemBwrapIdentity": {
-      "path": "/usr/bin/bwrap",
-      "sha256": "__PKT_SYSTEM_BWRAP_SHA256__"
-    },
-    "programBwrapIdentity": {
-      "path": "/usr/local/libexec/bubblewrap-0.11.2/bwrap",
-      "sha256": "20a3bdb6c1147f62a043a9d4d9c7873db233df40f11a0cc48731a16b97e008f3"
-    },
-    "serviceAccount": "himawari-prod",
-    "systemBwrap": {
-      "path": "/usr/bin/bwrap",
-      "sha256": "__PKT_SYSTEM_BWRAP_SHA256__"
-    },
-    "programBwrap": {
-      "path": "/usr/local/libexec/bubblewrap-0.11.2/bwrap",
-      "sha256": "20a3bdb6c1147f62a043a9d4d9c7873db233df40f11a0cc48731a16b97e008f3"
-    },
-    "apparmorRestrictUnprivilegedUserns": 1
+    "serviceAccount": "himawari-prod"
   },
   "paths": {
     "oldPrefix": "__PKT_OLD_PREFIX__",
@@ -112,10 +95,7 @@
     "oldUnitSha256": "S0_DB:service.unitFragmentSha256",
     "oldConfigSha256": "S0_DB:service.configurationSha256",
     "pairSupervisor": "__PKT_OLD_OPERATIONS__/pair-supervisor.mjs",
-    "workerTokenFile": "/var/lib/himawari/state/secrets/worker-token.json",
-    "newPrepareHelper": "/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/cloud-protected-prepare.mjs",
-    "newRuntimeProtectionFile": "/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/runtime-protection.json",
-    "newQualificationEvidenceRoot": "/var/lib/himawari/qualification/__PKT_LABEL__-__PKT_DATE_COMPACT__"
+    "workerTokenFile": "/var/lib/himawari/state/secrets/worker-token.json"
   },
   "smoke": {
     "designer": "Claude",

@@ -92,7 +92,7 @@ if [[ -n "$from_step" && "$from_step" != S2_STOP ]]; then
   result invalid-from-step OPTION 9
 fi
 if [[ "$acceptance_after_stop" == 1 && -n "$from_step" ]]; then
-  echo "DEPLOY_OPTIONS_CONFLICT: a deploy resumed from S2_STOP already ran S6_ACCEPTANCE before the stop" >&2
+  echo "DEPLOY_OPTIONS_CONFLICT: a deploy resumed from S2_STOP already ran S6_COMPUTER_CHECK before the stop" >&2
   result options-conflict OPTION 9
 fi
 
@@ -107,9 +107,9 @@ if [[ -z "$from_step" ]]; then
 fi
 
 stopped=0
-actions=(S1_TRANSPORT S1_INSTALL S6_ACCEPTANCE S6_PUBLISH_MATERIALS S6_FINALIZE_BINDINGS S6_SIGN S6_RUNTIME_PROTECTION S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_CATALOG_UPGRADE S7_SWITCH_START)
+actions=(S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)
 if [[ "$acceptance_after_stop" == 1 ]]; then
-  actions=(S1_TRANSPORT S1_INSTALL S1_COPY_CHECK S2_STOP S3_COPY51 S6_ACCEPTANCE S6_PUBLISH_MATERIALS S6_FINALIZE_BINDINGS S6_SIGN S6_RUNTIME_PROTECTION S7_CONFIG_APPLY S7_CATALOG_UPGRADE S7_SWITCH_START)
+  actions=(S1_TRANSPORT S1_INSTALL S1_COPY_CHECK S2_STOP S3_COPY51 S6_COMPUTER_CHECK S7_CONFIG_APPLY S7_SWITCH_START)
 fi
 if [[ -n "$from_step" ]]; then
   echo "DEPLOY_FROM_STEP $from_step"

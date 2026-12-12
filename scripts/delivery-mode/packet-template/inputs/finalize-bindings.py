@@ -18,8 +18,6 @@ head = '__PKT_COMMIT__'
 reviewed_ref = 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'
 recovery_contract = {'recoveryMethod': 'stopped-raw-copy-v1', 'recovery__PKT_CURRENT_SCHEMA__Id': '__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema__PKT_CURRENT_SCHEMA__'}
 workspace_plan = {'decisionRef': 'G90', 'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos']}
-strict_capability_keys = ['activeHealthy', 'versionMatchesSnapshot', 'operationsMatchSnapshot', 'scopesMatchSnapshot', 'costMatchesSnapshot', 'secretRefsMatchSnapshot', 'permissionRefsMatchSnapshot', 'declarationMatchesSnapshotExceptArtifact', 'snapshotIntegrityMatchesRunner', 'storedIntegrityMatchesDeclaration', 'runnerMatchesRecorded', 'integrityMatchesSnapshot', 'declarationInvariantMatchesSnapshot']
-new_capability_refs = __PKT_NEW_CAPABILITY_REFS_JSON__
 history_tables = ['runs', 'threads', 'thread_gateway_events', 'run_coordination_checkpoints', 'model_budget_accounts', 'model_budget_allocations', 'model_invocation_identities', 'run_payload_artifacts', 'capability_invocation_receipts', 'sandbox_execution_records', 'sandbox_release_receipts', 'sandbox_reservation_release_receipts']
 
 def require(condition, message):
@@ -86,56 +84,14 @@ def resolve(value, s0):
         return [resolve(item, s0) for item in value]
     return value
 
-def observed_identity(value, executable):
-    require(isinstance(value, dict) and set(value) == {'device', 'inode', 'uid', 'gid', 'mode'}, '__PKT_LABEL_UPPER___SYSTEM_TOOL_IDENTITY_SHAPE_INVALID')
-    require(all(isinstance(value[key], str) and re.fullmatch(r'[0-9]+', value[key]) for key in ['device', 'inode']) and int(value['inode']) > 0, '__PKT_LABEL_UPPER___SYSTEM_TOOL_FILE_IDENTITY_INVALID')
-    require(type(value['uid']) is int and value['uid'] == 0 and type(value['gid']) is int and value['gid'] >= 0, '__PKT_LABEL_UPPER___SYSTEM_TOOL_OWNER_INVALID')
-    require(isinstance(value['mode'], str) and re.fullmatch(r'[0-7]{4}', value['mode']), '__PKT_LABEL_UPPER___SYSTEM_TOOL_MODE_INVALID')
-    mode = int(value['mode'], 8)
-    require(not executable or mode & 0o111 and not mode & 0o022, '__PKT_LABEL_UPPER___SYSTEM_TOOL_MODE_UNSAFE')
-
-def system_tools(observed, binding):
-    names = {'bwrap', 'socat', 'bash', 'rg'}
-    require(observed['schema'] == 'himawari-cloud-system-tools-observation.v1' and observed['hostname'] == binding['host']['hostname'] == '__PKT_HOSTNAME__' and observed['platform'] == 'linux', '__PKT_LABEL_UPPER___SYSTEM_TOOLS_NOT_OBSERVED')
-    require(observed['verifierSha256'] == sha(bytes_of(root / 'signing/cloud-system-tool-bindings.mjs')), '__PKT_LABEL_UPPER___SYSTEM_TOOL_VERIFIER_CHANGED')
-    require(set(observed['systemToolPaths']) == names and set(observed['systemToolIdentities']) == names, '__PKT_LABEL_UPPER___SYSTEM_TOOL_SET_INVALID')
-    for name in names:
-        value = observed['systemToolIdentities'][name]
-        require(set(value) == {'requestedPath', 'realpath', 'identity', 'sha256', 'links'}, '__PKT_LABEL_UPPER___SYSTEM_TOOL_BINDING_SHAPE_INVALID')
-        require(observed['systemToolPaths'][name] == value['requestedPath'] == '/usr/bin/' + name and absolute(value['realpath']) and digest(value['sha256']), '__PKT_LABEL_UPPER___SYSTEM_TOOL_PATH_OR_DIGEST_INVALID')
-        observed_identity(value['identity'], True)
-        require(isinstance(value['links'], list) and len(value['links']) <= 40, '__PKT_LABEL_UPPER___SYSTEM_TOOL_LINKS_INVALID')
-        for link in value['links']:
-            require(set(link) == {'path', 'target', 'identity'} and absolute(link['path']) and text(link['target']), '__PKT_LABEL_UPPER___SYSTEM_TOOL_LINK_INVALID')
-            observed_identity(link['identity'], False)
-    for field in ['systemBwrap', 'systemBwrapIdentity']:
-        require(binding['host'][field] == {'path': '/usr/bin/bwrap', 'sha256': observed['systemToolIdentities']['bwrap']['sha256']}, '__PKT_LABEL_UPPER___SYSTEM_BWRAP_OBSERVATION_CHANGED')
-
 def authorization(s0, binding):
-    observations = s0['authorization']['capabilities']
     grants = s0['authorization']['directoryGrants']
-    first_tools = len(new_capability_refs) > 0
-    require(isinstance(observations, list) and (len(observations) > 0 or first_tools) and isinstance(grants, list) and len(grants) > 0, '__PKT_LABEL_UPPER___OLD_AUTHORIZATION_REQUIRED')
-    require(not first_tools or observations == [], '__PKT_LABEL_UPPER___FIRST_TOOLS_CAPABILITIES_ALREADY_REGISTERED')
-    capabilities = {}
-    workers = set()
-    for observation in observations:
-        require(text(observation['capabilityRef']) and text(observation['version']) and observation['capabilityRef'] not in capabilities and observation['status'] == 'active' and positive(observation['revision']), '__PKT_LABEL_UPPER___OLD_CAPABILITY_IDENTITY_INVALID')
-        require(observation['hostId'] == s0['identity']['hostId'] and text(observation['workerInstanceId']) and observation['runtimeRoot'] == binding['paths']['oldPrefix'] + '/lib/himawari-agent', '__PKT_LABEL_UPPER___OLD_CAPABILITY_RUNTIME_CHANGED')
-        for field in strict_capability_keys:
-            require(observation[field] is True, '__PKT_LABEL_UPPER___OLD_CAPABILITY_PREVIOUS_SHAPE_CHANGED:' + field)
-        require(all(digest(observation[field]) for field in ['runnerSha256', 'actualRunnerSha256', 'manifestInvariantDigest', 'registryRecordSha256']) and observation['runnerSha256'] == observation['actualRunnerSha256'], '__PKT_LABEL_UPPER___OLD_CAPABILITY_DIGEST_INVALID')
-        capabilities[observation['capabilityRef']] = observation
-        workers.add(observation['workerInstanceId'])
-    require(len(workers) == (0 if first_tools else 1), '__PKT_LABEL_UPPER___OLD_WORKER_IDENTITY_DIFFERENT')
+    require(set(s0['authorization']) == {'directoryGrants'} and isinstance(grants, list) and len(grants) > 0, '__PKT_LABEL_UPPER___OLD_AUTHORIZATION_REQUIRED')
     require(binding.get('workspace') == workspace_plan, '__PKT_LABEL_UPPER___G90_WORKSPACE_PLAN_CHANGED')
     require(len(grants) == 1, '__PKT_LABEL_UPPER___OLD_GRANT_SET_CHANGED')
     grant = grants[0]
     require(all(text(grant[field]) for field in ['routeKey', 'grantId', 'capabilityRef', 'capabilityVersion', 'canonicalRootId']) and grant['routeKey'] == workspace_plan['routeKey'], '__PKT_LABEL_UPPER___OLD_GRANT_IDENTITY_INVALID')
-    if first_tools:
-        require(grant['capabilityRef'] in new_capability_refs and grant['hostId'] == s0['identity']['hostId'], '__PKT_LABEL_UPPER___OLD_GRANT_CAPABILITY_CHANGED')
-    else:
-        require(grant['capabilityRef'] in capabilities and grant['capabilityVersion'] == capabilities[grant['capabilityRef']]['version'] and grant['hostId'] == s0['identity']['hostId'], '__PKT_LABEL_UPPER___OLD_GRANT_CAPABILITY_CHANGED')
+    require(grant['capabilityRef'] == 'himawari.pi-coding' and grant['capabilityVersion'] == '1.0.0' and grant['hostId'] == s0['identity']['hostId'], '__PKT_LABEL_UPPER___OLD_GRANT_CAPABILITY_CHANGED')
     require(positive(grant['revision']) and positive(grant['stateRevision']) and grant['revokedAt'] is None, '__PKT_LABEL_UPPER___OLD_GRANT_REVOKED_OR_REVISION_INVALID')
     require(all(grant[field] is True for field in ['readAllowed', 'hostMatchesRoute', 'rootMatchesSnapshot', 'currentlyUsable']) and date(grant['expiresAt']) > datetime.now(timezone.utc), '__PKT_LABEL_UPPER___OLD_GRANT_UNUSABLE')
     require(grant['grantId'] == workspace_plan['grantId'] and grant['displayPath'] == workspace_plan['canonicalPath'], '__PKT_LABEL_UPPER___G90_EXISTING_GRANT_CHANGED')
@@ -246,7 +202,6 @@ def materials(binding):
 
 require(not os.path.lexists(root / 'inputs/bindings.json') and not os.path.lexists(root / 'freeze-manifest.json'), '__PKT_LABEL_UPPER___BINDINGS_ALREADY_PUBLISHED')
 s0 = read('inputs/s0-db-readback.json')
-observed = read('inputs/system-tools-observed.json')
 npm = read('inputs/npm-observed.json')
 binding = resolve(read('inputs/bindings.draft.json'), s0)
 require('revision' not in binding, '__PKT_LABEL_UPPER___UNEXPECTED_REVISION_ANCESTRY')
@@ -266,7 +221,6 @@ require('configurationChange' not in binding, '__PKT_LABEL_UPPER___CONFIGURATION
 authorization(s0, binding)
 s0_host(s0, binding)
 old_config_anchors(s0)
-system_tools(observed, binding)
 npm_observation(npm, binding)
 materials(binding)
 unit = bytes_of(root / 'systemd/himawari-prod.service.draft')
@@ -274,7 +228,7 @@ require(b'REPLACE_' not in unit and b'S0_DB:' not in unit and b'PENDING:' not in
 require(binding['service'].get('newUnitSha256') in (None, sha(unit)), '__PKT_LABEL_UPPER___NEW_UNIT_SHA_CHANGED')
 binding['service']['newUnitSha256'] = sha(unit)
 binding.setdefault('inputReadbacks', {})
-for name in ['inputs/s0-db-readback.json', 'inputs/system-tools-observed.json', 'inputs/npm-observed.json']:
+for name in ['inputs/s0-db-readback.json', 'inputs/npm-observed.json']:
     binding['inputReadbacks'][name] = readbacks[root / name]['sha256']
 binding['status'] = 'ready-for-Claude-review'
 binding['approvals'].pop('freezeManifestSha256', None)

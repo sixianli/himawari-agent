@@ -708,7 +708,7 @@ db.exec("INSERT INTO command_results VALUES ('thread.create')");`,
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("db-size reports file size, the largest tables and payload bytes by purpose and day, without any conversation text", () => {
+  it("db-size reports file size, the largest tables, payload bytes by purpose, day, trace event type and operation kind, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const now = new Date().toISOString();
@@ -722,11 +722,14 @@ const [file, at] = [process.argv[1], process.argv[2]];
 const db = new DatabaseSync(file);
 db.exec("CREATE TABLE runs (id TEXT, created_at TEXT)");
 db.exec("CREATE TABLE payloads (ref TEXT, owner_id TEXT, agent_id TEXT, ciphertext BLOB, created_at TEXT)");
-db.exec("CREATE TABLE run_payload_artifacts (owner_id TEXT, agent_id TEXT, payload_ref TEXT, purpose TEXT)");
+db.exec("CREATE TABLE run_payload_artifacts (owner_id TEXT, agent_id TEXT, payload_ref TEXT, purpose TEXT, operation_key TEXT)");
+db.exec("CREATE TABLE trace_events (event_type TEXT, payload_ref TEXT, recorded_at TEXT)");
 db.prepare("INSERT INTO runs VALUES ('run:1', ?)").run(at);
 db.prepare("INSERT INTO payloads VALUES ('p1', 'o', 'a', zeroblob(2097152), ?)").run(at);
 db.prepare("INSERT INTO payloads VALUES ('p2', 'o', 'a', CAST('secret dinner' AS BLOB), ?)").run(at);
-db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p1', 'trace')");`,
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p1', 'trace', 'runtime:run:1:provider_request:runtime-payload-1')");
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p2', 'context', 'secret dinner')");
+db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);`,
         database,
         now,
       ],
@@ -741,9 +744,20 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p1', 'trace')");`,
     expect(child.stdout).toMatch(/OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+/);
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 2\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=1 2.0MB");
-    expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE unlinked rows=1 0.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=1 2.0MB`);
     expect(child.stdout).toContain(`OPS_DB_RUNS_DAY ${now.slice(0, 10)}=1`);
+    expect(child.stdout).toContain("OPS_DB_TRACE_TYPE all model.message rows=1 0.0MB largest=0KB");
+    expect(child.stdout).toContain("OPS_DB_TRACE_TYPE 7d model.message rows=1 0.0MB largest=0KB");
+    expect(child.stdout).toContain(
+      "OPS_DB_ARTIFACT_KIND all trace runtime:provider_request rows=1 2.0MB largest=2048KB",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_ARTIFACT_KIND 7d trace runtime:provider_request rows=1 2.0MB largest=2048KB",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_ARTIFACT_KIND all context other rows=1 0.0MB largest=0KB",
+    );
+    expect(child.stdout).toContain("OPS_DB_TRACE_ALSO_ARTIFACT rows=1");
     expect(child.stdout).not.toContain("secret dinner");
     expect(child.stdout).toContain("OPS_DONE");
   });
@@ -1721,7 +1735,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       /OPS_BACKUP_SERVICE himawari-backup-drill\.service ActiveState=active/,
     );
     expect(child.stdout).toContain(
-      "OPS_BACKUP_LATEST count=4 daily=2026-11-29T18:39:40Z pre-deploy=2026-11-29T07:58:11Z manual=none drill=2026-11-29T19:20:00Z",
+      "OPS_BACKUP_LATEST count=4 hourly=none daily=2026-11-29T18:39:40Z pre-deploy=2026-11-29T07:58:11Z manual=none drill=2026-11-29T19:20:00Z",
     );
     expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
@@ -1772,8 +1786,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       backupId: "auto-manual-20261129T090000000Z",
       snapshot: "e5f6a7b8",
       release: "2026-11-29-first",
+      databaseBytes: 2206203904,
+      uploadedBytes: 1048576,
+      seconds: 41.2,
       rows: { totalRows: 12345, tables: 40, largest: { owner_secret_table: 9000 } },
-      localRemoved: ["auto-daily-20261120T183900000Z"],
     };
     const { settings, tool, calls, systemdRun } = backupTool(
       directory,
@@ -1789,7 +1805,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toContain(
-      "OPS_BACKUP_RUN passed reason=manual snapshot=e5f6a7b8 release=2026-11-29-first backupId=auto-manual-20261129T090000000Z localRemoved=1",
+      "OPS_BACKUP_RUN passed reason=manual snapshot=e5f6a7b8 release=2026-11-29-first backupId=auto-manual-20261129T090000000Z databaseBytes=2206203904 uploadedBytes=1048576 seconds=41.2",
     );
     expect(child.stdout).not.toContain("owner_secret_table");
     expect(child.stdout).not.toContain("12345");

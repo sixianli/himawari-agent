@@ -22,7 +22,7 @@ function host(releaseName = "2026-11-25-db0859f5") {
   mkdirSync(serviceNode, { recursive: true });
   executable(
     path.join(serviceNode, "node"),
-    '#!/bin/sh\nid=""\nwhile [ $# -gt 0 ]; do [ "$1" = --backup-id ] && id=$2; shift; done\nprintf \'{"fullIntegrityCheck":"ok","backupId":"%s"}\' "$id"\n',
+    '#!/bin/sh\n[ "$1" = push ] && [ "$2" = backup ] || exit 98\n',
   );
   const buildTools = path.join(root, "build-tools/bin");
   mkdirSync(buildTools, { recursive: true });
@@ -38,7 +38,7 @@ function host(releaseName = "2026-11-25-db0859f5") {
   return { root, release, unit, buildTools };
 }
 
-function createRecoveryPoint({ root, release, unit, buildTools }) {
+function sendAlert({ root, release, unit, buildTools }) {
   const settings = {
     unitPath: unit,
     releasesRoot: path.join(root, "releases"),
@@ -47,14 +47,13 @@ function createRecoveryPoint({ root, release, unit, buildTools }) {
     stateRoot: root,
   };
   const program = [
-    "import importlib.util, json, sys, datetime",
+    "import importlib.util, json, sys",
     `spec = importlib.util.spec_from_file_location('backup', ${JSON.stringify(backup)})`,
     "module = importlib.util.module_from_spec(spec)",
     "spec.loader.exec_module(module)",
     "settings = json.loads(sys.argv[1])",
-    "release, cli = module.serving_release(settings)",
-    "clock = lambda: datetime.datetime(2026, 11, 26, tzinfo=datetime.timezone.utc)",
-    "print(module.create_recovery_point(settings, cli, 'pre-deploy', clock)[0])",
+    "event = {'state': 'failed', 'job': 'drill', 'code': 'DRILL_FAILED', 'at': '2026-11-26T00:00:00.000Z'}",
+    "module.alert(settings, event, sys.stdout)",
   ].join("\n");
   expect(release).toBeTruthy();
   return spawnSync("python3", ["-I", "-c", program, JSON.stringify(settings)], {
@@ -70,24 +69,23 @@ afterEach(() => {
 
 describe("himawari-backup service commands", () => {
   it("runs the release CLI with the service's own node, not the caller's PATH", () => {
-    const child = createRecoveryPoint(host());
+    const child = sendAlert(host());
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
-    expect(child.stdout).toContain("auto-pre-deploy-20261126T000000000Z");
+    expect(child.stdout).toContain("BACKUP_ALERT_SENT failed");
   });
 
   it("[I-120] finds the release a packet deploy named by date and label", () => {
-    const child = createRecoveryPoint(host("2026-11-29-first"));
+    const child = sendAlert(host("2026-11-29-first"));
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
-    expect(child.stdout).toContain("auto-pre-deploy-20261126T000000000Z");
+    expect(child.stdout).toContain("BACKUP_ALERT_SENT failed");
   });
 
   it("refuses when the service unit does not name its PATH", () => {
     const fixture = host();
     writeFileSync(fixture.unit, `[Service]\nExecStart=${fixture.release}/bin/himawari\n`);
-    const child = createRecoveryPoint(fixture);
-    expect(child.status).not.toBe(0);
-    expect(child.stderr).toContain("BACKUP_SERVICE_ENVIRONMENT_UNKNOWN");
+    const child = sendAlert(fixture);
+    expect(child.stdout).toContain("BACKUP_ALERT_FAILED BACKUP_SERVICE_ENVIRONMENT_UNKNOWN");
   });
 });

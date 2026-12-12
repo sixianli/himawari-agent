@@ -1,0 +1,232 @@
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+
+const backupDirectory = path.resolve(import.meta.dirname, "../../scripts/operations/backup");
+const backup = path.join(backupDirectory, "himawari-backup.py");
+const pins = JSON.parse(readFileSync(path.join(backupDirectory, "pins.json"), "utf8"));
+const toolRoot = path.join(os.tmpdir(), `himawari-sqlite-rsync-${pins.sqliteRsync.version}`);
+const sqliteRsync = path.join(toolRoot, "usr/local/bin/sqlite3_rsync");
+const directories = [];
+
+beforeAll(() => {
+  const built = spawnSync(
+    "bash",
+    [path.join(backupDirectory, "install-backup.sh"), "sqlite-rsync"],
+    {
+      encoding: "utf8",
+      env: { ...process.env, BACKUP_ROOT: toolRoot },
+    },
+  );
+  expect(built.status, built.stderr).toBe(0);
+}, 240_000);
+
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
+function executable(file, content) {
+  writeFileSync(file, content);
+  chmodSync(file, 0o755);
+}
+
+const fakeRestic = (log) => `#!/usr/bin/python3
+import json, os, shutil, sys
+log = ${JSON.stringify(log)}
+arguments = sys.argv[1:]
+with open(log, "a") as handle:
+    handle.write(json.dumps(arguments) + "\\n")
+command = arguments[0]
+if command == "cat":
+    sys.exit(0)
+if command == "backup":
+    source = arguments[-1]
+    with open(log + ".source", "w") as handle:
+        handle.write(source)
+    print(json.dumps({"message_type": "summary", "snapshot_id": "snap%d" % sum(1 for _ in open(log)), "data_added": 4096}))
+    sys.exit(0)
+if command == "restore":
+    target = arguments[arguments.index("--target") + 1]
+    source = open(log + ".source").read()
+    shutil.copytree(source, target + source, symlinks=True)
+    sys.exit(0)
+if command in ("check", "forget", "prune"):
+    sys.exit(0)
+sys.exit(97)
+`;
+
+function host({ brokenRelease = false } = {}) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "backup-replica-"));
+  directories.push(root);
+  const state = path.join(root, "state");
+  mkdirSync(path.join(state, "data", "payload-ciphertext"), { recursive: true });
+  mkdirSync(path.join(state, "secrets"));
+  writeFileSync(path.join(state, "secrets", "payload-key.v1"), "11".repeat(32));
+  writeFileSync(path.join(state, "data", "payload-ciphertext", "a.bin"), "sealed");
+  writeFileSync(path.join(state, "authority.json"), "{}");
+  writeFileSync(path.join(root, "config.json"), '{"stateRoot":"/var/lib/himawari/state"}');
+  const release = path.join(root, "releases", "2026-12-11-first");
+  mkdirSync(path.join(release, "bin"), { recursive: true });
+  executable(
+    path.join(release, "bin/himawari"),
+    brokenRelease ? "#!/bin/sh\necho ERR_FS_FILE_TOO_LARGE >&2\nexit 1\n" : "#!/bin/sh\nexit 0\n",
+  );
+  const unit = path.join(root, "himawari-prod.service");
+  writeFileSync(
+    unit,
+    `[Service]\nEnvironment=PATH=/usr/bin:/bin\nExecStart=${release}/bin/himawari\n`,
+  );
+  executable(path.join(root, "restic"), fakeRestic(path.join(root, "restic.log")));
+  const settings = path.join(root, "settings.json");
+  writeFileSync(
+    settings,
+    JSON.stringify({
+      repository: "rclone:himawari-oci:bucket/restic",
+      serviceAccount: os.userInfo().username,
+      config: path.join(root, "config.json"),
+      stateRoot: state,
+      unitPath: unit,
+      releasesRoot: path.join(root, "releases"),
+      workRoot: path.join(root, "work"),
+      passwordFile: path.join(root, "password"),
+      rcloneConfig: path.join(root, "rclone.conf"),
+      resticPath: path.join(root, "restic"),
+      sqliteRsyncPath: sqliteRsync,
+      retention: { hourly: 24, daily: 7, weekly: 4, preDeploy: 5, manual: 5, drill: 2 },
+    }),
+  );
+  const database = new DatabaseSync(path.join(state, "data", "product.sqlite"));
+  database.exec("PRAGMA journal_mode = WAL");
+  database.exec("CREATE TABLE runs (id INTEGER PRIMARY KEY, body BLOB)");
+  const insert = database.prepare("INSERT INTO runs (body) VALUES (randomblob(?))");
+  for (let index = 0; index < 400; index += 1) insert.run(20_000);
+  return { root, state, settings, database, log: path.join(root, "restic.log") };
+}
+
+function backupCommand(fixture, ...command) {
+  return spawnSync("python3", ["-I", backup, "--settings", fixture.settings, ...command], {
+    encoding: "utf8",
+    env: { PATH: "/usr/bin:/bin" },
+  });
+}
+
+function passed(child) {
+  const line = child.stdout.split("\n").find((row) => row.startsWith("BACKUP_PASSED "));
+  expect(line, child.stderr).toBeTruthy();
+  return JSON.parse(line.slice("BACKUP_PASSED ".length));
+}
+
+const replicaOf = (fixture) => path.join(fixture.root, "work/replica/state/data/product.sqlite");
+
+describe("himawari-backup keeps a replica and uploads it", () => {
+  it("[I-261211-ba0u] backs up while the serving release's own backup code is broken, so a broken release cannot block deploying its fix", () => {
+    const fixture = host({ brokenRelease: true });
+    const child = backupCommand(fixture, "run", "--reason", "pre-deploy");
+    expect(child.status, child.stderr).toBe(0);
+    const summary = passed(child);
+    expect(summary).toMatchObject({
+      reason: "pre-deploy",
+      uploadedBytes: 4096,
+      release: "2026-12-11-first",
+    });
+    fixture.database.close();
+  });
+
+  it("updates the same replica in place while the service keeps writing, and uploads the replica folder", () => {
+    const fixture = host();
+    const first = backupCommand(fixture, "run", "--reason", "hourly");
+    expect(first.status, first.stderr).toBe(0);
+    const before = statSync(replicaOf(fixture));
+    fixture.database.prepare("INSERT INTO runs (body) VALUES (randomblob(10))").run();
+    const second = backupCommand(fixture, "run", "--reason", "hourly");
+    expect(second.status, second.stderr).toBe(0);
+    expect(statSync(replicaOf(fixture)).ino).toBe(before.ino);
+    expect(existsSync(`${replicaOf(fixture)}-wal`)).toBe(false);
+    const replica = new DatabaseSync(replicaOf(fixture), { readOnly: true });
+    expect(replica.prepare("SELECT count(*) AS n FROM runs").get().n).toBe(401);
+    replica.close();
+    const info = JSON.parse(
+      readFileSync(path.join(fixture.root, "work/replica/backup-info.json"), "utf8"),
+    );
+    expect(info).toMatchObject({
+      schema: "himawari.offsite-backup.v2",
+      reason: "hourly",
+      rowCounts: { runs: 401 },
+    });
+    const uploads = readFileSync(fixture.log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((call) => call[0] === "backup");
+    expect(uploads).toHaveLength(2);
+    expect(uploads.every((call) => call.at(-1) === path.join(fixture.root, "work/replica"))).toBe(
+      true,
+    );
+    expect(uploads[1]).toEqual(expect.arrayContaining(["--tag", "hourly"]));
+    expect(
+      readFileSync(
+        path.join(fixture.root, "work/replica/state/data/payload-ciphertext/a.bin"),
+        "utf8",
+      ),
+    ).toBe("sealed");
+    expect(
+      readFileSync(path.join(fixture.root, "work/replica/state/secrets/payload-key.v1"), "utf8"),
+    ).toBe("11".repeat(32));
+    fixture.database.close();
+  });
+
+  it("restores the latest backup in a drill and checks it table by table", () => {
+    const fixture = host();
+    const child = backupCommand(fixture, "drill");
+    expect(child.status, child.stderr).toBe(0);
+    const line = child.stdout.split("\n").find((row) => row.startsWith("DRILL_PASSED "));
+    expect(JSON.parse(line.slice("DRILL_PASSED ".length))).toMatchObject({
+      result: "passed",
+      rows: { totalRows: 400 },
+    });
+    expect(readFileSync(fixture.log, "utf8")).toContain('"check"');
+    fixture.database.close();
+  });
+
+  it("applies retention only in the daily maintenance job, never in an hourly run", () => {
+    const fixture = host();
+    expect(backupCommand(fixture, "run", "--reason", "hourly").status).toBe(0);
+    expect(readFileSync(fixture.log, "utf8")).not.toContain('"prune"');
+    const child = backupCommand(fixture, "maintain");
+    expect(child.status, child.stderr).toBe(0);
+    const calls = readFileSync(fixture.log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(calls).toContainEqual([
+      "forget",
+      "--tag",
+      "hourly",
+      "--tag",
+      "daily",
+      "--group-by",
+      "host",
+      "--keep-hourly",
+      "24",
+      "--keep-daily",
+      "7",
+      "--keep-weekly",
+      "4",
+    ]);
+    expect(calls.at(-1)).toEqual(["prune"]);
+    fixture.database.close();
+  });
+});

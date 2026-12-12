@@ -6,7 +6,8 @@ def target_paths(binding):
     found = {paths[key] for key in ('newPrefix', 'newOperations', 'evidenceRoot') if key in paths}
     if 'transportRoot' in paths:
         found.add(str(Path(paths['transportRoot']).parent))
-    found.add(binding['service']['newQualificationEvidenceRoot'])
+    if 'newQualificationEvidenceRoot' in binding['service']:
+        found.add(binding['service']['newQualificationEvidenceRoot'])
     return sorted(found)
 
 

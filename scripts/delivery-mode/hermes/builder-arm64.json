@@ -9,7 +9,6 @@
   "evidenceRoot": "/home/himawari-build/packet-builder/evidence",
   "tools": "/home/himawari-build/packet-builder/tools",
   "browsers": "/home/himawari-build/packet-builder/browsers",
-  "piToolBin": "/home/himawari-build/packet-builder/pi-tools-bin",
   "gitModesCheck": "require-git-modes.sh",
   "captureTemplate": "capture-build-source-inputs.template.mjs",
   "installerDependencyCollector": "collect-installer-dependencies.mjs",

@@ -47,7 +47,6 @@ function writeApproval(filename, action, stateRoot, preservedCurrentRecoveryId =
     targetStateRoot: stateRoot,
     targetPrefix: common.oldPrefix,
     discardsPostRecoveryPointHistory: true,
-    discardsCapabilityUpgrade: true,
     requiresIndependentAccountRecovery: true,
     controlFilesApproved: true,
     approvalRef: "fixture:packet-b:rollback",

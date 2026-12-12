@@ -94,7 +94,7 @@ control-center     → gateway-contracts、sensitive-capture
 - **正文加密存放。** 消息正文、附件等放在受保护的 Payload 里，附件密文在 `<stateRoot>/data/payload-ciphertext/`；数据库里只存引用。
 - **密钥** 在 `<stateRoot>/secrets/`，不进同机恢复点，也不写进日志；机外备份会带上它（加密后上传）。
 - **记忆** 全部在主库里，检索索引是派生数据，可以重建；嵌入默认用本机模型，不出机器（[ADR 0300](adr/0300-how-memory-works-now.md)、[ADR 0286](adr/0286-the-main-model-reads-and-writes-memory-itself.md)）。
-- **备份** 两层：同机恢复点在 `<stateRoot>/recovery-points/`；整份状态每天加密传到 Oracle 对象存储（[机外备份 Runbook](runbooks/production-offsite-backup-runbook.md)）。
+- **备份** 两层：同机恢复点在 `<stateRoot>/recovery-points/`；机外备份每小时用 `sqlite3_rsync` 增量更新一份本机副本，再由 restic 加密、只上传变了的数据块到 Oracle 对象存储（[机外备份 Runbook](runbooks/production-offsite-backup-runbook.md)）。
 
 [返回目录](#contents)
 

@@ -14,7 +14,7 @@ function isoTime(value: unknown): value is string {
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
 }
 
-type BackupReason = "daily" | "pre-deploy" | "manual";
+type BackupReason = "pre-deploy" | "manual";
 
 export type BackupAlertEvent =
   | {
@@ -36,7 +36,7 @@ export const BACKUP_ALERT_TEXT = {
   "zh-CN": {
     backupTitle: "Himawari 备份没有成功",
     backupBody: (reason: BackupReason, code: string) =>
-      `${{ daily: "每日", "pre-deploy": "上线前", manual: "手动" }[reason]}备份失败（${code}）。服务器上的数据不受影响，下一次备份会再试`,
+      `${{ "pre-deploy": "上线前", manual: "手动" }[reason]}备份失败（${code}）。服务器上的数据不受影响，下一次备份会再试`,
     drillTitle: "Himawari 恢复演练没有通过",
     drillBody: (code: string) =>
       `用最近一份备份试着恢复，没有成功（${code}）。这份备份可能恢复不出来，需要检查`,
@@ -44,12 +44,12 @@ export const BACKUP_ALERT_TEXT = {
     checkBody: (code: string) => `读不到机外备份的快照列表（${code}），需要检查`,
     staleTitle: "Himawari 很久没有备份了",
     staleBody: (hours: number | null) =>
-      hours === null ? "还没有一次成功的每日备份" : `已经 ${hours} 小时没有成功的每日备份`,
+      hours === null ? "还没有一次成功的备份" : `已经 ${hours} 小时没有成功的备份`,
   },
   en: {
     backupTitle: "Himawari's backup did not finish",
     backupBody: (reason: BackupReason, code: string) =>
-      `The ${{ daily: "daily", "pre-deploy": "pre-deploy", manual: "manual" }[reason]} backup failed (${code}). Data on the server is not affected; the next backup will try again.`,
+      `The ${{ "pre-deploy": "pre-deploy", manual: "manual" }[reason]} backup failed (${code}). Data on the server is not affected; the next backup will try again.`,
     drillTitle: "Himawari's restore drill failed",
     drillBody: (code: string) =>
       `Restoring the latest backup did not work (${code}). That backup may not be restorable and needs a look.`,
@@ -58,13 +58,13 @@ export const BACKUP_ALERT_TEXT = {
     staleTitle: "Himawari hasn't backed up in a while",
     staleBody: (hours: number | null) =>
       hours === null
-        ? "There is no successful daily backup yet."
-        : `No successful daily backup for ${hours} hours.`,
+        ? "There is no successful backup yet."
+        : `No successful backup for ${hours} hours.`,
   },
   ja: {
     backupTitle: "Himawari のバックアップが完了しませんでした",
     backupBody: (reason: BackupReason, code: string) =>
-      `${{ daily: "毎日の", "pre-deploy": "リリース前の", manual: "手動の" }[reason]}バックアップが失敗しました（${code}）。サーバー上のデータには影響ありません。次回のバックアップで再試行します`,
+      `${{ "pre-deploy": "リリース前の", manual: "手動の" }[reason]}バックアップが失敗しました（${code}）。サーバー上のデータには影響ありません。次回のバックアップで再試行します`,
     drillTitle: "Himawari の復元テストが失敗しました",
     drillBody: (code: string) =>
       `最新のバックアップから復元できませんでした（${code}）。このバックアップは復元できない可能性があり、確認が必要です`,
@@ -73,8 +73,8 @@ export const BACKUP_ALERT_TEXT = {
     staleTitle: "Himawari のバックアップがしばらく行われていません",
     staleBody: (hours: number | null) =>
       hours === null
-        ? "成功した毎日のバックアップがまだありません"
-        : `${hours} 時間、毎日のバックアップが成功していません`,
+        ? "成功したバックアップがまだありません"
+        : `${hours} 時間、バックアップが成功していません`,
   },
 } as const satisfies Record<WebPushLocale, unknown>;
 
@@ -103,7 +103,7 @@ export function parseBackupAlertEvent(text: string): BackupAlertEvent {
   const code = event["code"] as string;
   if (event["job"] === "backup") {
     const reason = event["reason"];
-    if (reason !== "daily" && reason !== "pre-deploy" && reason !== "manual") invalid();
+    if (reason !== "pre-deploy" && reason !== "manual") invalid();
     return Object.freeze({ state: "failed", job: "backup", reason, code, at });
   }
   if (event["job"] === "drill" || event["job"] === "check")

@@ -54,18 +54,20 @@ xcrun simctl install "$udid" "$app"
 sleep 20
 
 result="$(xcrun simctl get_app_container "$udid" "$bundle" data)/tmp/himawari-scroll-bench.json"
+started="$(dirname "$result")/himawari-scroll-bench.started"
 
 bench() {
   local load="$1" label="$2" trace="$3"
-  rm -f "$result"
+  rm -f "$result" "$started"
   local launched pid recorder=""
   launched="$(xcrun simctl launch --terminate-running-process "$udid" "$bundle" -HimawariScrollBench "$load" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN)"
   pid="${launched##*: }"
   if [ -n "$trace" ]; then
-    rm -rf "$trace"
-    xcrun xctrace record --template 'Time Profiler' --device "$udid" --attach "$pid" --time-limit 25s --output "$trace" >"$out/xctrace.log" 2>&1 &
+    rm -f "$trace"
+    local until=$((SECONDS + 180))
+    while [ ! -f "$started" ] && [ ! -f "$result" ] && [ "$SECONDS" -lt "$until" ]; do sleep 0.2; done
+    /usr/bin/sample "$pid" 20 1 -mayDie -file "$trace" >"$out/sample.log" 2>&1 &
     recorder=$!
-    ( sleep 180; kill -INT "$recorder" 2>/dev/null; sleep 60; kill -KILL "$recorder" 2>/dev/null ) &
   fi
   local waited=0
   until [ -f "$result" ]; do
@@ -87,13 +89,12 @@ for load in "${chosen[@]}"; do
 done
 
 if [ -n "$profile" ]; then
-  bench "$profile" "$profile-profiled" "$out/$profile.trace"
-  if [ -d "$out/$profile.trace" ]; then
-    xcrun xctrace export --input "$out/$profile.trace" --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' --output "$out/$profile-time-profile.xml" || true
-    [ -f "$out/$profile-time-profile.xml" ] && python3 -I "$root/scripts/time-profile-summary.py" "$out/$profile-time-profile.xml" | tee "$out/$profile-time-profile.txt" || true
+  bench "$profile" "$profile-profiled" "$out/$profile-sample.txt"
+  if [ -s "$out/$profile-sample.txt" ]; then
+    python3 -I "$root/scripts/sample-summary.py" "$out/$profile-sample.txt" | tee "$out/$profile-profile-summary.txt" || true
   else
-    echo "SCROLL_BENCH_PROFILE_MISSING xctrace did not write a trace" >&2
-    tail -20 "$out/xctrace.log" >&2 || true
+    echo "SCROLL_BENCH_PROFILE_MISSING sample did not write a call graph" >&2
+    tail -20 "$out/sample.log" >&2 || true
   fi
 fi
 

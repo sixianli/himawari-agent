@@ -1932,7 +1932,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **背景与现象**
 
-2026-10-27（本案例时间都是日本时间 JST）第十四次上线，包 `2026-10-27-fourteenth-change-packet-02`（提交 `662016b8`）。停服前的步骤都通过了，09:36:07 停服，之后的切换步骤也都通过，09:38:15 开始的 `S6_READ`（停服后读服务实际运行情况的验收步骤）失败，报 `COMPLETE_CALLER_HOST_SDK_MEASUREMENTS_REQUIRED`，上线脚本自动回滚到第十三版，停服 3 分 05 秒。用户这段时间看到的是服务暂停，回滚后一切照旧。
+2026-10-27（本案例时间都是日本时间 JST）第十四次上线，包 `2026-10-27-fourteenth-change-packet-02`（提交 `662016b8`）。停服前的步骤都通过了，09:36:07 停服，之后的切换步骤也都通过，09:38:15 开始的 `S6_READ`（停服后读服务实际运行情况的验收步骤）失败，报 COMPLETE_CALLER_HOST_SDK_MEASUREMENTS_REQUIRED，上线脚本自动回滚到第十三版，停服 3 分 05 秒。用户这段时间看到的是服务暂停，回滚后一切照旧。
 
 **根因**
 
@@ -2282,7 +2282,7 @@ Andy 定后台命令最长 30 分钟（原话“30 分钟”），随后要求�
 
 **根因**
 
-代码确认：沙箱里工作目录能不能写，取决于部署时封存的能力配置给每个工具开了哪些目录操作。`scripts/delivery-mode/packet-template/signing/cloud-seal.mjs` 给 `bash` 只封了 `["read"]`，沙箱据此把工作目录挂成只读（`packages/runtime-sandbox/src/policy.ts` 里“有任何非 read 操作才可写”）。而 [ADR 0053](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0053-workspace-auto-approval-like-codex.md) 当初的决定是参照 Codex `Auto` 模式，工作目录内读写和执行命令都默认允许。也就是说，封存配置比决定更严，两者从一开始就不一致，没有测试发现。
+代码确认：沙箱里工作目录能不能写，取决于部署时封存的能力配置给每个工具开了哪些目录操作。scripts/delivery-mode/packet-template/signing/cloud-seal.mjs（已删） 给 `bash` 只封了 `["read"]`，沙箱据此把工作目录挂成只读（`packages/runtime-sandbox/src/policy.ts` 里“有任何非 read 操作才可写”）。而 [ADR 0053](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0053-workspace-auto-approval-like-codex.md) 当初的决定是参照 Codex `Auto` 模式，工作目录内读写和执行命令都默认允许。也就是说，封存配置比决定更严，两者从一开始就不一致，没有测试发现。
 
 **我们的方案**
 
