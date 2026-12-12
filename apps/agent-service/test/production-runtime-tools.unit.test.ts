@@ -21,6 +21,7 @@ import {
   type ProductionRuntimeSandbox,
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
+  settingsTierRow,
 } from "../src/production-runtime-tools.js";
 import { loadSkillCatalog, ProductionSkillTools } from "../src/production-skills.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
@@ -2593,5 +2594,30 @@ describe("[ADR-0323] the skill tool lists and reads skills without the authoriza
     );
     expect(plain.directory).toBeNull();
     expect(plain.note).toContain("本轮不能运行命令");
+  });
+});
+
+describe("[ADR-0322] settings changes are listed with the undo the owner can really get", () => {
+  const row = PRODUCTION_TOOL_ACTION_ROWS.find((entry) => entry.tool === "settings_change");
+  if (!row) throw new Error("settings_change row missing");
+
+  it("a change whose way back stays within direct tiers keeps one-tap undo", () => {
+    expect(settingsTierRow(row, { tier: 1, undoTier: 2 })).toMatchObject({
+      undo: "program",
+      himawariSideOnly: true,
+    });
+    expect(settingsTierRow(row, { tier: 3, undoTier: 1 })).toMatchObject({
+      undo: "program",
+      sideEffect: "irreversible",
+    });
+  });
+
+  it("a way back that needs approval goes to Himawari, and one that cannot be taken back offers none", () => {
+    expect(settingsTierRow(row, { tier: 1, undoTier: 3 }).undo).toBe("assisted");
+    expect(settingsTierRow(row, { tier: 2, undoTier: null }).undo).toBe("none");
+    expect(settingsTierRow(row, { tier: 4, undoTier: null })).toMatchObject({
+      undo: "none",
+      ownerPresenceRequired: true,
+    });
   });
 });

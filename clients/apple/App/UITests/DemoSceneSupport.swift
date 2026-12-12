@@ -37,6 +37,15 @@ enum DemoApp {
     }
 
     @discardableResult
+    static func tap(_ target: XCUIElement, until appears: XCUIElement, attempts: Int = 3, patience: TimeInterval = 3) -> Bool {
+        for _ in 0..<attempts {
+            guard waitUntil(timeout: patience, { target.isHittable }) else { break }
+            target.tap()
+            if appears.waitForExistence(timeout: patience) { return true }
+        }
+        return appears.exists
+    }
+
     static func longPress(_ target: XCUIElement, for duration: TimeInterval, until appears: XCUIElement, attempts: Int = 3, patience: TimeInterval = 3) -> Bool {
         for _ in 0..<attempts {
             target.press(forDuration: duration)

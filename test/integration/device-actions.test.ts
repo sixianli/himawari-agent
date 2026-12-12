@@ -415,6 +415,23 @@ describe("[iOS-9A] device_action describe is computed from the registry, the dev
   });
 });
 
+describe("[ADR-0322] the device stream says when an action starts waiting so the chat can offer to take it back", () => {
+  it("sends actions.held with the thread to every open device stream, and nothing when no action waits", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const device = await connectDevice(h, client);
+    const heldFrames = () => device.frames.filter((frame) => frame.includes("event: actions.held"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(heldFrames()).toEqual([]);
+    expect(h.holds.held("thread-quote")).toBe(1);
+    for (let tries = 0; tries < 50 && heldFrames().length === 0; tries += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(heldFrames()).toEqual(['event: actions.held\ndata: {"threadId":"thread-quote"}']);
+    await device.close();
+    await h.repository.close();
+  });
+});
+
 describe("[iOS-9A] an action goes from the model to the device and its result comes back", () => {
   it("delivers a read action over the open stream, records every step and reports the device's evidence", async () => {
     const h = await harness();

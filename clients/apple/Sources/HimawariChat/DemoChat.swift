@@ -12,8 +12,25 @@ public struct DemoChatState {
     public var executions: [String: [ExecutionRecord]] = [:]
     public var backgroundWork: BackgroundWork?
     public var written: [String: WrittenText] = [:]
+    public var held: [String: [DoneAction]] = [:]
 
     public init() {}
+}
+
+actor DemoHeldActions: HeldActionsSource {
+    private var entries: [String: [DoneAction]]
+
+    init(_ entries: [String: [DoneAction]]) {
+        self.entries = entries
+    }
+
+    func held(threadId: String) async throws -> [DoneAction] {
+        entries[threadId] ?? []
+    }
+
+    func withdraw(_ entryIds: [String]) async throws {
+        entries = entries.mapValues { list in list.filter { !entryIds.contains($0.entryId) } }
+    }
 }
 
 extension ChatStore {
@@ -67,6 +84,8 @@ extension ChatStore {
         store.executions = state.executions
         store.backgroundWork = state.backgroundWork
         store.written = state.written
+        store.held = state.held
+        if !state.held.isEmpty { store.heldActions = DemoHeldActions(state.held) }
         return store
     }
 }
@@ -234,6 +253,16 @@ public enum DemoChatFixtures {
             runs: [("run:0a", "failed")],
             texts: ["text:m1": question]
         )
+    }
+
+    public static func held() -> DemoChatState {
+        var state = answered()
+        let until = Date().addingTimeInterval(600)
+        let detail = DoneAction.Detail(zh: "发邮件", en: "Send mail", ja: "メールを送る")
+        state.held[osakaThreadId] = ["田中", "山田", "佐藤"].enumerated().map { index, name in
+            DoneAction(entryId: "held-\(index)", threadId: osakaThreadId, tool: "mail_send", detail: detail, title: "给\(name)发邀请信", state: .waiting, undo: .withdrawable, basis: .approved, createdAt: Date(), holdUntil: until)
+        }
+        return state
     }
 
     public static func memoryNoticed() -> DemoChatState {

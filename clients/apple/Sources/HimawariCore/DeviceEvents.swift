@@ -11,6 +11,7 @@ public enum DeviceStreamEvent: Sendable, Equatable {
     case notificationWithdraw(id: String)
     case resyncRequired
     case deviceActions
+    case actionsHeld(threadId: String)
     case sessionInvalid
     case unavailable
     case disconnected
@@ -51,6 +52,9 @@ public enum DeviceEventDecoder {
             return (try? JSONDecoder().decode(Withdraw.self, from: data)).map { .notificationWithdraw(id: $0.id) }
         case "device.actions":
             return .deviceActions
+        case "actions.held":
+            struct Held: Decodable { let threadId: String }
+            return (try? JSONDecoder().decode(Held.self, from: data)).map { .actionsHeld(threadId: $0.threadId) }
         case "thread.snapshot_required":
             return .resyncRequired
         case "thread.execution_unavailable":

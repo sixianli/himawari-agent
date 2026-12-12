@@ -342,6 +342,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its model invocation identity",
   ),
   entry(
+    "model_route_alerts",
+    "ModelRouteAlertPort",
+    "one row per agent: the last model-outage or recovery push sent, overwritten on the next",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "approval_requests",
     "AuthorizationStorePort",
     "pending to terminal",
@@ -1250,6 +1257,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "the ids of spoken sentences that already entered a conversation as a command, so extraction skips the matching speech record; never exported",
     "metadata_only",
     "cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "perception_uses",
+    "PerceptionStorePort",
+    "one row each time a conversation round was shown perception records of a sense, so the sense's page can list where Himawari used it; only ids and the time, never the records; never exported",
+    "metadata_only",
+    "cascade with the round, Owner or Agent deletion",
   ),
   entry(
     "perception_deletions",

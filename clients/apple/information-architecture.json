@@ -18,7 +18,8 @@
       "id": "G12",
       "text": "运营者看服务跑得怎么样：任务、先问你、模型花费、记忆这些合计数，和服务器状态；调后台任务的层数和花费上限"
     },
-    { "id": "G13", "text": "看和管我让 Himawari 到点或到条件时去做的事" }
+    { "id": "G13", "text": "看和管我让 Himawari 到点或到条件时去做的事" },
+    { "id": "G14", "text": "看 Himawari 替我做过的事、凭什么做的，把能撤的撤回" }
   ],
   "groups": [
     {
@@ -62,6 +63,13 @@
         "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt",
         "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios"
       ]
+    },
+    {
+      "id": "doneActions",
+      "group": "files",
+      "goal": "G14",
+      "why": "做过的事和“任务”一样是 Himawari 替我办的事的记录，紧挨着“任务”放在第一组（Andy 2026-12-12 同意原型）；Gmail 的“撤消发送”同样是发出前等几秒、等的时候能撤回，等待秒数在设置里调",
+      "benchmark": ["https://support.google.com/mail/answer/2819488"]
     },
     {
       "id": "timers",

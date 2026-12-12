@@ -19,6 +19,7 @@ import type {
   PerceptionScope,
   PerceptionSettings,
   PerceptionStorePort,
+  PerceptionUse,
   PerceptionEpisodeOverview,
   UploadGrant,
 } from "@himawari-agent/application";
@@ -1337,6 +1338,68 @@ export class SqlitePerceptionOperations {
         )
         .pluck()
         .all(input.ownerId, input.agentId, this.ids(input.utteranceIds, 5000)) as string[],
+    );
+  }
+
+  protected op_recordUse(input: Input<"recordUse">): void {
+    this.assertDiskHeadroom();
+    if (input.toolCallId.length < 1 || input.toolCallId.length > 300)
+      this.fail("PORT_INVALID_OPERATION", "Tool call id is invalid");
+    const insert = this.database.prepare(
+      `INSERT INTO perception_uses (owner_id, agent_id, run_id, tool_call_id, sense, used_at_ms)
+       SELECT ?, ?, id, ?, ?, ? FROM runs WHERE id = ? AND owner_id = ? AND agent_id = ?
+       ON CONFLICT DO NOTHING`,
+    );
+    this.database.transaction(() => {
+      for (const sense of new Set(input.senses))
+        insert.run(
+          input.ownerId,
+          input.agentId,
+          input.toolCallId,
+          sense,
+          input.usedAtMs,
+          input.runId,
+          input.ownerId,
+          input.agentId,
+        );
+    })();
+  }
+
+  protected op_listUses(input: Input<"listUses">): readonly PerceptionUse[] {
+    return Object.freeze(
+      (
+        this.database
+          .prepare(
+            `WITH used AS (
+               SELECT u.run_id AS runId, r.thread_id AS threadId, MAX(u.used_at_ms) AS usedAtMs
+                 FROM perception_uses u JOIN runs r ON r.id = u.run_id
+                WHERE u.owner_id = ? AND u.agent_id = ? AND u.sense = ? AND u.used_at_ms >= ?
+                  AND r.thread_id IS NOT NULL
+                GROUP BY u.run_id
+                ORDER BY usedAtMs DESC, u.run_id
+                LIMIT ?
+             ), shown AS (
+               SELECT used.*, (
+                 SELECT m.id FROM thread_messages m
+                  WHERE m.run_id = used.runId AND m.thread_id = used.threadId
+                    AND m.internal = 0 AND m.role IN ('owner', 'agent')
+                    AND m.message_status = 'committed'
+                  ORDER BY m.role = 'owner' DESC, m.sequence LIMIT 1
+               ) AS messageId FROM used
+             )
+             SELECT shown.runId, shown.threadId, shown.usedAtMs, shown.messageId,
+                    m.content_ref AS contentRef
+               FROM shown LEFT JOIN thread_messages m ON m.id = shown.messageId
+              ORDER BY shown.usedAtMs DESC, shown.runId`,
+          )
+          .all(
+            input.ownerId,
+            input.agentId,
+            input.sense,
+            input.sinceMs,
+            Math.max(1, Math.min(input.limit, 500)),
+          ) as PerceptionUse[]
+      ).map((use) => Object.freeze({ ...use })),
     );
   }
 

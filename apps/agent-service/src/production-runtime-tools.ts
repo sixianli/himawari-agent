@@ -508,11 +508,18 @@ export function subthreadLedgerRow(
     : row;
 }
 
-function settingsTierRow(row: ToolActionRow, tier: SettingsAccess["tier"]): ToolActionRow {
-  if (tier <= 2) return row;
+export function settingsTierRow(
+  row: ToolActionRow,
+  access: Pick<SettingsAccess, "tier" | "undoTier">,
+): ToolActionRow {
+  const { tier, undoTier } = access;
+  const undo =
+    undoTier === null || undoTier === 4 ? "none" : undoTier === 3 ? "assisted" : row.undo;
+  if (tier <= 2) return undo === undefined ? row : { ...row, undo };
   const { himawariSideOnly: _side, ...rest } = row;
   return {
     ...rest,
+    ...(undo === undefined ? {} : { undo }),
     reversible: false,
     sideEffect: "irreversible",
     ownerPresenceRequired: tier === 4,
@@ -1284,7 +1291,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               externalSources: async () =>
                 originsOf(await this.#options.externalContent?.read(call.runId)),
               authorize: async (access) => {
-                const gate = gateFor?.(settingsTierRow(row, access.tier));
+                const gate = gateFor?.(settingsTierRow(row, access));
                 if (!gate) reject();
                 const stopped = await gate(settingsApproval(access));
                 if (stopped) throw new OwnerScopeStop(stopped);

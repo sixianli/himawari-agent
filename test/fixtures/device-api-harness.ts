@@ -56,6 +56,7 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
+  ActionHoldHub,
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
@@ -176,6 +177,7 @@ export interface Harness {
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
+  readonly holds: ActionHoldHub;
 }
 
 export async function harness(
@@ -195,6 +197,10 @@ export async function harness(
     readonly memorySearch?: (input: {
       readonly repository: SqliteProductStateRepository;
     }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["memorySearchControl"]>;
+    readonly actionControl?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly clock: ManualClock;
+    }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["actionControl"]>;
     readonly files?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: EnvelopePayloadProtector;
@@ -414,6 +420,9 @@ export async function harness(
     executionAuthority: () => authority as never,
     ...(options.searchControl ? { searchControl: options.searchControl } : {}),
     ...(options.memorySearch ? { memorySearchControl: options.memorySearch({ repository }) } : {}),
+    ...(options.actionControl
+      ? { actionControl: options.actionControl({ repository, clock }) }
+      : {}),
     sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
       configuration: { ownerId, agentId },
       store: repository.sensitiveInterceptions(),
@@ -491,6 +500,7 @@ export async function harness(
   });
   await perception.prepareDirectories();
   const hub = new DeviceActionHub();
+  const holds = new ActionHoldHub();
   const notifications = {
     hub: new DeviceNotificationHub(),
     presence: new DevicePresence(),
@@ -649,6 +659,7 @@ export async function harness(
           scope.ownerId === ownerId && scope.agentId === agentId ? actions.service : undefined,
         hub,
       },
+      holds,
       ...(options.withoutNotifications
         ? {}
         : {
@@ -746,6 +757,7 @@ export async function harness(
     vault,
     vaultNotified,
     notifications,
+    holds,
     readText: async (contentRef) => {
       const payload = await repository.payloadStore(ownerId, agentId).get(contentRef);
       if (!payload) return undefined;

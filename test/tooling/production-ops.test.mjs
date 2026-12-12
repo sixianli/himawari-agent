@@ -77,6 +77,7 @@ function mirrorOfMain(directory) {
   const repository = path.resolve(operations, "../..");
   for (const part of [
     "scripts/operations/heartbeat",
+    "scripts/operations/testflight-daily",
     "scripts/delivery-mode/instances/andy-production.json",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
@@ -1308,6 +1309,60 @@ memory.run("memory-b", "payload:memory-text-should-not-print", "fact", 0, 0, 1, 
     expect(child.stdout).not.toContain("should-not-print");
   });
 
+  it("lists unfinished memory batches with how many tries were paid for, and cascade requests by outcome", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE memory_change_batches (id TEXT, kind TEXT, status TEXT, attempts INTEGER, charged_attempts INTEGER, error_code TEXT, started_at TEXT, finished_at TEXT, source_through_at TEXT, undone_at TEXT)");
+db.exec("CREATE TABLE memory_cascade_requests (id INTEGER, outcome TEXT, requested_at TEXT, done_at TEXT)");
+const batch = db.prepare("INSERT INTO memory_change_batches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)");
+batch.run("dream:done", "dream", "completed", 1, 0, null, "2026-12-11T18:00:00.000Z", "2026-12-11T18:01:00.000Z", "2026-12-11T13:00:00.000Z");
+batch.run("dream:waiting", "dream", "failed", 1, 0, "AI_GATEWAY_AUTH_REJECTED", "2026-12-10T23:37:01.617Z", "2026-12-10T23:37:02.174Z", "2026-12-10T11:26:13.645Z");
+batch.run("cascade:4", "cascade", "gave_up", 4, 3, "MODEL_REQUEST_FAILED", "2026-12-10T10:00:00.000Z", "2026-12-10T10:00:01.000Z", null);
+const request = db.prepare("INSERT INTO memory_cascade_requests VALUES (?, ?, ?, ?)");
+request.run(1, "cascaded", "2026-12-09T10:00:00.000Z", "2026-12-09T10:01:00.000Z");
+request.run(2, null, "2026-12-10T10:00:00.000Z", null);
+request.run(4, "skipped", "2026-12-10T09:00:00.000Z", "2026-12-10T10:00:01.000Z");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    const line = (name) =>
+      JSON.parse(
+        child.stdout
+          .split("\n")
+          .find((text) => text.startsWith(`${name} `))
+          .slice(name.length + 1),
+      );
+    expect(
+      line("OPS_MEMORY_BATCHES_UNFINISHED").map((entry) => [
+        entry.id,
+        entry.status,
+        entry.charged_attempts,
+      ]),
+    ).toEqual([
+      ["dream:waiting", "failed", 0],
+      ["cascade:4", "gave_up", 3],
+    ]);
+    expect(line("OPS_MEMORY_CASCADES").map((entry) => [entry.outcome, entry.n])).toEqual([
+      ["cascaded", 1],
+      ["pending", 1],
+      ["skipped", 1],
+    ]);
+  });
+
   it("counts each device's sense records by day and kind, sealed, without their content", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -1461,6 +1516,52 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "systemctl enable --now himawari-heartbeat.timer",
     );
+  });
+
+  it("installs the daily TestFlight timers from main with the GitHub token read from standard input and never prints it", () => {
+    const directory = temporary();
+    const root = path.join(directory, "root");
+    const token = `github_pat_${"c".repeat(40)}`;
+    const { child } = run(
+      "testflight-daily-install",
+      directory,
+      { HIMAWARI_OPS_MIRROR: mirrorOfMain(directory), TESTFLIGHT_DAILY_ROOT: root },
+      `${token}\n`,
+    );
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_TESTFLIGHT_DAILY_INSTALLED trigger=active verify=active push=active$/m,
+    );
+    expect(`${child.stdout}${child.stderr}`).not.toContain(token);
+    expect(
+      readFileSync(path.join(root, "etc/himawari-testflight-daily/github-token"), "utf8"),
+    ).toBe(`${token}\n`);
+    expect(
+      readFileSync(
+        path.join(root, "etc/systemd/system/himawari-testflight-daily-trigger.timer"),
+        "utf8",
+      ),
+    ).toContain("OnCalendar=*-*-* 05:30:00 Asia/Tokyo");
+    expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
+      true,
+    );
+  });
+
+  it("refuses something that is not a GitHub token for the daily TestFlight timers and does not echo it", () => {
+    const directory = temporary();
+    const root = path.join(directory, "root");
+    const { child } = run(
+      "testflight-daily-install",
+      directory,
+      { HIMAWARI_OPS_MIRROR: mirrorOfMain(directory), TESTFLIGHT_DAILY_ROOT: root },
+      "hunter2-not-a-token\n",
+    );
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("TESTFLIGHT_DAILY_TOKEN_INVALID");
+    expect(child.stderr).toContain("OPS_REFUSED TESTFLIGHT_DAILY_INSTALL_FAILED");
+    expect(`${child.stdout}${child.stderr}`).not.toContain("hunter2");
+    expect(existsSync(path.join(root, "etc/himawari-testflight-daily"))).toBe(false);
   });
 
   it("sends the test push with the serving release as the service account and prints only counts", () => {

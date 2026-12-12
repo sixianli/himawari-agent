@@ -23,6 +23,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { MemoryModelNotChargedError } from "../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   type CascadeSettings,
   DEFAULT_CASCADE_SETTINGS,
@@ -78,7 +79,8 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       )
       .run(THREAD_ID, OWNER_ID, AGENT_ID, NOW, NOW);
     database.close();
-    const clock = { now: () => NOW };
+    let now = NOW;
+    const clock = { now: () => now };
     const protector = createReferenceAdapterSet().payloadProtector;
     const repository = await SqliteProductStateRepository.open({
       stateRoot,
@@ -122,6 +124,10 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     });
     const prompts: string[] = [];
     let answer = '{"changes":[]}';
+    let refusals = 0;
+    let failures = 0;
+    const reported: unknown[] = [];
+    let reportFailures = false;
     let searchHits: ProductMemoryRecord["id"][] = [];
     const store = repository.memoryChangeBatches();
     const rules = repository.ownerRules();
@@ -142,11 +148,20 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
       generate: async (_request, prompt, onAdmitted) => {
         prompts.push(prompt);
+        if (refusals > 0) {
+          refusals -= 1;
+          throw new MemoryModelNotChargedError(new Error("AI_GATEWAY_AUTH_REJECTED"));
+        }
         onAdmitted();
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error("MODEL_REQUEST_FAILED");
+        }
         return answer;
       },
       onFailure: (error) => {
-        throw error;
+        if (!reportFailures) throw error;
+        reported.push(error);
       },
     });
     const textOf = async (number: number) => {
@@ -262,6 +277,34 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       },
       setSearch: (hits: ProductMemoryRecord["id"][]) => {
         searchHits = hits;
+      },
+      refuseNext: (count: number) => {
+        refusals = count;
+      },
+      failNext: (count: number) => {
+        failures = count;
+      },
+      setNow: (value: string) => {
+        now = value;
+      },
+      reportFailures: () => {
+        reportFailures = true;
+        return reported;
+      },
+      cascadeRows: () => {
+        const direct = openQualifiedDatabase(databasePath);
+        try {
+          return direct
+            .prepare(
+              `SELECT r.outcome, b.status, b.attempts, b.charged_attempts AS chargedAttempts
+              FROM memory_cascade_requests r
+              LEFT JOIN memory_change_batches b ON b.id = 'cascade:' || r.id
+              ORDER BY r.id`,
+            )
+            .all();
+        } finally {
+          direct.close();
+        }
       },
       book: repository.memoryBook(),
       control: (undo: (batchId: string) => Promise<unknown>) =>
@@ -494,6 +537,48 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         payload: { batchId: "not-a-batch" },
       } as never),
     ).rejects.toMatchObject({ message: "MEMORY_BATCH_NOT_FOUND" });
+  });
+
+  it("keeps a cascade pending through refused model calls, tries at most once every ten minutes, and follows it once the model answers", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    world.refuseNext(21);
+    const reported = world.reportFailures();
+    await world.cascade.start(world.request);
+    expect(reported).toEqual([expect.any(MemoryModelNotChargedError)]);
+    expect(world.prompts).toHaveLength(1);
+    await world.cascade.start(world.request);
+    expect(world.prompts).toHaveLength(1);
+    for (let attempt = 0; attempt < 20; attempt += 1)
+      await expect(world.cascade.runPending(world.request)).rejects.toThrow(
+        "AI_GATEWAY_AUTH_REJECTED",
+      );
+    expect(world.cascadeRows()).toEqual([
+      { outcome: null, status: "failed", attempts: 1, chargedAttempts: 0 },
+    ]);
+    world.setNow(new Date(Date.parse(NOW) + 10 * 60_000).toISOString());
+    await world.cascade.start(world.request);
+    await world.cascade.stop();
+    expect(world.prompts).toHaveLength(22);
+    expect(world.cascadeRows()).toEqual([
+      { outcome: "cascaded", status: "completed", attempts: 1, chargedAttempts: 0 },
+    ]);
+  });
+
+  it("skips a cascade only after three tries the model was paid for", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    world.failNext(3);
+    world.refuseNext(2);
+    for (let attempt = 0; attempt < 4; attempt += 1)
+      await world.cascade.runPending(world.request).catch(() => undefined);
+    expect(world.cascadeRows()).toEqual([
+      { outcome: null, status: "failed", attempts: 3, chargedAttempts: 2 },
+    ]);
+    await world.cascade.runPending(world.request).catch(() => undefined);
+    expect(world.cascadeRows()).toEqual([
+      { outcome: "skipped", status: "gave_up", attempts: 4, chargedAttempts: 3 },
+    ]);
   });
 
   it("marks what was derived from a forgotten memory as possibly stale instead of rewriting it", async () => {

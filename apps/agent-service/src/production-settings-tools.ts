@@ -130,6 +130,7 @@ export interface SettingsChangeRecords {
 export interface SettingsAccess {
   readonly setting: ChatSetting;
   readonly tier: ChatSettingTier;
+  readonly undoTier: ChatSettingTier | null;
   readonly payload: Readonly<Record<string, unknown>>;
   readonly before: Readonly<Record<string, unknown>>;
 }
@@ -316,7 +317,14 @@ export class ProductionSettingsTools {
     const before = focused(await this.#read(sessionId, setting), values);
     const payload = this.#payload(setting, values, before);
     const tier = chatSettingTier(setting, payload);
-    const { recentlyAuthenticated } = await hooks.authorize({ setting, tier, payload, before });
+    const undoTier = tier === 4 ? null : this.#reverseTier(setting, values, before);
+    const { recentlyAuthenticated } = await hooks.authorize({
+      setting,
+      tier,
+      undoTier,
+      payload,
+      before,
+    });
     const changeId = `setting-change:${shortDigest([call.runId, call.toolCallId])}`;
     try {
       await this.#port().command({
@@ -356,6 +364,56 @@ export class ProductionSettingsTools {
       ...(undoOf ? { undoOf } : {}),
       ...(external.length > 0 ? { afterExternalContent: external } : {}),
     };
+  }
+
+  #reverseTier(
+    setting: ChatSetting,
+    values: Readonly<Record<string, unknown>>,
+    before: Readonly<Record<string, unknown>>,
+  ): ChatSettingTier | null {
+    const changed = Object.keys(values);
+    if (changed.length === 0 || !changed.every((key) => Object.hasOwn(before, key))) return null;
+    try {
+      return chatSettingTier(setting, this.#payload(setting, picked(before, changed), before));
+    } catch (error) {
+      if (error instanceof SettingsToolError) return null;
+      throw error;
+    }
+  }
+
+  async undoRecorded(input: {
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly sessionId: string | undefined;
+  }): Promise<"undone" | "changed" | "gone"> {
+    const record = await this.#records.read(
+      `setting-change:${shortDigest([input.runId, input.toolCallId])}`,
+    );
+    const setting = record?.undoable ? findChatSetting(record.setting) : undefined;
+    if (!record || !setting) return "gone";
+    if (!input.sessionId) throw noSession();
+    const current = focused(await this.#read(input.sessionId, setting), record.values);
+    const keys = Object.keys(record.values);
+    if (!keys.every((key) => Object.hasOwn(current, key) && same(current[key], record.values[key])))
+      return "changed";
+    const payload = this.#payload(setting, record.before, current);
+    if (chatSettingTier(setting, payload) > 2) throw rejected("undo needs approval");
+    try {
+      await this.#port().command({
+        sessionId: input.sessionId,
+        type: setting.row.type,
+        payload,
+        idempotencyKey: `setting-change:${shortDigest(["undo", input.runId, input.toolCallId])}`,
+        recentlyAuthenticated: false,
+      });
+    } catch (error) {
+      if (error instanceof OwnerSettingsSessionError) throw noSession();
+      throw rejected(error instanceof Error ? error.message.slice(0, 200) : undefined);
+    }
+    const after = focused(await this.#read(input.sessionId, setting), record.values);
+    if (!Object.keys(record.before).every((key) => same(after[key], record.before[key])))
+      throw rejected("undo not confirmed");
+    return "undone";
   }
 
   async #undo(
