@@ -9,6 +9,7 @@ import {
   runBackupPush,
   runOutagePush,
   runTestPush,
+  runTestflightPush,
 } from "../../apps/admin-cli/src/index.ts";
 import { type ApnsStub, startApnsStub } from "../fixtures/apns-stub.ts";
 
@@ -517,6 +518,125 @@ it("[BACKUP-ALERT-2] sends nothing for a broken backup event and says when Apple
   expect(JSON.parse(output.text())).toEqual({
     outputSchemaVersion: 1,
     command: "push.backup",
+    state: "failed",
+    skipped: "APPLE_PUSH_NOT_CONFIGURED",
+  });
+});
+
+function testflightArguments(paths: { configPath: string; secrets: string }, eventFile: string) {
+  return [
+    "push",
+    "testflight",
+    "--config",
+    paths.configPath,
+    "--secret-dir",
+    paths.secrets,
+    "--event-file",
+    eventFile,
+  ];
+}
+
+it("[TESTFLIGHT-ALERT-1] tells each active iPhone when today's TestFlight build did not start, is still running or failed", async () => {
+  const apns: ApnsStub = await startApnsStub();
+  closers.push(() => apns.close());
+  const paths = await deployment({ applePush: true });
+  await writeFile(path.join(paths.secrets, "apple-push-key.v1"), apns.signingKeyPem, {
+    mode: 0o600,
+  });
+  const at = "2026-12-12T22:50:00.000Z";
+  const retried = await event(paths.root, {
+    schemaVersion: 1,
+    state: "failed",
+    code: "TESTFLIGHT_DAILY_NOT_TRIGGERED_RETRIED",
+    at,
+  });
+  expect(
+    await runTestflightPush(testflightArguments(paths, retried), { origins: apns.origins }),
+  ).toEqual({
+    outputSchemaVersion: 1,
+    command: "push.testflight",
+    state: "failed",
+    registrations: 2,
+    sent: 2,
+    failures: [],
+  });
+  const [chinese, english] = apns.ofType("alert");
+  expect(chinese?.headers).toMatchObject({
+    "apns-topic": TOPIC,
+    "apns-collapse-id": "testflight-alert",
+    "apns-expiration": String(Date.parse(at) / 1_000 + 43_200),
+  });
+  expect(chinese?.json).toMatchObject({
+    aps: {
+      alert: {
+        title: "今天的 TestFlight 包还没准备好",
+        body: "07:50 查到今天没有出包，已重新触发，约 80 分钟后再查",
+      },
+    },
+    himawari: { kind: "testflight_alert", state: "failed" },
+  });
+  expect(english?.json).toMatchObject({
+    aps: { alert: { title: "Today's TestFlight build is not ready" } },
+  });
+  for (const [code, body] of [
+    ["TESTFLIGHT_DAILY_STILL_RUNNING", "07:50 还在出包，可能赶不上 08:30"],
+    ["TESTFLIGHT_DAILY_RUN_FAILED", "今天的出包失败了，需要看一下运行记录"],
+    [
+      "TESTFLIGHT_DAILY_DISPATCH_REFUSED_401",
+      "出包的定时检查报错（TESTFLIGHT_DAILY_DISPATCH_REFUSED_401），需要看一下",
+    ],
+  ] as const) {
+    const before = apns.ofType("alert").length;
+    await runTestflightPush(
+      testflightArguments(
+        paths,
+        await event(paths.root, { schemaVersion: 1, state: "failed", code, at }),
+      ),
+      { origins: apns.origins },
+    );
+    expect(apns.ofType("alert")[before]?.json).toMatchObject({ aps: { alert: { body } } });
+  }
+});
+
+it("[TESTFLIGHT-ALERT-2] sends nothing for a broken TestFlight event and says when Apple push is not configured", async () => {
+  const apns: ApnsStub = await startApnsStub();
+  closers.push(() => apns.close());
+  const paths = await deployment({ applePush: true });
+  await writeFile(path.join(paths.secrets, "apple-push-key.v1"), apns.signingKeyPem, {
+    mode: 0o600,
+  });
+  const valid = {
+    schemaVersion: 1,
+    state: "failed",
+    code: "TESTFLIGHT_DAILY_RUN_FAILED",
+    at: "2026-12-12T22:50:00.000Z",
+  };
+  for (const broken of [
+    "not json",
+    { ...valid, schemaVersion: 2 },
+    { ...valid, state: "ok" },
+    { ...valid, code: "the token is hunter2" },
+    { ...valid, at: "yesterday" },
+  ])
+    await expect(
+      runTestflightPush(testflightArguments(paths, await event(paths.root, broken)), {
+        origins: apns.origins,
+      }),
+    ).rejects.toThrow("PUSH_TESTFLIGHT_EVENT_INVALID");
+  expect(apns.requests.length).toBe(0);
+
+  const plain = await deployment({ applePush: false });
+  const output = sink();
+  expect(
+    await runAdminCli(
+      testflightArguments(plain, await event(plain.root, valid)),
+      output.stream,
+      sink().stream,
+    ),
+  ).toBe(0);
+  expect(JSON.parse(output.text())).toEqual({
+    outputSchemaVersion: 1,
+    command: "push.testflight",
     state: "failed",
     skipped: "APPLE_PUSH_NOT_CONFIGURED",
   });

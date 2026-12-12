@@ -77,6 +77,7 @@ function mirrorOfMain(directory) {
   const repository = path.resolve(operations, "../..");
   for (const part of [
     "scripts/operations/heartbeat",
+    "scripts/operations/testflight-daily",
     "scripts/delivery-mode/instances/andy-production.json",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
@@ -1515,6 +1516,52 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "systemctl enable --now himawari-heartbeat.timer",
     );
+  });
+
+  it("installs the daily TestFlight timers from main with the GitHub token read from standard input and never prints it", () => {
+    const directory = temporary();
+    const root = path.join(directory, "root");
+    const token = `github_pat_${"c".repeat(40)}`;
+    const { child } = run(
+      "testflight-daily-install",
+      directory,
+      { HIMAWARI_OPS_MIRROR: mirrorOfMain(directory), TESTFLIGHT_DAILY_ROOT: root },
+      `${token}\n`,
+    );
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_TESTFLIGHT_DAILY_INSTALLED trigger=active verify=active push=active$/m,
+    );
+    expect(`${child.stdout}${child.stderr}`).not.toContain(token);
+    expect(
+      readFileSync(path.join(root, "etc/himawari-testflight-daily/github-token"), "utf8"),
+    ).toBe(`${token}\n`);
+    expect(
+      readFileSync(
+        path.join(root, "etc/systemd/system/himawari-testflight-daily-trigger.timer"),
+        "utf8",
+      ),
+    ).toContain("OnCalendar=*-*-* 05:30:00 Asia/Tokyo");
+    expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
+      true,
+    );
+  });
+
+  it("refuses something that is not a GitHub token for the daily TestFlight timers and does not echo it", () => {
+    const directory = temporary();
+    const root = path.join(directory, "root");
+    const { child } = run(
+      "testflight-daily-install",
+      directory,
+      { HIMAWARI_OPS_MIRROR: mirrorOfMain(directory), TESTFLIGHT_DAILY_ROOT: root },
+      "hunter2-not-a-token\n",
+    );
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("TESTFLIGHT_DAILY_TOKEN_INVALID");
+    expect(child.stderr).toContain("OPS_REFUSED TESTFLIGHT_DAILY_INSTALL_FAILED");
+    expect(`${child.stdout}${child.stderr}`).not.toContain("hunter2");
+    expect(existsSync(path.join(root, "etc/himawari-testflight-daily"))).toBe(false);
   });
 
   it("sends the test push with the serving release as the service account and prints only counts", () => {

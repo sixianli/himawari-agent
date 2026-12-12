@@ -26,10 +26,12 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-function install(input) {
+const instance = path.join(root, "scripts/delivery-mode/instances/andy-production.json");
+
+function install(input, extra = ["--instance", instance]) {
   const prefix = mkdtempSync(path.join(os.tmpdir(), "testflight-daily-"));
   directories.push(prefix);
-  const result = spawnSync("bash", [installer, "install"], {
+  const result = spawnSync("bash", [installer, "install", ...extra], {
     encoding: "utf8",
     input,
     env: { ...process.env, TESTFLIGHT_DAILY_ROOT: prefix, TESTFLIGHT_DAILY_SYSTEMCTL: "true" },
@@ -86,6 +88,21 @@ describe("install-testflight-daily.sh", () => {
     expect(read("himawari-testflight-daily-verify.service")).toContain("ProtectSystem=strict");
     expect(existsSync(path.join(prefix, "usr/local/sbin/himawari-testflight-daily"))).toBe(true);
     for (const file of readdirSync(units)) expect(read(file)).not.toContain(token);
+    const push = read("himawari-testflight-push.service");
+    expect(push).toContain("--kind testflight");
+    expect(push).toContain("--event-file /var/lib/himawari-testflight-daily/alert.json");
+    expect(read("himawari-testflight-push.path")).toContain(
+      "PathChanged=/var/lib/himawari-testflight-daily/alert.json",
+    );
+    expect(read("himawari-testflight-daily-verify.service")).toContain(
+      "--state-dir /var/lib/himawari-testflight-daily",
+    );
+  });
+  it("不说是哪台生产机的配置就不装", () => {
+    const { prefix, result } = install(`${token}\n`, []);
+    expect(result.status).toBe(64);
+    expect(result.stderr).toContain("TESTFLIGHT_DAILY_INSTANCE_MISSING");
+    expect(existsSync(path.join(prefix, "etc/himawari-testflight-daily"))).toBe(false);
   });
   it("systemd 认得这两个钟点，并且按东京时间算", () => {
     const check = spawnSync("systemd-analyze", ["calendar", "*-*-* 05:30:00 Asia/Tokyo"], {
