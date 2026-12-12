@@ -1222,7 +1222,7 @@ describe("[ADR-0327] developer app screens", () => {
     }
   });
 
-  it("shows only library names before a build's symbols are on the server, and nothing red when nothing was measured", async () => {
+  it("shows only library names before a build's symbols are on the server", async () => {
     const withData = await developer(appWeek);
     try {
       const hang = await withData.read("hang", {}, "h1");
@@ -1244,6 +1244,9 @@ describe("[ADR-0327] developer app screens", () => {
     } finally {
       await withData.close();
     }
+  });
+
+  it("shows nothing red when nothing was measured", async () => {
     const { read, close } = await developer(null);
     try {
       const app = await read("app");
