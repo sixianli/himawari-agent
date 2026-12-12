@@ -166,7 +166,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("滚动掉帧 · 2026.1209.1").waitForExistence(timeout: 10), "the app page does not lead with the newest build's scroll hitches")
         XCTAssertTrue(line("目标 < 5 ms/s").exists, "the app page does not say the target")
         XCTAssertTrue(app.descendants(matching: .any)["developer.timeline"].firstMatch.exists, "the app page has no MetricKit line")
-        let worse = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "比上一版多"))
+        let worse = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "比上一版多"))
         XCTAssertTrue(worse.firstMatch.exists, "the newest build is not compared with the one before")
         XCTAssertEqual(worse.count, 1, "a build that did not get worse is marked worse")
         let hangs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "卡死")).firstMatch
