@@ -146,7 +146,7 @@ function readChatSnapshot(
       for (const row of messages) refs.add(str(row["content_ref"]));
       if (maximumBytes !== undefined) {
         const size = database.prepare(
-          "SELECT COALESCE(LENGTH(ciphertext), 0) FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ?",
+          "SELECT COALESCE(json_extract(encryption_metadata_json, '$.plaintextBytes'), LENGTH(ciphertext), 0) FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ?",
         );
         let total = 0;
         for (const ref of refs) {

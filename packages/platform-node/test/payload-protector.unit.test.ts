@@ -2,23 +2,26 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { PayloadRecord, PayloadStorePort } from "@himawari-agent/application";
+import {
+  type PayloadRecord,
+  type PayloadStorePort,
+  payloadPlaintextBytes,
+} from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  assertProductionSecretSource,
   CIPHERTEXT_STORE_ERROR_CODES,
+  COMPRESSED_PAYLOAD_ALGORITHM,
   ContentAddressedCiphertextStore,
   EnvelopePayloadProtector,
   HOST_SECRET_ERROR_CODES,
   HybridPayloadStore,
   InMemoryDevelopmentSecretSource,
-  COMPRESSED_PAYLOAD_ALGORITHM,
   PAYLOAD_ALGORITHM,
   PAYLOAD_INTEGRITY_ERROR_CODES,
   RestrictedProviderSecretSource,
   RestrictedSecretFileSource,
-  assertProductionPayloadAlgorithm,
-  assertProductionSecretSource,
 } from "../src/index.js";
 
 const OWNER_ID = createOwnerId("owner-payload-test");
@@ -53,12 +56,8 @@ function deterministicRandom(): (length: number) => Uint8Array {
   };
 }
 
-function protector(
-  randomBytes?: (length: number) => Uint8Array,
-  writeAlgorithm?: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM,
-): EnvelopePayloadProtector {
+function protector(randomBytes?: (length: number) => Uint8Array): EnvelopePayloadProtector {
   return new EnvelopePayloadProtector({
-    ...(writeAlgorithm ? { writeAlgorithm } : {}),
     keys: new InMemoryDevelopmentSecretSource({
       "payload-kek@v1": KEY_V1,
       "payload-kek@v2": KEY_V2,
@@ -86,38 +85,33 @@ class MemoryMetadataStore implements PayloadStorePort {
 }
 
 describe("EnvelopePayloadProtector", () => {
-  it("forbids the deterministic XOR algorithm in production configuration", () => {
-    expect(() => assertProductionPayloadAlgorithm("test-xor-v1")).toThrowError(
-      expect.objectContaining({ code: PAYLOAD_INTEGRITY_ERROR_CODES.UNSUPPORTED_ALGORITHM }),
-    );
-    expect(() => assertProductionPayloadAlgorithm(PAYLOAD_ALGORITHM)).not.toThrow();
-  });
-
-  it("matches the frozen AES-256-GCM envelope known answer", async () => {
-    const protectedPayload = await protector(deterministicRandom()).protect(request());
-
-    expect(protectedPayload.encryption).toMatchObject({
-      algorithm: PAYLOAD_ALGORITHM,
-      keyRef: "payload-kek",
-      kekVersion: "v1",
-      dekVersion: "dek-v1",
-      nonce: "EBESExQVFhcYGRob",
-      wrapNonce: "ICEiIyQlJicoKSor",
-      authenticationTag: "NiRfeZAYTbHrkKMxHgetVA",
-      wrappedDek: "cpsE08g9vKmy1ehlbbVaVmD4Xi8zNdVZ1E_WqfU34LY",
-      wrapAuthenticationTag: "GoQirhdHT3P5mO5uuh2kfg",
-      aadDigest: "sha256:3dd68cc3d29904e52294856e109ff7321598630bfb57b51ec7c96a3976f4a0a6",
-      ciphertextDigest: "sha256:fcec2d59ee0ef4575367ae6bfb9a8ebeec1a604359d9cf528340fcfd31c0becc",
-    });
-    expect(Buffer.from(protectedPayload.ciphertext).toString("hex")).toBe(
-      "dcdf186fa926c7dbba090d68f55cddd0d33972a0989193a337e87449f5",
-    );
-    expect(protectedPayload.contentDigest).toBe(
-      "sha256:2d56f588dbba88150ab90fa9b03b311e7015c3d1d955088f94c9b059c68d3863",
-    );
+  it("still opens a payload stored in the frozen uncompressed v1 envelope", async () => {
+    const input = request();
+    const stored: PayloadRecord = {
+      ref: input.ref,
+      dataClassification: input.dataClassification,
+      contentType: input.contentType,
+      ciphertext: Buffer.from("dcdf186fa926c7dbba090d68f55cddd0d33972a0989193a337e87449f5", "hex"),
+      encryption: {
+        algorithm: PAYLOAD_ALGORITHM,
+        keyRef: "payload-kek",
+        kekVersion: "v1",
+        dekVersion: "dek-v1",
+        nonce: "EBESExQVFhcYGRob",
+        wrapNonce: "ICEiIyQlJicoKSor",
+        authenticationTag: "NiRfeZAYTbHrkKMxHgetVA",
+        wrappedDek: "cpsE08g9vKmy1ehlbbVaVmD4Xi8zNdVZ1E_WqfU34LY",
+        wrapAuthenticationTag: "GoQirhdHT3P5mO5uuh2kfg",
+        aadDigest: "sha256:3dd68cc3d29904e52294856e109ff7321598630bfb57b51ec7c96a3976f4a0a6",
+        ciphertextDigest: "sha256:fcec2d59ee0ef4575367ae6bfb9a8ebeec1a604359d9cf528340fcfd31c0becc",
+      },
+      storage: { kind: "inline" },
+      contentDigest: "sha256:2d56f588dbba88150ab90fa9b03b311e7015c3d1d955088f94c9b059c68d3863",
+      createdAt: input.createdAt,
+    };
     await expect(
-      protector().unprotect({ ownerId: OWNER_ID, agentId: AGENT_ID, payload: protectedPayload }),
-    ).resolves.toEqual(request().plaintext);
+      protector().unprotect({ ownerId: OWNER_ID, agentId: AGENT_ID, payload: stored }),
+    ).resolves.toEqual(input.plaintext);
   });
 
   it("compresses before encrypting, so repeated text is stored small and still opens", async () => {
@@ -128,9 +122,7 @@ describe("EnvelopePayloadProtector", () => {
       })),
     );
     const input = request(text);
-    const protectedPayload = await protector(undefined, COMPRESSED_PAYLOAD_ALGORITHM).protect(
-      input,
-    );
+    const protectedPayload = await protector(deterministicRandom()).protect(input);
     expect(protectedPayload.encryption.algorithm).toBe(COMPRESSED_PAYLOAD_ALGORITHM);
     expect(protectedPayload.ciphertext.byteLength).toBeLessThan(input.plaintext.byteLength / 5);
     expect(protectedPayload.contentDigest).toBe(
@@ -149,6 +141,34 @@ describe("EnvelopePayloadProtector", () => {
         },
       }),
     ).rejects.toMatchObject({ code: PAYLOAD_INTEGRITY_ERROR_CODES.AUTHENTICATION_FAILED });
+  });
+
+  it("states the plaintext size so size limits can be checked before decrypting", async () => {
+    const input = request("x".repeat(5000));
+    const payload = await protector().protect(input);
+    expect(payload.ciphertext.byteLength).toBeLessThan(1000);
+    expect(payload.encryption.plaintextBytes).toBe(5000);
+    expect(payloadPlaintextBytes(payload)).toBe(5000);
+  });
+
+  it("refuses a compressed payload whose envelope understates or omits its plaintext size", async () => {
+    const payload = await protector().protect(request("x".repeat(5000)));
+    const open = (encryption: PayloadRecord["encryption"]) =>
+      protector().unprotect({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        payload: { ...payload, encryption },
+      });
+    await expect(open({ ...payload.encryption, plaintextBytes: 100 })).rejects.toMatchObject({
+      code: PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
+    });
+    await expect(open({ ...payload.encryption, plaintextBytes: 6000 })).rejects.toMatchObject({
+      code: PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
+    });
+    const { plaintextBytes: _omitted, ...withoutSize } = payload.encryption;
+    await expect(open(withoutSize)).rejects.toMatchObject({
+      code: PAYLOAD_INTEGRITY_ERROR_CODES.INVALID_ENVELOPE,
+    });
   });
 
   it("uses unique nonces and round-trips arbitrary payloads", async () => {

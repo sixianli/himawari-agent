@@ -57,6 +57,7 @@ export interface PayloadEncryptionMetadata {
   readonly wrapAuthenticationTag?: string;
   readonly aadDigest?: string;
   readonly ciphertextDigest?: string;
+  readonly plaintextBytes?: number;
 }
 
 export type PayloadStorageMetadata =
@@ -76,6 +77,10 @@ export interface PayloadRecord {
   readonly storage?: PayloadStorageMetadata;
   readonly contentDigest: string;
   readonly createdAt: string;
+}
+
+export function payloadPlaintextBytes(payload: PayloadRecord): number {
+  return payload.encryption.plaintextBytes ?? payload.ciphertext.byteLength;
 }
 
 export interface PayloadProtectionRequest {

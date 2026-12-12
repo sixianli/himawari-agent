@@ -16,6 +16,9 @@ const blocks = text
     regexes: [...(block.match(/^regexes = \[(.*)\]$/m)?.[1] ?? "").matchAll(/'''(.*?)'''/g)].map(
       (match) => new RegExp(match[1]),
     ),
+    commits: [
+      ...(block.match(/^commits = \[(.*)\]$/m)?.[1] ?? "").matchAll(/"([a-f0-9]{40})"/g),
+    ].map((match) => match[1]),
   }));
 const realShapedKey = ["sk", "live", "9fK2mQ7xT4vB8nL1cZ6wR3yH5jD0aE"].join("_");
 const VAULT_CIPHERTEXTS = [
@@ -67,7 +70,7 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
   });
 
   it("其余每条白名单都同时限定规则、文件路径和值的形状", () => {
-    expect(scoped).toHaveLength(20);
+    expect(scoped).toHaveLength(21);
     for (const block of scoped) {
       expect(block.condition).toBe("AND");
       expect(block.regexTarget).toBe("secret");
@@ -132,7 +135,7 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
   });
 
   it("虚拟通行密钥验证器里的类型名只在那个文件里按精确值放行", () => {
-    const block = scoped.at(-1);
+    const block = scoped[19];
     expect(block.target).toBe('"generic-api-key"');
     expect(matches(block.paths, "clients/apple/Sources/HimawariCore/VirtualPasskeys.swift")).toBe(
       true,
@@ -145,6 +148,20 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
     expect(matches(block.regexes, "P256.Signing.PrivateKey")).toBe(true);
     expect(matches(block.regexes, "P256.Signing.PrivateKeyX")).toBe(false);
     expect(matches(block.regexes, "P256xSigningxPrivateKey")).toBe(false);
+  });
+
+  it("载荷信封 v1 固定样本的认证标签只在那个测试文件、那一个提交里按精确值放行", () => {
+    const block = scoped[20];
+    const tag = ["GoQirhdHT3P5", "mO5uuh2kfg"].join("");
+    expect(block.target).toBe('"generic-api-key"');
+    expect(block.commits).toEqual(["67b154b5856f34b6f553fef596076ed597fbe3f1"]);
+    expect(matches(block.paths, "packages/platform-node/test/payload-protector.unit.test.ts")).toBe(
+      true,
+    );
+    expect(matches(block.paths, "packages/platform-node/src/payload-protector.ts")).toBe(false);
+    expect(matches(block.regexes, tag)).toBe(true);
+    expect(matches(block.regexes, `${tag}A`)).toBe(false);
+    expect(matches(block.regexes, tag.replace("Go", "Gp"))).toBe(false);
   });
 
   it("PR 273 复核记录里的合成令牌只在第 1、4 轮的 DeepSeek 记录里被放行", () => {

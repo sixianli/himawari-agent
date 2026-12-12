@@ -170,6 +170,9 @@ export function parseRunPayloadArtifactPayload(value: unknown): PayloadRecord {
       ...(typeof encryption["ciphertextDigest"] === "string"
         ? { ciphertextDigest: encryption["ciphertextDigest"] }
         : {}),
+      ...(typeof encryption["plaintextBytes"] === "number"
+        ? { plaintextBytes: encryption["plaintextBytes"] }
+        : {}),
     },
     contentDigest: text(input["contentDigest"], "payload.contentDigest"),
     createdAt: dateText(input["createdAt"], "payload.createdAt"),
