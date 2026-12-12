@@ -57,7 +57,6 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
   });
 
   it("改设计令牌或共用修饰符，牵出一大片场景时审固定样本，不随机、不随 main 加场景而变", () => {
-    const all = auditSceneNames(read(DEMO_SCENES));
     const { scenes, reason } = pick(["clients/apple/Sources/HimawariDesign/Palette.swift"]);
     expect(reason).toBe("affected:fixed-sample");
     for (const scene of FIXED_FANOUT_SAMPLE) expect(scenes).toContain(scene);
