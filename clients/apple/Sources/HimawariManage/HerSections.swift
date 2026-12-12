@@ -119,6 +119,7 @@ public struct HerSectionView: View {
     private let openChat: () -> Void
     private let removedThisDevice: () -> Void
     private let unsentMessages: () -> Int?
+    private let messageOpener: DeveloperMessageOpener?
     @State private var path: [HerPage.Page] = []
 
     public init(
@@ -128,7 +129,8 @@ public struct HerSectionView: View {
         talk: @escaping (String) -> Void,
         openChat: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
-        unsentMessages: @escaping () -> Int? = { nil }
+        unsentMessages: @escaping () -> Int? = { nil },
+        messageOpener: DeveloperMessageOpener? = nil
     ) {
         self.section = section
         self.workspace = workspace
@@ -137,6 +139,7 @@ public struct HerSectionView: View {
         self.openChat = openChat
         self.removedThisDevice = removedThisDevice
         self.unsentMessages = unsentMessages
+        self.messageOpener = messageOpener
     }
 
     public var body: some View {
@@ -175,7 +178,8 @@ public struct HerSectionView: View {
             DeveloperPage(
                 store: workspace.developer,
                 open: { path.append(.developerScreen($0)) },
-                openStatus: { path.append(.serverStatus) })
+                openStatus: { path.append(.serverStatus) },
+                messageOpener: messageOpener)
         }
     }
 
@@ -207,7 +211,7 @@ public struct HerSectionView: View {
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, open: { path.append(.developerScreen($0)) })
+            DeveloperPage(store: workspace.developer, route: route, open: { path.append(.developerScreen($0)) }, messageOpener: messageOpener)
         default:
             EmptyView()
         }

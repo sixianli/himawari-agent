@@ -6,6 +6,7 @@ struct HeldActionsBar: View {
     let entries: [DoneAction]
     let working: Bool
     let withdraw: ([String]) -> Void
+    @Environment(\.listClock) private var listClock
     @State private var open = false
     @State private var picked: Set<String> = []
 
@@ -13,7 +14,7 @@ struct HeldActionsBar: View {
         VStack(alignment: .leading, spacing: DesignTokens.Chat.listMarkerGap) {
             HStack(spacing: DesignTokens.Chat.replyQuoteGap) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(L.format("held.bar", secondsLeft(at: context.date), entries.count))
+                    Text(L.format("held.bar", secondsLeft(at: listClock ?? context.date), entries.count))
                         .hmType(DesignTokens.TypeScale.secondary)
                         .foregroundStyle(Color.hmText)
                         .monospacedDigit()

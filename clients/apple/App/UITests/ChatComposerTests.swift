@@ -118,6 +118,41 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertLessThanOrEqual(largestSide, usualSide * 1.5 + 1, "the avatar grows to \(largestSide) points from \(usualSide) and crowds the chat")
     }
 
+    func testEveryLineOfTheChatGrowsWithTheTextSize() {
+        let scenes = [
+            "16-chat-states-3-sending",
+            "16-chat-states-4-offline",
+            "16-chat-states-8-writing-file",
+            "16-chat-states-9-result-unconfirmed",
+            "16-chat-states-10-failed",
+            "16-chat-states-11-preparing",
+            "16-chat-states-12-thinking",
+        ]
+        for scene in scenes {
+            let usual = transcriptLineAreas(DemoApp.launch(scene))
+            let largest = transcriptLineAreas(DemoApp.launch(scene, textSize: DemoApp.largestText))
+            let both = Set(usual.keys).intersection(largest.keys)
+            XCTAssertFalse(both.isEmpty, "\(scene): no chat line shows at both the usual and the largest text size")
+            for line in both.sorted() {
+                let before = usual[line] ?? 0
+                let after = largest[line] ?? 0
+                XCTAssertGreaterThan(after, before * 1.5, "\(scene): “\(line)” covers \(before) square points at the usual text size and \(after) at the largest, so it does not follow Dynamic Type")
+            }
+        }
+    }
+
+    private func transcriptLineAreas(_ app: XCUIApplication) -> [String: CGFloat] {
+        defer { app.terminate() }
+        let transcript = app.collectionViews["chat.transcript"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 10), "the chat shows no transcript")
+        var areas: [String: CGFloat] = [:]
+        for text in transcript.staticTexts.allElementsBoundByIndex where !text.label.isEmpty {
+            let area = text.frame.width * text.frame.height
+            if area > 0 { areas[text.label] = max(areas[text.label] ?? 0, area) }
+        }
+        return areas
+    }
+
     private func avatar(_ mood: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["chat.avatar.\(mood)"]
     }
