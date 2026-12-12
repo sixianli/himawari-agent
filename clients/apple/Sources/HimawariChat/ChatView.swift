@@ -189,9 +189,14 @@ public struct ChatView: View {
         )
     }
 
-    private var avatarBusy: Bool {
-        if ownerAwaited { return true }
-        return store.isBusy(in: threadId)
+    private var avatarMood: AvatarMood {
+        .chat(
+            line: store.latestProcessLine(in: threadId),
+            offline: store.offlineShown,
+            awaitingReply: store.awaitsReply(in: threadId),
+            composing: inputFocused && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            ownerAwaited: ownerAwaited
+        )
     }
 
     private var attachAction: (() -> Void)? {
@@ -420,7 +425,7 @@ public struct ChatView: View {
                 .frame(height: DesignTokens.Chat.puckSize)
             }
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                ChatPuck(busy: avatarBusy, open: openHerPage)
+                ChatPuck(mood: avatarMood, open: openHerPage)
                     .background { CircleHalo(inner: DesignTokens.Chat.puckSize / 2, outer: DesignTokens.Chat.puckSize / 2 + DesignTokens.Chat.puckContentGap) }
                 if store.offlineShown {
                     ConnectionCapsule.reconnecting

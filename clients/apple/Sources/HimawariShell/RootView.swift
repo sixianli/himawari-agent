@@ -346,12 +346,7 @@ struct MainChat: View {
 struct MainThreadConnecting: View {
     var body: some View {
         VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-            GlassMark(
-                side: DesignTokens.Chat.puckSize,
-                mark: DesignTokens.Chat.puckMark,
-                motion: .idling,
-                seeds: Int(DesignTokens.Chat.puckSeeds)
-            )
+            GlassAvatar(side: DesignTokens.Chat.puckSize, mood: .preparing)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "Himawari"))
             ConnectionCapsule(text: L.text("main.connecting"))

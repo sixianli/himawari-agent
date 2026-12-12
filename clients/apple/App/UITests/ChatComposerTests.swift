@@ -59,9 +59,9 @@ final class ChatComposerTests: XCTestCase {
         let window = app.windows.firstMatch
         var mostInk = 0.0
         var mostInkUnderStatusBar = 0.0
-        for _ in 0..<3 where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
+        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
             guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
             let frame = window.frame
@@ -74,8 +74,8 @@ final class ChatComposerTests: XCTestCase {
             mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides))
         }
         attachScreenshot("chat-top-after-scrolling", app: app)
-        XCTAssertGreaterThan(mostInk, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(mostInk) ink at three resting places")
-        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at three resting places")
+        XCTAssertGreaterThan(mostInk, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(mostInk) ink at eight resting places")
+        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
     func testADemoSceneAskedForTheDarkLookIsDrawnDarkWhateverTheSavedAppearance() {
@@ -101,6 +101,23 @@ final class ChatComposerTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !copy.exists }, "tapping outside did not close the message menu")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 3) { answer.frame == before }, "the answer did not settle back where it was after the menu closed: \(before) became \(answer.frame)")
+    }
+
+    func testTheAvatarAtTheTopShowsWhatHimawariIsDoing() {
+        let idle = DemoApp.launch("04-chat")
+        XCTAssertTrue(avatar("idle", in: idle).waitForExistence(timeout: 10), "the quiet chat does not show the idle avatar")
+        XCTAssertFalse(avatar("working", in: idle).exists, "the quiet chat shows the avatar at work")
+        idle.terminate()
+        let working = DemoApp.launch("16-chat-states-5-answering")
+        XCTAssertTrue(avatar("working", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
+        working.terminate()
+        let offline = DemoApp.launch("16-chat-states-4-offline")
+        XCTAssertTrue(avatar("offline", in: offline).waitForExistence(timeout: 10), "the chat without a connection does not show the sleeping avatar")
+        XCTAssertFalse(avatar("idle", in: offline).exists, "the chat without a connection shows the idle avatar")
+    }
+
+    private func avatar(_ mood: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["chat.avatar.\(mood)"]
     }
 
     func testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot() {

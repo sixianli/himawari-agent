@@ -391,7 +391,6 @@ public enum DesignTokens {
         public static let placeMapMeters: CGFloat = 600
         public static let placeMapShare: CGFloat = 0.6
         public static let puckBannerGap: CGFloat = 8
-        public static let puckBusySpeed: CGFloat = 3
         public static let puckContentGap: CGFloat = 12
         public static let puckLine: CGFloat = 0.5
         public static let puckMark: CGFloat = 55
