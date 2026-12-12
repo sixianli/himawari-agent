@@ -267,38 +267,79 @@ export function scenesOfChangedBaseline(baseText, headText) {
 
 export const MAX_PR_SCENES = 40;
 
-export function sampled(scenes, limit = MAX_PR_SCENES) {
-  if (scenes.length <= limit) return scenes;
-  const step = scenes.length / limit;
-  return Array.from({ length: limit }, (_, i) => scenes[Math.floor(i * step)]);
+// 固定样本：改到设计令牌、RootView 这类牵出几十上百个场景的全局文件时，审这一组而不是随机抽。
+// 选法：覆盖聊天（空、回答中、失败、格式、选项、附件）、记忆、设置、Himawari 页（含个性化、语音、通知、关于、外观与气泡色）、定时、做过的事、登录；不随 main 增删场景而变，没了的场景自动跳过。
+export const FIXED_FANOUT_SAMPLE = [
+  "04-chat",
+  "16-chat-states-1-empty",
+  "16-chat-states-5-answering",
+  "16-chat-states-10-failed",
+  "next-2-chat-format",
+  "next-2-chat-options",
+  "next-2-chat-attach",
+  "05-memory",
+  "next-2-main",
+  "next-3-her",
+  "next-3-her-personalization",
+  "next-3-her-voice",
+  "next-3-her-notifications",
+  "next-6-her-about",
+  "next-14-her-appearance",
+  "next-14-her-bubble-color",
+  "next-9-timers",
+  "next-16-done-actions",
+  "19-settings-more-1-abilities",
+  "11-sign-in",
+];
+
+export function fixedSample(all) {
+  const present = new Set(all);
+  return FIXED_FANOUT_SAMPLE.filter((scene) => present.has(scene));
 }
 
 export function affectedScenes({ changed, files, read, baseBaseline, headBaseline }) {
   const all = auditSceneNames(read(DEMO_SCENES));
   const touched = changed.filter((file) => file.startsWith(APPLE_ROOT));
   if (touched.some((file) => ALL_SCENES_FILES.some((rule) => rule.test(file))))
-    return { scenes: sampled(all), reason: all.length > MAX_PR_SCENES ? "all:sampled" : "all" };
+    return { scenes: fixedSample(all), reason: "all:fixed-sample" };
   const sources = touched.filter(
     (file) => file !== BASELINE && !AUDIT_NEUTRAL.some((rule) => rule.test(file)),
   );
   const picked = new Set();
+  const scenesFromBaseline = new Set();
+  const reachedSize = new Map();
   if (touched.includes(BASELINE)) {
-    for (const scene of scenesOfChangedBaseline(baseBaseline, headBaseline)) picked.add(scene);
+    for (const scene of scenesOfChangedBaseline(baseBaseline, headBaseline)) {
+      picked.add(scene);
+      scenesFromBaseline.add(scene);
+    }
   }
   if (sources.length > 0) {
     const unindexable = sources.filter((file) => !file.endsWith(".swift"));
     if (unindexable.length > 0)
-      return { scenes: sampled(all), reason: `unindexed:${unindexable[0]}` };
+      return { scenes: fixedSample(all), reason: `unindexed:${unindexable[0]}` };
     const sets = sceneFileSets(files, read);
     for (const [scene, reached] of sets) {
+      reachedSize.set(scene, reached === null ? Infinity : reached.size);
       if (reached === null || sources.some((file) => reached.has(file))) picked.add(scene);
     }
   }
   const hit = all.filter((scene) => picked.has(scene));
-  const scenes = sampled(hit);
-  const reason =
-    hit.length === 0 ? "none" : scenes.length < hit.length ? "affected:sampled" : "affected";
-  return { scenes, reason };
+  if (hit.length > MAX_PR_SCENES) {
+    const fixed = new Set(fixedSample(all));
+    const room = Math.max(0, MAX_PR_SCENES - hit.filter((scene) => fixed.has(scene)).length);
+    const narrowest = hit
+      .filter((scene) => !fixed.has(scene))
+      .sort((a, b) => (reachedSize.get(a) ?? 0) - (reachedSize.get(b) ?? 0) || a.localeCompare(b))
+      .slice(0, room);
+    const keep = new Set([
+      ...hit.filter((scene) => fixed.has(scene)),
+      ...narrowest,
+      ...scenesFromBaseline,
+    ]);
+    return { scenes: all.filter((scene) => keep.has(scene)), reason: "affected:fixed-sample" };
+  }
+  return { scenes: hit, reason: hit.length === 0 ? "none" : "affected" };
 }
 
 function git(root, args) {

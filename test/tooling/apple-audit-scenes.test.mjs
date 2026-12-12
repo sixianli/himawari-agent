@@ -10,7 +10,8 @@ import {
   declarationBlocks,
   scenesOfChangedBaseline,
   MAX_PR_SCENES,
-  sampled,
+  fixedSample,
+  FIXED_FANOUT_SAMPLE,
 } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
@@ -55,19 +56,34 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     expect(scenes).not.toContain("04-chat");
   });
 
-  it("改设计令牌或共用修饰符，所有用到它的场景都要审", () => {
-    const { scenes } = pick(["clients/apple/Sources/HimawariDesign/Palette.swift"]);
+  it("改设计令牌或共用修饰符，牵出一大片场景时审固定样本，不随机、不随 main 加场景而变", () => {
     const all = auditSceneNames(read(DEMO_SCENES));
-    expect(scenes.length).toBe(Math.min(MAX_PR_SCENES, all.length));
+    const { scenes, reason } = pick(["clients/apple/Sources/HimawariDesign/Palette.swift"]);
+    expect(reason).toBe("affected:fixed-sample");
+    for (const scene of FIXED_FANOUT_SAMPLE) expect(scenes).toContain(scene);
+    expect(pick(["clients/apple/Sources/HimawariDesign/Palette.swift"]).scenes).toEqual(scenes);
+    expect(scenes.length).toBeLessThanOrEqual(MAX_PR_SCENES);
   });
 
-  it("场景太多时均匀抽一部分，一台 Mac 不会为一个共用改动审上百个场景", () => {
-    const names = Array.from({ length: 111 }, (_, i) => `s${i}`);
-    const picked = sampled(names);
-    expect(picked).toHaveLength(MAX_PR_SCENES);
-    expect(picked[0]).toBe("s0");
-    expect(new Set(picked).size).toBe(MAX_PR_SCENES);
-    expect(sampled(names.slice(0, 7))).toHaveLength(7);
+  it("固定样本里的场景都真实存在，并覆盖聊天、设置、Himawari 页、深色", () => {
+    const all = auditSceneNames(read(DEMO_SCENES));
+    expect(fixedSample(all)).toEqual(FIXED_FANOUT_SAMPLE);
+    for (const key of ["04-chat", "05-memory", "next-3-her", "next-14-her-bubble-color"])
+      expect(FIXED_FANOUT_SAMPLE).toContain(key);
+    expect(
+      FIXED_FANOUT_SAMPLE.some(
+        (scene) => scene.includes("settings") || scene.startsWith("next-3-her"),
+      ),
+    ).toBe(true);
+  });
+
+  it("全局改动审固定样本的同时，直接改到的小范围场景仍全审", () => {
+    const { scenes, reason } = pick([
+      "clients/apple/Sources/HimawariListenUI/ListenLiveViews.swift",
+    ]);
+    expect(reason).toBe("affected:fixed-sample");
+    expect(scenes.filter((scene) => scene.startsWith("23-listen"))).toHaveLength(7);
+    expect(scenes).not.toContain("04-chat");
   });
 
   it("只改测试、文档、脚本不挑场景；改审计测试自己不挑场景（由每晚的全量审计验证），改工程文件、Package.swift 时全部场景都审", () => {
@@ -78,7 +94,7 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
       ]).scenes,
     ).toEqual([]);
     const all = auditSceneNames(read(DEMO_SCENES));
-    const sample = sampled(all);
+    const sample = fixedSample(all);
     expect(pick(["clients/apple/App/UITests/AccessibilityAuditTests.swift"]).scenes).toEqual([]);
     expect(pick(["clients/apple/App/Himawari.xcodeproj/project.pbxproj"]).scenes).toEqual(sample);
     expect(pick(["clients/apple/Package.swift"]).scenes).toEqual(sample);
@@ -87,7 +103,7 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
   it("改了认不出怎么影响场景的资源文件时，宁可全审，不漏审", () => {
     const all = auditSceneNames(read(DEMO_SCENES));
     const result = pick(["clients/apple/App/Brand.xcassets/Contents.json"]);
-    expect(result.scenes).toEqual(sampled(all));
+    expect(result.scenes).toEqual(fixedSample(all));
     expect(result.reason).toMatch(/^unindexed:/u);
   });
 
