@@ -267,6 +267,29 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(owner.staticTexts["服务"].firstMatch.waitForExistence(timeout: 10), "the about page has no one-line service status")
         XCTAssertFalse(owner.buttons["服务器状态"].exists, "the about page still links to the full server status")
     }
+    func testTheMemoryPageListsEachSkippedMessageAsAWayBackAndSaysSoWhenNoneWasSkipped() {
+        let app = DemoApp.launch("next-14-her-developer")
+        let line = { (app: XCUIApplication, text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let entry = line(app, "记忆整理")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "the developer page has no memory consolidation line")
+        XCTAssertTrue(line(app, "跳过 1 条消息").exists, "the memory consolidation line does not say a message was skipped")
+        entry.tap()
+        XCTAssertTrue(app.staticTexts["最近几次"].firstMatch.waitForExistence(timeout: 10), "the memory consolidation line does not open its page")
+        XCTAssertTrue(line(app, "补整理 12-09 至 12-10").exists, "the page does not list recent consolidations")
+        let skipped = app.buttons["developer.skippedMessage"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(skipped, in: app), "a skipped message is not a row that opens")
+        XCTAssertTrue(skipped.label.contains("12-10 03:12 你发的一条消息"), "the skipped row does not say when the message was sent")
+        XCTAssertTrue(skipped.label.contains("msg_7e9f…a1"), "the skipped row does not show which message it was")
+        XCTAssertTrue(line(app, "点一条回到对话里的那句话").exists, "the page does not say what tapping a skipped message does")
+        app.terminate()
+
+        let clean = DemoApp.launch("next-14-her-developer-memory-clean")
+        XCTAssertTrue(clean.staticTexts["最近几次"].firstMatch.waitForExistence(timeout: 10), "the memory consolidation page did not open")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line(clean, "没有跳过的消息"), in: clean), "the page does not say nothing was skipped")
+        XCTAssertFalse(clean.buttons["developer.skippedMessage"].exists, "a page with nothing skipped still shows a skipped row")
+        XCTAssertFalse(line(clean, "你发的一条消息").exists, "a page with nothing skipped still names a message")
+    }
+
     func testTheAboutPageListsWhatChangedEachDayInPlainWords() throws {
         let app = DemoApp.launch("next-14-her-no-developer")
         let page = app.collectionViews.firstMatch
@@ -276,7 +299,8 @@ final class SettingsPagesTests: XCTestCase {
         let row = app.buttons["更新内容"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the about page has no what's-new row")
         row.tap()
-        XCTAssertTrue(app.staticTexts["12月10日"].firstMatch.waitForExistence(timeout: 10), "the what's-new page has no day heading")
+        XCTAssertTrue(app.navigationBars["更新内容"].firstMatch.waitForExistence(timeout: 10), "the what's-new page did not open")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["12月10日"].firstMatch, in: app), "the what's-new page has no day heading")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["健康页重做，每天只给一条摘要"].firstMatch, in: app), "a bundled note is not shown")
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'feat' OR label BEGINSWITH 'fix'")).firstMatch.exists, "a commit-style line reached the what's-new page")
     }

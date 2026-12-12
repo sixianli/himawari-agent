@@ -287,6 +287,7 @@ const row = (title: string, value: string | null, extra: object = {}) => ({
   swatch: null,
   spark: null,
   open: null,
+  reveal: null,
   ...extra,
 });
 
@@ -307,6 +308,10 @@ describe("[ADR-0327] developer home screen", () => {
             row("App", "闪退 1 次", { valueTone: "red" }),
             row("服务器", "意外重启 1 次 · 2026.1204.2", { valueTone: "red" }),
             row("模型服务", "出错 25%", { valueTone: "red" }),
+            row("记忆整理", "正常", {
+              valueTone: "sub",
+              open: { screen: "memory", target: null },
+            }),
           ],
         },
         { kind: "section", title: "要处理 3" },
@@ -372,6 +377,10 @@ describe("[ADR-0327] developer home screen", () => {
             row("App", "正常", { valueTone: "sub" }),
             row("服务器", "正常", { valueTone: "sub" }),
             row("模型服务", "正常", { valueTone: "sub" }),
+            row("记忆整理", "正常", {
+              valueTone: "sub",
+              open: { screen: "memory", target: null },
+            }),
           ],
         },
         { kind: "section", title: "正常" },
@@ -856,6 +865,179 @@ describe("[ADR-0327] developer first-text screen", () => {
           ],
         },
         expect.objectContaining({ kind: "scatter", points: [] }),
+      ]);
+    } finally {
+      await close();
+    }
+  });
+});
+
+function memoryWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
+  database
+    .prepare(
+      `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
+       VALUES ('main', 'o', 'a', 0, 'open', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+    )
+    .run();
+  const message = (id: string, sequence: number, role: string, at: string) =>
+    database
+      .prepare(
+        `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+           content_ref, classification, committed_at)
+         VALUES (?, 'o', 'a', 'main', 0, ?, ?, ?, 'private', ?)`,
+      )
+      .run(id, sequence, role, `ref-${id}`, at);
+  message("msg-1", 1, "owner", "2026-12-05T00:00:00.000Z");
+  message("msg-2", 2, "agent", "2026-12-05T00:01:00.000Z");
+  message("msg-3", 3, "owner", "2026-12-06T10:00:00.000Z");
+  message("msg-4", 4, "agent", "2026-12-06T10:01:00.000Z");
+  message("msg-5", 5, "owner", "2026-12-07T01:00:00.000Z");
+  message("msg-6", 6, "agent", "2026-12-07T01:01:00.000Z");
+  const batch = (
+    id: string,
+    status: string,
+    attempts: number,
+    charged: number,
+    through: readonly [string, string] | null,
+    startedAt: string,
+    finishedAt: string | null,
+    errorCode: string | null = null,
+  ) =>
+    database
+      .prepare(
+        `INSERT INTO memory_change_batches (id, owner_id, agent_id, kind, status, attempts,
+           charged_attempts, source_through_at, source_through_message_id, error_code,
+           started_at, finished_at)
+         VALUES (?, 'o', 'a', 'dream', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        status,
+        attempts,
+        charged,
+        through?.[0] ?? null,
+        through?.[1] ?? null,
+        errorCode,
+        startedAt,
+        finishedAt,
+      );
+  batch(
+    "dream:old-give-up",
+    "gave_up",
+    3,
+    0,
+    ["2026-12-04T00:00:00.000Z", "msg-0"],
+    "2026-12-05T08:00:00.000Z",
+    "2026-12-05T08:30:00.000Z",
+    "PI_MODEL_AUTH_FAILED",
+  );
+  batch(
+    "dream:first",
+    "completed",
+    1,
+    1,
+    ["2026-12-05T00:01:00.000Z", "msg-2"],
+    "2026-12-05T18:00:00.000Z",
+    "2026-12-05T18:01:00.000Z",
+  );
+  batch(
+    "dream:skipped",
+    "gave_up",
+    4,
+    4,
+    ["2026-12-06T10:01:00.000Z", "msg-4"],
+    "2026-12-06T18:00:00.000Z",
+    "2026-12-06T18:02:00.000Z",
+    "PI_MODEL_ERROR",
+  );
+  batch(
+    "dream:caught-up",
+    "completed",
+    2,
+    0,
+    ["2026-12-07T01:01:00.000Z", "msg-6"],
+    "2026-12-07T18:00:00.000Z",
+    "2026-12-07T18:03:00.000Z",
+  );
+  batch(
+    "dream:refused",
+    "failed",
+    1,
+    0,
+    null,
+    "2026-12-07T20:00:00.000Z",
+    "2026-12-07T20:00:01.000Z",
+    "PI_MODEL_AUTH_FAILED",
+  );
+  batch(
+    "dream:gone",
+    "gave_up",
+    1,
+    0,
+    ["2026-12-03T00:00:00.000Z", "msg-gone"],
+    "2026-11-20T00:00:00.000Z",
+    "2026-11-20T00:00:01.000Z",
+    "MEMORY_DREAM_SOURCE_GONE",
+  );
+}
+
+describe("model outage plan v2: developer memory consolidation screen", () => {
+  it("lists recent consolidations in plain words and each skipped message with a way back to it", async () => {
+    const { read, close } = await developer(memoryWeek);
+    try {
+      const memory = await read("memory");
+      expect(memory.title).toBe("记忆整理");
+      expect(memory.blocks).toEqual([
+        { kind: "section", title: "最近几次" },
+        {
+          kind: "card",
+          rows: [
+            row("12-08 05:00", "被拒，没花钱，稍后再试", { valueTone: "sub" }),
+            row("12-08 03:03", "补整理 12-06 至 12-07", { valueTone: "sub" }),
+            row("12-07 03:02", "跳过 1 条消息", { valueTone: "red" }),
+            row("12-06 03:01", "整理完成 · 2 条", { valueTone: "sub" }),
+            row("12-05 17:30", "放弃 0 条，没进长期记忆", { valueTone: "red" }),
+          ],
+        },
+        { kind: "section", title: "跳过的消息" },
+        {
+          kind: "card",
+          rows: [
+            row("12-06 19:00 你发的一条消息", null, {
+              detail: "拆到只剩这一条，花钱试了 3 次都没整理出来，所以没进长期记忆 · msg-3",
+              reveal: { threadId: "main", messageId: "msg-3" },
+            }),
+          ],
+        },
+        {
+          kind: "text",
+          label: null,
+          body: "点一条回到对话里的那句话。模型断线时整理会等着，不会跳过；只有同一条消息花钱试满 3 次还失败才会出现在这里。",
+          style: "body",
+        },
+      ]);
+      const home = await read("home");
+      const status = home.blocks[0];
+      expect(status?.kind === "card" && status.rows.at(-1)).toEqual(
+        row("记忆整理", "跳过 1 条消息", {
+          valueTone: "red",
+          open: { screen: "memory", target: null },
+        }),
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("says nothing ran and nothing was skipped when the week had no consolidation", async () => {
+    const { read, close } = await developer(null);
+    try {
+      const memory = await read("memory");
+      expect(memory.blocks.slice(0, 4)).toEqual([
+        { kind: "section", title: "最近几次" },
+        { kind: "card", rows: [row("这段时间没有整理", null, { titleTone: "sub" })] },
+        { kind: "section", title: "跳过的消息" },
+        { kind: "card", rows: [row("没有跳过的消息", null, { titleTone: "sub" })] },
       ]);
     } finally {
       await close();
