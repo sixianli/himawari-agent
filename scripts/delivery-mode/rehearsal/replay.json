@@ -11,13 +11,13 @@
       "commit": "dd2f6cbf7",
       "incident": "I-261212-drea",
       "stoppedAt": "S6_COMPUTER_CHECK",
-      "evidence": "bind source path does not exist"
+      "evidence": "invalid mount"
     },
     {
       "commit": "d5844b9e3",
       "incident": "I-261212-drea",
       "stoppedAt": "S6_COMPUTER_CHECK",
-      "evidence": "bind source path does not exist"
+      "evidence": "invalid mount"
     },
     {
       "commit": "ce385553c",
