@@ -13,7 +13,7 @@ const CITIES = ["Tokyo", "Osaka", "Kyoto", "Nagoya", "Sapporo"];
 const SMALL_RESULT_BYTES = 300;
 const LARGE_RESULT_BYTES = 6_000;
 const COPY_ALLOWANCE_BYTES = 1_024;
-const BOOKKEEPING_CEILING_BYTES = 200 * 1_024;
+const BOOKKEEPING_CEILING_BYTES = 168 * 1_024;
 
 function rowBytes(databasePath: string): number {
   const database = openQualifiedDatabase(databasePath);
