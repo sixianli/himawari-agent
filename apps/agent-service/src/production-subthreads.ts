@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  ActionUndoResult,
   AuthorizationStorePort,
   CancelCoordinatedRunInput,
   ClockPort,
@@ -681,7 +682,7 @@ export class ProductionSubthreads {
     });
   }
 
-  get conditions(): Pick<ProductionConditionTasks, "list" | "stopByOwner"> {
+  get conditions(): Pick<ProductionConditionTasks, "list" | "stopByOwner" | "undoCreate"> {
     return this.#conditions;
   }
 
@@ -2097,6 +2098,15 @@ export class ProductionSubthreads {
       "active",
       nextFrom(storedSchedule(timer.schedule), this.#options.clock.now()),
     );
+  }
+
+  async undoSchedule(runId: string, toolCallId: string): Promise<ActionUndoResult> {
+    const timer = await this.#options.store.readTimer({
+      ...this.#scope,
+      id: `timer:${digest([runId, toolCallId])}`,
+    });
+    if (!timer || (timer.status !== "active" && timer.status !== "paused")) return "gone";
+    return (await this.cancelTimer(timer.id))?.status === "cancelled" ? "undone" : "changed";
   }
 
   async cancelTimer(id: string): Promise<SubthreadTimerRecord | undefined> {

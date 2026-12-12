@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  ActionUndoResult,
   ClockPort,
   ConditionTaskRecord,
   ConditionTaskRepeat,
@@ -252,6 +253,12 @@ export class ProductionConditionTasks {
         timer: await this.#timer(task),
       });
     return views;
+  }
+
+  async undoCreate(runId: string, toolCallId: string): Promise<ActionUndoResult> {
+    const task = await this.#read(`c-${digest([runId, toolCallId]).slice(0, 10)}`);
+    if (!task || task.status !== "waiting") return "gone";
+    return (await this.#end(task, "stopped")) ? "undone" : "changed";
   }
 
   async stopByOwner(id: string): Promise<ConditionTaskRecord | undefined> {

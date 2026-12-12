@@ -2237,6 +2237,61 @@ describe("subthreads opened by the main conversation", () => {
     ).rejects.toMatchObject({ code: "TASK_CHANGED" });
   });
 
+  it("[ADR-0322] undoing a scheduled task cancels its timer and stops its subthread; a second undo finds nothing left", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays("umbrella-undo", "每晚九点查一下明天要不要带伞");
+    const scheduled = (await f.call(
+      said.runId,
+      "scheduled_task_create",
+      {
+        task: "查东京明天会不会下雨，会下就提醒带伞",
+        schedule: { daily_at: "21:00" },
+        created_by: "owner",
+        matter: "带伞",
+        title: "查明天带伞",
+      },
+      "call-schedule",
+    )) as { value: { subthread: string; timer: string } };
+    expect(await f.subthreads.undoSchedule(said.runId, "call-other")).toBe("gone");
+    expect(timers(f)).toMatchObject([{ status: "active" }]);
+    expect(await f.subthreads.undoSchedule(said.runId, "call-schedule")).toBe("undone");
+    expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
+    expect(
+      f.query("SELECT status FROM subthreads WHERE thread_id = ?", scheduled.value.subthread),
+    ).toEqual([{ status: "stopped" }]);
+    expect(await f.subthreads.undoSchedule(said.runId, "call-schedule")).toBe("gone");
+  });
+
+  it("[ADR-0322] undoing a new condition task stops it and its checking timer; a task that already ended is left alone", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays("yamada-undo", "山田回信了告诉我");
+    const create = (callId: string, minutes?: number) =>
+      f.call(
+        said.runId,
+        "condition_task_create",
+        {
+          condition: `山田回了关于报价的那封信 ${callId}`,
+          action: "告诉主人山田回信了",
+          repeat: "once",
+          title: "等山田回信",
+          created_by: "owner",
+          ...(minutes === undefined ? {} : { check_every_minutes: minutes }),
+        },
+        callId,
+      ) as Promise<{ value: { task: string } }>;
+    const pushed = (await create("call-pushed")).value.task;
+    const polled = (await create("call-polled", 60)).value.task;
+    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-pushed")).toBe("undone");
+    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-polled")).toBe("undone");
+    expect(conditions(f)).toMatchObject([
+      { id: [pushed, polled].sort()[0], status: "stopped" },
+      { id: [pushed, polled].sort()[1], status: "stopped" },
+    ]);
+    expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
+    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-pushed")).toBe("gone");
+    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-never")).toBe("gone");
+  });
+
   it("[ADR-0319] REVERSE: an every-time task keeps waiting after it is met, and stopping or expiry ends it", async () => {
     const f = await fixture();
     const main = await f.mainThread.ensure();
