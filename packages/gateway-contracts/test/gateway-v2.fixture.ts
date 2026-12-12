@@ -570,6 +570,15 @@ export const governanceMessages = [
     shownDays: 30,
     latestDay: "2026-11-11",
     sleepMissingDays: null,
+    uses: [
+      {
+        runId: "run-health",
+        threadId: "thread-main",
+        messageId: "message-asked",
+        words: "我最近睡得怎么样",
+        usedAt: "2026-11-12T02:00:00.000Z",
+      },
+    ],
     generatedAt: "2026-11-12T03:06:30.000Z",
   }),
   fixture("query", "perception.usage.read", {}),

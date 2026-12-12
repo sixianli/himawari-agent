@@ -316,11 +316,18 @@ export class PerceptionService {
       lastSleep === null
         ? shownDays
         : Math.max(0, Math.round((Date.parse(expected) - Date.parse(lastSleep)) / day));
+    const uses = await this.#options.store.listUses({
+      ...this.#scope(scope),
+      sense: "body",
+      sinceMs: Math.max(0, nowMs - shownDays * day),
+      limit: configuration.healthShownUses,
+    });
     return Object.freeze({
       days: Object.freeze(days),
       shownDays,
       latestDay,
       sleepMissingDays: missing >= configuration.healthSleepMissingDays ? missing : null,
+      uses,
     });
   }
 

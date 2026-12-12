@@ -109,6 +109,7 @@ enum DemoScene: String, CaseIterable {
     case sensesCalendarOff = "19-senses-7-calendar-off"
     case sensesHealth = "19-senses-8-health"
     case sensesHealthSleepMissing = "19-senses-9-health-sleep-missing"
+    case sensesHealthUsed = "19-senses-10-health-used"
     case actionsDetail = "17-today-more-2-detail"
     case actionsDetailFace = "17-today-more-3-detail-face-id"
     case actionsApprovals = "17-today-more-1-approvals"
@@ -336,6 +337,8 @@ struct DemoSceneView: View {
             DemoSensesHost(scene: .health)
         case .sensesHealthSleepMissing:
             DemoSensesHost(scene: .healthSleepMissing)
+        case .sensesHealthUsed:
+            DemoHealthUsedHost()
         case .deletePerception:
             DemoPerceptionDeletionHost(segment: .episodes, episode: nil)
         case .deletePerceptionDays:
@@ -378,6 +381,23 @@ struct DemoSensesHost: View {
             HandoverEntryRows()
         }
         .environment(\.senseOpensAutomatically, demo.opensAutomatically)
+    }
+}
+
+struct DemoHealthUsedHost: View {
+    @State private var model: AppModel
+    @State private var chat: ChatStore
+
+    init() {
+        let model = AppModel.demo(.active)
+        let chat = ChatStore.demo(DemoChatFixtures.longConversation())
+        model.useDemoSenses(DemoSensesService.scene(.health, now: DemoChatFixtures.now).model, chat: chat)
+        _model = State(initialValue: model)
+        _chat = State(initialValue: chat)
+    }
+
+    var body: some View {
+        MainShell(model: model, chat: chat, actions: .demo(), threadId: DemoChatFixtures.osakaThreadId, herOpen: true)
     }
 }
 

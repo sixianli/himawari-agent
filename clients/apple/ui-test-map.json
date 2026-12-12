@@ -391,6 +391,14 @@
       ]
     },
     {
+      "feature": "感知：健康页“用在了哪里”列出读过健康数据的那几轮，点一行关掉设置、主对话滚到那一条",
+      "scenes": ["19-senses-10-health-used"],
+      "checks": "从 Himawari 页进数据和应用、健康，“用在了哪里”一行引用当时问的话、下面小字是时间；对话里还在的那一轮能点，点了设置关掉、主对话滚到那句话；对话里已经没有的那一轮和没留下对话的那一轮照样列出但点不了",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheHealthPageListsTheRoundsThatUsedHealthAndOnlyOpensOnesStillInTheConversation"
+      ]
+    },
+    {
       "feature": "感知：介绍、系统授权、被拒绝",
       "scenes": ["19-senses-2-intro", "19-senses-3-system-prompt", "19-senses-5-denied"],
       "uncovered": "“允许”要系统弹权限框、“去设置”会跳出 App，演示场景里没法真操作"
