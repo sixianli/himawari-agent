@@ -101,6 +101,31 @@ it("still holds the Run until every background model call is admitted under its 
   expect(order).toEqual(["episodes", "dream", "cascade", "title"]);
 });
 
+for (const ending of [
+  { type: "runtime.failed", runId, errorCode: "PI_MODEL_AUTH_FAILED", occurredAt: at },
+  { type: "runtime.cancelled", runId, reasonCode: "run_cancelled", occurredAt: at },
+] as const satisfies readonly RuntimeEvent[]) {
+  it(`holds a Run that ends with ${ending.type} until the memory work it started is admitted, so the Run's budget is not closed under it`, async () => {
+    const episodesAdmitted = deferred();
+    const runtime = createProductionTitledRuntime({
+      runtime: runtimeOf([events[0] as RuntimeEvent, ending]),
+      memoryEpisodes: { start: () => episodesAdmitted.promise },
+      memoryPaused: async () => false,
+    });
+    const seen: string[] = [];
+    const reading = (async () => {
+      for await (const event of runtime.run(request)) seen.push(event.type);
+    })();
+
+    await new Promise((done) => setTimeout(done, 20));
+    expect(seen).toEqual(["runtime.message"]);
+    episodesAdmitted.resolve();
+    await reading;
+
+    expect(seen).toEqual(["runtime.message", ending.type]);
+  });
+}
+
 it("keeps the memory chain after a turn running when the main model saves memories itself and extraction is off", async () => {
   const order: string[] = [];
   const runtime = createProductionTitledRuntime({
