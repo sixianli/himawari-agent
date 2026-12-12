@@ -141,6 +141,11 @@ public final class DemoSensesService: SensesService {
         return try Self.decode([
             "days": days, "shownDays": 30, "latestDay": Self.dayString(time((12, 0), daysAgo: 1)),
             "sleepMissingDays": sleepMissing ? 3 : nil,
+            "uses": [
+                Self.use("run:12", message: "q2", words: L.text("demo.healthUsedAsked"), at: iso.string(from: time((9, 21)))),
+                Self.use("run:gone", message: "gone", words: L.text("demo.healthUsedGone"), at: iso.string(from: time((21, 5), daysAgo: 3))),
+                Self.use("run:quiet", message: nil, words: nil, at: iso.string(from: time((7, 30), daysAgo: 5))),
+            ],
         ])
     }
 
@@ -159,6 +164,10 @@ public final class DemoSensesService: SensesService {
             "deviceId": "demo-iphone", "text": nil, "textTruncated": false, "evidence": evidence,
         ]
         return ["kind": "record", "at": ISO8601DateFormatter().string(from: arrived), "record": record]
+    }
+
+    private static func use(_ runId: String, message: String?, words: String?, at: String) -> [String: Any?] {
+        ["runId": runId, "threadId": "thread-device-0000000000000000000000000000000a", "messageId": message, "words": words, "usedAt": at]
     }
 
     private func time(_ clock: (Int, Int), daysAgo: Int = 0) -> Date {

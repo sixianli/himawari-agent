@@ -161,6 +161,8 @@
 "delete.sense.surroundings" = "周りの様子";
 "delete.sense.presence" = "そばにいるか";
 "demo.meeting" = "田中さんと打ち合わせ";
+"demo.healthUsedAsked" = "2 件目をもう一度確認して";
+"demo.healthUsedGone" = "先月はよく眠れていた？";
 "demo.dinner" = "家族と夕食";
 "demo.clipboard" = "大阪駅3番出口で";
 "demo.heard" = "来週水曜までに案を送って";
@@ -178,6 +180,10 @@
 "health.lineSleep" = "睡眠 %@";
 "health.lineSteps" = "%@ 歩";
 "health.summaryRow" = "毎日の要約";
+"health.used" = "使われた場面";
+"health.usedQuote" = "「%@」";
+"health.usedNone" = "まだ使われていません";
+"health.usedNoWords" = "この回は会話を残していません";
 "health.deleteAll" = "ヘルスケアの記録をすべて削除";
 "health.deleteTitle" = "ヘルスケアの記録をすべて削除しますか？";
 "health.deleteBody" = "Himawari が保存した要約を削除します。Apple の「ヘルスケア」の元データには影響しません。";

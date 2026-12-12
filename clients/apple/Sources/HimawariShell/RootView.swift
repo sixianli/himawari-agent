@@ -172,6 +172,9 @@ struct MainShell: View {
         .onAppear { NotificationRouter.shared.mainChatOnScreen = !herOpen }
         .onDisappear { NotificationRouter.shared.mainChatOnScreen = false }
         .onChange(of: herOpen) { _, open in NotificationRouter.shared.mainChatOnScreen = !open }
+        .onChange(of: chat.revealRequest) { _, request in
+            if request != nil { herOpen = false }
+        }
         .onChange(of: NotificationRouter.shared.approvalsRequested, initial: true) { _, requested in
             guard requested else { return }
             NotificationRouter.shared.approvalsRequested = false
