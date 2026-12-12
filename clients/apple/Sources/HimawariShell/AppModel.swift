@@ -468,14 +468,18 @@ public final class AppModel {
 
     public func movedToBackground() {
         reports?.movedToBackground()
+        #if os(iOS)
+        reports?.scrolled(ScrollHitchMeter.shared.drain())
+        #endif
     }
 
     private func startDiagnostics() {
         #if canImport(MetricKit) && (os(iOS) || os(macOS))
         guard diagnostics == nil else { return }
-        let subscriber = AppDiagnosticsSubscriber { [weak self] findings in
-            self?.reports?.diagnosed(findings)
-        }
+        let subscriber = AppDiagnosticsSubscriber(
+            deliver: { [weak self] findings in self?.reports?.diagnosed(findings) },
+            scrolled: { [weak self] entries in self?.reports?.measuredScrolling(entries) }
+        )
         diagnostics = subscriber
         subscriber.start()
         #endif

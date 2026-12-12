@@ -378,7 +378,7 @@ export function createProductionApprovalGateway(options: {
           return options.spokenControl.execute(command);
         if (command.type.startsWith("timers.") && options.timerControl)
           return options.timerControl.execute(command);
-        if (command.type === "app.report.submit" && options.appReportControl)
+        if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
         return searchAuthorization.set(command, options.executionAuthority());
       },

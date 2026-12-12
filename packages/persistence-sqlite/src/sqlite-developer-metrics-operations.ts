@@ -9,7 +9,9 @@ import type {
 } from "@himawari-agent/application/developer-metrics";
 import {
   APP_REPORT_ENTRY_KINDS,
+  APP_SCROLL_SOURCES,
   type AppReport,
+  type AppScrollReport,
 } from "@himawari-agent/application/developer-metrics";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -34,6 +36,26 @@ function countOrNull(value: unknown): boolean {
   return value === null || count(value);
 }
 const APP_REPORT_MAXIMUM_ENTRIES = 100;
+const APP_CALL_STACK_MAXIMUM_LENGTH = 65536;
+
+function callStackFits(kind: unknown, value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (kind !== "crash" && kind !== "hang") return false;
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > APP_CALL_STACK_MAXIMUM_LENGTH
+  )
+    return false;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+const APP_SCROLL_MAXIMUM_ENTRIES = 100;
+const APP_SCROLL_MAXIMUM_HITCH_RATIO = 1000;
 
 function factsInput(value: unknown, fail: SqliteApplicationFailure): DeveloperFactsInput {
   const input = value as Partial<DeveloperFactsInput> | null;
@@ -76,6 +98,8 @@ export class SqliteDeveloperMetricsOperations {
       return this.forgetMachineSamples(payload as MachineSampleExpiry);
     if (operation === "developerMetrics.recordAppReport")
       return this.recordAppReport(payload as AppReport);
+    if (operation === "developerMetrics.recordAppScroll")
+      return this.recordAppScroll(payload as AppScrollReport);
     this.fail("INVALID_INPUT", `Unknown developer metrics operation ${operation}`);
   }
 
@@ -395,15 +419,19 @@ export class SqliteDeveloperMetricsOperations {
           APP_REPORT_ENTRY_KINDS.includes(entry.kind) &&
           typeof entry.occurredAt === "string" &&
           TIME.test(entry.occurredAt) &&
-          countOrNull(entry.durationMs),
+          countOrNull(entry.durationMs) &&
+          callStackFits(entry.kind, entry.callStack),
       )
     )
       this.fail("INVALID_INPUT", "An app report needs a scope, the app and valid entries");
     const insert = this.database.prepare(
-      `INSERT OR IGNORE INTO app_reports (
+      `INSERT INTO app_reports (
          owner_id, agent_id, entry_id, kind, occurred_at, duration_ms,
-         platform, app_version, app_build, os_version, received_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         platform, app_version, app_build, os_version, received_at, call_stack
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (owner_id, agent_id, entry_id) DO UPDATE SET call_stack = excluded.call_stack
+       WHERE app_reports.call_stack IS NULL AND excluded.call_stack IS NOT NULL
+         AND app_reports.kind = excluded.kind`,
     );
     return this.database.transaction(() => {
       let added = 0;
@@ -415,6 +443,68 @@ export class SqliteDeveloperMetricsOperations {
           entry.kind,
           entry.occurredAt,
           entry.durationMs,
+          input.platform,
+          input.appVersion,
+          input.appBuild,
+          input.osVersion,
+          input.receivedAt,
+          entry.callStack ?? null,
+        ).changes;
+      return added;
+    })();
+  }
+
+  private recordAppScroll(input: AppScrollReport): number {
+    const label = (value: unknown, limit: number) =>
+      typeof value === "string" && value.trim().length > 0 && value.length <= limit;
+    const time = (value: unknown) => typeof value === "string" && TIME.test(value);
+    if (
+      !scoped(input) ||
+      !time(input.receivedAt) ||
+      (input.platform !== "ios" && input.platform !== "macos") ||
+      !label(input.appVersion, 40) ||
+      !label(input.appBuild, 40) ||
+      !label(input.osVersion, 40) ||
+      !Array.isArray(input.entries) ||
+      input.entries.length > APP_SCROLL_MAXIMUM_ENTRIES ||
+      !input.entries.every(
+        (entry) =>
+          label(entry?.entryId, 200) &&
+          APP_SCROLL_SOURCES.includes(entry.source) &&
+          (entry.screen === null || label(entry.screen, 200)) &&
+          time(entry.periodStart) &&
+          time(entry.periodEnd) &&
+          entry.periodEnd >= entry.periodStart &&
+          countOrNull(entry.scrollMs) &&
+          countOrNull(entry.hitchMs) &&
+          typeof entry.hitchRatioMsPerS === "number" &&
+          Number.isFinite(entry.hitchRatioMsPerS) &&
+          entry.hitchRatioMsPerS >= 0 &&
+          entry.hitchRatioMsPerS <= APP_SCROLL_MAXIMUM_HITCH_RATIO,
+      )
+    )
+      this.fail("INVALID_INPUT", "A scroll report needs a scope, the app and valid entries");
+    const insert = this.database.prepare(
+      `INSERT OR IGNORE INTO app_scroll_hitches (
+         owner_id, agent_id, entry_id, source, screen, period_start, period_end,
+         scroll_ms, hitch_ms, hitch_ratio_ms_per_s,
+         platform, app_version, app_build, os_version, received_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    return this.database.transaction(() => {
+      let added = 0;
+      for (const entry of input.entries)
+        added += insert.run(
+          input.ownerId,
+          input.agentId,
+          entry.entryId,
+          entry.source,
+          entry.screen,
+          entry.periodStart,
+          entry.periodEnd,
+          entry.scrollMs,
+          entry.hitchMs,
+          entry.hitchRatioMsPerS,
           input.platform,
           input.appVersion,
           input.appBuild,

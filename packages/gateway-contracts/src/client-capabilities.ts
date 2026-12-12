@@ -212,6 +212,8 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "server.status.read"),
   query("v2", "developer.screen.read"),
   routine("v2", "app.report.submit"),
+  routine("v2", "app.diagnostic.submit"),
+  routine("v2", "app.scroll.submit"),
   query("v2", "login.devices.read"),
   change("v2", "login.device.revoke"),
   change("v2", "login.devices.revoke_others"),
