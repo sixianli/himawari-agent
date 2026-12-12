@@ -300,6 +300,69 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     },
   );
 
+  it("appends a trace event without reading the run's earlier events", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-trace-append-"));
+    const databasePath = path.join(stateRoot, "product.sqlite");
+    try {
+      await seedRepository(databasePath, "running");
+      const event = (sequence: number): TraceEvent => ({
+        id: `trace-append-cost:${sequence}`,
+        schemaVersion: "trace.v1",
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        sessionId: SESSION_ID,
+        threadId: createThreadId("thread-conformance"),
+        runId: RUN_ID,
+        turnId: null,
+        parentEventId: sequence > 1 ? `trace-append-cost:${sequence - 1}` : null,
+        causationId: null,
+        correlationId: "correlation-append-cost",
+        actorId: "agent-service",
+        dataClassification: "private",
+        eventType: "runtime.message",
+        sequence,
+        occurredAt: T0,
+        recordedAt: T0,
+        payloadRef: null,
+      });
+      seedTraceEvents(
+        databasePath,
+        Array.from({ length: 2000 }, (_, index) => event(index + 1)),
+      );
+      const database = openQualifiedDatabase(databasePath);
+      try {
+        let rowsRead = 0;
+        const prepare = database.prepare.bind(database);
+        database.prepare = ((sql: string) => {
+          const statement = prepare(sql);
+          const all = statement.all.bind(statement);
+          statement.all = ((...values: unknown[]) => {
+            const rows = all(...values);
+            rowsRead += rows.length;
+            return rows;
+          }) as typeof statement.all;
+          return statement;
+        }) as typeof database.prepare;
+        const operations = new SqliteDurableOperations(
+          database,
+          (code, message, details) => {
+            throw new ApplicationPortError(code as PortErrorCode, message, details);
+          },
+          () => undefined,
+        );
+        database.transaction(() => operations.execute("trace.append", { event: event(2001) }))();
+        expect(rowsRead).toBeLessThan(10);
+        expect(
+          database.prepare("SELECT count(*) AS n FROM trace_events WHERE run_id = ?").get(RUN_ID),
+        ).toEqual({ n: 2001 });
+      } finally {
+        database.close();
+      }
+    } finally {
+      await rm(stateRoot, { recursive: true });
+    }
+  });
+
   payloadStorePortConformance({
     create: async () => {
       const resource = await openRepository();
