@@ -7,6 +7,7 @@ struct LaunchCover: View {
     @State private var stage = Stage.waiting
     @State private var ready = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @PuckSide private var puckSide: CGFloat
 
     enum Stage {
         case waiting
@@ -18,9 +19,9 @@ struct LaunchCover: View {
         GeometryReader { geometry in
             let insets = geometry.safeAreaInsets
             let landed = stage != .waiting && ready
-            let side = landed ? DesignTokens.Chat.puckSize : DesignTokens.Chat.launchSize
+            let side = landed ? puckSide : DesignTokens.Chat.launchSize
             let screenMiddle = (geometry.size.height + insets.top + insets.bottom) / 2 - insets.top
-            let puckMiddle = DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize / 2
+            let puckMiddle = DesignTokens.Chat.puckTop + puckSide / 2
             ZStack {
                 Color.hmBackground
                     .ignoresSafeArea()
