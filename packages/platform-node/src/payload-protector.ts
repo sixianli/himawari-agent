@@ -4,6 +4,7 @@ import {
   createHash,
   randomBytes as secureRandomBytes,
 } from "node:crypto";
+import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import type {
   PayloadProtectionRequest,
   PayloadProtectorPort,
@@ -14,6 +15,8 @@ import type {
 import type { HostSecretMaterialSource } from "./host-secret-source.js";
 
 export const PAYLOAD_ALGORITHM = "aes-256-gcm-envelope-v1" as const;
+export const COMPRESSED_PAYLOAD_ALGORITHM = "zstd-aes-256-gcm-envelope-v2" as const;
+const READABLE_ALGORITHMS: readonly string[] = [PAYLOAD_ALGORITHM, COMPRESSED_PAYLOAD_ALGORITHM];
 
 export function assertProductionPayloadAlgorithm(
   algorithm: string,
@@ -64,6 +67,7 @@ export interface EnvelopePayloadProtectorOptions {
   readonly keys: HostSecretMaterialSource;
   readonly activeKey: PayloadProtectorKeyDescriptor;
   readonly randomBytes?: (length: number) => Uint8Array;
+  readonly writeAlgorithm?: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM;
 }
 
 interface EncryptionResult {
@@ -84,6 +88,7 @@ function decode(input: string): Uint8Array {
 }
 
 function canonicalPayloadAad(input: {
+  readonly algorithm: string;
   readonly ownerId: string;
   readonly agentId: string;
   readonly ref: string;
@@ -92,7 +97,7 @@ function canonicalPayloadAad(input: {
 }): Uint8Array {
   return new TextEncoder().encode(
     JSON.stringify({
-      schema: PAYLOAD_ALGORITHM,
+      schema: input.algorithm,
       ownerId: input.ownerId,
       agentId: input.agentId,
       payloadRef: input.ref,
@@ -157,7 +162,7 @@ function decrypt(
 function requireMetadata(payload: PayloadRecord): Required<PayloadRecord["encryption"]> {
   const metadata = payload.encryption;
   if (
-    metadata.algorithm !== PAYLOAD_ALGORITHM ||
+    !READABLE_ALGORITHMS.includes(metadata.algorithm) ||
     !metadata.keyRef ||
     !metadata.kekVersion ||
     !metadata.dekVersion ||
@@ -170,7 +175,7 @@ function requireMetadata(payload: PayloadRecord): Required<PayloadRecord["encryp
     !metadata.ciphertextDigest
   ) {
     throw new PayloadIntegrityError(
-      metadata.algorithm === PAYLOAD_ALGORITHM
+      READABLE_ALGORITHMS.includes(metadata.algorithm)
         ? PAYLOAD_INTEGRITY_ERROR_CODES.INVALID_ENVELOPE
         : PAYLOAD_INTEGRITY_ERROR_CODES.UNSUPPORTED_ALGORITHM,
       "Payload envelope metadata is incomplete or unsupported",
@@ -184,15 +189,18 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
   readonly #keys: HostSecretMaterialSource;
   readonly #activeKey: PayloadProtectorKeyDescriptor;
   readonly #randomBytes: (length: number) => Uint8Array;
+  readonly #writeAlgorithm: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM;
 
   constructor(options: EnvelopePayloadProtectorOptions) {
     this.#keys = options.keys;
+    this.#writeAlgorithm = options.writeAlgorithm ?? PAYLOAD_ALGORITHM;
     this.#activeKey = Object.freeze({ ...options.activeKey });
     this.#randomBytes = options.randomBytes ?? ((length) => secureRandomBytes(length));
   }
 
   async protect(request: PayloadProtectionRequest): Promise<PayloadRecord> {
     const aad = canonicalPayloadAad({
+      algorithm: this.#writeAlgorithm,
       ownerId: request.ownerId,
       agentId: request.agentId,
       ref: request.ref,
@@ -201,7 +209,11 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     });
     const dek = this.#secureRandom(32);
     const nonce = this.#secureRandom(12);
-    const payloadEncryption = encrypt(request.plaintext, dek, nonce, aad);
+    const sealed =
+      this.#writeAlgorithm === COMPRESSED_PAYLOAD_ALGORITHM
+        ? new Uint8Array(zstdCompressSync(request.plaintext))
+        : request.plaintext;
+    const payloadEncryption = encrypt(sealed, dek, nonce, aad);
     const wrapped = await this.#wrapDek(dek, request.ref, this.#activeKey);
 
     return Object.freeze({
@@ -210,7 +222,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
       contentType: request.contentType,
       ciphertext: payloadEncryption.ciphertext,
       encryption: Object.freeze({
-        algorithm: PAYLOAD_ALGORITHM,
+        algorithm: this.#writeAlgorithm,
         keyRef: this.#activeKey.keyRef,
         kekVersion: this.#activeKey.kekVersion,
         dekVersion: this.#activeKey.dekVersion,
@@ -231,6 +243,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
   async unprotect(request: PayloadUnprotectionRequest): Promise<Uint8Array> {
     const metadata = requireMetadata(request.payload);
     const aad = canonicalPayloadAad({
+      algorithm: metadata.algorithm,
       ownerId: request.ownerId,
       agentId: request.agentId,
       ref: request.payload.ref,
@@ -253,13 +266,17 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     }
 
     const dek = await this.#unwrapDek(request.payload.ref, metadata);
-    const plaintext = decrypt(
+    const opened = decrypt(
       request.payload.ciphertext,
       dek,
       decode(metadata.nonce),
       decode(metadata.authenticationTag),
       aad,
     );
+    const plaintext =
+      metadata.algorithm === COMPRESSED_PAYLOAD_ALGORITHM
+        ? new Uint8Array(zstdDecompressSync(opened))
+        : opened;
     if (sha256(plaintext) !== request.payload.contentDigest) {
       throw new PayloadIntegrityError(
         PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
@@ -273,6 +290,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
   async rewrap(request: PayloadRewrapRequest): Promise<PayloadRecord> {
     const metadata = requireMetadata(request.payload);
     const aad = canonicalPayloadAad({
+      algorithm: metadata.algorithm,
       ownerId: request.ownerId,
       agentId: request.agentId,
       ref: request.payload.ref,

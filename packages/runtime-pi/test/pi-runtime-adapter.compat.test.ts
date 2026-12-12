@@ -2569,6 +2569,11 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         (event) => event.type === "runtime.provider_observation" && event.phase === "response",
       ),
     ).toBe(true);
+    const observations = events.filter(({ type }) => type === "runtime.provider_observation");
+    expect(observations.map((event) => Object.hasOwn(event, "payloadRef"))).not.toContain(true);
+    expect(projection.captures.map((input) => (input as { kind: string }).kind)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^provider_/)]),
+    );
     expect(events.at(-1)?.type).toBe("runtime.completed");
     expect(JSON.stringify(observedContext)).toContain("The earlier request was answered.");
     expect(JSON.stringify(observedContext)).toContain("Earlier answer.");
